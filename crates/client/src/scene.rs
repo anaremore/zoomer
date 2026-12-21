@@ -895,7 +895,7 @@ fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let closing = (car.speed - w.ball.vel.s).max(1.0);
     let seconds = (to_ball / closing).min(1.5);
     car.x += car.velocity_x() * seconds;
-    let reach = sim::CAR_HALF_WIDTH + BALL_RADIUS;
+    let reach = car.kind.spec().half_width + BALL_RADIUS;
     let will_hit = (w.ball.pos.x - car.x).abs() < reach && car.speed > w.ball.vel.s;
     if !will_hit {
         let color = Color::srgb(0.98, 0.92, 0.81);

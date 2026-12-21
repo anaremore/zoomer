@@ -82,6 +82,14 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   style never changes the result; it only builds boost and lifetime style.
 - The host picks the mode for each match. New modes must reuse the same courses.
 
+## Cars
+
+Players pick a car before a round: coupe, muscle car, pickup, golf cart, ice cream
+van or bus. More can be added in `sim/src/garage.rs`. Each differs in size, speed,
+grip, hitting power and how hard a knock it survives. All are unlocked from the
+start, and tests keep every car within 8% of the average bot score in both modes, so
+a silly car is never a wrong choice. Paint and other cosmetics come later.
+
 ## Golf
 - Score per course is your time plus 5 seconds per stroke. Lowest wins, so the
   first to finish doesn't always win. Show par as a target score.
