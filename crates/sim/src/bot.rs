@@ -457,11 +457,12 @@ impl Scene<'_> {
                     there.vs -= 7.0 * braking * b.vs.signum();
                     there.s = b.s + (b.vs + there.vs) * 0.5 * braking;
                 }
-                if me.touches(&there).is_none() {
-                    continue;
+                if start.touches(b).is_some() {
+                    // Already touching: it may slide along, but not push deeper.
+                    there.half_width -= 0.3;
+                    there.half_length -= 0.3;
                 }
-                let apart = |a: &Body, b: &Body| (a.x - b.x).hypot(a.s - b.s);
-                if start.touches(b).is_some() && apart(&me, &there) > apart(&start, b) {
+                if me.touches(&there).is_none() {
                     continue;
                 }
                 let closing = (me.vx - there.vx).hypot(me.vs - there.vs);
@@ -660,6 +661,12 @@ mod tests {
                 break;
             }
             if i % 240 == 0 {
+                if std::env::var_os("NEAR").is_some() && w.car.speed.abs() < 1.5 {
+                    let me = w.car.body();
+                    for v in (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).filter(|b| (b.s - me.s).abs() < 14.0) {
+                        println!("    near dx {:.1} ds {:.1} v {:.1} yaw {:.2} size {:.1}x{:.1} mass {:.1} touch {}", v.x - me.x, v.s - me.s, v.vs, v.yaw, v.half_width, v.half_length, v.mass, me.touches(&v).is_some());
+                    }
+                }
                 println!(
                     "{:4.0}s car s{:5.0} x{:5.1} v{:4.0} yaw{:5.2} | ball s{:5.0} x{:5.1} v{:4.0} | steer{:5.2} gas{:.0} brake{:.0} strokes {} crash {:.1} gear {} drift {:.2} spin {:.2} pull {:.0}",
                     w.clock, w.car.s, w.car.x, w.car.speed, w.car.yaw, w.ball.pos.s, w.ball.pos.x,
@@ -667,6 +674,51 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    #[ignore = "TEMP lists every time the bot loses the ball"]
+    fn misses() {
+        let runs: Vec<_> = (0..seeds(24)).collect();
+        let spacing = std::env::var("SPACING").map_or(50.0, |s| s.parse().unwrap());
+        for lines in in_parallel(&runs, |&seed| {
+            let mut w = World::new(seed, spacing);
+            let mut input = Input::default();
+            let mut out: Vec<String> = Vec::new();
+            let mut past: Vec<(Car, Ball, Pedal, f32)> = Vec::new();
+            let mut bounce = -9.0;
+            let mut stroke = -9.0;
+            let mut lost: Option<f32> = None;
+            for i in 0..(400.0 / DT) as usize {
+                if i % 8 == 0 {
+                    input = drive(&w);
+                    let (line, pedal) = plan(&w, 1.0, true);
+                    past.push((w.car, w.ball, pedal, line));
+                }
+                let (v, n) = (w.ball.vel, w.strokes);
+                w.step(input, &mut Vec::new());
+                if w.phase == Phase::Done { break; }
+                if w.strokes > n { stroke = w.clock; }
+                else if (w.ball.vel.x - v.x).hypot(w.ball.vel.s - v.s) > 2.0 { bounce = w.clock; }
+                let gap = w.ball.pos.s - w.car.s;
+                if let Some(t) = lost {
+                    if gap > 5.0 && w.car.velocity_s() > 0.0 && w.car.heading().cos() > 0.9 {
+                        if w.clock - t > 3.0 { out.last_mut().unwrap().push_str(&format!(" cost {:.0}", w.clock - t)); } else { out.pop(); }
+                        lost = None;
+                    }
+                } else if gap < -4.0 && w.phase == Phase::Playing {
+                    lost = Some(w.clock);
+                    let mut line = format!("miss seed {seed} t {:.1} s {:.0} since stroke {:.1} bounce {:.1} |", w.clock, w.car.s, w.clock - stroke, w.clock - bounce);
+                    for back in [45, 30, 15, 0] {
+                        if let Some((c, b, p, l)) = past.len().checked_sub(back + 1).map(|i| past[i]) {
+                            line += &format!(" [{:.0} x{:.1} v{:.0} to {:.1} {} b x{:.1} v{:.0} vx{:.0} y{:.0}]", b.pos.s - c.s, c.x, c.speed, l, ["gas","hold","brake","follow"][p as usize], b.pos.x, b.vel.s, b.vel.x, b.pos.y);
+                        }
+                    }
+                    out.push(line);
+                }
+            }
+            out
+        }) { for l in lines { println!("{l}"); } }
     }
 
     /// How many rounds to play. `SEEDS=4` gives a quick answer while tuning.
