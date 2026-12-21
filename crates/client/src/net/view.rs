@@ -2,6 +2,7 @@
 //! dots when they get close, so they never block the view.
 
 use bevy::{
+    light::NotShadowCaster,
     material::AlphaMode,
     mesh::MeshVertexBufferLayoutRef,
     pbr::{MaterialPipeline, MaterialPipelineKey},
@@ -15,8 +16,9 @@ use sim::{CarKind, Mode};
 use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
-    art::Rgb,
-    scene::{self, BallMarker, BallMesh, Draw, Look, PlayerCar, TrailDot, at},
+    art::{Rgb, Shape},
+    garage,
+    scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot, at},
 };
 
 /// `Player::color` is an index into this list. Keep it in step with the menus.
@@ -61,6 +63,9 @@ impl Material for Ghost {
 struct Car(usize);
 #[derive(Component)]
 struct Ball(usize);
+/// A police lamp of a remote car: which player, and left (-1) or right (1).
+#[derive(Component)]
+struct Lamp(usize, f32);
 #[derive(Component)]
 struct Tag(usize);
 #[derive(Component)]
@@ -72,7 +77,6 @@ struct Models {
     balls: Vec<Handle<Mesh>>,
     /// Ball, marker and trail for the local player.
     own: Vec<[Handle<Mesh>; 3]>,
-    own_cars: Vec<Vec<Handle<Mesh>>>,
 }
 
 const OTHERS: usize = MAX_PLAYERS - 1;
@@ -80,7 +84,7 @@ const OTHERS: usize = MAX_PLAYERS - 1;
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own, cars, balls, tags).after(Draw));
+        .add_systems(Update, (paint_own.before(Draw), (cars, lamps, balls, tags).after(Draw)));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -93,13 +97,10 @@ fn setup(
     mut ghosts: ResMut<Assets<Ghost>>,
     assets: Res<AssetServer>,
 ) {
-    let mut garage = |paint: Rgb| -> Vec<Handle<Mesh>> {
-        CarKind::ALL.iter().map(|&kind| meshes.add(scene::player_mesh(kind, paint))).collect()
+    let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
+        CarKind::ALL.iter().map(|&kind| meshes.add(garage::player_mesh(kind, paint))).collect()
     };
-    let cars: Vec<_> = PLAYER_COLORS.into_iter().map(&mut garage).collect();
-    let mut own_cars = cars.clone();
-    // Outside multiplayer your car keeps its usual paint.
-    own_cars.push(garage(scene::TEAL));
+    let cars: Vec<_> = PLAYER_COLORS.into_iter().map(&mut models).collect();
     let own = PLAYER_COLORS
         .into_iter()
         .chain([scene::PINK])
@@ -113,6 +114,11 @@ fn setup(
         .collect();
     let balls = PLAYER_COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
 
+    let lamps = [0xFF3B46, 0x4C8DFF].map(|c| {
+        let mut lamp = Shape::new();
+        lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), c);
+        meshes.add(lamp.build())
+    });
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     for i in 0..OTHERS {
         commands.spawn((
@@ -121,7 +127,19 @@ fn setup(
             MeshMaterial3d(ghosts.add(Ghost::default())),
             Transform::default(),
             Visibility::Hidden,
-        ));
+        )).with_children(|car| {
+            for (lamp, side) in lamps.iter().zip([-1.0, 1.0]) {
+                let (middle, apart) = garage::SIREN;
+                car.spawn((
+                    Lamp(i, side),
+                    Mesh3d(lamp.clone()),
+                    MeshMaterial3d(ghosts.add(Ghost { solid: Vec4::ONE })),
+                    Transform::from_translation(middle + Vec3::X * side * apart)
+                        .with_scale(Vec3::ZERO),
+                    NotShadowCaster,
+                ));
+            }
+        });
         commands.spawn((
             Ball(i),
             Mesh3d(balls[0].clone()),
@@ -149,7 +167,7 @@ fn setup(
             )],
         ));
     }
-    commands.insert_resource(Models { cars, balls, own, own_cars });
+    commands.insert_resource(Models { cars, balls, own });
 }
 
 fn in_match(session: &Session) -> bool {
@@ -164,14 +182,12 @@ fn color_of(session: &Session, id: u8) -> usize {
 
 /// In a match your car, ball, marker and trail take your own color.
 fn paint_own(
-    game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
     mut look: ResMut<Look>,
-    mut shown: Local<Option<(usize, CarKind)>>,
+    mut shown: Local<Option<usize>>,
     mut parts: Query<(
         &mut Mesh3d,
-        Has<PlayerCar>,
         Has<BallMesh>,
         Has<BallMarker>,
         Has<TrailDot>,
@@ -179,18 +195,17 @@ fn paint_own(
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(PLAYER_COLORS.len(), |room| color_of(&session, room.you));
-    let kind = game.world.car.kind;
-    if *shown == Some((paint, kind)) {
+    if *shown == Some(paint) {
         return;
     }
-    *shown = Some((paint, kind));
+    *shown = Some(paint);
+    look.paint = PLAYER_COLORS.get(paint).copied();
     look.ball = PLAYER_COLORS.get(paint).copied().unwrap_or(scene::PINK);
     let [ball, marker, dot] = &models.own[paint];
-    for (mut mesh, is_car, is_ball, is_marker, is_dot) in &mut parts {
-        let new = match (is_car, is_ball, is_marker, is_dot) {
-            (true, ..) => &models.own_cars[paint][kind.index() as usize],
-            (_, true, ..) => ball,
-            (_, _, true, _) => marker,
+    for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
+        let new = match (is_ball, is_marker, is_dot) {
+            (true, ..) => ball,
+            (_, true, _) => marker,
             (.., true) => dot,
             _ => continue,
         };
@@ -239,6 +254,22 @@ fn cars(
         }
         t.translation = place;
         t.rotation = Quat::from_rotation_y(-r.yaw * 1.5);
+    }
+}
+
+/// Two quick flashes on one side, then the other, like the player's own.
+fn lamps(
+    game: Res<Game>,
+    session: Res<Session>,
+    mut lamps: Query<(&Lamp, &mut Transform)>,
+) {
+    let rate = if game.effects.strength() < 1.0 { 0.6 } else { 1.4 };
+    let beat = (game.world.time * rate).fract() * 2.0;
+    for (lamp, mut t) in &mut lamps {
+        let siren = session.remotes.get(lamp.0).is_some_and(|r| r.siren);
+        let mine = (beat < 1.0) == (lamp.1 < 0.0);
+        let on = siren && mine && !(0.4..0.55).contains(&beat.fract());
+        t.scale = Vec3::splat(f32::from(on));
     }
 }
 

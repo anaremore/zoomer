@@ -1,0 +1,464 @@
+//! One-shot sounds. Each is a handful of layers described as plain data, built
+//! on the game's side and played by a fixed pool of voices.
+
+use std::f32::consts::{PI, TAU};
+
+use super::dsp::{BLOCK, Noise, Svf, lerp, pan};
+
+const LAYERS: usize = 8;
+const VOICES: usize = 64;
+/// Unimportant sounds leave this many voices free for the big ones.
+const RESERVED: usize = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wave {
+    Sine,
+    /// A sine with some gentle grit on top.
+    Warm,
+    Noise,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Layer {
+    wave: Wave,
+    amp: f32,
+    /// Slides from the first frequency to the second in about `slide` seconds.
+    from: f32,
+    to: f32,
+    slide: f32,
+    delay: f32,
+    attack: f32,
+    decay: f32,
+    /// Filter sharpness, for noise.
+    q: f32,
+}
+
+fn tone(amp: f32, freq: f32, decay: f32) -> Layer {
+    Layer {
+        wave: Wave::Sine,
+        amp,
+        from: freq,
+        to: freq,
+        slide: 0.05,
+        delay: 0.0,
+        attack: 0.002,
+        decay,
+        q: 1.0,
+    }
+}
+
+fn warm(amp: f32, freq: f32, decay: f32) -> Layer {
+    Layer { wave: Wave::Warm, ..tone(amp, freq, decay) }
+}
+
+fn noise(amp: f32, freq: f32, q: f32, decay: f32) -> Layer {
+    Layer { wave: Wave::Noise, attack: 0.0008, q, ..tone(amp, freq, decay) }
+}
+
+impl Layer {
+    fn slide(self, to: f32, seconds: f32) -> Self {
+        Self { to, slide: seconds, ..self }
+    }
+
+    fn at(self, delay: f32) -> Self {
+        Self { delay, ..self }
+    }
+
+    fn attack(self, attack: f32) -> Self {
+        Self { attack, ..self }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Shot {
+    layers: [Option<Layer>; LAYERS],
+    gain: f32,
+    pitch: f32,
+    pan: f32,
+    /// How far to turn everything else down for a moment, 0..1.
+    pub duck: f32,
+    important: bool,
+    /// Interface sounds play even while the game is paused.
+    pub ui: bool,
+}
+
+impl Shot {
+    fn new<const N: usize>(layers: [Layer; N]) -> Self {
+        const { assert!(N <= LAYERS) };
+        Self {
+            layers: std::array::from_fn(|i| layers.get(i).copied()),
+            gain: 1.0,
+            pitch: 1.0,
+            pan: 0.0,
+            duck: 0.0,
+            important: false,
+            ui: false,
+        }
+    }
+
+    /// Lower and longer for a heavy car, tighter for a light one.
+    fn weighted(mut self, heft: f32) -> Self {
+        self.pitch *= lerp(1.14, 0.74, heft);
+        for layer in self.layers.iter_mut().flatten() {
+            layer.decay *= lerp(0.88, 1.32, heft);
+        }
+        self
+    }
+
+    fn important(self, duck: f32) -> Self {
+        Self { important: true, duck, ..self }
+    }
+
+    fn ui(self) -> Self {
+        Self { ui: true, important: true, ..self }
+    }
+
+    /// A little different every time.
+    pub fn vary(self, rng: &mut Noise, pitch: f32) -> Self {
+        Self {
+            pitch: self.pitch * (1.0 + rng.tick() * pitch),
+            gain: self.gain * (1.0 + rng.tick() * 0.07),
+            ..self
+        }
+    }
+
+    pub fn placed(self, pan: f32, gain: f32) -> Self {
+        Self { pan, gain: self.gain * gain, ..self }
+    }
+}
+
+// ---------------------------------------------------------------- Sounds
+
+/// Notes of a major pentatonic scale, which never clash with each other.
+fn scale(root: f32, step: u32) -> f32 {
+    const STEPS: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0];
+    let semitones = STEPS[step as usize % 5] + 12.0 * (step / 5) as f32;
+    root * 2f32.powf(semitones / 12.0)
+}
+
+/// `speed` is the car's, in m/s. Faster is louder, deeper and longer, and so is
+/// a heavier car. `heft` goes from 0 to 1.
+pub fn ball_hit(speed: f32, heft: f32) -> Shot {
+    let p = (speed / 80.0).clamp(0.0, 1.15);
+    let deep = p.powf(0.7);
+    let shot = Shot::new([
+        // The part felt more than heard.
+        tone(lerp(0.10, 1.0, p), lerp(170.0, 105.0, deep), lerp(0.05, 0.24, p))
+            .slide(lerp(92.0, 40.0, deep), lerp(0.02, 0.05, p)),
+        // The skin of a big, tight rubber ball.
+        warm(lerp(0.12, 0.62, p), lerp(420.0, 265.0, deep), lerp(0.04, 0.085, p))
+            .slide(lerp(190.0, 88.0, deep), 0.028),
+        tone(lerp(0.07, 0.20, p), lerp(700.0, 440.0, deep), 0.035)
+            .slide(lerp(380.0, 205.0, deep), 0.03),
+        // Slap and click.
+        noise(lerp(0.16, 0.85, p), lerp(1300.0, 780.0, deep), 0.7, lerp(0.014, 0.032, p)),
+        noise(lerp(0.05, 0.30, p), 3200.0, 0.8, 0.0045).attack(0.0005),
+        // Bodywork shudder, then air as the ball leaves.
+        tone(0.16 * p * p, 58.0, 0.42).at(0.02).attack(0.02),
+        noise(0.24 * p * p, 1000.0, 0.9, 0.24).slide(240.0, 0.3).at(0.03).attack(0.05),
+    ]);
+    // Leaves the limiter alone, so a big hit keeps its punch.
+    shot.weighted(heft).important(lerp(0.1, 0.6, p)).placed(0.0, lerp(0.5, 0.72, p))
+}
+
+/// `force` is the contact speed in m/s.
+pub fn ball_traffic(force: f32) -> Shot {
+    let p = (force / 60.0).clamp(0.05, 1.0);
+    Shot::new([
+        warm(lerp(0.12, 0.5, p), 230.0, 0.06).slide(105.0, 0.03),
+        // Sheet metal: overtones that do not line up.
+        tone(0.13 * p, 417.0, 0.16),
+        tone(0.10 * p, 683.0, 0.11),
+        tone(0.06 * p, 1129.0, 0.07),
+        noise(lerp(0.15, 0.6, p), 1500.0, 0.8, 0.028),
+    ])
+}
+
+pub fn ball_barrier() -> Shot {
+    Shot::new([
+        warm(0.30, 260.0, 0.05).slide(120.0, 0.03),
+        noise(0.22, 800.0, 0.8, 0.03),
+        tone(0.05, 351.0, 0.14),
+    ])
+}
+
+pub fn bump(strength: f32, heft: f32) -> Shot {
+    let p = (strength / 25.0).clamp(0.1, 1.0);
+    Shot::new([
+        tone(lerp(0.2, 0.62, p), 120.0, 0.11).slide(52.0, 0.04),
+        noise(lerp(0.2, 0.6, p), 520.0, 0.7, 0.05),
+        noise(0.24 * p, 1900.0, 1.2, 0.045).at(0.012),
+        tone(0.07 * p, 527.0, 0.09),
+    ])
+    .weighted(heft)
+}
+
+pub fn crash() -> Shot {
+    Shot::new([
+        tone(0.95, 96.0, 0.34).slide(33.0, 0.09),
+        noise(0.95, 420.0, 0.5, 0.17),
+        noise(0.60, 1700.0, 0.7, 0.12).at(0.018),
+        // Panels folding, then glass falling.
+        warm(0.22, 311.0, 0.13).slide(205.0, 0.2),
+        tone(0.10, 743.0, 0.22).at(0.03),
+        noise(0.24, 4600.0, 1.6, 0.20).at(0.07).attack(0.02),
+        noise(0.16, 6100.0, 2.5, 0.28).at(0.22).attack(0.03),
+        noise(0.42, 240.0, 0.6, 0.38).at(0.04).attack(0.03),
+    ])
+    .important(0.75)
+}
+
+/// `combo` counts from 1. Each step in a run is a note higher.
+pub fn near_miss(combo: u32, gap: f32) -> Shot {
+    let note = scale(523.25, combo.clamp(1, 13) - 1);
+    let close = (1.0 - gap / 1.3).clamp(0.0, 1.0);
+    let level = lerp(0.12, 0.20, close);
+    Shot::new([
+        tone(level, note, 0.11).attack(0.004),
+        tone(level * 0.45, note * 2.0, 0.07).attack(0.003),
+        tone(level * 0.55, note * 1.5, 0.15).at(0.045).attack(0.005),
+        noise(lerp(0.10, 0.22, close), 700.0, 0.8, 0.09).slide(2300.0, 0.08).attack(0.03),
+    ])
+}
+
+pub fn style_stroke() -> Shot {
+    let note = |i, at| tone(0.17, scale(659.26, i), 0.20).at(at).attack(0.004);
+    Shot::new([
+        note(0, 0.0),
+        note(2, 0.08),
+        note(3, 0.16),
+        note(5, 0.24),
+        tone(0.07, scale(1318.5, 5), 0.45).at(0.24).attack(0.01),
+        noise(0.09, 3000.0, 1.0, 0.3).slide(6500.0, 0.25).at(0.1).attack(0.12),
+    ])
+    .important(0.15)
+}
+
+/// Two falling notes: a stroke lost.
+pub fn passed() -> Shot {
+    Shot::new([
+        warm(0.24, 311.1, 0.16).slide(293.7, 0.1).attack(0.008),
+        warm(0.26, 233.1, 0.32).slide(207.7, 0.16).at(0.17).attack(0.008),
+        noise(0.20, 1400.0, 0.9, 0.18).slide(300.0, 0.15).attack(0.04),
+    ])
+    .important(0.2)
+}
+
+/// The ball rattles across the hole and out again.
+pub fn too_fast() -> Shot {
+    let rattle = |amp, at| warm(amp, 330.0, 0.035).slide(210.0, 0.02).at(at);
+    Shot::new([
+        rattle(0.30, 0.0),
+        rattle(0.24, 0.07),
+        rattle(0.18, 0.13),
+        noise(0.25, 1100.0, 0.8, 0.05),
+        warm(0.20, 220.0, 0.22).slide(185.0, 0.12).at(0.22).attack(0.008),
+    ])
+    .important(0.2)
+}
+
+/// The ball drops in, then a short rising chord.
+pub fn holed() -> [Shot; 2] {
+    [
+        Shot::new([
+            tone(0.6, 140.0, 0.16).slide(58.0, 0.05),
+            warm(0.30, 420.0, 0.06).slide(240.0, 0.03),
+            noise(0.35, 900.0, 0.8, 0.03),
+            tone(0.30, 96.0, 0.12).slide(64.0, 0.04).at(0.13),
+            tone(0.17, 82.4, 0.6).at(0.48).attack(0.02),
+        ])
+        .important(0.55),
+        fanfare(),
+    ]
+}
+
+/// Over the line in a race: a rush of air and the same chord.
+pub fn finished() -> [Shot; 2] {
+    [
+        Shot::new([
+            noise(0.45, 500.0, 0.7, 0.28).slide(2600.0, 0.22).attack(0.12),
+            tone(0.42, 98.0, 0.22).slide(61.7, 0.06),
+            tone(0.17, 82.4, 0.6).at(0.48).attack(0.02),
+        ])
+        .important(0.45),
+        fanfare(),
+    ]
+}
+
+fn fanfare() -> Shot {
+    let note = |freq, at, decay| warm(0.20, freq, decay).at(at).attack(0.006);
+    Shot::new([
+        note(329.63, 0.16, 0.16),
+        note(415.30, 0.27, 0.16),
+        note(493.88, 0.38, 0.18),
+        note(659.26, 0.49, 0.75),
+        note(830.61, 0.50, 0.70),
+        tone(0.10, 987.77, 0.8).at(0.52).attack(0.01),
+        tone(0.06, 1975.5, 0.5).at(0.60).attack(0.02),
+        noise(0.10, 3500.0, 0.8, 0.5).slide(7000.0, 0.4).at(0.45).attack(0.1),
+    ])
+    .important(0.3)
+}
+
+/// The ice cream van's jingle, written for this game. Bells, then the brighter
+/// ring that makes them sound like metal.
+pub fn chime() -> [Shot; 2] {
+    // Notes and when they start, in steps of an eighth of a second.
+    const TUNE: [(f32, f32); 8] = [
+        (1174.66, 0.0),
+        (880.0, 1.0),
+        (987.77, 1.5),
+        (1479.98, 2.5),
+        (1318.51, 4.0),
+        (783.99, 5.0),
+        (1108.73, 5.5),
+        (1174.66, 7.0),
+    ];
+    let bells = |amp, up, decay| {
+        Shot::new(TUNE.map(|(f, at)| tone(amp, f * up, decay).at(at * 0.125).attack(0.003)))
+    };
+    [bells(0.085, 1.0, 0.26), bells(0.028, 2.76, 0.07)]
+}
+
+pub fn countdown(go: bool) -> Shot {
+    let (note, decay) = if go { (987.77, 0.34) } else { (493.88, 0.09) };
+    Shot::new([
+        warm(0.22, note, decay).attack(0.004),
+        tone(0.08, note * 2.0, decay * 0.7).attack(0.004),
+        tone(if go { 0.12 } else { 0.0 }, note * 1.5, decay).attack(0.006),
+    ])
+    .important(0.0)
+}
+
+pub fn ui_move() -> Shot {
+    Shot::new([tone(0.10, 880.0, 0.022), noise(0.05, 2600.0, 1.0, 0.008)]).ui()
+}
+
+pub fn ui_confirm() -> Shot {
+    Shot::new([
+        warm(0.13, 659.26, 0.05),
+        warm(0.14, 987.77, 0.12).at(0.055),
+        noise(0.06, 2200.0, 1.0, 0.01),
+    ])
+    .ui()
+}
+
+pub fn ui_back() -> Shot {
+    Shot::new([
+        warm(0.12, 587.33, 0.05),
+        warm(0.12, 392.0, 0.10).at(0.05),
+        noise(0.05, 1500.0, 1.0, 0.01),
+    ])
+    .ui()
+}
+
+// ---------------------------------------------------------------- Voices
+
+struct Voice {
+    layer: Layer,
+    gain: [f32; 2],
+    ui: bool,
+    /// Frames since the start, negative while waiting for its delay.
+    age: i32,
+    attack: i32,
+    fade: f32,
+    fade_step: f32,
+    /// 1 at the start of the slide, falling to 0.
+    slide: f32,
+    slide_step: f32,
+    phase: f32,
+    filter: Svf,
+}
+
+pub struct Shots {
+    rate: f32,
+    voices: [Option<Voice>; VOICES],
+    noise: Noise,
+}
+
+impl Shots {
+    pub fn new(rate: f32) -> Self {
+        Self { rate, voices: std::array::from_fn(|_| None), noise: Noise::new(77) }
+    }
+
+    pub fn playing(&self) -> usize {
+        self.voices.iter().flatten().count()
+    }
+
+    pub fn play(&mut self, shot: &Shot) {
+        let limit = if shot.important { VOICES } else { VOICES - RESERVED };
+        let sides = pan(shot.pan).map(|g| g * shot.gain * std::f32::consts::SQRT_2);
+        let mut playing = self.playing();
+        for layer in shot.layers.iter().flatten().filter(|l| l.amp > 0.0005) {
+            // Dropping a sound is silent. Cutting one off would click.
+            let Some(slot) = self.voices.iter_mut().find(|v| v.is_none()) else { return };
+            if playing >= limit {
+                return;
+            }
+            playing += 1;
+            let mut layer = *layer;
+            layer.from *= shot.pitch;
+            layer.to *= shot.pitch;
+            *slot = Some(Voice {
+                gain: sides.map(|g| g * layer.amp),
+                ui: shot.ui,
+                age: -((layer.delay * self.rate) as i32),
+                attack: ((layer.attack * self.rate) as i32).max(1),
+                fade: 1.0,
+                fade_step: (-1.0 / (layer.decay * self.rate)).exp(),
+                slide: 1.0,
+                slide_step: (-1.0 / (layer.slide * self.rate)).exp(),
+                phase: 0.0,
+                filter: Svf::new(layer.from, layer.q, self.rate),
+                layer,
+            });
+        }
+    }
+
+    /// Returns the game's sounds, then the interface's.
+    pub fn tick(&mut self) -> [[f32; 2]; 2] {
+        let mut out = [[0.0; 2]; 2];
+        let white = self.noise.tick();
+        for slot in &mut self.voices {
+            let Some(v) = slot else { continue };
+            v.age += 1;
+            if v.age <= 0 {
+                continue;
+            }
+            let freq = v.layer.to + (v.layer.from - v.layer.to) * v.slide;
+            v.slide *= v.slide_step;
+            let raw = match v.layer.wave {
+                Wave::Noise => {
+                    if v.age % BLOCK as i32 == 1 {
+                        v.filter.set(freq, v.layer.q, self.rate);
+                    }
+                    // Filtered noise is much quieter than a sine of equal size.
+                    v.filter.tick(white).band * 1.8
+                }
+                wave => {
+                    let s = (v.phase * TAU).sin();
+                    v.phase += freq / self.rate;
+                    v.phase -= v.phase.floor();
+                    if wave == Wave::Warm {
+                        s * (1.35 - 0.35 * s * s) + 0.12 * s * s.abs()
+                    } else {
+                        s
+                    }
+                }
+            };
+            let env = if v.age < v.attack {
+                0.5 - 0.5 * (PI * v.age as f32 / v.attack as f32).cos()
+            } else {
+                v.fade *= v.fade_step;
+                v.fade
+            };
+            let bus = &mut out[v.ui as usize];
+            bus[0] += raw * env * v.gain[0];
+            bus[1] += raw * env * v.gain[1];
+            if v.fade < 0.0001 {
+                *slot = None;
+            }
+        }
+        out
+    }
+}

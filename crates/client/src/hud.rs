@@ -6,7 +6,7 @@ use sim::{
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
-use crate::{Game, SPACINGS, input::Controls, scene::Draw};
+use crate::{Game, SPACINGS, input::Controls, scene::Draw, settings::Settings};
 
 const PANEL: Color = Color::srgba(0.14, 0.11, 0.23, 0.92);
 const CREAM: Color = Color::srgb(0.98, 0.92, 0.81);
@@ -201,18 +201,27 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
 }
 
-fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mut Text)>) {
+fn text(
+    game: Res<Game>,
+    controls: Res<Controls>,
+    settings: Res<Settings>,
+    mut labels: Query<(&Label, &mut Text)>,
+) {
+    let units = settings.units;
     let w = &game.world;
     let race = w.mode == Mode::Race;
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Speed => format!("{:.0} km/h", w.car.speed * 3.6),
+            Label::Speed => units.speed(w.car.speed),
             Label::Score => format!("{:.1}", w.score()),
-            Label::Strokes if race => format!("race   {} near misses", w.near_misses),
+            Label::Strokes if race => {
+                let s = if w.near_misses == 1 { "" } else { "es" };
+                format!("race   {} near miss{s}", w.near_misses)
+            }
             Label::Target if race => game.best.map_or(String::new(), |b| format!("best {b:.1}")),
             Label::Ball if race => {
-                format!("finish {:.0} m", (COURSE_LENGTH - w.car.s).max(0.0))
+                format!("finish {}", units.distance((COURSE_LENGTH - w.car.s).max(0.0)))
             }
             Label::Strokes => {
                 let off = w.style_strokes().min(w.strokes);
@@ -228,9 +237,9 @@ fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mu
             Label::Style => format!("{:.0} style", w.style),
             Label::Combo => format!("x{} near miss", w.combo),
             Label::Ball => format!(
-                "ball {:.0} m   hole {:.0} m",
-                (w.ball.pos.s - w.car.s).max(0.0),
-                (COURSE_LENGTH - w.ball.pos.s).max(0.0)
+                "ball {}   hole {}",
+                units.distance((w.ball.pos.s - w.car.s).max(0.0)),
+                units.distance((COURSE_LENGTH - w.ball.pos.s).max(0.0))
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
@@ -252,14 +261,14 @@ fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mu
                     w.score()
                 ),
                 Phase::Playing if near_hole => {
-                    format!("Keep the ball under {:.0} km/h at the hole", HOLE_MAX_SPEED * 3.6)
+                    format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
                 Phase::Playing => String::new(),
             },
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
                  Boost: right paddle or Space      Lob: left paddle or Shift\n\
-                 M mode: {}    R restart    N new traffic    T traffic: {}    B bot: {}\n\
+                 M mode: {}    C car    F horn    G siren    R restart    N new traffic    T traffic: {}    B bot: {}\n\
                  E effects: {}    [ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  H show or hide this    Esc quit",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),

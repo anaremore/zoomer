@@ -1,0 +1,162 @@
+//! What each car sounds like, as plain numbers for the engine synth.
+
+use sim::CarKind;
+
+pub const MAX_CYLINDERS: usize = 8;
+/// Longest exhaust echo, in seconds.
+pub const LONGEST_PIPE: f32 = 0.012;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Tune {
+    /// Hums instead of firing.
+    pub electric: bool,
+    pub idle: f32,
+    pub redline: f32,
+    /// Speed of each gear at the redline, in m/s.
+    pub gears: &'static [f32],
+    /// Seconds the drive is cut for an upshift.
+    pub shift: f32,
+    /// Which exhaust each cylinder feeds, in firing order. An uneven pattern
+    /// gives the burble of a big V8.
+    pub banks: &'static [usize],
+    /// How unlike each other the cylinders are.
+    pub uneven: f32,
+    /// How sharp each firing pulse is.
+    pub bite: f32,
+    /// Exhaust lengths as echo times, in seconds.
+    pub pipes: [f32; 2],
+    /// Moves the tone brighter or darker.
+    pub bright: f32,
+    /// Center and level of the two body resonances.
+    pub chest: (f32, f32),
+    pub throat: (f32, f32),
+    pub breath: f32,
+    /// Hard knocking on every firing, for a diesel.
+    pub knock: f32,
+    /// Pops when lifting off.
+    pub crackle: f32,
+    pub gear_whine: f32,
+    /// Turbo whistle while pulling, without any boost.
+    pub turbo: f32,
+    /// Air let out on every shift.
+    pub air_brakes: f32,
+    pub level: f32,
+    /// 0 to 1. Heavier cars thump lower when they hit things.
+    pub heft: f32,
+}
+
+pub fn tune(kind: CarKind) -> Tune {
+    // A free-revving flat six.
+    let coupe = Tune {
+        electric: false,
+        idle: 950.0,
+        redline: 7800.0,
+        // Flat out without boost is about 67 m/s, which leaves top gear relaxed
+        // until the boost pulls it up.
+        gears: &[17.0, 28.0, 40.0, 53.0, 66.0, 98.0],
+        shift: 0.11,
+        banks: &[0, 1, 0, 1, 0, 1],
+        uneven: 1.0,
+        bite: 1.0,
+        pipes: [0.0031, 0.0042],
+        bright: 1.0,
+        chest: (115.0, 0.9),
+        throat: (420.0, 0.35),
+        breath: 1.0,
+        knock: 0.0,
+        crackle: 1.0,
+        gear_whine: 1.0,
+        turbo: 0.0,
+        air_brakes: 0.0,
+        level: 1.0,
+        heft: 0.35,
+    };
+    match kind {
+        CarKind::Coupe => coupe,
+        // A big, lazy V8.
+        CarKind::Muscle => Tune {
+            idle: 720.0,
+            redline: 6000.0,
+            gears: &[22.0, 40.0, 63.0, 104.0],
+            shift: 0.15,
+            banks: &[0, 1, 1, 0, 1, 0, 0, 1],
+            uneven: 1.5,
+            pipes: [0.0052, 0.0069],
+            bright: 0.8,
+            chest: (82.0, 1.3),
+            throat: (270.0, 0.55),
+            level: 1.05,
+            heft: 0.5,
+            ..coupe
+        },
+        // A long-stroke straight six with a hoarse intake.
+        CarKind::Pickup => Tune {
+            idle: 800.0,
+            redline: 5200.0,
+            gears: &[15.0, 27.0, 42.0, 61.0, 98.0],
+            shift: 0.18,
+            uneven: 1.3,
+            pipes: [0.0047, 0.0050],
+            bright: 0.72,
+            chest: (95.0, 1.1),
+            throat: (330.0, 0.6),
+            breath: 1.9,
+            crackle: 0.5,
+            heft: 0.65,
+            ..coupe
+        },
+        CarKind::GolfCart => Tune {
+            electric: true,
+            idle: 150.0,
+            redline: 9000.0,
+            gears: &[84.0],
+            crackle: 0.0,
+            gear_whine: 0.0,
+            level: 0.8,
+            heft: 0.0,
+            ..coupe
+        },
+        // A tiny four that is always working too hard.
+        CarKind::IceCream => Tune {
+            idle: 1050.0,
+            redline: 8200.0,
+            gears: &[14.0, 25.0, 40.0, 60.0, 82.0],
+            shift: 0.16,
+            banks: &[0, 0, 1, 1],
+            uneven: 1.7,
+            bite: 1.15,
+            pipes: [0.0019, 0.0023],
+            bright: 1.7,
+            chest: (190.0, 0.25),
+            throat: (820.0, 1.2),
+            breath: 1.2,
+            crackle: 0.7,
+            gear_whine: 2.2,
+            level: 0.9,
+            heft: 0.55,
+            ..coupe
+        },
+        // A slow, heavy diesel with a turbo.
+        CarKind::Bus => Tune {
+            idle: 520.0,
+            redline: 2500.0,
+            gears: &[11.0, 19.0, 30.0, 44.0, 64.0, 100.0],
+            shift: 0.26,
+            uneven: 1.2,
+            bite: 1.3,
+            pipes: [0.0085, 0.0112],
+            bright: 0.62,
+            chest: (62.0, 1.5),
+            throat: (190.0, 0.7),
+            breath: 0.8,
+            knock: 1.0,
+            crackle: 0.0,
+            gear_whine: 2.0,
+            turbo: 0.55,
+            air_brakes: 0.7,
+            level: 0.85,
+            heft: 1.0,
+            ..coupe
+        },
+    }
+}

@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use protocol::{BOOSTING, CRASHED, Hit, State};
+use protocol::{BOOSTING, Body, CRASHED, Car, HORN, Hit, SIREN, State};
 use sim::{CarKind, TICK_RATE, Vec3};
 
 use super::Remote;
@@ -87,7 +87,7 @@ impl Path {
 
 #[derive(Default)]
 pub struct Track {
-    states: VecDeque<State>,
+    cars: VecDeque<(u32, Car)>,
     car: Path,
     ball: Path,
     newest: f64,
@@ -100,7 +100,7 @@ impl Track {
     /// `now` is the current step of the match.
     pub fn push(&mut self, state: State, now: f64) {
         let tick = state.tick as f64;
-        if tick <= self.newest && !self.states.is_empty() {
+        if tick <= self.newest && !self.cars.is_empty() {
             return;
         }
         self.newest = tick;
@@ -108,15 +108,16 @@ impl Track {
         if self.lateness.len() > 50 {
             self.lateness.pop_front();
         }
-        let (speed, yaw) = (state.speed(), state.yaw());
+        let Body::Driving(car) = state.body;
+        let (speed, yaw) = (car.speed(), car.yaw());
         let velocity = Vec3 { x: speed * yaw.sin(), y: 0.0, s: speed * yaw.cos() };
-        self.car.push(Key { tick, at: state.car(), velocity });
+        self.car.push(Key { tick, at: car.position(), velocity });
         if let Some(b) = state.ball {
             self.ball.push(Key { tick, at: b.position(), velocity: b.velocity() });
         }
-        self.states.push_back(state);
-        if self.states.len() > 40 {
-            self.states.pop_front();
+        self.cars.push_back((state.tick, car));
+        if self.cars.len() > 40 {
+            self.cars.pop_front();
         }
     }
 
@@ -151,12 +152,12 @@ impl Track {
         if tick - self.newest > STALE && !finished {
             return None;
         }
-        while self.states.len() > 1 && self.states[1].tick as f64 <= tick {
-            self.states.pop_front();
+        while self.cars.len() > 1 && self.cars[1].0 as f64 <= tick {
+            self.cars.pop_front();
         }
-        let a = *self.states.front()?;
-        let b = self.states.get(1).copied().unwrap_or(a);
-        let mix = ((tick - a.tick as f64) / (b.tick - a.tick).max(1) as f64).clamp(0.0, 1.0) as f32;
+        let (at, a) = *self.cars.front()?;
+        let (next, b) = self.cars.get(1).copied().unwrap_or((at, a));
+        let mix = ((tick - at as f64) / (next - at).max(1) as f64).clamp(0.0, 1.0) as f32;
         let car = self.car.at(tick, dt, 100.0)?;
         let ball = self.ball.at(tick, dt, 230.0).unwrap_or_default();
         let velocity = self.ball.keys.front().map_or(Vec3::default(), |k| k.velocity);
@@ -167,6 +168,8 @@ impl Track {
             car_speed: a.speed() + (b.speed() - a.speed()) * mix,
             yaw: a.yaw() + (b.yaw() - a.yaw()) * mix,
             boosting: a.flags & BOOSTING != 0,
+            horn: a.flags & HORN != 0,
+            siren: a.flags & SIREN != 0,
             crashed: a.flags & CRASHED != 0,
             ball: Vec3 { y: ball.y.max(sim::BALL_RADIUS), ..ball },
             ball_speed: velocity.s.hypot(velocity.y),

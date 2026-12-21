@@ -4,11 +4,11 @@
 use std::{collections::HashMap, sync::Arc};
 
 use protocol::{
-    CODE_ALPHABET, CODE_LENGTH, COLORS, Enter, Finish, Greeting, Hello, Hit, MAX_PLAYERS, Mode,
-    Notice, Phase, Player, Refusal, Room, Score, Setup, State, ToServer, Token, clean_code,
+    BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN, Hello, Hit, Knock, MAX_PLAYERS, Mode,
+    Notice, Phase, Player, Refusal, Room, SIREN, Score, Setup, State, ToServer, Token, clean_code,
     clean_name,
 };
-use sim::{CarKind, COUNTDOWN_TICKS, COURSE_LENGTH, TICK_RATE};
+use sim::{COUNTDOWN_TICKS, COURSE_LENGTH, CarKind, TICK_RATE, Traffic};
 
 use crate::{Config, outbox::Outbox};
 
@@ -53,6 +53,7 @@ struct Seat {
     last: State,
     strokes: u16,
     strikes: u32,
+    knocks: u32,
 }
 
 struct Party {
@@ -62,6 +63,9 @@ struct Party {
     phase: Phase,
     seats: Vec<Seat>,
     matches: u32,
+    /// The road of the current match, and what has been knocked off it.
+    traffic: Option<Traffic>,
+    knocks: Vec<Knock>,
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
@@ -121,6 +125,8 @@ impl Rooms {
                     phase: Phase::Lobby,
                     seats: Vec::new(),
                     matches: 0,
+                    traffic: None,
+                    knocks: Vec::new(),
                     next_id: 0,
                     touched: now,
                 };
@@ -153,7 +159,9 @@ impl Rooms {
         party.touched = now;
         let room = party.view();
         let seat = party.seat(player).expect("seated above");
-        seat.outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room });
+        let outbox = seat.outbox.clone();
+        outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room });
+        outbox.knocks(&party.knocks);
         party.announce();
         Ok(Key { code, player, connection })
     }
@@ -187,6 +195,12 @@ impl Rooms {
             ToServer::Hit(hit) => {
                 if matches!(phase, Phase::Playing { .. }) {
                     party.hit(key.player, hit);
+                }
+                return Ok(());
+            }
+            ToServer::Knock(knock) => {
+                if let Phase::Playing { start, .. } = phase {
+                    party.knock(key.player, knock, tick_at(start, now));
                 }
                 return Ok(());
             }
@@ -262,7 +276,12 @@ impl Rooms {
                 party.leave(key.player, now);
                 None
             }
-            ToServer::Ping(_) | ToServer::Ack(_) | ToServer::State(_) | ToServer::Hit(_) => None,
+            // Handled above.
+            ToServer::Ping(_)
+            | ToServer::Ack(_)
+            | ToServer::State(_)
+            | ToServer::Hit(_)
+            | ToServer::Knock(_) => None,
         };
         if let Some(notice) = refused {
             if let Some(seat) = party.seat(key.player) {
@@ -368,6 +387,7 @@ impl Party {
             last: State::default(),
             strokes: 0,
             strikes: 0,
+            knocks: 0,
         });
         id
     }
@@ -412,19 +432,28 @@ impl Party {
             return Some(Notice::NotReady);
         }
         self.matches += 1;
+        let spacing = protocol::SPACINGS[self.setup.density as usize];
+        self.traffic = Some(Traffic::new(self.setup.seed, spacing));
+        self.knocks.clear();
         self.phase = Phase::Playing { number: self.matches, start: now + LEAD, deadline: None };
         for seat in &mut self.seats {
             seat.playing = true;
             seat.result = None;
-            seat.last = State { s: START_S as i32, ..State::default() };
+            seat.last = State {
+                body: Body::Driving(Car { s: START_S as i32, ..Car::default() }),
+                ..State::default()
+            };
             seat.strokes = 0;
             seat.strikes = 0;
+            seat.knocks = 0;
         }
         None
     }
 
     fn lobby(&mut self) {
         self.phase = Phase::Lobby;
+        self.traffic = None;
+        self.knocks.clear();
         self.seats.retain(|s| !s.gone);
         for seat in &mut self.seats {
             seat.ready = false;
@@ -456,12 +485,51 @@ impl Party {
         self.end_if_done();
     }
 
-    fn state(&mut self, id: u8, state: State, now: u32) -> Result<(), Refusal> {
+    fn knock(&mut self, id: u8, k: Knock, now: u32) {
+        if self.knocks.iter().any(|old| old.vehicle == k.vehicle) {
+            return;
+        }
+        let road = self.traffic.as_ref();
+        let vehicle = road.and_then(|t| t.vehicles.get(k.vehicle as usize)).copied();
+        let place = road.filter(|_| vehicle.is_some()).map(|t| {
+            (t.position(k.vehicle as usize, k.tick as f32 / TICK_RATE as f32) * 100.0) as i64
+        });
+        let Some(seat) = self.seats.iter_mut().find(|s| s.id == id && s.playing) else { return };
+        let steps = k.tick.abs_diff(seat.last.tick) as i64;
+        let near = place.is_some_and(|s| {
+            // Up to half a bus and half a truck between their middles.
+            (s - seat.position()).abs() <= seat.top_speed() * steps / TICK_RATE as i64 + 25_00
+        });
+        let able = vehicle.is_some_and(|v| seat.car.spec().can_ram(v.kind));
+        let on_time = (COUNTDOWN_TICKS..=now.saturating_add(EARLY_TICKS)).contains(&k.tick)
+            && steps <= 20 * TICK_RATE as i64;
+        let sane = k.x.unsigned_abs() <= 40_00
+            && (0..=20_00).contains(&k.y)
+            && (-10_00..=130_00).contains(&k.s);
+        // A few at once, and then four per second of play.
+        let allowed = 10 + 4 * now.saturating_sub(COUNTDOWN_TICKS) / TICK_RATE;
+        if !(near && able && on_time && sane) || seat.knocks >= allowed {
+            seat.strikes += 1;
+            return;
+        }
+        seat.knocks += 1;
+        self.knocks.push(k);
+        for other in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none()) {
+            other.outbox.knocks(&[k]);
+        }
+    }
+
+    fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
         let mode = self.setup.mode;
         let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
         if !plausible(&seat.last, &state, now, mode, seat.top_speed()) {
             seat.strikes += 1;
             return if seat.strikes > MAX_STRIKES { Err(Refusal::Kicked) } else { Ok(()) };
+        }
+        let Body::Driving(car) = &mut state.body;
+        car.flags &= BOOSTING | CRASHED | HORN | SIREN;
+        if seat.car != CarKind::Police {
+            car.flags &= !SIREN;
         }
         seat.last = state;
         seat.strokes = seat.strokes.max(state.strokes);
@@ -476,7 +544,7 @@ impl Party {
         let Some(seat) = self.seat(id).filter(|s| s.playing && s.result.is_none()) else { return };
         // The ball starts at the car's nose, so check it like a position.
         let steps = hit.tick.abs_diff(seat.last.tick) as i64;
-        let from_car = (hit.ball.s as i64 - seat.last.s as i64).abs();
+        let from_car = (hit.ball.s as i64 - seat.position()).abs();
         let near = from_car <= seat.top_speed() * steps / TICK_RATE as i64 + 20_00;
         if !golf || !near || steps > 10 * TICK_RATE as i64 || !ball_in_bounds(&hit.ball) {
             seat.strikes += 1;
@@ -500,17 +568,17 @@ impl Party {
         }
         // The last position we saw must be close enough to the end.
         let steps = finished_at.saturating_sub(seat.last.tick) as i64;
-        let reach = |s: i32, speed: i64| {
-            s as i64 + speed * steps / TICK_RATE as i64 + 20_00 >= COURSE_LENGTH as i64 * 100
+        let reach = |s: i64, speed: i64| {
+            s + speed * steps / TICK_RATE as i64 + 20_00 >= COURSE_LENGTH as i64 * 100
         };
         let scored = match (mode, seat.last.ball) {
             (Mode::Race, _) => {
-                f.strokes == 0 && f.style_strokes == 0 && reach(seat.last.s, seat.top_speed())
+                f.strokes == 0 && f.style_strokes == 0 && reach(seat.position(), seat.top_speed())
             }
             (Mode::Golf, Some(ball)) => {
                 f.strokes >= seat.strokes.max(1)
                     && f.style_strokes as u32 <= sim::MAX_STYLE_STROKES
-                    && reach(ball.s, MAX_BALL_SPEED)
+                    && reach(ball.s as i64, MAX_BALL_SPEED)
             }
             (Mode::Golf, None) => false,
         };
@@ -556,6 +624,12 @@ impl Party {
 }
 
 impl Seat {
+    /// Along the road, in cm.
+    fn position(&self) -> i64 {
+        let Body::Driving(car) = self.last.body;
+        car.s as i64
+    }
+
     fn top_speed(&self) -> i64 {
         (self.car.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
     }
@@ -581,11 +655,12 @@ fn plausible(last: &State, new: &State, now: u32, mode: Mode, top_speed: i64) ->
         return false;
     }
     let steps = (new.tick - last.tick) as i64;
-    let moved = new.s as i64 - last.s as i64;
-    let car = new.x.unsigned_abs() <= 10_00
-        && (new.speed as i64) <= top_speed
-        && new.yaw.unsigned_abs() <= 7000
-        && new.s <= 3300_00
+    let (Body::Driving(from), Body::Driving(to)) = (last.body, new.body);
+    let moved = to.s as i64 - from.s as i64;
+    let car = to.x.unsigned_abs() <= 10_00
+        && (to.speed as i64) <= top_speed
+        && to.yaw.unsigned_abs() <= 7000
+        && to.s <= 3300_00
         // Driving past the ball near the hole takes the car back a little.
         && (-400_00..=top_speed * steps / TICK_RATE as i64 + 10_00).contains(&moved);
     let ball = match (mode, new.ball) {
@@ -607,6 +682,12 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const SECOND: u64 = 1_000_000;
+
+    fn moved(mut state: State, change: fn(&mut Car)) -> State {
+        let Body::Driving(car) = &mut state.body;
+        change(car);
+        state
+    }
 
     struct Table {
         rooms: Rooms,
@@ -673,10 +754,16 @@ mod tests {
                 let last = self.last(who);
                 let tick = tick_at(start, self.now);
                 let ds = 60_00 * (tick - last.tick) as i32 / TICK_RATE as i32;
-                let s = (last.s + ds).min(2995_00);
+                let Body::Driving(car) = last.body;
+                let s = (car.s + ds).min(2995_00);
                 let ball = protocol::Ball { y: 80, s: (s + 50_00).min(2990_00), ..Default::default() };
                 let state =
-                    State { tick, s, speed: 60_00, ball: (!race).then_some(ball), ..last };
+                    State {
+                        tick,
+                        ball: (!race).then_some(ball),
+                        body: Body::Driving(Car { s, speed: 60_00, ..car }),
+                        ..last
+                    };
                 self.say(who, ToServer::State(state))?;
             }
             Ok(())
@@ -788,7 +875,7 @@ mod tests {
         let mut early = t.last(0);
         // Player 1 crossed first, but the message arrives last.
         early.tick -= 240;
-        t.say(1, ToServer::State(State { s: 100_00, tick: 1000, ..early })).unwrap();
+        t.say(1, ToServer::State(moved(State { tick: 1000, ..early }, |c| c.s = 100_00))).unwrap();
         t.say(1, ToServer::State(early)).unwrap();
         t.finish(0, 0).unwrap();
         t.finish(1, 0).unwrap();
@@ -817,12 +904,13 @@ mod tests {
             change(&mut s);
             s
         };
+        let car = |change: fn(&mut Car)| moved(next(|_| ()), change);
         t.now += SECOND;
         for bad in [
-            next(|s| s.s += 100_00),
-            next(|s| s.s -= 500_00),
-            next(|s| s.speed = 200_00),
-            next(|s| s.x = 50_00),
+            car(|c| c.s += 100_00),
+            car(|c| c.s -= 500_00),
+            car(|c| c.speed = 200_00),
+            car(|c| c.x = 50_00),
             next(|s| s.tick = 0),
             next(|s| s.tick = u32::MAX),
             next(|s| s.ball = None),
@@ -833,12 +921,12 @@ mod tests {
             t.say(0, ToServer::State(bad)).unwrap();
             assert_eq!(t.last(0), good, "{bad:?}");
         }
-        t.say(0, ToServer::State(next(|s| s.s += 2_00))).unwrap();
+        t.say(0, ToServer::State(car(|c| c.s += 2_00))).unwrap();
         assert_ne!(t.last(0), good);
         // Finishing from the middle of the course.
         assert_eq!(t.finish(0, 3), Err(Refusal::Kicked));
         // Cheating on and on ends the connection.
-        let bad = next(|s| s.s += 1000_00);
+        let bad = car(|c| c.s += 1000_00);
         assert!((0..100).any(|_| t.say(0, ToServer::State(bad)) == Err(Refusal::Kicked)));
     }
 
@@ -859,7 +947,7 @@ mod tests {
         for who in [0, 1] {
             t.drive(who, 5).unwrap();
             let before = t.last(who);
-            let fast = State { tick: before.tick + 1, speed: 95_00, ..before };
+            let fast = moved(State { tick: before.tick + 1, ..before }, |c| c.speed = 95_00);
             t.say(who, ToServer::State(fast)).unwrap();
             assert_eq!(t.last(who) == fast, who == 0);
         }
@@ -867,6 +955,68 @@ mod tests {
         let hello = Hello { name: "X".into(), car: 200, enter: Enter::Create };
         let key = t.rooms.enter(t.now, hello, Arc::default()).unwrap();
         assert_eq!(t.rooms.rooms[&key.code].seats[0].car, CarKind::default());
+    }
+
+    #[test]
+    fn knocks_need_a_heavy_car_near_the_vehicle() {
+        let mut t = Table::new(3);
+        t.say(0, ToServer::Car(CarKind::Bus.index())).unwrap();
+        t.start();
+        t.drive(0, 20).unwrap();
+        t.drive(1, 1).unwrap();
+        let last = t.last(0);
+        let road = Traffic::new(t.room().setup.seed, protocol::SPACINGS[t.room().setup.density as usize]);
+        let place = |i: usize| road.position(i, last.tick as f32 / TICK_RATE as f32);
+        let Body::Driving(bus) = last.body;
+        let near = |i: &usize| (place(*i) - bus.position().s).abs();
+        let mut light: Vec<usize> =
+            (0..road.vehicles.len()).filter(|&i| road.vehicles[i].kind != sim::Kind::Truck).collect();
+        light.sort_by(|a, b| near(a).total_cmp(&near(b)));
+        let truck = (0..road.vehicles.len())
+            .filter(|&i| road.vehicles[i].kind == sim::Kind::Truck)
+            .min_by(|a, b| near(a).total_cmp(&near(b)))
+            .unwrap();
+        // Time passes, so the car may have got to any of these.
+        t.now += SECOND * 5;
+        let tick = last.tick + TICK_RATE * 4;
+        let good = Knock { vehicle: light[0] as u16, tick, x: 1500, y: 700, s: 6000 };
+        let count = |t: &Table| t.rooms.rooms[&t.seats[0].0.code].knocks.len();
+        for bad in [
+            Knock { vehicle: 9999, ..good },
+            Knock { vehicle: truck as u16, ..good },
+            Knock { vehicle: *light.last().unwrap() as u16, ..good },
+            Knock { x: i16::MAX, ..good },
+            Knock { y: -5, ..good },
+            Knock { tick: tick + 100 * TICK_RATE, ..good },
+            Knock { tick: 0, ..good },
+        ] {
+            t.say(0, ToServer::Knock(bad)).unwrap();
+            assert_eq!(count(&t), 0, "{bad:?}");
+        }
+        t.say(1, ToServer::Knock(good)).unwrap();
+        assert_eq!(count(&t), 0, "a coupe can't");
+        t.say(0, ToServer::Knock(good)).unwrap();
+        t.say(0, ToServer::Knock(Knock { x: -100, ..good })).unwrap();
+        assert_eq!(count(&t), 1, "only the first counts");
+        let heard = |outbox: &Outbox| {
+            let mut all = Vec::new();
+            while let crate::outbox::Next::Send(bytes) = outbox.next(Instant::now()) {
+                if let Ok(protocol::ToClient::Knocks(k)) = protocol::decode_to_client(&bytes) {
+                    all.extend(k);
+                }
+            }
+            all
+        };
+        assert_eq!(heard(&t.seats[1].1), [good]);
+        assert_eq!(heard(&t.seats[0].1), [], "not back to the sender");
+        // Late joiners and returning players get the whole list.
+        let late = t.enter("Late", Enter::Join(t.room().code)).unwrap();
+        assert_eq!(heard(&t.seats[late].1), [good]);
+        // No more than a person could manage.
+        for &i in &light[1..] {
+            t.say(0, ToServer::Knock(Knock { vehicle: i as u16, ..good })).unwrap();
+        }
+        assert!(count(&t) <= 10 + 4 * 26, "{}", count(&t));
     }
 
     #[test]

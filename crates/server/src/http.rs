@@ -127,7 +127,7 @@ async fn serve(
         stream.shutdown().await
     };
     match request.uri().path() {
-        "/healthz" => {
+        "/health" | "/healthz" => {
             let (rooms, players) = server.rooms().count();
             let body = format!("ok\nrooms {rooms}\nplayers {players}\n");
             return respond(&mut stream, "200 OK", &body).await;

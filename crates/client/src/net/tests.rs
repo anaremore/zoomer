@@ -57,7 +57,7 @@ impl Server {
 
     /// What the health check answers.
     fn health(&self) -> String {
-        ask(self.address, "GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")
+        ask(self.address, "GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
     }
 }
 
@@ -226,6 +226,7 @@ impl Bot {
         if due.steps == 0 {
             return;
         }
+        self.online.apply_knocks(world);
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
         let drive = if world.clock < self.late { Default::default() } else { sim::bot::drive(world) };
         let mut events = Vec::new();
@@ -277,7 +278,7 @@ fn run(bots: &mut [Bot], began: Instant, limit: u64, mut done: impl FnMut(&mut [
 
 /// Four players in one room, ready to start.
 fn gather(lines: &[Line], began: Instant, mode: Mode) -> Vec<Bot> {
-    let cars = [CarKind::Coupe, CarKind::Muscle, CarKind::Coupe, CarKind::Pickup];
+    let cars = [CarKind::Bus, CarKind::Muscle, CarKind::Coupe, CarKind::Police];
     let mut bots: Vec<Bot> = (0..4)
         .map(|i| Bot::new(&format!("Bot {i}"), lines[i].url(), cars[i], i as f32 * 0.4))
         .collect();
@@ -300,6 +301,11 @@ fn gather(lines: &[Line], began: Instant, mode: Mode) -> Vec<Bot> {
     let seen: Vec<CarKind> = bots[1].room().players.iter().map(|p| p.car).collect();
     assert_eq!(seen, [cars[0], cars[1], CarKind::IceCream, cars[3]]);
     bots
+}
+
+#[test]
+fn everyone_agrees_on_what_density_means() {
+    assert_eq!(SPACINGS.map(|s| s.0), protocol::SPACINGS);
 }
 
 fn full_match(mode: Mode) {
@@ -356,6 +362,15 @@ fn full_match(mode: Mode) {
         assert_eq!((mine.time, mine.strokes, mine.score), (w.clock, w.strokes, w.score()));
         assert_eq!(mine.style_strokes, w.style_strokes());
     }
+    // Whatever anyone sent flying is gone for everybody.
+    let gone = |b: &Bot| {
+        let mut v: Vec<u32> = b.world.as_ref().unwrap().knocks.iter().map(|k| k.vehicle).collect();
+        v.sort();
+        v
+    };
+    println!("{} vehicles knocked off the road", gone(&bots[0]).len());
+    assert!(!gone(&bots[0]).is_empty());
+    assert!(bots.iter().all(|b| gone(b) == gone(&bots[0])));
     if mode == Mode::Race {
         assert!(results.iter().all(|r| r.strokes == 0 && r.score == r.time));
     }

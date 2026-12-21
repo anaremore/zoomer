@@ -1,5 +1,6 @@
 //! What is waiting to be sent to one player. Nothing here can grow: there is
-//! one slot for the room, one position per player, and a short list of hits.
+//! one slot for the room, one position per player, a short list of hits, and
+//! at most one knock per vehicle on the road.
 
 use std::{
     collections::VecDeque,
@@ -7,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protocol::{Greeting, Hit, MAX_PLAYERS, Notice, Refusal, Room, State, ToClient, encode};
+use protocol::{Greeting, Hit, KNOCKS_AT_ONCE, Knock, MAX_PLAYERS, Notice, Refusal, Room, State, ToClient, encode};
 use tokio::sync::Notify;
 
 /// Positions are gathered up for this long, so that several players' updates
@@ -32,6 +33,7 @@ struct Waiting {
     notice: Option<Notice>,
     pong: Option<ToClient>,
     hits: VecDeque<(u8, Hit)>,
+    knocks: Vec<Knock>,
     states: Vec<(u8, State)>,
     sent: u16,
     confirmed: u16,
@@ -78,6 +80,11 @@ impl Outbox {
         });
     }
 
+    /// These are never dropped. The room sends each vehicle only once.
+    pub fn knocks(&self, knocks: &[Knock]) {
+        self.put(|w| w.knocks.extend(knocks));
+    }
+
     /// Replaces any older position of the same player.
     pub fn state(&self, player: u8, state: State) {
         self.put(|w| match w.states.iter().position(|s| s.0 == player) {
@@ -118,6 +125,9 @@ impl Outbox {
             ToClient::Notice(notice)
         } else if let Some(pong) = w.pong.take() {
             pong
+        } else if !w.knocks.is_empty() {
+            let some = w.knocks.len().min(KNOCKS_AT_ONCE);
+            ToClient::Knocks(w.knocks.drain(..some).collect())
         } else if let Some((player, hit)) = w.hits.pop_front() {
             ToClient::Hit(player, hit)
         } else if w.states.is_empty() || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT {

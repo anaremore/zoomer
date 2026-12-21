@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, time::Instant};
 
-use protocol::{Enter, Finish, Hello, Hit, Phase, State, ToClient, ToServer};
+use protocol::{Body, Enter, Finish, Hello, Hit, Knock, Phase, State, ToClient, ToServer};
 use sim::{CarKind, TICK_RATE};
 
 use super::{
@@ -27,6 +27,10 @@ pub struct Client {
     room: Option<protocol::Room>,
     tracks: HashMap<u8, Track>,
     playing: Option<Match>,
+    /// From others, not yet in our world.
+    knocks: Vec<sim::Knock>,
+    /// Extra bits for `protocol::Car::flags`: horn and siren.
+    pub signals: u8,
     updated: Option<Instant>,
 }
 
@@ -39,6 +43,9 @@ struct Match {
     over: bool,
     finish: Option<(u32, Finish)>,
     last_sent: u32,
+    /// How many of the world's knocks we have dealt with, and those we made.
+    known: usize,
+    ours: Vec<Knock>,
 }
 
 impl Match {
@@ -58,6 +65,8 @@ impl Default for Client {
             room: None,
             tracks: HashMap::new(),
             playing: None,
+            knocks: Vec::new(),
+            signals: 0,
             updated: None,
         }
     }
@@ -130,6 +139,9 @@ impl Client {
                     session.reconnecting = false;
                     session.error = None;
                     begin = self.enter(room, session).or(begin);
+                    for &knock in self.playing.iter().flat_map(|m| &m.ours) {
+                        self.send(ToServer::Knock(knock));
+                    }
                     // The finish may have been lost with the old connection.
                     let me = self.me().is_some_and(|p| p.playing && p.result.is_none());
                     if let Some((_, finish)) = self.playing.as_ref().and_then(|m| m.finish)
@@ -149,6 +161,11 @@ impl Client {
                             for (id, state) in states {
                                 self.tracks.entry(id).or_default().push(state, tick);
                             }
+                        }
+                    }
+                    ToClient::Knocks(knocks) => {
+                        if self.playing.is_some() {
+                            self.knocks.extend(knocks.into_iter().map(sim::Knock::from));
                         }
                     }
                     ToClient::Hit(id, hit) => self.tracks.entry(id).or_default().hit(hit),
@@ -246,6 +263,7 @@ impl Client {
                     return None;
                 }
                 self.tracks.clear();
+                self.knocks.clear();
                 self.playing = Some(Match {
                     number,
                     start: start as f64 / 1e6,
@@ -253,6 +271,8 @@ impl Client {
                     over: false,
                     finish: None,
                     last_sent: 0,
+                    known: 0,
+                    ours: Vec::new(),
                 });
                 Some(setup)
             }
@@ -283,6 +303,15 @@ impl Client {
         self.playing.as_ref().is_some_and(|m| !m.over && m.deadline.is_none_or(|d| tick < d))
     }
 
+    /// Puts vehicles that others sent flying into our world.
+    pub fn apply_knocks(&mut self, world: &mut sim::World) {
+        let Some(m) = &mut self.playing else { return };
+        for knock in self.knocks.drain(..) {
+            world.knock(knock);
+        }
+        m.known = world.knocks.len();
+    }
+
     /// Call after every step of the world.
     pub fn stepped(&mut self, world: &sim::World, events: &[sim::Event]) {
         let counts = self.in_play(world.tick);
@@ -290,6 +319,17 @@ impl Client {
         if !counts {
             return;
         }
+        for &knock in world.knocks.iter().skip(m.known) {
+            m.ours.push(knock.into());
+            link.send(ToServer::Knock(knock.into()));
+        }
+        m.known = world.knocks.len();
+        let state = || {
+            let mut state = State::of(world);
+            let Body::Driving(car) = &mut state.body;
+            car.flags |= self.signals;
+            state
+        };
         for event in events {
             match event {
                 sim::Event::Hit(_) => link.send(ToServer::Hit(Hit {
@@ -304,7 +344,7 @@ impl Client {
                         style_strokes: world.style_strokes() as u8,
                     };
                     m.finish = Some((world.tick, finish));
-                    link.send_state(State::of(world));
+                    link.send_state(state());
                     link.send(ToServer::Finish(finish));
                 }
                 _ => {}
@@ -313,7 +353,7 @@ impl Client {
         let ended = m.finish.is_some_and(|(tick, _)| world.tick > tick + SEND_AFTER_END);
         if world.tick - m.last_sent >= SEND_EVERY && !ended {
             m.last_sent = world.tick;
-            link.send_state(State::of(world));
+            link.send_state(state());
         }
     }
 }

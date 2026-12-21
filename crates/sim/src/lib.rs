@@ -88,6 +88,15 @@ impl Kind {
             Kind::Truck => (1.25, 3.8, 7.5),
         }
     }
+
+    /// Tonnes.
+    pub fn mass(self) -> f32 {
+        match self {
+            Kind::Car => 1.4,
+            Kind::Van => 2.4,
+            Kind::Truck => 14.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -167,6 +176,33 @@ impl Traffic {
         let moved = v.start + (v.speed as f64 * time).round() as i64;
         let along = moved.rem_euclid(LOOP_LENGTH as i64 * UNITS);
         LOOP_START + (along as f64 / UNITS as f64) as f32
+    }
+}
+
+/// A vehicle sent flying. Its path depends only on these numbers, so sending one
+/// to other players is enough for everybody to see the same thing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knock {
+    /// Index into the traffic list.
+    pub vehicle: u32,
+    /// World time of the hit.
+    pub time: f32,
+    pub push: Vec3,
+}
+
+impl Knock {
+    /// How long the vehicle stays in view.
+    pub const SECONDS: f32 = 2.5;
+
+    /// Movement since the hit and the angle it has turned through, or `None` once gone.
+    pub fn offset(&self, now: f32) -> Option<(Vec3, f32)> {
+        let t = (now - self.time).max(0.0);
+        (t < Self::SECONDS).then(|| {
+            let airborne = t.min(2.0 * self.push.y / GRAVITY);
+            let y = self.push.y * airborne - 0.5 * GRAVITY * airborne * airborne;
+            let turn = -self.push.x * 0.45 * (airborne + (t - airborne) * 0.3);
+            (Vec3 { x: self.push.x * t, y: y.max(0.0), s: self.push.s * t }, turn)
+        })
     }
 }
 
@@ -394,6 +430,8 @@ pub enum Event {
     Crash,
     /// Survivable contact with traffic, with its strength in m/s.
     Bump(f32),
+    /// Knocked a vehicle out of the way, with the closing speed in m/s.
+    Rammed(f32),
     Scrape,
     /// Near miss: how close (m) and the style points earned.
     NearMiss(f32, f32),
@@ -448,6 +486,8 @@ pub struct World {
     hit_cooldown: f32,
     skip_cooldown: f32,
     passed_for: f32,
+    /// Vehicles knocked off the road, by anyone. They are out of play from then on.
+    pub knocks: Vec<Knock>,
     /// Which vehicles were ahead of the car last step.
     ahead: Vec<bool>,
 }
@@ -462,6 +502,7 @@ impl World {
         let traffic = Traffic::new(seed, spacing);
         let mut world = Self {
             mode,
+            knocks: Vec::new(),
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
             tick: 0,
@@ -502,6 +543,28 @@ impl World {
     pub fn with_car(mut self, kind: CarKind) -> Self {
         self.car.kind = kind;
         self
+    }
+
+    pub fn is_knocked(&self, vehicle: usize) -> bool {
+        self.knocks.iter().any(|k| k.vehicle as usize == vehicle)
+    }
+
+    /// Takes a vehicle out of traffic. Only the first knock counts.
+    pub fn knock(&mut self, knock: Knock) {
+        let known = (knock.vehicle as usize) < self.traffic.vehicles.len();
+        if known && !self.is_knocked(knock.vehicle as usize) {
+            self.knocks.push(knock);
+        }
+    }
+
+    /// Where to draw a vehicle, and its turn in radians. `None` if it is gone.
+    pub fn vehicle_pose(&self, vehicle: usize) -> Option<(Vec3, f32)> {
+        let x = self.traffic.vehicles[vehicle].x;
+        let Some(k) = self.knocks.iter().find(|k| k.vehicle as usize == vehicle) else {
+            return Some((Vec3 { x, y: 0.0, s: self.traffic.position(vehicle, self.time) }, 0.0));
+        };
+        let from = self.traffic.position(vehicle, k.time);
+        k.offset(self.time).map(|(d, turn)| (Vec3 { x: x + d.x, y: d.y, s: from + d.s }, turn))
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.
@@ -620,20 +683,40 @@ impl World {
             }
             let dx = v.x - self.car.x;
             let gap = dx.abs() - hw - spec.half_width;
-            if was_ahead && ds <= 0.0 && (0.0..NEAR_MISS_GAP).contains(&gap) {
+            if was_ahead && ds <= 0.0 && !self.is_knocked(i) && (0.0..NEAR_MISS_GAP).contains(&gap) {
                 let closing = self.car.speed - v.speed;
                 if closing > 10.0 && self.touched <= 0.0 && self.invulnerable <= 0.0 {
                     self.near_miss(gap, closing, events);
                 }
             }
             let depth = hl + spec.half_length - ds.abs();
-            if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 {
+            if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 || self.is_knocked(i) {
                 continue;
             }
             self.end_combo();
             self.touched = 0.6;
             let away = if dx == 0.0 { 1.0 } else { -dx.signum() };
             let closing = self.car.speed - v.speed;
+            let sideways = -away * self.car.velocity_x();
+            let from_ahead = ds > 0.0 && closing > 4.0;
+            if spec.can_ram(v.kind) && (from_ahead || sideways > 3.0) {
+                // Heavy enough to win: they fly off to the nearer side.
+                let side = if dx.abs() > 0.5 { -away } else { v.x.signum() };
+                let share = v.kind.mass() / (v.kind.mass() + spec.mass);
+                let hit = closing.max(0.0);
+                self.car.speed -= hit * share;
+                self.knock(Knock {
+                    vehicle: i as u32,
+                    time: self.time,
+                    push: Vec3 {
+                        x: side * (9.0 + hit * 0.12),
+                        y: 3.0 + hit * 0.09,
+                        s: self.car.speed + hit * 0.15,
+                    },
+                });
+                events.push(Event::Rammed(hit));
+                continue;
+            }
             if depth > SIDE_CONTACT_DEPTH {
                 // Already alongside: rub against it and slide clear.
                 self.car.x += away * (-gap).min(12.0 * DT);
@@ -685,7 +768,7 @@ impl World {
         let mut room = f32::MAX;
         for (i, v) in self.traffic.vehicles.iter().enumerate() {
             let ds = self.traffic.position(i, self.time) - self.car.s;
-            if (v.x - lane_x(lane)).abs() < 0.1 && ds > -12.0 {
+            if (v.x - lane_x(lane)).abs() < 0.1 && ds > -12.0 && !self.is_knocked(i) {
                 room = room.min(ds);
             }
         }
@@ -712,7 +795,7 @@ impl World {
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
             let s = self.traffic.position(i, self.time);
-            if (s - self.ball.pos.s).abs() < 10.0 {
+            if (s - self.ball.pos.s).abs() < 10.0 && !self.is_knocked(i) {
                 let force = self.ball.collide(v.x, s, v.speed, v.kind);
                 if force > 1.5 {
                     events.push(Event::BallTraffic(force));
@@ -923,6 +1006,48 @@ mod tests {
         assert!(!crashed(&e) && w.car.speed > 55.0, "side contact");
         let (w, e) = contact(5.0, 0.0, -6.0);
         assert!(!crashed(&e) && w.car.speed > 20.0, "hit from behind");
+    }
+
+    #[test]
+    fn heavy_cars_knock_lighter_traffic_away() {
+        let ram = |car: CarKind, kind: Kind| {
+            let mut w = World::new(1, 500.0).with_car(car);
+            w.phase = Phase::Playing;
+            w.invulnerable = 0.0;
+            w.traffic.vehicles.truncate(1);
+            w.ahead.truncate(1);
+            w.traffic.vehicles[0].kind = kind;
+            w.car.x = w.traffic.vehicles[0].x;
+            w.car.s = w.traffic.position(0, 0.0) - 20.0;
+            w.car.speed = 70.0;
+            w.ball = Ball::resting_at(0.0, 2000.0);
+            let mut events = Vec::new();
+            for _ in 0..240 {
+                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+            }
+            (w, events)
+        };
+        for (car, kind) in
+            [(CarKind::Bus, Kind::Car), (CarKind::Bus, Kind::Van), (CarKind::Pickup, Kind::Car)]
+        {
+            let (mut w, e) = ram(car, kind);
+            assert!(!e.contains(&Event::Crash), "{car:?} crashed into a {kind:?}");
+            assert_eq!(e.iter().filter(|e| matches!(e, Event::Rammed(_))).count(), 1);
+            assert!(w.car.speed > 50.0, "{car:?} slowed to {}", w.car.speed);
+            // Another player's copy of the world shows the same thing.
+            let mut other = World::new(1, 500.0);
+            other.time = w.time;
+            other.knock(w.knocks[0]);
+            assert_eq!(other.vehicle_pose(0), w.vehicle_pose(0));
+            let (at, _) = w.vehicle_pose(0).unwrap();
+            assert!((at.x - w.car.x).abs() > 3.0, "still in the way at {at:?}");
+            w.time += Knock::SECONDS;
+            assert_eq!(w.vehicle_pose(0), None);
+        }
+        for (car, kind) in [(CarKind::Bus, Kind::Truck), (CarKind::Coupe, Kind::Car)] {
+            let (w, e) = ram(car, kind);
+            assert!(e.contains(&Event::Crash) && w.knocks.is_empty(), "{car:?} into a {kind:?}");
+        }
     }
 
     #[test]

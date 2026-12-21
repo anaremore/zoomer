@@ -17,6 +17,7 @@ use bevy::{app::AppExit, prelude::*, time::Real, window::PrimaryWindow};
 use crate::{
     Game,
     settings::{MatchSetup, Screen, Settings},
+    signals::Signals,
 };
 pub use auto::Auto;
 use client::Client;
@@ -73,6 +74,8 @@ pub struct Remote {
     pub car_speed: f32,
     pub yaw: f32,
     pub boosting: bool,
+    pub horn: bool,
+    pub siren: bool,
     pub crashed: bool,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
@@ -139,6 +142,11 @@ impl Online {
         Some(Due { steps, steered })
     }
 
+    /// Call before stepping the world.
+    pub fn apply_knocks(&mut self, world: &mut sim::World) {
+        self.0.apply_knocks(world);
+    }
+
     /// Call after every step of the world.
     pub fn stepped(&mut self, world: &sim::World, events: &[sim::Event]) {
         self.0.stepped(world, events);
@@ -161,6 +169,7 @@ pub fn plugin(app: &mut App) {
 fn receive(
     time: Res<Time<Real>>,
     settings: Res<Settings>,
+    signals: Res<Signals>,
     auto: Res<Auto>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut requests: MessageReader<Request>,
@@ -170,6 +179,9 @@ fn receive(
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let session = &mut *session;
+    let flag = |on: bool, bit: u8| if on { bit } else { 0 };
+    online.0.signals =
+        flag(signals.horn, protocol::HORN) | flag(signals.siren, protocol::SIREN);
     for request in requests.read() {
         online.0.request(request, &settings, session);
     }
@@ -179,8 +191,8 @@ fn receive(
         (game.seed, game.density, game.mode) = (setup.seed, setup.density, setup.mode);
         game.best = None;
         game.bot = auto.on;
+        game.car = online.0.car();
         game.restart();
-        game.world.car.kind = online.0.car();
         screen.set(Screen::Playing);
     }
     let playing = session.status == Status::Playing;

@@ -14,11 +14,15 @@ pub const VERSION: u16 = 1;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
-pub const DENSITIES: u8 = 3;
+/// Average distance between vehicles in a lane, for each `Setup::density`.
+pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
 pub const NAME_LENGTH: usize = 16;
 pub const CODE_LENGTH: usize = 5;
 /// No characters that look alike: 0 O, 1 I L, 2 Z, 5 S, 8 B.
 pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
+
+/// Knocks that fit in one message.
+pub const KNOCKS_AT_ONCE: usize = 40;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 256;
@@ -98,6 +102,7 @@ pub enum ToServer {
     State(State),
     Hit(Hit),
     Finish(Finish),
+    Knock(Knock),
     /// Number of the latest `States` received.
     Ack(u16),
 }
@@ -108,6 +113,9 @@ pub enum ToClient {
     Room(Room),
     States { number: u16, states: Vec<(u8, State)> },
     Hit(u8, Hit),
+    /// Vehicles sent flying, whoever did it. Every one arrives, and all of
+    /// them again after a reconnect.
+    Knocks(Vec<Knock>),
     Notice(Notice),
     Closed(Refusal),
 }
@@ -234,23 +242,43 @@ impl Score {
 
 // ----------------------------------------------------------------- Motion
 
-/// One player's car and ball at one step of the match. Centimeters and cm/s.
+/// One player at one step of the match. Centimeters and cm/s.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub tick: u32,
+    pub strokes: u16,
+    /// Missing in a race.
+    pub ball: Option<Ball>,
+    pub body: Body,
+}
+
+/// What the player is doing. Later versions can add other ways to get around.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Body {
+    Driving(Car),
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Body::Driving(Car::default())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Car {
     pub x: i16,
     pub s: i32,
     pub speed: u16,
     /// Ten-thousandths of a radian.
     pub yaw: i16,
+    /// `BOOSTING` and so on.
     pub flags: u8,
-    pub strokes: u16,
-    /// Missing in a race.
-    pub ball: Option<Ball>,
 }
 
 pub const BOOSTING: u8 = 1;
 pub const CRASHED: u8 = 2;
+pub const HORN: u8 = 4;
+pub const SIREN: u8 = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ball {
@@ -268,6 +296,39 @@ pub struct Hit {
     pub tick: u32,
     pub strokes: u16,
     pub ball: Ball,
+}
+
+/// `sim::Knock`, exact in time and rounded to cm/s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Knock {
+    pub vehicle: u16,
+    pub tick: u32,
+    pub x: i16,
+    pub y: i16,
+    pub s: i16,
+}
+
+impl From<sim::Knock> for Knock {
+    fn from(k: sim::Knock) -> Self {
+        Self {
+            vehicle: k.vehicle.min(u16::MAX as u32) as u16,
+            tick: (k.time * TICK_RATE as f32).round() as u32,
+            x: cm(k.push.x) as i16,
+            y: cm(k.push.y) as i16,
+            s: cm(k.push.s) as i16,
+        }
+    }
+}
+
+impl From<Knock> for sim::Knock {
+    fn from(k: Knock) -> Self {
+        let push = sim::Vec3 {
+            x: k.x as f32 / 100.0,
+            y: k.y as f32 / 100.0,
+            s: k.s as f32 / 100.0,
+        };
+        Self { vehicle: k.vehicle as u32, time: k.tick as f32 / TICK_RATE as f32, push }
+    }
 }
 
 /// Float to integer casts in Rust saturate, and NaN becomes 0.
@@ -304,19 +365,20 @@ impl State {
         if let (true, Some(b)) = (done, &mut ball) {
             (b.vx, b.vy, b.vs) = (0, 0, 0);
         }
-        Self {
-            tick: w.tick,
+        let car = Car {
             x: cm(w.car.x) as i16,
             s: cm(w.car.s) as i32,
             speed: if done { 0 } else { cm(w.car.speed) as u16 },
             yaw: (w.car.yaw * 10_000.0).round() as i16,
             flags: if w.car.boosting && !done { BOOSTING } else { 0 }
                 | if w.crashed > 0.0 { CRASHED } else { 0 },
-            strokes: w.strokes.min(u16::MAX as u32) as u16,
-            ball,
-        }
+        };
+        let strokes = w.strokes.min(u16::MAX as u32) as u16;
+        Self { tick: w.tick, strokes, ball, body: Body::Driving(car) }
     }
+}
 
+impl Car {
     pub fn speed(&self) -> f32 {
         self.speed as f32 / 100.0
     }
@@ -325,7 +387,7 @@ impl State {
         self.yaw as f32 / 10_000.0
     }
 
-    pub fn car(&self) -> sim::Vec3 {
+    pub fn position(&self) -> sim::Vec3 {
         sim::Vec3 { x: self.x as f32 / 100.0, y: 0.0, s: self.s as f32 / 100.0 }
     }
 }
@@ -437,7 +499,7 @@ impl Room {
 
 impl Setup {
     pub fn is_valid(&self) -> bool {
-        self.density < DENSITIES
+        (self.density as usize) < SPACINGS.len()
     }
 }
 
@@ -529,6 +591,10 @@ mod tests {
             assert_eq!(decode_to_server(&bytes), Ok(m));
         }
         let m = ToClient::States { number: 7, states: (0..3).map(|i| (i, state())).collect() };
+        let knock = Knock { vehicle: 431, tick: 140_000, x: -4000, y: 2000, s: 13000 };
+        assert_eq!(Knock::from(sim::Knock::from(knock)), knock);
+        let m2 = ToClient::Knocks(vec![Knock { tick: u32::MAX, ..knock }; KNOCKS_AT_ONCE]);
+        assert_eq!(decode_to_client(&encode(&m2)), Ok(m2));
         println!("state {} B, three {} B", encode(&state()).len(), encode(&m).len());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
     }
@@ -599,7 +665,7 @@ mod tests {
             .into_iter()
             .flatten()
             {
-                assert!(room.players.len() <= MAX_PLAYERS && room.setup.density < DENSITIES);
+                assert!(room.players.len() <= MAX_PLAYERS && room.setup.is_valid());
             }
         }
         assert!(accepted > 1000, "the fuzzer must also reach valid messages");
@@ -625,8 +691,9 @@ mod tests {
         w.car.s = f32::INFINITY;
         w.ball.vel.s = f32::NEG_INFINITY;
         let state = State::of(&w);
-        assert_eq!((state.x, state.s), (0, i32::MAX));
-        assert!(state.car().s.is_finite() && state.ball.unwrap().velocity().s.is_finite());
+        let Body::Driving(car) = state.body;
+        assert_eq!((car.x, car.s), (0, i32::MAX));
+        assert!(car.position().s.is_finite() && state.ball.unwrap().velocity().s.is_finite());
     }
 
     #[test]

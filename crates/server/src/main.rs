@@ -71,7 +71,7 @@ fn healthy(port: u16) -> bool {
         let time = Duration::from_secs(3);
         let mut stream = std::net::TcpStream::connect_timeout(&address, time)?;
         stream.set_read_timeout(Some(time))?;
-        stream.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+        stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
         let mut start = [0; 12];
         stream.read_exact(&mut start)?;
         Ok(&start == b"HTTP/1.1 200")
