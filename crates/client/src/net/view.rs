@@ -121,10 +121,12 @@ fn setup(
     });
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     for i in 0..OTHERS {
+        // Shared, so that the lamps thin out with the car.
+        let skin = ghosts.add(Ghost::default());
         commands.spawn((
             Car(i),
             Mesh3d(cars[0][0].clone()),
-            MeshMaterial3d(ghosts.add(Ghost::default())),
+            MeshMaterial3d(skin.clone()),
             Transform::default(),
             Visibility::Hidden,
         )).with_children(|car| {
@@ -133,7 +135,7 @@ fn setup(
                 car.spawn((
                     Lamp(i, side),
                     Mesh3d(lamp.clone()),
-                    MeshMaterial3d(ghosts.add(Ghost { solid: Vec4::ONE })),
+                    MeshMaterial3d(skin.clone()),
                     Transform::from_translation(middle + Vec3::X * side * apart)
                         .with_scale(Vec3::ZERO),
                     NotShadowCaster,
@@ -245,7 +247,7 @@ fn cars(
         let place = at(r.car.x, 0.0, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
-        let solid = smooth(5.0, 34.0, distance) * if r.crashed { 0.5 } else { 1.0 };
+        let solid = smooth(2.0, 20.0, distance) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         let want = &models.cars[color_of(&session, r.id)][r.kind.index() as usize];
@@ -326,7 +328,7 @@ fn tags(
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = eye.translation.z - top.z;
             let spot = camera.world_to_viewport(&view, top).ok()?;
-            (10.0..500.0).contains(&ahead).then_some((r, spot))
+            (12.0..500.0).contains(&ahead).then_some((r, spot))
         });
         let Some((r, spot)) = place else {
             visible.set_if_neq(Visibility::Hidden);

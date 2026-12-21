@@ -74,7 +74,7 @@ pub fn plugin(app: &mut App) {
     // `--audio-wav <file>` writes the sound to a file instead of playing it.
     let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
         args.get(i + 1).map(|path| Mode::Capture(path.into()))
-    } else if args.iter().any(|a| a == "--screenshots") {
+    } else if args.iter().any(|a| ["--screenshots", "--net-create", "--net-join"].contains(&a.as_str())) {
         None
     } else {
         Some(Mode::Speakers)

@@ -21,7 +21,7 @@ use crate::{
     settings::{MatchSetup, Settings},
 };
 
-const PICTURES: usize = 7;
+const PICTURES: usize = 14;
 
 #[derive(Resource, Default)]
 pub struct Auto {
@@ -144,14 +144,21 @@ fn pictures(
         exit.write(AppExit::Success);
     }
     let Some(dir) = &auto.shots else { return };
-    // When there is another car in view, or anything at all after a long wait.
+    // Mostly when another car is right ahead or in view.
     let w = &game.world;
-    let close = session.remotes.iter().any(|r| (2.0..70.0).contains(&(r.car.s - w.car.s)));
+    let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);
+    let nearest = nearest.fold(f32::MAX, f32::min);
     let playing = session.status == Status::Playing && w.phase == Phase::Playing;
-    let due = playing && now - *last > if close { 4.0 } else { 14.0 };
+    let every = match nearest {
+        ..18.0 => 0.7,
+        ..70.0 => 4.0,
+        _ => 14.0,
+    };
+    let due = playing && now - *last > every;
     if (due && *taken < PICTURES) || (ended && *taken < 100) {
         *last = now;
         let name = if ended { "end".into() } else { taken.to_string() };
+        println!("net: picture {name} at {:.1} s, next car {nearest:.1} m ahead", w.clock);
         *taken = if ended { 100 } else { *taken + 1 };
         commands
             .spawn(Screenshot::primary_window())
