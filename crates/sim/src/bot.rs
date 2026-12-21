@@ -60,6 +60,8 @@ pub fn drive(w: &World) -> Input {
     // Slow and off to one side there is no getting in line any more.
     let aside = (w.ball.pos.x - car.x).abs() - spec.half_width;
     let near = if car.speed < 10.0 { aside.clamp(0.0, 14.0) * 1.5 } else { 0.0 };
+    // Nor is there a swing in crawling up to it.
+    let near = if car.speed < k(10, 6.0) && w.ball.vel.s < 4.0 { near.max(k(11, 8.0)) } else { near };
     let run_up = if backing { k(5, RUN_UP) } else { near };
     // Rolling along beside or behind the car it only takes some braking.
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
@@ -224,7 +226,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                 // It runs into the back of the car.
                 cost += 8.0;
             }
-            if gap <= 0.0 && was > -spec.half_length {
+            if gap <= 0.0 && gap < was && was > -spec.half_length {
                 let part = (was / (was - gap).max(0.01)).clamp(0.0, 1.0);
                 let mut c = Car { speed: v, yaw: (vx / v).clamp(-0.5, 0.5).asin(), drift: 0.0, spin: 0.0, ..*car };
                 c.x = before.0 + (x - before.0) * part;
