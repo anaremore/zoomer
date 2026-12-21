@@ -296,8 +296,8 @@ fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f
     let from = ball.pos.s + (ball.vel.s.powi(2) - rolling.powi(2)).max(0.0) / (2.0 * ROLL_SLOWDOWN);
     let end = (from + speed * speed / (2.0 * ROLL_SLOWDOWN)).min(COURSE_LENGTH);
     // Getting in line with the ball takes time too, and has to come first.
-    let line_up = (ball.pos.x - x).abs() / k(15, 5.0);
-    reach + (line_up - reach).max(0.0) * k(14, 2.5) + (COURSE_LENGTH - end) / k(1, PACE) + 8.0 + STROKE_SECONDS + past + nudge(v - rolling)
+    let line_up = (ball.pos.x - x).abs() / k(15, 3.5);
+    reach + (line_up - reach).max(0.0) * k(14, 4.0) + (COURSE_LENGTH - end) / k(1, PACE) + 8.0 + STROKE_SECONDS + past + nudge(v - rolling)
         + (balls[STEPS].pos.x - x).abs() * k(0, 0.3)
 }
 
@@ -438,6 +438,7 @@ impl Scene<'_> {
         let start = car.body();
         let mut cost = 0.0;
         let mut now = 0.0;
+        let mut pushed = false;
         for i in 0..132 {
             let input = if now < hold { first } else { self.straighten(&car, first, goal) };
             now += dt;
@@ -464,12 +465,16 @@ impl Scene<'_> {
                     continue;
                 }
                 let closing = (me.vx - there.vx).hypot(me.vs - there.vs);
-                // A push from behind does little harm.
-                let harm = if (there.s - me.s) * me.vs < 0.0 { 0.08 } else { 0.25 };
-                if harm > 0.1 {
-                    car.speed = 0.0;
+                if (there.s - me.s) * me.vs < 0.0 {
+                    // A push from behind does little harm.
+                    if !pushed {
+                        cost += 0.5 + closing * k(13, 0.08);
+                    }
+                    pushed = true;
+                    continue;
                 }
-                return cost + 0.8 + (closing * harm).min(4.0) + self.left_to_do(&car);
+                car.speed = 0.0;
+                return cost + 0.8 + (closing * 0.25).min(4.0) + self.left_to_do(&car);
             }
             if self.missed && touch(&car, &w.ball, false).is_some_and(|(after, _)| after.vel.s < 8.0) {
                 cost += 0.4;
