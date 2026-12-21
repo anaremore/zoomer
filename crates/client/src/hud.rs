@@ -2,7 +2,7 @@
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{
-    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, MAX_STYLE_STROKES, Mode, PAR, PAR_TIME, Phase,
+    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, MAX_STYLE_STROKES, Mode, PAR, Phase,
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
@@ -25,6 +25,7 @@ pub const EMPTY: Color = Color::srgb(0.27, 0.22, 0.38);
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Label {
     Speed,
+    Gear,
     Score,
     Strokes,
     Target,
@@ -39,6 +40,7 @@ enum Label {
 #[derive(Component, Clone, Copy)]
 enum Bar {
     Boost,
+    Revs,
     Style,
     Combo,
 }
@@ -120,6 +122,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         panel(Node { right: px(28), bottom: px(28), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
+            write(Label::Gear, true, 26.0, ACCENT),
+            bar(Bar::Revs, 230.0, 6.0, CREAM),
             bar(Bar::Boost, 230.0, 14.0, ACCENT),
         ],
     ));
@@ -238,9 +242,20 @@ fn text(
     let next = if online { "Waiting for the others" } else { "R to play again    Esc for the menu" };
     let race = w.mode == Mode::Race;
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
+    // A manual gearbox needs the paddles.
+    let (boost, lob) =
+        if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
     for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Speed => units.speed(w.car.speed),
+            Label::Speed => units.speed(w.car.speed.abs()),
+            Label::Gear => {
+                let gear = match w.car.gear {
+                    ..0 => "reverse".into(),
+                    0 => "neutral".into(),
+                    g => format!("gear {g}"),
+                };
+                if settings.manual { gear } else { format!("{gear}   auto") }
+            }
             Label::Score => format!("{:.1}", w.score()),
             Label::Strokes if race => {
                 let s = if w.near_misses == 1 { "" } else { "es" };
@@ -257,7 +272,7 @@ fn text(
                 format!("{} stroke{s}{style}   {:.1}s", w.strokes, w.clock)
             }
             Label::Target => {
-                let target = PAR_TIME + PAR as f32 * STROKE_SECONDS;
+                let target = w.road.par_time() + PAR as f32 * STROKE_SECONDS;
                 let best = game.best.map_or(String::new(), |b| format!("   best {b:.1}"));
                 format!("par {PAR}   target {target:.0}{best}")
             }
@@ -265,7 +280,7 @@ fn text(
             Label::Combo => format!("x{} near miss", w.combo),
             Label::Ball => format!(
                 "ball {}   hole {}",
-                units.distance((w.ball.pos.s - w.car.s).max(0.0)),
+                units.distance((w.ball.pos.s - w.car.s).abs()),
                 units.distance((COURSE_LENGTH - w.ball.pos.s).max(0.0))
             ),
             Label::Message => match w.phase {
@@ -290,26 +305,33 @@ fn text(
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
+                Phase::Playing if !race && w.car.s > w.ball.pos.s + 12.0 => {
+                    "The ball is behind you".into()
+                }
+                Phase::Playing if w.car.launch > 0.0 && w.car.speed < 1.0 => {
+                    format!("LAUNCH {:.0}%", w.car.launch * 100.0)
+                }
                 Phase::Playing => String::new(),
             },
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
-                 Boost: right paddle or Space      Lob: left paddle or Shift\n\
+                 Boost: {boost} or Shift      Lob: {lob} or Ctrl\n\
+                 Q shift down (stopped: reverse)    E shift up    C or circle: camera\n\
+                 Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
                  F or cross: horn    G or triangle: police siren\n\
-                 {}E effects: {}    [ ] wheel strength: {:.0}%    P swap pedals{}\n\
+                 {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {
                     String::new()
                 } else {
                     format!(
-                        "M mode: {}    C car    R restart    N new traffic    T traffic: {}    B bot: {}\n",
+                        "M mode: {}    X car    V course    R restart    N new traffic    T traffic: {}    B bot: {}\n",
                         if race { "race" } else { "golf" },
                         SPACINGS[game.density].1,
                         if game.bot { "on" } else { "off" },
                     )
                 },
-                settings.effects.name(),
                 settings.wheel_strength * 100.0,
                 if settings.swap_pedals { " (swapped)" } else { "" },
             ),
@@ -329,6 +351,7 @@ fn bars(
     for (bar, mut node) in &mut bars {
         let v = match bar {
             Bar::Boost => w.boost,
+            Bar::Revs => w.car.revs,
             Bar::Style if w.style_strokes() >= MAX_STYLE_STROKES => 1.0,
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,

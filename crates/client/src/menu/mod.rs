@@ -44,6 +44,7 @@ pub enum Id {
     Car,
     Mode,
     Density,
+    Road,
     Pattern,
     Start,
     Name,
@@ -62,6 +63,9 @@ pub enum Id {
     Motion,
     Units,
     SwapPedals,
+    View,
+    Manual,
+    SteeringHelp,
     Server,
     Resume,
     Restart,
@@ -301,11 +305,13 @@ fn setup(
     assets: Res<AssetServer>,
     menu: Res<Menu>,
     settings: Res<Settings>,
+    preview: Res<crate::preview::Preview>,
     mut game: ResMut<Game>,
 ) {
     commands.insert_resource(Fonts {
         bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
         medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
+        car: preview.0.clone(),
     });
     if menu.open {
         game.begin(backdrop(), settings.car, true);
@@ -314,7 +320,7 @@ fn setup(
 
 /// What the bot plays behind the menus: always Golf, with a fresh road each time.
 fn backdrop() -> MatchSetup {
-    MatchSetup { mode: Mode::Golf, seed: random_seed(), density: 1 }
+    MatchSetup { seed: random_seed(), ..default() }
 }
 
 /// Short enough to read out to a friend.
@@ -469,6 +475,11 @@ impl Ctx<'_> {
             Id::Mode => self.edit_setup(|s| {
                 s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             }),
+            Id::Road => self.edit_setup(|s| {
+                let count = sim::Road::ALL.len() as i32;
+                let next = (s.road.index() as i32 + by).rem_euclid(count);
+                s.road = sim::Road::from_index(next as u8);
+            }),
             Id::Density => self.edit_setup(|s| {
                 s.density = (s.density as i32 + by).rem_euclid(SPACINGS.len() as i32) as usize;
             }),
@@ -497,6 +508,9 @@ impl Ctx<'_> {
                 };
             }
             Id::SwapPedals => self.settings.swap_pedals ^= true,
+            Id::View => self.settings.view = self.settings.view.step(by),
+            Id::Manual => self.settings.manual ^= true,
+            Id::SteeringHelp => self.settings.steering_help ^= true,
             Id::Motion => {
                 let all = [Effects::Full, Effects::Reduced, Effects::Off];
                 let at = all.iter().position(|e| *e == self.settings.effects).unwrap_or(0);

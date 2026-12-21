@@ -11,6 +11,11 @@ const THROTTLE: usize = 1;
 const BRAKE: usize = 2;
 const RIGHT_PADDLE: usize = 4;
 const LEFT_PADDLE: usize = 5;
+const CLUTCH: usize = 3;
+const SQUARE: usize = 1;
+const CIRCLE: usize = 2;
+const RIGHT_TRIGGER: usize = 6;
+const LEFT_TRIGGER: usize = 7;
 
 #[derive(Resource)]
 pub struct Controls {
@@ -19,6 +24,10 @@ pub struct Controls {
     /// What the player is doing, for the live display in the settings.
     pub raw: Input,
     pub wheel: Telemetry,
+    /// How far round the steering wheel in the car is, in radians.
+    pub turned: f32,
+    /// Wheel buttons held in the last frame.
+    before: Vec<usize>,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
     link: Option<Wheel>,
 }
@@ -29,6 +38,8 @@ impl Controls {
             drive: Input::default(),
             raw: Input::default(),
             wheel: Telemetry::default(),
+            turned: 0.0,
+            before: Vec::new(),
             link: use_wheel.then(Wheel::start),
         }
     }
@@ -43,8 +54,11 @@ pub fn read(
 ) {
     let c = &mut *c;
     if let Some(link) = &c.link {
+        c.before = std::mem::take(&mut c.wheel.buttons);
         c.wheel = link.telemetry();
     }
+    let button = |b: usize| c.wheel.buttons.contains(&b);
+    let pressed = |b: usize| button(b) && !c.before.contains(&b);
     if !game.hands_off {
         if keys.just_pressed(KeyCode::BracketRight) {
             settings.wheel_strength = (settings.wheel_strength + 0.05).min(MAX_FORCE);
@@ -54,6 +68,9 @@ pub fn read(
         }
         if keys.just_pressed(KeyCode::KeyP) {
             settings.swap_pedals = !settings.swap_pedals;
+        }
+        if keys.just_pressed(KeyCode::KeyC) || pressed(CIRCLE) {
+            settings.view = settings.view.step(1);
         }
     }
 
@@ -81,10 +98,35 @@ pub fn read(
     let key = |options: &[KeyCode]| f32::from(held(options));
     c.raw.throttle = pedal(gas).max(key(&[KeyCode::KeyW, KeyCode::ArrowUp]));
     c.raw.brake = pedal(brake).max(key(&[KeyCode::KeyS, KeyCode::ArrowDown]));
-    c.raw.boost = held(&[KeyCode::Space]) || c.wheel.buttons.contains(&RIGHT_PADDLE);
-    c.raw.lob =
-        held(&[KeyCode::ShiftLeft, KeyCode::ShiftRight]) || c.wheel.buttons.contains(&LEFT_PADDLE);
+    // The paddles change gear with a manual gearbox, and the buttons behind them
+    // always boost and lob.
+    let manual = settings.manual;
+    c.raw.boost = held(&[KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        || button(RIGHT_TRIGGER)
+        || (!manual && button(RIGHT_PADDLE));
+    c.raw.lob = held(&[KeyCode::ControlLeft, KeyCode::ControlRight])
+        || button(LEFT_TRIGGER)
+        || (!manual && button(LEFT_PADDLE));
+    c.raw.handbrake = held(&[KeyCode::Space]) || button(SQUARE) || pedal(CLUTCH) > 0.5;
+    c.raw.manual = manual;
+    c.raw.raw_steering = !settings.steering_help;
+    c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || (manual && pressed(RIGHT_PADDLE));
+    c.raw.shift_down = keys.just_pressed(KeyCode::KeyQ) || (manual && pressed(LEFT_PADDLE));
+    // One press is one gear: it waits here until the rules have taken a step.
+    let waiting = (c.drive.shift_up, c.drive.shift_down);
     c.drive = if game.hands_off { Input::default() } else { c.raw };
+    if !game.hands_off {
+        c.drive.shift_up |= waiting.0;
+        c.drive.shift_down |= waiting.1;
+    }
+    let turned = if game.bot {
+        game.world.car.steered * 3.0
+    } else if has_wheel && !left && !right {
+        c.wheel.steering_deg.to_radians()
+    } else {
+        c.drive.steer * 1.9
+    };
+    c.turned += (turned - c.turned) * (time.delta_secs() * 25.0).min(1.0);
 }
 
 pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
@@ -105,14 +147,16 @@ fn effect(game: &Game) -> Effect {
         Effect::Off
     } else if w.crashed > 0.0 {
         // Lets the crash jolt play out with no steering pull.
-        Effect::Drive { stiffness: 0.0, vibration: 0.0 }
+        Effect::Drive { stiffness: 0.0, vibration: 0.0, center: 0.0 }
     } else {
         // Heavier with speed, then lighter as the front tires run out of grip.
-        let weight = 0.15 + 0.85 * (w.car.speed / 60.0).min(1.0);
+        let weight = 0.15 + 0.85 * (w.car.speed.abs() / 60.0).min(1.0);
         let lightness = 1.0 - 0.35 * w.car.grip_used.powi(4);
         Effect::Drive {
             stiffness: weight * lightness,
-            vibration: 0.05 * (w.car.speed / 70.0).min(1.0) + game.scraping * 0.8,
+            // In a slide the wheel turns itself towards the way the car is going.
+            center: (-w.car.drift * 75.0).clamp(-60.0, 60.0),
+            vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8,
         }
     }
 }

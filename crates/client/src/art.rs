@@ -14,7 +14,7 @@ use bevy::{
         RenderApp,
         extract_component::ExtractComponent,
         render_resource::{
-            AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+            AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
         },
     },
     shader::ShaderRef,
@@ -40,6 +40,18 @@ pub struct Ink {}
 impl Material for Ink {
     fn fragment_shader() -> ShaderRef {
         "embedded://zoomer/shaders/ink.wesl".into()
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // The depth pass draws both sides unless told otherwise, and then the inside
+        // of the car's windows hides the whole world from the driver.
+        descriptor.primitive.cull_mode = Some(Face::Back);
+        Ok(())
     }
 }
 
@@ -118,6 +130,13 @@ impl Shape {
         self
     }
 
+    /// Following faces are lit from the front whatever is above them, so the inside of
+    /// a car is not a black hole.
+    pub fn indoors(&mut self) -> &mut Self {
+        self.alpha = Some(0.85);
+        self
+    }
+
     pub fn sea(&mut self) -> &mut Self {
         self.alpha = Some(0.5);
         self
@@ -171,20 +190,29 @@ impl Shape {
         top: (f32, f32, f32),
         color: Rgb,
     ) -> &mut Self {
-        let ring = |(w, front, back): (f32, f32, f32), y: f32| {
-            [
-                Vec3::new(x - w, y, back),
-                Vec3::new(x + w, y, back),
-                Vec3::new(x + w, y, front),
-                Vec3::new(x - w, y, front),
-            ]
-        };
-        let (b, t) = (ring(bottom, y.0), ring(top, y.1));
+        let t = Self::corners(x, y.1, top);
+        self.tub(x, y, bottom, top, color).quad(t[0], t[1], t[2], t[3], color)
+    }
+
+    fn corners(x: f32, y: f32, (w, front, back): (f32, f32, f32)) -> [Vec3; 4] {
+        [(-w, back), (w, back), (w, front), (-w, front)].map(|(dx, z)| Vec3::new(x + dx, y, z))
+    }
+
+    /// The same as `block_at` without the top, for things one can look into.
+    pub fn tub(
+        &mut self,
+        x: f32,
+        y: (f32, f32),
+        bottom: (f32, f32, f32),
+        top: (f32, f32, f32),
+        color: Rgb,
+    ) -> &mut Self {
+        let (b, t) = (Self::corners(x, y.0, bottom), Self::corners(x, y.1, top));
         for i in 0..4 {
             let j = (i + 1) % 4;
             self.quad(b[i], b[j], t[j], t[i], color);
         }
-        self.quad(t[0], t[1], t[2], t[3], color).quad(b[3], b[2], b[1], b[0], color)
+        self.quad(b[3], b[2], b[1], b[0], color)
     }
 
     /// Plain box from center and full size.
@@ -241,6 +269,37 @@ impl Shape {
         self
     }
 
+    /// Flat disc facing +z.
+    pub fn disc(&mut self, center: Vec3, radius: f32, color: Rgb) -> &mut Self {
+        const SIDES: usize = 18;
+        let point = |i: usize| {
+            let a = i as f32 / SIDES as f32 * std::f32::consts::TAU;
+            center + Vec3::new(a.cos(), a.sin(), 0.0) * radius
+        };
+        for i in 0..SIDES {
+            self.tri(center, point(i), point(i + 1), color);
+        }
+        self
+    }
+
+    /// The rim of a steering wheel: a ring around the z axis.
+    pub fn ring(&mut self, center: Vec3, radius: f32, thick: f32, color: Rgb) -> &mut Self {
+        const AROUND: usize = 28;
+        const SIDES: usize = 6;
+        let point = |i: usize, k: usize| {
+            let turn = std::f32::consts::TAU;
+            let (a, b) = (i as f32 / AROUND as f32 * turn, k as f32 / SIDES as f32 * turn);
+            let out = radius + b.cos() * thick;
+            center + Vec3::new(a.cos() * out, a.sin() * out, b.sin() * thick)
+        };
+        for i in 0..AROUND {
+            for k in 0..SIDES {
+                self.quad(point(i, k), point(i + 1, k), point(i + 1, k + 1), point(i, k + 1), color);
+            }
+        }
+        self
+    }
+
     /// Faceted ball, colored by latitude (0 bottom to 1 top) and side.
     pub fn sphere(
         &mut self,
@@ -266,6 +325,16 @@ impl Shape {
             }
         }
         self
+    }
+
+    /// The same shape with every point moved, and its faces lit to match.
+    pub fn warped(&self, f: impl Fn(Vec3) -> Vec3) -> Mesh {
+        let positions: Vec<Vec3> = self.positions.iter().map(|&p| f(p)).collect();
+        let normals = positions
+            .chunks(3)
+            .flat_map(|p| [(p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y); 3])
+            .collect();
+        Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
     }
 
     pub fn build(&self) -> Mesh {

@@ -82,7 +82,7 @@ fn game(w: &World) -> &Game {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyE, KeyP, KeyS,
+        Escape, KeyB, KeyC, KeyP, KeyS,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -115,6 +115,9 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("traffic is heavy", |w| w.resource::<Menu>().solo.density == 2),
+        UP,
+        RIGHT,
+        Check("the road bends", |w| w.resource::<Menu>().solo.road == sim::Road::from_index(1)),
         UP,
         RIGHT,
         Check("mode is race", |w| w.resource::<Menu>().solo.mode == Mode::Race),
@@ -255,9 +258,9 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),
         Key(BracketRight),
-        Key(KeyE),
+        Key(KeyC),
         Check("driving shortcuts edit the settings", |w| {
-            settings(w).effects == crate::Effects::Reduced
+            settings(w).view == crate::settings::View::Far
         }),
         Key(KeyB),
         Wait(6.0),

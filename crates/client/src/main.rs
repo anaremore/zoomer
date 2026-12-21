@@ -1,7 +1,8 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car. `--screenshots <dir>` saves a few pictures while the
+//! `--car <0-6>` picks the car, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! on an empty road. `--screenshots <dir>` saves a few pictures while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
@@ -13,20 +14,25 @@ mod hud;
 mod input;
 mod menu;
 mod net;
+mod preview;
 mod scene;
 mod settings;
 mod signals;
+mod track;
 
 use bevy::{
     app::AppExit,
     prelude::*,
     window::{PrimaryWindow, WindowResolution},
 };
-use sim::{CarKind, Event, Mode, Phase, World as Course};
+use sim::{CarKind, Event, Mode, Phase, Road, World as Course};
 
 use settings::{MatchSetup, Screen, Settings};
 
-pub const SPACINGS: [(f32, &str); 3] = [(130.0, "light"), (80.0, "medium"), (50.0, "heavy")];
+pub const SPACINGS: [(f32, &str); 4] =
+    [(130.0, "light"), (80.0, "medium"), (50.0, "heavy"), (100_000.0, "none")];
+/// Index of the empty road, for practice.
+pub const NO_TRAFFIC: usize = 3;
 
 #[derive(Resource)]
 pub struct Game {
@@ -34,6 +40,7 @@ pub struct Game {
     pub seed: u64,
     pub density: usize,
     pub mode: Mode,
+    pub road: Road,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -54,12 +61,13 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, seed, density } = setup;
+        let MatchSetup { mode, road, seed, density } = setup;
         Self {
-            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_car(car),
+            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_road(road).with_car(car),
             seed,
             density,
             mode,
+            road,
             best: None,
             bot,
             paused: false,
@@ -77,6 +85,7 @@ impl Game {
     /// The car is only ever changed here, never in the middle of a round.
     fn restart(&mut self, car: CarKind) {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
+            .with_road(self.road)
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
@@ -85,10 +94,12 @@ impl Game {
     /// Starts a round, or the bot's drive behind the menus.
     pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
-        if (self.mode, self.seed, self.density) != (setup.mode, setup.seed, density) {
+        if (self.mode, self.road, self.seed, self.density)
+            != (setup.mode, setup.road, setup.seed, density) {
             self.best = None;
         }
         self.mode = setup.mode;
+        self.road = setup.road;
         self.seed = setup.seed;
         self.density = density;
         self.bot = bot;
@@ -113,6 +124,8 @@ pub enum Burst {
     Crash,
     Bump,
     Holed,
+    /// Two other vehicles hit each other: where, and how hard.
+    Pileup(f32, f32, f32),
 }
 
 /// Motion blur and speed lines, for comfort.
@@ -154,6 +167,10 @@ fn main() -> AppExit {
     let screenshots = value("--screenshots");
     let menu_shots = value("--menu-shots");
     let mode = if flag("--race") { Mode::Race } else { Mode::Golf };
+    let road = value("--road").and_then(|r| r.parse().ok()).map_or(Road::default(), Road::from_index);
+    // An empty road and a key that brings the ball back.
+    let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
+    let setup = MatchSetup { mode, road, density, ..default() };
     let bot = screenshots.is_some() || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
@@ -167,6 +184,9 @@ fn main() -> AppExit {
     let (store, mut settings) = settings::Store::open(!automated);
     if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
         settings.car = CarKind::from_index(car);
+    }
+    if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
+        settings.view = settings::View::Chase.step(view);
     }
     let resolution = WindowResolution::from(size);
 
@@ -192,8 +212,8 @@ fn main() -> AppExit {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
-        .insert_resource(Game::new(MatchSetup { mode, ..default() }, settings.car, bot))
-        .insert_state(if bot { Screen::Playing } else { Screen::MainMenu })
+        .insert_resource(Game::new(setup, settings.car, bot))
+        .insert_state(if bot || flag("--practice") { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
         .insert_resource(store)
         .insert_resource(input::Controls::new(!automated))
@@ -203,6 +223,7 @@ fn main() -> AppExit {
             audio::plugin,
             scene::plugin,
             hud::plugin,
+            preview::plugin,
             settings::plugin,
             signals::plugin,
         ))
@@ -252,7 +273,17 @@ fn menu_keys(
             game.best = None;
             game.restart(settings.car);
         }
-        if keys.just_pressed(KeyCode::KeyC) {
+        if keys.just_pressed(KeyCode::KeyV) {
+            game.road = Road::from_index((game.road.index() + 1) % Road::ALL.len() as u8);
+            game.best = None;
+            game.restart(settings.car);
+            let name = game.road.name();
+            game.say(name, 1.5);
+        }
+        if keys.just_pressed(KeyCode::KeyY) && game.density == NO_TRAFFIC {
+            game.world.drop_ball(70.0);
+        }
+        if keys.just_pressed(KeyCode::KeyX) {
             let next = (settings.car.index() + 1) % CarKind::ALL.len() as u8;
             settings.car = CarKind::from_index(next);
             game.best = None;
@@ -263,13 +294,6 @@ fn menu_keys(
             game.bot = !game.bot;
         }
     }
-    if !menu.open && keys.just_pressed(KeyCode::KeyE) {
-        settings.effects = match settings.effects {
-            Effects::Full => Effects::Reduced,
-            Effects::Reduced => Effects::Off,
-            Effects::Off => Effects::Full,
-        };
-    }
     let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
@@ -279,7 +303,7 @@ fn menu_keys(
 
 fn advance(
     time: Res<Time<Real>>,
-    controls: Res<input::Controls>,
+    mut controls: ResMut<input::Controls>,
     settings: Res<settings::Settings>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
@@ -299,6 +323,7 @@ fn advance(
     while game.leftover >= sim::DT {
         game.leftover -= sim::DT;
         game.world.step(bot.unwrap_or(controls.drive), &mut events);
+        (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
     }
     for event in events {
         forward.write(audio::GameEvent(event));
@@ -308,7 +333,9 @@ fn advance(
                 game.bursts.push(Burst::BallHit(speed));
                 game.say(settings.units.speed(speed), 1.0);
             }
-            Event::Passed => game.say("PASSED THE BALL  +1 stroke", 1.8),
+            Event::Drift(seconds, points) if points > 60.0 => {
+                game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
+            }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);
                 game.say("BALL HIT TRAFFIC", 0.9);
@@ -328,6 +355,11 @@ fn advance(
                 game.jolt((speed / 60.0).clamp(0.2, 0.8));
                 game.bursts.push(Burst::Bump);
             }
+            Event::Pileup(vehicle, force) => {
+                if let Some(b) = game.world.vehicle(vehicle as usize) {
+                    game.bursts.push(Burst::Pileup(b.x, b.s, force));
+                }
+            }
             Event::Scrape => game.scraping = 1.0,
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
@@ -343,7 +375,7 @@ fn advance(
         }
     }
     debug_assert!(
-        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.strokes > 0
+        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
 }
 
@@ -366,7 +398,9 @@ fn take_screenshots(
         let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
             || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
-        let ram = w.knocks.last().is_some_and(|k| (0.25..0.6).contains(&(w.time - k.time)));
+        let ram = w.loose.iter().any(|l| {
+            l.wrecked.is_some_and(|t| (0.25..0.6).contains(&t)) && (l.body.s - w.car.s).abs() < 40.0
+        });
         if now - *last > 1.0 && (ram || aligned || now > 40.0) {
             *last = now;
             commands

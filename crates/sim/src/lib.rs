@@ -4,21 +4,27 @@
 //! Coordinates: `x` is across the road (right is positive), `y` is up and `s`
 //! is distance along the road, all in meters. Speeds are in m/s.
 
+mod bodies;
 pub mod bot;
+mod car;
 mod garage;
+mod road;
 
+pub use bodies::{Body, Loose};
+pub use car::{Car, LOCK, TOP_GEAR};
 pub use garage::{CarKind, CarSpec};
+pub use road::Road;
 
 pub const DT: f32 = 1.0 / 240.0;
 
-pub const LANES: usize = 4;
+/// The left half of the lanes comes towards you, the right half goes your way.
+pub const LANES: usize = 6;
 pub const LANE_WIDTH: f32 = 3.7;
 /// Barriers stand this far from the middle of the road.
-pub const HALF_ROAD: f32 = 9.0;
+pub const HALF_ROAD: f32 = 13.0;
 
 pub const COURSE_LENGTH: f32 = 3000.0;
 pub const PAR: u32 = 5;
-pub const PAR_TIME: f32 = 65.0;
 pub const STROKE_SECONDS: f32 = 5.0;
 
 /// Style points that take one stroke off, and how many can come off a course.
@@ -27,12 +33,18 @@ pub const MAX_STYLE_STROKES: u32 = 3;
 /// A combo ends after this long without another near miss.
 pub const COMBO_SECONDS: f32 = 3.5;
 
-/// Overlapping this far lengthwise means contact came from the side.
-const SIDE_CONTACT_DEPTH: f32 = 1.0;
-pub const CRASH_SECONDS: f32 = 0.9;
+pub const CRASH_SECONDS: f32 = 1.4;
+/// Players are this much tougher to push around than their weight says.
+const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
 const RESPAWN_SPEED: f32 = 48.0;
+
+/// Past the edge line. No traffic here, but it slows cars, and slow balls end up in it.
+pub const ROUGH: f32 = 11.3;
+const ROUGH_SPEED: f32 = 18.0;
+/// Where slow balls come to rest: beside the trucks in the right lane, on the line.
+const GUTTER: f32 = 11.4;
 
 pub const BALL_RADIUS: f32 = 0.8;
 const GRAVITY: f32 = 14.0;
@@ -44,6 +56,16 @@ pub const HOLE_HALF_SIZE: f32 = 3.5;
 pub const HOLE_MAX_SPEED: f32 = 34.0;
 pub const FUNNEL_LENGTH: f32 = 70.0;
 pub const BACKSTOP: f32 = COURSE_LENGTH + 30.0;
+/// The ball starts here, in the fast lane going your way.
+pub const TEE_X: f32 = LANE_WIDTH / 2.0;
+/// Nothing goes back past this point.
+pub const ROAD_START: f32 = -260.0;
+/// Nor the ball past this one, which leaves room to get behind it.
+const BALL_START: f32 = ROAD_START + 70.0;
+/// Balls faster than this skip over cars and vans.
+const SKIP_SPEED: f32 = 24.0;
+/// Pushing the ball along counts as another stroke this often.
+const STROKE_EVERY: f32 = 1.0;
 
 pub fn lane_x(lane: usize) -> f32 {
     (lane as f32 - (LANES as f32 - 1.0) / 2.0) * LANE_WIDTH
@@ -57,6 +79,15 @@ pub struct Input {
     pub brake: f32,
     pub boost: bool,
     pub lob: bool,
+    /// Locks the back wheels.
+    pub handbrake: bool,
+    /// True for the one step in which a gear was asked for.
+    pub shift_up: bool,
+    pub shift_down: bool,
+    /// The driver changes gear.
+    pub manual: bool,
+    /// The front wheels follow the steering exactly, with no help in slides.
+    pub raw_steering: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -99,6 +130,7 @@ impl Kind {
 pub struct Vehicle {
     pub kind: Kind,
     pub x: f32,
+    /// Negative for oncoming traffic.
     pub speed: f32,
     pub color: u32,
     start: f32,
@@ -113,7 +145,7 @@ pub struct Traffic {
 
 const LOOP_START: f32 = -900.0;
 const LOOP_LENGTH: f32 = COURSE_LENGTH + 2400.0;
-const LANE_SPEEDS: [f32; LANES] = [33.0, 29.0, 26.0, 23.0];
+const LANE_SPEEDS: [f32; LANES] = [-23.0, -27.0, -31.0, 31.0, 27.0, 23.0];
 
 struct Rng(u64);
 
@@ -137,7 +169,7 @@ impl Traffic {
             let count = (LOOP_LENGTH / spacing) as usize;
             let slot = LOOP_LENGTH / count as f32;
             for i in 0..count {
-                let truck_chance = if lane >= 2 { 0.3 } else { 0.06 };
+                let truck_chance = if LANE_SPEEDS[lane].abs() < 30.0 { 0.24 } else { 0.05 };
                 let roll = rng.next();
                 let kind = if roll < truck_chance {
                     Kind::Truck
@@ -167,39 +199,16 @@ impl Traffic {
     }
 }
 
-/// A vehicle sent flying. Its path depends only on these numbers, so sending one
-/// to other players is enough for everybody to see the same thing.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Knock {
-    /// Index into the traffic list.
-    pub vehicle: u32,
-    /// World time of the hit.
-    pub time: f32,
-    pub push: Vec3,
-}
-
-impl Knock {
-    /// How long the vehicle stays in view.
-    pub const SECONDS: f32 = 2.5;
-
-    /// Movement since the hit and the angle it has turned through, or `None` once gone.
-    pub fn offset(&self, now: f32) -> Option<(Vec3, f32)> {
-        let t = (now - self.time).max(0.0);
-        (t < Self::SECONDS).then(|| {
-            let airborne = t.min(2.0 * self.push.y / GRAVITY);
-            let y = self.push.y * airborne - 0.5 * GRAVITY * airborne * airborne;
-            let turn = -self.push.x * 0.45 * (airborne + (t - airborne) * 0.3);
-            (Vec3 { x: self.push.x * t, y: y.max(0.0), s: self.push.s * t }, turn)
-        })
-    }
-}
-
 // ------------------------------------------------------------------- Ball
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Ball {
     pub pos: Vec3,
     pub vel: Vec3,
+    /// Sideways pull from spin, m/s^2. Fades as it flies.
+    pub curl: f32,
+    /// Waiting for its first hit: it stays put and traffic leaves it alone.
+    pub teed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -213,30 +222,50 @@ pub enum BallEvent {
 
 impl Ball {
     pub fn resting_at(x: f32, s: f32) -> Self {
-        Self { pos: Vec3 { x, y: BALL_RADIUS, s }, vel: Vec3::default() }
+        Self { pos: Vec3 { x, y: BALL_RADIUS, s }, vel: Vec3::default(), curl: 0.0, teed: true }
     }
 
     pub fn on_ground(&self) -> bool {
         self.pos.y <= BALL_RADIUS + 0.02
     }
 
-    fn step(&mut self, dt: f32) -> BallEvent {
+    fn step(&mut self, road: Road, dt: f32) -> BallEvent {
         let mut event = BallEvent::None;
+        if self.teed {
+            return event;
+        }
         let grounded = self.on_ground() && self.vel.y.abs() < 0.5;
         let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
         self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
         if grounded {
             self.vel.x *= (-0.9 * dt).exp();
             let to_hole = COURSE_LENGTH - self.pos.s;
-            if (-10.0..FUNNEL_LENGTH).contains(&to_hole) {
+            if to_hole < FUNNEL_LENGTH {
                 self.vel.x += (-self.pos.x * 3.0 - self.vel.x * 2.0) * dt;
+                if to_hole < -HOLE_HALF_SIZE {
+                    // The green slopes back down to the hole.
+                    self.vel.s -= 10.0 * dt;
+                }
+            } else if self.vel.s.abs() < 10.0 {
+                // The road slopes, so slow balls roll out of traffic to your side, and
+                // settle where a car can still get a good run at them.
+                let off = GUTTER - self.pos.x;
+                self.vel.x += ((off * 3.0).clamp(-4.0, 4.0) - self.vel.x * 0.8) * dt;
             }
         } else {
             self.vel.y -= GRAVITY * dt;
         }
+        self.vel.x += self.curl * dt;
+        self.curl *= 1.0 - 0.9 * dt;
+        // It moves in a straight line, so a bending road turns away underneath it.
+        let bend = road.curvature(self.pos.s);
+        let along = self.vel.s / (1.0 - bend * self.pos.x);
+        let (x, s) = (self.vel.x, self.vel.s);
+        self.vel.x -= bend * s * along * dt;
+        self.vel.s += bend * x * along * dt;
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
-        self.pos.s += self.vel.s * dt;
+        self.pos.s += along * dt;
 
         if self.pos.y < BALL_RADIUS {
             self.pos.y = BALL_RADIUS;
@@ -245,10 +274,18 @@ impl Ball {
         let edge = HALF_ROAD - BALL_RADIUS;
         if self.pos.x.abs() > edge {
             self.pos.x = self.pos.x.clamp(-edge, edge);
+            self.curl = 0.0;
             if self.vel.x * self.pos.x > 0.0 {
-                self.vel.x *= -0.5;
-                event = BallEvent::Barrier;
+                if self.vel.x.abs() > 2.0 {
+                    event = BallEvent::Barrier;
+                }
+                self.vel.x *= -0.6;
             }
+        }
+        if self.pos.s < BALL_START {
+            self.pos.s = BALL_START;
+            // Back into play, so nobody has to get behind it here.
+            self.vel.s = (self.vel.s.abs() * 0.5).max(14.0);
         }
         if self.pos.s > BACKSTOP - BALL_RADIUS {
             self.pos.s = BACKSTOP - BALL_RADIUS;
@@ -296,37 +333,120 @@ impl Ball {
         self.pos.s += n.s * depth;
         let along = self.vel.x * n.x + self.vel.y * n.y + (self.vel.s - speed) * n.s;
         if along < 0.0 {
+            let before = self.vel.s;
             let j = -1.55 * along;
             self.vel.x += n.x * j;
             self.vel.y += n.y * j;
             self.vel.s += n.s * j;
+            if before.abs() > SKIP_SPEED && kind != Kind::Truck && n.s.abs() > 0.8 {
+                // A fast ball skips over the roof. Trucks are too tall: lob those.
+                self.pos.y = h + BALL_RADIUS;
+                self.vel = Vec3 { x: self.vel.x * 0.5, y: 5.0, s: before * 0.85 };
+                return -along;
+            }
+            // Bumpers knock the ball aside, towards the shoulder where traffic
+            // leaves it alone, rather than batting it back or carrying it off.
+            if n.s.abs() > 0.8 {
+                let side = if self.pos.x < x { -1.0 } else { 1.0 };
+                self.vel.x = side * (self.vel.x * side).max(7.0);
+                self.vel.s = speed * 0.35 - (before - speed) * 0.15;
+            }
         }
         -along.min(0.0)
     }
 }
 
-/// The ball's velocity after a hit. Depends only on the car, so the same
-/// approach always gives the same shot.
-pub fn shot(car: &Car, ball_x: f32, lob: bool) -> Vec3 {
+/// Ball against car, as two solid objects: where they touch decides where the
+/// ball goes, and how fast they meet decides how hard. `None` if they don't touch,
+/// otherwise the ball afterwards and the speed they met at.
+pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
     let spec = car.kind.spec();
-    let reach = spec.half_width + BALL_RADIUS;
-    let offset = ((ball_x - car.x) / reach).clamp(-1.0, 1.0);
-    let (power, loft) = if lob { (0.95, 0.52) } else { (1.5, 0.13) };
-    let speed = car.speed * power * spec.power;
-    Vec3 {
-        x: offset * 9.0 * (car.speed / 72.0).min(1.0) + car.velocity_x() * 0.6,
-        y: speed * f32::sin(loft),
-        s: speed * f32::cos(loft),
+    // Work in the car's own frame: right, up, forward.
+    let (sin, cos) = car.heading().sin_cos();
+    let local = |x: f32, s: f32| (x * cos - s * sin, x * sin + s * cos);
+    let (right, forward) = local(ball.pos.x - car.x, ball.pos.s - car.s);
+    let on_box = (
+        right.clamp(-spec.half_width, spec.half_width),
+        ball.pos.y.clamp(0.2, spec.height),
+        forward.clamp(-spec.half_length, spec.half_length),
+    );
+    let gap = [right - on_box.0, ball.pos.y - on_box.1, forward - on_box.2];
+    let length = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let distance = length(gap);
+    if distance >= BALL_RADIUS {
+        return None;
     }
+    let normal = if distance > 1e-3 {
+        gap.map(|v| v / distance)
+    } else {
+        // Its center is inside the car: leave through the roof.
+        [0.0, 1.0, 0.0]
+    };
+    let depth = BALL_RADIUS - distance;
+
+    // Speed of the bodywork where they touch, including the swing of a slide.
+    let (car_right, car_forward) = local(car.velocity_x(), car.velocity_s());
+    let car_right = car_right + car.spin * on_box.2;
+    let car_forward = car_forward - car.spin * on_box.0;
+    let (ball_right, ball_forward) = local(ball.vel.x, ball.vel.s);
+    let mut v = [ball_right - car_right, ball.vel.y, ball_forward - car_forward];
+    let meeting = -(v[0] * normal[0] + v[1] * normal[1] + v[2] * normal[2]);
+
+    let mut curl = ball.curl;
+    if meeting > 0.0 {
+        let mut push = normal;
+        if normal[1] < 0.75 {
+            // Mostly along the line through both middles, so every bit of offset
+            // on the bumper changes the angle. This is what makes aiming possible.
+            let line = [right, ball.pos.y - 0.55, forward];
+            let size = length(line).max(0.1);
+            let lift = if lob { 0.55 } else { 0.05 };
+            push = [0, 1, 2].map(|i| normal[i] * 0.35 + line[i] / size * 0.65);
+            push[1] = push[1].max(0.0) + lift;
+            let size = length(push);
+            push = push.map(|v| v / size);
+        }
+        // Gentle touches push the ball; harder ones spring it away.
+        let spring = 1.0 + 0.5 * (meeting / 12.0).min(1.0);
+        let power = if lob { 0.72 } else { 1.0 };
+        let j = meeting * spring * power * spec.power;
+        // Whatever slides across the bumper goes into spin.
+        let across = v[0] - normal[0] * -meeting;
+        curl = (across * cos * 0.25).clamp(-9.0, 9.0);
+        v = [0, 1, 2].map(|i| v[i] + push[i] * j);
+    }
+    let world = |right: f32, forward: f32| (right * cos + forward * sin, forward * cos - right * sin);
+    let (vx, vs) = world(v[0] + car_right, v[2] + car_forward);
+    let (dx, ds) = world(normal[0] * depth, normal[2] * depth);
+    let pos = Vec3 {
+        x: ball.pos.x + dx,
+        y: ball.pos.y + normal[1] * depth,
+        s: ball.pos.s + ds,
+    };
+    Some((Ball { pos, vel: Vec3 { x: vx, y: v[1], s: vs }, curl, teed: false }, meeting.max(0.0)))
+}
+
+/// The hit that will happen if the car keeps going as it is, within `seconds`.
+pub fn upcoming_hit(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32) -> Option<Ball> {
+    let (mut car, mut ball) = (*car, *ball);
+    let dt = 1.0 / 120.0;
+    for _ in 0..(seconds / dt) as usize {
+        if let Some((after, meeting)) = touch(&car, &ball, lob) {
+            return (meeting > 1.0).then_some(after);
+        }
+        car.x += car.velocity_x() * dt;
+        car.s += car.velocity_s() * dt / (1.0 - road.curvature(car.s) * car.x);
+        ball.step(road, dt);
+    }
+    None
 }
 
 /// Where a shot would go with no traffic in the way. Ends when it stops.
-pub fn predict(from: Vec3, vel: Vec3, seconds: f32) -> (Vec<Vec3>, BallEvent) {
-    let mut ball = Ball { pos: from, vel };
-    let mut path = vec![from];
+pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEvent) {
+    let mut path = vec![ball.pos];
     let dt = 1.0 / 60.0;
     for i in 0..(seconds / dt) as usize {
-        let event = ball.step(dt);
+        let event = ball.step(road, dt);
         if i % 3 == 0 {
             path.push(ball.pos);
         }
@@ -342,73 +462,18 @@ pub fn predict(from: Vec3, vel: Vec3, seconds: f32) -> (Vec<Vec3>, BallEvent) {
     (path, BallEvent::None)
 }
 
-// -------------------------------------------------------------------- Car
-
-#[derive(Clone, Copy, Debug)]
-pub struct Car {
-    pub kind: CarKind,
-    pub x: f32,
-    pub s: f32,
-    pub speed: f32,
-    /// Heading in radians, 0 is straight down the road, positive is right.
-    pub yaw: f32,
-    /// Sideways slip, m/s.
-    pub slip: f32,
-    /// 0..1, how much of the tires' cornering grip is in use.
-    pub grip_used: f32,
-    pub boosting: bool,
-}
-
-impl Car {
-    pub fn velocity_x(&self) -> f32 {
-        self.speed * self.yaw.sin() + self.slip
-    }
-
-    /// Returns true when scraping along a barrier.
-    fn step(&mut self, input: Input, boosting: bool, dt: f32) -> bool {
-        self.boosting = boosting;
-        let spec = self.kind.spec();
-        let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
-        let push = spec.push + if boosting { 9.0 } else { 0.0 };
-        let mut accel = input.throttle.clamp(0.0, 1.0) * push * (1.0 - self.speed / top).max(0.0);
-        if self.speed > top {
-            accel -= 6.0;
-        }
-        accel -= input.brake.clamp(0.0, 1.0) * 24.0 + 0.4 + self.speed * 0.01;
-        self.speed = (self.speed + accel * dt).max(0.0);
-
-        // Turning is limited by geometry when slow and by grip when fast.
-        let steer = input.steer.clamp(-1.0, 1.0);
-        let limit = (self.speed * 0.13).min(spec.grip / self.speed.max(1.0));
-        let turn = steer * limit;
-        self.yaw = (self.yaw + turn * dt).clamp(-0.6, 0.6);
-        self.grip_used = (turn * self.speed / spec.grip).abs().min(1.0);
-        self.slip += (-turn * self.speed * 0.12 - self.slip) * (6.0 * dt).min(1.0);
-
-        self.x += self.velocity_x() * dt;
-        self.s += self.speed * self.yaw.cos() * dt;
-        let edge = HALF_ROAD - spec.half_width;
-        if self.x.abs() > edge {
-            self.x = self.x.clamp(-edge, edge);
-            if self.yaw * self.x > 0.0 {
-                self.speed *= 1.0 - (self.yaw.abs() * 0.5).min(0.3);
-                self.yaw *= -0.15;
-            }
-            self.speed *= 1.0 - 0.25 * dt;
-            return true;
-        }
-        false
-    }
+/// Brings an angle into -pi..pi.
+pub fn wrap(angle: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    (angle + PI).rem_euclid(TAU) - PI
 }
 
 // ------------------------------------------------------------------ World
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
-    /// Ball struck, with the car's speed.
+    /// Ball struck, with the speed they met at.
     Hit(f32),
-    /// The ball was passed and dropped back in, for a stroke.
-    Passed,
     BallTraffic(f32),
     BallBarrier,
     TooFast,
@@ -418,11 +483,15 @@ pub enum Event {
     Crash,
     /// Survivable contact with traffic, with its strength in m/s.
     Bump(f32),
-    /// Knocked a vehicle out of the way, with the closing speed in m/s.
+    /// Knocked a vehicle out of the way, with how much speed it gained in m/s.
     Rammed(f32),
+    /// Two other vehicles ran into each other: one of them, and how hard.
+    Pileup(u32, f32),
     Scrape,
     /// Near miss: how close (m) and the style points earned.
     NearMiss(f32, f32),
+    /// Finished a drift cleanly: seconds and style points.
+    Drift(f32, f32),
     /// Style took a stroke off.
     StyleStroke,
 }
@@ -447,6 +516,7 @@ pub enum Mode {
 
 pub struct World {
     pub mode: Mode,
+    pub road: Road,
     pub traffic: Traffic,
     pub time: f32,
     /// Time since the start of play.
@@ -467,11 +537,21 @@ pub struct World {
     pub combo_left: f32,
     /// Time since touching traffic, so a clipped car can't pay out as a near miss.
     touched: f32,
+    /// Points this drift will pay if it ends cleanly, and how long it has lasted.
+    pub drift_points: f32,
+    drift_seconds: f32,
     hit_cooldown: f32,
+    stroke_cooldown: f32,
     skip_cooldown: f32,
-    passed_for: f32,
-    /// Vehicles knocked off the road, by anyone. They are out of play from then on.
-    pub knocks: Vec<Knock>,
+    /// Vehicles that have been hit, or whose drivers are reacting to something.
+    pub loose: Vec<Loose>,
+    /// For every vehicle, its place in `loose` plus one, or 0 while on the rails.
+    slots: Vec<u32>,
+    /// Vehicles worth checking for contact right now.
+    near: Vec<u32>,
+    /// Vehicles close enough to run into each other, at least one of them loose.
+    pairs: Vec<(u32, u32)>,
+    ticks: u32,
     /// Which vehicles were ahead of the car last step.
     ahead: Vec<bool>,
 }
@@ -486,23 +566,19 @@ impl World {
         let traffic = Traffic::new(seed, spacing);
         let mut world = Self {
             mode,
-            knocks: Vec::new(),
+            road: Road::default(),
+            loose: Vec::new(),
+            slots: vec![0; traffic.vehicles.len()],
+            near: Vec::new(),
+            pairs: Vec::new(),
+            ticks: 0,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
             time: 0.0,
             clock: 0.0,
             phase: Phase::Ready(3.0),
-            car: Car {
-                kind: CarKind::default(),
-                x: 0.0,
-                s: -180.0,
-                speed: 0.0,
-                yaw: 0.0,
-                slip: 0.0,
-                grip_used: 0.0,
-                boosting: false,
-            },
-            ball: Ball::resting_at(0.0, 0.0),
+            car: Car::new(CarKind::default()),
+            ball: Ball::resting_at(TEE_X, 0.0),
             strokes: 0,
             boost: 0.5,
             crashed: 0.0,
@@ -513,40 +589,26 @@ impl World {
             combo: 0,
             combo_left: 0.0,
             touched: 0.0,
+            drift_points: 0.0,
+            drift_seconds: 0.0,
             hit_cooldown: 0.0,
+            stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
-            passed_for: 0.0,
         };
         world.refresh_ahead();
         world
+    }
+
+    /// Picks the road, before play starts.
+    pub fn with_road(mut self, road: Road) -> Self {
+        self.road = road;
+        self
     }
 
     /// Picks the car, before play starts.
     pub fn with_car(mut self, kind: CarKind) -> Self {
         self.car.kind = kind;
         self
-    }
-
-    pub fn is_knocked(&self, vehicle: usize) -> bool {
-        self.knocks.iter().any(|k| k.vehicle as usize == vehicle)
-    }
-
-    /// Takes a vehicle out of traffic. Only the first knock counts.
-    pub fn knock(&mut self, knock: Knock) {
-        let known = (knock.vehicle as usize) < self.traffic.vehicles.len();
-        if known && !self.is_knocked(knock.vehicle as usize) {
-            self.knocks.push(knock);
-        }
-    }
-
-    /// Where to draw a vehicle, and its turn in radians. `None` if it is gone.
-    pub fn vehicle_pose(&self, vehicle: usize) -> Option<(Vec3, f32)> {
-        let x = self.traffic.vehicles[vehicle].x;
-        let Some(k) = self.knocks.iter().find(|k| k.vehicle as usize == vehicle) else {
-            return Some((Vec3 { x, y: 0.0, s: self.traffic.position(vehicle, self.time) }, 0.0));
-        };
-        let from = self.traffic.position(vehicle, k.time);
-        k.offset(self.time).map(|(d, turn)| (Vec3 { x: x + d.x, y: d.y, s: from + d.s }, turn))
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.
@@ -572,16 +634,54 @@ impl World {
         self.combo += 1;
         self.combo_left = COMBO_SECONDS;
         let close = 1.0 - gap / NEAR_MISS_GAP;
-        let fast = (closing / 40.0).min(1.8);
+        // Squeezing past oncoming traffic pays the most.
+        let fast = (closing / 40.0).min(2.6);
         let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
-        let points = 100.0 * (0.5 + close) * fast * streak;
-        let before = self.style_strokes();
-        self.style += points;
+        // Sliding past sideways is worth a good deal more.
+        let sideways = 1.0 + self.car.drift.abs();
+        let points = 100.0 * (0.5 + close) * fast * streak * sideways;
         self.boost = (self.boost + (0.06 + 0.08 * close) * fast).min(1.0);
         events.push(Event::NearMiss(gap, points));
+        self.earn(points, events);
+    }
+
+    fn earn(&mut self, points: f32, events: &mut Vec<Event>) {
+        let before = self.style_strokes();
+        self.style += points;
         if self.style_strokes() > before {
             events.push(Event::StyleStroke);
         }
+    }
+
+    /// Builds points while sliding, and pays them if it ends without touching anything.
+    fn score_drift(&mut self, events: &mut Vec<Event>) {
+        if self.touched > 0.0 {
+            // Being spun round by someone else is no drift.
+            self.drop_drift();
+        } else if self.car.is_drifting() {
+            let streak = 1.0 + 0.25 * self.combo.min(8) as f32;
+            let rate = 320.0 * self.car.drift.abs() * (self.car.speed / 45.0);
+            self.drift_points += rate * streak * DT;
+            self.drift_seconds += DT;
+            self.boost = (self.boost + 0.08 * DT).min(1.0);
+            if self.combo > 0 {
+                // A drift keeps the run of near misses alive.
+                self.combo_left = COMBO_SECONDS;
+            }
+        } else if self.drift_seconds > 0.0 {
+            let (points, seconds) = (self.drift_points, self.drift_seconds);
+            self.drop_drift();
+            if seconds > 0.7 {
+                self.combo += 1;
+                self.combo_left = COMBO_SECONDS;
+                events.push(Event::Drift(seconds, points));
+                self.earn(points, events);
+            }
+        }
+    }
+
+    fn drop_drift(&mut self) {
+        (self.drift_points, self.drift_seconds) = (0.0, 0.0);
     }
 
     fn end_combo(&mut self) {
@@ -600,6 +700,7 @@ impl World {
         match self.phase {
             Phase::Ready(left) if left > DT => {
                 self.phase = Phase::Ready(left - DT);
+                self.car.launch_control(input, DT);
                 self.refresh_ahead();
                 return;
             }
@@ -610,6 +711,7 @@ impl World {
         self.clock += DT;
         for t in [
             &mut self.hit_cooldown,
+            &mut self.stroke_cooldown,
             &mut self.skip_cooldown,
             &mut self.invulnerable,
             &mut self.combo_left,
@@ -621,8 +723,17 @@ impl World {
             self.combo = 0;
         }
 
+        if self.ticks.is_multiple_of(24) {
+            self.watch_the_road();
+        }
+        self.ticks += 1;
+        self.move_vehicles(events);
         if self.crashed > 0.0 {
+            // Slides to a stop along with everything it hit.
             self.crashed -= DT;
+            let locked = Input { handbrake: true, ..Input::default() };
+            self.car.step(locked, false, self.road, DT);
+            self.car_against_traffic(events);
             if self.crashed <= 0.0 {
                 self.respawn();
             }
@@ -631,10 +742,16 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            if self.car.step(input, boosting, DT) {
-                events.push(Event::Scrape);
+            if let Some(lost) = self.car.step(input, boosting, self.road, DT) {
+                self.drop_drift();
+                if lost > self.car.kind.spec().crash_speed {
+                    self.crash(events);
+                } else {
+                    events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
+                }
             }
             self.car_against_traffic(events);
+            self.score_drift(events);
         }
         if self.mode == Mode::Race {
             if self.car.s >= COURSE_LENGTH {
@@ -647,142 +764,137 @@ impl World {
             self.strike(input.lob, events);
         }
         self.move_ball(events);
-        self.check_passed(events);
     }
 
     fn car_against_traffic(&mut self, events: &mut Vec<Event>) {
         let spec = self.car.kind.spec();
-        for i in 0..self.traffic.vehicles.len() {
-            let v = self.traffic.vehicles[i];
-            let s = self.traffic.position(i, self.time);
-            let (hw, _, hl) = v.kind.size();
-            let ds = s - self.car.s;
+        for k in 0..self.near.len() {
+            let i = self.near[k] as usize;
+            let Some(theirs) = self.vehicle(i) else { continue };
+            let ds = theirs.s - self.car.s;
             let was_ahead = std::mem::replace(&mut self.ahead[i], ds > 0.0);
-            if ds.abs() > 60.0 {
+            if ds.abs() > 20.0 {
                 continue;
             }
-            let dx = v.x - self.car.x;
-            let gap = dx.abs() - hw - spec.half_width;
-            if was_ahead && ds <= 0.0 && !self.is_knocked(i) && (0.0..NEAR_MISS_GAP).contains(&gap) {
-                let closing = self.car.speed - v.speed;
-                if closing > 10.0 && self.touched <= 0.0 && self.invulnerable <= 0.0 {
+            let gap = (theirs.x - self.car.x).abs() - theirs.half_width - self.car.extent(&spec).0;
+            if was_ahead != (ds > 0.0) && (0.0..NEAR_MISS_GAP).contains(&gap) {
+                let closing = (self.car.velocity_s() - theirs.vs).abs();
+                let clean = self.touched <= 0.0 && self.invulnerable <= 0.0 && self.crashed <= 0.0;
+                if self.car.speed > 20.0 && closing > 10.0 && clean {
                     self.near_miss(gap, closing, events);
                 }
             }
-            let depth = hl + spec.half_length - ds.abs();
-            if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 || self.is_knocked(i) {
+            if self.invulnerable > 0.0 {
                 continue;
             }
+            let mut mine = self.car.body();
+            let Some(contact) = mine.touches(&theirs) else { continue };
+            let mut theirs = theirs;
+            let push = mine.collide(&mut theirs, contact);
+            let slot = self.wake(i);
+            self.loose[slot].body = theirs;
+            self.loose[slot].hurt(push / theirs.mass);
+            self.car.take(&mine);
+
+            let fresh = self.touched <= 0.0;
             self.end_combo();
+            self.drop_drift();
             self.touched = 0.6;
-            let away = if dx == 0.0 { 1.0 } else { -dx.signum() };
-            let closing = self.car.speed - v.speed;
-            let sideways = -away * self.car.velocity_x();
-            let from_ahead = ds > 0.0 && closing > 4.0;
-            if spec.can_ram(v.kind) && (from_ahead || sideways > 3.0) {
-                // Heavy enough to win: they fly off to the nearer side.
-                let side = if dx.abs() > 0.5 { -away } else { v.x.signum() };
-                let share = v.kind.mass() / (v.kind.mass() + spec.mass);
-                let hit = closing.max(0.0);
-                self.car.speed -= hit * share;
-                self.knock(Knock {
-                    vehicle: i as u32,
-                    time: self.time,
-                    push: Vec3 {
-                        x: side * (9.0 + hit * 0.12),
-                        y: 3.0 + hit * 0.09,
-                        s: self.car.speed + hit * 0.15,
-                    },
-                });
-                events.push(Event::Rammed(hit));
+            let (lost, gained) = (push / mine.mass, push / theirs.mass);
+            if self.crashed > 0.0 {
                 continue;
             }
-            if depth > SIDE_CONTACT_DEPTH {
-                // Already alongside: rub against it and slide clear.
-                self.car.x += away * (-gap).min(12.0 * DT);
-                self.car.speed *= 1.0 - 0.3 * DT;
-                if self.car.yaw * away < 0.0 {
-                    self.car.yaw *= 1.0 - 20.0 * DT;
-                }
-                events.push(Event::Scrape);
-            } else if ds < 0.0 {
-                // Hit from behind: a shove forward.
-                self.car.speed = self.car.speed.max(v.speed + 2.0);
-                self.car.s += depth;
-                events.push(Event::Bump(-closing));
-            } else if closing < spec.crash_speed {
-                // Nudged someone's bumper.
-                self.car.speed = (v.speed - 2.0).max(0.0);
-                self.car.s -= depth;
-                events.push(Event::Bump(closing));
-            } else if -gap < spec.crash_overlap {
-                // Clipped a corner: glance off and keep going.
-                self.car.speed *= 1.0 - 0.22 * (-gap / spec.crash_overlap);
-                self.car.slip = away * (3.0 - gap * 6.0);
-                self.car.yaw = away * 0.02;
-                self.invulnerable = 0.4;
-                events.push(Event::Bump(closing * 0.5));
+            if lost > spec.crash_speed {
+                self.crash(events);
+            } else if gained > 9.0 && gained > 1.5 * lost && fresh {
+                events.push(Event::Rammed(gained));
+            } else if lost > 1.0 {
+                events.push(Event::Bump(lost));
             } else {
-                self.crashed = CRASH_SECONDS;
-                self.crashes += 1;
-                self.boost *= 0.5;
-                self.car.speed = 0.0;
-                self.car.boosting = false;
-                events.push(Event::Crash);
-                return;
+                events.push(Event::Scrape);
             }
         }
     }
 
+    fn crash(&mut self, events: &mut Vec<Event>) {
+        self.crashed = CRASH_SECONDS;
+        self.crashes += 1;
+        self.boost *= 0.5;
+        self.car.boosting = false;
+        events.push(Event::Crash);
+    }
+
+    /// Back on the road, facing the ball, in a clear lane that goes that way.
     fn respawn(&mut self) {
-        // Pick the lane with the most room ahead.
-        let lane = (0..LANES)
-            .max_by(|&a, &b| self.room_ahead(a).total_cmp(&self.room_ahead(b)))
+        let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
+        let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
+        let lane = lanes
+            .max_by(|&a, &b| self.room_ahead(a, back).total_cmp(&self.room_ahead(b, back)))
             .unwrap_or(0);
-        self.car = Car { x: lane_x(lane), yaw: 0.0, slip: 0.0, speed: RESPAWN_SPEED, ..self.car };
+        // Leave room for a run-up when the ball is close.
+        let away = (self.ball.pos.s - self.car.s).abs();
+        let speed = if self.mode == Mode::Golf { RESPAWN_SPEED.min(12.0 + away * 0.5) } else { RESPAWN_SPEED };
+        self.car = Car {
+            x: lane_x(lane),
+            s: self.car.s,
+            yaw: if back { std::f32::consts::PI } else { 0.0 },
+            speed,
+            ..Car::new(self.car.kind)
+        };
         self.invulnerable = 2.0;
         self.refresh_ahead();
     }
 
-    fn room_ahead(&self, lane: usize) -> f32 {
+    fn room_ahead(&self, lane: usize, back: bool) -> f32 {
         let mut room = f32::MAX;
-        for (i, v) in self.traffic.vehicles.iter().enumerate() {
-            let ds = self.traffic.position(i, self.time) - self.car.s;
-            if (v.x - lane_x(lane)).abs() < 0.1 && ds > -12.0 && !self.is_knocked(i) {
+        for i in 0..self.traffic.vehicles.len() {
+            let Some(v) = self.vehicle(i) else { continue };
+            let ds = v.s - self.car.s;
+            let ds = if back { -ds } else { ds };
+            if (v.x - lane_x(lane)).abs() < 1.8 && ds > -12.0 {
                 room = room.min(ds);
             }
         }
         room
     }
 
+    /// Practice only: puts the ball back in front of the car, at rest.
+    pub fn drop_ball(&mut self, ahead: f32) {
+        let way = if self.car.yaw.cos() < 0.0 { -1.0 } else { 1.0 };
+        let s = (self.car.s + way * ahead).clamp(ROAD_START + 5.0, COURSE_LENGTH - 80.0);
+        self.ball = Ball::resting_at(self.car.x, s);
+        self.phase = Phase::Playing;
+        self.crashed = 0.0;
+    }
+
     fn strike(&mut self, lob: bool, events: &mut Vec<Event>) {
-        let spec = self.car.kind.spec();
-        let ds = self.ball.pos.s - self.car.s;
-        let touching = (self.ball.pos.x - self.car.x).abs() < spec.half_width + BALL_RADIUS
-            && (-1.0..spec.half_length + BALL_RADIUS).contains(&ds)
-            && self.ball.pos.y - BALL_RADIUS < 1.6;
-        if !touching || self.hit_cooldown > 0.0 || self.car.speed <= self.ball.vel.s + 0.5 {
-            return;
+        let Some((after, meeting)) = touch(&self.car, &self.ball, lob) else { return };
+        self.ball = after;
+        if self.stroke_cooldown <= 0.0 {
+            self.strokes += 1;
+            self.stroke_cooldown = STROKE_EVERY;
         }
-        self.ball.vel = shot(&self.car, self.ball.pos.x, lob);
-        self.ball.pos.s = self.car.s + spec.half_length + BALL_RADIUS;
-        self.hit_cooldown = 0.6;
-        self.strokes += 1;
-        events.push(Event::Hit(self.car.speed));
+        if meeting > 2.5 && self.hit_cooldown <= 0.0 {
+            self.hit_cooldown = 0.15;
+            events.push(Event::Hit(meeting));
+        }
     }
 
     fn move_ball(&mut self, events: &mut Vec<Event>) {
-        for i in 0..self.traffic.vehicles.len() {
-            let v = self.traffic.vehicles[i];
-            let s = self.traffic.position(i, self.time);
-            if (s - self.ball.pos.s).abs() < 10.0 && !self.is_knocked(i) {
-                let force = self.ball.collide(v.x, s, v.speed, v.kind);
+        // Traffic leaves the ball alone until the first shot.
+        let live = if self.ball.teed { 0 } else { self.near.len() };
+        for k in 0..live {
+            let i = self.near[k] as usize;
+            let Some(v) = self.vehicle(i) else { continue };
+            if (v.s - self.ball.pos.s).abs() < 10.0 {
+                let kind = self.traffic.vehicles[i].kind;
+                let force = self.ball.collide(v.x, v.s, v.vs, kind);
                 if force > 1.5 {
                     events.push(Event::BallTraffic(force));
                 }
             }
         }
-        match self.ball.step(DT) {
+        match self.ball.step(self.road, DT) {
             BallEvent::Holed => {
                 self.phase = Phase::Done;
                 events.push(Event::Holed);
@@ -794,31 +906,6 @@ impl World {
             BallEvent::Barrier => events.push(Event::BallBarrier),
             _ => {}
         }
-    }
-
-    /// Nobody turns round in traffic: passing the ball costs a stroke and
-    /// drops it in ahead.
-    fn check_passed(&mut self, events: &mut Vec<Event>) {
-        if self.phase == Phase::Done || self.car.s <= self.ball.pos.s + 6.0 {
-            self.passed_for = 0.0;
-            return;
-        }
-        self.passed_for += DT;
-        if self.passed_for < 0.5 {
-            return;
-        }
-        self.passed_for = 0.0;
-        self.strokes += 1;
-        let drop = self.car.s + 160.0;
-        if drop < COURSE_LENGTH - 60.0 {
-            self.ball = Ball::resting_at(0.0, drop);
-        } else {
-            // No room left: take the car back for another approach.
-            self.ball = Ball::resting_at(0.0, COURSE_LENGTH - 60.0);
-            self.car.s = COURSE_LENGTH - 260.0;
-            self.respawn();
-        }
-        events.push(Event::Passed);
     }
 }
 
@@ -851,20 +938,300 @@ mod tests {
         }
     }
 
+    fn car(speed: f32) -> Car {
+        let mut car = World::new(1, 80.0).car;
+        (car.x, car.s, car.speed) = (0.0, 0.0, speed);
+        car
+    }
+
+    /// Hits a resting ball `offset` to the right of the car's middle.
+    fn hit(car: Car, offset: f32, lob: bool) -> Ball {
+        let ball = Ball::resting_at(offset, 30.0);
+        upcoming_hit(&car, &ball, Road::LongDrive, lob, 5.0).expect("a hit")
+    }
+
     #[test]
-    fn same_hit_gives_same_shot_and_power_grows_with_speed() {
-        let car = |speed| Car { kind: CarKind::Coupe,
-            x: 0.0, s: 0.0, speed, yaw: 0.0, slip: 0.0, grip_used: 0.0, boosting: false,
-        };
-        let rest = |speed| {
-            let (path, _) =
-                predict(Ball::resting_at(0.0, 0.0).pos, shot(&car(speed), 0.3, false), 30.0);
-            path.last().unwrap().s
-        };
+    fn hits_are_repeatable_and_power_grows_with_speed() {
+        let rest = |speed| predict(hit(car(speed), 0.0, false), Road::LongDrive, 30.0).0.last().unwrap().s;
         assert_eq!(rest(60.0), rest(60.0));
         let distances: Vec<f32> = (1..9).map(|i| rest(i as f32 * 10.0)).collect();
         assert!(distances.windows(2).all(|w| w[1] > w[0]), "{distances:?}");
         assert!((500.0..1100.0).contains(&rest(72.0)), "full drive {}", rest(72.0));
+    }
+
+    #[test]
+    fn where_you_hit_the_ball_decides_where_it_goes() {
+        let angle = |offset| {
+            let v = hit(car(40.0), offset, false).vel;
+            v.x.atan2(v.s).to_degrees()
+        };
+        let angles: Vec<f32> = (0..=8).map(|i| angle(i as f32 * 0.2)).collect();
+        println!("degrees per 0.2 m of offset: {angles:.1?}");
+        assert!(angles[0].abs() < 0.1, "dead center goes straight");
+        assert!(angles.windows(2).all(|w| w[1] > w[0] + 0.8), "every bit counts: {angles:?}");
+        assert!((angle(0.6) + angle(-0.6)).abs() < 0.1, "left mirrors right");
+        assert!(hit(car(40.0), 0.0, true).vel.y > 2.0 * hit(car(40.0), 0.0, false).vel.y);
+        // A ball already flying is met just as solidly, and faster if it is coming at you.
+        let mut c = car(30.0);
+        c.s = 0.0;
+        let mut ball = Ball::resting_at(0.0, 2.9);
+        ball.vel.s = -20.0;
+        let (after, meeting) = touch(&c, &ball, false).unwrap();
+        assert!((meeting - 50.0).abs() < 0.5 && after.vel.s > 40.0, "{after:?} {meeting}");
+    }
+
+    #[test]
+    fn the_whole_car_is_solid() {
+        // Reversing into the ball, and swinging the tail into it.
+        let mut c = car(-10.0);
+        let (after, _) = touch(&c, &Ball::resting_at(0.0, -2.9), false).unwrap();
+        assert!(after.vel.s < -10.0, "{after:?}");
+        c.speed = 0.0;
+        c.spin = -3.0;
+        let (after, _) = touch(&c, &Ball::resting_at(1.7, -1.8), false).unwrap();
+        assert!(after.vel.x > 3.0, "{after:?}");
+        assert!(touch(&c, &Ball::resting_at(3.0, 0.0), false).is_none());
+    }
+
+    /// An empty road with the car at `speed` in the middle.
+    fn open_road(kind: CarKind, speed: f32) -> World {
+        let mut w = World::with_mode(1, 500.0, Mode::Race).with_car(kind);
+        w.phase = Phase::Playing;
+        w.traffic.vehicles.clear();
+        w.ahead.clear();
+        (w.car.x, w.car.s, w.car.speed) = (0.0, 0.0, speed);
+        w
+    }
+
+    /// Drives until `done` or for `seconds`, and returns how long it took.
+    fn go(w: &mut World, seconds: f32, input: impl Fn(&Car) -> Input, done: impl Fn(&Car) -> bool) -> f32 {
+        for i in 0..(seconds / DT) as usize {
+            if done(&w.car) {
+                return i as f32 * DT;
+            }
+            let input = input(&w.car);
+            w.step(input, &mut Vec::new());
+            assert!(w.car.speed.is_finite() && w.car.yaw.is_finite(), "{:?}", w.car);
+        }
+        seconds
+    }
+
+    const MPH: f32 = 0.447;
+
+    /// The sort of numbers a magazine would print.
+    #[test]
+    fn road_test() {
+        let gas = Input { throttle: 1.0, ..Input::default() };
+        let brake = Input { brake: 1.0, ..Input::default() };
+        for kind in CarKind::ALL {
+            let mut w = open_road(kind, 0.0);
+            let sixty = go(&mut w, 30.0, |_| gas, |c| c.speed > 60.0 * MPH);
+            go(&mut w, 40.0, |_| gas, |_| false);
+            let top = w.car.speed;
+            assert!(w.car.x.abs() < 0.5 && w.car.drift.abs() < 0.01, "runs straight: {:?}", w.car);
+
+            let mut w = open_road(kind, 60.0 * MPH);
+            go(&mut w, 10.0, |_| brake, |c| c.speed < 0.3);
+            let stop = w.car.s;
+
+            // Round and round at a steady 40 mph, on an imaginary wide car park.
+            let mut w = open_road(kind, 40.0 * MPH);
+            let hold = |c: &Car| Input { steer: 0.9, throttle: if c.speed < 40.0 * MPH { 0.5 } else { 0.1 }, ..Input::default() };
+            let mut side = 0.0;
+            for i in 0..720 {
+                w.car.x = 0.0;
+                w.car.yaw = 0.0;
+                let input = hold(&w.car);
+                w.step(input, &mut Vec::new());
+                if i >= 480 {
+                    side += w.car.spin * w.car.speed / 9.81 / 240.0;
+                }
+            }
+            println!(
+                "{kind:?}: 0-60 {sixty:.1} s, top {:.0} mph, 60-0 {:.0} ft, {side:.2} g",
+                top / MPH, stop * 3.28
+            );
+            let spec = kind.spec();
+            assert!((1.8..8.0).contains(&sixty) && (top / spec.top_speed - 1.0).abs() < 0.08, "{top} {spec:?}");
+            assert!((60.0..180.0).contains(&(stop * 3.28)) && (0.6..1.95).contains(&side));
+        }
+    }
+
+    #[test]
+    fn stands_still_and_rolls_without_shaking() {
+        let mut w = open_road(CarKind::Coupe, 0.0);
+        go(&mut w, 3.0, |_| Input { steer: 1.0, ..Input::default() }, |_| false);
+        assert!(w.car.s.abs() < 0.01 && w.car.yaw.abs() < 0.01, "{:?}", w.car);
+        let mut w = open_road(CarKind::Coupe, 60.0);
+        go(&mut w, 5.0, |_| Input { throttle: 0.5, ..Input::default() }, |_| false);
+        assert!(w.car.x.abs() < 0.01 && w.car.spin.abs() < 1e-3, "{:?}", w.car);
+        // Changing lanes at full speed and letting go settles down at once.
+        go(&mut w, 0.4, |_| Input { throttle: 1.0, steer: 0.6, ..Input::default() }, |_| false);
+        go(&mut w, 0.7, |_| Input { throttle: 1.0, ..Input::default() }, |_| false);
+        assert!(w.car.spin.abs() < 0.05 && w.car.drift.abs() < 0.02, "{:?}", w.car);
+    }
+
+    #[test]
+    fn slides_can_be_started_held_and_caught() {
+        for kind in CarKind::ALL {
+            // A tug of the handbrake into the corner, then hold it on the gas.
+            let mut w = open_road(kind, 26.0);
+            w.car.x = -9.0;
+            let tug = Input { steer: 0.8, handbrake: true, ..Input::default() };
+            let start = go(&mut w, 1.5, |_| tug, |c| c.drift > 0.35);
+            assert!(start < 1.5, "{kind:?} never let go: {:?}", w.car);
+            let mut held = 0.0;
+            for _ in 0..360 {
+                // An imaginary wide car park again.
+                w.car.x = 0.0;
+                w.car.yaw = 0.0;
+                w.step(Input { steer: 0.35, throttle: 1.0, ..Input::default() }, &mut Vec::new());
+                held += DT * f32::from(w.car.is_drifting());
+            }
+            let angle = w.car.drift.to_degrees();
+            // Let go of everything and it straightens up.
+            for _ in 0..360 {
+                w.car.x = 0.0;
+                w.car.yaw = 0.0;
+                w.step(Input { throttle: 0.3, ..Input::default() }, &mut Vec::new());
+            }
+            println!("{kind:?}: slides after {start:.2} s, holds {held:.2} s to {angle:.0} deg, then {:.1} deg", w.car.drift.to_degrees());
+            assert!(w.car.drift.abs() < 0.06 && w.car.spin.abs() < 0.2, "{kind:?} not caught: {:?}", w.car);
+            if kind != CarKind::Bus {
+                assert!(held > 0.5 && angle < 75.0, "{kind:?} held {held} s, {angle} deg");
+            }
+        }
+    }
+
+    #[test]
+    fn pulls_away_on_full_lock() {
+        for kind in CarKind::ALL {
+            let mut w = open_road(kind, 0.0);
+            for _ in 0..720 {
+                w.car.x = 0.0;
+                w.step(Input { throttle: 1.0, steer: 1.0, ..Input::default() }, &mut Vec::new());
+            }
+            assert!(w.car.speed > 7.0, "{:?}", w.car);
+        }
+    }
+
+    #[test]
+    fn power_alone_slides_the_muscle_car() {
+        let mut w = open_road(CarKind::Muscle, 12.0);
+        let most = std::cell::Cell::new(0.0_f32);
+        go(&mut w, 1.2, |c| {
+            most.set(most.get().max(c.drift.abs()));
+            Input { steer: 0.8, throttle: 1.0, boost: true, ..Input::default() }
+        }, |_| false);
+        assert!(most.get() > 0.2 && w.car.wheelspin > 0.0, "{} {:?}", most.get(), w.car);
+    }
+
+    #[test]
+    fn gears_shift_by_themselves_or_by_hand() {
+        let gas = Input { throttle: 1.0, ..Input::default() };
+        let mut w = open_road(CarKind::Coupe, 0.0);
+        go(&mut w, 25.0, |_| gas, |_| false);
+        assert_eq!(w.car.gear, TOP_GEAR);
+        // By hand it stays in first, on the limiter, until told otherwise.
+        let manual = Input { manual: true, ..gas };
+        let mut w = open_road(CarKind::Coupe, 0.0);
+        go(&mut w, 6.0, |_| manual, |_| false);
+        assert!(w.car.gear == 1 && w.car.speed < 18.0, "{:?}", w.car);
+        w.step(Input { shift_up: true, ..manual }, &mut Vec::new());
+        go(&mut w, 3.0, |_| manual, |_| false);
+        assert!(w.car.gear == 2 && w.car.speed > 20.0, "{:?}", w.car);
+        // Neither gearbox lets you break it.
+        w.car.speed = 60.0;
+        w.car.gear = 5;
+        for _ in 0..8 {
+            w.step(Input { shift_down: true, ..manual }, &mut Vec::new());
+        }
+        assert!(w.car.gear >= 4, "{:?}", w.car);
+        // Down from standing still is reverse, for both, and then the gas backs up.
+        for manual in [false, true] {
+            let mut w = open_road(CarKind::Coupe, 0.0);
+            for _ in 0..2 {
+                w.step(Input { shift_down: true, manual, ..Input::default() }, &mut Vec::new());
+            }
+            assert_eq!(w.car.gear, -1);
+            go(&mut w, 2.0, |_| Input { manual, ..gas }, |_| false);
+            assert!(w.car.speed < -8.0, "{:?}", w.car);
+        }
+    }
+
+    #[test]
+    fn every_car_can_turn_round_and_reverse() {
+        for kind in CarKind::ALL {
+            // With the handbrake, from town speed, inside the road.
+            let mut w = open_road(kind, 18.0);
+            w.car.x = 6.0;
+            let pull = Input { steer: -1.0, handbrake: true, ..Input::default() };
+            let seconds = go(&mut w, 6.0, |_| pull, |c| wrap(c.heading()).abs() > 2.5);
+            println!("{kind:?} spun round in {seconds:.1} s, at x {:.1}, {:.0} m/s", w.car.x, w.car.speed);
+            assert!(seconds < if kind == CarKind::Bus { 5.0 } else { 2.2 }, "{kind:?} {:?}", w.car);
+        }
+        let mut w = open_road(CarKind::Coupe, 0.0);
+        go(&mut w, 2.0, |_| Input { brake: 1.0, ..Input::default() }, |_| false);
+        assert!(w.car.speed < -8.0 && w.car.s < -5.0, "holding the brake backs up: {:?}", w.car);
+        // Nose against the wall, both ways of backing out work.
+        for shift in [false, true] {
+            let mut w = open_road(CarKind::Coupe, 0.0);
+            (w.car.x, w.car.yaw) = (10.6, 1.4);
+            w.step(Input { shift_down: shift, ..Input::default() }, &mut Vec::new());
+            let back = if shift { Input { throttle: 1.0, ..Input::default() } } else { Input { brake: 1.0, ..Input::default() } };
+            go(&mut w, 2.0, |_| back, |_| false);
+            assert!(w.car.x < 5.0, "stuck at the wall: {:?}", w.car);
+        }
+    }
+
+    #[test]
+    fn launch_control_pays_off() {
+        let after = |hold: bool| {
+            let mut w = open_road(CarKind::Coupe, 0.0);
+            let gas = Input { throttle: 1.0, ..Input::default() };
+            go(&mut w, 1.5, |_| if hold { Input { handbrake: true, ..gas } } else { Input::default() }, |_| false);
+            assert!(w.car.speed.abs() < 0.5, "held on the line at {}", w.car.speed);
+            go(&mut w, 2.0, |_| gas, |_| false);
+            w.car.speed
+        };
+        assert!(after(true) > after(false) + 2.0, "{} against {}", after(true), after(false));
+    }
+
+    #[test]
+    fn the_shoulder_is_no_fast_lane() {
+        let mut w = open_road(CarKind::Coupe, 60.0);
+        w.car.x = 11.9;
+        go(&mut w, 6.0, |_| Input { throttle: 1.0, ..Input::default() }, |_| false);
+        assert!((18.0..33.0).contains(&w.car.speed), "{:?}", w.car);
+    }
+
+    #[test]
+    fn a_missed_ball_stays_where_it_is() {
+        let mut w = open_road(CarKind::Coupe, 50.0);
+        w.mode = Mode::Golf;
+        w.ball = Ball::resting_at(8.0, 60.0);
+        for _ in 0..960 {
+            w.step(Input::default(), &mut Vec::new());
+        }
+        assert!(w.car.s > 100.0);
+        assert_eq!((w.strokes, w.ball.pos.s), (0, 60.0));
+    }
+
+    #[test]
+    fn bends_throw_the_ball_and_the_car_outwards() {
+        let mut w = open_road(CarKind::Coupe, 40.0).with_road(Road::CoastBends);
+        w.car.s = 260.0;
+        for _ in 0..240 {
+            w.step(Input { throttle: 0.6, ..Input::default() }, &mut Vec::new());
+        }
+        assert!(w.car.x < -1.0, "without steering you run wide: {}", w.car.x);
+        let mut ball = Ball { teed: false, ..Ball::resting_at(0.0, 260.0) };
+        ball.vel.s = 40.0;
+        let speed = |b: &Ball| (b.vel.x.powi(2) + b.vel.s.powi(2)).sqrt();
+        for _ in 0..480 {
+            ball.step(Road::CoastBends, DT);
+        }
+        assert!(ball.pos.x < -3.0 && (speed(&ball) - 26.0).abs() < 0.3, "{ball:?}");
     }
 
     #[test]
@@ -897,9 +1264,11 @@ mod tests {
         w.invulnerable = 0.0;
         w.traffic.vehicles.truncate(1);
         w.ahead.truncate(1);
+        w.slots.truncate(1);
         w.traffic.vehicles[0].kind = Kind::Car;
         w.traffic.vehicles[0].x = 0.0;
         w.traffic.vehicles[0].speed = 25.0;
+        w.traffic.vehicles[0].start = 1500.0;
         w.car.x = dx;
         w.car.s = w.traffic.position(0, 0.0) - ds;
         w.car.speed = speed;
@@ -943,7 +1312,7 @@ mod tests {
         assert!(crashed(&contact(70.0, 0.7, 6.0).1), "fast and mostly square");
 
         let (w, e) = contact(70.0, 1.2, 6.0);
-        assert!(!crashed(&e) && w.car.speed > 50.0, "corner clip keeps most speed");
+        assert!(!crashed(&e) && w.car.speed > 50.0, "corner clip keeps most speed: {:?} {e:?}", w.car);
         let (w, e) = contact(70.0, -1.2, 6.0);
         assert!(!crashed(&e) && w.car.x < -1.2, "clip slides away from the vehicle");
         let (w, e) = contact(40.0, 0.0, 6.0);
@@ -951,65 +1320,109 @@ mod tests {
         let (w, e) = contact(60.0, 1.6, 1.0);
         assert!(!crashed(&e) && w.car.speed > 55.0, "side contact");
         let (w, e) = contact(5.0, 0.0, -6.0);
-        assert!(!crashed(&e) && w.car.speed > 20.0, "hit from behind");
+        assert!(!crashed(&e) && w.car.speed > 12.0, "hit from behind: {}", w.car.speed);
+    }
+
+    /// Puts a car behind a lone vehicle and drives into it for `seconds`.
+    fn ram(car: CarKind, kind: Kind, speed: f32, seconds: f32) -> (World, Vec<Event>) {
+        let mut w = World::new(1, 500.0).with_car(car);
+        w.phase = Phase::Playing;
+        w.invulnerable = 0.0;
+        for i in 0..3 {
+            w.traffic.vehicles[i] = Vehicle { kind, x: w.car.x, speed: 25.0, color: 0, start: 1500.0 + i as f32 * 400.0 };
+        }
+        w.car.s = w.traffic.position(0, 0.0) - 20.0;
+        w.car.speed = speed;
+        w.ball = Ball::resting_at(0.0, 2000.0);
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT) as usize {
+            w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+        }
+        (w, events)
     }
 
     #[test]
-    fn heavy_cars_knock_lighter_traffic_away() {
-        let ram = |car: CarKind, kind: Kind| {
-            let mut w = World::new(1, 500.0).with_car(car);
-            w.phase = Phase::Playing;
-            w.invulnerable = 0.0;
-            w.traffic.vehicles.truncate(1);
-            w.ahead.truncate(1);
-            w.traffic.vehicles[0].kind = kind;
-            w.car.x = w.traffic.vehicles[0].x;
-            w.car.s = w.traffic.position(0, 0.0) - 20.0;
-            w.car.speed = 70.0;
-            w.ball = Ball::resting_at(0.0, 2000.0);
-            let mut events = Vec::new();
-            for _ in 0..240 {
-                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
-            }
-            (w, events)
-        };
+    fn weight_decides_who_gets_knocked_away() {
         for (car, kind) in
             [(CarKind::Bus, Kind::Car), (CarKind::Bus, Kind::Van), (CarKind::Pickup, Kind::Car)]
         {
-            let (mut w, e) = ram(car, kind);
+            let (w, e) = ram(car, kind, 55.0, 1.0);
+            println!("{car:?} into {kind:?}: car {:.0}, other {:?}", w.car.speed, w.loose[0]);
             assert!(!e.contains(&Event::Crash), "{car:?} crashed into a {kind:?}");
-            assert_eq!(e.iter().filter(|e| matches!(e, Event::Rammed(_))).count(), 1);
-            assert!(w.car.speed > 50.0, "{car:?} slowed to {}", w.car.speed);
-            // Another player's copy of the world shows the same thing.
-            let mut other = World::new(1, 500.0);
-            other.time = w.time;
-            other.knock(w.knocks[0]);
-            assert_eq!(other.vehicle_pose(0), w.vehicle_pose(0));
-            let (at, _) = w.vehicle_pose(0).unwrap();
-            assert!((at.x - w.car.x).abs() > 3.0, "still in the way at {at:?}");
-            w.time += Knock::SECONDS;
-            assert_eq!(w.vehicle_pose(0), None);
+            assert!(e.iter().any(|e| matches!(e, Event::Rammed(_))), "{e:?}");
+            assert!(w.loose[0].wrecked.is_some());
         }
-        for (car, kind) in [(CarKind::Bus, Kind::Truck), (CarKind::Coupe, Kind::Car)] {
-            let (w, e) = ram(car, kind);
-            assert!(e.contains(&Event::Crash) && w.knocks.is_empty(), "{car:?} into a {kind:?}");
+        for (car, kind) in [(CarKind::Bus, Kind::Truck), (CarKind::Coupe, Kind::Truck), (CarKind::Coupe, Kind::Car)] {
+            let (_, e) = ram(car, kind, 78.0, 1.0);
+            assert!(e.contains(&Event::Crash), "{car:?} into a {kind:?}: {e:?}");
         }
     }
 
     #[test]
-    fn passing_the_ball_costs_one_stroke_and_puts_it_ahead() {
-        let mut w = World::new(1, 100_000.0);
+    fn collisions_keep_momentum_and_spin_what_they_catch_off_center() {
+        let body = |x: f32, s: f32, vs: f32| Body {
+            x, y: 0.0, s, yaw: 0.0, vx: 0.0, vs, spin: 0.0, half_width: 0.9, half_length: 2.2, mass: 1.4,
+        };
+        let (mut a, mut b) = (body(0.0, 0.0, 30.0), body(0.9, 4.3, 0.0));
+        let contact = a.touches(&b).expect("contact");
+        a.collide(&mut b, contact);
+        assert!((a.vs + b.vs - 30.0).abs() < 1e-3 && (a.vx + b.vx).abs() < 1e-3);
+        assert!(b.vs > a.vs && a.spin.abs() > 0.3 && b.spin.abs() > 0.3, "{a:?} {b:?}");
+        assert!(a.touches(&body(5.0, 0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn drivers_brake_for_a_stopped_car_and_jam_up_behind_it() {
+        let mut w = World::with_mode(3, 50.0, Mode::Race);
         w.phase = Phase::Playing;
-        w.traffic.vehicles.clear();
-        w.ahead.clear();
-        w.car.s = 50.0;
-        w.car.speed = 40.0;
+        (w.car.x, w.car.s, w.car.speed) = (lane_x(3), 1000.0, 0.0);
+        // Clear the lane right behind, so nobody is too close to stop.
+        w.traffic.vehicles.retain(|v| (v.x - lane_x(3)).abs() > 0.1 || !(1780.0..1960.0).contains(&v.start));
         let mut events = Vec::new();
-        for _ in 0..200 {
+        for _ in 0..(14.0 / DT) as usize {
+            w.invulnerable = 0.0;
             w.step(Input::default(), &mut events);
         }
-        assert_eq!(events.iter().filter(|e| **e == Event::Passed).count(), 1);
-        assert_eq!(w.strokes, 1);
-        assert!(w.ball.pos.s > w.car.s);
+        let queue: Vec<&Loose> = w.loose.iter().filter(|l| l.body.s < 1000.0 && l.body.vs < 8.0).collect();
+        assert!(queue.len() >= 3, "only {} waiting", queue.len());
+        assert!(!events.iter().any(|e| matches!(e, Event::Crash | Event::Bump(_) | Event::Pileup(..))), "{events:?}");
+        // Once the car drives off, they get going again.
+        w.car.x = lane_x(5);
+        w.car.s = 1300.0;
+        for _ in 0..(12.0 / DT) as usize {
+            w.step(Input::default(), &mut events);
+        }
+        let lane = |l: &&Loose| w.traffic.vehicles[l.vehicle as usize].x == lane_x(3);
+        for l in w.loose.iter().filter(lane) {
+            assert!(l.body.vs > 8.0 && l.wrecked.is_none(), "{l:?}");
+        }
+    }
+
+    #[test]
+    fn a_wreck_in_fast_traffic_causes_more_and_is_then_cleared() {
+        let mut w = World::with_mode(5, 50.0, Mode::Race);
+        w.phase = Phase::Playing;
+        w.car.s = 1000.0;
+        w.invulnerable = 1e9;
+        w.watch_the_road();
+        // Something lands across two lanes right in front of people.
+        let i = (0..w.traffic.vehicles.len())
+            .find(|&i| w.traffic.vehicles[i].speed == 31.0 && (1000.0..1200.0).contains(&w.traffic.position(i, w.time)))
+            .unwrap();
+        let slot = w.wake(i);
+        w.loose[slot].body.yaw = 1.2;
+        w.loose[slot].body.vs = 0.0;
+        w.loose[slot].hurt(20.0);
+        let mut events = Vec::new();
+        for _ in 0..(40.0 / DT) as usize {
+            w.step(Input::default(), &mut events);
+            for l in &w.loose {
+                let b = l.body;
+                assert!(b.x.abs() < HALF_ROAD && b.vx.abs() < 60.0 && b.vs.abs() < 90.0 && b.yaw.is_finite(), "{l:?}");
+            }
+            w.phase = Phase::Playing;
+        }
+        assert!(w.loose.len() < 120, "{} still loose", w.loose.len());
+        assert!(w.loose.iter().filter(|l| l.wrecked.is_some_and(|t| t < 5.0)).count() < 4, "never settles");
     }
 }

@@ -29,16 +29,19 @@ pub struct CarSpec {
     pub push: f32,
     /// Most sideways acceleration, m/s^2.
     pub grip: f32,
+    /// How far it swings out in a drift. From `POWER_SLIDE` up, boost alone breaks it loose.
+    pub slide: f32,
     /// Multiplies the ball's speed off the bumper.
     pub power: f32,
     /// Tonnes. Enough of it sends traffic flying: see `can_ram`.
     pub mass: f32,
-    /// A crash takes at least this closing speed and this much overlap.
+    /// Losing more speed than this in one hit is a crash.
     pub crash_speed: f32,
-    pub crash_overlap: f32,
 }
 
 impl CarSpec {
+    pub const POWER_SLIDE: f32 = 1.1;
+
     /// Whether this car wins a collision outright instead of bumping or crashing.
     pub fn can_ram(&self, other: Kind) -> bool {
         self.mass >= 1.7 * other.mass()
@@ -77,10 +80,10 @@ impl CarKind {
             boost_top_speed: 95.0,
             push: 17.0,
             grip: 15.0,
+            slide: 1.0,
             power: 1.0,
             mass: 1.4,
             crash_speed: 20.0,
-            crash_overlap: 1.0,
         };
         match self {
             CarKind::Coupe => coupe,
@@ -94,6 +97,7 @@ impl CarKind {
                 boost_top_speed: 99.0,
                 push: 18.0,
                 grip: 12.0,
+                slide: 1.25,
                 ..coupe
             },
             CarKind::Pickup => CarSpec {
@@ -106,10 +110,10 @@ impl CarKind {
                 boost_top_speed: 91.0,
                 push: 16.0,
                 grip: 14.0,
+                slide: 1.05,
                 power: 1.06,
                 mass: 2.6,
                 crash_speed: 24.0,
-                crash_overlap: 1.25,
             },
             CarKind::GolfCart => CarSpec {
                 name: "Golf cart",
@@ -121,10 +125,10 @@ impl CarKind {
                 boost_top_speed: 80.0,
                 push: 20.0,
                 grip: 19.0,
+                slide: 0.9,
                 power: 1.08,
                 mass: 0.5,
                 crash_speed: 18.0,
-                crash_overlap: 0.75,
             },
             CarKind::IceCream => CarSpec {
                 name: "Ice cream van",
@@ -136,10 +140,10 @@ impl CarKind {
                 boost_top_speed: 98.0,
                 push: 16.0,
                 grip: 13.0,
+                slide: 0.95,
                 power: 1.04,
                 mass: 2.2,
                 crash_speed: 22.0,
-                crash_overlap: 1.15,
             },
             CarKind::Police => CarSpec {
                 name: "Police car",
@@ -151,8 +155,8 @@ impl CarKind {
                 boost_top_speed: 93.0,
                 push: 19.0,
                 grip: 14.5,
+                slide: 1.1,
                 crash_speed: 22.0,
-                crash_overlap: 1.1,
                 ..coupe
             },
             CarKind::Bus => CarSpec {
@@ -165,10 +169,10 @@ impl CarKind {
                 boost_top_speed: 82.0,
                 push: 13.0,
                 grip: 11.0,
+                slide: 0.8,
                 power: 1.1,
                 mass: 12.0,
-                crash_speed: 30.0,
-                crash_overlap: 1.6,
+                crash_speed: 25.0,
             },
         }
     }

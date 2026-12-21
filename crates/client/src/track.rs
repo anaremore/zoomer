@@ -1,0 +1,77 @@
+//! Turns course coordinates (across and along the road) into places in the world.
+
+use std::sync::LazyLock;
+
+use bevy::prelude::*;
+use sim::Road;
+
+const FROM: f32 = -1600.0;
+const TO: f32 = 5400.0;
+const STEP: f32 = 2.0;
+
+/// The middle of each road, sampled every `STEP` meters: x, z and heading.
+static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
+    Road::ALL.map(|road| {
+        let count = ((TO - FROM) / STEP) as usize;
+        let (mut x, mut z, mut heading) = (0.0_f64, -(FROM as f64), 0.0_f64);
+        let mut points = Vec::with_capacity(count + 1);
+        for i in 0..=count {
+            points.push(Vec3::new(x as f32, z as f32, heading as f32));
+            for k in 0..8 {
+                let step = STEP as f64 / 8.0;
+                let s = FROM + (i as f32 + (k as f32 + 0.5) / 8.0) * STEP;
+                heading += road.curvature(s) as f64 * step;
+                x += heading.sin() * step;
+                z -= heading.cos() * step;
+            }
+        }
+        points
+    })
+    .into()
+});
+
+/// The middle of the road and its heading, which is positive to the right.
+fn middle(road: Road, s: f32) -> (Vec2, f32) {
+    let points = &TRACKS[road.index() as usize];
+    let t = ((s - FROM) / STEP).clamp(0.0, (points.len() - 2) as f32);
+    let (a, b) = (points[t as usize], points[t as usize + 1]);
+    let p = a.lerp(b, t.fract());
+    // Past the ends, carry on straight.
+    let extra = s - s.clamp(FROM, TO - STEP);
+    (Vec2::new(p.x + p.z.sin() * extra, p.y - p.z.cos() * extra), p.z)
+}
+
+pub fn heading(road: Road, s: f32) -> f32 {
+    middle(road, s).1
+}
+
+/// `x` across the road (right is positive), `y` up, `s` along it.
+pub fn at(road: Road, x: f32, y: f32, s: f32) -> Vec3 {
+    let (p, h) = middle(road, s);
+    Vec3::new(p.x + h.cos() * x, y, p.y + h.sin() * x)
+}
+
+/// Faces along the road, turned `yaw` radians to the right.
+pub fn facing(road: Road, s: f32, yaw: f32) -> Quat {
+    Quat::from_rotation_y(-(heading(road, s) + yaw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roads_are_smooth_and_true_to_length() {
+        for road in Road::ALL {
+            for i in -200..2000 {
+                let s = i as f32 * 2.3;
+                let (a, b) = (at(road, 0.0, 0.0, s), at(road, 0.0, 0.0, s + 1.0));
+                assert!((a.distance(b) - 1.0).abs() < 0.01, "{road:?} at {s}");
+                let ahead = facing(road, s, 0.0) * Vec3::NEG_Z;
+                assert!((b - a).normalize().dot(ahead) > 0.999, "{road:?} at {s}");
+                let right = at(road, 1.0, 0.0, s) - a;
+                assert!((facing(road, s, 0.0) * Vec3::X).dot(right) > 0.999);
+            }
+        }
+    }
+}

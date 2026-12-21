@@ -3,15 +3,16 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::{
-    camera::visibility::NoFrustumCulling,
+    camera::visibility::{NoFrustumCulling, RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
 };
 use sim::{
+    wrap,
     BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
-    LANES, Mode, Phase,
+    LANES, Mode, Phase, Road,
 };
 
 use crate::{
@@ -19,14 +20,18 @@ use crate::{
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
-    settings::Settings,
+    preview,
+    settings::{Settings, View},
     signals::Signals,
+    track::{at, facing, heading},
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
 const ASPHALT: Rgb = 0x4A4160;
 const ASPHALT_WORN: Rgb = 0x433A59;
 pub const PAINT: Rgb = 0xFBEBCF;
+const GRAVEL: Rgb = 0x8C7065;
+const GRAVEL_DARK: Rgb = 0x7A5F5C;
 const CONCRETE: Rgb = 0xE3C8B0;
 const GRASS: Rgb = 0x9A8A3C;
 const GRASS_DARK: Rgb = 0x7C7636;
@@ -54,8 +59,10 @@ const TRAILERS: [(Rgb, Rgb); 4] =
     [(0xF3E3C8, 0xE0733C), (0x5C8FB8, 0xF3E3C8), (0xEDB23F, 0x4F7F62), (0xC9D6C8, 0x8C5F86)];
 
 const CHUNK: f32 = 100.0;
+/// Black lines left on the road by sliding tires.
+const MARKS: usize = 360;
 const TRAIL: usize = 16;
-const SHARDS: usize = 90;
+const SHARDS: usize = 160;
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Draw;
@@ -66,6 +73,20 @@ struct PlayerCar;
 struct FrontWheel;
 #[derive(Component)]
 struct Flame;
+/// The parts of the player's car that depend on where the camera is.
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Inside {
+    Cabin,
+    Steering,
+    /// Left (-1) or right (1).
+    Arm(f32),
+    Revs,
+    Speed,
+    /// Sits where the camera goes, so it is only there from outside.
+    Golfer,
+}
+#[derive(Component)]
+struct Mark(usize);
 /// A lit police lamp, on the left (-1) or right (1).
 #[derive(Component)]
 struct Strobe(f32);
@@ -80,6 +101,11 @@ struct SkyDome;
 /// Index into the traffic list.
 #[derive(Component)]
 struct TrafficBody(usize);
+/// Anything that belongs to the course and goes when it changes.
+#[derive(Component)]
+struct Ground;
+#[derive(Component)]
+struct Sea;
 
 #[derive(Component, Default)]
 struct Shard {
@@ -98,6 +124,12 @@ struct Look {
     cream: Handle<Mesh>,
     smoke: Handle<Mesh>,
     gold: Handle<Mesh>,
+    /// Pieces of straight road, shared along the course.
+    road: Handle<Mesh>,
+    scenery: Vec<Handle<Mesh>>,
+    sign: Handle<Mesh>,
+    finish: Handle<Mesh>,
+    race_finish: Handle<Mesh>,
     /// Which traffic is currently spawned.
     shown: Option<(u64, usize)>,
 }
@@ -107,13 +139,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_traffic, spawn_player, place, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, spawn_player, place, inside, marks, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
-}
-
-/// Course coordinates to Bevy's, where forward is -z.
-fn at(x: f32, y: f32, s: f32) -> Vec3 {
-    Vec3::new(x, y, -s)
 }
 
 // ----------------------------------------------------------------- Models
@@ -125,7 +152,14 @@ pub fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, 
     let belt = h * 0.60;
     let mut m = Shape::new();
     m.block((0.28, belt * 0.62), (w, -l, l), (w, -l + 0.02, l - 0.02), paint);
-    m.block((belt * 0.62, belt), (w, -l + 0.02, l - 0.02), (w * 0.93, -l + 0.16, l - 0.1), paint);
+    // Open under the windows, because the driver looks down into it.
+    m.tub(0.0, (belt * 0.62, belt), (w, -l + 0.02, l - 0.02), (w * 0.93, -l + 0.16, l - 0.1), paint);
+    m.floor((-w * 0.93, w * 0.93), (-l + 0.16, low.0), belt, paint);
+    m.floor((-w * 0.93, w * 0.93), (low.1, l - 0.1), belt, paint);
+    for side in [-1.0, 1.0] {
+        let (a, b) = (side * w * 0.86, side * w * 0.93);
+        m.floor((a.min(b), a.max(b)), (low.0, low.1), belt, paint);
+    }
     m.block((belt, h - 0.07), (w * 0.88, low.0, low.1), (w * 0.72, high.0, high.1), GLASS);
     m.block(
         (h - 0.07, h),
@@ -243,11 +277,22 @@ fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
 
 // ---------------------------------------------------------------- Scenery
 
-/// 100 m of road with verges, sea and railings, centered on x = 0 and running
-/// from z = 0 to z = -100. The same mesh is reused along the whole course.
-fn road_chunk() -> Mesh {
+/// Long pieces are cut this often, so they can follow a bend.
+const SLICES: usize = 20;
+
+/// 100 m of road with verges and railings, centered on x = 0 and running from
+/// z = 0 to z = -100. The same mesh is reused along the straights.
+fn road_chunk() -> Shape {
     let mut m = Shape::new();
-    let z = (-CHUNK, 0.0);
+    for i in 0..SLICES {
+        let size = CHUNK / SLICES as f32;
+        road_slice(&mut m, (-(i as f32 + 1.0) * size, -(i as f32) * size));
+    }
+    road_details(&mut m);
+    m
+}
+
+fn road_slice(m: &mut Shape, z: (f32, f32)) {
     m.floor((-HALF_ROAD - 0.4, HALF_ROAD + 0.4), z, 0.0, ASPHALT);
     for lane in 0..LANES {
         for side in [-0.85, 0.85] {
@@ -258,40 +303,36 @@ fn road_chunk() -> Mesh {
     let edge = LANES as f32 * LANE_WIDTH / 2.0 + 0.15;
     for side in [-1.0, 1.0] {
         m.floor((side * edge - 0.11, side * edge + 0.11), z, 0.014, PAINT);
+        // Loose gravel, which slows a car down.
+        let (a, b) = (side * (edge + 0.2), side * HALF_ROAD);
+        let half = (z.0 + z.1) / 2.0;
+        m.floor((a.min(b), a.max(b)), (z.0, half), 0.01, GRAVEL);
+        m.floor((a.min(b), a.max(b)), (half, z.1), 0.01, GRAVEL_DARK);
     }
-    for dash in 0..5 {
-        for line in 1..LANES {
-            let x = (line as f32 - LANES as f32 / 2.0) * LANE_WIDTH;
-            let start = -(dash as f32 * 20.0 + 4.0);
-            m.floor((x - 0.09, x + 0.09), (start - 7.0, start), 0.014, PAINT);
-        }
+    // Two solid lines keep the two directions apart.
+    for x in [-0.22, 0.22] {
+        m.floor((x - 0.08, x + 0.08), z, 0.014, ACCENT);
     }
     // Low concrete walls with a rail on the sea side.
     for side in [-1.0, 1.0] {
         let x = side * (HALF_ROAD + 0.25);
-        m.block_at(x, (0.0, 0.75), (0.28, -CHUNK, 0.0), (0.14, -CHUNK, 0.0), CONCRETE);
-        for i in 0..5 {
-            let z = -(i as f32 * 20.0 + 10.0);
-            m.cube(Vec3::new(x, 0.95, z), Vec3::new(0.1, 0.4, 0.1), DARK);
-            m.glowing();
-            m.cube(Vec3::new(x - side * 0.02, 0.98, z + 0.06), Vec3::new(0.12, 0.14, 0.03), ACCENT);
-            m.lit();
-        }
+        m.block_at(x, (0.0, 0.75), (0.28, z.0, z.1), (0.14, z.0, z.1), CONCRETE);
     }
     let rail = -(HALF_ROAD + 0.25);
-    m.cube(Vec3::new(rail, 1.12, -CHUNK / 2.0), Vec3::new(0.09, 0.09, CHUNK), CHROME);
+    m.cube(Vec3::new(rail, 1.12, (z.0 + z.1) / 2.0), Vec3::new(0.09, 0.09, z.1 - z.0), CHROME);
 
     // Sea side: verge, beach, water.
     m.floor((-19.0, -HALF_ROAD - 0.4), z, -0.05, GRASS);
     m.quad(
-        Vec3::new(-34.0, -3.2, 0.0),
-        Vec3::new(-19.0, -0.05, 0.0),
-        Vec3::new(-19.0, -0.05, -CHUNK),
-        Vec3::new(-34.0, -3.2, -CHUNK),
+        Vec3::new(-34.0, -3.2, z.1),
+        Vec3::new(-19.0, -0.05, z.1),
+        Vec3::new(-19.0, -0.05, z.0),
+        Vec3::new(-34.0, -3.2, z.0),
         SAND,
     );
     m.floor((-37.0, -34.0), z, -3.18, PAINT);
-    m.sea().floor((-1800.0, -36.0), z, -3.2, SEA).lit();
+    // Runs on under the water, which is one sheet for the whole course.
+    m.floor((-48.0, -37.0), z, -3.6, SAND);
     // Land side: verge, then rolling fields in stripes.
     m.floor((HALF_ROAD + 0.4, 24.0), z, -0.05, GRASS);
     let mut from = (24.0, -0.05);
@@ -300,15 +341,51 @@ fn road_chunk() -> Mesh {
         .enumerate()
     {
         m.quad(
-            Vec3::new(from.0, from.1, 0.0),
-            Vec3::new(to.0, to.1, 0.0),
-            Vec3::new(to.0, to.1, -CHUNK),
-            Vec3::new(from.0, from.1, -CHUNK),
+            Vec3::new(from.0, from.1, z.1),
+            Vec3::new(to.0, to.1, z.1),
+            Vec3::new(to.0, to.1, z.0),
+            Vec3::new(from.0, from.1, z.0),
             if i % 2 == 0 { GRASS_DARK } else { GRASS },
         );
         from = to;
     }
-    m.build()
+}
+
+/// Lane dashes and the posts on the walls.
+fn road_details(m: &mut Shape) {
+    for dash in 0..5 {
+        for line in 1..LANES {
+            if line == LANES / 2 {
+                continue;
+            }
+            let x = (line as f32 - LANES as f32 / 2.0) * LANE_WIDTH;
+            let start = -(dash as f32 * 20.0 + 4.0);
+            m.floor((x - 0.09, x + 0.09), (start - 7.0, start), 0.014, PAINT);
+        }
+    }
+    for side in [-1.0, 1.0] {
+        let x = side * (HALF_ROAD + 0.25);
+        for i in 0..5 {
+            let z = -(i as f32 * 20.0 + 10.0);
+            m.cube(Vec3::new(x, 0.95, z), Vec3::new(0.1, 0.4, 0.1), DARK);
+            m.glowing();
+            m.cube(Vec3::new(x - side * 0.02, 0.98, z + 0.06), Vec3::new(0.12, 0.14, 0.03), ACCENT);
+            m.lit();
+        }
+    }
+}
+
+/// Bends a piece that was built along a straight road onto the real one.
+/// `start` is where along the road its z = 0 belongs.
+fn bent(shape: &Shape, road: Road, start: f32) -> Mesh {
+    shape.warped(|p| {
+        let s = start - p.z;
+        let bend = road.curvature(s);
+        // The inside of a bend runs out of room before its middle.
+        let x = if bend * p.x > 0.0 { p.x.abs().min(0.8 / bend.abs()) * p.x.signum() } else { p.x };
+        let y = if x != p.x && x > 24.0 { ground(x) } else { p.y };
+        at(road, x, y, s)
+    })
 }
 
 /// Height of the fields made by `road_chunk`.
@@ -354,16 +431,16 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
 }
 
 /// Trees, rocks and houses beside one stretch of road, all in one mesh.
-fn scenery_chunk(seed: i32) -> Mesh {
+fn scenery_chunk(seed: i32) -> Shape {
     let mut m = Shape::new();
     let r = |n: i32| scatter(seed, n);
     // Regular pines near the road give a strong sense of speed.
     for i in 0..3 {
         let z = -(i as f32 * 33.0 + r(i) * 12.0);
-        let x = 14.5 + r(i + 10) * 6.0;
+        let x = 17.5 + r(i + 10) * 5.0;
         tree(&mut m, Vec3::new(x, -0.05, z), 1.0 + r(i + 20) * 0.5, (r(i + 30) * 1.7) as usize);
         if r(i + 40) > 0.45 {
-            let x = -(13.0 + r(i + 50) * 4.0);
+            let x = -(15.5 + r(i + 50) * 3.0);
             tree(&mut m, Vec3::new(x, -0.05, z - 14.0), 0.8 + r(i + 60) * 0.5, 2);
         }
     }
@@ -375,7 +452,7 @@ fn scenery_chunk(seed: i32) -> Mesh {
     }
     if r(200) > 0.72 {
         // Pine on the beach side, framing the sun.
-        tree(&mut m, Vec3::new(-15.5, -0.05, -r(201) * 80.0), 1.35, 0);
+        tree(&mut m, Vec3::new(-17.0, -0.05, -r(201) * 80.0), 1.35, 0);
     }
     for i in 0..3 {
         let c = Vec3::new(-36.0 - r(i + 210) * 40.0, -3.4, -r(i + 220) * CHUNK);
@@ -396,7 +473,7 @@ fn scenery_chunk(seed: i32) -> Mesh {
             }
         }
     }
-    m.build()
+    m
 }
 
 /// Road gantry with a plain sign showing chevrons.
@@ -463,6 +540,27 @@ fn finish() -> Mesh {
     m.build()
 }
 
+/// The end of a race: a checkered line under a checkered banner.
+fn race_finish() -> Mesh {
+    let mut m = Shape::new();
+    let size = HALF_ROAD / 10.0;
+    for i in 0..20 {
+        let x = -HALF_ROAD + i as f32 * size;
+        for row in 0..3 {
+            let color = if (i + row) % 2 == 0 { PAINT } else { DARK };
+            let z = row as f32 * size;
+            m.floor((x, x + size), (z, z + size), 0.02, color);
+            let at = Vec3::new(x + size / 2.0, 7.2 + z, 0.0);
+            m.cube(at, Vec3::new(size, size, 0.3), color);
+        }
+    }
+    for side in [-1.0, 1.0] {
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 5.0, 0.0), Vec3::new(0.7, 10.0, 0.7), DARK);
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 10.2, 0.0), Vec3::new(1.0, 0.5, 1.0), ACCENT);
+    }
+    m.build()
+}
+
 fn ball_mesh() -> Mesh {
     let mut m = Shape::new();
     // Pink panels with a cream band, so you can see it spin.
@@ -494,25 +592,6 @@ fn setup(
 ) {
     gizmos.config_mut::<DefaultGizmoConfigGroup>().0.line.width = 7.0;
     let ink = inks.add(Ink {});
-    let mut spawn = |mesh: Handle<Mesh>, at: Vec3| {
-        commands.spawn((Mesh3d(mesh), MeshMaterial3d(ink.clone()), Transform::from_translation(at))).id()
-    };
-
-    let road = meshes.add(road_chunk());
-    let sign = meshes.add(gantry());
-    // A handful of scenery variations, shuffled along the road.
-    let scenery: Vec<_> = (0..12).map(|i| meshes.add(scenery_chunk(i))).collect();
-    let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
-    for i in first..last {
-        let start = at(0.0, 0.0, i as f32 * CHUNK);
-        spawn(road.clone(), start);
-        spawn(scenery[(scatter(i, 77) * 12.0) as usize % 12].clone(), start);
-        if i.rem_euclid(6) == 3 && (i as f32 * CHUNK - COURSE_LENGTH).abs() > 150.0 {
-            spawn(sign.clone(), start);
-        }
-    }
-    spawn(meshes.add(finish()), at(0.0, 0.0, COURSE_LENGTH));
-
     let pink = meshes.add(puff(PINK, true));
     let cream = meshes.add(puff(PAINT, true));
     let smoke = meshes.add(puff(0xD9B7A6, false));
@@ -543,6 +622,18 @@ fn setup(
             TrailDot(i),
         ));
     }
+    let mut mark = Shape::new();
+    mark.glowing().floor((-0.12, 0.12), (-0.5, 0.5), 0.0, 0x2C2440);
+    let mark = meshes.add(mark.build());
+    for i in 0..MARKS {
+        commands.spawn((
+            Mesh3d(mark.clone()),
+            MeshMaterial3d(ink.clone()),
+            Transform::from_scale(Vec3::ZERO),
+            NotShadowCaster,
+            Mark(i),
+        ));
+    }
     for _ in 0..SHARDS {
         commands.spawn((
             Mesh3d(cream.clone()),
@@ -553,7 +644,21 @@ fn setup(
         ));
     }
 
+    // The sea is one flat sheet that follows the camera.
+    let mut sea = Shape::new();
+    sea.sea().floor((-3000.0, 3000.0), (-3000.0, 3000.0), -3.2, SEA);
     commands.spawn((
+        Mesh3d(meshes.add(sea.build())),
+        MeshMaterial3d(ink.clone()),
+        Transform::default(),
+        NotShadowCaster,
+        NoFrustumCulling,
+        Sea,
+    ));
+
+    commands.spawn((
+        // Also lights the car in the menus.
+        RenderLayers::from_layers(&[0, preview::LAYER]),
         DirectionalLight { shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder {
             first_cascade_far_bound: 25.0,
@@ -589,11 +694,68 @@ fn setup(
             bodies.insert((kind, style), meshes.add(traffic_mesh(kind, style)));
         }
     }
-    commands.insert_resource(Look { ink, bodies, pink, cream, smoke, gold, shown: None });
+    commands.insert_resource(Look {
+        road: meshes.add(road_chunk().build()),
+        scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
+        sign: meshes.add(gantry()),
+        finish: meshes.add(finish()),
+        race_finish: meshes.add(race_finish()),
+        ink,
+        bodies,
+        pink,
+        cream,
+        smoke,
+        gold,
+        shown: None,
+    });
 }
 
 /// Every mix of 7 paints and 3 body shapes.
 const STYLES: u32 = 21;
+
+/// Lays out the road and everything beside it when the course changes.
+fn spawn_world(
+    mut commands: Commands,
+    game: Res<Game>,
+    look: Res<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    old: Query<Entity, With<Ground>>,
+    mut shown: Local<Option<(Road, Mode)>>,
+) {
+    let (road, mode) = (game.world.road, game.world.mode);
+    if *shown == Some((road, mode)) {
+        return;
+    }
+    *shown = Some((road, mode));
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+    };
+    let place = |s: f32| {
+        Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
+    };
+    let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
+    for i in first..last {
+        let start = i as f32 * CHUNK;
+        let variant = (scatter(i, 77) * 12.0) as usize % 12;
+        if (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0) {
+            // Straights share a dozen meshes between them.
+            spawn(look.road.clone(), place(start));
+            spawn(look.scenery[variant].clone(), place(start));
+        } else {
+            spawn(meshes.add(bent(&road_chunk(), road, start)), Transform::default());
+            let scenery = bent(&scenery_chunk(variant as i32), road, start);
+            spawn(meshes.add(scenery), Transform::default());
+        }
+        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
+            spawn(look.sign.clone(), place(start));
+        }
+    }
+    let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
+    spawn(finish.clone(), place(COURSE_LENGTH));
+}
 
 fn spawn_traffic(
     mut commands: Commands,
@@ -683,6 +845,31 @@ fn spawn_player(
                     Flame,
                 ));
             }
+            let mut part = |shape: Shape, place: Vec3, part: Inside| {
+                car.spawn((
+                    Mesh3d(meshes.add(shape.build())),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::from_translation(place),
+                    Visibility::Hidden,
+                    part,
+                ));
+            };
+            let eye = fit.eye;
+            part(garage::cabin(kind, garage::paint(kind)), eye, Inside::Cabin);
+            part(garage::steering_wheel(kind), eye + garage::steering(kind), Inside::Steering);
+            for side in [-1.0, 1.0] {
+                part(garage::arm(), eye, Inside::Arm(side));
+            }
+            for (gauge, which) in garage::GAUGES.into_iter().zip([Inside::Revs, Inside::Speed]) {
+                let mut needle = Shape::new();
+                needle.glowing().cube(Vec3::Y * 0.024, Vec3::new(0.006, 0.066, 0.002), ACCENT);
+                part(needle, eye + gauge + Vec3::Z * 0.02, which);
+            }
+            if kind == CarKind::GolfCart {
+                let mut golfer = Shape::new();
+                garage::golfer(&mut golfer);
+                part(golfer, Vec3::ZERO, Inside::Golfer);
+            }
         });
 }
 
@@ -690,9 +877,102 @@ fn spawn_player(
 
 type Only<T> = (With<T>, Without<TrafficBody>);
 
-fn place(
+/// Where the player's car is. It leans out of the turn, dives under the brakes
+/// and squats when it pulls away.
+fn pose(w: &sim::World) -> Transform {
+    let car = &w.car;
+    Transform::from_translation(at(w.road, car.x, 0.0, car.s)).with_rotation(
+        facing(w.road, car.s, car.heading())
+            * Quat::from_rotation_z((car.pull.1 * 0.0045).clamp(-0.09, 0.09))
+            * Quat::from_rotation_x((car.pull.0 * 0.003).clamp(-0.05, 0.05) + car.launch * 0.03),
+    )
+}
+
+/// Shows what the driver sees, and moves the steering wheel, arms and needles.
+fn inside(
     game: Res<Game>,
     controls: Res<Controls>,
+    settings: Res<Settings>,
+    mut parts: Query<(&Inside, &mut Transform, &mut Visibility)>,
+) {
+    let w = &game.world;
+    let (car, view) = (&w.car, settings.view);
+    let eye = garage::fit(car.kind).eye;
+    let turned = Quat::from_rotation_x(-0.38) * Quat::from_rotation_z(-controls.turned);
+    let top = car.kind.spec().boost_top_speed;
+    for (part, mut t, mut visible) in &mut parts {
+        let on = match part {
+            Inside::Steering | Inside::Arm(_) => view == View::Cockpit,
+            Inside::Golfer => !view.on_board(),
+            _ => matches!(view, View::Cockpit | View::Dash),
+        };
+        visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        match *part {
+            Inside::Steering => t.rotation = turned,
+            Inside::Arm(side) => {
+                let hand = eye + garage::steering(car.kind) + turned * garage::hand(car.kind, side);
+                let elbow = eye + Vec3::new(side * 0.27, -0.50, 0.02);
+                let reach = hand + Vec3::Z * 0.03 - elbow;
+                t.translation = elbow;
+                t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, reach.normalize());
+                t.scale = Vec3::new(1.0, 1.0, reach.length());
+            }
+            Inside::Revs => t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.revs / 1.12)),
+            Inside::Speed => {
+                t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.speed.abs() / top));
+            }
+            Inside::Cabin | Inside::Golfer => {}
+        }
+    }
+}
+
+/// Sliding back tires leave black lines behind.
+fn marks(
+    game: Res<Game>,
+    mut marks: Query<(&Mark, &mut Transform)>,
+    mut state: Local<(usize, Option<[Vec3; 2]>, f32)>,
+) {
+    let w = &game.world;
+    let (next, last, time) = &mut *state;
+    let fresh = w.time < *time;
+    *time = w.time;
+    let spec = w.car.kind.spec();
+    let body = pose(w);
+    let now = [-1.0, 1.0].map(|side| {
+        let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
+        (body.translation + facing(w.road, w.car.s, w.car.heading()) * wheel).with_y(0.022)
+    });
+    if fresh {
+        *last = None;
+        marks.iter_mut().for_each(|(_, mut t)| t.scale = Vec3::ZERO);
+    }
+    if w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
+        *last = None;
+        return;
+    }
+    let from = *last.get_or_insert(now);
+    let gap = from[0].distance(now[0]);
+    if gap < 0.7 {
+        return;
+    }
+    *last = Some(now);
+    if gap > 8.0 {
+        return;
+    }
+    let slots = [*next, *next + 1];
+    *next = (*next + 2) % MARKS;
+    for (mark, mut t) in &mut marks {
+        let Some(side) = slots.iter().position(|s| *s == mark.0) else { continue };
+        let along = now[side] - from[side];
+        t.translation = (now[side] + from[side]) / 2.0;
+        t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
+        t.scale = Vec3::new(1.0, 1.0, along.length() + 0.08);
+    }
+}
+
+fn place(
+    game: Res<Game>,
+    settings: Res<Settings>,
     mut car: Single<
         (&mut Transform, &mut Visibility),
         (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<FrontWheel>, Without<Flame>),
@@ -708,34 +988,30 @@ fn place(
 ) {
     let w = &game.world;
     let (transform, visible) = &mut *car;
-    transform.translation = at(w.car.x, 0.0, w.car.s);
-    transform.rotation = if w.crashed > 0.0 {
-        // Skids partly sideways and stops, instead of spinning round.
-        let t = 1.0 - w.crashed / sim::CRASH_SECONDS;
-        Quat::from_rotation_y(1.1 * (1.0 - (1.0 - t).powi(3)))
-    } else {
-        Quat::from_rotation_y(-w.car.yaw * 1.5) * Quat::from_rotation_z(w.car.slip * 0.03)
-    };
-    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0;
+    **transform = pose(w);
+    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
+        && !settings.view.on_board();
     **visible = if blink && (w.time * 12.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited
     };
-    let steer = if game.bot { w.car.yaw * 3.0 } else { controls.drive.steer * 0.4 };
     for mut wheel in &mut wheels {
-        wheel.rotation = Quat::from_rotation_y(-steer);
+        wheel.rotation = Quat::from_rotation_y(-w.car.steered);
     }
     for mut flame in &mut flames {
         let flicker = 0.8 + 0.5 * (w.time * 90.0).sin().abs();
         flame.scale = if w.car.boosting { Vec3::new(1.0, 1.0, flicker) } else { Vec3::ZERO };
     }
 
-    let spin = Quat::from_rotation_x(-w.ball.vel.s * 0.012);
-    ball.translation = at(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    // Rolls the way it moves.
+    let way = facing(w.road, w.ball.pos.s, w.ball.vel.x.atan2(w.ball.vel.s));
+    let speed = w.ball.vel.x.hypot(w.ball.vel.s);
+    let spin = Quat::from_axis_angle(way * Vec3::NEG_X, speed * 0.012);
+    ball.translation = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
     ball.rotation = (spin * ball.rotation).normalize();
     // The marker grows with distance so it stays readable, and hides up close.
-    let gap = w.ball.pos.s - w.car.s;
+    let gap = (w.ball.pos.s - w.car.s).abs();
     let size = if gap < 25.0 { 0.0 } else { 0.5 + gap * 0.014 };
     let bob = (w.time * 5.0).sin() * 0.15 * size;
     marker.translation = ball.translation + Vec3::Y * (1.4 + size * 0.5 + bob);
@@ -748,13 +1024,21 @@ fn place(
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
-        let pose = w.vehicle_pose(body.0);
-        let near = pose.is_some_and(|(p, _)| (-80.0..1500.0).contains(&(p.s - w.car.s)));
-        v.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
-        if let (true, Some((p, turn))) = (near, pose) {
-            t.translation = at(p.x, p.y, p.s);
-            // Knocked vehicles spin and tip over as they go.
-            t.rotation = Quat::from_rotation_y(turn) * Quat::from_rotation_z(turn * 0.6);
+        let near = w.vehicle(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
+        v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        let Some(b) = near else { continue };
+        t.translation = at(w.road, b.x, b.y, b.s);
+        t.rotation = facing(w.road, b.s, b.yaw);
+        t.scale = Vec3::ONE;
+        if let Some(l) = w.loose_at(body.0) {
+            // Rolls over its side, not through the road.
+            let (sin, cos) = l.roll.sin_cos();
+            let height = w.traffic.vehicles[body.0].kind.size().1;
+            t.translation.y += sin.abs() * b.half_width + (-cos).max(0.0) * height;
+            t.rotation *= Quat::from_rotation_z(-l.roll);
+            // Shrinks away when the wreck is cleared.
+            let left = l.wrecked.map_or(1.0, |s| (sim::Loose::CLEARED - s) / 0.3);
+            t.scale = Vec3::splat(left.clamp(0.0, 1.0));
         }
     }
 }
@@ -782,7 +1066,7 @@ fn trail(
     mut dots: Query<(&TrailDot, &mut Transform)>,
 ) {
     let w = &game.world;
-    let here = at(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let here = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
     // A restart or a dropped ball breaks the trail.
     if w.time < *last || history.front().is_some_and(|p| p.distance(here) > 60.0) {
         history.clear();
@@ -793,7 +1077,7 @@ fn trail(
         history.push_front(here);
         history.truncate(TRAIL + 2);
     }
-    let speed = (w.ball.vel.s / 60.0).clamp(0.0, 1.0);
+    let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
     for (dot, mut t) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
@@ -815,19 +1099,32 @@ fn burst(
 ) {
     let dt = time.delta_secs().min(0.05);
     let w = &game.world;
-    let ball = at(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
-    let car = at(w.car.x, 0.7, w.car.s);
+    let ball = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let car = at(w.road, w.car.x, 0.7, w.car.s);
+    let way = facing(w.road, w.car.s, w.car.yaw);
     let mut jobs = Vec::new();
     for b in &game.bursts {
         // Where, how many, mesh, size, spread, drift, seconds, gravity.
-        let ahead = Vec3::new(0.0, 6.0, -w.car.speed * 1.05);
+        let ahead = way * Vec3::new(0.0, 6.0, -w.car.speed * 1.05);
         jobs.push(match b {
             Burst::BallHit(v) => (ball, 10 + (v / 5.0) as usize, &look.cream, 0.22, 13.0, ahead, 0.45, 18.0),
-            Burst::BallTraffic => (ball, 12, &look.pink, 0.2, 10.0, Vec3::new(0.0, 5.0, -30.0), 0.5, 18.0),
-            Burst::Crash => (car, 24, &look.smoke, 0.9, 8.0, Vec3::new(0.0, 5.0, -8.0), 0.9, 2.0),
+            Burst::BallTraffic => (ball, 12, &look.pink, 0.2, 10.0, way * Vec3::new(0.0, 5.0, -30.0), 0.5, 18.0),
+            Burst::Crash => (car, 24, &look.smoke, 0.9, 8.0, way * Vec3::new(0.0, 5.0, -8.0), 0.9, 2.0),
             Burst::Bump => (car, 8, &look.gold, 0.12, 9.0, ahead, 0.35, 20.0),
-            Burst::Holed => (at(0.0, 1.0, COURSE_LENGTH), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
+            &Burst::Pileup(x, s, v) => {
+                (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
+            }
+            Burst::Holed => (at(w.road, 0.0, 1.0, COURSE_LENGTH), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
+    }
+    if (w.car.is_drifting() || w.car.wheelspin > 0.4) && !game.paused {
+        // Tire smoke from the back wheels.
+        let spec = w.car.kind.spec();
+        let body = facing(w.road, w.car.s, w.car.heading());
+        let side = if (w.time * 60.0) as i32 % 2 == 0 { 1.0 } else { -1.0 };
+        let wheel = car + body * Vec3::new(side * spec.half_width, -0.5, spec.half_length * 0.7);
+        let size = 0.3 + w.car.wheelspin * 0.3 + w.car.drift.abs() * 0.4;
+        jobs.push((wheel, 1, &look.smoke, size, 1.2, way * Vec3::new(0.0, 1.6, -w.car.speed * 0.25), 0.7, -1.0));
     }
     let mut free = shards.iter_mut().filter(|(s, ..)| s.life <= 0.0);
     for (origin, n, mesh, size, spread, drift, span, gravity) in jobs {
@@ -871,19 +1168,24 @@ fn camera(
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
         (With<Camera3d>, Without<SkyDome>),
     >,
-    mut sky: Single<&mut Transform, With<SkyDome>>,
-    mut smooth: Local<(f32, f32)>,
+    mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
+    mut sea: Single<&mut Transform, (With<Sea>, Without<Camera3d>)>,
+    mut smooth: Local<(f32, f32, f32, f32)>,
 ) {
     let car = &game.world.car;
+    let view = settings.view;
     let dt = time.delta_secs().min(0.05);
-    let (x, fov) = &mut *smooth;
+    let (x, fov, look, glance) = &mut *smooth;
+    let road = game.world.road;
     // Follow smoothly, but jump when a respawn changes lanes.
     let step = if (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;
     let effects = settings.effects.strength();
-    let want = 54.0
+    // From the driver's seat things rush past by themselves.
+    let (wide, rush) = if view.on_board() { (62.0, 0.12) } else { (54.0, 0.30) };
+    let want = wide
         + settings.fov_offset
-        + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
+        + (car.speed.abs() * rush + if car.boosting { 30.0 * rush } else { 0.0 }) * effects.max(0.4);
     if *fov == 0.0 {
         *fov = want;
     }
@@ -894,13 +1196,40 @@ fn camera(
     let jitter = Vec3::new((t * 71.0).sin(), (t * 93.0).cos(), 0.0) * shake;
     let (transform, projection, blur, print) = &mut *camera;
     // Bigger cars need a higher, longer view to see the ball past the roof.
-    let (height, back) = garage::fit(car.kind).camera;
-    let target = 1.45 + (height - 2.25) * 0.35;
-    **transform = Transform::from_translation(at(*x * 0.92, height, car.s - back) + jitter)
-        .looking_at(at(*x * 0.96, target, car.s + 14.0) + jitter * 0.5, Vec3::Y)
-        * Transform::from_rotation(Quat::from_rotation_z(-car.yaw * 0.25 * effects));
+    let fit = garage::fit(car.kind);
+    let (height, back) = match view {
+        View::Far => (fit.camera.0 * 1.35 + 1.2, fit.camera.1 * 1.5 + 2.5),
+        _ => fit.camera,
+    };
+    let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;
+    // Look where the car is going, a little into a slide, and into the next bend.
+    let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
+    let want = car.yaw + car.drift * 0.45 + into_bend * car.yaw.cos().abs();
+    *look = wrap(*look + wrap(want - *look) * (dt * 6.0).min(1.0));
+    let way = facing(road, car.s, *look);
+    let eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
+    let aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    **transform = Transform::from_translation(eye + jitter)
+        .looking_at(aim + jitter * 0.5, Vec3::Y)
+        * Transform::from_rotation(Quat::from_rotation_z(-car.spin * 0.05 * effects));
+    // The driver looks where the car is going: into the corner, or down the slide.
+    let want = (car.steered * 0.35 - car.drift * 0.45 + into_bend * 0.5).clamp(-0.6, 0.6);
+    *glance += (want - *glance) * (dt * 6.0).min(1.0);
+    let seat = match view {
+        View::Chase | View::Far => None,
+        View::Cockpit => Some((fit.eye, -0.06)),
+        View::Dash => Some((fit.eye + Vec3::new(0.0, 0.0, -0.24), -0.08)),
+        View::Hood => Some((fit.hood, -0.05)),
+    };
+    if let Some((seat, down)) = seat {
+        let look = Quat::from_rotation_y(-*glance) * Quat::from_rotation_x(down);
+        **transform = pose(&game.world)
+            * Transform::from_translation(seat + jitter * 0.25).with_rotation(look);
+    }
+    sea.translation = Vec3::new(transform.translation.x, 0.0, transform.translation.z);
     sky.translation = transform.translation;
     if let Projection::Perspective(p) = &mut **projection {
+        p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);
     }
     blur.shutter_angle = 0.7 * effects;
@@ -912,36 +1241,16 @@ fn camera(
 /// Shows where the ball will go if you hit it as you are driving now.
 fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let w = &game.world;
-    let to_ball = w.ball.pos.s - w.car.s;
-    if w.mode == Mode::Race
-        || w.phase == Phase::Done
-        || w.crashed > 0.0
-        || !(0.0..240.0).contains(&to_ball) {
+    if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 {
         return;
     }
-    // Aim from where the car will be when it gets there.
-    let mut car = w.car;
-    let closing = (car.speed - w.ball.vel.s).max(1.0);
-    let seconds = (to_ball / closing).min(1.5);
-    car.x += car.velocity_x() * seconds;
-    let reach = car.kind.spec().half_width + BALL_RADIUS;
-    let will_hit = (w.ball.pos.x - car.x).abs() < reach && car.speed > w.ball.vel.s;
-    if !will_hit {
-        let color = Color::srgb(0.98, 0.92, 0.81);
-        gizmos.line(
-            at(w.ball.pos.x, 0.15, w.ball.pos.s - 25.0),
-            at(w.ball.pos.x, 0.15, w.ball.pos.s),
-            color,
-        );
-        return;
-    }
+    let place = |p: sim::Vec3| at(w.road, p.x, p.y, p.s);
     let lob = controls.drive.lob && !game.bot;
-    let (path, end) = sim::predict(w.ball.pos, sim::shot(&car, w.ball.pos.x, lob), 20.0);
+    let Some(after) = sim::upcoming_hit(&w.car, &w.ball, w.road, lob, 1.8) else { return };
+    // Only the start of the flight: a hint, not an answer.
+    let (path, end) = sim::predict(after, w.road, 1.6);
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { BALL };
     for pair in path.chunks_exact(2) {
-        gizmos.line(at(pair[0].x, pair[0].y, pair[0].s), at(pair[1].x, pair[1].y, pair[1].s), color);
-    }
-    if let Some(p) = path.last() {
-        gizmos.line(at(p.x, 0.0, p.s), at(p.x, 14.0, p.s), color);
+        gizmos.line(place(pair[0]), place(pair[1]), color);
     }
 }

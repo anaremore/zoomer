@@ -1,5 +1,5 @@
 // Flat poster shading: a base color, one hard shadow tone and a bright top tone.
-// Vertex color alpha picks the surface: 1 = lit, 0.5 = sea, 0 = glowing.
+// Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings as view_bindings,
@@ -29,10 +29,14 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let view_z = dot(vec4<f32>(view[0].z, view[1].z, view[2].z, view[3].z), world);
         let sun = view_bindings::lights.directional_lights[0].direction_to_light;
         let facing = dot(normal, sun);
-        let open = fetch_directional_shadow(0u, world, normal, view_z, in.position.xy);
+        let shadow = fetch_directional_shadow(0u, world, normal, view_z, in.position.xy);
+        // Inside a car there is light everywhere.
+        let indoors = paint.a < 0.95;
+        let open = select(shadow, 1.0, indoors);
         let lit = smoothstep(0.4, 0.6, open) * smoothstep(0.02, 0.06, facing);
         let bright = mix(0.86, 1.04, step(0.55, facing));
-        let shade = paint.rgb * vec3<f32>(0.40, 0.33, 0.60) + vec3<f32>(0.012, 0.006, 0.035);
+        let dark = paint.rgb * vec3<f32>(0.40, 0.33, 0.60) + vec3<f32>(0.012, 0.006, 0.035);
+        let shade = mix(dark, paint.rgb * 0.8, select(0.0, 0.5, indoors));
         color = mix(shade, paint.rgb * bright, lit);
     } else if paint.a > 0.25 {
         // Long flat glints that drift slowly.
