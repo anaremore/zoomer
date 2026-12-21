@@ -16,7 +16,7 @@ use bevy::{
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
-use sim::{Mode, Phase};
+use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
@@ -49,6 +49,7 @@ pub enum Id {
     Quit,
     Back,
     Course(usize),
+    Car,
     Mode,
     Density,
     Pattern,
@@ -189,7 +190,7 @@ impl Page {
         match self {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
-            Page::Door => Id::Create,
+            Page::Door => menu.came_in,
             Page::Connecting => Id::Leave,
             Page::Results => Id::Rematch,
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
@@ -217,6 +218,8 @@ pub struct Menu {
     focus: Option<Id>,
     /// What was last chosen on the main menu, to return to.
     came_from: Id,
+    /// Where to return to outside a room: creating or joining.
+    came_in: Id,
     tab: Tab,
     solo: MatchSetup,
     keep_pattern: bool,
@@ -225,6 +228,8 @@ pub struct Menu {
     code: String,
     /// Held with the mouse.
     pressed: Option<Id>,
+    /// Items on the page in reading order, for up and down.
+    order: Vec<Id>,
     /// The page whose items are on screen now.
     drawn: Option<Page>,
     last_status: Status,
@@ -278,6 +283,8 @@ impl Plugin for MenuPlugin {
                 overlay: None,
                 focus: None,
                 came_from: Id::Solo,
+                came_in: Id::Create,
+                order: Vec::new(),
                 tab: Tab::default(),
                 solo: MatchSetup { mode: self.mode, ..default() },
                 keep_pattern: false,
@@ -297,13 +304,19 @@ impl Plugin for MenuPlugin {
     }
 }
 
-fn setup(mut commands: Commands, assets: Res<AssetServer>, menu: Res<Menu>, mut game: ResMut<Game>) {
+fn setup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    menu: Res<Menu>,
+    settings: Res<Settings>,
+    mut game: ResMut<Game>,
+) {
     commands.insert_resource(Fonts {
         bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
         medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
     });
     if menu.open {
-        game.begin(backdrop(), true);
+        game.begin(backdrop(), settings.car, true);
     }
 }
 
@@ -372,11 +385,16 @@ impl Ctx<'_> {
         self.menu.page(*self.screen.get(), self.session.status)
     }
 
+    fn backdrop(&mut self) {
+        let car = self.settings.car;
+        self.game.begin(backdrop(), car, true);
+    }
+
     fn go(&mut self, screen: Screen) {
         self.menu.overlay = None;
         self.menu.focus = None;
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
-            self.game.begin(backdrop(), true);
+            self.backdrop();
         }
         self.next.set(screen);
     }
@@ -404,14 +422,21 @@ impl Ctx<'_> {
         match now {
             Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) => {
                 if let Some(room) = &self.session.room {
-                    let setup = room.setup;
-                    self.game.begin(setup, false);
+                    let me = room.players.iter().find(|p| p.id == room.you);
+                    let car = me.map_or(self.settings.car, |p| p.car);
+                    self.game.begin(room.setup, car, false);
                 }
                 self.go(Screen::Playing);
             }
             // The match ended, or the connection did.
             _ if was == Status::Playing && screen == Screen::Playing => self.go(Screen::Lobby),
-            _ => self.menu.focus = None,
+            _ => {
+                if now == Status::Lobby && was == Status::Connecting {
+                    // The room doesn't know yet what this player drives.
+                    self.requests.write(Request::SetCar(self.settings.car));
+                }
+                self.menu.focus = None;
+            }
         }
     }
 
@@ -439,6 +464,14 @@ impl Ctx<'_> {
                 let value = knob.get(&self.settings) + knob.range().2 * by as f32;
                 if knob.get(&self.settings) != value {
                     knob.put(&mut self.settings, value);
+                }
+            }
+            Id::Car => {
+                let count = CarKind::ALL.len() as i32;
+                let index = (self.settings.car.index() as i32 + by).rem_euclid(count);
+                self.settings.car = CarKind::from_index(index as u8);
+                if self.page() == Some(Page::Room) {
+                    self.requests.write(Request::SetCar(self.settings.car));
                 }
             }
             Id::Mode => self.edit_setup(|s| {
@@ -506,15 +539,17 @@ impl Ctx<'_> {
                 if !self.menu.keep_pattern {
                     self.menu.solo.seed = random_seed();
                 }
-                let (setup, bot) = (self.menu.solo, self.menu.bot);
-                self.game.begin(setup, bot);
+                let (setup, car, bot) = (self.menu.solo, self.settings.car, self.menu.bot);
+                self.game.begin(setup, car, bot);
                 self.go(Screen::Playing);
             }
             Id::Create => {
+                self.menu.came_in = Id::Create;
                 self.requests.write(Request::Create);
             }
             Id::Code | Id::Join => {
                 if !self.menu.code.is_empty() {
+                    self.menu.came_in = Id::Code;
                     self.requests.write(Request::Join(self.menu.code.clone()));
                 }
             }
@@ -538,7 +573,8 @@ impl Ctx<'_> {
             Id::Tab(tab) => self.menu.tab = tab,
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
-                self.game.restart();
+                let car = self.settings.car;
+                self.game.restart(car);
                 self.overlay(None, None);
             }
             Id::QuitToMenu => {
@@ -601,35 +637,37 @@ struct Item {
     area: Rect,
 }
 
-/// The nearest item in a direction, preferring ones straight ahead. Up and down
-/// wrap around.
+/// Up and down walk through the page in reading order and wrap around, which
+/// works the same however the page is laid out. Tabs count as one stop. Left and
+/// right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
-    let here = items.iter().find(|i| i.id == from)?.area;
-    // Turn the layout so that "ahead" is always +x.
-    let turn = |v: Vec2| match direction {
-        Move::Up => Vec2::new(-v.y, v.x),
-        Move::Down => Vec2::new(v.y, v.x),
-        Move::Left => Vec2::new(-v.x, v.y),
-        _ => Vec2::new(v.x, v.y),
+    let at = items.iter().position(|i| i.id == from)?;
+    let is_tab = |id: Id| matches!(id, Id::Tab(_));
+    let count = items.len();
+    let step = match direction {
+        Move::Down => 1,
+        Move::Up => count - 1,
+        _ => {
+            let here = items[at].area;
+            let side = if direction == Move::Left { -1.0 } else { 1.0 };
+            let cost = |i: &Item| {
+                let away = i.area.center() - here.center();
+                let gap = away.y.abs() - (i.area.height() + here.height()) / 2.0;
+                // Only what is really beside it, not a wider row further down.
+                let beside = gap < 0.0
+                    && if side > 0.0 { i.area.min.x >= here.max.x - 1.0 } else { i.area.max.x <= here.min.x + 1.0 };
+                beside.then_some(away.x.abs() + away.y.abs())
+            };
+            return items
+                .iter()
+                .filter_map(|i| Some((cost(i)?, i.id)))
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, id)| id);
+        }
     };
-    let cost = |i: &Item, ahead: f32| {
-        // Sideways distance between edges, zero when they overlap.
-        let gap = turn((i.area.center() - here.center()).abs()).y
-            - turn((i.area.size() + here.size()) / 2.0).y;
-        ahead + gap.max(0.0) * 3.0
-    };
-    let ahead = |i: &Item| turn(i.area.center() - here.center()).x;
-    let best = |found: Vec<(f32, Id)>| {
-        found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
-    };
-    let others = || items.iter().filter(|i| i.id != from);
-    best(others().filter(|i| ahead(i) > 1.0).map(|i| (cost(i, ahead(i)), i.id)).collect()).or_else(
-        || {
-            let wraps = matches!(direction, Move::Up | Move::Down);
-            let behind = others().filter(|i| wraps && ahead(i) < -1.0);
-            best(behind.map(|i| (cost(i, ahead(i)), i.id)).collect())
-        },
-    )
+    (1..count)
+        .map(|n| items[(at + n * step) % count].id)
+        .find(|id| !(is_tab(from) && is_tab(*id)))
 }
 
 /// Turns this frame's input into menu actions. Runs before anything that drives.
@@ -652,7 +690,7 @@ pub fn drive(
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
     if *idle > 3.0 && *ctx.screen.get() != Screen::Playing {
-        ctx.game.begin(backdrop(), true);
+        ctx.backdrop();
     }
 
     let pressed: Vec<usize> = controls
@@ -684,13 +722,14 @@ pub fn drive(
         let area = |node: &ComputedNode, at: &UiGlobalTransform| {
             Rect::from_center_size(at.translation, node.size)
         };
-        let items: Vec<Item> = spots
+        let mut items: Vec<Item> = spots
             .iter()
             .filter_map(|(spot, node, at)| match spot {
                 Spot::Item(id) => Some(Item { id: *id, area: area(node, at) }),
                 _ => None,
             })
             .collect();
+        items.sort_by_key(|i| ctx.menu.order.iter().position(|id| *id == i.id));
 
         if let Some(at) = cursor {
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
@@ -874,6 +913,7 @@ pub fn draw(
         menu.focus = items.iter().find(|i| **i == first).or(items.first()).copied();
         el = build(&menu);
     }
+    menu.order = items;
     menu.drawn = Some(page);
     if shown.as_ref().is_some_and(|(old, _)| *old == el) {
         return;
@@ -963,23 +1003,28 @@ mod tests {
     }
 
     #[test]
-    fn focus_moves_to_what_is_ahead_and_wraps() {
+    fn focus_follows_the_page_and_wraps() {
+        // Tabs on top, one column on the left and one on the right.
         let items = [
             item(Id::Tab(Tab::Audio), 0.0, 0.0, 90.0),
             item(Id::Tab(Tab::Video), 100.0, 0.0, 90.0),
             item(Id::Vsync, 0.0, 50.0, 400.0),
             item(Id::Back, 0.0, 100.0, 400.0),
-            item(Id::Start, 500.0, 60.0, 300.0),
+            item(Id::Car, 500.0, 20.0, 300.0),
+            item(Id::Start, 500.0, 80.0, 300.0),
         ];
         let go = |from, m| neighbor(&items, from, m);
         assert_eq!(go(Id::Tab(Tab::Audio), Move::Right), Some(Id::Tab(Tab::Video)));
         assert_eq!(go(Id::Tab(Tab::Audio), Move::Left), None);
         assert_eq!(go(Id::Tab(Tab::Audio), Move::Down), Some(Id::Vsync));
         assert_eq!(go(Id::Vsync, Move::Down), Some(Id::Back));
-        assert_eq!(go(Id::Vsync, Move::Right), Some(Id::Start));
-        assert_eq!(go(Id::Start, Move::Left), Some(Id::Vsync));
-        assert!(matches!(go(Id::Back, Move::Down), Some(Id::Tab(_))));
-        assert!(matches!(go(Id::Tab(Tab::Audio), Move::Up), Some(Id::Back)));
+        assert_eq!(go(Id::Back, Move::Down), Some(Id::Car));
+        assert_eq!(go(Id::Car, Move::Down), Some(Id::Start));
+        assert_eq!(go(Id::Car, Move::Up), Some(Id::Back));
+        assert_eq!(go(Id::Start, Move::Down), Some(Id::Tab(Tab::Audio)));
+        assert_eq!(go(Id::Tab(Tab::Video), Move::Up), Some(Id::Start));
+        assert_eq!(go(Id::Back, Move::Right), Some(Id::Start));
+        assert_eq!(go(Id::Start, Move::Left), Some(Id::Back));
     }
 
     #[test]

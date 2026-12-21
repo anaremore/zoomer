@@ -11,6 +11,7 @@ use std::{
 };
 
 use bevy::{app::AppExit, prelude::*};
+use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
 use crate::Effects;
@@ -96,6 +97,18 @@ impl Default for MatchSetup {
 pub const PLAYER_COLORS: [(&str, u32); 4] =
     [("pink", 0xFF1E8C), ("yellow", 0xFFC928), ("turquoise", 0x22D3C5), ("white", 0xFFF6E4)];
 
+/// How a car is written in the settings file. Never change these.
+fn car_key(car: CarKind) -> &'static str {
+    match car {
+        CarKind::Coupe => "coupe",
+        CarKind::Muscle => "muscle",
+        CarKind::Pickup => "pickup",
+        CarKind::GolfCart => "golf_cart",
+        CarKind::IceCream => "ice_cream",
+        CarKind::Bus => "bus",
+    }
+}
+
 impl Settings {
     /// Forces every value into its allowed range.
     pub fn clamp(&mut self) {
@@ -125,12 +138,13 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nserver = {}\n\
+             player_name = {}\nserver = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n",
             quote(&self.player_name),
             quote(&self.server),
+            car_key(self.car),
             self.master,
             self.music,
             self.engine,
@@ -163,6 +177,10 @@ impl Settings {
             match name.trim() {
                 "player_name" => set(&mut s.player_name, unquote(value)),
                 "server" => set(&mut s.server, unquote(value)),
+                "car" => set(
+                    &mut s.car,
+                    unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
+                ),
                 "master" => set(&mut s.master, number),
                 "music" => set(&mut s.music, number),
                 "engine" => set(&mut s.engine, number),
@@ -334,6 +352,7 @@ mod tests {
     fn unusual() -> Settings {
         Settings {
             player_name: "Zoë \"#1\" \\ =".into(),
+            car: CarKind::IceCream,
             master: 0.25,
             music: 0.0,
             engine: 1.0,
@@ -370,6 +389,17 @@ mod tests {
              effects = \"wild\"\nvsync = 7\nserver\n\0\u{fffd}=\nengine = 0.2",
         );
         assert_eq!(s, Settings { master: 0.3, engine: 0.2, ..default() });
+    }
+
+    #[test]
+    fn every_car_is_remembered_and_strangers_become_the_coupe() {
+        for car in CarKind::ALL {
+            let s = Settings { car, ..default() };
+            assert_eq!(Settings::from_text(&s.to_text()).car, car);
+        }
+        for text in ["car = \"hovercraft\"", "car = 3", "car = \"bus", "car ="] {
+            assert_eq!(Settings::from_text(text).car, CarKind::Coupe);
+        }
     }
 
     #[test]

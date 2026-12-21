@@ -1,7 +1,7 @@
 //! What each menu looks like. Pure: state in, description out.
 
 use bevy::prelude::*;
-use sim::Mode;
+use sim::{CarKind, CarSpec, Mode};
 use wheel::Telemetry;
 
 use super::{
@@ -192,20 +192,64 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     });
     let pattern =
         if v.menu.keep_pattern { format!("Keep no. {}", s.seed) } else { "New every time".into() };
-    vec![
-        heading("PLAY SOLO"),
-        panel(860.0)
-            .kids(cards)
-            .kids([
-                space(4.0),
-                rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
-                medium(mode_rule(s.mode), 20.0, DIM).inset(),
-                rows.choice(Id::Density, "Traffic", density_name(s)),
-                rows.choice(Id::Pattern, "Traffic pattern", &pattern),
-                space(4.0),
-                rows.button(Id::Start, "Start", 46.0),
-                rows.button(Id::Back, "Back", 30.0),
+    let round = panel(780.0).kids(cards).kids([
+        space(4.0),
+        rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
+        medium(mode_rule(s.mode), 20.0, DIM).inset(),
+        rows.choice(Id::Density, "Traffic", density_name(s)),
+        rows.choice(Id::Pattern, "Traffic pattern", &pattern),
+    ]);
+    let car = panel(620.0).kids(car_picker(v.settings.car, rows)).kids([
+        spring(),
+        rows.button(Id::Start, "Start", 46.0),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([round, car]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("PLAY SOLO"), both]
+}
+
+/// What the bars compare, each as one number where more is better.
+const STRENGTHS: [(&str, fn(&CarSpec) -> f32); 5] = [
+    ("Speed", |s| s.top_speed),
+    ("Acceleration", |s| s.push),
+    ("Grip", |s| s.grip),
+    ("Hitting power", |s| s.power),
+    // It takes both more speed and more overlap to crash a tough car.
+    ("Toughness", |s| s.crash_speed * s.crash_overlap),
+];
+
+/// 0 for the lowest car in the garage, 1 for the highest.
+fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
+    let all = CarKind::ALL.map(|c| strength(&c.spec()));
+    let low = all.iter().copied().fold(f32::MAX, f32::min);
+    let high = all.iter().copied().fold(f32::MIN, f32::max);
+    if high > low { (strength(&car.spec()) - low) / (high - low) } else { 1.0 }
+}
+
+/// The car's name to step through, what it is like, and how it compares.
+fn car_picker(car: CarKind, rows: Rows) -> Vec<El> {
+    let spec = car.spec();
+    let bars = STRENGTHS.map(|(name, strength)| {
+        // The lowest car still shows a stub, so the bar doesn't look broken.
+        let share = 0.1 + 0.9 * standing(car, strength);
+        let label = El::new(Node { width: px(150), ..default() }).kids([medium(name, 20.0, CREAM)]);
+        let mut el = line(12.0).kids([
+            label,
+            El::new(Node { flex_grow: 1.0, height: px(12), ..default() }).fill(EMPTY).kids([
+                El::new(Node { width: percent(share * 100.0), height: percent(100), ..default() })
+                    .fill(ACCENT),
             ]),
+        ]);
+        el.node.height = px(26);
+        el
+    });
+    let mut bars = column(0.0).kids(bars);
+    bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
+    vec![
+        rows.choice(Id::Car, "Car", spec.name),
+        medium(spec.blurb, 20.0, DIM).inset(),
+        bars,
     ]
 }
 
@@ -220,9 +264,9 @@ impl El {
 /// Bad news, in the server's own plain words.
 fn problem(session: &Session) -> Option<El> {
     let text = session.error.as_ref()?;
-    let mut el = panel(700.0).edge(PINK);
+    let mut el = panel(640.0).edge(PINK);
     el.node.padding = UiRect::axes(px(20), px(10));
-    Some(el.kids([medium(text, 24.0, CREAM).wrap(650.0)]))
+    Some(el.kids([medium(text, 24.0, CREAM).wrap(590.0)]))
 }
 
 /// Outside any room: open one or join one.
@@ -268,7 +312,7 @@ fn player_color(index: u8) -> Color {
 fn seat(player: Option<&Player>, room: &Room) -> El {
     let slot = El::new(Node {
         width: percent(100),
-        height: px(58),
+        height: px(66),
         padding: UiRect::axes(px(16), px(0)),
         align_items: AlignItems::Center,
         column_gap: px(14),
@@ -296,7 +340,7 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
     };
     slot.kids([
         dot(26.0, player_color(p.color)),
-        bold(&p.name, 28.0, CREAM),
+        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(p.car.spec().name, 18.0, DIM)]),
         medium(notes.join(", "), 21.0, DIM),
         spring(),
         state,
@@ -339,7 +383,8 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             dot(26.0, me.map_or(DIM, |p| player_color(p.color))),
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
-    )]);
+    )])
+    .kids(car_picker(v.settings.car, rows));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -381,10 +426,9 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     options = options.kids([rows.button(Id::Leave, "Leave the room", 30.0)]);
 
     let mut side_by_side = line(22.0);
-    side_by_side.node.align_items = AlignItems::Stretch;
-    let mut all = vec![heading("LOBBY"), side_by_side.kids([people, options])];
-    all.extend(problem(v.session));
-    all
+    side_by_side.node.align_items = AlignItems::Start;
+    let left = column(14.0).kids([people]).kids(problem(v.session));
+    vec![heading("LOBBY"), side_by_side.kids([left, options])]
 }
 
 fn capital(word: &str) -> String {
@@ -659,6 +703,7 @@ mod tests {
             id,
             name: format!("P{id}"),
             color: id,
+            car: default(),
             ready: true,
             connected: true,
             result: result.map(|(time, score, holed)| PlayerResult {
@@ -698,6 +743,17 @@ mod tests {
         for mode in [Mode::Golf, Mode::Race] {
             assert_eq!(order(&players, mode), [3, 2, 1, 0]);
         }
+    }
+
+    #[test]
+    fn car_bars_run_from_the_lowest_car_to_the_highest() {
+        for (name, strength) in STRENGTHS {
+            let all = CarKind::ALL.map(|c| standing(c, strength));
+            assert!(all.iter().all(|v| (0.0..=1.0).contains(v)), "{name}");
+            assert!(all.contains(&0.0) && all.contains(&1.0), "{name}");
+        }
+        assert_eq!(standing(CarKind::GolfCart, |s| s.top_speed), 0.0);
+        assert_eq!(standing(CarKind::Bus, |s| s.power), 1.0);
     }
 
     #[test]

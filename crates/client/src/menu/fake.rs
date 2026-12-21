@@ -2,7 +2,7 @@
 //! Joining with the code FULL shows an error.
 
 use bevy::prelude::*;
-use sim::{Mode, Phase};
+use sim::{CarKind, Mode, Phase};
 
 use super::Menu;
 use crate::{
@@ -16,7 +16,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, name: name.into(), color: id, ready, connected: true, result: None }
+    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), ready, connected: true, result: None }
 }
 
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
@@ -55,6 +55,7 @@ fn serve(
             }
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
+            Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
             Request::SetSetup(setup) => {
                 session.room.iter_mut().for_each(|r| r.setup = *setup);
             }

@@ -201,7 +201,8 @@ pub fn panel(width: f32) -> El {
         row_gap: px(4),
         ..default()
     })
-    .fill(PANEL)
+    // More solid than on the road, because there is more to read.
+    .fill(PANEL.with_alpha(0.975))
     .edge(ACCENT)
 }
 

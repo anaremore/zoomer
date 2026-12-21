@@ -19,7 +19,7 @@ use bevy::{
     prelude::*,
     window::{PrimaryWindow, WindowResolution},
 };
-use sim::{Event, Mode, Phase, World as Course};
+use sim::{CarKind, Event, Mode, Phase, World as Course};
 
 use settings::{MatchSetup, Screen, Settings};
 
@@ -50,14 +50,16 @@ pub struct Game {
 }
 
 impl Game {
-    fn restart(&mut self) {
-        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode);
+    /// The car is only ever changed here, never in the middle of a round.
+    fn restart(&mut self, car: CarKind) {
+        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
+            .with_car(car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
     }
 
     /// Starts a round, or the bot's drive behind the menus.
-    pub fn begin(&mut self, setup: MatchSetup, bot: bool) {
+    pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
         if (self.mode, self.seed, self.density) != (setup.mode, setup.seed, density) {
             self.best = None;
@@ -66,7 +68,7 @@ impl Game {
         self.seed = setup.seed;
         self.density = density;
         self.bot = bot;
-        self.restart();
+        self.restart(car);
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
@@ -163,7 +165,7 @@ fn main() {
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
         .insert_resource(Game {
-            world: Course::with_mode(1, SPACINGS[1].0, mode),
+            world: Course::with_mode(1, SPACINGS[1].0, mode).with_car(settings.car),
             seed: 1,
             density: 1,
             mode,
@@ -214,22 +216,22 @@ fn menu_keys(
     let solo = session.status != net::Status::Playing;
     if !menu.open && solo {
         if keys.just_pressed(KeyCode::KeyR) {
-            game.restart();
+            game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyN) {
             game.seed += 1;
             game.best = None;
-            game.restart();
+            game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyT) {
             game.density = (game.density + 1) % SPACINGS.len();
             game.best = None;
-            game.restart();
+            game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyM) {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.best = None;
-            game.restart();
+            game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyB) {
             game.bot = !game.bot;

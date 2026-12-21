@@ -14,7 +14,7 @@ use bevy::{
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
-use sim::Mode;
+use sim::{CarKind, Mode};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
@@ -65,6 +65,10 @@ fn page(w: &World) -> Option<Page> {
 fn focus(w: &World) -> Option<Id> {
     w.resource::<Menu>().focus
 }
+fn my_car(w: &World) -> Option<CarKind> {
+    let room = w.resource::<Session>().room.as_ref()?;
+    room.players.iter().find(|p| p.id == room.you).map(|p| p.car)
+}
 fn settings(w: &World) -> &Settings {
     w.resource::<Settings>()
 }
@@ -96,6 +100,12 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Setup) && focus(w) == Some(Id::Start)
         }),
         Shot("setup-golf"),
+        UP,
+        LEFT,
+        Check("cars wrap around to the bus", |w| settings(w).car == CarKind::Bus),
+        Check("the car on the road has not changed", |w| {
+            game(w).world.car.kind == CarKind::Coupe
+        }),
         UP,
         RIGHT,
         Check("pattern can be kept", |w| w.resource::<Menu>().keep_pattern),
@@ -171,8 +181,6 @@ fn script() -> Vec<Step> {
         Wait(1.2),
         Check("a full room says so", |w| w.resource::<Session>().error.is_some()),
         Shot("door-error"),
-        DOWN,
-        DOWN,
         Key(Backspace),
         Key(Backspace),
         Key(Backspace),
@@ -183,6 +191,7 @@ fn script() -> Vec<Step> {
         Check("in a room as a guest", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
+        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Bus)),
         Shot("room-guest"),
         ENTER,
         Check("ready", |w| {
@@ -194,11 +203,21 @@ fn script() -> Vec<Step> {
         }),
         ESC,
         Check("second Esc leaves", |w| page(w) == Some(Page::Door)),
-        ENTER,
+        Click(Id::Create, 0.5),
+        Release,
         Wait(1.2),
         Check("in a room as the host", |w| focus(w) == Some(Id::StartMatch)),
+        Click(Id::Car, 0.3),
+        Release,
+        Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
+        Key(ArrowLeft),
+        Key(ArrowLeft),
         Shot("room-host"),
-        ENTER,
+        Click(Id::StartMatch, 0.5),
+        Release,
+        Check("the match uses the car I picked", |w| {
+            game(w).world.car.kind == CarKind::IceCream
+        }),
         Check("the match starts with a person driving", |w| {
             page(w).is_none() && !game(w).bot && !game(w).hands_off
         }),
