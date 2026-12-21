@@ -1,0 +1,996 @@
+//! Every menu: which one is up, what has focus, and what choosing does.
+//!
+//! `drive` turns the keyboard, mouse and wheel into the same few moves, and
+//! `draw` rebuilds the page when its description (see `pages`) changes.
+
+pub mod fake;
+mod pages;
+mod shots;
+mod ui;
+
+use bevy::{
+    app::AppExit,
+    ecs::system::SystemParam,
+    input::{ButtonState, keyboard::KeyboardInput},
+    prelude::*,
+    ui::UiGlobalTransform,
+    window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
+};
+use sim::{Mode, Phase};
+use wheel::limiter::MAX_FORCE;
+
+use crate::{
+    Effects, Game, SPACINGS,
+    input::Controls,
+    net::{Request, Session, Status},
+    settings::{
+        FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings,
+        WHEEL_RANGE,
+    },
+};
+use pages::View;
+use ui::{El, Fonts, Live, Spot};
+
+/// For the audio: a menu did something.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiSound {
+    /// Focus moved or a value changed.
+    Move,
+    Confirm,
+    Back,
+}
+
+/// Everything that can have focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Id {
+    Solo,
+    Multiplayer,
+    OpenSettings,
+    Quit,
+    Back,
+    Course(usize),
+    Mode,
+    Density,
+    Pattern,
+    Start,
+    Name,
+    Code,
+    Create,
+    Join,
+    Color,
+    Ready,
+    StartMatch,
+    Leave,
+    Rematch,
+    Tab(Tab),
+    Knob(Knob),
+    Fullscreen,
+    Vsync,
+    Motion,
+    SwapPedals,
+    Server,
+    Resume,
+    Restart,
+    QuitToMenu,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Audio,
+    Video,
+    Controls,
+    Player,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Audio, Tab::Video, Tab::Controls, Tab::Player];
+
+    fn name(self) -> &'static str {
+        match self {
+            Tab::Audio => "Audio",
+            Tab::Video => "Video",
+            Tab::Controls => "Controls",
+            Tab::Player => "Player",
+        }
+    }
+}
+
+/// Settings with a slider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Knob {
+    Master,
+    Music,
+    Engine,
+    Effects,
+    Fov,
+    WheelStrength,
+    WheelRange,
+}
+
+impl Knob {
+    fn field(self, s: &mut Settings) -> &mut f32 {
+        match self {
+            Knob::Master => &mut s.master,
+            Knob::Music => &mut s.music,
+            Knob::Engine => &mut s.engine,
+            Knob::Effects => &mut s.sfx,
+            Knob::Fov => &mut s.fov_offset,
+            Knob::WheelStrength => &mut s.wheel_strength,
+            Knob::WheelRange => &mut s.wheel_range,
+        }
+    }
+
+    fn get(self, s: &Settings) -> f32 {
+        match self {
+            Knob::Master => s.master,
+            Knob::Music => s.music,
+            Knob::Engine => s.engine,
+            Knob::Effects => s.sfx,
+            Knob::Fov => s.fov_offset,
+            Knob::WheelStrength => s.wheel_strength,
+            Knob::WheelRange => s.wheel_range,
+        }
+    }
+
+    /// Lowest, highest, one key press, and the finest step for the mouse.
+    fn range(self) -> (f32, f32, f32, f32) {
+        match self {
+            Knob::Fov => (FOV_OFFSET.0, FOV_OFFSET.1, 1.0, 1.0),
+            Knob::WheelStrength => (0.0, MAX_FORCE, 0.01, 0.01),
+            Knob::WheelRange => (WHEEL_RANGE.0, WHEEL_RANGE.1, 5.0, 5.0),
+            _ => (0.0, 1.0, 0.05, 0.01),
+        }
+    }
+
+    fn share(self, s: &Settings) -> f32 {
+        let (low, high, ..) = self.range();
+        (self.get(s) - low) / (high - low)
+    }
+
+    fn show(self, value: f32) -> String {
+        match self {
+            Knob::Fov if value.abs() < 0.5 => "Normal".into(),
+            Knob::Fov => format!("{value:+.0}°"),
+            Knob::WheelRange => format!("{value:.0}°"),
+            _ => format!("{:.0}%", value * 100.0),
+        }
+    }
+
+    /// Rounds to a tidy step and stays in range.
+    fn put(self, s: &mut Settings, value: f32) -> bool {
+        let (low, high, _, snap) = self.range();
+        let value = (value / snap).round() * snap;
+        // Rounding must not leave the ends just out of reach.
+        let value = if value > high - snap / 2.0 { high } else { value.max(low) };
+        let changed = (value - self.get(s)).abs() > 1e-4;
+        if changed {
+            *self.field(s) = value;
+        }
+        changed
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Main,
+    Setup,
+    /// Multiplayer, but not in a room.
+    Door,
+    Connecting,
+    Room,
+    Results,
+    Settings,
+    Pause,
+}
+
+impl Page {
+    fn first_focus(self, menu: &Menu, items: &[Id]) -> Id {
+        match self {
+            Page::Main => menu.came_from,
+            Page::Setup => Id::Start,
+            Page::Door => Id::Create,
+            Page::Connecting => Id::Leave,
+            Page::Results => Id::Rematch,
+            Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
+            Page::Room => Id::Ready,
+            Page::Settings => Id::Tab(menu.tab),
+            Page::Pause => Id::Resume,
+        }
+    }
+}
+
+/// A menu on top of a round in progress. The screen stays `Playing`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Overlay {
+    Pause,
+    Settings,
+}
+
+#[derive(Resource)]
+pub struct Menu {
+    /// Any menu is up, so nobody is driving.
+    pub open: bool,
+    /// Unattended run: ignore the real mouse and window focus.
+    pub automated: bool,
+    overlay: Option<Overlay>,
+    focus: Option<Id>,
+    /// What was last chosen on the main menu, to return to.
+    came_from: Id,
+    tab: Tab,
+    solo: MatchSetup,
+    keep_pattern: bool,
+    course: usize,
+    /// Room code being typed.
+    code: String,
+    /// Held with the mouse.
+    pressed: Option<Id>,
+    /// The page whose items are on screen now.
+    drawn: Option<Page>,
+    last_status: Status,
+    /// `--bot`: let the computer play solo rounds too.
+    bot: bool,
+    /// Stands in for the mouse in automated runs.
+    fake_cursor: Option<Vec2>,
+}
+
+impl Menu {
+    /// Solo play stops behind these.
+    pub fn pauses(&self) -> bool {
+        self.overlay.is_some()
+    }
+
+    fn over_play(&self) -> bool {
+        self.overlay.is_some()
+    }
+
+    fn page(&self, screen: Screen, status: Status) -> Option<Page> {
+        Some(match (screen, self.overlay) {
+            (Screen::Playing, None) => return None,
+            (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
+            (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
+            (Screen::MainMenu, _) => Page::Main,
+            (Screen::Setup, _) => Page::Setup,
+            (Screen::Lobby, _) => match status {
+                Status::Offline => Page::Door,
+                Status::Connecting => Page::Connecting,
+                // `Playing` only lasts a frame here, until the screen changes.
+                Status::Lobby | Status::Playing => Page::Room,
+                Status::Results => Page::Results,
+            },
+        })
+    }
+}
+
+pub struct MenuPlugin {
+    pub bot: bool,
+    pub mode: Mode,
+    /// Walk through the menus and save pictures here.
+    pub shots: Option<String>,
+}
+
+impl Plugin for MenuPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<UiSound>()
+            .insert_resource(Menu {
+                open: !self.bot,
+                automated: self.shots.is_some(),
+                overlay: None,
+                focus: None,
+                came_from: Id::Solo,
+                tab: Tab::default(),
+                solo: MatchSetup { mode: self.mode, ..default() },
+                keep_pattern: false,
+                course: 0,
+                code: String::new(),
+                pressed: None,
+                drawn: None,
+                last_status: Status::Offline,
+                bot: self.bot,
+                fake_cursor: None,
+            })
+            .add_systems(Startup, setup)
+            .add_systems(Update, (live.after(draw), fit, video));
+        if let Some(folder) = &self.shots {
+            shots::add(app, folder.clone());
+        }
+    }
+}
+
+fn setup(mut commands: Commands, assets: Res<AssetServer>, menu: Res<Menu>, mut game: ResMut<Game>) {
+    commands.insert_resource(Fonts {
+        bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
+        medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
+    });
+    if menu.open {
+        game.begin(backdrop(), true);
+    }
+}
+
+/// What the bot plays behind the menus: always Golf, with a fresh road each time.
+fn backdrop() -> MatchSetup {
+    MatchSetup { mode: Mode::Golf, seed: random_seed(), density: 1 }
+}
+
+/// Short enough to read out to a friend.
+fn random_seed() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let nanos = now.map_or(0, |d| d.as_nanos() as u64);
+    // Windows clocks tick in steps of 100 ns.
+    1 + (nanos / 100) % 9999
+}
+
+// ------------------------------------------------------------------ Moves
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    Up,
+    Down,
+    Left,
+    Right,
+    Confirm,
+    Back,
+}
+
+/// G29 buttons as SDL numbers them. The d-pad is a "hat" there, not buttons, and
+/// `Telemetry` has no hats, so the red dial and the shoulder buttons stand in.
+fn wheel_move(button: usize) -> Option<Move> {
+    Some(match button {
+        // L2, dial left.
+        7 | 22 => Move::Up,
+        // R2, dial right.
+        6 | 21 => Move::Down,
+        // Left paddle, minus.
+        5 | 20 => Move::Left,
+        // Right paddle, plus.
+        4 | 19 => Move::Right,
+        // Cross, the middle of the dial.
+        0 | 23 => Move::Confirm,
+        // Circle, options.
+        2 | 9 => Move::Back,
+        _ => return None,
+    })
+}
+/// The only wheel button that opens the menu while driving.
+const OPTIONS_BUTTON: usize = 9;
+
+#[derive(SystemParam)]
+pub struct Ctx<'w> {
+    menu: ResMut<'w, Menu>,
+    settings: ResMut<'w, Settings>,
+    game: ResMut<'w, Game>,
+    session: Res<'w, Session>,
+    screen: Res<'w, State<Screen>>,
+    next: ResMut<'w, NextState<Screen>>,
+    requests: MessageWriter<'w, Request>,
+    sounds: MessageWriter<'w, UiSound>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+impl Ctx<'_> {
+    fn page(&self) -> Option<Page> {
+        self.menu.page(*self.screen.get(), self.session.status)
+    }
+
+    fn go(&mut self, screen: Screen) {
+        self.menu.overlay = None;
+        self.menu.focus = None;
+        if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
+            self.game.begin(backdrop(), true);
+        }
+        self.next.set(screen);
+    }
+
+    fn overlay(&mut self, overlay: Option<Overlay>, focus: Option<Id>) {
+        self.menu.overlay = overlay;
+        self.menu.focus = focus;
+    }
+
+    fn focus(&mut self, id: Id) {
+        if self.menu.focus != Some(id) {
+            self.menu.focus = Some(id);
+            self.sounds.write(UiSound::Move);
+        }
+    }
+
+    /// The session decides when a match starts and ends; the screen follows.
+    fn follow_session(&mut self) {
+        let now = self.session.status;
+        let was = std::mem::replace(&mut self.menu.last_status, now);
+        if now == was {
+            return;
+        }
+        let screen = *self.screen.get();
+        match now {
+            Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) => {
+                if let Some(room) = &self.session.room {
+                    let setup = room.setup;
+                    self.game.begin(setup, false);
+                }
+                self.go(Screen::Playing);
+            }
+            // The match ended, or the connection did.
+            _ if was == Status::Playing && screen == Screen::Playing => self.go(Screen::Lobby),
+            _ => self.menu.focus = None,
+        }
+    }
+
+    fn room_setup(&self) -> Option<MatchSetup> {
+        let room = self.session.room.as_ref()?;
+        (room.you == room.host).then_some(room.setup)
+    }
+
+    /// Changes the options of the solo round or, for the host, of the room.
+    fn edit_setup(&mut self, edit: impl FnOnce(&mut MatchSetup)) {
+        if self.page() == Some(Page::Room) {
+            if let Some(mut setup) = self.room_setup() {
+                edit(&mut setup);
+                self.requests.write(Request::SetSetup(setup));
+            }
+        } else {
+            edit(&mut self.menu.solo);
+        }
+    }
+
+    /// Left and right. Returns false if this item has nothing to step.
+    fn step(&mut self, id: Id, by: i32) -> bool {
+        match id {
+            Id::Knob(knob) => {
+                let value = knob.get(&self.settings) + knob.range().2 * by as f32;
+                if knob.get(&self.settings) != value {
+                    knob.put(&mut self.settings, value);
+                }
+            }
+            Id::Mode => self.edit_setup(|s| {
+                s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
+            }),
+            Id::Density => self.edit_setup(|s| {
+                s.density = (s.density as i32 + by).rem_euclid(SPACINGS.len() as i32) as usize;
+            }),
+            Id::Pattern if self.page() == Some(Page::Room) => {
+                self.edit_setup(|s| s.seed = random_seed());
+            }
+            Id::Pattern => self.menu.keep_pattern = !self.menu.keep_pattern,
+            Id::Color => {
+                let Some(room) = &self.session.room else { return true };
+                let taken = |c: u8| room.players.iter().any(|p| p.id != room.you && p.color == c);
+                let Some(me) = room.players.iter().find(|p| p.id == room.you) else { return true };
+                let count = PLAYER_COLORS.len() as i32;
+                let free = (1..count)
+                    .map(|i| (me.color as i32 + by * i).rem_euclid(count) as u8)
+                    .find(|&c| !taken(c));
+                if let Some(color) = free {
+                    self.requests.write(Request::SetColor(color));
+                }
+            }
+            Id::Fullscreen => self.settings.fullscreen ^= true,
+            Id::Vsync => self.settings.vsync ^= true,
+            Id::SwapPedals => self.settings.swap_pedals ^= true,
+            Id::Motion => {
+                let all = [Effects::Full, Effects::Reduced, Effects::Off];
+                let at = all.iter().position(|e| *e == self.settings.effects).unwrap_or(0);
+                self.settings.effects = all[(at as i32 + by).rem_euclid(3) as usize];
+            }
+            _ => return false,
+        }
+        self.sounds.write(UiSound::Move);
+        true
+    }
+
+    fn confirm(&mut self, id: Id) {
+        if matches!(id, Id::Knob(_)) || self.step(id, 1) {
+            return;
+        }
+        if matches!(id, Id::Back) {
+            return self.back();
+        }
+        self.sounds.write(UiSound::Confirm);
+        if self.page() == Some(Page::Main) {
+            self.menu.came_from = id;
+        }
+        match id {
+            Id::Solo => self.go(Screen::Setup),
+            Id::Multiplayer => self.go(Screen::Lobby),
+            Id::OpenSettings if self.menu.overlay.is_some() => {
+                self.overlay(Some(Overlay::Settings), None);
+            }
+            Id::OpenSettings => self.go(Screen::Settings),
+            Id::Quit => {
+                self.exit.write(AppExit::Success);
+            }
+            Id::Course(i) => {
+                self.menu.course = i;
+                self.menu.focus = Some(Id::Start);
+            }
+            Id::Start => {
+                if !self.menu.keep_pattern {
+                    self.menu.solo.seed = random_seed();
+                }
+                let (setup, bot) = (self.menu.solo, self.menu.bot);
+                self.game.begin(setup, bot);
+                self.go(Screen::Playing);
+            }
+            Id::Create => {
+                self.requests.write(Request::Create);
+            }
+            Id::Code | Id::Join => {
+                if !self.menu.code.is_empty() {
+                    self.requests.write(Request::Join(self.menu.code.clone()));
+                }
+            }
+            Id::Ready => {
+                let ready = self.session.room.as_ref().is_some_and(|room| {
+                    room.players.iter().any(|p| p.id == room.you && p.ready)
+                });
+                self.requests.write(Request::SetReady(!ready));
+            }
+            Id::StartMatch => {
+                // Pressing Start is how the host says they are ready.
+                self.requests.write(Request::SetReady(true));
+                self.requests.write(Request::Start);
+            }
+            Id::Rematch => {
+                self.requests.write(Request::Rematch);
+            }
+            Id::Leave => {
+                self.requests.write(Request::Leave);
+            }
+            Id::Tab(tab) => self.menu.tab = tab,
+            Id::Resume => self.overlay(None, None),
+            Id::Restart => {
+                self.game.restart();
+                self.overlay(None, None);
+            }
+            Id::QuitToMenu => {
+                if self.session.status != Status::Offline {
+                    self.requests.write(Request::Leave);
+                }
+                self.go(Screen::MainMenu);
+            }
+            _ => {}
+        }
+    }
+
+    fn back(&mut self) {
+        let Some(page) = self.page() else {
+            self.overlay(Some(Overlay::Pause), None);
+            self.sounds.write(UiSound::Confirm);
+            return;
+        };
+        self.sounds.write(UiSound::Back);
+        match page {
+            // Too easy to hit by accident, so the first press only points at it.
+            Page::Main => self.menu.focus = Some(Id::Quit),
+            Page::Room | Page::Results if self.menu.focus != Some(Id::Leave) => {
+                self.menu.focus = Some(Id::Leave);
+            }
+            Page::Room | Page::Results | Page::Connecting => {
+                self.requests.write(Request::Leave);
+            }
+            Page::Settings if self.menu.overlay.is_some() => {
+                self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
+            }
+            Page::Setup | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Pause => self.overlay(None, None),
+        }
+    }
+
+    /// The text being edited, how long it may get, and which characters fit.
+    fn field(&mut self) -> Option<(&mut String, usize, fn(char) -> Option<char>)> {
+        let printable: fn(char) -> Option<char> = |c| (!c.is_control()).then_some(c);
+        Some(match self.menu.focus? {
+            Id::Code => (&mut self.menu.code, 8, |c| {
+                c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
+            }),
+            Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
+            Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
+                (c.is_ascii_graphic()).then_some(c)
+            }),
+            _ => return None,
+        })
+    }
+
+    fn is_field(&self) -> bool {
+        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Server))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Item {
+    id: Id,
+    area: Rect,
+}
+
+/// The nearest item in a direction, preferring ones straight ahead. Up and down
+/// wrap around.
+fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
+    let here = items.iter().find(|i| i.id == from)?.area;
+    // Turn the layout so that "ahead" is always +x.
+    let turn = |v: Vec2| match direction {
+        Move::Up => Vec2::new(-v.y, v.x),
+        Move::Down => Vec2::new(v.y, v.x),
+        Move::Left => Vec2::new(-v.x, v.y),
+        _ => Vec2::new(v.x, v.y),
+    };
+    let cost = |i: &Item, ahead: f32| {
+        // Sideways distance between edges, zero when they overlap.
+        let gap = turn((i.area.center() - here.center()).abs()).y
+            - turn((i.area.size() + here.size()) / 2.0).y;
+        ahead + gap.max(0.0) * 3.0
+    };
+    let ahead = |i: &Item| turn(i.area.center() - here.center()).x;
+    let best = |found: Vec<(f32, Id)>| {
+        found.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
+    };
+    let others = || items.iter().filter(|i| i.id != from);
+    best(others().filter(|i| ahead(i) > 1.0).map(|i| (cost(i, ahead(i)), i.id)).collect()).or_else(
+        || {
+            let wraps = matches!(direction, Move::Up | Move::Down);
+            let behind = others().filter(|i| wraps && ahead(i) < -1.0);
+            best(behind.map(|i| (cost(i, ahead(i)), i.id)).collect())
+        },
+    )
+}
+
+/// Turns this frame's input into menu actions. Runs before anything that drives.
+pub fn drive(
+    mut ctx: Ctx,
+    controls: Res<Controls>,
+    time: Res<Time<Real>>,
+    held: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    mut typed: MessageReader<KeyboardInput>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    spots: Query<(&Spot, &ComputedNode, &UiGlobalTransform)>,
+    mut wheel_before: Local<Vec<usize>>,
+    mut cursor_before: Local<Option<Vec2>>,
+    mut idle: Local<f32>,
+) {
+    ctx.follow_session();
+
+    // Keep the show behind the menus going.
+    let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
+    *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
+    if *idle > 3.0 && *ctx.screen.get() != Screen::Playing {
+        ctx.game.begin(backdrop(), true);
+    }
+
+    let pressed: Vec<usize> = controls
+        .wheel
+        .buttons
+        .iter()
+        .copied()
+        .filter(|b| !wheel_before.contains(b))
+        .collect();
+    wheel_before.clone_from(&controls.wheel.buttons);
+    let cursor = if ctx.menu.automated {
+        ctx.menu.fake_cursor
+    } else {
+        window.single().ok().and_then(|w| w.physical_cursor_position())
+    };
+    let cursor_moved = cursor != std::mem::replace(&mut *cursor_before, cursor);
+    let keys: Vec<KeyboardInput> =
+        typed.read().filter(|k| k.state == ButtonState::Pressed).cloned().collect();
+
+    let page = ctx.page();
+    if page.is_none() {
+        // Driving. Only one thing here belongs to the menus.
+        let escape = keys.iter().any(|k| k.key_code == KeyCode::Escape && !k.repeat);
+        if escape || pressed.contains(&OPTIONS_BUTTON) {
+            ctx.back();
+        }
+    } else if page == ctx.menu.drawn {
+        // Until a new page has been laid out there is nothing to act on.
+        let area = |node: &ComputedNode, at: &UiGlobalTransform| {
+            Rect::from_center_size(at.translation, node.size)
+        };
+        let items: Vec<Item> = spots
+            .iter()
+            .filter_map(|(spot, node, at)| match spot {
+                Spot::Item(id) => Some(Item { id: *id, area: area(node, at) }),
+                _ => None,
+            })
+            .collect();
+
+        if let Some(at) = cursor {
+            point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
+        }
+        for button in pressed {
+            if let Some(m) = wheel_move(button) {
+                act(&mut ctx, &items, m);
+            }
+        }
+        let shortcut = held.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::AltLeft,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ]);
+        for key in keys {
+            // One key can change the page; the rest then have nothing to act on.
+            if ctx.page() != page {
+                break;
+            }
+            press(&mut ctx, &items, &key, shortcut);
+        }
+    }
+
+    // An emptied field goes back to its default once it is left.
+    if !ctx.is_field() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
+        ctx.settings.clamp();
+    }
+    // A screen change only happens next frame, and it still counts as a menu.
+    ctx.menu.open = ctx.page().is_some();
+}
+
+/// The mouse: hovering focuses, clicking chooses, and sliders can be dragged.
+fn point(
+    ctx: &mut Ctx,
+    mouse: &ButtonInput<MouseButton>,
+    items: &[Item],
+    spots: &Query<(&Spot, &ComputedNode, &UiGlobalTransform)>,
+    at: Vec2,
+    moved: bool,
+    area: &impl Fn(&ComputedNode, &UiGlobalTransform) -> Rect,
+) {
+    let over = items.iter().find(|i| i.area.contains(at)).map(|i| i.id);
+    let clicked = mouse.just_pressed(MouseButton::Left);
+    if ctx.menu.pressed.is_none() && (moved || clicked) {
+        if let Some(id) = over {
+            ctx.focus(id);
+        }
+    }
+    if clicked {
+        ctx.menu.pressed = over;
+    }
+    let Some(id) = ctx.menu.pressed else { return };
+    if let Id::Knob(knob) = id {
+        let track = spots.iter().find(|(spot, ..)| **spot == Spot::Track(id));
+        if let Some(track) = track.map(|(_, node, t)| area(node, t)).filter(|t| t.width() > 0.0) {
+            // Clicking the label only gives it focus.
+            let grab = clicked && track.inflate(12.0).contains(at);
+            let dragging = !clicked && moved && at.x > track.min.x - 200.0;
+            if grab || dragging {
+                let (low, high, ..) = knob.range();
+                let share = ((at.x - track.min.x) / track.width()).clamp(0.0, 1.0);
+                let value = low + share * (high - low);
+                knob.put(&mut ctx.settings, value);
+            }
+        }
+    }
+    if mouse.just_released(MouseButton::Left) {
+        ctx.menu.pressed = None;
+        if over == Some(id) {
+            let arrow = spots.iter().find_map(|(spot, node, t)| match spot {
+                Spot::Arrow(_, by) if area(node, t).contains(at) => Some(*by),
+                _ => None,
+            });
+            match arrow {
+                Some(by) => drop(ctx.step(id, by)),
+                None if ctx.is_field() => {}
+                None => ctx.confirm(id),
+            }
+        }
+    } else if !mouse.pressed(MouseButton::Left) {
+        ctx.menu.pressed = None;
+    }
+}
+
+fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
+    if ctx.is_field() {
+        if key.key_code == KeyCode::Backspace {
+            if let Some((text, ..)) = ctx.field() {
+                if shortcut {
+                    text.clear();
+                } else {
+                    text.pop();
+                }
+            }
+            return;
+        }
+        let new = key.text.as_deref().filter(|t| !shortcut && !t.chars().any(char::is_control));
+        if let (Some(new), Some((text, length, fits))) = (new, ctx.field()) {
+            for c in new.chars().filter_map(fits) {
+                if text.chars().count() < length {
+                    text.push(c);
+                }
+            }
+            return;
+        }
+    }
+    let m = match key.key_code {
+        KeyCode::ArrowUp | KeyCode::KeyW => Move::Up,
+        KeyCode::ArrowDown | KeyCode::KeyS => Move::Down,
+        KeyCode::ArrowLeft | KeyCode::KeyA => Move::Left,
+        KeyCode::ArrowRight | KeyCode::KeyD => Move::Right,
+        KeyCode::Tab => Move::Down,
+        KeyCode::Enter | KeyCode::NumpadEnter if !key.repeat && !shortcut => Move::Confirm,
+        KeyCode::Escape if !key.repeat => Move::Back,
+        _ => return,
+    };
+    act(ctx, items, m);
+}
+
+fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
+    let Some(focus) = ctx.menu.focus else { return };
+    match m {
+        Move::Back => ctx.back(),
+        // Enter in a field moves on, except that a room code is ready to use.
+        Move::Confirm if ctx.is_field() && focus != Id::Code => act(ctx, items, Move::Down),
+        Move::Confirm => ctx.confirm(focus),
+        Move::Left | Move::Right if ctx.step(focus, if m == Move::Left { -1 } else { 1 }) => {}
+        _ => {
+            let Some(mut to) = neighbor(items, focus, m) else { return };
+            // Tabs open as you move along them. Coming back up lands on the open one.
+            if let Id::Tab(tab) = to {
+                if matches!(focus, Id::Tab(_)) {
+                    ctx.menu.tab = tab;
+                } else {
+                    to = Id::Tab(ctx.menu.tab);
+                }
+            }
+            ctx.focus(to);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Drawing
+
+/// Rebuilds the page if anything about it changed.
+pub fn draw(
+    mut commands: Commands,
+    mut menu: ResMut<Menu>,
+    settings: Res<Settings>,
+    session: Res<Session>,
+    controls: Res<Controls>,
+    screen: Res<State<Screen>>,
+    fonts: Res<Fonts>,
+    mut shown: Local<Option<(El, Entity)>>,
+) {
+    let page = menu.page(*screen.get(), session.status);
+    let Some(page) = page else {
+        if let Some((_, root)) = shown.take() {
+            commands.entity(root).despawn();
+        }
+        menu.drawn = None;
+        return;
+    };
+    let build = |menu: &Menu| {
+        pages::build(&View {
+            page,
+            menu,
+            settings: &settings,
+            session: &session,
+            wheel: &controls.wheel,
+        })
+    };
+    let mut el = build(&menu);
+    // Focus always rests on something that is on the page and can be chosen.
+    let mut items = Vec::new();
+    el.items(&mut items);
+    if menu.focus.is_none_or(|f| !items.contains(&f)) {
+        let first = page.first_focus(&menu, &items);
+        menu.focus = items.iter().find(|i| **i == first).or(items.first()).copied();
+        el = build(&menu);
+    }
+    menu.drawn = Some(page);
+    if shown.as_ref().is_some_and(|(old, _)| *old == el) {
+        return;
+    }
+    if let Some((_, old)) = shown.take() {
+        commands.entity(old).despawn();
+    }
+    let root = el.spawn(&mut commands, &fonts, None);
+    *shown = Some((el, root));
+}
+
+/// Moves the live input display and blinks the text cursor.
+fn live(
+    controls: Res<Controls>,
+    time: Res<Time<Real>>,
+    mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
+) {
+    let raw = &controls.raw;
+    for (spot, mut node, text) in &mut parts {
+        let Spot::Live(part) = spot else { continue };
+        match part {
+            Live::Steer => node.left = percent(50.0 + raw.steer * 50.0),
+            Live::Gas => node.width = percent(raw.throttle * 100.0),
+            Live::Brake => node.width = percent(raw.brake * 100.0),
+            Live::Caret => {
+                let on = time.elapsed_secs().fract() < 0.6;
+                node.height = px(if on { 28 } else { 0 });
+            }
+            Live::Buttons => {
+                let mut all: Vec<String> = Vec::new();
+                all.extend(raw.boost.then(|| "boost".into()));
+                all.extend(raw.lob.then(|| "lob".into()));
+                all.extend(controls.wheel.buttons.iter().map(|b| format!("button {b}")));
+                let none = if all.is_empty() { "none" } else { "" };
+                let new = format!("Pressed: {none}{}", all.join(", "));
+                if let Some(mut text) = text.filter(|t| t.0 != new) {
+                    text.0 = new;
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------- Window
+
+/// Everything is laid out for 1600x900 and scaled to fit. Wider or taller
+/// windows show more of the road, never less of the menu.
+fn fit(window: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
+    let Ok(window) = window.single() else { return };
+    let new = (window.width() / 1600.0).min(window.height() / 900.0).max(0.3);
+    if window.height() > 0.0 && (scale.0 - new).abs() > 1e-3 {
+        scale.0 = new;
+    }
+}
+
+pub fn window_mode(settings: &Settings) -> WindowMode {
+    if settings.fullscreen {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+    } else {
+        WindowMode::Windowed
+    }
+}
+
+pub fn present_mode(settings: &Settings) -> PresentMode {
+    if settings.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync }
+}
+
+fn video(settings: Res<Settings>, mut window: Query<&mut Window, With<PrimaryWindow>>) {
+    if !settings.is_changed() {
+        return;
+    }
+    let Ok(mut window) = window.single_mut() else { return };
+    if window.mode != window_mode(&settings) {
+        window.mode = window_mode(&settings);
+    }
+    if window.present_mode != present_mode(&settings) {
+        window.present_mode = present_mode(&settings);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: Id, x: f32, y: f32, w: f32) -> Item {
+        Item { id, area: Rect::from_corners(Vec2::new(x, y), Vec2::new(x + w, y + 40.0)) }
+    }
+
+    #[test]
+    fn focus_moves_to_what_is_ahead_and_wraps() {
+        let items = [
+            item(Id::Tab(Tab::Audio), 0.0, 0.0, 90.0),
+            item(Id::Tab(Tab::Video), 100.0, 0.0, 90.0),
+            item(Id::Vsync, 0.0, 50.0, 400.0),
+            item(Id::Back, 0.0, 100.0, 400.0),
+            item(Id::Start, 500.0, 60.0, 300.0),
+        ];
+        let go = |from, m| neighbor(&items, from, m);
+        assert_eq!(go(Id::Tab(Tab::Audio), Move::Right), Some(Id::Tab(Tab::Video)));
+        assert_eq!(go(Id::Tab(Tab::Audio), Move::Left), None);
+        assert_eq!(go(Id::Tab(Tab::Audio), Move::Down), Some(Id::Vsync));
+        assert_eq!(go(Id::Vsync, Move::Down), Some(Id::Back));
+        assert_eq!(go(Id::Vsync, Move::Right), Some(Id::Start));
+        assert_eq!(go(Id::Start, Move::Left), Some(Id::Vsync));
+        assert!(matches!(go(Id::Back, Move::Down), Some(Id::Tab(_))));
+        assert!(matches!(go(Id::Tab(Tab::Audio), Move::Up), Some(Id::Back)));
+    }
+
+    #[test]
+    fn sliders_stay_tidy_and_in_range() {
+        let mut s = Settings::default();
+        assert!(Knob::WheelStrength.put(&mut s, 5.0));
+        assert_eq!(s.wheel_strength, MAX_FORCE);
+        assert!(!Knob::WheelStrength.put(&mut s, MAX_FORCE + 0.01));
+        Knob::Master.put(&mut s, 0.333);
+        assert!((s.master - 0.33).abs() < 1e-5);
+        Knob::Fov.put(&mut s, -99.0);
+        assert_eq!(s.fov_offset, FOV_OFFSET.0);
+    }
+}
