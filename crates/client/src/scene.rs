@@ -322,7 +322,9 @@ fn place(
     let (transform, visible) = &mut *car;
     transform.translation = at(w.car.x, 0.0, w.car.s);
     transform.rotation = if w.crashed > 0.0 {
-        Quat::from_rotation_y((1.6 - w.crashed) * 7.0)
+        // Skids partly sideways and stops, instead of spinning round.
+        let t = 1.0 - w.crashed / sim::CRASH_SECONDS;
+        Quat::from_rotation_y(1.1 * (1.0 - (1.0 - t).powi(3)))
     } else {
         Quat::from_rotation_y(-w.car.yaw * 1.5) * Quat::from_rotation_z(w.car.slip * 0.03)
     };

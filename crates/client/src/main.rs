@@ -155,7 +155,11 @@ fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResM
             Event::TooFast => game.say("TOO FAST FOR THE HOLE", 1.5),
             Event::Crash => {
                 game.jolt(1.0);
-                game.say("CRASH", 1.5);
+                game.say("CRASH", 0.9);
+            }
+            Event::Bump(speed) => {
+                game.jolt((speed / 40.0).clamp(0.15, 0.6));
+                game.scraping = 1.0;
             }
             Event::Scrape => game.scraping = 1.0,
             Event::NearMiss(gap, _) if gap < 0.5 => game.say("SO CLOSE", 0.5),

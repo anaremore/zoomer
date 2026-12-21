@@ -102,9 +102,10 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   or open trailer and ride along until hit or dropped.
 - The ball never affects traffic, which keeps traffic identical for everyone.
 - Near misses and slipstreaming charge a boost meter, which means longer drives. A
-  crash empties it. Weaving through traffic is how you earn power.
-- Light scrapes cost speed. Hard hits cause a crash, then a respawn within about
-  2 seconds at reduced speed with brief invulnerability. A crash costs time, not a
+  crash halves it. Weaving through traffic is how you earn power.
+- Contact is forgiving. Side rubs, corner clips, and gentle rear-end bumps cost
+  some speed but never stop you. Only a fast, square hit is a crash, with a respawn
+  within about 1 second at good speed and brief invulnerability. A crash costs time, not a
   stroke, and leaves the ball where it is.
 - Vehicles keep believable lanes and speeds, and signal before changing lanes.
   They never spawn in view or form an impassable wall, and no vehicle may appear

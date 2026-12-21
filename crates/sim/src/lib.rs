@@ -23,6 +23,15 @@ pub const CAR_HALF_LENGTH: f32 = 2.2;
 const TOP_SPEED: f32 = 72.0;
 const BOOST_TOP_SPEED: f32 = 95.0;
 
+/// Only a fast, square hit is a crash. It takes at least this closing speed...
+const CRASH_CLOSING_SPEED: f32 = 20.0;
+/// ...and at least this much sideways overlap (the car is 1.9 m wide).
+const CRASH_OVERLAP: f32 = 1.0;
+/// Overlapping this far lengthwise means contact came from the side.
+const SIDE_CONTACT_DEPTH: f32 = 1.0;
+pub const CRASH_SECONDS: f32 = 0.9;
+const RESPAWN_SPEED: f32 = 48.0;
+
 pub const BALL_RADIUS: f32 = 0.8;
 const GRAVITY: f32 = 14.0;
 const ROLL_SLOWDOWN: f32 = 7.0;
@@ -364,6 +373,8 @@ pub enum Event {
     TooFast,
     Holed,
     Crash,
+    /// Survivable contact with traffic, with its strength in m/s.
+    Bump(f32),
     Scrape,
     /// Near miss: how close (m) and on which side (-1 or 1).
     NearMiss(f32, f32),
@@ -506,20 +517,41 @@ impl World {
                     events.push(Event::NearMiss(gap, dx.signum()));
                 }
             }
-            if self.invulnerable > 0.0 || gap >= 0.0 || ds.abs() >= hl + CAR_HALF_LENGTH {
+            let depth = hl + CAR_HALF_LENGTH - ds.abs();
+            if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 {
                 continue;
             }
-            if gap > -0.4 {
-                // Glancing contact: shove the car clear.
-                self.car.x += gap * dx.signum();
-                self.car.yaw = -dx.signum() * self.car.yaw.abs() * 0.3;
-                self.car.speed *= 0.93;
-                self.invulnerable = 0.25;
+            let away = if dx == 0.0 { 1.0 } else { -dx.signum() };
+            let closing = self.car.speed - v.speed;
+            if depth > SIDE_CONTACT_DEPTH {
+                // Already alongside: rub against it and slide clear.
+                self.car.x += away * (-gap).min(12.0 * DT);
+                self.car.speed *= 1.0 - 0.3 * DT;
+                if self.car.yaw * away < 0.0 {
+                    self.car.yaw *= 1.0 - 20.0 * DT;
+                }
                 events.push(Event::Scrape);
+            } else if ds < 0.0 {
+                // Hit from behind: a shove forward.
+                self.car.speed = self.car.speed.max(v.speed + 2.0);
+                self.car.s += depth;
+                events.push(Event::Bump(-closing));
+            } else if closing < CRASH_CLOSING_SPEED {
+                // Nudged someone's bumper.
+                self.car.speed = (v.speed - 2.0).max(0.0);
+                self.car.s -= depth;
+                events.push(Event::Bump(closing));
+            } else if -gap < CRASH_OVERLAP {
+                // Clipped a corner: glance off and keep going.
+                self.car.speed *= 1.0 - 0.22 * (-gap / CRASH_OVERLAP);
+                self.car.slip = away * (3.0 - gap * 6.0);
+                self.car.yaw = away * 0.02;
+                self.invulnerable = 0.4;
+                events.push(Event::Bump(closing * 0.5));
             } else {
-                self.crashed = 1.6;
+                self.crashed = CRASH_SECONDS;
                 self.crashes += 1;
-                self.boost = 0.0;
+                self.boost *= 0.5;
                 self.car.speed = 0.0;
                 self.car.boosting = false;
                 events.push(Event::Crash);
@@ -533,7 +565,7 @@ impl World {
         let lane = (0..LANES)
             .max_by(|&a, &b| self.room_ahead(a).total_cmp(&self.room_ahead(b)))
             .unwrap_or(0);
-        self.car = Car { x: lane_x(lane), yaw: 0.0, slip: 0.0, speed: 35.0, ..self.car };
+        self.car = Car { x: lane_x(lane), yaw: 0.0, slip: 0.0, speed: RESPAWN_SPEED, ..self.car };
         self.invulnerable = 2.0;
         self.refresh_ahead();
     }
@@ -681,6 +713,45 @@ mod tests {
                 assert!(w.ball.vel.s.abs() < 220.0, "seed {seed} {:?}", w.ball.vel);
             }
         }
+    }
+
+    /// Drives at a lone vehicle and returns what happened in the next 0.3 s.
+    fn contact(speed: f32, dx: f32, ds: f32) -> (World, Vec<Event>) {
+        let mut w = World::new(1, 500.0);
+        w.phase = Phase::Playing;
+        w.invulnerable = 0.0;
+        w.traffic.vehicles.truncate(1);
+        w.ahead.truncate(1);
+        w.traffic.vehicles[0].kind = Kind::Car;
+        w.traffic.vehicles[0].x = 0.0;
+        w.traffic.vehicles[0].speed = 25.0;
+        w.car.x = dx;
+        w.car.s = w.traffic.position(0, 0.0) - ds;
+        w.car.speed = speed;
+        w.ball = Ball::resting_at(0.0, 2000.0);
+        let mut events = Vec::new();
+        for _ in 0..72 {
+            w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+        }
+        (w, events)
+    }
+
+    #[test]
+    fn only_fast_square_hits_crash() {
+        let crashed = |e: &[Event]| e.contains(&Event::Crash);
+        assert!(crashed(&contact(70.0, 0.0, 6.0).1), "fast and square");
+        assert!(crashed(&contact(70.0, 0.7, 6.0).1), "fast and mostly square");
+
+        let (w, e) = contact(70.0, 1.2, 6.0);
+        assert!(!crashed(&e) && w.car.speed > 50.0, "corner clip keeps most speed");
+        let (w, e) = contact(70.0, -1.2, 6.0);
+        assert!(!crashed(&e) && w.car.x < -1.2, "clip slides away from the vehicle");
+        let (w, e) = contact(40.0, 0.0, 6.0);
+        assert!(!crashed(&e) && w.car.speed > 20.0, "gentle rear-end");
+        let (w, e) = contact(60.0, 1.6, 1.0);
+        assert!(!crashed(&e) && w.car.speed > 55.0, "side contact");
+        let (w, e) = contact(5.0, 0.0, -6.0);
+        assert!(!crashed(&e) && w.car.speed > 20.0, "hit from behind");
     }
 
     #[test]
