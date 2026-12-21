@@ -62,7 +62,7 @@ pub fn drive(w: &World) -> Input {
     let pinned = car.speed < 2.0
         && car.heading().sin() * car.x.signum() > 0.15
         && car.x.abs() + car.extent(&spec).0 > HALF_ROAD - 0.5;
-    if (missed || pinned || turned > 0.7 || car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 })) && !(back && car.speed > 6.0) {
+    if (missed || pinned || turned > 0.7 || car.speed < 2.0 && w.touched > 0.0 || car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 })) && !(back && car.speed > 6.0) {
         return manoeuvre(w, missed);
     }
     let way = if back { -1.0 } else { 1.0 };
@@ -343,6 +343,12 @@ fn blocked(w: &World, end: f32, room: f32) -> bool {
     })
 }
 
+/// How far a car facing `heading` (0 or pi) is from the lanes that go that way.
+fn wrong_side(x: f32, heading: f32) -> f32 {
+    let way = if heading.cos() < 0.0 { -1.0 } else { 1.0 };
+    (TEE_X - x * way).max(0.0)
+}
+
 /// Everything a move is judged by.
 struct Scene<'a> {
     w: &'a World,
@@ -426,6 +432,10 @@ impl Scene<'_> {
                 let way = if car.speed > 0.0 { -1.0 } else { 1.0 };
                 goal = way * ((car.x - line) * 0.12).clamp(-0.4, 0.4);
             }
+        } else if first.brake == 0.0 {
+            // Over to the side of the road that goes this way.
+            let across = wrong_side(car.x, goal);
+            goal += (across * 0.12).min(0.6);
         }
         let off = wrap(goal - car.heading());
         let steer = if car.speed < 0.0 {
@@ -488,6 +498,7 @@ impl Scene<'_> {
     fn left_to_do(&self, car: &Car) -> f32 {
         let turned = wrap(car.heading()).abs();
         let on = car.velocity_s();
+        let across = |heading| wrong_side(car.x, heading) * 0.3;
         if !self.missed {
             // Facing something that is not going anywhere is no place to start from.
             let half_width = car.kind.spec().half_width;
@@ -495,7 +506,7 @@ impl Scene<'_> {
                 let (ahead, side) = (b.s - car.s, (b.x - car.x).abs() / (b.half_width + half_width + 0.3));
                 if b.vs < 5.0 && (0.0..30.0).contains(&ahead) && side < 1.0 { 5.0 - ahead * 0.1 - side } else { 0.0 }
             });
-            return turned * 2.0 - (car.s - self.w.car.s + on * 1.5) / 25.0 + stuck.fold(0.0, f32::max);
+            return turned * 2.0 + across(0.0) - (car.s - self.w.car.s + on * 1.5) / 25.0 + stuck.fold(0.0, f32::max);
         }
         let past = car.s + car.kind.spec().half_length - self.w.ball.pos.s;
         if past < -RUN_UP && turned < 0.7 {
@@ -503,7 +514,7 @@ impl Scene<'_> {
         }
         let reverse = (past + RUN_UP).max(0.0) / 12.0 + turned * 1.2 + (on + 13.0).max(0.0) / 12.0
             + if self.lane.is_none() { 15.0 } else { 0.0 };
-        let round = 4.0 + (past + TURN_AT).max(0.0) / 24.0 + (PI - turned) + (on + 24.0).max(0.0) / 16.0;
+        let round = 4.0 + (past + TURN_AT).max(0.0) / 24.0 + (PI - turned) + across(PI) + (on + 24.0).max(0.0) / 16.0;
         reverse.min(round)
     }
 }
@@ -648,7 +659,8 @@ mod tests {
         let seed = std::env::var("SEED").map_or(3, |s| s.parse().unwrap());
         let mode = if std::env::var_os("RACE").is_some() { Mode::Race } else { Mode::Golf };
         let kind = CarKind::from_index(std::env::var("CAR").map_or(0, |c| c.parse().unwrap()));
-        let mut w = World::with_mode(seed, 80.0, mode).with_car(kind);
+        let spacing = std::env::var("SPACING").map_or(80.0, |s| s.parse().unwrap());
+        let mut w = World::with_mode(seed, spacing, mode).with_car(kind);
         let mut input = Input::default();
         for i in 0..(400.0 / DT) as usize {
             if i % 8 == 0 {
