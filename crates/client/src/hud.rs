@@ -211,7 +211,8 @@ fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mu
             Label::Strokes => {
                 let off = w.style_strokes().min(w.strokes);
                 let style = if off > 0 { format!("  -{off} style") } else { String::new() };
-                format!("{} strokes{style}   {:.1}s", w.strokes, w.clock)
+                let s = if w.strokes == 1 { "" } else { "s" };
+                format!("{} stroke{s}{style}   {:.1}s", w.strokes, w.clock)
             }
             Label::Target => {
                 let target = PAR_TIME + PAR as f32 * STROKE_SECONDS;

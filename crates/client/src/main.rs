@@ -4,9 +4,12 @@
 //! while the bot plays, then exits.
 
 mod art;
+mod audio;
 mod hud;
 mod input;
+mod net;
 mod scene;
+mod settings;
 
 use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
 use sim::{Event, Phase, World as Course};
@@ -128,9 +131,11 @@ fn main() {
             kick: 0.0,
             leftover: 0.0,
         })
+        .init_state::<settings::Screen>()
+        .init_resource::<settings::Settings>()
         .insert_resource(input::Controls::new(screenshots.is_none()))
         .insert_resource(Screenshots(screenshots))
-        .add_plugins((art::plugin, scene::plugin, hud::plugin))
+        .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, net::plugin))
         .add_systems(
             Update,
             (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
@@ -176,7 +181,12 @@ fn menu_keys(
     game.paused = shots.0.is_none() && !window.single().is_ok_and(|w| w.focused);
 }
 
-fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResMut<Game>) {
+fn advance(
+    time: Res<Time<Real>>,
+    controls: Res<input::Controls>,
+    mut game: ResMut<Game>,
+    mut forward: MessageWriter<audio::GameEvent>,
+) {
     let game = &mut *game;
     // After a long hitch the game slows down instead of leaping ahead.
     let dt = time.delta_secs().min(0.05);
@@ -194,6 +204,7 @@ fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResM
         game.world.step(bot.unwrap_or(controls.drive), &mut events);
     }
     for event in events {
+        forward.write(audio::GameEvent(event));
         match event {
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
@@ -258,7 +269,7 @@ fn take_screenshots(
                 .observe(save_to_disk(format!("{dir}/shot{}.png", *taken)));
             *taken += 1;
         }
-    } else if now > *last + 2.0 {
+    } else if now > *last + 4.0 {
         exit.write(AppExit::Success);
     }
 }

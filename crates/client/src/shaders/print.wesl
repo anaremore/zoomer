@@ -11,7 +11,9 @@ struct Print {
 @group(0) @binding(2) var<uniform> print: Print;
 
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.547);
+    var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
 }
 
 @fragment
@@ -28,8 +30,8 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let beat = floor(print.settings.y * 16.0);
     let pick = hash(vec2<f32>(ray, beat));
     let start = 0.50 + 0.45 * hash(vec2<f32>(ray, beat + 5.0));
-    let thickness = clamp((r - start) * 0.5, 0.0, 0.10);
-    let line = step(1.0 - 0.20 * speed, pick)
+    let thickness = clamp((r - start) * 0.9, 0.0, 0.16);
+    let line = step(1.0 - 0.30 * speed, pick)
         * step(abs(fract(angle) - 0.5), thickness)
         * step(r, start + 0.45);
     color = mix(color, vec3<f32>(1.0, 0.93, 0.82), line * 0.75);

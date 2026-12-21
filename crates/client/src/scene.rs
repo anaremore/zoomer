@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy::{
     camera::visibility::NoFrustumCulling,
-    core_pipeline::tonemapping::Tonemapping,
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
@@ -636,6 +636,7 @@ fn setup(
         Camera3d::default(),
         // The palette is already final, so nothing should remap it.
         Tonemapping::None,
+        DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
         MotionBlur { shutter_angle: 0.7, samples: 6 },
         Print::default(),
@@ -847,7 +848,9 @@ fn camera(
     let car = &game.world.car;
     let dt = time.delta_secs().min(0.05);
     let (x, fov) = &mut *smooth;
-    *x += (car.x - *x) * (dt * 9.0).min(1.0);
+    // Follow smoothly, but jump when a respawn changes lanes.
+    let step = if (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
+    *x += (car.x - *x) * step;
     let effects = game.effects.strength();
     let want = 54.0 + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
     if *fov == 0.0 {

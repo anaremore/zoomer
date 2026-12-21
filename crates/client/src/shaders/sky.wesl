@@ -5,7 +5,9 @@ import bevy_pbr::render::{
 };
 
 fn hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.547);
+    var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
 }
 
 fn noise(p: vec2<f32>) -> f32 {
@@ -54,7 +56,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, vec3<f32>(1.0, 0.95, 0.76), 1.0 - smoothstep(0.074, 0.076, sun));
 
     // Clouds: a lit shape with a darker underside.
-    let c = vec2<f32>(az * 3.2 + t * 0.006, el * 13.0);
+    let c = vec2<f32>(az * 3.2 + t * 0.006 + 40.3, el * 13.0 + 20.7);
     let cover = clouds(c) - 0.10 * smoothstep(0.35, 0.0, el);
     let under = clouds(c + vec2<f32>(0.10, 0.42));
     let shape = smoothstep(0.575, 0.585, cover) * smoothstep(0.03, 0.07, el);
