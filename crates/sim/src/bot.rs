@@ -20,6 +20,9 @@ pub fn drive(w: &World) -> Input {
         let mut cost = (x - car.x).abs() * 0.5;
         cost += (x - ball.pos.x).abs() * if to_ball < 160.0 { 5.0 } else { 0.4 };
         for (i, v) in w.traffic.vehicles.iter().enumerate() {
+            if w.is_knocked(i) {
+                continue;
+            }
             let ds = w.traffic.position(i, w.time) - car.s;
             let (hw, _, hl) = v.kind.size();
             if ds < -hl - 4.0 || ds > 170.0 {
@@ -29,7 +32,8 @@ pub fn drive(w: &World) -> Input {
             let seconds = ((ds - hl - 3.0) / closing).max(0.0);
             // Skip anything behind the ball's meeting point once it is close.
             if seconds < 3.5 && (v.x - x).abs() < hw + half_width + 0.35 {
-                cost += 60.0 / (seconds + 0.4);
+                let fear = if car.kind.spec().can_ram(v.kind) { 8.0 } else { 60.0 };
+                cost += fear / (seconds + 0.4);
             }
         }
         if cost < best.0 {

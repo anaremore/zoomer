@@ -1,18 +1,20 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
-//! `--bot` lets the computer play. `--race` starts in race mode. `--screenshots <dir>` saves a few pictures
-//! while the bot plays, then exits.
+//! `--bot` lets the computer play. `--race` starts in race mode and
+//! `--car <0-6>` picks the car. `--screenshots <dir>` saves a few pictures while the bot plays, then exits.
 
 mod art;
 mod audio;
+mod garage;
 mod hud;
 mod input;
 mod net;
 mod scene;
 mod settings;
+mod signals;
 
 use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
-use sim::{Event, Mode, Phase, World as Course};
+use sim::{CarKind, Event, Mode, Phase, World as Course};
 
 pub const SPACINGS: [(f32, &str); 3] = [(130.0, "light"), (80.0, "medium"), (50.0, "heavy")];
 
@@ -22,6 +24,7 @@ pub struct Game {
     pub seed: u64,
     pub density: usize,
     pub mode: Mode,
+    pub car: CarKind,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -40,7 +43,8 @@ pub struct Game {
 
 impl Game {
     fn restart(&mut self) {
-        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode);
+        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
+            .with_car(self.car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
     }
@@ -101,6 +105,11 @@ fn main() {
         .position(|a| a == "--screenshots")
         .and_then(|i| args.get(i + 1).cloned());
     let mode = if args.iter().any(|a| a == "--race") { Mode::Race } else { Mode::Golf };
+    let car = args
+        .iter()
+        .position(|a| a == "--car")
+        .and_then(|i| args.get(i + 1)?.parse().ok())
+        .map_or(CarKind::default(), CarKind::from_index);
     let bot = screenshots.is_some() || args.iter().any(|a| a == "--bot");
 
     App::new()
@@ -118,10 +127,11 @@ fn main() {
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
         .insert_resource(Game {
-            world: Course::with_mode(1, SPACINGS[1].0, mode),
+            world: Course::with_mode(1, SPACINGS[1].0, mode).with_car(car),
             seed: 1,
             density: 1,
             mode,
+            car,
             best: None,
             bot,
             paused: false,
@@ -138,7 +148,7 @@ fn main() {
         .init_resource::<settings::Settings>()
         .insert_resource(input::Controls::new(screenshots.is_none()))
         .insert_resource(Screenshots(screenshots))
-        .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, net::plugin))
+        .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, net::plugin, signals::plugin))
         .add_systems(
             Update,
             (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
@@ -175,6 +185,13 @@ fn menu_keys(
         game.best = None;
         game.restart();
     }
+    if keys.just_pressed(KeyCode::KeyC) {
+        game.car = CarKind::from_index((game.car.index() + 1) % CarKind::ALL.len() as u8);
+        game.best = None;
+        game.restart();
+        let spec = game.car.spec();
+        game.say(spec.name, 1.5);
+    }
     if keys.just_pressed(KeyCode::KeyB) {
         game.bot = !game.bot;
     }
@@ -192,6 +209,7 @@ fn menu_keys(
 fn advance(
     time: Res<Time<Real>>,
     controls: Res<input::Controls>,
+    settings: Res<settings::Settings>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
 ) {
@@ -217,7 +235,7 @@ fn advance(
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::BallHit(speed));
-                game.say(format!("{:.0} km/h", speed * 3.6), 1.0);
+                game.say(settings.units.speed(speed), 1.0);
             }
             Event::Passed => game.say("PASSED THE BALL  +1 stroke", 1.8),
             Event::BallTraffic(force) if force > 8.0 => {
@@ -233,6 +251,10 @@ fn advance(
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
                 game.scraping = 1.0;
+                game.bursts.push(Burst::Bump);
+            }
+            Event::Rammed(speed) => {
+                game.jolt((speed / 60.0).clamp(0.2, 0.8));
                 game.bursts.push(Burst::Bump);
             }
             Event::Scrape => game.scraping = 1.0,
@@ -273,7 +295,8 @@ fn take_screenshots(
         let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
             || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
-        if now - *last > 1.0 && (aligned || now > 40.0) {
+        let ram = w.knocks.last().is_some_and(|k| (0.25..0.6).contains(&(w.time - k.time)));
+        if now - *last > 1.0 && (ram || aligned || now > 40.0) {
             *last = now;
             commands
                 .spawn(Screenshot::primary_window())

@@ -59,6 +59,8 @@ pub struct Remote {
     pub car_speed: f32,
     pub yaw: f32,
     pub boosting: bool,
+    pub horn: bool,
+    pub siren: bool,
     pub crashed: bool,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
