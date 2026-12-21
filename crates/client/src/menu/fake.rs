@@ -85,6 +85,12 @@ fn serve(
                 vec![player(0, "Mika", true), player(1, "Bruno", true), player(2, "Jo", true)];
             players[you as usize].name = settings.player_name.clone();
             players[you as usize].ready = false;
+            // The widest name there can be, to see that it fits.
+            if you == 0 {
+                players[1].name = "WWWWWWWWWWWWWWWW".into();
+            } else {
+                players.push(Player { connected: false, ..player(3, "WWWWWWWWWWWWWWWW", false) });
+            }
             session.room = Some(Room {
                 code: plan.join.take().unwrap_or("KTRW".into()),
                 you,

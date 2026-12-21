@@ -41,6 +41,8 @@ struct Script {
     folder: String,
     steps: std::vec::IntoIter<Step>,
     wait: f32,
+    /// Frames to let pass as well, since a slow machine needs a few to react.
+    frames: u32,
     failures: usize,
 }
 
@@ -52,7 +54,8 @@ pub fn add(app: &mut App, folder: String) {
         folder,
         steps: script().into_iter(),
         // Long enough for the bot to be up to speed among traffic.
-        wait: 7.0,
+        wait: 6.0,
+        frames: 0,
         failures: 0,
     })
     .add_systems(First, run);
@@ -257,7 +260,7 @@ fn script() -> Vec<Step> {
             settings(w).effects == crate::Effects::Reduced
         }),
         Key(KeyB),
-        Wait(9.0),
+        Wait(6.0),
         Shot("hud"),
         ESC,
         Check("solo play pauses", |w| {
@@ -290,10 +293,12 @@ fn run(world: &mut World) {
     let dt = world.resource::<Time<Real>>().delta_secs().min(0.1);
     let mut script = world.resource_mut::<Script>();
     script.wait -= dt;
-    if script.wait > 0.0 {
+    script.frames = script.frames.saturating_sub(1);
+    if script.wait > 0.0 || script.frames > 0 {
         return;
     }
     script.wait = 0.15;
+    script.frames = 6;
     let Some(step) = script.steps.next() else {
         let failures = script.failures;
         println!("Menu walk finished with {failures} failures");
@@ -346,6 +351,7 @@ fn run(world: &mut World) {
             let mut script = world.resource_mut::<Script>();
             script.failures += usize::from(!passed);
             script.wait = 0.0;
+            script.frames = 0;
         }
     }
 }

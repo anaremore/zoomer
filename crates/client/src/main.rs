@@ -50,6 +50,27 @@ pub struct Game {
 }
 
 impl Game {
+    fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
+        let MatchSetup { mode, seed, density } = setup;
+        Self {
+            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_car(car),
+            seed,
+            density,
+            mode,
+            best: None,
+            bot,
+            paused: false,
+            hands_off: true,
+            message: (String::new(), 0.0),
+            shake: 0.0,
+            scraping: 0.0,
+            bursts: Vec::new(),
+            kick_id: 0,
+            kick: 0.0,
+            leftover: 0.0,
+        }
+    }
+
     /// The car is only ever changed here, never in the middle of a round.
     fn restart(&mut self, car: CarKind) {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
@@ -120,7 +141,8 @@ impl Effects {
 #[derive(Resource)]
 struct Screenshots(Option<String>);
 
-fn main() {
+/// Returns an error to the shell when `--menu-shots` finds a problem.
+fn main() -> AppExit {
     let args: Vec<String> = std::env::args().collect();
     let value = |name: &str| {
         args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
@@ -164,23 +186,7 @@ fn main() {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
-        .insert_resource(Game {
-            world: Course::with_mode(1, SPACINGS[1].0, mode).with_car(settings.car),
-            seed: 1,
-            density: 1,
-            mode,
-            best: None,
-            bot,
-            paused: false,
-            hands_off: true,
-            message: (String::new(), 0.0),
-            shake: 0.0,
-            scraping: 0.0,
-            bursts: Vec::new(),
-            kick_id: 0,
-            kick: 0.0,
-            leftover: 0.0,
-        })
+        .insert_resource(Game::new(MatchSetup { mode, ..default() }, settings.car, bot))
         .insert_state(if bot { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
         .insert_resource(store)
@@ -201,7 +207,7 @@ fn main() {
                 .before(scene::Draw),
         )
         .add_systems(Update, take_screenshots)
-        .run();
+        .run()
 }
 
 /// Shortcuts while driving. The ones that change the round only work solo.

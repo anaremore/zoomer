@@ -89,11 +89,24 @@ pub fn read(
 
 pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
     let Some(link) = &c.link else { return };
+    link.send(Command {
+        effect: effect(&game),
+        strength: settings.wheel_strength,
+        invert: true,
+        kick_id: game.kick_id,
+        kick: game.kick,
+    });
+}
+
+fn effect(game: &Game) -> Effect {
     let w = &game.world;
-    // A menu, a pause or another window in front always means no force.
-    let active = !game.paused && !game.hands_off;
-    let driving = active && !game.bot && w.phase != Phase::Done && w.crashed <= 0.0;
-    let effect = if driving {
+    // A menu, a pause, the bot or another window in front always means no force.
+    if game.paused || game.hands_off || game.bot || w.phase == Phase::Done {
+        Effect::Off
+    } else if w.crashed > 0.0 {
+        // Lets the crash jolt play out with no steering pull.
+        Effect::Drive { stiffness: 0.0, vibration: 0.0 }
+    } else {
         // Heavier with speed, then lighter as the front tires run out of grip.
         let weight = 0.15 + 0.85 * (w.car.speed / 60.0).min(1.0);
         let lightness = 1.0 - 0.35 * w.car.grip_used.powi(4);
@@ -101,17 +114,33 @@ pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
             stiffness: weight * lightness,
             vibration: 0.05 * (w.car.speed / 70.0).min(1.0) + game.scraping * 0.8,
         }
-    } else if active && !game.bot && w.crashed > 0.0 {
-        // Lets the crash jolt play out with no steering pull.
-        Effect::Drive { stiffness: 0.0, vibration: 0.0 }
-    } else {
-        Effect::Off
-    };
-    link.send(Command {
-        effect,
-        strength: settings.wheel_strength,
-        invert: true,
-        kick_id: game.kick_id,
-        kick: game.kick,
-    });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn force_is_only_on_while_a_person_drives() {
+        let game = |change: fn(&mut Game)| {
+            let mut g = Game::new(default(), default(), false);
+            g.hands_off = false;
+            g.world.phase = Phase::Playing;
+            change(&mut g);
+            effect(&g)
+        };
+        assert!(matches!(game(|_| ()), Effect::Drive { .. }));
+        for off in [
+            game(|g| g.hands_off = true),
+            game(|g| g.paused = true),
+            game(|g| g.bot = true),
+            game(|g| g.world.phase = Phase::Done),
+            // A crash must not let any through either.
+            game(|g| (g.world.crashed, g.hands_off) = (0.5, true)),
+            game(|g| (g.world.crashed, g.paused) = (0.5, true)),
+        ] {
+            assert_eq!(off, Effect::Off);
+        }
+    }
 }

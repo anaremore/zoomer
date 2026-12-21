@@ -322,7 +322,7 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
     let Some(p) = player else {
         return slot.kids([dot(26.0, EMPTY), medium("Open seat", 24.0, DIM)]);
     };
-    let mut notes = Vec::new();
+    let mut notes = vec![p.car.spec().name];
     if p.id == room.host {
         notes.push("host");
     }
@@ -330,7 +330,7 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
         notes.push("you");
     }
     let state = if !p.connected {
-        medium("Lost connection", 22.0, DIM)
+        medium("Offline", 22.0, DIM)
     } else if p.ready {
         bold("Ready", 24.0, ACCENT)
     } else if p.id == room.host {
@@ -340,8 +340,7 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
     };
     slot.kids([
         dot(26.0, player_color(p.color)),
-        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(p.car.spec().name, 18.0, DIM)]),
-        medium(notes.join(", "), 21.0, DIM),
+        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(notes.join("   "), 18.0, DIM)]),
         spring(),
         state,
     ])
@@ -357,7 +356,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let me = room.players.iter().find(|p| p.id == room.you);
     let s = &room.setup;
 
-    let people = panel(640.0).kids([
+    let people = panel(660.0).kids([
         line(20.0).kids([
             column(-6.0).kids([
                 medium("Room code", 22.0, DIM),
@@ -376,7 +375,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     ]);
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
-    let mut options = panel(660.0).kids([rows.setting(
+    let mut options = panel(660.0).kids([rows.stepper(
         Id::Color,
         "Your color",
         [
@@ -521,7 +520,8 @@ fn results(room: &Room, rows: Rows) -> Vec<El> {
         Some(p) => format!("{} wins", p.name).to_uppercase(),
         None => "NOBODY FINISHED".into(),
     };
-    let width = if golf { 1060.0 } else { 820.0 };
+    // Wide enough for the longest name in the widest letters.
+    let width = if golf { 1240.0 } else { 860.0 };
     let mut actions = panel(520.0);
     actions = if room.you == room.host {
         actions.kids([rows.button(Id::Rematch, "Rematch", 46.0)])
@@ -529,7 +529,7 @@ fn results(room: &Room, rows: Rows) -> Vec<El> {
         actions.kids([medium("Waiting for the host to start again", 24.0, CREAM).inset(), space(4.0)])
     };
     vec![
-        heading(&title),
+        bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
         panel(width).kids([header]).kids(table).kids([
             space(2.0),
             medium(

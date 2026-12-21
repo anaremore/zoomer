@@ -417,6 +417,38 @@ mod tests {
     }
 
     #[test]
+    fn saves_shortly_after_a_change_and_when_quitting() {
+        let folder = std::env::temp_dir().join(format!("zoomer-save-{}", std::process::id()));
+        let path = folder.join("settings.toml");
+        let (mut store, settings) = Store::open(false);
+        store.path = Some(path.clone());
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .add_message::<AppExit>()
+            .insert_resource(settings)
+            .insert_resource(store)
+            .add_plugins(plugin);
+        let tick = |app: &mut App, seconds: f32| {
+            let step = std::time::Duration::from_secs_f32(seconds);
+            app.world_mut().resource_mut::<Time<Real>>().update_with_duration(step);
+            app.update();
+        };
+        tick(&mut app, 0.1);
+        app.world_mut().resource_mut::<Settings>().music = 0.1;
+        tick(&mut app, 0.1);
+        assert!(app.world().resource::<Store>().writer.is_none(), "saved too soon");
+        tick(&mut app, SAVE_DELAY);
+        app.world_mut().resource_mut::<Store>().finish();
+        assert_eq!(Settings::load(&path).music, 0.1);
+
+        app.world_mut().resource_mut::<Settings>().music = 0.9;
+        app.world_mut().write_message(AppExit::Success);
+        tick(&mut app, 0.01);
+        assert_eq!(Settings::load(&path).music, 0.9);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn files_are_replaced_and_garbage_is_survived() {
         let folder = std::env::temp_dir().join(format!("zoomer-test-{}", std::process::id()));
         let path = folder.join("deeper/settings.toml");

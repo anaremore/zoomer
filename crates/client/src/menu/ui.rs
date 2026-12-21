@@ -259,10 +259,11 @@ impl Rows {
 
     /// `‹ value ›`, stepped with left and right.
     pub fn choice(self, id: Id, label: &str, value: &str) -> El {
-        self.setting(id, label, self.stepper(id, value))
+        self.stepper(id, label, [bold(value, 27.0, self.ink(id, CREAM))])
     }
 
-    fn stepper(self, id: Id, value: &str) -> [El; 3] {
+    /// The same with anything between the arrows.
+    pub fn stepper(self, id: Id, label: &str, value: impl IntoIterator<Item = El>) -> El {
         let arrow = |text, step| {
             El::new(Node {
                 width: px(44),
@@ -277,10 +278,12 @@ impl Rows {
         let middle = El::new(Node {
             min_width: px(190),
             justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            column_gap: px(12),
             ..default()
         })
-        .kids([bold(value, 27.0, self.ink(id, CREAM))]);
-        [arrow("‹", -1), middle, arrow("›", 1)]
+        .kids(value);
+        self.setting(id, label, [arrow("‹", -1), middle, arrow("›", 1)])
     }
 
     /// `share` is how full the bar is, 0..1.
