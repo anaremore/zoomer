@@ -31,6 +31,7 @@ pub struct Controls {
     pub cross: bool,
     /// Wheel buttons held in the last frame.
     before: Vec<usize>,
+    pedals: Pedals,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
     link: Option<Wheel>,
 }
@@ -44,8 +45,32 @@ impl Controls {
             turned: 0.0,
             cross: false,
             before: Vec::new(),
+            pedals: Pedals::default(),
             link: use_wheel.then(Wheel::start),
         }
+    }
+}
+
+/// The three pedals, by axis number. One that reads as pressed when it is not would
+/// hold the car on the brake, so each only counts once it has been seen released.
+#[derive(Default)]
+struct Pedals {
+    trusted: [bool; 4],
+}
+
+impl Pedals {
+    /// How far each axis is pressed, 0..1.
+    fn read(&mut self, axes: &[f32]) -> [f32; 4] {
+        std::array::from_fn(|i| {
+            // They rest at +1 and read -1 when pressed. Ignore the first few percent.
+            let Some(v) = axes.get(i) else {
+                self.trusted[i] = false;
+                return 0.0;
+            };
+            let pressed = (((1.0 - v) / 2.0 - 0.04) / 0.9).clamp(0.0, 1.0);
+            self.trusted[i] |= pressed < 0.05;
+            if self.trusted[i] { pressed } else { 0.0 }
+        })
     }
 }
 
@@ -93,11 +118,13 @@ pub fn read(
         c.raw.steer = (c.wheel.steering_deg / settings.wheel_range).clamp(-1.0, 1.0);
     }
 
-    // Pedals rest at +1 and read -1 when pressed. Ignore the first few percent.
-    let pedal = |axis: usize| {
-        let v = c.wheel.axes.get(axis).map_or(0.0, |v| (1.0 - v) / 2.0);
-        ((v - 0.04) / 0.9).clamp(0.0, 1.0)
-    };
+    // Whoever drives with the keyboard is not held back by a foot, or a book, resting
+    // on a pedal.
+    let mut pedals = c.pedals.read(&c.wheel.axes);
+    if held(&[KeyCode::KeyW, KeyCode::KeyS, KeyCode::ArrowUp, KeyCode::ArrowDown]) {
+        pedals = [0.0; 4];
+    }
+    let pedal = |axis: usize| pedals[axis];
     let (gas, brake) = if settings.swap_pedals { (BRAKE, THROTTLE) } else { (THROTTLE, BRAKE) };
     let key = |options: &[KeyCode]| f32::from(held(options));
     c.raw.throttle = pedal(gas).max(key(&[KeyCode::KeyW, KeyCode::ArrowUp]));
@@ -169,6 +196,20 @@ fn effect(game: &Game) -> Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pedal_counts_once_it_has_been_released() {
+        let mut p = Pedals::default();
+        // Connected with the brake reading half pressed and the clutch all the way.
+        let stuck = [0.0, 1.0, 0.0, -1.0];
+        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
+        assert_eq!(p.read(&[0.0, -1.0, 0.0, -1.0])[1..], [1.0, 0.0, 0.0]);
+        assert_eq!(p.read(&[0.0, 1.0, 1.0, 1.0])[1..], [0.0; 3]);
+        assert_eq!(p.read(&[0.0, 1.0, -1.0, 1.0])[BRAKE], 1.0);
+        // Unplugging starts over.
+        p.read(&[]);
+        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
+    }
 
     #[test]
     fn force_is_only_on_while_a_person_drives() {
