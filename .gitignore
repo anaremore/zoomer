@@ -5,3 +5,4 @@
 /music/**/*.ogg
 /music/**/*.mp3
 /music/**/*.flac
+*.stackdump

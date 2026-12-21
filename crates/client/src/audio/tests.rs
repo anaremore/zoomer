@@ -282,7 +282,7 @@ fn every_car_has_its_own_clean_voice() {
 #[test]
 fn changing_cars_is_silent() {
     let (take, _) = engine_alone(12.0, |t| Drive {
-        car: CarKind::ALL[(t / 0.9) as usize % 6],
+        car: CarKind::ALL[(t / 0.9) as usize % CarKind::ALL.len()],
         speed: 50.0,
         throttle: 1.0,
         ..Drive::default()
