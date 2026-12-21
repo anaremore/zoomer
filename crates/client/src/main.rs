@@ -5,6 +5,8 @@
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
+//! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
+//! first place looking at the second, for pictures.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
@@ -56,6 +58,8 @@ pub struct Game {
     pub bursts: Vec<Burst>,
     pub kick_id: u32,
     pub kick: f32,
+    /// Rounds start this far along the road, already moving, to try one place out.
+    pub at: Option<f32>,
     leftover: f32,
 }
 
@@ -78,6 +82,7 @@ impl Game {
             bursts: Vec::new(),
             kick_id: 0,
             kick: 0.0,
+            at: None,
             leftover: 0.0,
         }
     }
@@ -94,6 +99,10 @@ impl Game {
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
+        if let Some(s) = self.at {
+            self.world.car.s = s;
+            self.world.drop_ball(70.0);
+        }
     }
 
     /// Starts a round, or the bot's drive behind the menus.
@@ -199,6 +208,14 @@ fn main() -> AppExit {
         settings.view = settings::View::Chase.step(view);
     }
     let mut game = Game::new(setup, settings.car, bot);
+    game.at = value("--at").and_then(|s| s.parse().ok());
+    if game.at.is_some() {
+        game.restart(settings.car);
+    }
+    let still = value("--look").and_then(|v| {
+        let numbers: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+        numbers.try_into().ok()
+    });
     if intro {
         game.world.show_intro();
     }
@@ -232,6 +249,7 @@ fn main() -> AppExit {
         .insert_resource(store)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(Screenshots(screenshots))
+        .insert_resource(scene::Still(still))
         .add_plugins((
             art::plugin,
             audio::plugin,
@@ -406,16 +424,20 @@ fn take_screenshots(
     time: Res<Time<Real>>,
     mut taken: Local<usize>,
     mut last: Local<f32>,
+    mut late: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
+    // How many frames fit in the last seconds, when no pictures are being saved.
+    *late = if *taken < COUNT { 0 } else { *late + 1 };
     if *taken < COUNT {
         // Catch the car lined up with the ball, when there is most to see.
         let w = &game.world;
-        let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
+        let aligned = game.at.is_some() && now > 5.0
+            || w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
             || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
         // One picture of each part of the introduction, and of the lights going out.
@@ -432,6 +454,7 @@ fn take_screenshots(
             *taken += 1;
         }
     } else if now > *last + 4.0 {
+        println!("{:.1} ms per frame", 1000.0 * 4.0 / *late as f32);
         exit.write(AppExit::Success);
     }
 }

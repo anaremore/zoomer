@@ -110,6 +110,17 @@ fn linear(color: Rgb, alpha: f32) -> [f32; 4] {
     [c.red, c.green, c.blue, alpha]
 }
 
+/// What a face is made of. See `ink.wesl`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Surface {
+    Lit,
+    /// Shiny, with the sky in it.
+    Paint,
+    Glass,
+    /// Lets light through.
+    Leaves,
+}
+
 /// Builds flat-shaded meshes. Forward is -z, up is y, right is x.
 #[derive(Default)]
 pub struct Shape {
@@ -145,6 +156,131 @@ impl Shape {
     pub fn lit(&mut self) -> &mut Self {
         self.alpha = None;
         self
+    }
+
+    pub fn surface(&mut self, surface: Surface) -> &mut Self {
+        self.alpha = Some(match surface {
+            Surface::Lit => 1.0,
+            Surface::Paint => 2.0,
+            Surface::Glass => 3.0,
+            Surface::Leaves => 4.0,
+        });
+        self
+    }
+
+    /// A smooth sheet through a grid of points. Seen from the front, rows go up and
+    /// each row runs to the right. Faces whose color is `None` are left out. A sheet
+    /// whose rows end where they began is smooth across the seam.
+    pub fn skin(
+        &mut self,
+        rows: &[Vec<Vec3>],
+        color: impl Fn(usize, usize) -> Option<Rgb>,
+    ) -> &mut Self {
+        let (n, k) = (rows.len(), rows[0].len());
+        let mut normals = vec![vec![Vec3::ZERO; k]; n];
+        for i in 0..n - 1 {
+            for j in 0..k - 1 {
+                let (a, b, c, d) = (rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
+                let face = (c - a).cross(d - b);
+                for (p, q) in [(i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)] {
+                    normals[p][q] += face;
+                }
+            }
+        }
+        for (row, normals) in rows.iter().zip(&mut normals) {
+            if row[0].distance(row[k - 1]) < 1e-4 {
+                let both = normals[0] + normals[k - 1];
+                (normals[0], normals[k - 1]) = (both, both);
+            }
+        }
+        for i in 0..n - 1 {
+            for j in 0..k - 1 {
+                let Some(color) = color(i, j) else { continue };
+                let color = linear(color, self.alpha.unwrap_or(1.0));
+                let corners = [(i, j), (i, j + 1), (i + 1, j + 1), (i, j), (i + 1, j + 1), (i + 1, j)];
+                for face in corners.chunks(3) {
+                    let p = [0, 1, 2].map(|q| rows[face[q].0][face[q].1]);
+                    let flat = (p[1] - p[0]).cross(p[2] - p[0]);
+                    if flat.length_squared() < 1e-12 {
+                        continue;
+                    }
+                    self.positions.extend(p);
+                    self.normals.extend(
+                        [0, 1, 2].map(|q| normals[face[q].0][face[q].1].normalize_or(flat.normalize())),
+                    );
+                    self.colors.extend([color; 3]);
+                }
+            }
+        }
+        self
+    }
+
+    /// A round bar between two points.
+    pub fn rod(&mut self, from: Vec3, to: Vec3, radius: f32, sides: usize, color: Rgb) -> &mut Self {
+        let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y));
+        let ring = |at: Vec3| -> Vec<Vec3> {
+            (0..=sides)
+                .map(|i| {
+                    let a = (i % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+                    at + turn * Vec3::new(a.cos() * radius, 0.0, -a.sin() * radius)
+                })
+                .collect()
+        };
+        self.skin(&[ring(from), ring(to)], |_, _| Some(color))
+    }
+
+    /// A smooth round shape from radius and height pairs, bottom to top.
+    pub fn lathe(
+        &mut self,
+        base: Vec3,
+        profile: &[(f32, f32)],
+        sides: usize,
+        color: impl Fn(usize) -> Rgb,
+    ) -> &mut Self {
+        let rows: Vec<Vec<Vec3>> = profile
+            .iter()
+            .map(|&(r, y)| {
+                (0..=sides)
+                    .map(|i| {
+                        let a = (i % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+                        base + Vec3::new(a.cos() * r, y, -a.sin() * r)
+                    })
+                    .collect()
+            })
+            .collect();
+        self.skin(&rows, |i, _| Some(color(i)))
+    }
+
+    /// A smooth lump, squashed by `radius` and knobbly by `rough`.
+    pub fn blob(&mut self, center: Vec3, radius: Vec3, rough: f32, seed: i32, color: Rgb) -> &mut Self {
+        let (rings, sides) = (7, 11);
+        let rows: Vec<Vec<Vec3>> = (0..=rings)
+            .map(|r| {
+                let a = r as f32 / rings as f32 * std::f32::consts::PI;
+                (0..=sides)
+                    .map(|s| {
+                        let b = (s % sides) as f32 / sides as f32 * std::f32::consts::TAU;
+                        let pole = r == 0 || r == rings;
+                        let n = if pole { 0.5 } else { scatter(seed, r * 31 + (s % sides) as i32) };
+                        let way = Vec3::new(a.sin() * b.cos(), -a.cos(), -a.sin() * b.sin());
+                        center + radius * way * (1.0 + (n - 0.5) * rough)
+                    })
+                    .collect()
+            })
+            .collect();
+        self.skin(&rows, |_, _| Some(color))
+    }
+
+    /// Everything in another shape, moved, turned or scaled.
+    pub fn add(&mut self, other: &Shape, place: Transform) -> &mut Self {
+        self.positions.extend(other.positions.iter().map(|&p| place.transform_point(p)));
+        self.normals.extend(other.normals.iter().map(|&n| place.rotation * n));
+        self.colors.extend(&other.colors);
+        self
+    }
+
+    pub fn triangles(&self) -> usize {
+        self.positions.len() / 3
     }
 
     /// Counter-clockwise when seen from the front.
@@ -330,9 +466,15 @@ impl Shape {
     /// The same shape with every point moved, and its faces lit to match.
     pub fn warped(&self, f: impl Fn(Vec3) -> Vec3) -> Mesh {
         let positions: Vec<Vec3> = self.positions.iter().map(|&p| f(p)).collect();
+        let face = |p: &[Vec3]| (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
         let normals = positions
             .chunks(3)
-            .flat_map(|p| [(p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y); 3])
+            .zip(self.positions.chunks(3).zip(self.normals.chunks(3)))
+            .flat_map(|(new, (old, n))| {
+                // Round things stay smooth: their normals turn along with the face.
+                let turn = Quat::from_rotation_arc(face(old), face(new));
+                [0, 1, 2].map(|i| (turn * n[i]).normalize_or(Vec3::Y))
+            })
             .collect();
         Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
     }
@@ -382,6 +524,12 @@ mod tests {
         assert_outward(&s, Vec3::ZERO);
         let mut s = Shape::new();
         s.sphere(Vec3::ZERO, Vec3::ONE, (6, 9), |_, _| 0);
+        assert_outward(&s, Vec3::ZERO);
+        let mut s = Shape::new();
+        s.blob(Vec3::ZERO, Vec3::ONE, 0.2, 3, 0);
+        assert_outward(&s, Vec3::ZERO);
+        let mut s = Shape::new();
+        s.rod(Vec3::new(-1.0, 0.5, 0.0), Vec3::new(1.0, -0.5, 0.0), 0.2, 6, 0);
         assert_outward(&s, Vec3::ZERO);
     }
 }

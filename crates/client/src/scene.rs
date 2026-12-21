@@ -64,6 +64,11 @@ const MARKS: usize = 360;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
 
+/// Where the camera is held for a picture: its place, what it looks at (across, up and
+/// along the road) and how wide it sees.
+#[derive(Resource)]
+pub struct Still(pub Option<[f32; 7]>);
+
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Draw;
 
@@ -1283,6 +1288,7 @@ fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
     time: Res<Time<Real>>,
+    still: Res<Still>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
         (With<Camera3d>, Without<SkyDome>),
@@ -1350,6 +1356,11 @@ fn camera(
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = intro_shot(road, left, (eye, aim));
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
+    if let Some([x, y, s, to_x, to_y, to_s, wide]) = still.0 {
+        **transform = Transform::from_translation(at(road, x, y, s))
+            .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
         fov = wide;
     }
     sea.translation = Vec3::new(transform.translation.x, 0.0, transform.translation.z);
