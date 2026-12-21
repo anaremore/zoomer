@@ -20,7 +20,7 @@ on Linux and `~/Library/Application Support/Zoomer` on macOS.
 
     cargo run -p server             # a server on port 8080
     cargo test -p protocol -p server
-    cargo test -p zoomer net::      # whole matches over a bad network, about 90 s
+    cargo test -p zoomer net::      # whole matches over a bad network, about 2 min
 
 - `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
   the rules change; mismatched players are told to update.
@@ -30,11 +30,20 @@ on Linux and `~/Library/Application Support/Zoomer` on macOS.
   `/play`, and `/health` is the health check.
 - `docker build -f crates/server/Dockerfile .` builds only the server.
 
-How it stays in sync: a match is a seed, a mode and a start time on the server's
-clock. Every client counts 1/240 s steps from that start, and traffic is integer
-math on the step number, so it matches to the last bit on every platform. Cars and
-balls use ordinary floats, which is fine because each player simulates only their
-own. Others are drawn about 0.2 s in the past, from 24 updates a second.
+How it stays in sync: a match is a seed, a mode, a road and a start time on the
+server's clock. Every client counts 1/240 s steps from that start, and undisturbed
+traffic is integer math on the step number, so it matches to the last bit on every
+platform and is never sent.
+
+- Your car, your ball and your collisions run on your machine and never wait.
+- Other cars are drawn where they are now: the last of 60 updates a second is played
+  forward to the present (`Car::ahead`), and wrong guesses are blended away.
+- The server runs the traffic that was hit or had to brake (`server/src/traffic.rs`).
+  Clients report what they ran into, and hear only what they could not have guessed.
+- Anyone can hit any ball that has left its tee. The first hit to reach the server
+  counts, and costs the ball's owner nothing.
+- Nothing queues. Every message holds the latest of each thing, and something newer
+  replaces what has not been sent yet (`Play` and `News` in the protocol).
 
 Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
