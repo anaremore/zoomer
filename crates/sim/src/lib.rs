@@ -1230,6 +1230,34 @@ mod tests {
     }
 
     #[test]
+    fn a_spin_keeps_going_until_the_driver_ends_it() {
+        for kind in CarKind::ALL {
+            let slow = if kind == CarKind::Bus { 1.9 } else { 1.0 };
+            for speed in [9.0, 16.0, 25.0] {
+                let whip = Input { steer: -1.0, handbrake: true, ..Input::default() };
+                let gas = Input { throttle: 1.0, ..Input::default() };
+                // Half way: let go when nearly round, and drive off the other way.
+                let mut w = open_road(kind, speed);
+                w.car.x = 4.0;
+                let round = go(&mut w, 6.0, |_| whip, |c| c.heading().cos() < -0.8);
+                let away = go(&mut w, 6.0, |_| gas, |c| c.velocity_s() < -6.0);
+                let off = wrap(w.car.heading() - std::f32::consts::PI).abs();
+                // All the way: keep holding.
+                let mut w = open_road(kind, speed);
+                w.car.x = 4.0;
+                let half = go(&mut w, 6.0, |_| whip, |c| c.heading().cos() < -0.8);
+                let full = half + go(&mut w, 6.0, |_| whip, |c| c.heading().cos() > 0.8);
+                println!("{kind:?} at {speed}: round {round:.2} s, away {away:.2} s, off by {off:.2}, full {full:.2} s");
+                assert!(round < 1.3 * slow, "{kind:?} at {speed} takes {round} s to come round");
+                assert!(away < 2.6 * slow && off < 0.9, "{kind:?} at {speed}: {away} s to get away, {off} off");
+                if speed > 12.0 {
+                    assert!(full < 2.4 * slow, "{kind:?} at {speed} stops after {full} s");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn launch_control_pays_off() {
         let after = |hold: bool| {
             let mut w = open_road(CarKind::Coupe, 0.0);

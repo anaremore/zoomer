@@ -218,7 +218,8 @@ impl Car {
                 }
             } else if self.gear >= 0 {
                 self.gear = self.gear.max(1);
-                if brake > 0.1 && gas < 0.1 && forward < 0.3 && !input.handbrake {
+                // Not while sliding backwards at speed: then the brake is a brake.
+                if brake > 0.1 && gas < 0.1 && (-4.0..0.3).contains(&forward) && !input.handbrake {
                     (self.gear, self.chosen) = (-1, false);
                     pedals = (brake, gas);
                 } else if self.shifting <= 0.0 {
@@ -333,7 +334,9 @@ impl Car {
             // Locked: it drags straight back against wherever it is sliding.
             let across = side - rear * self.spin;
             let size = forward.hypot(across).max(1.0);
-            let drag = hold * 0.6;
+            // Whipped round, they skid more easily, or grippy cars would stop halfway.
+            let whip = steer.abs() * ((20.0 - self.speed.abs()) / 10.0).clamp(0.0, 1.0);
+            let drag = hold * 0.6 * (1.0 - 0.6 * whip);
             (-forward / size * drag, -across / size * drag, 1.0)
         } else if asked.abs() > hold {
             // Spinning up: less push, and little left to hold it sideways.
@@ -357,17 +360,27 @@ impl Car {
         }
         let sideways = across_rear + across_front * cos + along_front * sin;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
-        if input.handbrake && self.speed > 3.0 {
-            // Some help getting round in the width of a road.
-            turn += steer * 2.0 * ((34.0 - self.speed) / 14.0).clamp(0.0, 1.0);
-        }
-        if !input.raw_steering && !input.handbrake && forward > 4.0 {
+        // Speed is negative once the car has come more than halfway round.
+        let pace = self.speed.abs();
+        if input.handbrake && pace > 2.0 {
+            // Whips the car round in the width of a road, all the way for as long as the
+            // wheel is held over. Long cars take longer, and at speed it only starts a slide.
+            let share = ((42.0 - pace) / 18.0).clamp(0.0, 1.0);
+            let rate = steer * 4.6 * (2.2 / spec.half_length).sqrt().min(1.0);
+            turn += (rate - self.spin) * 6.0 * share * steer.abs();
+        } else if !input.raw_steering && forward > 4.0 {
             // The same help keeps a slide from turning into a spin: the further round
-            // it is, the harder it is to turn further.
+            // it is, the harder it is to turn further. Past the point of no return it
+            // lets the car come round instead of leaving it hanging sideways.
             let more = (self.drift.abs() - 0.35).max(0.0);
+            let caught = ((1.15 - self.drift.abs()) / 0.3).clamp(0.0, 1.0);
             if self.spin * self.drift > 0.0 {
-                turn -= self.spin * more * 22.0;
+                turn -= self.spin * more * 22.0 * caught;
             }
+        } else if !input.raw_steering && self.gear > 0 {
+            // Slow, or facing back the way it came: stops turning when the wheel is
+            // let go, so the gas pulls it straight away.
+            turn -= self.spin * 9.0 * (1.0 - steer.abs());
         }
         self.pull.0 += (push - self.pull.0) * (12.0 * dt).min(1.0);
         self.pull.1 += (sideways - self.pull.1) * (12.0 * dt).min(1.0);
@@ -383,7 +396,8 @@ impl Car {
             next = 0.0;
         }
         // At walking pace the wheels simply roll where they point.
-        let walking = 1.0 - (self.speed.abs() / 4.0).min(1.0);
+        let pace = self.speed.abs() / if input.handbrake && !held { 2.0 } else { 4.0 };
+        let walking = 1.0 - pace.min(1.0);
         let rolled = forward * self.steered.tan() / base;
         let ease = walking * (12.0 * dt).min(1.0);
         spin += (rolled - spin) * ease;
