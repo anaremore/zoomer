@@ -77,7 +77,7 @@ fn main() {
         .insert_resource(ScreenshotPath(screenshot))
         .insert_resource(Test {
             strength: START_STRENGTH,
-            invert: false,
+            invert: true,
             toggled: Effect::Off,
             direction: Direction::Unknown,
             push_start: None,
@@ -208,6 +208,7 @@ fn control(
         },
         strength: test.strength,
         invert: test.invert,
+        ..default()
     });
 }
 
@@ -267,7 +268,8 @@ fn status_text(t: &Telemetry, test: &Test) -> String {
     };
     format!(
         "{device}\n{}\n\
-         Strength {:.0}% (limit {:.0}%)    Force direction: {direction}\n\
+         Strength {:.0}% (limit {:.0}%)    Flipped: {}\n\
+         Force direction: {direction}\n\
          Buttons {:?}\n\
          Loop {:.0} Hz    Force updates {}/s, {:.2} ms average, {:.2} ms worst\n\n\
          KEEP BOTH HANDS CLEAR OF THE SPOKES AND HOLD THE RIM LIGHTLY\n\n\
@@ -281,6 +283,7 @@ fn status_text(t: &Telemetry, test: &Test) -> String {
         t.error.as_deref().unwrap_or(""),
         test.strength * 100.0,
         MAX_FORCE * 100.0,
+        if test.invert { "yes" } else { "no" },
         t.buttons,
         t.loop_hz,
         t.updates_per_sec,

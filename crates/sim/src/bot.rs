@@ -1,0 +1,116 @@
+//! A simple player, used to check that courses can be finished and to demo them.
+
+use crate::*;
+
+pub fn drive(w: &World) -> Input {
+    let (car, ball) = (&w.car, &w.ball);
+    let to_ball = ball.pos.s - car.s;
+    let to_hole = COURSE_LENGTH - ball.pos.s;
+
+    // Steer for the ball when close, otherwise for the emptiest nearby line.
+    let mut best = (f32::MAX, car.x);
+    for i in -14..=14 {
+        let x = i as f32 * 0.55;
+        let mut cost = (x - car.x).abs() * 0.5;
+        cost += (x - ball.pos.x).abs() * if to_ball < 160.0 { 5.0 } else { 0.4 };
+        for (i, v) in w.traffic.vehicles.iter().enumerate() {
+            let ds = w.traffic.position(i, w.time) - car.s;
+            let (hw, _, hl) = v.kind.size();
+            if ds < -hl - 4.0 || ds > 170.0 {
+                continue;
+            }
+            let closing = (car.speed - v.speed).max(1.0);
+            let seconds = ((ds - hl - 3.0) / closing).max(0.0);
+            // Skip anything behind the ball's meeting point once it is close.
+            if seconds < 3.5 && (v.x - x).abs() < hw + CAR_HALF_WIDTH + 0.35 {
+                cost += 60.0 / (seconds + 0.4);
+            }
+        }
+        if cost < best.0 {
+            best = (cost, x);
+        }
+    }
+    let want_yaw = ((best.1 - car.x) * 0.045).clamp(-0.16, 0.16);
+    let steer = ((want_yaw - car.yaw) * 14.0).clamp(-1.0, 1.0);
+
+    // Near the end, arrive at the speed that rolls the ball just past the hole.
+    let mut want_speed = f32::MAX;
+    if to_hole < 1100.0 && to_ball < 260.0 {
+        let mut speed = 8.0;
+        while speed < 95.0 {
+            let c = Car { speed, yaw: 0.0, slip: 0.0, x: ball.pos.x, ..*car };
+            let (path, end) = predict(ball.pos, shot(&c, ball.pos.x, false), 25.0);
+            if end == BallEvent::Holed || path.last().is_some_and(|p| p.s > COURSE_LENGTH) {
+                break;
+            }
+            speed += 1.5;
+        }
+        // Leave room to brake in the last part of the approach.
+        want_speed = (speed * speed + 2.0 * 14.0 * (to_ball - 25.0).max(0.0)).sqrt();
+        want_speed = want_speed.max(ball.vel.s + 3.0);
+    }
+    let too_fast = car.speed > want_speed;
+    Input {
+        steer,
+        throttle: if too_fast { 0.0 } else { 1.0 },
+        brake: if car.speed > want_speed + 1.0 { 1.0 } else { 0.0 },
+        boost: w.boost > 0.3 && !too_fast && to_ball > 60.0 && to_hole > 1200.0,
+        lob: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bot_finishes_every_seed_and_density() {
+        let runs: Vec<_> = [50.0_f32, 80.0, 130.0]
+            .into_iter()
+            .flat_map(|d| (0..24).map(move |s| (s, d)))
+            .collect();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let handles: Vec<_> = runs
+                .chunks(9)
+                .map(|chunk| {
+                    scope.spawn(move || {
+                        chunk.iter().map(|&(seed, d)| (seed, d, play(seed, d))).collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        for density in [50.0, 80.0, 130.0] {
+            let set: Vec<_> = results.iter().filter(|r| r.1 == density).map(|r| &r.2).collect();
+            let mean = |f: fn(&World) -> f32| set.iter().map(|w| f(w)).sum::<f32>() / set.len() as f32;
+            println!(
+                "spacing {density}: time {:.1}s strokes {:.1} crashes {:.1} near misses {:.1} finished {}/{}",
+                mean(|w| w.clock), mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
+                mean(|w| w.near_misses as f32),
+                set.iter().filter(|w| w.phase == Phase::Done).count(), set.len(),
+            );
+        }
+        for (seed, density, w) in &results {
+            assert!(
+                w.phase == Phase::Done,
+                "seed {seed} spacing {density}: car {:.0} ball {:?} strokes {}",
+                w.car.s, w.ball, w.strokes
+            );
+        }
+    }
+
+    fn play(seed: u64, density: f32) -> World {
+        let mut w = World::new(seed, density);
+        let mut input = Input::default();
+        for i in 0..(180.0 / DT) as usize {
+            if i % 8 == 0 {
+                input = drive(&w);
+            }
+            w.step(input, &mut Vec::new());
+            if w.phase == Phase::Done {
+                break;
+            }
+        }
+        w
+    }
+}

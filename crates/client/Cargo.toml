@@ -1,0 +1,10 @@
+[package]
+name = "zoomer"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+sim = { path = "../sim" }
+wheel = { path = "../wheel" }

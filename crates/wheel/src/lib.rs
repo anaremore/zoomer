@@ -33,6 +33,8 @@ pub enum Effect {
     Center,
     /// Light 30 Hz vibration, to check that rapid updates feel smooth.
     Texture,
+    /// Driving feel: a pull toward center plus road vibration, both 0..1.
+    Drive { stiffness: f32, vibration: f32 },
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -40,7 +42,12 @@ pub struct Command {
     pub effect: Effect,
     /// Fraction of full motor strength. Always limited to `limiter::MAX_FORCE`.
     pub strength: f32,
+    /// SDL's directions name where a force comes from, so a G29 needs this on
+    /// for positive to mean "push right".
     pub invert: bool,
+    /// Change `kick_id` to play one short jolt of size `kick` (0..1).
+    pub kick_id: u32,
+    pub kick: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -146,6 +153,8 @@ fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<()
     let mut speed = 0.0_f32;
     let mut phase = 0.0_f32;
     let mut sent = 0.0_f32;
+    let mut kick_id = lock(&shared.command).0.kick_id;
+    let (mut kick, mut kick_age) = (0.0_f32, 1.0_f32);
     let (mut ticks, mut updates, mut spent, mut worst) =
         (0u32, 0u32, Duration::ZERO, Duration::ZERO);
     let mut window = Instant::now();
@@ -167,6 +176,17 @@ fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<()
         let stale = heard.is_some_and(|t| t.elapsed() > WATCHDOG);
         let strength = command.strength.clamp(0.0, 1.0);
         phase = (phase + dt * 30.0 * std::f32::consts::TAU) % std::f32::consts::TAU;
+        if command.kick_id != kick_id {
+            kick_id = command.kick_id;
+            (kick, kick_age) = (command.kick.clamp(0.0, 1.0), 0.0);
+        }
+        kick_age += dt;
+        // A 22 Hz shake that dies away in about a fifth of a second.
+        let jolt = if kick_age < 0.4 {
+            kick * (kick_age * 22.0 * std::f32::consts::TAU).sin() * (-kick_age * 12.0).exp()
+        } else {
+            0.0
+        };
         let request = match command.effect {
             _ if stale || heard.is_none() => None,
             Effect::Off => None,
@@ -175,6 +195,12 @@ fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<()
                 Some((-deg / 60.0 - speed / 600.0).clamp(-1.0, 1.0) * strength)
             }
             Effect::Texture => Some(phase.sin() * strength * 0.5),
+            Effect::Drive { stiffness, vibration } => {
+                let pull = (-deg / 70.0 * stiffness.clamp(0.0, 1.0)).clamp(-1.0, 1.0);
+                let damping = (-speed / 900.0).clamp(-0.5, 0.5);
+                let shake = phase.sin() * vibration.clamp(0.0, 1.0) * 0.4;
+                Some((pull + damping + shake + jolt * 1.5).clamp(-1.0, 1.0) * strength)
+            }
         };
         let force = limiter.step(request, speed, dt);
 

@@ -136,7 +136,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Set up fast incremental builds early. Hot-reload the tuning file so handling
   and force feedback can change without recompiling.
 
-## Networking (2-8 players)
+## Networking (2-4 players)
 - Everyone connects out to one dedicated server on Clank, a hosting platform that
   exposes only HTTPS. Use secure WebSockets with compact binary messages, and
   provide a health check endpoint. Never let old position updates queue up behind

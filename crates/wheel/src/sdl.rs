@@ -161,7 +161,16 @@ impl Device<'_> {
 
     pub fn axes(&self) -> Vec<f32> {
         let n = unsafe { SDL_GetNumJoystickAxes(self.joystick) };
-        (0..n).map(|i| self.axis(i)).collect()
+        (0..n)
+            .map(|i| {
+                // Nothing is reported until a pedal first moves, and G29 pedals
+                // rest at +1. Without this they would read as half pressed.
+                let mut initial = 0;
+                let seen =
+                    unsafe { SDL_GetJoystickAxisInitialState(self.joystick, i, &mut initial) };
+                if seen || i == 0 { self.axis(i) } else { 1.0 }
+            })
+            .collect()
     }
 
     pub fn buttons(&self) -> Vec<usize> {

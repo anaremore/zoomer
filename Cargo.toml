@@ -1,11 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/wheel", "crates/wheel_test"]
+members = ["crates/client", "crates/sim", "crates/wheel", "crates/wheel_test"]
+default-members = ["crates/client"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[workspace.dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "3d", "ui"] }
 
 # Our code stays quick to rebuild; dependencies are optimized once.
 [profile.dev]

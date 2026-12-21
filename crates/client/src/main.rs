@@ -1,0 +1,204 @@
+//! Golf prototype: one straight road, box vehicles, a ball and a hole.
+//!
+//! `--bot` lets the computer play. `--screenshots <dir>` saves a few pictures
+//! while the bot plays, then exits.
+
+mod input;
+mod scene;
+
+use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
+use sim::{Event, Phase, World as Course};
+
+pub const SPACINGS: [(f32, &str); 3] = [(130.0, "light"), (80.0, "medium"), (50.0, "heavy")];
+
+#[derive(Resource)]
+pub struct Game {
+    pub world: Course,
+    pub seed: u64,
+    pub density: usize,
+    pub best: Option<f32>,
+    pub bot: bool,
+    pub paused: bool,
+    /// Short message in the middle of the screen, and seconds left to show it.
+    pub message: (String, f32),
+    /// Camera shake, 0..1.
+    pub shake: f32,
+    pub scraping: f32,
+    pub kick_id: u32,
+    pub kick: f32,
+    leftover: f32,
+}
+
+impl Game {
+    fn restart(&mut self) {
+        self.world = Course::new(self.seed, SPACINGS[self.density].0);
+        self.message = (String::new(), 0.0);
+        self.leftover = 0.0;
+    }
+
+    fn say(&mut self, text: impl Into<String>, seconds: f32) {
+        self.message = (text.into(), seconds);
+    }
+
+    fn jolt(&mut self, size: f32) {
+        self.kick_id = self.kick_id.wrapping_add(1);
+        self.kick = size;
+        self.shake = self.shake.max(size);
+    }
+}
+
+#[derive(Resource)]
+struct Screenshots(Option<String>);
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let screenshots = args
+        .iter()
+        .position(|a| a == "--screenshots")
+        .and_then(|i| args.get(i + 1).cloned());
+    let bot = screenshots.is_some() || args.iter().any(|a| a == "--bot");
+
+    App::new()
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Zoomer".into(),
+                        resolution: (1600, 900).into(),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                // SDL must be the only library that opens the wheel.
+                .disable::<bevy::gilrs::GilrsPlugin>(),
+        )
+        .insert_resource(Game {
+            world: Course::new(1, SPACINGS[1].0),
+            seed: 1,
+            density: 1,
+            best: None,
+            bot,
+            paused: false,
+            message: (String::new(), 0.0),
+            shake: 0.0,
+            scraping: 0.0,
+            kick_id: 0,
+            kick: 0.0,
+            leftover: 0.0,
+        })
+        .insert_resource(Screenshots(screenshots))
+        .init_resource::<input::Controls>()
+        .add_plugins(scene::plugin)
+        .add_systems(
+            Update,
+            (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
+        )
+        .add_systems(Update, take_screenshots)
+        .run();
+}
+
+fn menu_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    shots: Res<Screenshots>,
+    mut game: ResMut<Game>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if keys.just_pressed(KeyCode::Escape) {
+        exit.write(AppExit::Success);
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        game.restart();
+    }
+    if keys.just_pressed(KeyCode::KeyN) {
+        game.seed += 1;
+        game.best = None;
+        game.restart();
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        game.density = (game.density + 1) % SPACINGS.len();
+        game.best = None;
+        game.restart();
+    }
+    if keys.just_pressed(KeyCode::KeyB) {
+        game.bot = !game.bot;
+    }
+    // The bot keeps going in the background so it can be watched or captured.
+    game.paused = shots.0.is_none() && !window.single().is_ok_and(|w| w.focused);
+}
+
+fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResMut<Game>) {
+    let game = &mut *game;
+    // After a long hitch the game slows down instead of leaping ahead.
+    let dt = time.delta_secs().min(0.05);
+    game.message.1 -= dt;
+    game.shake = (game.shake - dt * 3.0).max(0.0);
+    game.scraping = (game.scraping - dt * 6.0).max(0.0);
+    if game.paused {
+        return;
+    }
+    game.leftover += dt;
+    let mut events = Vec::new();
+    let bot = game.bot.then(|| sim::bot::drive(&game.world));
+    while game.leftover >= sim::DT {
+        game.leftover -= sim::DT;
+        game.world.step(bot.unwrap_or(controls.drive), &mut events);
+    }
+    for event in events {
+        match event {
+            Event::Hit(speed) => {
+                game.jolt((speed / 75.0).clamp(0.2, 1.0));
+                game.say(format!("HIT!  {:.0} km/h", speed * 3.6), 1.0);
+            }
+            Event::Passed => game.say("PASSED THE BALL  +1 stroke", 1.8),
+            Event::BallTraffic(force) if force > 8.0 => game.say("Ball hit traffic!", 0.9),
+            Event::TooFast => game.say("TOO FAST FOR THE HOLE", 1.5),
+            Event::Crash => {
+                game.jolt(1.0);
+                game.say("CRASH", 1.5);
+            }
+            Event::Scrape => game.scraping = 1.0,
+            Event::NearMiss(gap, _) if gap < 0.5 => game.say("SO CLOSE", 0.5),
+            Event::Holed => {
+                let score = game.world.score();
+                let record = game.best.is_none_or(|b| score < b);
+                if record && !game.bot {
+                    game.best = Some(score);
+                }
+                game.jolt(0.5);
+            }
+            _ => {}
+        }
+    }
+    debug_assert!(game.world.phase != Phase::Done || game.world.strokes > 0);
+}
+
+fn take_screenshots(
+    mut commands: Commands,
+    shots: Res<Screenshots>,
+    game: Res<Game>,
+    time: Res<Time<Real>>,
+    mut taken: Local<usize>,
+    mut last: Local<f32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    const COUNT: usize = 4;
+    let Some(dir) = &shots.0 else { return };
+    let now = time.elapsed_secs();
+    if *taken < COUNT {
+        // Catch the car lined up with the ball, when the aim line matters.
+        let w = &game.world;
+        let aligned = (w.ball.pos.x - w.car.x).abs() < 1.2
+            && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
+        if now - *last > 1.0 && (aligned || now > 40.0) {
+            *last = now;
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(format!("{dir}/shot{}.png", *taken)));
+            *taken += 1;
+        }
+    } else if now > *last + 2.0 {
+        exit.write(AppExit::Success);
+    }
+}
