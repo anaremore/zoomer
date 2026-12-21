@@ -1,0 +1,189 @@
+//! The only unsafe code: a thin wrapper over SDL3's joystick and haptic APIs.
+//! Everything here must stay on the thread that called [`Sdl::init`].
+
+use std::{ffi::CStr, marker::PhantomData, ptr};
+
+use sdl3_sys::everything::*;
+
+const LOGITECH: u16 = 0x046d;
+
+fn error(what: &str) -> String {
+    let msg = unsafe { CStr::from_ptr(SDL_GetError()) }.to_string_lossy();
+    format!("{what}: {msg}")
+}
+
+/// `PhantomData<*mut ()>` keeps this from being sent to another thread.
+pub struct Sdl(PhantomData<*mut ()>);
+
+impl Sdl {
+    pub fn init() -> Result<Self, String> {
+        unsafe {
+            // The window belongs to Bevy, so SDL never has keyboard focus.
+            SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1".as_ptr());
+            SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, c"1".as_ptr());
+            // On Windows use Logitech's DirectInput driver rather than SDL's own.
+            #[cfg(windows)]
+            SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
+            if !SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) {
+                return Err(error("SDL failed to start"));
+            }
+        }
+        Ok(Self(PhantomData))
+    }
+
+    pub fn update(&self) {
+        unsafe { SDL_UpdateJoysticks() }
+    }
+
+    /// Opens the first wheel, or `None` if there isn't one.
+    pub fn open_wheel(&self) -> Result<Option<Device<'_>>, String> {
+        unsafe {
+            let mut count = 0;
+            let ids = SDL_GetJoysticks(&mut count);
+            if ids.is_null() {
+                return Err(error("Could not list controllers"));
+            }
+            let id = std::slice::from_raw_parts(ids, count as usize)
+                .iter()
+                .copied()
+                .find(|&id| {
+                    SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL
+                        || (SDL_GetJoystickVendorForID(id) == LOGITECH
+                            && SDL_GetJoystickProductForID(id) == 0xc24f)
+                });
+            SDL_free(ids.cast());
+            let Some(id) = id else { return Ok(None) };
+
+            let joystick = SDL_OpenJoystick(id);
+            if joystick.is_null() {
+                return Err(error("Could not open the wheel"));
+            }
+            let name = SDL_GetJoystickName(joystick);
+            let name = if name.is_null() {
+                "Unnamed wheel".into()
+            } else {
+                CStr::from_ptr(name).to_string_lossy().into_owned()
+            };
+            let mut device = Device {
+                name,
+                joystick,
+                haptic: ptr::null_mut(),
+                effect: SDL_HapticEffectID(-1),
+                haptic_error: None,
+                _sdl: PhantomData,
+            };
+            device.haptic_error = device.open_haptic().err();
+            Ok(Some(device))
+        }
+    }
+}
+
+impl Drop for Sdl {
+    fn drop(&mut self) {
+        unsafe { SDL_Quit() }
+    }
+}
+
+pub struct Device<'a> {
+    pub name: String,
+    pub haptic_error: Option<String>,
+    joystick: *mut SDL_Joystick,
+    haptic: *mut SDL_Haptic,
+    effect: SDL_HapticEffectID,
+    _sdl: PhantomData<&'a Sdl>,
+}
+
+fn constant(level: f32) -> SDL_HapticEffect {
+    let mut direction: SDL_HapticDirection = unsafe { std::mem::zeroed() };
+    direction.r#type = SDL_HAPTIC_CARTESIAN;
+    direction.dir[0] = 1;
+    let mut constant: SDL_HapticConstant = unsafe { std::mem::zeroed() };
+    constant.r#type = SDL_HAPTIC_CONSTANT;
+    constant.direction = direction;
+    constant.length = SDL_HAPTIC_INFINITY;
+    constant.level = (level.clamp(-1.0, 1.0) * 32767.0) as i16;
+    // Zeroed first so the unused bytes of the union are defined.
+    let mut effect: SDL_HapticEffect = unsafe { std::mem::zeroed() };
+    effect.constant = constant;
+    effect
+}
+
+impl Device<'_> {
+    unsafe fn open_haptic(&mut self) -> Result<(), String> {
+        unsafe {
+            self.haptic = SDL_OpenHapticFromJoystick(self.joystick);
+            if self.haptic.is_null() {
+                return Err(error("No force feedback"));
+            }
+            let features = SDL_GetHapticFeatures(self.haptic);
+            if features & u32::from(SDL_HAPTIC_CONSTANT.0) == 0 {
+                return Err("This wheel doesn't support constant force".into());
+            }
+            // We scale force ourselves, so the driver-side gain stays at full.
+            if features & u32::from(SDL_HAPTIC_GAIN.0) != 0 {
+                SDL_SetHapticGain(self.haptic, 100);
+            }
+            if features & u32::from(SDL_HAPTIC_AUTOCENTER.0) != 0 {
+                SDL_SetHapticAutocenter(self.haptic, 0);
+            }
+            let effect = SDL_CreateHapticEffect(self.haptic, &constant(0.0));
+            if effect.0 < 0 {
+                return Err(error("Could not create the force effect"));
+            }
+            if !SDL_RunHapticEffect(self.haptic, effect, 1) {
+                return Err(error("Could not start the force effect"));
+            }
+            self.effect = effect;
+        }
+        Ok(())
+    }
+
+    pub fn has_force_feedback(&self) -> bool {
+        self.effect.0 >= 0
+    }
+
+    pub fn set_force(&mut self, force: f32) -> Result<(), String> {
+        if unsafe { SDL_UpdateHapticEffect(self.haptic, self.effect, &constant(force)) } {
+            Ok(())
+        } else {
+            Err(error("Force update failed"))
+        }
+    }
+
+    pub fn connected(&self) -> bool {
+        unsafe { SDL_JoystickConnected(self.joystick) }
+    }
+
+    /// -1..1
+    pub fn axis(&self, index: i32) -> f32 {
+        (unsafe { SDL_GetJoystickAxis(self.joystick, index) } as f32 / 32767.0).max(-1.0)
+    }
+
+    pub fn axes(&self) -> Vec<f32> {
+        let n = unsafe { SDL_GetNumJoystickAxes(self.joystick) };
+        (0..n).map(|i| self.axis(i)).collect()
+    }
+
+    pub fn buttons(&self) -> Vec<usize> {
+        let n = unsafe { SDL_GetNumJoystickButtons(self.joystick) };
+        (0..n)
+            .filter(|&i| unsafe { SDL_GetJoystickButton(self.joystick, i) })
+            .map(|i| i as usize)
+            .collect()
+    }
+}
+
+impl Drop for Device<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.haptic.is_null() {
+                if self.has_force_feedback() {
+                    let _ = self.set_force(0.0);
+                }
+                SDL_StopHapticEffects(self.haptic);
+                SDL_CloseHaptic(self.haptic);
+            }
+            SDL_CloseJoystick(self.joystick);
+        }
+    }
+}

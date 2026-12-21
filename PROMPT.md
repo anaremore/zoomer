@@ -1,15 +1,18 @@
-# Build "Zoomer": an online A-to-B traffic-weaving racer
+# Build "Zoomer": online highway golf at 250 km/h
 
-Build a native desktop multiplayer game in Rust, inspired by the No Hesi servers
-for Assetto Corsa: high-speed highway driving through dense traffic, where close
-passes are rewarded and crashes hurt. The twist is that it is a point-to-point
-race. Everyone starts at A, and first to B wins.
+Build a native desktop multiplayer game in Rust. You drive a fast car through
+dense highway traffic, and the car is your golf club. Hit a giant ball down the
+road, chase it through traffic, and get it into the hole at the end. Being fast
+matters, and so does using few hits.
 
-Three things matter most: how good the driving feels, real force feedback on
-steering wheels, and a smooth frame rate. When something has to give, cut
-content, not those.
+Each road is a self-contained course, like one hole of golf, with its own tee,
+par, hazards, and finish.
 
-My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wheels: [MODELS, OR "NONE"].
+Three things matter most: hitting the ball feels great and predictable, driving
+feels great with real force feedback on a wheel, and the frame rate is smooth.
+When something has to give, cut content, not those.
+
+My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wheels: unknown.
 
 ## Platforms
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
@@ -20,9 +23,12 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 
 ## Core loop
 1. Create a room and get a short code. Friends enter it to join.
-2. Pick a car and color, then ready up. The host picks route and traffic density.
-3. Synchronized countdown, then race A to B in about 3-4 minutes.
-4. Results: finish order, time, top speed, near misses, best combo. One-click rematch.
+2. Pick a car, color, and ball. The host picks one course or a round of several,
+   and traffic density.
+3. Everyone tees off together after a countdown, each with their own ball, on the
+   same road in the same traffic.
+4. Hole out. After the first player finishes, the rest get a limited time.
+5. Scorecard after each course, running total for the round, one-click rematch.
 
 ## Driving
 - Arcade-sim handling: weighty and stable at 250+ km/h, with quick lane changes,
@@ -57,7 +63,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   - Self-aligning torque that builds with cornering load and goes light as the
     front tires lose grip, so I can feel the limit.
   - Damping and friction for stability at speed and when nearly stopped.
-  - Subtle road texture, curbs, scrapes, and short impact jolts.
+  - Subtle road texture, curbs, scrapes, short impact jolts, and a
+    thump on ball hits that scales with power.
 - Update from a dedicated thread, independent of frame rate, at the highest rate
   the device handles reliably. Never let a slow device call block the game.
 - Settings: overall strength, separate gains for each component above, minimum
@@ -68,29 +75,61 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Detect device capabilities at runtime. Without force feedback, the game must
   still be fully playable.
 
-## Traffic and risk
-- Near misses, scored by closeness and relative speed, build a combo and charge
-  a boost meter. Slow driving drains the combo and a crash resets it. Clean,
-  risky weaving should therefore be the fastest way to B.
-- Slipstreaming behind traffic and players also charges boost.
-- Light scrapes cost speed. Hard hits cause a crash, then a respawn within about
-  2 seconds at reduced speed with brief invulnerability.
-- Traffic drives in believable lanes and speeds, and signals before changing
-  lanes. It must never spawn in view or form an impassable wall.
+## Golf
+- Score per course is your time plus 5 seconds per stroke. Lowest wins, so the
+  first to finish doesn't always win. Show par as a target score.
+- The car is the club. Speed at impact sets power, and contact point and heading
+  set direction. A big drive needs a fast run-up through traffic. A putt needs a
+  gentle tap.
+- Two shots: a low drive by default, and a lob while holding a button, for
+  clearing traffic, barriers, and gaps.
+- The ball is about 1.5 m across, always easy to spot, and barely slows the car.
+  A full-power drive should take roughly 8-12 seconds to catch.
+- Predictable beats realistic. Show the predicted path and landing area as you
+  approach, with adjustable aim assist. The same hit always gives the same result.
+- Every hit is one stroke. The ball ignores your car briefly after a hit, so one
+  contact can't count twice and pushing it along costs a stroke each time.
+- If you pass your ball, it drops back in ahead of you after a moment and costs a
+  stroke. Nobody ever has to turn around. Out of bounds works the same way.
+- At the hole, reward a controlled approach: the ball drops only below a speed
+  limit, shown clearly, with a forgiving catch area.
+- Balls pass through other players and their balls by default. A host option,
+  "Contact", lets players hit each other's balls.
 
-## Routes
-- Two routes of roughly 10-12 km: a night city expressway (tunnels, bridges,
-  sweeping curves) and a sunset coastal highway.
-- One-way, 3-4 lanes, with varying width, elevation, and curvature.
-- Define each as a spline plus data. Generate road, barriers, and scenery from it
-  in streamed chunks. Give roads, traffic, and players a shared track coordinate
-  system (distance along the route, lateral offset).
+## Traffic
+- Traffic is the moving hazard, for the car and the ball. The ball bounces off
+  vehicles believably, can be punted forward by a truck, and can land in a pickup
+  or open trailer and ride along until hit or dropped.
+- The ball never affects traffic, which keeps traffic identical for everyone.
+- Near misses and slipstreaming charge a boost meter, which means longer drives. A
+  crash empties it. Weaving through traffic is how you earn power.
+- Light scrapes cost speed. Hard hits cause a crash, then a respawn within about
+  2 seconds at reduced speed with brief invulnerability. A crash costs time, not a
+  stroke, and leaves the ball where it is.
+- Vehicles keep believable lanes and speeds, and signal before changing lanes.
+  They never spawn in view or form an impassable wall, and no vehicle may appear
+  in a ball's path without time to see it.
+
+## Courses
+- Nine courses across two settings, a night city expressway and a sunset coastal
+  highway. Build three excellent ones first (a short par 3, a par 4, a long
+  par 5), then the rest.
+- Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows one way on
+  3-4 lanes. Courses are fully enclosed, with clear edges.
+- Give every course one memorable idea, such as a banked curve that feeds the
+  ball, a tunnel to bank shots through, a ramp over a gap, a fork with a risky
+  shortcut, crosswind on a bridge, or a steep downhill.
+- Holes fit the road: a toll booth lane, an off-ramp funnel, a drain in a plaza,
+  the open back of a moving truck.
+- Define each course as a spline plus data (width, banking, hazards, traffic, tee,
+  hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
+  cars, and balls a shared track coordinate system.
 
 ## Tech
 - Rust stable and the current stable Bevy release. Pin versions and commit the
   lockfile. Bevy's API changes between releases, so check docs for the pinned
   version instead of relying on memory. Keep third-party plugins to a minimum.
-- One Cargo workspace: `sim` (vehicle, traffic, scoring; no Bevy dependency),
+- One Cargo workspace: `sim` (vehicle, ball, traffic, scoring; no Bevy dependency),
   `protocol`, `client`, and `server`.
 - The server is a small headless binary with in-memory rooms and no database or
   rendering dependencies, shipped as a Docker image.
@@ -98,23 +137,27 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   and force feedback can change without recompiling.
 
 ## Networking (2-8 players)
-- Everyone connects out to one dedicated server, so nobody else needs port
-  forwarding. Use an encrypted, maintained UDP-based transport, with unreliable
-  messages for car state and reliable messages for events.
-- Each client simulates its own car, so input and force feedback have no network
-  delay. Send state at 30 Hz and render remote cars from an interpolation buffer,
-  with brief extrapolation when packets are late.
-- Synchronize clocks with the server. Traffic is a deterministic function of room
-  seed and server time, so all players see the same cars without streaming them.
-  Make it identical across Windows, Linux, and macOS by using integer or
-  fixed-point math, or a portable math library. Send only exceptions, such as a
-  traffic car that has been hit.
-- The server owns room state, race start, finish order, and rematches. It rejects
-  malformed messages and impossible speeds or teleports. This is for friends, so
-  no further anti-cheat is needed.
-- Player cars pass through each other by default, since contact at these speeds
-  feels bad with latency. Fade nearby cars so they don't block the view.
-- Handle late join (spectate), a 15-second reconnect window, and host migration.
+- Everyone connects out to one dedicated server on Clank, a hosting platform that
+  exposes only HTTPS. Use secure WebSockets with compact binary messages, and
+  provide a health check endpoint. Never let old position updates queue up behind
+  new ones: keep only the latest when a connection is slow.
+- Each client simulates its own car and its own ball, so driving, hits, and force
+  feedback have no network delay. Send state at 20-30 Hz and render others from an
+  interpolation buffer, with brief extrapolation when updates are late. Send each
+  hit as an event so other players see the shot cleanly.
+- In Contact mode, the ball's owner decides the result of a hit.
+- Synchronize clocks with the server. Traffic is a deterministic function of course
+  seed and server time, so all players see the same vehicles without streaming
+  them. Make it identical across Windows, Linux, and macOS by using integer or
+  fixed-point math, or a portable math library. Traffic vehicles recover from
+  player crashes locally, so there is nothing to synchronize.
+- The server owns room state, start times, strokes, scores, and rematches. It
+  rejects malformed messages and impossible movement. This is for friends, so no
+  further anti-cheat is needed.
+- Player cars pass through each other. Fade nearby cars and other players' balls so
+  they never block the view.
+- Handle late join (spectate until the next course), a 15-second reconnect window,
+  and host migration.
 
 ## Performance budgets
 - 144 fps at 1440p on a mid-range gaming PC at high settings, and 60 fps at 1080p
@@ -139,7 +182,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   (indigo, plum), never plain gray or black.
 - Skies are illustrated: flat layered clouds, a large sun or moon with soft rings,
   and hills that fade in distinct color layers.
-- Give each route a small fixed palette. City: deep blue and violet night, with
+- Give each setting a small fixed palette. City: deep blue and violet night, with
   sodium orange, cyan, and magenta light. Coast: warm sunset sky, long shadows,
   dark teal sea. Reserve red for taillights so traffic always reads clearly.
 - Convey speed graphically: strong motion blur on nearby scenery and passing
@@ -155,30 +198,39 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - The cockpit is a showpiece: chunky low-poly dashboard, working gauges and
   mirrors, and driver's hands that follow the real steering input. Let wheel users
   hide the in-game wheel and hands.
-- Before building out the first route, make one short, fully polished stretch of
+- Before building out the first course, make one short, fully polished stretch of
   road as the visual target. Show me screenshots and get my approval.
-- Minimal HUD in bold, slanted type on dark panels with one accent color: speed, gear, boost, combo, position, progress bar with all players.
+- Minimal HUD in bold, slanted type on dark panels with one accent color: speed,
+  gear, boost, strokes, time, distance to ball and hole, and a course strip showing
+  every player and ball. An off-screen marker always points to your ball.
+- The ball is the brightest, simplest shape on screen, with a color per player and a
+  short trail.
 - Procedural engine audio tied to RPM, plus wind, tire, pass-by, and tunnel sound.
+  Ball hits need a deep, satisfying thwack that scales with power.
 - Create assets in code or use CC0 assets and record their sources. No real car
-  brands, logos, or No Hesi branding.
+  brands or logos.
 
 ## Build order
 Work in this order. From step 2 on, keep the game playable, and commit after each.
 1. Wheel test: a minimal Bevy window that reads my wheel and pedals and plays a
    safe, adjustable constant force through SDL3. Stop and let me test it. If it
    doesn't work on my hardware, solve that before building anything else.
-2. One car on a test road with physics-driven force feedback. Tune until driving
-   is fun with no other features. Stop and let me play.
-3. One full route with streaming, then deterministic traffic and collisions.
-4. Near misses, combo, boost, crash and respawn, finish: a complete solo race.
-   Stop and let me play.
-5. Rooms, clock sync, remote cars, and the full multiplayer race loop.
-6. Second route, remaining cars, audio, visual polish.
-7. Performance pass, release builds for each platform, server Docker image.
+2. Golf prototype: one straight road, a box car, a ball, box traffic, and a hole.
+   No art. Tune hits, aiming, and the chase until it is fun. Stop and let me play.
+   If it isn't fun, change the rules here, before anything else is built.
+3. Proper car handling with physics-driven force feedback, including a distinct
+   thump for each ball hit. Stop and let me play.
+4. One complete par 4 with curves, streaming, scoring, crash and respawn, and a
+   short polished stretch of the final art style.
+5. Rooms, clock sync, other players, and a full multiplayer round, deployed to the
+   server. Stop and let me play it with friends.
+6. The par 3 and par 5, ball riding on vehicles, remaining cars, audio, polish.
+7. The other six courses.
+8. Performance pass, release builds for each platform, final server image.
 
 ## Verification
 Don't call a step done because it compiles. Run it.
-- Unit test traffic determinism, near-miss scoring, race state transitions, and
+- Unit test traffic determinism, stroke counting, scoring, round state, and
   the force feedback limits, zeroing conditions, and watchdog.
 - Compare traffic checksums between Windows and Linux in CI.
 - Test that traffic never overlaps itself and always leaves a passable gap, across
@@ -186,19 +238,22 @@ Don't call a step done because it compiles. Run it.
 - Run the real game, take screenshots, and fix what looks wrong.
 - Log force output over a scripted drive, and check for spikes, oscillation, and
   clipping before asking me to try it on the wheel.
-- Run two or more clients through a full race with 100 ms latency, jitter, and 2%
-  packet loss. Confirm that they agree on traffic and results.
-- Write a bot that can finish a race, and use it for soak and load tests.
+- Run two or more clients through a full round with 100 ms latency, jitter, and
+  brief connection stalls. Confirm that they agree on traffic and scores.
+- Test the ball across many speeds, angles, and seeds: identical hits give
+  identical results, it never tunnels through anything, and it never gets stuck.
+- Write a bot that can play a full round, and use it for soak and load tests and to
+  check that every course can be finished near par.
 - Measure against the performance budgets and report actual numbers, naming the
   hardware. Say plainly what you could not test, such as wheels you don't have.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
-chat, free roam, police, damage modeling, and installers or auto-update.
+chat, a course editor, free roam, police, damage modeling, and installers or auto-update.
 
 ## How to work
 Make reasonable decisions yourself and note the important ones in the README. Ask
 me only if something blocks you or would change the core design. Keep tuning
-values (handling, force feedback, traffic, scoring) in one config file with a live
+values (handling, ball, force feedback, traffic, scoring) in one config file with a live
 debug panel so I can adjust the feel. Finish with instructions to run locally,
 host the server, and send the game to friends.

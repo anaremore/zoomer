@@ -1,0 +1,212 @@
+//! Steering wheel input and force feedback on a dedicated thread.
+//!
+//! The game sends a [`Command`] every frame. If commands stop arriving, the
+//! thread cuts the force by itself, so a frozen game can't leave the motor on.
+
+pub mod limiter;
+mod sdl;
+
+use std::{
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use limiter::Limiter;
+
+const TICK: Duration = Duration::from_millis(2);
+/// Force is cut when the game has been silent for this long.
+pub const WATCHDOG: Duration = Duration::from_millis(150);
+/// The G29 turns 900 degrees lock to lock.
+const HALF_ROTATION_DEG: f32 = 450.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Effect {
+    #[default]
+    Off,
+    /// Steady push. +1 is right, -1 is left.
+    Push(f32),
+    /// Pulls toward center, with damping. Needs a confirmed force direction.
+    Center,
+    /// Light 30 Hz vibration, to check that rapid updates feel smooth.
+    Texture,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Command {
+    pub effect: Effect,
+    /// Fraction of full motor strength. Always limited to `limiter::MAX_FORCE`.
+    pub strength: f32,
+    pub invert: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Telemetry {
+    pub device: Option<String>,
+    pub force_feedback: bool,
+    pub error: Option<String>,
+    pub steering_deg: f32,
+    pub axes: Vec<f32>,
+    pub buttons: Vec<usize>,
+    pub force: f32,
+    pub loop_hz: f32,
+    /// Time spent in one force update call, over the last second.
+    pub update_ms_avg: f32,
+    pub update_ms_max: f32,
+    pub updates_per_sec: u32,
+    pub watchdog_tripped: bool,
+}
+
+struct Shared {
+    command: Mutex<(Command, Option<Instant>)>,
+    telemetry: Mutex<Telemetry>,
+    quit: AtomicBool,
+}
+
+pub struct Wheel {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Wheel {
+    pub fn start() -> Self {
+        let shared = Arc::new(Shared {
+            command: Mutex::new((Command::default(), None)),
+            telemetry: Mutex::default(),
+            quit: AtomicBool::new(false),
+        });
+        let s = shared.clone();
+        let thread = std::thread::Builder::new()
+            .name("wheel".into())
+            .spawn(move || {
+                if let Err(e) = run(&s) {
+                    lock(&s.telemetry).error = Some(e);
+                }
+            })
+            .expect("spawn wheel thread");
+        Self { shared, thread: Some(thread) }
+    }
+
+    /// Call every frame, even when nothing changed: it also feeds the watchdog.
+    pub fn send(&self, command: Command) {
+        *lock(&self.shared.command) = (command, Some(Instant::now()));
+    }
+
+    pub fn telemetry(&self) -> Telemetry {
+        lock(&self.shared.telemetry).clone()
+    }
+}
+
+impl Drop for Wheel {
+    fn drop(&mut self) {
+        self.shared.quit.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run(shared: &Shared) -> Result<(), String> {
+    let sdl = sdl::Sdl::init()?;
+    while !shared.quit.load(Ordering::Relaxed) {
+        sdl.update();
+        match sdl.open_wheel() {
+            Ok(Some(mut device)) => {
+                *lock(&shared.telemetry) = Telemetry {
+                    device: Some(device.name.clone()),
+                    force_feedback: device.has_force_feedback(),
+                    error: device.haptic_error.clone(),
+                    ..Default::default()
+                };
+                let result = drive(shared, &sdl, &mut device);
+                *lock(&shared.telemetry) =
+                    Telemetry { error: result.err(), ..Default::default() };
+            }
+            Ok(None) => {}
+            Err(e) => lock(&shared.telemetry).error = Some(e),
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    Ok(())
+}
+
+/// Runs until the wheel is unplugged or the game quits. Dropping the device
+/// stops every effect, including when this returns early or panics.
+fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<(), String> {
+    let mut limiter = Limiter::default();
+    let mut last = Instant::now();
+    let mut last_deg = device.axis(0) * HALF_ROTATION_DEG;
+    let mut speed = 0.0_f32;
+    let mut phase = 0.0_f32;
+    let mut sent = 0.0_f32;
+    let (mut ticks, mut updates, mut spent, mut worst) =
+        (0u32, 0u32, Duration::ZERO, Duration::ZERO);
+    let mut window = Instant::now();
+
+    while !shared.quit.load(Ordering::Relaxed) {
+        let now = Instant::now();
+        let dt = (now - last).as_secs_f32().max(1e-4);
+        last = now;
+
+        sdl.update();
+        if !device.connected() {
+            return Err("Wheel disconnected".into());
+        }
+        let deg = device.axis(0) * HALF_ROTATION_DEG;
+        speed += ((deg - last_deg) / dt - speed) * (dt / 0.02).min(1.0);
+        last_deg = deg;
+
+        let (command, heard) = *lock(&shared.command);
+        let stale = heard.is_some_and(|t| t.elapsed() > WATCHDOG);
+        let strength = command.strength.clamp(0.0, 1.0);
+        phase = (phase + dt * 30.0 * std::f32::consts::TAU) % std::f32::consts::TAU;
+        let request = match command.effect {
+            _ if stale || heard.is_none() => None,
+            Effect::Off => None,
+            Effect::Push(direction) => Some(direction.clamp(-1.0, 1.0) * strength),
+            Effect::Center => {
+                Some((-deg / 60.0 - speed / 600.0).clamp(-1.0, 1.0) * strength)
+            }
+            Effect::Texture => Some(phase.sin() * strength * 0.5),
+        };
+        let force = limiter.step(request, speed, dt);
+
+        if force != sent && device.has_force_feedback() {
+            let before = Instant::now();
+            device.set_force(if command.invert { -force } else { force })?;
+            let took = before.elapsed();
+            spent += took;
+            worst = worst.max(took);
+            updates += 1;
+            sent = force;
+        }
+
+        ticks += 1;
+        {
+            let mut t = lock(&shared.telemetry);
+            t.steering_deg = deg;
+            t.axes = device.axes();
+            t.buttons = device.buttons();
+            t.force = force;
+            t.watchdog_tripped = stale;
+            let elapsed = window.elapsed().as_secs_f32();
+            if elapsed >= 1.0 {
+                t.loop_hz = ticks as f32 / elapsed;
+                t.updates_per_sec = updates;
+                t.update_ms_avg = spent.as_secs_f32() * 1000.0 / updates.max(1) as f32;
+                t.update_ms_max = worst.as_secs_f32() * 1000.0;
+                (ticks, updates, spent, worst) = (0, 0, Duration::ZERO, Duration::ZERO);
+                window = Instant::now();
+            }
+        }
+        std::thread::sleep(TICK.saturating_sub(now.elapsed()));
+    }
+    Ok(())
+}
