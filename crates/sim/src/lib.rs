@@ -5,6 +5,9 @@
 //! is distance along the road, all in meters. Speeds are in m/s.
 
 pub mod bot;
+mod garage;
+
+pub use garage::{CarKind, CarSpec};
 
 /// Fixed steps per second.
 pub const TICK_RATE: u32 = 240;
@@ -28,15 +31,6 @@ pub const MAX_STYLE_STROKES: u32 = 3;
 /// A combo ends after this long without another near miss.
 pub const COMBO_SECONDS: f32 = 3.5;
 
-pub const CAR_HALF_WIDTH: f32 = 0.95;
-pub const CAR_HALF_LENGTH: f32 = 2.2;
-const TOP_SPEED: f32 = 72.0;
-const BOOST_TOP_SPEED: f32 = 95.0;
-
-/// Only a fast, square hit is a crash. It takes at least this closing speed...
-const CRASH_CLOSING_SPEED: f32 = 20.0;
-/// ...and at least this much sideways overlap (the car is 1.9 m wide).
-const CRASH_OVERLAP: f32 = 1.0;
 /// Overlapping this far lengthwise means contact came from the side.
 const SIDE_CONTACT_DEPTH: f32 = 1.0;
 pub const CRASH_SECONDS: f32 = 0.9;
@@ -290,12 +284,13 @@ impl Ball {
 /// The ball's velocity after a hit. Depends only on the car, so the same
 /// approach always gives the same shot.
 pub fn shot(car: &Car, ball_x: f32, lob: bool) -> Vec3 {
-    let reach = CAR_HALF_WIDTH + BALL_RADIUS;
+    let spec = car.kind.spec();
+    let reach = spec.half_width + BALL_RADIUS;
     let offset = ((ball_x - car.x) / reach).clamp(-1.0, 1.0);
     let (power, loft) = if lob { (0.95, 0.52) } else { (1.5, 0.13) };
-    let speed = car.speed * power;
+    let speed = car.speed * power * spec.power;
     Vec3 {
-        x: offset * 9.0 * (car.speed / TOP_SPEED).min(1.0) + car.velocity_x() * 0.6,
+        x: offset * 9.0 * (car.speed / 72.0).min(1.0) + car.velocity_x() * 0.6,
         y: speed * f32::sin(loft),
         s: speed * f32::cos(loft),
     }
@@ -327,6 +322,7 @@ pub fn predict(from: Vec3, vel: Vec3, seconds: f32) -> (Vec<Vec3>, BallEvent) {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Car {
+    pub kind: CarKind,
     pub x: f32,
     pub s: f32,
     pub speed: f32,
@@ -347,8 +343,9 @@ impl Car {
     /// Returns true when scraping along a barrier.
     fn step(&mut self, input: Input, boosting: bool, dt: f32) -> bool {
         self.boosting = boosting;
-        let top = if boosting { BOOST_TOP_SPEED } else { TOP_SPEED };
-        let push = if boosting { 26.0 } else { 17.0 };
+        let spec = self.kind.spec();
+        let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
+        let push = spec.push + if boosting { 9.0 } else { 0.0 };
         let mut accel = input.throttle.clamp(0.0, 1.0) * push * (1.0 - self.speed / top).max(0.0);
         if self.speed > top {
             accel -= 6.0;
@@ -358,15 +355,15 @@ impl Car {
 
         // Turning is limited by geometry when slow and by grip when fast.
         let steer = input.steer.clamp(-1.0, 1.0);
-        let limit = (self.speed * 0.13).min(15.0 / self.speed.max(1.0));
+        let limit = (self.speed * 0.13).min(spec.grip / self.speed.max(1.0));
         let turn = steer * limit;
         self.yaw = (self.yaw + turn * dt).clamp(-0.6, 0.6);
-        self.grip_used = (turn * self.speed / 15.0).abs().min(1.0);
+        self.grip_used = (turn * self.speed / spec.grip).abs().min(1.0);
         self.slip += (-turn * self.speed * 0.12 - self.slip) * (6.0 * dt).min(1.0);
 
         self.x += self.velocity_x() * dt;
         self.s += self.speed * self.yaw.cos() * dt;
-        let edge = HALF_ROAD - CAR_HALF_WIDTH;
+        let edge = HALF_ROAD - spec.half_width;
         if self.x.abs() > edge {
             self.x = self.x.clamp(-edge, edge);
             if self.yaw * self.x > 0.0 {
@@ -473,6 +470,7 @@ impl World {
             clock: 0.0,
             phase: Phase::Ready(COUNTDOWN_TICKS as f32 * DT),
             car: Car {
+                kind: CarKind::default(),
                 x: 0.0,
                 s: -180.0,
                 speed: 0.0,
@@ -498,6 +496,12 @@ impl World {
         };
         world.refresh_ahead();
         world
+    }
+
+    /// Picks the car, before play starts.
+    pub fn with_car(mut self, kind: CarKind) -> Self {
+        self.car.kind = kind;
+        self
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.
@@ -604,6 +608,7 @@ impl World {
     }
 
     fn car_against_traffic(&mut self, events: &mut Vec<Event>) {
+        let spec = self.car.kind.spec();
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
             let s = self.traffic.position(i, self.time);
@@ -614,14 +619,14 @@ impl World {
                 continue;
             }
             let dx = v.x - self.car.x;
-            let gap = dx.abs() - hw - CAR_HALF_WIDTH;
+            let gap = dx.abs() - hw - spec.half_width;
             if was_ahead && ds <= 0.0 && (0.0..NEAR_MISS_GAP).contains(&gap) {
                 let closing = self.car.speed - v.speed;
                 if closing > 10.0 && self.touched <= 0.0 && self.invulnerable <= 0.0 {
                     self.near_miss(gap, closing, events);
                 }
             }
-            let depth = hl + CAR_HALF_LENGTH - ds.abs();
+            let depth = hl + spec.half_length - ds.abs();
             if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 {
                 continue;
             }
@@ -642,14 +647,14 @@ impl World {
                 self.car.speed = self.car.speed.max(v.speed + 2.0);
                 self.car.s += depth;
                 events.push(Event::Bump(-closing));
-            } else if closing < CRASH_CLOSING_SPEED {
+            } else if closing < spec.crash_speed {
                 // Nudged someone's bumper.
                 self.car.speed = (v.speed - 2.0).max(0.0);
                 self.car.s -= depth;
                 events.push(Event::Bump(closing));
-            } else if -gap < CRASH_OVERLAP {
+            } else if -gap < spec.crash_overlap {
                 // Clipped a corner: glance off and keep going.
-                self.car.speed *= 1.0 - 0.22 * (-gap / CRASH_OVERLAP);
+                self.car.speed *= 1.0 - 0.22 * (-gap / spec.crash_overlap);
                 self.car.slip = away * (3.0 - gap * 6.0);
                 self.car.yaw = away * 0.02;
                 self.invulnerable = 0.4;
@@ -688,15 +693,16 @@ impl World {
     }
 
     fn strike(&mut self, lob: bool, events: &mut Vec<Event>) {
+        let spec = self.car.kind.spec();
         let ds = self.ball.pos.s - self.car.s;
-        let touching = (self.ball.pos.x - self.car.x).abs() < CAR_HALF_WIDTH + BALL_RADIUS
-            && (-1.0..CAR_HALF_LENGTH + BALL_RADIUS).contains(&ds)
+        let touching = (self.ball.pos.x - self.car.x).abs() < spec.half_width + BALL_RADIUS
+            && (-1.0..spec.half_length + BALL_RADIUS).contains(&ds)
             && self.ball.pos.y - BALL_RADIUS < 1.6;
         if !touching || self.hit_cooldown > 0.0 || self.car.speed <= self.ball.vel.s + 0.5 {
             return;
         }
         self.ball.vel = shot(&self.car, self.ball.pos.x, lob);
-        self.ball.pos.s = self.car.s + CAR_HALF_LENGTH + BALL_RADIUS;
+        self.ball.pos.s = self.car.s + spec.half_length + BALL_RADIUS;
         self.hit_cooldown = 0.6;
         self.strokes += 1;
         events.push(Event::Hit(self.car.speed));
@@ -818,7 +824,7 @@ mod tests {
 
     #[test]
     fn same_hit_gives_same_shot_and_power_grows_with_speed() {
-        let car = |speed| Car {
+        let car = |speed| Car { kind: CarKind::Coupe,
             x: 0.0, s: 0.0, speed, yaw: 0.0, slip: 0.0, grip_used: 0.0, boosting: false,
         };
         let rest = |speed| {

@@ -40,6 +40,7 @@ pub struct Player {
     pub name: String,
     /// Index into the player colors, unique within a room.
     pub color: u8,
+    pub car: sim::CarKind,
     pub ready: bool,
     pub connected: bool,
     pub result: Option<PlayerResult>,
@@ -67,6 +68,7 @@ pub struct Room {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Remote {
     pub id: u8,
+    pub kind: sim::CarKind,
     pub car: sim::Vec3,
     pub car_speed: f32,
     pub yaw: f32,
@@ -98,6 +100,7 @@ pub enum Request {
     Join(String),
     SetReady(bool),
     SetColor(u8),
+    SetCar(sim::CarKind),
     /// Host only.
     SetSetup(MatchSetup),
     /// Host only.

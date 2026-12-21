@@ -21,6 +21,7 @@ pub enum Screen {
 #[derive(Resource, Clone, PartialEq)]
 pub struct Settings {
     pub player_name: String,
+    pub car: sim::CarKind,
     /// 0..1 each. `master` multiplies the others.
     pub master: f32,
     pub music: f32,
@@ -44,6 +45,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             player_name: "Player".into(),
+            car: sim::CarKind::Coupe,
             master: 0.8,
             music: 0.6,
             engine: 0.7,
