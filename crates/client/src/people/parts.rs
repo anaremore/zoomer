@@ -1,0 +1,945 @@
+//! Every part a character can wear, one table for each slot. Only add new parts at the
+//! end of a table, because their place in it is what is sent to other players.
+//!
+//! A shape is a function that draws onto the limbs of a `Kit`. Limbs hang down from
+//! their joint, and -z is forward. The head is drawn at normal size: chin at y = 0.05,
+//! eyes at 0.225, top at 0.37, with a radius of about 0.13.
+
+use bevy::prelude::*;
+
+use super::{
+    Character, Slot,
+    rig::{ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, fist_pump, slow_clap, sprinkler},
+};
+use crate::art::{Rgb, Shape, scatter};
+
+#[derive(Clone, Copy)]
+pub struct Part {
+    /// As written in the settings file. Never change these.
+    pub key: &'static str,
+    pub name: &'static str,
+    /// Its usual colors, by name. An empty name means it has no such color.
+    pub paints: [&'static str; 2],
+    pub cover: Cover,
+    /// Which color the sleeves are, for tops.
+    pub sleeve: usize,
+    pub make: Make,
+}
+
+/// What a part hides of the driver: the forearms for a top, the hands for gloves, and
+/// the top of the hair for a hat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cover {
+    Nothing,
+    /// Only the left hand.
+    Left,
+    All,
+}
+
+#[derive(Clone, Copy)]
+pub enum Make {
+    Build(Frame),
+    /// Gets both colors.
+    Draw(fn(&mut Kit, Rgb, Rgb)),
+    Move(fn(f32) -> Pose),
+}
+
+impl Part {
+    pub fn colors(&self, slot: Slot) -> [u8; 2] {
+        let find = |name| slot.palette().iter().position(|c| c.0 == name).unwrap_or(0) as u8;
+        self.paints.map(find)
+    }
+
+    /// How many colors there are to choose.
+    pub fn color_count(&self) -> usize {
+        self.paints.iter().filter(|p| !p.is_empty()).count()
+    }
+
+    const fn covers(mut self, cover: Cover) -> Self {
+        self.cover = cover;
+        self
+    }
+
+    const fn sleeves(mut self, color: usize) -> Self {
+        self.sleeve = color;
+        self
+    }
+}
+
+const fn part(
+    key: &'static str,
+    name: &'static str,
+    paints: [&'static str; 2],
+    make: fn(&mut Kit, Rgb, Rgb),
+) -> Part {
+    Part { key, name, paints, cover: Cover::Nothing, sleeve: 0, make: Make::Draw(make) }
+}
+
+const fn body(key: &'static str, name: &'static str, frame: Frame) -> Part {
+    let make = Make::Build(frame);
+    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make }
+}
+
+const fn dance(key: &'static str, name: &'static str, pose: fn(f32) -> Pose) -> Part {
+    let make = Make::Move(pose);
+    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make }
+}
+
+// ------------------------------------------------------------------ Tables
+
+pub fn table(slot: Slot) -> &'static [Part] {
+    match slot {
+        Slot::Body => &BODIES,
+        Slot::Skin => &SKINS,
+        Slot::Hair => &HAIR,
+        Slot::Face => &FACES,
+        Slot::Hat => &HATS,
+        Slot::Glasses => &GLASSES,
+        Slot::Top => &TOPS,
+        Slot::Bottoms => &BOTTOMS,
+        Slot::Shoes => &SHOES,
+        Slot::Gloves => &GLOVES,
+        Slot::Celebration => &CELEBRATIONS,
+    }
+}
+
+const REGULAR: Frame = Frame {
+    thigh: 0.40,
+    shin: 0.38,
+    torso: 0.52,
+    shoulders: 0.235,
+    chest: (0.20, 0.135),
+    waist: (0.165, 0.125),
+    arm: 0.28,
+    forearm: 0.25,
+    arm_radius: 0.05,
+    leg_radius: 0.078,
+    head: 1.15,
+};
+
+static BODIES: [Part; 5] = [
+    body("regular", "Regular", REGULAR),
+    body("tall", "Tall", Frame {
+        thigh: 0.48,
+        shin: 0.46,
+        torso: 0.55,
+        shoulders: 0.225,
+        chest: (0.185, 0.125),
+        waist: (0.15, 0.115),
+        arm: 0.32,
+        forearm: 0.29,
+        arm_radius: 0.045,
+        leg_radius: 0.07,
+        ..REGULAR
+    }),
+    body("broad", "Broad", Frame {
+        torso: 0.56,
+        shoulders: 0.31,
+        chest: (0.265, 0.17),
+        waist: (0.20, 0.145),
+        arm_radius: 0.066,
+        leg_radius: 0.09,
+        ..REGULAR
+    }),
+    body("round", "Round", Frame {
+        thigh: 0.35,
+        shin: 0.34,
+        shoulders: 0.255,
+        chest: (0.225, 0.18),
+        waist: (0.275, 0.255),
+        arm_radius: 0.057,
+        leg_radius: 0.092,
+        head: 1.2,
+        ..REGULAR
+    }),
+    body("compact", "Compact", Frame {
+        thigh: 0.29,
+        shin: 0.28,
+        torso: 0.44,
+        shoulders: 0.21,
+        chest: (0.18, 0.13),
+        waist: (0.16, 0.125),
+        arm: 0.23,
+        forearm: 0.21,
+        head: 1.22,
+        ..REGULAR
+    }),
+];
+
+static SKINS: [Part; 4] = [
+    part("plain", "Plain", ["copper", ""], |_, _, _| {}),
+    part("freckles", "Freckles", ["peach", ""], |kit, skin, _| {
+        for side in [-1.0, 1.0] {
+            for (x, y) in [(0.03, 0.19), (0.055, 0.2), (0.075, 0.185), (0.06, 0.172), (0.04, 0.165)] {
+                kit.on_face(side * x, y, (0.011, 0.011), dim(skin, 0.68));
+            }
+        }
+    }),
+    part("rosy", "Rosy cheeks", ["porcelain", ""], |kit, skin, _| {
+        for side in [-1.0, 1.0] {
+            kit.on_face(side * 0.072, 0.178, (0.042, 0.03), mix(skin, 0xE07A55, 0.55));
+        }
+    }),
+    part("sun_cream", "Sun cream", ["chestnut", ""], |kit, _, _| {
+        kit.on_face(0.0, 0.196, (0.15, 0.022), WHITE);
+        kit.head().cube(v(0.0, 0.196, -0.158), v(0.04, 0.03, 0.035), WHITE);
+    }),
+];
+
+static HAIR: [Part; 6] = [
+    part("short", "Short", ["brown", ""], |kit, color, _| {
+        kit.hair_cap(color);
+        kit.hair_back(0.13, color);
+    }),
+    part("bald", "Bald", ["ink", ""], |_, _, _| {}),
+    part("horseshoe", "Horseshoe", ["silver", ""], |kit, color, _| kit.hair_back(0.14, color)),
+    part("curls", "Big curls", ["ink", ""], |kit, color, _| {
+        kit.hair_cap(color);
+        let tucked = kit.tucked;
+        let m = kit.head();
+        for i in 0..18 {
+            // Around the back and sides, in three rows.
+            let (row, turn) = (i / 6, (i % 6) as f32 / 5.0 * 3.9 - 0.38);
+            if tucked && row == 2 {
+                continue;
+            }
+            let out = [0.13, 0.145, 0.1][row];
+            let at = v(turn.cos() * out, 0.17 + row as f32 * 0.095, turn.sin() * out + 0.01);
+            m.sphere(at, Vec3::splat(0.066), (4, 6), |_, _| color);
+        }
+    }),
+    part("ponytail", "Ponytail", ["rust", ""], |kit, color, _| {
+        kit.hair_cap(color);
+        kit.hair_back(0.13, color);
+        let tail = [(-0.08, 0.012, 0.012, 0.2), (0.02, 0.045, 0.04, 0.215), (0.17, 0.05, 0.045, 0.2), (0.26, 0.02, 0.03, 0.15)];
+        loft(kit.head(), &tail, 7, |_, _| color);
+    }),
+    part("mullet", "Mullet", ["blond", ""], |kit, color, _| {
+        kit.hair_cap(color);
+        kit.hair_back(0.13, color);
+        let back = [(-0.06, 0.09, 0.025, 0.115), (0.05, 0.115, 0.05, 0.1), (0.17, 0.125, 0.07, 0.075)];
+        loft(kit.head(), &back, 10, |_, _| color);
+    }),
+];
+
+static FACES: [Part; 5] = [
+    part("clean", "Clean shaven", ["", ""], |_, _, _| {}),
+    part("moustache", "Moustache", ["brown", ""], |kit, color, _| {
+        for side in [-1.0, 1.0] {
+            let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
+            let m = kit.head();
+            slab(m, side, [p(0.0, 0.142, -0.158), p(0.062, 0.122, -0.138), p(0.058, 0.15, -0.14), p(0.0, 0.172, -0.158)], color);
+        }
+    }),
+    part("handlebar", "Handlebar", ["brown", ""], |kit, color, _| {
+        for side in [-1.0, 1.0] {
+            let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
+            let m = kit.head();
+            slab(m, side, [p(0.0, 0.138, -0.158), p(0.075, 0.13, -0.135), p(0.075, 0.153, -0.135), p(0.0, 0.17, -0.158)], color);
+            slab(m, side, [p(0.07, 0.13, -0.136), p(0.112, 0.17, -0.13), p(0.098, 0.183, -0.13), p(0.06, 0.153, -0.138)], color);
+        }
+    }),
+    part("beard", "Full beard", ["brown", ""], |kit, color, _| {
+        let m = kit.head();
+        let rings = [(0.01, 0.045, 0.045, -0.05), (0.05, 0.095, 0.105, -0.03), (0.11, 0.13, 0.133, -0.02), (0.165, 0.132, 0.128, -0.018)];
+        loft(m, &rings, 10, |_, _| color);
+        m.cube(v(0.0, 0.163, -0.146), v(0.13, 0.024, 0.03), color);
+        // The mouth, on top of it.
+        m.cube(v(0.0, 0.132, -0.15), v(0.05, 0.012, 0.012), 0x4A2430);
+    }),
+    part("scowl", "Scowl", ["brown", ""], |kit, color, _| {
+        for side in [-1.0, 1.0] {
+            let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
+            slab(kit.head(), side, [p(0.012, 0.243, -0.155), p(0.088, 0.272, -0.135), p(0.086, 0.297, -0.135), p(0.012, 0.268, -0.155)], color);
+        }
+    }),
+];
+
+static HATS: [Part; 7] = [
+    part("none", "None", ["", ""], |_, _, _| {}),
+    part("visor", "Golf visor", ["cream", "teal"], |kit, color, trim| {
+        let m = kit.head();
+        loft(m, &[(0.27, 0.142, 0.152, 0.0), (0.325, 0.136, 0.146, 0.0)], 14, |_, _| color);
+        loft(m, &[(0.283, 0.145, 0.155, 0.0), (0.298, 0.144, 0.154, 0.0)], 14, |_, _| trim);
+        brim(m, 0.272, 0.27, color);
+    }),
+    part("bucket", "Bucket hat", ["amber", "teal"], |kit, color, trim| {
+        let m = kit.head();
+        loft(m, &[(0.245, 0.215, 0.225, 0.0), (0.29, 0.147, 0.157, 0.0)], 14, |_, _| color);
+        loft(m, &[(0.29, 0.147, 0.157, 0.0), (0.32, 0.144, 0.153, 0.0)], 14, |_, _| trim);
+        loft(m, &[(0.32, 0.142, 0.151, 0.0), (0.41, 0.115, 0.125, 0.0)], 14, |_, _| color);
+    })
+    .covers(Cover::All),
+    part("hard_hat", "Hard hat", ["amber", "cream"], |kit, color, badge| {
+        let m = kit.head();
+        let dome = [(0.275, 0.158, 0.17, 0.0), (0.34, 0.15, 0.162, 0.0), (0.395, 0.115, 0.125, 0.0), (0.425, 0.055, 0.06, 0.0)];
+        loft(m, &dome, 14, |_, _| color);
+        loft(m, &[(0.262, 0.175, 0.19, 0.0), (0.28, 0.172, 0.187, 0.0)], 14, |_, _| color);
+        brim(m, 0.264, 0.25, color);
+        m.block((0.33, 0.44), (0.022, -0.158, 0.158), (0.018, -0.07, 0.07), color);
+        m.cube(v(0.0, 0.318, -0.166), v(0.06, 0.045, 0.02), badge);
+    })
+    .covers(Cover::All),
+    part("crown", "Crown", ["amber", "teal"], |kit, color, jewel| {
+        let m = kit.head();
+        loft(m, &[(0.315, 0.142, 0.15, 0.0), (0.375, 0.152, 0.16, 0.0)], 14, |_, _| color);
+        for i in 0..7 {
+            let a = i as f32 / 7.0 * std::f32::consts::TAU + std::f32::consts::FRAC_PI_2;
+            let at = v(a.cos() * 0.128, 0.365, -a.sin() * 0.136);
+            m.column(at, 0.095, (0.034, 0.008), 4, color);
+            m.sphere(at + Vec3::Y * 0.1, Vec3::splat(0.017), (4, 5), |_, _| WHITE);
+            m.cube(v(a.cos() * 0.147, 0.345, -a.sin() * 0.155), Vec3::splat(0.026), jewel);
+        }
+    }),
+    part("paper", "Ice cream hat", ["cream", "mint"], |kit, color, stripe| {
+        let m = kit.head();
+        m.block((0.285, 0.41), (0.142, -0.175, 0.165), (0.035, -0.2, 0.19), color);
+        m.block((0.305, 0.335), (0.138, -0.186, 0.176), (0.112, -0.192, 0.182), stripe);
+    })
+    .covers(Cover::All),
+    part("flat_cap", "Flat cap", ["olive", "brown"], |kit, color, button| {
+        let m = kit.head();
+        let top = [(0.278, 0.142, 0.155, 0.0), (0.325, 0.172, 0.19, -0.012), (0.372, 0.13, 0.145, 0.0)];
+        loft(m, &top, 12, |_, _| color);
+        brim(m, 0.276, 0.225, dim(color, 0.85));
+        m.sphere(v(0.0, 0.376, 0.0), v(0.02, 0.012, 0.02), (4, 6), |_, _| button);
+    })
+    .covers(Cover::All),
+];
+
+static GLASSES: [Part; 6] = [
+    part("none", "None", ["", ""], |_, _, _| {}),
+    part("sunglasses", "Sunglasses", ["ink", "teal"], |kit, frame, lens| {
+        for side in [-1.0, 1.0] {
+            let m = kit.head();
+            m.cube(v(side * 0.05, 0.224, -0.148), v(0.088, 0.062, 0.02), frame);
+            m.glowing().cube(v(side * 0.05, 0.222, -0.157), v(0.07, 0.044, 0.008), lens).lit();
+        }
+        kit.temples(frame);
+    }),
+    part("aviators", "Aviators", ["ink", "amber"], |kit, lens, frame| {
+        for side in [-1.0, 1.0] {
+            let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
+            let m = kit.head();
+            let drop = |x: f32, y: f32| [p(0.012, 0.21 - y, -0.158), p(0.075 + x, 0.18 - y, -0.142), p(0.098 + x, 0.25 + y, -0.13), p(0.01, 0.25 + y, -0.158)];
+            slab(m, side, drop(0.004, 0.007), frame);
+            m.glowing();
+            slab(m, side, drop(-0.006, -0.003).map(|q| q - Vec3::Z * 0.008), lens);
+            m.lit();
+        }
+        kit.temples(frame);
+    }),
+    part("round", "Round glasses", ["black", ""], |kit, frame, _| {
+        for side in [-1.0, 1.0] {
+            kit.head().ring(v(side * 0.052, 0.224, -0.152), 0.036, 0.0065, frame);
+        }
+        kit.temples(frame);
+    }),
+    part("eye_patch", "Eye patch", ["black", ""], |kit, color, _| {
+        let m = kit.head();
+        m.cube(v(-0.05, 0.224, -0.142), v(0.066, 0.06, 0.03), color);
+        loft(m, &[(0.243, 0.133, 0.148, 0.0), (0.256, 0.133, 0.148, 0.0)], 14, |_, _| color);
+    }),
+    part("goggles", "Goggles", ["orange", "sky"], |kit, strap, lens| {
+        let m = kit.head();
+        loft(m, &[(0.208, 0.134, 0.147, 0.0), (0.246, 0.134, 0.147, 0.0)], 14, |_, _| strap);
+        m.block((0.185, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
+        m.glowing().cube(v(0.0, 0.228, -0.17), v(0.19, 0.056, 0.012), lens).lit();
+    }),
+];
+
+static TOPS: [Part; 6] = [
+    part("polo", "Polo shirt", ["teal", "cream"], |kit, color, trim| {
+        kit.shirt(|_, _| color);
+        kit.sleeves(0.72, color);
+        for (arm, .., side) in ARMS {
+            let (r, y) = (kit.frame.arm_radius + 0.02, -kit.frame.arm * 0.72);
+            tube(kit.limb(arm), (y, y + 0.03), (r, r), trim);
+            // The two points of the collar.
+            let y = kit.frame.torso;
+            let z = -kit.frame.chest.1 * 0.72;
+            kit.limb(Joint::Torso).cube(v(side * 0.045, y - 0.012, z - 0.012), v(0.07, 0.04, 0.03), trim);
+        }
+        kit.collar(trim);
+        for t in [0.72, 0.84] {
+            kit.button(0.0, t, 0.02, WHITE);
+        }
+    }),
+    part("hawaiian", "Hawaiian shirt", ["teal", "amber"], |kit, color, flower| {
+        let print = move |row: usize, side: usize| match scatter(row as i32 * 31, side as i32) {
+            r if r < 0.24 => flower,
+            r if r < 0.42 => WHITE,
+            r if r < 0.56 => dim(color, 0.75),
+            _ => color,
+        };
+        kit.shirt(print);
+        let (len, r) = (kit.frame.arm, kit.frame.arm_radius);
+        for (arm, ..) in ARMS {
+            let rings: Vec<Ring> = (0..5)
+                .map(|i| (-len * 0.85 + i as f32 * len * 0.24, r + 0.032 - i as f32 * 0.003, r + 0.032 - i as f32 * 0.003, 0.0))
+                .collect();
+            loft(kit.limb(arm), &rings, 9, |row, side| print(row + 9, side));
+        }
+        // Open at the neck, with a wide collar.
+        let skin = kit.skin;
+        for (t, w) in [(0.98, 0.075), (0.91, 0.05), (0.84, 0.026)] {
+            kit.badge(0.0, t, (w, 0.045), skin);
+        }
+        kit.collar(color);
+    }),
+    part("tuxedo", "Tuxedo", ["ink", "cream"], |kit, color, front| {
+        // The front panel gets narrower towards the button.
+        kit.shirt(move |row, side| match (row, side) {
+            (4.., 3) => front,
+            _ => color,
+        });
+        kit.sleeves(1.0, color);
+        kit.long_sleeves(color);
+        let (len, r) = (kit.frame.forearm, kit.frame.arm_radius);
+        for (_, forearm, _, side) in ARMS {
+            tube(kit.limb(forearm), (-len * 0.98, -len * 0.88), (r + 0.008, r + 0.008), front);
+            for t in [0.58, 0.68, 0.78, 0.88] {
+                kit.badge(side * 0.058, t, (0.032, 0.062), dim(color, 0.7));
+            }
+        }
+        kit.button(0.0, 0.42, 0.024, dim(color, 0.6));
+        kit.button(0.0, 0.68, 0.016, dim(color, 0.7));
+        kit.collar(front);
+        kit.bow_tie(dim(color, 0.7));
+    })
+    .covers(Cover::All),
+    part("argyle", "Argyle vest", ["pine", "amber"], |kit, color, diamond| {
+        kit.shirt(move |row, side| {
+            let front = (1..=5).contains(&side) && (1..=6).contains(&row);
+            if front && (row + side) % 2 == 0 { diamond } else { color }
+        });
+        kit.sleeves(1.0, WHITE);
+        kit.long_sleeves(WHITE);
+        for (t, w) in [(0.98, 0.075), (0.91, 0.045)] {
+            kit.badge(0.0, t, (w, 0.045), WHITE);
+        }
+        kit.badge(0.0, 0.92, (0.03, 0.09), diamond);
+        kit.collar(WHITE);
+    })
+    .covers(Cover::All)
+    .sleeves(WHITE_SLEEVES),
+    part("hi_vis", "Hi-vis vest", ["orange", "navy"], |kit, color, shirt| {
+        kit.shirt(|_, _| color);
+        kit.sleeves(0.75, shirt);
+        kit.collar(shirt);
+        let frame = kit.frame;
+        for t in [0.2, 0.42] {
+            let (a, b) = (girth(&frame, t), girth(&frame, t + 0.08));
+            let y = |t: f32| frame.torso * t;
+            let rings = [(y(t), a.0 + 0.02, a.1 + 0.02, 0.0), (y(t + 0.08), b.0 + 0.02, b.1 + 0.02, 0.0)];
+            loft(kit.limb(Joint::Torso), &rings, 14, |_, _| SHINE);
+        }
+        for side in [-1.0, 1.0] {
+            for t in [0.56, 0.66, 0.76, 0.86] {
+                kit.badge(side * 0.1, t, (0.04, 0.062), SHINE);
+            }
+        }
+        kit.badge(0.0, 0.5, (0.012, frame.torso * 0.9), dim(color, 0.7));
+    })
+    .sleeves(1),
+    part("scoop", "Scoop uniform", ["cream", "mint"], |kit, color, stripe| {
+        kit.shirt(move |_, side| if side % 2 == 0 { stripe } else { color });
+        kit.sleeves(0.72, color);
+        kit.collar(color);
+        kit.bow_tie(stripe);
+        let (r, y) = (kit.frame.arm_radius + 0.02, -kit.frame.arm * 0.72);
+        for (arm, ..) in ARMS {
+            tube(kit.limb(arm), (y, y + 0.04), (r, r), stripe);
+        }
+    }),
+];
+
+static BOTTOMS: [Part; 5] = [
+    part("chinos", "Chinos", ["tan", "brown"], |kit, color, belt| {
+        kit.seat(color, belt);
+        kit.trousers(|_, _| color);
+    }),
+    part("plus_fours", "Plus fours", ["tan", "cream"], |kit, color, socks| {
+        kit.seat(color, dim(color, 0.7));
+        let (thigh, shin, r) = (kit.frame.thigh, kit.frame.shin, kit.frame.leg_radius);
+        for (leg, calf, ..) in LEGS {
+            tube(kit.limb(leg), (-thigh, 0.03), (r + 0.035, r + 0.015), color);
+            let baggy = [(-0.13, r * 0.75, r * 0.75, 0.0), (-0.09, r + 0.045, r + 0.045, 0.0), (0.0, r + 0.04, r + 0.04, 0.0), (0.05, r * 0.8, r * 0.8, 0.0)];
+            loft(kit.limb(calf), &baggy, 9, |_, _| color);
+            let rings: Vec<Ring> = (0..7)
+                .map(|i| {
+                    let t = i as f32 / 6.0;
+                    let r = r * (0.6 + t * 0.28);
+                    (-shin + t * (shin - 0.1), r, r, 0.0)
+                })
+                .collect();
+            loft(kit.limb(calf), &rings, 9, |row, side| {
+                if (row + side) % 3 == 0 { dim(socks, 0.72) } else { socks }
+            });
+        }
+    }),
+    part("shorts", "Shorts", ["olive", "tan"], |kit, color, belt| {
+        kit.seat(color, belt);
+        let (len, r) = (kit.frame.thigh, kit.frame.leg_radius);
+        for (leg, _, _, side) in LEGS {
+            let m = kit.limb(leg);
+            tube(m, (-len * 0.86, 0.03), (r + 0.028, r + 0.014), color);
+            m.cube(v(side * (r + 0.018), -len * 0.5, 0.0), v(0.03, 0.12, 0.1), dim(color, 0.82));
+        }
+    }),
+    part("checks", "Loud checks", ["amber", "plum"], |kit, color, check| {
+        kit.seat(color, check);
+        kit.trousers(move |row, side| if (row + side) % 2 == 0 { color } else { check });
+    }),
+    part("tracksuit", "Tracksuit", ["navy", "lime"], |kit, color, stripe| {
+        kit.seat(color, color);
+        kit.trousers(|_, _| color);
+        let (thigh, shin, r) = (kit.frame.thigh, kit.frame.shin, kit.frame.leg_radius);
+        for (leg, calf, _, side) in LEGS {
+            kit.limb(leg).cube(v(side * (r + 0.01), -thigh / 2.0, 0.0), v(0.02, thigh * 0.98, 0.035), stripe);
+            kit.limb(calf).cube(v(side * (r * 0.92 + 0.008), -shin / 2.0, 0.0), v(0.02, shin * 0.96, 0.035), stripe);
+        }
+    }),
+];
+
+static SHOES: [Part; 5] = [
+    part("golf", "Golf shoes", ["cream", "brown"], |kit, color, saddle| {
+        for (_, _, foot, _) in LEGS {
+            shoe(kit.limb(foot), color, 0x5A4238);
+            kit.limb(foot).block((-0.055, 0.012), (0.053, -0.1, 0.0), (0.045, -0.055, 0.02), saddle);
+        }
+    }),
+    part("sandals", "Socks and sandals", ["brown", "cream"], |kit, leather, sock| {
+        let (shin, r) = (kit.frame.shin, kit.frame.leg_radius);
+        for (_, calf, foot, _) in LEGS {
+            tube(kit.limb(calf), (-shin, -shin * 0.5), (r * 0.66, r * 0.9), sock);
+            tube(kit.limb(calf), (-shin * 0.58, -shin * 0.48), (r * 0.94, r * 0.96), dim(sock, 0.85));
+            let m = kit.limb(foot);
+            shoe(m, sock, leather);
+            m.block((-0.066, -0.016), (0.053, -0.155, -0.115), (0.043, -0.145, -0.11), leather);
+            m.block((-0.066, 0.004), (0.053, -0.07, -0.03), (0.043, -0.065, -0.03), leather);
+        }
+    }),
+    part("trainers", "Trainers", ["sky", "cream"], |kit, color, sole| {
+        for (_, _, foot, side) in LEGS {
+            let m = kit.limb(foot);
+            shoe(m, color, sole);
+            m.cube(v(0.0, -0.075, -0.07), v(0.112, 0.03, 0.29), sole);
+            m.cube(v(side * 0.05, -0.035, -0.05), v(0.012, 0.022, 0.09), sole);
+            m.cube(v(0.0, -0.012, -0.095), v(0.05, 0.02, 0.06), sole);
+        }
+    }),
+    part("boots", "Work boots", ["tan", "ink"], |kit, color, sole| {
+        let (shin, r) = (kit.frame.shin, kit.frame.leg_radius);
+        for (_, calf, foot, _) in LEGS {
+            tube(kit.limb(calf), (-shin, -shin * 0.52), (r * 0.95, r * 1.12), color);
+            tube(kit.limb(calf), (-shin * 0.58, -shin * 0.48), (r * 1.18, r * 1.2), dim(color, 0.8));
+            shoe(kit.limb(foot), color, sole);
+            kit.limb(foot).cube(v(0.0, -0.07, -0.065), v(0.12, 0.028, 0.29), sole);
+        }
+    }),
+    part("flippers", "Flippers", ["amber", "ink"], |kit, color, strap| {
+        for (_, _, foot, side) in LEGS {
+            let m = kit.limb(foot);
+            shoe(m, color, color);
+            let (x, y) = (side * 0.03, (-0.078, -0.055));
+            m.block_at(x, y, (0.12, -0.44, -0.12), (0.115, -0.43, -0.12), color);
+            for i in [-1.0, 0.0, 1.0] {
+                m.cube(v(x + i * 0.07, -0.05, -0.28), v(0.016, 0.016, 0.28), dim(color, 0.78));
+            }
+            m.block((-0.03, 0.006), (0.054, -0.01, 0.03), (0.05, -0.01, 0.03), strap);
+        }
+    }),
+];
+
+static GLOVES: [Part; 5] = [
+    part("none", "None", ["", ""], |_, _, _| {}),
+    part("golf", "Golf glove", ["cream", ""], |kit, color, _| kit.glove(-1.0, color))
+        .covers(Cover::Left),
+    part("driving", "Driving gloves", ["brown", ""], |kit, color, _| {
+        let skin = kit.skin;
+        for (_, _, hand, side) in ARMS {
+            kit.glove(side, color);
+            let m = kit.limb(hand);
+            // Bare fingertips and an opening on the back.
+            m.sphere(v(0.0, -0.105, -0.004), v(0.028, 0.032, 0.04), (4, 7), |_, _| skin);
+            m.cube(v(side * 0.034, -0.045, 0.0), v(0.012, 0.03, 0.035), skin);
+        }
+    })
+    .covers(Cover::All),
+    part("rubber", "Rubber gloves", ["amber", ""], |kit, color, _| {
+        let (len, r) = (kit.frame.forearm, kit.frame.arm_radius);
+        for (_, forearm, _, side) in ARMS {
+            kit.glove(side, color);
+            tube(kit.limb(forearm), (-len, -len * 0.42), (r * 0.95, r * 1.5), color);
+        }
+    })
+    .covers(Cover::All),
+    part("boxing", "Boxing gloves", ["rust", "cream"], |kit, color, cuff| {
+        for (_, _, hand, side) in ARMS {
+            let m = kit.limb(hand);
+            m.sphere(v(0.0, -0.085, -0.01), v(0.075, 0.095, 0.09), (6, 9), |_, _| color);
+            m.sphere(v(-side * 0.04, -0.06, -0.07), v(0.035, 0.055, 0.035), (5, 7), |_, _| color);
+            tube(m, (-0.02, 0.05), (0.062, 0.058), cuff);
+        }
+    })
+    .covers(Cover::All),
+];
+
+static CELEBRATIONS: [Part; 5] = [
+    dance("fist_pump", "Fist pump", fist_pump),
+    dance("aeroplane", "Aeroplane", aeroplane),
+    dance("bow", "Grand bow", bow),
+    dance("slow_clap", "Slow clap", slow_clap),
+    dance("sprinkler", "The sprinkler", sprinkler),
+];
+
+// ---------------------------------------------------------------- Building
+
+pub const WHITE: Rgb = 0xFFF6E4;
+/// A `sleeve` that is always white instead of one of the part's colors.
+pub const WHITE_SLEEVES: usize = 2;
+const SHINE: Rgb = 0xE9ECD0;
+
+/// Everything about one character while they are being drawn.
+pub struct Kit {
+    pub frame: Frame,
+    limbs: [Shape; JOINTS],
+    pub skin: Rgb,
+    /// There is a hat over the top of the hair.
+    pub tucked: bool,
+}
+
+/// How they are built, and a shape for every joint.
+pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
+    let frame = match it.part(Slot::Body).make {
+        Make::Build(frame) => frame,
+        _ => REGULAR,
+    };
+    let mut kit = Kit {
+        frame,
+        limbs: std::array::from_fn(|_| Shape::new()),
+        skin: it.paint(Slot::Skin, 0),
+        tucked: it.part(Slot::Hat).cover == Cover::All,
+    };
+    kit.bare();
+    if it.part(Slot::Face).key != "scowl" {
+        for side in [-1.0, 1.0] {
+            kit.on_face(side * 0.05, 0.266, (0.046, 0.013), dim(it.paint(Slot::Hair, 0), 0.8));
+        }
+    }
+    for slot in Slot::ALL {
+        if let Make::Draw(draw) = it.part(slot).make {
+            draw(&mut kit, it.paint(slot, 0), it.paint(slot, 1));
+        }
+    }
+    (kit.frame, kit.limbs)
+}
+
+/// Height, half width, half depth, and how far back its middle is.
+type Ring = (f32, f32, f32, f32);
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// The same color, darker.
+fn dim(color: Rgb, by: f32) -> Rgb {
+    mix(0, color, by)
+}
+
+fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
+    [16, 8, 0].into_iter().fold(0, |all, at| {
+        let (a, b) = ((a >> at & 255) as f32, (b >> at & 255) as f32);
+        all | ((a + (b - a) * share) as u32) << at
+    })
+}
+
+/// A closed skin over rings stacked from the bottom up. The color is picked by row and
+/// side; with 14 sides, side 3 is the middle of the front.
+fn loft(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+    let point = |&(y, rx, rz, z): &Ring, i: usize| {
+        let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+        v(a.cos() * rx, y, z - a.sin() * rz)
+    };
+    for (row, pair) in rings.windows(2).enumerate() {
+        for i in 0..sides {
+            let (low, high) = (&pair[0], &pair[1]);
+            m.quad(point(low, i), point(low, i + 1), point(high, i + 1), point(high, i), color(row, i));
+        }
+    }
+    let (first, last) = (&rings[0], &rings[rings.len() - 1]);
+    for i in 0..sides {
+        m.tri(point(first, i + 1), point(first, i), v(0.0, first.0, first.3), color(0, i));
+        m.tri(point(last, i), point(last, i + 1), v(0.0, last.0, last.3), color(rings.len() - 2, i));
+    }
+}
+
+/// A sleeve or trouser leg between two heights, with a radius at each.
+fn tube(m: &mut Shape, y: (f32, f32), r: (f32, f32), color: Rgb) {
+    loft(m, &[(y.0, r.0, r.0, 0.0), (y.1, r.1, r.1, 0.0)], 9, |_, _| color);
+}
+
+/// A thin plate on the face, given by its front: bottom inside, bottom outside, top
+/// outside and top inside, on this side of the nose.
+fn slab(m: &mut Shape, side: f32, front: [Vec3; 4], color: Rgb) {
+    let order = if side < 0.0 { [0, 1, 2, 3] } else { [3, 2, 1, 0] };
+    let f = order.map(|i| front[i]);
+    let b = f.map(|p| p + Vec3::Z * 0.02);
+    m.quad(f[0], f[1], f[2], f[3], color);
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        m.quad(f[j], f[i], b[i], b[j], color);
+    }
+}
+
+/// The peak of a cap, reaching this far forward.
+fn brim(m: &mut Shape, y: f32, reach: f32, color: Rgb) {
+    m.block((y - 0.012, y + 0.008), (0.1, -reach, -0.09), (0.115, -reach + 0.02, -0.09), color);
+}
+
+fn shoe(m: &mut Shape, color: Rgb, sole: Rgb) {
+    m.block((-0.08, -0.062), (0.052, -0.205, 0.072), (0.052, -0.205, 0.072), sole);
+    m.block((-0.062, 0.0), (0.05, -0.2, 0.068), (0.036, -0.09, 0.055), color);
+}
+
+/// Half width and half depth of the torso, from the waist (0) to the shoulders (1).
+fn girth(frame: &Frame, t: f32) -> (f32, f32) {
+    let (w, c) = (frame.waist, frame.chest);
+    let steps = [(0.0, w), (0.35, (w.0 * 1.02, w.1 * 1.03)), (0.75, c), (1.0, (c.0 * 0.9, c.1 * 0.7))];
+    for pair in steps.windows(2) {
+        let ((t0, a), (t1, b)) = (pair[0], pair[1]);
+        if t <= t1 {
+            let share = ((t - t0) / (t1 - t0)).max(0.0);
+            return (a.0.lerp(b.0, share), a.1.lerp(b.1, share));
+        }
+    }
+    steps[3].1
+}
+
+impl Kit {
+    pub fn limb(&mut self, joint: Joint) -> &mut Shape {
+        &mut self.limbs[joint as usize]
+    }
+
+    pub fn head(&mut self) -> &mut Shape {
+        self.limb(Joint::Head)
+    }
+
+    /// The person under the clothes.
+    fn bare(&mut self) {
+        let (skin, f) = (self.skin, self.frame);
+        let m = self.head();
+        m.column(v(0.0, -0.05, 0.0), 0.16, (0.06, 0.055), 9, skin);
+        let skull = [
+            (0.045, 0.06, 0.065, -0.02),
+            (0.08, 0.098, 0.108, -0.012),
+            (0.17, 0.125, 0.136, 0.0),
+            (0.27, 0.128, 0.142, 0.0),
+            (0.335, 0.105, 0.118, 0.0),
+            (0.372, 0.05, 0.058, 0.0),
+        ];
+        loft(m, &skull, 14, |_, _| skin);
+        m.block((0.165, 0.232), (0.021, -0.172, -0.12), (0.011, -0.145, -0.12), dim(skin, 0.93));
+        m.cube(v(0.0, 0.122, -0.128), v(0.062, 0.013, 0.02), 0x5A2C38);
+        for side in [-1.0, 1.0] {
+            m.sphere(v(side * 0.128, 0.205, 0.005), v(0.02, 0.036, 0.026), (5, 6), |_, _| skin);
+            m.cube(v(side * 0.05, 0.224, -0.131), v(0.036, 0.04, 0.014), WHITE);
+            m.cube(v(side * 0.047, 0.223, -0.138), v(0.02, 0.032, 0.01), 0x241D3A);
+        }
+        for (arm, forearm, hand, side) in ARMS {
+            let r = f.arm_radius;
+            let m = self.limb(arm);
+            tube(m, (-f.arm, 0.0), (r * 0.88, r), skin);
+            m.sphere(Vec3::ZERO, Vec3::splat(r), (4, 8), |_, _| skin);
+            let m = self.limb(forearm);
+            tube(m, (-f.forearm, 0.0), (r * 0.66, r * 0.88), skin);
+            m.sphere(Vec3::ZERO, Vec3::splat(r * 0.9), (4, 8), |_, _| skin);
+            // Palms face in and thumbs point forward.
+            let m = self.limb(hand);
+            m.sphere(v(0.0, -0.06, 0.0), v(0.032, 0.068, 0.046), (6, 8), |_, _| skin);
+            m.sphere(v(-side * 0.008, -0.045, -0.045), v(0.016, 0.034, 0.018), (4, 6), |_, _| skin);
+        }
+        for (thigh, shin, ..) in LEGS {
+            let r = f.leg_radius;
+            tube(self.limb(thigh), (-f.thigh, 0.0), (r * 0.82, r), skin);
+            let m = self.limb(shin);
+            let calf = [(-f.shin, 0.55), (-f.shin * 0.75, 0.62), (-f.shin * 0.3, 0.88), (0.0, 0.82)];
+            let calf = calf.map(|(y, k)| (y, r * k, r * k, 0.0));
+            loft(m, &calf, 9, |_, _| skin);
+            m.sphere(Vec3::ZERO, Vec3::splat(r * 0.84), (4, 8), |_, _| skin);
+        }
+    }
+
+    /// A flat mark on the front of the head.
+    fn on_face(&mut self, x: f32, y: f32, size: (f32, f32), color: Rgb) {
+        let z = -0.139 * (1.0 - (x / 0.128).powi(2)).max(0.0).sqrt();
+        self.head().cube(v(x, y, z), v(size.0, size.1, 0.012), color);
+    }
+
+    /// Hair on top of the head, or the edge of it under a hat.
+    fn hair_cap(&mut self, color: Rgb) {
+        let tucked = self.tucked;
+        let full = [(0.285, 0.134, 0.147, 0.004), (0.35, 0.128, 0.14, 0.004), (0.392, 0.07, 0.08, 0.004)];
+        let rings = if tucked { &full[..1] } else { &full[..] };
+        if rings.len() > 1 {
+            loft(self.head(), rings, 12, |_, _| color);
+        }
+    }
+
+    /// Hair round the back and sides, down to this height.
+    fn hair_back(&mut self, low: f32, color: Rgb) {
+        let rings = [(low, 0.108, 0.095, 0.045), (low + 0.06, 0.134, 0.115, 0.035), (0.295, 0.137, 0.12, 0.034)];
+        loft(self.head(), &rings, 12, |_, _| color);
+    }
+
+    /// Bars from the glasses to the ears, and the bridge.
+    fn temples(&mut self, color: Rgb) {
+        let m = self.head();
+        m.cube(v(0.0, 0.234, -0.157), v(0.03, 0.01, 0.01), color);
+        for side in [-1.0, 1.0] {
+            m.cube(v(side * 0.129, 0.234, -0.07), v(0.012, 0.014, 0.14), color);
+            m.cube(v(side * 0.108, 0.234, -0.137), v(0.05, 0.014, 0.012), color);
+        }
+    }
+
+    /// The torso in 8 rows and 14 sides, and round shoulders.
+    fn shirt(&mut self, color: impl Fn(usize, usize) -> Rgb) {
+        let f = self.frame;
+        let mut rings: Vec<Ring> = vec![(-0.05, f.waist.0 + 0.012, f.waist.1 + 0.012, 0.0)];
+        rings.extend((1..=8).map(|i| {
+            let t = i as f32 / 8.0;
+            let (x, z) = girth(&f, t);
+            (t * f.torso, x + 0.006, z + 0.006, 0.0)
+        }));
+        rings.push((f.torso + 0.035, 0.08, 0.075, 0.0));
+        loft(self.limb(Joint::Torso), &rings, 14, |row, side| color(row.min(8), side));
+    }
+
+    /// Sleeves this far down the upper arm.
+    fn sleeves(&mut self, share: f32, color: Rgb) {
+        let (len, r) = (self.frame.arm, self.frame.arm_radius);
+        for (arm, ..) in ARMS {
+            let m = self.limb(arm);
+            tube(m, (-len * share, 0.0), (r + 0.012, r + 0.02), color);
+            m.sphere(Vec3::ZERO, Vec3::splat(r + 0.022), (5, 9), |_, _| color);
+        }
+    }
+
+    fn long_sleeves(&mut self, color: Rgb) {
+        let (len, r) = (self.frame.forearm, self.frame.arm_radius);
+        for (_, forearm, ..) in ARMS {
+            let m = self.limb(forearm);
+            tube(m, (-len * 0.9, 0.0), (r, r + 0.01), color);
+            m.sphere(Vec3::ZERO, Vec3::splat(r + 0.012), (5, 9), |_, _| color);
+        }
+    }
+
+    fn collar(&mut self, color: Rgb) {
+        let y = self.frame.torso;
+        let rings = [(y - 0.01, 0.098, 0.092, 0.0), (y + 0.05, 0.076, 0.074, 0.0)];
+        loft(self.limb(Joint::Torso), &rings, 12, |_, _| color);
+    }
+
+    /// Something flat on the chest: how far to the side, and how far up from the waist.
+    fn badge(&mut self, x: f32, t: f32, size: (f32, f32), color: Rgb) {
+        let (rx, rz) = girth(&self.frame, t);
+        let z = -(rz + 0.008) * (1.0 - (x / rx).powi(2)).max(0.0).sqrt();
+        let y = self.frame.torso * t;
+        self.limb(Joint::Torso).cube(v(x, y, z), v(size.0, size.1, 0.024), color);
+    }
+
+    fn button(&mut self, x: f32, t: f32, size: f32, color: Rgb) {
+        let (_, rz) = girth(&self.frame, t);
+        let y = self.frame.torso * t;
+        self.limb(Joint::Torso).cube(v(x, y, -rz - 0.014), v(size, size, 0.02), color);
+    }
+
+    fn bow_tie(&mut self, color: Rgb) {
+        let at = v(0.0, self.frame.torso + 0.005, -0.112);
+        let m = self.limb(Joint::Torso);
+        m.cube(at, v(0.026, 0.028, 0.03), color);
+        for side in [-1.0, 1.0] {
+            m.cube(at + v(side * 0.034, 0.0, 0.002), v(0.036, 0.044, 0.02), color);
+        }
+    }
+
+    /// The hips and a belt.
+    fn seat(&mut self, color: Rgb, belt: Rgb) {
+        let w = self.frame.waist;
+        let r = self.frame.leg_radius;
+        let m = self.limb(Joint::Hips);
+        let rings = [
+            (-0.11, w.0 * 0.5 + r * 0.7, r * 1.0, 0.0),
+            (-0.05, w.0 + 0.012, w.1.max(r) + 0.012, 0.0),
+            (0.03, w.0 + 0.016, w.1 + 0.016, 0.0),
+        ];
+        loft(m, &rings, 14, |_, _| color);
+        loft(m, &[(-0.012, w.0 + 0.022, w.1 + 0.022, 0.0), (0.03, w.0 + 0.022, w.1 + 0.022, 0.0)], 14, |_, _| belt);
+        m.cube(v(0.0, 0.009, -w.1 - 0.022), v(0.05, 0.04, 0.014), 0xDCCDBE);
+    }
+
+    fn trousers(&mut self, color: impl Fn(usize, usize) -> Rgb) {
+        const ROWS: usize = 4;
+        let (thigh, shin, r) = (self.frame.thigh, self.frame.shin, self.frame.leg_radius);
+        for (leg, calf, ..) in LEGS {
+            for (joint, len, low, high, row) in
+                [(leg, thigh, 0.95, 1.12, ROWS), (calf, shin * 0.97, 0.92, 0.95, 0)]
+            {
+                let rings: Vec<Ring> = (0..=ROWS)
+                    .map(|i| {
+                        let t = i as f32 / ROWS as f32;
+                        let r = r * low.lerp(high, t);
+                        (-len * (1.0 - t), r, r, 0.0)
+                    })
+                    .collect();
+                loft(self.limb(joint), &rings, 10, |i, side| color(i + row, side));
+            }
+            self.limb(calf).sphere(Vec3::ZERO, Vec3::splat(r * 0.95), (4, 10), |_, side| color(ROWS, side));
+        }
+    }
+
+    /// Covers one hand.
+    fn glove(&mut self, side: f32, color: Rgb) {
+        let r = self.frame.arm_radius;
+        let (.., hand, _) = ARMS[usize::from(side > 0.0)];
+        let m = self.limb(hand);
+        m.sphere(v(0.0, -0.06, 0.0), v(0.037, 0.074, 0.051), (6, 8), |_, _| color);
+        m.sphere(v(-side * 0.008, -0.045, -0.047), v(0.02, 0.039, 0.022), (4, 6), |_, _| color);
+        tube(m, (-0.02, 0.03), (r * 0.8, r * 0.86), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_part_has_a_shape_and_known_colors() {
+        for slot in Slot::ALL {
+            assert!((3..=8).contains(&slot.parts().len()), "{slot:?}");
+            for part in slot.parts() {
+                for name in part.paints.iter().filter(|n| !n.is_empty()) {
+                    assert!(slot.palette().iter().any(|c| c.0 == *name), "{}: {name}", part.key);
+                }
+                assert!(
+                    match part.make {
+                        Make::Build(_) => slot == Slot::Body,
+                        Make::Move(_) => slot == Slot::Celebration,
+                        Make::Draw(_) => !matches!(slot, Slot::Body | Slot::Celebration),
+                    },
+                    "{} is in the wrong table",
+                    part.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn any_part_fits_any_body() {
+        for seed in 1..300 {
+            let (_, limbs) = build(&Character::random(seed * 7919));
+            assert!(limbs.iter().all(|m| m.build().count_vertices() > 0));
+        }
+    }
+}

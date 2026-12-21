@@ -51,6 +51,9 @@ pub struct Command {
     pub kick: f32,
 }
 
+/// Up on the directional pad, then right, down and left.
+pub const D_PAD: usize = 100;
+
 #[derive(Clone, Debug, Default)]
 pub struct Telemetry {
     pub device: Option<String>,

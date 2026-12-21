@@ -178,7 +178,19 @@ impl Device<'_> {
         (0..n)
             .filter(|&i| unsafe { SDL_GetJoystickButton(self.joystick, i) })
             .map(|i| i as usize)
+            .chain(self.d_pad())
             .collect()
+    }
+
+    /// The directional pad, as buttons counting clockwise from `D_PAD` at the top.
+    fn d_pad(&self) -> impl Iterator<Item = usize> {
+        let held = if unsafe { SDL_GetNumJoystickHats(self.joystick) } > 0 {
+            unsafe { SDL_GetJoystickHat(self.joystick, 0) as u32 }
+        } else {
+            0
+        };
+        // SDL's bits are up, right, down and left, from the lowest.
+        (0..4).filter(move |i| held >> i & 1 == 1).map(|i| crate::D_PAD + i)
     }
 }
 

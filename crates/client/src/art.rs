@@ -463,6 +463,20 @@ impl Shape {
         self
     }
 
+    /// Everything in another shape, moved, turned or scaled.
+    pub fn add(&mut self, other: &Shape, place: Transform) -> &mut Self {
+        self.positions.extend(other.positions.iter().map(|&p| place.transform_point(p)));
+        self.normals.extend(other.normals.iter().map(|&n| place.rotation * n));
+        self.colors.extend(&other.colors);
+        self
+    }
+
+    /// Moves faces that are already there indoors. See `indoors`.
+    pub fn brighten(&mut self) -> &mut Self {
+        self.colors.iter_mut().filter(|c| c[3] == 1.0).for_each(|c| c[3] = 0.85);
+        self
+    }
+
     /// The same shape with every point moved, and its faces lit to match.
     pub fn warped(&self, f: impl Fn(Vec3) -> Vec3) -> Mesh {
         let positions: Vec<Vec3> = self.positions.iter().map(|&p| f(p)).collect();
