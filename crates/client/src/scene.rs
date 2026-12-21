@@ -87,6 +87,9 @@ enum Inside {
 }
 #[derive(Component)]
 struct Mark(usize);
+/// A lamp over the start: which one, and whether it is the green one.
+#[derive(Component)]
+struct StartLamp(usize, bool);
 /// A lit police lamp, on the left (-1) or right (1).
 #[derive(Component)]
 struct Strobe(f32);
@@ -130,6 +133,8 @@ struct Look {
     sign: Handle<Mesh>,
     finish: Handle<Mesh>,
     race_finish: Handle<Mesh>,
+    start: Handle<Mesh>,
+    lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned.
     shown: Option<(u64, usize)>,
 }
@@ -139,7 +144,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, marks, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -276,6 +281,9 @@ fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
 }
 
 // ---------------------------------------------------------------- Scenery
+
+/// How far past the front row the start lights hang, so the front row can see them.
+const START_GATE: f32 = 22.0;
 
 /// Long pieces are cut this often, so they can follow a bend.
 const SLICES: usize = 20;
@@ -540,6 +548,43 @@ fn finish() -> Mesh {
     m.build()
 }
 
+/// Where the lamps over the start hang.
+fn lamp_at(i: usize) -> Vec3 {
+    Vec3::new(LANE_WIDTH + (i as f32 - 1.0) * 1.7, 5.6, 0.12)
+}
+
+/// The start: a beam with lamps over your side of the road, a line to wait behind and
+/// a box for each car.
+fn start_gate() -> Mesh {
+    let mut m = Shape::new();
+    let (left, right) = (0.0, HALF_ROAD + 0.8);
+    m.cube(Vec3::new(right, 3.4, 0.0), Vec3::new(0.4, 6.8, 0.4), DARK);
+    m.cube(Vec3::new(left, 3.4, 0.0), Vec3::new(0.22, 6.8, 0.22), DARK);
+    m.cube(Vec3::new((left + right) / 2.0, 6.7, 0.0), Vec3::new(right - left + 0.4, 0.3, 0.3), DARK);
+    m.cube(Vec3::new(LANE_WIDTH, 5.6, 0.0), Vec3::new(5.6, 1.7, 0.2), DARK);
+    for i in 0..3 {
+        m.disc(lamp_at(i), 0.62, 0x3B3156);
+    }
+    // A checkered strip across the lanes that go your way.
+    let size = 0.6;
+    for i in 0..18 {
+        for row in 0..2 {
+            let (x, z) = (0.35 + i as f32 * size, START_GATE - 4.2 + row as f32 * size);
+            let color = if (i + row) % 2 == 0 { PAINT } else { DARK };
+            m.floor((x, x + size), (z, z + size), 0.018, color);
+        }
+    }
+    for slot in 0..4 {
+        let (x, s) = sim::grid(slot);
+        let front = START_GATE + sim::GRID - s - 3.0;
+        m.floor((x - 1.35, x + 1.35), (front, front + 0.16), 0.018, PAINT);
+        for side in [-1.35, 1.25] {
+            m.floor((x + side, x + side + 0.1), (front, front + 1.6), 0.018, PAINT);
+        }
+    }
+    m.build()
+}
+
 /// The end of a race: a checkered line under a checkered banner.
 fn race_finish() -> Mesh {
     let mut m = Shape::new();
@@ -700,6 +745,12 @@ fn setup(
         sign: meshes.add(gantry()),
         finish: meshes.add(finish()),
         race_finish: meshes.add(race_finish()),
+        start: meshes.add(start_gate()),
+        lamps: [ACCENT, 0x4FE08A].map(|color| {
+            let mut lamp = Shape::new();
+            lamp.glowing().disc(Vec3::ZERO, 0.52, color);
+            meshes.add(lamp.build())
+        }),
         ink,
         bodies,
         pink,
@@ -755,6 +806,21 @@ fn spawn_world(
     }
     let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
     spawn(finish.clone(), place(COURSE_LENGTH));
+    let start = place(sim::GRID + START_GATE);
+    spawn(look.start.clone(), start);
+    for i in 0..3 {
+        for (green, mesh) in look.lamps.iter().enumerate() {
+            commands.spawn((
+                Ground,
+                StartLamp(i, green == 1),
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(look.ink.clone()),
+                start * Transform::from_translation(lamp_at(i) + Vec3::Z * 0.02),
+                NotShadowCaster,
+                Visibility::Hidden,
+            ));
+        }
+    }
 }
 
 fn spawn_traffic(
@@ -888,6 +954,50 @@ fn pose(w: &sim::World) -> Transform {
     )
 }
 
+/// Three amber lamps light up one by one, then all turn green.
+fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>) {
+    let w = &game.world;
+    let lit = match w.phase {
+        Phase::Ready(left) if left <= sim::COUNTDOWN => (sim::COUNTDOWN - left) as usize + 1,
+        _ => 0,
+    };
+    let go = matches!(w.phase, Phase::Playing) && w.clock < 4.0;
+    for (lamp, mut v) in &mut lamps {
+        let on = if lamp.1 { go } else { !go && lamp.0 < lit };
+        v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
+/// The camera on the way round the cars on the grid: where it is, what it looks at and
+/// how wide it sees. Ends exactly where `last` is, right behind the car.
+fn intro_shot(road: Road, left: f32, last: (Vec3, Vec3)) -> (Vec3, Vec3, f32) {
+    let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
+    let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (front, middle) = (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0);
+    let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
+    if done < 0.36 {
+        // Low along the front bumpers, with everyone who has to wait behind them.
+        let t = part(0.0, 0.36);
+        let x = middle + 4.6 - 7.0 * t;
+        (spot(x, 0.75, 8.5), spot(middle + 0.8 - 1.6 * t, 0.95, 0.0), 40.0)
+    } else if done < 0.68 {
+        // Down the side of the cars, close enough to touch.
+        let t = part(0.36, 0.68);
+        (spot(-1.9, 1.0, -17.0 + 17.0 * t), spot(middle, 0.7, -8.0 + 13.0 * t), 46.0)
+    } else {
+        // Down over the waiting traffic to behind the car.
+        let t = ease(part(0.68, 1.0));
+        let (eye, aim) = (spot(middle + 3.0, 17.0, -58.0), spot(middle, 2.0, 12.0));
+        (eye.lerp(last.0, t), aim.lerp(last.1, t), 50.0)
+    }
+}
+
+/// During the introduction everyone looks at the cars from outside.
+fn view(game: &Game, settings: &Settings) -> View {
+    if game.intro().is_some() { View::Chase } else { settings.view }
+}
+
 /// Shows what the driver sees, and moves the steering wheel, arms and needles.
 fn inside(
     game: Res<Game>,
@@ -896,7 +1006,7 @@ fn inside(
     mut parts: Query<(&Inside, &mut Transform, &mut Visibility)>,
 ) {
     let w = &game.world;
-    let (car, view) = (&w.car, settings.view);
+    let (car, view) = (&w.car, view(&game, &settings));
     let eye = garage::fit(car.kind).eye;
     let turned = Quat::from_rotation_x(-0.38) * Quat::from_rotation_z(-controls.turned);
     let top = car.kind.spec().boost_top_speed;
@@ -990,7 +1100,7 @@ fn place(
     let (transform, visible) = &mut *car;
     **transform = pose(w);
     let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
-        && !settings.view.on_board();
+        && !view(&game, &settings).on_board();
     **visible = if blink && (w.time * 12.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
@@ -1173,7 +1283,7 @@ fn camera(
     mut smooth: Local<(f32, f32, f32, f32)>,
 ) {
     let car = &game.world.car;
-    let view = settings.view;
+    let view = view(&game, &settings);
     let dt = time.delta_secs().min(0.05);
     let (x, fov, look, glance) = &mut *smooth;
     let road = game.world.road;
@@ -1225,6 +1335,12 @@ fn camera(
         let look = Quat::from_rotation_y(-*glance) * Quat::from_rotation_x(down);
         **transform = pose(&game.world)
             * Transform::from_translation(seat + jitter * 0.25).with_rotation(look);
+    }
+    let mut fov = *fov;
+    if let Some(left) = game.intro() {
+        let (eye, aim, wide) = intro_shot(road, left, (eye, aim));
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
     }
     sea.translation = Vec3::new(transform.translation.x, 0.0, transform.translation.z);
     sky.translation = transform.translation;

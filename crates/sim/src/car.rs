@@ -72,7 +72,7 @@ impl Car {
         Self {
             kind,
             x: TEE_X,
-            s: -180.0,
+            s: GRID,
             speed: 0.0,
             yaw: 0.0,
             drift: 0.0,

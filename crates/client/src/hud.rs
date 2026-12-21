@@ -54,6 +54,15 @@ enum Pin {
 /// Holds everything here, so menus can hide it all at once.
 #[derive(Component)]
 struct Hud;
+/// Dark bars at the top and bottom of the introduction.
+#[derive(Component)]
+struct Letterbox;
+/// The message and what goes under it.
+#[derive(Component)]
+struct Announcement;
+/// Everything that is out of the way during the introduction.
+#[derive(Component)]
+struct Dials;
 #[derive(Component)]
 struct HelpPanel;
 #[derive(Component)]
@@ -106,7 +115,29 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let hud = commands
         .spawn((Node { width: percent(100), height: percent(100), ..default() }, Hud))
         .id();
-    let hud = || ChildOf(hud);
+    for top in [true, false] {
+        let mut node = Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(0),
+            ..default()
+        };
+        if top {
+            node.top = px(0);
+        } else {
+            node.bottom = px(0);
+        }
+        commands.spawn((ChildOf(hud), Letterbox, node, BackgroundColor(PANEL.with_alpha(1.0))));
+    }
+    let full = Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    };
+    let dials = commands.spawn((ChildOf(hud), Dials, full)).id();
+    let whole = hud;
+    let hud = || ChildOf(dials);
 
     commands.spawn((
         hud(),
@@ -199,7 +230,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         });
 
     commands.spawn((
-        hud(),
+        ChildOf(whole),
+        Announcement,
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -285,6 +317,7 @@ fn text(
             ),
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
+                Phase::Ready(_) if game.intro().is_some() => w.road.name().to_uppercase(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
@@ -293,6 +326,12 @@ fn text(
             },
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
+                Phase::Ready(_) if game.intro().is_some() => {
+                    let length = units.course(COURSE_LENGTH);
+                    let what = if race { "Race".into() } else { format!("Golf   par {PAR}") };
+                    let skip = if online { "" } else { "\nEnter to skip" };
+                    format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
+                }
                 Phase::Ready(_) if race => "First to the end of the road".into(),
                 Phase::Done if race => format!("{:.1} seconds\n{next}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
@@ -369,8 +408,24 @@ fn bars(
     }
 }
 
-fn visibility(menu: Res<Menu>, mut hud: Single<&mut Visibility, With<Hud>>) {
-    hud.set_if_neq(if menu.open { Visibility::Hidden } else { Visibility::Inherited });
+fn visibility(
+    menu: Res<Menu>,
+    game: Res<Game>,
+    mut hud: Single<&mut Visibility, With<Hud>>,
+    mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
+    mut bars: Query<&mut Node, With<Letterbox>>,
+    mut announcement: Single<&mut Node, (With<Announcement>, Without<Letterbox>)>,
+) {
+    let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
+    hud.set_if_neq(show(!menu.open));
+    dials.set_if_neq(show(game.intro().is_none()));
+    // Slides away in the last moments, as the camera settles behind the car.
+    let share = game.intro().map_or(0.0, |left| (left / 0.6).min(1.0));
+    // Lower down, where it doesn't cover the cars.
+    announcement.top = percent(if share > 0.0 { 63.0 } else { 20.0 });
+    for mut bar in &mut bars {
+        bar.height = percent(share * 11.0);
+    }
 }
 
 fn panels(
