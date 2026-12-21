@@ -1,3 +1,7 @@
 /target
 *.log
 /screenshots
+/music/**/*.ogg
+/music/**/*.mp3
+/music/**/*.wav
+/music/**/*.flac
