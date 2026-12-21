@@ -120,7 +120,7 @@ struct Shard {
 
 #[derive(Resource)]
 pub struct Look {
-    ink: Handle<Ink>,
+    pub ink: Handle<Ink>,
     bodies: HashMap<(Kind, u32), Handle<Mesh>>,
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
@@ -408,6 +408,18 @@ fn ground(x: f32) -> f32 {
         }
     }
     24.0
+}
+
+/// Height of whatever is underfoot, from the beach across the road to the fields.
+pub fn floor_at(x: f32) -> f32 {
+    if x > 24.0 {
+        ground(x)
+    } else if x > -19.0 {
+        if x.abs() < HALF_ROAD + 0.4 { 0.0 } else { -0.05 }
+    } else {
+        // Down the beach and into the sea.
+        (-0.05 + (x + 19.0) * 0.21).max(-5.0)
+    }
 }
 
 /// Umbrella pine, cypress, or bush.
@@ -957,7 +969,7 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 
 /// Where the player's car is. It leans out of the turn, dives under the brakes
 /// and squats when it pulls away.
-fn pose(w: &sim::World) -> Transform {
+pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     Transform::from_translation(at(w.road, car.x, 0.0, car.s)).with_rotation(
         facing(w.road, car.s, car.heading())
@@ -1284,9 +1296,19 @@ fn burst(
     }
 }
 
+/// Which way the camera behind the car looks: a little towards where the car is going
+/// in a slide, and round with the nose in a spin.
+fn follow(car: &sim::Car) -> f32 {
+    let going = if car.speed < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
+    let off = wrap(going - car.heading());
+    let share = 0.55 * ((2.0 - off.abs()) / 1.2).clamp(0.0, 1.0);
+    car.heading() + off * share
+}
+
 fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
+    controls: Res<Controls>,
     time: Res<Time<Real>>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
@@ -1328,11 +1350,23 @@ fn camera(
     let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;
     // Look where the car is going, a little into a slide, and into the next bend.
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
-    let want = car.yaw + car.drift * 0.45 + into_bend * car.yaw.cos().abs();
-    *look = wrap(*look + wrap(want - *look) * (dt * 6.0).min(1.0));
+    let want = follow(car) + into_bend * car.yaw.cos().abs();
+    let quick = 6.0 + car.spin.abs() * 1.5;
+    *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
     let way = facing(road, car.s, *look);
-    let eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
-    let aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
+    let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    let glance_at = controls.glance;
+    if glance_at != Vec2::ZERO {
+        // Swings round the car, and looks at it instead of down the road.
+        let middle = at(road, *x, 0.9, car.s);
+        let rise = ((height - 0.9) / back).atan() + glance_at.y;
+        let turned = way * Quat::from_rotation_y(-glance_at.x);
+        let reach = back.hypot(height - 0.9);
+        eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
+        eye.y = eye.y.max(0.35);
+        aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
+    }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)
         * Transform::from_rotation(Quat::from_rotation_z(-car.spin * 0.05 * effects));
@@ -1346,7 +1380,8 @@ fn camera(
         View::Hood => Some((fit.hood, -0.05)),
     };
     if let Some((seat, down)) = seat {
-        let look = Quat::from_rotation_y(-*glance) * Quat::from_rotation_x(down);
+        let (side, up) = ((*glance + glance_at.x).clamp(-2.7, 2.7), down - glance_at.y * 0.8);
+        let look = Quat::from_rotation_y(-side) * Quat::from_rotation_x(up);
         **transform = pose(&game.world)
             * Transform::from_translation(seat + jitter * 0.25).with_rotation(look);
     }
@@ -1382,5 +1417,28 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_camera_never_jumps_in_a_spin() {
+        let mut car = sim::Car::new(CarKind::Coupe);
+        let mut last = None;
+        // Sliding straight on down the road while the nose goes all the way round.
+        for i in 0..=720 {
+            let heading = wrap((i as f32).to_radians());
+            let backwards = heading.cos() < 0.0;
+            car.speed = if backwards { -20.0 } else { 20.0 };
+            car.yaw = if backwards { std::f32::consts::PI } else { 0.0 };
+            car.drift = wrap(heading - car.yaw);
+            let now = follow(&car);
+            if let Some(last) = last.replace(now) {
+                assert!(wrap(now - last).abs() < 0.06, "jumps from {last} to {now} at {i} degrees");
+            }
+        }
     }
 }

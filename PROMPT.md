@@ -62,6 +62,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
 - Keyboard: smoothed steering, with less steering angle at speed.
+- Looking around the car: drag with the right mouse button, the right stick on a
+  gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
 - Gamepad: analog steering and triggers, adjustable deadzone and response curve,
   and rumble.
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that

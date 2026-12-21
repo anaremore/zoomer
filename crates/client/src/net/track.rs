@@ -24,13 +24,15 @@ pub struct Track {
     off: Pose,
 }
 
+/// The speed and direction of travel both flip once a car has spun past sideways,
+/// so those are not blended.
 fn less(a: Pose, b: Pose) -> Pose {
     Pose {
         x: a.x - b.x,
         s: a.s - b.s,
-        speed: a.speed - b.speed,
-        yaw: sim::wrap(a.yaw - b.yaw),
-        drift: sim::wrap(a.drift - b.drift),
+        speed: 0.0,
+        yaw: 0.0,
+        heading: sim::wrap(a.heading - b.heading),
         steered: a.steered - b.steered,
     }
 }
@@ -59,9 +61,9 @@ impl Track {
         Pose {
             x: p.x + off.x,
             s: p.s + off.s,
-            speed: p.speed + off.speed,
-            yaw: p.yaw + off.yaw,
-            drift: p.drift + off.drift,
+            speed: p.speed,
+            yaw: p.yaw,
+            heading: p.heading + off.heading,
             steered: p.steered + off.steered,
         }
     }
@@ -91,7 +93,7 @@ impl Track {
         }
         let keep = (-FADE * dt).exp();
         let o = &mut self.off;
-        for part in [&mut o.x, &mut o.s, &mut o.speed, &mut o.yaw, &mut o.drift, &mut o.steered] {
+        for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered] {
             *part *= keep;
         }
         let p = self.shown(now, road);
@@ -100,7 +102,7 @@ impl Track {
             car: Vec3 { x: p.x, y: 0.0, s: p.s },
             car_speed: p.speed.abs(),
             yaw: p.yaw,
-            drift: p.drift,
+            drift: sim::wrap(p.heading - p.yaw),
             steered: p.steered,
             boosting: flags & BOOSTING != 0,
             horn: flags & HORN != 0,
@@ -122,11 +124,14 @@ pub struct Motion {
 impl Motion {
     /// Call after every step.
     pub fn step(&mut self, car: &sim::Car, road: Road) {
-        let Some((speed, yaw)) = self.last.replace((car.speed, car.yaw)) else { return };
+        // Counted forwards, also for a car that slides backwards.
+        let way = car.speed.signum();
+        let toward = if way < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
+        let Some((speed, before)) = self.last.replace((car.speed.abs(), toward)) else { return };
         let bend = road.curvature(car.s);
         let along = car.velocity_s() / (1.0 - bend * car.x);
-        let accel = (car.speed - speed) / sim::DT;
-        let turn = sim::wrap(car.yaw - yaw) / sim::DT + bend * along;
+        let accel = (car.speed.abs() - speed) * way / sim::DT;
+        let turn = sim::wrap(toward - before) / sim::DT + bend * along;
         if accel.abs() > 60.0 || turn.abs() > 8.0 {
             // A collision or a fresh start is over at once.
             (self.turn, self.accel) = (0.0, 0.0);
@@ -143,7 +148,7 @@ impl Motion {
         let done = w.phase == sim::Phase::Done;
         let mut car = Car::of(&w.car, self.turn, self.accel);
         if done {
-            (car.speed, car.turn, car.accel, car.flags) = (0, 0, 0, 0);
+            (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
         }
         if w.crashed > 0.0 {
             car.flags |= CRASHED;
@@ -217,6 +222,51 @@ mod tests {
             assert!(frames > 4000);
             assert!(jerks * 100 < frames, "{jerks} jerks");
             assert!(at(0.5) < 0.3 && at(0.95) < 2.0);
+        }
+    }
+
+    /// Spun all the way round, a car must be seen turning evenly, without lagging.
+    #[test]
+    fn a_spin_looks_like_a_spin() {
+        let road = Road::LongDrive;
+        for steer in [-1.0, 1.0] {
+            let mut w = World::with_mode(5, 100_000.0, sim::Mode::Race).with_road(road);
+            let mut track = Track::waiting(CarKind::Coupe, 0);
+            let mut motion = Motion::default();
+            let mut line: VecDeque<State> = VecDeque::new();
+            let (mut last, mut turned) = (None, 0.0);
+            let (mut worst, mut step) = (0f32, 0f32);
+            let mut since = 0;
+            while since < 3 * TICK_RATE {
+                since += u32::from(since > 0 || w.car.speed > 22.0);
+                let input = if since > 0 {
+                    Input { steer, handbrake: true, ..Input::default() }
+                } else {
+                    Input { throttle: 1.0, ..Input::default() }
+                };
+                w.step(input, &mut Vec::new());
+                motion.step(&w.car, road);
+                if w.tick.is_multiple_of(4) {
+                    line.push_back(motion.state(&w, 0));
+                }
+                // 100 ms late.
+                while line.front().is_some_and(|l| l.tick + 24 <= w.tick) {
+                    track.push(line.pop_front().unwrap(), w.tick as f64, road);
+                }
+                let r = track.at(w.tick as f64, sim::DT, road, false).unwrap();
+                let heading = r.yaw + r.drift;
+                if since > 0 {
+                    worst = worst.max(sim::wrap(heading - w.car.heading()).abs());
+                    let moved = sim::wrap(heading - last.unwrap_or(heading));
+                    turned += moved;
+                    step = step.max(moved.abs());
+                }
+                last = Some(heading);
+            }
+            println!("turned {turned:.1}, at most {step:.3} a step, off by up to {worst:.2}");
+            assert!(turned.abs() > 6.0, "only turned {turned}");
+            assert!(step < 0.06, "jumped by {step}");
+            assert!(worst < 0.5, "off by {worst}");
         }
     }
 }

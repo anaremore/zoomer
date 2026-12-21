@@ -130,6 +130,7 @@ fn pictures(
     game: Res<Game>,
     time: Res<Time<Real>>,
     mut taken: Local<usize>,
+    mut early: Local<usize>,
     mut last: Local<f32>,
     mut done: Local<Option<f32>>,
     mut exit: MessageWriter<AppExit>,
@@ -152,6 +153,15 @@ fn pictures(
     let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);
     let nearest = nearest.fold(f32::MAX, f32::min);
     let playing = session.status == Status::Playing && w.phase == Phase::Playing;
+    // The introduction and the countdown, by seconds left until the start.
+    const BEFORE: [f32; 5] = [8.5, 6.5, 4.0, 2.5, 0.5];
+    let left = (sim::GO_TICK as f32 - w.tick as f32) * sim::DT;
+    if session.status == Status::Playing && *early < BEFORE.len() && left <= BEFORE[*early] && left > 0.0 {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(format!("{dir}/before-{}.png", *early)));
+        *early += 1;
+    }
     let every = match nearest {
         ..18.0 => 0.7,
         ..70.0 => 4.0,

@@ -4,11 +4,12 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
+    cargo,
     art::{Rgb, Shape},
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, car_mesh},
 };
 
-const TAN: Rgb = 0xC98B5A;
+pub const TAN: Rgb = 0xC98B5A;
 const WAFFLE: Rgb = 0xD9964A;
 const VANILLA: Rgb = 0xFFF1D6;
 const MINT: Rgb = 0x9ED9BE;
@@ -98,7 +99,7 @@ pub fn paint(kind: CarKind) -> Rgb {
 
 /// The whole car, for ones whose wheels don't need to steer.
 pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
-    let mut m = with_driver(kind, paint);
+    let mut m = loaded(kind, paint);
     let (x, z, radius) = fit(kind).front;
     for side in [-1.0, 1.0] {
         m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
@@ -108,18 +109,20 @@ pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
 
 /// For ones with separate front wheels.
 pub fn rolling_body(kind: CarKind, paint: Rgb) -> Mesh {
-    with_driver(kind, paint).build()
+    loaded(kind, paint).build()
 }
 
-fn with_driver(kind: CarKind, paint: Rgb) -> Shape {
+/// With its driver, and everything tied on.
+fn loaded(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = body(kind, paint);
+    cargo::load(&mut m, kind);
     if kind == CarKind::GolfCart {
         golfer(&mut m);
     }
     m
 }
 
-/// The car without its front wheels.
+/// The car without its front wheels and what is tied onto it.
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     match kind {
         CarKind::Coupe => coupe(paint),
@@ -257,9 +260,6 @@ fn pickup(paint: Rgb) -> Shape {
     }
     m.cube(v(0.0, 0.92, l - 0.07), v(w * 2.0, 0.4, 0.14), paint);
     m.cube(v(0.0, 1.85, 0.95), v(1.66, 0.1, 0.1), DARK);
-    // A pair of hay bales rides in the back.
-    m.cube(v(-0.38, 0.98, 1.6), v(0.62, 0.48, 0.95), ACCENT);
-    m.cube(v(0.36, 0.98, 1.85), v(0.62, 0.48, 0.95), 0xDFA02A);
     for z in [-l, l] {
         m.cube(v(0.0, 0.5, z), v(w * 2.0, 0.22, 0.18), CHROME);
     }
@@ -295,16 +295,19 @@ fn golf_cart(paint: Rgb) -> Shape {
     }
     m.block((h - 0.1, h), (w * 1.02, -0.75, 0.98), (w * 0.92, -0.62, 0.86), PAINT);
     m.cube(v(0.0, h - 0.1, 0.1), v(w * 2.06, 0.05, 1.76), paint);
-    // Clubs.
-    m.column(v(0.24, 0.62, 1.0), 0.72, (0.15, 0.17), 8, 0xC65A3A);
-    m.column(v(-0.2, 0.62, 1.0), 0.66, (0.14, 0.16), 8, TEAL);
-    for (x, z, top) in [(0.17, 0.97, 1.62), (0.3, 1.06, 1.7), (0.26, 0.92, 1.56), (-0.24, 1.0, 1.6), (-0.13, 1.03, 1.5)] {
-        m.cube(v(x, (1.28 + top) / 2.0, z), v(0.025, top - 1.28, 0.025), CHROME);
-        m.cube(v(x + 0.03, top, z), v(0.12, 0.09, 0.07), DARK);
-    }
     lights(&mut m, w * 0.72, (0.66, -l + 0.06), (0.52, l - 0.08), Vec2::new(0.2, 0.13));
     add_wheels(&mut m, w, &[0.86], 0.26);
     m
+}
+
+/// A golf bag standing on `base`, with its clubs.
+pub fn bag(m: &mut Shape, base: Vec3, color: Rgb) {
+    m.column(base, 0.68, (0.14, 0.17), 8, color);
+    m.cube(base + v(0.0, 0.3, 0.15), v(0.18, 0.3, 0.08), color);
+    for (x, z, top) in [(-0.07, -0.03, 0.98), (0.06, 0.06, 1.04), (0.02, -0.08, 0.93)] {
+        m.cube(base + v(x, (0.66 + top) / 2.0, z), v(0.025, top - 0.66, 0.025), CHROME);
+        m.cube(base + v(x + 0.03, top, z), v(0.12, 0.09, 0.07), DARK);
+    }
 }
 
 /// Drives the golf cart, the only car open enough to see who is in it.
@@ -493,11 +496,6 @@ fn bus(paint: Rgb) -> Shape {
     // Back door frame.
     m.cube(v(0.0, 1.45, l + 0.02), v(0.14, 1.7, 0.05), DARK);
     m.cube(v(0.0, 0.98, l + 0.02), v(w * 1.7, 0.1, 0.05), DARK);
-    // Luggage, and a surfboard for good measure.
-    m.cube(v(-0.45, h + 0.25, 2.3), v(0.85, 0.5, 1.1), 0xC65A3A);
-    m.cube(v(0.42, h + 0.2, 1.9), v(0.75, 0.4, 0.8), 0x5C8FB8);
-    m.cube(v(-0.3, h + 0.18, 0.9), v(0.95, 0.36, 0.9), TAN);
-    m.block_at(0.5, (h + 0.12, h + 0.2), (0.24, -1.9, 1.2), (0.2, -2.1, 1.1), TEAL);
     for z in [-l, l] {
         m.cube(v(0.0, 0.52, z), v(w * 2.0, 0.24, 0.2), DARK);
     }

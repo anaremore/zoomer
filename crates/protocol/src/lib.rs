@@ -331,6 +331,8 @@ pub struct Car {
     /// How fast the direction of travel turns, on the map rather than compared
     /// to the road, per second.
     pub turn: i16,
+    /// The same for the way the car points, which differs in a slide.
+    pub spin: i16,
     /// Quarters of a m/s^2.
     pub accel: i8,
     /// Hundredths of a radian: the front wheels.
@@ -488,6 +490,7 @@ impl Car {
             yaw: mrad(sim::wrap(car.yaw)),
             drift: mrad(sim::wrap(car.drift)),
             turn: mrad(turn),
+            spin: mrad(car.spin),
             accel: (accel * 4.0).round() as i8,
             steered: (car.steered * 100.0).round() as i8,
             flags: if car.boosting { BOOSTING } else { 0 },
@@ -501,10 +504,11 @@ impl Car {
             s: self.s as f32 / 100.0,
             speed: self.speed as f32 / 100.0,
             yaw: self.yaw as f32 / 1000.0,
-            drift: self.drift as f32 / 1000.0,
+            heading: (self.yaw as f32 + self.drift as f32) / 1000.0,
             steered: self.steered as f32 / 100.0,
         };
         let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
+        let mut spin = self.spin as f32 / 1000.0;
         let forward = p.speed > 0.0;
         let mut left = seconds.clamp(0.0, MOST_AHEAD);
         while left > 0.0 {
@@ -512,7 +516,7 @@ impl Car {
             left -= dt;
             // Nobody turns or brakes for long, so count on it less and less.
             let keep = 1.0 - 2.5 * dt;
-            (turn, accel) = (turn * keep, accel * keep);
+            (turn, spin, accel) = (turn * keep, spin * keep, accel * keep);
             p.speed += accel * dt;
             if forward != (p.speed > 0.0) {
                 (p.speed, accel) = (0.0, 0.0);
@@ -520,10 +524,11 @@ impl Car {
             let bend = road.curvature(p.s);
             let along = p.speed * p.yaw.cos() / (1.0 - bend * p.x);
             p.yaw += (turn - bend * along) * dt;
+            p.heading += (spin - bend * along) * dt;
             p.x = (p.x + p.speed * p.yaw.sin() * dt).clamp(-sim::HALF_ROAD, sim::HALF_ROAD);
             p.s += along * dt;
         }
-        p.yaw = sim::wrap(p.yaw);
+        (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));
         p
     }
 }
@@ -531,14 +536,15 @@ impl Car {
 /// Guesses further than this make no sense.
 const MOST_AHEAD: f32 = 1.5;
 
-/// A car's place and motion, in meters and radians. Fields as in `sim::Car`.
+/// A car's place and motion, in meters and radians. `heading` is the way it
+/// points, the others are as in `sim::Car`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     pub x: f32,
     pub s: f32,
     pub speed: f32,
     pub yaw: f32,
-    pub drift: f32,
+    pub heading: f32,
     pub steered: f32,
 }
 
@@ -835,11 +841,12 @@ mod tests {
             speed: i16::MIN,
             yaw: i16::MIN,
             turn: i16::MAX,
+            spin: i16::MIN,
             accel: i8::MIN,
             ..Car::default()
         };
         let p = wild.ahead(road, f32::MAX);
-        assert!(p.x.abs() <= sim::HALF_ROAD && p.s.is_finite() && p.yaw.abs() < 3.2, "{p:?}");
+        assert!(p.x.abs() <= sim::HALF_ROAD && p.s.is_finite() && p.yaw.abs() < 3.2 && p.heading.abs() < 3.2, "{p:?}");
     }
 
     #[test]

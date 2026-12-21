@@ -734,7 +734,8 @@ impl Seat {
         let Body::Driving(car) = self.last.body;
         let p = car.ahead(road, late as f32 * sim::DT);
         let mut car = sim::Car::new(self.car);
-        (car.x, car.s, car.speed, car.yaw, car.drift) = (p.x, p.s, p.speed, p.yaw, p.drift);
+        (car.x, car.s, car.speed, car.yaw) = (p.x, p.s, p.speed, p.yaw);
+        car.drift = sim::wrap(p.heading - p.yaw);
         Some(car.body())
     }
 

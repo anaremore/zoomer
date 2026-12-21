@@ -9,6 +9,7 @@
 
 mod art;
 mod audio;
+mod cargo;
 mod garage;
 mod hud;
 mod input;
@@ -245,6 +246,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             scene::plugin,
+            cargo::plugin,
             hud::plugin,
             preview::plugin,
             settings::plugin,
@@ -259,7 +261,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, advance, input::feedback, menu::draw)
+            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),

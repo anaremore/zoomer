@@ -359,6 +359,7 @@ fn text(
                  Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
                  F or cross: horn    G or triangle: police siren\n\
                  {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
+                 Look around: drag with the right mouse button, or the wheel's arrow pad\n\
                  H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {
