@@ -2,7 +2,7 @@
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{
-    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, MAX_STYLE_STROKES, PAR, PAR_TIME, Phase,
+    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, MAX_STYLE_STROKES, Mode, PAR, PAR_TIME, Phase,
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
@@ -203,11 +203,17 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
 fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mut Text)>) {
     let w = &game.world;
-    let near_hole = COURSE_LENGTH - w.ball.pos.s < 400.0;
+    let race = w.mode == Mode::Race;
+    let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     for (label, mut text) in &mut labels {
         let new = match label {
             Label::Speed => format!("{:.0} km/h", w.car.speed * 3.6),
             Label::Score => format!("{:.1}", w.score()),
+            Label::Strokes if race => format!("race   {} near misses", w.near_misses),
+            Label::Target if race => game.best.map_or(String::new(), |b| format!("best {b:.1}")),
+            Label::Ball if race => {
+                format!("finish {:.0} m", (COURSE_LENGTH - w.car.s).max(0.0))
+            }
             Label::Strokes => {
                 let off = w.style_strokes().min(w.strokes);
                 let style = if off > 0 { format!("  -{off} style") } else { String::new() };
@@ -229,12 +235,15 @@ fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mu
             Label::Message => match w.phase {
                 _ if game.paused => "PAUSED".into(),
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
+                Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
                 Phase::Playing if game.message.1 > 0.0 => game.message.0.clone(),
                 Phase::Playing => String::new(),
             },
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
+                Phase::Ready(_) if race => "First to the end of the road".into(),
+                Phase::Done if race => format!("{:.1} seconds\nR to race again", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
                     "{:.1}s  +  {} strokes  =  {:.1}\nR to play again",
@@ -250,10 +259,11 @@ fn text(game: Res<Game>, controls: Res<Controls>, mut labels: Query<(&Label, &mu
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
                  Boost: right paddle or Space      Lob: left paddle or Shift\n\
-                 R restart    N new traffic    T traffic: {}    B bot: {}\n\
+                 M mode: {}    R restart    N new traffic    T traffic: {}    B bot: {}\n\
                  E effects: {}    [ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  H show or hide this    Esc quit",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
+                if race { "race" } else { "golf" },
                 SPACINGS[game.density].1,
                 if game.bot { "on" } else { "off" },
                 game.effects.name(),
@@ -285,6 +295,8 @@ fn bars(
     for (pin, mut node) in &mut pins {
         let s = match pin {
             Pin::Car => w.car.s,
+            // Hidden behind the car's pin in a race.
+            Pin::Ball if w.mode == Mode::Race => w.car.s,
             Pin::Ball => w.ball.pos.s,
         };
         node.left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);

@@ -11,7 +11,7 @@ use bevy::{
 };
 use sim::{
     BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
-    LANES, Phase,
+    LANES, Mode, Phase,
 };
 
 use crate::{
@@ -735,6 +735,11 @@ fn place(
     let bob = (w.time * 5.0).sin() * 0.15 * size;
     marker.translation = ball.translation + Vec3::Y * (1.4 + size * 0.5 + bob);
     marker.scale = Vec3::splat(size);
+    // Races have no ball.
+    ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
+    if w.mode == Mode::Race {
+        marker.scale = Vec3::ZERO;
+    }
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
@@ -879,7 +884,10 @@ fn camera(
 fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let w = &game.world;
     let to_ball = w.ball.pos.s - w.car.s;
-    if w.phase == Phase::Done || w.crashed > 0.0 || !(0.0..240.0).contains(&to_ball) {
+    if w.mode == Mode::Race
+        || w.phase == Phase::Done
+        || w.crashed > 0.0
+        || !(0.0..240.0).contains(&to_ball) {
         return;
     }
     // Aim from where the car will be when it gets there.
@@ -887,7 +895,7 @@ fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let closing = (car.speed - w.ball.vel.s).max(1.0);
     let seconds = (to_ball / closing).min(1.5);
     car.x += car.velocity_x() * seconds;
-    let reach = sim::CAR_HALF_WIDTH + BALL_RADIUS;
+    let reach = car.kind.spec().half_width + BALL_RADIUS;
     let will_hit = (w.ball.pos.x - car.x).abs() < reach && car.speed > w.ball.vel.s;
     if !will_hit {
         let color = Color::srgb(0.98, 0.92, 0.81);
