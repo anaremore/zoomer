@@ -3,7 +3,12 @@
 use crate::*;
 
 pub fn drive(w: &World) -> Input {
-    let (car, ball) = (&w.car, &w.ball);
+    let car = &w.car;
+    // In a race there is no ball, so pretend it is out of reach straight ahead.
+    let ball = match w.mode {
+        Mode::Golf => w.ball,
+        Mode::Race => Ball::resting_at(car.x, car.s + 1000.0),
+    };
     let to_ball = ball.pos.s - car.s;
     let to_hole = COURSE_LENGTH - ball.pos.s;
 
@@ -35,7 +40,7 @@ pub fn drive(w: &World) -> Input {
 
     // Near the end, arrive at the speed that rolls the ball just past the hole.
     let mut want_speed = f32::MAX;
-    if to_hole < 1100.0 && to_ball < 260.0 {
+    if w.mode == Mode::Golf && to_hole < 1100.0 && to_ball < 260.0 {
         let mut speed = 8.0;
         while speed < 95.0 {
             let c = Car { speed, yaw: 0.0, slip: 0.0, x: ball.pos.x, ..*car };
@@ -54,7 +59,10 @@ pub fn drive(w: &World) -> Input {
         steer,
         throttle: if too_fast { 0.0 } else { 1.0 },
         brake: if car.speed > want_speed + 1.0 { 1.0 } else { 0.0 },
-        boost: w.boost > 0.3 && !too_fast && to_ball > 60.0 && to_hole > 1200.0,
+        boost: w.boost > 0.3
+            && !too_fast
+            && to_ball > 60.0
+            && (w.mode == Mode::Race || to_hole > 1200.0),
         lob: false,
     }
 }
@@ -62,6 +70,27 @@ pub fn drive(w: &World) -> Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bot_finishes_races_and_never_touches_a_ball() {
+        for seed in 0..12 {
+            let mut w = World::with_mode(seed, 80.0, Mode::Race);
+            let mut events = Vec::new();
+            let mut input = Input::default();
+            for i in 0..(150.0 / DT) as usize {
+                if i % 8 == 0 {
+                    input = drive(&w);
+                }
+                w.step(input, &mut events);
+                if w.phase == Phase::Done {
+                    break;
+                }
+            }
+            assert_eq!(w.phase, Phase::Done, "seed {seed} got to {:.0} m", w.car.s);
+            assert_eq!((w.strokes, w.score()), (0, w.clock));
+            assert_eq!(events.iter().filter(|e| **e == Event::Finished).count(), 1);
+        }
+    }
 
     #[test]
     fn bot_finishes_every_seed_and_density() {

@@ -1,6 +1,6 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
-//! `--bot` lets the computer play. `--screenshots <dir>` saves a few pictures
+//! `--bot` lets the computer play. `--race` starts in race mode. `--screenshots <dir>` saves a few pictures
 //! while the bot plays, then exits.
 
 mod art;
@@ -12,7 +12,7 @@ mod scene;
 mod settings;
 
 use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
-use sim::{Event, Phase, World as Course};
+use sim::{Event, Mode, Phase, World as Course};
 
 pub const SPACINGS: [(f32, &str); 3] = [(130.0, "light"), (80.0, "medium"), (50.0, "heavy")];
 
@@ -21,6 +21,7 @@ pub struct Game {
     pub world: Course,
     pub seed: u64,
     pub density: usize,
+    pub mode: Mode,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -39,7 +40,7 @@ pub struct Game {
 
 impl Game {
     fn restart(&mut self) {
-        self.world = Course::new(self.seed, SPACINGS[self.density].0);
+        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
     }
@@ -99,6 +100,7 @@ fn main() {
         .iter()
         .position(|a| a == "--screenshots")
         .and_then(|i| args.get(i + 1).cloned());
+    let mode = if args.iter().any(|a| a == "--race") { Mode::Race } else { Mode::Golf };
     let bot = screenshots.is_some() || args.iter().any(|a| a == "--bot");
 
     App::new()
@@ -116,9 +118,10 @@ fn main() {
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
         .insert_resource(Game {
-            world: Course::new(1, SPACINGS[1].0),
+            world: Course::with_mode(1, SPACINGS[1].0, mode),
             seed: 1,
             density: 1,
+            mode,
             best: None,
             bot,
             paused: false,
@@ -164,6 +167,11 @@ fn menu_keys(
     }
     if keys.just_pressed(KeyCode::KeyT) {
         game.density = (game.density + 1) % SPACINGS.len();
+        game.best = None;
+        game.restart();
+    }
+    if keys.just_pressed(KeyCode::KeyM) {
+        game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
         game.best = None;
         game.restart();
     }
@@ -229,7 +237,7 @@ fn advance(
             }
             Event::Scrape => game.scraping = 1.0,
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
-            Event::Holed => {
+            Event::Holed | Event::Finished => {
                 let score = game.world.score();
                 let record = game.best.is_none_or(|b| score < b);
                 if record && !game.bot {
@@ -241,7 +249,9 @@ fn advance(
             _ => {}
         }
     }
-    debug_assert!(game.world.phase != Phase::Done || game.world.strokes > 0);
+    debug_assert!(
+        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.strokes > 0
+    );
 }
 
 fn take_screenshots(
@@ -260,7 +270,8 @@ fn take_screenshots(
     if *taken < COUNT {
         // Catch the car lined up with the ball, when there is most to see.
         let w = &game.world;
-        let aligned = (w.ball.pos.x - w.car.x).abs() < 1.2
+        let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
+            || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
         if now - *last > 1.0 && (aligned || now > 40.0) {
             *last = now;
