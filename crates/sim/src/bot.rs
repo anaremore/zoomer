@@ -155,27 +155,30 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
 
     let mut best = (f32::MAX, car.x, Pedal::Gas);
     let edge = HALF_ROAD - spec.half_width - 0.25;
-    let mut consider = |line: f32| {
+    let mut consider = |line: f32, wait: f32| {
         let line = line.clamp(-edge, edge);
         for pedal in [Pedal::Gas, Pedal::Hold, Pedal::Brake, Pedal::Follow] {
-            if pedal == Pedal::Follow && !playing {
+            if pedal == Pedal::Follow && (!playing || wait > 0.0) {
                 continue;
             }
-            let cost = imagine(w, &others, &balls, line, pedal);
+            let cost = imagine(w, &others, &balls, line, pedal, wait);
             if cost < best.0 {
-                best = (cost, line, pedal);
+                best = (cost, if wait > 0.0 { car.x } else { line }, pedal);
             }
         }
     };
     for i in -11..=11 {
-        consider(i as f32 * 1.1);
+        consider(i as f32 * 1.1, 0.0);
     }
-    consider(car.x);
+    consider(car.x, 0.0);
     if playing {
         let near = w.ball.pos.s - car.s;
         let meet = balls[((near / car.speed.max(10.0) / TICK) as usize).min(STEPS)].pos.x;
         for i in -3..=3 {
-            consider(meet + i as f32 * 0.35);
+            consider(meet + i as f32 * 0.35, 0.0);
+        }
+        for i in 1..=k(12, 6.0) as usize {
+            consider(meet, i as f32 * k(17, 0.5));
         }
     }
     (best.1, best.2)
@@ -188,7 +191,7 @@ fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
 }
 
 /// Seconds a plan should cost.
-fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal) -> f32 {
+fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal, wait: f32) -> f32 {
     let car = &w.car;
     let spec = car.kind.spec();
     let (mut x, mut s, mut v, mut vx) = (car.x, 0.0, car.speed.max(1.0), car.velocity_x());
@@ -197,6 +200,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
     let mut cost = (line - car.x).abs() * 0.004;
     let mut now = 0.0;
     for step in 0..STEPS {
+        let (line, pedal) = if wait == 0.0 { (line, pedal) } else if now < wait { (car.x, pedal) } else { (line, Pedal::Gas) };
         now += TICK;
         let mut pull = match pedal {
             Pedal::Gas => (power / v).min(spec.grip * 0.6) - power * v * v / top.powi(3),
