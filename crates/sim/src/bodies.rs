@@ -217,7 +217,7 @@ impl Loose {
         }
     }
 
-    pub(crate) fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
+    pub fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
         let b = &mut self.body;
         if let Some(t) = &mut self.wrecked {
             *t += dt;
@@ -376,6 +376,7 @@ impl World {
                 accel: 0.0,
             });
             self.slots[index] = self.loose.len() as u32;
+            self.woken[index] = self.tick;
         }
         self.slots[index] as usize - 1
     }
@@ -391,8 +392,9 @@ impl World {
 
     /// Lets go of everyone who needs no more looking after: drivers who are back in
     /// lane at full speed carry on from where they are, and wrecks that were cleared
-    /// away turn up again far from here.
-    fn back_on_the_rails(&mut self, far: f32) {
+    /// away turn up again far from here. Whoever is `held` up would only have to
+    /// brake again at once.
+    fn back_on_the_rails(&mut self, far: f32, held: &[u32]) {
         let time = self.time;
         let here = self.places();
         let away = |s: f32| here.iter().fold(f32::MAX, |m, h| m.min((s - h).abs()));
@@ -411,7 +413,8 @@ impl World {
                 && (b.x - v.x).abs() < 0.12
                 && wrap(b.yaw - way).abs() < 0.02;
             let flowing = b.vs / v.speed > 0.6;
-            if cruising || (distant && flowing && l.wrecked.is_none()) {
+            let free = !held.contains(&l.vehicle);
+            if free && (cruising || (distant && flowing && l.wrecked.is_none())) {
                 self.traffic.vehicles[index].start = Traffic::start_for(v.speed, b.s, time);
                 self.railed.push(l.vehicle);
                 return false;
@@ -464,8 +467,6 @@ impl World {
 
     fn mind_the_traffic(&mut self) {
         let time = self.time;
-        self.back_on_the_rails(900.0);
-
         let obstacles: Vec<Obstacle> = self
             .loose
             .iter()
@@ -493,6 +494,7 @@ impl World {
         let (forward, back) = (facing(1.0), facing(-1.0));
         let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
 
+        let mut held = Vec::new();
         for i in 0..self.loose.len() {
             let l = self.loose[i];
             if l.wrecked.is_some() {
@@ -504,7 +506,11 @@ impl World {
             // Leave itself out.
             let others: Vec<Obstacle> =
                 seen(speed).iter().filter(|o| (o.0, o.1) != (b.x, b.s)).copied().collect();
-            let need = braking(b.x, b.s, speed, (b.half_width, b.half_length), &others);
+            let size = (b.half_width, b.half_length);
+            let need = braking(b.x, b.s, speed, size, &others);
+            if braking(b.x, b.s, top, size, &others) > 1.0 {
+                held.push(l.vehicle);
+            }
             self.loose[i].accel = if need < 0.2 {
                 3.0
             } else if need < 1.5 {
@@ -513,6 +519,8 @@ impl World {
                 -(need * 1.15).min(BRAKES)
             };
         }
+
+        self.back_on_the_rails(900.0, &held);
 
         let mut waking = Vec::new();
         for i in 0..self.traffic.vehicles.len() {
@@ -567,6 +575,12 @@ impl World {
         }
         for k in 0..self.pairs.len() {
             let (first, second) = (self.pairs[k].0 as usize, self.pairs[k].1 as usize);
+            let wrecked = |i| self.loose_at(i).is_some_and(|l| l.wrecked.is_some());
+            if self.role == Role::Guided && !wrecked(first) && !wrecked(second) {
+                // Drivers in a jam get close, and we see them a little off. Only
+                // the server knows whether they really touch.
+                continue;
+            }
             let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
                 continue;
             };

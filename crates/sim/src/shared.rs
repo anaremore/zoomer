@@ -94,9 +94,41 @@ impl World {
         }
     }
 
+    /// Leaves decisions about traffic to a server from now on. `others` are the
+    /// players whose balls are on the course too.
+    pub fn guide(&mut self, others: &[u8]) {
+        self.role = Role::Guided;
+        self.guests = others.iter().map(|&id| Guest::new(id)).collect();
+        // The queue behind the grid is the same everywhere.
+        self.confirmed = self.slots.iter().map(|s| *s > 0).collect();
+    }
+
+    /// The server may have changed its mind about any vehicle since we last heard
+    /// from it. Those it doesn't mention soon go back on the rails.
+    pub fn doubt(&mut self) {
+        self.confirmed.fill(false);
+        for l in &self.loose {
+            self.woken[l.vehicle as usize] = self.tick;
+        }
+    }
+
+    /// Puts vehicles back that only we believe to be off the rails.
+    fn drop_guesses(&mut self) {
+        let wrong = |l: &&Loose| {
+            let i = l.vehicle as usize;
+            !self.confirmed[i] && self.tick - self.woken[i] > self.patience
+        };
+        for vehicle in self.loose.iter().filter(wrong).map(|l| l.vehicle).collect::<Vec<_>>() {
+            self.rail(vehicle, self.traffic.vehicles[vehicle as usize].start);
+        }
+    }
+
     /// Everything that isn't our own car and ball.
     pub(crate) fn move_the_rest(&mut self, events: &mut Vec<Event>) {
         if self.tick % 24 == 1 {
+            if self.role == Role::Guided {
+                self.drop_guesses();
+            }
             self.watch_the_road();
         }
         self.move_vehicles(events);
@@ -150,6 +182,9 @@ impl World {
             }
         }
         self.put(state);
+        if self.role == Role::Guided {
+            self.confirmed[index] = true;
+        }
         self.blend(index, before);
     }
 
@@ -162,6 +197,9 @@ impl World {
         let before = self.shown(index);
         self.traffic.vehicles[index].start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
         self.loose.retain(|l| l.vehicle != vehicle);
+        if self.role == Role::Guided {
+            self.confirmed[index] = false;
+        }
         self.renumber();
         self.blend(index, before);
     }

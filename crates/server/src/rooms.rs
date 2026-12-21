@@ -4,15 +4,19 @@
 use std::{collections::HashMap, sync::Arc};
 
 use protocol::{
-    BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN, Hello, Hit, Knock, MAX_PLAYERS, Mode,
-    Notice, Phase, Player, Refusal, Room, SIREN, Score, Setup, State, ToServer, Token, clean_code,
-    clean_name,
+    BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
+    Hello, Hit, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Score,
+    Setup, State, ToServer, Token, clean_code, clean_name,
 };
-use sim::{COUNTDOWN_TICKS, COURSE_LENGTH, CarKind, TICK_RATE, Traffic};
+use sim::{COURSE_LENGTH, CarKind, GO_TICK, TICK_RATE};
 
-use crate::{Config, outbox::Outbox};
+use crate::{
+    Config,
+    outbox::Outbox,
+    traffic::{News, Traffic},
+};
 
-/// Between pressing start and the countdown, so everyone hears about it first.
+/// Between pressing start and the introduction, so everyone hears about it first.
 const LEAD: u64 = 1_000_000;
 /// How long to wait for finishes sent just before the time limit.
 const GRACE_TICKS: u32 = 2 * TICK_RATE;
@@ -24,7 +28,10 @@ const MAX_STRIKES: u32 = 40;
 // Limits in cm and cm/s, a little above what the game can do.
 const SPARE_SPEED: i64 = 4_00;
 const MAX_BALL_SPEED: i64 = 230_00;
-const START_S: i64 = -180_00;
+/// Hits on others' balls older than this are ignored.
+const TOO_LATE: u32 = 3 * TICK_RATE;
+/// Traffic no longer watches out for players we haven't heard from for this long.
+const SILENT: u32 = 2 * TICK_RATE;
 
 /// One player's place in a room. `connection` tells an old, half-dead
 /// connection apart from the one that replaced it.
@@ -51,9 +58,12 @@ struct Seat {
     /// Left for good, but still shown until the match is over.
     gone: bool,
     last: State,
-    strokes: u16,
+    /// Their ball, as far as we know, and who hit it last if not the owner.
+    ball: Report,
+    hit_by: Option<u8>,
     strikes: u32,
-    knocks: u32,
+    /// The last of their shoves and hits that we have dealt with.
+    heard: u16,
 }
 
 struct Party {
@@ -63,9 +73,8 @@ struct Party {
     phase: Phase,
     seats: Vec<Seat>,
     matches: u32,
-    /// The road of the current match, and what has been knocked off it.
+    /// Of the current match.
     traffic: Option<Traffic>,
-    knocks: Vec<Knock>,
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
@@ -121,12 +130,11 @@ impl Rooms {
                 let mut party = Party {
                     code: code.clone(),
                     host: 0,
-                    setup: Setup { mode: Mode::Golf, seed, density: 1 },
+                    setup: Setup { mode: Mode::Golf, road: 0, seed, density: 1 },
                     phase: Phase::Lobby,
                     seats: Vec::new(),
                     matches: 0,
                     traffic: None,
-                    knocks: Vec::new(),
                     next_id: 0,
                     touched: now,
                 };
@@ -161,7 +169,7 @@ impl Rooms {
         let seat = party.seat(player).expect("seated above");
         let outbox = seat.outbox.clone();
         outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room });
-        outbox.knocks(&party.knocks);
+        party.catch_up(player);
         party.announce();
         Ok(Key { code, player, connection })
     }
@@ -182,27 +190,9 @@ impl Rooms {
                 seat.outbox.pong(sent, now);
                 return Ok(());
             }
-            ToServer::Ack(number) => {
-                seat.outbox.confirm(number);
-                return Ok(());
-            }
-            ToServer::State(state) => {
-                if let Phase::Playing { start, .. } = phase {
-                    return party.state(key.player, state, tick_at(start, now));
-                }
-                return Ok(());
-            }
-            ToServer::Hit(hit) => {
-                if matches!(phase, Phase::Playing { .. }) {
-                    party.hit(key.player, hit);
-                }
-                return Ok(());
-            }
-            ToServer::Knock(knock) => {
-                if let Phase::Playing { start, .. } = phase {
-                    party.knock(key.player, knock, tick_at(start, now));
-                }
-                return Ok(());
+            ToServer::Play(play) => {
+                seat.outbox.confirm(play.seen);
+                return party.play(key.player, play, now);
             }
             _ => party.touched = now,
         }
@@ -278,10 +268,7 @@ impl Rooms {
             }
             // Handled above.
             ToServer::Ping(_)
-            | ToServer::Ack(_)
-            | ToServer::State(_)
-            | ToServer::Hit(_)
-            | ToServer::Knock(_) => None,
+            | ToServer::Play(_) => None,
         };
         if let Some(notice) = refused {
             if let Some(seat) = party.seat(key.player) {
@@ -304,7 +291,7 @@ impl Rooms {
         }
     }
 
-    /// Runs everything that depends on time. Call a few times per second.
+    /// Runs everything that depends on time. Call many times per second.
     pub fn tick(&mut self, now: u64) {
         let config = self.config.clone();
         for party in self.rooms.values_mut() {
@@ -317,6 +304,7 @@ impl Rooms {
             for &id in &expired {
                 party.leave(id, now);
             }
+            party.drive_traffic(now);
             let ended = party.check_time(now, &config);
             if !expired.is_empty() || ended {
                 party.announce();
@@ -385,9 +373,10 @@ impl Party {
             lost: None,
             gone: false,
             last: State::default(),
-            strokes: 0,
+            ball: Report::default(),
+            hit_by: None,
             strikes: 0,
-            knocks: 0,
+            heard: 0,
         });
         id
     }
@@ -432,20 +421,17 @@ impl Party {
             return Some(Notice::NotReady);
         }
         self.matches += 1;
-        let spacing = protocol::SPACINGS[self.setup.density as usize];
-        self.traffic = Some(Traffic::new(self.setup.seed, spacing));
-        self.knocks.clear();
+        self.traffic = Some(Traffic::new(&self.setup));
         self.phase = Phase::Playing { number: self.matches, start: now + LEAD, deadline: None };
-        for seat in &mut self.seats {
+        for (slot, seat) in self.seats.iter_mut().enumerate() {
             seat.playing = true;
             seat.result = None;
-            seat.last = State {
-                body: Body::Driving(Car { s: START_S as i32, ..Car::default() }),
-                ..State::default()
-            };
-            seat.strokes = 0;
+            let car = sim::World::new(0, 1000.0).with_car(seat.car).with_slot(slot).car;
+            seat.last = State { tick: 0, body: Body::Driving(Car::of(&car, 0.0, 0.0)) };
+            let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
+            seat.ball = Report { ball, ..Report::default() };
+            seat.hit_by = None;
             seat.strikes = 0;
-            seat.knocks = 0;
         }
         None
     }
@@ -453,7 +439,6 @@ impl Party {
     fn lobby(&mut self) {
         self.phase = Phase::Lobby;
         self.traffic = None;
-        self.knocks.clear();
         self.seats.retain(|s| !s.gone);
         for seat in &mut self.seats {
             seat.ready = false;
@@ -485,46 +470,100 @@ impl Party {
         self.end_if_done();
     }
 
-    fn knock(&mut self, id: u8, k: Knock, now: u32) {
-        if self.knocks.iter().any(|old| old.vehicle == k.vehicle) {
-            return;
+    /// Everyone in the match who is there to hear about it.
+    fn players(&self) -> impl Iterator<Item = &Seat> {
+        self.seats.iter().filter(|s| s.playing && !s.gone && s.lost.is_none())
+    }
+
+    fn tell(&self, news: &[News]) {
+        self.players().for_each(|s| s.outbox.moves(news));
+    }
+
+    /// Everything a player missed while they were away.
+    fn catch_up(&mut self, id: u8) {
+        let Some(seat) = self.seats.iter().find(|s| s.id == id && s.playing) else { return };
+        let Some(traffic) = &self.traffic else { return };
+        seat.outbox.moves(&traffic.all());
+        for other in self.seats.iter().filter(|s| s.playing && s.result.is_none()) {
+            if self.setup.mode == Mode::Golf {
+                seat.outbox.ball(other.id, other.ball);
+            }
+            if other.id != id {
+                seat.outbox.state(other.id, other.last);
+            }
         }
-        let road = self.traffic.as_ref();
-        let vehicle = road.and_then(|t| t.vehicles.get(k.vehicle as usize)).copied();
-        let place = road.filter(|_| vehicle.is_some()).map(|t| {
-            (t.position(k.vehicle as usize, k.tick as f32 / TICK_RATE as f32) * 100.0) as i64
-        });
-        let Some(seat) = self.seats.iter_mut().find(|s| s.id == id && s.playing) else { return };
-        let steps = k.tick.abs_diff(seat.last.tick) as i64;
-        let near = place.is_some_and(|s| {
-            // Up to half a bus and half a truck between their middles.
-            (s - seat.position()).abs() <= seat.top_speed() * steps / TICK_RATE as i64 + 25_00
-        });
-        let able = vehicle.is_some_and(|v| seat.car.spec().can_ram(v.kind));
-        let on_time = (COUNTDOWN_TICKS..=now.saturating_add(EARLY_TICKS)).contains(&k.tick)
-            && steps <= 20 * TICK_RATE as i64;
-        let sane = k.x.unsigned_abs() <= 40_00
-            && (0..=20_00).contains(&k.y)
-            && (-10_00..=130_00).contains(&k.s);
-        // A few at once, and then four per second of play.
-        let allowed = 10 + 4 * now.saturating_sub(COUNTDOWN_TICKS) / TICK_RATE;
-        if !(near && able && on_time && sane) || seat.knocks >= allowed {
-            seat.strikes += 1;
+        seat.outbox.heard(seat.heard);
+    }
+
+    fn drive_traffic(&mut self, now: u64) {
+        let Phase::Playing { start, .. } = self.phase else {
+            self.traffic = None;
             return;
+        };
+        let Some(mut traffic) = self.traffic.take() else { return };
+        let tick = tick_at(start, now);
+        let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
+        self.tell(&traffic.advance(tick, cars));
+        self.traffic = Some(traffic);
+    }
+
+    fn play(&mut self, id: u8, play: Play, now: u64) -> Result<(), Refusal> {
+        let Phase::Playing { start, .. } = self.phase else { return Ok(()) };
+        let tick = tick_at(start, now);
+        let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
+        let mut heard = seat.heard;
+        let fresh = |mark: u16| (mark.wrapping_sub(seat.heard) as i16) > 0;
+        let shoves: Vec<_> = play.shoves.iter().filter(|s| fresh(s.mark)).collect();
+        let hits: Vec<_> = play.hits.iter().filter(|h| fresh(h.mark)).collect();
+        if let Some(state) = play.state {
+            self.state(id, state, tick)?;
         }
-        seat.knocks += 1;
-        self.knocks.push(k);
-        for other in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none()) {
-            other.outbox.knocks(&[k]);
+        if let Some(ball) = play.ball {
+            self.ball(id, ball, tick)?;
+        }
+        if shoves.is_empty() && hits.is_empty() {
+            return Ok(());
+        }
+        let mut later = |mark: u16| {
+            if (mark.wrapping_sub(heard) as i16) > 0 {
+                heard = mark;
+            }
+        };
+        self.drive_traffic(now);
+        for shove in shoves {
+            later(shove.mark);
+            self.shove(id, shove);
+        }
+        for hit in hits {
+            later(hit.mark);
+            self.hit(id, hit, tick);
+        }
+        if let Some(seat) = self.seat(id) {
+            seat.heard = heard;
+            seat.outbox.heard(heard);
+        }
+        Ok(())
+    }
+
+    fn shove(&mut self, id: u8, shove: &protocol::Shove) {
+        let Some(seat) = self.seats.iter().find(|s| s.id == id) else { return };
+        let Some(traffic) = &mut self.traffic else { return };
+        let able = seat.result.is_none() && seat.near(shove.loose.s, shove.tick);
+        // A vehicle far from the car is pushed by nobody, so only say how it is.
+        let far = protocol::Shove { tick: 0, ..*shove };
+        let (taken, news) = traffic.shove(if able { shove } else { &far });
+        let Some(news) = news else { return };
+        if taken {
+            self.tell(&[news]);
+        } else {
+            seat.outbox.moves(&[news]);
         }
     }
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
-        let mode = self.setup.mode;
-        let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
-        if !plausible(&seat.last, &state, now, mode, seat.top_speed()) {
-            seat.strikes += 1;
-            return if seat.strikes > MAX_STRIKES { Err(Refusal::Kicked) } else { Ok(()) };
+        let Some(seat) = self.seat(id) else { return Ok(()) };
+        if !plausible(&seat.last, &state, now, seat.top_speed()) {
+            return seat.strike();
         }
         let Body::Driving(car) = &mut state.body;
         car.flags &= BOOSTING | CRASHED | HORN | SIREN;
@@ -532,28 +571,64 @@ impl Party {
             car.flags &= !SIREN;
         }
         seat.last = state;
-        seat.strokes = seat.strokes.max(state.strokes);
-        for other in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none()) {
-            other.outbox.state(id, state);
-        }
+        self.players().filter(|s| s.id != id).for_each(|s| s.outbox.state(id, state));
         Ok(())
     }
 
-    fn hit(&mut self, id: u8, hit: Hit) {
+    /// A player says where their own ball is.
+    fn ball(&mut self, id: u8, report: Report, now: u32) -> Result<(), Refusal> {
         let golf = self.setup.mode == Mode::Golf;
-        let Some(seat) = self.seat(id).filter(|s| s.playing && s.result.is_none()) else { return };
-        // The ball starts at the car's nose, so check it like a position.
-        let steps = hit.tick.abs_diff(seat.last.tick) as i64;
-        let from_car = (hit.ball.s as i64 - seat.position()).abs();
-        let near = from_car <= seat.top_speed() * steps / TICK_RATE as i64 + 20_00;
-        if !golf || !near || steps > 10 * TICK_RATE as i64 || !ball_in_bounds(&hit.ball) {
-            seat.strikes += 1;
+        let Some(seat) = self.seat(id).filter(|s| s.result.is_none()) else { return Ok(()) };
+        // They haven't heard yet that somebody hit it, or are a moment behind that.
+        let old = report.number != seat.ball.number || report.tick <= seat.ball.tick;
+        if golf && old {
+            return Ok(());
+        }
+        let steps = (report.tick - seat.ball.tick.min(report.tick)) as i64;
+        let moved = (report.ball.s as i64 - seat.ball.ball.s as i64).abs();
+        if !golf
+            || report.tick > now.saturating_add(EARLY_TICKS)
+            || report.strokes < seat.ball.strokes
+            || !ball_in_bounds(&report.ball)
+            || moved > MAX_BALL_SPEED * steps / TICK_RATE as i64 + 20_00
+        {
+            return seat.strike();
+        }
+        if report.strokes > seat.ball.strokes {
+            seat.hit_by = None;
+        }
+        seat.ball = report;
+        self.players().filter(|s| s.id != id).for_each(|s| s.outbox.ball(id, report));
+        Ok(())
+    }
+
+    /// Somebody hit another player's ball. Whoever got to it first counts: a hit
+    /// on a ball that had already been sent elsewhere is undone.
+    fn hit(&mut self, id: u8, hit: &Hit, now: u32) {
+        let golf = self.setup.mode == Mode::Golf;
+        let (ball, tick) = (&hit.report.ball, hit.report.tick);
+        let on_time = tick <= now.saturating_add(EARLY_TICKS) && tick + TOO_LATE >= now && tick >= GO_TICK;
+        let able = self.seats.iter().any(|s| {
+            s.id == id && s.result.is_none() && s.near(ball.s, tick)
+        });
+        let Some(owner) = self.seat(hit.owner).filter(|s| s.playing && s.result.is_none()) else {
+            return;
+        };
+        let known = hit.report.strokes == owner.ball.strokes
+            && (hit.report.number == owner.ball.number || owner.hit_by == Some(id));
+        let fair = golf && id != hit.owner && !owner.ball.ball.teed && !ball.teed;
+        if !(able && on_time && known && fair && ball_in_bounds(ball)) {
+            let truth = owner.ball;
+            if let Some(seat) = self.seat(id) {
+                seat.outbox.ball(hit.owner, truth);
+            }
             return;
         }
-        seat.strokes = seat.strokes.max(hit.strokes);
-        for other in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none()) {
-            other.outbox.hit(id, hit);
-        }
+        let number = owner.ball.number.wrapping_add(1);
+        owner.ball = Report { tick, number, strokes: owner.ball.strokes, ball: *ball };
+        owner.hit_by = Some(id);
+        let report = owner.ball;
+        self.players().for_each(|s| s.outbox.ball(hit.owner, report));
     }
 
     fn finish(&mut self, id: u8, f: Finish, now: u32, config: &Config) -> Result<(), Refusal> {
@@ -562,25 +637,28 @@ impl Party {
         let Some(seat) = self.seat(id).filter(|s| s.playing && s.result.is_none()) else {
             return Ok(());
         };
-        let finished_at = COUNTDOWN_TICKS.saturating_add(f.ticks);
+        let finished_at = GO_TICK.saturating_add(f.ticks);
         if deadline.is_some_and(|d| finished_at > d) {
             return Ok(());
         }
         // The last position we saw must be close enough to the end.
-        let steps = finished_at.saturating_sub(seat.last.tick) as i64;
-        let reach = |s: i64, speed: i64| {
-            s + speed * steps / TICK_RATE as i64 + 20_00 >= COURSE_LENGTH as i64 * 100
+        let reach = |s: i32, tick: u32, speed: i64| {
+            let steps = finished_at.saturating_sub(tick) as i64;
+            s as i64 + speed * steps / TICK_RATE as i64 + 20_00 >= COURSE_LENGTH as i64 * 100
         };
-        let scored = match (mode, seat.last.ball) {
-            (Mode::Race, _) => {
-                f.strokes == 0 && f.style_strokes == 0 && reach(seat.position(), seat.top_speed())
+        // Someone else may have hit the ball in, or hit it just as it dropped.
+        let (ball, helped) = (seat.ball, seat.ball.number > 0);
+        let scored = match mode {
+            Mode::Race => {
+                f.strokes == 0
+                    && f.style_strokes == 0
+                    && reach(seat.position() as i32, seat.last.tick, seat.top_speed())
             }
-            (Mode::Golf, Some(ball)) => {
-                f.strokes >= seat.strokes.max(1)
+            Mode::Golf => {
+                f.strokes >= ball.strokes.max(u16::from(!helped))
                     && f.style_strokes as u32 <= sim::MAX_STYLE_STROKES
-                    && reach(ball.s as i64, MAX_BALL_SPEED)
+                    && (helped || reach(ball.ball.s, ball.tick, MAX_BALL_SPEED))
             }
-            (Mode::Golf, None) => false,
         };
         let on_time = finished_at <= now.saturating_add(EARLY_TICKS)
             && finished_at.saturating_add(EARLY_TICKS) >= seat.last.tick
@@ -610,7 +688,7 @@ impl Party {
     fn check_time(&mut self, now: u64, config: &Config) -> bool {
         let Phase::Playing { start, deadline, .. } = self.phase else { return false };
         let tick = tick_at(start, now);
-        let longest = (micros(config.match_limit) * TICK_RATE as u64 / 1_000_000) as u32;
+        let longest = GO_TICK + (micros(config.match_limit) * TICK_RATE as u64 / 1_000_000) as u32;
         let end = deadline.unwrap_or(longest);
         if tick < end.saturating_add(GRACE_TICKS) {
             return false;
@@ -634,46 +712,62 @@ impl Seat {
         (self.car.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
     }
 
+    /// Whether they could have touched something there, at `tick`.
+    fn near(&self, s: i32, tick: u32) -> bool {
+        let steps = tick.abs_diff(self.last.tick) as i64;
+        // Up to half a bus and half a truck between their middles.
+        (s as i64 - self.position()).abs() <= self.top_speed() * steps / TICK_RATE as i64 + 25_00
+    }
+
+    /// Counts something impossible. An error means it was once too often.
+    fn strike(&mut self) -> Result<(), Refusal> {
+        self.strikes += 1;
+        if self.strikes > MAX_STRIKES { Err(Refusal::Kicked) } else { Ok(()) }
+    }
+
+    /// The car as traffic sees it at a step of the match.
+    fn obstacle(&self, road: sim::Road, tick: u32) -> Option<sim::Body> {
+        let late = tick.saturating_sub(self.last.tick);
+        if !self.playing || self.gone || self.result.is_some() || (late > SILENT && tick > GO_TICK + SILENT) {
+            return None;
+        }
+        let Body::Driving(car) = self.last.body;
+        let p = car.ahead(road, late as f32 * sim::DT);
+        let mut car = sim::Car::new(self.car);
+        (car.x, car.s, car.speed, car.yaw, car.drift) = (p.x, p.s, p.speed, p.yaw, p.drift);
+        Some(car.body())
+    }
+
     /// Out of time, or left: scored on what they had, but not holed.
     fn give_up(&mut self, tick: u32) {
-        let ticks = tick.saturating_sub(COUNTDOWN_TICKS);
-        let finish = Finish { ticks, strokes: self.strokes, style_strokes: 0 };
+        let ticks = tick.saturating_sub(GO_TICK);
+        let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0 };
         self.result.get_or_insert(Score { finish, holed: false });
     }
 }
 
 fn ball_in_bounds(b: &protocol::Ball) -> bool {
-    b.x.unsigned_abs() <= 10_00
+    b.x.unsigned_abs() <= 13_00
         && (0..=200_00).contains(&b.y)
-        && (-100_00..=3100_00).contains(&b.s)
+        && (-195_00..=3035_00).contains(&b.s)
+        && b.curl.unsigned_abs() <= 10_00
         && [b.vx, b.vy, b.vs].iter().all(|v| (*v as i64).abs() <= MAX_BALL_SPEED)
 }
 
 /// Whether the game could have got from one position to the other.
-fn plausible(last: &State, new: &State, now: u32, mode: Mode, top_speed: i64) -> bool {
+fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
     if new.tick <= last.tick || new.tick > now.saturating_add(EARLY_TICKS) {
         return false;
     }
     let steps = (new.tick - last.tick) as i64;
     let (Body::Driving(from), Body::Driving(to)) = (last.body, new.body);
-    let moved = to.s as i64 - from.s as i64;
-    let car = to.x.unsigned_abs() <= 10_00
-        && (to.speed as i64) <= top_speed
-        && to.yaw.unsigned_abs() <= 7000
-        && to.s <= 3300_00
-        // Driving past the ball near the hole takes the car back a little.
-        && (-400_00..=top_speed * steps / TICK_RATE as i64 + 10_00).contains(&moved);
-    let ball = match (mode, new.ball) {
-        (Mode::Race, ball) => ball.is_none(),
-        (Mode::Golf, None) => false,
-        (Mode::Golf, Some(b)) => {
-            let from = last.ball.map_or(0, |b| b.s) as i64;
-            // A passed ball drops in up to 160 m ahead of the car.
-            let reach = MAX_BALL_SPEED * steps / TICK_RATE as i64 + 250_00;
-            ball_in_bounds(&b) && (b.s as i64 - from).abs() <= reach
-        }
-    };
-    car && ball
+    let moved = (to.s as i64 - from.s as i64).abs();
+    // Nobody leaves the grid before the start.
+    let most = if new.tick < GO_TICK { 50 } else { top_speed * steps / TICK_RATE as i64 + 10_00 };
+    to.x.unsigned_abs() <= 13_00
+        && (to.speed as i64).abs() <= top_speed
+        && (-265_00..=3500_00).contains(&to.s)
+        && moved <= most
 }
 
 #[cfg(test)]
@@ -682,6 +776,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     const SECOND: u64 = 1_000_000;
+
+    fn play(state: State) -> ToServer {
+        ToServer::Play(Play { state: Some(state), ..Play::default() })
+    }
 
     fn moved(mut state: State, change: fn(&mut Car)) -> State {
         let Body::Driving(car) = &mut state.body;
@@ -741,7 +839,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, seed: 3, density: 2 })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2 })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -753,31 +851,52 @@ mod tests {
                 let Phase::Playing { start, .. } = self.room().phase else { return Ok(()) };
                 let last = self.last(who);
                 let tick = tick_at(start, self.now);
-                let ds = 60_00 * (tick - last.tick) as i32 / TICK_RATE as i32;
+                let ds = 60_00 * (tick - last.tick.max(GO_TICK).min(tick)) as i32 / TICK_RATE as i32;
                 let Body::Driving(car) = last.body;
                 let s = (car.s + ds).min(2995_00);
                 let ball = protocol::Ball { y: 80, s: (s + 50_00).min(2990_00), ..Default::default() };
-                let state =
-                    State {
-                        tick,
-                        ball: (!race).then_some(ball),
-                        body: Body::Driving(Car { s, speed: 60_00, ..car }),
-                        ..last
-                    };
-                self.say(who, ToServer::State(state))?;
+                let report = Report { tick, ball, ..self.ball(who) };
+                let state = State { tick, body: Body::Driving(Car { s, speed: 60_00, ..car }) };
+                let ball = (!race && tick > GO_TICK).then_some(report);
+                self.say(who, ToServer::Play(Play { state: Some(state), ball, ..Play::default() }))?;
             }
             Ok(())
         }
 
-        fn last(&self, who: usize) -> State {
+        fn ball(&self, who: usize) -> Report {
+            self.seat(who).ball
+        }
+
+        fn seat(&self, who: usize) -> &Seat {
             let key = &self.seats[who].0;
-            let party = &self.rooms.rooms[&key.code];
-            party.seats.iter().find(|s| s.id == key.player).unwrap().last
+            self.rooms.rooms[&key.code].seats.iter().find(|s| s.id == key.player).unwrap()
+        }
+
+        /// Everything about play that is waiting for a player.
+        fn news(&self, who: usize) -> Vec<protocol::News> {
+            let mut all = Vec::new();
+            loop {
+                match self.seats[who].1.next(Instant::now()) {
+                    crate::outbox::Next::Send(bytes) => {
+                        if let Ok(protocol::ToClient::News(n)) = protocol::decode_to_client(&bytes) {
+                            self.seats[who].1.confirm(n.number);
+                            all.push(n);
+                        }
+                    }
+                    crate::outbox::Next::Wait(Some(time)) => std::thread::sleep(time),
+                    _ => break,
+                }
+            }
+            all
+        }
+
+        fn last(&self, who: usize) -> State {
+            self.seat(who).last
         }
 
         /// Reports a finish `late` seconds after the player's last position.
         fn finish(&mut self, who: usize, strokes: u16) -> Result<(), Refusal> {
-            let ticks = self.last(who).tick - COUNTDOWN_TICKS + 24;
+            let ticks = self.last(who).tick - GO_TICK + 24;
             self.say(who, ToServer::Finish(Finish { ticks, strokes, style_strokes: 0 }))
         }
 
@@ -818,7 +937,7 @@ mod tests {
         let mut t = Table::new(2);
         let before = t.room().setup;
         for m in [
-            ToServer::Setup(Setup { mode: Mode::Race, seed: 9, density: 0 }),
+            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0 }),
             ToServer::Start,
             ToServer::Rematch,
         ] {
@@ -830,8 +949,10 @@ mod tests {
         assert_eq!(t.notice(0), Some(Notice::NotReady));
         t.setup(Mode::Race);
         assert_eq!(t.room().setup.mode, Mode::Race);
-        let bad = Setup { mode: Mode::Golf, seed: 1, density: 3 };
-        assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
+        for (road, density) in [(0, 3), (2, 1)] {
+            let bad = Setup { mode: Mode::Golf, road, seed: 1, density };
+            assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
+        }
 
         let mut alone = Table::new(1);
         alone.say(0, ToServer::Start).unwrap();
@@ -842,19 +963,19 @@ mod tests {
     fn others_get_sixty_seconds_after_the_first_finish() {
         let mut t = Table::new(3);
         t.start();
-        t.drive(0, 55).unwrap();
+        t.drive(0, 65).unwrap();
         t.finish(0, 6).unwrap();
         let Phase::Playing { deadline: Some(deadline), .. } = t.room().phase else { panic!() };
         let first = t.room().players[0].result.unwrap();
-        assert_eq!(deadline, COUNTDOWN_TICKS + first.finish.ticks + 60 * TICK_RATE);
-        t.drive(1, 55).unwrap();
+        assert_eq!(deadline, GO_TICK + first.finish.ticks + 60 * TICK_RATE);
+        t.drive(1, 58).unwrap();
         t.finish(1, 4).unwrap();
         assert!(matches!(t.room().phase, Phase::Playing { .. }));
         t.wait(8.0);
         assert_eq!(t.room().phase, Phase::Results);
         let results: Vec<Score> = t.room().players.iter().map(|p| p.result.unwrap()).collect();
         assert_eq!(results.iter().map(|r| r.holed).collect::<Vec<_>>(), [true, true, false]);
-        assert_eq!(results[2].finish.ticks, deadline - COUNTDOWN_TICKS);
+        assert_eq!(results[2].finish.ticks, deadline - GO_TICK);
         // Too late to change it.
         t.finish(1, 1).unwrap();
         assert_eq!(t.room().players[1].result.unwrap(), results[1]);
@@ -871,12 +992,12 @@ mod tests {
         let mut t = Table::new(2);
         t.setup(Mode::Race);
         t.start();
-        t.drive(0, 57).unwrap();
+        t.drive(0, 68).unwrap();
         let mut early = t.last(0);
         // Player 1 crossed first, but the message arrives last.
         early.tick -= 240;
-        t.say(1, ToServer::State(moved(State { tick: 1000, ..early }, |c| c.s = 100_00))).unwrap();
-        t.say(1, ToServer::State(early)).unwrap();
+        t.say(1, play(moved(State { tick: GO_TICK + 1000, ..early }, |c| c.s = 100_00))).unwrap();
+        t.say(1, play(early)).unwrap();
         t.finish(0, 0).unwrap();
         t.finish(1, 0).unwrap();
         let room = t.room();
@@ -889,7 +1010,7 @@ mod tests {
         let mut t = Table::new(2);
         t.setup(Mode::Race);
         t.start();
-        t.drive(0, 57).unwrap();
+        t.drive(0, 68).unwrap();
         assert_eq!(t.finish(0, 3), Err(Refusal::Kicked));
     }
 
@@ -897,37 +1018,55 @@ mod tests {
     fn impossible_play_is_refused() {
         let mut t = Table::new(2);
         t.start();
-        t.drive(0, 10).unwrap();
+        // Nobody leaves the grid early.
+        t.now += SECOND * 5;
+        let jump = moved(State { tick: 600, ..t.last(0) }, |c| c.s += 5_00);
+        t.say(0, play(jump)).unwrap();
+        assert_eq!(t.last(0).tick, 0);
+        t.drive(0, 20).unwrap();
         let good = t.last(0);
-        let next = |change: fn(&mut State)| {
-            let mut s = State { tick: good.tick + 10, ..good };
-            change(&mut s);
-            s
-        };
-        let car = |change: fn(&mut Car)| moved(next(|_| ()), change);
+        let car = |change: fn(&mut Car)| moved(State { tick: good.tick + 10, ..good }, change);
         t.now += SECOND;
         for bad in [
             car(|c| c.s += 100_00),
             car(|c| c.s -= 500_00),
             car(|c| c.speed = 200_00),
+            car(|c| c.speed = -200_00),
             car(|c| c.x = 50_00),
-            next(|s| s.tick = 0),
-            next(|s| s.tick = u32::MAX),
-            next(|s| s.ball = None),
-            next(|s| s.ball.as_mut().unwrap().s += 900_00),
-            next(|s| s.ball.as_mut().unwrap().vs = i16::MAX),
-            next(|s| s.ball.as_mut().unwrap().y = -500),
+            State { tick: 0, ..good },
+            State { tick: u32::MAX, ..good },
         ] {
-            t.say(0, ToServer::State(bad)).unwrap();
+            t.say(0, play(bad)).unwrap();
             assert_eq!(t.last(0), good, "{bad:?}");
         }
-        t.say(0, ToServer::State(car(|c| c.s += 2_00))).unwrap();
-        assert_ne!(t.last(0), good);
+        t.say(0, play(car(|c| c.s -= 2_00))).unwrap();
+        assert_ne!(t.last(0), good, "driving back is fine");
+
+        let good = t.ball(0);
+        let ball = |change: fn(&mut Report)| {
+            let mut b = Report { tick: good.tick + 10, ..good };
+            change(&mut b);
+            ToServer::Play(Play { ball: Some(b), ..Play::default() })
+        };
+        for bad in [
+            ball(|b| b.ball.s += 900_00),
+            ball(|b| b.ball.vs = i16::MAX),
+            ball(|b| b.ball.y = -500),
+            ball(|b| b.tick = u32::MAX),
+            ball(|b| b.number = 1),
+        ] {
+            t.say(0, bad.clone()).unwrap();
+            assert_eq!(t.ball(0), good, "{bad:?}");
+        }
+        t.say(0, ball(|b| b.strokes = 4)).unwrap();
+        assert_eq!(t.ball(0).strokes, 4);
+        t.say(0, ball(|b| (b.tick, b.strokes) = (b.tick + 10, 3))).unwrap();
+        assert_eq!(t.ball(0).strokes, 4, "strokes never go down");
         // Finishing from the middle of the course.
-        assert_eq!(t.finish(0, 3), Err(Refusal::Kicked));
+        assert_eq!(t.finish(0, 4), Err(Refusal::Kicked));
         // Cheating on and on ends the connection.
-        let bad = car(|c| c.s += 1000_00);
-        assert!((0..100).any(|_| t.say(0, ToServer::State(bad)) == Err(Refusal::Kicked)));
+        let bad = moved(State { tick: t.last(0).tick + 1, ..t.last(0) }, |c| c.s += 1000_00);
+        assert!((0..100).any(|_| t.say(0, play(bad)) == Err(Refusal::Kicked)));
     }
 
     #[test]
@@ -945,10 +1084,10 @@ mod tests {
         assert_eq!(t.room().players[1].car, cart.index());
         // 95 m/s is fine for the muscle car, but not for a golf cart.
         for who in [0, 1] {
-            t.drive(who, 5).unwrap();
+            t.drive(who, 13).unwrap();
             let before = t.last(who);
             let fast = moved(State { tick: before.tick + 1, ..before }, |c| c.speed = 95_00);
-            t.say(who, ToServer::State(fast)).unwrap();
+            t.say(who, play(fast)).unwrap();
             assert_eq!(t.last(who) == fast, who == 0);
         }
         // Unknown cars on the way in become the default.
@@ -958,65 +1097,134 @@ mod tests {
     }
 
     #[test]
-    fn knocks_need_a_heavy_car_near_the_vehicle() {
+    fn everyone_gets_their_own_place_on_the_grid() {
+        let mut t = Table::new(4);
+        t.start();
+        let places: Vec<(i16, i32)> = (0..4)
+            .map(|i| {
+                let Body::Driving(car) = t.last(i).body;
+                (car.x, car.s)
+            })
+            .collect();
+        for (i, &(x, s)) in places.iter().enumerate() {
+            let (gx, gs) = sim::grid(i);
+            assert_eq!((x, s), ((gx * 100.0).round() as i16, (gs * 100.0).round() as i32));
+            assert!(places[..i].iter().all(|p| *p != (x, s)));
+        }
+    }
+
+    #[test]
+    fn shoves_need_a_car_near_the_vehicle_and_reach_everyone() {
         let mut t = Table::new(3);
-        t.say(0, ToServer::Car(CarKind::Bus.index())).unwrap();
+        t.setup(Mode::Race);
+        t.start();
+        t.drive(0, 31).unwrap();
+        t.now += SECOND / 100;
+        let last = t.last(0);
+        let Body::Driving(car) = last.body;
+        let road = sim::Traffic::new(3, protocol::SPACINGS[2]);
+        let time = last.tick as f32 / TICK_RATE as f32;
+        let index = (0..road.vehicles.len())
+            .min_by(|&a, &b| {
+                let far = |i: usize| (road.position(i, time) * 100.0 - car.s as f32).abs();
+                far(a).total_cmp(&far(b))
+            })
+            .unwrap();
+        let hit = sim::Loose {
+            vehicle: index as u32,
+            body: sim::Body { vx: 3.0, vs: 50.0, ..road.body(index, time) },
+            rise: 0.0,
+            roll: 0.0,
+            roll_speed: 0.0,
+            wrecked: Some(0.0),
+            accel: 0.0,
+        };
+        let (vehicle, loose) = (index as u16, protocol::Loose::of(&hit));
+        let good = protocol::Shove { mark: 0, tick: last.tick, vehicle, loose };
+        for i in 0..3 {
+            t.news(i);
+        }
+        let shove = |t: &mut Table, who: usize, s: protocol::Shove| {
+            t.say(who, ToServer::Play(Play { shoves: vec![s], ..Play::default() })).unwrap();
+            let about = |n: &protocol::News| {
+                n.moves.iter().rfind(|m| m.vehicle == vehicle).map(|m| m.now)
+            };
+            (0..3).map(|i| t.news(i).iter().rev().find_map(about)).collect::<Vec<_>>()
+        };
+        // Player 1 is still at the start.
+        t.say(1, play(State { tick: last.tick, ..t.last(1) })).unwrap();
+        let told = shove(&mut t, 1, protocol::Shove { mark: 1, ..good });
+        assert!(matches!(told[..], [None, Some(protocol::Now::Rails(_)), None]), "{told:?}");
+        let far = protocol::Loose { s: loose.s + 300_00, ..loose };
+        let told = shove(&mut t, 0, protocol::Shove { mark: 1, loose: far, ..good });
+        assert!(matches!(told[..], [Some(protocol::Now::Rails(_)), None, None]), "{told:?}");
+        let told = shove(&mut t, 0, protocol::Shove { mark: 2, ..good });
+        for now in &told {
+            let Some(protocol::Now::Loose(l)) = now else { panic!("{told:?}") };
+            assert!(l.wrecked.is_some() && l.vs > 40_00, "{l:?}");
+        }
+        // The same one again is nothing new.
+        t.say(0, ToServer::Play(Play { shoves: vec![protocol::Shove { mark: 2, ..good }], ..Play::default() }))
+            .unwrap();
+        assert!(t.news(1).is_empty());
+        assert_eq!((t.seat(0).heard, t.seat(1).heard), (2, 1));
+    }
+
+    #[test]
+    fn whoever_hits_a_ball_first_decides_where_it_goes() {
+        let mut t = Table::new(3);
         t.start();
         t.drive(0, 20).unwrap();
         t.drive(1, 1).unwrap();
-        let last = t.last(0);
-        let road = Traffic::new(t.room().setup.seed, protocol::SPACINGS[t.room().setup.density as usize]);
-        let place = |i: usize| road.position(i, last.tick as f32 / TICK_RATE as f32);
-        let Body::Driving(bus) = last.body;
-        let near = |i: &usize| (place(*i) - bus.position().s).abs();
-        let mut light: Vec<usize> =
-            (0..road.vehicles.len()).filter(|&i| road.vehicles[i].kind != sim::Kind::Truck).collect();
-        light.sort_by(|a, b| near(a).total_cmp(&near(b)));
-        let truck = (0..road.vehicles.len())
-            .filter(|&i| road.vehicles[i].kind == sim::Kind::Truck)
-            .min_by(|a, b| near(a).total_cmp(&near(b)))
-            .unwrap();
-        // Time passes, so the car may have got to any of these.
-        t.now += SECOND * 5;
-        let tick = last.tick + TICK_RATE * 4;
-        let good = Knock { vehicle: light[0] as u16, tick, x: 1500, y: 700, s: 6000 };
-        let count = |t: &Table| t.rooms.rooms[&t.seats[0].0.code].knocks.len();
-        for bad in [
-            Knock { vehicle: 9999, ..good },
-            Knock { vehicle: truck as u16, ..good },
-            Knock { vehicle: *light.last().unwrap() as u16, ..good },
-            Knock { x: i16::MAX, ..good },
-            Knock { y: -5, ..good },
-            Knock { tick: tick + 100 * TICK_RATE, ..good },
-            Knock { tick: 0, ..good },
-        ] {
-            t.say(0, ToServer::Knock(bad)).unwrap();
-            assert_eq!(count(&t), 0, "{bad:?}");
-        }
-        t.say(1, ToServer::Knock(good)).unwrap();
-        assert_eq!(count(&t), 0, "a coupe can't");
-        t.say(0, ToServer::Knock(good)).unwrap();
-        t.say(0, ToServer::Knock(Knock { x: -100, ..good })).unwrap();
-        assert_eq!(count(&t), 1, "only the first counts");
-        let heard = |outbox: &Outbox| {
-            let mut all = Vec::new();
-            while let crate::outbox::Next::Send(bytes) = outbox.next(Instant::now()) {
-                if let Ok(protocol::ToClient::Knocks(k)) = protocol::decode_to_client(&bytes) {
-                    all.extend(k);
-                }
-            }
-            all
+        t.drive(2, 1).unwrap();
+        let hit = |t: &mut Table, who: usize, mark, owner: u8, known: Report, vs| {
+            let Body::Driving(car) = t.last(who).body;
+            let ball = protocol::Ball { x: 0, y: 80, s: car.s + 3_00, vs, ..Default::default() };
+            let report = Report { tick: t.last(who).tick, ball, ..known };
+            let hits = vec![Hit { mark, owner, report }];
+            t.say(who, ToServer::Play(Play { hits, ..Play::default() })).unwrap();
         };
-        assert_eq!(heard(&t.seats[1].1), [good]);
-        assert_eq!(heard(&t.seats[0].1), [], "not back to the sender");
-        // Late joiners and returning players get the whole list.
-        let late = t.enter("Late", Enter::Join(t.room().code)).unwrap();
-        assert_eq!(heard(&t.seats[late].1), [good]);
-        // No more than a person could manage.
-        for &i in &light[1..] {
-            t.say(0, ToServer::Knock(Knock { vehicle: i as u16, ..good })).unwrap();
+        // Still on its tee.
+        let teed = protocol::Ball { teed: true, ..t.ball(0).ball };
+        let party = t.rooms.rooms.values_mut().next().unwrap();
+        party.seats[0].ball.ball = teed;
+        let before = t.ball(0);
+        hit(&mut t, 1, 1, 0, before, 50_00);
+        assert_eq!(t.ball(0), before);
+        t.drive(0, 1).unwrap();
+        let before = t.ball(0);
+        for i in 0..3 {
+            t.news(i);
         }
-        assert!(count(&t) <= 10 + 4 * 26, "{}", count(&t));
+        hit(&mut t, 1, 2, 0, before, 50_00);
+        let after = t.ball(0);
+        assert_eq!((after.number, after.strokes, after.ball.vs), (1, before.strokes, 50_00));
+        for i in 0..3 {
+            let news = t.news(i);
+            assert_eq!(news.last().unwrap().balls, [(0, after)], "player {i}");
+            assert_eq!(news.last().unwrap().heard, if i == 1 { 2 } else { 0 });
+        }
+        // Player 2 hadn't heard, so gets told where the ball really is.
+        hit(&mut t, 2, 1, 0, before, 70_00);
+        assert_eq!(t.ball(0), after);
+        assert_eq!(t.news(2).last().unwrap().balls, [(0, after)]);
+        assert!(t.news(0).is_empty());
+        // Neither had the owner, whose own shot is too late.
+        let own = Report { tick: before.tick + 5, strokes: 9, ..before };
+        t.say(0, ToServer::Play(Play { ball: Some(own), ..Play::default() })).unwrap();
+        assert_eq!(t.ball(0), after);
+        // Whoever hit it last may push on without waiting for an answer.
+        hit(&mut t, 1, 3, 0, before, 55_00);
+        assert_eq!((t.ball(0).number, t.ball(0).ball.vs), (2, 55_00));
+        // Not your own, nor out of reach.
+        let truth = t.ball(0);
+        hit(&mut t, 0, 1, 0, truth, 80_00);
+        t.drive(0, 5).unwrap();
+        let ball = protocol::Ball { y: 80, s: 2900_00, ..Default::default() };
+        let hits = vec![Hit { mark: 9, owner: 0, report: Report { ball, ..t.ball(0) } }];
+        t.say(2, ToServer::Play(Play { hits, ..Play::default() })).unwrap();
+        assert_ne!(t.ball(0).ball.s, 2900_00);
+        assert_eq!(t.seat(2).heard, 9);
     }
 
     #[test]
@@ -1074,7 +1282,7 @@ mod tests {
         t.start();
         let late = t.enter("Late", Enter::Join(t.room().code)).unwrap();
         assert!(!t.room().players[2].playing);
-        t.say(late, ToServer::State(State { tick: 5, ..State::default() })).unwrap();
+        t.say(late, play(State { tick: 5, ..State::default() })).unwrap();
         let finish = Finish { ticks: 9000, strokes: 1, style_strokes: 0 };
         t.say(late, ToServer::Finish(finish)).unwrap();
         assert_eq!(t.room().players[2].result, None);
@@ -1107,7 +1315,7 @@ mod tests {
         // Nobody ever finishes.
         let mut t = Table::new(2);
         t.start();
-        t.wait(Duration::from_secs(605).as_secs_f64());
+        t.wait(Duration::from_secs(615).as_secs_f64());
         assert_eq!(t.room().phase, Phase::Results);
     }
 }

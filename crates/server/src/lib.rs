@@ -4,6 +4,7 @@ mod http;
 mod limits;
 mod outbox;
 mod rooms;
+mod traffic;
 
 use std::time::Duration;
 

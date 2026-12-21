@@ -599,6 +599,12 @@ pub struct World {
     pub struck: Vec<u8>,
     /// Vehicles that went back on the rails at the last look.
     pub railed: Vec<u32>,
+    /// While `Role::Guided`: whether the server has said that a vehicle is off the
+    /// rails, and otherwise the step at which we thought so.
+    confirmed: Vec<bool>,
+    woken: Vec<u32>,
+    /// Steps to wait for the server to agree. Longer on a slow connection.
+    pub patience: u32,
     /// What is left to blend away after corrections. Only for drawing.
     nudges: Vec<shared::Nudge>,
     ball_nudge: Vec3,
@@ -631,6 +637,9 @@ impl World {
             nudges: Vec::new(),
             ball_nudge: Vec3::default(),
             guest_cooldown: 0.0,
+            confirmed: Vec::new(),
+            woken: vec![0; traffic.vehicles.len()],
+            patience: TICK_RATE,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
             tick: 0,

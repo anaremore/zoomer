@@ -38,10 +38,13 @@ use crate::{
 const MAX_REQUEST: usize = 8 * 1024;
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
 /// Messages per second, and how many may arrive at once after a hiccup.
-const MESSAGE_RATE: f64 = 60.0;
-const MESSAGE_BURST: f64 = 240.0;
+const MESSAGE_RATE: f64 = 250.0;
+const MESSAGE_BURST: f64 = 600.0;
 /// Messages over the limit before the connection is closed.
 const MAX_EXCESS: u32 = 500;
+
+/// How often the server moves the traffic of its matches along.
+const TRAFFIC_EVERY: Duration = Duration::from_millis(16);
 
 struct Server {
     config: Config,
@@ -76,7 +79,7 @@ pub async fn run(
         began: Instant::now(),
     });
     let mut tasks = JoinSet::new();
-    let mut clock = tokio::time::interval(Duration::from_millis(100));
+    let mut clock = tokio::time::interval(TRAFFIC_EVERY);
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     tokio::pin!(shutdown);
     loop {
@@ -276,7 +279,7 @@ async fn talk(
             };
             let Ok(decoded) = decoded else { return Ok(Some(Refusal::Kicked)) };
             // Positions may be skipped, but never something like a finish.
-            if over && matches!(decoded, ToServer::State(_) | ToServer::Ping(_)) {
+            if over && matches!(decoded, ToServer::Play(_) | ToServer::Ping(_)) {
                 continue;
             }
             let leaving = decoded == ToServer::Leave;
