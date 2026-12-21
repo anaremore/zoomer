@@ -74,7 +74,7 @@ pub fn drive(w: &World) -> Input {
     }
     let way = if back { -1.0 } else { 1.0 };
 
-    let (line, pedal, hit) = plan(w, way, golf && !back);
+    let (line, pedal) = plan(w, way, golf && !back);
     let rate = sideways(car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
     let bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
@@ -101,7 +101,6 @@ pub fn drive(w: &World) -> Input {
         throttle: if gas { 1.0 } else if pedal == Pedal::Hold { 0.4 } else { 0.0 },
         brake: if pedal == Pedal::Brake || car.speed > most + 1.0 { 1.0 } else { 0.0 },
         boost: gas && !back && w.boost > 0.05,
-        lob: hit && lob_is_better(w),
         ..Input::default()
     }
 }
@@ -113,9 +112,8 @@ fn sideways(speed: f32, vx: f32, x: f32, line: f32) -> f32 {
     ((want - vx) * 3.5).clamp(-7.0, 7.0)
 }
 
-/// Picks the line and the pedal that should cost the least time, and says whether
-/// the ball is about to be hit.
-fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal, bool) {
+/// Picks the line and the pedal that should cost the least time.
+fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     let car = &w.car;
     let spec = car.kind.spec();
     let others: Vec<Other> = (0..w.traffic.vehicles.len())
@@ -155,7 +153,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal, bool) {
         }
     }
 
-    let mut best = (f32::MAX, car.x, Pedal::Gas, false);
+    let mut best = (f32::MAX, car.x, Pedal::Gas);
     let edge = HALF_ROAD - spec.half_width - 0.25;
     let mut consider = |line: f32| {
         let line = line.clamp(-edge, edge);
@@ -163,9 +161,9 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal, bool) {
             if pedal == Pedal::Follow && !playing {
                 continue;
             }
-            let (cost, hit) = imagine(w, &others, &balls, line, pedal);
+            let cost = imagine(w, &others, &balls, line, pedal);
             if cost < best.0 {
-                best = (cost, line, pedal, hit < 0.3);
+                best = (cost, line, pedal);
             }
         }
     };
@@ -180,7 +178,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal, bool) {
             consider(meet + i as f32 * 0.35);
         }
     }
-    (best.1, best.2, best.3)
+    (best.1, best.2)
 }
 
 /// Speed that keeps the car just behind the ball while it gets in line.
@@ -189,8 +187,8 @@ fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
     (ball.vel.s + (gap - k(9, 5.0)) * 0.8).max(0.0)
 }
 
-/// Seconds a plan should cost, and when it hits the ball.
-fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal) -> (f32, f32) {
+/// Seconds a plan should cost.
+fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal) -> f32 {
     let car = &w.car;
     let spec = car.kind.spec();
     let (mut x, mut s, mut v, mut vx) = (car.x, 0.0, car.speed.max(1.0), car.velocity_x());
@@ -234,11 +232,9 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                 let when = now - TICK * (1.0 - part);
                 return match touch(&c, ball, false) {
                     Some((after, meeting)) => {
-                        // A nudge leaves the ball right in the way, for another nudge.
-                        cost += (k(3, 10.0) - meeting).max(0.0) * k(4, 0.8);
-                        (cost + when + after_shot(after, w.road), when)
+                        cost + when + nudge(meeting) + after_shot(after, w.road)
                     }
-                    None => (cost + when + k(2, OVERSHOT) + (COURSE_LENGTH - ball.pos.s) / k(1, PACE), f32::MAX),
+                    None => cost + when + k(2, OVERSHOT) + (COURSE_LENGTH - ball.pos.s) / k(1, PACE),
                 };
             }
         }
@@ -254,7 +250,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                 }
                 // Coming up from behind, they brake; beside each other it is only a rub.
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
-                let lost = (v - o.vs).max(0.0) * share;
+                let lost = (v - o.vs).max(0.0) * share * k(16, 1.0);
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
                 let pain = if was_beside {
                     1.2
@@ -266,11 +262,16 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                 // The further off, the more chance to think of something better.
                 cost += pain / (1.0 + now * k(8, 0.35));
                 v = (v - if was_beside { 2.0 } else { lost }).max(1.0);
-                return (cost + now + the_rest(w, balls, step, s, v, x), f32::MAX);
+                return cost + now + the_rest(w, balls, step, s, v, x);
             }
         }
     }
-    (cost + now + the_rest(w, balls, STEPS, s, v, x), f32::MAX)
+    cost + now + the_rest(w, balls, STEPS, s, v, x)
+}
+
+/// Seconds lost by a weak hit, which leaves the ball right in the way.
+fn nudge(meeting: f32) -> f32 {
+    (k(3, 15.0) - meeting).max(0.0) * k(4, 1.2)
 }
 
 /// Seconds from the end of a plan to the end of the course, roughly.
@@ -295,8 +296,8 @@ fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f
     let from = ball.pos.s + (ball.vel.s.powi(2) - rolling.powi(2)).max(0.0) / (2.0 * ROLL_SLOWDOWN);
     let end = (from + speed * speed / (2.0 * ROLL_SLOWDOWN)).min(COURSE_LENGTH);
     // Getting in line with the ball takes time too, and has to come first.
-    let line_up = (ball.pos.x - x).abs() / 5.0;
-    reach + (line_up - reach).max(0.0) * 2.5 + (COURSE_LENGTH - end) / k(1, PACE) + 8.0 + STROKE_SECONDS + past
+    let line_up = (ball.pos.x - x).abs() / k(15, 5.0);
+    reach + (line_up - reach).max(0.0) * k(14, 2.5) + (COURSE_LENGTH - end) / k(1, PACE) + 8.0 + STROKE_SECONDS + past + nudge(v - rolling)
         + (balls[STEPS].pos.x - x).abs() * k(0, 0.3)
 }
 
@@ -311,31 +312,6 @@ fn after_shot(mut ball: Ball, road: Road) -> f32 {
         }
     }
     STROKE_SECONDS + 8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / k(1, PACE)
-}
-
-/// Whether to put the ball up in the air, over whatever is in the way.
-fn lob_is_better(w: &World) -> bool {
-    let c = Car { s: w.ball.pos.s - w.car.kind.spec().half_length - BALL_RADIUS + 0.05, ..w.car };
-    let through = |lob| {
-        let Some((mut ball, _)) = touch(&c, &w.ball, lob) else { return f32::MAX };
-        let dt = 1.0 / 30.0;
-        let mut seconds = 0.0;
-        while seconds < 14.0 && (ball.vel.s.abs() > 6.0 || ball.pos.s > COURSE_LENGTH - 60.0) {
-            seconds += dt;
-            for i in 0..w.traffic.vehicles.len() {
-                let v = w.traffic.vehicles[i];
-                let s = w.traffic.position(i, w.time + seconds);
-                if (s - ball.pos.s).abs() < 12.0 && (v.x - ball.pos.x).abs() < 3.0 {
-                    ball.collide(v.x, s, v.speed, v.kind);
-                }
-            }
-            if ball.step(w.road, dt) == BallEvent::Holed {
-                return seconds;
-            }
-        }
-        8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / k(1, PACE)
-    };
-    through(true) < through(false)
 }
 
 /// Whether something stands within `room` of the nose (1) or the tail (-1).
