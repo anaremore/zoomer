@@ -328,6 +328,27 @@ impl Traffic {
 }
 
 impl World {
+    /// Traffic waits behind the grid, bumper to bumper, until the start. Nobody may
+    /// drive through the cars lined up there.
+    pub(crate) fn hold_traffic(&mut self) {
+        for lane in LANES / 2..LANES {
+            let mut waiting: Vec<(f32, usize)> = (0..self.traffic.vehicles.len())
+                .filter(|&i| self.traffic.vehicles[i].x == lane_x(lane))
+                .map(|i| (self.traffic.position(i, self.time), i))
+                .filter(|v| v.0 < GRID + 30.0)
+                .collect();
+            waiting.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut line = GRID - ROW - 14.0;
+            for (_, i) in waiting {
+                let slot = self.wake(i);
+                let body = &mut self.loose[slot].body;
+                body.vs = 0.0;
+                body.s = line - body.half_length;
+                line = body.s - body.half_length - 3.0;
+            }
+        }
+    }
+
     /// Any vehicle that is still around, wherever it is.
     pub fn vehicle(&self, index: usize) -> Option<Body> {
         match self.loose_at(index) {
@@ -386,12 +407,13 @@ impl World {
                 && (b.vs - v.speed).abs() < 0.4
                 && (b.x - v.x).abs() < 0.12
                 && wrap(b.yaw - way).abs() < 0.02;
-            if cruising || (distant && l.wrecked.is_none()) {
+            let flowing = b.vs / v.speed > 0.6;
+            if cruising || (distant && flowing && l.wrecked.is_none()) {
                 self.traffic.vehicles[index].start =
                     (b.s - LOOP_START - v.speed * time).rem_euclid(LOOP_LENGTH);
                 return false;
             }
-            if l.is_gone() || distant {
+            if l.is_gone() || (distant && l.wrecked.is_some()) {
                 let s = self.traffic.position(index, time);
                 let free = (0..self.traffic.vehicles.len()).all(|i| {
                     i == index
@@ -466,7 +488,7 @@ impl World {
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
             let s = self.traffic.position(i, time);
-            if self.slots[i] == 0 && (s - car.s).abs() < far + 200.0 {
+            if self.slots[i] == 0 {
                 let (w, _, l) = v.kind.size();
                 if braking(v.x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
                     waking.push(i);

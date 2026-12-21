@@ -46,6 +46,18 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   and the driver's arms, dashboard only, and hood. Convey speed through FOV,
   subtle shake, wind audio, and roadside detail. Include a reduced-motion setting.
 
+## The start
+
+- Players line up on a grid (`grid(slot)` in the sim), side by side in rows. Traffic
+  going their way is held in a queue behind the grid and none is ahead of them until
+  everyone has gone, so no traffic ever drives through a waiting car.
+- Before the countdown a 7 second cinematic shows the cars: along the front bumpers,
+  down the side, then down over the waiting traffic to behind the player's car.
+  Solo players can skip it. Restarting skips it. Online it always plays, in step for
+  everyone, as part of the server's countdown.
+- Characters must be visible sitting in their cars here, above all in multiplayer.
+- The front tires turn with the wheel, also while waiting on the grid.
+
 ## Input
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
