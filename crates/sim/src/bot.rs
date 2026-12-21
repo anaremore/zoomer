@@ -15,9 +15,14 @@ const PACE: f32 = 23.0;
 /// Seconds lost by driving past the ball and having to go back.
 const OVERSHOT: f32 = 18.0;
 /// Room to take behind the ball when backing up to it.
-const RUN_UP: f32 = 38.0;
+const RUN_UP: f32 = 50.0;
 /// How far behind the ball to turn when going back for it the long way.
 const TURN_AT: f32 = 55.0;
+
+fn k(i: usize, default: f32) -> f32 {
+    static K: std::sync::OnceLock<Vec<Option<f32>>> = std::sync::OnceLock::new();
+    K.get_or_init(|| (0..20).map(|i| std::env::var(format!("K{i}")).ok()?.parse().ok()).collect())[i].unwrap_or(default)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Pedal {
@@ -49,13 +54,13 @@ pub fn drive(w: &World) -> Input {
     let turned = wrap(car.heading()).abs();
 
     // Going back for the ball on the other side of the road, unless it rolls this way.
-    let back = golf && turned > PI - 0.5 && past > -TURN_AT && car.s > ROAD_START + 35.0;
+    let back = golf && turned > PI - 0.5 && past > -k(6, TURN_AT) && car.s > ROAD_START + 35.0;
     // Too close for a good swing, or past it altogether.
     let backing = car.gear < 0 && !blocked(w, -1.0, 4.0);
     // Slow and off to one side there is no getting in line any more.
     let aside = (w.ball.pos.x - car.x).abs() - spec.half_width;
     let near = if car.speed < 10.0 { aside.clamp(0.0, 14.0) * 1.5 } else { 0.0 };
-    let run_up = if backing { RUN_UP } else { near };
+    let run_up = if backing { k(5, RUN_UP) } else { near };
     // Rolling along beside or behind the car it only takes some braking.
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
     let missed = golf && past > -run_up && !rolling;
@@ -74,7 +79,7 @@ pub fn drive(w: &World) -> Input {
     let steer = car.steer_for(way * rate + bend * car.speed);
 
     // Slow down in time for the bends ahead, and to turn round.
-    let mut most = if back { 26.0 } else { f32::MAX };
+    let mut most = if back { k(7, 26.0) } else { f32::MAX };
     for i in 0..16 {
         let ahead = i as f32 * 12.0;
         let bend = w.road.curvature(car.s + ahead * way).abs();
@@ -179,7 +184,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal, bool) {
 /// Speed that keeps the car just behind the ball while it gets in line.
 fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
     let gap = ball.pos.s - s - spec.half_length - BALL_RADIUS;
-    (ball.vel.s + (gap - 5.0) * 0.8).max(0.0)
+    (ball.vel.s + (gap - k(9, 5.0)) * 0.8).max(0.0)
 }
 
 /// Seconds a plan should cost, and when it hits the ball.
@@ -228,10 +233,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                 return match touch(&c, ball, false) {
                     Some((after, meeting)) => {
                         // A nudge leaves the ball right in the way, for another nudge.
-                        cost += (10.0 - meeting).max(0.0) * 0.8;
+                        cost += (k(3, 10.0) - meeting).max(0.0) * k(4, 0.8);
                         (cost + when + after_shot(after, w.road), when)
                     }
-                    None => (cost + when + OVERSHOT + (COURSE_LENGTH - ball.pos.s) / PACE, f32::MAX),
+                    None => (cost + when + k(2, OVERSHOT) + (COURSE_LENGTH - ball.pos.s) / k(1, PACE), f32::MAX),
                 };
             }
         }
@@ -257,7 +262,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal)
                     0.8 + lost * 0.12
                 };
                 // The further off, the more chance to think of something better.
-                cost += pain / (1.0 + now * 0.35);
+                cost += pain / (1.0 + now * k(8, 0.35));
                 v = (v - if was_beside { 2.0 } else { lost }).max(1.0);
                 return (cost + now + the_rest(w, balls, step, s, v, x), f32::MAX);
             }
@@ -273,7 +278,7 @@ fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f
         return -(s + v * 2.0) / 60.0;
     };
     let gap = ball.pos.s - w.car.s - s;
-    let past = if gap < 0.0 { (4.0 - gap * 0.2).min(OVERSHOT) } else { 0.0 };
+    let past = if gap < 0.0 { (4.0 - gap * 0.2).min(k(2, OVERSHOT)) } else { 0.0 };
     let gap = gap.max(0.0);
     let top = w.car.kind.spec().top_speed;
     let v = v + (top - v).max(0.0) * (gap / 300.0).min(0.6);
@@ -289,7 +294,8 @@ fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f
     let end = (from + speed * speed / (2.0 * ROLL_SLOWDOWN)).min(COURSE_LENGTH);
     // Getting in line with the ball takes time too, and has to come first.
     let line_up = (ball.pos.x - x).abs() / 5.0;
-    reach + (line_up - reach).max(0.0) * 2.5 + (COURSE_LENGTH - end) / PACE + 8.0 + STROKE_SECONDS + past
+    reach + (line_up - reach).max(0.0) * 2.5 + (COURSE_LENGTH - end) / k(1, PACE) + 8.0 + STROKE_SECONDS + past
+        + (balls[STEPS].pos.x - x).abs() * k(0, 0.3)
 }
 
 /// Seconds from a shot to the end of the course, the stroke included.
@@ -302,7 +308,7 @@ fn after_shot(mut ball: Ball, road: Road) -> f32 {
             return STROKE_SECONDS + seconds;
         }
     }
-    STROKE_SECONDS + 8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / PACE
+    STROKE_SECONDS + 8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / k(1, PACE)
 }
 
 /// Whether to put the ball up in the air, over whatever is in the way.
@@ -325,7 +331,7 @@ fn lob_is_better(w: &World) -> bool {
                 return seconds;
             }
         }
-        8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / PACE
+        8.0 + (COURSE_LENGTH - ball.pos.s).max(0.0) / k(1, PACE)
     };
     through(true) < through(false)
 }
@@ -384,7 +390,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     let boxed_in = blocked(w, -1.0, 3.0);
     let lane = [shoulder, car.x]
         .into_iter()
-        .find(|&x| !boxed_in && past_ball && free(x, ball.s - RUN_UP - 15.0, car.s));
+        .find(|&x| !boxed_in && past_ball && free(x, ball.s - k(5, RUN_UP) - 15.0, car.s));
     let scene = Scene { w, around, missed, lane };
     let mut best = (f32::MAX, Input::default());
     for (steer, pedal, hold) in [
@@ -509,12 +515,12 @@ impl Scene<'_> {
             return turned * 2.0 + across(0.0) - (car.s - self.w.car.s + on * 1.5) / 25.0 + stuck.fold(0.0, f32::max);
         }
         let past = car.s + car.kind.spec().half_length - self.w.ball.pos.s;
-        if past < -RUN_UP && turned < 0.7 {
+        if past < -k(5, RUN_UP) && turned < 0.7 {
             return 0.0;
         }
-        let reverse = (past + RUN_UP).max(0.0) / 12.0 + turned * 1.2 + (on + 13.0).max(0.0) / 12.0
+        let reverse = (past + k(5, RUN_UP)).max(0.0) / 12.0 + turned * 1.2 + (on + 13.0).max(0.0) / 12.0
             + if self.lane.is_none() { 15.0 } else { 0.0 };
-        let round = 4.0 + (past + TURN_AT).max(0.0) / 24.0 + (PI - turned) + across(PI) + (on + 24.0).max(0.0) / 16.0;
+        let round = 4.0 + (past + k(6, TURN_AT)).max(0.0) / 24.0 + (PI - turned) + across(PI) + (on + 24.0).max(0.0) / 16.0;
         reverse.min(round)
     }
 }
