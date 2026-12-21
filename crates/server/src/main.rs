@@ -1,0 +1,80 @@
+//! Settings come from the environment:
+//!
+//! - `PORT`: default 8080.
+//! - `TRUST_PROXY=1`: take player addresses from the `X-Forwarded-For` header.
+//!   Only for a server that can't be reached except through its proxy.
+//!
+//! `zoomer-server --healthcheck` asks a running server whether it is well.
+
+use std::{
+    io::{Read, Write},
+    process::ExitCode,
+    time::Duration,
+};
+
+fn main() -> ExitCode {
+    let port = match std::env::var("PORT").ok().map(|p| p.parse::<u16>()) {
+        None => 8080,
+        Some(Ok(port)) => port,
+        Some(Err(_)) => {
+            eprintln!("PORT must be a number from 0 to 65535");
+            return ExitCode::FAILURE;
+        }
+    };
+    if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
+        return if healthy(port) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    let trust_proxy = std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true");
+    let host = std::env::var("HOST").unwrap_or("0.0.0.0".into());
+    match serve(&host, port, server::Config { trust_proxy, ..Default::default() }) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[tokio::main]
+async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+    println!(
+        "listening on {}, protocol version {}{}",
+        listener.local_addr()?,
+        protocol::VERSION,
+        if config.trust_proxy { ", trusting X-Forwarded-For" } else { "" },
+    );
+    server::run(listener, config, stop()).await?;
+    println!("stopped");
+    Ok(())
+}
+
+/// Ctrl+C, or SIGTERM from Docker.
+async fn stop() {
+    let interrupt = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate()).expect("signals are available");
+        tokio::select! {
+            _ = interrupt => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = interrupt.await;
+}
+
+fn healthy(port: u16) -> bool {
+    let ask = || -> std::io::Result<bool> {
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let time = Duration::from_secs(3);
+        let mut stream = std::net::TcpStream::connect_timeout(&address, time)?;
+        stream.set_read_timeout(Some(time))?;
+        stream.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+        let mut start = [0; 12];
+        stream.read_exact(&mut start)?;
+        Ok(&start == b"HTTP/1.1 200")
+    };
+    ask().unwrap_or(false)
+}
