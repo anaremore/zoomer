@@ -68,7 +68,7 @@ const SHARDS: usize = 160;
 pub struct Draw;
 
 #[derive(Component)]
-struct PlayerCar;
+pub struct PlayerCar;
 #[derive(Component)]
 struct FrontWheel;
 #[derive(Component)]
@@ -120,8 +120,8 @@ struct Shard {
 }
 
 #[derive(Resource)]
-struct Look {
-    ink: Handle<Ink>,
+pub struct Look {
+    pub ink: Handle<Ink>,
     bodies: HashMap<(Kind, u32), Handle<Mesh>>,
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
@@ -406,6 +406,18 @@ fn ground(x: f32) -> f32 {
         }
     }
     24.0
+}
+
+/// Height of whatever is underfoot, from the beach across the road to the fields.
+pub fn floor_at(x: f32) -> f32 {
+    if x > 24.0 {
+        ground(x)
+    } else if x > -19.0 {
+        if x.abs() < HALF_ROAD + 0.4 { 0.0 } else { -0.05 }
+    } else {
+        // Down the beach and into the sea.
+        (-0.05 + (x + 19.0) * 0.21).max(-5.0)
+    }
 }
 
 /// Umbrella pine, cypress, or bush.
@@ -945,7 +957,7 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 
 /// Where the player's car is. It leans out of the turn, dives under the brakes
 /// and squats when it pulls away.
-fn pose(w: &sim::World) -> Transform {
+pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     Transform::from_translation(at(w.road, car.x, 0.0, car.s)).with_rotation(
         facing(w.road, car.s, car.heading())
@@ -1282,6 +1294,7 @@ fn follow(car: &sim::Car) -> f32 {
 fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
+    controls: Res<Controls>,
     time: Res<Time<Real>>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
@@ -1327,8 +1340,19 @@ fn camera(
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
     let way = facing(road, car.s, *look);
-    let eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
-    let aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
+    let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    let glance_at = controls.glance;
+    if glance_at != Vec2::ZERO {
+        // Swings round the car, and looks at it instead of down the road.
+        let middle = at(road, *x, 0.9, car.s);
+        let rise = ((height - 0.9) / back).atan() + glance_at.y;
+        let turned = way * Quat::from_rotation_y(-glance_at.x);
+        let reach = back.hypot(height - 0.9);
+        eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
+        eye.y = eye.y.max(0.35);
+        aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
+    }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)
         * Transform::from_rotation(Quat::from_rotation_z(-car.spin * 0.05 * effects));
@@ -1342,7 +1366,8 @@ fn camera(
         View::Hood => Some((fit.hood, -0.05)),
     };
     if let Some((seat, down)) = seat {
-        let look = Quat::from_rotation_y(-*glance) * Quat::from_rotation_x(down);
+        let (side, up) = ((*glance + glance_at.x).clamp(-2.7, 2.7), down - glance_at.y * 0.8);
+        let look = Quat::from_rotation_y(-side) * Quat::from_rotation_x(up);
         **transform = pose(&game.world)
             * Transform::from_translation(seat + jitter * 0.25).with_rotation(look);
     }
