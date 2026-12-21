@@ -6,7 +6,11 @@
 
 pub mod bot;
 
-pub const DT: f32 = 1.0 / 240.0;
+/// Fixed steps per second.
+pub const TICK_RATE: u32 = 240;
+pub const DT: f32 = 1.0 / TICK_RATE as f32;
+/// Steps of countdown before play starts.
+pub const COUNTDOWN_TICKS: u32 = 3 * TICK_RATE;
 
 pub const LANES: usize = 4;
 pub const LANE_WIDTH: f32 = 3.7;
@@ -98,10 +102,15 @@ pub struct Vehicle {
     pub x: f32,
     pub speed: f32,
     pub color: u32,
-    start: f32,
+    /// Position at time zero, in `UNITS`.
+    start: i64,
 }
 
-/// Traffic is a pure function of seed and time, which is what will let every
+/// Traffic positions are whole numbers of 1/61440 m, and time is rounded to
+/// 1/61440 s, so they are exact, never drift and match on every platform.
+const UNITS: i64 = TICK_RATE as i64 * 256;
+
+/// Traffic is a pure function of seed and time, which is what lets every
 /// player see the same road without sending vehicles over the network.
 #[derive(Clone, Debug)]
 pub struct Traffic {
@@ -151,7 +160,7 @@ impl Traffic {
                     x: lane_x(lane),
                     speed: LANE_SPEEDS[lane],
                     color: (rng.next() * 1000.0) as u32,
-                    start: i as f32 * slot + rng.next() * room,
+                    start: ((i as f32 * slot + rng.next() * room) as f64 * UNITS as f64) as i64,
                 });
             }
         }
@@ -160,7 +169,10 @@ impl Traffic {
 
     pub fn position(&self, index: usize, time: f32) -> f32 {
         let v = &self.vehicles[index];
-        LOOP_START + (v.start + v.speed * time).rem_euclid(LOOP_LENGTH)
+        let time = (time as f64 * UNITS as f64).round();
+        let moved = v.start + (v.speed as f64 * time).round() as i64;
+        let along = moved.rem_euclid(LOOP_LENGTH as i64 * UNITS);
+        LOOP_START + (along as f64 / UNITS as f64) as f32
     }
 }
 
@@ -413,8 +425,12 @@ pub enum Mode {
 pub struct World {
     pub mode: Mode,
     pub traffic: Traffic,
+    /// Steps taken so far. In multiplayer this follows the server's clock.
+    pub tick: u32,
+    /// `tick` in seconds. Worked out from it rather than added up, so it can't drift.
     pub time: f32,
-    /// Time since the start of play.
+    /// Steps since the start of play, and the same in seconds.
+    pub played: u32,
     pub clock: f32,
     pub phase: Phase,
     pub car: Car,
@@ -451,9 +467,11 @@ impl World {
             mode,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
+            tick: 0,
             time: 0.0,
+            played: 0,
             clock: 0.0,
-            phase: Phase::Ready(3.0),
+            phase: Phase::Ready(COUNTDOWN_TICKS as f32 * DT),
             car: Car {
                 x: 0.0,
                 s: -180.0,
@@ -529,10 +547,11 @@ impl World {
     }
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
-        self.time += DT;
+        self.tick += 1;
+        self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
-            Phase::Ready(left) if left > DT => {
-                self.phase = Phase::Ready(left - DT);
+            Phase::Ready(_) if self.tick < COUNTDOWN_TICKS => {
+                self.phase = Phase::Ready((COUNTDOWN_TICKS - self.tick) as f32 * DT);
                 self.refresh_ahead();
                 return;
             }
@@ -540,7 +559,8 @@ impl World {
             Phase::Playing => {}
             Phase::Done => return,
         }
-        self.clock += DT;
+        self.played += 1;
+        self.clock = self.played as f32 / TICK_RATE as f32;
         for t in [
             &mut self.hit_cooldown,
             &mut self.skip_cooldown,
@@ -736,6 +756,40 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The expected value must be the same on Windows, Linux and macOS.
+    #[test]
+    fn traffic_is_identical_on_every_platform() {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for seed in [0, 1, 7, 9999, u64::MAX] {
+            for spacing in [50.0, 80.0, 130.0] {
+                let t = Traffic::new(seed, spacing);
+                for tick in [0u32, 1, 719, 14_401, 144_000, 1_000_003] {
+                    for i in 0..t.vehicles.len() {
+                        let s = t.position(i, tick as f32 / TICK_RATE as f32);
+                        for part in [s.to_bits(), t.vehicles[i].x.to_bits(), t.vehicles[i].color] {
+                            hash = (hash ^ part as u64).wrapping_mul(0x100_0000_01b3);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(hash, 0xbf0a_a2e0_1b15_15c5, "{hash:#x}");
+    }
+
+    #[test]
+    fn time_does_not_drift_over_a_long_match() {
+        let mut w = World::with_mode(3, 130.0, Mode::Race);
+        w.traffic.vehicles.truncate(1);
+        w.ahead.truncate(1);
+        let start = w.traffic.vehicles[0].start as f64 / UNITS as f64;
+        for _ in 0..TICK_RATE * 600 {
+            w.step(Input::default(), &mut Vec::new());
+        }
+        assert_eq!((w.time, w.clock), (600.0, 600.0 - 3.0 + DT));
+        let exact = LOOP_START as f64 + (start + 33.0 * 600.0).rem_euclid(LOOP_LENGTH as f64);
+        assert!((w.traffic.position(0, w.time) as f64 - exact).abs() < 0.001);
+    }
 
     #[test]
     fn traffic_never_overlaps_and_is_repeatable() {
