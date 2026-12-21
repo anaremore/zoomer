@@ -1,11 +1,277 @@
 //! Sound. Listens for [`GameEvent`] and reads `Game` and `Settings`.
+//!
+//! The game only describes what is going on, once per frame. The synths and the
+//! mixer run in the audio callback, and music is decoded on a thread of its own.
 
-use bevy::prelude::*;
+mod ambience;
+mod dsp;
+mod engine;
+mod garage;
+mod mixer;
+mod music;
+mod output;
+mod shots;
+#[cfg(test)]
+mod tests;
+mod traffic;
+mod wav;
+
+use bevy::{platform::cell::SyncCell, prelude::*};
+use sim::{CarKind, Event, Kind, Phase};
+
+use crate::{
+    Game, input,
+    net::{Session, Status},
+    settings::{Screen, Settings},
+};
+use dsp::Noise;
+use mixer::{Command, Drive, State, Volumes};
+use music::Folder;
+use output::{Link, Mode};
+use shots::Shot;
+use traffic::Near;
 
 /// Every rule event, forwarded once per occurrence.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
-pub struct GameEvent(#[allow(dead_code)] pub sim::Event);
+pub struct GameEvent(pub sim::Event);
+
+/// Write one of these to make the interface heard. Works while paused.
+#[allow(dead_code)] // For the menus.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiSound {
+    Move,
+    Confirm,
+    Back,
+}
+
+/// Which music a course gets. Set this when loading a course.
+#[allow(dead_code)] // There is no city course yet.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Venue {
+    #[default]
+    Coast,
+    City,
+}
+
+#[derive(Resource)]
+struct Sound {
+    /// Missing in automated runs, which stay silent.
+    link: Option<SyncCell<Link>>,
+    rng: Noise,
+    folder: Option<Folder>,
+    count: Option<u32>,
+    /// Seconds until each kind of contact may be heard again.
+    rest: [f32; 3],
+    /// Seconds until the ice cream van may chime again.
+    chime: f32,
+    boosting: bool,
+    /// Falls away after finishing, when the rules stop the car dead.
+    coasting: f32,
+}
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<GameEvent>();
+    let args: Vec<String> = std::env::args().collect();
+    // `--audio-wav <file>` writes the sound to a file instead of playing it.
+    let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
+        args.get(i + 1).map(|path| Mode::Capture(path.into()))
+    } else if args.iter().any(|a| a == "--screenshots") {
+        None
+    } else {
+        Some(Mode::Speakers)
+    };
+    app.add_message::<GameEvent>()
+        .add_message::<UiSound>()
+        .init_resource::<Venue>()
+        .insert_resource(Sound {
+            link: mode.and_then(output::start).map(SyncCell::new),
+            rng: Noise::new(std::process::id()),
+            folder: None,
+            count: None,
+            rest: [0.0; 3],
+            chime: 0.0,
+            boosting: false,
+            coasting: 0.0,
+        })
+        .add_systems(PostUpdate, (describe, one_shots).chain());
+}
+
+/// Tells the mixer what the world sounds like right now.
+fn describe(
+    game: Res<Game>,
+    controls: Res<input::Controls>,
+    settings: Res<Settings>,
+    screen: Res<bevy::prelude::State<Screen>>,
+    session: Res<Session>,
+    venue: Res<Venue>,
+    time: Res<Time<Real>>,
+    mut sound: ResMut<Sound>,
+) {
+    let sound = &mut *sound;
+    let Some(link) = sound.link.as_mut().map(SyncCell::get) else { return };
+    let w = &game.world;
+    let playing = *screen.get() == Screen::Playing;
+    let done = w.phase == Phase::Done;
+
+    let folder = match screen.get() {
+        Screen::MainMenu | Screen::Setup | Screen::Lobby => Folder::Menu,
+        // Settings can be opened from anywhere, so leave the music be.
+        Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
+        Screen::Playing if done || session.status == Status::Results => Folder::Results,
+        Screen::Playing => match *venue {
+            Venue::Coast => Folder::Coast,
+            Venue::City => Folder::City,
+        },
+    };
+    if sound.folder != Some(folder) {
+        sound.folder = Some(folder);
+        link.play_from(folder);
+    }
+
+    let pedals = if game.bot { sim::bot::drive(w) } else { controls.drive };
+    sound.coasting =
+        if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
+    let drive = Drive {
+        car: w.car.kind,
+        speed: sound.coasting,
+        throttle: if done { 0.0 } else { pedals.throttle },
+        brake: pedals.brake,
+        boosting: w.car.boosting && !done,
+        neutral: done || w.crashed > 0.0 || matches!(w.phase, Phase::Ready(_)),
+        crashed: w.crashed > 0.0,
+        grip_used: if done { 0.0 } else { w.car.grip_used },
+        scrape: if done { 0.0 } else { game.scraping },
+    };
+    link.send(Command::State(State {
+        drive,
+        near: nearest(w),
+        volumes: Volumes {
+            master: settings.master,
+            music: settings.music,
+            engine: settings.engine,
+            sfx: settings.sfx,
+        },
+        world: playing && !game.paused,
+        sea: !game.paused,
+        muffled: game.paused || (!playing && folder != Folder::Menu),
+    }));
+}
+
+/// The closest vehicles, nearest first.
+fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
+    let mut near = [None; traffic::VOICES];
+    for (i, v) in w.traffic.vehicles.iter().enumerate() {
+        let ds = w.traffic.position(i, w.time) - w.car.s;
+        if ds.abs() > traffic::REACH {
+            continue;
+        }
+        let size = match v.kind {
+            Kind::Car => 0.0,
+            Kind::Van => 0.4,
+            Kind::Truck => 1.0,
+        };
+        // The nearest part of a long truck is what is heard.
+        let ds = ds - ds.clamp(-1.0, 1.0) * v.kind.size().2.min(ds.abs()) * 0.5;
+        let closing = w.car.speed * w.car.yaw.cos() - v.speed;
+        let mut next = Some(Near { id: i as u32, size, dx: v.x - w.car.x, ds, closing });
+        for slot in &mut near {
+            let farther = |a: &Option<Near>, b: &Option<Near>| match (a, b) {
+                (Some(a), Some(b)) => a.ds.abs() > b.ds.abs(),
+                (None, Some(_)) => true,
+                _ => false,
+            };
+            if farther(slot, &next) {
+                std::mem::swap(slot, &mut next);
+            }
+        }
+    }
+    near
+}
+
+fn one_shots(
+    game: Res<Game>,
+    time: Res<Time<Real>>,
+    screen: Res<bevy::prelude::State<Screen>>,
+    mut events: MessageReader<GameEvent>,
+    mut clicks: MessageReader<UiSound>,
+    mut sound: ResMut<Sound>,
+) {
+    let Sound { link, rng, count, rest, chime, boosting, .. } = &mut *sound;
+    let Some(link) = link.as_mut().map(SyncCell::get) else {
+        events.clear();
+        clicks.clear();
+        return;
+    };
+    let mut play = |shot: Shot| link.send(Command::Shot(shot));
+
+    for click in clicks.read() {
+        play(match click {
+            UiSound::Move => shots::ui_move().vary(rng, 0.03),
+            UiSound::Confirm => shots::ui_confirm(),
+            UiSound::Back => shots::ui_back(),
+        });
+    }
+
+    let heard = *screen.get() == Screen::Playing && !game.paused;
+    let w = &game.world;
+    for seconds in rest.iter_mut() {
+        *seconds -= time.delta_secs();
+    }
+    let mut ready = |kind: usize| {
+        let ok = rest[kind] <= 0.0;
+        if ok {
+            rest[kind] = 0.08;
+        }
+        ok
+    };
+    let heft = garage::tune(w.car.kind).heft;
+    // The ball can be a long way off.
+    let away = (w.ball.pos.s - w.car.s).abs();
+    let side = (w.ball.pos.x - w.car.x) / (3.0 + away * 0.3);
+    let faint = 1.0 / (1.0 + away / 45.0);
+
+    for &GameEvent(event) in events.read() {
+        if !heard {
+            continue;
+        }
+        match event {
+            Event::Hit(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
+            Event::BallTraffic(force) if ready(0) => {
+                play(shots::ball_traffic(force).vary(rng, 0.10).placed(side, faint));
+            }
+            Event::BallBarrier if ready(1) => {
+                play(shots::ball_barrier().vary(rng, 0.10).placed(side, faint));
+            }
+            Event::Bump(strength) if ready(2) => play(shots::bump(strength, heft).vary(rng, 0.10)),
+            Event::Crash => play(shots::crash().vary(rng, 0.05)),
+            Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
+            Event::StyleStroke => play(shots::style_stroke()),
+            Event::Passed => play(shots::passed()),
+            Event::TooFast => play(shots::too_fast()),
+            Event::Holed => shots::holed().into_iter().for_each(&mut play),
+            Event::Finished => shots::finished().into_iter().for_each(&mut play),
+            // Scraping is a continuous sound, driven by `Game::scraping`.
+            Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) => {}
+        }
+    }
+
+    let now = match w.phase {
+        Phase::Ready(left) => Some(left.ceil() as u32),
+        _ => None,
+    };
+    if now != *count {
+        if heard && now.is_some_and(|n| n > 0) {
+            play(shots::countdown(false));
+        } else if heard && count.is_some() && w.phase == Phase::Playing {
+            play(shots::countdown(true));
+        }
+        *count = now;
+    }
+
+    *chime -= time.delta_secs();
+    let started = w.car.boosting && !*boosting;
+    *boosting = w.car.boosting;
+    if heard && started && *chime <= 0.0 && w.car.kind == CarKind::IceCream {
+        *chime = 10.0;
+        shots::chime().into_iter().for_each(&mut play);
+    }
 }
