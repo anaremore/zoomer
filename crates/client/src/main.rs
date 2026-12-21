@@ -1,20 +1,30 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car. `--screenshots <dir>` saves a few pictures while the bot plays, then exits.
+//! `--car <0-6>` picks the car. `--screenshots <dir>` saves a few pictures while the
+//! bot plays, then exits. `--menu-shots <dir>` walks through every
+//! menu with the keyboard and mouse, checks it and saves a picture of each.
+//! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
 mod garage;
 mod hud;
 mod input;
+mod menu;
 mod net;
 mod scene;
 mod settings;
 mod signals;
 
-use bevy::{app::AppExit, prelude::*, window::PrimaryWindow};
+use bevy::{
+    app::AppExit,
+    prelude::*,
+    window::{PrimaryWindow, WindowResolution},
+};
 use sim::{CarKind, Event, Mode, Phase, World as Course};
+
+use settings::{MatchSetup, Screen, Settings};
 
 pub const SPACINGS: [(f32, &str); 3] = [(130.0, "light"), (80.0, "medium"), (50.0, "heavy")];
 
@@ -24,16 +34,17 @@ pub struct Game {
     pub seed: u64,
     pub density: usize,
     pub mode: Mode,
-    pub car: CarKind,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
+    /// Nobody is driving: a menu is up, the game is paused or the window is not
+    /// in front. The car gets no input and the wheel gets no force.
+    pub hands_off: bool,
     /// Short message in the middle of the screen, and seconds left to show it.
     pub message: (String, f32),
     /// Camera shake, 0..1.
     pub shake: f32,
     pub scraping: f32,
-    pub effects: Effects,
     /// Things for the scene to throw into the air, consumed every frame.
     pub bursts: Vec<Burst>,
     pub kick_id: u32,
@@ -42,11 +53,46 @@ pub struct Game {
 }
 
 impl Game {
-    fn restart(&mut self) {
+    fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
+        let MatchSetup { mode, seed, density } = setup;
+        Self {
+            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_car(car),
+            seed,
+            density,
+            mode,
+            best: None,
+            bot,
+            paused: false,
+            hands_off: true,
+            message: (String::new(), 0.0),
+            shake: 0.0,
+            scraping: 0.0,
+            bursts: Vec::new(),
+            kick_id: 0,
+            kick: 0.0,
+            leftover: 0.0,
+        }
+    }
+
+    /// The car is only ever changed here, never in the middle of a round.
+    fn restart(&mut self, car: CarKind) {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
-            .with_car(self.car);
+            .with_car(car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
+    }
+
+    /// Starts a round, or the bot's drive behind the menus.
+    pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
+        let density = setup.density.min(SPACINGS.len() - 1);
+        if (self.mode, self.seed, self.density) != (setup.mode, setup.seed, density) {
+            self.best = None;
+        }
+        self.mode = setup.mode;
+        self.seed = setup.seed;
+        self.density = density;
+        self.bot = bot;
+        self.restart(car);
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
@@ -70,7 +116,7 @@ pub enum Burst {
 }
 
 /// Motion blur and speed lines, for comfort.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effects {
     Full,
     Reduced,
@@ -98,19 +144,31 @@ impl Effects {
 #[derive(Resource)]
 struct Screenshots(Option<String>);
 
-fn main() {
+/// Returns an error to the shell when `--menu-shots` finds a problem.
+fn main() -> AppExit {
     let args: Vec<String> = std::env::args().collect();
-    let screenshots = args
-        .iter()
-        .position(|a| a == "--screenshots")
-        .and_then(|i| args.get(i + 1).cloned());
-    let mode = if args.iter().any(|a| a == "--race") { Mode::Race } else { Mode::Golf };
-    let car = args
-        .iter()
-        .position(|a| a == "--car")
-        .and_then(|i| args.get(i + 1)?.parse().ok())
-        .map_or(CarKind::default(), CarKind::from_index);
-    let bot = screenshots.is_some() || args.iter().any(|a| a == "--bot");
+    let value = |name: &str| {
+        args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
+    };
+    let flag = |name: &str| args.iter().any(|a| a == name);
+    let screenshots = value("--screenshots");
+    let menu_shots = value("--menu-shots");
+    let mode = if flag("--race") { Mode::Race } else { Mode::Golf };
+    let bot = screenshots.is_some() || flag("--bot");
+    // Unattended runs leave the wheel, the saved settings and the keyboard focus
+    // alone, because someone may be playing in another window.
+    let automated = screenshots.is_some() || menu_shots.is_some();
+    let size = value("--size")
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((1600_u32, 900_u32));
+    let (store, mut settings) = settings::Store::open(!automated);
+    if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
+        settings.car = CarKind::from_index(car);
+    }
+    let resolution = WindowResolution::from(size);
 
     App::new()
         .add_plugins(
@@ -118,7 +176,15 @@ fn main() {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Zoomer".into(),
-                        resolution: (1600, 900).into(),
+                        // Exact pixels for pictures, normal scaling for players.
+                        resolution: if automated {
+                            resolution.with_scale_factor_override(1.0)
+                        } else {
+                            resolution
+                        },
+                        focused: !automated,
+                        mode: menu::window_mode(&settings),
+                        present_mode: menu::present_mode(&settings),
                         ..default()
                     }),
                     ..default()
@@ -126,84 +192,89 @@ fn main() {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
-        .insert_resource(Game {
-            world: Course::with_mode(1, SPACINGS[1].0, mode).with_car(car),
-            seed: 1,
-            density: 1,
-            mode,
-            car,
-            best: None,
-            bot,
-            paused: false,
-            message: (String::new(), 0.0),
-            shake: 0.0,
-            scraping: 0.0,
-            effects: Effects::Full,
-            bursts: Vec::new(),
-            kick_id: 0,
-            kick: 0.0,
-            leftover: 0.0,
-        })
-        .init_state::<settings::Screen>()
-        .init_resource::<settings::Settings>()
-        .insert_resource(input::Controls::new(screenshots.is_none()))
+        .insert_resource(Game::new(MatchSetup { mode, ..default() }, settings.car, bot))
+        .insert_state(if bot { Screen::Playing } else { Screen::MainMenu })
+        .insert_resource(settings)
+        .insert_resource(store)
+        .insert_resource(input::Controls::new(!automated))
         .insert_resource(Screenshots(screenshots))
-        .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, net::plugin, signals::plugin))
+        .add_plugins((
+            art::plugin,
+            audio::plugin,
+            scene::plugin,
+            hud::plugin,
+            settings::plugin,
+            signals::plugin,
+        ))
+        // The pretend server stands in for the real networking.
+        .add_plugins(if flag("--fake-lobby") || menu_shots.is_some() {
+            menu::fake::plugin as fn(&mut App)
+        } else {
+            net::plugin
+        })
+        .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
         .add_systems(
             Update,
-            (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
+            (menu::drive, menu_keys, input::read, advance, input::feedback, menu::draw)
+                .chain()
+                .before(scene::Draw),
         )
         .add_systems(Update, take_screenshots)
-        .run();
+        .run()
 }
 
+/// Shortcuts while driving. The ones that change the round only work solo.
 fn menu_keys(
     keys: Res<ButtonInput<KeyCode>>,
     window: Query<&Window, With<PrimaryWindow>>,
-    shots: Res<Screenshots>,
+    menu: Res<menu::Menu>,
+    session: Res<net::Session>,
+    mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
-    mut exit: MessageWriter<AppExit>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
-        exit.write(AppExit::Success);
+    let solo = session.status != net::Status::Playing;
+    if !menu.open && solo {
+        if keys.just_pressed(KeyCode::KeyR) {
+            game.restart(settings.car);
+        }
+        if keys.just_pressed(KeyCode::KeyN) {
+            game.seed += 1;
+            game.best = None;
+            game.restart(settings.car);
+        }
+        if keys.just_pressed(KeyCode::KeyT) {
+            game.density = (game.density + 1) % SPACINGS.len();
+            game.best = None;
+            game.restart(settings.car);
+        }
+        if keys.just_pressed(KeyCode::KeyM) {
+            game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
+            game.best = None;
+            game.restart(settings.car);
+        }
+        if keys.just_pressed(KeyCode::KeyC) {
+            let next = (settings.car.index() + 1) % CarKind::ALL.len() as u8;
+            settings.car = CarKind::from_index(next);
+            game.best = None;
+            game.restart(settings.car);
+            game.say(settings.car.spec().name, 1.5);
+        }
+        if keys.just_pressed(KeyCode::KeyB) {
+            game.bot = !game.bot;
+        }
     }
-    if keys.just_pressed(KeyCode::KeyR) {
-        game.restart();
-    }
-    if keys.just_pressed(KeyCode::KeyN) {
-        game.seed += 1;
-        game.best = None;
-        game.restart();
-    }
-    if keys.just_pressed(KeyCode::KeyT) {
-        game.density = (game.density + 1) % SPACINGS.len();
-        game.best = None;
-        game.restart();
-    }
-    if keys.just_pressed(KeyCode::KeyM) {
-        game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
-        game.best = None;
-        game.restart();
-    }
-    if keys.just_pressed(KeyCode::KeyC) {
-        game.car = CarKind::from_index((game.car.index() + 1) % CarKind::ALL.len() as u8);
-        game.best = None;
-        game.restart();
-        let spec = game.car.spec();
-        game.say(spec.name, 1.5);
-    }
-    if keys.just_pressed(KeyCode::KeyB) {
-        game.bot = !game.bot;
-    }
-    if keys.just_pressed(KeyCode::KeyE) {
-        game.effects = match game.effects {
+    if !menu.open && keys.just_pressed(KeyCode::KeyE) {
+        settings.effects = match settings.effects {
             Effects::Full => Effects::Reduced,
             Effects::Reduced => Effects::Off,
             Effects::Off => Effects::Full,
         };
     }
-    // The bot keeps going in the background so it can be watched or captured.
-    game.paused = shots.0.is_none() && !window.single().is_ok_and(|w| w.focused);
+    let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
+    // The bot keeps going in the background so it can be watched or captured, and
+    // an online match never waits for one player.
+    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
+    game.hands_off = menu.open || game.paused || !focused;
 }
 
 fn advance(

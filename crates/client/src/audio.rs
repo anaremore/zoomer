@@ -40,7 +40,6 @@ use traffic::Near;
 pub struct GameEvent(pub sim::Event);
 
 /// Write one of these to make the interface heard. Works while paused.
-#[allow(dead_code)] // For the menus.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiSound {
     Move,
@@ -80,7 +79,7 @@ pub fn plugin(app: &mut App) {
     // `--audio-wav <file>` writes the sound to a file instead of playing it.
     let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
         args.get(i + 1).map(|path| Mode::Capture(path.into()))
-    } else if args.iter().any(|a| a == "--screenshots") {
+    } else if args.iter().any(|a| a == "--screenshots" || a == "--menu-shots") {
         None
     } else {
         Some(Mode::Speakers)
