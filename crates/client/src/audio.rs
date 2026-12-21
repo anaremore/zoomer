@@ -299,7 +299,7 @@ fn one_shots(
     }
 
     let now = match w.phase {
-        Phase::Ready(left) => Some(left.ceil() as u32),
+        Phase::Ready(left) if left <= sim::COUNTDOWN => Some(left.ceil() as u32),
         _ => None,
     };
     if now != *count {

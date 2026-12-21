@@ -27,7 +27,7 @@ pub const MOVES_AT_ONCE: usize = 24;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 512;
-pub const MAX_TO_CLIENT: usize = 1024;
+pub const MAX_TO_CLIENT: usize = 1300;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -333,6 +333,8 @@ pub struct Car {
     pub turn: i16,
     /// Quarters of a m/s^2.
     pub accel: i8,
+    /// Hundredths of a radian: the front wheels.
+    pub steered: i8,
     /// `BOOSTING` and so on.
     pub flags: u8,
 }
@@ -487,6 +489,7 @@ impl Car {
             drift: mrad(sim::wrap(car.drift)),
             turn: mrad(turn),
             accel: (accel * 4.0).round() as i8,
+            steered: (car.steered * 100.0).round() as i8,
             flags: if car.boosting { BOOSTING } else { 0 },
         }
     }
@@ -499,6 +502,7 @@ impl Car {
             speed: self.speed as f32 / 100.0,
             yaw: self.yaw as f32 / 1000.0,
             drift: self.drift as f32 / 1000.0,
+            steered: self.steered as f32 / 100.0,
         };
         let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
         let forward = p.speed > 0.0;
@@ -535,6 +539,7 @@ pub struct Pose {
     pub speed: f32,
     pub yaw: f32,
     pub drift: f32,
+    pub steered: f32,
 }
 
 // --------------------------------------------------------------- Encoding

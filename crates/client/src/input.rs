@@ -12,6 +12,7 @@ const BRAKE: usize = 2;
 const RIGHT_PADDLE: usize = 4;
 const LEFT_PADDLE: usize = 5;
 const CLUTCH: usize = 3;
+const CROSS: usize = 0;
 const SQUARE: usize = 1;
 const CIRCLE: usize = 2;
 const RIGHT_TRIGGER: usize = 6;
@@ -26,6 +27,8 @@ pub struct Controls {
     pub wheel: Telemetry,
     /// How far round the steering wheel in the car is, in radians.
     pub turned: f32,
+    /// The cross button on the wheel went down.
+    pub cross: bool,
     /// Wheel buttons held in the last frame.
     before: Vec<usize>,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
@@ -39,6 +42,7 @@ impl Controls {
             raw: Input::default(),
             wheel: Telemetry::default(),
             turned: 0.0,
+            cross: false,
             before: Vec::new(),
             link: use_wheel.then(Wheel::start),
         }
@@ -108,6 +112,7 @@ pub fn read(
         || button(LEFT_TRIGGER)
         || (!manual && button(LEFT_PADDLE));
     c.raw.handbrake = held(&[KeyCode::Space]) || button(SQUARE) || pedal(CLUTCH) > 0.5;
+    c.cross = pressed(CROSS);
     c.raw.manual = manual;
     c.raw.raw_steering = !settings.steering_help;
     c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || (manual && pressed(RIGHT_PADDLE));

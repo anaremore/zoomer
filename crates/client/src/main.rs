@@ -2,7 +2,7 @@
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
 //! `--car <0-6>` picks the car, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
-//! on an empty road. `--screenshots <dir>` saves a few pictures while the
+//! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
@@ -82,6 +82,11 @@ impl Game {
         }
     }
 
+    /// The camera is showing off the cars before the countdown.
+    pub fn intro(&self) -> Option<f32> {
+        self.world.intro_left()
+    }
+
     /// The car is only ever changed here, never in the middle of a round.
     fn restart(&mut self, car: CarKind) {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
@@ -104,6 +109,10 @@ impl Game {
         self.density = density;
         self.bot = bot;
         self.restart(car);
+        // Only the first time: nobody wants to watch it again after a restart.
+        if !bot && density != NO_TRAFFIC {
+            self.world.show_intro();
+        }
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
@@ -171,6 +180,7 @@ fn main() -> AppExit {
     // An empty road and a key that brings the ball back.
     let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
     let setup = MatchSetup { mode, road, density, ..default() };
+    let intro = flag("--intro");
     let bot = screenshots.is_some() || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
@@ -188,6 +198,10 @@ fn main() -> AppExit {
     }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
+    }
+    let mut game = Game::new(setup, settings.car, bot);
+    if intro {
+        game.world.show_intro();
     }
     let resolution = WindowResolution::from(size);
 
@@ -213,7 +227,7 @@ fn main() -> AppExit {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
-        .insert_resource(Game::new(setup, settings.car, bot))
+        .insert_resource(game)
         .insert_state(if bot || flag("--practice") { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
         .insert_resource(store)
@@ -254,11 +268,17 @@ fn menu_keys(
     window: Query<&Window, With<PrimaryWindow>>,
     menu: Res<menu::Menu>,
     session: Res<net::Session>,
+    controls: Res<input::Controls>,
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
 ) {
     let solo = session.status != net::Status::Playing;
     if !menu.open && solo {
+        // The press that chose Start must not skip it as well.
+        let settled = game.intro().is_some_and(|left| left < sim::INTRO - 0.4);
+        if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.cross) {
+            game.world.skip_intro();
+        }
         if keys.just_pressed(KeyCode::KeyR) {
             game.restart(settings.car);
         }
@@ -410,7 +430,7 @@ fn take_screenshots(
     mut exit: MessageWriter<AppExit>,
 ) {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-    const COUNT: usize = 6;
+    const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
     if *taken < COUNT {
@@ -419,10 +439,13 @@ fn take_screenshots(
         let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
             || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
+        // One picture of each part of the introduction, and of the lights going out.
+        let intro = game.intro().is_some()
+            || matches!(w.phase, Phase::Ready(left) if left < 1.0 && now - *last > 1.5);
         let ram = w.loose.iter().any(|l| {
             l.wrecked.is_some_and(|t| (0.25..0.6).contains(&t)) && (l.body.s - w.car.s).abs() < 40.0
         });
-        if now - *last > 1.0 && (ram || aligned || now > 40.0) {
+        if now - *last > if intro { 1.3 } else { 1.0 } && (ram || aligned || intro || now > 40.0) {
             *last = now;
             commands
                 .spawn(Screenshot::primary_window())

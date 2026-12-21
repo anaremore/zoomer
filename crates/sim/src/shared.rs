@@ -80,6 +80,7 @@ impl World {
     pub fn host(seed: u64, spacing: f32, road: Road) -> Self {
         let mut world = Self::with_mode(seed, spacing, Mode::Race).with_road(road);
         world.role = Role::Host;
+        world.show_intro();
         world
     }
 
@@ -87,7 +88,7 @@ impl World {
     pub fn step_traffic(&mut self, events: &mut Vec<Event>) {
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
-        if self.tick >= COUNTDOWN_TICKS {
+        if self.tick >= self.go {
             self.phase = Phase::Playing;
             self.move_the_rest(events);
         }

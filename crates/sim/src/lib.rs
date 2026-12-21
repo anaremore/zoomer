@@ -20,8 +20,11 @@ pub use shared::{Guest, Role};
 /// Fixed steps per second.
 pub const TICK_RATE: u32 = 240;
 pub const DT: f32 = 1.0 / TICK_RATE as f32;
-/// Steps of countdown before play starts.
+/// The same as `COUNTDOWN` and `INTRO`, in steps.
 pub const COUNTDOWN_TICKS: u32 = 3 * TICK_RATE;
+pub const INTRO_TICKS: u32 = 7 * TICK_RATE;
+/// A match always has both, so this is the step at which it gets going.
+pub const GO_TICK: u32 = INTRO_TICKS + COUNTDOWN_TICKS;
 
 /// The left half of the lanes comes towards you, the right half goes your way.
 pub const LANES: usize = 6;
@@ -64,6 +67,12 @@ pub const FUNNEL_LENGTH: f32 = 70.0;
 pub const BACKSTOP: f32 = COURSE_LENGTH + 30.0;
 /// The ball starts here, in the fast lane going your way.
 pub const TEE_X: f32 = LANE_WIDTH / 2.0;
+/// The front row starts here. The next one is `ROW` further back.
+pub const GRID: f32 = -180.0;
+const ROW: f32 = 13.0;
+/// Seconds from the first light to go, and of looking at the cars before that.
+pub const COUNTDOWN: f32 = 3.0;
+pub const INTRO: f32 = 7.0;
 /// Nothing goes back past this point.
 pub const ROAD_START: f32 = -260.0;
 /// Nor the ball past this one, which leaves room to get behind it.
@@ -72,6 +81,11 @@ const BALL_START: f32 = ROAD_START + 70.0;
 const SKIP_SPEED: f32 = 24.0;
 /// Pushing the ball along counts as another stroke this often.
 const STROKE_EVERY: f32 = 1.0;
+
+/// Where each player starts: two by two, all with the same view of the road.
+pub fn grid(slot: usize) -> (f32, f32) {
+    (TEE_X + (slot % 2) as f32 * LANE_WIDTH, GRID - (slot / 2) as f32 * ROW)
+}
 
 pub fn lane_x(lane: usize) -> f32 {
     (lane as f32 - (LANES as f32 - 1.0) / 2.0) * LANE_WIDTH
@@ -544,6 +558,8 @@ pub struct World {
     pub played: u32,
     pub clock: f32,
     pub phase: Phase,
+    /// The step at which play starts.
+    go: u32,
     pub car: Car,
     pub ball: Ball,
     pub strokes: u32,
@@ -621,7 +637,8 @@ impl World {
             time: 0.0,
             played: 0,
             clock: 0.0,
-            phase: Phase::Ready(COUNTDOWN_TICKS as f32 * DT),
+            phase: Phase::Ready(COUNTDOWN),
+            go: COUNTDOWN_TICKS,
             car: Car::new(CarKind::default()),
             ball: Ball::resting_at(TEE_X, 0.0),
             strokes: 0,
@@ -640,8 +657,36 @@ impl World {
             stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
         };
+        world.hold_traffic();
         world.refresh_ahead();
         world
+    }
+
+    /// Picks the place on the grid, before play starts.
+    pub fn with_slot(mut self, slot: usize) -> Self {
+        (self.car.x, self.car.s) = grid(slot);
+        self
+    }
+
+    /// Time to show off the cars before the countdown.
+    pub fn show_intro(&mut self) {
+        self.go = GO_TICK;
+        self.phase = Phase::Ready(COUNTDOWN + INTRO);
+    }
+
+    /// Seconds of the introduction still to come.
+    pub fn intro_left(&self) -> Option<f32> {
+        match self.phase {
+            Phase::Ready(left) if left > COUNTDOWN => Some(left - COUNTDOWN),
+            _ => None,
+        }
+    }
+
+    pub fn skip_intro(&mut self) {
+        if self.intro_left().is_some() {
+            self.go = self.tick + COUNTDOWN_TICKS;
+            self.phase = Phase::Ready(COUNTDOWN);
+        }
     }
 
     /// Picks the road, before play starts.
@@ -744,9 +789,10 @@ impl World {
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
-            Phase::Ready(_) if self.tick < COUNTDOWN_TICKS => {
-                self.phase = Phase::Ready((COUNTDOWN_TICKS - self.tick) as f32 * DT);
+            Phase::Ready(_) if self.tick < self.go => {
+                self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
                 self.car.launch_control(input, DT);
+                self.car.steered = input.steer.clamp(-1.0, 1.0) * LOCK;
                 self.refresh_ahead();
                 return;
             }
@@ -984,6 +1030,7 @@ mod tests {
     fn time_does_not_drift_over_a_long_match() {
         let mut w = World::with_mode(3, 130.0, Mode::Race);
         w.traffic.vehicles.truncate(1);
+        let_go(&mut w);
         w.ahead.truncate(1);
         let speed = w.traffic.vehicles[0].speed as f64;
         let start = w.traffic.vehicles[0].start as f64 / UNITS as f64;
@@ -993,6 +1040,12 @@ mod tests {
         assert_eq!((w.time, w.clock), (600.0, 600.0 - 3.0 + DT));
         let exact = LOOP_START as f64 + (start + speed * 600.0).rem_euclid(LOOP_LENGTH as f64);
         assert!((w.traffic.position(0, w.time) as f64 - exact).abs() < 0.001);
+    }
+
+    /// Puts whatever traffic is left on the move, instead of waiting at the start.
+    fn let_go(w: &mut World) {
+        w.loose.clear();
+        w.slots = vec![0; w.traffic.vehicles.len()];
     }
 
     #[test]
@@ -1080,6 +1133,7 @@ mod tests {
         let mut w = World::with_mode(1, 500.0, Mode::Race).with_car(kind);
         w.phase = Phase::Playing;
         w.traffic.vehicles.clear();
+        let_go(&mut w);
         w.ahead.clear();
         (w.car.x, w.car.s, w.car.speed) = (0.0, 0.0, speed);
         w
@@ -1280,6 +1334,44 @@ mod tests {
     }
 
     #[test]
+    fn the_start_is_clear_until_everyone_has_gone() {
+        for seed in 0..12 {
+            for slot in 0..4 {
+                let mut w = World::new(seed, 50.0).with_slot(slot);
+                w.show_intro();
+                w.invulnerable = 0.0;
+                let mut events = Vec::new();
+                // Someone who fell asleep on the line, with traffic let go behind them.
+                for _ in 0..((INTRO + COUNTDOWN + 12.0) / DT) as usize {
+                    w.step(Input { handbrake: true, ..Input::default() }, &mut events);
+                    let me = w.car.body();
+                    for i in 0..w.traffic.vehicles.len() {
+                        let Some(b) = w.vehicle(i) else { continue };
+                        assert!(me.touches(&b).is_none(), "seed {seed} slot {slot} at {:.1} s", w.time);
+                    }
+                }
+                assert!(events.is_empty(), "seed {seed} slot {slot}: {events:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn held_traffic_gets_going_again() {
+        let mut w = World::new(3, 50.0);
+        let held: Vec<u32> = w.loose.iter().map(|l| l.vehicle).collect();
+        assert!(held.len() > 10);
+        // Everyone on the grid has driven off.
+        w.car.s = 600.0;
+        for _ in 0..(45.0 / DT) as usize {
+            w.car.speed = 0.0;
+            w.car.x = -20.0;
+            w.step(Input::default(), &mut Vec::new());
+        }
+        let slow = held.iter().filter(|&&i| w.vehicle(i as usize).is_none_or(|b| b.vs < 15.0)).count();
+        assert!(slow * 5 < held.len(), "{slow} of {} still crawling", held.len());
+    }
+
+    #[test]
     fn the_shoulder_is_no_fast_lane() {
         let mut w = open_road(CarKind::Coupe, 60.0);
         w.car.x = 11.9;
@@ -1345,6 +1437,7 @@ mod tests {
         w.phase = Phase::Playing;
         w.invulnerable = 0.0;
         w.traffic.vehicles.truncate(1);
+        let_go(&mut w);
         w.ahead.truncate(1);
         w.slots.truncate(1);
         w.traffic.vehicles[0].kind = Kind::Car;
@@ -1410,6 +1503,7 @@ mod tests {
         let mut w = World::new(1, 500.0).with_car(car);
         w.phase = Phase::Playing;
         w.invulnerable = 0.0;
+        let_go(&mut w);
         for i in 0..3 {
             w.traffic.vehicles[i] = Vehicle { kind, x: w.car.x, speed: 25.0, color: 0, start: (1500 + i as i64 * 400) * UNITS };
         }
@@ -1460,6 +1554,7 @@ mod tests {
         (w.car.x, w.car.s, w.car.speed) = (lane_x(3), 1000.0, 0.0);
         // Clear the lane right behind, so nobody is too close to stop.
         w.traffic.vehicles.retain(|v| (v.x - lane_x(3)).abs() > 0.1 || !(1780 * UNITS..1960 * UNITS).contains(&v.start));
+        let_go(&mut w);
         let mut events = Vec::new();
         for _ in 0..(14.0 / DT) as usize {
             w.invulnerable = 0.0;
