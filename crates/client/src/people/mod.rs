@@ -1,0 +1,383 @@
+//! Drivers with a look and a personality. A character is pure data: a voice and one
+//! pick for each slot. `parts` turns picks into shapes, `rig` puts the limbs together
+//! and moves them, `cast` lists the ready-made people and `barks` lets them talk.
+//!
+//! To add a part, such as a hat, add one entry with its shape to the end of its table
+//! in `parts`. The menu, saving, sending and the cockpit pick it up from there.
+
+pub mod barks;
+pub mod cast;
+pub mod parts;
+pub mod rig;
+pub mod stage;
+
+use bevy::prelude::*;
+
+use crate::art::Rgb;
+use parts::{Cover, Part};
+
+pub fn plugin(app: &mut App) {
+    app.add_plugins((barks::plugin, stage::plugin, rig::plugin));
+}
+
+/// What a character is made of. Only add new ones at the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Body,
+    Skin,
+    Hair,
+    Face,
+    Hat,
+    Glasses,
+    Top,
+    Bottoms,
+    Shoes,
+    Gloves,
+    Celebration,
+}
+
+impl Slot {
+    pub const ALL: [Slot; 11] = [
+        Slot::Body,
+        Slot::Skin,
+        Slot::Hair,
+        Slot::Face,
+        Slot::Hat,
+        Slot::Glasses,
+        Slot::Top,
+        Slot::Bottoms,
+        Slot::Shoes,
+        Slot::Gloves,
+        Slot::Celebration,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Slot::Body => "Body",
+            Slot::Skin => "Skin",
+            Slot::Hair => "Hair",
+            Slot::Face => "Face",
+            Slot::Hat => "Hat",
+            Slot::Glasses => "Glasses",
+            Slot::Top => "Top",
+            Slot::Bottoms => "Bottoms",
+            Slot::Shoes => "Shoes",
+            Slot::Gloves => "Gloves",
+            Slot::Celebration => "Celebration",
+        }
+    }
+
+    /// As written in the settings file.
+    fn key(self) -> String {
+        self.name().to_lowercase()
+    }
+
+    pub fn parts(self) -> &'static [Part] {
+        parts::table(self)
+    }
+
+    pub fn palette(self) -> &'static [(&'static str, Rgb)] {
+        if self == Slot::Skin { &SKINS } else { &PAINTS }
+    }
+}
+
+/// Colors for everything but skin. Red is only for tail lights and hot pink only for
+/// the ball, so neither is here. Only add new ones at the end.
+pub const PAINTS: [(&str, Rgb); 21] = [
+    ("cream", 0xFBEBCF),
+    ("teal", 0x17A398),
+    ("amber", 0xF5B82E),
+    ("orange", 0xE0733C),
+    ("rust", 0xC65A3A),
+    ("navy", 0x34417A),
+    ("sky", 0x5C8FB8),
+    ("mint", 0x9ED9BE),
+    ("pine", 0x2F6B55),
+    ("lime", 0xB9D14A),
+    ("olive", 0x7C7636),
+    ("tan", 0xC98B5A),
+    ("brown", 0x6B4A3A),
+    ("plum", 0x8C5F86),
+    ("lilac", 0xC3A6D8),
+    ("ink", 0x2B2347),
+    ("stone", 0xDCCDBE),
+    ("silver", 0xA9A9BC),
+    ("gray", 0x7C768E),
+    ("blond", 0xE8C468),
+    ("black", 0x1D1830),
+];
+
+pub const SKINS: [(&str, Rgb); 9] = [
+    ("porcelain", 0xF6D3B8),
+    ("peach", 0xEDB995),
+    ("honey", 0xD99E6E),
+    ("copper", 0xB9775A),
+    ("chestnut", 0x94593F),
+    ("umber", 0x6E4230),
+    ("espresso", 0x4A2C28),
+    ("carsick", 0x9CC79A),
+    ("moonlit", 0xA9A6D6),
+];
+
+/// One part and its colors, as places in their tables.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Pick {
+    pub part: u8,
+    pub colors: [u8; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Character {
+    /// Whose lines they speak: a place in `cast::CAST`.
+    pub voice: u8,
+    pub picks: [Pick; Slot::ALL.len()],
+}
+
+impl Default for Character {
+    fn default() -> Self {
+        cast::look(0)
+    }
+}
+
+/// What the driver sees of themselves, left then right for the hands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arms {
+    pub hands: [Rgb; 2],
+    pub forearm: Rgb,
+    pub sleeve: Rgb,
+}
+
+/// Goes up only if the layout of the bytes changes, not for new parts or colors.
+const VERSION: u8 = 1;
+/// The size of a character on the network.
+pub const BYTES: usize = 2 + 3 * Slot::ALL.len();
+
+impl Character {
+    /// Every slot on its first part, which is what unknown parts turn into.
+    fn plain() -> Self {
+        Self { voice: 0, picks: Slot::ALL.map(|s| Self::first(s)) }
+    }
+
+    fn first(slot: Slot) -> Pick {
+        Pick { part: 0, colors: slot.parts()[0].colors(slot) }
+    }
+
+    pub fn pick(&self, slot: Slot) -> Pick {
+        self.picks[slot as usize]
+    }
+
+    pub fn part(&self, slot: Slot) -> &'static Part {
+        slot.parts().get(self.pick(slot).part as usize).unwrap_or(&slot.parts()[0])
+    }
+
+    pub fn paint(&self, slot: Slot, which: usize) -> Rgb {
+        let palette = slot.palette();
+        palette.get(self.pick(slot).colors[which] as usize).unwrap_or(&palette[0]).1
+    }
+
+    /// Parts and colors that this version of the game doesn't have become defaults.
+    fn tidy(mut self) -> Self {
+        self.voice = if (self.voice as usize) < cast::CAST.len() { self.voice } else { 0 };
+        for (slot, pick) in Slot::ALL.into_iter().zip(&mut self.picks) {
+            let Some(part) = slot.parts().get(pick.part as usize) else {
+                *pick = Self::first(slot);
+                continue;
+            };
+            for (color, usual) in pick.colors.iter_mut().zip(part.colors(slot)) {
+                if *color as usize >= slot.palette().len() {
+                    *color = usual;
+                }
+            }
+        }
+        self
+    }
+
+    pub fn step_part(&mut self, slot: Slot, by: i32) {
+        let count = slot.parts().len() as i32;
+        let pick = &mut self.picks[slot as usize];
+        pick.part = (pick.part as i32 + by).rem_euclid(count) as u8;
+        // The first time a part is seen it should look the way it was drawn, but a
+        // skin tone is a choice of its own.
+        if slot != Slot::Skin {
+            pick.colors = slot.parts()[pick.part as usize].colors(slot);
+        }
+    }
+
+    pub fn step_color(&mut self, slot: Slot, which: usize, by: i32) {
+        let count = slot.palette().len() as i32;
+        let color = &mut self.picks[slot as usize].colors[which];
+        *color = (*color as i32 + by).rem_euclid(count) as u8;
+    }
+
+    pub fn random(seed: u32) -> Self {
+        let mut dice = Dice(seed | 1);
+        let mut it = Self::plain();
+        it.voice = dice.below(cast::CAST.len()) as u8;
+        for (slot, pick) in Slot::ALL.into_iter().zip(&mut it.picks) {
+            pick.part = dice.below(slot.parts().len()) as u8;
+            pick.colors = [(); 2].map(|_| dice.below(slot.palette().len()) as u8);
+        }
+        it
+    }
+
+    pub fn arms(&self) -> Arms {
+        let skin = self.paint(Slot::Skin, 0);
+        let glove = self.paint(Slot::Gloves, 0);
+        let sleeve = match self.part(Slot::Top).sleeve {
+            parts::WHITE_SLEEVES => parts::WHITE,
+            color => self.paint(Slot::Top, color),
+        };
+        let hands = match self.part(Slot::Gloves).cover {
+            Cover::Nothing => [skin; 2],
+            Cover::Left => [glove, skin],
+            Cover::All => [glove; 2],
+        };
+        let long = self.part(Slot::Top).cover == Cover::All;
+        Arms { hands, forearm: if long { sleeve } else { skin }, sleeve }
+    }
+
+    #[allow(dead_code)] // For the multiplayer work.
+    pub fn to_bytes(self) -> [u8; BYTES] {
+        let mut bytes = [0; BYTES];
+        (bytes[0], bytes[1]) = (VERSION, self.voice);
+        for (to, pick) in bytes[2..].chunks_exact_mut(3).zip(self.picks) {
+            to.copy_from_slice(&[pick.part, pick.colors[0], pick.colors[1]]);
+        }
+        bytes
+    }
+
+    /// Never fails: whatever is missing or unknown becomes a default.
+    #[allow(dead_code)] // For the multiplayer work.
+    pub fn from_bytes(bytes: &[u8]) -> Self {
+        let mut it = Self::plain();
+        if let [VERSION, voice, rest @ ..] = bytes {
+            it.voice = *voice;
+            for (pick, from) in it.picks.iter_mut().zip(rest.chunks_exact(3)) {
+                *pick = Pick { part: from[0], colors: [from[1], from[2]] };
+            }
+        }
+        it.tidy()
+    }
+
+    /// For the settings file: `voice=gus; hat=paper:cream/mint; ...`
+    pub fn to_text(self) -> String {
+        let mut text = format!("voice={}", cast::CAST[self.voice as usize].key);
+        for (slot, pick) in Slot::ALL.into_iter().zip(self.picks) {
+            let color = |i: usize| slot.palette()[pick.colors[i] as usize].0;
+            text += &format!("; {}={}:{}/{}", slot.key(), self.part(slot).key, color(0), color(1));
+        }
+        text
+    }
+
+    /// Anything that can't be read keeps its default, and the rest still counts.
+    pub fn from_text(text: &str) -> Self {
+        let mut it = Self::plain();
+        for piece in text.split(';') {
+            let Some((name, value)) = piece.split_once('=') else { continue };
+            let (name, value) = (name.trim(), value.trim());
+            if name == "voice" {
+                it.voice = cast::CAST.iter().position(|p| p.key == value).unwrap_or(0) as u8;
+                continue;
+            }
+            let Some(slot) = Slot::ALL.into_iter().find(|s| s.key() == name) else { continue };
+            let (part, colors) = value.split_once(':').unwrap_or((value, ""));
+            let Some(at) = slot.parts().iter().position(|p| p.key == part) else { continue };
+            let mut pick = Pick { part: at as u8, colors: slot.parts()[at].colors(slot) };
+            for (to, name) in pick.colors.iter_mut().zip(colors.split('/')) {
+                if let Some(at) = slot.palette().iter().position(|c| c.0 == name) {
+                    *to = at as u8;
+                }
+            }
+            it.picks[slot as usize] = pick;
+        }
+        it
+    }
+}
+
+/// Small random numbers for things that never have to match between players.
+pub struct Dice(pub u32);
+
+impl Dice {
+    pub fn new() -> Self {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        Self(now.map_or(1, |d| d.subsec_nanos()) | 1)
+    }
+
+    pub fn next(&mut self) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0
+    }
+
+    pub fn below(&mut self, count: usize) -> usize {
+        (self.next() >> 4) as usize % count.max(1)
+    }
+
+    /// 0 to 1.
+    pub fn share(&mut self) -> f32 {
+        self.below(10_000) as f32 / 10_000.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn characters_survive_text_and_bytes() {
+        for seed in 1..200 {
+            let it = Character::random(seed * 7919);
+            assert_eq!(Character::from_text(&it.to_text()), it);
+            assert_eq!(Character::from_bytes(&it.to_bytes()), it);
+        }
+        assert!(BYTES <= 40);
+    }
+
+    #[test]
+    fn unknown_things_become_defaults_and_the_rest_stays() {
+        let plain = Character::plain();
+        for bytes in [&[][..], &[9; BYTES], &[VERSION], &[VERSION, 200, 200]] {
+            assert_eq!(Character::from_bytes(bytes), plain);
+        }
+        let it = cast::look(1);
+        let mut bytes = it.to_bytes();
+        bytes[2 + 3 * Slot::Hat as usize] = 250;
+        // A newer game may also send slots this one has never heard of.
+        let longer = [&bytes[..], &[1, 2, 3]].concat();
+        let read = Character::from_bytes(&longer);
+        assert_eq!(read.pick(Slot::Hat), plain.pick(Slot::Hat));
+        assert_eq!(read.pick(Slot::Top), it.pick(Slot::Top));
+
+        let read = Character::from_text("hat=jetpack:teal; tail=long; top=tuxedo:nope/teal; ;=");
+        assert_eq!(read.pick(Slot::Hat), plain.pick(Slot::Hat));
+        assert_eq!(read.part(Slot::Top).key, "tuxedo");
+        assert_eq!(read.paint(Slot::Top, 1), PAINTS[1].1);
+    }
+
+    #[test]
+    fn names_are_unique_and_fit_the_text_form() {
+        let check = |names: Vec<&str>| {
+            for (i, name) in names.iter().enumerate() {
+                assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{name}");
+                assert!(!names[..i].contains(name), "{name} is there twice");
+            }
+        };
+        for slot in Slot::ALL {
+            check(slot.parts().iter().map(|p| p.key).collect());
+            check(slot.palette().iter().map(|c| c.0).collect());
+            for part in slot.parts() {
+                assert!(part.colors(slot).iter().all(|c| (*c as usize) < slot.palette().len()));
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_wears_tail_light_red_or_ball_pink() {
+        for (name, rgb) in PAINTS {
+            let hsl = Hsla::from(Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
+            let loud = hsl.saturation > 0.45 && hsl.lightness > 0.3;
+            assert!(!loud || (12.0..300.0).contains(&hsl.hue), "{name}: hue {}", hsl.hue);
+        }
+    }
+}
