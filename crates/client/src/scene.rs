@@ -20,6 +20,7 @@ use crate::{
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
+    people::{Character, seat},
     preview,
     settings::{Settings, View},
     signals::Signals,
@@ -83,7 +84,7 @@ enum Inside {
     Revs,
     Speed,
     /// Sits where the camera goes, so it is only there from outside.
-    Golfer,
+    Driver,
 }
 #[derive(Component)]
 struct Mark(usize);
@@ -152,7 +153,15 @@ pub fn plugin(app: &mut App) {
 
 /// Body, cabin and trim shared by every car. `cabin` is (front, back) at the
 /// bottom and top of the windows.
-pub fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
+fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
+    let (w, h, _) = size;
+    let mut m = open_car_mesh(size, paint, low, high);
+    m.block((h * 0.60, h - 0.07), (w * 0.88, low.0, low.1), (w * 0.72, high.0, high.1), GLASS);
+    m
+}
+
+/// The same with no glass, for cars with somebody to see inside.
+pub fn open_car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
     let (w, h, l) = size;
     let belt = h * 0.60;
     let mut m = Shape::new();
@@ -165,7 +174,6 @@ pub fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, 
         let (a, b) = (side * w * 0.86, side * w * 0.93);
         m.floor((a.min(b), a.max(b)), (low.0, low.1), belt, paint);
     }
-    m.block((belt, h - 0.07), (w * 0.88, low.0, low.1), (w * 0.72, high.0, high.1), GLASS);
     m.block(
         (h - 0.07, h),
         (w * 0.76, high.0 - 0.06, high.1 + 0.06),
@@ -848,20 +856,21 @@ fn spawn_traffic(
     }
 }
 
-/// Rebuilds the player's car when they switch to another one.
+/// Rebuilds the player's car when they switch to another one, or change clothes.
 fn spawn_player(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
     mut meshes: ResMut<Assets<Mesh>>,
+    settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<CarKind>>,
+    mut shown: Local<Option<(CarKind, Character)>>,
 ) {
-    let kind = game.world.car.kind;
-    if *shown == Some(kind) {
+    let (kind, who) = (game.world.car.kind, settings.driver);
+    if *shown == Some((kind, who)) {
         return;
     }
-    *shown = Some(kind);
+    *shown = Some((kind, who));
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -874,7 +883,7 @@ fn spawn_player(
     flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
     flame.block((-0.07, 0.07), (0.07, 0.4, 1.3), (0.07, 0.4, 1.3), ACCENT);
     let flame = meshes.add(flame.build());
-    commands
+    let car = commands
         .spawn((
             PlayerCar,
             Mesh3d(meshes.add(garage::body(kind, garage::paint(kind)).build())),
@@ -922,21 +931,20 @@ fn spawn_player(
             };
             let eye = fit.eye;
             part(garage::cabin(kind, garage::paint(kind)), eye, Inside::Cabin);
-            part(garage::steering_wheel(kind), eye + garage::steering(kind), Inside::Steering);
+            part(garage::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
             for side in [-1.0, 1.0] {
-                part(garage::arm(), eye, Inside::Arm(side));
+                part(garage::arm(who.arms()), eye, Inside::Arm(side));
             }
             for (gauge, which) in garage::GAUGES.into_iter().zip([Inside::Revs, Inside::Speed]) {
                 let mut needle = Shape::new();
                 needle.glowing().cube(Vec3::Y * 0.024, Vec3::new(0.006, 0.066, 0.002), ACCENT);
                 part(needle, eye + gauge + Vec3::Z * 0.02, which);
             }
-            if kind == CarKind::GolfCart {
-                let mut golfer = Shape::new();
-                garage::golfer(&mut golfer);
-                part(golfer, Vec3::ZERO, Inside::Golfer);
-            }
-        });
+        })
+        .id();
+    let colors = (kind, garage::paint(kind));
+    let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, car, 0);
+    commands.entity(driver).insert((Inside::Driver, seat::Me));
 }
 
 // ---------------------------------------------------------------- Movement
@@ -970,21 +978,32 @@ fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>)
 
 /// The camera on the way round the cars on the grid: where it is, what it looks at and
 /// how wide it sees. Ends exactly where `last` is, right behind the car.
-fn intro_shot(road: Road, left: f32, last: (Vec3, Vec3)) -> (Vec3, Vec3, f32) {
+fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec3, Vec3, f32) {
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (front, middle) = (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0);
     let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
+    // The driver's face, and a point this far from it: right, up and ahead.
+    let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);
+    let face = |x: f32, y: f32, ahead: f32| {
+        at(road, car.x + seat.x + x, seat.y + y, car.s - seat.z + ahead)
+    };
     if done < 0.36 {
-        // Low along the front bumpers, with everyone who has to wait behind them.
+        // Past the front bumpers and in on the driver, looking down over the steering wheel.
         let t = part(0.0, 0.36);
-        let x = middle + 4.6 - 7.0 * t;
-        (spot(x, 0.75, 8.5), spot(middle + 0.8 - 1.6 * t, 0.95, 0.0), 40.0)
+        let nose = spec.half_length + seat.z;
+        let eye = spot(middle + 4.6, seat.y + 0.5, 8.0).lerp(face(0.5, 0.45, nose + 2.6), ease(t));
+        (eye, spot(middle, seat.y - 0.3, 0.0).lerp(face(0.1, -0.2, 0.0), ease(t)), 40.0 - 6.0 * t)
     } else if done < 0.68 {
-        // Down the side of the cars, close enough to touch.
+        // Up the side of the cars to the driver's window. The outer column is seen from
+        // the outside, because there is a car on its other side. No further out than the
+        // center line, or oncoming traffic would drive through the camera.
         let t = part(0.36, 0.68);
-        (spot(-1.9, 1.0, -17.0 + 17.0 * t), spot(middle, 0.7, -8.0 + 13.0 * t), 46.0)
+        let side = if car.x < middle { -1.0 } else { 1.0 };
+        let out = side * (spec.half_width + 0.95) - seat.x;
+        let eye = face(out, 0.25, -13.0).lerp(face(out, 0.15, 2.6), 1.0 - (1.0 - t).powi(2));
+        (eye, face(0.0, -0.25, 1.5 * (1.0 - t)), 44.0)
     } else {
         // Down over the waiting traffic to behind the car.
         let t = ease(part(0.68, 1.0));
@@ -1013,7 +1032,7 @@ fn inside(
     for (part, mut t, mut visible) in &mut parts {
         let on = match part {
             Inside::Steering | Inside::Arm(_) => view == View::Cockpit,
-            Inside::Golfer => !view.on_board(),
+            Inside::Driver => !view.on_board(),
             _ => matches!(view, View::Cockpit | View::Dash),
         };
         visible.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -1031,7 +1050,7 @@ fn inside(
             Inside::Speed => {
                 t.rotation = Quat::from_rotation_z(garage::gauge_angle(car.speed.abs() / top));
             }
-            Inside::Cabin | Inside::Golfer => {}
+            Inside::Cabin | Inside::Driver => {}
         }
     }
 }
@@ -1338,7 +1357,7 @@ fn camera(
     }
     let mut fov = *fov;
     if let Some(left) = game.intro() {
-        let (eye, aim, wide) = intro_shot(road, left, (eye, aim));
+        let (eye, aim, wide) = intro_shot(road, car, left, (eye, aim));
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

@@ -293,9 +293,10 @@ static HATS: [Part; 7] = [
     }),
     part("paper", "Ice cream hat", ["cream", "mint"], |kit, color, stripe| {
         let m = kit.head();
-        m.block((0.325, 0.42), (0.105, -0.165, 0.15), (0.03, -0.185, 0.17), color);
-        m.block((0.345, 0.375), (0.1, -0.175, 0.16), (0.078, -0.18, 0.165), stripe);
-    }),
+        m.block((0.285, 0.41), (0.142, -0.175, 0.165), (0.035, -0.2, 0.19), color);
+        m.block((0.305, 0.335), (0.138, -0.186, 0.176), (0.112, -0.192, 0.182), stripe);
+    })
+    .covers(Cover::All),
     part("flat_cap", "Flat cap", ["olive", "brown"], |kit, color, button| {
         let m = kit.head();
         let top = [(0.278, 0.142, 0.155, 0.0), (0.325, 0.172, 0.19, -0.012), (0.372, 0.13, 0.145, 0.0)];

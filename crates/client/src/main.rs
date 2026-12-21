@@ -1,7 +1,7 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
@@ -14,6 +14,7 @@ mod hud;
 mod input;
 mod menu;
 mod net;
+mod people;
 mod preview;
 mod scene;
 mod settings;
@@ -195,6 +196,9 @@ fn main() -> AppExit {
     if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
         settings.car = CarKind::from_index(car);
     }
+    if let Some(who) = value("--driver").and_then(|d| d.parse().ok()) {
+        settings.driver = people::cast::look(who);
+    }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
     }
@@ -237,6 +241,7 @@ fn main() -> AppExit {
             audio::plugin,
             scene::plugin,
             hud::plugin,
+            people::plugin,
             preview::plugin,
             settings::plugin,
             signals::plugin,

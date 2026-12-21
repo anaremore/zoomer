@@ -152,6 +152,28 @@ impl Pose {
         self.turn(foot, Quat::from_rotation_x(knee - forward))
     }
 
+    /// Bends an arm so that its hand is at a point measured from between the feet, or
+    /// as near as the arm goes. The elbow hangs down and out.
+    pub fn reach(&mut self, frame: &Frame, side: f32, to: Vec3) -> &mut Self {
+        let (arm, forearm, hand) = pick(ARMS, side);
+        let torso = self.places(frame)[Torso as usize].compute_affine().inverse();
+        let shoulder = frame.rest(arm);
+        // The palm is a little beyond the wrist.
+        let (a, b) = (frame.arm, frame.forearm + 0.05);
+        let way = torso.transform_point3(to) - shoulder;
+        let far = way.length().clamp((a - b).abs() + 0.02, (a + b) * 0.995);
+        let way = way.normalize_or(Vec3::NEG_Y);
+        let along = (a * a - b * b + far * far) / (2.0 * far);
+        let bend = (a * a - along * along).max(0.0).sqrt();
+        let down = Vec3::new(side * 0.5, -1.0, 0.15).reject_from(way).normalize_or(Vec3::Z);
+        let elbow = way * along + down * bend;
+        let first = Quat::from_rotation_arc(Vec3::NEG_Y, elbow.normalize());
+        let second = first.inverse() * (way * far - elbow).normalize();
+        self.turn(arm, first);
+        self.turn(forearm, Quat::from_rotation_arc(Vec3::NEG_Y, second));
+        self.turn(hand, Quat::IDENTITY)
+    }
+
     /// Bends both knees with the feet staying where they are.
     pub fn crouch(&mut self, angle: f32) -> &mut Self {
         for side in [-1.0, 1.0] {
@@ -216,17 +238,6 @@ pub fn wave(t: f32) -> Pose {
     pose
 }
 
-/// Hands on the wheel, as in the golf cart.
-pub fn sit() -> Pose {
-    let mut pose = Pose::default();
-    pose.turn(Torso, Quat::from_rotation_x(-0.06));
-    for side in [-1.0, 1.0] {
-        pose.arm(side, 0.95, 0.02, 0.45);
-        pose.leg(side, 1.35, 0.08, 1.25);
-    }
-    pose
-}
-
 pub fn fist_pump(t: f32) -> Pose {
     let mut pose = Pose::default();
     // Up slowly, then down hard.
@@ -253,6 +264,8 @@ pub fn aeroplane(t: f32) -> Pose {
     pose.turn(Head, Quat::from_rotation_z(-bank * 0.6) * Quat::from_rotation_x(0.15));
     pose.turn(Hips, Quat::from_rotation_y(bank * 1.4));
     pose.hips.y = (t * 22.0).sin().abs() * 0.05;
+    // Legs spread wide reach less far down.
+    pose.sink = (t * 11.0).sin().powi(2) * 0.17;
     pose
 }
 
@@ -336,9 +349,11 @@ pub fn spawn(
     it: &Character,
     parent: Entity,
     layer: usize,
-) {
-    let (frame, limbs) = parts::build(it);
-    let pose = Pose::default();
+    pose: Option<Pose>,
+    indoors: bool,
+) -> Entity {
+    let (frame, mut limbs) = parts::build(it);
+    let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((
             Person { frame, pose },
@@ -347,6 +362,11 @@ pub fn spawn(
             ChildOf(parent),
         ))
         .id();
+    if indoors {
+        for limb in &mut limbs {
+            limb.brighten();
+        }
+    }
     let mut joints = [person; JOINTS];
     for joint in Joint::ALL {
         joints[joint as usize] = commands
@@ -360,6 +380,7 @@ pub fn spawn(
             ))
             .id();
     }
+    person
 }
 
 /// Somebody who won't move, as one shape.
@@ -406,19 +427,24 @@ mod tests {
                     .y
                     .min(places[FootR as usize].translation.y)
                     - ANKLE;
-                assert!((-0.06..0.16).contains(&lowest), "foot at {lowest}");
+                assert!((-0.06..0.12).contains(&lowest), "foot at {lowest}");
                 assert!(places.iter().all(|p| p.is_finite()));
             }
         }
     }
 
     #[test]
-    fn hands_reach_up_to_wave_and_forward_to_steer() {
+    fn hands_go_where_they_are_told() {
         let frame = parts::build(&Character::default()).0;
         let up = wave(0.0).places(&frame);
         assert!(up[HandR as usize].translation.y > up[Head as usize].translation.y);
-        let seat = sit().places(&frame);
-        assert!(seat[HandL as usize].translation.z < seat[Torso as usize].translation.z - 0.3);
-        assert!(seat[ShinL as usize].translation.z < seat[Hips as usize].translation.z - 0.2);
+        let mut pose = Pose::default();
+        for (.., hand, side) in ARMS {
+            let to = Vec3::new(side * 0.2, 1.2, -0.35);
+            pose.reach(&frame, side, to);
+            let at = pose.places(&frame)[hand as usize];
+            let palm = at.transform_point(Vec3::NEG_Y * 0.05);
+            assert!(palm.distance(to) < 0.01, "{palm} instead of {to}");
+        }
     }
 }

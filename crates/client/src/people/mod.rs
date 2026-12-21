@@ -1,6 +1,6 @@
 //! Drivers with a look and a personality. A character is pure data: a voice and one
 //! pick for each slot. `parts` turns picks into shapes, `rig` puts the limbs together
-//! and moves them, `cast` lists the ready-made people and `barks` lets them talk.
+//! and moves them, `seat` puts people in cars, `cast` lists the ready-made people and `barks` lets them talk.
 //!
 //! To add a part, such as a hat, add one entry with its shape to the end of its table
 //! in `parts`. The menu, saving, sending and the cockpit pick it up from there.
@@ -9,6 +9,7 @@ pub mod barks;
 pub mod cast;
 pub mod parts;
 pub mod rig;
+pub mod seat;
 pub mod stage;
 
 use bevy::prelude::*;
@@ -17,7 +18,7 @@ use crate::art::Rgb;
 use parts::{Cover, Part};
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins((barks::plugin, stage::plugin, rig::plugin));
+    app.add_plugins((barks::plugin, stage::plugin, rig::plugin, seat::plugin));
 }
 
 /// What a character is made of. Only add new ones at the end.

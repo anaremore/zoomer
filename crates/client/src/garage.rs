@@ -5,14 +5,14 @@ use sim::CarKind;
 
 use crate::{
     art::{Rgb, Shape},
-    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, car_mesh},
+    people::{Arms, Character, seat},
+    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, open_car_mesh},
 };
 
 const TAN: Rgb = 0xC98B5A;
 const WAFFLE: Rgb = 0xD9964A;
 const VANILLA: Rgb = 0xFFF1D6;
 const MINT: Rgb = 0x9ED9BE;
-const SKIN: Rgb = 0xB9775A;
 
 /// Where the moving parts go, and how far back the camera sits.
 pub struct Fit {
@@ -96,17 +96,96 @@ pub fn paint(kind: CarKind) -> Rgb {
     }
 }
 
-/// The whole car, for ones whose wheels don't need to steer.
+/// A whole car and a driver who don't move. See `people::seat::spawn_car` for one with
+/// a chosen character who does.
+#[allow(dead_code)] // For the multiplayer work.
 pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
+    seat::still(kind, paint, &Character::default()).build()
+}
+
+/// The car and its wheels, for ones that don't need to steer.
+pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = body(kind, paint);
-    if kind == CarKind::GolfCart {
-        golfer(&mut m);
-    }
     let (x, z, radius) = fit(kind).front;
     for side in [-1.0, 1.0] {
         m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
     }
-    m.build()
+    m
+}
+
+/// The windows of the cars built on `open_car_mesh`: front and back, at the bottom and
+/// at the top.
+fn windows(kind: CarKind) -> ((f32, f32), (f32, f32)) {
+    match kind {
+        CarKind::Muscle => ((-0.25, 1.55), (0.3, 1.0)),
+        CarKind::Police => ((-0.7, 1.45), (-0.15, 0.95)),
+        _ => ((-0.55, 1.75), (0.05, 0.75)),
+    }
+}
+
+/// The hole for the people inside: half width, front and back.
+pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
+    let (w, _, l) = size(kind);
+    match kind {
+        CarKind::Coupe | CarKind::Muscle | CarKind::Police => {
+            let (front, back) = windows(kind).0;
+            Some((w * 0.86, front, back))
+        }
+        CarKind::Pickup => Some((w * 0.86, -0.92, 0.7)),
+        CarKind::IceCream => Some((w * 0.88, -l + 0.2, -l + 1.5)),
+        CarKind::Bus => Some((w * 0.9, -l + 0.25, l - 0.2)),
+        CarKind::GolfCart => None,
+    }
+}
+
+/// A body with a hole in the top for the people inside.
+fn hull(m: &mut Shape, kind: CarKind, y: (f32, f32), front: (f32, f32), back: f32, paint: Rgb) {
+    let (w, _, _) = size(kind);
+    let Some((hole, from, to)) = hollow(kind) else { return };
+    let top = w * 0.97;
+    m.tub(0.0, y, (w, front.0, back), (top, front.1, back), paint);
+    m.floor((-top, top), (front.1, from), y.1, paint);
+    m.floor((-top, top), (to, back), y.1, paint);
+    m.floor((-top, -hole), (from, to), y.1, paint);
+    m.floor((hole, top), (from, to), y.1, paint);
+}
+
+/// The posts between the body and the roof, which only outside views need.
+pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
+    let (w, h, l) = size(kind);
+    // Half width, front and back, below and above.
+    let (y, low, high, color) = match kind {
+        CarKind::Coupe | CarKind::Muscle | CarKind::Police => {
+            let (low, high) = windows(kind);
+            let y = (h * 0.6 - 0.02, h - 0.05);
+            (y, (w * 0.85, low.0 + 0.04, low.1 - 0.05), (w * 0.7, high.0, high.1), paint)
+        }
+        CarKind::Pickup => {
+            ((1.1, h - 0.06), (w * 0.86, -0.9, 0.68), (w * 0.76, -0.38, 0.6), paint)
+        }
+        CarKind::IceCream => {
+            let y = (1.08, 1.88);
+            (y, (w * 0.91, -l + 0.17, -l + 1.46), (w * 0.88, -l + 0.6, -l + 1.46), VANILLA)
+        }
+        CarKind::Bus => {
+            ((1.43, 2.42), (w * 0.92, -l + 0.12, l - 0.1), (w * 0.9, -l + 0.32, l - 0.12), paint)
+        }
+        CarKind::GolfCart => return,
+    };
+    let thick = if kind == CarKind::Bus { 0.075 } else { 0.045 };
+    for side in [-1.0, 1.0] {
+        for (from, to) in [(low.1, high.1), (low.2, high.2)] {
+            let ring = |x: f32, y: f32, z: f32| {
+                [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)]
+                    .map(|(a, b)| v(side * x + a * thick, y, z + b * thick * 1.3))
+            };
+            let (b, t) = (ring(low.0, y.0, from), ring(high.0, y.1, to));
+            for i in 0..4 {
+                let j = (i + 1) % 4;
+                m.quad(b[i], b[j], t[j], t[i], color);
+            }
+        }
+    }
 }
 
 /// The car without its front wheels.
@@ -154,7 +233,8 @@ fn arches(m: &mut Shape, w: f32, zs: &[f32], radius: f32) {
 /// Low fastback with a cream stripe, flared arches and a ducktail.
 fn coupe(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::Coupe);
-    let mut m = car_mesh((w, h, l), paint, (-0.55, 1.75), (0.05, 0.75));
+    let (low, high) = windows(CarKind::Coupe);
+    let mut m = open_car_mesh((w, h, l), paint, low, high);
     let belt = h * 0.60;
     for x in [-0.2, 0.2] {
         m.cube(v(x, belt + 0.01, -1.38), v(0.22, 0.03, 1.4), PAINT);
@@ -168,8 +248,8 @@ fn coupe(paint: Rgb) -> Shape {
         }
         m.cube(v(side * 0.42, 0.27, l + 0.04), v(0.16, 0.12, 0.16), DARK);
     }
-    // Rear window slats.
-    for i in 0..4 {
+    // Rear window slats, low enough to leave the driver's head in view.
+    for i in 2..4 {
         let t = i as f32 / 4.0;
         m.cube(
             v(0.0, h - 0.06 - t * 0.38, 0.92 + t * 0.78),
@@ -184,7 +264,8 @@ fn coupe(paint: Rgb) -> Shape {
 /// Long bonnet with an air scoop, short cabin and a big flat wing.
 fn muscle(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::Muscle);
-    let mut m = car_mesh((w, h, l), paint, (-0.25, 1.55), (0.3, 1.0));
+    let (low, high) = windows(CarKind::Muscle);
+    let mut m = open_car_mesh((w, h, l), paint, low, high);
     let belt = h * 0.60;
     for x in [-0.32, 0.32] {
         m.cube(v(x, belt + 0.01, -1.3), v(0.3, 0.03, 2.0), PAINT);
@@ -207,7 +288,8 @@ pub const SIREN: (Vec3, f32) = (Vec3::new(0.0, 1.57, 0.35), 0.36);
 /// Two-tone saloon with a light bar and a push bar.
 fn police(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::Police);
-    let mut m = car_mesh((w, h, l), paint, (-0.7, 1.45), (-0.15, 0.95));
+    let (low, high) = windows(CarKind::Police);
+    let mut m = open_car_mesh((w, h, l), paint, low, high);
     let belt = h * 0.60;
     for side in [-1.0, 1.0] {
         // White doors with a gold badge.
@@ -232,8 +314,7 @@ fn pickup(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::Pickup);
     let mut m = Shape::new();
     let belt = 1.12;
-    m.block((0.42, belt), (w, -l, 0.75), (w * 0.97, -l + 0.1, 0.75), paint);
-    m.block((belt, h - 0.08), (w * 0.9, -0.95, 0.72), (w * 0.78, -0.4, 0.62), GLASS);
+    hull(&mut m, CarKind::Pickup, (0.42, belt), (-l, -l + 0.1), 0.75, paint);
     m.block((h - 0.08, h), (w * 0.82, -0.46, 0.7), (w * 0.76, -0.36, 0.62), paint);
     // Bed: floor and three walls.
     m.block((0.42, 0.72), (w, 0.75, l), (w, 0.75, l), paint);
@@ -266,7 +347,7 @@ fn pickup(paint: Rgb) -> Shape {
     m
 }
 
-/// Open sides, a driver in a cap and a bag of clubs on the back.
+/// Open sides and a bag of clubs on the back.
 fn golf_cart(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::GolfCart);
     let mut m = Shape::new();
@@ -295,18 +376,6 @@ fn golf_cart(paint: Rgb) -> Shape {
     lights(&mut m, w * 0.72, (0.66, -l + 0.06), (0.52, l - 0.08), Vec2::new(0.2, 0.13));
     add_wheels(&mut m, w, &[0.86], 0.26);
     m
-}
-
-/// Drives the golf cart, the only car open enough to see who is in it.
-pub fn golfer(m: &mut Shape) {
-    m.block_at(-0.27, (0.8, 1.24), (0.17, 0.2, 0.46), (0.14, 0.25, 0.45), ACCENT);
-    m.sphere(v(-0.27, 1.4, 0.34), Vec3::splat(0.14), (5, 8), |_, _| SKIN);
-    m.block_at(-0.27, (1.45, 1.57), (0.15, 0.19, 0.49), (0.1, 0.25, 0.44), PAINT);
-    m.cube(v(-0.27, 1.46, 0.14), v(0.24, 0.03, 0.18), PAINT);
-    for x in [-0.43, -0.11] {
-        m.cube(v(x, 1.08, 0.0), v(0.08, 0.08, 0.46), SKIN);
-    }
-    m.cube(v(-0.27, 1.05, -0.26), v(0.36, 0.3, 0.04), DARK);
 }
 
 /// Where the gauges are, measured from the driver's eyes: revs, then speed.
@@ -371,7 +440,7 @@ pub fn gauge_angle(share: f32) -> f32 {
 }
 
 /// Steering wheel with the driver's hands on it, facing +z.
-pub fn steering_wheel(kind: CarKind) -> Shape {
+pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
     let r = wheel_radius(kind);
     let mut m = Shape::new();
     m.indoors();
@@ -381,9 +450,9 @@ pub fn steering_wheel(kind: CarKind) -> Shape {
     m.cube(v(0.0, -r / 2.0, -0.004), v(0.03, r, 0.012), CHROME);
     for side in [-1.0, 1.0] {
         m.cube(v(side * r / 2.0, 0.0, -0.004), v(r, 0.028, 0.012), CHROME);
-        let hand = hand(kind, side);
-        m.sphere(hand + Vec3::Z * 0.012, v(0.034, 0.045, 0.032), (5, 7), |_, _| SKIN);
-        m.cube(hand + v(-side * 0.022, 0.034, 0.024), v(0.034, 0.02, 0.022), SKIN);
+        let (hand, color) = (hand(kind, side), hands[usize::from(side > 0.0)]);
+        m.sphere(hand + Vec3::Z * 0.012, v(0.034, 0.045, 0.032), (5, 7), |_, _| color);
+        m.cube(hand + v(-side * 0.022, 0.034, 0.024), v(0.034, 0.02, 0.022), color);
     }
     // Shows which way is up.
     m.cube(v(0.0, r, 0.0), v(0.03, 0.036, 0.036), ACCENT);
@@ -405,7 +474,7 @@ pub fn hand(kind: CarKind, side: f32) -> Vec3 {
 }
 
 /// Forearm and sleeve, reaching from the elbow at the origin to a hand at z = -1.
-pub fn arm() -> Shape {
+pub fn arm(look: Arms) -> Shape {
     let mut m = Shape::new();
     m.indoors();
     let bar = |m: &mut Shape, z: (f32, f32), r: (f32, f32), color: Rgb| {
@@ -417,8 +486,8 @@ pub fn arm() -> Shape {
         }
         m.quad(near[0], near[1], near[2], near[3], color);
     };
-    bar(&mut m, (-0.5, -1.0), (0.038, 0.026), SKIN);
-    bar(&mut m, (0.1, -0.62), (0.062, 0.048), TEAL);
+    bar(&mut m, (-0.5, -1.0), (0.038, 0.026), look.forearm);
+    bar(&mut m, (0.1, -0.62), (0.062, 0.048), look.sleeve);
     m
 }
 
@@ -427,8 +496,7 @@ fn ice_cream(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::IceCream);
     let mut m = Shape::new();
     let cab = -l + 1.5;
-    m.block((0.3, 1.1), (w, -l, l), (w, -l + 0.12, l), paint);
-    m.block((1.1, 1.85), (w * 0.95, -l + 0.12, cab), (w * 0.9, -l + 0.6, cab), GLASS);
+    hull(&mut m, CarKind::IceCream, (0.3, 1.1), (-l, -l + 0.12), l, paint);
     m.block((1.85, 2.0), (w * 0.94, -l + 0.52, cab), (w * 0.9, -l + 0.62, cab), VANILLA);
     m.block((1.1, h), (w, cab, l), (w * 0.94, cab + 0.1, l - 0.06), VANILLA);
     for side in [-1.0, 1.0] {
@@ -464,8 +532,7 @@ fn ice_cream(paint: Rgb) -> Shape {
 fn bus(paint: Rgb) -> Shape {
     let (w, h, l) = size(CarKind::Bus);
     let mut m = Shape::new();
-    m.block((0.42, 1.45), (w, -l, l), (w, -l + 0.06, l), paint);
-    m.block((1.45, 2.4), (w * 0.95, -l + 0.08, l - 0.04), (w * 0.92, -l + 0.3, l - 0.08), GLASS);
+    hull(&mut m, CarKind::Bus, (0.42, 1.45), (-l, -l + 0.06), l, paint);
     m.block((2.4, h - 0.12), (w * 0.99, -l + 0.2, l), (w * 0.95, -l + 0.32, l - 0.05), paint);
     m.block((h - 0.12, h), (w * 0.93, -l + 0.36, l - 0.1), (w * 0.8, -l + 0.6, l - 0.25), PAINT);
     for side in [-1.0, 1.0] {
@@ -477,7 +544,7 @@ fn bus(paint: Rgb) -> Shape {
             m.cube(v(side * w, y, 0.0), v(0.05, 0.08, l * 1.96), DARK);
         }
         m.cube(v(side * (w + 0.16), 1.95, -l + 0.12), v(0.2, 0.5, 0.1), DARK);
-        m.cube(v(side * w * 0.52, 1.95, l), v(w * 0.72, 0.62, 0.06), GLASS);
+        m.cube(v(side * w * 0.55, 1.95, l - 0.02), v(0.1, 1.0, 0.08), paint);
         m.cube(v(side * w * 0.9, h + 0.12, 0.6), v(0.06, 0.24, 5.4), CHROME);
     }
     // Back door frame.
