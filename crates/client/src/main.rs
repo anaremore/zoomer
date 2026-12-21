@@ -25,6 +25,8 @@ pub struct Game {
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
+    /// In a multiplayer match without window focus: the car gets no input.
+    pub away: bool,
     /// Short message in the middle of the screen, and seconds left to show it.
     pub message: (String, f32),
     /// Camera shake, 0..1.
@@ -101,6 +103,7 @@ fn main() {
         .position(|a| a == "--screenshots")
         .and_then(|i| args.get(i + 1).cloned());
     let mode = if args.iter().any(|a| a == "--race") { Mode::Race } else { Mode::Golf };
+    let auto = net::Auto::new(&args);
     let bot = screenshots.is_some() || args.iter().any(|a| a == "--bot");
 
     App::new()
@@ -110,6 +113,7 @@ fn main() {
                     primary_window: Some(Window {
                         title: "Zoomer".into(),
                         resolution: (1600, 900).into(),
+                        focused: !auto.on,
                         ..default()
                     }),
                     ..default()
@@ -125,6 +129,7 @@ fn main() {
             best: None,
             bot,
             paused: false,
+            away: false,
             message: (String::new(), 0.0),
             shake: 0.0,
             scraping: 0.0,
@@ -136,12 +141,16 @@ fn main() {
         })
         .init_state::<settings::Screen>()
         .init_resource::<settings::Settings>()
-        .insert_resource(input::Controls::new(screenshots.is_none()))
+        .insert_resource(input::Controls::new(screenshots.is_none() && !auto.on))
         .insert_resource(Screenshots(screenshots))
+        .insert_resource(auto)
         .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, net::plugin))
         .add_systems(
             Update,
-            (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
+            (menu_keys, input::read, advance, input::feedback)
+                .chain()
+                .after(net::Receive)
+                .before(scene::Draw),
         )
         .add_systems(Update, take_screenshots)
         .run();
@@ -151,31 +160,34 @@ fn menu_keys(
     keys: Res<ButtonInput<KeyCode>>,
     window: Query<&Window, With<PrimaryWindow>>,
     shots: Res<Screenshots>,
+    session: Res<net::Session>,
     mut game: ResMut<Game>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
         exit.write(AppExit::Success);
     }
-    if keys.just_pressed(KeyCode::KeyR) {
+    // The match belongs to everyone.
+    let alone = session.status == net::Status::Offline;
+    if alone && keys.just_pressed(KeyCode::KeyR) {
         game.restart();
     }
-    if keys.just_pressed(KeyCode::KeyN) {
+    if alone && keys.just_pressed(KeyCode::KeyN) {
         game.seed += 1;
         game.best = None;
         game.restart();
     }
-    if keys.just_pressed(KeyCode::KeyT) {
+    if alone && keys.just_pressed(KeyCode::KeyT) {
         game.density = (game.density + 1) % SPACINGS.len();
         game.best = None;
         game.restart();
     }
-    if keys.just_pressed(KeyCode::KeyM) {
+    if alone && keys.just_pressed(KeyCode::KeyM) {
         game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
         game.best = None;
         game.restart();
     }
-    if keys.just_pressed(KeyCode::KeyB) {
+    if alone && keys.just_pressed(KeyCode::KeyB) {
         game.bot = !game.bot;
     }
     if keys.just_pressed(KeyCode::KeyE) {
@@ -192,6 +204,7 @@ fn menu_keys(
 fn advance(
     time: Res<Time<Real>>,
     controls: Res<input::Controls>,
+    mut online: ResMut<net::Online>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
 ) {
@@ -201,15 +214,30 @@ fn advance(
     game.message.1 -= dt;
     game.shake = (game.shake - dt * 3.0).max(0.0);
     game.scraping = (game.scraping - dt * 6.0).max(0.0);
+    // In a match the server's clock decides, and nobody can pause.
+    let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
+    let due = online.due(frame, game.world.tick);
+    if due.is_some() {
+        game.paused = false;
+        game.leftover = 0.0;
+    }
     if game.paused {
         return;
     }
-    game.leftover += dt;
+    let due = due.unwrap_or_else(|| {
+        game.leftover += dt;
+        let steps = (game.leftover / sim::DT) as u32;
+        game.leftover -= steps as f32 * sim::DT;
+        net::Due { steps, steered: steps }
+    });
     let mut events = Vec::new();
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
-    while game.leftover >= sim::DT {
-        game.leftover -= sim::DT;
-        game.world.step(bot.unwrap_or(controls.drive), &mut events);
+    let drive = if game.away { sim::Input::default() } else { bot.unwrap_or(controls.drive) };
+    for i in 0..due.steps {
+        let before = events.len();
+        let input = if i < due.steered { drive } else { sim::Input::default() };
+        game.world.step(input, &mut events);
+        online.stepped(&game.world, &events[before..]);
     }
     for event in events {
         forward.write(audio::GameEvent(event));

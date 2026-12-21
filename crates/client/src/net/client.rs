@@ -4,7 +4,7 @@
 use std::{collections::HashMap, time::Instant};
 
 use protocol::{Enter, Finish, Hello, Hit, Phase, State, ToClient, ToServer};
-use sim::TICK_RATE;
+use sim::{CarKind, TICK_RATE};
 
 use super::{
     Player, PlayerResult, Request, Room, Session, Status,
@@ -12,7 +12,7 @@ use super::{
     link::{Event, Link},
     track::Track,
 };
-use crate::settings::MatchSetup;
+use crate::settings::{MatchSetup, Settings};
 
 /// Steps between position updates: 24 per second.
 const SEND_EVERY: u32 = TICK_RATE / 24;
@@ -64,7 +64,7 @@ impl Default for Client {
 }
 
 impl Client {
-    pub fn request(&mut self, request: &Request, name: &str, server: &str, session: &mut Session) {
+    pub fn request(&mut self, request: &Request, me: &Settings, session: &mut Session) {
         session.error = None;
         let enter = match request {
             Request::Create => Enter::Create,
@@ -81,6 +81,7 @@ impl Client {
             }
             Request::SetReady(ready) => return self.send(ToServer::Ready(*ready)),
             Request::SetColor(color) => return self.send(ToServer::Color(*color)),
+            Request::SetCar(car) => return self.send(ToServer::Car(car.index())),
             Request::SetSetup(setup) => {
                 return self.send(ToServer::Setup(protocol::Setup {
                     mode: setup.mode.into(),
@@ -92,8 +93,8 @@ impl Client {
             Request::Rematch => return self.send(ToServer::Rematch),
         };
         self.reset(session);
-        let hello = Hello { name: protocol::clean_name(name), enter };
-        self.link = Some(Link::open(server, hello, self.base));
+        let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), enter };
+        self.link = Some(Link::open(&me.server, hello, self.base));
         session.status = Status::Connecting;
     }
 
@@ -121,11 +122,8 @@ impl Client {
     pub fn update(&mut self, now: Instant, session: &mut Session) -> Option<MatchSetup> {
         let dt = self.updated.replace(now).map_or(0.0, |t| (now - t).as_secs_f32());
         let mut begin = None;
-        let mut events = Vec::new();
-        if let Some(link) = &self.link {
-            events.extend(link.events.try_iter());
-        }
-        for event in events {
+        let events = self.link.as_ref().map(Link::events);
+        for event in events.into_iter().flatten() {
             match event {
                 Event::Welcome { you, room } => {
                     self.you = you;
@@ -182,7 +180,8 @@ impl Client {
             for p in room.players.iter().filter(|p| p.playing && p.id != self.you) {
                 if let Some(track) = self.tracks.get_mut(&p.id) {
                     let finished = p.result.is_some_and(|r| r.holed);
-                    session.remotes.extend(track.at(p.id, tick, dt, finished));
+                    let kind = CarKind::from_index(p.car);
+                    session.remotes.extend(track.at((p.id, kind), tick, dt, finished));
                 }
             }
         }
@@ -191,6 +190,11 @@ impl Client {
 
     fn me(&self) -> Option<&protocol::Player> {
         self.room.as_ref()?.players.iter().find(|p| p.id == self.you)
+    }
+
+    /// The car we are driving in this match.
+    pub fn car(&self) -> CarKind {
+        self.me().map_or(CarKind::default(), |p| CarKind::from_index(p.car))
     }
 
     fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
@@ -211,6 +215,7 @@ impl Client {
                     id: p.id,
                     name: p.name.clone(),
                     color: p.color,
+                    car: CarKind::from_index(p.car),
                     ready: p.ready,
                     connected: p.connected,
                     result: p.result.map(|r| PlayerResult {

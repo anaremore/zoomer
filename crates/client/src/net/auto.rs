@@ -1,0 +1,160 @@
+//! Hidden switches that let the bot play a whole match with no one at the
+//! keyboard, for testing. The wheel is never opened.
+//!
+//! - `--net-create`: makes a room, prints its code, and starts once
+//!   `--net-players N` (2) are there.
+//! - `--net-join CODE`: joins and gets ready.
+//! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race` for the host.
+//! - `--net-shots DIR`: saves pictures of the match, then exits.
+
+use bevy::{
+    app::AppExit,
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    time::Real,
+};
+use sim::{CarKind, Mode, Phase};
+
+use super::{Request, Session, Status};
+use crate::{
+    Game,
+    settings::{MatchSetup, Settings},
+};
+
+const PICTURES: usize = 7;
+
+#[derive(Resource, Default)]
+pub struct Auto {
+    /// The bot is playing by itself.
+    pub on: bool,
+    create: bool,
+    join: Option<String>,
+    server: Option<String>,
+    name: Option<String>,
+    car: Option<CarKind>,
+    players: usize,
+    race: bool,
+    shots: Option<String>,
+}
+
+impl Auto {
+    pub fn new(args: &[String]) -> Self {
+        let has = |flag: &str| args.iter().any(|a| a == flag);
+        let value = |flag: &str| {
+            args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
+        };
+        let (create, join) = (has("--net-create"), value("--net-join"));
+        Self {
+            on: create || join.is_some(),
+            create,
+            join,
+            server: value("--net-server"),
+            name: value("--net-name"),
+            car: value("--net-car").and_then(|v| v.parse().ok()).map(CarKind::from_index),
+            players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
+            race: has("--race"),
+            shots: value("--net-shots"),
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
+        Update,
+        (lobby, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+    );
+}
+
+fn enter(auto: Res<Auto>, mut settings: ResMut<Settings>, mut requests: MessageWriter<Request>) {
+    if let Some(server) = &auto.server {
+        settings.server = server.clone();
+    }
+    if let Some(name) = &auto.name {
+        settings.player_name = name.clone();
+    }
+    if let Some(car) = auto.car {
+        settings.car = car;
+    }
+    if auto.create {
+        requests.write(Request::Create);
+    } else if let Some(code) = &auto.join {
+        requests.write(Request::Join(code.clone()));
+    }
+}
+
+fn lobby(
+    auto: Res<Auto>,
+    session: Res<Session>,
+    mut game: ResMut<Game>,
+    mut requests: MessageWriter<Request>,
+    mut stage: Local<u8>,
+    mut said: Local<Option<String>>,
+) {
+    if session.error != *said {
+        *said = session.error.clone();
+        println!("net: {}", session.error.as_deref().unwrap_or("fine"));
+    }
+    if session.status == Status::Playing {
+        // Joined bots set off a little later, or everyone would drive the same line.
+        game.bot = auto.create || game.world.clock > 0.5;
+    }
+    let Some(room) = session.room.as_ref().filter(|_| session.status == Status::Lobby) else {
+        return;
+    };
+    if *stage == 0 {
+        *stage = 1;
+        println!("net: room {}", room.code);
+        requests.write(Request::SetReady(true));
+        if auto.create {
+            let mode = if auto.race { Mode::Race } else { Mode::Golf };
+            requests.write(Request::SetSetup(MatchSetup { mode, seed: 2, density: 1 }));
+        }
+    }
+    if auto.create
+        && *stage == 1
+        && room.players.len() >= auto.players
+        && room.players.iter().all(|p| p.ready)
+    {
+        *stage = 2;
+        requests.write(Request::Start);
+    }
+}
+
+fn pictures(
+    mut commands: Commands,
+    auto: Res<Auto>,
+    session: Res<Session>,
+    game: Res<Game>,
+    time: Res<Time<Real>>,
+    mut taken: Local<usize>,
+    mut last: Local<f32>,
+    mut done: Local<Option<f32>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let now = time.elapsed_secs();
+    let results = session.status == Status::Results;
+    if results && done.is_none() {
+        *done = Some(now);
+        for p in session.room.iter().flat_map(|r| &r.players) {
+            println!("net: result {} {:?}", p.name, p.result);
+        }
+    }
+    let ended = done.is_some_and(|t| now - t > 1.5);
+    if ended && done.is_some_and(|t| now - t > 4.0) {
+        exit.write(AppExit::Success);
+    }
+    let Some(dir) = &auto.shots else { return };
+    // When there is another car in view, or anything at all after a long wait.
+    let w = &game.world;
+    let close = session.remotes.iter().any(|r| (2.0..70.0).contains(&(r.car.s - w.car.s)));
+    let playing = session.status == Status::Playing && w.phase == Phase::Playing;
+    let due = playing && now - *last > if close { 4.0 } else { 14.0 };
+    if (due && *taken < PICTURES) || (ended && *taken < 100) {
+        *last = now;
+        let name = if ended { "end".into() } else { taken.to_string() };
+        *taken = if ended { 100 } else { *taken + 1 };
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(format!("{dir}/{name}.png")));
+    }
+}

@@ -8,7 +8,7 @@ use protocol::{
     Notice, Phase, Player, Refusal, Room, Score, Setup, State, ToServer, Token, clean_code,
     clean_name,
 };
-use sim::{COUNTDOWN_TICKS, COURSE_LENGTH, TICK_RATE};
+use sim::{CarKind, COUNTDOWN_TICKS, COURSE_LENGTH, TICK_RATE};
 
 use crate::{Config, outbox::Outbox};
 
@@ -22,7 +22,7 @@ const EARLY_TICKS: u32 = TICK_RATE / 2;
 const MAX_STRIKES: u32 = 40;
 
 // Limits in cm and cm/s, a little above what the game can do.
-const MAX_CAR_SPEED: i64 = 100_00;
+const SPARE_SPEED: i64 = 4_00;
 const MAX_BALL_SPEED: i64 = 230_00;
 const START_S: i64 = -180_00;
 
@@ -39,6 +39,7 @@ struct Seat {
     id: u8,
     name: String,
     color: u8,
+    car: CarKind,
     ready: bool,
     playing: bool,
     result: Option<Score>,
@@ -100,6 +101,7 @@ impl Rooms {
     pub fn enter(&mut self, now: u64, hello: Hello, outbox: Arc<Outbox>) -> Result<Key, Refusal> {
         self.connections += 1;
         let connection = self.connections;
+        let car = CarKind::from_index(hello.car);
         let (code, player) = match hello.enter {
             Enter::Create => {
                 if self.rooms.len() >= self.config.max_rooms {
@@ -122,7 +124,7 @@ impl Rooms {
                     next_id: 0,
                     touched: now,
                 };
-                let player = party.sit(&hello.name, outbox, connection);
+                let player = party.sit(&hello.name, car, outbox, connection);
                 self.rooms.insert(code.clone(), party);
                 (code, player)
             }
@@ -132,7 +134,7 @@ impl Rooms {
                 if party.seats.len() >= MAX_PLAYERS {
                     return Err(Refusal::RoomFull);
                 }
-                (code, party.sit(&hello.name, outbox, connection))
+                (code, party.sit(&hello.name, car, outbox, connection))
             }
             Enter::Resume { code, token } => {
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::Expired)?;
@@ -206,6 +208,16 @@ impl Rooms {
                     Some(Notice::ColorTaken)
                 } else {
                     party.seat(key.player).expect("checked above").color = color;
+                    None
+                }
+            }
+            ToServer::Car(car) => {
+                if !protocol::is_car(car) {
+                    return Err(Refusal::Kicked);
+                } else if seat.playing && matches!(phase, Phase::Playing { .. }) {
+                    Some(Notice::NotNow)
+                } else {
+                    seat.car = CarKind::from_index(car);
                     None
                 }
             }
@@ -327,7 +339,7 @@ impl Party {
         self.seats.iter_mut().find(|s| s.id == id)
     }
 
-    fn sit(&mut self, name: &str, outbox: Arc<Outbox>, connection: u64) -> u8 {
+    fn sit(&mut self, name: &str, car: CarKind, outbox: Arc<Outbox>, connection: u64) -> u8 {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let color = (0..COLORS).find(|c| self.seats.iter().all(|s| s.color != *c)).unwrap_or(0);
@@ -344,6 +356,7 @@ impl Party {
             id,
             name,
             color,
+            car,
             ready: false,
             playing: false,
             result: None,
@@ -367,6 +380,7 @@ impl Party {
                 id: s.id,
                 name: s.name.clone(),
                 color: s.color,
+                car: s.car.index(),
                 ready: s.ready,
                 connected: s.lost.is_none() && !s.gone,
                 playing: s.playing,
@@ -445,7 +459,7 @@ impl Party {
     fn state(&mut self, id: u8, state: State, now: u32) -> Result<(), Refusal> {
         let mode = self.setup.mode;
         let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
-        if !plausible(&seat.last, &state, now, mode) {
+        if !plausible(&seat.last, &state, now, mode, seat.top_speed()) {
             seat.strikes += 1;
             return if seat.strikes > MAX_STRIKES { Err(Refusal::Kicked) } else { Ok(()) };
         }
@@ -463,7 +477,7 @@ impl Party {
         // The ball starts at the car's nose, so check it like a position.
         let steps = hit.tick.abs_diff(seat.last.tick) as i64;
         let from_car = (hit.ball.s as i64 - seat.last.s as i64).abs();
-        let near = from_car <= MAX_CAR_SPEED * steps / TICK_RATE as i64 + 20_00;
+        let near = from_car <= seat.top_speed() * steps / TICK_RATE as i64 + 20_00;
         if !golf || !near || steps > 10 * TICK_RATE as i64 || !ball_in_bounds(&hit.ball) {
             seat.strikes += 1;
             return;
@@ -491,7 +505,7 @@ impl Party {
         };
         let scored = match (mode, seat.last.ball) {
             (Mode::Race, _) => {
-                f.strokes == 0 && f.style_strokes == 0 && reach(seat.last.s, MAX_CAR_SPEED)
+                f.strokes == 0 && f.style_strokes == 0 && reach(seat.last.s, seat.top_speed())
             }
             (Mode::Golf, Some(ball)) => {
                 f.strokes >= seat.strokes.max(1)
@@ -542,6 +556,10 @@ impl Party {
 }
 
 impl Seat {
+    fn top_speed(&self) -> i64 {
+        (self.car.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
+    }
+
     /// Out of time, or left: scored on what they had, but not holed.
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(COUNTDOWN_TICKS);
@@ -558,18 +576,18 @@ fn ball_in_bounds(b: &protocol::Ball) -> bool {
 }
 
 /// Whether the game could have got from one position to the other.
-fn plausible(last: &State, new: &State, now: u32, mode: Mode) -> bool {
+fn plausible(last: &State, new: &State, now: u32, mode: Mode, top_speed: i64) -> bool {
     if new.tick <= last.tick || new.tick > now.saturating_add(EARLY_TICKS) {
         return false;
     }
     let steps = (new.tick - last.tick) as i64;
     let moved = new.s as i64 - last.s as i64;
     let car = new.x.unsigned_abs() <= 10_00
-        && (new.speed as i64) <= MAX_CAR_SPEED
+        && (new.speed as i64) <= top_speed
         && new.yaw.unsigned_abs() <= 7000
         && new.s <= 3300_00
         // Driving past the ball near the hole takes the car back a little.
-        && (-400_00..=MAX_CAR_SPEED * steps / TICK_RATE as i64 + 10_00).contains(&moved);
+        && (-400_00..=top_speed * steps / TICK_RATE as i64 + 10_00).contains(&moved);
     let ball = match (mode, new.ball) {
         (Mode::Race, ball) => ball.is_none(),
         (Mode::Golf, None) => false,
@@ -612,7 +630,7 @@ mod tests {
 
         fn enter(&mut self, name: &str, enter: Enter) -> Result<usize, Refusal> {
             let outbox = Arc::new(Outbox::default());
-            let hello = Hello { name: name.into(), enter };
+            let hello = Hello { name: name.into(), car: 0, enter };
             let key = self.rooms.enter(self.now, hello, outbox.clone())?;
             self.seats.push((key, outbox));
             Ok(self.seats.len() - 1)
@@ -822,6 +840,33 @@ mod tests {
         // Cheating on and on ends the connection.
         let bad = next(|s| s.s += 1000_00);
         assert!((0..100).any(|_| t.say(0, ToServer::State(bad)) == Err(Refusal::Kicked)));
+    }
+
+    #[test]
+    fn cars_are_chosen_between_matches_and_set_the_speed_limit() {
+        let mut t = Table::new(2);
+        let cart = CarKind::GolfCart;
+        t.say(1, ToServer::Car(cart.index())).unwrap();
+        t.say(0, ToServer::Car(cart.index())).unwrap();
+        assert!(t.room().players.iter().all(|p| p.car == cart.index()), "sharing is fine");
+        t.say(0, ToServer::Car(CarKind::Muscle.index())).unwrap();
+        assert_eq!(t.say(1, ToServer::Car(77)), Err(Refusal::Kicked));
+        t.start();
+        t.say(1, ToServer::Car(0)).unwrap();
+        assert_eq!(t.notice(1), Some(Notice::NotNow));
+        assert_eq!(t.room().players[1].car, cart.index());
+        // 95 m/s is fine for the muscle car, but not for a golf cart.
+        for who in [0, 1] {
+            t.drive(who, 5).unwrap();
+            let before = t.last(who);
+            let fast = State { tick: before.tick + 1, speed: 95_00, ..before };
+            t.say(who, ToServer::State(fast)).unwrap();
+            assert_eq!(t.last(who) == fast, who == 0);
+        }
+        // Unknown cars on the way in become the default.
+        let hello = Hello { name: "X".into(), car: 200, enter: Enter::Create };
+        let key = t.rooms.enter(t.now, hello, Arc::default()).unwrap();
+        assert_eq!(t.rooms.rooms[&key.code].seats[0].car, CarKind::default());
     }
 
     #[test]

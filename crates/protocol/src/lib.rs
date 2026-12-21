@@ -33,6 +33,8 @@ const HEADER: usize = MAGIC.len() + 2;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Hello {
     pub name: String,
+    /// `sim::CarKind::index`.
+    pub car: u8,
     pub enter: Enter,
 }
 
@@ -88,6 +90,7 @@ pub enum ToServer {
     Ping(u64),
     Ready(bool),
     Color(u8),
+    Car(u8),
     Setup(Setup),
     Start,
     Rematch,
@@ -191,6 +194,8 @@ pub struct Player {
     pub id: u8,
     pub name: String,
     pub color: u8,
+    /// `sim::CarKind::index`. Fixed during a match.
+    pub car: u8,
     pub ready: bool,
     pub connected: bool,
     /// Part of the current match, rather than waiting for the next one.
@@ -425,7 +430,7 @@ impl Room {
     fn is_sane(&self) -> bool {
         self.setup.is_valid()
             && self.players.len() <= MAX_PLAYERS
-            && self.players.iter().all(|p| p.color < COLORS && p.name == clean_name(&p.name))
+            && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
     }
 }
@@ -434,6 +439,10 @@ impl Setup {
     pub fn is_valid(&self) -> bool {
         self.density < DENSITIES
     }
+}
+
+pub fn is_car(index: u8) -> bool {
+    (index as usize) < sim::CarKind::ALL.len()
 }
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.
@@ -476,6 +485,7 @@ mod tests {
                     id,
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
                     color: id,
+                    car: id + 2,
                     ready: true,
                     connected: true,
                     playing: true,
@@ -500,6 +510,7 @@ mod tests {
     fn messages_survive_the_trip_and_fit_the_limits() {
         let hello = Hello {
             name: "Å".repeat(16),
+            car: 5,
             enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
         };
         let bytes = encode_hello(&hello);
@@ -524,7 +535,7 @@ mod tests {
 
     #[test]
     fn other_versions_are_told_to_update() {
-        let hello = Hello { name: "A".into(), enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, enter: Enter::Create };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
         assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
@@ -546,7 +557,7 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), enter: Enter::Join("ACDE3".into()) }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, enter: Enter::Join("ACDE3".into()) }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
             encode(&ToServer::State(state())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, seed: 5, density: 1 })),

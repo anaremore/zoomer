@@ -50,7 +50,7 @@ struct Latest {
 pub struct Link {
     messages: Option<UnboundedSender<ToServer>>,
     latest: Arc<Latest>,
-    pub events: Receiver<Event>,
+    events: Mutex<Receiver<Event>>,
     thread: JoinHandle<()>,
 }
 
@@ -81,7 +81,12 @@ impl Link {
                 }
             })
             .expect("threads can be started");
-        Self { messages: Some(messages), latest, events, thread }
+        Self { messages: Some(messages), latest, events: Mutex::new(events), thread }
+    }
+
+    /// Everything that happened since the last call.
+    pub fn events(&self) -> Vec<Event> {
+        self.events.lock().unwrap().try_iter().collect()
     }
 
     pub fn send(&self, message: ToServer) {
@@ -271,10 +276,10 @@ fn address(server: &str) -> Option<(Uri, String, u16)> {
 
 fn tls() -> Connector {
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .expect("ring supports the default TLS versions")
+        .expect("the provider supports the default TLS versions")
         .with_root_certificates(roots)
         .with_no_client_auth();
     Connector::Rustls(Arc::new(config))

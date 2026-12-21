@@ -10,7 +10,7 @@ use bevy::{
     prelude::*,
 };
 use sim::{
-    BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
+    BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
     LANES, Mode, Phase,
 };
 
@@ -35,15 +35,14 @@ const TRUNK: Rgb = 0x6B3F45;
 const ROCK: Rgb = 0xB97A62;
 const WALL: Rgb = 0xF7E3C6;
 const ROOF: Rgb = 0xC65A3A;
-const DARK: Rgb = 0x241D3A;
+pub const DARK: Rgb = 0x241D3A;
 const GLASS: Rgb = 0x2E2A4C;
 const CHROME: Rgb = 0xDCCDBE;
 const TAIL: Rgb = 0xF0202A;
 const LAMP: Rgb = 0xFFF3CF;
-const TEAL: Rgb = 0x17A398;
+pub const TEAL: Rgb = 0x17A398;
 const ACCENT: Rgb = 0xF5B82E;
-const PINK: Rgb = 0xFF1E8C;
-const BALL: Color = Color::srgb(1.0, 0.12, 0.55);
+pub const PINK: Rgb = 0xFF1E8C;
 
 const CAR_PAINTS: [Rgb; 7] =
     [0xE0733C, 0xF3E3C8, 0x5C8FB8, 0x4F7F62, 0xEDB23F, 0x8C5F86, 0xA9C7C0];
@@ -58,17 +57,17 @@ const SHARDS: usize = 90;
 pub struct Draw;
 
 #[derive(Component)]
-struct PlayerCar;
+pub struct PlayerCar;
 #[derive(Component)]
 struct FrontWheel;
 #[derive(Component)]
 struct Flame;
 #[derive(Component)]
-struct BallMesh;
+pub struct BallMesh;
 #[derive(Component)]
-struct BallMarker;
+pub struct BallMarker;
 #[derive(Component)]
-struct TrailDot(usize);
+pub struct TrailDot(usize);
 #[derive(Component)]
 struct SkyDome;
 /// Index into the traffic list.
@@ -85,13 +84,15 @@ struct Shard {
 }
 
 #[derive(Resource)]
-struct Look {
+pub struct Look {
     ink: Handle<Ink>,
     bodies: HashMap<(Kind, u32), Handle<Mesh>>,
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
     smoke: Handle<Mesh>,
     gold: Handle<Mesh>,
+    /// The color of your own ball.
+    pub ball: Rgb,
     /// Which traffic is currently spawned.
     shown: Option<(u64, usize)>,
 }
@@ -106,7 +107,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Course coordinates to Bevy's, where forward is -z.
-fn at(x: f32, y: f32, s: f32) -> Vec3 {
+pub fn at(x: f32, y: f32, s: f32) -> Vec3 {
     Vec3::new(x, y, -s)
 }
 
@@ -235,16 +236,17 @@ fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
     }
 }
 
-fn player_mesh() -> Mesh {
+/// Placeholder until every car has its own model.
+pub fn player_mesh(_kind: CarKind, paint: Rgb) -> Mesh {
     let (w, h, l) = (0.95, 1.28, 2.2);
     // Low fastback with a cream stripe, flared arches and a ducktail.
-    let mut m = car_mesh((w, h, l), TEAL, (-0.55, 1.75), (0.05, 0.75));
+    let mut m = car_mesh((w, h, l), paint, (-0.55, 1.75), (0.05, 0.75));
     let belt = h * 0.60;
     for x in [-0.2, 0.2] {
         m.cube(Vec3::new(x, belt + 0.01, -1.38), Vec3::new(0.22, 0.03, 1.4), PAINT);
         m.cube(Vec3::new(x, h + 0.01, 0.4), Vec3::new(0.22, 0.03, 0.62), PAINT);
     }
-    m.block((belt - 0.04, belt + 0.16), (w * 0.9, 1.72, 2.16), (w * 0.86, 2.02, 2.24), TEAL);
+    m.block((belt - 0.04, belt + 0.16), (w * 0.9, 1.72, 2.16), (w * 0.86, 2.02, 2.24), paint);
     for side in [-1.0, 1.0] {
         for end in [-1.0, 1.0] {
             m.block_at(
@@ -252,7 +254,7 @@ fn player_mesh() -> Mesh {
                 (0.55, 0.80),
                 (0.12, end * l * 0.62 - 0.5, end * l * 0.62 + 0.5),
                 (0.06, end * l * 0.62 - 0.32, end * l * 0.62 + 0.32),
-                TEAL,
+                paint,
             );
         }
         m.cube(Vec3::new(side * 0.42, 0.27, l + 0.04), Vec3::new(0.16, 0.12, 0.16), DARK);
@@ -266,7 +268,7 @@ fn player_mesh() -> Mesh {
             DARK,
         );
     }
-    add_wheels(&mut m, w + 0.05, &[l * 0.62], 0.35);
+    add_wheels(&mut m, w + 0.05, &[-l * 0.62, l * 0.62], 0.35);
     m.build()
 }
 
@@ -492,18 +494,28 @@ fn finish() -> Mesh {
     m.build()
 }
 
-fn ball_mesh() -> Mesh {
+/// Bright panels with a cream band, so you can see it spin. Only your own ball glows.
+pub fn ball_mesh(color: Rgb, glowing: bool) -> Mesh {
     let mut m = Shape::new();
-    // Pink panels with a cream band, so you can see it spin.
-    m.glowing().sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), (10, 16), |r, s| match (r, s % 4) {
+    if glowing {
+        m.glowing();
+    }
+    let darker = |shift: u32| ((color >> shift & 0xFF) * 7 / 8) << shift;
+    m.sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), (10, 16), |r, s| match (r, s % 4) {
         (4 | 5, _) => PAINT,
-        (_, 0) => 0xE00F74,
-        _ => PINK,
+        (_, 0) => darker(16) | darker(8) | darker(0),
+        _ => color,
     });
     m.build()
 }
 
-fn puff(color: Rgb, glowing: bool) -> Mesh {
+pub fn arrow_mesh(color: Rgb) -> Mesh {
+    let mut m = Shape::new();
+    m.glowing().block((0.0, 1.0), (0.02, -0.02, 0.02), (0.6, -0.6, 0.6), color);
+    m.build()
+}
+
+pub fn puff(color: Rgb, glowing: bool) -> Mesh {
     let mut m = Shape::new();
     if glowing {
         m.glowing();
@@ -548,16 +560,14 @@ fn setup(
     let gold = meshes.add(puff(ACCENT, true));
 
     commands.spawn((
-        Mesh3d(meshes.add(ball_mesh())),
+        Mesh3d(meshes.add(ball_mesh(PINK, true))),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         BallMesh,
     ));
     // Hovers over the ball so it can be found behind traffic.
-    let mut arrow = Shape::new();
-    arrow.glowing().block((0.0, 1.0), (0.02, -0.02, 0.02), (0.6, -0.6, 0.6), PINK);
     commands.spawn((
-        Mesh3d(meshes.add(arrow.build())),
+        Mesh3d(meshes.add(arrow_mesh(PINK))),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         NotShadowCaster,
@@ -592,7 +602,7 @@ fn setup(
     commands
         .spawn((
             PlayerCar,
-            Mesh3d(meshes.add(player_mesh())),
+            Mesh3d(meshes.add(player_mesh(CarKind::default(), TEAL))),
             MeshMaterial3d(ink.clone()),
             Transform::default(),
         ))
@@ -650,7 +660,7 @@ fn setup(
             bodies.insert((kind, style), meshes.add(traffic_mesh(kind, style)));
         }
     }
-    commands.insert_resource(Look { ink, bodies, pink, cream, smoke, gold, shown: None });
+    commands.insert_resource(Look { ink, bodies, pink, cream, smoke, gold, ball: PINK, shown: None });
 }
 
 /// Every mix of 7 paints and 3 body shapes.
@@ -881,7 +891,7 @@ fn camera(
 }
 
 /// Shows where the ball will go if you hit it as you are driving now.
-fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
+fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let w = &game.world;
     let to_ball = w.ball.pos.s - w.car.s;
     if w.mode == Mode::Race
@@ -908,7 +918,7 @@ fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     }
     let lob = controls.drive.lob && !game.bot;
     let (path, end) = sim::predict(w.ball.pos, sim::shot(&car, w.ball.pos.x, lob), 20.0);
-    let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { BALL };
+    let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(at(pair[0].x, pair[0].y, pair[0].s), at(pair[1].x, pair[1].y, pair[1].s), color);
     }

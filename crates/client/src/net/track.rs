@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use protocol::{BOOSTING, CRASHED, Hit, State};
-use sim::{TICK_RATE, Vec3};
+use sim::{CarKind, TICK_RATE, Vec3};
 
 use super::Remote;
 
@@ -139,7 +139,7 @@ impl Track {
     }
 
     /// None when there is nothing recent to show. `finished` players stay.
-    pub fn at(&mut self, id: u8, now: f64, dt: f32, finished: bool) -> Option<Remote> {
+    pub fn at(&mut self, (id, kind): (u8, CarKind), now: f64, dt: f32, finished: bool) -> Option<Remote> {
         let want = self.wanted_delay();
         if self.delay == 0.0 {
             self.delay = want;
@@ -162,6 +162,7 @@ impl Track {
         let velocity = self.ball.keys.front().map_or(Vec3::default(), |k| k.velocity);
         Some(Remote {
             id,
+            kind,
             car,
             car_speed: a.speed() + (b.speed() - a.speed()) * mix,
             yaw: a.yaw() + (b.yaw() - a.yaw()) * mix,
@@ -218,7 +219,7 @@ mod tests {
             }
             // Drawn at 120 fps.
             if w.tick % 2 == 0 {
-                let Some(r) = track.at(1, w.tick as f64, 1.0 / 120.0, false) else { continue };
+                let Some(r) = track.at((1, CarKind::Coupe), w.tick as f64, 1.0 / 120.0, false) else { continue };
                 if let Some(last) = last.filter(|l| !l.crashed && !r.crashed) {
                     frames += 1;
                     let step = r.car.s - last.car.s;

@@ -171,7 +171,7 @@ fn receive(
 ) {
     let session = &mut *session;
     for request in requests.read() {
-        online.0.request(request, &settings.player_name, &settings.server, session);
+        online.0.request(request, &settings, session);
     }
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
@@ -180,6 +180,7 @@ fn receive(
         game.best = None;
         game.bot = auto.on;
         game.restart();
+        game.world.car.kind = online.0.car();
         screen.set(Screen::Playing);
     }
     let playing = session.status == Status::Playing;

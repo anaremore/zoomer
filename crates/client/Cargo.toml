@@ -12,7 +12,7 @@ protocol = { path = "../protocol" }
 
 # The multiplayer connection. Certificates are checked against Mozilla's list.
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
-rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum", "std", "tls12"] }
 tokio = { version = "1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 webpki-roots = "1.0.12"

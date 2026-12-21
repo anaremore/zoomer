@@ -84,7 +84,7 @@ pub fn read(keys: Res<ButtonInput<KeyCode>>, time: Res<Time<Real>>, mut c: ResMu
 pub fn feedback(game: Res<Game>, c: Res<Controls>) {
     let Some(link) = &c.link else { return };
     let w = &game.world;
-    let driving = !game.paused && !game.bot && w.phase != Phase::Done && w.crashed <= 0.0;
+    let driving = !game.paused && !game.away && !game.bot && w.phase != Phase::Done && w.crashed <= 0.0;
     let effect = if driving {
         // Heavier with speed, then lighter as the front tires run out of grip.
         let weight = 0.15 + 0.85 * (w.car.speed / 60.0).min(1.0);

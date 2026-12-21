@@ -6,6 +6,17 @@ import bevy_pbr::render::{
     shadows::fetch_directional_shadow,
 };
 
+@if(GHOST)
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> solid: vec4<f32>;
+
+// Other players: thins the surface into a screen of dots, like a halftone print.
+@if(GHOST)
+fn is_gap(pixel: vec2<f32>) -> bool {
+    let p = vec2<f32>(pixel.x + pixel.y, pixel.x - pixel.y) * 0.7854;
+    let dots = 0.5 + 0.25 * (cos(p.x) + cos(p.y));
+    return dots >= solid.x * 1.02;
+}
+
 fn hash(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(0.1031, 0.1030));
     let d = dot(q, q.yx + 33.33);
@@ -14,6 +25,11 @@ fn hash(p: vec2<f32>) -> f32 {
 
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
+@if(GHOST) {
+    if is_gap(in.position.xy) {
+        discard;
+    }
+}
     let world = in.world_position;
     let to_eye = view_bindings::view.world_position.xyz - world.xyz;
     let distance = length(to_eye);
