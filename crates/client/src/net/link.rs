@@ -10,7 +10,10 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Enter, Greeting, Hello, MAX_TO_CLIENT, State, ToClient, ToServer};
+use protocol::{
+    Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
+    ToServer,
+};
 use tokio::{
     net::TcpStream,
     sync::{
@@ -41,9 +44,36 @@ pub enum Event {
     Ended(String),
 }
 
+/// News of our own that hasn't been sent yet. Something newer replaces it.
+#[derive(Default)]
+struct Waiting {
+    state: Option<State>,
+    ball: Option<Report>,
+    shoves: Vec<Shove>,
+    hits: Vec<Hit>,
+}
+
+impl Waiting {
+    fn is_empty(&self) -> bool {
+        self.state.is_none() && self.ball.is_none() && self.shoves.is_empty() && self.hits.is_empty()
+    }
+
+    /// As much as fits in one message.
+    fn take(&mut self, seen: u16) -> Play {
+        let some = self.shoves.len().min(SHOVES_AT_ONCE);
+        Play {
+            seen,
+            state: self.state.take(),
+            ball: self.ball.take(),
+            shoves: self.shoves.drain(..some).collect(),
+            hits: std::mem::take(&mut self.hits),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Latest {
-    state: Mutex<Option<State>>,
+    waiting: Mutex<Waiting>,
     changed: Notify,
 }
 
@@ -95,10 +125,25 @@ impl Link {
         }
     }
 
-    /// Replaces any position that hasn't been sent yet.
-    pub fn send_state(&self, state: State) {
-        *self.latest.state.lock().unwrap() = Some(state);
+    /// Sends these as soon as possible, in place of older news about the same.
+    pub fn play(&self, new: Play) {
+        let mut w = self.latest.waiting.lock().unwrap();
+        w.state = new.state.or(w.state);
+        w.ball = new.ball.or(w.ball);
+        for shove in new.shoves {
+            w.shoves.retain(|s| s.vehicle != shove.vehicle);
+            w.shoves.push(shove);
+        }
+        for hit in new.hits {
+            w.hits.retain(|h| h.owner != hit.owner);
+            w.hits.push(hit);
+        }
         self.latest.changed.notify_one();
+    }
+
+    /// Throws away what hasn't been sent.
+    pub fn forget(&self) {
+        *self.latest.waiting.lock().unwrap() = Waiting::default();
     }
 
     /// Dropping a link also leaves the room. This waits a moment for that to
@@ -179,11 +224,15 @@ impl Worker {
         let mut pings = 0;
         let mut next_ping = Instant::now();
         let mut heard = Instant::now();
-        let mut unconfirmed = 0;
+        // The latest news we have, and how many we haven't confirmed.
+        let (mut seen, mut unconfirmed) = (0, 0);
         loop {
             let outgoing = tokio::select! {
                 incoming = socket.next() => {
                     let now = Instant::now();
+                    if heard.elapsed() >= STUCK {
+                        self.latest.changed.notify_one();
+                    }
                     heard = now;
                     let bytes = match incoming {
                         Some(Ok(Message::Binary(bytes))) => bytes,
@@ -193,19 +242,17 @@ impl Worker {
                     match protocol::decode_to_client(&bytes) {
                         Ok(ToClient::Closed(why)) => return End::Final(why.text().into()),
                         Ok(message) => {
-                            let number = match message {
-                                ToClient::States { number, .. } => Some(number),
-                                _ => None,
-                            };
-                            let _ = self.tell.send(Event::Message(message, now));
-                            unconfirmed += u32::from(number.is_some());
-                            match number {
-                                Some(number) if unconfirmed >= 8 => {
-                                    unconfirmed = 0;
-                                    ToServer::Ack(number)
-                                }
-                                _ => continue,
+                            if let ToClient::News(news) = &message {
+                                seen = news.number;
+                                unconfirmed += 1;
                             }
+                            let _ = self.tell.send(Event::Message(message, now));
+                            // While driving, this goes along with our own news.
+                            if unconfirmed < 16 {
+                                continue;
+                            }
+                            unconfirmed = 0;
+                            ToServer::Play(Play { seen, ..Play::default() })
                         }
                         Err(error) => return End::Final(error.text().into()),
                     }
@@ -216,17 +263,27 @@ impl Worker {
                         let goodbye = async {
                             let bytes = protocol::encode(&ToServer::Leave);
                             socket.send(Message::Binary(bytes.into())).await?;
-                            socket.close(None).await
+                            socket.close(None).await?;
+                            // Hanging up while the server still talks could lose
+                            // our goodbye, so wait for its own.
+                            while let Some(Ok(_)) = socket.next().await {}
+                            Ok::<_, tungstenite::Error>(())
                         };
                         let _ = timeout(Duration::from_secs(1), goodbye).await;
                         return End::Left;
                     }
                 },
                 _ = self.latest.changed.notified() => {
-                    match self.latest.state.lock().unwrap().take() {
-                        Some(state) if heard.elapsed() < STUCK => ToServer::State(state),
-                        _ => continue,
+                    let mut waiting = self.latest.waiting.lock().unwrap();
+                    if waiting.is_empty() || heard.elapsed() >= STUCK {
+                        continue;
                     }
+                    let play = waiting.take(seen);
+                    if !waiting.is_empty() {
+                        self.latest.changed.notify_one();
+                    }
+                    unconfirmed = 0;
+                    ToServer::Play(play)
                 }
                 _ = sleep(next_ping.saturating_duration_since(Instant::now())) => {
                     if heard.elapsed() > SILENCE {

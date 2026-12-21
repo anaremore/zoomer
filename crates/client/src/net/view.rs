@@ -11,15 +11,16 @@ use bevy::{
     shader::ShaderRef,
     text::FontSize,
 };
-use sim::{CarKind, Mode};
+use sim::CarKind;
 
 use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
     art::{Rgb, Shape},
     garage,
-    scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot, at},
+    scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot},
     settings::Settings,
+    track::{at, facing},
 };
 
 /// `Player::color` is an index into this list.
@@ -64,6 +65,9 @@ impl Material for Ghost {
 /// Which remote player this belongs to, as an index into the models below.
 #[derive(Component)]
 struct Car(usize);
+/// A front wheel of a remote car: which player, and left (-1) or right (1).
+#[derive(Component)]
+struct Wheel(usize, f32);
 #[derive(Component)]
 struct Ball(usize);
 /// A police lamp of a remote car: which player, and left (-1) or right (1).
@@ -76,7 +80,9 @@ struct TagText(usize);
 
 #[derive(Resource)]
 struct Models {
+    /// By color and then kind of car, and the front wheel of each kind.
     cars: Vec<Vec<Handle<Mesh>>>,
+    wheels: Vec<Handle<Mesh>>,
     balls: Vec<Handle<Mesh>>,
     /// Ball, marker and trail for the local player.
     own: Vec<[Handle<Mesh>; 3]>,
@@ -87,7 +93,7 @@ const OTHERS: usize = MAX_PLAYERS - 1;
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own.before(Draw), (cars, lamps, balls, tags).after(Draw)));
+        .add_systems(Update, (paint_own.before(Draw), (cars, wheels, lamps, balls, tags).after(Draw)));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -101,9 +107,17 @@ fn setup(
     assets: Res<AssetServer>,
 ) {
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
-        CarKind::ALL.iter().map(|&kind| meshes.add(garage::player_mesh(kind, paint))).collect()
+        CarKind::ALL.iter().map(|&kind| meshes.add(garage::rolling_body(kind, paint))).collect()
     };
     let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
+    let wheels: Vec<_> = CarKind::ALL
+        .iter()
+        .map(|&kind| {
+            let mut wheel = Shape::new();
+            wheel.wheel(Vec3::ZERO, garage::fit(kind).front.2, 0.26, scene::CHROME);
+            meshes.add(wheel.build())
+        })
+        .collect();
     let own = COLORS
         .into_iter()
         .chain([scene::PINK])
@@ -143,6 +157,12 @@ fn setup(
                         .with_scale(Vec3::ZERO),
                     NotShadowCaster,
                 ));
+                car.spawn((
+                    Wheel(i, side),
+                    Mesh3d(wheels[0].clone()),
+                    MeshMaterial3d(skin.clone()),
+                    Transform::default(),
+                ));
             }
         });
         commands.spawn((
@@ -172,7 +192,7 @@ fn setup(
             )],
         ));
     }
-    commands.insert_resource(Models { cars, balls, own });
+    commands.insert_resource(Models { cars, wheels, balls, own });
 }
 
 fn in_match(session: &Session) -> bool {
@@ -232,6 +252,7 @@ fn thin(ghosts: &mut Assets<Ghost>, material: &MeshMaterial3d<Ghost>, solid: f32
 }
 
 fn cars(
+    game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
     mut ghosts: ResMut<Assets<Ghost>>,
@@ -247,7 +268,8 @@ fn cars(
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let place = at(r.car.x, 0.0, r.car.s);
+        let road = game.world.road;
+        let place = at(road, r.car.x, 0.0, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
         let solid = smooth(2.0, 20.0, distance) * if r.crashed { 0.7 } else { 1.0 };
@@ -258,7 +280,25 @@ fn cars(
             mesh.0 = want.clone();
         }
         t.translation = place;
-        t.rotation = Quat::from_rotation_y(-r.yaw * 1.5);
+        t.rotation = facing(road, r.car.s, r.yaw + r.drift);
+    }
+}
+
+/// The front wheels turn with each player's steering, also on the grid.
+fn wheels(
+    session: Res<Session>,
+    models: Res<Models>,
+    mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
+) {
+    for (wheel, mut mesh, mut t) in &mut wheels {
+        let Some(r) = session.remotes.get(wheel.0) else { continue };
+        let (x, z, radius) = garage::fit(r.kind).front;
+        t.translation = Vec3::new(wheel.1 * x, radius, z);
+        t.rotation = Quat::from_rotation_y(-r.steered);
+        let want = &models.wheels[r.kind.index() as usize];
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
     }
 }
 
@@ -290,35 +330,38 @@ fn balls(
         Without<Camera3d>,
     >,
 ) {
-    let own = game.world.ball.pos;
-    let own = at(own.x, own.y, own.s);
+    let road = game.world.road;
+    let own = game.world.ball_shown();
+    let own = at(road, own.x, own.y, own.s);
     for (ball, mut mesh, material, mut t, mut visible) in &mut balls {
-        let remote = session.remotes.get(ball.0).filter(|r| {
-            let players = session.room.iter().flat_map(|room| &room.players);
-            let holed = players.into_iter().any(|p| p.id == r.id && p.result.is_some_and(|x| x.holed));
-            in_match(&session) && game.mode == Mode::Golf && !holed
-        });
-        let Some(r) = remote else {
+        // Gone once its owner is done.
+        let guest = game.world.guests.get(ball.0).filter(|_| in_match(&session));
+        let Some(guest) = guest else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let place = at(r.ball.x, r.ball.y, r.ball.s);
+        let spot = guest.shown();
+        let place = at(road, spot.x, spot.y, spot.s);
         // Fainter near your own ball, so yours is always the one that stands out.
         let solid = smooth(6.0, 40.0, camera.translation.distance(place))
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
-        let want = &models.balls[color_of(&session, r.id)];
+        let want = &models.balls[color_of(&session, guest.id)];
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
-        let moved = place.z - t.translation.z;
-        t.rotation = (Quat::from_rotation_x(moved / sim::BALL_RADIUS * 0.3) * t.rotation).normalize();
+        // Rolls the way it moves.
+        let moved = place - t.translation;
+        let axis = Vec3::Y.cross(moved).normalize_or(Vec3::X);
+        let turn = (moved.length() / sim::BALL_RADIUS * 0.3).min(1.0);
+        t.rotation = (Quat::from_axis_angle(axis, turn) * t.rotation).normalize();
         t.translation = place;
     }
 }
 
 fn tags(
+    game: Res<Game>,
     session: Res<Session>,
     camera: Single<(&Camera, &Transform), With<Camera3d>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut BorderColor, &mut Visibility)>,
@@ -328,9 +371,9 @@ fn tags(
     let view = GlobalTransform::from(*eye);
     for (tag, mut node, size, mut border, mut visible) in &mut tags {
         let place = session.remotes.get(tag.0).filter(|_| in_match(&session)).and_then(|r| {
-            let top = at(r.car.x, r.kind.spec().height + 0.7, r.car.s);
+            let top = at(game.world.road, r.car.x, r.kind.spec().height + 0.7, r.car.s);
             // Not over cars beside or behind you, nor when too far to matter.
-            let ahead = eye.translation.z - top.z;
+            let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
             let spot = camera.world_to_viewport(&view, top).ok()?;
             (12.0..500.0).contains(&ahead).then_some((r, spot))
         });

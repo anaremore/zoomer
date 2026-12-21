@@ -98,15 +98,25 @@ pub fn paint(kind: CarKind) -> Rgb {
 
 /// The whole car, for ones whose wheels don't need to steer.
 pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
-    let mut m = body(kind, paint);
-    if kind == CarKind::GolfCart {
-        golfer(&mut m);
-    }
+    let mut m = with_driver(kind, paint);
     let (x, z, radius) = fit(kind).front;
     for side in [-1.0, 1.0] {
         m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
     }
     m.build()
+}
+
+/// For ones with separate front wheels.
+pub fn rolling_body(kind: CarKind, paint: Rgb) -> Mesh {
+    with_driver(kind, paint).build()
+}
+
+fn with_driver(kind: CarKind, paint: Rgb) -> Shape {
+    let mut m = body(kind, paint);
+    if kind == CarKind::GolfCart {
+        golfer(&mut m);
+    }
+    m
 }
 
 /// The car without its front wheels.

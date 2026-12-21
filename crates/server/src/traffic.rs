@@ -209,11 +209,14 @@ mod tests {
         let mut line: Vec<(u32, Vec<News>)> = Vec::new();
         let mut count = 0;
         let mut worst: f32 = 0.0;
+        let mut busy = std::time::Duration::ZERO;
         while server.world.tick < sim::GO_TICK + 30 * TICK_RATE {
             // Someone parked next to the wreck.
             let v = server.world.vehicle(index);
             let car = v.map(|v| Body { x: 12.0, s: v.s - 30.0, vs: 0.0, vx: 0.0, ..v });
+            let began = std::time::Instant::now();
             let mut news = server.advance(server.world.tick + 4, car.into_iter().collect());
+            busy += began.elapsed();
             if server.world.tick == 11 * TICK_RATE {
                 let b = server.world.vehicle(index).unwrap();
                 let state = sim::Loose {
@@ -251,6 +254,7 @@ mod tests {
                 }
             }
         }
+        println!("{:.2}% of a processor core", busy.as_secs_f64() / 40.0 * 100.0);
         println!("{count} pieces of news in 30 s, worst difference {worst:.2} m, {} loose", server.world.loose.len());
         assert!(worst < 3.0, "{worst}");
         while late.tick < server.world.tick {

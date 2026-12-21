@@ -72,7 +72,12 @@ pub struct Remote {
     pub kind: sim::CarKind,
     pub car: sim::Vec3,
     pub car_speed: f32,
+    /// Direction of travel compared to the road, and how far the body is turned
+    /// away from it. As in `sim::Car`.
     pub yaw: f32,
+    pub drift: f32,
+    /// Angle of the front wheels.
+    pub steered: f32,
     pub boosting: bool,
     pub horn: bool,
     pub siren: bool,
@@ -89,6 +94,9 @@ pub struct Session {
     /// Shown to the player, in plain words.
     pub error: Option<String>,
     pub ping_ms: f32,
+    /// How old the last news of the other cars is, on average. They are drawn
+    /// where they should be by now.
+    pub remote_age_ms: f32,
     /// A match is running that you joined too late for. `status` is `Lobby`.
     pub waiting: bool,
     /// The connection dropped and is being restored. `status` stays as it was.
@@ -146,13 +154,13 @@ impl Online {
         Some(Due { steps, steered })
     }
 
-    /// Call before stepping the world.
-    pub fn apply_knocks(&mut self, world: &mut sim::World) {
-        self.0.apply_knocks(world);
+    /// Brings the world up to date with what others did. Call before stepping it.
+    pub fn settle(&mut self, world: &mut sim::World) {
+        self.0.settle(world);
     }
 
     /// Call after every step of the world.
-    pub fn stepped(&mut self, world: &sim::World, events: &[sim::Event]) {
+    pub fn stepped(&mut self, world: &mut sim::World, events: &[sim::Event]) {
         self.0.stepped(world, events);
     }
 }
@@ -192,6 +200,8 @@ fn receive(
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
     if let Some(setup) = online.0.update(now, session) {
         game.begin(setup, online.0.car(), auto.on);
+        // Everyone sees the introduction, in step with the server's clock.
+        game.line_up(online.0.slot());
         screen.set(Screen::Playing);
     }
     if session.status == Status::Playing

@@ -1130,7 +1130,8 @@ fn place(
     let way = facing(w.road, w.ball.pos.s, w.ball.vel.x.atan2(w.ball.vel.s));
     let speed = w.ball.vel.x.hypot(w.ball.vel.s);
     let spin = Quat::from_axis_angle(way * Vec3::NEG_X, speed * 0.012);
-    ball.translation = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let shown = w.ball_shown();
+    ball.translation = at(w.road, shown.x, shown.y, shown.s);
     ball.rotation = (spin * ball.rotation).normalize();
     // The marker grows with distance so it stays readable, and hides up close.
     let gap = (w.ball.pos.s - w.car.s).abs();
@@ -1146,7 +1147,7 @@ fn place(
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
-        let near = w.vehicle(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
+        let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         t.translation = at(w.road, b.x, b.y, b.s);
@@ -1188,7 +1189,8 @@ fn trail(
     mut dots: Query<(&TrailDot, &mut Transform)>,
 ) {
     let w = &game.world;
-    let here = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let shown = w.ball_shown();
+    let here = at(w.road, shown.x, shown.y, shown.s);
     // A restart or a dropped ball breaks the trail.
     if w.time < *last || history.front().is_some_and(|p| p.distance(here) > 60.0) {
         history.clear();

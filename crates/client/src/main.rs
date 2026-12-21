@@ -115,6 +115,12 @@ impl Game {
         }
     }
 
+    /// Takes a place on the grid of a match, before the introduction.
+    pub fn line_up(&mut self, slot: usize) {
+        (self.world.car.x, self.world.car.s) = sim::grid(slot);
+        self.world.show_intro();
+    }
+
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
         self.message = (text.into(), seconds);
     }
@@ -347,7 +353,7 @@ fn advance(
     let shared = online.due(frame, game.world.tick);
     if shared.is_some() {
         game.leftover = 0.0;
-        online.apply_knocks(&mut game.world);
+        online.settle(&mut game.world);
     }
     let due = shared.unwrap_or_else(|| {
         game.leftover += dt;
@@ -363,7 +369,7 @@ fn advance(
         game.world.step(drive, &mut events);
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         if shared.is_some() {
-            online.stepped(&game.world, &events[before..]);
+            online.stepped(&mut game.world, &events[before..]);
         }
     }
     for event in events {
@@ -373,6 +379,11 @@ fn advance(
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::BallHit(speed));
                 game.say(settings.units.speed(speed), 1.0);
+            }
+            Event::HitOther(speed) => {
+                game.jolt((speed / 75.0).clamp(0.2, 1.0));
+                game.bursts.push(Burst::Bump);
+                game.say("NOT YOUR BALL!", 1.0);
             }
             Event::Drift(seconds, points) if points > 60.0 => {
                 game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);

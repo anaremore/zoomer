@@ -265,7 +265,7 @@ fn one_shots(
             continue;
         }
         match event {
-            Event::Hit(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
+            Event::Hit(speed) | Event::HitOther(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
             Event::BallTraffic(force) if ready(0) => {
                 play(shots::ball_traffic(force).vary(rng, 0.10).placed(side, faint));
             }

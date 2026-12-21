@@ -4,7 +4,8 @@
 //! - `--net-create`: makes a room, prints its code, and starts once
 //!   `--net-players N` (2) are there.
 //! - `--net-join CODE`: joins and gets ready.
-//! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race` for the host.
+//! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`
+//!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 
 use bevy::{
@@ -13,7 +14,7 @@ use bevy::{
     render::view::screenshot::{Screenshot, save_to_disk},
     time::Real,
 };
-use sim::{CarKind, Mode, Phase};
+use sim::{CarKind, Mode, Phase, Road};
 
 use super::{Request, Session, Status};
 use crate::{
@@ -34,6 +35,7 @@ pub struct Auto {
     car: Option<CarKind>,
     players: usize,
     race: bool,
+    road: Road,
     shots: Option<String>,
 }
 
@@ -53,6 +55,7 @@ impl Auto {
             car: value("--net-car").and_then(|v| v.parse().ok()).map(CarKind::from_index),
             players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
             race: has("--race"),
+            road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             shots: value("--net-shots"),
         }
     }
@@ -107,7 +110,7 @@ fn lobby(
         requests.write(Request::SetReady(true));
         if auto.create {
             let mode = if auto.race { Mode::Race } else { Mode::Golf };
-            requests.write(Request::SetSetup(MatchSetup { mode, seed: 2, density: 1 }));
+            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1 }));
         }
     }
     if auto.create
