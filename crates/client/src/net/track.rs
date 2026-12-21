@@ -231,7 +231,10 @@ mod tests {
                         jerks += 1;
                     }
                 }
-                let (s, x) = truth[(w.tick as f64 - track.delay).max(0.0) as usize];
+                let then = (w.tick as f64 - track.delay).max(0.0);
+                let (a, b) = (truth[then as usize], truth[then as usize + 1]);
+                let part = then.fract() as f32;
+                let (s, x) = (a.0 + (b.0 - a.0) * part, a.1 + (b.1 - a.1) * part);
                 errors.push((r.car.s - s).abs().max((r.car.x - x).abs()));
                 last = Some(r);
             }

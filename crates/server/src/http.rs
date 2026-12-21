@@ -207,7 +207,18 @@ async fn play(server: &Server, mut socket: Socket) -> Result<(), tungstenite::Er
             return hang_up(&mut socket, bytes).await;
         }
     };
-    let result = talk(server, socket, &key, &outbox).await;
+    // The greeting always comes first, even for someone about to be kicked.
+    let result = match outbox.next(Instant::now()) {
+        Next::Send(greeting) => {
+            let sending = socket.send(Message::Binary(greeting.into()));
+            timeout(HANDSHAKE_TIME, sending).await.unwrap_or(Ok(()))
+        }
+        _ => Ok(()),
+    };
+    let result = match result {
+        Ok(()) => talk(server, socket, &key, &outbox).await,
+        failed => failed,
+    };
     server.rooms().disconnected(server.now(), &key);
     result
 }

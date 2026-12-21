@@ -103,7 +103,7 @@ impl Line {
                 if down.load(Relaxed) {
                     continue;
                 }
-                let far = TcpStream::connect(server).unwrap();
+                let Ok(far) = TcpStream::connect(server) else { continue };
                 for s in [&near, &far] {
                     s.set_nodelay(true).unwrap();
                     open.lock().unwrap().push(s.try_clone().unwrap());
@@ -285,10 +285,13 @@ fn gather(lines: &[Line], began: Instant, mode: Mode) -> Vec<Bot> {
     bots[0].ask(Request::Create);
     run(&mut bots, began, 5, |b| b[0].session.status == Status::Lobby);
     let code = bots[0].room().code.clone();
-    for bot in &mut bots[1..] {
-        bot.ask(Request::Join(code.to_lowercase()));
+    // One by one, so that everyone's place in the room is known.
+    for i in 1..4 {
+        bots[i].ask(Request::Join(code.to_lowercase()));
+        run(&mut bots, began, 5, |b| {
+            b[..=i].iter().all(|b| b.session.room.iter().any(|r| r.players.len() == i + 1))
+        });
     }
-    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.room.iter().any(|r| r.players.len() == 4)));
     let setup = MatchSetup { mode, seed: 2, density: 1 };
     bots[0].ask(Request::SetSetup(setup));
     bots[2].ask(Request::SetCar(CarKind::IceCream));
@@ -421,7 +424,10 @@ fn full_match(mode: Mode) {
     // The host leaves, the next one takes over and starts again.
     let old = bots.remove(0);
     drop(old);
-    run(&mut bots, began, 5, |b| b.iter().all(|b| b.room().host == b[0].room().you));
+    run(&mut bots, began, 5, |b| {
+        let first = b[0].room().you;
+        b.iter().all(|x| x.room().host == first)
+    });
     bots[0].ask(Request::Rematch);
     run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.status == Status::Lobby));
     assert!(bots[0].room().players.len() == 3 && bots[0].me().result.is_none());
@@ -559,9 +565,15 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
         for bad in [vec![255; 40], vec![0; 100_000]] {
             let mut s = rude::connect(at).await.unwrap();
             rude::send(&mut s, hello(Enter::Create)).await;
+            let long = bad.len() > 1000;
             rude::send(&mut s, bad).await;
             let heard = rude::rest(&mut s).await;
-            assert!(protocol::decode_greeting(&heard[0]).is_ok());
+            // Hanging up on a message that is too long may lose the greeting.
+            assert!(!heard.is_empty() || long, "no greeting");
+            if let Some(first) = heard.first() {
+                let greeting = protocol::decode_greeting(first);
+                assert!(greeting.is_ok(), "{greeting:?} from {heard:?}");
+            }
         }
         // A flood.
         let mut s = rude::connect(at).await.unwrap();
