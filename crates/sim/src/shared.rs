@@ -1,0 +1,247 @@
+//! What a match needs on top of a round alone: other players' balls, traffic that
+//! somebody else decides about, and corrections that nobody sees happen.
+//!
+//! Every machine runs its own `World` and guesses ahead. When the truth arrives
+//! it is a little old, so it is played forward to the present, and the gap to
+//! what was on screen is blended away. Only drawing uses the blend: collisions
+//! always use the real positions.
+
+use crate::*;
+
+/// Who decides what traffic does once it has been disturbed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    /// This world does.
+    #[default]
+    Solo,
+    /// The server does. Contact is still worked out here, so that our own hits
+    /// show at once, but drivers only brake and recover when told to.
+    Guided,
+    /// This is the server: traffic without a car or ball of its own.
+    Host,
+}
+
+/// Another player's ball, played forward here so that it can be hit.
+#[derive(Clone, Copy, Debug)]
+pub struct Guest {
+    pub id: u8,
+    pub ball: Ball,
+    /// In the hole, as far as we can tell. It waits there for its owner's word.
+    pub holed: bool,
+    nudge: Vec3,
+}
+
+impl Guest {
+    /// On its tee.
+    pub fn new(id: u8) -> Self {
+        Self { id, ball: Ball::resting_at(TEE_X, 0.0), holed: false, nudge: Vec3::default() }
+    }
+
+    /// Where to draw it.
+    pub fn shown(&self) -> Vec3 {
+        plus(self.ball.pos, self.nudge, 1.0)
+    }
+}
+
+/// Offset between where a vehicle is and where it was last drawn.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Nudge {
+    vehicle: u32,
+    x: f32,
+    s: f32,
+    yaw: f32,
+}
+
+/// How fast offsets fade, per second.
+const FADE: f32 = 7.0;
+/// Anything further off than this is moved at once, since sliding would look worse.
+const FAR: f32 = 30.0;
+
+fn plus(a: Vec3, b: Vec3, scale: f32) -> Vec3 {
+    Vec3 { x: a.x + b.x * scale, y: a.y + b.y * scale, s: a.s + b.s * scale }
+}
+
+fn gap(before: Vec3, after: Vec3) -> Vec3 {
+    let d = plus(before, after, -1.0);
+    if d.x.abs().max(d.y.abs()).max(d.s.abs()) < FAR { d } else { Vec3::default() }
+}
+
+impl Traffic {
+    /// The `start` of a vehicle that is at `s` now.
+    pub(crate) fn start_for(speed: f32, s: f32, time: f32) -> i64 {
+        let time = (time as f64 * UNITS as f64).round();
+        let here = ((s - LOOP_START) as f64 * UNITS as f64).round() as i64;
+        (here - (speed as f64 * time).round() as i64).rem_euclid(LOOP_LENGTH as i64 * UNITS)
+    }
+}
+
+impl World {
+    /// The server's world: only traffic, watching out for `cars`.
+    pub fn host(seed: u64, spacing: f32, road: Road) -> Self {
+        let mut world = Self::with_mode(seed, spacing, Mode::Race).with_road(road);
+        world.role = Role::Host;
+        world
+    }
+
+    /// One step of the server's world.
+    pub fn step_traffic(&mut self, events: &mut Vec<Event>) {
+        self.tick += 1;
+        self.time = self.tick as f32 / TICK_RATE as f32;
+        if self.tick >= COUNTDOWN_TICKS {
+            self.phase = Phase::Playing;
+            self.move_the_rest(events);
+        }
+    }
+
+    /// Everything that isn't our own car and ball.
+    pub(crate) fn move_the_rest(&mut self, events: &mut Vec<Event>) {
+        if self.tick % 24 == 1 {
+            self.watch_the_road();
+        }
+        self.move_vehicles(events);
+        if self.role != Role::Guided {
+            return;
+        }
+        let keep = 1.0 - FADE * DT;
+        for n in &mut self.nudges {
+            (n.x, n.s, n.yaw) = (n.x * keep, n.s * keep, n.yaw * keep);
+        }
+        self.nudges.retain(|n| n.x.abs() + n.s.abs() + n.yaw.abs() > 0.004);
+        self.ball_nudge = plus(Vec3::default(), self.ball_nudge, keep);
+        for i in 0..self.guests.len() {
+            let mut guest = self.guests[i];
+            if !guest.holed {
+                guest.holed = self.roll(&mut guest.ball, &self.near, 0).0 == BallEvent::Holed;
+            }
+            guest.nudge = plus(Vec3::default(), guest.nudge, keep);
+            self.guests[i] = guest;
+        }
+    }
+
+    // ------------------------------------------------------------- Traffic
+
+    /// Where to draw a vehicle.
+    pub fn shown(&self, index: usize) -> Option<Body> {
+        let mut body = self.vehicle(index)?;
+        if let Some(n) = self.nudges.iter().find(|n| n.vehicle as usize == index) {
+            (body.x, body.s, body.yaw) = (body.x + n.x, body.s + n.s, body.yaw + n.yaw);
+        }
+        Some(body)
+    }
+
+    fn blend(&mut self, index: usize, before: Option<Body>) {
+        self.nudges.retain(|n| n.vehicle as usize != index);
+        let (Some(a), Some(b)) = (before, self.vehicle(index)) else { return };
+        let (x, s) = (a.x - b.x, a.s - b.s);
+        if self.role == Role::Guided && x.abs() < FAR && s.abs() < FAR {
+            self.nudges.push(Nudge { vehicle: index as u32, x, s, yaw: wrap(a.yaw - b.yaw) });
+        }
+    }
+
+    /// Takes in how a loose vehicle was some steps ago.
+    pub fn settle(&mut self, mut state: Loose, steps_ago: u32) {
+        let index = state.vehicle as usize;
+        let Some(vehicle) = self.traffic.vehicles.get(index).copied() else { return };
+        let before = self.shown(index);
+        for _ in 0..steps_ago {
+            if !state.is_gone() {
+                state.step(&vehicle, self.road, DT);
+            }
+        }
+        self.put(state);
+        self.blend(index, before);
+    }
+
+    /// Puts a vehicle back on the rails, from `start`.
+    pub fn rail(&mut self, vehicle: u32, start: i64) {
+        let index = vehicle as usize;
+        if index >= self.traffic.vehicles.len() {
+            return;
+        }
+        let before = self.shown(index);
+        self.traffic.vehicles[index].start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
+        self.loose.retain(|l| l.vehicle != vehicle);
+        self.renumber();
+        self.blend(index, before);
+    }
+
+    // --------------------------------------------------------------- Balls
+
+    /// Moves a ball one step. `ago` tells how many steps in the past that is.
+    /// Returns what happened and how hard traffic hit it.
+    pub(crate) fn roll(&self, ball: &mut Ball, near: &[u32], ago: u32) -> (BallEvent, f32) {
+        let mut force = 0.0;
+        // Traffic leaves the ball alone until the first shot.
+        let near = if ball.teed { &[] } else { near };
+        let back = ago as f32 * DT;
+        for &i in near {
+            let i = i as usize;
+            let v = match self.loose_at(i) {
+                Some(l) if l.is_gone() => continue,
+                Some(l) => Body { x: l.body.x - l.body.vx * back, s: l.body.s - l.body.vs * back, ..l.body },
+                None => self.traffic.body(i, (self.tick - ago) as f32 / TICK_RATE as f32),
+            };
+            if (v.s - ball.pos.s).abs() < 10.0 {
+                force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
+            }
+        }
+        (ball.step(self.road, DT), force)
+    }
+
+    /// Plays a ball forward from some steps ago. Stops in the hole.
+    fn catch_up(&self, ball: &mut Ball, steps_ago: u32) -> bool {
+        let steps = steps_ago.min(self.tick);
+        let reach = 30.0 + 100.0 * steps as f32 * DT;
+        let near: Vec<u32> = (0..self.traffic.vehicles.len())
+            .filter(|&i| self.vehicle(i).is_some_and(|v| (v.s - ball.pos.s).abs() < reach))
+            .map(|i| i as u32)
+            .collect();
+        (0..steps).rev().any(|ago| self.roll(ball, &near, ago).0 == BallEvent::Holed)
+    }
+
+    /// Takes in how our own ball was some steps ago, after somebody else hit it.
+    pub fn settle_ball(&mut self, mut ball: Ball, steps_ago: u32) {
+        if self.phase == Phase::Done {
+            return;
+        }
+        let before = self.ball_shown();
+        // If this ends in the hole, the next step will notice.
+        self.catch_up(&mut ball, steps_ago);
+        self.ball = ball;
+        self.ball_nudge = gap(before, ball.pos);
+    }
+
+    /// Where to draw our own ball.
+    pub fn ball_shown(&self) -> Vec3 {
+        plus(self.ball.pos, self.ball_nudge, 1.0)
+    }
+
+    /// Takes in how another player's ball was some steps ago.
+    pub fn settle_guest(&mut self, id: u8, mut ball: Ball, steps_ago: u32) {
+        let holed = self.catch_up(&mut ball, steps_ago);
+        if let Some(guest) = self.guests.iter_mut().find(|g| g.id == id) {
+            let nudge = gap(guest.shown(), ball.pos);
+            *guest = Guest { id, ball, holed, nudge };
+        }
+    }
+
+    /// Our car against the others' balls. A ball on its tee waits for its owner,
+    /// or the first car away would scatter everyone's.
+    pub(crate) fn strike_guests(&mut self, lob: bool, events: &mut Vec<Event>) {
+        for i in 0..self.guests.len() {
+            let guest = &mut self.guests[i];
+            if guest.ball.teed || guest.holed {
+                continue;
+            }
+            let Some((after, meeting)) = touch(&self.car, &guest.ball, lob) else { continue };
+            guest.ball = after;
+            if !self.struck.contains(&guest.id) {
+                self.struck.push(guest.id);
+            }
+            if meeting > 2.5 && self.guest_cooldown <= 0.0 {
+                self.guest_cooldown = 0.15;
+                events.push(Event::HitOther(meeting));
+            }
+        }
+    }
+}

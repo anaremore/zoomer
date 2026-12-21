@@ -48,12 +48,14 @@ pub struct El {
     pub edge: Color,
     pub words: Option<Words>,
     pub spot: Option<Spot>,
+    /// Shows the car on its turntable.
+    pub car: bool,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -115,6 +117,9 @@ impl El {
         if let Some(spot) = self.spot {
             e.insert(spot);
         }
+        if self.car {
+            e.insert(ImageNode::new(fonts.car.clone()));
+        }
         if let Some(w) = &self.words {
             e.insert((
                 Text::new(w.text.clone()),
@@ -144,6 +149,8 @@ impl El {
 pub struct Fonts {
     pub bold: Handle<Font>,
     pub medium: Handle<Font>,
+    /// The picture of the car being chosen.
+    pub car: Handle<Image>,
 }
 
 // ----------------------------------------------------------------- Pieces

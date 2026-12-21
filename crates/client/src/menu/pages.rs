@@ -11,6 +11,7 @@ use super::{
 use crate::{
     SPACINGS,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    preview,
     net::{MAX_PLAYERS, Player, Room, Session, Status},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
@@ -115,6 +116,7 @@ fn density_name(setup: &MatchSetup) -> &'static str {
         Some("light") => "Light",
         Some("medium") => "Medium",
         Some("heavy") => "Heavy",
+        Some("none") => "None (practice)",
         _ => "Unknown",
     }
 }
@@ -169,7 +171,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.menu.solo;
     let cards = COURSES.iter().enumerate().map(|(i, c)| {
         let id = Id::Course(i);
-        let length = v.settings.units.distance(c.length);
+        let length = v.settings.units.course(c.length);
         let facts = match s.mode {
             Mode::Golf => format!("Par {}   {length}", c.par),
             Mode::Race => length,
@@ -198,10 +200,11 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         space(4.0),
         rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
+        rows.choice(Id::Road, "Course", s.road.name()),
         rows.choice(Id::Density, "Traffic", density_name(s)),
         rows.choice(Id::Pattern, "Traffic pattern", &pattern),
     ]);
-    let car = panel(620.0).kids(car_picker(v.settings, rows)).kids([
+    let car = panel(620.0).kids(car_picker(v.settings, rows, preview::SIZE.1, true)).kids([
         spring(),
         rows.button(Id::Start, "Start", 46.0),
         rows.button(Id::Back, "Back", 30.0),
@@ -229,8 +232,22 @@ fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
     if high > low { (strength(&car.spec()) - low) / (high - low) } else { 1.0 }
 }
 
+/// The car itself, turning slowly.
+fn car_picture(height: f32) -> El {
+    let share = height / preview::SIZE.1;
+    let mut el = El::new(Node {
+        width: px(preview::SIZE.0 * share),
+        height: px(height),
+        flex_shrink: 0.0,
+        align_self: AlignSelf::Center,
+        ..default()
+    });
+    el.car = true;
+    el
+}
+
 /// The car's name to step through, what it is like, and how it compares.
-fn car_picker(settings: &Settings, rows: Rows) -> Vec<El> {
+fn car_picker(settings: &Settings, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let car = settings.car;
     let spec = car.spec();
     let bars = STRENGTHS.map(|(name, strength)| {
@@ -254,11 +271,15 @@ fn car_picker(settings: &Settings, rows: Rows) -> Vec<El> {
     });
     let mut bars = column(0.0).kids(bars);
     bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
-    vec![
+    let mut all = vec![
+        car_picture(height),
         rows.choice(Id::Car, "Car", spec.name),
         medium(spec.blurb, 20.0, DIM).inset(),
-        bars,
-    ]
+    ];
+    if compare {
+        all.push(bars);
+    }
+    all
 }
 
 impl El {
@@ -391,7 +412,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v.settings, rows));
+    .kids(car_picker(v.settings, rows, 130.0, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -401,6 +422,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     options = if host {
         options.kids([
             rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
+            rows.choice(Id::Road, "Course", s.road.name()),
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.setting(
                 Id::Pattern,
@@ -606,13 +628,14 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
             rows.choice(Id::Motion, "Motion blur, shake and speed lines", &capital(s.effects.name())),
+            rows.choice(Id::View, "Camera", s.view.name()),
             knob(Knob::Fov, "Field of view"),
             rows.choice(
                 Id::Units,
                 "Speed and distance",
                 match s.units {
-                    Units::Standard => "mph and yards",
-                    Units::Metric => "km/h and meters",
+                    Units::Standard => "mph and miles",
+                    Units::Metric => "km/h and km",
                 },
             ),
         ],
@@ -624,7 +647,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
     };
     let mut body = column(4.0).kids(body);
     // Every tab is as tall as the tallest, so the panel never jumps.
-    body.node.min_height = px(404);
+    body.node.min_height = px(480);
     vec![
         heading("SETTINGS"),
         panel(940.0).kids([
@@ -704,6 +727,8 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         .inset(),
         knob(Knob::WheelRange, "Turn for full steering"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
+        rows.choice(Id::Manual, "Gearbox", if v.settings.manual { "Manual" } else { "Automatic" }),
+        rows.choice(Id::SteeringHelp, "Steering help in slides", on_off(v.settings.steering_help)),
         medium("Horn: F or the cross button      Police siren: G or the triangle button", 20.0, DIM)
             .inset(),
         space(4.0),

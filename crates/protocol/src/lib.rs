@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -21,11 +21,12 @@ pub const CODE_LENGTH: usize = 5;
 /// No characters that look alike: 0 O, 1 I L, 2 Z, 5 S, 8 B.
 pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
 
-/// Knocks that fit in one message.
-pub const KNOCKS_AT_ONCE: usize = 40;
+/// Vehicles and balls that fit in one message, each way. More have to wait a moment.
+pub const SHOVES_AT_ONCE: usize = 8;
+pub const MOVES_AT_ONCE: usize = 24;
 
 /// Largest message either side accepts, in bytes.
-pub const MAX_TO_SERVER: usize = 256;
+pub const MAX_TO_SERVER: usize = 512;
 pub const MAX_TO_CLIENT: usize = 1024;
 
 const MAGIC: &[u8; 3] = b"ZMR";
@@ -99,25 +100,80 @@ pub enum ToServer {
     Start,
     Rematch,
     Leave,
-    State(State),
-    Hit(Hit),
     Finish(Finish),
-    Knock(Knock),
-    /// Number of the latest `States` received.
-    Ack(u16),
+    Play(Play),
+}
+
+/// What a player did, many times per second. Everything in it replaces what was
+/// said before, so nothing old ever waits in a queue.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Play {
+    /// Number of the latest `News` received.
+    pub seen: u16,
+    pub state: Option<State>,
+    pub ball: Option<Report>,
+    pub shoves: Vec<Shove>,
+    pub hits: Vec<Hit>,
+}
+
+/// A vehicle the player ran into, as it was right after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shove {
+    /// Counts up over all of a player's shoves and hits. See `News::heard`.
+    pub mark: u16,
+    pub tick: u32,
+    pub vehicle: u16,
+    pub loose: Loose,
+}
+
+/// The player struck somebody else's ball.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hit {
+    pub mark: u16,
+    pub owner: u8,
+    /// The ball right after. `number` and `strokes` are the latest the player had
+    /// heard of: the server only takes hits on a ball nobody else got to first.
+    pub report: Report,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ToClient {
     Pong { sent: u64, server: u64 },
     Room(Room),
-    States { number: u16, states: Vec<(u8, State)> },
-    Hit(u8, Hit),
-    /// Vehicles sent flying, whoever did it. Every one arrives, and all of
-    /// them again after a reconnect.
-    Knocks(Vec<Knock>),
+    News(News),
     Notice(Notice),
     Closed(Refusal),
+}
+
+/// What the others did and what traffic is up to. Like `Play`, the latest only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct News {
+    pub number: u16,
+    /// The latest of the player's own shoves and hits that the server has dealt
+    /// with. What it says about something shoved after that is out of date.
+    pub heard: u16,
+    pub cars: Vec<(u8, State)>,
+    /// By owner. Includes the player's own ball when somebody else hit it.
+    pub balls: Vec<(u8, Report)>,
+    /// The newest step in `moves`.
+    pub tick: u32,
+    pub moves: Vec<Move>,
+}
+
+/// What the server decided about a vehicle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Move {
+    pub vehicle: u16,
+    /// This many steps before `News::tick`.
+    pub ago: u32,
+    pub now: Now,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Now {
+    Loose(Loose),
+    /// Back on the rails, with this `sim::Vehicle::start`.
+    Rails(u32),
 }
 
 /// A request the server turned down.
@@ -169,6 +225,8 @@ impl From<Mode> for sim::Mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Setup {
     pub mode: Mode,
+    /// `sim::Road::index`.
+    pub road: u8,
     pub seed: u64,
     pub density: u8,
 }
@@ -242,13 +300,11 @@ impl Score {
 
 // ----------------------------------------------------------------- Motion
 
-/// One player at one step of the match. Centimeters and cm/s.
+/// Where a player is at one step of the match. Centimeters, cm/s and
+/// thousandths of a radian throughout.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub tick: u32,
-    pub strokes: u16,
-    /// Missing in a race.
-    pub ball: Option<Ball>,
     pub body: Body,
 }
 
@@ -268,9 +324,15 @@ impl Default for Body {
 pub struct Car {
     pub x: i16,
     pub s: i32,
-    pub speed: u16,
-    /// Ten-thousandths of a radian.
+    /// Negative when rolling backwards.
+    pub speed: i16,
     pub yaw: i16,
+    pub drift: i16,
+    /// How fast the direction of travel turns, on the map rather than compared
+    /// to the road, per second.
+    pub turn: i16,
+    /// Quarters of a m/s^2.
+    pub accel: i8,
     /// `BOOSTING` and so on.
     pub flags: u8,
 }
@@ -280,6 +342,17 @@ pub const CRASHED: u8 = 2;
 pub const HORN: u8 = 4;
 pub const SIREN: u8 = 8;
 
+/// A ball at one step of the match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub tick: u32,
+    /// How many times other players have hit it, as decided by the server.
+    pub number: u16,
+    /// Its owner's.
+    pub strokes: u16,
+    pub ball: Ball,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ball {
     pub x: i16,
@@ -288,52 +361,42 @@ pub struct Ball {
     pub vx: i16,
     pub vy: i16,
     pub vs: i16,
+    pub curl: i16,
+    pub teed: bool,
 }
 
-/// The ball just after being struck, so others see the shot from its exact start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Hit {
-    pub tick: u32,
-    pub strokes: u16,
-    pub ball: Ball,
-}
-
-/// `sim::Knock`, exact in time and rounded to cm/s.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Knock {
-    pub vehicle: u16,
-    pub tick: u32,
+/// `sim::Loose`. Its size and weight follow from what kind of vehicle it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Loose {
     pub x: i16,
+    pub s: i32,
+    pub yaw: i16,
+    pub vx: i16,
+    pub vs: i16,
+    pub spin: i16,
+    /// Tenths of a m/s^2.
+    pub accel: i8,
+    /// Twentieths of a second.
+    pub wrecked: Option<u8>,
+    pub air: Option<Air>,
+}
+
+/// Off the ground, or not on its wheels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Air {
     pub y: i16,
-    pub s: i16,
-}
-
-impl From<sim::Knock> for Knock {
-    fn from(k: sim::Knock) -> Self {
-        Self {
-            vehicle: k.vehicle.min(u16::MAX as u32) as u16,
-            tick: (k.time * TICK_RATE as f32).round() as u32,
-            x: cm(k.push.x) as i16,
-            y: cm(k.push.y) as i16,
-            s: cm(k.push.s) as i16,
-        }
-    }
-}
-
-impl From<Knock> for sim::Knock {
-    fn from(k: Knock) -> Self {
-        let push = sim::Vec3 {
-            x: k.x as f32 / 100.0,
-            y: k.y as f32 / 100.0,
-            s: k.s as f32 / 100.0,
-        };
-        Self { vehicle: k.vehicle as u32, time: k.tick as f32 / TICK_RATE as f32, push }
-    }
+    pub rise: i16,
+    pub roll: i16,
+    pub roll_speed: i16,
 }
 
 /// Float to integer casts in Rust saturate, and NaN becomes 0.
 fn cm(meters: f32) -> f32 {
     (meters * 100.0).round()
+}
+
+fn mrad(angle: f32) -> i16 {
+    (angle * 1000.0).round() as i16
 }
 
 impl Ball {
@@ -345,51 +408,133 @@ impl Ball {
             vx: cm(ball.vel.x) as i16,
             vy: cm(ball.vel.y) as i16,
             vs: cm(ball.vel.s) as i16,
+            curl: cm(ball.curl) as i16,
+            teed: ball.teed,
         }
-    }
-
-    pub fn position(&self) -> sim::Vec3 {
-        sim::Vec3 { x: self.x as f32 / 100.0, y: self.y as f32 / 100.0, s: self.s as f32 / 100.0 }
-    }
-
-    pub fn velocity(&self) -> sim::Vec3 {
-        sim::Vec3 { x: self.vx as f32 / 100.0, y: self.vy as f32 / 100.0, s: self.vs as f32 / 100.0 }
     }
 }
 
-impl State {
-    pub fn of(w: &sim::World) -> Self {
-        // A finished player's world stands still.
-        let done = w.phase == sim::Phase::Done;
-        let mut ball = (w.mode == sim::Mode::Golf).then(|| Ball::of(&w.ball));
-        if let (true, Some(b)) = (done, &mut ball) {
-            (b.vx, b.vy, b.vs) = (0, 0, 0);
+impl From<Ball> for sim::Ball {
+    fn from(b: Ball) -> Self {
+        let m = |cm: i16| cm as f32 / 100.0;
+        Self {
+            pos: sim::Vec3 { x: m(b.x), y: m(b.y), s: b.s as f32 / 100.0 },
+            vel: sim::Vec3 { x: m(b.vx), y: m(b.vy), s: m(b.vs) },
+            curl: m(b.curl),
+            teed: b.teed,
         }
-        let car = Car {
-            x: cm(w.car.x) as i16,
-            s: cm(w.car.s) as i32,
-            speed: if done { 0 } else { cm(w.car.speed) as u16 },
-            yaw: (w.car.yaw * 10_000.0).round() as i16,
-            flags: if w.car.boosting && !done { BOOSTING } else { 0 }
-                | if w.crashed > 0.0 { CRASHED } else { 0 },
+    }
+}
+
+impl Loose {
+    pub fn of(l: &sim::Loose) -> Self {
+        let air = Air {
+            y: cm(l.body.y) as i16,
+            rise: cm(l.rise) as i16,
+            roll: mrad(l.roll),
+            roll_speed: mrad(l.roll_speed),
         };
-        let strokes = w.strokes.min(u16::MAX as u32) as u16;
-        Self { tick: w.tick, strokes, ball, body: Body::Driving(car) }
+        Self {
+            x: cm(l.body.x) as i16,
+            s: cm(l.body.s) as i32,
+            yaw: mrad(l.body.yaw),
+            vx: cm(l.body.vx) as i16,
+            vs: cm(l.body.vs) as i16,
+            spin: mrad(l.body.spin),
+            accel: (l.accel * 10.0).round() as i8,
+            wrecked: l.wrecked.map(|t| (t * 20.0).ceil() as u8),
+            air: (air != Air::default()).then_some(air),
+        }
+    }
+
+    /// None if there is no such vehicle.
+    pub fn on(&self, traffic: &sim::Traffic, vehicle: u16) -> Option<sim::Loose> {
+        let kind = traffic.vehicles.get(vehicle as usize)?.kind;
+        let (half_width, _, half_length) = kind.size();
+        let (m, rad) = (|cm: i16| cm as f32 / 100.0, |mrad: i16| mrad as f32 / 1000.0);
+        let air = self.air.unwrap_or_default();
+        Some(sim::Loose {
+            vehicle: vehicle as u32,
+            body: sim::Body {
+                x: m(self.x),
+                y: m(air.y),
+                s: self.s as f32 / 100.0,
+                yaw: rad(self.yaw),
+                vx: m(self.vx),
+                vs: m(self.vs),
+                spin: rad(self.spin),
+                half_width,
+                half_length,
+                mass: kind.mass(),
+            },
+            rise: m(air.rise),
+            roll: rad(air.roll),
+            roll_speed: rad(air.roll_speed),
+            wrecked: self.wrecked.map(|t| t as f32 / 20.0),
+            accel: self.accel as f32 / 10.0,
+        })
     }
 }
 
 impl Car {
-    pub fn speed(&self) -> f32 {
-        self.speed as f32 / 100.0
+    /// `turn` is in rad/s and `accel` in m/s^2: how it is moving right now.
+    pub fn of(car: &sim::Car, turn: f32, accel: f32) -> Self {
+        Self {
+            x: cm(car.x) as i16,
+            s: cm(car.s) as i32,
+            speed: cm(car.speed) as i16,
+            yaw: mrad(sim::wrap(car.yaw)),
+            drift: mrad(sim::wrap(car.drift)),
+            turn: mrad(turn),
+            accel: (accel * 4.0).round() as i8,
+            flags: if car.boosting { BOOSTING } else { 0 },
+        }
     }
 
-    pub fn yaw(&self) -> f32 {
-        self.yaw as f32 / 10_000.0
+    /// Where it is some time later if the driver keeps doing the same, more or less.
+    pub fn ahead(&self, road: sim::Road, seconds: f32) -> Pose {
+        let mut p = Pose {
+            x: self.x as f32 / 100.0,
+            s: self.s as f32 / 100.0,
+            speed: self.speed as f32 / 100.0,
+            yaw: self.yaw as f32 / 1000.0,
+            drift: self.drift as f32 / 1000.0,
+        };
+        let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
+        let forward = p.speed > 0.0;
+        let mut left = seconds.clamp(0.0, MOST_AHEAD);
+        while left > 0.0 {
+            let dt = left.min(1.0 / 60.0);
+            left -= dt;
+            // Nobody turns or brakes for long, so count on it less and less.
+            let keep = 1.0 - 2.5 * dt;
+            (turn, accel) = (turn * keep, accel * keep);
+            p.speed += accel * dt;
+            if forward != (p.speed > 0.0) {
+                (p.speed, accel) = (0.0, 0.0);
+            }
+            let bend = road.curvature(p.s);
+            let along = p.speed * p.yaw.cos() / (1.0 - bend * p.x);
+            p.yaw += (turn - bend * along) * dt;
+            p.x = (p.x + p.speed * p.yaw.sin() * dt).clamp(-sim::HALF_ROAD, sim::HALF_ROAD);
+            p.s += along * dt;
+        }
+        p.yaw = sim::wrap(p.yaw);
+        p
     }
+}
 
-    pub fn position(&self) -> sim::Vec3 {
-        sim::Vec3 { x: self.x as f32 / 100.0, y: 0.0, s: self.s as f32 / 100.0 }
-    }
+/// Guesses further than this make no sense.
+const MOST_AHEAD: f32 = 1.5;
+
+/// A car's place and motion, in meters and radians. Fields as in `sim::Car`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub x: f32,
+    pub s: f32,
+    pub speed: f32,
+    pub yaw: f32,
+    pub drift: f32,
 }
 
 // --------------------------------------------------------------- Encoding
@@ -476,7 +621,13 @@ pub fn decode_greeting(bytes: &[u8]) -> Result<Greeting, Error> {
 }
 
 pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
-    decode(bytes, MAX_TO_SERVER)
+    let message = decode(bytes, MAX_TO_SERVER)?;
+    match &message {
+        ToServer::Play(p) if p.shoves.len().max(p.hits.len()) > SHOVES_AT_ONCE => {
+            Err(Error::Malformed)
+        }
+        _ => Ok(message),
+    }
 }
 
 pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
@@ -500,6 +651,7 @@ impl Room {
 impl Setup {
     pub fn is_valid(&self) -> bool {
         (self.density as usize) < SPACINGS.len()
+            && (self.road as usize) < sim::Road::ALL.len()
     }
 }
 
@@ -540,7 +692,7 @@ mod tests {
         Room {
             code: "ACDE3".into(),
             host: 0,
-            setup: Setup { mode: Mode::Golf, seed: u64::MAX, density: 2 },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2 },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             players: (0..4)
                 .map(|id| Player {
@@ -565,7 +717,51 @@ mod tests {
         for _ in 0..5000 {
             w.step(sim::bot::drive(&w), &mut Vec::new());
         }
-        State::of(&w)
+        State { tick: w.tick, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+    }
+
+    fn report() -> Report {
+        let ball = Ball { x: -900, y: 80, s: 2500_00, vx: 700, vy: -300, vs: 9000, curl: 300, teed: false };
+        Report { tick: 40_000, number: 3, strokes: 5, ball }
+    }
+
+    /// The largest there can be.
+    fn loose() -> Loose {
+        let air = Air { y: i16::MIN, rise: i16::MIN, roll: i16::MIN, roll_speed: i16::MIN };
+        Loose {
+            x: i16::MIN,
+            s: i32::MIN,
+            yaw: i16::MIN,
+            vx: i16::MIN,
+            vs: i16::MIN,
+            spin: i16::MIN,
+            accel: -80,
+            wrecked: Some(255),
+            air: Some(air),
+        }
+    }
+
+    fn play() -> Play {
+        let shove = Shove { mark: u16::MAX, tick: u32::MAX, vehicle: 400, loose: loose() };
+        let hit = Hit { mark: u16::MAX, owner: 3, report: report() };
+        Play {
+            seen: u16::MAX,
+            state: Some(state()),
+            ball: Some(report()),
+            shoves: vec![shove; SHOVES_AT_ONCE],
+            hits: vec![hit; 3],
+        }
+    }
+
+    fn news() -> News {
+        News {
+            number: u16::MAX,
+            heard: u16::MAX,
+            cars: (0..3).map(|i| (i, state())).collect(),
+            balls: (0..4).map(|i| (i, report())).collect(),
+            tick: u32::MAX,
+            moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
+        }
     }
 
     #[test]
@@ -584,19 +780,61 @@ mod tests {
         assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
-        let hit = Hit { tick: 9000, strokes: 2, ball: state().ball.unwrap() };
-        for m in [ToServer::State(state()), ToServer::Hit(hit), ToServer::Ping(u64::MAX)] {
-            let bytes = encode(&m);
-            assert!(bytes.len() < 40, "{} bytes", bytes.len());
-            assert_eq!(decode_to_server(&bytes), Ok(m));
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX)] {
+            assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
-        let m = ToClient::States { number: 7, states: (0..3).map(|i| (i, state())).collect() };
-        let knock = Knock { vehicle: 431, tick: 140_000, x: -4000, y: 2000, s: 13000 };
-        assert_eq!(Knock::from(sim::Knock::from(knock)), knock);
-        let m2 = ToClient::Knocks(vec![Knock { tick: u32::MAX, ..knock }; KNOCKS_AT_ONCE]);
-        assert_eq!(decode_to_client(&encode(&m2)), Ok(m2));
-        println!("state {} B, three {} B", encode(&state()).len(), encode(&m).len());
+        let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        let usual = Play { state: Some(state()), ..Play::default() };
+        let size = encode(&ToServer::Play(usual)).len();
+        println!("usual update {size} B, ball {} B", encode(&report()).len());
+        assert!(size < 32, "{size}");
+        let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
+        assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
+    }
+
+    #[test]
+    fn vehicles_and_balls_arrive_as_they_were() {
+        let traffic = sim::Traffic::new(1, 80.0);
+        let sent = sim::Loose {
+            vehicle: 7,
+            body: sim::Body { x: 3.21, y: 1.5, s: 2100.55, yaw: -3.0, vx: -7.7, vs: 31.25, spin: 2.5, ..traffic.body(7, 0.0) },
+            rise: 2.0,
+            roll: 1.234,
+            roll_speed: -4.0,
+            wrecked: Some(0.5),
+            accel: -7.9,
+        };
+        let wire = Loose::of(&sent);
+        let got = wire.on(&traffic, 7).unwrap();
+        assert_eq!(Loose::of(&got), wire);
+        assert!((got.body.s - sent.body.s).abs() < 0.01 && got.body.mass == sent.body.mass);
+        assert_eq!((got.wrecked, got.accel), (sent.wrecked, sent.accel));
+        assert_eq!(wire.on(&traffic, 9999), None);
+        assert_eq!(Ball::of(&report().ball.into()), report().ball);
+    }
+
+    /// Guessing ahead must follow bends, stop at a standstill and never blow up.
+    #[test]
+    fn cars_are_guessed_ahead() {
+        let road = sim::Road::CoastBends;
+        // Following a left bend with a radius of 400 m.
+        let car = Car { x: 200, s: 1300_00, speed: 60_00, turn: -150, ..Car::default() };
+        let p = car.ahead(road, 0.1);
+        assert!((p.s - 1306.0).abs() < 0.1 && (p.x - 2.0).abs() < 0.05 && p.yaw.abs() < 0.02, "{p:?}");
+        let braking = Car { speed: 1_00, accel: -80, ..Car::default() };
+        assert_eq!(braking.ahead(road, 1.0).speed, 0.0);
+        let wild = Car {
+            x: i16::MIN,
+            s: i32::MAX,
+            speed: i16::MIN,
+            yaw: i16::MIN,
+            turn: i16::MAX,
+            accel: i8::MIN,
+            ..Car::default()
+        };
+        let p = wild.ahead(road, f32::MAX);
+        assert!(p.x.abs() <= sim::HALF_ROAD && p.s.is_finite() && p.yaw.abs() < 3.2, "{p:?}");
     }
 
     #[test]
@@ -625,10 +863,10 @@ mod tests {
         let samples = [
             encode_hello(&Hello { name: "Bob".into(), car: 1, enter: Enter::Join("ACDE3".into()) }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
-            encode(&ToServer::State(state())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, seed: 5, density: 1 })),
+            encode(&ToServer::Play(play())),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
             encode(&ToClient::Room(room())),
-            encode(&ToClient::States { number: 1, states: vec![(1, state()); 3] }),
+            encode(&ToClient::News(news())),
         ];
         let mut accepted = 0;
         for round in 0..400_000 {
@@ -690,10 +928,10 @@ mod tests {
         w.car.x = f32::NAN;
         w.car.s = f32::INFINITY;
         w.ball.vel.s = f32::NEG_INFINITY;
-        let state = State::of(&w);
-        let Body::Driving(car) = state.body;
-        assert_eq!((car.x, car.s), (0, i32::MAX));
-        assert!(car.position().s.is_finite() && state.ball.unwrap().velocity().s.is_finite());
+        let car = Car::of(&w.car, f32::NAN, f32::INFINITY);
+        assert_eq!((car.x, car.s, car.turn, car.accel), (0, i32::MAX, 0, i8::MAX));
+        assert!(car.ahead(w.road, 0.1).s.is_finite());
+        assert_eq!(Ball::of(&w.ball).vs, i16::MIN);
     }
 
     #[test]

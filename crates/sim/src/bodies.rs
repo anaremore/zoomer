@@ -1,0 +1,564 @@
+//! Cars as solid bodies: contact between two boxes, and the traffic that has been
+//! disturbed. Undisturbed traffic runs on rails (see `Traffic`). A vehicle comes
+//! off them when it is hit, or when its driver has to brake for something.
+
+use crate::*;
+use std::f32::consts::{PI, TAU};
+
+/// A box on the road. `yaw` is 0 facing down the road and positive to the right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Body {
+    pub x: f32,
+    pub y: f32,
+    pub s: f32,
+    pub yaw: f32,
+    pub vx: f32,
+    pub vs: f32,
+    /// rad/s, positive to the right.
+    pub spin: f32,
+    pub half_width: f32,
+    pub half_length: f32,
+    /// Tonnes.
+    pub mass: f32,
+}
+
+/// Bounce and grip of metal on metal.
+const BOUNCE: f32 = 0.15;
+const RUB: f32 = 0.35;
+/// Overlapping less than this sideways is a glancing blow.
+const GLANCE: f32 = 0.8;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    /// From the first body to the second.
+    normal: (f32, f32),
+    depth: f32,
+    at: (f32, f32),
+}
+
+impl Body {
+    fn axes(&self) -> [((f32, f32), f32); 2] {
+        let (sin, cos) = self.yaw.sin_cos();
+        [((cos, -sin), self.half_width), ((sin, cos), self.half_length)]
+    }
+
+    fn corners(&self) -> [(f32, f32); 4] {
+        let [(r, w), (f, l)] = self.axes();
+        [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(a, b)| {
+            (self.x + r.0 * w * a + f.0 * l * b, self.s + r.1 * w * a + f.1 * l * b)
+        })
+    }
+
+    fn contains(&self, p: (f32, f32)) -> bool {
+        let d = (p.0 - self.x, p.1 - self.s);
+        self.axes().iter().all(|(a, half)| (d.0 * a.0 + d.1 * a.1).abs() <= half + 0.01)
+    }
+
+    /// How far it reaches along a direction.
+    fn reach(&self, n: (f32, f32)) -> f32 {
+        self.axes().iter().map(|(a, half)| (a.0 * n.0 + a.1 * n.1).abs() * half).sum()
+    }
+
+    pub fn touches(&self, other: &Body) -> Option<Contact> {
+        let d = (other.x - self.x, other.s - self.s);
+        let most = self.half_length + self.half_width + other.half_length + other.half_width;
+        if d.0.abs() > most || d.1.abs() > most || (self.y - other.y).abs() > 1.4 {
+            return None;
+        }
+        let mut best: Option<((f32, f32), f32, f32)> = None;
+        for body in [self, other] {
+            for (i, (axis, _)) in body.axes().into_iter().enumerate() {
+                let apart = d.0 * axis.0 + d.1 * axis.1;
+                let depth = self.reach(axis) + other.reach(axis) - apart.abs();
+                if depth <= 0.0 {
+                    return None;
+                }
+                // Clipping a corner slides past instead of stopping dead.
+                let cost = if i == 0 && depth < GLANCE { depth - 10.0 } else { depth };
+                if best.is_none_or(|b| cost < b.2) {
+                    let side = if apart < 0.0 { -1.0 } else { 1.0 };
+                    best = Some(((axis.0 * side, axis.1 * side), depth, cost));
+                }
+            }
+        }
+        let (normal, depth, _) = best?;
+        let (mut sum, mut count) = ((0.0, 0.0), 0.0);
+        let inside = self.corners().into_iter().filter(|&p| other.contains(p));
+        for p in inside.chain(other.corners().into_iter().filter(|&p| self.contains(p))) {
+            sum = (sum.0 + p.0, sum.1 + p.1);
+            count += 1.0;
+        }
+        let at = if count > 0.0 {
+            (sum.0 / count, sum.1 / count)
+        } else {
+            let r = self.reach(normal);
+            (self.x + normal.0 * r, self.s + normal.1 * r)
+        };
+        Some(Contact { normal, depth, at })
+    }
+
+    /// Speed of the bodywork at a point.
+    fn speed_at(&self, p: (f32, f32)) -> (f32, f32) {
+        (self.vx + self.spin * (p.1 - self.s), self.vs - self.spin * (p.0 - self.x))
+    }
+
+    fn inertia(&self) -> f32 {
+        self.mass * (self.half_width.powi(2) + self.half_length.powi(2)) / 3.0
+    }
+
+    /// How easily a push along `n` at `p` moves that point.
+    fn give(&self, p: (f32, f32), n: (f32, f32)) -> f32 {
+        let arm = (p.1 - self.s) * n.0 - (p.0 - self.x) * n.1;
+        1.0 / self.mass + arm * arm / self.inertia()
+    }
+
+    fn push(&mut self, p: (f32, f32), j: (f32, f32)) {
+        self.vx += j.0 / self.mass;
+        self.vs += j.1 / self.mass;
+        self.spin += ((p.1 - self.s) * j.0 - (p.0 - self.x) * j.1) / self.inertia();
+    }
+
+    /// Bounces two bodies apart. Returns the size of the push between them, so
+    /// dividing by a mass gives how much speed that body gained or lost.
+    pub fn collide(&mut self, other: &mut Body, c: Contact) -> f32 {
+        let total = self.mass + other.mass;
+        let (mine, theirs) = (c.depth * other.mass / total, c.depth * self.mass / total);
+        self.x -= c.normal.0 * mine;
+        self.s -= c.normal.1 * mine;
+        other.x += c.normal.0 * theirs;
+        other.s += c.normal.1 * theirs;
+
+        let (a, b) = (self.speed_at(c.at), other.speed_at(c.at));
+        let v = (b.0 - a.0, b.1 - a.1);
+        let n = c.normal;
+        let meeting = -(v.0 * n.0 + v.1 * n.1);
+        if meeting <= 0.0 {
+            return 0.0;
+        }
+        let j = (1.0 + BOUNCE) * meeting / (self.give(c.at, n) + other.give(c.at, n));
+        let t = (-n.1, n.0);
+        let across = v.0 * t.0 + v.1 * t.1;
+        let rub = (-across / (self.give(c.at, t) + other.give(c.at, t))).clamp(-RUB * j, RUB * j);
+        let j = (n.0 * j + t.0 * rub, n.1 * j + t.1 * rub);
+        other.push(c.at, j);
+        self.push(c.at, (-j.0, -j.1));
+        j.0.hypot(j.1)
+    }
+
+    /// Bounces off the barriers, turning as real bodywork would. Returns how much
+    /// speed it took, or `None` if it isn't touching one.
+    pub(crate) fn off_walls(&mut self) -> Option<f32> {
+        let over = self.x.abs() + self.reach((1.0, 0.0)) - HALF_ROAD;
+        if over <= 0.0 {
+            return None;
+        }
+        let side = self.x.signum();
+        self.x -= side * over;
+        let at = self
+            .corners()
+            .into_iter()
+            .max_by(|a, b| (a.0 * side).total_cmp(&(b.0 * side)))
+            .unwrap_or((self.x, self.s));
+        let v = self.speed_at(at);
+        let meeting = v.0 * side;
+        if meeting <= 0.0 {
+            return Some(0.0);
+        }
+        let j = (1.0 + BOUNCE) * meeting / self.give(at, (1.0, 0.0));
+        let rub = (-v.1 / self.give(at, (0.0, 1.0))).clamp(-RUB * j, RUB * j);
+        self.push(at, (-side * j, rub));
+        Some(j.hypot(rub) / self.mass)
+    }
+}
+
+/// A vehicle that has left the rails.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Loose {
+    /// Index into the traffic list.
+    pub vehicle: u32,
+    pub body: Body,
+    pub rise: f32,
+    /// Tipping over sideways, radians and rad/s.
+    pub roll: f32,
+    pub roll_speed: f32,
+    /// Nobody is driving it any more; seconds since then.
+    pub wrecked: Option<f32>,
+    /// What the driver is doing, m/s^2.
+    pub accel: f32,
+}
+
+/// Something a driver has to stop for: across, along, half width, half length and
+/// speed along the road.
+pub(crate) type Obstacle = (f32, f32, f32, f32, f32);
+
+/// Hardest a driver brakes, m/s^2.
+const BRAKES: f32 = 8.0;
+/// A driver on the rails notices trouble this far ahead.
+const SIGHT: f32 = 150.0;
+
+impl Loose {
+    /// Wrecks are cleared away after this long.
+    pub const CLEARED: f32 = 9.0;
+
+    pub fn is_gone(&self) -> bool {
+        self.wrecked.is_some_and(|t| t > Self::CLEARED)
+    }
+
+    /// Takes a hit that changed its speed by `change` m/s.
+    pub(crate) fn hurt(&mut self, change: f32) {
+        if change > 5.0 && self.wrecked.is_none() {
+            self.wrecked = Some(0.0);
+        }
+        if change > 11.0 && self.body.y <= 0.0 {
+            // Trucks hardly leave the ground.
+            let light = (2.0 / self.body.mass).min(1.0);
+            self.rise = change * 0.13 * light;
+            self.roll_speed = -(change * 0.16 * light) * self.body.spin.signum();
+        }
+    }
+
+    pub(crate) fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
+        let b = &mut self.body;
+        if let Some(t) = &mut self.wrecked {
+            *t += dt;
+        }
+        let bend = road.curvature(b.s);
+        let along = b.vs / (1.0 - bend * b.x);
+        if self.wrecked.is_some() {
+            // It carries straight on while the road turns away.
+            let (x, s) = (b.vx, b.vs);
+            b.vx -= bend * s * along * dt;
+            b.vs += bend * x * along * dt;
+            b.yaw -= bend * along * dt;
+        }
+        b.y += self.rise * dt;
+        self.rise -= GRAVITY * dt;
+        self.roll += self.roll_speed * dt;
+        if b.y <= 0.0 {
+            b.y = 0.0;
+            self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
+            self.roll_speed = 0.0;
+            // Comes to rest on its wheels or its roof.
+            let rest = (self.roll / PI).round() * PI;
+            self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
+
+            let (sin, cos) = b.yaw.sin_cos();
+            let mut forward = b.vx * sin + b.vs * cos;
+            let mut side = b.vx * cos - b.vs * sin;
+            let on_roof = rest.rem_euclid(TAU) > 1.0;
+            side -= side.clamp(-9.0 * dt, 9.0 * dt);
+            if self.wrecked.is_some() {
+                let drag = if on_roof { 5.0 } else { 6.5 };
+                forward -= forward.clamp(-drag * dt, drag * dt);
+                b.spin -= b.spin.clamp(-3.5 * dt, 3.5 * dt);
+            } else {
+                forward = (forward + self.accel * dt).clamp(0.0, vehicle.speed.abs());
+                // Hold the lane, and get back into it after a nudge.
+                let way = if vehicle.speed < 0.0 { PI } else { 0.0 };
+                let dir = vehicle.speed.signum();
+                let want = way + ((vehicle.x - b.x) * 0.12 * dir).clamp(-0.12, 0.12);
+                let off = wrap(want - b.yaw);
+                let most = (forward * 0.12).min(1.2);
+                b.spin += ((off * 4.0).clamp(-most, most) - b.spin) * (8.0 * dt).min(1.0);
+                if off.abs() > 0.8 {
+                    self.wrecked = Some(0.0);
+                }
+            }
+            b.vx = forward * sin + side * cos;
+            b.vs = forward * cos - side * sin;
+        }
+        b.yaw = wrap(b.yaw + b.spin * dt);
+        b.x += b.vx * dt;
+        b.s += b.vs / (1.0 - bend * b.x) * dt;
+        b.off_walls();
+    }
+}
+
+/// How hard a driver at `(x, s)` moving at `speed` has to brake for what is ahead
+/// in the way. Negative means carry on.
+fn braking(x: f32, s: f32, speed: f32, size: (f32, f32), obstacles: &[Obstacle]) -> f32 {
+    let way = speed_sign(speed);
+    let mut need = -1.0_f32;
+    for &(ox, os, ow, ol, ov) in obstacles {
+        let gap = (os - s) * way - ol - size.1;
+        if gap < -1.0 || gap > SIGHT || (ox - x).abs() > ow + size.0 + 0.25 {
+            continue;
+        }
+        let closing = speed.abs() - ov * way;
+        if gap < 4.0 && closing > -2.0 {
+            need = need.max(BRAKES);
+        } else if closing > 0.0 {
+            let room = (gap - 3.0).max(0.5);
+            need = need.max(closing * closing / (2.0 * room));
+            if closing > 1.5 {
+                // Whoever is slowing down ahead may well stop dead.
+                let theirs = (ov * way).max(0.0).powi(2) / (2.0 * BRAKES);
+                need = need.max(0.9 * speed * speed / (2.0 * (room + theirs)));
+            }
+        } else if gap < speed.abs() * 0.6 {
+            // Following too closely: just roll.
+            need = need.max(0.3);
+        }
+    }
+    need
+}
+
+fn speed_sign(speed: f32) -> f32 {
+    if speed.is_sign_negative() { -1.0 } else { 1.0 }
+}
+
+impl Traffic {
+    /// A vehicle on the rails, as a body.
+    pub fn body(&self, index: usize, time: f32) -> Body {
+        let v = &self.vehicles[index];
+        let (half_width, _, half_length) = v.kind.size();
+        Body {
+            x: v.x,
+            y: 0.0,
+            s: self.position(index, time),
+            yaw: if v.speed < 0.0 { PI } else { 0.0 },
+            vx: 0.0,
+            vs: v.speed,
+            spin: 0.0,
+            half_width,
+            half_length,
+            mass: v.kind.mass(),
+        }
+    }
+}
+
+impl World {
+    /// Any vehicle that is still around, wherever it is.
+    pub fn vehicle(&self, index: usize) -> Option<Body> {
+        match self.loose_at(index) {
+            Some(l) if l.is_gone() => None,
+            Some(l) => Some(l.body),
+            None => Some(self.traffic.body(index, self.time)),
+        }
+    }
+
+    pub fn loose_at(&self, index: usize) -> Option<&Loose> {
+        let slot = *self.slots.get(index)?;
+        self.loose.get(slot.checked_sub(1)? as usize)
+    }
+
+    /// Takes a vehicle off the rails, and says where it is in `loose`.
+    pub(crate) fn wake(&mut self, index: usize) -> usize {
+        if self.slots[index] == 0 {
+            self.loose.push(Loose {
+                vehicle: index as u32,
+                body: self.traffic.body(index, self.time),
+                rise: 0.0,
+                roll: 0.0,
+                roll_speed: 0.0,
+                wrecked: None,
+                accel: 0.0,
+            });
+            self.slots[index] = self.loose.len() as u32;
+        }
+        self.slots[index] as usize - 1
+    }
+
+    /// Overwrites a vehicle with what another machine says about it.
+    pub fn put(&mut self, state: Loose) {
+        let index = state.vehicle as usize;
+        if index < self.slots.len() {
+            let slot = self.wake(index);
+            self.loose[slot] = state;
+        }
+    }
+
+    /// Lets go of everyone who needs no more looking after: drivers who are back in
+    /// lane at full speed carry on from where they are, and wrecks that were cleared
+    /// away turn up again far from here.
+    fn back_on_the_rails(&mut self, far: f32) {
+        let time = self.time;
+        let here = self.places();
+        let away = |s: f32| here.iter().fold(f32::MAX, |m, h| m.min((s - h).abs()));
+        self.railed.clear();
+        let before = self.loose.len();
+        let mut loose = std::mem::take(&mut self.loose);
+        loose.retain(|l| {
+            let index = l.vehicle as usize;
+            let v = self.traffic.vehicles[index];
+            let b = l.body;
+            let way = if v.speed < 0.0 { PI } else { 0.0 };
+            let distant = away(b.s) > far;
+            let cruising = l.wrecked.is_none()
+                && l.accel >= 0.0
+                && (b.vs - v.speed).abs() < 0.4
+                && (b.x - v.x).abs() < 0.12
+                && wrap(b.yaw - way).abs() < 0.02;
+            if cruising || (distant && l.wrecked.is_none()) {
+                self.traffic.vehicles[index].start = Traffic::start_for(v.speed, b.s, time);
+                self.railed.push(l.vehicle);
+                return false;
+            }
+            if l.is_gone() || distant {
+                let s = self.traffic.position(index, time);
+                let free = (0..self.traffic.vehicles.len()).all(|i| {
+                    i == index
+                        || self.traffic.vehicles[i].x != v.x
+                        || (self.traffic.position(i, time) - s).abs() > 24.0
+                });
+                let back = away(s) > far && free;
+                if back {
+                    self.railed.push(l.vehicle);
+                }
+                return !back;
+            }
+            true
+        });
+        self.loose = loose;
+        if self.loose.len() != before {
+            self.renumber();
+        }
+    }
+
+    pub(crate) fn renumber(&mut self) {
+        self.slots.fill(0);
+        for (i, l) in self.loose.iter().enumerate() {
+            self.slots[l.vehicle as usize] = i as u32 + 1;
+        }
+    }
+
+    /// Where the players are, along the road.
+    fn places(&self) -> Vec<f32> {
+        match self.role {
+            Role::Host => self.cars.iter().map(|c| c.s).collect(),
+            _ => vec![self.car.s],
+        }
+    }
+
+    /// Ten times a second: who is close enough to matter, who needs to brake, and
+    /// who can go back on the rails.
+    pub(crate) fn watch_the_road(&mut self) {
+        // In a match the server decides what drivers do.
+        if self.role != Role::Guided {
+            self.mind_the_traffic();
+        }
+        self.look_around();
+    }
+
+    fn mind_the_traffic(&mut self) {
+        let (time, far) = (self.time, 900.0);
+        self.back_on_the_rails(far);
+        let here = self.places();
+
+        let obstacles: Vec<Obstacle> = self
+            .loose
+            .iter()
+            .filter(|l| !l.is_gone())
+            .map(|l| {
+                let b = &l.body;
+                (b.x, b.s, b.reach((1.0, 0.0)), b.reach((0.0, 1.0)), b.vs)
+            })
+            .collect();
+        let players: Vec<Obstacle> = if self.role == Role::Host {
+            let size = |c: &Body| (c.reach((1.0, 0.0)), c.reach((0.0, 1.0)));
+            self.cars.iter().map(|c| (c.x, c.s, size(c).0, size(c).1, c.vs)).collect()
+        } else if self.phase == Phase::Playing {
+            let (w, l) = self.car.extent(&self.car.kind.spec());
+            vec![(self.car.x, self.car.s, w, l, self.car.velocity_s())]
+        } else {
+            Vec::new()
+        };
+        // Meeting someone who drives at you on the wrong side is a game of chicken:
+        // nobody brakes unless that player has all but stopped.
+        let facing = |way: f32| -> Vec<Obstacle> {
+            let brave = players.iter().filter(|p| p.4 * way >= -12.0);
+            obstacles.iter().chain(brave).copied().collect()
+        };
+        let (forward, back) = (facing(1.0), facing(-1.0));
+        let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
+
+        for i in 0..self.loose.len() {
+            let l = self.loose[i];
+            if l.wrecked.is_some() {
+                continue;
+            }
+            let b = l.body;
+            let top = self.traffic.vehicles[l.vehicle as usize].speed;
+            let speed = (b.vx * b.yaw.sin() + b.vs * b.yaw.cos()).max(0.0).copysign(top);
+            // Leave itself out.
+            let others: Vec<Obstacle> =
+                seen(speed).iter().filter(|o| (o.0, o.1) != (b.x, b.s)).copied().collect();
+            let need = braking(b.x, b.s, speed, (b.half_width, b.half_length), &others);
+            self.loose[i].accel = if need < 0.2 {
+                3.0
+            } else if need < 1.5 {
+                0.0
+            } else {
+                -(need * 1.15).min(BRAKES)
+            };
+        }
+
+        let mut waking = Vec::new();
+        for i in 0..self.traffic.vehicles.len() {
+            let v = self.traffic.vehicles[i];
+            let s = self.traffic.position(i, time);
+            if self.slots[i] == 0 && here.iter().any(|h| (s - h).abs() < far + 200.0) {
+                let (w, _, l) = v.kind.size();
+                if braking(v.x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
+                    waking.push(i);
+                }
+            }
+        }
+        for i in waking {
+            let slot = self.wake(i);
+            self.loose[slot].accel = -2.5;
+        }
+    }
+
+    fn look_around(&mut self) {
+        let car = self.car;
+        // Who could touch whom before the next look, in order along the road.
+        let mut all: Vec<(f32, u32)> = (0..self.traffic.vehicles.len())
+            .filter_map(|i| Some((self.vehicle(i)?.s, i as u32)))
+            .collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.near.clear();
+        self.pairs.clear();
+        for (k, &(s, i)) in all.iter().enumerate() {
+            if (s - car.s).abs() < 45.0 || (s - self.ball.pos.s).abs() < 30.0
+                || self.guests.iter().any(|g| (s - g.ball.pos.s).abs() < 30.0)
+            {
+                self.near.push(i);
+            }
+            if (s - car.s).abs() > 30.0 {
+                self.ahead[i as usize] = s > car.s;
+            }
+            for &(other, j) in all[k + 1..].iter().take_while(|o| o.0 - s < 28.0) {
+                if self.slots[i as usize] + self.slots[j as usize] > 0 && other >= s {
+                    self.pairs.push((i, j));
+                }
+            }
+        }
+    }
+
+    /// Moves everything that is off the rails, and lets it all hit each other.
+    pub(crate) fn move_vehicles(&mut self, events: &mut Vec<Event>) {
+        for i in 0..self.loose.len() {
+            if !self.loose[i].is_gone() {
+                let vehicle = self.traffic.vehicles[self.loose[i].vehicle as usize];
+                self.loose[i].step(&vehicle, self.road, DT);
+            }
+        }
+        for k in 0..self.pairs.len() {
+            let (first, second) = (self.pairs[k].0 as usize, self.pairs[k].1 as usize);
+            let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
+                continue;
+            };
+            let Some(contact) = one.touches(&two) else { continue };
+            let (a, b) = (self.wake(first), self.wake(second));
+            let push = one.collide(&mut two, contact);
+            (self.loose[a].body, self.loose[b].body) = (one, two);
+            self.loose[a].hurt(push / one.mass);
+            self.loose[b].hurt(push / two.mass);
+            let hit = push / one.mass.min(two.mass);
+            if hit > 5.0 {
+                events.push(Event::Pileup(second as u32, hit));
+            }
+        }
+    }
+}

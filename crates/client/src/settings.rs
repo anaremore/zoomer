@@ -32,7 +32,7 @@ pub enum Screen {
 /// How speeds and distances are written. The game itself always works in meters.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Units {
-    /// Miles per hour and yards.
+    /// Miles per hour, yards and miles.
     #[default]
     Standard,
     Metric,
@@ -58,9 +58,68 @@ impl Units {
     /// From meters.
     pub fn distance(self, meters: f32) -> String {
         match self {
+            Units::Standard if meters > 914.4 => self.course(meters),
             Units::Standard => format!("{:.0} yd", meters * 1.093_61),
             Units::Metric => format!("{meters:.0} m"),
         }
+    }
+
+    /// How long a course is, from meters.
+    pub fn course(self, meters: f32) -> String {
+        match self {
+            Units::Standard => format!("{:.1} miles", meters / 1609.34),
+            Units::Metric => format!("{:.1} km", meters / 1000.0),
+        }
+    }
+}
+
+/// Where the camera sits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Chase,
+    /// Further back and higher up.
+    Far,
+    /// In the driver's seat, with the steering wheel and the driver's arms.
+    Cockpit,
+    /// Close to the windscreen, just over the dashboard.
+    Dash,
+    /// On the nose of the car.
+    Hood,
+}
+
+impl View {
+    pub const ALL: [View; 5] = [View::Chase, View::Far, View::Cockpit, View::Dash, View::Hood];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            View::Chase => "Behind the car",
+            View::Far => "Further back",
+            View::Cockpit => "Cockpit",
+            View::Dash => "Dashboard",
+            View::Hood => "Hood",
+        }
+    }
+
+    /// As written in the settings file.
+    fn key(self) -> &'static str {
+        match self {
+            View::Chase => "chase",
+            View::Far => "far",
+            View::Cockpit => "cockpit",
+            View::Dash => "dash",
+            View::Hood => "hood",
+        }
+    }
+
+    pub fn step(self, by: i32) -> Self {
+        let at = Self::ALL.iter().position(|v| *v == self).unwrap_or(0) as i32;
+        Self::ALL[(at + by).rem_euclid(Self::ALL.len() as i32) as usize]
+    }
+
+    /// Fixed to the car instead of following it.
+    pub fn on_board(self) -> bool {
+        !matches!(self, View::Chase | View::Far)
     }
 }
 
@@ -84,6 +143,12 @@ pub struct Settings {
     /// How far the real wheel turns for full steering, in degrees.
     pub wheel_range: f32,
     pub swap_pedals: bool,
+    pub view: View,
+    /// The driver changes gear.
+    pub manual: bool,
+    /// Turns the front wheels no further than the tires can use, and countersteers
+    /// in a slide. Without it they go exactly where the steering wheel says.
+    pub steering_help: bool,
     /// Address of the multiplayer server, e.g. `ws://127.0.0.1:8080/play`.
     pub server: String,
 }
@@ -105,6 +170,9 @@ impl Default for Settings {
             wheel_strength: 0.25,
             wheel_range: 110.0,
             swap_pedals: false,
+            view: View::Chase,
+            manual: false,
+            steering_help: true,
             server: "ws://127.0.0.1:8080/play".into(),
         }
     }
@@ -119,6 +187,7 @@ pub const SERVER_LENGTH: usize = 80;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MatchSetup {
     pub mode: sim::Mode,
+    pub road: sim::Road,
     pub seed: u64,
     /// Index into `SPACINGS`.
     pub density: usize,
@@ -126,7 +195,7 @@ pub struct MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, seed: 1, density: 1 }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1 }
     }
 }
 
@@ -179,7 +248,8 @@ impl Settings {
              player_name = {}\nserver = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
-             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n",
+             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
+             view = \"{}\"\nmanual = {}\nsteering_help = {}\n",
             quote(&self.player_name),
             quote(&self.server),
             car_key(self.car),
@@ -195,6 +265,9 @@ impl Settings {
             self.wheel_strength,
             self.wheel_range,
             self.swap_pedals,
+            self.view.key(),
+            self.manual,
+            self.steering_help,
         )
     }
 
@@ -244,6 +317,12 @@ impl Settings {
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
                 "swap_pedals" => set(&mut s.swap_pedals, switch),
+                "view" => set(
+                    &mut s.view,
+                    unquote(value).and_then(|v| View::ALL.into_iter().find(|w| w.key() == v)),
+                ),
+                "manual" => set(&mut s.manual, switch),
+                "steering_help" => set(&mut s.steering_help, switch),
                 _ => {}
             }
         }
@@ -410,6 +489,9 @@ mod tests {
             wheel_strength: 0.35,
             wheel_range: 270.0,
             swap_pedals: true,
+            view: View::Cockpit,
+            manual: true,
+            steering_help: false,
             server: "wss://zoomer.naremore.com/play".into(),
         }
     }
@@ -520,5 +602,8 @@ mod unit_tests {
         assert_eq!(Units::Metric.speed(50.0), "180 km/h");
         assert_eq!(Units::Standard.distance(91.44), "100 yd");
         assert_eq!(Units::Metric.distance(100.0), "100 m");
+        assert_eq!(Units::Standard.distance(3000.0), "1.9 miles");
+        assert_eq!(Units::Standard.course(3000.0), "1.9 miles");
+        assert_eq!(Units::Metric.course(3000.0), "3.0 km");
     }
 }

@@ -33,8 +33,9 @@ pub enum Effect {
     Center,
     /// Light 30 Hz vibration, to check that rapid updates feel smooth.
     Texture,
-    /// Driving feel: a pull toward center plus road vibration, both 0..1.
-    Drive { stiffness: f32, vibration: f32 },
+    /// Driving feel: a pull toward `center` (degrees) plus road vibration. The
+    /// other two are 0..1.
+    Drive { stiffness: f32, vibration: f32, center: f32 },
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -195,8 +196,9 @@ fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<()
                 Some((-deg / 60.0 - speed / 600.0).clamp(-1.0, 1.0) * strength)
             }
             Effect::Texture => Some(phase.sin() * strength * 0.5),
-            Effect::Drive { stiffness, vibration } => {
-                let pull = (-deg / 70.0 * stiffness.clamp(0.0, 1.0)).clamp(-1.0, 1.0);
+            Effect::Drive { stiffness, vibration, center } => {
+                let center = center.clamp(-90.0, 90.0);
+                let pull = ((center - deg) / 70.0 * stiffness.clamp(0.0, 1.0)).clamp(-1.0, 1.0);
                 let damping = (-speed / 900.0).clamp(-0.5, 0.5);
                 let shake = phase.sin() * vibration.clamp(0.0, 1.0) * 0.4;
                 Some((pull + damping + shake + jolt * 1.5).clamp(-1.0, 1.0) * strength)

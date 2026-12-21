@@ -21,6 +21,9 @@ pub struct Fit {
     pub exhaust: Vec3,
     /// Height, and distance behind the middle of the car.
     pub camera: (f32, f32),
+    /// The driver's eyes, and where the camera on the hood sits.
+    pub eye: Vec3,
+    pub hood: Vec3,
 }
 
 pub fn fit(kind: CarKind) -> Fit {
@@ -32,36 +35,50 @@ pub fn fit(kind: CarKind) -> Fit {
             front: (0.91, -l * 0.62, 0.35),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
             camera: (2.25, back),
+            eye: Vec3::new(-0.38, 1.02, 0.45),
+            hood: Vec3::new(0.0, 1.08, -0.75),
         },
         CarKind::Muscle => Fit {
             front: (w - 0.05, -l * 0.62, 0.36),
             exhaust: Vec3::new(0.62, 0.27, l + 0.1),
             camera: (2.35, back),
+            eye: Vec3::new(-0.4, 1.09, 0.7),
+            hood: Vec3::new(0.0, 1.27, -0.55),
         },
         CarKind::Police => Fit {
             front: (w - 0.05, -l * 0.62, 0.36),
             exhaust: Vec3::new(0.62, 0.27, l + 0.1),
             camera: (2.5, back),
+            eye: Vec3::new(-0.4, 1.17, 0.3),
+            hood: Vec3::new(0.0, 1.18, -0.85),
         },
         CarKind::Pickup => Fit {
             front: (w - 0.05, -l * 0.62, 0.46),
             exhaust: Vec3::new(0.7, 0.4, l + 0.1),
             camera: (3.0, back + 0.3),
+            eye: Vec3::new(-0.42, 1.53, 0.0),
+            hood: Vec3::new(0.0, 1.45, -1.1),
         },
         CarKind::GolfCart => Fit {
             front: (w - 0.1, -0.86, 0.26),
             exhaust: Vec3::new(0.3, 0.32, l + 0.1),
             camera: (2.7, back),
+            eye: Vec3::new(-0.27, 1.42, 0.12),
+            hood: Vec3::new(0.0, 1.2, -0.9),
         },
         CarKind::IceCream => Fit {
             front: (w - 0.06, -l * 0.6, 0.36),
             exhaust: Vec3::new(0.7, 0.3, l + 0.1),
             camera: (3.9, back + 1.2),
+            eye: Vec3::new(-0.42, 1.55, -1.6),
+            hood: Vec3::new(0.0, 1.35, -2.55),
         },
         CarKind::Bus => Fit {
             front: (w - 0.08, -l * 0.62, 0.5),
             exhaust: Vec3::new(0.85, 0.45, l + 0.1),
             camera: (4.7, back + 2.2),
+            eye: Vec3::new(-0.6, 2.02, -3.95),
+            hood: Vec3::new(0.0, 1.75, -4.95),
         },
     }
 }
@@ -82,6 +99,9 @@ pub fn paint(kind: CarKind) -> Rgb {
 /// The whole car, for ones whose wheels don't need to steer.
 pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
     let mut m = body(kind, paint);
+    if kind == CarKind::GolfCart {
+        golfer(&mut m);
+    }
     let (x, z, radius) = fit(kind).front;
     for side in [-1.0, 1.0] {
         m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
@@ -265,15 +285,6 @@ fn golf_cart(paint: Rgb) -> Shape {
     }
     m.block((h - 0.1, h), (w * 1.02, -0.75, 0.98), (w * 0.92, -0.62, 0.86), PAINT);
     m.cube(v(0.0, h - 0.1, 0.1), v(w * 2.06, 0.05, 1.76), paint);
-    // Driver, sitting on the left.
-    m.block_at(-0.27, (0.8, 1.24), (0.17, 0.2, 0.46), (0.14, 0.25, 0.45), ACCENT);
-    m.sphere(v(-0.27, 1.4, 0.34), Vec3::splat(0.14), (5, 8), |_, _| SKIN);
-    m.block_at(-0.27, (1.45, 1.57), (0.15, 0.19, 0.49), (0.1, 0.25, 0.44), PAINT);
-    m.cube(v(-0.27, 1.46, 0.14), v(0.24, 0.03, 0.18), PAINT);
-    for x in [-0.43, -0.11] {
-        m.cube(v(x, 1.08, 0.0), v(0.08, 0.08, 0.46), SKIN);
-    }
-    m.cube(v(-0.27, 1.05, -0.26), v(0.36, 0.3, 0.04), DARK);
     // Clubs.
     m.column(v(0.24, 0.62, 1.0), 0.72, (0.15, 0.17), 8, 0xC65A3A);
     m.column(v(-0.2, 0.62, 1.0), 0.66, (0.14, 0.16), 8, TEAL);
@@ -283,6 +294,131 @@ fn golf_cart(paint: Rgb) -> Shape {
     }
     lights(&mut m, w * 0.72, (0.66, -l + 0.06), (0.52, l - 0.08), Vec2::new(0.2, 0.13));
     add_wheels(&mut m, w, &[0.86], 0.26);
+    m
+}
+
+/// Drives the golf cart, the only car open enough to see who is in it.
+pub fn golfer(m: &mut Shape) {
+    m.block_at(-0.27, (0.8, 1.24), (0.17, 0.2, 0.46), (0.14, 0.25, 0.45), ACCENT);
+    m.sphere(v(-0.27, 1.4, 0.34), Vec3::splat(0.14), (5, 8), |_, _| SKIN);
+    m.block_at(-0.27, (1.45, 1.57), (0.15, 0.19, 0.49), (0.1, 0.25, 0.44), PAINT);
+    m.cube(v(-0.27, 1.46, 0.14), v(0.24, 0.03, 0.18), PAINT);
+    for x in [-0.43, -0.11] {
+        m.cube(v(x, 1.08, 0.0), v(0.08, 0.08, 0.46), SKIN);
+    }
+    m.cube(v(-0.27, 1.05, -0.26), v(0.36, 0.3, 0.04), DARK);
+}
+
+/// Where the gauges are, measured from the driver's eyes: revs, then speed.
+pub const GAUGES: [Vec3; 2] = [Vec3::new(-0.095, -0.185, -0.70), Vec3::new(0.095, -0.185, -0.70)];
+/// The middle of the steering wheel, also from the eyes. Its rim stays below the gauges.
+pub fn steering(kind: CarKind) -> Vec3 {
+    v(0.0, -0.155 - wheel_radius(kind), -0.46)
+}
+
+/// The inside of the car as the driver sees it, without anything that moves.
+/// Measured from the driver's eyes, like everything else in here.
+pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
+    const TOP: Rgb = 0x3B3156;
+    let eye = fit(kind).eye;
+    let spec = kind.spec();
+    let open = kind == CarKind::GolfCart;
+    let mut m = Shape::new();
+    m.indoors();
+    // The dashboard runs from door to door, wherever the driver sits.
+    let (w, middle) = (spec.half_width * if open { 0.8 } else { 0.9 }, -eye.x);
+    m.block_at(middle, (-0.62, -0.27), (w, -1.02, -0.70), (w, -1.06, -0.66), DARK);
+    m.block_at(middle, (-0.27, -0.25), (w, -1.08, -0.65), (w, -1.08, -0.67), TOP);
+    m.cube(v(middle, -0.33, -0.655), v(w * 1.96, 0.025, 0.02), paint);
+    // Hooded gauges.
+    m.block((-0.26, -0.095), (0.21, -0.98, -0.71), (0.19, -0.92, -0.69), TOP);
+    for at in GAUGES {
+        m.glowing().disc(at + Vec3::Z * 0.012, 0.078, CHROME).indoors();
+        m.glowing().disc(at + Vec3::Z * 0.014, 0.071, 0x1B1530).indoors();
+        m.glowing();
+        for i in 0..9 {
+            let a = gauge_angle(i as f32 / 8.0);
+            let out = v(-a.sin(), a.cos(), 0.0);
+            let color = if at.x < 0.0 && i >= 7 { TAIL } else { PAINT };
+            m.cube(at + out * 0.058 + Vec3::Z * 0.016, v(0.009, 0.009, 0.002), color);
+        }
+        m.indoors();
+    }
+    // Radio and vents.
+    m.cube(v(middle, -0.40, -0.69), v(0.34, 0.10, 0.03), TOP);
+    m.glowing().cube(v(middle, -0.39, -0.672), v(0.22, 0.035, 0.005), ACCENT).indoors();
+    if !open {
+        for side in [-1.0, 1.0] {
+            let x = middle + side * w;
+            // Doors, and pillars leaning back to the roof.
+            m.block_at(x, (-0.95, -0.24), (0.05, -1.05, 1.0), (0.03, -1.05, 1.0), DARK);
+            m.cube(v(x - side * 0.05, -0.33, -0.2), v(0.06, 0.05, 0.7), paint);
+            let up = spec.height - 0.05 - eye.y;
+            m.block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), DARK);
+        }
+        m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);
+        // Mirror.
+        let up = spec.height - 0.16 - eye.y;
+        m.cube(v(middle, up, -0.52), v(0.24, 0.075, 0.03), DARK);
+        m.cube(v(middle, up, -0.503), v(0.21, 0.052, 0.004), 0x8C5F86);
+    }
+    m
+}
+
+/// Turns a gauge's needle: 0 is empty and 1 is full.
+pub fn gauge_angle(share: f32) -> f32 {
+    2.2 - 4.4 * share.clamp(0.0, 1.0)
+}
+
+/// Steering wheel with the driver's hands on it, facing +z.
+pub fn steering_wheel(kind: CarKind) -> Shape {
+    let r = wheel_radius(kind);
+    let mut m = Shape::new();
+    m.indoors();
+    m.ring(Vec3::ZERO, r, 0.016, 0x1D1830);
+    m.cube(Vec3::ZERO, v(0.1, 0.075, 0.03), DARK);
+    m.cube(v(0.0, 0.0, 0.016), v(0.035, 0.035, 0.004), ACCENT);
+    m.cube(v(0.0, -r / 2.0, -0.004), v(0.03, r, 0.012), CHROME);
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * r / 2.0, 0.0, -0.004), v(r, 0.028, 0.012), CHROME);
+        let hand = hand(kind, side);
+        m.sphere(hand + Vec3::Z * 0.012, v(0.034, 0.045, 0.032), (5, 7), |_, _| SKIN);
+        m.cube(hand + v(-side * 0.022, 0.034, 0.024), v(0.034, 0.02, 0.022), SKIN);
+    }
+    // Shows which way is up.
+    m.cube(v(0.0, r, 0.0), v(0.03, 0.036, 0.036), ACCENT);
+    m
+}
+
+fn wheel_radius(kind: CarKind) -> f32 {
+    match kind {
+        CarKind::Bus => 0.22,
+        CarKind::IceCream | CarKind::Pickup => 0.185,
+        _ => 0.165,
+    }
+}
+
+/// Where each hand holds the wheel, a little above the middle.
+pub fn hand(kind: CarKind, side: f32) -> Vec3 {
+    let r = wheel_radius(kind);
+    v(side * r * 0.98, r * 0.17, 0.0)
+}
+
+/// Forearm and sleeve, reaching from the elbow at the origin to a hand at z = -1.
+pub fn arm() -> Shape {
+    let mut m = Shape::new();
+    m.indoors();
+    let bar = |m: &mut Shape, z: (f32, f32), r: (f32, f32), color: Rgb| {
+        let ring = |r: f32, z: f32| [v(-r, -r, z), v(r, -r, z), v(r, r, z), v(-r, r, z)];
+        let (near, far) = (ring(r.0, z.0), ring(r.1, z.1));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            m.quad(near[j], near[i], far[i], far[j], color);
+        }
+        m.quad(near[0], near[1], near[2], near[3], color);
+    };
+    bar(&mut m, (-0.5, -1.0), (0.038, 0.026), SKIN);
+    bar(&mut m, (0.1, -0.62), (0.062, 0.048), TEAL);
     m
 }
 

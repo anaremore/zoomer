@@ -1,4 +1,4 @@
-# Build "Zoomer": online highway golf at 250 km/h
+# Build "Zoomer": online highway golf at 150 mph
 
 Build a native desktop multiplayer game in Rust. You drive a fast car through
 dense highway traffic, and the car is your golf club. Hit a giant ball down the
@@ -31,14 +31,19 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 5. Scorecard after each course, running total for the round, one-click rematch.
 
 ## Driving
-- Arcade-sim handling: weighty and stable at 250+ km/h, with quick lane changes,
-  progressive grip loss, and recoverable slides.
+- It should feel like a real sim: weight shifts under the brakes, tires slip before
+  they grip, power slides the back out, and slides are caught on the wheel. Steering
+  help, on by default, keeps it playable on a keyboard and can be turned off.
+- The handbrake starts slides and whips the car round. Holding it with the gas at a
+  standstill gives launch control. Turning round takes one move inside the road.
+- The gravel shoulder slows cars down, so it is never a fast lane.
 - Use a custom vehicle model at a fixed timestep of at least 240 Hz with render
   interpolation, not a general physics engine. Model front tire slip angle,
   lateral force, load, and self-aligning torque, since force feedback needs them.
-- Three cars with real tradeoffs (acceleration, top speed, agility).
-- Automatic gearbox, with optional paddle or H-pattern manual.
-- Cockpit (default), hood, bumper, and chase cameras. Convey speed through FOV,
+- Automatic gearbox, with an optional manual on Q and E, the paddles or an H-pattern
+  shifter. Cars have reverse.
+- Five views: behind the car (default), further back, cockpit with the steering wheel
+  and the driver's arms, dashboard only, and hood. Convey speed through FOV,
   subtle shake, wind audio, and roadside detail. Include a reduced-motion setting.
 
 ## Input
@@ -88,15 +93,21 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 
 Players pick a car before a round: coupe, muscle car, pickup, golf cart, ice cream
 van, bus or police car. More can be added in `sim/src/garage.rs`. Each differs in size, speed,
-grip, hitting power and how hard a knock it survives. All are unlocked from the
-start, and tests keep every car within 8% of the average bot score in both modes, so
+grip, hitting power and how hard a knock it survives. These seven are
+unlocked from the start. Special cars are unlocked by stealing one on the road and
+finishing a race in it. Tests keep every car within 8% of the average bot score in both modes, so
 a silly car is never a wrong choice. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
-Weight decides collisions. A bus knocks cars and vans off the road and keeps going,
-and a pickup does the same to cars but loses more speed. Trucks stop everyone. Paint and other cosmetics come later.
+Collisions are real physics for everything on the road: position, angle, speed and
+weight decide who goes where, and wrecks can take others with them. A bus shoves cars
+and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come later.
 
 ## Golf
+- The ball is a solid object. Where it meets the bodywork and how fast decide where it
+  goes, so small changes in line change the shot. No snapping, no guaranteed shots.
+- The ball is never reset. Miss it and you turn round and go back through oncoming
+  traffic. Every road is two-way for this reason.
 - Score per course is your time plus 5 seconds per stroke. Lowest wins, so the
   first to finish doesn't always win. Show par as a target score.
 - The car is the club. Speed at impact sets power, and contact point and heading
@@ -110,12 +121,12 @@ and a pickup does the same to cars but loses more speed. Trucks stop everyone. P
   approach, with adjustable aim assist. The same hit always gives the same result.
 - Every hit is one stroke. The ball ignores your car briefly after a hit, so one
   contact can't count twice and pushing it along costs a stroke each time.
-- If you pass your ball, it drops back in ahead of you after a moment and costs a
-  stroke. Nobody ever has to turn around. Out of bounds works the same way.
+- A ball that slows down rolls to the outer edge of the right lane and rests there,
+  clear of traffic and gravel, where a car can get a good run at it.
 - At the hole, reward a controlled approach: the ball drops only below a speed
   limit, shown clearly, with a forgiving catch area.
-- Balls pass through other players and their balls by default. A host option,
-  "Contact", lets players hit each other's balls.
+- Players can hit each other's balls for as long as the owner is still playing. It
+  costs the owner no stroke, whichever way the ball goes. Sabotage is part of the game.
 
 ## Traffic
 - Traffic is the moving hazard, for the car and the ball. The ball bounces off
@@ -128,10 +139,9 @@ and a pickup does the same to cars but loses more speed. Trucks stop everyone. P
   and longer streaks. Clean drifts earn style too, once the handling supports real
   slides. Contact ends a streak. Every 2,500 points takes one stroke off, up to 3
   per course.
-- Contact is forgiving. Side rubs, corner clips, and gentle rear-end bumps cost
-  some speed but never stop you. Only a fast, square hit is a crash, with a respawn
-  within about 1 second at good speed and brief invulnerability. A crash costs time, not a
-  stroke, and leaves the ball where it is.
+- Rubs, clips and gentle bumps move both cars and cost some speed, and can be caught.
+  Only a fast, square hit is a crash, with a respawn within about 1.5 seconds and brief
+  invulnerability. A crash costs time, not a stroke, and leaves the ball where it is.
 - Vehicles keep believable lanes and speeds, and signal before changing lanes.
   They never spawn in view or form an impassable wall, and no vehicle may appear
   in a ball's path without time to see it.
@@ -140,8 +150,8 @@ and a pickup does the same to cars but loses more speed. Trucks stop everyone. P
 - Nine courses across two settings, a night city expressway and a sunset coastal
   highway. Build three excellent ones first (a short par 3, a par 4, a long
   par 5), then the rest.
-- Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows one way on
-  3-4 lanes. Courses are fully enclosed, with clear edges.
+- Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows both ways, on
+  three lanes each. Courses are fully enclosed, with clear edges.
 - Give every course one memorable idea, such as a banked curve that feeds the
   ball, a tunnel to bank shots through, a ramp over a gap, a fork with a risky
   shortcut, crosswind on a bridge, or a steep downhill.
@@ -163,25 +173,30 @@ and a pickup does the same to cars but loses more speed. Trucks stop everyone. P
   and force feedback can change without recompiling.
 
 ## Networking (2-4 players)
+- Lag is the enemy: fast, small netcode comes before convenience. Your own car, hits
+  and force feedback never wait for the network, and everything else is predicted.
 - Everyone connects out to one dedicated server on Clank, a hosting platform that
   exposes only HTTPS. Use secure WebSockets with compact binary messages, and
-  provide a health check endpoint. Never let old position updates queue up behind
+  provide a health check endpoint. If the platform can expose UDP, send positions as
+  unreliable datagrams instead, so one lost packet never holds up the next, and keep
+  WebSockets as the fallback. Never let old position updates queue up behind
   new ones: keep only the latest when a connection is slow.
 - Each client simulates its own car and its own ball, so driving, hits, and force
   feedback have no network delay. Send state at 20-30 Hz and render others from an
   interpolation buffer, with brief extrapolation when updates are late. Send each
   hit as an event so other players see the shot cleanly.
-- In Contact mode, the ball's owner decides the result of a hit.
+- When you hit someone else's ball you see it move at once. The server orders the hits
+  on each ball, and everyone settles on that result without a visible jump.
 - Synchronize clocks with the server. Traffic is a deterministic function of course
   seed and server time, so all players see the same vehicles without streaming
   them. Make it identical across Windows, Linux, and macOS by using integer or
   fixed-point math, or a portable math library. Traffic vehicles recover from
-  crashes locally. The exception is a vehicle knocked off the road by a heavy car:
-  send that one hit as an event, since its path follows from the hit alone.
+  crashes locally. Vehicles that were hit or had to brake are the exception: the server
+  simulates those and sends them to everyone.
 - The server owns room state, start times, strokes, scores, and rematches. It
   rejects malformed messages and impossible movement. This is for friends, so no
   further anti-cheat is needed.
-- Player cars pass through each other. Fade nearby cars and other players' balls so
+- Player cars pass through each other for now. Fade nearby cars and other players' balls so
   they never block the view.
 - Handle late join (spectate until the next course), a 15-second reconnect window,
   and host migration.
@@ -199,7 +214,7 @@ and a pickup does the same to cars but loses more speed. Trucks stop everyone. P
   feedback rate, ping.
 
 ## Look and sound
-- Show mph and yards by default, with km/h and meters as a setting.
+- Show mph, yards and miles by default, with km/h and meters as a setting.
 - Style reference: Quickdrive (https://store.steampowered.com/app/5643690/Quickdrive/).
   Study its store screenshots before starting. Match the level of stylization, but
   don't copy its cars, tracks, HUD layout, name, or assets. Zoomer needs its own
@@ -294,7 +309,56 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - A player is a person who may be in a car, not a car. Keep the person, the car and
   the seat separate in the rules, the network messages and the camera. Repairs, riding
   along and pursuit modes all build on that one system.
+- Players can get out whenever they like and take any car on the road, throwing its
+  driver out. The stolen car drives and hits like its closest match in the garage.
 - Start small: getting out, walking, repairing, and getting into any seat.
+
+## Planned: traffic that reacts
+- Drivers brake for people on foot, stopped cars and anything else in their lane, and
+  steer round if there is room. Someone coming too fast can't stop in time, so stepping
+  out is a real risk.
+- Stopped cars hold up the ones behind, so a traffic jam can grow and get in every
+  player's way. Blocking the road on purpose is a fair tactic. Drivers honk.
+- Undisturbed vehicles still follow the shared clock, so they cost no network traffic.
+  Once disturbed, a vehicle is simulated by the server and sent to everyone, and it goes
+  back to the clock only if it can do so without jumping.
+
+## Planned: people with personality
+- Every driver is a character with a look, a temper and a mouth. Start with about six,
+  such as a ruthless country club retiree and a cheerful ice cream man who hates everyone.
+- Players customize their own: body, skin, hair, face, hat, glasses, top, bottoms, shoes,
+  gloves and a celebration. Start with a few fun choices in each. The same person is
+  seen on foot, at the results, through the car's window, and as the arms in the cockpit.
+- Build it as data: a character is a small list of slots, each naming a part and colors.
+  New parts need no new code, unknown parts fall back to a default, and the whole
+  outfit fits in a few bytes on the network and in the settings file.
+- Trash talk: short lines over a car when something worth mocking happens, such as a
+  whiffed ball, a stolen car, a wreck or a last-second overtake. Lines depend on who is
+  talking and who they are talking to. A button sends one on purpose.
+- A hushed golf commentator covers the whole thing as if it were a serious tournament,
+  whatever is on fire. This is the voice of the game.
+- Cheeky, never cruel: jokes are about the driving, never about who somebody is. Rare
+  lines stay rare, nothing repeats within a round, and it never covers the road. Settings
+  turn drivers and commentator off separately.
+
+## Planned: a leap in looks
+Keep the poster style and raise the craft. More polygons alone would not do it. In order:
+1. Silhouettes: beveled, rounded cars with real proportions, wheels that turn, working
+   suspension, brake lights, damage, and visible drivers.
+2. Print quality: ink outlines that vary in weight, halftone in the shadows, colors that
+   are slightly out of register, and shadow edges that stay clean while moving.
+3. Light with intent: a rim of sun on every car, soft contact shadows, haze in layers,
+   light through trees, and a time of day for each course.
+4. A place worth driving through: cliffs, villages, bridges, boats, billboards with jokes
+   on them, and one landmark for each stretch, instead of repeating scenery.
+5. Motion: dust, gravel, sparks, spray, leaves, better smoke, and cameras for hits and
+   replays.
+Finish one 500-yard stretch to final quality first and approve it from screenshots
+before spreading it to the rest.
+
+## Planned: weather
+Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
+reflections, and a different sky. Every player gets the same weather.
 
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
