@@ -29,6 +29,41 @@ pub enum Screen {
     Playing,
 }
 
+/// How speeds and distances are written. The game itself always works in meters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Units {
+    /// Miles per hour and yards.
+    #[default]
+    Standard,
+    Metric,
+}
+
+impl Units {
+    /// As written in the settings file.
+    fn key(self) -> &'static str {
+        match self {
+            Units::Standard => "standard",
+            Units::Metric => "metric",
+        }
+    }
+
+    /// From meters per second.
+    pub fn speed(self, speed: f32) -> String {
+        match self {
+            Units::Standard => format!("{:.0} mph", speed * 2.236_94),
+            Units::Metric => format!("{:.0} km/h", speed * 3.6),
+        }
+    }
+
+    /// From meters.
+    pub fn distance(self, meters: f32) -> String {
+        match self {
+            Units::Standard => format!("{:.0} yd", meters * 1.093_61),
+            Units::Metric => format!("{meters:.0} m"),
+        }
+    }
+}
+
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct Settings {
     pub player_name: String,
@@ -41,6 +76,7 @@ pub struct Settings {
     pub effects: Effects,
     /// Added to the camera's field of view, in degrees.
     pub fov_offset: f32,
+    pub units: Units,
     pub fullscreen: bool,
     pub vsync: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
@@ -63,6 +99,7 @@ impl Default for Settings {
             sfx: 0.9,
             effects: Effects::Full,
             fov_offset: 0.0,
+            units: Units::Standard,
             fullscreen: false,
             vsync: true,
             wheel_strength: 0.25,
@@ -106,6 +143,7 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::GolfCart => "golf_cart",
         CarKind::IceCream => "ice_cream",
         CarKind::Bus => "bus",
+        CarKind::Police => "police",
     }
 }
 
@@ -140,7 +178,7 @@ impl Settings {
             "# Zoomer settings. Delete this file to start over.\n\
              player_name = {}\nserver = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nfullscreen = {}\nvsync = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n",
             quote(&self.player_name),
             quote(&self.server),
@@ -151,6 +189,7 @@ impl Settings {
             self.sfx,
             self.effects.name(),
             self.fov_offset,
+            self.units.key(),
             self.fullscreen,
             self.vsync,
             self.wheel_strength,
@@ -194,6 +233,12 @@ impl Settings {
                     }),
                 ),
                 "fov_offset" => set(&mut s.fov_offset, number),
+                "units" => set(
+                    &mut s.units,
+                    unquote(value).and_then(|v| {
+                        [Units::Standard, Units::Metric].into_iter().find(|u| u.key() == v)
+                    }),
+                ),
                 "fullscreen" => set(&mut s.fullscreen, switch),
                 "vsync" => set(&mut s.vsync, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
@@ -359,12 +404,13 @@ mod tests {
             sfx: 0.5,
             effects: Effects::Reduced,
             fov_offset: 12.0,
+            units: Units::Metric,
             fullscreen: true,
             vsync: false,
             wheel_strength: 0.35,
             wheel_range: 270.0,
             swap_pedals: true,
-            server: "wss://example.com/play".into(),
+            server: "wss://zoomer.naremore.com/play".into(),
         }
     }
 
@@ -460,5 +506,19 @@ mod tests {
         fs::write(&path, [0xff, 0xfe, 0, 1, 2, b'\n', b'=', 200]).unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn speeds_and_distances_convert() {
+        assert_eq!(Settings::default().units, Units::Standard);
+        assert_eq!(Units::Standard.speed(44.704), "100 mph");
+        assert_eq!(Units::Metric.speed(50.0), "180 km/h");
+        assert_eq!(Units::Standard.distance(91.44), "100 yd");
+        assert_eq!(Units::Metric.distance(100.0), "100 m");
     }
 }

@@ -12,18 +12,19 @@ use crate::{
     SPACINGS,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     net::{MAX_PLAYERS, Player, Room, Session, Status},
-    settings::{MatchSetup, PLAYER_COLORS, Settings},
+    settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
 pub struct Course {
     pub name: &'static str,
     pub par: u32,
-    pub km: f32,
+    /// In meters.
+    pub length: f32,
 }
 
 /// Every course that can be played. Add new ones here.
 pub const COURSES: [Course; 1] =
-    [Course { name: "Sunset Coast", par: sim::PAR, km: sim::COURSE_LENGTH / 1000.0 }];
+    [Course { name: "Sunset Coast", par: sim::PAR, length: sim::COURSE_LENGTH }];
 
 pub struct View<'a> {
     pub page: Page,
@@ -168,9 +169,10 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.menu.solo;
     let cards = COURSES.iter().enumerate().map(|(i, c)| {
         let id = Id::Course(i);
+        let length = v.settings.units.distance(c.length);
         let facts = match s.mode {
-            Mode::Golf => format!("Par {}   {:.0} km", c.par, c.km),
-            Mode::Race => format!("{:.0} km", c.km),
+            Mode::Golf => format!("Par {}   {length}", c.par),
+            Mode::Race => length,
         };
         let chosen = v.menu.course == i;
         El::new(Node {
@@ -199,7 +201,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.choice(Id::Density, "Traffic", density_name(s)),
         rows.choice(Id::Pattern, "Traffic pattern", &pattern),
     ]);
-    let car = panel(620.0).kids(car_picker(v.settings.car, rows)).kids([
+    let car = panel(620.0).kids(car_picker(v.settings, rows)).kids([
         spring(),
         rows.button(Id::Start, "Start", 46.0),
         rows.button(Id::Back, "Back", 30.0),
@@ -215,8 +217,8 @@ const STRENGTHS: [(&str, fn(&CarSpec) -> f32); 5] = [
     ("Acceleration", |s| s.push),
     ("Grip", |s| s.grip),
     ("Hitting power", |s| s.power),
-    // It takes both more speed and more overlap to crash a tough car.
-    ("Toughness", |s| s.crash_speed * s.crash_overlap),
+    // On a log scale, or the 12 t bus would flatten every other car to nothing.
+    ("Toughness", |s| s.mass.ln()),
 ];
 
 /// 0 for the lowest car in the garage, 1 for the highest.
@@ -228,12 +230,18 @@ fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
 }
 
 /// The car's name to step through, what it is like, and how it compares.
-fn car_picker(car: CarKind, rows: Rows) -> Vec<El> {
+fn car_picker(settings: &Settings, rows: Rows) -> Vec<El> {
+    let car = settings.car;
     let spec = car.spec();
     let bars = STRENGTHS.map(|(name, strength)| {
         // The lowest car still shows a stub, so the bar doesn't look broken.
         let share = 0.1 + 0.9 * standing(car, strength);
-        let label = El::new(Node { width: px(150), ..default() }).kids([medium(name, 20.0, CREAM)]);
+        let label = match name {
+            "Speed" => format!("{name}  {}", settings.units.speed(spec.top_speed)),
+            _ => name.into(),
+        };
+        let label =
+            El::new(Node { width: px(170), ..default() }).kids([medium(label, 20.0, CREAM)]);
         let mut el = line(12.0).kids([
             label,
             El::new(Node { flex_grow: 1.0, height: px(12), ..default() }).fill(EMPTY).kids([
@@ -383,7 +391,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v.settings.car, rows));
+    .kids(car_picker(v.settings, rows));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -599,6 +607,14 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
             rows.choice(Id::Motion, "Motion blur, shake and speed lines", &capital(s.effects.name())),
             knob(Knob::Fov, "Field of view"),
+            rows.choice(
+                Id::Units,
+                "Speed and distance",
+                match s.units {
+                    Units::Standard => "mph and yards",
+                    Units::Metric => "km/h and meters",
+                },
+            ),
         ],
         Tab::Controls => controls(v, rows, knob),
         Tab::Player => vec![
@@ -688,6 +704,8 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         .inset(),
         knob(Knob::WheelRange, "Turn for full steering"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
+        medium("Horn: F or the cross button      Police siren: G or the triangle button", 20.0, DIM)
+            .inset(),
         space(4.0),
         live,
     ]
@@ -754,6 +772,8 @@ mod tests {
         }
         assert_eq!(standing(CarKind::GolfCart, |s| s.top_speed), 0.0);
         assert_eq!(standing(CarKind::Bus, |s| s.power), 1.0);
+        // The bus's weight still leaves room to tell the lighter cars apart.
+        assert!(standing(CarKind::Coupe, |s| s.mass.ln()) > 0.2);
     }
 
     #[test]

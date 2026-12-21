@@ -1,18 +1,21 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
-//! `--bot` lets the computer play. `--race` starts in race mode. `--screenshots <dir>` saves a few pictures
-//! while the bot plays, then exits. `--menu-shots <dir>` walks through every
+//! `--bot` lets the computer play. `--race` starts in race mode and
+//! `--car <0-6>` picks the car. `--screenshots <dir>` saves a few pictures while the
+//! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
+mod garage;
 mod hud;
 mod input;
 mod menu;
 mod net;
 mod scene;
 mod settings;
+mod signals;
 
 use bevy::{
     app::AppExit,
@@ -161,7 +164,10 @@ fn main() -> AppExit {
             Some((w.parse().ok()?, h.parse().ok()?))
         })
         .unwrap_or((1600_u32, 900_u32));
-    let (store, settings) = settings::Store::open(!automated);
+    let (store, mut settings) = settings::Store::open(!automated);
+    if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
+        settings.car = CarKind::from_index(car);
+    }
     let resolution = WindowResolution::from(size);
 
     App::new()
@@ -192,7 +198,14 @@ fn main() -> AppExit {
         .insert_resource(store)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(Screenshots(screenshots))
-        .add_plugins((art::plugin, audio::plugin, scene::plugin, hud::plugin, settings::plugin))
+        .add_plugins((
+            art::plugin,
+            audio::plugin,
+            scene::plugin,
+            hud::plugin,
+            settings::plugin,
+            signals::plugin,
+        ))
         // The pretend server stands in for the real networking.
         .add_plugins(if flag("--fake-lobby") || menu_shots.is_some() {
             menu::fake::plugin as fn(&mut App)
@@ -239,6 +252,13 @@ fn menu_keys(
             game.best = None;
             game.restart(settings.car);
         }
+        if keys.just_pressed(KeyCode::KeyC) {
+            let next = (settings.car.index() + 1) % CarKind::ALL.len() as u8;
+            settings.car = CarKind::from_index(next);
+            game.best = None;
+            game.restart(settings.car);
+            game.say(settings.car.spec().name, 1.5);
+        }
         if keys.just_pressed(KeyCode::KeyB) {
             game.bot = !game.bot;
         }
@@ -260,6 +280,7 @@ fn menu_keys(
 fn advance(
     time: Res<Time<Real>>,
     controls: Res<input::Controls>,
+    settings: Res<settings::Settings>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
 ) {
@@ -285,7 +306,7 @@ fn advance(
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::BallHit(speed));
-                game.say(format!("{:.0} km/h", speed * 3.6), 1.0);
+                game.say(settings.units.speed(speed), 1.0);
             }
             Event::Passed => game.say("PASSED THE BALL  +1 stroke", 1.8),
             Event::BallTraffic(force) if force > 8.0 => {
@@ -301,6 +322,10 @@ fn advance(
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
                 game.scraping = 1.0;
+                game.bursts.push(Burst::Bump);
+            }
+            Event::Rammed(speed) => {
+                game.jolt((speed / 60.0).clamp(0.2, 0.8));
                 game.bursts.push(Burst::Bump);
             }
             Event::Scrape => game.scraping = 1.0,
@@ -341,7 +366,8 @@ fn take_screenshots(
         let aligned = w.mode == Mode::Race && now > 6.0 && now - *last > 5.0
             || (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));
-        if now - *last > 1.0 && (aligned || now > 40.0) {
+        let ram = w.knocks.last().is_some_and(|k| (0.25..0.6).contains(&(w.time - k.time)));
+        if now - *last > 1.0 && (ram || aligned || now > 40.0) {
             *last = now;
             commands
                 .spawn(Screenshot::primary_window())

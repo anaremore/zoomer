@@ -80,15 +80,21 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   car to the end of the course wins.
 - Both use the same courses, traffic, cars, near misses, boost, and style. In Race,
   style never changes the result; it only builds boost and lifetime style.
+- Planned: pursuit modes, with police against runners. The police car and its siren
+  are already in the game for this.
 - The host picks the mode for each match. New modes must reuse the same courses.
 
 ## Cars
 
 Players pick a car before a round: coupe, muscle car, pickup, golf cart, ice cream
-van or bus. More can be added in `sim/src/garage.rs`. Each differs in size, speed,
+van, bus or police car. More can be added in `sim/src/garage.rs`. Each differs in size, speed,
 grip, hitting power and how hard a knock it survives. All are unlocked from the
 start, and tests keep every car within 8% of the average bot score in both modes, so
-a silly car is never a wrong choice. Paint and other cosmetics come later.
+a silly car is never a wrong choice. Every car has its own engine and horn sound, and
+the police car also has a siren with flashing lights. Other players hear them too.
+
+Weight decides collisions. A bus knocks cars and vans off the road and keeps going,
+and a pickup does the same to cars but loses more speed. Trucks stop everyone. Paint and other cosmetics come later.
 
 ## Golf
 - Score per course is your time plus 5 seconds per stroke. Lowest wins, so the
@@ -170,7 +176,8 @@ a silly car is never a wrong choice. Paint and other cosmetics come later.
   seed and server time, so all players see the same vehicles without streaming
   them. Make it identical across Windows, Linux, and macOS by using integer or
   fixed-point math, or a portable math library. Traffic vehicles recover from
-  player crashes locally, so there is nothing to synchronize.
+  crashes locally. The exception is a vehicle knocked off the road by a heavy car:
+  send that one hit as an event, since its path follows from the hit alone.
 - The server owns room state, start times, strokes, scores, and rematches. It
   rejects malformed messages and impossible movement. This is for friends, so no
   further anti-cheat is needed.
@@ -192,6 +199,7 @@ a silly car is never a wrong choice. Paint and other cosmetics come later.
   feedback rate, ping.
 
 ## Look and sound
+- Show mph and yards by default, with km/h and meters as a setting.
 - Style reference: Quickdrive (https://store.steampowered.com/app/5643690/Quickdrive/).
   Study its store screenshots before starting. Match the level of stylization, but
   don't copy its cars, tracks, HUD layout, name, or assets. Zoomer needs its own
@@ -267,13 +275,36 @@ Don't call a step done because it compiles. Run it.
 - Measure against the performance budgets and report actual numbers, naming the
   hardware. Say plainly what you could not test, such as wheels you don't have.
 
+## Planned: big crashes
+Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcomes:
+- Disabled: the car stops working but the driver is fine. They get out and repair it
+  on foot, with traffic still passing, then drive on.
+- Catastrophic: the driver is thrown out of the car. A short replay of the accident
+  plays before they go back to the start. The replay can always be skipped, and it
+  never pauses the match for anyone else.
+- Both must be rare for someone driving reasonably well. Measure how often the bot
+  triggers them. A driver standing on the road is safe from traffic, ragdolls stay
+  cartoonish with no blood, and force feedback is off outside the car.
+
+## Planned: social
+- Riding along: hop into another player's car as a passenger, as many as it has seats
+  (the bus has room for everyone). Passengers can look around, honk, and mark a line
+  for the shot. Finished players can ride with whoever is still playing, so nobody
+  waits at a results screen.
+- Quick chat first: one-button phrases and emotes over the car, plus typed chat in the
+  lobby and results.
+- Proximity voice: friends get louder as they pull alongside, passengers hear each
+  other clearly, and the sound has the same doppler and panning as traffic. Opus audio
+  goes through the game server. Push to talk by default, with mute and volume for each
+  player. The microphone stays closed until the player turns voice on.
+
 ## Later
 - Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
-chat, a course editor, free roam, police, damage modeling, and installers or auto-update.
+a course editor, free roam, damage modeling, and installers or auto-update.
 
 ## How to work
 Make reasonable decisions yourself and note the important ones in the README. Ask

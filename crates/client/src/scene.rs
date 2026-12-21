@@ -10,21 +10,23 @@ use bevy::{
     prelude::*,
 };
 use sim::{
-    BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
+    BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
     LANES, Mode, Phase,
 };
 
 use crate::{
     Burst, Game,
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
+    garage,
     input::Controls,
     settings::Settings,
+    signals::Signals,
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
 const ASPHALT: Rgb = 0x4A4160;
 const ASPHALT_WORN: Rgb = 0x433A59;
-const PAINT: Rgb = 0xFBEBCF;
+pub const PAINT: Rgb = 0xFBEBCF;
 const CONCRETE: Rgb = 0xE3C8B0;
 const GRASS: Rgb = 0x9A8A3C;
 const GRASS_DARK: Rgb = 0x7C7636;
@@ -36,13 +38,13 @@ const TRUNK: Rgb = 0x6B3F45;
 const ROCK: Rgb = 0xB97A62;
 const WALL: Rgb = 0xF7E3C6;
 const ROOF: Rgb = 0xC65A3A;
-const DARK: Rgb = 0x241D3A;
-const GLASS: Rgb = 0x2E2A4C;
-const CHROME: Rgb = 0xDCCDBE;
-const TAIL: Rgb = 0xF0202A;
-const LAMP: Rgb = 0xFFF3CF;
-const TEAL: Rgb = 0x17A398;
-const ACCENT: Rgb = 0xF5B82E;
+pub const DARK: Rgb = 0x241D3A;
+pub const GLASS: Rgb = 0x2E2A4C;
+pub const CHROME: Rgb = 0xDCCDBE;
+pub const TAIL: Rgb = 0xF0202A;
+pub const LAMP: Rgb = 0xFFF3CF;
+pub const TEAL: Rgb = 0x17A398;
+pub const ACCENT: Rgb = 0xF5B82E;
 const PINK: Rgb = 0xFF1E8C;
 const BALL: Color = Color::srgb(1.0, 0.12, 0.55);
 
@@ -64,6 +66,9 @@ struct PlayerCar;
 struct FrontWheel;
 #[derive(Component)]
 struct Flame;
+/// A lit police lamp, on the left (-1) or right (1).
+#[derive(Component)]
+struct Strobe(f32);
 #[derive(Component)]
 struct BallMesh;
 #[derive(Component)]
@@ -102,7 +107,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_traffic, place, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_traffic, spawn_player, place, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -115,7 +120,7 @@ fn at(x: f32, y: f32, s: f32) -> Vec3 {
 
 /// Body, cabin and trim shared by every car. `cabin` is (front, back) at the
 /// bottom and top of the windows.
-fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
+pub fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
     let (w, h, l) = size;
     let belt = h * 0.60;
     let mut m = Shape::new();
@@ -151,7 +156,7 @@ fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)
     m
 }
 
-fn add_wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
+pub fn add_wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
     for &z in zs {
         for side in [-1.0, 1.0] {
             m.wheel(Vec3::new(side * (x - 0.09), radius, z), radius, 0.24, CHROME);
@@ -234,41 +239,6 @@ fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
             m.build()
         }
     }
-}
-
-fn player_mesh() -> Mesh {
-    let (w, h, l) = (0.95, 1.28, 2.2);
-    // Low fastback with a cream stripe, flared arches and a ducktail.
-    let mut m = car_mesh((w, h, l), TEAL, (-0.55, 1.75), (0.05, 0.75));
-    let belt = h * 0.60;
-    for x in [-0.2, 0.2] {
-        m.cube(Vec3::new(x, belt + 0.01, -1.38), Vec3::new(0.22, 0.03, 1.4), PAINT);
-        m.cube(Vec3::new(x, h + 0.01, 0.4), Vec3::new(0.22, 0.03, 0.62), PAINT);
-    }
-    m.block((belt - 0.04, belt + 0.16), (w * 0.9, 1.72, 2.16), (w * 0.86, 2.02, 2.24), TEAL);
-    for side in [-1.0, 1.0] {
-        for end in [-1.0, 1.0] {
-            m.block_at(
-                side * (w + 0.0),
-                (0.55, 0.80),
-                (0.12, end * l * 0.62 - 0.5, end * l * 0.62 + 0.5),
-                (0.06, end * l * 0.62 - 0.32, end * l * 0.62 + 0.32),
-                TEAL,
-            );
-        }
-        m.cube(Vec3::new(side * 0.42, 0.27, l + 0.04), Vec3::new(0.16, 0.12, 0.16), DARK);
-    }
-    // Rear window slats.
-    for i in 0..4 {
-        let t = i as f32 / 4.0;
-        m.cube(
-            Vec3::new(0.0, h - 0.06 - t * 0.38, 0.92 + t * 0.78),
-            Vec3::new(w * (1.38 + t * 0.2), 0.04, 0.14),
-            DARK,
-        );
-    }
-    add_wheels(&mut m, w + 0.05, &[l * 0.62], 0.35);
-    m.build()
 }
 
 // ---------------------------------------------------------------- Scenery
@@ -583,38 +553,6 @@ fn setup(
         ));
     }
 
-    let mut wheel = Shape::new();
-    wheel.wheel(Vec3::ZERO, 0.35, 0.26, CHROME);
-    let wheel = meshes.add(wheel.build());
-    let mut flame = Shape::new();
-    flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
-    flame.block((-0.07, 0.07), (0.07, 0.4, 1.3), (0.07, 0.4, 1.3), ACCENT);
-    let flame = meshes.add(flame.build());
-    commands
-        .spawn((
-            PlayerCar,
-            Mesh3d(meshes.add(player_mesh())),
-            MeshMaterial3d(ink.clone()),
-            Transform::default(),
-        ))
-        .with_children(|car| {
-            for side in [-1.0, 1.0] {
-                car.spawn((
-                    Mesh3d(wheel.clone()),
-                    MeshMaterial3d(ink.clone()),
-                    Transform::from_xyz(side * 0.91, 0.35, -2.2 * 0.62),
-                    FrontWheel,
-                ));
-                car.spawn((
-                    Mesh3d(flame.clone()),
-                    MeshMaterial3d(ink.clone()),
-                    Transform::from_xyz(side * 0.42, 0.27, 2.3),
-                    NotShadowCaster,
-                    Flame,
-                ));
-            }
-        });
-
     commands.spawn((
         DirectionalLight { shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder {
@@ -682,6 +620,72 @@ fn spawn_traffic(
     }
 }
 
+/// Rebuilds the player's car when they switch to another one.
+fn spawn_player(
+    mut commands: Commands,
+    game: Res<Game>,
+    look: Res<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    old: Query<Entity, With<PlayerCar>>,
+    mut shown: Local<Option<CarKind>>,
+) {
+    let kind = game.world.car.kind;
+    if *shown == Some(kind) {
+        return;
+    }
+    *shown = Some(kind);
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let fit = garage::fit(kind);
+    let (x, z, radius) = fit.front;
+    let mut wheel = Shape::new();
+    wheel.wheel(Vec3::ZERO, radius, 0.26, CHROME);
+    let wheel = meshes.add(wheel.build());
+    let mut flame = Shape::new();
+    flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
+    flame.block((-0.07, 0.07), (0.07, 0.4, 1.3), (0.07, 0.4, 1.3), ACCENT);
+    let flame = meshes.add(flame.build());
+    commands
+        .spawn((
+            PlayerCar,
+            Mesh3d(meshes.add(garage::body(kind, garage::paint(kind)).build())),
+            MeshMaterial3d(look.ink.clone()),
+            Transform::default(),
+        ))
+        .with_children(|car| {
+            for side in [-1.0, 1.0] {
+                if kind == CarKind::Police {
+                    let color = if side > 0.0 { 0x4C8DFF } else { 0xFF3B46 };
+                    let mut lamp = Shape::new();
+                    lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), color);
+                    let (middle, apart) = garage::SIREN;
+                    car.spawn((
+                        Mesh3d(meshes.add(lamp.build())),
+                        MeshMaterial3d(look.ink.clone()),
+                        Transform::from_translation(middle + Vec3::X * side * apart)
+                            .with_scale(Vec3::ZERO),
+                        NotShadowCaster,
+                        Strobe(side),
+                    ));
+                }
+                car.spawn((
+                    Mesh3d(wheel.clone()),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::from_xyz(side * x, radius, z),
+                    FrontWheel,
+                ));
+                car.spawn((
+                    Mesh3d(flame.clone()),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::from_translation(fit.exhaust * Vec3::new(side, 1.0, 1.0)),
+                    NotShadowCaster,
+                    Flame,
+                ));
+            }
+        });
+}
+
 // ---------------------------------------------------------------- Movement
 
 type Only<T> = (With<T>, Without<TrafficBody>);
@@ -744,12 +748,30 @@ fn place(
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
-        let s = w.traffic.position(body.0, w.time);
-        let near = (-80.0..1500.0).contains(&(s - w.car.s));
+        let pose = w.vehicle_pose(body.0);
+        let near = pose.is_some_and(|(p, _)| (-80.0..1500.0).contains(&(p.s - w.car.s)));
         v.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
-        if near {
-            t.translation = at(w.traffic.vehicles[body.0].x, 0.0, s);
+        if let (true, Some((p, turn))) = (near, pose) {
+            t.translation = at(p.x, p.y, p.s);
+            // Knocked vehicles spin and tip over as they go.
+            t.rotation = Quat::from_rotation_y(turn) * Quat::from_rotation_z(turn * 0.6);
         }
+    }
+}
+
+/// Two quick flashes on one side, then the other. Gentler with effects turned down.
+fn strobe(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    signals: Res<Signals>,
+    mut lamps: Query<(&Strobe, &mut Transform)>,
+) {
+    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
+    let beat = (game.world.time * rate).fract() * 2.0;
+    for (lamp, mut t) in &mut lamps {
+        let mine = (beat < 1.0) == (lamp.0 < 0.0);
+        let on = mine && !(0.4..0.55).contains(&beat.fract());
+        t.scale = Vec3::splat(f32::from(signals.siren && on));
     }
 }
 
@@ -871,8 +893,11 @@ fn camera(
     let shake = (game.shake * 0.18 + (car.speed / 95.0).powi(3) * 0.02) * effects;
     let jitter = Vec3::new((t * 71.0).sin(), (t * 93.0).cos(), 0.0) * shake;
     let (transform, projection, blur, print) = &mut *camera;
-    **transform = Transform::from_translation(at(*x * 0.92, 2.25, car.s - 6.4) + jitter)
-        .looking_at(at(*x * 0.96, 1.45, car.s + 14.0) + jitter * 0.5, Vec3::Y)
+    // Bigger cars need a higher, longer view to see the ball past the roof.
+    let (height, back) = garage::fit(car.kind).camera;
+    let target = 1.45 + (height - 2.25) * 0.35;
+    **transform = Transform::from_translation(at(*x * 0.92, height, car.s - back) + jitter)
+        .looking_at(at(*x * 0.96, target, car.s + 14.0) + jitter * 0.5, Vec3::Y)
         * Transform::from_rotation(Quat::from_rotation_z(-car.yaw * 0.25 * effects));
     sky.translation = transform.translation;
     if let Projection::Perspective(p) = &mut **projection {

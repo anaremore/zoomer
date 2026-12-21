@@ -1,0 +1,369 @@
+//! Models for the cars players can drive. Forward is -z and the ground is y = 0.
+
+use bevy::prelude::*;
+use sim::CarKind;
+
+use crate::{
+    art::{Rgb, Shape},
+    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, car_mesh},
+};
+
+const TAN: Rgb = 0xC98B5A;
+const WAFFLE: Rgb = 0xD9964A;
+const VANILLA: Rgb = 0xFFF1D6;
+const MINT: Rgb = 0x9ED9BE;
+const SKIN: Rgb = 0xB9775A;
+
+/// Where the moving parts go, and how far back the camera sits.
+pub struct Fit {
+    /// Half the distance between the front wheels, their z and radius.
+    pub front: (f32, f32, f32),
+    pub exhaust: Vec3,
+    /// Height, and distance behind the middle of the car.
+    pub camera: (f32, f32),
+}
+
+pub fn fit(kind: CarKind) -> Fit {
+    let spec = kind.spec();
+    let (w, l) = (spec.half_width, spec.half_length);
+    let back = l + 4.2;
+    match kind {
+        CarKind::Coupe => Fit {
+            front: (0.91, -l * 0.62, 0.35),
+            exhaust: Vec3::new(0.42, 0.27, l + 0.1),
+            camera: (2.25, back),
+        },
+        CarKind::Muscle => Fit {
+            front: (w - 0.05, -l * 0.62, 0.36),
+            exhaust: Vec3::new(0.62, 0.27, l + 0.1),
+            camera: (2.35, back),
+        },
+        CarKind::Police => Fit {
+            front: (w - 0.05, -l * 0.62, 0.36),
+            exhaust: Vec3::new(0.62, 0.27, l + 0.1),
+            camera: (2.5, back),
+        },
+        CarKind::Pickup => Fit {
+            front: (w - 0.05, -l * 0.62, 0.46),
+            exhaust: Vec3::new(0.7, 0.4, l + 0.1),
+            camera: (3.0, back + 0.3),
+        },
+        CarKind::GolfCart => Fit {
+            front: (w - 0.1, -0.86, 0.26),
+            exhaust: Vec3::new(0.3, 0.32, l + 0.1),
+            camera: (2.7, back),
+        },
+        CarKind::IceCream => Fit {
+            front: (w - 0.06, -l * 0.6, 0.36),
+            exhaust: Vec3::new(0.7, 0.3, l + 0.1),
+            camera: (3.9, back + 1.2),
+        },
+        CarKind::Bus => Fit {
+            front: (w - 0.08, -l * 0.62, 0.5),
+            exhaust: Vec3::new(0.85, 0.45, l + 0.1),
+            camera: (4.7, back + 2.2),
+        },
+    }
+}
+
+/// The color used when nobody has picked one.
+pub fn paint(kind: CarKind) -> Rgb {
+    match kind {
+        CarKind::Coupe => TEAL,
+        CarKind::Muscle => 0x4456B0,
+        CarKind::Pickup => 0xD9662F,
+        CarKind::GolfCart => 0x2F9E6E,
+        CarKind::IceCream => MINT,
+        CarKind::Bus => ACCENT,
+        CarKind::Police => 0x2B2647,
+    }
+}
+
+/// The whole car, for ones whose wheels don't need to steer.
+pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
+    let mut m = body(kind, paint);
+    let (x, z, radius) = fit(kind).front;
+    for side in [-1.0, 1.0] {
+        m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
+    }
+    m.build()
+}
+
+/// The car without its front wheels.
+pub fn body(kind: CarKind, paint: Rgb) -> Shape {
+    match kind {
+        CarKind::Coupe => coupe(paint),
+        CarKind::Muscle => muscle(paint),
+        CarKind::Pickup => pickup(paint),
+        CarKind::GolfCart => golf_cart(paint),
+        CarKind::IceCream => ice_cream(paint),
+        CarKind::Bus => bus(paint),
+        CarKind::Police => police(paint),
+    }
+}
+
+/// Half width, height, half length.
+fn size(kind: CarKind) -> (f32, f32, f32) {
+    let s = kind.spec();
+    (s.half_width, s.height, s.half_length)
+}
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// Head and tail lights at the four corners.
+fn lights(m: &mut Shape, x: f32, front: (f32, f32), back: (f32, f32), size: Vec2) {
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * x, front.0, front.1), v(size.x, size.y, 0.06), LAMP);
+        m.cube(v(side * x, back.0, back.1), v(size.x, size.y, 0.06), TAIL);
+    }
+    m.lit();
+}
+
+/// Dark wheel arches, which make the wheels read from far away.
+fn arches(m: &mut Shape, w: f32, zs: &[f32], radius: f32) {
+    for &z in zs {
+        for side in [-1.0, 1.0] {
+            m.cube(v(side * (w - 0.08), radius * 1.3, z), v(0.19, radius * 1.6, radius * 2.6), DARK);
+        }
+    }
+}
+
+/// Low fastback with a cream stripe, flared arches and a ducktail.
+fn coupe(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::Coupe);
+    let mut m = car_mesh((w, h, l), paint, (-0.55, 1.75), (0.05, 0.75));
+    let belt = h * 0.60;
+    for x in [-0.2, 0.2] {
+        m.cube(v(x, belt + 0.01, -1.38), v(0.22, 0.03, 1.4), PAINT);
+        m.cube(v(x, h + 0.01, 0.4), v(0.22, 0.03, 0.62), PAINT);
+    }
+    m.block((belt - 0.04, belt + 0.16), (w * 0.9, 1.72, 2.16), (w * 0.86, 2.02, 2.24), paint);
+    for side in [-1.0, 1.0] {
+        for end in [-1.0, 1.0] {
+            let z = end * l * 0.62;
+            m.block_at(side * w, (0.55, 0.80), (0.12, z - 0.5, z + 0.5), (0.06, z - 0.32, z + 0.32), paint);
+        }
+        m.cube(v(side * 0.42, 0.27, l + 0.04), v(0.16, 0.12, 0.16), DARK);
+    }
+    // Rear window slats.
+    for i in 0..4 {
+        let t = i as f32 / 4.0;
+        m.cube(
+            v(0.0, h - 0.06 - t * 0.38, 0.92 + t * 0.78),
+            v(w * (1.38 + t * 0.2), 0.04, 0.14),
+            DARK,
+        );
+    }
+    add_wheels(&mut m, w + 0.05, &[l * 0.62], 0.35);
+    m
+}
+
+/// Long bonnet with an air scoop, short cabin and a big flat wing.
+fn muscle(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::Muscle);
+    let mut m = car_mesh((w, h, l), paint, (-0.25, 1.55), (0.3, 1.0));
+    let belt = h * 0.60;
+    for x in [-0.32, 0.32] {
+        m.cube(v(x, belt + 0.01, -1.3), v(0.3, 0.03, 2.0), PAINT);
+        m.cube(v(x, h + 0.01, 0.65), v(0.3, 0.03, 0.66), PAINT);
+    }
+    m.block((belt, belt + 0.22), (0.24, -1.55, -0.65), (0.2, -1.4, -0.65), DARK);
+    m.cube(v(0.0, belt + 0.34, l - 0.18), v(w * 1.9, 0.07, 0.42), DARK);
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * 0.7, belt + 0.17, l - 0.15), v(0.08, 0.32, 0.2), DARK);
+        m.cube(v(side * (w + 0.02), 0.32, 0.0), v(0.1, 0.12, 1.8), CHROME);
+        m.cube(v(side * 0.62, 0.27, l + 0.04), v(0.22, 0.14, 0.16), DARK);
+    }
+    add_wheels(&mut m, w + 0.06, &[l * 0.62], 0.39);
+    m
+}
+
+/// Middle of the roof lights, and how far each side's lamp sits from it.
+pub const SIREN: (Vec3, f32) = (Vec3::new(0.0, 1.57, 0.35), 0.36);
+
+/// Two-tone saloon with a light bar and a push bar.
+fn police(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::Police);
+    let mut m = car_mesh((w, h, l), paint, (-0.7, 1.45), (-0.15, 0.95));
+    let belt = h * 0.60;
+    for side in [-1.0, 1.0] {
+        // White doors with a gold badge.
+        m.cube(v(side * w, belt * 0.72, 0.3), v(0.05, belt * 0.62, 1.7), PAINT);
+        m.cube(v(side * (w + 0.02), belt * 0.76, 0.3), v(0.05, 0.24, 0.24), ACCENT);
+        m.cube(v(side * 0.42, 0.55, -l - 0.12), v(0.1, 0.5, 0.1), DARK);
+        m.cube(v(side * 0.62, 0.27, l + 0.04), v(0.18, 0.12, 0.16), DARK);
+    }
+    m.cube(v(0.0, 0.68, -l - 0.14), v(1.1, 0.1, 0.08), DARK);
+    m.block((h - 0.02, h + 0.02), (w * 0.72, -0.1, 0.9), (w * 0.7, -0.08, 0.88), PAINT);
+    // Light bar, dark until the siren is on.
+    let (at, apart) = SIREN;
+    m.cube(at - Vec3::Y * 0.08, v(1.3, 0.05, 0.3), CHROME);
+    m.cube(at + Vec3::X * apart, v(0.56, 0.14, 0.24), 0x1F3F9E);
+    m.cube(at - Vec3::X * apart, v(0.56, 0.14, 0.24), 0x8E1A2C);
+    add_wheels(&mut m, w + 0.05, &[l * 0.62], 0.36);
+    m
+}
+
+/// Tall truck with an open bed, roll bar and lamps on top.
+fn pickup(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::Pickup);
+    let mut m = Shape::new();
+    let belt = 1.12;
+    m.block((0.42, belt), (w, -l, 0.75), (w * 0.97, -l + 0.1, 0.75), paint);
+    m.block((belt, h - 0.08), (w * 0.9, -0.95, 0.72), (w * 0.78, -0.4, 0.62), GLASS);
+    m.block((h - 0.08, h), (w * 0.82, -0.46, 0.7), (w * 0.76, -0.36, 0.62), paint);
+    // Bed: floor and three walls.
+    m.block((0.42, 0.72), (w, 0.75, l), (w, 0.75, l), paint);
+    m.cube(v(0.0, 0.73, 1.7), v(w * 1.8, 0.04, 1.8), DARK);
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * (w - 0.07), 0.92, (0.75 + l) / 2.0), v(0.14, 0.4, l - 0.75), paint);
+        m.cube(v(side * w, 0.86, -0.1), v(0.04, 0.16, l * 1.9), PAINT);
+        m.cube(v(side * 0.78, 1.45, 0.95), v(0.1, 0.75, 0.1), DARK);
+        m.cube(v(side * w * 0.8, belt + 0.35, 0.0), v(0.1, 0.66, 0.1), paint);
+        m.cube(v(side * (w + 0.08), belt + 0.1, -0.75), v(0.18, 0.2, 0.12), DARK);
+    }
+    m.cube(v(0.0, 0.92, l - 0.07), v(w * 2.0, 0.4, 0.14), paint);
+    m.cube(v(0.0, 1.85, 0.95), v(1.66, 0.1, 0.1), DARK);
+    // A pair of hay bales rides in the back.
+    m.cube(v(-0.38, 0.98, 1.6), v(0.62, 0.48, 0.95), ACCENT);
+    m.cube(v(0.36, 0.98, 1.85), v(0.62, 0.48, 0.95), 0xDFA02A);
+    for z in [-l, l] {
+        m.cube(v(0.0, 0.5, z), v(w * 2.0, 0.22, 0.18), CHROME);
+    }
+    m.cube(v(0.0, 0.74, l + 0.01), v(0.46, 0.14, 0.05), PAINT);
+    m.cube(v(0.0, 0.86, -l + 0.02), v(w * 1.1, 0.22, 0.06), DARK);
+    arches(&mut m, w, &[-l * 0.62, l * 0.62], 0.46);
+    lights(&mut m, w * 0.82, (0.86, -l), (0.92, l + 0.01), Vec2::new(0.26, 0.28));
+    m.glowing();
+    for x in [-0.51, -0.17, 0.17, 0.51] {
+        m.cube(v(x, 1.98, 0.93), v(0.22, 0.16, 0.12), LAMP);
+    }
+    m.lit();
+    add_wheels(&mut m, w + 0.06, &[l * 0.62], 0.46);
+    m
+}
+
+/// Open sides, a driver in a cap and a bag of clubs on the back.
+fn golf_cart(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::GolfCart);
+    let mut m = Shape::new();
+    m.block((0.26, 0.42), (w, -l + 0.1, l - 0.1), (w, -l + 0.1, l - 0.1), PAINT);
+    // Nose and dashboard.
+    m.block((0.42, 0.95), (w * 0.96, -l, -0.55), (w * 0.8, -0.85, -0.6), paint);
+    m.cube(v(0.0, 0.34, -l), v(w * 1.9, 0.14, 0.12), DARK);
+    m.cube(v(0.0, 0.34, l), v(w * 1.9, 0.14, 0.12), DARK);
+    // Bench over the batteries.
+    m.block((0.42, 0.7), (w * 0.96, 0.05, l - 0.12), (w * 0.94, 0.08, l - 0.15), paint);
+    m.cube(v(0.0, 0.76, 0.3), v(w * 1.8, 0.12, 0.5), TAN);
+    m.block((0.8, 1.2), (w * 0.9, 0.5, 0.62), (w * 0.86, 0.58, 0.68), TAN);
+    for side in [-1.0, 1.0] {
+        m.block_at(side * (w - 0.08), (0.9, h - 0.08), (0.03, -0.72, -0.66), (0.03, -0.48, -0.42), CHROME);
+        m.cube(v(side * (w - 0.08), 1.22, 0.74), v(0.06, 1.1, 0.06), CHROME);
+    }
+    m.block((h - 0.1, h), (w * 1.02, -0.75, 0.98), (w * 0.92, -0.62, 0.86), PAINT);
+    m.cube(v(0.0, h - 0.1, 0.1), v(w * 2.06, 0.05, 1.76), paint);
+    // Driver, sitting on the left.
+    m.block_at(-0.27, (0.8, 1.24), (0.17, 0.2, 0.46), (0.14, 0.25, 0.45), ACCENT);
+    m.sphere(v(-0.27, 1.4, 0.34), Vec3::splat(0.14), (5, 8), |_, _| SKIN);
+    m.block_at(-0.27, (1.45, 1.57), (0.15, 0.19, 0.49), (0.1, 0.25, 0.44), PAINT);
+    m.cube(v(-0.27, 1.46, 0.14), v(0.24, 0.03, 0.18), PAINT);
+    for x in [-0.43, -0.11] {
+        m.cube(v(x, 1.08, 0.0), v(0.08, 0.08, 0.46), SKIN);
+    }
+    m.cube(v(-0.27, 1.05, -0.26), v(0.36, 0.3, 0.04), DARK);
+    // Clubs.
+    m.column(v(0.24, 0.62, 1.0), 0.72, (0.15, 0.17), 8, 0xC65A3A);
+    m.column(v(-0.2, 0.62, 1.0), 0.66, (0.14, 0.16), 8, TEAL);
+    for (x, z, top) in [(0.17, 0.97, 1.62), (0.3, 1.06, 1.7), (0.26, 0.92, 1.56), (-0.24, 1.0, 1.6), (-0.13, 1.03, 1.5)] {
+        m.cube(v(x, (1.28 + top) / 2.0, z), v(0.025, top - 1.28, 0.025), CHROME);
+        m.cube(v(x + 0.03, top, z), v(0.12, 0.09, 0.07), DARK);
+    }
+    lights(&mut m, w * 0.72, (0.66, -l + 0.06), (0.52, l - 0.08), Vec2::new(0.2, 0.13));
+    add_wheels(&mut m, w, &[0.86], 0.26);
+    m
+}
+
+/// Mint and cream van with an awning and a giant cone on the roof.
+fn ice_cream(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::IceCream);
+    let mut m = Shape::new();
+    let cab = -l + 1.5;
+    m.block((0.3, 1.1), (w, -l, l), (w, -l + 0.12, l), paint);
+    m.block((1.1, 1.85), (w * 0.95, -l + 0.12, cab), (w * 0.9, -l + 0.6, cab), GLASS);
+    m.block((1.85, 2.0), (w * 0.94, -l + 0.52, cab), (w * 0.9, -l + 0.62, cab), VANILLA);
+    m.block((1.1, h), (w, cab, l), (w * 0.94, cab + 0.1, l - 0.06), VANILLA);
+    for side in [-1.0, 1.0] {
+        // Serving hatch under a striped awning.
+        m.cube(v(side * w, 1.62, 0.55), v(0.06, 0.62, 1.7), GLASS);
+        for i in 0..6 {
+            let z = -0.42 + i as f32 * 0.32;
+            let color = if i % 2 == 0 { paint } else { PAINT };
+            m.block_at(side * (w + 0.12), (1.92, 2.12), (0.18, z, z + 0.32), (0.05, z, z + 0.32), color);
+        }
+        m.cube(v(side * (w + 0.03), 1.28, 0.55), v(0.2, 0.05, 1.8), CHROME);
+    }
+    // Back doors with a picture of a lolly.
+    m.cube(v(0.0, 1.7, l), v(1.2, 1.15, 0.04), PAINT);
+    m.cube(v(0.0, 1.85, l + 0.03), v(0.42, 0.62, 0.04), TEAL);
+    m.cube(v(0.0, 1.62, l + 0.04), v(0.42, 0.16, 0.04), VANILLA);
+    m.cube(v(0.0, 1.4, l + 0.03), v(0.1, 0.3, 0.04), WAFFLE);
+    // The cone. It stays below the camera, or it would hide the road ahead.
+    m.column(v(0.0, h, 0.4), 0.42, (0.12, 0.32), 9, WAFFLE);
+    m.sphere(v(0.0, h + 0.55, 0.4), Vec3::splat(0.38), (6, 10), |_, _| MINT);
+    m.sphere(v(0.0, h + 0.95, 0.4), Vec3::splat(0.1), (4, 7), |_, _| 0xC65A3A);
+    for z in [-l, l] {
+        m.cube(v(0.0, 0.42, z), v(w * 1.95, 0.18, 0.14), CHROME);
+    }
+    m.cube(v(0.0, 0.72, l + 0.01), v(0.46, 0.14, 0.05), PAINT);
+    arches(&mut m, w, &[-l * 0.6, l * 0.6], 0.36);
+    lights(&mut m, w * 0.78, (0.78, -l + 0.02), (0.86, l + 0.01), Vec2::new(0.26, 0.26));
+    add_wheels(&mut m, w, &[l * 0.6], 0.36);
+    m
+}
+
+/// A long school-style bus with luggage on the roof.
+fn bus(paint: Rgb) -> Shape {
+    let (w, h, l) = size(CarKind::Bus);
+    let mut m = Shape::new();
+    m.block((0.42, 1.45), (w, -l, l), (w, -l + 0.06, l), paint);
+    m.block((1.45, 2.4), (w * 0.95, -l + 0.08, l - 0.04), (w * 0.92, -l + 0.3, l - 0.08), GLASS);
+    m.block((2.4, h - 0.12), (w * 0.99, -l + 0.2, l), (w * 0.95, -l + 0.32, l - 0.05), paint);
+    m.block((h - 0.12, h), (w * 0.93, -l + 0.36, l - 0.1), (w * 0.8, -l + 0.6, l - 0.25), PAINT);
+    for side in [-1.0, 1.0] {
+        for i in 0..8 {
+            let z = -l + 1.35 + i as f32 * 1.2;
+            m.block_at(side * w * 0.955, (1.43, 2.42), (0.07, z - 0.09, z + 0.09), (0.05, z - 0.09, z + 0.09), paint);
+        }
+        for y in [0.8, 1.2] {
+            m.cube(v(side * w, y, 0.0), v(0.05, 0.08, l * 1.96), DARK);
+        }
+        m.cube(v(side * (w + 0.16), 1.95, -l + 0.12), v(0.2, 0.5, 0.1), DARK);
+        m.cube(v(side * w * 0.52, 1.95, l), v(w * 0.72, 0.62, 0.06), GLASS);
+        m.cube(v(side * w * 0.9, h + 0.12, 0.6), v(0.06, 0.24, 5.4), CHROME);
+    }
+    // Back door frame.
+    m.cube(v(0.0, 1.45, l + 0.02), v(0.14, 1.7, 0.05), DARK);
+    m.cube(v(0.0, 0.98, l + 0.02), v(w * 1.7, 0.1, 0.05), DARK);
+    // Luggage, and a surfboard for good measure.
+    m.cube(v(-0.45, h + 0.25, 2.3), v(0.85, 0.5, 1.1), 0xC65A3A);
+    m.cube(v(0.42, h + 0.2, 1.9), v(0.75, 0.4, 0.8), 0x5C8FB8);
+    m.cube(v(-0.3, h + 0.18, 0.9), v(0.95, 0.36, 0.9), TAN);
+    m.block_at(0.5, (h + 0.12, h + 0.2), (0.24, -1.9, 1.2), (0.2, -2.1, 1.1), TEAL);
+    for z in [-l, l] {
+        m.cube(v(0.0, 0.52, z), v(w * 2.0, 0.24, 0.2), DARK);
+    }
+    m.cube(v(0.0, 1.05, -l + 0.01), v(w * 1.2, 0.36, 0.08), DARK);
+    m.cube(v(0.0, 0.76, l + 0.02), v(0.46, 0.14, 0.05), PAINT);
+    arches(&mut m, w, &[-l * 0.62, l * 0.55], 0.5);
+    lights(&mut m, w * 0.82, (0.95, -l), (1.2, l + 0.03), Vec2::new(0.3, 0.26));
+    m.glowing();
+    for x in [-0.95, 0.95] {
+        m.cube(v(x, 2.66, l + 0.01), v(0.26, 0.2, 0.05), ACCENT);
+    }
+    m.lit();
+    add_wheels(&mut m, w, &[l * 0.55], 0.5);
+    m
+}

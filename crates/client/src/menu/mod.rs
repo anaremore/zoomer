@@ -21,24 +21,16 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects, Game, SPACINGS,
+    audio::UiSound,
     input::Controls,
     net::{Request, Session, Status},
     settings::{
-        FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings,
+        FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
 use pages::View;
 use ui::{El, Fonts, Live, Spot};
-
-/// For the audio: a menu did something.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UiSound {
-    /// Focus moved or a value changed.
-    Move,
-    Confirm,
-    Back,
-}
 
 /// Everything that can have focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +60,7 @@ pub enum Id {
     Fullscreen,
     Vsync,
     Motion,
+    Units,
     SwapPedals,
     Server,
     Resume,
@@ -276,28 +269,27 @@ pub struct MenuPlugin {
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<UiSound>()
-            .insert_resource(Menu {
-                open: !self.bot,
-                automated: self.shots.is_some(),
-                overlay: None,
-                focus: None,
-                came_from: Id::Solo,
-                came_in: Id::Create,
-                order: Vec::new(),
-                tab: Tab::default(),
-                solo: MatchSetup { mode: self.mode, ..default() },
-                keep_pattern: false,
-                course: 0,
-                code: String::new(),
-                pressed: None,
-                drawn: None,
-                last_status: Status::Offline,
-                bot: self.bot,
-                fake_cursor: None,
-            })
-            .add_systems(Startup, setup)
-            .add_systems(Update, (live.after(draw), fit, video));
+        app.insert_resource(Menu {
+            open: !self.bot,
+            automated: self.shots.is_some(),
+            overlay: None,
+            focus: None,
+            came_from: Id::Solo,
+            came_in: Id::Create,
+            order: Vec::new(),
+            tab: Tab::default(),
+            solo: MatchSetup { mode: self.mode, ..default() },
+            keep_pattern: false,
+            course: 0,
+            code: String::new(),
+            pressed: None,
+            drawn: None,
+            last_status: Status::Offline,
+            bot: self.bot,
+            fake_cursor: None,
+        })
+        .add_systems(Startup, setup)
+        .add_systems(Update, (live.after(draw), fit, video));
         if let Some(folder) = &self.shots {
             shots::add(app, folder.clone());
         }
@@ -498,6 +490,12 @@ impl Ctx<'_> {
             }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
+            Id::Units => {
+                self.settings.units = match self.settings.units {
+                    Units::Standard => Units::Metric,
+                    Units::Metric => Units::Standard,
+                };
+            }
             Id::SwapPedals => self.settings.swap_pedals ^= true,
             Id::Motion => {
                 let all = [Effects::Full, Effects::Reduced, Effects::Off];

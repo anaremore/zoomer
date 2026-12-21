@@ -105,7 +105,7 @@ fn script() -> Vec<Step> {
         Shot("setup-golf"),
         UP,
         LEFT,
-        Check("cars wrap around to the bus", |w| settings(w).car == CarKind::Bus),
+        Check("cars wrap around to the police car", |w| settings(w).car == CarKind::Police),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
@@ -194,7 +194,7 @@ fn script() -> Vec<Step> {
         Check("in a room as a guest", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
-        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Bus)),
+        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
         Shot("room-guest"),
         ENTER,
         Check("ready", |w| {
@@ -219,7 +219,7 @@ fn script() -> Vec<Step> {
         Click(Id::StartMatch, 0.5),
         Release,
         Check("the match uses the car I picked", |w| {
-            game(w).world.car.kind == CarKind::IceCream
+            game(w).world.car.kind == CarKind::Bus
         }),
         Check("the match starts with a person driving", |w| {
             page(w).is_none() && !game(w).bot && !game(w).hands_off

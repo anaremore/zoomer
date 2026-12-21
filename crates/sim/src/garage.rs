@@ -1,6 +1,8 @@
 //! The cars players can pick. Every car trades something away, so none of them
 //! is simply the best; the `garage_is_balanced` tests check that with the bot.
 
+use crate::Kind;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
     #[default]
@@ -10,6 +12,7 @@ pub enum CarKind {
     GolfCart,
     IceCream,
     Bus,
+    Police,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -28,19 +31,29 @@ pub struct CarSpec {
     pub grip: f32,
     /// Multiplies the ball's speed off the bumper.
     pub power: f32,
+    /// Tonnes. Enough of it sends traffic flying: see `can_ram`.
+    pub mass: f32,
     /// A crash takes at least this closing speed and this much overlap.
     pub crash_speed: f32,
     pub crash_overlap: f32,
 }
 
+impl CarSpec {
+    /// Whether this car wins a collision outright instead of bumping or crashing.
+    pub fn can_ram(&self, other: Kind) -> bool {
+        self.mass >= 1.7 * other.mass()
+    }
+}
+
 impl CarKind {
-    pub const ALL: [CarKind; 6] = [
+    pub const ALL: [CarKind; 7] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
         CarKind::GolfCart,
         CarKind::IceCream,
         CarKind::Bus,
+        CarKind::Police,
     ];
 
     /// Position in `ALL`, for saving and sending.
@@ -65,6 +78,7 @@ impl CarKind {
             push: 17.0,
             grip: 15.0,
             power: 1.0,
+            mass: 1.4,
             crash_speed: 20.0,
             crash_overlap: 1.0,
         };
@@ -84,7 +98,7 @@ impl CarKind {
             },
             CarKind::Pickup => CarSpec {
                 name: "Pickup",
-                blurb: "Shrugs off knocks, hits hard",
+                blurb: "Tough enough to shunt cars aside",
                 half_width: 1.05,
                 height: 1.85,
                 half_length: 2.7,
@@ -93,6 +107,7 @@ impl CarKind {
                 push: 16.0,
                 grip: 14.0,
                 power: 1.06,
+                mass: 2.6,
                 crash_speed: 24.0,
                 crash_overlap: 1.25,
             },
@@ -107,6 +122,7 @@ impl CarKind {
                 push: 20.0,
                 grip: 19.0,
                 power: 1.08,
+                mass: 0.5,
                 crash_speed: 18.0,
                 crash_overlap: 0.75,
             },
@@ -121,20 +137,36 @@ impl CarKind {
                 push: 16.0,
                 grip: 13.0,
                 power: 1.04,
+                mass: 2.2,
                 crash_speed: 22.0,
                 crash_overlap: 1.15,
             },
+            CarKind::Police => CarSpec {
+                name: "Police car",
+                blurb: "Quick off the line, and it has a siren",
+                half_width: 1.0,
+                height: 1.45,
+                half_length: 2.4,
+                top_speed: 71.0,
+                boost_top_speed: 93.0,
+                push: 19.0,
+                grip: 14.5,
+                crash_speed: 22.0,
+                crash_overlap: 1.1,
+                ..coupe
+            },
             CarKind::Bus => CarSpec {
                 name: "Bus",
-                blurb: "Slow to start, huge hits, barges through",
+                blurb: "Slow, but knocks cars out of the way",
                 half_width: 1.25,
                 height: 3.0,
                 half_length: 5.0,
-                top_speed: 82.0,
-                boost_top_speed: 98.0,
-                push: 16.0,
+                top_speed: 66.0,
+                boost_top_speed: 82.0,
+                push: 13.0,
                 grip: 11.0,
                 power: 1.1,
+                mass: 12.0,
                 crash_speed: 30.0,
                 crash_overlap: 1.6,
             },
