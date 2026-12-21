@@ -78,6 +78,7 @@ pub const SERVER_LENGTH: usize = 80;
 /// Everything needed to build the same course on every machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MatchSetup {
+    pub mode: sim::Mode,
     pub seed: u64,
     /// Index into `SPACINGS`.
     pub density: usize,
@@ -85,7 +86,7 @@ pub struct MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { seed: 1, density: 1 }
+        Self { mode: sim::Mode::Golf, seed: 1, density: 1 }
     }
 }
 

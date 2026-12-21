@@ -75,6 +75,13 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Detect device capabilities at runtime. Without force feedback, the game must
   still be fully playable.
 
+## Modes
+- Golf is the main mode, described below. Race is the second: no ball, and the first
+  car to the end of the course wins.
+- Both use the same courses, traffic, cars, near misses, boost, and style. In Race,
+  style never changes the result; it only builds boost and lifetime style.
+- The host picks the mode for each match. New modes must reuse the same courses.
+
 ## Golf
 - Score per course is your time plus 5 seconds per stroke. Lowest wins, so the
   first to finish doesn't always win. Show par as a target score.

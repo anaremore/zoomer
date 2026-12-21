@@ -380,6 +380,8 @@ pub enum Event {
     BallBarrier,
     TooFast,
     Holed,
+    /// Crossed the line in a race.
+    Finished,
     Crash,
     /// Survivable contact with traffic, with its strength in m/s.
     Bump(f32),
@@ -398,7 +400,18 @@ pub enum Phase {
     Done,
 }
 
+/// What players are trying to do on the course.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Get the ball in the hole. Time plus strokes, lowest wins.
+    #[default]
+    Golf,
+    /// No ball: first car to the end of the course wins.
+    Race,
+}
+
 pub struct World {
+    pub mode: Mode,
     pub traffic: Traffic,
     pub time: f32,
     /// Time since the start of play.
@@ -427,9 +440,15 @@ pub struct World {
 }
 
 impl World {
+    /// A round of golf.
     pub fn new(seed: u64, spacing: f32) -> Self {
+        Self::with_mode(seed, spacing, Mode::Golf)
+    }
+
+    pub fn with_mode(seed: u64, spacing: f32, mode: Mode) -> Self {
         let traffic = Traffic::new(seed, spacing);
         let mut world = Self {
+            mode,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
             time: 0.0,
@@ -463,11 +482,15 @@ impl World {
         world
     }
 
+    /// Lowest wins in every mode. In a race it is simply the time.
     pub fn score(&self) -> f32 {
         self.clock + self.net_strokes() as f32 * STROKE_SECONDS
     }
 
     pub fn style_strokes(&self) -> u32 {
+        if self.mode == Mode::Race {
+            return 0;
+        }
         ((self.style / STYLE_PER_STROKE) as u32).min(MAX_STYLE_STROKES)
     }
 
@@ -545,6 +568,13 @@ impl World {
                 events.push(Event::Scrape);
             }
             self.car_against_traffic(events);
+        }
+        if self.mode == Mode::Race {
+            if self.car.s >= COURSE_LENGTH {
+                self.phase = Phase::Done;
+                events.push(Event::Finished);
+            }
+            return;
         }
         if self.crashed <= 0.0 {
             self.strike(input.lob, events);
