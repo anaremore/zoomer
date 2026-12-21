@@ -84,9 +84,10 @@ mod tests {
             let set: Vec<_> = results.iter().filter(|r| r.1 == density).map(|r| &r.2).collect();
             let mean = |f: fn(&World) -> f32| set.iter().map(|w| f(w)).sum::<f32>() / set.len() as f32;
             println!(
-                "spacing {density}: time {:.1}s strokes {:.1} crashes {:.1} near misses {:.1} finished {}/{}",
+                "spacing {density}: time {:.1}s strokes {:.1} crashes {:.1} near misses {:.1} style {:.0} finished {}/{}",
                 mean(|w| w.clock), mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
                 mean(|w| w.near_misses as f32),
+                mean(|w| w.style),
                 set.iter().filter(|w| w.phase == Phase::Done).count(), set.len(),
             );
         }

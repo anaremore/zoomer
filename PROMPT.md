@@ -103,6 +103,10 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - The ball never affects traffic, which keeps traffic identical for everyone.
 - Near misses and slipstreaming charge a boost meter, which means longer drives. A
   crash halves it. Weaving through traffic is how you earn power.
+- Near misses also earn style points: more for higher closing speed, a smaller gap,
+  and longer streaks. Clean drifts earn style too, once the handling supports real
+  slides. Contact ends a streak. Every 2,500 points takes one stroke off, up to 3
+  per course.
 - Contact is forgiving. Side rubs, corner clips, and gentle rear-end bumps cost
   some speed but never stop you. Only a fast, square hit is a crash, with a respawn
   within about 1 second at good speed and brief invulnerability. A crash costs time, not a
@@ -247,6 +251,10 @@ Don't call a step done because it compiles. Run it.
   check that every course can be finished near par.
 - Measure against the performance budgets and report actual numbers, naming the
   hardware. Say plainly what you could not test, such as wheels you don't have.
+
+## Later
+- Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
+  balls, ball trails, and hit effects. Cosmetics never change how the game plays.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,

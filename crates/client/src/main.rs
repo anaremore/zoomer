@@ -3,6 +3,8 @@
 //! `--bot` lets the computer play. `--screenshots <dir>` saves a few pictures
 //! while the bot plays, then exits.
 
+mod art;
+mod hud;
 mod input;
 mod scene;
 
@@ -24,6 +26,9 @@ pub struct Game {
     /// Camera shake, 0..1.
     pub shake: f32,
     pub scraping: f32,
+    pub effects: Effects,
+    /// Things for the scene to throw into the air, consumed every frame.
+    pub bursts: Vec<Burst>,
     pub kick_id: u32,
     pub kick: f32,
     leftover: f32,
@@ -44,6 +49,41 @@ impl Game {
         self.kick_id = self.kick_id.wrapping_add(1);
         self.kick = size;
         self.shake = self.shake.max(size);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Burst {
+    BallHit(f32),
+    BallTraffic,
+    Crash,
+    Bump,
+    Holed,
+}
+
+/// Motion blur and speed lines, for comfort.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Effects {
+    Full,
+    Reduced,
+    Off,
+}
+
+impl Effects {
+    pub fn strength(self) -> f32 {
+        match self {
+            Effects::Full => 1.0,
+            Effects::Reduced => 0.4,
+            Effects::Off => 0.0,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Effects::Full => "full",
+            Effects::Reduced => "reduced",
+            Effects::Off => "off",
+        }
     }
 }
 
@@ -82,13 +122,15 @@ fn main() {
             message: (String::new(), 0.0),
             shake: 0.0,
             scraping: 0.0,
+            effects: Effects::Full,
+            bursts: Vec::new(),
             kick_id: 0,
             kick: 0.0,
             leftover: 0.0,
         })
+        .insert_resource(input::Controls::new(screenshots.is_none()))
         .insert_resource(Screenshots(screenshots))
-        .init_resource::<input::Controls>()
-        .add_plugins(scene::plugin)
+        .add_plugins((art::plugin, scene::plugin, hud::plugin))
         .add_systems(
             Update,
             (menu_keys, input::read, advance, input::feedback).chain().before(scene::Draw),
@@ -123,6 +165,13 @@ fn menu_keys(
     if keys.just_pressed(KeyCode::KeyB) {
         game.bot = !game.bot;
     }
+    if keys.just_pressed(KeyCode::KeyE) {
+        game.effects = match game.effects {
+            Effects::Full => Effects::Reduced,
+            Effects::Reduced => Effects::Off,
+            Effects::Off => Effects::Full,
+        };
+    }
     // The bot keeps going in the background so it can be watched or captured.
     game.paused = shots.0.is_none() && !window.single().is_ok_and(|w| w.focused);
 }
@@ -148,21 +197,27 @@ fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResM
         match event {
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
-                game.say(format!("HIT!  {:.0} km/h", speed * 3.6), 1.0);
+                game.bursts.push(Burst::BallHit(speed));
+                game.say(format!("{:.0} km/h", speed * 3.6), 1.0);
             }
             Event::Passed => game.say("PASSED THE BALL  +1 stroke", 1.8),
-            Event::BallTraffic(force) if force > 8.0 => game.say("Ball hit traffic!", 0.9),
+            Event::BallTraffic(force) if force > 8.0 => {
+                game.bursts.push(Burst::BallTraffic);
+                game.say("BALL HIT TRAFFIC", 0.9);
+            }
             Event::TooFast => game.say("TOO FAST FOR THE HOLE", 1.5),
             Event::Crash => {
                 game.jolt(1.0);
+                game.bursts.push(Burst::Crash);
                 game.say("CRASH", 0.9);
             }
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
                 game.scraping = 1.0;
+                game.bursts.push(Burst::Bump);
             }
             Event::Scrape => game.scraping = 1.0,
-            Event::NearMiss(gap, _) if gap < 0.5 => game.say("SO CLOSE", 0.5),
+            Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed => {
                 let score = game.world.score();
                 let record = game.best.is_none_or(|b| score < b);
@@ -170,6 +225,7 @@ fn advance(time: Res<Time<Real>>, controls: Res<input::Controls>, mut game: ResM
                     game.best = Some(score);
                 }
                 game.jolt(0.5);
+                game.bursts.push(Burst::Holed);
             }
             _ => {}
         }
@@ -187,11 +243,11 @@ fn take_screenshots(
     mut exit: MessageWriter<AppExit>,
 ) {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-    const COUNT: usize = 4;
+    const COUNT: usize = 6;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
     if *taken < COUNT {
-        // Catch the car lined up with the ball, when the aim line matters.
+        // Catch the car lined up with the ball, when there is most to see.
         let w = &game.world;
         let aligned = (w.ball.pos.x - w.car.x).abs() < 1.2
             && (8.0..70.0).contains(&(w.ball.pos.s - w.car.s));

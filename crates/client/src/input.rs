@@ -21,24 +21,27 @@ pub struct Controls {
     /// Fraction of full motor strength.
     pub strength: f32,
     pub swap_pedals: bool,
-    link: Wheel,
+    /// Missing when taking pictures, so a second copy never grabs the wheel.
+    link: Option<Wheel>,
 }
 
-impl Default for Controls {
-    fn default() -> Self {
+impl Controls {
+    pub fn new(use_wheel: bool) -> Self {
         Self {
             drive: Input::default(),
             wheel: Telemetry::default(),
             strength: 0.25,
             swap_pedals: false,
-            link: Wheel::start(),
+            link: use_wheel.then(Wheel::start),
         }
     }
 }
 
 pub fn read(keys: Res<ButtonInput<KeyCode>>, time: Res<Time<Real>>, mut c: ResMut<Controls>) {
     let c = &mut *c;
-    c.wheel = c.link.telemetry();
+    if let Some(link) = &c.link {
+        c.wheel = link.telemetry();
+    }
     if keys.just_pressed(KeyCode::BracketRight) {
         c.strength = (c.strength + 0.05).min(MAX_FORCE);
     }
@@ -79,6 +82,7 @@ pub fn read(keys: Res<ButtonInput<KeyCode>>, time: Res<Time<Real>>, mut c: ResMu
 }
 
 pub fn feedback(game: Res<Game>, c: Res<Controls>) {
+    let Some(link) = &c.link else { return };
     let w = &game.world;
     let driving = !game.paused && !game.bot && w.phase != Phase::Done && w.crashed <= 0.0;
     let effect = if driving {
@@ -95,7 +99,7 @@ pub fn feedback(game: Res<Game>, c: Res<Controls>) {
     } else {
         Effect::Off
     };
-    c.link.send(Command {
+    link.send(Command {
         effect,
         strength: c.strength,
         invert: true,

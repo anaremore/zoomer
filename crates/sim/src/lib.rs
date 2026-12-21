@@ -18,6 +18,12 @@ pub const PAR: u32 = 5;
 pub const PAR_TIME: f32 = 65.0;
 pub const STROKE_SECONDS: f32 = 5.0;
 
+/// Style points that take one stroke off, and how many can come off a course.
+pub const STYLE_PER_STROKE: f32 = 2500.0;
+pub const MAX_STYLE_STROKES: u32 = 3;
+/// A combo ends after this long without another near miss.
+pub const COMBO_SECONDS: f32 = 3.5;
+
 pub const CAR_HALF_WIDTH: f32 = 0.95;
 pub const CAR_HALF_LENGTH: f32 = 2.2;
 const TOP_SPEED: f32 = 72.0;
@@ -30,6 +36,8 @@ const CRASH_OVERLAP: f32 = 1.0;
 /// Overlapping this far lengthwise means contact came from the side.
 const SIDE_CONTACT_DEPTH: f32 = 1.0;
 pub const CRASH_SECONDS: f32 = 0.9;
+/// Passing closer than this counts as a near miss.
+const NEAR_MISS_GAP: f32 = 1.3;
 const RESPAWN_SPEED: f32 = 48.0;
 
 pub const BALL_RADIUS: f32 = 0.8;
@@ -376,8 +384,10 @@ pub enum Event {
     /// Survivable contact with traffic, with its strength in m/s.
     Bump(f32),
     Scrape,
-    /// Near miss: how close (m) and on which side (-1 or 1).
+    /// Near miss: how close (m) and the style points earned.
     NearMiss(f32, f32),
+    /// Style took a stroke off.
+    StyleStroke,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -403,6 +413,12 @@ pub struct World {
     pub invulnerable: f32,
     pub near_misses: u32,
     pub crashes: u32,
+    pub style: f32,
+    /// Near misses in a row, and seconds left to keep the run going.
+    pub combo: u32,
+    pub combo_left: f32,
+    /// Time since touching traffic, so a clipped car can't pay out as a near miss.
+    touched: f32,
     hit_cooldown: f32,
     skip_cooldown: f32,
     passed_for: f32,
@@ -435,6 +451,10 @@ impl World {
             invulnerable: 4.0,
             near_misses: 0,
             crashes: 0,
+            style: 0.0,
+            combo: 0,
+            combo_left: 0.0,
+            touched: 0.0,
             hit_cooldown: 0.0,
             skip_cooldown: 0.0,
             passed_for: 0.0,
@@ -444,7 +464,39 @@ impl World {
     }
 
     pub fn score(&self) -> f32 {
-        self.clock + self.strokes as f32 * STROKE_SECONDS
+        self.clock + self.net_strokes() as f32 * STROKE_SECONDS
+    }
+
+    pub fn style_strokes(&self) -> u32 {
+        ((self.style / STYLE_PER_STROKE) as u32).min(MAX_STYLE_STROKES)
+    }
+
+    /// Strokes after style is taken off.
+    pub fn net_strokes(&self) -> u32 {
+        self.strokes.saturating_sub(self.style_strokes())
+    }
+
+    /// Faster, closer and longer runs of near misses are worth more.
+    fn near_miss(&mut self, gap: f32, closing: f32, events: &mut Vec<Event>) {
+        self.near_misses += 1;
+        self.combo += 1;
+        self.combo_left = COMBO_SECONDS;
+        let close = 1.0 - gap / NEAR_MISS_GAP;
+        let fast = (closing / 40.0).min(1.8);
+        let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
+        let points = 100.0 * (0.5 + close) * fast * streak;
+        let before = self.style_strokes();
+        self.style += points;
+        self.boost = (self.boost + (0.06 + 0.08 * close) * fast).min(1.0);
+        events.push(Event::NearMiss(gap, points));
+        if self.style_strokes() > before {
+            events.push(Event::StyleStroke);
+        }
+    }
+
+    fn end_combo(&mut self) {
+        self.combo = 0;
+        self.combo_left = 0.0;
     }
 
     fn refresh_ahead(&mut self) {
@@ -470,8 +522,13 @@ impl World {
             &mut self.hit_cooldown,
             &mut self.skip_cooldown,
             &mut self.invulnerable,
+            &mut self.combo_left,
+            &mut self.touched,
         ] {
             *t = (*t - DT).max(0.0);
+        }
+        if self.combo_left <= 0.0 {
+            self.combo = 0;
         }
 
         if self.crashed > 0.0 {
@@ -508,19 +565,18 @@ impl World {
             }
             let dx = v.x - self.car.x;
             let gap = dx.abs() - hw - CAR_HALF_WIDTH;
-            if was_ahead && ds <= 0.0 && (0.0..1.3).contains(&gap) {
+            if was_ahead && ds <= 0.0 && (0.0..NEAR_MISS_GAP).contains(&gap) {
                 let closing = self.car.speed - v.speed;
-                if closing > 10.0 {
-                    self.near_misses += 1;
-                    let gain = 0.08 + 0.10 * (1.0 - gap / 1.3);
-                    self.boost = (self.boost + gain).min(1.0);
-                    events.push(Event::NearMiss(gap, dx.signum()));
+                if closing > 10.0 && self.touched <= 0.0 && self.invulnerable <= 0.0 {
+                    self.near_miss(gap, closing, events);
                 }
             }
             let depth = hl + CAR_HALF_LENGTH - ds.abs();
             if self.invulnerable > 0.0 || gap >= 0.0 || depth <= 0.0 {
                 continue;
             }
+            self.end_combo();
+            self.touched = 0.6;
             let away = if dx == 0.0 { 1.0 } else { -dx.signum() };
             let closing = self.car.speed - v.speed;
             if depth > SIDE_CONTACT_DEPTH {
@@ -734,6 +790,31 @@ mod tests {
             w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
         }
         (w, events)
+    }
+
+    #[test]
+    fn style_rewards_speed_closeness_and_streaks_then_removes_strokes() {
+        let earn = |gap, closing, combo| {
+            let mut w = World::new(1, 80.0);
+            w.combo = combo;
+            w.near_miss(gap, closing, &mut Vec::new());
+            w.style
+        };
+        assert!(earn(0.2, 60.0, 0) > earn(0.2, 30.0, 0));
+        assert!(earn(0.2, 40.0, 0) > earn(1.0, 40.0, 0));
+        assert!(earn(0.2, 40.0, 4) > earn(0.2, 40.0, 0));
+
+        let mut w = World::new(1, 80.0);
+        w.strokes = 5;
+        w.style = STYLE_PER_STROKE * 2.1;
+        assert_eq!((w.net_strokes(), w.score()), (3, 3.0 * STROKE_SECONDS));
+        w.style = STYLE_PER_STROKE * 50.0;
+        assert_eq!(w.net_strokes(), 5 - MAX_STYLE_STROKES);
+        w.strokes = 1;
+        assert_eq!(w.net_strokes(), 0);
+        // Any contact with traffic ends the streak.
+        let (w, _) = contact(70.0, 1.2, 6.0);
+        assert_eq!(w.combo, 0);
     }
 
     #[test]

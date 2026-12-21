@@ -1,0 +1,318 @@
+//! Shared look: the three custom shaders and a tiny low-poly mesh builder.
+
+use bevy::{
+    asset::{RenderAssetUsages, embedded_asset},
+    core_pipeline::{
+        Core3dSystems,
+        fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin},
+    },
+    ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
+    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    prelude::*,
+    render::{
+        RenderApp,
+        extract_component::ExtractComponent,
+        render_resource::{
+            AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+        },
+    },
+    shader::ShaderRef,
+};
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "shaders/ink.wesl");
+    embedded_asset!(app, "shaders/sky.wesl");
+    embedded_asset!(app, "shaders/print.wesl");
+    embedded_asset!(app, "fonts/Kanit-BoldItalic.ttf");
+    embedded_asset!(app, "fonts/Kanit-MediumItalic.ttf");
+    app.add_plugins((
+        MaterialPlugin::<Ink>::default(),
+        MaterialPlugin::<Sky>::default(),
+        FullscreenMaterialPlugin::<Print>::default(),
+    ));
+}
+
+/// One material for the whole world. Color lives in the mesh.
+#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
+pub struct Ink {}
+
+impl Material for Ink {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/ink.wesl".into()
+    }
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
+pub struct Sky {}
+
+impl Material for Sky {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/sky.wesl".into()
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        // Seen from the inside.
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+/// Speed, time, flash, strength. See `print.wesl`.
+#[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
+#[extract_app(RenderApp)]
+pub struct Print {
+    pub settings: Vec4,
+}
+
+impl FullscreenMaterial for Print {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/print.wesl".into()
+    }
+
+    fn schedule_configs(
+        system: ScheduleConfigs<BoxedSystem>,
+    ) -> ScheduleConfigs<BoxedSystem> {
+        // Speed lines and grain go on top of motion blur, not through it.
+        system
+            .in_set(Core3dSystems::PostProcess)
+            .after(bevy::post_process::motion_blur::motion_blur)
+            .before(bevy::core_pipeline::tonemapping::tonemapping)
+    }
+}
+
+/// An sRGB color as printed on the palette, e.g. `0xE8503A`.
+pub type Rgb = u32;
+
+fn linear(color: Rgb, alpha: f32) -> [f32; 4] {
+    let c = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8).to_linear();
+    [c.red, c.green, c.blue, alpha]
+}
+
+/// Builds flat-shaded meshes. Forward is -z, up is y, right is x.
+#[derive(Default)]
+pub struct Shape {
+    positions: Vec<Vec3>,
+    normals: Vec<Vec3>,
+    colors: Vec<[f32; 4]>,
+    alpha: Option<f32>,
+}
+
+impl Shape {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Following faces ignore light and shadow.
+    pub fn glowing(&mut self) -> &mut Self {
+        self.alpha = Some(0.0);
+        self
+    }
+
+    pub fn sea(&mut self) -> &mut Self {
+        self.alpha = Some(0.5);
+        self
+    }
+
+    pub fn lit(&mut self) -> &mut Self {
+        self.alpha = None;
+        self
+    }
+
+    /// Counter-clockwise when seen from the front.
+    pub fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, color: Rgb) -> &mut Self {
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        self.positions.extend([a, b, c]);
+        self.normals.extend([n; 3]);
+        self.colors.extend([linear(color, self.alpha.unwrap_or(1.0)); 3]);
+        self
+    }
+
+    pub fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Rgb) -> &mut Self {
+        self.tri(a, b, c, color).tri(a, c, d, color)
+    }
+
+    /// Horizontal rectangle facing up.
+    pub fn floor(&mut self, x: (f32, f32), z: (f32, f32), y: f32, color: Rgb) -> &mut Self {
+        self.quad(
+            Vec3::new(x.0, y, z.1),
+            Vec3::new(x.1, y, z.1),
+            Vec3::new(x.1, y, z.0),
+            Vec3::new(x.0, y, z.0),
+            color,
+        )
+    }
+
+    /// A block whose top may be narrower or shifted: `(half width, front z, back z)`.
+    pub fn block(
+        &mut self,
+        y: (f32, f32),
+        bottom: (f32, f32, f32),
+        top: (f32, f32, f32),
+        color: Rgb,
+    ) -> &mut Self {
+        self.block_at(0.0, y, bottom, top, color)
+    }
+
+    pub fn block_at(
+        &mut self,
+        x: f32,
+        y: (f32, f32),
+        bottom: (f32, f32, f32),
+        top: (f32, f32, f32),
+        color: Rgb,
+    ) -> &mut Self {
+        let ring = |(w, front, back): (f32, f32, f32), y: f32| {
+            [
+                Vec3::new(x - w, y, back),
+                Vec3::new(x + w, y, back),
+                Vec3::new(x + w, y, front),
+                Vec3::new(x - w, y, front),
+            ]
+        };
+        let (b, t) = (ring(bottom, y.0), ring(top, y.1));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            self.quad(b[i], b[j], t[j], t[i], color);
+        }
+        self.quad(t[0], t[1], t[2], t[3], color).quad(b[3], b[2], b[1], b[0], color)
+    }
+
+    /// Plain box from center and full size.
+    pub fn cube(&mut self, center: Vec3, size: Vec3, color: Rgb) -> &mut Self {
+        let h = size / 2.0;
+        let slab = (h.x, center.z - h.z, center.z + h.z);
+        self.block_at(center.x, (center.y - h.y, center.y + h.y), slab, slab, color)
+    }
+
+    /// Upright tapered column. A zero top radius makes a cone.
+    pub fn column(
+        &mut self,
+        base: Vec3,
+        height: f32,
+        radius: (f32, f32),
+        sides: usize,
+        color: Rgb,
+    ) -> &mut Self {
+        let point = |i: usize, r: f32, y: f32| {
+            let a = i as f32 / sides as f32 * std::f32::consts::TAU;
+            base + Vec3::new(a.cos() * r, y, -a.sin() * r)
+        };
+        for i in 0..sides {
+            let (a, b) = (point(i, radius.0, 0.0), point(i + 1, radius.0, 0.0));
+            let (c, d) = (point(i + 1, radius.1, height), point(i, radius.1, height));
+            self.quad(a, b, c, d, color);
+            self.tri(d, c, base + Vec3::Y * height, color);
+            self.tri(b, a, base, color);
+        }
+        self
+    }
+
+    /// Wheel with a pale hubcap, axle along x.
+    pub fn wheel(&mut self, center: Vec3, radius: f32, width: f32, hub: Rgb) -> &mut Self {
+        const SIDES: usize = 10;
+        let point = |i: usize, r: f32, x: f32| {
+            let a = i as f32 / SIDES as f32 * std::f32::consts::TAU;
+            center + Vec3::new(x, a.sin() * r, a.cos() * r)
+        };
+        let h = width / 2.0;
+        for i in 0..SIDES {
+            self.quad(
+                point(i, radius, h),
+                point(i + 1, radius, h),
+                point(i + 1, radius, -h),
+                point(i, radius, -h),
+                0x1D1830,
+            );
+            for (x, r, color) in [(h, radius, 0x1D1830), (h + 0.01, radius * 0.58, hub)] {
+                self.tri(center + Vec3::X * x, point(i + 1, r, x), point(i, r, x), color);
+                self.tri(center - Vec3::X * x, point(i, r, -x), point(i + 1, r, -x), color);
+            }
+        }
+        self
+    }
+
+    /// Faceted ball, colored by latitude (0 bottom to 1 top) and side.
+    pub fn sphere(
+        &mut self,
+        center: Vec3,
+        radius: Vec3,
+        (rings, sides): (usize, usize),
+        color: impl Fn(usize, usize) -> Rgb,
+    ) -> &mut Self {
+        let point = |r: usize, s: usize| {
+            let a = r as f32 / rings as f32 * std::f32::consts::PI;
+            let b = s as f32 / sides as f32 * std::f32::consts::TAU;
+            center + radius * Vec3::new(a.sin() * b.cos(), -a.cos(), -a.sin() * b.sin())
+        };
+        for r in 0..rings {
+            for s in 0..sides {
+                let c = color(r, s);
+                if r > 0 {
+                    self.tri(point(r, s), point(r, s + 1), point(r + 1, s + 1), c);
+                }
+                if r + 1 < rings {
+                    self.tri(point(r, s), point(r + 1, s + 1), point(r + 1, s), c);
+                }
+            }
+        }
+        self
+    }
+
+    pub fn build(&self) -> Mesh {
+        let count = self.positions.len() as u32;
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone())
+            .with_inserted_indices(Indices::U32((0..count).collect()))
+    }
+}
+
+/// Repeatable 0..1 value for placing scenery.
+pub fn scatter(a: i32, b: i32) -> f32 {
+    let mut h = (a as u32).wrapping_mul(0x9E37_79B1) ^ (b as u32).wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
+    ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every face of a closed convex shape must point away from its middle.
+    fn assert_outward(shape: &Shape, middle: Vec3) {
+        for (p, n) in shape.positions.chunks(3).zip(shape.normals.chunks(3)) {
+            let face = (p[0] + p[1] + p[2]) / 3.0;
+            if n[0].length() > 0.5 {
+                assert!((face - middle).dot(n[0]) > -1e-4, "inside-out face at {face}");
+            }
+        }
+    }
+
+    #[test]
+    fn shapes_are_not_inside_out() {
+        let mut s = Shape::new();
+        s.block((0.0, 2.0), (1.0, -2.0, 2.0), (0.7, -1.0, 1.5), 0);
+        assert_outward(&s, Vec3::new(0.0, 1.0, 0.0));
+        let mut s = Shape::new();
+        s.column(Vec3::ZERO, 3.0, (1.0, 0.4), 7, 0);
+        assert_outward(&s, Vec3::Y * 1.0);
+        let mut s = Shape::new();
+        s.wheel(Vec3::ZERO, 0.4, 0.3, 0);
+        assert_outward(&s, Vec3::ZERO);
+        let mut s = Shape::new();
+        s.sphere(Vec3::ZERO, Vec3::ONE, (6, 9), |_, _| 0);
+        assert_outward(&s, Vec3::ZERO);
+    }
+}
