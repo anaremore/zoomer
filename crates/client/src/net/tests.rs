@@ -335,6 +335,9 @@ fn full_match(mode: Mode) {
         !b[2].session.reconnecting && b[0].room().players[2].connected && b[2].session.error.is_none()
     });
 
+    // Behind the menus another world plays, which the match must leave alone.
+    assert!(bots[0].online.due(Instant::now(), 1).is_none());
+
     // Bot 3's computer hangs for a second and a half.
     let hang = Instant::now() + ms(1500);
     run(&mut bots[..3], began, 5, |_| Instant::now() > hang);
@@ -353,6 +356,12 @@ fn full_match(mode: Mode) {
 
     run(&mut bots, began, 180, |b| b.iter().all(|b| b.session.status == Status::Results));
     let seconds = from.elapsed().as_secs_f64();
+
+    for bot in &mut bots {
+        let tick = bot.world.as_ref().unwrap().tick;
+        assert!(bot.online.due(Instant::now(), tick).is_none(), "results end the match");
+        assert!(bot.session.remotes.is_empty());
+    }
 
     // Everyone sees the same results, which are what each player really did.
     let results: Vec<_> = bots[0].room().players.iter().map(|p| p.result.unwrap()).collect();

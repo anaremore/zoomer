@@ -19,11 +19,14 @@ use crate::{
     art::{Rgb, Shape},
     garage,
     scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot, at},
+    settings::Settings,
 };
 
-/// `Player::color` is an index into this list. Keep it in step with the menus.
-pub const PLAYER_COLORS: [Rgb; protocol::COLORS as usize] =
-    [0xFF1E8C, 0xFFC928, 0x22D3C5, 0xFFF6E4];
+/// `Player::color` is an index into this list.
+const COLORS: [Rgb; protocol::COLORS as usize] = {
+    let [a, b, c, d] = crate::settings::PLAYER_COLORS;
+    [a.1, b.1, c.1, d.1]
+};
 
 /// `Ink` with holes in it. 1 is solid, 0 is invisible.
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
@@ -100,8 +103,8 @@ fn setup(
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
         CarKind::ALL.iter().map(|&kind| meshes.add(garage::player_mesh(kind, paint))).collect()
     };
-    let cars: Vec<_> = PLAYER_COLORS.into_iter().map(&mut models).collect();
-    let own = PLAYER_COLORS
+    let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
+    let own = COLORS
         .into_iter()
         .chain([scene::PINK])
         .map(|c| {
@@ -112,7 +115,7 @@ fn setup(
             ]
         })
         .collect();
-    let balls = PLAYER_COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
+    let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
 
     let lamps = [0xFF3B46, 0x4C8DFF].map(|c| {
         let mut lamp = Shape::new();
@@ -173,13 +176,13 @@ fn setup(
 }
 
 fn in_match(session: &Session) -> bool {
-    matches!(session.status, Status::Playing | Status::Results)
+    session.status == Status::Playing
 }
 
 fn color_of(session: &Session, id: u8) -> usize {
     let players = session.room.iter().flat_map(|r| &r.players);
     let color = players.into_iter().find(|p| p.id == id).map_or(0, |p| p.color as usize);
-    color.min(PLAYER_COLORS.len() - 1)
+    color.min(COLORS.len() - 1)
 }
 
 /// In a match your car, ball, marker and trail take your own color.
@@ -196,13 +199,13 @@ fn paint_own(
     )>,
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
-    let paint = mine.map_or(PLAYER_COLORS.len(), |room| color_of(&session, room.you));
+    let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
     if *shown == Some(paint) {
         return;
     }
     *shown = Some(paint);
-    look.paint = PLAYER_COLORS.get(paint).copied();
-    look.ball = PLAYER_COLORS.get(paint).copied().unwrap_or(scene::PINK);
+    look.paint = COLORS.get(paint).copied();
+    look.ball = COLORS.get(paint).copied().unwrap_or(scene::PINK);
     let [ball, marker, dot] = &models.own[paint];
     for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
         let new = match (is_ball, is_marker, is_dot) {
@@ -262,10 +265,11 @@ fn cars(
 /// Two quick flashes on one side, then the other, like the player's own.
 fn lamps(
     game: Res<Game>,
+    settings: Res<Settings>,
     session: Res<Session>,
     mut lamps: Query<(&Lamp, &mut Transform)>,
 ) {
-    let rate = if game.effects.strength() < 1.0 { 0.6 } else { 1.4 };
+    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
     let beat = (game.world.time * rate).fract() * 2.0;
     for (lamp, mut t) in &mut lamps {
         let siren = session.remotes.get(lamp.0).is_some_and(|r| r.siren);
@@ -338,7 +342,7 @@ fn tags(
         let size = size.size() * size.inverse_scale_factor();
         node.left = px(spot.x - size.x / 2.0);
         node.top = px(spot.y - size.y);
-        border.set_if_neq(BorderColor::all(color(PLAYER_COLORS[color_of(&session, r.id)])));
+        border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
         let players = session.room.iter().flat_map(|room| &room.players);
         let name = players.into_iter().find(|p| p.id == r.id).map_or("", |p| &p.name);
         for (_, mut text) in texts.iter_mut().filter(|t| t.0.0 == tag.0) {

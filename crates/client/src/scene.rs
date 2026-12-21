@@ -19,6 +19,7 @@ use crate::{
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
+    settings::Settings,
     signals::Signals,
 };
 
@@ -769,8 +770,13 @@ fn place(
 }
 
 /// Two quick flashes on one side, then the other. Gentler with effects turned down.
-fn strobe(game: Res<Game>, signals: Res<Signals>, mut lamps: Query<(&Strobe, &mut Transform)>) {
-    let rate = if game.effects.strength() < 1.0 { 0.6 } else { 1.4 };
+fn strobe(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    signals: Res<Signals>,
+    mut lamps: Query<(&Strobe, &mut Transform)>,
+) {
+    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
     let beat = (game.world.time * rate).fract() * 2.0;
     for (lamp, mut t) in &mut lamps {
         let mine = (beat < 1.0) == (lamp.0 < 0.0);
@@ -869,6 +875,7 @@ fn burst(
 
 fn camera(
     game: Res<Game>,
+    settings: Res<Settings>,
     time: Res<Time<Real>>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
@@ -883,8 +890,10 @@ fn camera(
     // Follow smoothly, but jump when a respawn changes lanes.
     let step = if (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;
-    let effects = game.effects.strength();
-    let want = 54.0 + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
+    let effects = settings.effects.strength();
+    let want = 54.0
+        + settings.fov_offset
+        + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
     if *fov == 0.0 {
         *fov = want;
     }

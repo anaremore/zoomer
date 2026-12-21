@@ -1,0 +1,361 @@
+//! A tiny way to describe menus as plain data. A page is rebuilt whenever its
+//! description changes, so nothing on screen can drift from the game's state.
+
+use bevy::{prelude::*, text::FontSize};
+
+use super::Id;
+use crate::hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK};
+
+/// Text and marks on top of the amber highlight.
+pub const INK: Color = Color::srgb(0.14, 0.11, 0.23);
+
+/// What the mouse and the live display need to find again on screen.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub enum Spot {
+    /// Can be focused and chosen.
+    Item(Id),
+    /// Clicking here steps the item by this much instead of choosing it.
+    Arrow(Id, i32),
+    /// The bar of a slider.
+    Track(Id),
+    Live(Live),
+}
+
+/// Parts that change every frame, updated in place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Live {
+    Steer,
+    Gas,
+    Brake,
+    Buttons,
+    Caret,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Words {
+    text: String,
+    size: f32,
+    heavy: bool,
+    color: Color,
+    shadow: f32,
+    wrap: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct El {
+    pub node: Node,
+    pub fill: Color,
+    pub edge: Color,
+    pub words: Option<Words>,
+    pub spot: Option<Spot>,
+    pub kids: Vec<El>,
+}
+
+impl El {
+    pub fn new(node: Node) -> Self {
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, kids: vec![] }
+    }
+
+    pub fn fill(mut self, color: Color) -> Self {
+        self.fill = color;
+        self
+    }
+
+    pub fn edge(mut self, color: Color) -> Self {
+        self.edge = color;
+        self
+    }
+
+    pub fn spot(mut self, spot: Spot) -> Self {
+        self.spot = Some(spot);
+        self
+    }
+
+    pub fn kids(mut self, kids: impl IntoIterator<Item = El>) -> Self {
+        self.kids.extend(kids);
+        self
+    }
+
+    /// Lets text run over several lines, no wider than this.
+    pub fn wrap(mut self, width: f32) -> Self {
+        self.node.max_width = px(width);
+        if let Some(words) = &mut self.words {
+            words.wrap = true;
+        }
+        self
+    }
+
+    pub fn shadow(mut self, offset: f32) -> Self {
+        if let Some(words) = &mut self.words {
+            words.shadow = offset;
+        }
+        self
+    }
+
+    /// Every item that can be focused, in reading order.
+    pub fn items(&self, found: &mut Vec<Id>) {
+        if let Some(Spot::Item(id)) = self.spot {
+            found.push(id);
+        }
+        self.kids.iter().for_each(|k| k.items(found));
+    }
+
+    #[cfg(test)]
+    pub fn all_text(&self) -> String {
+        let own = self.words.as_ref().map_or(String::new(), |w| format!("{}|", w.text));
+        self.kids.iter().fold(own, |all, k| all + &k.all_text())
+    }
+
+    pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>) -> Entity {
+        let mut e =
+            commands.spawn((self.node.clone(), BackgroundColor(self.fill), BorderColor::all(self.edge)));
+        if let Some(parent) = parent {
+            e.insert(ChildOf(parent));
+        }
+        if let Some(spot) = self.spot {
+            e.insert(spot);
+        }
+        if let Some(w) = &self.words {
+            e.insert((
+                Text::new(w.text.clone()),
+                TextFont {
+                    font: if w.heavy { fonts.bold.clone() } else { fonts.medium.clone() }.into(),
+                    font_size: FontSize::Px(w.size),
+                    ..default()
+                },
+                TextColor(w.color),
+            ));
+            if !w.wrap {
+                e.insert(TextLayout::no_wrap());
+            }
+            if w.shadow > 0.0 {
+                e.insert(TextShadow { offset: Vec2::splat(w.shadow), color: INK });
+            }
+        }
+        let id = e.id();
+        for kid in &self.kids {
+            kid.spawn(commands, fonts, Some(id));
+        }
+        id
+    }
+}
+
+#[derive(Resource)]
+pub struct Fonts {
+    pub bold: Handle<Font>,
+    pub medium: Handle<Font>,
+}
+
+// ----------------------------------------------------------------- Pieces
+
+fn words(text: impl Into<String>, size: f32, heavy: bool, color: Color) -> El {
+    let mut el = El::new(Node { flex_shrink: 0.0, ..default() });
+    let text = text.into();
+    el.words = Some(Words { text, size, heavy, color, shadow: 0.0, wrap: false });
+    el
+}
+
+pub fn bold(text: impl Into<String>, size: f32, color: Color) -> El {
+    words(text, size, true, color)
+}
+
+pub fn medium(text: impl Into<String>, size: f32, color: Color) -> El {
+    words(text, size, false, color)
+}
+
+pub fn line(gap: f32) -> El {
+    El::new(Node { align_items: AlignItems::Center, column_gap: px(gap), ..default() })
+}
+
+pub fn column(gap: f32) -> El {
+    El::new(Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() })
+}
+
+/// Pushes what follows to the right.
+pub fn spring() -> El {
+    El::new(Node { flex_grow: 1.0, ..default() })
+}
+
+pub fn space(height: f32) -> El {
+    El::new(Node { height: px(height), flex_shrink: 0.0, ..default() })
+}
+
+pub fn dot(size: f32, color: Color) -> El {
+    El::new(Node {
+        width: px(size),
+        height: px(size),
+        flex_shrink: 0.0,
+        border_radius: BorderRadius::MAX,
+        ..default()
+    })
+    .fill(color)
+}
+
+/// The dark panel with an amber left edge used all over the game.
+pub fn panel(width: f32) -> El {
+    El::new(Node {
+        flex_direction: FlexDirection::Column,
+        width: px(width),
+        padding: UiRect::new(px(14), px(20), px(16), px(16)),
+        border: UiRect::left(px(6)),
+        row_gap: px(4),
+        ..default()
+    })
+    // More solid than on the road, because there is more to read.
+    .fill(PANEL.with_alpha(0.975))
+    .edge(ACCENT)
+}
+
+/// Builds rows that know whether they have focus.
+#[derive(Clone, Copy)]
+pub struct Rows(pub Option<Id>);
+
+impl Rows {
+    pub fn focused(self, id: Id) -> bool {
+        self.0 == Some(id)
+    }
+
+    /// Text color for something inside this row.
+    pub fn ink(self, id: Id, normal: Color) -> Color {
+        if self.focused(id) { INK } else { normal }
+    }
+
+    fn row(self, id: Id, height: f32) -> El {
+        El::new(Node {
+            width: percent(100),
+            height: px(height),
+            flex_shrink: 0.0,
+            padding: UiRect::axes(px(16), px(0)),
+            align_items: AlignItems::Center,
+            column_gap: px(16),
+            ..default()
+        })
+        .fill(if self.focused(id) { ACCENT } else { Color::NONE })
+        .spot(Spot::Item(id))
+    }
+
+    /// Something to choose, in large type.
+    pub fn button(self, id: Id, text: &str, size: f32) -> El {
+        self.row(id, size * 1.5).kids([bold(text, size, self.ink(id, CREAM))])
+    }
+
+    /// The same place in the layout, but it can't be chosen yet.
+    pub fn waiting(self, text: &str, size: f32) -> El {
+        El::new(Node {
+            height: px(size * 1.5),
+            flex_shrink: 0.0,
+            padding: UiRect::axes(px(16), px(0)),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .kids([bold(text, size, DIM)])
+    }
+
+    pub fn setting(self, id: Id, label: &str, control: impl IntoIterator<Item = El>) -> El {
+        self.row(id, 54.0)
+            .kids([medium(label, 27.0, self.ink(id, CREAM)), spring()])
+            .kids(control)
+    }
+
+    /// `‹ value ›`, stepped with left and right.
+    pub fn choice(self, id: Id, label: &str, value: &str) -> El {
+        self.stepper(id, label, [bold(value, 27.0, self.ink(id, CREAM))])
+    }
+
+    /// The same with anything between the arrows.
+    pub fn stepper(self, id: Id, label: &str, value: impl IntoIterator<Item = El>) -> El {
+        let arrow = |text, step| {
+            El::new(Node {
+                width: px(44),
+                height: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .spot(Spot::Arrow(id, step))
+            .kids([bold(text, 34.0, self.ink(id, ACCENT))])
+        };
+        let middle = El::new(Node {
+            min_width: px(190),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            column_gap: px(12),
+            ..default()
+        })
+        .kids(value);
+        self.setting(id, label, [arrow("‹", -1), middle, arrow("›", 1)])
+    }
+
+    /// `share` is how full the bar is, 0..1.
+    pub fn slider(self, id: Id, label: &str, share: f32, value: &str) -> El {
+        let share = percent(share.clamp(0.0, 1.0) * 100.0);
+        // Taller than it looks, so it is easy to grab.
+        let track = El::new(Node {
+            width: px(300),
+            height: px(44),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .spot(Spot::Track(id))
+        .kids([
+            El::new(Node { width: percent(100), height: px(12), ..default() })
+                .fill(if self.focused(id) { INK.with_alpha(0.3) } else { EMPTY })
+                .kids([El::new(Node { width: share, height: percent(100), ..default() })
+                    .fill(self.ink(id, ACCENT))]),
+            El::new(Node {
+                position_type: PositionType::Absolute,
+                left: share,
+                top: px(8),
+                margin: UiRect::left(px(-5)),
+                width: px(10),
+                height: px(28),
+                ..default()
+            })
+            .fill(self.ink(id, CREAM)),
+        ]);
+        let value = El::new(Node {
+            width: px(130),
+            justify_content: JustifyContent::End,
+            ..default()
+        })
+        .kids([bold(value, 27.0, self.ink(id, CREAM))]);
+        self.setting(id, label, [track, value])
+    }
+
+    /// Type straight into it while it has focus.
+    pub fn field(self, id: Id, label: &str, text: &str, hint: &str, width: f32) -> El {
+        let shown = if text.is_empty() && !self.focused(id) {
+            medium(hint, 25.0, DIM)
+        } else {
+            bold(text, 25.0, CREAM)
+        };
+        let mut inside = El::new(Node {
+            width: px(width),
+            height: px(42),
+            padding: UiRect::axes(px(12), px(0)),
+            align_items: AlignItems::Center,
+            // The end being typed stays visible when the text is too long.
+            justify_content: if self.focused(id) && text.chars().count() as f32 * 14.0 > width {
+                JustifyContent::End
+            } else {
+                JustifyContent::Start
+            },
+            overflow: Overflow::clip(),
+            ..default()
+        })
+        .fill(if self.focused(id) { INK } else { EMPTY })
+        .kids([shown]);
+        if self.focused(id) {
+            inside = inside.kids([El::new(Node {
+                width: px(3),
+                height: px(28),
+                margin: UiRect::left(px(3)),
+                flex_shrink: 0.0,
+                ..default()
+            })
+            .fill(PINK)
+            .spot(Spot::Live(Live::Caret))]);
+        }
+        self.setting(id, label, [inside])
+    }
+}

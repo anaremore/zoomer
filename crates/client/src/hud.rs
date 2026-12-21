@@ -6,14 +6,21 @@ use sim::{
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
-use crate::{Game, SPACINGS, input::Controls, scene::Draw, settings::Settings};
+use crate::{
+    Game, SPACINGS,
+    input::Controls,
+    menu::Menu,
+    net::{Session, Status},
+    scene::Draw,
+    settings::Settings,
+};
 
-const PANEL: Color = Color::srgba(0.14, 0.11, 0.23, 0.92);
-const CREAM: Color = Color::srgb(0.98, 0.92, 0.81);
-const ACCENT: Color = Color::srgb(0.96, 0.72, 0.18);
-const PINK: Color = Color::srgb(1.0, 0.12, 0.55);
-const DIM: Color = Color::srgb(0.70, 0.64, 0.72);
-const EMPTY: Color = Color::srgb(0.27, 0.22, 0.38);
+pub const PANEL: Color = Color::srgba(0.14, 0.11, 0.23, 0.92);
+pub const CREAM: Color = Color::srgb(0.98, 0.92, 0.81);
+pub const ACCENT: Color = Color::srgb(0.96, 0.72, 0.18);
+pub const PINK: Color = Color::srgb(1.0, 0.12, 0.55);
+pub const DIM: Color = Color::srgb(0.70, 0.64, 0.72);
+pub const EMPTY: Color = Color::srgb(0.27, 0.22, 0.38);
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Label {
@@ -42,13 +49,16 @@ enum Pin {
     Ball,
 }
 
+/// Holds everything here, so menus can hide it all at once.
+#[derive(Component)]
+struct Hud;
 #[derive(Component)]
 struct HelpPanel;
 #[derive(Component)]
 struct ComboPanel;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, bars, panels).after(Draw));
+    app.add_systems(Startup, setup).add_systems(Update, (text, bars, panels, visibility).after(Draw));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -91,7 +101,13 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         )
     };
 
+    let hud = commands
+        .spawn((Node { width: percent(100), height: percent(100), ..default() }, Hud))
+        .id();
+    let hud = || ChildOf(hud);
+
     commands.spawn((
+        hud(),
         panel(Node { left: px(28), top: px(24), ..default() }),
         children![
             write(Label::Score, true, 46.0, CREAM),
@@ -100,6 +116,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ],
     ));
     commands.spawn((
+        hud(),
         panel(Node { right: px(28), bottom: px(28), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
@@ -107,6 +124,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ],
     ));
     commands.spawn((
+        hud(),
         panel(Node { right: px(28), top: px(24), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Style, true, 28.0, CREAM),
@@ -114,6 +132,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ],
     ));
     commands.spawn((
+        hud(),
         ComboPanel,
         panel(Node { right: px(28), top: px(120), align_items: AlignItems::End, ..default() }),
         children![
@@ -124,15 +143,18 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
     // The course from tee to hole, with the car and the ball on it.
     commands
-        .spawn(Node {
-            position_type: PositionType::Absolute,
-            top: px(30),
-            width: percent(100),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(8),
-            ..default()
-        })
+        .spawn((
+            hud(),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(30),
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(8),
+                ..default()
+            },
+        ))
         .with_children(|top| {
             top.spawn((Node { width: percent(40), height: px(8), ..default() }, BackgroundColor(PANEL)))
                 .with_children(|strip| {
@@ -173,6 +195,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         });
 
     commands.spawn((
+        hud(),
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -195,6 +218,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         ],
     ));
     commands.spawn((
+        hud(),
         HelpPanel,
         panel(Node { left: px(28), bottom: px(28), ..default() }),
         children![write(Label::Help, false, 18.0, CREAM)],
@@ -203,12 +227,15 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
 fn text(
     game: Res<Game>,
-    controls: Res<Controls>,
     settings: Res<Settings>,
+    session: Res<Session>,
+    controls: Res<Controls>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
     let units = settings.units;
     let w = &game.world;
+    let online = session.status == Status::Playing;
+    let next = if online { "Waiting for the others" } else { "R to play again    Esc for the menu" };
     let race = w.mode == Mode::Race;
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     for (label, mut text) in &mut labels {
@@ -252,10 +279,10 @@ fn text(
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds\nR to race again", w.clock),
+                Phase::Done if race => format!("{:.1} seconds\n{next}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}\nR to play again",
+                    "{:.1}s  +  {} strokes  =  {:.1}\n{next}",
                     w.clock,
                     w.net_strokes(),
                     w.score()
@@ -268,16 +295,23 @@ fn text(
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
                  Boost: right paddle or Space      Lob: left paddle or Shift\n\
-                 M mode: {}    C car    F horn    G siren    R restart    N new traffic    T traffic: {}    B bot: {}\n\
-                 E effects: {}    [ ] wheel strength: {:.0}%    P swap pedals{}\n\
-                 H show or hide this    Esc quit",
+                 F or cross: horn    G or triangle: police siren\n\
+                 {}E effects: {}    [ ] wheel strength: {:.0}%    P swap pedals{}\n\
+                 H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
-                if race { "race" } else { "golf" },
-                SPACINGS[game.density].1,
-                if game.bot { "on" } else { "off" },
-                game.effects.name(),
-                controls.strength * 100.0,
-                if controls.swap_pedals { " (swapped)" } else { "" },
+                if online {
+                    String::new()
+                } else {
+                    format!(
+                        "M mode: {}    C car    R restart    N new traffic    T traffic: {}    B bot: {}\n",
+                        if race { "race" } else { "golf" },
+                        SPACINGS[game.density].1,
+                        if game.bot { "on" } else { "off" },
+                    )
+                },
+                settings.effects.name(),
+                settings.wheel_strength * 100.0,
+                if settings.swap_pedals { " (swapped)" } else { "" },
             ),
         };
         if text.0 != new {
@@ -312,6 +346,10 @@ fn bars(
     }
 }
 
+fn visibility(menu: Res<Menu>, mut hud: Single<&mut Visibility, With<Hud>>) {
+    hud.set_if_neq(if menu.open { Visibility::Hidden } else { Visibility::Inherited });
+}
+
 fn panels(
     game: Res<Game>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -319,7 +357,7 @@ fn panels(
     mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>)>,
     mut combo: Single<&mut Visibility, With<ComboPanel>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyH) {
+    if keys.just_pressed(KeyCode::KeyH) && !game.hands_off {
         *pinned = !*pinned;
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };

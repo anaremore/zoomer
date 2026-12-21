@@ -1,20 +1,31 @@
 //! Player settings and match options. Shared by the menus, audio, input and
 //! networking, so change the shape of these types with care.
+//!
+//! `Settings` is the only place these values live. It is saved to a small TOML
+//! file in the user's config folder shortly after every change.
 
-use bevy::prelude::*;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    thread::JoinHandle,
+};
+
+use bevy::{app::AppExit, prelude::*};
+use sim::CarKind;
+use wheel::limiter::MAX_FORCE;
 
 use crate::Effects;
 
 /// Which screen is up. The world keeps rendering behind the menus.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
+    #[default]
     MainMenu,
     /// Options for a solo round.
     Setup,
     /// Multiplayer: create or join a room, then wait for players.
     Lobby,
     Settings,
-    #[default]
     Playing,
 }
 
@@ -28,6 +39,14 @@ pub enum Units {
 }
 
 impl Units {
+    /// As written in the settings file.
+    fn key(self) -> &'static str {
+        match self {
+            Units::Standard => "standard",
+            Units::Metric => "metric",
+        }
+    }
+
     /// From meters per second.
     pub fn speed(self, speed: f32) -> String {
         match self {
@@ -45,7 +64,7 @@ impl Units {
     }
 }
 
-#[derive(Resource, Clone, PartialEq)]
+#[derive(Resource, Clone, Debug, PartialEq)]
 pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
@@ -91,6 +110,11 @@ impl Default for Settings {
     }
 }
 
+pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
+pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
+pub const NAME_LENGTH: usize = 16;
+pub const SERVER_LENGTH: usize = 80;
+
 /// Everything needed to build the same course on every machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MatchSetup {
@@ -103,6 +127,385 @@ pub struct MatchSetup {
 impl Default for MatchSetup {
     fn default() -> Self {
         Self { mode: sim::Mode::Golf, seed: 1, density: 1 }
+    }
+}
+
+/// `net::Player::color` is an index into this list.
+pub const PLAYER_COLORS: [(&str, u32); 4] =
+    [("pink", 0xFF1E8C), ("yellow", 0xFFC928), ("turquoise", 0x22D3C5), ("white", 0xFFF6E4)];
+
+/// How a car is written in the settings file. Never change these.
+fn car_key(car: CarKind) -> &'static str {
+    match car {
+        CarKind::Coupe => "coupe",
+        CarKind::Muscle => "muscle",
+        CarKind::Pickup => "pickup",
+        CarKind::GolfCart => "golf_cart",
+        CarKind::IceCream => "ice_cream",
+        CarKind::Bus => "bus",
+        CarKind::Police => "police",
+    }
+}
+
+impl Settings {
+    /// Forces every value into its allowed range.
+    pub fn clamp(&mut self) {
+        let d = Self::default();
+        let fix = |v: &mut f32, (low, high): (f32, f32), default: f32| {
+            *v = if v.is_finite() { v.clamp(low, high) } else { default };
+        };
+        fix(&mut self.master, (0.0, 1.0), d.master);
+        fix(&mut self.music, (0.0, 1.0), d.music);
+        fix(&mut self.engine, (0.0, 1.0), d.engine);
+        fix(&mut self.sfx, (0.0, 1.0), d.sfx);
+        fix(&mut self.fov_offset, FOV_OFFSET, d.fov_offset);
+        fix(&mut self.wheel_strength, (0.0, MAX_FORCE), d.wheel_strength);
+        fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
+        let tidy = |text: &mut String, length: usize, default: String| {
+            let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+            *text = clean.trim().chars().take(length).collect::<String>().trim_end().into();
+            if text.is_empty() {
+                *text = default;
+            }
+        };
+        tidy(&mut self.player_name, NAME_LENGTH, d.player_name);
+        tidy(&mut self.server, SERVER_LENGTH, d.server);
+    }
+
+    fn to_text(&self) -> String {
+        let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+        format!(
+            "# Zoomer settings. Delete this file to start over.\n\
+             player_name = {}\nserver = {}\ncar = \"{}\"\n\
+             master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
+             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n",
+            quote(&self.player_name),
+            quote(&self.server),
+            car_key(self.car),
+            self.master,
+            self.music,
+            self.engine,
+            self.sfx,
+            self.effects.name(),
+            self.fov_offset,
+            self.units.key(),
+            self.fullscreen,
+            self.vsync,
+            self.wheel_strength,
+            self.wheel_range,
+            self.swap_pedals,
+        )
+    }
+
+    /// Reads one line at a time, so a damaged line only loses its own value.
+    /// Unknown names are ignored and missing ones keep their defaults.
+    fn from_text(text: &str) -> Self {
+        fn set<T>(field: &mut T, value: Option<T>) {
+            if let Some(v) = value {
+                *field = v;
+            }
+        }
+        let mut s = Self::default();
+        for line in text.trim_start_matches('\u{feff}').lines() {
+            let Some((name, value)) = line.split_once('=') else { continue };
+            let value = value.trim();
+            let plain = value.split('#').next().unwrap_or("").trim();
+            let number = plain.parse::<f32>().ok().filter(|v| v.is_finite());
+            let switch = plain.parse::<bool>().ok();
+            match name.trim() {
+                "player_name" => set(&mut s.player_name, unquote(value)),
+                "server" => set(&mut s.server, unquote(value)),
+                "car" => set(
+                    &mut s.car,
+                    unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
+                ),
+                "master" => set(&mut s.master, number),
+                "music" => set(&mut s.music, number),
+                "engine" => set(&mut s.engine, number),
+                "sfx" => set(&mut s.sfx, number),
+                "effects" => set(
+                    &mut s.effects,
+                    unquote(value).and_then(|v| {
+                        [Effects::Full, Effects::Reduced, Effects::Off]
+                            .into_iter()
+                            .find(|e| e.name() == v)
+                    }),
+                ),
+                "fov_offset" => set(&mut s.fov_offset, number),
+                "units" => set(
+                    &mut s.units,
+                    unquote(value).and_then(|v| {
+                        [Units::Standard, Units::Metric].into_iter().find(|u| u.key() == v)
+                    }),
+                ),
+                "fullscreen" => set(&mut s.fullscreen, switch),
+                "vsync" => set(&mut s.vsync, switch),
+                "wheel_strength" => set(&mut s.wheel_strength, number),
+                "wheel_range" => set(&mut s.wheel_range, number),
+                "swap_pedals" => set(&mut s.swap_pedals, switch),
+                _ => {}
+            }
+        }
+        s.clamp();
+        s
+    }
+
+    fn load(path: &Path) -> Self {
+        match fs::read(path) {
+            Ok(bytes) => Self::from_text(&String::from_utf8_lossy(&bytes)),
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    eprintln!("Could not read {}: {e}", path.display());
+                }
+                Self::default()
+            }
+        }
+    }
+}
+
+/// The text inside a quoted TOML string, or `None` if the quotes don't close.
+fn unquote(value: &str) -> Option<String> {
+    let mut chars = value.strip_prefix('"')?.chars();
+    let mut text = String::new();
+    loop {
+        match chars.next()? {
+            '"' => return Some(text),
+            '\\' => match chars.next()? {
+                c @ ('"' | '\\') => text.push(c),
+                _ => return None,
+            },
+            c => text.push(c),
+        }
+    }
+}
+
+fn config_path() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let folder = if cfg!(windows) {
+        var("APPDATA")?.join("Zoomer")
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support/Zoomer")
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?.join("zoomer")
+    };
+    Some(folder.join("settings.toml"))
+}
+
+/// Writes a new file next to the old one and swaps them, so a crash or power cut
+/// leaves either the old settings or the new ones.
+fn write_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    // The process id keeps two copies of the game out of each other's way.
+    let fresh = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = fs::File::create(&fresh)?;
+        io::Write::write_all(&mut file, text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&fresh, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&fresh);
+    }
+    result
+}
+
+/// Wait this long after the last change, so dragging a slider saves once.
+const SAVE_DELAY: f32 = 0.6;
+
+#[derive(Resource)]
+pub struct Store {
+    /// Missing in automated runs, which must not touch the player's settings.
+    path: Option<PathBuf>,
+    saved: Settings,
+    seen: Settings,
+    wait: f32,
+    writer: Option<JoinHandle<()>>,
+}
+
+impl Store {
+    pub fn open(use_file: bool) -> (Self, Settings) {
+        let path = if use_file { config_path() } else { None };
+        let settings = path.as_deref().map(Settings::load).unwrap_or_default();
+        let store = Self {
+            path,
+            saved: settings.clone(),
+            seen: settings.clone(),
+            wait: 0.0,
+            writer: None,
+        };
+        (store, settings)
+    }
+
+    fn finish(&mut self) {
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+    }
+
+    /// Writes on another thread, so a slow disk never causes a stutter.
+    fn save(&mut self, settings: &Settings) {
+        self.finish();
+        self.saved = settings.clone();
+        let Some(path) = self.path.clone() else { return };
+        let mut clean = settings.clone();
+        clean.clamp();
+        self.writer = Some(std::thread::spawn(move || {
+            if let Err(e) = write_file(&path, &clean.to_text()) {
+                eprintln!("Could not save {}: {e}", path.display());
+            }
+        }));
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Last, save);
+}
+
+fn save(
+    settings: Res<Settings>,
+    time: Res<Time<Real>>,
+    mut store: ResMut<Store>,
+    mut exit: MessageReader<AppExit>,
+) {
+    if settings.is_changed() && *settings != store.seen {
+        store.seen = settings.clone();
+        store.wait = SAVE_DELAY;
+    }
+    let quitting = exit.read().next().is_some();
+    if store.wait > 0.0 {
+        store.wait -= time.delta_secs();
+        if store.wait <= 0.0 || quitting {
+            store.wait = 0.0;
+            if *settings != store.saved {
+                store.save(&settings);
+            }
+        }
+    }
+    if quitting {
+        store.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unusual() -> Settings {
+        Settings {
+            player_name: "Zoë \"#1\" \\ =".into(),
+            car: CarKind::IceCream,
+            master: 0.25,
+            music: 0.0,
+            engine: 1.0,
+            sfx: 0.5,
+            effects: Effects::Reduced,
+            fov_offset: 12.0,
+            units: Units::Metric,
+            fullscreen: true,
+            vsync: false,
+            wheel_strength: 0.35,
+            wheel_range: 270.0,
+            swap_pedals: true,
+            server: "wss://zoomer.naremore.com/play".into(),
+        }
+    }
+
+    #[test]
+    fn survives_a_round_trip() {
+        for s in [Settings::default(), unusual()] {
+            assert_eq!(Settings::from_text(&s.to_text()), s);
+        }
+    }
+
+    #[test]
+    fn missing_and_unknown_fields_keep_defaults() {
+        assert_eq!(Settings::from_text(""), Settings::default());
+        let s = Settings::from_text("old_thing = 4\nmusic = 0.1 # quiet\n[section]\n");
+        assert_eq!(s, Settings { music: 0.1, ..default() });
+    }
+
+    #[test]
+    fn a_bad_line_only_loses_itself() {
+        let s = Settings::from_text(
+            "\u{feff}master = 0.3\nmusic = loud\nplayer_name = \"no end\n\
+             effects = \"wild\"\nvsync = 7\nserver\n\0\u{fffd}=\nengine = 0.2",
+        );
+        assert_eq!(s, Settings { master: 0.3, engine: 0.2, ..default() });
+    }
+
+    #[test]
+    fn every_car_is_remembered_and_strangers_become_the_coupe() {
+        for car in CarKind::ALL {
+            let s = Settings { car, ..default() };
+            assert_eq!(Settings::from_text(&s.to_text()).car, car);
+        }
+        for text in ["car = \"hovercraft\"", "car = 3", "car = \"bus", "car ="] {
+            assert_eq!(Settings::from_text(text).car, CarKind::Coupe);
+        }
+    }
+
+    #[test]
+    fn clamps_everything() {
+        let s = Settings::from_text(
+            "master = 9\nmusic = -1\nengine = NaN\nsfx = inf\nfov_offset = 500\n\
+             wheel_strength = 1.0\nwheel_range = 0\nserver = \"  \"\n\
+             player_name = \"  a name that is much too long to fit  \"",
+        );
+        assert_eq!((s.master, s.music), (1.0, 0.0));
+        assert_eq!((s.engine, s.sfx), (0.7, 0.9));
+        assert_eq!((s.fov_offset, s.wheel_strength, s.wheel_range), (25.0, MAX_FORCE, 45.0));
+        assert_eq!(s.server, Settings::default().server);
+        assert!(s.player_name.chars().count() <= NAME_LENGTH);
+    }
+
+    #[test]
+    fn saves_shortly_after_a_change_and_when_quitting() {
+        let folder = std::env::temp_dir().join(format!("zoomer-save-{}", std::process::id()));
+        let path = folder.join("settings.toml");
+        let (mut store, settings) = Store::open(false);
+        store.path = Some(path.clone());
+        let mut app = App::new();
+        app.init_resource::<Time<Real>>()
+            .add_message::<AppExit>()
+            .insert_resource(settings)
+            .insert_resource(store)
+            .add_plugins(plugin);
+        let tick = |app: &mut App, seconds: f32| {
+            let step = std::time::Duration::from_secs_f32(seconds);
+            app.world_mut().resource_mut::<Time<Real>>().update_with_duration(step);
+            app.update();
+        };
+        tick(&mut app, 0.1);
+        app.world_mut().resource_mut::<Settings>().music = 0.1;
+        tick(&mut app, 0.1);
+        assert!(app.world().resource::<Store>().writer.is_none(), "saved too soon");
+        tick(&mut app, SAVE_DELAY);
+        app.world_mut().resource_mut::<Store>().finish();
+        assert_eq!(Settings::load(&path).music, 0.1);
+
+        app.world_mut().resource_mut::<Settings>().music = 0.9;
+        app.world_mut().write_message(AppExit::Success);
+        tick(&mut app, 0.01);
+        assert_eq!(Settings::load(&path).music, 0.9);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn files_are_replaced_and_garbage_is_survived() {
+        let folder = std::env::temp_dir().join(format!("zoomer-test-{}", std::process::id()));
+        let path = folder.join("deeper/settings.toml");
+        assert_eq!(Settings::load(&path), Settings::default());
+        write_file(&path, &Settings::default().to_text()).unwrap();
+        write_file(&path, &unusual().to_text()).unwrap();
+        assert_eq!(Settings::load(&path), unusual());
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        fs::write(&path, [0xff, 0xfe, 0, 1, 2, b'\n', b'=', 200]).unwrap();
+        assert_eq!(Settings::load(&path), Settings::default());
+        fs::remove_dir_all(folder).unwrap();
     }
 }
 

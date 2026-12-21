@@ -1,0 +1,382 @@
+//! `--menu-shots <dir>`: a scripted player that walks through every menu with
+//! pretend keys and clicks, checks where it ends up, and saves pictures.
+//! Exits with an error if anything is not as expected.
+
+use bevy::{
+    app::AppExit,
+    input::{
+        ButtonState,
+        keyboard::{Key as Logical, KeyboardInput},
+        mouse::MouseButtonInput,
+    },
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    ui::UiGlobalTransform,
+    window::PrimaryWindow,
+};
+use sim::{CarKind, Mode};
+
+use super::{Id, Knob, Menu, Page, Spot, Tab};
+use crate::{
+    Game,
+    input::Controls,
+    net::{Session, Status},
+    settings::{Screen, Settings},
+};
+
+enum Step {
+    Wait(f32),
+    Key(KeyCode),
+    Type(&'static str),
+    /// Click an item, this far across its slider or itself.
+    Click(Id, f32),
+    Release,
+    Shot(&'static str),
+    Check(&'static str, fn(&World) -> bool),
+}
+use Step::*;
+
+#[derive(Resource)]
+struct Script {
+    folder: String,
+    steps: std::vec::IntoIter<Step>,
+    wait: f32,
+    /// Frames to let pass as well, since a slow machine needs a few to react.
+    frames: u32,
+    failures: usize,
+}
+
+pub fn add(app: &mut App, folder: String) {
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        eprintln!("Could not create {folder}: {e}");
+    }
+    app.insert_resource(Script {
+        folder,
+        steps: script().into_iter(),
+        // Long enough for the bot to be up to speed among traffic.
+        wait: 6.0,
+        frames: 0,
+        failures: 0,
+    })
+    .add_systems(First, run);
+}
+
+fn page(w: &World) -> Option<Page> {
+    let screen = *w.resource::<State<Screen>>().get();
+    w.resource::<Menu>().page(screen, w.resource::<Session>().status)
+}
+fn focus(w: &World) -> Option<Id> {
+    w.resource::<Menu>().focus
+}
+fn my_car(w: &World) -> Option<CarKind> {
+    let room = w.resource::<Session>().room.as_ref()?;
+    room.players.iter().find(|p| p.id == room.you).map(|p| p.car)
+}
+fn settings(w: &World) -> &Settings {
+    w.resource::<Settings>()
+}
+fn game(w: &World) -> &Game {
+    w.resource::<Game>()
+}
+
+fn script() -> Vec<Step> {
+    use KeyCode::{
+        ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
+        Escape, KeyB, KeyE, KeyP, KeyS,
+    };
+    const UP: Step = Key(ArrowUp);
+    const DOWN: Step = Key(ArrowDown);
+    const LEFT: Step = Key(ArrowLeft);
+    const RIGHT: Step = Key(ArrowRight);
+    const ENTER: Step = Key(Enter);
+    const ESC: Step = Key(Escape);
+    vec![
+        Check("starts at the main menu", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Check("no hands on the car", |w| game(w).hands_off),
+        Shot("main"),
+        UP,
+        Check("focus wraps to the bottom", |w| focus(w) == Some(Id::Quit)),
+        DOWN,
+        // Solo.
+        ENTER,
+        Check("setup opens on Start", |w| {
+            page(w) == Some(Page::Setup) && focus(w) == Some(Id::Start)
+        }),
+        Shot("setup-golf"),
+        UP,
+        LEFT,
+        Check("cars wrap around to the police car", |w| settings(w).car == CarKind::Police),
+        Check("the car on the road has not changed", |w| {
+            game(w).world.car.kind == CarKind::Coupe
+        }),
+        UP,
+        RIGHT,
+        Check("pattern can be kept", |w| w.resource::<Menu>().keep_pattern),
+        UP,
+        RIGHT,
+        Check("traffic is heavy", |w| w.resource::<Menu>().solo.density == 2),
+        UP,
+        RIGHT,
+        Check("mode is race", |w| w.resource::<Menu>().solo.mode == Mode::Race),
+        Shot("setup-race"),
+        ESC,
+        // Settings.
+        Key(KeyS),
+        Key(KeyS),
+        ENTER,
+        Check("settings open on a tab", |w| focus(w) == Some(Id::Tab(Tab::Audio))),
+        DOWN,
+        LEFT,
+        Check("volume steps down", |w| (settings(w).master - 0.75).abs() < 1e-4),
+        Click(Id::Knob(Knob::Music), 0.25),
+        Release,
+        Check("clicking a slider sets it", |w| (settings(w).music - 0.25).abs() < 0.02),
+        Shot("settings-audio"),
+        Click(Id::Tab(Tab::Video), 0.5),
+        Release,
+        DOWN,
+        DOWN,
+        DOWN,
+        ENTER,
+        Check("motion is reduced", |w| settings(w).effects == crate::Effects::Reduced),
+        Shot("settings-video"),
+        ENTER,
+        ENTER,
+        UP,
+        UP,
+        UP,
+        RIGHT,
+        Check("right opens the next tab", |w| w.resource::<Menu>().tab == Tab::Controls),
+        DOWN,
+        Shot("settings-controls"),
+        Click(Id::Knob(Knob::WheelStrength), 1.0),
+        Release,
+        Check("wheel strength stops at the limit", |w| {
+            settings(w).wheel_strength == wheel::limiter::MAX_FORCE
+        }),
+        Key(BracketLeft),
+        Key(KeyP),
+        Check("driving shortcuts are off in menus", |w| {
+            settings(w).wheel_strength == wheel::limiter::MAX_FORCE && !settings(w).swap_pedals
+        }),
+        Click(Id::Tab(Tab::Player), 0.5),
+        Release,
+        DOWN,
+        Type("ernbe"),
+        Check("typing goes into the field", |w| {
+            settings(w).player_name == "Playerernbe" && settings(w).effects == crate::Effects::Full
+        }),
+        Shot("settings-player"),
+        ESC,
+        Check("back to the main menu", |w| {
+            page(w) == Some(Page::Main) && focus(w) == Some(Id::OpenSettings)
+        }),
+        // Multiplayer.
+        UP,
+        ENTER,
+        Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
+        Shot("door"),
+        DOWN,
+        Type("full"),
+        ENTER,
+        Check("connecting", |w| page(w) == Some(Page::Connecting)),
+        Shot("connecting"),
+        Wait(1.2),
+        Check("a full room says so", |w| w.resource::<Session>().error.is_some()),
+        Shot("door-error"),
+        Key(Backspace),
+        Key(Backspace),
+        Key(Backspace),
+        Key(Backspace),
+        Type("wxyz"),
+        ENTER,
+        Wait(1.2),
+        Check("in a room as a guest", |w| {
+            page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
+        }),
+        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
+        Shot("room-guest"),
+        ENTER,
+        Check("ready", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players[2].ready)
+        }),
+        ESC,
+        Check("first Esc only points at Leave", |w| {
+            page(w) == Some(Page::Room) && focus(w) == Some(Id::Leave)
+        }),
+        ESC,
+        Check("second Esc leaves", |w| page(w) == Some(Page::Door)),
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Check("in a room as the host", |w| focus(w) == Some(Id::StartMatch)),
+        Click(Id::Car, 0.3),
+        Release,
+        Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
+        Key(ArrowLeft),
+        Key(ArrowLeft),
+        Shot("room-host"),
+        Click(Id::StartMatch, 0.5),
+        Release,
+        Check("the match uses the car I picked", |w| {
+            game(w).world.car.kind == CarKind::Bus
+        }),
+        Check("the match starts with a person driving", |w| {
+            page(w).is_none() && !game(w).bot && !game(w).hands_off
+        }),
+        ESC,
+        Check("online play keeps going behind the menu", |w| {
+            page(w) == Some(Page::Pause) && !game(w).paused && game(w).hands_off
+        }),
+        Shot("pause-online"),
+        ESC,
+        Wait(5.0),
+        Check("results", |w| page(w) == Some(Page::Results)),
+        Wait(3.0),
+        Shot("results-golf"),
+        ENTER,
+        Check("rematch returns to the room", |w| {
+            page(w) == Some(Page::Room) && w.resource::<Session>().status == Status::Lobby
+        }),
+        Click(Id::Mode, 0.5),
+        Release,
+        Click(Id::StartMatch, 0.1),
+        Release,
+        Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
+        Wait(5.5),
+        Shot("results-race"),
+        ESC,
+        ESC,
+        ESC,
+        Check("all the way back", |w| page(w) == Some(Page::Main)),
+        // Solo play and pause.
+        UP,
+        ENTER,
+        ENTER,
+        Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),
+        Key(BracketRight),
+        Key(KeyE),
+        Check("driving shortcuts edit the settings", |w| {
+            settings(w).effects == crate::Effects::Reduced
+        }),
+        Key(KeyB),
+        Wait(6.0),
+        Shot("hud"),
+        ESC,
+        Check("solo play pauses", |w| {
+            page(w) == Some(Page::Pause)
+                && game(w).paused
+                && w.resource::<Controls>().drive.throttle == 0.0
+        }),
+        Shot("pause-solo"),
+        DOWN,
+        DOWN,
+        ENTER,
+        Check("settings over play", |w| page(w) == Some(Page::Settings) && game(w).paused),
+        ESC,
+        Check("back to pause", |w| focus(w) == Some(Id::OpenSettings)),
+        ESC,
+        Check("back to driving", |w| page(w).is_none() && !game(w).paused),
+        ESC,
+        UP,
+        ENTER,
+        Check("quit to menu", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+    ]
+}
+
+fn run(world: &mut World) {
+    // Whoever is at the computer may be typing in another window, or in this one
+    // by mistake. Only the script's own input counts.
+    world.resource_mut::<Messages<KeyboardInput>>().clear();
+    world.resource_mut::<Messages<MouseButtonInput>>().clear();
+    let dt = world.resource::<Time<Real>>().delta_secs().min(0.1);
+    let mut script = world.resource_mut::<Script>();
+    script.wait -= dt;
+    script.frames = script.frames.saturating_sub(1);
+    if script.wait > 0.0 || script.frames > 0 {
+        return;
+    }
+    script.wait = 0.15;
+    script.frames = 6;
+    let Some(step) = script.steps.next() else {
+        let failures = script.failures;
+        println!("Menu walk finished with {failures} failures");
+        world.write_message(if failures == 0 { AppExit::Success } else { AppExit::error() });
+        // Never fires again before the game closes.
+        world.resource_mut::<Script>().wait = f32::MAX;
+        return;
+    };
+    let Ok(window) = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world) else {
+        return;
+    };
+    let mouse = |world: &mut World, state| {
+        world.write_message(MouseButtonInput { button: MouseButton::Left, state, window });
+    };
+    if world.get::<Window>(window).is_some_and(|w| w.focused) {
+        println!("note: this window has the keyboard focus");
+    }
+    match step {
+        Wait(seconds) => world.resource_mut::<Script>().wait = seconds,
+        Key(code) => tap(world, window, code, None),
+        Type(text) => text.chars().for_each(|c| tap(world, window, letter(c), Some(c))),
+        Click(id, across) => {
+            let slider = matches!(id, Id::Knob(_));
+            let target = if slider { Spot::Track(id) } else { Spot::Item(id) };
+            let found = world
+                .query::<(&Spot, &ComputedNode, &UiGlobalTransform)>()
+                .iter(world)
+                .find(|(spot, ..)| **spot == target)
+                .map(|(_, n, t)| t.translation + Vec2::new((across - 0.5) * n.size.x, 0.0));
+            if found.is_none() {
+                println!("FAIL  nothing to click for {id:?}");
+                world.resource_mut::<Script>().failures += 1;
+            }
+            world.resource_mut::<Menu>().fake_cursor = found;
+            mouse(world, ButtonState::Pressed);
+        }
+        Release => mouse(world, ButtonState::Released),
+        Shot(name) => {
+            let mut script = world.resource_mut::<Script>();
+            script.wait = 0.4;
+            let path = format!("{}/{name}.png", script.folder);
+            world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        }
+        Check(what, test) => {
+            let passed = test(world);
+            println!("{}  {what}", if passed { "ok  " } else { "FAIL" });
+            if !passed {
+                println!("      page {:?}, focus {:?}", page(world), focus(world));
+            }
+            let mut script = world.resource_mut::<Script>();
+            script.failures += usize::from(!passed);
+            script.wait = 0.0;
+            script.frames = 0;
+        }
+    }
+}
+
+/// Press and release at once.
+fn tap(world: &mut World, window: Entity, key_code: KeyCode, text: Option<char>) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        world.write_message(KeyboardInput {
+            key_code,
+            logical_key: Logical::Character(text.map_or("".into(), |c| c.to_string().into())),
+            state,
+            text: text.map(|c| c.to_string().into()),
+            repeat: false,
+            window,
+        });
+    }
+}
+
+/// So that shortcuts on the same key would fire if they were not blocked.
+fn letter(c: char) -> KeyCode {
+    match c {
+        'e' => KeyCode::KeyE,
+        'r' => KeyCode::KeyR,
+        'n' => KeyCode::KeyN,
+        'b' => KeyCode::KeyB,
+        _ => KeyCode::F24,
+    }
+}

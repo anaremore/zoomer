@@ -1,0 +1,812 @@
+//! What each menu looks like. Pure: state in, description out.
+
+use bevy::prelude::*;
+use sim::{CarKind, CarSpec, Mode};
+use wheel::Telemetry;
+
+use super::{
+    Id, Knob, Menu, Page, Tab,
+    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring},
+};
+use crate::{
+    SPACINGS,
+    hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
+    net::{MAX_PLAYERS, Player, Room, Session, Status},
+    settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
+};
+
+pub struct Course {
+    pub name: &'static str,
+    pub par: u32,
+    /// In meters.
+    pub length: f32,
+}
+
+/// Every course that can be played. Add new ones here.
+pub const COURSES: [Course; 1] =
+    [Course { name: "Sunset Coast", par: sim::PAR, length: sim::COURSE_LENGTH }];
+
+pub struct View<'a> {
+    pub page: Page,
+    pub menu: &'a Menu,
+    pub settings: &'a Settings,
+    pub session: &'a Session,
+    pub wheel: &'a Telemetry,
+}
+
+pub fn build(v: &View) -> El {
+    let rows = Rows(v.menu.focus);
+    let content = match v.page {
+        Page::Main => main_menu(rows),
+        Page::Setup => setup(v, rows),
+        Page::Door => door(v, rows),
+        Page::Connecting => connecting(v, rows),
+        Page::Room => v.session.room.as_ref().map_or(vec![], |r| room(v, r, rows)),
+        Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(r, rows)),
+        Page::Settings => settings(v, rows),
+        Page::Pause => pause(v, rows),
+    };
+    let hint = if v.wheel.device.is_some() {
+        "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back"
+    } else {
+        "Mouse or arrow keys to move      Enter to choose      Esc to go back"
+    };
+    El::new(Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        height: percent(100),
+        flex_direction: FlexDirection::Column,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Start,
+        padding: UiRect::new(px(90), px(60), px(24), px(70)),
+        row_gap: px(14),
+        ..default()
+    })
+    // Paused play needs to look stopped; the bot's drive is a backdrop already.
+    .fill(if v.page == Page::Pause || v.menu.over_play() { PANEL.with_alpha(0.45) } else { Color::NONE })
+    .kids(content)
+    .kids([El::new(Node {
+        position_type: PositionType::Absolute,
+        left: px(90),
+        bottom: px(24),
+        padding: UiRect::axes(px(12), px(2)),
+        ..default()
+    })
+    .fill(PANEL)
+    .kids([medium(hint, 18.0, CREAM)])])
+}
+
+fn heading(text: &str) -> El {
+    bold(text, 88.0, CREAM).shadow(5.0)
+}
+
+fn main_menu(rows: Rows) -> Vec<El> {
+    vec![
+        // The full stop is the ball.
+        El::new(Node { align_items: AlignItems::End, column_gap: px(14), ..default() }).kids([
+            bold("ZOOMER", 190.0, CREAM).shadow(9.0),
+            column(0.0).kids([dot(48.0, PINK), space(66.0)]),
+        ]),
+        panel(470.0).kids([
+            rows.button(Id::Solo, "Play solo", 46.0),
+            rows.button(Id::Multiplayer, "Multiplayer", 46.0),
+            rows.button(Id::OpenSettings, "Settings", 46.0),
+            rows.button(Id::Quit, "Quit", 46.0),
+        ]),
+    ]
+}
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Golf => "Golf",
+        Mode::Race => "Race",
+    }
+}
+
+fn mode_rule(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
+        Mode::Race => "No ball. First car to the end of the road wins.",
+    }
+}
+
+fn density_name(setup: &MatchSetup) -> &'static str {
+    match SPACINGS.get(setup.density).map(|s| s.1) {
+        Some("light") => "Light",
+        Some("medium") => "Medium",
+        Some("heavy") => "Heavy",
+        _ => "Unknown",
+    }
+}
+
+/// A small print of the course, drawn from flat shapes.
+fn poster() -> El {
+    let band = |top: f32, height: f32, color: Color| {
+        El::new(Node {
+            position_type: PositionType::Absolute,
+            top: px(top),
+            width: percent(100),
+            height: px(height),
+            ..default()
+        })
+        .fill(color)
+    };
+    let disc = |size: f32, color: Color| {
+        let mut el = dot(size, color);
+        el.node.position_type = PositionType::Absolute;
+        el.node.left = px(150.0 - size / 2.0);
+        el.node.top = px(92.0 - size / 2.0);
+        el
+    };
+    El::new(Node {
+        width: px(270),
+        height: px(160),
+        flex_shrink: 0.0,
+        overflow: Overflow::clip(),
+        ..default()
+    })
+    .fill(Color::srgb_u8(0xF2, 0x8A, 0x55))
+    .kids([
+        band(56.0, 50.0, Color::srgb_u8(0xF7, 0xA9, 0x62)),
+        disc(150.0, Color::srgb_u8(0xF9, 0xBC, 0x72)),
+        disc(104.0, Color::srgb_u8(0xFF, 0xE3, 0xA0)),
+        band(100.0, 26.0, Color::srgb_u8(0x1F, 0x6A, 0x78)),
+        band(126.0, 34.0, Color::srgb_u8(0x4A, 0x41, 0x60)),
+        El::new(Node {
+            position_type: PositionType::Absolute,
+            top: px(141),
+            left: px(12),
+            column_gap: px(26),
+            ..default()
+        })
+        .kids((0..6).map(|_| {
+            El::new(Node { width: px(28), height: px(4), flex_shrink: 0.0, ..default() }).fill(CREAM)
+        })),
+    ])
+}
+
+fn setup(v: &View, rows: Rows) -> Vec<El> {
+    let s = &v.menu.solo;
+    let cards = COURSES.iter().enumerate().map(|(i, c)| {
+        let id = Id::Course(i);
+        let length = v.settings.units.distance(c.length);
+        let facts = match s.mode {
+            Mode::Golf => format!("Par {}   {length}", c.par),
+            Mode::Race => length,
+        };
+        let chosen = v.menu.course == i;
+        El::new(Node {
+            padding: UiRect::all(px(12)),
+            column_gap: px(22),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.6) })
+        .spot(Spot::Item(id))
+        .kids([
+            poster(),
+            column(0.0).kids([
+                bold(c.name, 40.0, rows.ink(id, CREAM)),
+                medium(facts, 26.0, rows.ink(id, CREAM)),
+                medium(if chosen { "Selected" } else { "" }, 20.0, rows.ink(id, ACCENT)),
+            ]),
+        ])
+    });
+    let pattern =
+        if v.menu.keep_pattern { format!("Keep no. {}", s.seed) } else { "New every time".into() };
+    let round = panel(780.0).kids(cards).kids([
+        space(4.0),
+        rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
+        medium(mode_rule(s.mode), 20.0, DIM).inset(),
+        rows.choice(Id::Density, "Traffic", density_name(s)),
+        rows.choice(Id::Pattern, "Traffic pattern", &pattern),
+    ]);
+    let car = panel(620.0).kids(car_picker(v.settings, rows)).kids([
+        spring(),
+        rows.button(Id::Start, "Start", 46.0),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([round, car]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("PLAY SOLO"), both]
+}
+
+/// What the bars compare, each as one number where more is better.
+const STRENGTHS: [(&str, fn(&CarSpec) -> f32); 5] = [
+    ("Speed", |s| s.top_speed),
+    ("Acceleration", |s| s.push),
+    ("Grip", |s| s.grip),
+    ("Hitting power", |s| s.power),
+    // On a log scale, or the 12 t bus would flatten every other car to nothing.
+    ("Toughness", |s| s.mass.ln()),
+];
+
+/// 0 for the lowest car in the garage, 1 for the highest.
+fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
+    let all = CarKind::ALL.map(|c| strength(&c.spec()));
+    let low = all.iter().copied().fold(f32::MAX, f32::min);
+    let high = all.iter().copied().fold(f32::MIN, f32::max);
+    if high > low { (strength(&car.spec()) - low) / (high - low) } else { 1.0 }
+}
+
+/// The car's name to step through, what it is like, and how it compares.
+fn car_picker(settings: &Settings, rows: Rows) -> Vec<El> {
+    let car = settings.car;
+    let spec = car.spec();
+    let bars = STRENGTHS.map(|(name, strength)| {
+        // The lowest car still shows a stub, so the bar doesn't look broken.
+        let share = 0.1 + 0.9 * standing(car, strength);
+        let label = match name {
+            "Speed" => format!("{name}  {}", settings.units.speed(spec.top_speed)),
+            _ => name.into(),
+        };
+        let label =
+            El::new(Node { width: px(170), ..default() }).kids([medium(label, 20.0, CREAM)]);
+        let mut el = line(12.0).kids([
+            label,
+            El::new(Node { flex_grow: 1.0, height: px(12), ..default() }).fill(EMPTY).kids([
+                El::new(Node { width: percent(share * 100.0), height: percent(100), ..default() })
+                    .fill(ACCENT),
+            ]),
+        ]);
+        el.node.height = px(26);
+        el
+    });
+    let mut bars = column(0.0).kids(bars);
+    bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
+    vec![
+        rows.choice(Id::Car, "Car", spec.name),
+        medium(spec.blurb, 20.0, DIM).inset(),
+        bars,
+    ]
+}
+
+impl El {
+    /// Lines small print up with the labels in the rows around it.
+    fn inset(mut self) -> Self {
+        self.node.margin = UiRect::left(px(16));
+        self
+    }
+}
+
+/// Bad news, in the server's own plain words.
+fn problem(session: &Session) -> Option<El> {
+    let text = session.error.as_ref()?;
+    let mut el = panel(640.0).edge(PINK);
+    el.node.padding = UiRect::axes(px(20), px(10));
+    Some(el.kids([medium(text, 24.0, CREAM).wrap(590.0)]))
+}
+
+/// Outside any room: open one or join one.
+fn door(v: &View, rows: Rows) -> Vec<El> {
+    let mut all = vec![
+        heading("MULTIPLAYER"),
+        panel(700.0).kids([
+            rows.field(Id::Name, "Your name", &v.settings.player_name, "Player", 320.0),
+            space(10.0),
+            rows.button(Id::Create, "Create a room", 40.0),
+            space(10.0),
+            rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 320.0),
+            if v.menu.code.is_empty() {
+                rows.waiting("Join the room", 40.0)
+            } else {
+                rows.button(Id::Join, "Join the room", 40.0)
+            },
+            space(10.0),
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ];
+    all.extend(problem(v.session));
+    all
+}
+
+fn connecting(v: &View, rows: Rows) -> Vec<El> {
+    vec![
+        heading("CONNECTING"),
+        panel(700.0).kids([
+            medium("Looking for the server", 28.0, CREAM).inset(),
+            medium(&v.settings.server, 20.0, DIM).wrap(640.0).inset(),
+            space(10.0),
+            rows.button(Id::Leave, "Cancel", 36.0),
+        ]),
+    ]
+}
+
+fn player_color(index: u8) -> Color {
+    let rgb = PLAYER_COLORS[index as usize % PLAYER_COLORS.len()].1;
+    Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+fn seat(player: Option<&Player>, room: &Room) -> El {
+    let slot = El::new(Node {
+        width: percent(100),
+        height: px(66),
+        padding: UiRect::axes(px(16), px(0)),
+        align_items: AlignItems::Center,
+        column_gap: px(14),
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.55));
+    let Some(p) = player else {
+        return slot.kids([dot(26.0, EMPTY), medium("Open seat", 24.0, DIM)]);
+    };
+    let mut notes = vec![p.car.spec().name];
+    if p.id == room.host {
+        notes.push("host");
+    }
+    if p.id == room.you {
+        notes.push("you");
+    }
+    let state = if !p.connected {
+        medium("Offline", 22.0, DIM)
+    } else if p.ready {
+        bold("Ready", 24.0, ACCENT)
+    } else if p.id == room.host {
+        medium("", 22.0, DIM)
+    } else {
+        medium("Not ready", 22.0, DIM)
+    };
+    slot.kids([
+        dot(26.0, player_color(p.color)),
+        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(notes.join("   "), 18.0, DIM)]),
+        spring(),
+        state,
+    ])
+}
+
+/// The host starts the match once everyone else who is still here is ready.
+pub fn can_start(room: &Room) -> bool {
+    room.players.iter().all(|p| p.id == room.host || p.ready || !p.connected)
+}
+
+fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
+    let host = room.you == room.host;
+    let me = room.players.iter().find(|p| p.id == room.you);
+    let s = &room.setup;
+
+    let people = panel(660.0).kids([
+        line(20.0).kids([
+            column(-6.0).kids([
+                medium("Room code", 22.0, DIM),
+                medium("Tell your friends", 18.0, DIM),
+            ]),
+            spring(),
+            bold(room.code.to_uppercase(), 100.0, ACCENT),
+        ]),
+        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(room.players.get(i), room))),
+        space(4.0),
+        medium(
+            format!("{} of {MAX_PLAYERS} players   {:.0} ms", room.players.len(), v.session.ping_ms),
+            20.0,
+            DIM,
+        ),
+    ]);
+
+    let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
+    let mut options = panel(660.0).kids([rows.stepper(
+        Id::Color,
+        "Your color",
+        [
+            dot(26.0, me.map_or(DIM, |p| player_color(p.color))),
+            bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
+        ],
+    )])
+    .kids(car_picker(v.settings, rows));
+    let fact = |label: &str, value: String| {
+        let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
+        el.node.padding = UiRect::axes(px(16), px(0));
+        el.node.height = px(54);
+        el
+    };
+    options = if host {
+        options.kids([
+            rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
+            rows.choice(Id::Density, "Traffic", density_name(s)),
+            rows.setting(
+                Id::Pattern,
+                "Traffic pattern",
+                [
+                    bold(format!("No. {}", s.seed), 27.0, rows.ink(Id::Pattern, CREAM)),
+                    bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
+                ],
+            ),
+        ])
+    } else {
+        options.kids([
+            fact("Mode", mode_name(s.mode).into()),
+            fact("Traffic", density_name(s).into()),
+            fact("Traffic pattern", format!("No. {}", s.seed)),
+        ])
+    };
+    options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
+    options = options.kids([if !host {
+        let ready = me.is_some_and(|p| p.ready);
+        rows.button(Id::Ready, if ready { "Not ready yet" } else { "I'm ready" }, 46.0)
+    } else if can_start(room) {
+        rows.button(Id::StartMatch, "Start", 46.0)
+    } else {
+        rows.waiting("Waiting for players", 38.0)
+    }]);
+    if !host {
+        options = options.kids([medium("The host starts the match", 20.0, DIM).inset()]);
+    }
+    options = options.kids([rows.button(Id::Leave, "Leave the room", 30.0)]);
+
+    let mut side_by_side = line(22.0);
+    side_by_side.node.align_items = AlignItems::Start;
+    let left = column(14.0).kids([people]).kids(problem(v.session));
+    vec![heading("LOBBY"), side_by_side.kids([left, options])]
+}
+
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// Best first. Golf goes by score and Race by time. Whoever did not finish comes
+/// after everyone who did, and players with no result at all come last.
+pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
+    let mut sorted: Vec<&Player> = players.iter().collect();
+    sorted.sort_by(|a, b| match (&a.result, &b.result) {
+        (Some(x), Some(y)) => {
+            let by_time = x.time.total_cmp(&y.time);
+            let order = match mode {
+                Mode::Golf => x.score.total_cmp(&y.score).then(by_time),
+                Mode::Race => by_time,
+            };
+            y.holed.cmp(&x.holed).then(order)
+        }
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    });
+    sorted
+}
+
+fn results(room: &Room, rows: Rows) -> Vec<El> {
+    let golf = room.setup.mode == Mode::Golf;
+    let cell = |width: f32, el: El| {
+        El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
+    };
+    let strip = |place: El, name: Vec<El>, cells: Vec<El>| {
+        El::new(Node {
+            width: percent(100),
+            height: px(62),
+            padding: UiRect::axes(px(16), px(0)),
+            align_items: AlignItems::Center,
+            column_gap: px(14),
+            ..default()
+        })
+        .kids([El::new(Node { width: px(40), ..default() }).kids([place])])
+        .kids(name)
+        .kids([spring()])
+        .kids(cells)
+    };
+    let small = |t: &str| medium(t, 21.0, DIM);
+    let titles = if golf {
+        vec![
+            cell(120.0, small("Time")),
+            cell(120.0, small("Strokes")),
+            cell(120.0, small("Style")),
+            cell(150.0, small("Score")),
+        ]
+    } else {
+        vec![cell(150.0, small("Time"))]
+    };
+    let mut header = strip(small(""), vec![small("")], titles);
+    header.node.height = px(34);
+
+    let sorted = ranking(&room.players, room.setup.mode);
+    let winner = sorted.first().filter(|p| p.result.is_some_and(|r| r.holed));
+    let table = sorted.iter().enumerate().map(|(i, p)| {
+        let finished = p.result.filter(|r| r.holed);
+        // Only the winner's row stands out.
+        let first = finished.is_some() && i == 0;
+        let place = finished.map_or("-".into(), |_| (i + 1).to_string());
+        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, 30.0, CREAM)];
+        if p.id == room.you {
+            name.push(small("you"));
+        }
+        let value = |t: String| medium(t, 28.0, CREAM);
+        let best = |t: String| bold(t, 36.0, if first { ACCENT } else { CREAM });
+        let cells = match finished {
+            None => vec![medium("Did not finish", 24.0, DIM)],
+            Some(r) if golf => vec![
+                cell(120.0, value(format!("{:.1}", r.time))),
+                cell(120.0, value(r.strokes.to_string())),
+                cell(
+                    120.0,
+                    value(if r.style_strokes > 0 { format!("-{}", r.style_strokes) } else { "0".into() }),
+                ),
+                cell(150.0, best(format!("{:.1}", r.score))),
+            ],
+            Some(r) => vec![cell(150.0, best(format!("{:.1}", r.time)))],
+        };
+        strip(bold(place, 34.0, if first { ACCENT } else { CREAM }), name, cells)
+            .fill(EMPTY.with_alpha(if first { 0.9 } else { 0.4 }))
+    });
+    let title = match winner {
+        Some(p) if p.id == room.you => "YOU WIN!".into(),
+        Some(p) => format!("{} wins", p.name).to_uppercase(),
+        None => "NOBODY FINISHED".into(),
+    };
+    // Wide enough for the longest name in the widest letters.
+    let width = if golf { 1240.0 } else { 860.0 };
+    let mut actions = panel(520.0);
+    actions = if room.you == room.host {
+        actions.kids([rows.button(Id::Rematch, "Rematch", 46.0)])
+    } else {
+        actions.kids([medium("Waiting for the host to start again", 24.0, CREAM).inset(), space(4.0)])
+    };
+    vec![
+        bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
+        panel(width).kids([header]).kids(table).kids([
+            space(2.0),
+            medium(
+                if golf {
+                    "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
+                } else {
+                    "Seconds to the end of the road. Fastest wins."
+                },
+                20.0,
+                DIM,
+            )
+            .inset(),
+        ]),
+        actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
+    ]
+}
+
+fn pause(v: &View, rows: Rows) -> Vec<El> {
+    let online = v.session.status == Status::Playing;
+    let mut list = panel(520.0).kids([rows.button(Id::Resume, "Resume", 46.0)]);
+    if !online {
+        list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
+    }
+    list = list.kids([
+        rows.button(Id::OpenSettings, "Settings", 46.0),
+        rows.button(Id::QuitToMenu, if online { "Leave the match" } else { "Quit to menu" }, 46.0),
+    ]);
+    let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
+    if online {
+        all.push(panel(520.0).kids([medium("The match keeps going", 24.0, CREAM)]));
+    }
+    all
+}
+
+// --------------------------------------------------------------- Settings
+
+fn on_off(on: bool) -> &'static str {
+    if on { "On" } else { "Off" }
+}
+
+fn settings(v: &View, rows: Rows) -> Vec<El> {
+    let s = v.settings;
+    let tabs = Tab::ALL.map(|tab| {
+        let (id, open) = (Id::Tab(tab), v.menu.tab == tab);
+        El::new(Node {
+            padding: UiRect::axes(px(22), px(4)),
+            border: UiRect::bottom(px(5)),
+            ..default()
+        })
+        .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
+        .edge(if open { ACCENT } else { Color::NONE })
+        .spot(Spot::Item(id))
+        .kids([bold(tab.name(), 34.0, rows.ink(id, if open { CREAM } else { DIM }))])
+    });
+    let knob = |knob: Knob, label: &str| {
+        rows.slider(Id::Knob(knob), label, knob.share(s), &knob.show(knob.get(s)))
+    };
+    let body = match v.menu.tab {
+        Tab::Audio => vec![
+            knob(Knob::Master, "Everything"),
+            knob(Knob::Music, "Music"),
+            knob(Knob::Engine, "Engine"),
+            knob(Knob::Effects, "Hits and effects"),
+        ],
+        Tab::Video => vec![
+            rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
+            rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
+            rows.choice(Id::Motion, "Motion blur, shake and speed lines", &capital(s.effects.name())),
+            knob(Knob::Fov, "Field of view"),
+            rows.choice(
+                Id::Units,
+                "Speed and distance",
+                match s.units {
+                    Units::Standard => "mph and yards",
+                    Units::Metric => "km/h and meters",
+                },
+            ),
+        ],
+        Tab::Controls => controls(v, rows, knob),
+        Tab::Player => vec![
+            rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
+            rows.field(Id::Server, "Server address", &s.server, "", 560.0),
+        ],
+    };
+    let mut body = column(4.0).kids(body);
+    // Every tab is as tall as the tallest, so the panel never jumps.
+    body.node.min_height = px(404);
+    vec![
+        heading("SETTINGS"),
+        panel(940.0).kids([
+            line(6.0).kids(tabs),
+            space(8.0),
+            body,
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ]
+}
+
+fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
+    let limit = wheel::limiter::MAX_FORCE * 100.0;
+    let wheel = match (&v.wheel.device, &v.wheel.error) {
+        (Some(name), None) if v.wheel.force_feedback => format!("{name}, with force feedback"),
+        (Some(name), None) => format!("{name}, without force feedback"),
+        (Some(name), Some(e)) => format!("{name}. {e}"),
+        (None, Some(e)) => format!("{e}. The keyboard works."),
+        (None, None) => "No wheel found. The keyboard works.".into(),
+    };
+    let bar = |width: f32, kids: Vec<El>| {
+        El::new(Node { width: px(width), height: px(16), ..default() }).fill(EMPTY).kids(kids)
+    };
+    let filling = |live: Live| {
+        El::new(Node { width: percent(0), height: percent(100), ..default() })
+            .fill(ACCENT)
+            .spot(Spot::Live(live))
+    };
+    let steering = bar(
+        330.0,
+        vec![
+            El::new(Node {
+                position_type: PositionType::Absolute,
+                left: percent(50),
+                margin: UiRect::left(px(-1)),
+                width: px(2),
+                height: percent(100),
+                ..default()
+            })
+            .fill(DIM),
+            El::new(Node {
+                position_type: PositionType::Absolute,
+                left: percent(50),
+                top: px(-6),
+                margin: UiRect::left(px(-7)),
+                width: px(14),
+                height: px(28),
+                ..default()
+            })
+            .fill(ACCENT)
+            .spot(Spot::Live(Live::Steer)),
+        ],
+    );
+    let label = |t: &str| medium(t, 20.0, CREAM);
+    let mut live = column(12.0).fill(INK.with_alpha(0.6)).kids([
+        line(12.0).kids([
+            label("Steering"),
+            steering,
+            space(0.0),
+            label("Gas"),
+            bar(130.0, vec![filling(Live::Gas)]),
+            space(0.0),
+            label("Brake"),
+            bar(130.0, vec![filling(Live::Brake)]),
+        ]),
+        medium("", 20.0, CREAM).spot(Spot::Live(Live::Buttons)),
+        medium(wheel, 20.0, DIM).wrap(850.0),
+    ]);
+    live.node.padding = UiRect::axes(px(16), px(12));
+    vec![
+        knob(Knob::WheelStrength, "Wheel strength"),
+        medium(
+            format!("A full bar is {limit:.0}% of the motor's power. The game never goes above that."),
+            20.0,
+            DIM,
+        )
+        .inset(),
+        knob(Knob::WheelRange, "Turn for full steering"),
+        rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
+        medium("Horn: F or the cross button      Police siren: G or the triangle button", 20.0, DIM)
+            .inset(),
+        space(4.0),
+        live,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::PlayerResult;
+
+    fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
+        Player {
+            id,
+            name: format!("P{id}"),
+            color: id,
+            car: default(),
+            ready: true,
+            connected: true,
+            result: result.map(|(time, score, holed)| PlayerResult {
+                time,
+                strokes: 0,
+                style_strokes: 0,
+                score,
+                holed,
+            }),
+        }
+    }
+
+    fn order(players: &[Player], mode: Mode) -> Vec<u8> {
+        ranking(players, mode).iter().map(|p| p.id).collect()
+    }
+
+    #[test]
+    fn golf_ranks_by_score_and_race_by_time() {
+        let players = [
+            player(0, Some((60.0, 110.0, true))),
+            player(1, Some((80.0, 95.0, true))),
+            player(2, Some((70.0, 95.0, true))),
+        ];
+        // Equal scores go to the faster player.
+        assert_eq!(order(&players, Mode::Golf), [2, 1, 0]);
+        assert_eq!(order(&players, Mode::Race), [0, 2, 1]);
+    }
+
+    #[test]
+    fn unfinished_players_come_last_whatever_their_numbers() {
+        let players = [
+            player(0, None),
+            player(1, Some((10.0, 10.0, false))),
+            player(2, Some((f32::NAN, f32::NAN, true))),
+            player(3, Some((90.0, 120.0, true))),
+        ];
+        for mode in [Mode::Golf, Mode::Race] {
+            assert_eq!(order(&players, mode), [3, 2, 1, 0]);
+        }
+    }
+
+    #[test]
+    fn car_bars_run_from_the_lowest_car_to_the_highest() {
+        for (name, strength) in STRENGTHS {
+            let all = CarKind::ALL.map(|c| standing(c, strength));
+            assert!(all.iter().all(|v| (0.0..=1.0).contains(v)), "{name}");
+            assert!(all.contains(&0.0) && all.contains(&1.0), "{name}");
+        }
+        assert_eq!(standing(CarKind::GolfCart, |s| s.top_speed), 0.0);
+        assert_eq!(standing(CarKind::Bus, |s| s.power), 1.0);
+        // The bus's weight still leaves room to tell the lighter cars apart.
+        assert!(standing(CarKind::Coupe, |s| s.mass.ln()) > 0.2);
+    }
+
+    #[test]
+    fn race_results_never_mention_strokes() {
+        let mut room = Room {
+            code: "ABCD".into(),
+            you: 0,
+            host: 0,
+            setup: MatchSetup { mode: Mode::Race, ..default() },
+            players: vec![player(0, Some((60.0, 60.0, true))), player(1, None)],
+        };
+        let text = |room: &Room| {
+            results(room, Rows(None)).iter().map(El::all_text).collect::<String>().to_lowercase()
+        };
+        assert!(!text(&room).contains("stroke") && text(&room).contains("60.0"));
+        room.setup.mode = Mode::Golf;
+        assert!(text(&room).contains("strokes"));
+    }
+
+    #[test]
+    fn host_waits_for_everyone_still_connected() {
+        let mut room = Room {
+            code: "ABCD".into(),
+            you: 0,
+            host: 0,
+            setup: default(),
+            players: vec![player(0, None), player(1, None)],
+        };
+        room.players[0].ready = false;
+        assert!(can_start(&room));
+        room.players[1].ready = false;
+        assert!(!can_start(&room));
+        room.players[1].connected = false;
+        assert!(can_start(&room));
+    }
+}

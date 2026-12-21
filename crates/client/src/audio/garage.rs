@@ -72,7 +72,7 @@ pub fn tune(kind: CarKind) -> Tune {
         heft: 0.35,
     };
     match kind {
-        CarKind::Coupe | CarKind::Police => coupe,
+        CarKind::Coupe => coupe,
         // A big, lazy V8.
         CarKind::Muscle => Tune {
             idle: 720.0,
@@ -134,6 +134,27 @@ pub fn tune(kind: CarKind) -> Tune {
             gear_whine: 2.2,
             level: 0.9,
             heft: 0.55,
+            ..coupe
+        },
+        // A tuned V8 with even firing and a turbo: smoother and keener than the
+        // muscle car, with a hard edge.
+        CarKind::Police => Tune {
+            idle: 800.0,
+            redline: 6900.0,
+            gears: &[16.0, 28.0, 43.0, 60.0, 96.0],
+            shift: 0.08,
+            banks: &[0, 1, 0, 1, 0, 1, 0, 1],
+            uneven: 0.7,
+            bite: 1.2,
+            pipes: [0.0036, 0.0039],
+            bright: 1.25,
+            chest: (100.0, 0.8),
+            throat: (560.0, 0.8),
+            crackle: 0.4,
+            gear_whine: 1.6,
+            turbo: 0.4,
+            level: 0.95,
+            heft: 0.45,
             ..coupe
         },
         // A slow, heavy diesel with a turbo.

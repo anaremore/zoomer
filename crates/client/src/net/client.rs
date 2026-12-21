@@ -41,6 +41,8 @@ struct Match {
     start: f64,
     deadline: Option<u32>,
     over: bool,
+    /// The last step our world has made.
+    seen: u32,
     finish: Option<(u32, Finish)>,
     last_sent: u32,
     /// How many of the world's knocks we have dealt with, and those we made.
@@ -186,10 +188,11 @@ impl Client {
 
         session.remotes.clear();
         session.time_left = None;
+        if self.playing.as_ref().is_none_or(|m| m.over) {
+            return begin;
+        }
         let Some(tick) = self.tick(now) else { return begin };
-        if let Some(m) = &self.playing
-            && !m.over
-        {
+        if let Some(m) = &self.playing {
             let left = |d: u32| ((d as f64 - tick) / TICK_RATE as f64).max(0.0) as f32;
             session.time_left = m.deadline.map(left);
         }
@@ -269,6 +272,7 @@ impl Client {
                     start: start as f64 / 1e6,
                     deadline,
                     over: false,
+                    seen: 0,
                     finish: None,
                     last_sent: 0,
                     known: 0,
@@ -298,6 +302,11 @@ impl Client {
         Some(m.tick(time).max(0.0))
     }
 
+    /// Whether a world at this step can be the one of the running match.
+    pub fn owns(&self, tick: u32) -> bool {
+        self.playing.as_ref().is_some_and(|m| !m.over && tick >= m.seen)
+    }
+
     /// Whether driving still counts: false once time is up or all are done.
     pub fn in_play(&self, tick: u32) -> bool {
         self.playing.as_ref().is_some_and(|m| !m.over && m.deadline.is_none_or(|d| tick < d))
@@ -315,6 +324,9 @@ impl Client {
     /// Call after every step of the world.
     pub fn stepped(&mut self, world: &sim::World, events: &[sim::Event]) {
         let counts = self.in_play(world.tick);
+        if let Some(m) = &mut self.playing {
+            m.seen = world.tick;
+        }
         let (Some(link), Some(m)) = (&self.link, &mut self.playing) else { return };
         if !counts {
             return;

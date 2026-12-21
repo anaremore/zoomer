@@ -12,7 +12,7 @@ mod tests;
 mod track;
 mod view;
 
-use bevy::{app::AppExit, prelude::*, time::Real, window::PrimaryWindow};
+use bevy::{app::AppExit, prelude::*, time::Real};
 
 use crate::{
     Game,
@@ -133,9 +133,13 @@ const MAX_STEPS: u32 = 2 * sim::TICK_RATE;
 const MAX_STEERED: u32 = sim::TICK_RATE / 4;
 
 impl Online {
-    /// None outside multiplayer matches. Every step is still 1/240 s, however
+    /// None outside multiplayer matches, or when `tick` shows that the menus
+    /// have put another world in place of the match's. Every step is still 1/240 s, however
     /// late the frame is, so nothing can pass through traffic.
     pub fn due(&mut self, frame: std::time::Instant, tick: u32) -> Option<Due> {
+        if !self.0.owns(tick) {
+            return None;
+        }
         let target = self.0.tick(frame)? as u32;
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
         let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
@@ -171,7 +175,6 @@ fn receive(
     settings: Res<Settings>,
     signals: Res<Signals>,
     auto: Res<Auto>,
-    window: Query<&Window, With<PrimaryWindow>>,
     mut requests: MessageReader<Request>,
     mut online: ResMut<Online>,
     mut session: ResMut<Session>,
@@ -188,21 +191,15 @@ fn receive(
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
     if let Some(setup) = online.0.update(now, session) {
-        (game.seed, game.density, game.mode) = (setup.seed, setup.density, setup.mode);
-        game.best = None;
-        game.bot = auto.on;
-        game.car = online.0.car();
-        game.restart();
+        game.begin(setup, online.0.car(), auto.on);
         screen.set(Screen::Playing);
     }
-    let playing = session.status == Status::Playing;
-    if playing && session.error != error
+    if session.status == Status::Playing
+        && session.error != error
         && let Some(error) = &session.error
     {
         game.say(error.clone(), 2.5);
     }
-    // Without focus the match goes on, but the car gets no input.
-    game.away = playing && !auto.on && !window.single().is_ok_and(|w| w.focused);
 }
 
 fn leave_on_exit(mut exits: MessageReader<AppExit>, mut online: ResMut<Online>) {

@@ -9,9 +9,11 @@ use super::{
     dsp::{BLOCK, CEILING, Limiter},
     engine::{Engine, Gearbox},
     garage::tune,
+    horn::{Horns, Siren},
     mixer::{Command, Drive, Mixer, State, Volumes},
     music::{Folder, Jukebox},
     output,
+    players::Other,
     shots::{self, Shot},
     traffic::{Near, REACH},
     wav,
@@ -279,6 +281,180 @@ fn every_car_has_its_own_clean_voice() {
     }
 }
 
+/// One press from 0.3 s, held for `held` seconds.
+fn honk(car: CarKind, held: f32, seconds: f32) -> Take {
+    let mut horn = Horns::new(RATE);
+    (0..(seconds * RATE) as usize)
+        .map(|i| {
+            if i % BLOCK == 0 {
+                let t = i as f32 / RATE;
+                horn.control(car, (0.3..0.3 + held).contains(&t), 1.0);
+            }
+            [horn.tick(); 2]
+        })
+        .collect()
+}
+
+/// Level over a stretch of time, in seconds.
+fn level(take: &Take, from: f32, to: f32) -> f32 {
+    let part = &take[(from * RATE) as usize..(to * RATE) as usize];
+    (part.iter().map(|f| (f[0] * f[0] + f[1] * f[1]) * 0.5).sum::<f32>() / part.len() as f32).sqrt()
+}
+
+#[test]
+fn every_horn_speaks_cleanly_and_differs() {
+    let mut colors: Vec<(CarKind, f32)> = Vec::new();
+    for car in CarKind::ALL {
+        let take = honk(car, 0.6, 1.8);
+        let r = check(&format!("horn_{car:?}"), &take);
+        assert!((0.1..0.8).contains(&r.peak), "{car:?} peaks at {}", r.peak);
+        assert!(level(&take, 0.0, 0.29) == 0.0 && level(&take, 1.7, 1.8) < 1e-4, "{car:?} lingers");
+        // A quick tap is still heard.
+        let tap = check(&format!("horn_tap_{car:?}"), &honk(car, 0.02, 1.0));
+        assert!(tap.peak > 0.08, "{car:?} tap {}", tap.peak);
+        colors.push((car, centroid(&take)));
+    }
+    colors.sort_by(|a, b| a.1.total_cmp(&b.1));
+    println!("{colors:?}");
+    assert!(colors.windows(2).all(|w| w[1].1 > w[0].1 * 1.03), "two horns are alike: {colors:?}");
+    assert_eq!(colors[0].0, CarKind::Bus);
+    assert_eq!(colors[6].0, CarKind::GolfCart);
+
+    // Hammering the button while changing cars.
+    let mut horn = Horns::new(RATE);
+    let mash = (0..(6.0 * RATE) as usize)
+        .map(|i| {
+            let t = i as f32 / RATE;
+            if i % BLOCK == 0 {
+                horn.control(CarKind::ALL[(t / 0.7) as usize % 7], (t * 5.3).fract() < 0.6, 1.0);
+            }
+            [horn.tick(); 2]
+        })
+        .collect();
+    check("horn_mash", &mash);
+}
+
+#[test]
+fn siren_wails_yelps_and_settles() {
+    let mut siren = Siren::new(RATE);
+    let take: Take = (0..(30.0 * RATE) as usize)
+        .map(|i| {
+            let t = i as f32 / RATE;
+            if i % BLOCK == 0 {
+                siren.control(t < 28.0, (22.0..24.0).contains(&t), 1.0);
+            }
+            [siren.tick(); 2]
+        })
+        .collect();
+    check("siren", &take);
+    let (start, later) = (level(&take, 0.5, 5.7), level(&take, 15.0, 20.2));
+    println!("siren {start:.4} at first, {later:.4} once it is familiar");
+    assert!(later < start * 0.75 && later > start * 0.3);
+    assert!(level(&take, 29.5, 30.0) < 1e-4);
+
+    // Pitch, from upward crossings, turns round far more often in the yelp.
+    let turns = |from: f32, to: f32| {
+        let part = &take[(from * RATE) as usize..(to * RATE) as usize];
+        let pitch: Vec<usize> = part
+            .chunks(1200)
+            .map(|c| c.windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0).count())
+            .collect();
+        let middle = 19;
+        pitch.windows(2).filter(|w| (w[0] < middle) != (w[1] < middle)).count()
+    };
+    let (wail, yelp) = (turns(10.0, 12.0), turns(22.0, 24.0));
+    println!("crossings of the middle in 2 s: wail {wail}, yelp {yelp}");
+    assert!(wail <= 3 && yelp >= 8);
+}
+
+/// Only other players can be heard: this car is parked with its engine off.
+fn listen(seconds: f32, mut others: impl FnMut(f32) -> [Option<Other>; 3]) -> Take {
+    render(seconds, |t, _| {
+        let mut s = driving(0.0);
+        s.drive.crashed = true;
+        s.sea = false;
+        s.others = others(t);
+        s
+    })
+}
+
+#[test]
+fn other_players_pass_join_and_leave_cleanly() {
+    // A police car overtakes on the right with everything on.
+    let pass = listen(8.0, |t| {
+        let (speed, ds) = (45.0, (t - 4.0) * 45.0);
+        let other = Other {
+            id: 2,
+            car: CarKind::Police,
+            speed,
+            siren: true,
+            dx: 3.7,
+            ds,
+            closing: -speed,
+            ..Other::default()
+        };
+        [Some(other), None, None]
+    });
+    check("other_pass", &pass);
+    let near = level(&pass, 3.8, 4.3);
+    assert!(near > level(&pass, 0.5, 1.5) * 2.0 && near > level(&pass, 6.5, 7.5) * 2.0);
+    let side = |i: usize| pass[182_000..206_000].iter().map(|f| f[i] * f[i]).sum::<f32>();
+    assert!(side(1) > side(0) * 1.5, "it passed on the right");
+
+    // Doppler: a horn is higher on the way in than on the way out.
+    let horn = |ds: f32, closing: f32| {
+        let take = listen(1.5, |t| {
+            let ds = ds - closing * t;
+            let o =
+                Other { car: CarKind::GolfCart, horn: t > 0.5, ds, closing, ..Other::default() };
+            [Some(o), None, None]
+        });
+        let bands = energy(&take, (0..80).map(|i| 700.0 + i as f32 * 12.0));
+        bands.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0
+    };
+    let (coming, going) = (horn(60.0, 30.0), horn(-20.0, 30.0));
+    println!("horn {coming:.0} Hz coming, {going:.0} Hz going");
+    assert!(coming > 1100.0 && going < 1000.0);
+
+    // People and cars coming and going, with bad numbers off the network.
+    let busy = listen(14.0, |t| {
+        std::array::from_fn(|i| {
+            let slot = t * 1.3 + i as f32 * 0.37;
+            (slot.fract() < 0.75).then(|| Other {
+                id: (slot as u8).wrapping_mul(3) + i as u8,
+                car: CarKind::ALL[(slot as usize + i) % 7],
+                speed: if (slot * 60.0) as u32 % 41 == 0 { f32::NAN } else { 50.0 },
+                horn: (slot * 3.0).fract() < 0.4,
+                siren: i == 1,
+                boosting: i == 2,
+                dx: i as f32 * 4.0 - 4.0,
+                ds: 12.0 - slot.fract() * 30.0,
+                closing: if (slot * 60.0) as u32 % 53 == 0 { f32::INFINITY } else { 20.0 },
+                ..Other::default()
+            })
+        })
+    });
+    check("other_busy", &busy);
+
+    let left = listen(4.0, |t| {
+        let o = Other { speed: 50.0, ds: 5.0, siren: true, horn: true, ..Other::default() };
+        [(t < 2.0).then_some(o), None, None]
+    });
+    check("other_leaves", &left);
+    assert!(level(&left, 1.0, 2.0) > 0.01 && level(&left, 3.5, 4.0) < 1e-4);
+}
+
+#[test]
+fn ramming_scales_with_speed() {
+    let mut last = 0.0;
+    for speed in [0.0, 10.0, 25.0, 45.0] {
+        let r = measure(&alone(&[shots::rammed(speed, 1.0)], 1.6));
+        println!("rammed at {speed:2} m/s: peak {:.3}, {:.1} dB", r.peak, 20.0 * r.rms.log10());
+        assert!(r.rms > last);
+        last = r.rms;
+    }
+}
+
 #[test]
 fn changing_cars_is_silent() {
     let (take, _) = engine_alone(12.0, |t| Drive {
@@ -436,6 +612,10 @@ fn every_one_shot_is_clean() {
         ("ball_traffic", one(shots::ball_traffic(40.0))),
         ("ball_barrier", one(shots::ball_barrier())),
         ("bump", one(shots::bump(15.0, 0.35))),
+        ("rammed_slow", one(shots::rammed(5.0, 1.0))),
+        ("rammed_fast", one(shots::rammed(40.0, 1.0))),
+        ("tumble", one(shots::tumble(0.9, 0.0))),
+        ("tumble_van", one(shots::tumble(0.7, 0.7))),
         ("crash", one(shots::crash())),
         ("near_miss_1", one(shots::near_miss(1, 0.3))),
         ("near_miss_8", one(shots::near_miss(8, 0.3))),
@@ -546,6 +726,12 @@ fn mixing_leaves_plenty_of_time_to_spare() {
         for (i, slot) in s.near.iter_mut().enumerate() {
             *slot = Some(Near { id: i as u32, size: 1.0, dx: 3.0, ds: 5.0, closing: 0.0 });
         }
+        s.drive.siren = true;
+        s.others = std::array::from_fn(|i| {
+            let car = CarKind::Police;
+            let id = i as u8;
+            Some(Other { id, car, speed: 70.0, siren: true, ds: 9.0, ..Other::default() })
+        });
         s
     });
     let share = start.elapsed().as_secs_f32() / 5.0;
@@ -719,6 +905,23 @@ fn real_music_decodes_and_leaves_room() {
     ] {
         println!("{name:<14} {:.1} dB", level(&mix(false, Some(shot), false)));
     }
+    // This car's own siren, which may be on for a whole round.
+    let siren = {
+        let mut mixer = Mixer::new(RATE);
+        let mut state = State { volumes, world: true, ..State::default() };
+        state.drive =
+            Drive { car: CarKind::Police, siren: true, crashed: true, ..Drive::default() };
+        mixer.apply(&Command::State(state));
+        (0..(25.0 * RATE) as usize).map(|_| mixer.tick(None)).collect::<Take>()
+    };
+    println!(
+        "siren          {:.1} dB at first",
+        20.0 * super::tests::level(&siren, 0.5, 5.7).log10()
+    );
+    println!(
+        "siren          {:.1} dB settled",
+        20.0 * super::tests::level(&siren, 19.0, 24.2).log10()
+    );
     let r = show("real_drive", &mix(true, Some(shots::ball_hit(65.0, 0.35)), true));
     assert!(r.peak < 1.0);
 }
