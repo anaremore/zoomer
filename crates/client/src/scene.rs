@@ -18,6 +18,7 @@ use crate::{
     Burst, Game,
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     input::Controls,
+    settings::Settings,
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
@@ -837,6 +838,7 @@ fn burst(
 
 fn camera(
     game: Res<Game>,
+    settings: Res<Settings>,
     time: Res<Time<Real>>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
@@ -851,8 +853,10 @@ fn camera(
     // Follow smoothly, but jump when a respawn changes lanes.
     let step = if (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;
-    let effects = game.effects.strength();
-    let want = 54.0 + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
+    let effects = settings.effects.strength();
+    let want = 54.0
+        + settings.fov_offset
+        + (car.speed * 0.30 + if car.boosting { 9.0 } else { 0.0 }) * effects.max(0.4);
     if *fov == 0.0 {
         *fov = want;
     }
