@@ -241,6 +241,7 @@ fn one_shots(
                 play(shots::ball_barrier().vary(rng, 0.10).placed(side, faint));
             }
             Event::Bump(strength) if ready(2) => play(shots::bump(strength, heft).vary(rng, 0.10)),
+            Event::Rammed(speed) => play(shots::bump(speed.max(12.0), 1.0).vary(rng, 0.10)),
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),

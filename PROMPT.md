@@ -280,11 +280,21 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - Disabled: the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
 - Catastrophic: the driver is thrown out of the car. A short replay of the accident
-  plays before they go back to the start. The replay can always be skipped, and it
-  never pauses the match for anyone else.
+  plays, then they go back to the start of the course with the clock still running.
+  That is meant to hurt, so only the very worst crashes do it. The replay can
+  always be skipped, and it never pauses the match for anyone else.
 - Both must be rare for someone driving reasonably well. Measure how often the bot
   triggers them. A driver standing on the road is safe from traffic, ragdolls stay
   cartoonish with no blood, and force feedback is off outside the car.
+
+## Planned: on foot
+- Whenever someone is out of a car they control their character directly: walk, run,
+  jump and look around in third person, on keyboard, controller, or wheel and pedals.
+  Repairs happen by walking to the car, never in a cutscene.
+- A player is a person who may be in a car, not a car. Keep the person, the car and
+  the seat separate in the rules, the network messages and the camera. Repairs, riding
+  along and pursuit modes all build on that one system.
+- Start small: getting out, walking, repairing, and getting into any seat.
 
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
@@ -299,6 +309,8 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
   player. The microphone stays closed until the player turns voice on.
 
 ## Later
+- Golf meets open world: get out anywhere, swap cars, and play holes across a larger
+  map. A long-term direction, so don't build for it now beyond the separation above.
 - Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
 

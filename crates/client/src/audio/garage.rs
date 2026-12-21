@@ -72,7 +72,7 @@ pub fn tune(kind: CarKind) -> Tune {
         heft: 0.35,
     };
     match kind {
-        CarKind::Coupe => coupe,
+        CarKind::Coupe | CarKind::Police => coupe,
         // A big, lazy V8.
         CarKind::Muscle => Tune {
             idle: 720.0,
