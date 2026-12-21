@@ -3,11 +3,15 @@
 
 use std::path::PathBuf;
 
+use sim::CarKind;
+
 use super::{
     dsp::{BLOCK, CEILING, Limiter},
-    engine::Engine,
+    engine::{Engine, Gearbox},
+    garage::tune,
     mixer::{Command, Drive, Mixer, State, Volumes},
     music::{Folder, Jukebox},
+    output,
     shots::{self, Shot},
     traffic::{Near, REACH},
     wav,
@@ -197,7 +201,11 @@ fn engine_sweeps_and_shifts_smoothly() {
         gears[range].windows(2).filter(|w| w[0].0 != w[1].0).count()
     };
     let ticks = (RATE as usize) / BLOCK;
-    println!("upshifts {}, downshifts {}", shifts(0..14 * ticks), shifts(14 * ticks..24 * ticks - 1));
+    println!(
+        "upshifts {}, downshifts {}",
+        shifts(0..14 * ticks),
+        shifts(14 * ticks..24 * ticks - 1)
+    );
     assert_eq!(shifts(0..14 * ticks), 5, "one shift for each gear, with no hunting");
     let top = gears.iter().map(|g| g.1).fold(0.0, f32::max);
     println!("highest rpm {top:.0}");
@@ -207,17 +215,92 @@ fn engine_sweeps_and_shifts_smoothly() {
 }
 
 #[test]
-fn engine_holds_a_gear_at_any_steady_speed() {
-    for speed in 0..95 {
-        for throttle in [0.0, 0.5, 1.0] {
-            let (_, gears) = engine_alone(3.0, |_| Drive {
-                speed: speed as f32,
-                throttle,
-                ..Drive::default()
-            });
-            let settled = &gears[gears.len() / 3 * 2..];
-            assert!(settled.windows(2).all(|w| w[0].0 == w[1].0), "hunts at {speed} {throttle}");
+fn every_gearbox_holds_a_gear_at_any_steady_speed() {
+    let dt = BLOCK as f32 / RATE;
+    for car in CarKind::ALL {
+        for speed in 0..100 {
+            for throttle in [0.0, 0.5, 1.0] {
+                let drive = Drive { car, speed: speed as f32, throttle, ..Drive::default() };
+                let mut gearbox = Gearbox::new(1.0 / dt);
+                let mut last_change = 0.0;
+                for i in 0..(5.0 / dt) as usize {
+                    let before = gearbox.gear;
+                    gearbox.step(&drive, &tune(car), dt);
+                    if gearbox.gear != before {
+                        last_change = i as f32 * dt;
+                    }
+                }
+                assert!(last_change < 3.5, "{car:?} hunts at {speed} m/s, throttle {throttle}");
+                let limit = tune(car).redline * 1.05;
+                assert!(gearbox.rpm.is_finite() && gearbox.rpm < limit, "{car:?} over-revs");
+            }
         }
+    }
+}
+
+/// Pulls away as the rules would, holds top speed, boosts, then brakes.
+fn test_drive(car: CarKind) -> (Take, Vec<(usize, f32)>) {
+    let spec = car.spec();
+    let mut speed = 0.0f32;
+    let mut last = 0.0;
+    engine_alone(22.0, |t| {
+        let boosting = (13.0..17.0).contains(&t);
+        let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
+        let push = if boosting { spec.push + 9.0 } else { spec.push };
+        let accel = if t < 17.0 { push * (1.0 - speed / top) } else { -14.0 };
+        speed = (speed + (accel - 0.4 - speed * 0.01) * (t - last)).max(0.0);
+        last = t;
+        let throttle = if t < 17.0 { 1.0 } else { 0.0 };
+        Drive { car, speed, throttle, brake: 1.0 - throttle, boosting, ..Drive::default() }
+    })
+}
+
+#[test]
+fn every_car_has_its_own_clean_voice() {
+    let mut voices = Vec::new();
+    for car in CarKind::ALL {
+        let (take, gears) = test_drive(car);
+        let r = check(&format!("car_{car:?}"), &take);
+        let second = RATE as usize;
+        let cruise = take[10 * second..12 * second].to_vec();
+        let color = centroid(&cruise);
+        let (gear, rpm) = gears[11 * second / BLOCK];
+        println!(
+            "    cruising: gear {}, {rpm:.0} rpm, {:.1} dB, centroid {color:.0} Hz",
+            gear + 1,
+            20.0 * measure(&cruise).rms.log10(),
+        );
+        assert!((0.02..0.2).contains(&r.rms), "{car:?} level {}", r.rms);
+        voices.push((car, color));
+    }
+    let color = |car| voices.iter().find(|v| v.0 == car).unwrap().1;
+    for car in [CarKind::Coupe, CarKind::Pickup, CarKind::IceCream, CarKind::GolfCart] {
+        assert!(color(CarKind::Muscle) < color(car), "the V8 is deeper than {car:?}");
+    }
+}
+
+#[test]
+fn changing_cars_is_silent() {
+    let (take, _) = engine_alone(12.0, |t| Drive {
+        car: CarKind::ALL[(t / 0.9) as usize % 6],
+        speed: 50.0,
+        throttle: 1.0,
+        ..Drive::default()
+    });
+    check("car_changes", &take);
+}
+
+#[test]
+fn heavier_cars_hit_lower() {
+    let mut last = f32::MAX;
+    for car in [CarKind::GolfCart, CarKind::Coupe, CarKind::Pickup, CarKind::Bus] {
+        let hit = alone(&[shots::ball_hit(60.0, tune(car).heft)], 1.6);
+        check(&format!("hit_by_{car:?}"), &hit);
+        let bump = alone(&[shots::bump(15.0, tune(car).heft)], 1.2);
+        check(&format!("bump_by_{car:?}"), &bump);
+        let now = centroid(&hit) + centroid(&bump);
+        assert!(now < last, "{car:?}");
+        last = now;
     }
 }
 
@@ -225,9 +308,11 @@ fn engine_holds_a_gear_at_any_steady_speed() {
 fn engine_survives_awkward_moments() {
     // Free revving, boost, a crash, a respawn at speed, then nervous pedals.
     let (take, _) = engine_alone(16.0, |t| match t {
-        t if t < 3.0 => {
-            Drive { throttle: if t % 1.0 < 0.5 { 1.0 } else { 0.0 }, neutral: true, ..Drive::default() }
-        }
+        t if t < 3.0 => Drive {
+            throttle: if t % 1.0 < 0.5 { 1.0 } else { 0.0 },
+            neutral: true,
+            ..Drive::default()
+        },
         t if t < 8.0 => Drive {
             speed: 60.0 + (t - 3.0) * 5.0,
             throttle: 1.0,
@@ -280,8 +365,7 @@ fn passing_traffic_swells_moves_and_never_clicks() {
             s.volumes.engine = 0.0;
             s.sea = false;
             let ds = (2.0 - t) * closing;
-            s.near[0] =
-                (ds.abs() < REACH).then_some(Near { id: 3, size, dx, ds, closing });
+            s.near[0] = (ds.abs() < REACH).then_some(Near { id: 3, size, dx, ds, closing });
             s
         })
     };
@@ -331,7 +415,7 @@ fn alone(shots: &[Shot], seconds: f32) -> Take {
 fn ball_hits_get_louder_and_deeper_with_speed() {
     let mut last: Option<(f32, f32, f32)> = None;
     for speed in [5.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0] {
-        let take = alone(&[shots::ball_hit(speed)], 1.6);
+        let take = alone(&[shots::ball_hit(speed, 0.35)], 1.6);
         let r = check(&format!("hit_{speed:.0}"), &take);
         let low: f32 = energy(&take, (1..5).map(|i| i as f32 * 25.0)).iter().map(|e| e.1).sum();
         let all: f32 = energy(&take, (1..160).map(|i| i as f32 * 25.0)).iter().map(|e| e.1).sum();
@@ -351,7 +435,7 @@ fn every_one_shot_is_clean() {
     let all: Vec<(&str, Vec<Shot>)> = vec![
         ("ball_traffic", one(shots::ball_traffic(40.0))),
         ("ball_barrier", one(shots::ball_barrier())),
-        ("bump", one(shots::bump(15.0))),
+        ("bump", one(shots::bump(15.0, 0.35))),
         ("crash", one(shots::crash())),
         ("near_miss_1", one(shots::near_miss(1, 0.3))),
         ("near_miss_8", one(shots::near_miss(8, 0.3))),
@@ -359,6 +443,8 @@ fn every_one_shot_is_clean() {
         ("passed", one(shots::passed())),
         ("too_fast", one(shots::too_fast())),
         ("holed", shots::holed().to_vec()),
+        ("finished", shots::finished().to_vec()),
+        ("chime", shots::chime().to_vec()),
         ("count", one(shots::countdown(false))),
         ("go", one(shots::countdown(true))),
         ("ui_move", one(shots::ui_move())),
@@ -381,7 +467,12 @@ fn a_pile_up_never_clips() {
     for i in 0..(5.0 * RATE) as usize {
         if i % FRAME == 0 {
             mixer.apply(&Command::State(state));
-            for shot in [shots::crash(), shots::ball_hit(95.0), shots::holed()[0], shots::bump(30.0)] {
+            for shot in [
+                shots::crash(),
+                shots::ball_hit(95.0, 1.0),
+                shots::holed()[0],
+                shots::bump(30.0, 1.0),
+            ] {
                 mixer.apply(&Command::Shot(shot));
             }
         }
@@ -417,9 +508,17 @@ fn pause_silences_the_game_but_not_the_menu() {
     });
     check("pause", &take);
     let peak = |a: f32, b: f32| {
-        take[(a * RATE) as usize..(b * RATE) as usize].iter().flatten().fold(0.0f32, |m, x| m.max(x.abs()))
+        take[(a * RATE) as usize..(b * RATE) as usize]
+            .iter()
+            .flatten()
+            .fold(0.0f32, |m, x| m.max(x.abs()))
     };
-    println!("playing {:.4}  paused {:.6}  menu {:.4}", peak(0.5, 1.0), peak(2.8, 3.0), peak(3.0, 3.5));
+    println!(
+        "playing {:.4}  paused {:.6}  menu {:.4}",
+        peak(0.5, 1.0),
+        peak(2.8, 3.0),
+        peak(3.0, 3.5)
+    );
     assert!(peak(0.5, 1.0) > 0.05 && peak(2.8, 3.0) < 0.0005 && peak(3.0, 3.5) > 0.03);
 }
 
@@ -441,7 +540,7 @@ fn mixing_leaves_plenty_of_time_to_spare() {
     let start = std::time::Instant::now();
     let take = render(5.0, |t, out| {
         if t % 0.5 < 0.01 {
-            out.push(shots::ball_hit(80.0));
+            out.push(shots::ball_hit(80.0, 0.35));
         }
         let mut s = driving(70.0);
         for (i, slot) in s.near.iter_mut().enumerate() {
@@ -531,4 +630,109 @@ fn music_resamples_crossfades_and_moves_on() {
     play(&mut jukebox, 2.5);
     assert_eq!(jukebox.playing().0, 0, "an empty folder fades to silence");
     let _ = std::fs::remove_dir_all(root);
+}
+
+/// Checks the real tracks, which are not in the repository:
+/// `ZOOMER_MUSIC=<music folder> cargo test -p zoomer real_music -- --ignored`
+#[test]
+#[ignore = "needs the owner's tracks"]
+fn real_music_decodes_and_leaves_room() {
+    let root = PathBuf::from(std::env::var_os("ZOOMER_MUSIC").expect("ZOOMER_MUSIC"));
+    let mut tracks = Vec::new();
+    for folder in ["menu", "coast", "city", "results"] {
+        for entry in std::fs::read_dir(root.join(folder)).into_iter().flatten().flatten() {
+            if entry.path().extension().is_some_and(|e| e == "ogg") {
+                tracks.push(entry.path());
+            }
+        }
+    }
+    assert!(!tracks.is_empty());
+    std::thread::scope(|scope| {
+        for path in &tracks {
+            scope.spawn(move || {
+                let (take, failures) = super::music::decode_all(path, RATE).unwrap();
+                let r = measure(&take);
+                println!(
+                    "{:<14} {:6.2} s  bad packets {failures}  peak {:.3}  rms {:.1} dB  click {:.1} at {:.2} s",
+                    path.file_name().unwrap().to_string_lossy(),
+                    take.len() as f32 / RATE,
+                    r.peak,
+                    20.0 * r.rms.log10(),
+                    r.click.0,
+                    r.click.1,
+                );
+                assert!(failures == 0 && take.len() > 48_000 * 10);
+            });
+        }
+    });
+
+    // Walk through the screens, crossfading every time.
+    let mut jukebox = Jukebox::new(vec![root], 4);
+    let mut take = Vec::new();
+    for folder in [Folder::Menu, Folder::Coast, Folder::Results, Folder::City, Folder::Menu] {
+        jukebox.switch_to(folder);
+        take.extend(play(&mut jukebox, 4.0));
+        assert_eq!(jukebox.playing().0, 1);
+    }
+    show("real_crossfades", &take);
+
+    // How far the effects stand above the music, at the default volumes.
+    let volumes = Volumes { master: 0.8, music: 0.6, engine: 0.7, sfx: 0.9 };
+    let mix = |music: bool, shot: Option<Shot>, driving_on: bool| {
+        let mut jukebox =
+            Jukebox::new(vec![PathBuf::from(std::env::var_os("ZOOMER_MUSIC").unwrap())], 4);
+        jukebox.switch_to(Folder::Coast);
+        play(&mut jukebox, 20.0);
+        let song = play(&mut jukebox, 3.0);
+        let (mut feed, mut stream) = rtrb::RingBuffer::new(song.len());
+        for frame in song {
+            feed.push(if music { frame } else { [0.0; 2] }).unwrap();
+        }
+        let mut mixer = Mixer::new(RATE);
+        let mut state = State { volumes, ..driving(65.0) };
+        if !driving_on {
+            state.drive = Drive::default();
+            state.volumes.engine = 0.0;
+        }
+        let mut take = Vec::new();
+        for i in 0..stream.slots() {
+            if i % FRAME == 0 {
+                mixer.apply(&Command::State(state));
+            }
+            if i == 96_000 {
+                shot.iter().for_each(|s| mixer.apply(&Command::Shot(*s)));
+            }
+            take.push(mixer.tick(Some(&mut stream)));
+        }
+        take
+    };
+    let level = |take: &Take| 20.0 * measure(&take[96_000..102_000].to_vec()).rms.log10();
+    println!("music alone {:.1} dB", level(&mix(true, None, false)));
+    println!("engine and wind alone {:.1} dB", level(&mix(false, None, true)));
+    for (name, shot) in [
+        ("hit at 20 m/s", shots::ball_hit(20.0, 0.35)),
+        ("hit at 65 m/s", shots::ball_hit(65.0, 0.35)),
+        ("near miss", shots::near_miss(1, 0.6)),
+        ("bump", shots::bump(12.0, 0.35)),
+        ("crash", shots::crash()),
+        ("countdown", shots::countdown(false)),
+    ] {
+        println!("{name:<14} {:.1} dB", level(&mix(false, Some(shot), false)));
+    }
+    let r = show("real_drive", &mix(true, Some(shots::ball_hit(65.0, 0.35)), true));
+    assert!(r.peak < 1.0);
+}
+
+/// Opens the real sound device, but plays only silence.
+#[test]
+#[ignore = "needs a sound device"]
+fn speakers_open_and_pull_sound() {
+    let mut link = output::start(output::Mode::Speakers).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    for _ in 0..50 {
+        link.send(Command::State(State::default()));
+    }
+    assert!(link.waiting() > 0);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(link.waiting(), 0, "nothing is reading the queue");
 }

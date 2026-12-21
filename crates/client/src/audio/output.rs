@@ -47,6 +47,12 @@ impl Link {
     pub fn play_from(&mut self, folder: Folder) {
         let _ = self.music.send(folder);
     }
+
+    /// Commands the mixer has not picked up yet.
+    #[cfg(test)]
+    pub fn waiting(&self) -> usize {
+        self.commands.buffer().capacity() - self.commands.slots()
+    }
 }
 
 /// Everything the audio callback touches.
@@ -85,11 +91,8 @@ pub fn start(mode: Mode) -> Option<Link> {
     let (song, song_queue) = RingBuffer::new(DEFAULT_RATE as usize / 4);
     let (folders, folder_queue) = mpsc::channel();
     let rate = Arc::new(AtomicU32::new(DEFAULT_RATE));
-    let core = Core {
-        mixer: Mixer::new(DEFAULT_RATE as f32),
-        commands: command_queue,
-        music: song_queue,
-    };
+    let core =
+        Core { mixer: Mixer::new(DEFAULT_RATE as f32), commands: command_queue, music: song_queue };
 
     let music_rate = rate.clone();
     let spawned = thread::Builder::new()

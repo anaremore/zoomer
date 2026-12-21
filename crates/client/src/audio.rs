@@ -6,6 +6,7 @@
 mod ambience;
 mod dsp;
 mod engine;
+mod garage;
 mod mixer;
 mod music;
 mod output;
@@ -16,7 +17,7 @@ mod traffic;
 mod wav;
 
 use bevy::{platform::cell::SyncCell, prelude::*};
-use sim::{Event, Kind, Phase};
+use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
     Game, input,
@@ -61,7 +62,10 @@ struct Sound {
     count: Option<u32>,
     /// Seconds until each kind of contact may be heard again.
     rest: [f32; 3],
-    /// Falls away after holing out, when the rules stop the car dead.
+    /// Seconds until the ice cream van may chime again.
+    chime: f32,
+    boosting: bool,
+    /// Falls away after finishing, when the rules stop the car dead.
     coasting: f32,
 }
 
@@ -84,6 +88,8 @@ pub fn plugin(app: &mut App) {
             folder: None,
             count: None,
             rest: [0.0; 3],
+            chime: 0.0,
+            boosting: false,
             coasting: 0.0,
         })
         .add_systems(PostUpdate, (describe, one_shots).chain());
@@ -125,6 +131,7 @@ fn describe(
     sound.coasting =
         if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
+        car: w.car.kind,
         speed: sound.coasting,
         throttle: if done { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
@@ -188,7 +195,7 @@ fn one_shots(
     mut clicks: MessageReader<UiSound>,
     mut sound: ResMut<Sound>,
 ) {
-    let Sound { link, rng, count, rest, .. } = &mut *sound;
+    let Sound { link, rng, count, rest, chime, boosting, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
@@ -216,6 +223,7 @@ fn one_shots(
         }
         ok
     };
+    let heft = garage::tune(w.car.kind).heft;
     // The ball can be a long way off.
     let away = (w.ball.pos.s - w.car.s).abs();
     let side = (w.ball.pos.x - w.car.x) / (3.0 + away * 0.3);
@@ -226,20 +234,21 @@ fn one_shots(
             continue;
         }
         match event {
-            Event::Hit(speed) => play(shots::ball_hit(speed).vary(rng, 0.035)),
+            Event::Hit(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
             Event::BallTraffic(force) if ready(0) => {
                 play(shots::ball_traffic(force).vary(rng, 0.10).placed(side, faint));
             }
             Event::BallBarrier if ready(1) => {
                 play(shots::ball_barrier().vary(rng, 0.10).placed(side, faint));
             }
-            Event::Bump(strength) if ready(2) => play(shots::bump(strength).vary(rng, 0.10)),
+            Event::Bump(strength) if ready(2) => play(shots::bump(strength, heft).vary(rng, 0.10)),
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
             Event::Passed => play(shots::passed()),
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
+            Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) => {}
         }
@@ -256,5 +265,13 @@ fn one_shots(
             play(shots::countdown(true));
         }
         *count = now;
+    }
+
+    *chime -= time.delta_secs();
+    let started = w.car.boosting && !*boosting;
+    *boosting = w.car.boosting;
+    if heard && started && *chime <= 0.0 && w.car.kind == CarKind::IceCream {
+        *chime = 10.0;
+        shots::chime().into_iter().for_each(&mut play);
     }
 }

@@ -1,8 +1,8 @@
 //! Sounds that are always there: wind, tires, scraping and the sea.
 
 use super::{
-    Drive,
     dsp::{BLOCK, Noise, Ramp, Sine, Smooth, Svf, lerp, smoothstep},
+    mixer::Drive,
 };
 
 /// Joints in the road surface, and the distance between axles, in meters.

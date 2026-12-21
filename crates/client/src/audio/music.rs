@@ -226,6 +226,8 @@ struct Track {
     at: f64,
     drained: bool,
     done: bool,
+    /// Packets that could not be decoded.
+    bad: u32,
     played: u64,
     filter: Vec<[f32; REACH * 2]>,
     filter_for: (f32, f32),
@@ -258,6 +260,7 @@ impl Track {
             at: REACH as f64,
             drained: false,
             done: false,
+            bad: 0,
             played: 0,
             filter: Vec::new(),
             filter_for: (0.0, 0.0),
@@ -276,8 +279,7 @@ impl Track {
 
     /// Adds at least one more packet of sound, or marks the end.
     fn decode(&mut self) {
-        let mut failures = 0;
-        while failures < 200 {
+        while self.bad < 200 {
             let packet = match self.reader.next_packet() {
                 Ok(Some(packet)) => packet,
                 _ => break,
@@ -290,13 +292,15 @@ impl Track {
                     self.source_rate = sound.spec().rate().max(1) as f32;
                     let channels = sound.num_planes().max(1);
                     sound.copy_to_vec_interleaved(&mut self.scratch);
-                    self.source.extend(self.scratch.chunks_exact(channels).map(|f| {
-                        [f[0], if channels > 1 { f[1] } else { f[0] }]
-                    }));
+                    self.source.extend(
+                        self.scratch
+                            .chunks_exact(channels)
+                            .map(|f| [f[0], if channels > 1 { f[1] } else { f[0] }]),
+                    );
                     return;
                 }
                 Ok(_) => {}
-                Err(Error::DecodeError(_) | Error::IoError(_)) => failures += 1,
+                Err(Error::DecodeError(_) | Error::IoError(_)) => self.bad += 1,
                 Err(_) => break,
             }
         }
@@ -338,6 +342,14 @@ impl Track {
         }
         Some(out)
     }
+}
+
+/// Plays a whole file, and counts the packets that could not be decoded.
+#[cfg(test)]
+pub fn decode_all(path: &Path, rate: f32) -> Result<(Vec<[f32; 2]>, u32), String> {
+    let mut track = Track::open(path)?;
+    let sound = std::iter::from_fn(|| track.tick(rate)).collect();
+    Ok((sound, track.bad))
 }
 
 /// Windowed sinc weights for every position between two source frames.

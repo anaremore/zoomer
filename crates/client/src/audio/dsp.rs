@@ -148,27 +148,38 @@ impl Sine {
 #[derive(Clone)]
 pub struct Comb {
     line: Vec<f32>,
+    /// How much of the line is in use.
+    length: usize,
     at: usize,
     feedback: f32,
     soft: Smooth,
 }
 
 impl Comb {
+    /// `seconds` is the longest echo it will ever need.
     pub fn new(seconds: f32, feedback: f32, cutoff: f32, rate: f32) -> Self {
         let length = ((seconds * rate) as usize).max(1);
         Self {
             line: vec![0.0; length],
+            length,
             at: 0,
             feedback,
             soft: Smooth::new(0.0, 1.0 / (TAU * cutoff), rate),
         }
     }
 
+    /// Also empties the line, so only call this in silence.
+    pub fn set_length(&mut self, seconds: f32, rate: f32) {
+        self.length = ((seconds * rate) as usize).clamp(1, self.line.len());
+        self.at = 0;
+        self.line.fill(0.0);
+    }
+
     pub fn tick(&mut self, input: f32) -> f32 {
         let echo = self.soft.tick(self.line[self.at]);
         let out = input + echo * self.feedback;
         self.line[self.at] = out;
-        self.at = (self.at + 1) % self.line.len();
+        self.at = (self.at + 1) % self.length;
         out
     }
 }

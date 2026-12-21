@@ -14,6 +14,7 @@ use super::{
 /// What the car is doing.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drive {
+    pub car: sim::CarKind,
     pub speed: f32,
     pub throttle: f32,
     pub brake: f32,
@@ -60,7 +61,9 @@ fn curve(volume: f32) -> f32 {
     v * v
 }
 
-const MUSIC_LEVEL: f32 = 0.5;
+/// Music makes room for the driving, and fills the room without it.
+const MUSIC_DRIVING: f32 = 0.65;
+const MUSIC_ALONE: f32 = 1.1;
 
 pub struct Mixer {
     state: State,
@@ -81,6 +84,7 @@ pub struct Mixer {
     muffle: Smooth,
     muffle_low: [Svf; 2],
     music: MusicTap,
+    music_room: Smooth,
     block_dc: [DcBlock; 2],
     limiter: Limiter,
 }
@@ -105,6 +109,7 @@ impl Mixer {
             muffle: Smooth::new(0.0, 0.18, rate),
             muffle_low: std::array::from_fn(|_| Svf::new(620.0, 0.6, rate)),
             music: MusicTap::new(rate),
+            music_room: Smooth::new(MUSIC_ALONE, 0.6, rate),
             block_dc: std::array::from_fn(|_| DcBlock::new(18.0, rate)),
             limiter: Limiter::new(rate),
         }
@@ -146,7 +151,8 @@ impl Mixer {
         let v = self.state.volumes;
         let [master, music_level, engine_level, sfx] = [v.master, v.music, v.engine, v.sfx];
         let master = self.volumes[0].tick(curve(master));
-        let music_level = self.volumes[1].tick(curve(music_level)) * MUSIC_LEVEL;
+        let music_level = self.volumes[1].tick(curve(music_level))
+            * self.music_room.tick(if self.state.world { MUSIC_DRIVING } else { MUSIC_ALONE });
         let engine_level = self.volumes[2].tick(curve(engine_level));
         let sfx = self.volumes[3].tick(curve(sfx));
         let world = self.world.tick(if self.state.world { 1.0 } else { 0.0 });
@@ -163,8 +169,8 @@ impl Mixer {
 
         let mut out = [0.0; 2];
         for i in 0..2 {
-            let background = (engine[i] * engine_level
-                + (around.world[i] + traffic[i]) * sfx) * room;
+            let background =
+                (engine[i] * engine_level + (around.world[i] + traffic[i]) * sfx) * room;
             let low = self.muffle_low[i].tick(song[i]).low;
             let song = lerp(song[i], low * 0.5, muffle) * music_level * lerp(1.0, room, 0.7);
             let mix = (background + shots[i] * sfx) * world

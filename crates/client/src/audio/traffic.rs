@@ -138,9 +138,8 @@ impl Traffic {
             // A soft pulse with its average removed.
             let hum = 28.9 * t * t * u * u * u - 0.4817;
             for i in 0..2 {
-                out[i] += air * voice.air_level[i].tick() * 0.85
-                    + hum * voice.hum_level[i].tick()
-                    + push;
+                out[i] +=
+                    air * voice.air_level[i].tick() * 0.85 + hum * voice.hum_level[i].tick() + push;
             }
         }
         out

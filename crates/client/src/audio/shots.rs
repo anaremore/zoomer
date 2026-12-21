@@ -96,6 +96,15 @@ impl Shot {
         }
     }
 
+    /// Lower and longer for a heavy car, tighter for a light one.
+    fn weighted(mut self, heft: f32) -> Self {
+        self.pitch *= lerp(1.14, 0.74, heft);
+        for layer in self.layers.iter_mut().flatten() {
+            layer.decay *= lerp(0.88, 1.32, heft);
+        }
+        self
+    }
+
     fn important(self, duck: f32) -> Self {
         Self { important: true, duck, ..self }
     }
@@ -127,8 +136,9 @@ fn scale(root: f32, step: u32) -> f32 {
     root * 2f32.powf(semitones / 12.0)
 }
 
-/// `speed` is the car's, in m/s. Faster is louder, deeper and longer.
-pub fn ball_hit(speed: f32) -> Shot {
+/// `speed` is the car's, in m/s. Faster is louder, deeper and longer, and so is
+/// a heavier car. `heft` goes from 0 to 1.
+pub fn ball_hit(speed: f32, heft: f32) -> Shot {
     let p = (speed / 80.0).clamp(0.0, 1.15);
     let deep = p.powf(0.7);
     let shot = Shot::new([
@@ -148,7 +158,7 @@ pub fn ball_hit(speed: f32) -> Shot {
         noise(0.24 * p * p, 1000.0, 0.9, 0.24).slide(240.0, 0.3).at(0.03).attack(0.05),
     ]);
     // Leaves the limiter alone, so a big hit keeps its punch.
-    shot.important(lerp(0.1, 0.6, p)).placed(0.0, lerp(0.5, 0.72, p))
+    shot.weighted(heft).important(lerp(0.1, 0.6, p)).placed(0.0, lerp(0.5, 0.72, p))
 }
 
 /// `force` is the contact speed in m/s.
@@ -172,7 +182,7 @@ pub fn ball_barrier() -> Shot {
     ])
 }
 
-pub fn bump(strength: f32) -> Shot {
+pub fn bump(strength: f32, heft: f32) -> Shot {
     let p = (strength / 25.0).clamp(0.1, 1.0);
     Shot::new([
         tone(lerp(0.2, 0.62, p), 120.0, 0.11).slide(52.0, 0.04),
@@ -180,6 +190,7 @@ pub fn bump(strength: f32) -> Shot {
         noise(0.24 * p, 1900.0, 1.2, 0.045).at(0.012),
         tone(0.07 * p, 527.0, 0.09),
     ])
+    .weighted(heft)
 }
 
 pub fn crash() -> Shot {
@@ -248,7 +259,6 @@ pub fn too_fast() -> Shot {
 
 /// The ball drops in, then a short rising chord.
 pub fn holed() -> [Shot; 2] {
-    let note = |freq, at, decay| warm(0.20, freq, decay).at(at).attack(0.006);
     [
         Shot::new([
             tone(0.6, 140.0, 0.16).slide(58.0, 0.05),
@@ -258,18 +268,56 @@ pub fn holed() -> [Shot; 2] {
             tone(0.17, 82.4, 0.6).at(0.48).attack(0.02),
         ])
         .important(0.55),
-        Shot::new([
-            note(329.63, 0.16, 0.16),
-            note(415.30, 0.27, 0.16),
-            note(493.88, 0.38, 0.18),
-            note(659.26, 0.49, 0.75),
-            note(830.61, 0.50, 0.70),
-            tone(0.10, 987.77, 0.8).at(0.52).attack(0.01),
-            tone(0.06, 1975.5, 0.5).at(0.60).attack(0.02),
-            noise(0.10, 3500.0, 0.8, 0.5).slide(7000.0, 0.4).at(0.45).attack(0.1),
-        ])
-        .important(0.3),
+        fanfare(),
     ]
+}
+
+/// Over the line in a race: a rush of air and the same chord.
+pub fn finished() -> [Shot; 2] {
+    [
+        Shot::new([
+            noise(0.45, 500.0, 0.7, 0.28).slide(2600.0, 0.22).attack(0.12),
+            tone(0.42, 98.0, 0.22).slide(61.7, 0.06),
+            tone(0.17, 82.4, 0.6).at(0.48).attack(0.02),
+        ])
+        .important(0.45),
+        fanfare(),
+    ]
+}
+
+fn fanfare() -> Shot {
+    let note = |freq, at, decay| warm(0.20, freq, decay).at(at).attack(0.006);
+    Shot::new([
+        note(329.63, 0.16, 0.16),
+        note(415.30, 0.27, 0.16),
+        note(493.88, 0.38, 0.18),
+        note(659.26, 0.49, 0.75),
+        note(830.61, 0.50, 0.70),
+        tone(0.10, 987.77, 0.8).at(0.52).attack(0.01),
+        tone(0.06, 1975.5, 0.5).at(0.60).attack(0.02),
+        noise(0.10, 3500.0, 0.8, 0.5).slide(7000.0, 0.4).at(0.45).attack(0.1),
+    ])
+    .important(0.3)
+}
+
+/// The ice cream van's jingle, written for this game. Bells, then the brighter
+/// ring that makes them sound like metal.
+pub fn chime() -> [Shot; 2] {
+    // Notes and when they start, in steps of an eighth of a second.
+    const TUNE: [(f32, f32); 8] = [
+        (1174.66, 0.0),
+        (880.0, 1.0),
+        (987.77, 1.5),
+        (1479.98, 2.5),
+        (1318.51, 4.0),
+        (783.99, 5.0),
+        (1108.73, 5.5),
+        (1174.66, 7.0),
+    ];
+    let bells = |amp, up, decay| {
+        Shot::new(TUNE.map(|(f, at)| tone(amp, f * up, decay).at(at * 0.125).attack(0.003)))
+    };
+    [bells(0.085, 1.0, 0.26), bells(0.028, 2.76, 0.07)]
 }
 
 pub fn countdown(go: bool) -> Shot {
@@ -391,7 +439,11 @@ impl Shots {
                     let s = (v.phase * TAU).sin();
                     v.phase += freq / self.rate;
                     v.phase -= v.phase.floor();
-                    if wave == Wave::Warm { s * (1.35 - 0.35 * s * s) + 0.12 * s * s.abs() } else { s }
+                    if wave == Wave::Warm {
+                        s * (1.35 - 0.35 * s * s) + 0.12 * s * s.abs()
+                    } else {
+                        s
+                    }
                 }
             };
             let env = if v.age < v.attack {
