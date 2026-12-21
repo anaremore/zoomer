@@ -21,6 +21,11 @@ use crate::{
     Game,
     input::Controls,
     net::{Session, Status},
+    people::{
+        Slot,
+        barks::{Barks, Moment, Who},
+        cast,
+    },
     settings::{Screen, Settings},
 };
 
@@ -32,6 +37,7 @@ enum Step {
     Click(Id, f32),
     Release,
     Shot(&'static str),
+    Do(fn(&mut World)),
     Check(&'static str, fn(&World) -> bool),
 }
 use Step::*;
@@ -123,9 +129,81 @@ fn script() -> Vec<Step> {
         Check("mode is race", |w| w.resource::<Menu>().solo.mode == Mode::Race),
         Shot("setup-race"),
         ESC,
+        // Driver.
+        Key(KeyS),
+        Key(KeyS),
+        ENTER,
+        Check("the driver page opens on who to be", |w| {
+            page(w) == Some(Page::Driver) && focus(w) == Some(Id::Preset)
+        }),
+        Wait(3.6),
+        Shot("driver-prescott"),
+        RIGHT,
+        Wait(1.0),
+        Shot("driver-gus"),
+        RIGHT,
+        Wait(1.0),
+        Shot("driver-inga"),
+        RIGHT,
+        Wait(1.0),
+        Shot("driver-roxy"),
+        RIGHT,
+        Wait(1.0),
+        Shot("driver-doug"),
+        RIGHT,
+        Wait(1.0),
+        Shot("driver-skip"),
+        Check("the last one is Skip", |w| settings(w).driver == cast::look(5)),
+        RIGHT,
+        Check("and round again", |w| settings(w).driver == cast::look(0)),
+        DOWN,
+        DOWN,
+        RIGHT,
+        Check("skin steps without changing its tone", |w| {
+            let (now, was) = (settings(w).driver.pick(Slot::Skin), cast::look(0).pick(Slot::Skin));
+            now.part != was.part && now.colors == was.colors
+        }),
+        ENTER,
+        LEFT,
+        Check("Enter leads to the color", |w| {
+            focus(w) == Some(Id::Tint(Slot::Skin, 0))
+                && settings(w).driver.pick(Slot::Skin).colors[0] == 8
+        }),
+        DOWN,
+        Check("down leaves the colors", |w| focus(w) == Some(Id::Part(Slot::Hair))),
+        Click(Id::Tint(Slot::Top, 1), 0.5),
+        Release,
+        Check("clicking a color changes it", |w| {
+            let top = |c: &crate::people::Character| c.pick(Slot::Top).colors[1];
+            top(&settings(w).driver) == top(&cast::look(0)) + 1
+        }),
+        UP,
+        UP,
+        UP,
+        UP,
+        UP,
+        UP,
+        UP,
+        UP,
+        Check("back up at the driver", |w| focus(w) == Some(Id::Preset)),
+        RIGHT,
+        LEFT,
+        Check("my own look is kept", |w| cast::ready_made(&settings(w).driver).is_none()),
+        UP,
+        UP,
+        ENTER,
+        Wait(1.0),
+        Shot("driver-random"),
+        Click(Id::Part(Slot::Celebration), 0.2),
+        Release,
+        Wait(1.6),
+        Shot("driver-celebration"),
+        Click(Id::Preset, 0.2),
+        Release,
+        ESC,
+        Check("back from the driver", |w| focus(w) == Some(Id::OpenDriver)),
         // Settings.
-        Key(KeyS),
-        Key(KeyS),
+        DOWN,
         ENTER,
         Check("settings open on a tab", |w| focus(w) == Some(Id::Tab(Tab::Audio))),
         DOWN,
@@ -175,6 +253,7 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Main) && focus(w) == Some(Id::OpenSettings)
         }),
         // Multiplayer.
+        UP,
         UP,
         ENTER,
         Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
@@ -263,8 +342,17 @@ fn script() -> Vec<Step> {
             settings(w).view == crate::settings::View::Far
         }),
         Key(KeyB),
+        Wait(0.6),
+        ENTER,
+        Check("Enter skips the introduction", |w| game(w).intro().is_none()),
         Wait(6.0),
         Shot("hud"),
+        Do(|w| { w.resource_mut::<Barks>().say(Who::Commentator, Moment::Crash); }),
+        Wait(0.5),
+        Shot("caption-commentator"),
+        Do(|w| { w.resource_mut::<Barks>().say(Who::Driver(1), Moment::Streak); }),
+        Wait(0.5),
+        Shot("caption-driver"),
         ESC,
         Check("solo play pauses", |w| {
             page(w) == Some(Page::Pause)
@@ -338,6 +426,7 @@ fn run(world: &mut World) {
             world.resource_mut::<Menu>().fake_cursor = found;
             mouse(world, ButtonState::Pressed);
         }
+        Do(what) => what(world),
         Release => mouse(world, ButtonState::Released),
         Shot(name) => {
             let mut script = world.resource_mut::<Script>();

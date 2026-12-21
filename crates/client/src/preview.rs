@@ -1,4 +1,4 @@
-//! The car on a turntable that the menus show next to its name.
+//! The car and its driver on a turntable that the menus show next to its name.
 
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
@@ -11,6 +11,7 @@ use sim::CarKind;
 use crate::{
     art::{Ink, Shape},
     garage,
+    people::{Character, seat},
     settings::{Screen, Settings},
 };
 
@@ -63,7 +64,7 @@ fn show(
     mut inks: ResMut<Assets<Ink>>,
     mut booth: Single<(&mut Camera, &mut Transform), With<Booth>>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
-    mut shown: Local<Option<CarKind>>,
+    mut shown: Local<Option<(CarKind, Character)>>,
 ) {
     let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
     let (camera, eye) = &mut *booth;
@@ -74,8 +75,8 @@ fn show(
         return;
     }
     let car = settings.car;
-    if *shown != Some(car) {
-        *shown = Some(car);
+    if *shown != Some((car, settings.driver)) {
+        *shown = Some((car, settings.driver));
         for (old, _) in &table {
             commands.entity(old).despawn();
         }
@@ -84,20 +85,21 @@ fn show(
         let r = spec.half_length + 0.9;
         floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
         let ink = inks.add(Ink {});
-        let parts = [garage::player_mesh(car, garage::paint(car)), floor.build()];
+        let colors = (car, garage::paint(car));
+        let (body, driver) =
+            seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, LAYER);
+        commands.entity(driver).insert(seat::ShowOff);
         commands
-            .spawn((Turntable, Transform::from_rotation(Quat::from_rotation_y(2.5)), Visibility::default()))
-            .with_children(|on| {
-                for mesh in parts {
-                    on.spawn((
-                        Mesh3d(meshes.add(mesh)),
-                        MeshMaterial3d(ink.clone()),
-                        RenderLayers::layer(LAYER),
-                    ));
-                }
-            });
+            .spawn((
+                Turntable,
+                Mesh3d(meshes.add(floor.build())),
+                MeshMaterial3d(ink),
+                RenderLayers::layer(LAYER),
+                Transform::from_rotation(Quat::from_rotation_y(2.5)),
+            ))
+            .add_child(body);
         // Far enough back to fit it whichever way it is turned.
-        let away = f32::max(r * 3.6, spec.height * 8.0);
+        let away = f32::max(r * 2.75, spec.height * 6.0);
         let middle = Vec3::Y * spec.height * 0.45;
         **eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away))
             .looking_at(middle, Vec3::Y);

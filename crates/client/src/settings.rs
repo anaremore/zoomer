@@ -14,7 +14,7 @@ use bevy::{app::AppExit, prelude::*};
 use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
-use crate::Effects;
+use crate::{Effects, people::Character};
 
 /// Which screen is up. The world keeps rendering behind the menus.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -23,6 +23,8 @@ pub enum Screen {
     MainMenu,
     /// Options for a solo round.
     Setup,
+    /// Dressing the driver.
+    Driver,
     /// Multiplayer: create or join a room, then wait for players.
     Lobby,
     Settings,
@@ -127,6 +129,10 @@ impl View {
 pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
+    pub driver: Character,
+    /// Captions with what people say.
+    pub drivers_talk: bool,
+    pub commentator: bool,
     /// 0..1 each. `master` multiplies the others.
     pub master: f32,
     pub music: f32,
@@ -158,6 +164,9 @@ impl Default for Settings {
         Self {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
+            driver: Character::default(),
+            drivers_talk: true,
+            commentator: true,
             master: 0.8,
             music: 0.6,
             engine: 0.7,
@@ -249,7 +258,8 @@ impl Settings {
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
-             view = \"{}\"\nmanual = {}\nsteering_help = {}\n",
+             view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
+             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n",
             quote(&self.player_name),
             quote(&self.server),
             car_key(self.car),
@@ -268,6 +278,9 @@ impl Settings {
             self.view.key(),
             self.manual,
             self.steering_help,
+            self.driver.to_text(),
+            self.drivers_talk,
+            self.commentator,
         )
     }
 
@@ -293,6 +306,9 @@ impl Settings {
                     &mut s.car,
                     unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
                 ),
+                "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
+                "drivers_talk" => set(&mut s.drivers_talk, switch),
+                "commentator" => set(&mut s.commentator, switch),
                 "master" => set(&mut s.master, number),
                 "music" => set(&mut s.music, number),
                 "engine" => set(&mut s.engine, number),
@@ -477,6 +493,9 @@ mod tests {
         Settings {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
+            driver: Character::random(77),
+            drivers_talk: false,
+            commentator: false,
             master: 0.25,
             music: 0.0,
             engine: 1.0,

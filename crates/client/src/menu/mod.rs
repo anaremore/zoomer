@@ -24,12 +24,14 @@ use crate::{
     audio::UiSound,
     input::Controls,
     net::{Request, Session, Status},
+    people::{Character, Dice, Slot, cast, stage::Portrait},
     settings::{
         FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
 use pages::View;
+pub use ui::INK;
 use ui::{El, Fonts, Live, Spot};
 
 /// Everything that can have focus.
@@ -37,6 +39,7 @@ use ui::{El, Fonts, Live, Spot};
 pub enum Id {
     Solo,
     Multiplayer,
+    OpenDriver,
     OpenSettings,
     Quit,
     Back,
@@ -67,6 +70,14 @@ pub enum Id {
     Manual,
     SteeringHelp,
     Server,
+    /// A ready-made driver, or the player's own.
+    Preset,
+    Part(Slot),
+    /// One of the colors of a part.
+    Tint(Slot, usize),
+    Randomize,
+    DriversTalk,
+    Commentator,
     Resume,
     Restart,
     QuitToMenu,
@@ -173,6 +184,7 @@ impl Knob {
 pub enum Page {
     Main,
     Setup,
+    Driver,
     /// Multiplayer, but not in a room.
     Door,
     Connecting,
@@ -187,6 +199,7 @@ impl Page {
         match self {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
+            Page::Driver => Id::Preset,
             Page::Door => menu.came_in,
             Page::Connecting => Id::Leave,
             Page::Results => Id::Rematch,
@@ -220,6 +233,8 @@ pub struct Menu {
     tab: Tab,
     solo: MatchSetup,
     keep_pattern: bool,
+    /// The last look the player put together, to come back to after a ready-made one.
+    outfit: Option<Character>,
     course: usize,
     /// Room code being typed.
     code: String,
@@ -242,6 +257,11 @@ impl Menu {
         self.overlay.is_some()
     }
 
+    /// Choosing a celebration, so it should be shown.
+    pub fn celebrating(&self) -> bool {
+        self.focus == Some(Id::Part(Slot::Celebration))
+    }
+
     fn over_play(&self) -> bool {
         self.overlay.is_some()
     }
@@ -253,6 +273,7 @@ impl Menu {
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
             (Screen::Setup, _) => Page::Setup,
+            (Screen::Driver, _) => Page::Driver,
             (Screen::Lobby, _) => match status {
                 Status::Offline => Page::Door,
                 Status::Connecting => Page::Connecting,
@@ -284,6 +305,7 @@ impl Plugin for MenuPlugin {
             tab: Tab::default(),
             solo: MatchSetup { mode: self.mode, ..default() },
             keep_pattern: false,
+            outfit: None,
             course: 0,
             code: String::new(),
             pressed: None,
@@ -306,12 +328,14 @@ fn setup(
     menu: Res<Menu>,
     settings: Res<Settings>,
     preview: Res<crate::preview::Preview>,
+    portrait: Res<Portrait>,
     mut game: ResMut<Game>,
 ) {
     commands.insert_resource(Fonts {
         bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
         medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
         car: preview.0.clone(),
+        driver: portrait.0.clone(),
     });
     if menu.open {
         game.begin(backdrop(), settings.car, true);
@@ -499,6 +523,22 @@ impl Ctx<'_> {
                     self.requests.write(Request::SetColor(color));
                 }
             }
+            Id::Preset => {
+                // One more place at the end for the player's own look, if there is one.
+                let now = self.settings.driver;
+                let at = cast::ready_made(&now).unwrap_or(cast::CAST.len());
+                if at == cast::CAST.len() {
+                    self.menu.outfit = Some(now);
+                }
+                let count = cast::CAST.len() + usize::from(self.menu.outfit.is_some());
+                let to = (at as i32 + by).rem_euclid(count as i32) as usize;
+                let own = self.menu.outfit.filter(|_| to == cast::CAST.len());
+                self.settings.driver = own.unwrap_or_else(|| cast::look(to));
+            }
+            Id::Part(slot) => self.settings.driver.step_part(slot, by),
+            Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
+            Id::DriversTalk => self.settings.drivers_talk ^= true,
+            Id::Commentator => self.settings.commentator ^= true,
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
             Id::Units => {
@@ -523,6 +563,12 @@ impl Ctx<'_> {
     }
 
     fn confirm(&mut self, id: Id) {
+        // Goes through the colors of a part and back to it.
+        if let Id::Part(slot) | Id::Tint(slot, _) = id {
+            let next = if let Id::Tint(_, i) = id { i + 1 } else { 0 };
+            let more = next < self.settings.driver.part(slot).color_count();
+            return self.focus(if more { Id::Tint(slot, next) } else { Id::Part(slot) });
+        }
         if matches!(id, Id::Knob(_)) || self.step(id, 1) {
             return;
         }
@@ -536,6 +582,11 @@ impl Ctx<'_> {
         match id {
             Id::Solo => self.go(Screen::Setup),
             Id::Multiplayer => self.go(Screen::Lobby),
+            Id::OpenDriver => self.go(Screen::Driver),
+            Id::Randomize => {
+                self.settings.driver = Character::random(Dice::new().next());
+                self.menu.outfit = Some(self.settings.driver);
+            }
             Id::OpenSettings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Settings), None);
             }
@@ -618,7 +669,7 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Setup | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Setup | Page::Driver | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::Pause => self.overlay(None, None),
         }
     }
@@ -650,8 +701,8 @@ struct Item {
 }
 
 /// Up and down walk through the page in reading order and wrap around, which
-/// works the same however the page is laid out. Tabs count as one stop. Left and
-/// right go to the nearest item beside this one.
+/// works the same however the page is laid out. Tabs count as one stop, and so does a
+/// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
     let is_tab = |id: Id| matches!(id, Id::Tab(_));
@@ -679,7 +730,7 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     };
     (1..count)
         .map(|n| items[(at + n * step) % count].id)
-        .find(|id| !(is_tab(from) && is_tab(*id)))
+        .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)))
 }
 
 /// Turns this frame's input into menu actions. Runs before anything that drives.
