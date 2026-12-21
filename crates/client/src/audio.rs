@@ -7,9 +7,11 @@ mod ambience;
 mod dsp;
 mod engine;
 mod garage;
+mod horn;
 mod mixer;
 mod music;
 mod output;
+mod players;
 mod shots;
 #[cfg(test)]
 mod tests;
@@ -21,13 +23,15 @@ use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
     Game, input,
-    net::{Session, Status},
+    net::{Remote, Session, Status},
     settings::{Screen, Settings},
+    signals::Signals,
 };
 use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
 use music::Folder;
 use output::{Link, Mode};
+use players::Other;
 use shots::Shot;
 use traffic::Near;
 
@@ -64,6 +68,8 @@ struct Sound {
     rest: [f32; 3],
     /// Seconds until the ice cream van may chime again.
     chime: f32,
+    /// How many knocked vehicles have been heard.
+    knocks: usize,
     boosting: bool,
     /// Falls away after finishing, when the rules stop the car dead.
     coasting: f32,
@@ -89,6 +95,7 @@ pub fn plugin(app: &mut App) {
             count: None,
             rest: [0.0; 3],
             chime: 0.0,
+            knocks: 0,
             boosting: false,
             coasting: 0.0,
         })
@@ -102,6 +109,7 @@ fn describe(
     settings: Res<Settings>,
     screen: Res<bevy::prelude::State<Screen>>,
     session: Res<Session>,
+    signals: Res<Signals>,
     venue: Res<Venue>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
@@ -140,10 +148,13 @@ fn describe(
         crashed: w.crashed > 0.0,
         grip_used: if done { 0.0 } else { w.car.grip_used },
         scrape: if done { 0.0 } else { game.scraping },
+        horn: signals.horn,
+        siren: signals.siren,
     };
     link.send(Command::State(State {
         drive,
         near: nearest(w),
+        others: others(w, &session.remotes, sound.coasting),
         volumes: Volumes {
             master: settings.master,
             music: settings.music,
@@ -156,12 +167,31 @@ fn describe(
     }));
 }
 
+/// The other players, as heard from this car.
+fn others(w: &sim::World, remotes: &[Remote], speed: f32) -> [Option<Other>; players::OTHERS] {
+    std::array::from_fn(|i| {
+        let r = remotes.get(i)?;
+        Some(Other {
+            id: r.id,
+            car: r.kind,
+            speed: r.car_speed,
+            boosting: r.boosting,
+            crashed: r.crashed,
+            horn: r.horn,
+            siren: r.siren,
+            dx: r.car.x - w.car.x,
+            ds: r.car.s - w.car.s,
+            closing: speed - r.car_speed,
+        })
+    })
+}
+
 /// The closest vehicles, nearest first.
 fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
     let mut near = [None; traffic::VOICES];
     for (i, v) in w.traffic.vehicles.iter().enumerate() {
         let ds = w.traffic.position(i, w.time) - w.car.s;
-        if ds.abs() > traffic::REACH {
+        if ds.abs() > traffic::REACH || w.is_knocked(i) {
             continue;
         }
         let size = match v.kind {
@@ -195,7 +225,7 @@ fn one_shots(
     mut clicks: MessageReader<UiSound>,
     mut sound: ResMut<Sound>,
 ) {
-    let Sound { link, rng, count, rest, chime, boosting, .. } = &mut *sound;
+    let Sound { link, rng, count, rest, chime, knocks, boosting, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
@@ -229,6 +259,7 @@ fn one_shots(
     let side = (w.ball.pos.x - w.car.x) / (3.0 + away * 0.3);
     let faint = 1.0 / (1.0 + away / 45.0);
 
+    let mut rammed = false;
     for &GameEvent(event) in events.read() {
         if !heard {
             continue;
@@ -242,7 +273,10 @@ fn one_shots(
                 play(shots::ball_barrier().vary(rng, 0.10).placed(side, faint));
             }
             Event::Bump(strength) if ready(2) => play(shots::bump(strength, heft).vary(rng, 0.10)),
-            Event::Rammed(speed) => play(shots::bump(speed.max(12.0), 1.0).vary(rng, 0.10)),
+            Event::Rammed(speed) => {
+                rammed = true;
+                play(shots::rammed(speed, heft).vary(rng, 0.08));
+            }
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
@@ -254,6 +288,31 @@ fn one_shots(
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) => {}
         }
     }
+
+    // Vehicles sent flying, by this player or by anyone else. The list starts
+    // empty again with every round.
+    for knock in w.knocks.get(*knocks..).unwrap_or_default() {
+        if !heard || w.time - knock.time > 0.5 {
+            continue;
+        }
+        let vehicle = knock.vehicle as usize;
+        let Some((at, _)) = w.vehicle_pose(vehicle) else { continue };
+        let kind = w.traffic.vehicles[vehicle].kind;
+        let away = (at.s - w.car.s).abs();
+        let faint = 1.0 / (1.0 + away / 30.0);
+        let side = knock.push.x.signum() * 0.75 / (1.0 + away / 30.0);
+        if !rammed {
+            play(shots::rammed(25.0, 0.8).vary(rng, 0.08).placed(side, faint * 0.8));
+        }
+        // When it comes back down, found from its path.
+        let airborne = (1..50)
+            .map(|i| i as f32 * 0.05)
+            .find(|t| knock.offset(knock.time + t).is_none_or(|(d, _)| d.y <= 0.0))
+            .unwrap_or(1.0);
+        let size = if kind == Kind::Car { 0.0 } else { 0.7 };
+        play(shots::tumble(airborne, size).vary(rng, 0.12).placed(side, faint));
+    }
+    *knocks = w.knocks.len();
 
     let now = match w.phase {
         Phase::Ready(left) => Some(left.ceil() as u32),

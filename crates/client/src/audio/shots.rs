@@ -193,6 +193,44 @@ pub fn bump(strength: f32, heft: f32) -> Shot {
     .weighted(heft)
 }
 
+/// A heavy car knocks another clean off the road, closing at `speed` m/s.
+/// Longer and more metallic than a bump, without the glass of a crash.
+pub fn rammed(speed: f32, heft: f32) -> Shot {
+    let p = (speed / 45.0).clamp(0.12, 1.0);
+    Shot::new([
+        tone(lerp(0.45, 1.0, p), lerp(125.0, 98.0, p), lerp(0.14, 0.32, p)).slide(36.0, 0.06),
+        noise(lerp(0.4, 0.9, p), 430.0, 0.6, lerp(0.05, 0.12, p)),
+        noise(lerp(0.15, 0.5, p), 1500.0, 0.9, 0.05).at(0.012),
+        // The panel rings like a struck girder, then buckles.
+        warm(lerp(0.10, 0.24, p), 216.0, 0.26).slide(203.0, 0.2),
+        tone(lerp(0.06, 0.15, p), 487.0, 0.30),
+        tone(lerp(0.03, 0.09, p), 861.0, 0.20),
+        noise(lerp(0.12, 0.40, p), 620.0, 2.2, 0.16).slide(260.0, 0.2).at(0.06).attack(0.03),
+        tone(lerp(0.0, 0.30, p), 47.0, 0.40).at(0.03).attack(0.02),
+    ])
+    .weighted(heft)
+    .important(lerp(0.3, 0.6, p))
+    .placed(0.0, lerp(0.55, 0.68, p))
+}
+
+/// The vehicle that was knocked away: tires let go, then it lands after
+/// `airborne` seconds and rolls.
+pub fn tumble(airborne: f32, size: f32) -> Shot {
+    let low = lerp(1.0, 0.7, size);
+    let thud = |amp, at| warm(amp, 118.0 * low, 0.10).slide(56.0 * low, 0.04).at(airborne + at);
+    let crunch = |amp, at| noise(amp, 900.0 * low, 0.7, 0.07).at(airborne + at);
+    Shot::new([
+        noise(0.20, 1250.0 * low, 4.0, 0.16).slide(860.0 * low, 0.2).attack(0.03),
+        thud(0.50, 0.0),
+        crunch(0.42, 0.0),
+        thud(0.32, 0.31),
+        crunch(0.28, 0.32),
+        crunch(0.16, 0.53),
+        tone(0.06, 611.0 * low, 0.18).at(airborne + 0.01),
+        noise(0.20, 480.0, 0.8, 0.34).at(airborne + 0.05).attack(0.08),
+    ])
+}
+
 pub fn crash() -> Shot {
     Shot::new([
         tone(0.95, 96.0, 0.34).slide(33.0, 0.09),

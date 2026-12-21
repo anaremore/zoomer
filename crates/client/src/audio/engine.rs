@@ -104,6 +104,8 @@ pub struct Engine {
     kind: CarKind,
     tune: Tune,
     pub gearbox: Gearbox,
+    /// Doppler shift, for engines that are somewhere else.
+    pub bend: f32,
     phase: f32,
     before: [f32; MAX_CYLINDERS],
     jitter: [f32; MAX_CYLINDERS],
@@ -158,6 +160,7 @@ impl Engine {
             kind: CarKind::default(),
             tune: tune(CarKind::default()),
             gearbox: Gearbox::new(ticks),
+            bend: 1.0,
             phase: 0.0,
             before: [0.0; MAX_CYLINDERS],
             jitter: [1.0; MAX_CYLINDERS],
@@ -261,7 +264,7 @@ impl Engine {
         }
         self.crackle = if self.load_now > 0.55 { 0.0 } else { (self.crackle - dt * 0.9).max(0.0) };
 
-        self.rpm.aim(rpm);
+        self.rpm.aim(rpm * self.bend);
         self.width.aim(lerp(0.32, 0.105, self.load_now) / car.bite * 6.0 / car.banks.len() as f32);
         self.level.aim(lerp(0.3, 1.0, self.load_now) * lerp(0.55, 1.0, revs) * alive * car.level);
         let cutoff = 420.0 + 900.0 * revs + 3800.0 * self.load_now * lerp(0.25, 1.0, revs);
@@ -282,7 +285,7 @@ impl Engine {
             self.vent = car.air_brakes;
         }
         self.was_boosting = d.boosting;
-        self.whine_freq.aim(60.0 + d.speed * 21.0);
+        self.whine_freq.aim((60.0 + d.speed * 21.0) * self.bend);
     }
 
     pub fn tick(&mut self) -> [f32; 2] {

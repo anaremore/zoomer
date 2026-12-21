@@ -7,6 +7,8 @@ use super::{
     ambience::Ambience,
     dsp::{BLOCK, DcBlock, Limiter, Smooth, Svf, finite, lerp},
     engine::Engine,
+    horn::{Horns, Siren},
+    players::{OTHERS, Other, Players},
     shots::{Shot, Shots},
     traffic::{Near, Traffic, VOICES},
 };
@@ -24,6 +26,8 @@ pub struct Drive {
     pub crashed: bool,
     pub grip_used: f32,
     pub scrape: f32,
+    pub horn: bool,
+    pub siren: bool,
 }
 
 /// Volumes as set by the player, 0..1.
@@ -40,6 +44,7 @@ pub struct Volumes {
 pub struct State {
     pub drive: Drive,
     pub near: [Option<Near>; VOICES],
+    pub others: [Option<Other>; OTHERS],
     pub volumes: Volumes,
     /// The car and traffic can be heard.
     pub world: bool,
@@ -64,6 +69,8 @@ fn curve(volume: f32) -> f32 {
 /// Music makes room for the driving, and fills the room without it.
 const MUSIC_DRIVING: f32 = 0.65;
 const MUSIC_ALONE: f32 = 1.1;
+/// The player's own siren is on the roof, and may be on for the whole round.
+const SIREN_INSIDE: f32 = 0.18;
 
 pub struct Mixer {
     state: State,
@@ -74,6 +81,9 @@ pub struct Mixer {
     engine: Engine,
     ambience: Ambience,
     traffic: Traffic,
+    horn: Horns,
+    siren: Siren,
+    players: Players,
     shots: Shots,
     volumes: [Smooth; 4],
     world: Smooth,
@@ -99,6 +109,9 @@ impl Mixer {
             engine: Engine::new(rate),
             ambience: Ambience::new(rate),
             traffic: Traffic::new(rate),
+            horn: Horns::new(rate),
+            siren: Siren::new(rate),
+            players: Players::new(rate),
             shots: Shots::new(rate),
             volumes: std::array::from_fn(|_| Smooth::new(0.0, 0.03, rate)),
             world: Smooth::new(0.0, 0.05, rate),
@@ -124,6 +137,7 @@ impl Mixer {
                 d.throttle = finite(d.throttle).clamp(0.0, 1.0);
                 d.brake = finite(d.brake).clamp(0.0, 1.0);
                 self.traffic.follow(&state.near);
+                self.players.follow(&state.others);
             }
             Command::Shot(shot) => {
                 self.duck_target = self.duck_target.max(shot.duck);
@@ -145,6 +159,10 @@ impl Mixer {
             let air = self.air.tick(d.speed);
             self.ambience.control(&d, air);
             self.traffic.control();
+            let yelp = d.siren && d.horn;
+            self.horn.control(d.car, d.horn && !yelp, 1.0);
+            self.siren.control(d.siren, yelp, 1.0);
+            self.players.control();
         }
         self.left_in_block -= 1;
 
@@ -164,16 +182,20 @@ impl Mixer {
         let engine = self.engine.tick();
         let around = self.ambience.tick(self.air.value);
         let traffic = self.traffic.tick();
+        let horn = self.horn.tick();
+        let siren = self.siren.tick() * SIREN_INSIDE;
+        let others = self.players.tick();
         let [shots, ui] = self.shots.tick();
         let song = self.music.tick(music);
 
         let mut out = [0.0; 2];
         for i in 0..2 {
-            let background =
-                (engine[i] * engine_level + (around.world[i] + traffic[i]) * sfx) * room;
+            let background = ((engine[i] + others.engines[i]) * engine_level
+                + (around.world[i] + traffic[i] + siren + others.signals[i]) * sfx)
+                * room;
             let low = self.muffle_low[i].tick(song[i]).low;
             let song = lerp(song[i], low * 0.5, muffle) * music_level * lerp(1.0, room, 0.7);
-            let mix = (background + shots[i] * sfx) * world
+            let mix = (background + (shots[i] + horn) * sfx) * world
                 + around.sea[i] * sea * sfx * room
                 + ui[i] * sfx
                 + song;
