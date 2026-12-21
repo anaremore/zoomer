@@ -1289,6 +1289,15 @@ fn burst(
     }
 }
 
+/// Which way the camera behind the car looks: a little towards where the car is going
+/// in a slide, and round with the nose in a spin.
+fn follow(car: &sim::Car) -> f32 {
+    let going = if car.speed < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
+    let off = wrap(going - car.heading());
+    let share = 0.55 * ((2.0 - off.abs()) / 1.2).clamp(0.0, 1.0);
+    car.heading() + off * share
+}
+
 fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
@@ -1333,8 +1342,9 @@ fn camera(
     let target = 1.45 + (fit.camera.0 - 2.25) * 0.35;
     // Look where the car is going, a little into a slide, and into the next bend.
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
-    let want = car.yaw + car.drift * 0.45 + into_bend * car.yaw.cos().abs();
-    *look = wrap(*look + wrap(want - *look) * (dt * 6.0).min(1.0));
+    let want = follow(car) + into_bend * car.yaw.cos().abs();
+    let quick = 6.0 + car.spin.abs() * 1.5;
+    *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
     let way = facing(road, car.s, *look);
     let eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
     let aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
@@ -1387,5 +1397,28 @@ fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { BALL };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_camera_never_jumps_in_a_spin() {
+        let mut car = sim::Car::new(CarKind::Coupe);
+        let mut last = None;
+        // Sliding straight on down the road while the nose goes all the way round.
+        for i in 0..=720 {
+            let heading = wrap((i as f32).to_radians());
+            let backwards = heading.cos() < 0.0;
+            car.speed = if backwards { -20.0 } else { 20.0 };
+            car.yaw = if backwards { std::f32::consts::PI } else { 0.0 };
+            car.drift = wrap(heading - car.yaw);
+            let now = follow(&car);
+            if let Some(last) = last.replace(now) {
+                assert!(wrap(now - last).abs() < 0.06, "jumps from {last} to {now} at {i} degrees");
+            }
+        }
     }
 }
