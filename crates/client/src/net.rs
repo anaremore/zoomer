@@ -1,11 +1,25 @@
 //! The client's side of multiplayer. The menus read [`Session`] and send
 //! [`Request`]s; the networking code is the only writer of `Session`.
 
-#![allow(dead_code)] // Filled in by the multiplayer work.
+#![allow(dead_code)] // The menus don't show everything yet.
 
-use bevy::prelude::*;
+mod auto;
+mod client;
+mod clock;
+mod link;
+#[cfg(test)]
+mod tests;
+mod track;
+mod view;
 
-use crate::settings::MatchSetup;
+use bevy::{app::AppExit, prelude::*, time::Real, window::PrimaryWindow};
+
+use crate::{
+    Game,
+    settings::{MatchSetup, Screen, Settings},
+};
+pub use auto::Auto;
+use client::Client;
 
 pub const MAX_PLAYERS: usize = 4;
 
@@ -70,6 +84,12 @@ pub struct Session {
     /// Shown to the player, in plain words.
     pub error: Option<String>,
     pub ping_ms: f32,
+    /// A match is running that you joined too late for. `status` is `Lobby`.
+    pub waiting: bool,
+    /// The connection dropped and is being restored. `status` stays as it was.
+    pub reconnecting: bool,
+    /// Seconds until the match ends, once somebody has finished.
+    pub time_left: Option<f32>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -87,6 +107,90 @@ pub enum Request {
     Leave,
 }
 
+/// The connection, for the few places outside this module that need it.
+#[derive(Resource, Default)]
+pub struct Online(Client);
+
+/// What [`Online::due`] wants from the game this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Due {
+    /// Steps to run, to keep the world on the server's clock.
+    pub steps: u32,
+    /// How many of them the player steers. After a long hitch the car coasts
+    /// through the rest instead of repeating an old input.
+    pub steered: u32,
+}
+
+/// Steps per frame at most. After a hitch longer than this many steps the
+/// world catches up over several frames.
+const MAX_STEPS: u32 = 2 * sim::TICK_RATE;
+const MAX_STEERED: u32 = sim::TICK_RATE / 4;
+
+impl Online {
+    /// None outside multiplayer matches. Every step is still 1/240 s, however
+    /// late the frame is, so nothing can pass through traffic.
+    pub fn due(&mut self, frame: std::time::Instant, tick: u32) -> Option<Due> {
+        let target = self.0.tick(frame)? as u32;
+        let steps = target.saturating_sub(tick).min(MAX_STEPS);
+        let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
+        Some(Due { steps, steered })
+    }
+
+    /// Call after every step of the world.
+    pub fn stepped(&mut self, world: &sim::World, events: &[sim::Event]) {
+        self.0.stepped(world, events);
+    }
+}
+
+/// Reads the network. Runs before the game moves.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Receive;
+
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Session>().add_message::<Request>();
+    app.init_resource::<Session>()
+        .init_resource::<Online>()
+        .add_message::<Request>()
+        .add_plugins((auto::plugin, view::plugin))
+        .add_systems(Update, receive.in_set(Receive))
+        .add_systems(Last, leave_on_exit);
+}
+
+fn receive(
+    time: Res<Time<Real>>,
+    settings: Res<Settings>,
+    auto: Res<Auto>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut requests: MessageReader<Request>,
+    mut online: ResMut<Online>,
+    mut session: ResMut<Session>,
+    mut game: ResMut<Game>,
+    mut screen: ResMut<NextState<Screen>>,
+) {
+    let session = &mut *session;
+    for request in requests.read() {
+        online.0.request(request, &settings.player_name, &settings.server, session);
+    }
+    let error = session.error.clone();
+    let now = time.last_update().unwrap_or_else(std::time::Instant::now);
+    if let Some(setup) = online.0.update(now, session) {
+        (game.seed, game.density, game.mode) = (setup.seed, setup.density, setup.mode);
+        game.best = None;
+        game.bot = auto.on;
+        game.restart();
+        screen.set(Screen::Playing);
+    }
+    let playing = session.status == Status::Playing;
+    if playing && session.error != error
+        && let Some(error) = &session.error
+    {
+        game.say(error.clone(), 2.5);
+    }
+    // Without focus the match goes on, but the car gets no input.
+    game.away = playing && !auto.on && !window.single().is_ok_and(|w| w.focused);
+}
+
+fn leave_on_exit(mut exits: MessageReader<AppExit>, mut online: ResMut<Online>) {
+    if exits.read().next().is_some() {
+        online.0.close();
+    }
 }

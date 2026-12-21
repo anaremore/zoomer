@@ -1,0 +1,343 @@
+//! The connection itself, on its own thread, so the game never waits for it.
+
+use std::{
+    sync::{
+        Arc, Mutex,
+        mpsc::{Receiver, Sender, channel},
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+
+use futures_util::{SinkExt, StreamExt};
+use protocol::{Enter, Greeting, Hello, MAX_TO_CLIENT, State, ToClient, ToServer};
+use tokio::{
+    net::TcpStream,
+    sync::{
+        Notify,
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    },
+    time::{sleep, timeout},
+};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
+    tungstenite::{self, Message, http::Uri, protocol::WebSocketConfig},
+};
+
+/// How long to keep trying to get back in. The server gives up after 15 s too.
+const RECONNECT: Duration = Duration::from_secs(15);
+const CONNECT_TIME: Duration = Duration::from_secs(6);
+/// A connection this quiet is dead: the server answers a ping every second.
+const SILENCE: Duration = Duration::from_secs(5);
+/// Don't add positions to a line that is stuck.
+const STUCK: Duration = Duration::from_millis(1300);
+
+pub enum Event {
+    Welcome { you: u8, room: protocol::Room },
+    Message(ToClient, Instant),
+    /// The connection dropped and we are trying to get it back.
+    Lost,
+    /// It is over. Holds the reason, in plain words.
+    Ended(String),
+}
+
+#[derive(Default)]
+struct Latest {
+    state: Mutex<Option<State>>,
+    changed: Notify,
+}
+
+pub struct Link {
+    messages: Option<UnboundedSender<ToServer>>,
+    latest: Arc<Latest>,
+    pub events: Receiver<Event>,
+    thread: JoinHandle<()>,
+}
+
+impl Link {
+    /// Pings carry the time since `base`.
+    pub fn open(server: &str, hello: Hello, base: Instant) -> Self {
+        let (messages, inbox) = unbounded_channel();
+        let (tell, events) = channel();
+        let latest = Arc::new(Latest::default());
+        let mut worker = Worker {
+            server: server.to_owned(),
+            inbox,
+            latest: latest.clone(),
+            tell,
+            base,
+            place: None,
+        };
+        let thread = std::thread::Builder::new()
+            .name("network".into())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+                let reason = match runtime {
+                    Ok(runtime) => runtime.block_on(worker.run(hello)),
+                    Err(error) => Some(format!("Networking could not start: {error}")),
+                };
+                if let Some(reason) = reason {
+                    let _ = worker.tell.send(Event::Ended(reason));
+                }
+            })
+            .expect("threads can be started");
+        Self { messages: Some(messages), latest, events, thread }
+    }
+
+    pub fn send(&self, message: ToServer) {
+        if let Some(messages) = &self.messages {
+            let _ = messages.send(message);
+        }
+    }
+
+    /// Replaces any position that hasn't been sent yet.
+    pub fn send_state(&self, state: State) {
+        *self.latest.state.lock().unwrap() = Some(state);
+        self.latest.changed.notify_one();
+    }
+
+    /// Dropping a link also leaves the room. This waits a moment for that to
+    /// happen, for when the program is about to exit.
+    pub fn close(mut self) {
+        self.messages = None;
+        let end = Instant::now() + Duration::from_millis(300);
+        while !self.thread.is_finished() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+enum End {
+    /// The player left.
+    Left,
+    /// Worth trying again.
+    Lost(String),
+    Final(String),
+}
+
+struct Worker {
+    server: String,
+    inbox: UnboundedReceiver<ToServer>,
+    latest: Arc<Latest>,
+    tell: Sender<Event>,
+    base: Instant,
+    /// Room code and secret token, for coming back.
+    place: Option<(String, protocol::Token)>,
+}
+
+impl Worker {
+    /// Returns the reason it ended, or None if the player left.
+    async fn run(&mut self, mut hello: Hello) -> Option<String> {
+        let mut lost_at: Option<Instant> = None;
+        let mut pause = Duration::ZERO;
+        loop {
+            let end = tokio::select! {
+                end = connect(&self.server, &hello) => end,
+                // Only happens when the player leaves: nothing else is sent before the welcome.
+                _ = closed(&mut self.inbox) => return None,
+            };
+            let end = match end {
+                Err(end) => end,
+                Ok((socket, Greeting::Welcome { you, token, room })) => {
+                    self.place = Some((room.code.clone(), token));
+                    (lost_at, pause) = (None, Duration::ZERO);
+                    let _ = self.tell.send(Event::Welcome { you, room });
+                    self.converse(socket).await
+                }
+                Ok((_, Greeting::Refused(why))) => End::Final(why.text().into()),
+            };
+            let reason = match end {
+                End::Left => return None,
+                End::Final(reason) => return Some(reason),
+                End::Lost(reason) => reason,
+            };
+            // The first connection gets one try.
+            let Some((code, token)) = &self.place else { return Some(reason) };
+            hello.enter = Enter::Resume { code: code.clone(), token: *token };
+            if lost_at.is_none() {
+                let _ = self.tell.send(Event::Lost);
+            }
+            if lost_at.get_or_insert_with(Instant::now).elapsed() > RECONNECT {
+                return Some("The connection to the server was lost.".into());
+            }
+            tokio::select! {
+                _ = sleep(pause) => {}
+                _ = closed(&mut self.inbox) => return None,
+            }
+            pause = (pause * 2).clamp(Duration::from_millis(250), Duration::from_secs(2));
+        }
+    }
+
+    async fn converse(&mut self, mut socket: Socket) -> End {
+        let mut pings = 0;
+        let mut next_ping = Instant::now();
+        let mut heard = Instant::now();
+        let mut unconfirmed = 0;
+        loop {
+            let outgoing = tokio::select! {
+                incoming = socket.next() => {
+                    let now = Instant::now();
+                    heard = now;
+                    let bytes = match incoming {
+                        Some(Ok(Message::Binary(bytes))) => bytes,
+                        Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                        Some(Ok(_)) | Some(Err(_)) | None => return End::Lost(String::new()),
+                    };
+                    match protocol::decode_to_client(&bytes) {
+                        Ok(ToClient::Closed(why)) => return End::Final(why.text().into()),
+                        Ok(message) => {
+                            let number = match message {
+                                ToClient::States { number, .. } => Some(number),
+                                _ => None,
+                            };
+                            let _ = self.tell.send(Event::Message(message, now));
+                            unconfirmed += u32::from(number.is_some());
+                            match number {
+                                Some(number) if unconfirmed >= 8 => {
+                                    unconfirmed = 0;
+                                    ToServer::Ack(number)
+                                }
+                                _ => continue,
+                            }
+                        }
+                        Err(error) => return End::Final(error.text().into()),
+                    }
+                }
+                message = self.inbox.recv() => match message {
+                    Some(message) => message,
+                    None => {
+                        let goodbye = async {
+                            let bytes = protocol::encode(&ToServer::Leave);
+                            socket.send(Message::Binary(bytes.into())).await?;
+                            socket.close(None).await
+                        };
+                        let _ = timeout(Duration::from_secs(1), goodbye).await;
+                        return End::Left;
+                    }
+                },
+                _ = self.latest.changed.notified() => {
+                    match self.latest.state.lock().unwrap().take() {
+                        Some(state) if heard.elapsed() < STUCK => ToServer::State(state),
+                        _ => continue,
+                    }
+                }
+                _ = sleep(next_ping.saturating_duration_since(Instant::now())) => {
+                    if heard.elapsed() > SILENCE {
+                        return End::Lost(String::new());
+                    }
+                    // A quick series first, to set the clock.
+                    pings += 1;
+                    let gap = if pings < 10 { 80 } else { 1000 };
+                    next_ping = Instant::now() + Duration::from_millis(gap);
+                    ToServer::Ping(self.base.elapsed().as_micros() as u64)
+                }
+            };
+            let bytes = protocol::encode(&outgoing);
+            match timeout(SILENCE, socket.send(Message::Binary(bytes.into()))).await {
+                Ok(Ok(())) => {}
+                _ => return End::Lost(String::new()),
+            }
+        }
+    }
+}
+
+/// Waits until the player leaves, throwing away whatever they try to send.
+async fn closed(inbox: &mut UnboundedReceiver<ToServer>) {
+    while inbox.recv().await.is_some() {}
+}
+
+/// Fills in what people leave out: `example.com` becomes `wss://example.com/play`.
+fn address(server: &str) -> Option<(Uri, String, u16)> {
+    let server = server.trim();
+    let (scheme, rest) = server.split_once("://").unwrap_or(("", server));
+    let host = rest.split(['/', ':']).next()?;
+    let local = host == "localhost" || host.starts_with("127.");
+    let secure = match scheme.to_ascii_lowercase().as_str() {
+        "wss" | "https" => true,
+        "ws" | "http" => false,
+        "" => !local,
+        _ => return None,
+    };
+    let rest = rest.trim_end_matches('/');
+    let path = if rest.contains('/') { "" } else { "/play" };
+    let scheme = if secure { "wss" } else { "ws" };
+    let uri: Uri = format!("{scheme}://{rest}{path}").parse().ok()?;
+    let host = uri.host()?.trim_matches(['[', ']']).to_owned();
+    let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
+    Some((uri, host, port))
+}
+
+fn tls() -> Connector {
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Connector::Rustls(Arc::new(config))
+}
+
+async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End> {
+    let unreachable = || {
+        End::Lost("Can't reach the server. Check its address and your internet connection.".into())
+    };
+    let Some((uri, host, port)) = address(server) else {
+        return Err(End::Final("The server address in the settings isn't valid.".into()));
+    };
+    let attempt = async {
+        let stream = TcpStream::connect((host.as_str(), port)).await.map_err(|_| unreachable())?;
+        let _ = stream.set_nodelay(true);
+        let limits = WebSocketConfig::default()
+            .read_buffer_size(8192)
+            .write_buffer_size(0)
+            .max_message_size(Some(MAX_TO_CLIENT))
+            .max_frame_size(Some(MAX_TO_CLIENT));
+        let (mut socket, _) = client_async_tls_with_config(uri, stream, Some(limits), Some(tls()))
+            .await
+            .map_err(|error| match error {
+                tungstenite::Error::Http(r) if r.status() == 429 => End::Lost(
+                    "Too many connections from your address. Wait a minute and try again.".into(),
+                ),
+                // The proxy answers with these while the server restarts.
+                tungstenite::Error::Http(r) if r.status().is_server_error() => unreachable(),
+                tungstenite::Error::Http(_) => {
+                    End::Final(protocol::Error::Malformed.text().into())
+                }
+                tungstenite::Error::Io(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                    End::Lost("Can't make a secure connection to the server.".into())
+                }
+                _ => unreachable(),
+            })?;
+        let hello = protocol::encode_hello(hello);
+        socket.send(Message::Binary(hello.into())).await.map_err(|_| unreachable())?;
+        match socket.next().await {
+            Some(Ok(Message::Binary(bytes))) => match protocol::decode_greeting(&bytes) {
+                Ok(greeting) => Ok((socket, greeting)),
+                Err(error) => Err(End::Final(error.text().into())),
+            },
+            _ => Err(unreachable()),
+        }
+    };
+    timeout(CONNECT_TIME, attempt).await.unwrap_or_else(|_| Err(unreachable()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_are_completed() {
+        let full = |s: &str| address(s).map(|(uri, _, port)| (uri.to_string(), port));
+        let is = |s: &str, uri: &str, port| assert_eq!(full(s), Some((uri.into(), port)), "{s}");
+        is("ws://127.0.0.1:8080/play", "ws://127.0.0.1:8080/play", 8080);
+        is("zoomer.example.com", "wss://zoomer.example.com/play", 443);
+        is(" https://zoomer.example.com/ ", "wss://zoomer.example.com/play", 443);
+        is("localhost:9000", "ws://localhost:9000/play", 9000);
+        assert_eq!(full("ftp://example.com"), None);
+        assert_eq!(full("not an address"), None);
+        assert_eq!(full(""), None);
+    }
+}
