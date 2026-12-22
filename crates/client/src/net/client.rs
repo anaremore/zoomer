@@ -69,6 +69,7 @@ pub struct Client {
     /// What the others drive at the moment, and where that is.
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
+    driven: Vec<sim::Driven>,
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -246,6 +247,7 @@ impl Default for Client {
             age: 0.0,
             kinds: HashMap::new(),
             bodies: Vec::new(),
+            driven: Vec::new(),
         }
     }
 }
@@ -441,6 +443,7 @@ impl Client {
         }
 
         self.bodies.clear();
+        self.driven.clear();
         session.remotes.clear();
         session.time_left = None;
         // Never during a match, when the clock may only change gradually.
@@ -459,12 +462,15 @@ impl Client {
         let road = self.road();
         let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
-            for p in room.players.iter().filter(|p| p.playing && p.id != self.you) {
+            // Their places on the grid count up like this too.
+            let playing = room.players.iter().filter(|p| p.playing).enumerate();
+            for (slot, p) in playing.filter(|(_, p)| p.id != self.you) {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
                 let own = CarKind::from_index(p.car);
-                (remote.id, remote.kind) = (p.id, self.kinds.get(&p.id).copied().unwrap_or(own));
+                (remote.id, remote.slot) = (p.id, slot as u8);
+                remote.kind = self.kinds.get(&p.id).copied().unwrap_or(own);
                 let ball = self.playing.iter().flat_map(|m| &m.shown).find(|b| b.0 == p.id);
                 if let Some(&(_, place, speed)) = ball {
                     (remote.ball, remote.ball_speed) = (place, speed);
@@ -477,6 +483,7 @@ impl Client {
                     (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
                     (car.yaw, car.drift) = (remote.yaw, remote.drift);
                     self.bodies.push(car.body());
+                    self.driven.push(sim::Driven { vehicle: remote.ride, slot: slot as u8, body: car.body() });
                 }
                 session.remotes.push(remote);
             }
@@ -540,6 +547,7 @@ impl Client {
                     plate: Plate::from_bytes(p.look.0.get(people::BYTES..).unwrap_or_default()),
                     ready: p.ready,
                     connected: p.connected,
+                    deaths: p.deaths,
                     result: p.result.map(|r| PlayerResult {
                         time: r.seconds(),
                         strokes: r.finish.strokes as u32,
@@ -633,7 +641,9 @@ impl Client {
     }
 
     /// Brings what the server has said into our world. Call before stepping it.
-    pub fn settle(&mut self, world: &mut World) {
+    pub fn settle(&mut self, world: &mut World, events: &mut Vec<sim::Event>) {
+        // The server counts deaths, and knows best.
+        let deaths = self.me().map_or(0, |p| p.deaths);
         let Some(m) = &mut self.playing else { return };
         if !m.guided {
             m.guided = true;
@@ -644,6 +654,8 @@ impl Client {
             }
         }
         world.cars.clone_from(&self.bodies);
+        world.driven.clone_from(&self.driven);
+        world.be_dead(deaths, events);
         if std::mem::take(&mut self.doubt) {
             world.doubt();
         }

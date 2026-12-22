@@ -364,18 +364,22 @@ Don't call a step done because it compiles. Run it.
 - Measure against the performance budgets and report actual numbers, naming the
   hardware. Say plainly what you could not test, such as wheels you don't have.
 
-## Planned: big crashes
+## Big crashes (done)
 Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcomes:
 - Disabled (done, see below): the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
-- Catastrophic: the driver is thrown out of the car. A short replay of the accident
-  plays, then they go back to the start of the course with the clock still running.
-  That is meant to hurt, so only the very worst crashes do it. The replay can
-  always be skipped, and it never pauses the match for anyone else.
-- Both must be rare for someone driving reasonably well. Measure how often the bot
-  triggers them. The rules already report every blow, with how hard it was and where on
-  the car it landed (`Event::Struck`), which is what this should start from. A driver standing on the road is safe from traffic, ragdolls stay
-  cartoonish with no blood, and force feedback is off outside the car.
+- Catastrophic: one hit that costs the car more than 50 m/s (180 km/h) throws the driver
+  out, whatever the setting for damage. That takes a head-on crash at speed. They tumble down
+  the road, everybody watches that for two seconds, and a replay of the last moments
+  follows. Any controller can skip it, it never pauses the world or anyone else, and with
+  reduced effects its camera stands still.
+- Alone they are then back at the start in their own car, with the clock still running and
+  the ball where it was. In a match they are a ghost first, see below.
+- Both must be rare for someone driving reasonably well. The bot flies out about once in
+  half an hour of driving, in 7 of 100 rounds.
+- Drivers brake for somebody standing on the road, but a vehicle faster than 22 m/s
+  (80 km/h) kills them as well. Ragdolls stay cartoonish with no blood, and force feedback
+  is off outside the car and during the replay.
 
 ## Damage you can feel
 
@@ -476,13 +480,15 @@ kept for next time. The defaults are what most people should play first.
 - Records only count with the usual rules, or get a board of their own.
   A record holds the setting for damage, so the boards can tell rounds without it apart.
 
-## Planned: ghosts
+## Ghosts (done)
 Part of the big crashes. In a match, a crash that throws the driver out for good makes a
 ghost of them instead of sending them straight back to the start.
 - There is no health, and cars wear out but people don't. Decided: no
   health bar. One hit is deadly if it is hard enough: a catastrophic crash at the wheel, or
-  a fast vehicle on foot. Anything less knocks people over or breaks the car, as now. The
-  server decides, from the speed that was lost.
+  a fast vehicle on foot. Anything less knocks people over or breaks the car, as now.
+- Each player's own game notices the crash. The server counts the deaths and decides when
+  somebody is back: not before the ten seconds, not ahead of where the ghost was, and not
+  without having died if the speed that was lost says so.
 - After the replay the ghost stands where they died and can run around. The door button
   within reach of a passing car, of a player or not, makes them a passenger, and again
   lets them off. Several ghosts can share a car: the free seats first, then the roof.
@@ -493,15 +499,19 @@ ghost of them instead of sending them straight back to the start.
 - Decided: they come back where the ghost is. Only cars that were behind
   can pick them up, so it is no shortcut, and in golf their ball stays where it was, so
   riding far away costs them. Riding past the finish doesn't count: they come back before it.
-- They come back standing still and facing down the road, see-through and untouchable for
-  a moment, and never inside another vehicle: the nearest free spot behind it instead.
-- Suggested: the ball keeps its pink in the black and white. The switch is a fade, never a
+- They come back standing still and facing down the road, blinking and untouchable for
+  three seconds, and never inside another vehicle: the nearest free spot behind it instead.
+- Decided: the ball is pink in the black and white, also when it has the player's color
+  otherwise. The switch is a fade, never a
   flash, and works with motion reduced.
 - Decided: the third death in the same match is a DNF. The server counts. The screen says
   how many are left after each one. Whoever is out stays a ghost without a countdown,
   riding along until the match ends, and is listed as DNF below everyone who finished. The
-  match ends once everyone has finished or is out. Suggested: golf matches too, not solo.
-- Alone it works as before: replay, then back to the start.
+  match ends once everyone has finished or is out, or a minute after the first has finished,
+  as always. Golf and race alike.
+- Losing the connection for a moment changes nothing about lives or the countdown. Whoever
+  leaves is no longer waited for, and whoever joins late waits for the next match, as always.
+- Alone there are no ghosts and no DNF: replay, then back to the start.
 
 ## Planned: finding a game
 - Lobbies are public by default: anyone can create one, and everyone on the server sees

@@ -5,8 +5,8 @@
 //! only so fast, so for a tenth of a second that is a good guess. When the next
 //! message shows that the guess was off, the difference is blended away.
 
-use protocol::{BOOSTING, Body, CRASHED, Car, Foot, HORN, Pose, SIREN, State};
-use sim::{CarKind, GO_TICK, Road, TICK_RATE, Vec3};
+use protocol::{BOOSTING, Body, CRASHED, Car, Foot, HORN, Haunt, Pose, SIREN, State, Wreck};
+use sim::{CarKind, GO_TICK, Life, Road, TICK_RATE, Vec3};
 
 use super::Remote;
 
@@ -61,7 +61,7 @@ impl Track {
     fn guess(&self, now: f64, road: Road) -> Pose {
         match self.state.body {
             Body::Driving(car) => car.ahead(road, self.late(now)),
-            Body::OnFoot(foot) => {
+            Body::OnFoot(foot) | Body::Dying(foot, _) | Body::Ghost(Haunt { foot, .. }) => {
                 let w = foot.ahead(road, self.late(now));
                 Pose { x: w.x, s: w.s, yaw: w.yaw, heading: w.yaw, ..Pose::default() }
             }
@@ -113,7 +113,7 @@ impl Track {
         let p = self.shown(now, road);
         let (flags, foot) = match self.state.body {
             Body::Driving(car) => (car.flags, None),
-            Body::OnFoot(foot) => {
+            Body::OnFoot(foot) | Body::Dying(foot, _) | Body::Ghost(Haunt { foot, .. }) => {
                 let w = foot.ahead(road, self.late(now));
                 (0, Some(sim::Walker { x: p.x, s: p.s, yaw: p.heading, ..w }))
             }
@@ -129,6 +129,11 @@ impl Track {
             siren: flags & SIREN != 0,
             crashed: flags & CRASHED != 0,
             foot,
+            life: match self.state.body {
+                Body::Dying(..) => Life::Dying(self.state.tick),
+                Body::Ghost(g) => Life::Ghost { since: g.since, on: g.on.map(u32::from) },
+                _ => Life::Alive,
+            },
             ride: self.state.ride as u32,
             damage: self.state.damage.0,
             ..Remote::default()
@@ -168,9 +173,17 @@ impl Motion {
 
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
         let damage = protocol::Damage(w.car.damage);
+        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, body };
         if let Some(walker) = &w.foot {
-            let body = Body::OnFoot(Foot::of(walker));
-            return State { tick: w.tick, ride: w.ride as u16, damage, body };
+            let foot = Foot::of(walker);
+            return state(match w.life {
+                Life::Alive => Body::OnFoot(foot),
+                Life::Dying(_) => {
+                    let wreck = w.vehicle(w.ride as usize).map_or(Wreck::default(), |b| Wreck::of(&b));
+                    Body::Dying(foot, wreck)
+                }
+                Life::Ghost { since, on } => Body::Ghost(Haunt { foot, since, on: on.map(|v| v as u16) }),
+            });
         }
         // A finished player's world stands still.
         let done = w.phase == sim::Phase::Done;
@@ -182,6 +195,6 @@ impl Motion {
             car.flags |= CRASHED;
         }
         car.flags |= signals;
-        State { tick: w.tick, ride: w.ride as u16, damage, body: Body::Driving(car) }
+        state(Body::Driving(car))
     }
 }

@@ -278,11 +278,16 @@ impl Material for Sky {
     }
 }
 
-/// Speed, time, flash, strength. See `print.wesl`.
+/// See `print.wesl`.
 #[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
 #[extract_app(RenderApp)]
 pub struct Print {
+    /// Speed, time, flash, strength.
     pub settings: Vec4,
+    /// Where the ball is on the screen, which keeps its color.
+    pub ball: Vec4,
+    /// How much of the other colors is gone, 0..1.
+    pub grey: f32,
 }
 
 impl FullscreenMaterial for Print {

@@ -2,7 +2,7 @@
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{
-    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, MAX_STYLE_STROKES, Mode, PAR, Phase,
+    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, LIVES, Life, MAX_STYLE_STROKES, Mode, PAR, Phase, SKIP_AFTER,
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
@@ -307,6 +307,17 @@ fn text(
     };
     let race = w.mode == Mode::Race;
     let advice = crate::foot::prompt(&game, &controls);
+    // Lying in the road, and since when.
+    let lying = if let Life::Dying(since) = w.life { Some(w.tick.saturating_sub(since)) } else { None };
+    let replay = game.film.is_rolling();
+    let skip = match controls.device {
+        Device::Keyboard => "Space to skip",
+        Device::Gamepad => "A to skip",
+        Device::Wheel => "Cross to skip",
+    };
+    let lives = LIVES.saturating_sub(w.deaths);
+    let s = if lives == 1 { "life" } else { "lives" };
+    let lives = format!("{lives} {s} left");
     let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
@@ -334,6 +345,7 @@ fn text(
                 let s = if w.near_misses == 1 { "" } else { "es" };
                 format!("race   {} near miss{s}", w.near_misses)
             }
+            Label::Target if online && race => lives.clone(),
             Label::Target if race => game.best.map_or(String::new(), |b| format!("best {b:.1}")),
             Label::Ball if race => {
                 format!("finish {}", units.distance((COURSE_LENGTH - w.car.s).max(0.0)))
@@ -347,6 +359,7 @@ fn text(
             Label::Target => {
                 let target = w.road.par_time() + PAR as f32 * STROKE_SECONDS;
                 let best = game.best.map_or(String::new(), |b| format!("   best {b:.1}"));
+                let best = if online { format!("   {lives}") } else { best };
                 format!("par {PAR}   target {target:.0}{best}")
             }
             Label::Style => format!("{:.0} style", w.style),
@@ -362,7 +375,11 @@ fn text(
                 Phase::Ready(left) => format!("{:.0}", left.ceil()),
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
+                Phase::Playing if replay => "REPLAY".into(),
                 Phase::Playing if game.message.1 > 0.0 => game.message.0.clone(),
+                Phase::Playing if w.is_ghost() => {
+                    w.haunting_left().map_or(String::new(), |left| format!("{:.0}", left.ceil()))
+                }
                 Phase::Playing => String::new(),
             },
             Label::Detail => match w.phase {
@@ -387,6 +404,12 @@ fn text(
                     w.net_strokes(),
                     w.score()
                 ),
+                Phase::Playing if replay => skip.into(),
+                Phase::Playing if lying.is_some_and(|t| t > SKIP_AFTER) => {
+                    if online { format!("{lives}\n{skip}") } else { skip.into() }
+                }
+                Phase::Playing if lying.is_some() && online => lives.clone(),
+                Phase::Playing if lying.is_some() => String::new(),
                 Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
@@ -489,10 +512,11 @@ fn visibility(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open));
     let ending = game.ending();
-    dials.set_if_neq(show(game.intro().is_none() && ending.is_none()));
+    dials.set_if_neq(show(game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.
     let share = game.intro().map_or(0.0, |left| (left / 0.6).min(1.0));
     let share = ending.map_or(share, |f| (f.age / 0.3).min(1.0));
+    let share = if game.film.is_rolling() { 1.0 } else { share };
     // Lower down, where it doesn't cover the cars, or beside the driver at the end.
     let beside = ending.is_some();
     let place = Node {

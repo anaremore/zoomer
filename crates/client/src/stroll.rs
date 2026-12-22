@@ -1,12 +1,13 @@
 //! A bot that shows off what can be done on foot, for pictures and checks. It drives,
 //! gets out, stands in the way, steals a car, bails out at speed and repairs its own.
-//! `--stroll` with `--screenshots <dir>` or `--net-shots <dir>` lets it play.
+//! `--stroll` with `--screenshots <dir>` or `--net-shots <dir>` lets it play. `--doom` as
+//! well makes it drive into the oncoming traffic instead, until it has no lives left.
 
 use bevy::{
     prelude::*,
     render::view::screenshot::save_to_disk,
 };
-use sim::{Act, Input, Part, Phase, World, bot, lane_x};
+use sim::{Act, Input, Life, Part, Phase, World, bot, lane_x};
 
 use crate::Game;
 
@@ -22,6 +23,8 @@ enum Stage {
     Bail,
     Wreck,
     Repair,
+    /// Down the wrong side of the road.
+    Doom,
     Done,
 }
 
@@ -54,6 +57,79 @@ impl Default for Actor {
 }
 
 impl Actor {
+    pub fn doomed() -> Self {
+        Self { stage: Stage::Doom, ..default() }
+    }
+
+    /// Drives into somebody, flies, haunts and comes back.
+    fn meet_doom(&mut self, w: &mut World) -> Input {
+        let idle = Input::default();
+        self.since += 1;
+        let t = self.since as f32 * sim::DT;
+        let age = |since: u32| w.tick.saturating_sub(since) as f32 * sim::DT;
+        let deaths = w.deaths;
+        match w.life {
+            Life::Alive if w.foot.is_some() => idle,
+            Life::Alive => {
+                if deaths > 0 && t > 0.15 {
+                    self.picture(&format!("{deaths}-color"));
+                }
+                if deaths > 0 && t > 1.6 {
+                    self.picture(&format!("{deaths}-back"));
+                }
+                if deaths > 0 && !w.is_guided() && t > 2.0 {
+                    self.next(w, Stage::Done);
+                }
+                if t < 3.0 {
+                    return Input { throttle: 0.3, ..idle };
+                }
+                let left = lane_x(1) - w.car.x;
+                w.car.x += left.clamp(-0.02, 0.02);
+                w.car.speed = (w.car.speed + 0.15).min(75.0);
+                (w.car.yaw, w.car.drift, w.car.spin) = (0.0, 0.0, 0.0);
+                Input { throttle: 1.0, ..idle }
+            }
+            Life::Dying(since) => {
+                let t = age(since);
+                self.since = 0;
+                self.orbit = Vec2::new(0.0, -0.15);
+                let begins = crate::film::BEGINS;
+                for (n, at) in [0.3, 0.8, 1.6].into_iter().enumerate() {
+                    if t > at {
+                        self.picture(&format!("{deaths}-fly-{n}"));
+                    }
+                }
+                for (n, at) in [0.8, 1.35, 1.9, 2.5, 3.3, 4.3].into_iter().enumerate() {
+                    if t > begins + at {
+                        self.picture(&format!("{deaths}-replay-{n}"));
+                    }
+                }
+                idle
+            }
+            Life::Ghost { since, on } => {
+                let t = age(since);
+                self.since = 0;
+                self.orbit = Vec2::new(0.0, -0.12);
+                for (n, at) in [0.4, 1.5].into_iter().enumerate() {
+                    if t > at {
+                        self.picture(&format!("{deaths}-ghost-{n}"));
+                    }
+                }
+                if on.is_some() && t > 5.0 {
+                    self.picture(&format!("{deaths}-ride"));
+                }
+                if on.is_some() && t > 8.0 {
+                    self.picture(&format!("{deaths}-ride-on"));
+                }
+                if w.is_out() && t > 12.0 {
+                    self.next(w, Stage::Done);
+                }
+                let ahead = w.passing().and_then(|v| w.anywhere(v)).is_some_and(|b| b.vs > 0.0);
+                Input { walk: (0.0, 1.0), run: true, door: on.is_none() && t > 2.0 && ahead, ..idle }
+            }
+        }
+    }
+
     fn picture(&mut self, name: &str) {
         if !self.taken.iter().any(|t| t == name) {
             self.taken.push(name.into());
@@ -76,6 +152,9 @@ impl Actor {
             for (part, level) in [(Part::Engine, 100), (Part::FrontLeft, 85), (Part::Nose, 60), (Part::Right, 90)] {
                 w.car.damage.set(part, level);
             }
+        }
+        if self.stage == Stage::Doom && w.phase == Phase::Playing {
+            return self.meet_doom(w);
         }
         self.act(w)
     }
@@ -238,6 +317,7 @@ impl Actor {
                 // It knows its way round a car, and gets in when it is done.
                 Input { door: false, ..bot::drive(w) }
             }
+            Stage::Doom => idle,
             Stage::Done => {
                 if t > 0.5 {
                     self.picture("end");

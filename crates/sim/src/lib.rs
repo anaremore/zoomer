@@ -729,7 +729,7 @@ pub enum Mode {
     Race,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct World {
     pub mode: Mode,
     /// Who decides what traffic does.

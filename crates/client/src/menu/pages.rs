@@ -973,6 +973,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let value = |t: String| medium(t, 28.0, CREAM);
         let best = |t: String| bold(t, 36.0, if first { ACCENT } else { CREAM });
         let cells = match finished {
+            None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, DIM)],
             None => vec![medium("Did not finish", 24.0, DIM)],
             Some(r) if golf => vec![
                 cell(120.0, value(format!("{:.1}", r.time))),
@@ -1405,6 +1406,7 @@ mod tests {
             plate: default(),
             ready: true,
             connected: true,
+            deaths: 0,
             result: result.map(|(time, score, holed)| PlayerResult {
                 time,
                 strokes: 0,

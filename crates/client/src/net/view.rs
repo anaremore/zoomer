@@ -72,6 +72,10 @@ impl Material for Ghost {
     }
 }
 
+/// What people who are ghosts are made of.
+#[derive(Resource)]
+pub struct Haze(pub Handle<Ghost>);
+
 /// Which remote player this belongs to, as an index into `Session::remotes`.
 #[derive(Component)]
 struct Car(usize);
@@ -254,6 +258,7 @@ fn setup(
         ));
     }
     commands.insert_resource(Models { cars, wheels, balls, own });
+    commands.insert_resource(Haze(ghosts.add(Ghost { solid: Vec4::splat(0.5), ..default() })));
 }
 
 /// Other players stand in the same light as everything else.
@@ -280,10 +285,11 @@ fn color_of(session: &Session, id: u8) -> usize {
 
 /// In a match your car, ball, marker and trail take your own color.
 fn paint_own(
+    game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
     mut look: ResMut<Look>,
-    mut shown: Local<Option<usize>>,
+    mut shown: Local<Option<(usize, bool)>>,
     mut parts: Query<(
         &mut Mesh3d,
         Has<BallMesh>,
@@ -293,13 +299,15 @@ fn paint_own(
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
-    if *shown == Some(paint) {
+    // A ghost sees no other color than this one.
+    let ghost = game.world.is_ghost();
+    if *shown == Some((paint, ghost)) {
         return;
     }
-    *shown = Some(paint);
+    *shown = Some((paint, ghost));
     look.paint = COLORS.get(paint).copied();
     look.ball = COLORS.get(paint).copied().unwrap_or(scene::PINK);
-    let [ball, marker, dot] = &models.own[paint];
+    let [ball, marker, dot] = &models.own[if ghost { COLORS.len() } else { paint }];
     for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
         let new = match (is_ball, is_marker, is_dot) {
             (true, ..) => ball,
