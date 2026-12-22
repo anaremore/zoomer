@@ -64,10 +64,10 @@ Or leave the ball at home and **race**.
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A yellow sports car chasing the car of another player, with a name above it"><br><b>Matches for up to four,</b> with voice chat, friends, and bots for empty seats. Everybody may hit everybody's ball.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> if you save up for it. Fireworks are cheaper.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished every course. Fireworks are for sale.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns and a hot dog that dances on your roof. None of it makes you faster.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns and a hot dog that dances on your roof. The best things have to be earned. None of it makes you faster.</td>
     <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver flies over the roof of a car on the beach road"><br><b>You can get out.</b> At any speed. Repair your car, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
   </tr>
   <tr>

@@ -860,13 +860,18 @@ below). Sharing between servers is still a plan.
   map. A long-term direction, so don't build for it now beyond the separation above.
 - Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
+- The shop has four tabs, Car, Extras, Driver and Ball, with groups under headings, and shows all
+  of it, only what is theirs, or what they can afford.
+- Some things are earned and not sold, such as the gold paint for the best ten on a leaderboard of the week.
+  The shop says what to do for them and how far it is. They are for good, and only for looks,
+  so only the game itself counts. Bots are nobody to beat, and what the computer drives counts for nothing.
 - The expensive ones move, others notice them, and they go off at big moments:
   - Hole shows: fireworks, a jackpot, an abduction and a kraken. In a race they stand beside the line,
     never on the road. Whoever still has to get there sees through them. Whoever is done and
     waits gets to watch those of the others.
   - Roof buddies dance to the music, lean, panic at near misses, and fly off in a crash. They get
     thinner to look through when the car is fast.
-  - Bobble heads swing by the real forces of the car. One counts holes in one, one is the
+  - Bobble heads swing by the real forces of the car. One counts how often you cut up traffic, one is the
     player, and one is the last player they beat.
   - Glasses that spin or light up, and dances that bring their own dance floor.
   - Everything can be tried for free in a round alone, and shows itself in motion in the shop.

@@ -12,8 +12,8 @@ pub struct Cast {
     pub me: Character,
     /// The last one they beat, if there was one.
     pub rival: Option<Character>,
-    /// Holes in one.
-    pub aces: u8,
+    /// How often they cut up traffic.
+    pub cuts: u32,
 }
 
 /// One part: what it hangs on, where, and its shape around that point.

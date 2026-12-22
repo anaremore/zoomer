@@ -19,6 +19,7 @@ use crate::{
     Effects,
     binds::Binds,
     input::Device,
+    feats::{self, Beaten, Counts},
     people::Character,
     plate::Plate,
     shop::{self, Item, Outfit, Wear},
@@ -153,6 +154,12 @@ pub struct Settings {
     pub driver: Character,
     /// Holes in one so far.
     pub aces: u32,
+    /// How far they are with what is earned: see `feats`.
+    pub counts: Counts,
+    /// Real players who finished behind them.
+    pub beaten: Beaten,
+    /// Keys of what was earned and not looked at in the shop yet.
+    pub fresh: Vec<String>,
     /// How the last player looked who was beaten in a match.
     pub rival: Option<Character>,
     /// Key of what is only tried on for one round. Never saved.
@@ -232,6 +239,9 @@ impl Default for Settings {
             wear: Wear::default(),
             driver: Character::default(),
             aces: 0,
+            counts: default(),
+            beaten: default(),
+            fresh: Vec::new(),
             rival: None,
             trial: None,
             plate: Plate::default(),
@@ -354,9 +364,9 @@ impl Settings {
         self.bought.iter().any(|b| b == item.key)
     }
 
-    /// Returns false, and takes nothing, if they have it already or can't pay for it.
+    /// Returns false, and takes nothing, if they have it already, can't pay for it or have to earn it.
     pub fn buy(&mut self, item: &Item) -> bool {
-        if self.has(item) || self.style_points < item.price {
+        if self.has(item) || item.price == 0 || self.style_points < item.price {
             return false;
         }
         self.style_points -= item.price;
@@ -420,7 +430,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -439,6 +449,9 @@ impl Settings {
             self.style_points,
             self.bought.join(" "),
             self.wear.to_text(),
+            self.counts.to_text(),
+            self.beaten.to_text(),
+            self.fresh.join(" "),
             self.aces,
             self.rival.map(Character::to_text).unwrap_or_default(),
             self.master,
@@ -526,6 +539,9 @@ impl Settings {
                 "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
+                "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
+                "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
+                "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
                 "rival" => {
                     s.rival = unquote(value).filter(|v| !v.trim().is_empty()).map(|v| Character::from_text(&v));
@@ -612,6 +628,7 @@ impl Settings {
         if before_handling && s.wheel_range == OLD_WHEEL_RANGE {
             s.wheel_range = Self::default().wheel_range;
         }
+        feats::settle(&mut s);
         s.clamp();
         s
     }
@@ -758,6 +775,11 @@ fn save(
     let quitting = exit.read().next().is_some();
     if store.wait > 0.0 {
         store.wait -= time.delta_secs();
+        // Never waits for a slow disk: this also happens in the middle of a drive.
+        let busy = store.writer.as_ref().is_some_and(|w| !w.is_finished());
+        if busy && !quitting {
+            store.wait = store.wait.max(0.05);
+        }
         if store.wait <= 0.0 || quitting {
             store.wait = 0.0;
             if *settings != store.saved {
@@ -786,6 +808,9 @@ mod tests {
             wear: Wear::from_text("shark horn_goat"),
             driver: Character::random(77),
             aces: 12,
+            counts: Counts::from_text("cuts=37 from_the_future=4"),
+            beaten: Beaten::from_text(&format!("{}=2", identity::friends::Code([7; 16]))),
+            fresh: vec!["shark".into()],
             rival: Some(Character::random(5)),
             trial: None,
             plate: Plate::new("PUTT-88"),
@@ -911,6 +936,19 @@ mod tests {
         // A newer version's things survive being saved by this one.
         assert_eq!(Settings::from_text(&s.to_text()), s);
         for odd in ["bought = 7", "bought = \"BAD/key \u{1F697}\"", "wearing = \"\"", "wearing = \"no end"] {
+            assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
+        }
+    }
+
+    #[test]
+    fn what_was_earned_is_never_lost() {
+        // Bought when it was still for sale, and earned without the game having noticed.
+        let s = Settings::from_text("bought = \"gold\"\nearning = \"cuts=100 cuts=x =4 combo wins=-1 BAD=3 thrown_out=9\"\nwearing = \"shark\"");
+        assert_eq!(s.bought, ["gold", "shark"]);
+        assert_eq!((s.wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
+        assert_eq!(s.counts.to_text(), "cuts=100 thrown_out=9");
+        assert_eq!(Settings::from_text(&s.to_text()), s);
+        for odd in ["earning = 7", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
     }

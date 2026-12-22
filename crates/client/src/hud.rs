@@ -167,12 +167,12 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((
         hud(),
-        panel(Node { right: px(28), bottom: px(28), width: px(330), align_items: AlignItems::End, ..default() }),
+        panel(Node { right: px(28), bottom: px(28), width: px(350), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
             write(Label::Gear, true, 26.0, ACCENT),
-            bar(Bar::Revs, 288.0, 6.0, CREAM),
-            bar(Bar::Boost, 288.0, 14.0, ACCENT),
+            bar(Bar::Revs, 308.0, 6.0, CREAM),
+            bar(Bar::Boost, 308.0, 14.0, ACCENT),
         ],
     ));
     commands.spawn((

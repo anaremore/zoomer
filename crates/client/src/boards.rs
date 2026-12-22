@@ -168,6 +168,8 @@ pub struct Boards {
     seat: Option<((String, Token), Option<bool>)>,
     /// After a match: the board it was for, and our places there.
     ranked: Option<Ranked>,
+    /// Our place on the board of a week, whenever we hear of one. `feats` takes it.
+    pub placed: Option<u32>,
     /// How this server shows us, as far as it told us: when that was signed, and what.
     card: Option<(u64, Shown, String)>,
     /// A card on its way.
@@ -482,12 +484,18 @@ impl Boards {
                     if at == 0 {
                         ranked.best = listing.you.as_ref().is_some_and(|you| you.ticks == ranked.ticks);
                     }
+                    if at == 0 && let Some(you) = &listing.you {
+                        self.placed = Some(you.rank);
+                    }
                     ranked.places[at] = Some(listing.you.map(|you| (you.rank, listing.total)));
                 }
             }
             // The game takes the round itself: see `run`.
             News::Round(_) => {}
             News::HandedIn(name, verdict) => {
+                if let Verdict::Counts { week: Some((rank, _)), .. } = verdict {
+                    self.placed = Some(rank);
+                }
                 if self.latest.as_ref() == Some(&name) {
                     self.fate = Fate::Said(verdict);
                 }

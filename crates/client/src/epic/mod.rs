@@ -21,7 +21,7 @@ use crate::{
     Game,
     art::Ink,
     audio::{Ears, GameEvent, Play, shows as sounds},
-    courses, garage,
+    courses, feats, garage,
     net::{MAX_PLAYERS, Session, Status, view},
     people::seat,
     scene::{Draw, Eye, Look, PlayerCar},
@@ -392,7 +392,7 @@ fn mine(
 ) {
     let w = &game.world;
     let outfit = settings.worn();
-    let cast = Cast { me: outfit.driver, rival: settings.rival, aces: settings.aces.min(255) as u8 };
+    let cast = Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) };
     let ink: &Handle<Ink> = &look.ink;
     change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())), false);
     change(&mut commands, &mut meshes, ink, &mut made.1, outfit.wear.bobble().map(|d| (d, cast)), true);
@@ -516,7 +516,7 @@ fn theirs(
         let player = r.and_then(|r| session.room.as_ref()?.players.iter().find(|p| p.id == r.id));
         rest[i] -= dt;
         let want = player.map_or((None, None), |p| {
-            let cast = Cast { me: p.driver, rival: p.rival, aces: p.aces };
+            let cast = Cast { me: p.driver, rival: p.rival, cuts: p.cuts };
             (p.wear.buddy().map(|d| (d, Cast::default())), p.wear.bobble().map(|d| (d, cast)))
         });
         // Nobody can keep us busy by changing all the time.

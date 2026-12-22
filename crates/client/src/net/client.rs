@@ -19,6 +19,7 @@ use super::{
 };
 use crate::{
     epic::bobbles,
+    feats,
     people::{self, Character},
     plate::{self, Plate},
     settings::{MatchSetup, Settings},
@@ -114,11 +115,11 @@ const EXTRA: usize = people::BYTES + plate::LENGTH + shop::BYTES;
 fn look(me: &Settings) -> Look {
     // First the driver and the license plate, always as long, and then what was bought.
     let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes()].concat();
-    // How many holes in one, and how the last one looked who was beaten. Nobody gets to know
+    // How often they cut up traffic, and how the last one looked who was beaten. Nobody gets to know
     // either of them from somebody who doesn't show it on the dashboard.
     let bobble = me.wear.bobble();
     let shows = |doll| bobble.is_some_and(|b| std::ptr::eq(b, doll));
-    look.push(if shows(&bobbles::FLAG) { me.aces.min(99) as u8 } else { 0 });
+    look.push(if shows(&bobbles::FLAG) { feats::squeeze(feats::cuts(me)) } else { 0 });
     if let Some(rival) = me.rival.filter(|_| shows(&bobbles::RIVAL)) {
         look.extend(rival.to_bytes());
     }
@@ -238,7 +239,11 @@ impl Client {
     /// Tells the others when our driver has changed clothes or plates.
     pub fn dress(&mut self, me: &Settings) {
         let look = look(me);
-        if self.room.is_some() && look != self.look {
+        let Some(room) = &self.room else { return };
+        // The number on the dashboard goes up all the time in a match. Others see it after it.
+        let playing = matches!(room.phase, Phase::Playing { .. });
+        let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);
+        if look != self.look && !(playing && same(0, EXTRA) && look.0.len() == self.look.0.len()) {
             self.look = look.clone();
             self.send(ToServer::Look(look));
         }
@@ -450,7 +455,7 @@ impl Client {
                     driver: Character::from_bytes(&p.look.0),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
                     wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
-                    aces: part(&p.look, EXTRA, 1).first().map_or(0, |n| (*n).min(99)),
+                    cuts: part(&p.look, EXTRA, 1).first().map_or(0, |n| feats::unsqueeze(*n)),
                     rival: Some(part(&p.look, EXTRA + 1, people::BYTES)).filter(|b| b.len() == people::BYTES).map(Character::from_bytes),
                     bot: p.bot,
                     ready: p.ready,

@@ -16,7 +16,7 @@ use bevy::{
 };
 use sim::{CarKind, Mode, Phase};
 
-use super::{Id, Knob, Menu, Page, Spot, Tab, fake};
+use super::{Id, Knob, Menu, Page, Spot, Tab, fake, goods::Filter};
 use crate::{
     Game,
     binds::{Action, Press},
@@ -31,8 +31,8 @@ use crate::{
         cast,
     },
     settings::{Screen, Settings},
+    shop::{self, Aisle},
     update::{Offer, Step as Update, Updates},
-    shop::{self, Shelf},
     voice::Voice,
 };
 
@@ -124,6 +124,12 @@ fn goods(key: &str) -> Id {
 }
 fn has_on(w: &World, key: &str) -> bool {
     shop::find(key).is_some_and(|i| settings(w).outfit().has_on(i))
+}
+/// Brings something into view, as the mouse wheel does.
+fn scroll_to(w: &mut World, key: &str) {
+    let mut menu = w.resource_mut::<Menu>();
+    let at = menu.stock.iter().position(|l| l.id() == Some(goods(key)));
+    (menu.focus, menu.scroll) = (Some(Id::Aisle(menu.aisle)), at.unwrap_or(0).saturating_sub(3));
 }
 /// It is on the turntable or the stage, bought or not.
 fn tries(w: &World, key: &str) -> bool {
@@ -672,8 +678,8 @@ fn script() -> Vec<Step> {
         // Shop.
         DOWN,
         ENTER,
-        Check("the shop opens on its first shelf", |w| {
-            page(w) == Some(Page::Shop) && focus(w) == Some(Id::Shelf(Shelf::Paint))
+        Check("the shop opens on its first tab", |w| {
+            page(w) == Some(Page::Shop) && focus(w) == Some(Id::Aisle(Aisle::Car)) && w.resource::<Menu>().filter == Filter::All
         }),
         DOWN,
         ENTER,
@@ -707,28 +713,47 @@ fn script() -> Vec<Step> {
         Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 5_000),
         UP,
         UP,
-        Check("up leads to the open shelf", |w| focus(w) == Some(Id::Shelf(Shelf::Paint))),
+        Check("up leads to the open tab", |w| focus(w) == Some(Id::Aisle(Aisle::Car))),
         Check("only what is on shows from there", |w| tries(w, "mint")),
         RIGHT,
-        Check("right opens the next one", |w| w.resource::<Menu>().shelf == Shelf::Finish),
+        Check("right opens the next one", |w| w.resource::<Menu>().aisle == Aisle::Extras && focus(w) == Some(Id::Aisle(Aisle::Extras))),
+        LEFT,
         DOWN,
         Pad(pad::RIGHT),
-        Check("from a thing, right leads to the next shelf too", |w| focus(w) == Some(goods("swoosh"))),
+        Pad(pad::RIGHT),
+        Check("from a thing, right leads to the next group", |w| focus(w) == Some(goods("swoosh"))),
         Wait(0.5),
         Shot("shop-stripes"),
         Pad(pad::DOWN),
         Pad(pad::A),
         Pad(pad::A),
-        Check("a gamepad can buy", |w| has_on(w, "number") && settings(w).style_points == 3_250),
+        Check("what has to be earned can't be bought", |w| {
+            focus(w) == Some(goods("number")) && tries(w, "number") && settings(w).bought == ["mint"] && settings(w).style_points == 5_000
+        }),
+        Wait(0.5),
+        Shot("shop-locked-once"),
+        Pad(pad::UP),
+        Pad(pad::A),
+        Pad(pad::A),
+        Check("a gamepad can buy", |w| has_on(w, "swoosh")),
         // The buttons of a wheel: plus, then cross.
+        Do(|w| w.resource_mut::<Settings>().style_points = 3_000),
         Pad(19),
         Pad(0),
         Pad(0),
-        Check("a wheel can buy", |w| has_on(w, "whitewall") && settings(w).style_points == 1_750),
+        Check("a wheel can buy", |w| has_on(w, "whitewall") && settings(w).style_points == 1_500),
         Wait(1.0),
         Shot("shop-wheels"),
-        Click(Id::Shelf(Shelf::Glow), 0.5),
-        Release,
+        Pad(4),
+        Check("a paddle turns to the next tab, to look on there", |w| {
+            w.resource::<Menu>().aisle == Aisle::Extras && focus(w) == Some(goods("horn_duck"))
+        }),
+        Pad(pad::LB),
+        Check("and a shoulder button back", |w| focus(w) == Some(goods("midnight"))),
+        Key(KeyCode::KeyE),
+        Key(KeyCode::KeyQ),
+        Check("and so do keys", |w| focus(w) == Some(goods("midnight"))),
+        Do(|w| scroll_to(w, "glow_disco")),
         Click(goods("glow_disco"), 0.5),
         Release,
         Check("what costs too much stays there", |w| {
@@ -736,52 +761,76 @@ fn script() -> Vec<Step> {
         }),
         Wait(1.0),
         Shot("shop-glow"),
-        Click(Id::Shelf(Shelf::Plate), 0.5),
-        Release,
+        Do(|w| scroll_to(w, "plate_europe")),
         Click(goods("plate_europe"), 0.5),
         Release,
         Click(goods("plate_europe"), 0.5),
         Release,
-        Check("two clicks buy as well", |w| has_on(w, "plate_europe") && settings(w).style_points == 750),
+        Check("two clicks buy as well", |w| has_on(w, "plate_europe") && settings(w).style_points == 500),
         Wait(1.0),
         Shot("shop-plate"),
-        Do(|w| w.resource_mut::<Settings>().style_points = 1_234_567),
-        Click(Id::Shelf(Shelf::Ball), 0.5),
+        // Which things there are.
+        Click(Id::Filter(Filter::Mine), 0.5),
+        Release,
+        Check("only what is mine", |w| {
+            let menu = w.resource::<Menu>();
+            let things: Vec<Id> = menu.stock.iter().filter_map(|l| l.id()).collect();
+            things == ["mint", "swoosh", "whitewall", "plate_europe"].map(goods)
+        }),
+        Wait(0.3),
+        Shot("shop-mine"),
+        RIGHT,
+        Check("nothing costs so little", |w| w.resource::<Menu>().filter == Filter::Afford && w.resource::<Menu>().stock.is_empty()),
+        Wait(0.3),
+        Shot("shop-afford-nothing"),
+        LEFT,
+        LEFT,
+        LEFT,
+        Check("left of the filter are the tabs", |w| focus(w) == Some(Id::Aisle(Aisle::Car)) && w.resource::<Menu>().filter == Filter::All),
+        // As long as they get.
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.style_points = 1_234_567;
+            s.counts = crate::feats::Counts::from_text("cuts=37 courses=1023 thrown_out=9");
+        }),
+        Click(Id::Aisle(Aisle::Ball), 0.5),
         Release,
         Click(goods("ball_smile"), 0.5),
         Release,
         Wait(1.0),
         Shot("shop-ball"),
-        Click(Id::Shelf(Shelf::Trail), 0.5),
-        Release,
+        Do(|w| scroll_to(w, "trail_ducks")),
         Click(goods("trail_ducks"), 0.5),
         Release,
         Wait(1.0),
         Shot("shop-trail"),
-        Click(Id::Shelf(Shelf::Clothes), 0.5),
+        Click(Id::Aisle(Aisle::Driver), 0.5),
         Release,
+        Do(|w| scroll_to(w, "hat_green")),
         Click(goods("hat_green"), 0.5),
         Release,
         ENTER,
         Check("clothes go on the driver", |w| has_on(w, "hat_green")),
         Wait(1.0),
         Shot("shop-clothes"),
-        Click(Id::Shelf(Shelf::Glasses), 0.5),
-        Release,
+        Do(|w| scroll_to(w, "eyes_hypno")),
         Click(goods("eyes_hypno"), 0.5),
         Release,
         Check("glasses go on the driver as well", |w| tries(w, "eyes_hypno")),
         Wait(1.0),
         Shot("shop-glasses"),
-        Click(Id::Shelf(Shelf::Moves), 0.5),
-        Release,
-        Click(goods("move_guitar"), 0.5),
+        Do(|w| scroll_to(w, "move_swing")),
+        Click(goods("move_swing"), 0.5),
         Release,
         Check("a celebration is shown", |w| w.resource::<Menu>().celebrating()),
         Wait(1.4),
         Shot("shop-moves"),
-        RIGHT,
-        Check("a horn sounds", |w| w.resource::<Menu>().tried_horn() == 1),
+        Click(Id::Aisle(Aisle::Driver), 0.5),
+        Release,
+        Pad(pad::LB),
+        Check("from a tab, a shoulder button leads to the one before", |w| focus(w) == Some(Id::Aisle(Aisle::Extras))),
+        DOWN,
+        Check("a horn sounds as soon as it is looked at", |w| w.resource::<Menu>().tried_horn() == 1),
         Wait(1.0),
         Check("but not for long", |w| w.resource::<Menu>().tried_horn() == 0),
         Shot("shop-horn"),
@@ -789,10 +838,64 @@ fn script() -> Vec<Step> {
         Check("the dashboard has something to look at", |w| tries(w, "bobble_dog")),
         Wait(1.0),
         Shot("shop-bobble"),
+        Do(|w| scroll_to(w, "bobble_flag")),
+        Click(goods("bobble_flag"), 0.5),
+        Release,
+        Wait(1.0),
+        Shot("shop-cut-counter"),
+        Do(|w| scroll_to(w, "bobble_dog")),
+        Click(goods("bobble_dog"), 0.5),
+        Release,
         RIGHT,
         Wait(1.0),
         Shot("shop-buddy"),
-        RIGHT,
+        LEFT,
+        LEFT,
+        LEFT,
+        Check("left of the first group is the tab before", |w| w.resource::<Menu>().aisle == Aisle::Car),
+        // The turntable shows everything that is on.
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            let mut outfit = s.outfit();
+            for item in ["buddy_rex", "bobble_flag"].into_iter().filter_map(shop::find) {
+                s.bought.push(item.key.into());
+                outfit.put_on(item);
+            }
+            s.set_outfit(outfit);
+        }),
+        Do(|w| scroll_to(w, "shark")),
+        Click(goods("shark"), 0.5),
+        Release,
+        Wait(1.0),
+        Check("how far it is", |w| {
+            let shark = shop::find("shark").and_then(crate::feats::behind);
+            shark.is_some_and(|f| f.done(settings(w)) == 37 && f.goal == 100)
+        }),
+        Shot("shop-locked"),
+        // Earned while looking elsewhere.
+        ESC,
+        Do(|w| {
+            w.resource_mut::<Settings>().counts = crate::feats::Counts::from_text("cuts=99");
+            let new = crate::feats::note(&mut w.resource_mut::<Settings>(), crate::feats::Deed::Cut);
+            w.resource_mut::<crate::feats::News>().0.extend(new);
+        }),
+        Wait(1.0),
+        Check("it is theirs, and new", |w| settings(w).bought.iter().any(|b| b == "shark") && settings(w).fresh == ["shark"]),
+        Shot("unlocked-menu"),
+        ENTER,
+        Wait(0.3),
+        Shot("shop-new"),
+        Do(|w| scroll_to(w, "shark")),
+        Wait(0.2),
+        Shot("shop-new-item"),
+        Click(goods("shark"), 0.5),
+        Release,
+        Check("one look and it is new no more, and it costs nothing", |w| {
+            settings(w).fresh.is_empty() && has_on(w, "shark") && settings(w).style_points == 1_234_567 - 4_000
+        }),
+        Click(Id::Aisle(Aisle::Ball), 0.5),
+        Release,
+        Do(|w| scroll_to(w, "blast_kraken")),
         Wait(1.6),
         Shot("shop-blast"),
         // Trying things on.
@@ -818,8 +921,7 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Shop) && focus(w) == Some(goods("blast_kraken")) && settings(w).trial.is_none()
         }),
         Check("nothing was earned or bought", |w| settings(w).style_points == 1_230_567 && !has_on(w, "blast_kraken")),
-        RIGHT,
-        Click(Id::Shelf(Shelf::Horn), 0.5),
+        Click(Id::Aisle(Aisle::Extras), 0.5),
         Release,
         DOWN,
         Pad(pad::X),
@@ -827,17 +929,22 @@ fn script() -> Vec<Step> {
         Check("a gamepad can try a horn out in a round", |w| {
             page(w).is_none() && settings(w).trial == Some("horn_duck") && game(w).world.phase != Phase::Done
         }),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
+        Wait(1.0),
+        Shot("unlocked-road"),
         ESC,
         Click(Id::QuitToMenu, 0.2),
         Release,
         Check("leaving it leads back to the shop too", |w| {
             page(w) == Some(Page::Shop) && focus(w) == Some(goods("horn_duck")) && settings(w).trial.is_none()
         }),
-        Click(Id::Shelf(Shelf::Blast), 0.5),
+        Click(Id::Aisle(Aisle::Ball), 0.5),
         Release,
         DOWN,
         RIGHT,
-        Check("after the last shelf comes the first", |w| focus(w) == Some(goods("midnight"))),
+        RIGHT,
+        RIGHT,
+        Check("after the last group comes the first", |w| focus(w) == Some(goods("midnight"))),
         ESC,
         Check("back from the shop", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Shop)),
         // The driver page has what was bought, and nothing that was not.
@@ -856,6 +963,7 @@ fn script() -> Vec<Step> {
             let mut s = w.resource_mut::<Settings>();
             (s.style_points, s.wear, s.driver) = (0, usual.wear, usual.driver);
             s.bought.clear();
+            (s.counts, s.fresh) = default();
         }),
         DOWN,
         // Settings.
@@ -1492,6 +1600,9 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
+        Check("winning against a person earns something", |w| settings(w).bought.iter().any(|b| b == "number")),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
+        Wait(1.0),
         Shot("results-golf"),
         Click(Id::Rematch, 0.2),
         Release,
@@ -1617,6 +1728,9 @@ fn script() -> Vec<Step> {
             (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
         }),
         Shot("hud-widest"),
+        Wait(0.6),
+        Check("a long combo earns something", |w| settings(w).bought.iter().any(|b| b == "eyes_shield")),
+        Shot("unlocked-combo"),
         Do(|w| {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
@@ -1630,6 +1744,8 @@ fn script() -> Vec<Step> {
         Shot("finish-hole"),
         Wait(5.0),
         Check("style points are saved once", |w| settings(w).style_points == 5300),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
+        Wait(1.0),
         Shot("finish-golf"),
         Do(|w| show_driver(w, 1)),
         Wait(4.2),

@@ -1,9 +1,10 @@
-//! What style points buy. Everything in here is only for looks and sounds: nothing makes
-//! a car faster or a ball fly further.
+//! What style points buy, and what is earned instead. Everything in here is only for looks and
+//! sounds: nothing makes a car faster or a ball fly further.
 //!
 //! To add something, add one entry to `ITEMS` after the last one of its shelf, with its
 //! shape in `trim`, `people::parts`, `epic` or `audio::horn`. The shop, saving, sending it to the
-//! other players and drawing it follow from there.
+//! other players and drawing it follow from there. What is `earned` also needs a line in
+//! `feats::FEATS` that says what for.
 
 use crate::{
     art::Rgb,
@@ -12,7 +13,33 @@ use crate::{
     trim::{self, Painter, PlateLook},
 };
 
-/// A kind of thing, and a page of the shop. Only add new ones at the end of `WORN`.
+/// A tab of the shop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Aisle {
+    Car,
+    Extras,
+    Driver,
+    Ball,
+}
+
+impl Aisle {
+    pub const ALL: [Aisle; 4] = [Aisle::Car, Aisle::Extras, Aisle::Driver, Aisle::Ball];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Aisle::Car => "Car",
+            Aisle::Extras => "Extras",
+            Aisle::Driver => "Driver",
+            Aisle::Ball => "Ball",
+        }
+    }
+
+    pub fn shelves(self) -> impl Iterator<Item = Shelf> {
+        Shelf::ALL.into_iter().filter(move |s| s.aisle() == self)
+    }
+}
+
+/// A kind of thing, and a group on a tab of the shop. Only add new ones at the end of `WORN`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Shelf {
     Paint,
@@ -42,6 +69,15 @@ impl Shelf {
         matches!(self, Shelf::Clothes | Shelf::Glasses | Shelf::Moves)
     }
 
+    pub fn aisle(self) -> Aisle {
+        match self {
+            Shelf::Paint | Shelf::Finish | Shelf::Stripes | Shelf::Wheels | Shelf::Glow | Shelf::Plate => Aisle::Car,
+            Shelf::Horn | Shelf::Bobble | Shelf::Buddy => Aisle::Extras,
+            Shelf::Clothes | Shelf::Glasses | Shelf::Moves => Aisle::Driver,
+            Shelf::Ball | Shelf::Trail | Shelf::Blast => Aisle::Ball,
+        }
+    }
+
     /// In the order of the shop.
     pub const ALL: [Shelf; 15] = [
         Shelf::Paint,
@@ -50,14 +86,14 @@ impl Shelf {
         Shelf::Wheels,
         Shelf::Glow,
         Shelf::Plate,
-        Shelf::Ball,
-        Shelf::Trail,
-        Shelf::Clothes,
-        Shelf::Glasses,
-        Shelf::Moves,
         Shelf::Horn,
         Shelf::Bobble,
         Shelf::Buddy,
+        Shelf::Clothes,
+        Shelf::Glasses,
+        Shelf::Moves,
+        Shelf::Ball,
+        Shelf::Trail,
         Shelf::Blast,
     ];
 
@@ -89,7 +125,7 @@ impl Shelf {
             Shelf::Trail => "Trail",
             Shelf::Clothes => "Clothes",
             Shelf::Glasses => "Glasses",
-            Shelf::Moves => "Moves",
+            Shelf::Moves => "Dances",
             Shelf::Horn => "Horn",
             Shelf::Blast => "Hole show",
             Shelf::Buddy => "Roof",
@@ -134,7 +170,8 @@ pub struct Item {
     pub name: &'static str,
     pub blurb: &'static str,
     /// In style points. The bot makes about 2,000 in a round, from 600 to 6,000 depending on
-    /// the car and the road, and people who slide past traffic make more.
+    /// the car and the road, and people who slide past traffic make more. 0 is not for sale:
+    /// `feats` says how to get it.
     pub price: u32,
     pub make: Make,
 }
@@ -171,6 +208,11 @@ const fn item(key: &'static str, name: &'static str, price: u32, make: Make, blu
     Item { key, name, blurb, price, make }
 }
 
+/// Not for sale, only for those who have done something. See `feats::FEATS`.
+const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'static str) -> Item {
+    Item { key, name, blurb, price: 0, make }
+}
+
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
 pub static ITEMS: [Item; 92] = [
@@ -178,27 +220,27 @@ pub static ITEMS: [Item; 92] = [
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
     item("lime", "Radioactive lime", 2_250, Make::Paint(0xB6E03A), "Can be seen from the next course"),
-    item("gold", "Trophy gold", 10_000, Make::Paint(0xE3A92B), "For those who have won, or would like to look it"),
+    earned("gold", "Trophy gold", Make::Paint(0xE3A92B), "For those who have won, or would like to look it"),
 
     item("matte", "Matte", 1_250, Make::Finish(trim::matte), "No shine at all, like a chalkboard"),
     item("two_tone", "Two-tone", 1_750, Make::Finish(trim::two_tone), "Two colors for the price of one"),
     item("dusk", "Into the dusk", 3_000, Make::Finish(trim::dusk), "Darker and darker towards the back"),
     item("halftone", "Hot off the press", 4_000, Make::Finish(trim::halftone), "Printed dots that get bigger towards the back"),
-    item("pearl", "Pearl", 6_000, Make::Finish(trim::pearl), "Another color from every side"),
+    earned("pearl", "Pearl", Make::Finish(trim::pearl), "Another color from every side"),
 
     item("swoosh", "Go-faster stripe", 1_250, Make::Stripes(trim::swoosh), "Does not make you go faster"),
-    item("number", "Number one", 1_750, Make::Stripes(trim::number), "Everybody else is number two"),
+    earned("number", "Number one", Make::Stripes(trim::number), "Everybody else is number two"),
     item("argyle_car", "Argyle", 2_250, Make::Stripes(trim::argyle), "A golf sweater for your car"),
     item("checks_car", "Finish line", 2_500, Make::Stripes(trim::checks), "A checkered tail. You are already there"),
     item("flames", "Hot rod flames", 3_500, Make::Stripes(trim::flames), "Runs on barbecue sauce"),
     item("cow", "Dairy cow", 3_500, Make::Stripes(trim::cow), "Moo"),
-    item("shark", "Land shark", 5_000, Make::Stripes(trim::shark), "Traffic is only krill"),
+    earned("shark", "Land shark", Make::Stripes(trim::shark), "Traffic is only krill"),
 
     item("whitewall", "Whitewalls", 1_500, Make::Wheels(trim::whitewall), "For a slow drive to the club house"),
     item("golden", "Gold spokes", 3_500, Make::Wheels(trim::golden), "Eight of them on every wheel"),
     item("turbofan", "Turbofans", 3_500, Make::Wheels(trim::turbofan), "Flat covers from long races at night"),
     item("citrus", "Orange slices", 2_500, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
-    item("donut", "Doughnuts", 4_500, Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
+    earned("donut", "Doughnuts", Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
 
     item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),
     item("glow_amber", "Lantern glow", 2_500, Make::Glow(&[0xFFB52E]), "Warm, like a street cafe"),
@@ -221,7 +263,7 @@ pub static ITEMS: [Item; 92] = [
     item("trail_stars", "Falling stars", 2_000, Make::Trail(trim::trail_stars), "Make a wish and brake"),
     item("trail_rings", "Smoke rings", 2_000, Make::Trail(trim::trail_rings), "Blown by a very fast ball"),
     item("trail_confetti", "Confetti", 3_000, Make::Trail(trim::trail_confetti), "Every shot is a party"),
-    item("trail_ducks", "Ducklings", 5_500, Make::Trail(trim::trail_ducks), "They think it is their mother"),
+    earned("trail_ducks", "Ducklings", Make::Trail(trim::trail_ducks), "They think it is their mother"),
 
     item("horn_duck", "Duck", 1_250, Make::Horn(0), "Quack quack quack"),
     item("horn_train", "Freight train", 2_250, Make::Horn(1), "Two miles long and not stopping"),
@@ -232,7 +274,7 @@ pub static ITEMS: [Item; 92] = [
     item("blast_fireworks", "Fireworks", 25_000, Make::Blast(&blasts::FIREWORKS), "The ball rides the last rocket, and floats home"),
     item("blast_coins", "Jackpot", 35_000, Make::Blast(&blasts::GEYSER), "The hole pays out, and pays out"),
     item("blast_ufo", "Abduction", 45_000, Make::Blast(&blasts::UFO), "They come in peace, for your ball"),
-    item("blast_kraken", "The Kraken", 60_000, Make::Blast(&blasts::KRAKEN), "It lives down there, and it likes rubber"),
+    earned("blast_kraken", "The Kraken", Make::Blast(&blasts::KRAKEN), "It lives down there, and it likes rubber"),
 
     item("buddy_hotdog", "Frank the hot dog", 35_000, Make::Buddy(&buddies::HOT_DOG), "Dances with everything on it"),
     item("buddy_rex", "Party rex", 42_000, Make::Buddy(&buddies::T_REX), "Can't clap. Does it anyway"),
@@ -240,15 +282,15 @@ pub static ITEMS: [Item; 92] = [
 
     item("bobble_dog", "Nodding dog", 8_000, Make::Bobble(&bobbles::DOG), "Agrees with every one of your shots"),
     item("bobble_hula", "Hula pineapple", 10_000, Make::Bobble(&bobbles::HULA), "Plays the ukulele through every bend"),
-    item("bobble_flag", "Ace counter", 12_000, Make::Bobble(&bobbles::FLAG), "The number is how many holes in one you have"),
-    item("bobble_golfer", "Tiny golfer", 16_000, Make::Bobble(&bobbles::GOLFER), "Swings when you do, and watches it go"),
+    item("bobble_flag", "Cut counter", 12_000, Make::Bobble(&bobbles::FLAG), "The number is how many times you cut up traffic"),
+    earned("bobble_golfer", "Tiny golfer", Make::Bobble(&bobbles::GOLFER), "Swings when you do, and watches it go"),
     item("bobble_goat", "Screaming goat", 20_000, Make::Bobble(&bobbles::GOAT), "Nods with the speed. Screams at close ones"),
     item("bobble_me", "Mini you", 40_000, Make::Bobble(&bobbles::MINI_ME), "Wears whatever you wear"),
-    item("bobble_rival", "Sore loser", 40_000, Make::Bobble(&bobbles::RIVAL), "The last player you beat, and their weather"),
+    earned("bobble_rival", "Sore loser", Make::Bobble(&bobbles::RIVAL), "The last player you beat, and their weather"),
 
     item("hat_top", "Top hat", 1_250, Make::Part(Slot::Hat, "top_hat"), "For the opera, or the ninth hole"),
     item("hat_propeller", "Propeller cap", 1_750, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
-    item("hat_cone", "Traffic cone", 2_250, Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
+    earned("hat_cone", "Traffic cone", Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
     item("hat_green", "Hole in one", 4_000, Make::Part(Slot::Hat, "green"), "A whole green on your head, flag and all"),
     item("eyes_three_d", "3D glasses", 500, Make::Part(Slot::Glasses, "three_d"), "The road was in 3D all along"),
     item("eyes_huge", "Way too big", 1_500, Make::Part(Slot::Glasses, "huge"), "Room for two more eyes in there"),
@@ -256,8 +298,8 @@ pub static ITEMS: [Item; 92] = [
     item("eyes_monocle", "Monocle", 3_000, Make::Part(Slot::Glasses, "monocle"), "I say, what a splendid pileup"),
     item("eyes_shutters", "Shutters", 3_500, Make::Part(Slot::Glasses, "shutters"), "Can't see a thing. Looks great"),
     item("eyes_stars", "Star power", 4_500, Make::Part(Slot::Glasses, "stars"), "No autographs while driving"),
-    item("eyes_disguise", "Clever disguise", 6_000, Make::Part(Slot::Glasses, "disguise"), "Nobody will ever know"),
-    item("eyes_shield", "Speed shield", 7_500, Make::Part(Slot::Glasses, "shield"), "One lens from ear to ear. No faster, sorry"),
+    earned("eyes_disguise", "Clever disguise", Make::Part(Slot::Glasses, "disguise"), "Nobody will ever know"),
+    earned("eyes_shield", "Speed shield", Make::Part(Slot::Glasses, "shield"), "One lens from ear to ear. No faster, sorry"),
     item("eyes_pixels", "Eight bits", 9_000, Make::Part(Slot::Glasses, "pixels"), "Slides onto your nose after a very good line"),
     item("eyes_hypno", "Hypnosis", 26_000, Make::Part(Slot::Glasses, "hypno"), "They turn with the music. You want to let me win"),
     item("eyes_loud", "Loud shades", 34_000, Make::Part(Slot::Glasses, "loud"), "Dance to the music, and jump at a close one"),
@@ -275,8 +317,8 @@ pub static ITEMS: [Item; 92] = [
     item("move_barbecue", "Barbecue dad", 16_000, Make::Part(Slot::Celebration, "barbecue"), "Flip, flip, smoke in the eyes, and who's hungry?"),
     item("move_wave", "The wave", 18_000, Make::Part(Slot::Celebration, "wave"), "In at one hand, out at the other, and back"),
     item("move_faint", "The faint", 20_000, Make::Part(Slot::Celebration, "faint"), "It is all too much. Checks if you are looking"),
-    item("move_feet", "Quick feet", 24_000, Make::Part(Slot::Celebration, "quick_feet"), "Runs very hard and stays right here"),
-    item("move_swing", "The perfect swing", 28_000, Make::Part(Slot::Celebration, "perfect_swing"), "The first half of it is lovely"),
+    earned("move_feet", "Quick feet", Make::Part(Slot::Celebration, "quick_feet"), "Runs very hard and stays right here"),
+    earned("move_swing", "The perfect swing", Make::Part(Slot::Celebration, "perfect_swing"), "The first half of it is lovely"),
     item("move_star", "Main character", 42_000, Make::Part(Slot::Celebration, "main_character"), "Walk, spin, look. Brings its own dance floor"),
     item("move_worm", "The worm", 50_000, Make::Part(Slot::Celebration, "worm"), "All the way down, on a dance floor of its own"),
 ];
@@ -437,12 +479,17 @@ impl Outfit {
     }
 }
 
+/// Whether this can be the key of something, also of something that this version doesn't know.
+pub fn is_key(key: &str) -> bool {
+    let fits = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    (1..=32).contains(&key.len()) && key.chars().all(fits)
+}
+
 /// Keys of bought things may come from a newer version of the game. They are kept, so
 /// that nobody loses what they paid for by playing an older one.
 pub fn read_bought(text: &str) -> Vec<String> {
-    let fits = |key: &&str| key.len() <= 32 && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
     let mut bought: Vec<String> = Vec::new();
-    for key in text.split_whitespace().filter(fits).take(500) {
+    for key in text.split_whitespace().filter(|k| is_key(k)).take(500) {
         if !bought.iter().any(|b| b == key) {
             bought.push(key.into());
         }
@@ -496,7 +543,7 @@ mod tests {
         assert_eq!((s.style_points, s.bought.len()), (0, 2));
         // Two things with the same key would come for the price of one, or not at all.
         let mut s = Settings { style_points: u32::MAX, ..default() };
-        assert!(ITEMS.iter().all(|i| s.buy(i)));
+        assert!(ITEMS.iter().filter(|i| i.price > 0).all(|i| s.buy(i)));
         assert_eq!(read_bought(&s.bought.join(" ")), s.bought);
     }
 }

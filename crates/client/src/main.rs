@@ -38,6 +38,7 @@ mod courses;
 mod cup;
 mod film;
 mod epic;
+mod feats;
 mod finale;
 mod fleet;
 mod flyover;
@@ -149,6 +150,8 @@ pub struct Game {
     backdrop: bool,
     /// Only the last seconds of a good round, to try on what goes off then.
     encore: bool,
+    /// Somebody put the ball back in front of the car, to practice.
+    dropped: bool,
     leftover: f32,
     /// Writes down what the player does, while they play alone. A round that was tampered
     /// with, such as for practice, has none.
@@ -207,6 +210,7 @@ impl Game {
             helped: false,
             backdrop: false,
             encore: false,
+            dropped: false,
             leftover: 0.0,
             recorder: None,
             recording: None,
@@ -236,7 +240,7 @@ impl Game {
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
-        (self.watching, self.fixed_start) = (None, false);
+        (self.watching, self.fixed_start, self.dropped) = (None, false, false);
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
             .with_road(self.road)
             .with_harm(self.harm)
@@ -598,7 +602,7 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
+            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
             people::plugin,
             preview::plugin,
             flyover::plugin,
@@ -717,7 +721,7 @@ fn menu_keys(
         }
         if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC {
             game.world.drop_ball(70.0);
-            game.recorder = None;
+            (game.recorder, game.dropped) = (None, true);
         }
         if controls.newly(Action::Car) {
             let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
