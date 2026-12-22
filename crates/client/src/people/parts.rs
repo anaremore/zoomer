@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Character, Slot,
+    Character, Slot, glasses::{self, Living}, moves,
     rig::{
         ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
         slow_clap, sprinkler,
@@ -27,6 +27,10 @@ pub struct Part {
     /// Which color the sleeves are, for tops.
     pub sleeve: usize,
     pub make: Make,
+    /// Pieces that move by themselves.
+    pub living: Option<&'static Living>,
+    /// A dance that brings its own floor.
+    pub floor: bool,
 }
 
 /// What a part hides of the driver: the forearms for a top, the hands for gloves, and
@@ -63,6 +67,16 @@ impl Part {
         self
     }
 
+    const fn lit_up(mut self) -> Self {
+        self.floor = true;
+        self
+    }
+
+    const fn alive(mut self, living: &'static Living) -> Self {
+        self.living = Some(living);
+        self
+    }
+
     const fn sleeves(mut self, color: usize) -> Self {
         self.sleeve = color;
         self
@@ -75,17 +89,17 @@ const fn part(
     paints: [&'static str; 2],
     make: fn(&mut Kit, Rgb, Rgb),
 ) -> Part {
-    Part { key, name, paints, cover: Cover::Nothing, sleeve: 0, make: Make::Draw(make) }
+    Part { key, name, paints, cover: Cover::Nothing, sleeve: 0, make: Make::Draw(make), living: None, floor: false }
 }
 
 const fn body(key: &'static str, name: &'static str, frame: Frame) -> Part {
     let make = Make::Build(frame);
-    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make }
+    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make, living: None, floor: false }
 }
 
 const fn dance(key: &'static str, name: &'static str, pose: fn(f32) -> Pose) -> Part {
     let make = Make::Move(pose);
-    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make }
+    Part { key, name, paints: ["", ""], cover: Cover::Nothing, sleeve: 0, make, living: None, floor: false }
 }
 
 // ------------------------------------------------------------------ Tables
@@ -352,7 +366,7 @@ static HATS: [Part; 11] = [
     .covers(Cover::All),
 ];
 
-static GLASSES: [Part; 6] = [
+static GLASSES: [Part; 17] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("sunglasses", "Sunglasses", ["ink", "teal"], |kit, frame, lens| {
         for side in [-1.0, 1.0] {
@@ -391,6 +405,17 @@ static GLASSES: [Part; 6] = [
         m.block((0.185, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
         m.glowing().cube(v(0.0, 0.228, -0.17), v(0.19, 0.056, 0.012), lens).lit();
     }),
+    part("three_d", "3D glasses", ["cream", ""], glasses::three_d),
+    part("huge", "Way too big", ["orange", "teal"], glasses::huge),
+    part("hearts", "Heart eyes", ["cream", "orange"], glasses::hearts),
+    part("monocle", "Monocle", ["amber", ""], glasses::monocle),
+    part("shutters", "Shutters", ["lime", ""], glasses::shutters),
+    part("stars", "Star power", ["ink", "amber"], glasses::stars),
+    part("disguise", "Clever disguise", ["black", "brown"], glasses::disguise),
+    part("shield", "Speed shield", ["ink", "teal"], glasses::shield),
+    part("pixels", "Eight bits", ["black", "cream"], glasses::pixels),
+    part("hypno", "Hypnosis", ["ink", "cream"], glasses::hypno_frame).alive(&glasses::HYPNO),
+    part("loud", "Loud shades", ["ink", "teal"], glasses::loud_frame).alive(&glasses::LOUD),
 ];
 
 static TOPS: [Part; 8] = [
@@ -694,7 +719,7 @@ static GLOVES: [Part; 5] = [
     .covers(Cover::All),
 ];
 
-static CELEBRATIONS: [Part; 9] = [
+static CELEBRATIONS: [Part; 19] = [
     dance("fist_pump", "Fist pump", fist_pump),
     dance("aeroplane", "Aeroplane", aeroplane),
     dance("bow", "Grand bow", bow),
@@ -704,6 +729,16 @@ static CELEBRATIONS: [Part; 9] = [
     dance("chicken", "The chicken", chicken),
     dance("guitar", "Air guitar", guitar),
     dance("moonwalk", "Backwards walk", moonwalk),
+    dance("tube_man", "Tube man", moves::tube_man),
+    dance("switch_up", "The switch-up", moves::switch_up),
+    dance("too_smooth", "Too smooth", moves::too_smooth),
+    dance("barbecue", "Barbecue dad", moves::barbecue),
+    dance("wave", "The wave", moves::wave_machine),
+    dance("faint", "The faint", moves::faint),
+    dance("quick_feet", "Quick feet", moves::quick_feet),
+    dance("perfect_swing", "The perfect swing", moves::perfect_swing),
+    dance("main_character", "Main character", moves::main_character).lit_up(),
+    dance("worm", "The worm", moves::worm).lit_up(),
 ];
 
 // ---------------------------------------------------------------- Building
@@ -751,16 +786,16 @@ pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
 /// Height, half width, half depth, and how far back its middle is.
 type Ring = (f32, f32, f32, f32);
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+pub(super) fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
 /// The same color, darker.
-fn dim(color: Rgb, by: f32) -> Rgb {
+pub(super) fn dim(color: Rgb, by: f32) -> Rgb {
     mix(0, color, by)
 }
 
-fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
+pub(super) fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
     [16, 8, 0].into_iter().fold(0, |all, at| {
         let (a, b) = ((a >> at & 255) as f32, (b >> at & 255) as f32);
         all | ((a + (b - a) * share) as u32) << at
@@ -769,7 +804,7 @@ fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
 
 /// A closed skin over rings stacked from the bottom up. The color is picked by row and
 /// side; with 14 sides, side 3 is the middle of the front.
-fn loft(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
+pub(super) fn loft(m: &mut Shape, rings: &[Ring], sides: usize, color: impl Fn(usize, usize) -> Rgb) {
     let point = |&(y, rx, rz, z): &Ring, i: usize| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
         v(a.cos() * rx, y, z - a.sin() * rz)
@@ -906,7 +941,7 @@ impl Kit {
     }
 
     /// Bars from the glasses to the ears, and the bridge.
-    fn temples(&mut self, color: Rgb) {
+    pub(super) fn temples(&mut self, color: Rgb) {
         let m = self.head();
         m.cube(v(0.0, 0.234, -0.157), v(0.03, 0.01, 0.01), color);
         for side in [-1.0, 1.0] {

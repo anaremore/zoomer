@@ -227,7 +227,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
     let mut all = Vec::new();
     if let Some(walker) = w.foot {
         let robbing = walker.robbing || robbing(&walker);
-        all.push(Seen { key: Key::Me, who: settings.driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
+        all.push(Seen { key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };

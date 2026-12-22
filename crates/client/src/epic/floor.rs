@@ -1,0 +1,123 @@
+//! The dance floor that the best dances bring along: under the car at the finish, and on
+//! the stage of the shop.
+
+use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
+
+use super::Groove;
+use crate::{
+    Game,
+    art::{Ink, Rgb, Shape},
+    menu::Menu,
+    people::{Slot, stage},
+    preview,
+    scene::{Draw, Look, PlayerCar},
+    settings::{Screen, Settings},
+};
+
+const COLORS: [Rgb; 5] = [0xF5B82E, 0x2FBFB0, 0xC3A6D8, 0xFBEBCF, 0xF08A4B];
+const DARK: Rgb = 0x2B2347;
+/// Pictures that take turns, one for every beat.
+const TURNS: usize = 4;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Startup, setup).add_systems(Update, light.after(Draw));
+}
+
+#[derive(Component)]
+struct Lights {
+    turns: [Handle<Mesh>; TURNS],
+    shop: bool,
+    /// How far it has unfolded.
+    open: f32,
+}
+
+fn color(x: i32, z: i32, turn: usize) -> Rgb {
+    let on = (x + z + turn as i32).rem_euclid(2) == 0;
+    if on { COLORS[(x * 3 + z * 7 + turn as i32 * 2).rem_euclid(5) as usize] } else { DARK }
+}
+
+fn under_the_car(turn: usize) -> Mesh {
+    let mut m = Shape::new();
+    m.glowing();
+    let size = 1.12;
+    for x in -3..=3_i32 {
+        for z in -4..=4_i32 {
+            // No sharp corners.
+            if x.abs() == 3 && z.abs() == 4 {
+                continue;
+            }
+            let (x0, z0) = ((x as f32 - 0.46) * size, (z as f32 - 0.46) * size);
+            m.floor((x0, x0 + size * 0.92), (z0, z0 + size * 0.92), 0.0, color(x, z, turn));
+        }
+    }
+    m.build()
+}
+
+fn on_stage(turn: usize) -> Mesh {
+    let mut m = Shape::new();
+    m.glowing();
+    const SLICES: i32 = 12;
+    for ring in 0..3 {
+        let (r0, r1) = (ring as f32 * 0.265 + 0.01, (ring + 1) as f32 * 0.265 - 0.01);
+        for i in 0..SLICES {
+            let p = |r: f32, side: f32| {
+                let a = (i as f32 + 0.5 + side * 0.46) / SLICES as f32 * std::f32::consts::TAU;
+                Vec3::new(a.cos() * r, 0.0, -a.sin() * r)
+            };
+            m.quad(p(r0, -1.0), p(r1, -1.0), p(r1, 1.0), p(r0, 1.0), color(i, ring, turn));
+        }
+    }
+    m.build()
+}
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut inks: ResMut<Assets<Ink>>) {
+    for shop in [false, true] {
+        let turns: [_; TURNS] = std::array::from_fn(|i| meshes.add(if shop { on_stage(i) } else { under_the_car(i) }));
+        let mut it = commands.spawn((
+            Mesh3d(turns[0].clone()),
+            Lights { turns, shop, open: 0.0 },
+            Transform::default(),
+            Visibility::Hidden,
+            NotShadowCaster,
+            RenderLayers::layer(if shop { preview::LAYER } else { 0 }),
+        ));
+        if shop {
+            it.insert(MeshMaterial3d(inks.add(Ink::default())));
+        }
+    }
+}
+
+fn light(
+    mut commands: Commands,
+    (time, groove, screen): (Res<Time<Real>>, Res<Groove>, Res<State<Screen>>),
+    (game, settings, menu): (Res<Game>, Res<Settings>, Res<Menu>),
+    look: Res<Look>,
+    car: Single<&Transform, (With<PlayerCar>, Without<Lights>)>,
+    mut lights: Query<(Entity, &mut Lights, &mut Transform, &mut Mesh3d, &mut Visibility, Has<MeshMaterial3d<Ink>>)>,
+) {
+    let brings = |who: &crate::people::Character| who.part(Slot::Celebration).floor;
+    for (entity, mut it, mut at, mut mesh, mut shown, ready) in &mut lights {
+        if !ready {
+            commands.entity(entity).insert(MeshMaterial3d(look.ink.clone()));
+        }
+        let on = if it.shop {
+            matches!(screen.get(), Screen::Shop | Screen::Driver) && menu.celebrating() && brings(&menu.dressed(&settings).driver)
+        } else {
+            let dances = game.ending().is_some_and(|f| f.applause().is_some());
+            dances && *screen.get() == Screen::Playing && brings(&settings.worn().driver)
+        };
+        let step = time.delta_secs().min(0.05) * 2.6;
+        it.open = if on { (it.open + step).min(1.0) } else { 0.0 };
+        shown.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+        if !on {
+            continue;
+        }
+        let place = if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, 0.035, 0.0) };
+        let grown = 1.0 - (1.0 - it.open).powi(3);
+        *at = place.with_scale(Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));
+        let turn = groove.beat.max(0.0) as usize % TURNS;
+        if mesh.0 != it.turns[turn] {
+            mesh.0 = it.turns[turn].clone();
+        }
+    }
+}

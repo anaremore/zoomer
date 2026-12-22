@@ -235,7 +235,7 @@ fn run(
     let place = online.place().filter(|_| settings.voice && session.house.voice);
     let place = place.map(|(code, token)| Place { server: settings.server.clone(), code, token });
     if voice.line.as_ref().map(|l| &l.place) != place.as_ref() {
-        voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.0.clone(), voice.heard.clone()));
+        voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.voices.clone(), voice.heard.clone()));
     }
 
     // Nobody would hear it in a match or on a server without voices.

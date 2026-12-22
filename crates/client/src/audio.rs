@@ -4,6 +4,7 @@
 //! mixer run in the audio callback, and music is decoded on a thread of its own.
 
 mod ambience;
+mod beat;
 mod dsp;
 mod engine;
 mod garage;
@@ -12,7 +13,8 @@ mod mixer;
 mod music;
 mod output;
 mod players;
-mod shots;
+pub mod shots;
+pub mod shows;
 #[cfg(test)]
 mod tests;
 mod traffic;
@@ -69,9 +71,17 @@ pub enum Venue {
 /// Where voices from the network go. Only the thread that receives them uses it.
 pub type Ear = Arc<Mutex<Producer<Packet>>>;
 
-/// Missing when nothing plays any sound.
+/// Voices are missing when nothing plays any sound.
 #[derive(Resource, Clone, Default)]
-pub struct Ears(pub Option<Ear>);
+pub struct Ears {
+    pub voices: Option<Ear>,
+    /// What the music is doing.
+    pub beat: beat::Shared,
+}
+
+/// A sound of something that belongs to nobody's rules. See `epic`.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Play(pub Shot);
 
 #[derive(Resource)]
 struct Sound {
@@ -106,10 +116,12 @@ pub fn plugin(app: &mut App) {
     } else {
         Some(Mode::Speakers)
     };
-    let (link, ear) = mode.and_then(output::start).unzip();
-    app.insert_resource(Ears(ear.map(|e| Arc::new(Mutex::new(e)))));
+    let beat = beat::Shared::default();
+    let (link, ear) = mode.and_then(|mode| output::start(mode, beat.clone())).unzip();
+    app.insert_resource(Ears { voices: ear.map(|e| Arc::new(Mutex::new(e))), beat });
     app.add_message::<GameEvent>()
         .add_message::<UiSound>()
+        .add_message::<Play>()
         .init_resource::<Venue>()
         .insert_resource(Sound {
             link: link.map(SyncCell::new),
@@ -155,7 +167,7 @@ fn describe(
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
         // Ends just before the track does, or it would start over.
-        Screen::Playing if game.finale.is_some_and(|f| f.age < 7.3) => Folder::Finish,
+        Screen::Playing if game.finale.is_some_and(|f| f.age < f.length() + 2.5) => Folder::Finish,
         Screen::Playing if done || session.status == Status::Results => Folder::Results,
         Screen::Playing => match *venue {
             Venue::Coast => Folder::Coast,
@@ -175,7 +187,7 @@ fn describe(
         if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
-        bought: settings.wear.horn(),
+        bought: settings.worn().wear.horn(),
         speed: sound.coasting,
         throttle: if done || w.disabled() || w.car.misfiring { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
@@ -294,12 +306,14 @@ fn one_shots(
     screen: Res<bevy::prelude::State<Screen>>,
     mut events: MessageReader<GameEvent>,
     mut clicks: MessageReader<UiSound>,
+    mut extra: MessageReader<Play>,
     mut sound: ResMut<Sound>,
 ) {
     let Sound { link, rng, count, rest, chime, boosting, walked, turned, flap, failing, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
+        extra.clear();
         return;
     };
     let mut play = |shot: Shot| link.send(Command::Shot(shot));
@@ -310,6 +324,10 @@ fn one_shots(
             UiSound::Confirm => shots::ui_confirm(),
             UiSound::Back => shots::ui_back(),
         });
+    }
+
+    for &Play(shot) in extra.read() {
+        play(shot);
     }
 
     let heard = *screen.get() == Screen::Playing && !game.paused;

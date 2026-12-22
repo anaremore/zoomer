@@ -41,7 +41,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 17;
+pub const VERSION: u16 = 18;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -95,7 +95,7 @@ pub struct Hello {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look(pub Vec<u8>);
 
-pub const MAX_LOOK: usize = 64;
+pub const MAX_LOOK: usize = 96;
 
 impl Look {
     pub fn is_valid(&self) -> bool {

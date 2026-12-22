@@ -11,9 +11,11 @@ use crate::{
 };
 
 /// Seconds until the result is all there and the next round can start.
-pub const LENGTH: f32 = 4.8;
+const LENGTH: f32 = 4.8;
 /// The cut from the line to the car, on a beat of the music.
-pub const CUT: f32 = 1.8;
+const CUT: f32 = 1.8;
+/// This much later if something goes off first.
+const SHOW: f32 = 1.8;
 /// The points count up, then drop into the player's total.
 const COUNT: (f32, f32) = (2.0, 3.4);
 const PAY: (f32, f32) = (3.7, 4.6);
@@ -60,36 +62,59 @@ pub struct Finale {
     tally: Tally,
     /// What the player had saved up before this round, or nothing when it doesn't count.
     before: Option<u32>,
+    /// There is a hole explosion to look at. See `epic`.
+    show: bool,
 }
 
 impl Finale {
-    pub fn new(w: &World, tally: Tally, before: Option<u32>) -> Self {
+    pub fn new(w: &World, tally: Tally, before: Option<u32>, show: bool) -> Self {
         let from = (w.car.x, w.car.s, w.car.speed.abs());
-        Self { age: 0.0, from, style: w.style, tally, before }
+        Self { age: 0.0, from, style: w.style, tally, before, show }
+    }
+
+    fn wait(&self) -> f32 {
+        if self.show { SHOW } else { 0.0 }
+    }
+
+    fn cut(&self) -> f32 {
+        CUT + self.wait()
+    }
+
+    pub fn length(&self) -> f32 {
+        LENGTH + self.wait()
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.age >= self.length()
+    }
+
+    /// Seconds into it as if there were nothing to look at first.
+    fn clock(&self) -> f32 {
+        self.age - self.wait()
     }
 
     /// How fast time goes by. It ends in a frozen picture.
     pub fn pace(&self, mode: Mode) -> f32 {
         let line = if mode == Mode::Golf { 0.4 } else { 0.14 };
-        if self.age < CUT { line } else { 0.22 * (1.0 - ease(part(self.age, (CUT, LENGTH)))) }
+        if self.age < self.cut() { line } else { 0.22 * (1.0 - ease(part(self.clock(), (CUT, LENGTH)))) }
     }
 
     /// Whether the clock passes the moment of paying in the next `dt` seconds.
     pub fn pays(&self, dt: f32) -> bool {
-        self.style >= 1.0 && self.before.is_some() && self.age < PAY.0 && self.age + dt >= PAY.0
+        self.style >= 1.0 && self.before.is_some() && self.clock() < PAY.0 && self.clock() + dt >= PAY.0
     }
 
     /// Seconds into the part with the driver.
     pub fn applause(&self) -> Option<f32> {
-        (self.age >= CUT).then_some(self.age - CUT)
+        (self.age >= self.cut()).then_some(self.age - self.cut())
     }
 
     /// The points on screen: the big line, what they are made of, and the total.
     pub fn payout(&self) -> Option<[String; 3]> {
-        if self.age < COUNT.0 || self.style < 1.0 {
+        if self.clock() < COUNT.0 || self.style < 1.0 {
             return None;
         }
-        let up = ease(part(self.age, COUNT));
+        let up = ease(part(self.clock(), COUNT));
         let big = format!("+{} style", thousands((self.style * up) as u32));
         let kinds = [
             ("near misses", self.tally.near),
@@ -99,8 +124,8 @@ impl Finale {
         let kinds = kinds.into_iter().filter(|(_, points)| *points >= 1.0);
         let split: Vec<String> =
             kinds.map(|(name, p)| format!("{name} {}", thousands((p * up) as u32))).collect();
-        let total = self.before.filter(|_| self.age >= PAY.0).map_or(String::new(), |before| {
-            let paid = self.style * ease(part(self.age, PAY));
+        let total = self.before.filter(|_| self.clock() >= PAY.0).map_or(String::new(), |before| {
+            let paid = self.style * ease(part(self.clock(), PAY));
             format!("{} style points banked", thousands(before.saturating_add(paid as u32)))
         });
         Some([big, split.join("    "), total])
@@ -109,7 +134,10 @@ impl Finale {
     /// Where the camera is, what it looks at and how wide it sees.
     pub fn shot(&self, w: &World) -> (Vec3, Vec3, f32) {
         let car = &w.car;
-        if self.age < CUT {
+        if self.age < self.cut() && self.show {
+            return self.from_the_stands(w);
+        }
+        if self.age < self.cut() {
             let t = part(self.age, (0.0, CUT));
             if w.mode == Mode::Golf {
                 // Low over the green, as the ball drops.
@@ -129,12 +157,12 @@ impl Finale {
         }
         if car.fall.caught() {
             // Down there with the ball. Nobody sees the driver, but everyone sees that.
-            let t = ease(part(self.age, (CUT, LENGTH)));
+            let t = ease(part(self.clock(), (CUT, LENGTH)));
             let eye = at(w.road, 5.5 - 2.0 * t, 5.5, COURSE_LENGTH - 7.5 + 2.0 * t);
             return (eye, at(w.road, 0.8, -1.2, COURSE_LENGTH), 46.0);
         }
         // From the front, through the windshield, round to the driver's window.
-        let round = 1.0 - (-(self.age - CUT) * 1.1).exp();
+        let round = 1.0 - (-(self.age - self.cut()) * 1.1).exp();
         let (spec, eye) = (car.kind.spec(), garage::fit(car.kind).eye);
         let (sin, cos) = (0.05 - 1.2 * round).sin_cos();
         let way = Vec3::new(sin, 0.0, -cos);
@@ -147,6 +175,49 @@ impl Finale {
         let place = pose(w);
         (place * from, place * aim, 46.0)
     }
+}
+
+impl Finale {
+    /// Far enough away for something as tall as a house, with the car in front of it.
+    fn from_the_stands(&self, w: &World) -> (Vec3, Vec3, f32) {
+        let t = part(self.age, (0.0, self.cut()));
+        let (x, ..) = self.from;
+        let side = if x > 0.0 { -1.0 } else { 1.0 };
+        if w.mode == Mode::Golf {
+            // First the ball as it drops, then back and up.
+            let back = ease((t * 4.0).min(1.0));
+            let eye = at(w.road, side * (6.0 + 2.4 * back), 2.1 + 0.5 * back, COURSE_LENGTH - 9.5 - 7.0 * back - 1.2 * t);
+            let aim = at(w.road, 0.0, 0.6 + 3.7 * back, COURSE_LENGTH);
+            return beside_the_result(eye, aim, 42.0 + 5.0 * back);
+        }
+        // Rolls along ahead of the car, looking back at it and at what it set off.
+        let eye = at(w.road, w.car.x + side * (3.4 + 0.8 * t), 1.15 + 0.5 * t, w.car.s + 9.5 + 1.5 * t);
+        let line = at(w.road, 0.0, 7.5, COURSE_LENGTH);
+        let car = at(w.road, w.car.x, 1.6, w.car.s);
+        beside_the_result(eye, car.lerp(line, 0.62), 64.0)
+    }
+}
+
+/// Seconds that somebody who is done looks at what another one set off.
+pub const GUEST: f32 = 5.0;
+
+/// The hole or the line for whoever waits there for the others.
+pub fn from_afar(w: &World, t: f32) -> (Vec3, Vec3, f32) {
+    let near = part(t, (0.0, GUEST));
+    let there = |x: f32, y: f32, s: f32| at(w.road, x, y, COURSE_LENGTH + s);
+    if w.mode == Mode::Golf {
+        return (there(-8.4 + near, 2.8, -17.5 + near), there(0.0, 5.0, 0.0), 50.0);
+    }
+    // Looks back at who comes through.
+    (there(-3.0, 1.5 + 0.5 * near, 25.0 + 2.0 * near), there(0.0, 6.5, 0.0), 58.0)
+}
+
+/// The same view with its middle in the left half of the screen, because the result covers
+/// the right one.
+fn beside_the_result(eye: Vec3, aim: Vec3, fov: f32) -> (Vec3, Vec3, f32) {
+    let way = aim - eye;
+    let right = way.cross(Vec3::Y).normalize_or_zero();
+    (eye, aim + right * way.length() * (fov.to_radians() / 2.0).tan() * 0.40, fov)
 }
 
 /// What the car does by itself after the end: keeps to the road, and off the car ahead.
@@ -186,7 +257,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, drift: 361.0 }, before);
+        let finale = Finale::new(&w, Tally { near: 900.0, drift: 361.0 }, before, false);
         (w, finale)
     }
 
@@ -194,7 +265,7 @@ mod tests {
     fn it_pays_once_and_ends_in_a_still_picture() {
         let (_, mut f) = done(Mode::Race, Some(0));
         let mut paid = 0;
-        while f.age < LENGTH + 2.0 {
+        while f.age < f.length() + 2.0 {
             paid += u32::from(f.pays(0.016));
             f.age += 0.016;
         }

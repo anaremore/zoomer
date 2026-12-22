@@ -5,7 +5,8 @@
 
 pub mod fake;
 mod keys;
-mod pages;
+pub mod pages;
+pub mod reel;
 mod shots;
 mod ui;
 
@@ -107,6 +108,8 @@ pub enum Id {
     /// A shelf of the shop, and a thing on it by its place in `shop::ITEMS`.
     Shelf(Shelf),
     Goods(usize),
+    /// A round with it on, for free.
+    TryOut,
     Knob(Knob),
     Fullscreen,
     Vsync,
@@ -446,6 +449,8 @@ pub struct Menu {
     news: String,
     /// The open shelf of the shop.
     shelf: Shelf,
+    /// The last thing in the shop that had the focus.
+    looked: Option<usize>,
     /// Chosen once in the shop. The second time buys it.
     asking: Option<usize>,
     /// Seconds for which the horn that is looked at still sounds.
@@ -505,6 +510,7 @@ impl Menu {
             asked: false,
             news: String::new(),
             shelf: Shelf::Paint,
+            looked: None,
             asking: None,
             ringing: 0.0,
             outfit: None,
@@ -573,6 +579,7 @@ impl Menu {
     fn tried(&self) -> Option<&'static shop::Item> {
         match self.focus {
             Some(Id::Goods(i)) => shop::ITEMS.get(i),
+            Some(Id::TryOut) => shop::ITEMS.get(self.looked?).filter(|i| i.shelf() == self.shelf),
             _ => None,
         }
     }
@@ -818,6 +825,8 @@ impl Ctx<'_> {
         self.menu.board = None;
         self.menu.layers.clear();
         self.door(Door::List);
+        // Whatever was tried on goes back.
+        self.settings.trial = None;
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
             self.backdrop();
         }
@@ -837,6 +846,9 @@ impl Ctx<'_> {
     fn focus(&mut self, id: Id) {
         if self.menu.focus != Some(id) {
             self.menu.focus = Some(id);
+            if let Id::Goods(which) = id {
+                self.menu.looked = Some(which);
+            }
             self.menu.asking = None;
             self.menu.sure = None;
             self.menu.news.clear();
@@ -844,6 +856,27 @@ impl Ctx<'_> {
             self.menu.ringing = 0.7;
             self.sounds.write(UiSound::Move);
         }
+    }
+
+    /// Drives a round with it on. What only shows at the end starts right before it.
+    fn try_out(&mut self) {
+        let Some(item) = self.menu.tried() else { return };
+        self.sounds.write(UiSound::Confirm);
+        let (mut setup, car) = (self.settings.solo, self.settings.car);
+        setup.seed = random_seed();
+        match item.shelf() {
+            Shelf::Blast | Shelf::Moves => self.game.begin_encore(setup, car),
+            Shelf::Ball | Shelf::Trail => self.game.begin(MatchSetup { mode: sim::Mode::Golf, ..setup }, car, false),
+            _ => self.game.begin(setup, car, false),
+        }
+        self.go(Screen::Playing);
+        self.settings.trial = Some(item.key);
+    }
+
+    /// Back in front of what was tried on.
+    fn back_to_shop(&mut self) {
+        self.go(Screen::Shop);
+        self.menu.focus = self.menu.looked.map(Id::Goods);
     }
 
     /// Buys a thing, puts it on or takes it off, whichever comes next.
@@ -1331,12 +1364,14 @@ impl Ctx<'_> {
             Id::ResetBind(action) => keys::reset(self, action),
             Id::ResetBinds => keys::reset_all(self),
             Id::Shelf(shelf) => self.menu.shelf = shelf,
+            Id::TryOut => self.try_out(),
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
                 let car = self.settings.car;
                 self.game.restart(car);
                 self.overlay(None, None);
             }
+            Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),
             Id::QuitToMenu => {
                 if self.session.status != Status::Offline {
                     self.requests.write(Request::Leave);
@@ -1655,7 +1690,7 @@ pub fn drive(
     if page.is_none() {
         // Driving. Only one thing here belongs to the menus.
         if std::mem::take(&mut ctx.game.seen) {
-            return ctx.go(Screen::Records);
+            return if ctx.settings.trial.is_some() { ctx.back_to_shop() } else { ctx.go(Screen::Records) };
         }
         let escape = keys.iter().any(|k| k.key_code == KeyCode::Escape && !k.repeat);
         if escape || pressed.contains(&OPTIONS_BUTTON) || pressed.contains(&pad::MENU) {
@@ -1683,6 +1718,10 @@ pub fn drive(
             scroll(&mut ctx, if turned > 0.0 { -1 } else { 1 });
         }
         for button in pressed {
+            if button == pad::X && page == Some(Page::Shop) {
+                ctx.try_out();
+                break;
+            }
             let Some(m) = wheel_move(button) else { continue };
             let field = ctx.menu.focus.filter(|f| m == Move::Confirm && is_field(*f));
             if let Some(field) = field {
@@ -1817,6 +1856,7 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
         KeyCode::KeyT if !key.repeat && !shortcut && items.iter().any(|i| i.id == Id::Say) => {
             return ctx.focus(Id::Say);
         }
+        KeyCode::KeyT if !key.repeat && !shortcut && ctx.page() == Some(Page::Shop) => return ctx.try_out(),
         KeyCode::ArrowUp | KeyCode::KeyW => Move::Up,
         KeyCode::ArrowDown | KeyCode::KeyS => Move::Down,
         KeyCode::ArrowLeft | KeyCode::KeyA => Move::Left,

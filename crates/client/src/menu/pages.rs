@@ -389,32 +389,35 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
     let shelves = Shelf::ALL.map(|shelf| {
         let id = Id::Shelf(shelf);
         El::new(Node {
-            padding: UiRect::axes(px(13), px(2)),
+            padding: UiRect::axes(px(8), px(2)),
             border: UiRect::bottom(px(5)),
             ..default()
         })
         .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
         .edge(if open == shelf { ACCENT } else { Color::NONE })
         .spot(Spot::Item(id))
-        .kids([bold(shelf.name(), 28.0, rows.ink(id, if open == shelf { CREAM } else { DIM }))])
+        .kids([bold(shelf.name(), 25.0, rows.ink(id, if open == shelf { CREAM } else { DIM }))])
     });
     let mut tabs = panel(1442.0).kids([line(4.0).kids(shelves)]);
     tabs.node.padding = UiRect::new(px(14), px(20), px(8), px(8));
 
     let outfit = s.outfit();
+    // Closer together where there is a lot to choose from.
+    let many = ITEMS.iter().filter(|i| i.shelf() == open).count();
+    let (high, small) = if many > 8 { (440.0 / many as f32 - 2.0, 0.86) } else { (50.0, 1.0) };
     let goods = ITEMS.iter().enumerate().filter(|(_, i)| i.shelf() == open).map(|(i, item)| {
         let id = Id::Goods(i);
         let ink = |normal| rows.ink(id, normal);
         let state = if s.has(item) {
             let on = outfit.has_on(item);
-            bold(if on { "On" } else { "Yours" }, 25.0, ink(if on { ACCENT } else { CREAM }))
+            bold(if on { "On" } else { "Yours" }, 25.0 * small, ink(if on { ACCENT } else { CREAM }))
         } else if v.menu.asking == Some(i) {
-            bold(format!("Buy for {}?", thousands(item.price)), 25.0, ink(CREAM))
+            bold(format!("Buy for {}?", thousands(item.price)), 25.0 * small, ink(CREAM))
         } else {
             let enough = s.style_points >= item.price;
-            bold(thousands(item.price), 25.0, ink(if enough { CREAM } else { DIM }))
+            bold(thousands(item.price), 25.0 * small, ink(if enough { CREAM } else { DIM }))
         };
-        rows.row(id, 50.0).kids([medium(item.name, 27.0, ink(CREAM)), spring()]).kids([swatch(item), state])
+        rows.row(id, high).kids([medium(item.name, 27.0 * small, ink(CREAM)), spring()]).kids([swatch(item), state])
     });
     let mut goods = column(2.0).kids(goods);
     // Every shelf is as tall as the fullest, so the page never jumps.
@@ -423,10 +426,20 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
         goods,
         spring(),
         medium("Only looks and sounds. Nothing in here makes you any faster.", 20.0, DIM).inset(),
+        if v.menu.tried().is_some() {
+            let key = if v.pad.is_some() { "X" } else { "T" };
+            rows.row(Id::TryOut, 45.0).kids([
+                bold("Try it for free", 30.0, rows.ink(Id::TryOut, CREAM)),
+                spring(),
+                medium(key, 25.0, rows.ink(Id::TryOut, DIM)),
+            ])
+        } else {
+            rows.waiting("Try it for free", 30.0)
+        },
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
-    let on_driver = matches!(open, Shelf::Clothes | Shelf::Moves);
+    let on_driver = open.on_driver();
     let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
     let mut picture = El::new(Node {
         width: px(wide * preview::SHOP_SIZE.1 / high),
@@ -485,9 +498,13 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Plate => "Your own letters stay on it",
         Shelf::Ball => "It keeps its color. These are marks on it",
         Shelf::Trail => "What your ball leaves behind",
+        Shelf::Glasses => "The first thing anybody sees of you",
         Shelf::Clothes => "Dyed on the Driver page",
         Shelf::Moves => "For the end of a good round",
         Shelf::Horn => "They sound as you look at them",
+        Shelf::Bobble => "It lives on your dashboard and feels every bump",
+        Shelf::Buddy => "Company for the roof of any car you drive",
+        Shelf::Blast => "What happens when your ball drops, or at the line of a race",
     }
 }
 
@@ -2007,6 +2024,8 @@ mod tests {
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
+            aces: 0,
+            rival: None,
             bot: false,
             id,
             who: None,

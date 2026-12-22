@@ -280,6 +280,7 @@ fn pictures(
     time: Res<Time<Real>>,
     mut taken: Local<usize>,
     mut early: Local<usize>,
+    mut cheers: Local<Vec<(u8, f32, u8)>>,
     mut last: Local<f32>,
     mut done: Local<Option<f32>>,
     mut exit: MessageWriter<AppExit>,
@@ -310,6 +311,18 @@ fn pictures(
             .spawn(canvas.shot())
             .observe(save_to_disk(format!("{dir}/before-{}.png", *early)));
         *early += 1;
+    }
+    // What goes off when somebody makes it, as everybody else sees it.
+    for player in session.room.iter().flat_map(|r| &r.players) {
+        if player.result.is_some_and(|r| r.holed) && !cheers.iter().any(|c| c.0 == player.id) {
+            cheers.push((player.id, now, 0));
+        }
+    }
+    for (id, since, n) in cheers.iter_mut().filter(|c| c.2 < 3) {
+        if now - *since > 1.2 + *n as f32 * 1.3 {
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/cheer-{id}-{n}.png")));
+            *n += 1;
+        }
     }
     let every = match nearest {
         ..18.0 => 0.7,
