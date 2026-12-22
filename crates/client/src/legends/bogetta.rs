@@ -60,8 +60,8 @@ fn body(paint: Rgb) -> Shape {
     let hollow = (0.28, -0.36, 0.60);
     let inside = move |p: Vec3| p.x < hollow.0 && p.y > 0.5 && p.z > hollow.1 && p.z < hollow.2;
     m.surface(Surface::Paint);
-    HULL.skin(&mut m, |p| {
-        let stripe = p.x < 0.10 && p.y > 0.45;
+    HULL.skin(&mut m, |p, up| {
+        let stripe = up > 0.94;
         (!inside(p)).then_some(if p.z < -1.28 || stripe { CREAM } else { paint })
     });
     m.surface(Surface::Lit);
@@ -114,7 +114,9 @@ fn body(paint: Rgb) -> Shape {
     for (at, turn) in [(v(0.375, 0.47, -0.62), PI / 2.0), (v(-0.375, 0.47, -0.62), -PI / 2.0)] {
         let mut round = Shape::new();
         round.disc(Vec3::ZERO, 0.135, PAINT);
-        letters(&mut round, "6", 0.19, DARK);
+        let mut six = Shape::new();
+        letters(&mut six, "6", 0.19, DARK);
+        round.add(&six, Transform::from_xyz(0.0, 0.0, 0.010));
         m.add(&round, Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn)));
     }
     on_both_sides(&mut m, "BOGETTA", 0.085, (0.392, 0.42, 0.22), PINE);

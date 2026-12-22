@@ -218,9 +218,10 @@ fn serve(
                     room.players.iter_mut().for_each(|p| p.ready = p.id != room.you);
                 }
                 let mode = room.setup.mode;
+                let won = (mode == Mode::Race).then(|| room.setup.road.legend());
                 let results = [
                     result(mode, 81.4, 6, 1, true),
-                    result(mode, 74.9, 9, 0, true),
+                    result(mode, 74.9, 9, 0, true).map(|r| PlayerResult { won, ..r }),
                     result(mode, 120.0, 7, 0, false),
                 ];
                 for (p, r) in room.players.iter_mut().zip(results) {

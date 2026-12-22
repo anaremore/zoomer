@@ -66,7 +66,11 @@ fn crumple(p: Vec3) -> Vec3 {
 /// The same car after what it has been through. `(half width, height, half length)`.
 pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
     let (w, h, l) = size;
-    let half = Vec3::new(w, h, l);
+    // Where its doors are. Open racers are much narrower than their wheels stand.
+    let doors = whole.points().filter(|p| p.z.abs() < l * 0.3 && p.y > h * 0.2 && p.y < h * 0.5);
+    let doors = doors.fold(0.0f32, |most, p| most.max(p.x.abs()));
+    let side = if doors > 0.1 && doors < w * 0.8 { doors } else { w };
+    let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
     let fine = whole.refined((l * 0.1).clamp(0.22, 0.6));
     let bent: Vec<(Part, u8)> =
@@ -88,7 +92,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
             let deep = much * [0.0, 0.07, 0.11, 0.14][step as usize] * if panel == Part::Nose || panel == Part::Tail {
                 l.min(3.0)
             } else {
-                w * 1.1
+                side * 1.1
             };
             let wild = crumple(p * 2.4) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
             to += wild + match panel {
@@ -100,7 +104,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
         }
         for tire in &flat {
             let (x, z) = tire.place();
-            let wheel = at.x * x > 0.62 && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
+            let wheel = p.x / w * x > 0.62 && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
             if wheel {
                 to.y *= 0.8;
                 to.x += x * 0.05 * (1.0 - p.y / 0.62);
@@ -116,7 +120,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
         (!on_the_road(p) && bent.iter().any(gone)).then_some(BARE)
     });
     for (panel, _) in bent.iter().filter(|p| p.1 == 2) {
-        hang(&mut m, *panel, size, whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
+        hang(&mut m, *panel, (side, h, l), whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
     }
     m
 }

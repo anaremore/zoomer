@@ -492,7 +492,6 @@ impl Shape {
         self.positions.iter().fold((low, high), |(low, high), p| (low.min(*p), high.max(*p)))
     }
 
-    #[cfg(test)]
     pub fn points(&self) -> impl Iterator<Item = &Vec3> {
         self.positions.iter()
     }

@@ -713,6 +713,10 @@ mod tests {
         let read = Settings::from_text(&s.to_text());
         assert_eq!(read, s);
         assert!(read.owns(CarKind::Taxi));
+        for car in CarKind::GARAGE.into_iter().filter(|c| c.spec().special) {
+            s.unlock(car);
+            assert!(Settings::from_text(&s.to_text()).owns(car), "{car:?} is lost after a restart");
+        }
         let odd = Settings::from_text("unlocked = \"spaceship taxi bus taxi\"");
         assert_eq!(odd.unlocked, [CarKind::Taxi]);
     }

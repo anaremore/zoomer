@@ -164,7 +164,11 @@ impl Plugin for Showroom {
                     commands
                         .entity(body)
                         .insert(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(turn)));
-                    let away = (spec.half_length * 3.9).max(spec.height * 6.4) * if only.is_some() { 1.25 } else { 1.0 };
+                    let away = if only.is_some() {
+                        (spec.half_length * 7.4).max(spec.height * 8.0)
+                    } else {
+                        (spec.half_length * 3.9).max(spec.height * 6.4)
+                    };
                     let middle = place + Vec3::Y * spec.height * 0.52;
                     commands.spawn((
                         Camera3d::default(),

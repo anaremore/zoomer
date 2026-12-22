@@ -106,8 +106,9 @@ impl Tube {
         v(w * full(cos.max(0.0)), (low + high) / 2.0 + (high - low) / 2.0 * full(sin), z)
     }
 
-    /// The right half. `color` leaves out what it returns nothing for.
-    fn skin(&self, m: &mut Shape, color: impl Fn(Vec3) -> Option<Rgb>) {
+    /// The right half. `color` gets the place and how far `up` it is, and leaves out what
+    /// it returns nothing for.
+    fn skin(&self, m: &mut Shape, color: impl Fn(Vec3, f32) -> Option<Rgb>) {
         const ROWS: usize = 18;
         const PARTS: usize = 44;
         let (front, back) = (self.wide[0].0, self.wide[self.wide.len() - 1].0);
@@ -119,7 +120,7 @@ impl Tube {
         let rows: Vec<Vec<Vec3>> = (0..=ROWS)
             .map(|i| (0..=PARTS).map(|j| self.at(along(j), i as f32 / ROWS as f32)).collect())
             .collect();
-        m.skin(&rows, |i, j| color((rows[i][j] + rows[i + 1][j + 1]) / 2.0));
+        m.skin(&rows, |i, j| color((rows[i][j] + rows[i + 1][j + 1]) / 2.0, (i as f32 + 0.5) / ROWS as f32));
     }
 }
 

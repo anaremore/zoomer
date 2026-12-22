@@ -1827,6 +1827,50 @@ mod tests {
     }
 
     #[test]
+    fn a_legendary_car_is_won_only_by_finishing_in_it_while_it_drives() {
+        // What someone gets who arrives at the finish like this.
+        let won = |change: fn(&mut Seat, u16)| {
+            let mut t = Table::new(2);
+            let legend = |t: &Table| {
+                let traffic = t.rooms.rooms.values().next()?.traffic.as_ref()?;
+                (0..500).find(|v| traffic.prize(*v) == Some(CarKind::ShotCaller))
+            };
+            // It isn't there every night.
+            let there = (1..50).find_map(|seed| {
+                let setup = Setup { mode: Mode::Race, road: 2, seed, density: 2, damage: 1 };
+                t.say(0, ToServer::Setup(setup)).unwrap();
+                t.start();
+                legend(&t).or_else(|| {
+                    t = Table::new(2);
+                    None
+                })
+            });
+            t.drive(0, 65).unwrap();
+            let key = t.seats[0].0.clone();
+            let room = t.rooms.rooms.get_mut(&key.code).unwrap();
+            change(room.seat(key.player).unwrap(), there.expect("some night"));
+            t.finish(0, 0).unwrap();
+            t.room().players[0].result.unwrap().won
+        };
+        let caller = Some(CarKind::ShotCaller.index());
+        assert_eq!(won(|_, _| {}), None);
+        assert_eq!(won(|seat, legend| seat.ride = legend), caller);
+        let dented = |seat: &mut Seat, legend| {
+            (seat.ride, seat.last.damage) = (legend, broken(&[(Part::Nose, 100), (Part::FrontLeft, 100)]));
+        };
+        assert_eq!(won(dented), caller);
+        let dead = |seat: &mut Seat, legend| {
+            (seat.ride, seat.last.damage) = (legend, broken(&[(Part::Engine, 100)]));
+        };
+        assert_eq!(won(dead), None);
+        let walking = |seat: &mut Seat, legend| {
+            seat.ride = legend;
+            seat.last = foot(&seat.last, seat.last.tick, 0, 2995_00, Act::Free);
+        };
+        assert_eq!(won(walking), None);
+    }
+
+    #[test]
     fn two_who_grab_one_car_at_once_get_one_answer() {
         let (mut t, vehicle, _, _) = around_a_car();
         heard(&t, vehicle);

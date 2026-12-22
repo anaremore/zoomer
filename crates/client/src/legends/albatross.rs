@@ -95,12 +95,12 @@ fn body(paint: Rgb) -> Shape {
     let hollow = (0.40, -0.48, 0.92);
     let inside = move |p: Vec3| p.x < hollow.0 && p.y > 0.6 && p.z > hollow.1 && p.z < hollow.2;
     m.surface(Surface::Paint);
-    HULL.skin(&mut m, |p| {
+    HULL.skin(&mut m, |p, up| {
         // A spear in cobalt from nose to tail, and a cobalt belly.
-        let spear = (p.y - 0.60).abs() < 0.035 + 0.05 * ((p.z + 4.6) / 9.2);
-        (!inside(p)).then_some(if spear && p.x > 0.1 || p.y < 0.24 || p.z < -4.12 { COBALT } else { paint })
+        let spear = up > 0.5 && up < 0.55;
+        (!inside(p)).then_some(if spear || up < 0.2 || p.z < -4.12 { COBALT } else { paint })
     });
-    HEADREST.skin(&mut m, |_| Some(paint));
+    HEADREST.skin(&mut m, |_, _| Some(paint));
     m.surface(Surface::Lit);
     // A soft edge round the driver.
     let rim = [(0.0, hollow.1), (0.30, hollow.1), (0.40, hollow.1 + 0.12), (0.40, hollow.2 - 0.12), (0.24, hollow.2)];

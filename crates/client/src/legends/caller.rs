@@ -52,8 +52,8 @@ fn body(paint: Rgb) -> Shape {
     let hull = &HULL;
     let mut m = hull.build(paint);
     // Gold leaf along the sides, with diamonds in it.
-    hull.panel(&mut m, (-1.25, 2.45), (0.66, 0.80), GOLD);
-    for i in 0..13 {
+    hull.panel(&mut m, (-1.25, 1.20), (0.66, 0.80), GOLD);
+    for i in 0..9 {
         let z = -1.10 + i as f32 * 0.28;
         let p = |dz: f32, t: f32| hull.on_side(z + dz, t) + Vec3::X * 0.014;
         m.quad(p(0.0, 0.67), p(-0.10, 0.73), p(0.0, 0.79), p(0.10, 0.73), if i % 2 == 0 { paint } else { CREAM });
@@ -127,7 +127,7 @@ fn body(paint: Rgb) -> Shape {
         m.rod(v(side * 0.80, 0.86, 2.20), v(side * 0.92, 1.75, 2.55), 0.007, 4, CHROME);
         m.sphere(v(side * 0.92, 1.75, 2.55), Vec3::splat(0.035), (5, 7), |_, _| GOLD);
     }
-    on_both_sides(&mut m, "SHOT CALLER", 0.135, (0.945, 0.40, -0.05), CREAM);
+    on_both_sides(&mut m, "SHOT CALLER", 0.135, (0.962, 0.40, -0.05), CREAM);
     grounded(&mut m, 0.92, 2.62);
     underglow(&mut m, (0.96, 2.66), [GLOW, 0x9A6A24, 0xFFE9A8]);
     m

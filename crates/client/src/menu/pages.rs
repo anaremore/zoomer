@@ -251,7 +251,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
     let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == car) {
-        Some(road) => format!("Some nights it drives on {}. Steal it and finish in it", road.name()),
+        Some(road) => format!("Some nights on {}. Steal it, then finish in it", road.name()),
         None => "Steal one from traffic and finish in it to keep it".into(),
     };
     let bars = STRENGTHS.map(|(name, strength)| {
@@ -993,6 +993,20 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         Some(p) => format!("{} wins", p.name).to_uppercase(),
         None => "NOBODY FINISHED".into(),
     };
+    let here = room.setup.road.legend();
+    let mut prize: Vec<El> = sorted
+        .iter()
+        .filter_map(|p| Some((p, p.result?.won?.spec().name)))
+        .map(|(p, car)| match p.id == room.you {
+            true => format!("You won {car}! It is in your garage"),
+            false => format!("{} won {car}", p.name),
+        })
+        .map(|text| medium(text, 24.0, ACCENT).inset())
+        .collect();
+    if !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
+        let hint = format!("Still out there: {}. Steal it, then finish in it", here.spec().name);
+        prize.push(medium(hint, 24.0, DIM).inset());
+    }
     // Wide enough for the longest name in the widest letters.
     let width = if golf { 1240.0 } else { 860.0 };
     let mut actions = panel(520.0);
@@ -1025,7 +1039,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 DIM,
             )
             .inset(),
-        ]),
+        ])
+        .kids(prize),
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
