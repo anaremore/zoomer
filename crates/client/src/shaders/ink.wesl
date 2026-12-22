@@ -81,13 +81,18 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let view_z = dot(vec4<f32>(view[0].z, view[1].z, view[2].z, view[3].z), world);
         let sun = view_bindings::lights.directional_lights[0].direction_to_light;
         let facing = dot(normal, sun);
-        let shadow = fetch_directional_shadow(0u, world, normal, view_z, in.position.xy);
         let is_paint = paint.a > 1.5 && paint.a < 2.5;
         let is_glass = paint.a > 2.5 && paint.a < 3.5;
         let is_leaves = paint.a > 3.5;
         // Inside a car there is light everywhere.
         let indoors = paint.a < 0.95;
-        let open = select(smoothstep(0.4, 0.6, shadow), 1.0, indoors);
+        // Whatever faces away from the sun is dark without asking the shadow map. Only
+        // paint also uses the answer for its highlight.
+        var open = 1.0;
+        if !indoors && (facing > 0.02 || is_paint) {
+            let shadow = fetch_directional_shadow(0u, world, normal, view_z, in.position.xy);
+            open = smoothstep(0.4, 0.6, shadow);
+        }
         let lit = open * smoothstep(0.02, 0.06, facing);
         let bright = mix(0.86, 1.04, step(0.55, facing));
         let dark = paint.rgb * vec3<f32>(0.40, 0.33, 0.60) + vec3<f32>(0.012, 0.006, 0.035);
@@ -105,11 +110,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // Where round things turn away from the light, dots carry it into the shade.
         let near = 1.0 - smoothstep(60.0, 160.0, distance);
         let turn = smoothstep(0.42, 0.04, facing) * 0.50;
-        light = mix(light, shade, dots(in.position.xy, turn) * near * select(0.55, 0.0, indoors));
+        let printed = near > 0.0 && !indoors;
+        if printed {
+            light = mix(light, shade, dots(in.position.xy, turn) * near * 0.55);
+        }
         color = mix(shade, light, lit);
         // Shadows on the ground are printed too, one tone over the other.
-        let speck = dots(in.position.xy, 0.16) * (1.0 - lit) * near;
-        color = mix(color, mix(shade, paint.rgb, 0.22), speck * select(0.55, 0.0, indoors));
+        if printed {
+            let speck = dots(in.position.xy, 0.16) * (1.0 - lit) * near;
+            color = mix(color, mix(shade, paint.rgb, 0.22), speck * 0.55);
+        }
 
         if is_paint || is_glass {
             // The sky in the paintwork: a bright band above a hard horizon.
@@ -166,7 +176,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, haze_color(-eye), stepped * glow_keep);
 
     // Ink around things. It gets lighter with distance and never touches what glows.
-    if paint.a > 0.75 {
+    if paint.a > 0.75 && distance < 420.0 {
         let line = edge(in.position, distance) * (1.0 - smoothstep(40.0, 420.0, distance)) * 0.86;
         color = mix(color, mix(INK, paint.rgb * 0.16, 0.45), line);
     }

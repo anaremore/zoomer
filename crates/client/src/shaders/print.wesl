@@ -29,16 +29,18 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Streaks that point away from the vanishing point, only near the edges.
     let p = (in.uv - vec2<f32>(0.5, 0.44)) * vec2<f32>(size.x / size.y, 1.0);
     let r = length(p);
-    let angle = atan2(p.y, p.x) * 34.0;
-    let ray = floor(angle);
-    let beat = floor(print.settings.y * 16.0);
-    let pick = hash(vec2<f32>(ray, beat));
-    let start = 0.50 + 0.45 * hash(vec2<f32>(ray, beat + 5.0));
-    let thickness = clamp((r - start) * 0.9, 0.0, 0.16);
-    let line = step(1.0 - 0.30 * speed, pick)
-        * step(abs(fract(angle) - 0.5), thickness)
-        * step(r, start + 0.45);
-    color = mix(color, vec3<f32>(1.0, 0.93, 0.82), line * 0.75);
+    if r > 0.5 && speed > 0.0 {
+        let angle = atan2(p.y, p.x) * 34.0;
+        let ray = floor(angle);
+        let beat = floor(print.settings.y * 16.0);
+        let pick = hash(vec2<f32>(ray, beat));
+        let start = 0.50 + 0.45 * hash(vec2<f32>(ray, beat + 5.0));
+        let thickness = clamp((r - start) * 0.9, 0.0, 0.16);
+        let line = step(1.0 - 0.30 * speed, pick)
+            * step(abs(fract(angle) - 0.5), thickness)
+            * step(r, start + 0.45);
+        color = mix(color, vec3<f32>(1.0, 0.93, 0.82), line * 0.75);
+    }
 
     let edge = length((in.uv - 0.5) * vec2<f32>(1.0, 0.9));
     color *= mix(vec3<f32>(1.0), vec3<f32>(0.74, 0.64, 0.78), smoothstep(0.42, 0.80, edge));

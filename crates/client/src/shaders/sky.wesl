@@ -55,17 +55,21 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, vec3<f32>(1.0, 0.80, 0.50), (1.0 - smoothstep(0.118, 0.120, sun)) * 0.5);
     color = mix(color, vec3<f32>(1.0, 0.95, 0.76), 1.0 - smoothstep(0.074, 0.076, sun));
 
-    // Clouds: a lit shape with a darker underside.
+    // Clouds: a lit shape with a darker underside, worked out only where there is one.
     let c = vec2<f32>(az * 3.2 + t * 0.006 + 40.3, el * 13.0 + 20.7);
-    let cover = clouds(c) - 0.10 * smoothstep(0.35, 0.0, el);
-    let under = clouds(c + vec2<f32>(0.10, 0.42));
-    let shape = smoothstep(0.575, 0.585, cover) * smoothstep(0.03, 0.07, el);
-    let cloud = mix(
-        vec3<f32>(0.82, 0.33, 0.34),
-        vec3<f32>(1.0, 0.70, 0.50),
-        smoothstep(0.50, 0.51, cover * 1.6 - under * 0.8),
-    );
-    color = mix(color, cloud, shape * 0.9);
+    if el > 0.03 {
+        let cover = clouds(c) - 0.10 * smoothstep(0.35, 0.0, el);
+        if cover > 0.575 {
+            let under = clouds(c + vec2<f32>(0.10, 0.42));
+            let shape = smoothstep(0.575, 0.585, cover) * smoothstep(0.03, 0.07, el);
+            let cloud = mix(
+                vec3<f32>(0.82, 0.33, 0.34),
+                vec3<f32>(1.0, 0.70, 0.50),
+                smoothstep(0.50, 0.51, cover * 1.6 - under * 0.8),
+            );
+            color = mix(color, cloud, shape * 0.9);
+        }
+    }
 
     // Hills climb on the right. Open sea with a few islands on the left.
     let land = smoothstep(-0.10, 0.55, az);

@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod},
+    light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
 };
@@ -66,6 +66,7 @@ const CHUNK: f32 = 100.0;
 const MARKS: usize = 360;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
+const BLUR_SAMPLES: u32 = 6;
 
 /// Where the camera is held for a picture: its place, what it looks at (across, up and
 /// along the road) and how wide it sees.
@@ -695,7 +696,9 @@ fn setup(
         Tonemapping::None,
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
-        MotionBlur { shutter_angle: 0.7, samples: 6 },
+        MotionBlur { shutter_angle: 0.7, samples: BLUR_SAMPLES },
+        // Sorts lamps into parts of the picture, and the sun is the only one there is.
+        ClusterConfig::Single,
         Print::default(),
         Projection::Perspective(PerspectiveProjection { far: 4000.0, ..default() }),
         Transform::default(),
@@ -1390,6 +1393,8 @@ fn camera(
         p.fov = fov.to_radians().min(1.6);
     }
     blur.shutter_angle = 0.7 * effects;
+    // With effects off there is nothing to look up.
+    blur.samples = if effects > 0.0 { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);

@@ -131,8 +131,10 @@ fn begin(
         let wanted = path.ends_with("elapsed_gpu")
             || path.ends_with("fragment_shader_invocations")
             || path.ends_with("clipper_invocations");
-        if let (true, Some(value)) = (wanted, d.value()) {
-            note(path, value);
+        if let (true, Some(last)) = (wanted, d.measurement()) {
+            // Passes that run more than once in a frame, like shadows, count together.
+            let all = d.measurements().filter(|m| m.time == last.time);
+            note(path, all.map(|m| m.value).sum());
         }
     }
 }
