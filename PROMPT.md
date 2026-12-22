@@ -874,6 +874,15 @@ below). Sharing between servers is still a plan.
   - Bobble heads swing by the real forces of the car. One counts how often you cut up traffic, one is the
     player, and one is the last player they beat.
   - Glasses that spin or light up, and dances that bring their own dance floor.
+  - Paint that moves by itself: a galaxy, lava, and liquid chrome.
+  - A comet ball with a tail that grows with its speed, and a disco ball that throws spots over the road.
+    Both stay in their owner's color.
+  - Tire smoke in color, and one kind in which a dragon takes shape the longer a slide goes on. Smoke
+    stays low and full of printed holes, and nobody loses sight of their ball behind a dragon.
+  - Entrances: down from a helicopter, out of a cloud of bats, or up through the road, all within the
+    introduction. They never delay the start, and are skipped with it.
+  - The Midas car is for those who own all five legendary cars. Traffic it nearly touches is gold for a
+    few seconds, which changes nothing but its color.
   - Everything can be tried for free in a round alone, and shows itself in motion in the shop.
   - No advantage: they hide neither the road nor the ball. No real brands, people or dances.
 

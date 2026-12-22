@@ -5,6 +5,9 @@
 //! shape in `trim`, `people::parts`, `epic` or `audio::horn`. The shop, saving, sending it to the
 //! other players and drawing it follow from there. What is `earned` also needs a line in
 //! `feats::FEATS` that says what for.
+//!
+//! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
+//! behind everything else, so versions of the game that don't know them never notice.
 
 use crate::{
     art::{Rgb, Surface},

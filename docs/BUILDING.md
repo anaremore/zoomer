@@ -44,6 +44,11 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   `cargo run -- --reel DIR --items "blast_kraken buddy_rex+bobble_goat" --scene end --moments "0.5 1 2"`
   takes pictures of them in motion. Scenes: `shop`, `end`, `line`, `drive`, `hood` and `cockpit`.
   With `--time` it prints how long frames take.
+- What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
+  They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
+  is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface
+  of its own in `shaders/living.wesl`. Lists for `--postcards` with `slide=` and
+  `act=intro` are the quickest way to look at these.
 - Trying something from the shop starts a round of its own. Its points don't count, nothing is
   recorded, and what was worn before comes back after it.
 - Other players get to see how often somebody cut up traffic (exact up to 99, then in hundreds), and the looks of the last player they beat,

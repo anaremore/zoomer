@@ -9,6 +9,7 @@ use super::{
     OTHERS,
     crowd::{Crowd, One},
     puffs::{self, Kind, Puff, Puffs},
+    smooth,
 };
 use crate::{
     Game,
@@ -207,7 +208,7 @@ pub fn hatch<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, eg
 /// Where a part goes. `path` is the way it flies, in meters back from the head, `grown` how much
 /// of it is there, 0..1, and `open` its mouth.
 pub fn coil(part: usize, path: impl Fn(f32) -> Vec3, grown: f32, open: f32) -> Transform {
-    let size = 0.45 + 0.55 * grown;
+    let size = 0.40 + 0.46 * grown;
     let along = |u: f32| {
         let (here, ahead) = (path(u), path(u - 0.12));
         Transform::from_translation(here).looking_to((ahead - here).normalize_or(Vec3::NEG_Z), Vec3::Y).with_scale(Vec3::splat(size))
@@ -274,7 +275,7 @@ pub fn dragons(
         let one = crowd.0.iter().find(|o| o.number() == i && o.wear.smoke().is_some_and(|s| s.dragon));
         let slides = one.is_some_and(|o| o.slides && o.seen);
         life.held = if slides { (life.held + dt).min(20.0) } else { (life.held.min(GROWN) - dt * 3.2).max(0.0) };
-        let grown = super::smooth(0.35, GROWN, life.held);
+        let grown = smooth(0.35, GROWN, life.held);
         let Some(one) = one.filter(|_| grown > 0.0) else {
             life.roared = false;
             life.roar = 9.0;
@@ -291,8 +292,7 @@ pub fn dragons(
         }
         // Out of the way of whoever has it right in front of them.
         let far = eye.translation.distance(one.car.translation);
-        let solid = if one.other.is_some() { super::smooth(4.0, 22.0, far) } else { 1.0 } * (0.40 + 0.55 * grown);
-        view::thin(&mut ghosts, &MeshMaterial3d(skins.dragons[i].clone()), solid);
+        let solid = if one.other.is_some() { smooth(4.0, 22.0, far) } else { 1.0 } * (0.40 + 0.55 * grown);
         let want = if one.drift > 0.0 { -1.0 } else { 1.0 };
         if slides {
             // Round the back of the car when the slide changes sides.
@@ -307,8 +307,15 @@ pub fn dragons(
                 play.write(Play(sounds::growl().placed(to.dot(eye.right().as_vec3()) / far.max(1.0) * 0.6, loud)));
             }
         }
-        let open = (life.roar / 0.15).min(1.0) * super::smooth(1.1, 0.8, life.roar);
+        let open = (life.roar / 0.15).min(1.0) * smooth(1.1, 0.8, life.roar);
         let path = beside(one, life.side, t, calm.max(0.35));
+        // Whoever looks for their ball looks right through it.
+        let ball = crowd.0.first().and_then(|me| me.ball).map(|b| (b - eye.translation).normalize_or_zero());
+        let covers = ball.map_or(0.0, |ball| {
+            let near = |u: f32| (path(u) - eye.translation).normalize_or_zero().dot(ball).clamp(-1.0, 1.0).acos();
+            smooth(0.17, 0.07, (0..5).map(|i| near(i as f32 * 1.1)).fold(9.0, f32::min))
+        });
+        view::thin(&mut ghosts, &MeshMaterial3d(skins.dragons[i].clone()), solid * (1.0 - 0.72 * covers));
         if open > 0.6 && calm > 0.5 && puffs.chance() > 0.0 {
             let (mouth, on) = (path(-0.6), (path(-0.7) - path(-0.4)).normalize_or(Vec3::NEG_Z));
             let (way, turn) = (puffs.any_way(), puffs.chance() * PI);
@@ -343,9 +350,9 @@ fn beside(one: &One, side: f32, t: f32, wild: f32) -> impl Fn(f32) -> Vec3 {
     move |u: f32| {
         let loose = (u / 1.6).clamp(0.0, 1.0);
         let wave = (u * 1.9 - t * 8.5).sin() * 0.30 * loose * wild;
-        let bob = (u * 1.35 - t * 6.5).cos() * 0.20 * wild;
+        let bob = (u * 1.35 - t * 6.5).cos() * 0.16 * wild;
         // The tail comes in behind the car, where the smoke is.
-        head - on * u + right * (wave - side * loose * u * 0.10) + Vec3::Y * (0.92 + bob - (u * 0.07).min(0.35))
+        head - on * u + right * (wave - side * loose * u * 0.10) + Vec3::Y * (0.78 + bob - (u * 0.07).min(0.35))
     }
 }
 
