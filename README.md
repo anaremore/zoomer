@@ -248,3 +248,9 @@ Computer drivers never get on the leaderboards. Two windows, no hands: start a s
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice.
+
+## Licence
+
+The code is under the [MIT License](LICENSE). The typeface, Kanit, is under the
+[SIL Open Font License](crates/client/src/fonts/Kanit-OFL.txt). Music is not part of this
+repository and not covered by the licence.
