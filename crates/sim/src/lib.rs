@@ -27,7 +27,7 @@ mod weather;
 
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
-pub use car::{Car, LOCK, TOP_GEAR};
+pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use hops::{Deck, Plate};
@@ -140,8 +140,10 @@ pub struct Input {
     pub shift_down: bool,
     /// The driver changes gear.
     pub manual: bool,
-    /// The front wheels follow the steering exactly, with no help in slides.
+    /// There is a steering wheel, which the front wheels follow exactly. Thumbs and keys turn
+    /// them as far as the tires can use instead.
     pub raw_steering: bool,
+    pub help: Help,
     /// True for the one step in which the player wants to get out or in.
     pub door: bool,
     /// On foot: which way to go, across and along the road, at most 1 long.
@@ -1168,7 +1170,7 @@ impl World {
             Phase::Ready(_) if self.tick < self.go => {
                 self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
                 self.car.launch_control(input, DT);
-                self.car.steered = input.steer.clamp(-1.0, 1.0) * LOCK;
+                self.car.point(&input);
                 self.refresh_ahead();
                 return;
             }
@@ -1233,11 +1235,12 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
+            let before = self.car.body();
             if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
-                if self.is_deadly(lost, DEADLY) {
+                if self.throws_out((before.vx, before.vs), lost) {
                     self.fly_out(blow, events);
                 } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
@@ -1289,6 +1292,7 @@ impl World {
                 continue;
             }
             let mut mine = self.car.body();
+            let before = (mine.vx, mine.vs);
             let Some(contact) = mine.touches(&theirs) else { continue };
             let mut theirs = theirs;
             let push = mine.collide(&mut theirs, contact);
@@ -1310,7 +1314,7 @@ impl World {
             }
             let blow = Blow::on(&mine, lost, contact.at, contact.normal);
             self.wear(blow, events);
-            if self.is_deadly(lost, DEADLY) {
+            if self.throws_out(before, lost) {
                 self.fly_out(blow, events);
                 return;
             }

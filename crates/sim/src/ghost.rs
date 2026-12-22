@@ -9,6 +9,10 @@ use crate::{exact::Exact, foot::GIRTH, *};
 /// Losing more speed than this in one hit throws the driver out, whatever they drive:
 /// heavy cars lose less of it in the same crash. In m/s.
 pub const DEADLY: f32 = 50.0;
+/// Neither does anyone stay in their seat who was faster than the first of these and is
+/// slower by the second all at once: head-on into any car, a wall, or one that stands still.
+const FAST: f32 = 40.0;
+const SUDDEN: f32 = 36.0;
 /// Someone on foot doesn't get up from a hit faster than this.
 pub const DEADLY_ON_FOOT: f32 = 22.0;
 /// Steps from the crash until its replay is over, and until it can be skipped.
@@ -67,6 +71,17 @@ impl World {
     /// Where nothing breaks, nobody dies either.
     pub(crate) fn is_deadly(&self, lost: f32, limit: f32) -> bool {
         self.harm != Harm::Off && lost > limit
+    }
+
+    /// Whether the driver is thrown out of a car that went this fast before a hit that cost
+    /// it `lost`, both to the right and down the road.
+    pub(crate) fn throws_out(&self, before: (f32, f32), lost: f32) -> bool {
+        let now = self.car.body();
+        let pace = before.0.long_side(before.1);
+        // Being shoved on, or aside, is not being stopped.
+        let left = (before.0 * now.vx + before.1 * now.vs) / pace.max(1.0);
+        let sudden = pace > FAST && pace - left > SUDDEN;
+        self.is_deadly(if sudden { DEADLY + 1.0 } else { lost }, DEADLY)
     }
 
     pub(crate) fn die(&mut self, events: &mut Vec<Event>) {

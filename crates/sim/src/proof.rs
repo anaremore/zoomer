@@ -105,6 +105,7 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
                 handbrake: on(9, &mut dice),
                 manual: w.tick / 4800 % 2 == 1,
                 raw_steering: w.tick / 7200 % 2 == 1,
+                help: Help::ALL[w.tick as usize / 2400 % 3],
                 shift_up: on(5, &mut dice),
                 shift_down: on(12, &mut dice),
                 door: on(if w.foot.is_some() { 6 } else { 60 }, &mut dice),

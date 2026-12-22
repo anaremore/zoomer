@@ -45,7 +45,7 @@ for picture in "$raw"/*.png; do
     *-000) # The first of a clip. Every third of 60 frames a second.
         name=${name%-000}
         ffmpeg -v error -y -framerate 20 -i "$raw/$name-%03d.png" -vf "scale=720:-2:flags=lanczos" \
-            -c:v libwebp_anim -quality 62 -compression_level 6 -loop 0 "$out/$name.webp"
+            -c:v libwebp_anim -quality 62 -compression_level 4 -loop 0 "$out/$name.webp"
         ;;
     *-[0-9][0-9][0-9]) ;;
     banner) python scripts/banner.py "$picture" "$out/banner.jpg" ;;

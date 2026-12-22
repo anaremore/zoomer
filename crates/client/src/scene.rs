@@ -1145,8 +1145,10 @@ pub fn dive(y: f32) -> Quat {
 
 /// How the body sits on its springs.
 fn lean(car: &sim::Car) -> Quat {
-    Quat::from_rotation_z((car.pull.1 * 0.0045).clamp(-0.09, 0.09))
-        * Quat::from_rotation_x((car.pull.0 * 0.003).clamp(-0.05, 0.05) + car.launch * 0.03)
+    // The same springs that move the weight about on the tires: soft ones give more.
+    let soft = (10.0 / car.kind.spec().springs).clamp(0.7, 1.7);
+    Quat::from_rotation_z((car.pull.1 * 0.0045 * soft).clamp(-0.10, 0.10))
+        * Quat::from_rotation_x((car.pull.0 * 0.003 * soft).clamp(-0.06, 0.06) + car.launch * 0.03)
         * wear::sag(&car.damage)
 }
 
@@ -1307,7 +1309,7 @@ fn place(
     >,
     mut flames: Query<&mut Transform, (Only<Flame>, Without<BallMesh>, Without<BallMarker>)>,
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
-    (controls, hop): (Res<Controls>, Res<tricks::Hop>),
+    hop: Res<tricks::Hop>,
     // How far round the front and back wheels are, and when that was.
     mut rolled: Local<([f32; 2], f32)>,
 ) {
@@ -1329,7 +1331,7 @@ fn place(
     rolled.1 = w.time;
     let forward = w.car.speed * w.car.drift.cos();
     rolled.0[0] = (rolled.0[0] + forward * passed / 0.35) % std::f32::consts::TAU;
-    let back = if controls.drive.handbrake { 0.0 } else { forward + w.car.wheelspin * controls.drive.throttle * 14.0 };
+    let back = forward + w.car.spun;
     rolled.0[1] = (rolled.0[1] + back * passed / 0.35) % std::f32::consts::TAU;
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
@@ -1671,6 +1673,8 @@ fn camera(
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
     let way = lying(road, car.s, *look);
+    // The car pulls away from the camera, and comes closer under the brakes, as its weight moves.
+    let back = back + (car.pull.0 * 0.014).clamp(-0.25, 0.25) * effects;
     let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
     if car.fall.caught() {
@@ -1697,7 +1701,7 @@ fn camera(
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)
-        * Transform::from_rotation(Quat::from_rotation_z(-car.spin * 0.05 * effects));
+        * Transform::from_rotation(Quat::from_rotation_z(-car.pull.1 * 0.0018 * effects));
     // The driver looks where the car is going: into the corner, or down the slide.
     let want = (car.steered * 0.35 - car.drift * 0.45 + into_bend * 0.5).clamp(-0.6, 0.6);
     *glance += (want - *glance) * (dt * 6.0).min(1.0);

@@ -113,7 +113,8 @@ fn records_last_and_only_the_best_of_each_player_count() {
 }
 
 /// `layout-1.db` was written by the server as it was before there were friends. It has five
-/// players, one of whom hides and one of whom was struck, and a round to watch.
+/// players, one of whom hides and one of whom was struck, and a round to watch. All of it is
+/// by the rules of then, which can still be looked at.
 #[test]
 fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
     let folder = Folder::new("layout-1");
@@ -121,12 +122,13 @@ fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
     let kept = |writer, at| Kept { writer: [writer; 16], reader: [9; 16], number: [1; 16], signed: vec![5; 5400], at };
     for _ in 0..2 {
         let mut store = Store::open(&folder.file(), PAGES).unwrap();
-        let rows = all(&store, When::Always).rows;
+        let then = |solo| Query { board: Board { rules: 5, ..board(solo) }, when: When::Always, car: None, me: None, friends: false };
+        let rows = store.listing(&then(false), &[]).unwrap().rows;
         let seen: Vec<_> = rows.iter().map(|r| (r.tag[0], r.name.as_str(), r.ticks / sim::TICK_RATE)).collect();
         assert_eq!(seen, [(1, "Robin", 70), (2, "Robin", 80), (0, "", 85)]);
         assert_eq!(store.week(500, [4; 16]).unwrap().root, [3; 16]);
         assert_eq!(store.add(&run(4, 50, 500)).unwrap(), Added::Struck);
-        let solo = store.listing(&Query { board: board(true), when: When::Always, car: None, me: None, friends: false }, &[]).unwrap();
+        let solo = store.listing(&then(true), &[]).unwrap();
         assert_eq!(store.replay(solo.rows[0].number).unwrap(), Some(vec![8; 900]));
         // Twice the same: one letter by each writer to each reader.
         store.change_letters(&[Change::Keep(kept(1, 100)), Change::Keep(kept(2, 100)), Change::Drop { writer: [2; 16], reader: [9; 16] }]).unwrap();

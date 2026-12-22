@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use identity::{boards::Shown, friends::Code};
 use protocol::{Gate, Row};
-use sim::{CarKind, CarSpec, Mode};
+use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
@@ -306,14 +306,24 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let mut bars = column(0.0).kids(bars);
     bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
     let mut all = vec![
-        car_picture(height),
+        // The gearbox takes some of its room.
+        car_picture(if compare { height - 42.0 } else { height }),
         rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
-        medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset(),
     ];
+    // The room has no space for more than what matters.
+    if compare || locked {
+        all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
+    }
+    all.push(low(gearbox(settings, rows)));
     if compare {
         all.push(bars);
     }
     all
+}
+
+/// Everyone picks their own, before every round.
+fn gearbox(settings: &Settings, rows: Rows) -> El {
+    rows.choice(Id::Manual, "Gearbox", if settings.manual { "Manual" } else { "Automatic" })
 }
 
 impl El {
@@ -1967,8 +1977,22 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         knob(Knob::WheelRange, "Turn for full steering"),
         knob(Knob::Vibration, "Controller vibration"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
-        rows.choice(Id::Manual, "Gearbox", if v.settings.manual { "Manual" } else { "Automatic" }),
-        rows.choice(Id::SteeringHelp, "Steering help in slides", on_off(v.settings.steering_help)),
+        gearbox(v.settings, rows),
+        rows.choice(Id::Handling, "Steering and stability", match v.settings.handling {
+            Help::Relaxed => "Relaxed",
+            Help::Normal => "Normal",
+            Help::Sim => "Sim",
+        }),
+        medium(
+            match v.settings.handling {
+                Help::Relaxed => "Slides come slowly and are easy to catch, and the wheels hardly spin.",
+                Help::Normal => "The car helps a little to hold a slide. It can still spin.",
+                Help::Sim => "Only tires and weight. For a steering wheel and quick hands.",
+            },
+            20.0,
+            DIM,
+        )
+        .inset(),
         space(4.0),
         live,
     ]

@@ -13,7 +13,7 @@ use crate::{
 
 /// Goes up with every change that makes any round go differently, on any course. The
 /// test in `proof.rs` notices those. Rounds only compare within one version.
-pub const RULES: u16 = 5;
+pub const RULES: u16 = 6;
 /// Distances between vehicles, by traffic density. The last is an empty road.
 pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
 /// Index of the empty road.
@@ -611,7 +611,7 @@ pub(crate) mod tests {
         assert!(matches!(changed(|r| r.setup.seed += 1), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.setup.weather = Weather::Clear), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.go += 1), Err(Refused::Differs(_) | Refused::Garbage)));
-        assert!(matches!(changed(|r| r.changes[300].to.steer ^= 1), Err(Refused::Differs(_))));
+        assert!(matches!(changed(|r| r.changes[400].to.steer ^= 1), Err(Refused::Differs(_))));
         assert_eq!(changed(|r| r.rules += 1), Err(Refused::Rules));
         assert_eq!(changed(|r| r.claim.ticks = u32::MAX), Err(Refused::Garbage));
         assert_eq!(changed(|r| r.go = 0), Err(Refused::Garbage));

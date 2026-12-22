@@ -128,11 +128,22 @@ pub fn drive(w: &World) -> Input {
     let gas = pedal == Pedal::Gas && car.speed < most;
     Input {
         steer,
-        throttle: if gas { 1.0 } else if pedal == Pedal::Hold { 0.4 } else { 0.0 },
+        throttle: if gas { foot(car) } else if pedal == Pedal::Hold { 0.4 } else { 0.0 },
         brake: if pedal == Pedal::Brake || car.speed > most + 1.0 { 1.0 } else { 0.0 },
         boost: gas && !back && w.boost > 0.05,
         ..Input::default()
     }
+}
+
+/// How far down the gas goes: less while the back steps out or the wheels spin.
+fn foot(car: &Car) -> f32 {
+    (1.4 - car.drift.abs().min(0.3) * 2.0 - car.spun.abs() * 0.2).clamp(0.2, 1.0)
+}
+
+/// A move with the gas pressed only as far as it does any good.
+fn eased(input: Input, car: &Car) -> Input {
+    let throttle = if input.handbrake { input.throttle } else { input.throttle * foot(car) };
+    Input { throttle, ..input }
 }
 
 /// Whether it pays to stop and repair the car. A single broken part only does early on,
@@ -575,7 +586,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
             }
             let cost = extra + scene.try_out(first, hold, goal);
             if cost < best.0 {
-                best = (cost, if hold > 0.0 { first } else { scene.straighten(car, first, goal) });
+                best = (cost, if hold > 0.0 { eased(first, car) } else { scene.straighten(car, first, goal) });
             }
         }
     }
@@ -609,27 +620,27 @@ impl Scene<'_> {
         } else {
             car.steer_for(off * 3.0, self.w.weather)
         };
-        let easy = if car.speed > 8.0 && off.abs() > 1.0 { 0.2 } else { 1.0 };
+        let easy = if car.speed > 8.0 && off.abs() > 1.0 { 0.2 } else { foot(car) };
         Input { steer, handbrake: false, throttle: first.throttle * easy, ..first }
     }
 
     /// Seconds one move should cost: `first` for a while, then straightening up.
     fn try_out(&self, first: Input, hold: f32, goal: f32) -> f32 {
-        let dt = 1.0 / 60.0;
+        let dt = 1.0 / 120.0;
         let w = self.w;
         let mut car = w.car;
         let start = car.body();
         let mut cost = 0.0;
         let mut now = 0.0;
         let mut pushed = false;
-        for i in 0..132 {
+        for i in 0..264 {
             let round = hold == ALL_THE_WAY && wrap(goal - car.heading()).abs() < 1.0;
-            let input = if now < hold && !round { first } else { self.straighten(&car, first, goal) };
+            let input = if now < hold && !round { eased(first, &car) } else { self.straighten(&car, first, goal) };
             now += dt;
             if let Some(blow) = car.step(input, false, w.road, w.harm, w.weather, dt) {
                 cost += blow.lost * 0.1 + 0.3 * dt;
             }
-            if i % 4 > 0 {
+            if i % 8 > 0 {
                 continue;
             }
             let me = car.body();

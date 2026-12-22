@@ -23,6 +23,10 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   of the standard sine and the like. After changing the rules or a course, raise `RULES`
   and run `BLESS=1 cargo test --release -p sim same_on_every_computer`. Without `BLESS`
   this checks a computer against the others.
+  The numbers of every car are in `garage.rs`, and what all cars share is at the top of `car.rs`.
+  `cargo run --release -p sim --example handling` measures how they all drive, before and after
+  a change: turning, braking, lane changes, and whether a person who reacts as late as people do
+  can hold a drift on a wheel, a gamepad and a keyboard. `-- coupe wheel drift` picks from that.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
@@ -115,4 +119,4 @@ change to how the game looks, run it again and look at them before you commit. I
   also looks for a folder `music` next to the app.
 - It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
   open it once, then allow it under System Settings, Privacy & Security.
-- `crates/client/icon/icon.py` draws all the icons. Run it on a Mac, as only that makes `icon.icns`.
+- `crates/client/icon/icon.py` draws all the icons.

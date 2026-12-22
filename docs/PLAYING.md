@@ -11,6 +11,9 @@ Options always work in the menus, so you can't lock yourself out. **H** shows th
 
 A steering wheel's axes can be changed there too, if yours has its pedals in another order or steers the wrong way.
 
+How much the game helps in a slide is in Settings, Controls: "Steering and stability" is
+Relaxed, Normal or Sim.
+
 A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
 Controls.
 
