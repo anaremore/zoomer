@@ -1,0 +1,722 @@
+//! The bodies of the players' cars other than the coupe, made of the parts in `bodywork`.
+
+use bevy::prelude::*;
+use sim::CarKind;
+use std::f32::consts::PI;
+
+use crate::{
+    art::{Rgb, Shape, Surface, scatter},
+    bodywork::{Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, v},
+    garage::{SIREN, TAN},
+    lettering::letters,
+    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL},
+};
+
+const WAFFLE: Rgb = 0xD9964A;
+const VANILLA: Rgb = 0xFFF1D6;
+const AMBER: Rgb = 0xFFB040;
+const CHERRY: Rgb = 0xC65A3A;
+
+/// The lower half of a car, except the golf cart, which hardly has one.
+pub fn hull(kind: CarKind) -> Option<&'static Hull> {
+    match kind {
+        CarKind::Coupe => Some(&crate::bodywork::COUPE),
+        CarKind::Muscle => Some(&MUSCLE),
+        CarKind::Pickup => Some(&PICKUP),
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => None,
+        CarKind::IceCream => Some(&ICE_CREAM),
+        CarKind::Bus => Some(&BUS),
+        CarKind::Police => Some(&POLICE),
+    }
+}
+
+// --------------------------------------------------------------------- Parts
+
+/// A box with round corners from above and soft edges on top.
+fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
+    let mut it = Shape::new();
+    let edge = (half.y * 0.5).min(0.05);
+    let ring = |inset: f32, y: f32| {
+        Top::ring((half.x - inset, -half.z + inset, half.z - inset), y, (radius - inset * 0.5).max(0.01))
+    };
+    let point = |y: f32| Top::ring((0.004, -half.z * 0.5, half.z * 0.5), y, 0.003);
+    let h = half.y;
+    it.skin(
+        &[point(-h), ring(edge, -h), ring(0.0, -h + edge), ring(0.0, h - edge), ring(edge * 0.35, h - edge * 0.3), ring(edge, h), point(h)],
+        |_, _| Some(color),
+    );
+    it.mirrored();
+    m.add(&it, Transform::from_translation(center));
+}
+
+/// Walls that go up and lean in, from `(half width, front, back, height)`. Right half only.
+fn shell(m: &mut Shape, rows: &[(f32, f32, f32, f32)], radius: f32, color: impl Fn(usize) -> Rgb) {
+    let rows: Vec<Vec<Vec3>> = rows.iter().map(|&(w, front, back, y)| Top::ring((w, front, back), y, radius.min(w))).collect();
+    m.surface(Surface::Paint).skin(&rows, |i, _| Some(color(i)));
+    m.surface(Surface::Lit);
+}
+
+/// Words on both sides of a car, readable from outside.
+fn on_both_sides(m: &mut Shape, text: &str, size: f32, (x, y, z): (f32, f32, f32), color: Rgb) {
+    let mut words = Shape::new();
+    letters(&mut words, text, size, color);
+    for side in [-1.0, 1.0] {
+        let turn = Quat::from_rotation_y(side * PI / 2.0);
+        m.add(&words, Transform::from_xyz(side * x, y, z).with_rotation(turn));
+    }
+}
+
+/// Words on the back, or on the front when `turned`.
+fn on_the_end(m: &mut Shape, text: &str, size: f32, at: Vec3, turned: bool, color: Rgb) {
+    let mut words = Shape::new();
+    letters(&mut words, text, size, color);
+    let turn = Quat::from_rotation_y(if turned { PI } else { 0.0 });
+    m.add(&words, Transform::from_translation(at).with_rotation(turn));
+}
+
+/// What the license plate is screwed onto.
+fn bracket(m: &mut Shape, y: f32, z: f32) {
+    m.cube(v(0.0, y, z - 0.08), v(0.56, 0.18, 0.16), SEAL);
+}
+
+fn handle(m: &mut Shape, at: Vec3) {
+    m.cube(at + Vec3::X * 0.012, v(0.03, 0.03, 0.15), CHROME);
+}
+
+fn pipe(m: &mut Shape, at: Vec3, radius: f32, long: f32) {
+    let mut it = Shape::new();
+    it.lathe(Vec3::ZERO, &[(radius * 0.96, 0.0), (radius, long), (radius * 0.72, long), (radius * 0.7, 0.02), (0.0, 0.02)], 12, |i| {
+        if i < 2 { CHROME } else { RUBBER }
+    });
+    m.add(&it, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+}
+
+/// The windows of each car, whose posts only outside views need.
+fn top(kind: CarKind) -> Option<Top> {
+    let (y, low, high, posts): (_, _, _, &'static [f32]) = match kind {
+        CarKind::Muscle => ((0.82, 1.34), (0.87, -0.29, 1.80), (0.67, 0.30, 1.05), &[0.02, 0.06, 0.10, 0.15, 0.19]),
+        CarKind::Police => ((0.875, 1.44), (0.87, -0.75, 1.62), (0.70, -0.12, 0.98), &[0.10, 0.52]),
+        CarKind::Pickup => ((1.12, 1.84), (0.91, -0.97, 0.76), (0.79, -0.40, 0.66), &[0.02]),
+        CarKind::IceCream => ((1.10, 1.98), (0.93, -2.40, -1.0), (0.88, -1.98, -1.0), &[]),
+        CarKind::Bus => ((1.45, 2.52), (1.11, -4.82, 4.84), (1.11, -4.70, 4.80), &[]),
+        CarKind::Coupe | CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => return None,
+    };
+    Some(Top { y, low, high, posts, open: true })
+}
+
+/// The posts between body and roof, and streaks of sky on glass that is otherwise clear.
+pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
+    let Some(top) = top(kind) else { return };
+    let mut half = Shape::new();
+    top.sides(&mut half, if kind == CarKind::IceCream { VANILLA } else { paint });
+    half.surface(Surface::Lit);
+    if kind == CarKind::Bus {
+        for i in 1..9 {
+            let z = -4.76 + i as f32 * 1.06;
+            half.block_at(1.10, (1.44, 2.50), (0.035, z - 0.06, z + 0.06), (0.035, z - 0.06, z + 0.06), paint);
+        }
+        // The windscreen has a bar down the middle.
+        half.rod(v(0.0, 1.45, -4.82), v(0.0, 2.50, -4.70), 0.03, 6, SEAL);
+    }
+    half.glowing();
+    let (a, b) = (v(0.0, top.y.0 + 0.04, top.low.1), v(0.0, top.y.1 - 0.08, top.high.1));
+    let wide = top.high.0;
+    for (x, w) in [(0.46, 0.14), (0.70, 0.05)] {
+        let p = |t: f32, x: f32| a + (b - a) * t + v(x * wide - t * 0.16, 0.006, -0.012);
+        half.quad(p(0.55, x), p(0.55, x + w), p(1.0, x + w), p(1.0, x), 0xFFD9A8);
+    }
+    half.mirrored();
+    m.add(&half, Transform::IDENTITY);
+}
+
+fn roof(m: &mut Shape, kind: CarKind, paint: Rgb) {
+    if let Some(top) = top(kind) {
+        top.roof(m, paint);
+        m.surface(Surface::Lit);
+    }
+}
+
+// --------------------------------------------------------------------- Muscle
+
+const MUSCLE: Hull = Hull {
+    half: (0.98, 2.34),
+    sill: 0.21,
+    belt: &[(-2.34, 0.70), (-2.0, 0.79), (-1.49, 0.85), (-0.95, 0.83), (-0.3, 0.815), (0.9, 0.82), (1.5, 0.885), (2.1, 0.89), (2.34, 0.86)],
+    crown: 0.045,
+    corners: (0.16, 0.16),
+    arches: [(-1.488, 0.44), (1.488, 0.47)],
+    axle: 0.36,
+    flare: 0.05,
+    hole: Some((0.84, -0.25, 1.55)),
+    bed: None,
+};
+
+/// Long bonnet with a scoop, blacked-out nose, side pipes and a big flat wing.
+pub fn muscle(paint: Rgb) -> Shape {
+    let hull = &MUSCLE;
+    let mut m = hull.build(paint);
+    m.surface(Surface::Lit);
+    hull.seam(&mut m, -0.36, (0.05, 1.0));
+    hull.seam(&mut m, 0.92, (0.05, 1.0));
+    handle(&mut m, hull.on_side(0.74, 0.84));
+    // Bumpers, the chin and a chrome line over the pipes.
+    hull.band(&mut m, (0.38, 0.52), 0.06, |z| z.abs() > 2.1, CHROME);
+    hull.band(&mut m, (0.17, 0.32), 0.08, |z| z < -2.1, RUBBER);
+    hull.band(&mut m, (0.22, 0.30), 0.03, |z| z > 2.1, RUBBER);
+    m.rod(v(0.97, 0.25, -0.95), v(0.97, 0.25, 0.92), 0.055, 10, CHROME);
+    m.rod(v(0.97, 0.25, 0.92), v(1.0, 0.25, 1.02), 0.062, 10, RUBBER);
+    for i in 0..5 {
+        m.cube(v(1.022, 0.25, -0.7 + i as f32 * 0.3), v(0.01, 0.05, 0.14), SEAL);
+    }
+    // Gills behind the front wheel.
+    for i in 0..3 {
+        m.cube(hull.on_side(-0.62 - i as f32 * 0.08, 0.66) + Vec3::X * 0.004, v(0.02, 0.12, 0.03), RUBBER);
+    }
+    mirror(&mut m, v(0.97, 0.86, -0.01), paint);
+    for x in [0.60, 0.80] {
+        lamp(&mut m, v(x, 0.615, -2.36), 0.082, true, LAMP);
+    }
+    pipe(&mut m, v(0.60, 0.27, 2.26), 0.06, 0.16);
+    pipe(&mut m, v(0.74, 0.27, 2.26), 0.06, 0.16);
+    // Pins that hold the bonnet down, and the legs of the wing.
+    m.rod(v(0.62, 0.79, -2.0), v(0.62, 0.84, -2.0), 0.02, 6, CHROME);
+    m.surface(Surface::Paint);
+    m.block_at(0.74, (0.86, 1.10), (0.035, 2.02, 2.30), (0.03, 2.14, 2.36), paint);
+    m.surface(Surface::Lit);
+    roof(&mut m, CarKind::Muscle, paint);
+    m.mirrored();
+
+    // Nose and tail are dark from side to side, with lamps let into them.
+    m.cube(v(0.0, 0.615, -2.325), v(1.84, 0.20, 0.06), RUBBER);
+    for i in 0..13 {
+        m.cube(v(-0.42 + i as f32 * 0.07, 0.615, -2.36), v(0.012, 0.17, 0.02), SEAL);
+    }
+    m.cube(v(0.0, 0.615, -2.375), v(0.16, 0.06, 0.02), ACCENT);
+    m.cube(v(0.0, 0.70, 2.32), v(1.80, 0.19, 0.06), RUBBER);
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        for i in 0..4 {
+            m.cube(v(side * (0.80 - i as f32 * 0.125), 0.70, 2.355), v(0.10, 0.13, 0.03), TAIL);
+        }
+    }
+    m.surface(Surface::Lit);
+    bracket(&mut m, 0.62, 2.42);
+    // The scoop breathes through an open mouth.
+    m.surface(Surface::Paint);
+    m.block((0.82, 1.02), (0.30, -1.62, -0.55), (0.23, -1.48, -0.62), paint);
+    m.surface(Surface::Lit);
+    m.block((0.87, 0.99), (0.24, -1.625, -1.4), (0.20, -1.545, -1.4), RUBBER);
+    on_both_sides(&mut m, "454 YD", 0.075, (0.268, 0.92, -1.0), PAINT);
+    // The wing, with its ends turned up.
+    soft(&mut m, v(0.0, 1.13, 2.24), v(0.95, 0.032, 0.20), 0.08, RUBBER);
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * 0.94, 1.14, 2.24), v(0.03, 0.13, 0.40), paint);
+    }
+    // Stripes, all the way over.
+    for x in [-0.36, 0.36] {
+        let x = (x - 0.13, x + 0.13);
+        hull.stripe(&mut m, x, (-2.24, -0.33), PAINT);
+        hull.stripe(&mut m, x, (1.84, 2.28), PAINT);
+        m.block_at((x.0 + x.1) / 2.0, (1.342, 1.354), (0.13, 0.38, 0.98), (0.13, 0.38, 0.98), PAINT);
+    }
+    for x in [-0.46, 0.12] {
+        m.rod(v(x, 0.86, -0.31), v(x + 0.38, 0.91, -0.20), 0.009, 4, RUBBER);
+    }
+    grounded(&mut m, 0.95, 2.3);
+    m
+}
+
+// --------------------------------------------------------------------- Police
+
+const POLICE: Hull = Hull {
+    half: (0.98, 2.34),
+    sill: 0.23,
+    belt: &[(-2.34, 0.76), (-2.0, 0.83), (-0.75, 0.87), (1.5, 0.88), (2.1, 0.87), (2.34, 0.81)],
+    crown: 0.04,
+    corners: (0.22, 0.20),
+    arches: [(-1.488, 0.42), (1.488, 0.42)],
+    axle: 0.36,
+    flare: 0.02,
+    hole: Some((0.84, -0.70, 1.45)),
+    bed: None,
+};
+
+/// Black and white saloon with a light bar, a push bar and a searchlight.
+pub fn police(paint: Rgb) -> Shape {
+    let hull = &POLICE;
+    let mut m = hull.build(paint);
+    // White doors, front and back.
+    hull.panel(&mut m, (-0.72, 0.98), (0.10, 0.99), PAINT);
+    for z in [-0.72, 0.18, 0.98] {
+        hull.seam(&mut m, z, (0.05, 1.0));
+    }
+    for z in [0.04, 0.84] {
+        handle(&mut m, hull.on_side(z, 0.88));
+    }
+    hull.band(&mut m, (0.36, 0.52), 0.07, |z| z.abs() > 2.08, SEAL);
+    hull.band(&mut m, (0.505, 0.525), 0.075, |z| z.abs() > 2.08, CHROME);
+    hull.band(&mut m, (0.24, 0.31), 0.03, |z| z.abs() < 1.0, SEAL);
+    mirror(&mut m, v(0.97, 0.92, -0.46), paint);
+    m.cube(v(0.70, 0.655, -2.31), v(0.40, 0.17, 0.08), SEAL);
+    m.glowing();
+    m.cube(v(0.66, 0.655, -2.345), v(0.26, 0.13, 0.05), LAMP);
+    m.cube(v(0.86, 0.655, -2.325), v(0.08, 0.13, 0.05), AMBER);
+    m.cube(v(0.74, 0.70, 2.31), v(0.34, 0.15, 0.08), TAIL);
+    m.cube(v(0.50, 0.70, 2.315), v(0.10, 0.15, 0.07), AMBER);
+    m.surface(Surface::Lit);
+    pipe(&mut m, v(0.62, 0.27, 2.26), 0.05, 0.14);
+    // Push bar.
+    m.block_at(0.36, (0.30, 0.80), (0.035, -2.48, -2.36), (0.03, -2.45, -2.36), SEAL);
+    m.rod(v(0.0, 0.76, -2.45), v(0.56, 0.76, -2.45), 0.03, 8, SEAL);
+    m.rod(v(0.0, 0.58, -2.47), v(0.56, 0.58, -2.47), 0.03, 8, SEAL);
+    m.rod(v(0.56, 0.76, -2.45), v(0.56, 0.58, -2.47), 0.03, 8, SEAL);
+    roof(&mut m, CarKind::Police, PAINT);
+    m.mirrored();
+
+    m.cube(v(0.0, 0.655, -2.31), v(0.98, 0.15, 0.05), RUBBER);
+    for y in [0.61, 0.655, 0.70] {
+        m.cube(v(0.0, y, -2.34), v(0.96, 0.012, 0.02), CHROME);
+    }
+    m.cube(v(0.0, 0.70, 2.30), v(0.86, 0.15, 0.06), SEAL);
+    bracket(&mut m, 0.62, 2.42);
+    on_both_sides(&mut m, "POLICE", 0.20, (0.988, 0.585, 0.13), DARK);
+    on_both_sides(&mut m, "TO PUTT AND SERVE", 0.08, (0.985, 0.43, 0.13), DARK);
+    on_both_sides(&mut m, "18", 0.13, (0.985, 0.70, 2.10), ACCENT);
+    // Light bar, dark until the siren is on.
+    let (at, apart) = SIREN;
+    soft(&mut m, at - Vec3::Y * 0.085, v(0.68, 0.022, 0.17), 0.05, CHROME);
+    for (side, color) in [(1.0, 0x1F3F9E), (-1.0, 0x8E1A2C)] {
+        soft(&mut m, at + Vec3::X * side * apart, v(0.29, 0.065, 0.13), 0.06, color);
+        for i in 0..3 {
+            m.cube(at + v(side * (apart - 0.16 + i as f32 * 0.16), 0.0, 0.132), v(0.012, 0.09, 0.01), SEAL);
+        }
+    }
+    m.cube(at, v(0.10, 0.10, 0.22), CHROME);
+    // Searchlight by the driver's window, and aerials.
+    let light = v(-0.86, 1.00, -0.66);
+    m.rod(light - Vec3::Y * 0.14, light, 0.014, 5, CHROME);
+    lamp(&mut m, light + Vec3::Z * -0.02, 0.065, true, 0xFFF6E4);
+    m.rod(v(0.55, 0.86, 1.78), v(0.58, 1.75, 2.0), 0.007, 4, SEAL);
+    m.rod(v(-0.55, 0.86, 1.78), v(-0.57, 1.40, 1.92), 0.007, 4, SEAL);
+    for x in [-0.46, 0.12] {
+        m.rod(v(x, 0.92, -0.77), v(x + 0.38, 0.97, -0.66), 0.009, 4, RUBBER);
+    }
+    grounded(&mut m, 0.95, 2.3);
+    m
+}
+
+// --------------------------------------------------------------------- Pickup
+
+const PICKUP: Hull = Hull {
+    half: (1.02, 2.62),
+    sill: 0.46,
+    belt: &[(-2.62, 1.00), (-2.3, 1.07), (-0.95, 1.12), (2.62, 1.12)],
+    crown: 0.03,
+    corners: (0.18, 0.12),
+    arches: [(-1.674, 0.56), (1.674, 0.56)],
+    axle: 0.46,
+    flare: 0.06,
+    hole: Some((0.87, -0.92, 0.70)),
+    bed: Some((0.88, 2.48)),
+};
+
+/// Tall farm truck with a real bed, a roll bar and lamps on top.
+pub fn pickup(paint: Rgb) -> Shape {
+    let hull = &PICKUP;
+    let mut m = hull.build(paint);
+    // A broad cream band between the wheels, between two chrome lines.
+    hull.panel(&mut m, (-1.06, 1.06), (0.42, 0.74), PAINT);
+    hull.band(&mut m, (0.725, 0.75), 0.014, |z| z.abs() < 1.06, CHROME);
+    hull.band(&mut m, (0.945, 0.97), 0.014, |z| z.abs() < 1.06, CHROME);
+    hull.seam(&mut m, -0.94, (0.05, 1.0));
+    hull.seam(&mut m, 0.74, (0.05, 1.0));
+    handle(&mut m, hull.on_side(0.58, 0.86));
+    hull.band(&mut m, (0.46, 0.68), 0.09, |z| z.abs() > 2.42, CHROME);
+    // Running board.
+    m.cube(v(1.0, 0.42, 0.0), v(0.18, 0.05, 1.9), SEAL);
+    // Bed: a floor with ribs, and walls that face in.
+    let (w, low, high) = (0.872, 0.745, 1.145);
+    let (front, back) = (0.88, 2.48);
+    m.quad(v(0.0, low, back), v(w, low, back), v(w, low, front), v(0.0, low, front), SEAL);
+    m.quad(v(w, low, front), v(w, low, back), v(w, high - 0.02, back), v(w, high - 0.02, front), paint);
+    m.quad(v(0.0, low, front), v(w, low, front), v(w, high, front), v(0.0, high, front), paint);
+    m.quad(v(w, low, back), v(0.0, low, back), v(0.0, high, back), v(w, high, back), paint);
+    for i in 0..5 {
+        m.cube(v(0.09 + i as f32 * 0.18, low + 0.004, (front + back) / 2.0), v(0.05, 0.016, back - front - 0.04), DARK);
+    }
+    m.rod(v(0.93, 1.16, 1.0), v(0.93, 1.16, 2.42), 0.02, 6, CHROME);
+    // Roll bar with braces.
+    m.rod(v(0.80, 1.12, 0.98), v(0.72, 1.86, 0.93), 0.045, 8, SEAL);
+    m.rod(v(0.0, 1.88, 0.93), v(0.72, 1.86, 0.93), 0.045, 8, SEAL);
+    m.rod(v(0.76, 1.70, 0.95), v(0.84, 1.14, 1.55), 0.035, 8, SEAL);
+    for x in [0.17, 0.51] {
+        lamp(&mut m, v(x, 1.98, 0.90), 0.095, true, LAMP);
+    }
+    // Lamps, front and back.
+    lamp(&mut m, v(0.78, 0.86, -2.60), 0.12, true, LAMP);
+    m.glowing();
+    m.cube(v(0.90, 0.92, 2.60), v(0.13, 0.28, 0.07), TAIL);
+    m.cube(v(0.90, 0.74, 2.60), v(0.13, 0.07, 0.07), AMBER);
+    m.surface(Surface::Lit);
+    // Mirrors on long arms.
+    soft(&mut m, v(1.13, 1.22, -0.75), v(0.095, 0.105, 0.05), 0.04, SEAL);
+    for y in [1.16, 1.28] {
+        m.rod(v(0.90, y, -0.80), v(1.08, y, -0.76), 0.012, 4, SEAL);
+    }
+    m.cube(v(1.0, 0.36, 2.36), v(0.24, 0.30, 0.025), RUBBER);
+    roof(&mut m, CarKind::Pickup, paint);
+    m.mirrored();
+
+    // Grille.
+    m.cube(v(0.0, 0.86, -2.58), v(1.28, 0.24, 0.08), RUBBER);
+    for y in [0.78, 0.86, 0.94] {
+        m.cube(v(0.0, y, -2.63), v(1.26, 0.025, 0.02), CHROME);
+    }
+    for x in [-0.63, 0.63] {
+        m.cube(v(x, 0.86, -2.63), v(0.025, 0.24, 0.02), CHROME);
+    }
+    // Winch.
+    m.rod(v(-0.24, 0.57, -2.68), v(0.24, 0.57, -2.68), 0.06, 10, SEAL);
+    // Tailgate.
+    m.surface(Surface::Paint);
+    m.cube(v(0.0, 0.93, 2.60), v(1.62, 0.33, 0.05), paint);
+    m.surface(Surface::Lit);
+    on_the_end(&mut m, "MASHIE", 0.24, v(0.0, 0.96, 2.63), false, PAINT);
+    bracket(&mut m, 0.72, 2.72);
+    pipe(&mut m, v(0.70, 0.40, 2.50), 0.055, 0.2);
+    for x in [-0.46, 0.12] {
+        m.rod(v(x, 1.16, -0.99), v(x + 0.38, 1.22, -0.88), 0.01, 4, RUBBER);
+    }
+    m.rod(v(0.86, 1.1, -1.0), v(0.88, 2.0, -0.72), 0.007, 4, CHROME);
+    grounded(&mut m, 1.0, 2.6);
+    m
+}
+
+// ------------------------------------------------------------------ Golf cart
+
+const CART_NOSE: Hull = Hull {
+    half: (0.61, 0.42),
+    sill: 0.27,
+    belt: &[(-0.42, 0.66), (-0.2, 0.80), (0.42, 0.93)],
+    crown: 0.03,
+    corners: (0.24, 0.05),
+    arches: [(0.0, 0.32), (0.0, 0.32)],
+    axle: 0.26,
+    flare: 0.04,
+    hole: None,
+    bed: None,
+};
+
+const CART_BACK: Hull = Hull {
+    half: (0.61, 0.60),
+    sill: 0.27,
+    belt: &[(-0.6, 0.70), (0.05, 0.70), (0.2, 0.60), (0.6, 0.58)],
+    crown: 0.0,
+    corners: (0.05, 0.18),
+    arches: [(0.18, 0.32), (0.18, 0.32)],
+    axle: 0.26,
+    flare: 0.04,
+    hole: None,
+    bed: None,
+};
+
+/// Club president's cart: tufted bench, fringed roof, cool box and a flag.
+pub fn golf_cart(paint: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.add(&CART_NOSE.build(paint), Transform::from_xyz(0.0, 0.0, -0.86));
+    m.add(&CART_BACK.build(paint), Transform::from_xyz(0.0, 0.0, 0.68));
+    m.surface(Surface::Lit);
+    // Floor with rubber ribs between them, and a step.
+    m.block_at(0.29, (0.26, 0.41), (0.29, -0.50, 0.10), (0.29, -0.50, 0.10), PAINT);
+    m.block_at(0.29, (0.41, 0.42), (0.27, -0.46, 0.06), (0.27, -0.46, 0.06), SEAL);
+    m.cube(v(0.58, 0.33, -0.2), v(0.08, 0.06, 0.62), CHROME);
+    // The dashboard, with a shelf for balls.
+    m.block_at(0.29, (0.42, 0.94), (0.29, -0.60, -0.46), (0.28, -0.60, -0.50), DARK);
+    let mut bumper = Shape::new();
+    CART_NOSE.band(&mut bumper, (0.30, 0.40), 0.05, |z| z < -0.15, SEAL);
+    m.add(&bumper, Transform::from_xyz(0.0, 0.0, -0.86));
+    let mut bumper = Shape::new();
+    CART_BACK.band(&mut bumper, (0.28, 0.40), 0.04, |z| z > 0.40, SEAL);
+    m.add(&bumper, Transform::from_xyz(0.0, 0.0, 0.68));
+    lamp(&mut m, v(0.40, 0.56, -1.25), 0.075, true, LAMP);
+    m.glowing();
+    m.cube(v(0.44, 0.50, 1.275), v(0.18, 0.08, 0.04), TAIL);
+    m.surface(Surface::Lit);
+    // Posts, and an arm rest.
+    m.rod(v(0.55, 0.88, -0.62), v(0.54, 1.76, -0.42), 0.022, 8, CHROME);
+    m.rod(v(0.56, 0.60, 0.80), v(0.55, 1.76, 0.76), 0.022, 8, CHROME);
+    m.rod(v(0.56, 0.72, 0.12), v(0.56, 0.98, 0.16), 0.016, 6, CHROME);
+    m.rod(v(0.56, 0.98, 0.16), v(0.56, 0.98, 0.56), 0.022, 6, SEAL);
+    m.rod(v(0.0, 1.20, -0.546), v(0.546, 1.20, -0.546), 0.012, 6, CHROME);
+    // The roof has a fringe.
+    let (front, back) = (-0.74, 0.96);
+    let ring = |grow: f32, y: f32| Top::ring((0.62 + grow, front - grow, back + grow), y, 0.14);
+    m.surface(Surface::Paint);
+    m.skin(
+        &[ring(-0.05, 1.745), ring(0.0, 1.745), ring(0.012, 1.77), ring(0.0, 1.80), ring(-0.10, 1.83), ring(-0.35, 1.845), Top::ring((0.004, -0.1, 0.3), 1.85, 0.003)],
+        |i, _| Some(if i == 1 { paint } else { PAINT }),
+    );
+    m.quad(v(0.0, 1.745, front), v(0.6, 1.745, front), v(0.6, 1.745, back), v(0.0, 1.745, back), SEAL);
+    m.surface(Surface::Lit);
+    for i in 0..17 {
+        let z = front + 0.05 + i as f32 * 0.10;
+        m.quad(v(0.625, 1.755, z + 0.045), v(0.625, 1.755, z - 0.045), v(0.625, 1.70, z - 0.03), v(0.625, 1.70, z + 0.03), ACCENT);
+        m.quad(v(0.625, 1.70, z + 0.03), v(0.625, 1.70, z - 0.03), v(0.625, 1.755, z - 0.045), v(0.625, 1.755, z + 0.045), ACCENT);
+    }
+    m.mirrored();
+
+    // The bench, in two tufted halves.
+    for side in [-1.0, 1.0] {
+        soft(&mut m, v(side * 0.285, 0.76, 0.32), v(0.275, 0.065, 0.27), 0.08, TAN);
+        soft(&mut m, v(side * 0.285, 1.02, 0.61), v(0.27, 0.20, 0.06), 0.05, TAN);
+        for x in [-0.13, 0.0, 0.13] {
+            m.cube(v(side * 0.285 + x, 1.02, 0.549), v(0.012, 0.34, 0.01), 0xA8724A);
+        }
+    }
+    // Balls on the shelf, a score card on the post and a cool box.
+    for i in 0..3 {
+        m.sphere(v(0.20 + i as f32 * 0.09, 0.965, -0.55), Vec3::splat(0.032), (6, 8), |_, _| PAINT);
+    }
+    soft(&mut m, v(0.0, 0.66, 0.92 - 0.11), v(0.06, 0.07, 0.06), 0.03, 0x5C8FB8);
+    on_the_end(&mut m, "1", 0.20, v(0.0, 0.62, -1.292), true, PAINT);
+    on_both_sides(&mut m, "PRESIDENT", 0.075, (0.625, 0.61, 0.34), PAINT);
+    // A flag that everybody can see coming.
+    m.rod(v(-0.56, 0.58, 1.12), v(-0.58, 2.15, 1.18), 0.01, 5, CHROME);
+    for (a, b) in [(0.0, 0.006), (0.006, 0.0)] {
+        let (z, x) = (1.18, -0.58);
+        let p = [v(x + a, 2.14, z), v(x + b, 1.94, z), v(x + 0.26, 2.04, z + 0.03)];
+        if a < b { m.tri(p[0], p[1], p[2], CHERRY) } else { m.tri(p[1], p[0], p[2], CHERRY) };
+    }
+    bracket(&mut m, 0.34, 1.33);
+    grounded(&mut m, 0.60, 1.25);
+    m
+}
+
+// ------------------------------------------------------------- Ice cream van
+
+const ICE_CREAM: Hull = Hull {
+    half: (1.02, 2.54),
+    sill: 0.30,
+    belt: &[(-2.54, 0.94), (-2.3, 1.06), (-2.0, 1.10), (2.54, 1.10)],
+    crown: 0.0,
+    corners: (0.24, 0.16),
+    arches: [(-1.56, 0.44), (1.56, 0.44)],
+    axle: 0.36,
+    flare: 0.03,
+    hole: Some((0.88, -2.28, -1.10)),
+    bed: None,
+};
+
+/// Mint and cream van with sprinkles, striped awnings and a giant cone on the roof.
+pub fn ice_cream(paint: Rgb) -> Shape {
+    let hull = &ICE_CREAM;
+    let mut m = hull.build(paint);
+    m.surface(Surface::Lit);
+    hull.seam(&mut m, -2.1, (0.1, 1.0));
+    hull.seam(&mut m, -1.08, (0.1, 1.0));
+    handle(&mut m, hull.on_side(-1.22, 0.84));
+    hull.band(&mut m, (0.34, 0.52), 0.08, |z| z.abs() > 2.25, CHROME);
+    hull.band(&mut m, (1.05, 1.11), 0.02, |_| true, CHROME);
+    lamp(&mut m, v(0.74, 0.76, -2.53), 0.125, true, LAMP);
+    // The tall cream box, with a round front edge over the cab.
+    shell(
+        &mut m,
+        &[(0.985, -1.12, 2.50, 1.08), (0.985, -1.12, 2.50, 2.26), (0.985, -1.14, 2.50, 2.27), (0.985, -1.16, 2.50, 2.44), (0.95, -1.12, 2.47, 2.52), (0.80, -0.95, 2.30, 2.58), (0.40, -0.5, 1.9, 2.60), (0.004, 0.2, 1.0, 2.60)],
+        0.16,
+        |i| if i == 2 { paint } else { VANILLA },
+    );
+    // Serving hatch: a dark opening with shelves, a counter and an awning.
+    let x = 0.985;
+    m.cube(v(x, 1.60, 0.62), v(0.03, 0.74, 1.84), CHROME);
+    m.cube(v(x + 0.008, 1.60, 0.62), v(0.03, 0.66, 1.76), GLASS);
+    for i in 0..9 {
+        let z = -0.14 + i as f32 * 0.19;
+        let color = [CHERRY, 0xF2A7B5, TEAL, WAFFLE][i % 4];
+        m.rod(v(x + 0.03, 1.62, z), v(x + 0.03, 1.74, z), 0.035, 6, VANILLA);
+        m.sphere(v(x + 0.03, 1.77, z), Vec3::splat(0.05), (5, 7), |_, _| color);
+    }
+    m.cube(v(x + 0.03, 1.60, 0.62), v(0.05, 0.03, 1.76), CHROME);
+    m.cube(v(x + 0.09, 1.24, 0.62), v(0.20, 0.045, 1.92), CHROME);
+    for i in 0..10 {
+        let color = if i % 2 == 0 { paint } else { PAINT };
+        let (a, b) = (-0.33 + i as f32 * 0.19, -0.33 + (i + 1) as f32 * 0.19);
+        let (high, low) = ((x + 0.01, 2.17), (x + 0.225, 1.99));
+        m.quad(v(low.0, low.1, b), v(low.0, low.1, a), v(high.0, high.1, a), v(high.0, high.1, b), color);
+        m.quad(v(high.0, high.1, b), v(high.0, high.1, a), v(low.0, low.1, a), v(low.0, low.1, b), color);
+        // A scallop hangs from each stripe.
+        let mid = (a + b) / 2.0;
+        let tip = [v(low.0, low.1, b), v(low.0, low.1, a), v(low.0, low.1 - 0.08, mid)];
+        m.tri(tip[1], tip[0], tip[2], color);
+        m.tri(tip[0], tip[1], tip[2], color);
+    }
+    // Sprinkles.
+    for i in 0..44 {
+        let y = 1.20 + (i / 4) as f32 * 0.09 + scatter(i, 32) * 0.05;
+        let (from, wide) = if i % 2 == 0 { (-0.98, 0.52) } else { (1.78, 0.56) };
+        let z = from + (i / 2 % 2) as f32 * wide * 0.5 + scatter(i, 31) * wide * 0.45;
+        let mut one = Shape::new();
+        one.cube(Vec3::ZERO, v(0.012, 0.038, 0.12), [CHERRY, 0xF2A7B5, TEAL, ACCENT, 0x5C8FB8][i as usize % 5]);
+        m.add(&one, Transform::from_xyz(0.988, y, z).with_rotation(Quat::from_rotation_x(scatter(i, 33) * PI)));
+    }
+    m.glowing();
+    m.cube(v(0.85, 0.80, 2.52), v(0.16, 0.32, 0.07), TAIL);
+    m.cube(v(0.85, 0.58, 2.52), v(0.16, 0.08, 0.07), AMBER);
+    m.cube(v(0.78, 2.35, -1.17), v(0.10, 0.07, 0.03), AMBER);
+    m.cube(v(0.80, 2.36, 2.50), v(0.12, 0.08, 0.03), AMBER);
+    m.surface(Surface::Lit);
+    mirror(&mut m, v(0.94, 1.24, -2.12), paint);
+    m.mirrored();
+
+    // The cab's own roof is a short lip under the box.
+    let mut lip = Shape::new();
+    let ring = |grow: f32, y: f32| Top::ring((0.90 + grow, -2.02 - grow, -1.05), y, 0.16);
+    lip.surface(Surface::Paint);
+    lip.skin(&[ring(0.0, 1.92), ring(0.03, 1.93), ring(0.02, 1.97), ring(-0.08, 2.0), Top::ring((0.004, -1.5, -1.1), 2.02, 0.003)], |_, _| Some(VANILLA));
+    lip.mirrored();
+    m.add(&lip, Transform::IDENTITY);
+    // Grille like a smile, and a badge.
+    for i in 0..9 {
+        let x = (i as f32 - 4.0) * 0.11;
+        let y = 0.66 + x * x * 0.45;
+        m.cube(v(x, y, -2.535), v(0.06, 0.12, 0.05), RUBBER);
+    }
+    m.surface(Surface::Lit);
+    on_the_end(&mut m, "SOFT SERVE", 0.16, v(0.0, 2.36, -1.175), true, PAINT);
+    on_both_sides(&mut m, "MR BOGEY", 0.27, (1.032, 0.80, 0.0), CHERRY);
+    on_both_sides(&mut m, "ICE CREAM", 0.15, (1.0, 2.355, 0.62), PAINT);
+    // The back door with a lolly on it.
+    m.cube(v(0.0, 1.74, 2.51), v(1.16, 1.02, 0.03), PAINT);
+    m.cube(v(0.0, 1.84, 2.525), v(0.66, 0.74, 0.02), TEAL);
+    let mut lolly = Shape::new();
+    for (y, color) in [((-0.20, 0.0), VANILLA), ((0.0, 0.17), 0xF2A7B5)] {
+        lolly.block(y, (0.17, -0.02, 0.03), (0.17, -0.02, 0.03), color);
+    }
+    lolly.block((0.17, 0.27), (0.17, -0.02, 0.03), (0.09, -0.02, 0.03), CHERRY);
+    lolly.cube(v(0.0, -0.26, 0.0), v(0.06, 0.16, 0.03), WAFFLE);
+    m.add(&lolly, Transform::from_xyz(0.02, 1.86, 2.55).with_rotation(Quat::from_rotation_z(-0.25)));
+    on_the_end(&mut m, "CHILL AND PUTT", 0.13, v(0.0, 1.32, 2.53), false, CHERRY);
+    on_the_end(&mut m, "WATCH FOR KIDS", 0.105, v(0.0, 2.355, 2.51), false, PAINT);
+    bracket(&mut m, 0.72, 2.62);
+    // The cone. It stays below the camera, or it would hide the road ahead.
+    let base = v(0.0, 2.58, 0.4);
+    m.lathe(base, &[(0.10, 0.0), (0.15, 0.03), (0.30, 0.40), (0.33, 0.42), (0.33, 0.47), (0.20, 0.48)], 16, |i| if i >= 2 { 0xC98238 } else { WAFFLE });
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * PI * 2.0;
+        for twist in [-0.8, 0.8] {
+            let p = |a: f32, r: f32, y: f32| base + v(a.sin() * r, y, a.cos() * r);
+            m.rod(p(a, 0.155, 0.03), p(a + twist * 0.5, 0.225, 0.21), 0.01, 4, 0xB9742E);
+            m.rod(p(a + twist * 0.5, 0.232, 0.21), p(a + twist, 0.302, 0.39), 0.01, 4, 0xB9742E);
+        }
+    }
+    m.lathe(
+        base + Vec3::Y * 0.44,
+        &[(0.30, 0.0), (0.38, 0.05), (0.37, 0.13), (0.29, 0.17), (0.30, 0.20), (0.28, 0.27), (0.20, 0.31), (0.21, 0.34), (0.18, 0.40), (0.08, 0.46), (0.0, 0.50)],
+        18,
+        |i| if i % 3 == 2 { 0x86C6A8 } else { 0x9ED9BE },
+    );
+    m.sphere(base + v(0.0, 0.97, 0.0), Vec3::splat(0.075), (6, 9), |_, _| CHERRY);
+    m.rod(base + v(0.12, 0.72, -0.06), base + v(0.30, 1.10, -0.14), 0.035, 8, WAFFLE);
+    for x in [-0.5, 0.12] {
+        m.rod(v(x, 1.13, -2.42), v(x + 0.40, 1.20, -2.36), 0.01, 4, RUBBER);
+    }
+    grounded(&mut m, 1.0, 2.5);
+    m
+}
+
+// ------------------------------------------------------------------------ Bus
+
+const BUS: Hull = Hull {
+    half: (1.21, 4.92),
+    sill: 0.42,
+    belt: &[(-4.92, 1.40), (-4.6, 1.45), (4.92, 1.45)],
+    crown: 0.0,
+    corners: (0.22, 0.18),
+    arches: [(-3.1, 0.60), (2.75, 0.60)],
+    axle: 0.50,
+    flare: 0.03,
+    hole: Some((1.05, -4.68, 4.70)),
+    bed: None,
+};
+
+/// The caddie school's bus, with a rounded roof, a destination board and a stop sign.
+pub fn bus(paint: Rgb) -> Shape {
+    let hull = &BUS;
+    let mut m = hull.build(paint);
+    m.surface(Surface::Lit);
+    for (y, tall) in [(0.70, 0.05), (0.99, 0.035), (1.40, 0.05)] {
+        hull.band(&mut m, (y, y + tall), 0.03, |z| (-2.45..2.10).contains(&z) || z.abs() > 3.75, DARK);
+    }
+    hull.band(&mut m, (0.42, 0.66), 0.09, |z| z.abs() > 4.70, SEAL);
+    // The doors are on the right, folded shut.
+    for z in [-4.45, -4.12, -3.80] {
+        hull.seam(&mut m, z, (0.08, 1.0));
+    }
+    // The roof comes down to the windows and is ribbed.
+    let rows = [(1.19, -4.80, 4.88, 2.46), (1.21, -4.84, 4.90, 2.48), (1.205, -4.84, 4.90, 2.62), (1.13, -4.80, 4.86, 2.80), (0.98, -4.70, 4.78, 2.92), (0.70, -4.50, 4.6, 2.985), (0.004, -2.0, 2.0, 3.0)];
+    shell(&mut m, &rows, 0.26, |i| if i >= 3 { PAINT } else { paint });
+    m.quad(v(0.0, 2.465, -4.7), v(1.17, 2.465, -4.7), v(1.17, 2.465, 4.8), v(0.0, 2.465, 4.8), SEAL);
+    m.quad(v(0.0, 2.55, 4.8), v(1.17, 2.55, 4.8), v(1.17, 2.55, -4.7), v(0.0, 2.55, -4.7), SEAL);
+    for i in 0..8 {
+        let z = -4.2 + i as f32 * 1.2;
+        for w in [((1.212, 2.52), (1.21, 2.63)), ((1.21, 2.63), (1.137, 2.805)), ((1.137, 2.805), (0.985, 2.928))] {
+            m.rod(v(w.0.0, w.0.1, z), v(w.1.0, w.1.1, z), 0.018, 5, SEAL);
+        }
+    }
+    // Roof rack.
+    m.rod(v(0.98, 3.12, -2.2), v(0.98, 3.12, 3.4), 0.025, 6, CHROME);
+    for i in 0..6 {
+        let z = -2.2 + i as f32 * 1.12;
+        m.rod(v(0.98, 2.90, z), v(0.98, 3.12, z), 0.02, 5, CHROME);
+    }
+    m.rod(v(0.0, 3.12, -2.2), v(0.98, 3.12, -2.2), 0.025, 6, CHROME);
+    m.rod(v(0.0, 3.12, 3.4), v(0.98, 3.12, 3.4), 0.025, 6, CHROME);
+    // Mirrors on arms, high up.
+    soft(&mut m, v(1.41, 1.95, -4.89), v(0.105, 0.25, 0.05), 0.05, SEAL);
+    m.rod(v(1.14, 2.40, -4.74), v(1.41, 2.18, -4.89), 0.018, 5, SEAL);
+    m.rod(v(1.14, 1.55, -4.80), v(1.41, 1.73, -4.89), 0.018, 5, SEAL);
+    // Lamps.
+    lamp(&mut m, v(0.92, 0.95, -4.91), 0.14, true, LAMP);
+    lamp(&mut m, v(0.92, 1.15, 4.90), 0.12, false, TAIL);
+    lamp(&mut m, v(0.64, 1.15, 4.90), 0.09, false, AMBER);
+    for (x, color) in [(0.98, TAIL), (0.72, AMBER)] {
+        lamp(&mut m, v(x, 2.70, -4.80), 0.085, true, color);
+        lamp(&mut m, v(x, 2.70, 4.86), 0.085, false, color);
+    }
+    m.cube(v(1.12, 0.36, 3.46), v(0.30, 0.42, 0.03), RUBBER);
+    m.mirrored();
+
+    // Nose: grille, badge and the board over the windscreen.
+    m.cube(v(0.0, 0.98, -4.90), v(1.24, 0.42, 0.06), RUBBER);
+    for i in 0..6 {
+        m.cube(v(0.0, 0.81 + i as f32 * 0.068, -4.935), v(1.20, 0.022, 0.02), CHROME);
+    }
+    m.cube(v(0.0, 2.66, -4.83), v(1.16, 0.24, 0.06), RUBBER);
+    m.glowing();
+    on_the_end(&mut m, "HOLE 19", 0.17, v(0.0, 2.66, -4.865), true, AMBER);
+    m.surface(Surface::Lit);
+    on_both_sides(&mut m, "FAIRWAY CADDIE SCHOOL", 0.30, (1.225, 1.19, -0.20), DARK);
+    on_both_sides(&mut m, "BUS 18", 0.13, (1.235, 2.555, 3.6), DARK);
+    // Back: the emergency door, with a window in it, and a joke.
+    for x in [-0.44, 0.44] {
+        m.cube(v(x, 1.06, 4.925), v(0.03, 0.76, 0.02), DARK);
+        m.rod(v(x, 1.44, 4.86), v(x, 2.48, 4.83), 0.03, 6, SEAL);
+    }
+    m.cube(v(0.0, 0.98, 4.93), v(0.20, 0.035, 0.04), CHROME);
+    on_the_end(&mut m, "EMERGENCY PUTT", 0.10, v(0.0, 1.28, 4.925), false, DARK);
+    on_the_end(&mut m, "STAY BACK 200 YD", 0.13, v(0.0, 2.70, 4.915), false, DARK);
+    bracket(&mut m, 0.76, 5.02);
+    // The stop sign, folded against the driver's side.
+    let mut sign = Shape::new();
+    sign.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.24, 0.02), (0.0, 0.02)], 8, |i| if i == 0 { CHROME } else { PAINT });
+    sign.lathe(Vec3::Y * 0.004, &[(0.215, 0.018), (0.0, 0.019)], 8, |_| CHERRY);
+    m.add(&sign, Transform::from_xyz(-1.23, 1.72, -3.55).with_rotation(Quat::from_rotation_z(PI / 2.0)));
+    let mut words = Shape::new();
+    letters(&mut words, "FORE", 0.13, PAINT);
+    m.add(&words, Transform::from_xyz(-1.262, 1.72, -3.55).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
+    for x in [-0.95, 0.25] {
+        m.rod(v(x, 1.47, -4.86), v(x + 0.62, 1.62, -4.83), 0.014, 4, RUBBER);
+    }
+    pipe(&mut m, v(0.85, 0.36, 4.80), 0.07, 0.24);
+    grounded(&mut m, 1.18, 4.85);
+    m
+}

@@ -4,7 +4,10 @@ use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     prelude::*,
-    render::render_resource::TextureFormat,
+    render::{
+        render_resource::TextureFormat,
+        view::screenshot::{Screenshot, save_to_disk},
+    },
 };
 use sim::CarKind;
 
@@ -116,5 +119,82 @@ fn show(
     }
     for (_, mut t) in &mut table {
         t.rotate_y(time.delta_secs() * 0.6);
+    }
+}
+
+/// `--showroom FILE [--car N]`: a picture of every car, or of one, from the front, the
+/// side and the back. Then the game closes.
+pub struct Showroom(pub String, pub Option<CarKind>);
+
+const SHOW_LAYER: usize = 5;
+
+impl Plugin for Showroom {
+    fn build(&self, app: &mut App) {
+        let (file, only) = (self.0.clone(), self.1);
+        let image = Image::new_target_texture(2100, if only.is_some() { 700 } else { 2450 }, TextureFormat::Rgba8UnormSrgb, None);
+        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        let target = image.clone();
+        let park = move |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut inks: ResMut<Assets<Ink>>| {
+            let ink = inks.add(Ink {});
+            let cars: Vec<CarKind> = only.map_or(CarKind::ALL.to_vec(), |c| vec![c]);
+            let (w, h) = (2100 / 3, if only.is_some() { 700 } else { 2450 / cars.len() as u32 });
+            for (row, &kind) in cars.iter().enumerate() {
+                for (column, turn) in [2.5f32, 1.57, -0.6].into_iter().enumerate() {
+                    let place = Vec3::new(column as f32 * 100.0, 0.0, row as f32 * 100.0);
+                    let spec = kind.spec();
+                    let mut floor = Shape::new();
+                    floor.column(Vec3::Y * -0.12, 0.12, (49.0, 49.0), 40, 0x5B4F75);
+                    commands.spawn((
+                        Mesh3d(meshes.add(floor.build())),
+                        MeshMaterial3d(ink.clone()),
+                        RenderLayers::layer(SHOW_LAYER),
+                        Transform::from_translation(place),
+                    ));
+                    let who = crate::people::cast::look(row);
+                    let colors = (kind, garage::paint(kind));
+                    let (body, _) =
+                        seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, default(), SHOW_LAYER);
+                    commands
+                        .entity(body)
+                        .insert(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(turn)));
+                    let away = (spec.half_length * 3.9).max(spec.height * 6.4) * if only.is_some() { 1.25 } else { 1.0 };
+                    let middle = place + Vec3::Y * spec.height * 0.52;
+                    commands.spawn((
+                        Camera3d::default(),
+                        Camera {
+                            order: -10 + (row * 3 + column) as isize - 21,
+                            viewport: Some(bevy::camera::Viewport {
+                                physical_position: UVec2::new(column as u32 * w, row as u32 * h),
+                                physical_size: UVec2::new(w, h),
+                                ..default()
+                            }),
+                            clear_color: if row + column == 0 {
+                                ClearColorConfig::Custom(Color::srgb(0.29, 0.22, 0.43))
+                            } else {
+                                ClearColorConfig::None
+                            },
+                            ..default()
+                        },
+                        RenderTarget::Image(target.clone().into()),
+                        Tonemapping::None,
+                        DebandDither::Disabled,
+                        Msaa::Sample4,
+                        RenderLayers::layer(SHOW_LAYER),
+                        Projection::Perspective(PerspectiveProjection { fov: 0.22, far: 200.0, ..default() }),
+                        Transform::from_translation(middle + Vec3::new(0.0, away * 0.25, away * 1.35))
+                            .looking_at(middle, Vec3::Y),
+                    ));
+                }
+            }
+        };
+        let shoot = move |mut frames: Local<u32>, mut commands: Commands, mut exit: MessageWriter<AppExit>| {
+            *frames += 1;
+            if *frames == 60 {
+                commands.spawn(Screenshot::image(image.clone())).observe(save_to_disk(file.clone()));
+            } else if *frames == 110 {
+                exit.write(AppExit::Success);
+            }
+        };
+        app.add_systems(Startup, park).add_systems(Update, shoot);
     }
 }

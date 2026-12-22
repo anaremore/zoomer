@@ -57,11 +57,11 @@ impl Plate {
         let at = match kind {
             CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
             CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => crate::rides::plate(kind),
-            CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.035),
-            CarKind::Pickup => Vec3::new(0.0, 0.74, l + 0.045),
-            CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.075),
-            CarKind::IceCream => Vec3::new(0.0, 0.72, l + 0.045),
-            CarKind::Bus => Vec3::new(0.0, 0.76, l + 0.055),
+            CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.03),
+            CarKind::Pickup => Vec3::new(0.0, 0.72, l + 0.03),
+            CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.04),
+            CarKind::IceCream => Vec3::new(0.0, 0.72, l + 0.03),
+            CarKind::Bus => Vec3::new(0.0, 0.76, l + 0.03),
         };
         let mut m = Shape::new();
         m.cube(at, Vec3::new(0.52, 0.15, 0.02), PAINT);

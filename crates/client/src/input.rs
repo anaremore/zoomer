@@ -70,6 +70,15 @@ fn held_on(p: &Pad) -> impl Iterator<Item = usize> {
     p.buttons.clone().into_iter().map(|b| pad::FIRST + b).chain(ways)
 }
 
+/// What the player last used, so that hints name the right buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    #[default]
+    Keyboard,
+    Gamepad,
+    Wheel,
+}
+
 #[derive(Resource)]
 pub struct Controls {
     /// What the car gets. Neutral while a menu is up.
@@ -90,11 +99,10 @@ pub struct Controls {
     /// Where the camera looks while on foot: to the right of the road ahead, and up.
     pub orbit: Vec2,
     was_on_foot: bool,
-    /// The gamepad was touched after the keyboard.
-    by_pad: bool,
-    /// The cross button on the wheel went down.
-    pub cross: bool,
-    /// Wheel buttons held in the last frame.
+    /// Cross on the wheel or A on a gamepad went down.
+    pub confirm: bool,
+    pub device: Device,
+    /// Buttons held in the last frame.
     before: Vec<usize>,
     pedals: Pedals,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
@@ -114,8 +122,8 @@ impl Controls {
             settled: 0.0,
             orbit: Vec2::ZERO,
             was_on_foot: false,
-            by_pad: false,
-            cross: false,
+            confirm: false,
+            device: Device::default(),
             before: Vec::new(),
             pedals: Pedals::default(),
             link: use_wheel.then(Wheel::start),
@@ -124,10 +132,10 @@ impl Controls {
 
     /// What the buttons are called on whatever the player holds.
     pub fn names(&self) -> Names {
-        if self.by_pad {
-            Names { door: "D-pad down", fix: "X" }
-        } else {
-            Names { door: "C", fix: "E" }
+        match self.device {
+            Device::Keyboard => Names { door: "C", fix: "E" },
+            Device::Gamepad => Names { door: "D-pad down", fix: "X" },
+            Device::Wheel => Names { door: "Arrow pad up", fix: "Cross" },
         }
     }
 }
@@ -169,7 +177,6 @@ pub fn read(
 ) {
     let c = &mut *c;
     if let Some(link) = &c.link {
-        c.before = std::mem::take(&mut c.wheel.buttons);
         c.wheel = link.telemetry();
         c.pad = link.pad();
         c.wheel.buttons.extend(held_on(&c.pad));
@@ -245,16 +252,22 @@ pub fn read(
         || button(pad::X)
         || (!manual && button(LEFT_PADDLE));
     c.raw.handbrake = held(&[KeyCode::Space]) || button(SQUARE) || button(pad::A) || pedal(CLUTCH) > 0.5;
-    c.cross = pressed(CROSS);
+    c.confirm = pressed(CROSS) || pressed(pad::A);
+    let new = |b: &&usize| !c.before.contains(b);
+    if keys.get_just_pressed().next().is_some() {
+        c.device = Device::Keyboard;
+    } else if let Some(&b) = c.wheel.buttons.iter().find(new) {
+        c.device = if b >= pad::FIRST { Device::Gamepad } else { Device::Wheel };
+    } else if tilt != 0.0 || c.pad.triggers.iter().chain(&c.pad.left).chain(&c.pad.right).any(|v| v.abs() > 0.3) {
+        c.device = Device::Gamepad;
+    } else if pedals[THROTTLE..].iter().any(|p| *p > 0.3) {
+        c.device = Device::Wheel;
+    }
     c.raw.manual = manual;
     c.raw.raw_steering = !settings.steering_help;
     c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || pressed(pad::RB) || (manual && pressed(RIGHT_PADDLE));
     c.raw.shift_down = keys.just_pressed(KeyCode::KeyQ) || pressed(pad::LB) || (manual && pressed(LEFT_PADDLE));
     c.raw.door = keys.just_pressed(KeyCode::KeyC) || pressed(PAD_UP) || pressed(pad::DOWN);
-    let touched = c.pad.buttons.len() > 0 || c.pad.left.iter().chain(&c.pad.right).any(|v| v.abs() > 0.3);
-    if touched || keys.get_pressed().next().is_some() {
-        c.by_pad = touched;
-    }
     // One press is one gear, or one way through a door: it waits here until the rules
     // have taken a step.
     let waiting = (c.drive.shift_up, c.drive.shift_down);
@@ -293,6 +306,7 @@ pub fn read(
         c.drive.steer * 1.9
     };
     c.turned += (turned - c.turned) * (time.delta_secs() * 25.0).min(1.0);
+    c.before.clone_from(&c.wheel.buttons);
 }
 
 /// Drag with the right mouse button to look around the car, tilt the right stick, or hold

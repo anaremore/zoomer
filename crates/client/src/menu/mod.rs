@@ -90,17 +90,20 @@ pub enum Tab {
     Audio,
     Video,
     Controls,
+    Buttons,
     Player,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Audio, Tab::Video, Tab::Controls, Tab::Player];
+    const ALL: [Tab; 5] =
+        [Tab::Audio, Tab::Video, Tab::Controls, Tab::Buttons, Tab::Player];
 
     fn name(self) -> &'static str {
         match self {
             Tab::Audio => "Audio",
             Tab::Video => "Video",
             Tab::Controls => "Controls",
+            Tab::Buttons => "Buttons",
             Tab::Player => "Player",
         }
     }

@@ -676,6 +676,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             ),
         ],
         Tab::Controls => controls(v, rows, knob),
+        Tab::Buttons => buttons(s.manual),
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
@@ -696,6 +697,63 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.button(Id::Back, "Back", 30.0),
         ]),
     ]
+}
+
+/// What every button does, on each kind of controller.
+fn buttons(manual: bool) -> Vec<El> {
+    let (boost, lob) = if manual { ("R2", "L2") } else { ("Right paddle", "Left paddle") };
+    let gears = if manual { "Paddles" } else { "" };
+    let rows = [
+        ["", "Keyboard", "Gamepad", "Wheel"],
+        ["Gas and brake", "W  S", "Triggers", "Pedals"],
+        ["Steer", "A  D", "Left stick", "Wheel"],
+        ["Handbrake", "Space", "A", "Clutch or square"],
+        ["Boost", "Shift", "B", boost],
+        ["Lob", "Ctrl", "X", lob],
+        ["Gear down, up", "Q  E", "LB  RB", gears],
+        ["Camera", "Tab", "Y", "Circle"],
+        ["Look around", "Right mouse drag", "Right stick", "Arrow pad"],
+        ["Horn", "F", "Left stick click", "Cross"],
+        ["Police siren", "G", "D-pad up", "Triangle"],
+        ["Get out, in or steal", "C", "D-pad down", "Arrow pad up"],
+        ["On foot: walk", "W A S D", "Left stick", "Pedals"],
+        ["On foot: look", "Mouse", "Right stick", "Arrow pad"],
+        ["On foot: run, jump", "Shift  Space", "B  A", "R2  Square"],
+        ["On foot: repair", "Hold E", "Hold X", "Hold cross"],
+        ["Play again", "R", "A", "Cross"],
+        ["Menu", "Esc", "Menu", "Options"],
+    ];
+    let cell = |text: &str, width: f32, color: Color| {
+        let mut cell = line(0.0).kids([medium(text, 20.0, color)]);
+        cell.node.width = px(width);
+        cell
+    };
+    let mut list: Vec<El> = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, [what, keys, pad, wheel])| {
+            let ink = if i == 0 { ACCENT } else { CREAM };
+            line(0.0)
+                .kids([
+                    cell(what, 220.0, DIM),
+                    cell(keys, 230.0, ink),
+                    cell(pad, 210.0, ink),
+                    cell(wheel, 200.0, ink),
+                ])
+                .inset()
+        })
+        .collect();
+    list.push(space(6.0));
+    list.push(
+        medium(
+            "Playing alone: N new traffic   T amount of traffic   M mode   V course   X car   B bot",
+            20.0,
+            DIM,
+        )
+        .inset(),
+    );
+    list.push(medium("H shows the controls while driving", 20.0, DIM).inset());
+    list
 }
 
 fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
@@ -774,8 +832,6 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
         rows.choice(Id::Manual, "Gearbox", if v.settings.manual { "Manual" } else { "Automatic" }),
         rows.choice(Id::SteeringHelp, "Steering help in slides", on_off(v.settings.steering_help)),
-        medium("Horn: F or the cross button      Police siren: G or the triangle button", 20.0, DIM)
-            .inset(),
         space(4.0),
         live,
     ]
