@@ -28,7 +28,7 @@ pub struct Board {
     /// `sim::Road::index`.
     pub road: u8,
     pub mode: Mode,
-    /// Index into `SPACINGS`. Nothing counts on an empty road.
+    /// Index into `SPACINGS`.
     pub density: u8,
     /// `sim::Harm::index`.
     pub damage: u8,
@@ -39,7 +39,7 @@ pub struct Board {
 impl Board {
     pub fn is_valid(&self) -> bool {
         (self.road as usize) < sim::Road::ALL.len()
-            && (self.density as usize) < SPACINGS.len() - 1
+            && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Weather::ALL.len()
     }

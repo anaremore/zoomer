@@ -312,6 +312,15 @@ async fn a_true_round_counts_and_nothing_else_does() {
     let row = visit.listing(board(true)).await.rows.remove(0);
     assert_eq!((row.name.as_str(), row.tag, row.ticks, row.replay), ("Robin", robin.id().tag(), round.claim.ticks, true));
 
+    // On an empty road two can drive the very same round. The first stays in front.
+    let empty = by_bot(Setup { density: sim::NO_TRAFFIC, seed: week.seed(Road::LongDrive, sim::Mode::Race, sim::NO_TRAFFIC), ..round.setup });
+    for (rank, (player, name)) in (1..).zip([(&robin, "Robin"), (&other, "Mallory")]) {
+        let verdict = visit.hand_in(player.sign_recording(&empty).unwrap(), named(player, name)).await;
+        assert_eq!(verdict, Verdict::Counts { best: true, week: Some((rank, rank)), always: Some((rank, rank)) });
+    }
+    let rows = visit.listing(Board { density: sim::NO_TRAFFIC, ..board(true) }).await.rows;
+    assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Robin", "Mallory"]);
+
     // Everyone can watch it, and nobody can pass it off as theirs, not even with a change
     // that makes no difference.
     let Some(Reply::Round(_, Some(body))) = visit.ask(Ask::Watch(row.number)).await else { panic!("no round") };

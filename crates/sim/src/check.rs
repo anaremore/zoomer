@@ -212,7 +212,7 @@ mod tests {
     /// Nobody who really played is turned away.
     #[test]
     fn real_rounds_pass() {
-        let runs: Vec<_> = all().enumerate().step_by(5).map(|(i, s)| Setup { seed: i as u64, density: (i % 2) as u8, ..s }).collect();
+        let runs: Vec<_> = all().enumerate().step_by(5).map(|(i, s)| Setup { seed: i as u64, density: [0, 1, crate::NO_TRAFFIC][i % 3], ..s }).collect();
         let rounds = bot::in_parallel(&runs, |s| play(*s, 60, None).0);
         for r in rounds.into_iter().flatten() {
             assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);

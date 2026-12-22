@@ -14,8 +14,10 @@ use crate::{
 /// Goes up with every change that makes any round go differently, on any course. The
 /// test in `proof.rs` notices those. Rounds only compare within one version.
 pub const RULES: u16 = 5;
-/// Distances between vehicles, by traffic density. Rounds on an empty road aren't recorded.
-pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
+/// Distances between vehicles, by traffic density. The last is an empty road.
+pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
+/// Index of the empty road.
+pub const NO_TRAFFIC: u8 = 3;
 /// Longest round that can be recorded, from the first light: 15 minutes.
 pub const MOST_TICKS: u32 = 15 * 60 * TICK_RATE;
 /// Nothing longer is even looked at.

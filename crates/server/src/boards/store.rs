@@ -164,7 +164,8 @@ pub fn mark(car: &sim::Car) -> [u8; 4] {
 
 /// Whether two rounds are really the same one. Everybody can get the round behind a top
 /// record, change something that makes no difference, and sign it as their own. Nobody
-/// drives like somebody else to within a hand's breadth for a whole round.
+/// drives like somebody else to within a hand's breadth for a whole round, except on an empty
+/// road, where flat out is the same for everyone. There the first of them stays in front.
 fn is_copy(a: &[u8], b: &[u8]) -> bool {
     let (a, b) = (a.chunks_exact(4), b.chunks_exact(4));
     let longest = a.len().max(b.len());
@@ -338,7 +339,7 @@ impl Store {
         }
         let board = pack(&run.board);
         let new = self.db.transaction()?;
-        if let Some(proof) = &run.proof {
+        if let Some(proof) = run.proof.as_ref().filter(|_| run.board.density != sim::NO_TRAFFIC) {
             let mut find = new.prepare_cached("SELECT trace FROM traces WHERE board = ?1 AND week = ?2 AND player != ?3")?;
             let mut others = find.query(params![board, run.week, run.player.0])?;
             while let Some(other) = others.next()? {

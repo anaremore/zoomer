@@ -426,7 +426,9 @@ impl Clerk {
             damage: harm.index(),
             weather: weather.index(),
         };
-        let digest = digest_of(&[body]);
+        // On an empty road two players can really drive the same round, to the last input.
+        let whose = if density == sim::NO_TRAFFIC { &player.0[..] } else { &[] };
+        let digest = digest_of(&[body, whose]);
         let (number, score) = (week.number, recording.claim.score());
         let known = self.with(|s| s.is_worth_it(&board, number, car.index(), player, score, &digest)).ok_or(Verdict::Later)?;
         if let Some(known) = known {
@@ -477,7 +479,7 @@ pub fn tend(args: &[String]) -> Result<String, String> {
                     sim::Road::from_index(b.road).name(),
                     b.mode,
                     if b.solo { "solo" } else { "matches" },
-                    ["light", "medium", "heavy"].get(usize::from(b.density)).unwrap_or(&"?"),
+                    ["light", "medium", "heavy", "none"].get(usize::from(b.density)).unwrap_or(&"?"),
                     sim::Harm::from_index(b.damage).name(),
                     sim::Weather::ALL[usize::from(b.weather).min(1)],
                     b.rules,

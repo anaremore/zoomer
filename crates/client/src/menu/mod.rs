@@ -23,7 +23,7 @@ use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
-    Effects, Game, NO_TRAFFIC, SPACINGS,
+    Effects, Game, SPACINGS,
     audio::UiSound,
     boards::Boards,
     chat::Chat,
@@ -923,7 +923,7 @@ impl Ctx<'_> {
             Id::When => c.ago = next(&[Some(0), Some(1), None], c.ago, by),
             Id::Road => c.road = next(&sim::Road::ALL, c.road, by),
             Id::Mode => c.mode = next(&[Mode::Golf, Mode::Race], c.mode, by),
-            Id::Density => c.density = next(&[0, 1, 2], c.density, by),
+            Id::Density => c.density = next(&[0, 1, 2, 3], c.density, by),
             Id::Harm => c.harm = next(&sim::Harm::ALL, c.harm, by),
             Id::Weather => c.weather = next(&sim::Weather::ALL, c.weather, by),
             Id::Car => {
@@ -1188,7 +1188,7 @@ impl Ctx<'_> {
                 self.exit.write(AppExit::Success);
             }
             Id::Start => {
-                let week = self.boards.layout().filter(|_| self.settings.weekly && self.settings.solo.density != NO_TRAFFIC);
+                let week = self.boards.layout().filter(|_| self.settings.weekly);
                 if week.is_none() && !self.settings.same_traffic {
                     self.settings.solo.seed = random_seed();
                 }

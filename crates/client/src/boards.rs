@@ -21,7 +21,7 @@ use protocol::{Board, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, W
 use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather};
 
 use crate::{
-    Game, NO_TRAFFIC,
+    Game,
     friends::Friends,
     menu::Menu,
     net::{Job, News, Office, Online, Session, Status, known_as},
@@ -182,7 +182,6 @@ impl Boards {
     pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         let closed = self.desk.is_some_and(|d| !d.open);
         match self.layout() {
-            _ if settings.solo.density == NO_TRAFFIC => Err("Just for fun: an empty road is not for the leaderboards"),
             _ if !settings.weekly => Err("Just for fun: only this week's traffic counts for the leaderboards"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
             _ if bot => Err("Just for fun: the computer drives"),
@@ -221,7 +220,7 @@ impl Boards {
             solo: self.choice.solo,
             road: s.road,
             mode: s.mode,
-            density: if s.density == NO_TRAFFIC { 1 } else { s.density },
+            density: s.density,
             harm: s.harm,
             weather: s.weather.decide(self.layout().map_or(0, |w| w.seed(s.road, s.mode, s.density as u8))),
             ..default()
@@ -539,7 +538,7 @@ pub fn run(
     for news in b.office.as_ref().map_or(vec![], Office::news) {
         if let News::Round(round) = news {
             let who = b.fetching.take();
-            let whole = round.filter(|r| r.rules == RULES && r.go == COUNTDOWN_TICKS && usize::from(r.setup.density) < NO_TRAFFIC);
+            let whole = round.filter(|r| r.rules == RULES && r.go == COUNTDOWN_TICKS);
             match whole.zip(who) {
                 Some((round, who)) if *screen.get() == Screen::Records => {
                     game.watch(&round, who);
@@ -609,7 +608,7 @@ pub fn run(
     let proven = b.seat.as_ref().is_some_and(|s| s.1 == Some(true));
     let room = session.room.as_ref().filter(|_| session.status == Status::Results && proven);
     let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
-    match done.filter(|(s, r)| r.holed && s.density != NO_TRAFFIC) {
+    match done.filter(|(_, r)| r.holed) {
         Some((s, _)) if b.ranked.is_none() => {
             let board = Board {
                 solo: false,

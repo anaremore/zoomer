@@ -401,7 +401,7 @@ fn text(
                     };
                     let counts = match game.week {
                         _ if online => "",
-                        Some(_) if game.density != crate::NO_TRAFFIC => "\nFor this week's leaderboards",
+                        Some(_) => "\nFor this week's leaderboards",
                         _ => "\nJust for fun, not for the leaderboards",
                     };
                     format!("{what}   {length}   {}{counts}{skip}", w.car.kind.spec().name)

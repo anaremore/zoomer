@@ -77,10 +77,10 @@ pub const SPACINGS: [(f32, &str); 4] = [
     (sim::SPACINGS[0], "light"),
     (sim::SPACINGS[1], "medium"),
     (sim::SPACINGS[2], "heavy"),
-    (100_000.0, "none"),
+    (sim::SPACINGS[3], "none"),
 ];
 /// Index of the empty road.
-pub const NO_TRAFFIC: usize = 3;
+pub const NO_TRAFFIC: usize = sim::NO_TRAFFIC as usize;
 
 #[derive(Resource)]
 pub struct Game {
@@ -209,7 +209,7 @@ impl Game {
 
     /// The car is only ever changed here, never in the middle of a round.
     fn restart(&mut self, car: CarKind) {
-        if let Some(week) = self.week.filter(|_| self.density != NO_TRAFFIC) {
+        if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
         (self.watching, self.fixed_start) = (None, false);
@@ -232,7 +232,7 @@ impl Game {
             weather: self.world.weather,
             seed: self.seed,
         };
-        let counts = self.density != NO_TRAFFIC && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
+        let counts = self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
             self.world.car.s = s;
@@ -987,8 +987,6 @@ mod tests {
         // What can't be played again isn't recorded.
         let mut game = app.world_mut().resource_mut::<Game>();
         assert!(game.recorder.is_none());
-        game.begin(MatchSetup { density: NO_TRAFFIC, ..setup }, CarKind::Pickup, false);
-        assert!(game.recorder.is_none(), "practice");
         game.begin(setup, CarKind::Pickup, true);
         assert!(game.recorder.is_none(), "behind a menu");
         game.begin(setup, CarKind::Pickup, false);

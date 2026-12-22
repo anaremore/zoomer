@@ -581,7 +581,8 @@ below). Sharing between servers is still a plan.
 
 - Boards that last, for each course, mode and traffic level, with golf and race apart:
   all time and this week, everyone and friends, and per car. Decided: rounds with damage
-  Off or Brutal have boards apart from Normal, as Off is easier.
+  Off or Brutal have boards apart from Normal, as Off is easier. An empty road has boards of
+  its own as well.
 - The entry is a record of the finished round: course, rules version, seed, car, result,
   time and the players' IDs, signed by the server that ran it and by the player.
   Records are never changed, only added, and each names the one before it from the same
@@ -699,7 +700,8 @@ below). Sharing between servers is still a plan.
 - What a round has to pass, the cheapest first: size, limits of the address, version of the
   rules, driver, week and layout, signature, limits of the player, the simple math, whether it is new and good
   enough for the board, and only then a replay. One that drives almost like somebody else's is
-  a copy.
+  a copy. Not so on an empty road, where flat out is the same for everyone: there equal rounds
+  both count, and the first stays in front.
 - Limits: 8 rounds waiting for each address, 3 for each player, 100 and 4 MB in all; 20 at once and then
   one every 20 s for each address. 3 false ones close the door for an hour. A board keeps 300
   players a week, 1000 of all time, and 100 of older rules. The best 10 can be watched. 256 MB

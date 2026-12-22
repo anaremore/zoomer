@@ -35,7 +35,7 @@ pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use ghost::{AFTERMATH, DEADLY, Driven, HAUNT, HOP, LIVES, Life, SHORT_OF_FINISH, SKIP_AFTER};
 pub use pit::{Fall, LIP, over_hole};
-pub use record::{Inputs, MOST_BYTES, MOST_TICKS, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
+pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
 pub use weather::{Forecast, Weather};

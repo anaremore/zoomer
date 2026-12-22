@@ -11,7 +11,7 @@ use super::{
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
-    NO_TRAFFIC, SPACINGS,
+    SPACINGS,
     boards::Boards,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
@@ -217,7 +217,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
         house_rules([
             rows.choice(Id::Density, "Traffic", density_name(s)),
-            rows.choice(Id::Pattern, "Traffic each round", if s.density != NO_TRAFFIC && v.settings.weekly { "This week's" } else { pattern(v) }),
+            rows.choice(Id::Pattern, "Traffic each round", if v.settings.weekly { "This week's" } else { pattern(v) }),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ]),
@@ -617,7 +617,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         choice(Id::When, "From", when),
         choice(Id::Road, "Course", c.road.name()),
         choice(Id::Mode, "Mode", mode_name(c.mode)),
-        choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy"][c.density.min(2)]),
+        choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]),
         choice(Id::Harm, "Damage", c.harm.name()),
         choice(Id::Weather, "Weather", weather),
         choice(Id::Car, "Car", c.car.map_or("Any", |c| c.spec().name)),
