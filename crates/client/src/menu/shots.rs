@@ -255,6 +255,9 @@ fn script() -> Vec<Step> {
         Check("typing goes into the field", |w| {
             settings(w).player_name == "Playerernbe" && settings(w).effects == crate::Effects::Full
         }),
+        DOWN,
+        Type("rn"),
+        Check("the plate takes what is typed", |w| settings(w).plate.text() == "FORE 1RN"),
         Shot("settings-player"),
         ESC,
         Check("back to the main menu", |w| {

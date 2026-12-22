@@ -460,7 +460,7 @@ pub fn coupe(paint: Rgb) -> Shape {
         }
     }
     m.surface(Surface::Lit);
-    plate(&mut m, v(0.0, 0.50, 2.235), "FORE 1");
+    plate(&mut m, v(0.0, 0.50, 2.235), "");
     m.cube(v(0.0, 0.60, -2.15), v(0.62, 0.11, 0.05), RUBBER);
     for y in [0.57, 0.60, 0.63] {
         m.cube(v(0.0, y, -2.178), v(0.60, 0.008, 0.02), CHROME);

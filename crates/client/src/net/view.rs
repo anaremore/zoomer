@@ -19,6 +19,7 @@ use crate::{
     people::{Character, seat},
     art::{Rgb, Shape},
     garage,
+    plate::Plate,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
     track::{at, facing},
@@ -297,7 +298,7 @@ fn drivers(
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
     mut drivers: Query<&mut seat::Driver>,
-    mut shown: Local<[Option<(Entity, CarKind, Rgb, Character)>; OTHERS]>,
+    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate))>; OTHERS]>,
 ) {
     let w = &game.world;
     for (car, &Car(i), skin) in &cars {
@@ -305,9 +306,9 @@ fn drivers(
         let players = session.room.iter().flat_map(|room| &room.players);
         let Some(player) = players.into_iter().find(|p| p.id == r.id) else { continue };
         let paint = COLORS[color_of(&session, r.id)];
-        let want = (r.kind, paint, player.driver);
-        if let Some((driver, kind, color, who)) = shown[i] {
-            if (kind, color, who) == want {
+        let want = (r.kind, paint, player.driver, player.plate);
+        if let Some((driver, had)) = shown[i] {
+            if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
@@ -317,8 +318,8 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver =
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, car, 0);
-        shown[i] = Some((driver, r.kind, paint, player.driver));
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, player.plate, car, 0);
+        shown[i] = Some((driver, want));
     }
 }
 

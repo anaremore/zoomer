@@ -14,7 +14,7 @@ use bevy::{app::AppExit, prelude::*};
 use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
-use crate::{Effects, people::Character};
+use crate::{Effects, people::Character, plate::Plate};
 
 /// Which screen is up. The world keeps rendering behind the menus.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -130,6 +130,7 @@ pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
     pub driver: Character,
+    pub plate: Plate,
     /// Captions with what people say.
     pub drivers_talk: bool,
     pub commentator: bool,
@@ -169,6 +170,7 @@ impl Default for Settings {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
             driver: Character::default(),
+            plate: Plate::default(),
             drivers_talk: true,
             commentator: true,
             master: 0.8,
@@ -260,7 +262,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nserver = {}\ncar = \"{}\"\n\
+             player_name = {}\nplate = {}\nserver = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
@@ -268,6 +270,7 @@ impl Settings {
              driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
             quote(&self.player_name),
+            quote(&self.plate.text()),
             quote(&self.server),
             car_key(self.car),
             self.master,
@@ -313,6 +316,7 @@ impl Settings {
             let switch = plain.parse::<bool>().ok();
             match name.trim() {
                 "player_name" => set(&mut s.player_name, unquote(value)),
+                "plate" => set(&mut s.plate, unquote(value).map(|v| Plate::new(&v))),
                 "server" => set(&mut s.server, unquote(value)),
                 "car" => set(
                     &mut s.car,
@@ -523,6 +527,7 @@ mod tests {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
             driver: Character::random(77),
+            plate: Plate::new("PUTT-88"),
             drivers_talk: false,
             commentator: false,
             master: 0.25,

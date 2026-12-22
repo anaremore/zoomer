@@ -1,6 +1,6 @@
 # Zoomer
 
-Online highway golf at 250 km/h. [PROMPT.md](PROMPT.md) is the full design.
+Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
 
     cargo run                       # play: starts at the main menu
     cargo run -- --bot              # watch the computer play
@@ -33,7 +33,7 @@ picks one of those from the command line.
   `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
   the server can't be reached except through its proxy. Players connect to
   `/play`, and `/health` is the health check.
-- `docker build -f crates/server/Dockerfile .` builds only the server.
+- `docker build -t zoomer-server .` builds only the server.
 
 How it stays in sync: a match is a seed, a mode, a road and a start time on the
 server's clock. Every client counts 1/240 s steps from that start, and undisturbed

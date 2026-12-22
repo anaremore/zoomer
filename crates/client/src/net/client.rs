@@ -18,7 +18,8 @@ use super::{
     track::{Motion, Track},
 };
 use crate::{
-    people::Character,
+    people::{self, Character},
+    plate::Plate,
     settings::{MatchSetup, Settings},
 };
 
@@ -196,7 +197,8 @@ impl Match {
 }
 
 fn look(me: &Settings) -> Look {
-    Look(me.driver.to_bytes().to_vec())
+    // First the driver, always as long, and then the license plate.
+    Look([&me.driver.to_bytes()[..], me.plate.bytes()].concat())
 }
 
 impl Default for Client {
@@ -270,7 +272,7 @@ impl Client {
         }
     }
 
-    /// Tells the others when our driver has changed clothes.
+    /// Tells the others when our driver has changed clothes or plates.
     pub fn dress(&mut self, me: &Settings) {
         let look = look(me);
         if self.room.is_some() && look != self.look {
@@ -423,6 +425,7 @@ impl Client {
                     color: p.color,
                     car: CarKind::from_index(p.car),
                     driver: Character::from_bytes(&p.look.0),
+                    plate: Plate::from_bytes(p.look.0.get(people::BYTES..).unwrap_or_default()),
                     ready: p.ready,
                     connected: p.connected,
                     result: p.result.map(|r| PlayerResult {

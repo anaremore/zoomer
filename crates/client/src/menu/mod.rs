@@ -25,6 +25,7 @@ use crate::{
     input::{Controls, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
+    plate::{self, Plate},
     settings::{
         FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
@@ -50,6 +51,7 @@ pub enum Id {
     Pattern,
     Start,
     Name,
+    Plate,
     Code,
     Create,
     Join,
@@ -234,6 +236,8 @@ pub struct Menu {
     outfit: Option<Character>,
     /// Room code being typed.
     code: String,
+    /// License plate as it is being typed, spaces at the end and all.
+    plate: String,
     /// Held with the mouse.
     pressed: Option<Id>,
     /// Items on the page in reading order, for up and down.
@@ -300,6 +304,7 @@ impl Plugin for MenuPlugin {
             tab: Tab::default(),
             outfit: None,
             code: String::new(),
+            plate: String::new(),
             pressed: None,
             drawn: None,
             last_status: Status::Offline,
@@ -684,6 +689,7 @@ impl Ctx<'_> {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
             }),
             Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
+            Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
             }),
@@ -692,7 +698,7 @@ impl Ctx<'_> {
     }
 
     fn is_field(&self) -> bool {
-        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Server))
+        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Plate | Id::Server))
     }
 }
 
@@ -822,6 +828,16 @@ pub fn drive(
             }
             press(&mut ctx, &items, &key, shortcut);
         }
+    }
+
+    // A plate shows on the car while it is being typed.
+    if ctx.menu.focus == Some(Id::Plate) {
+        let new = Plate::new(&ctx.menu.plate);
+        if ctx.settings.plate != new {
+            ctx.settings.plate = new;
+        }
+    } else if ctx.menu.plate != ctx.settings.plate.text() {
+        ctx.menu.plate = ctx.settings.plate.text();
     }
 
     // An emptied field goes back to its default once it is left.
