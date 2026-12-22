@@ -167,11 +167,11 @@ pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<
     }
     let now = reel(age);
     let Some(picture) = film.picture(since as f32 + now * TICK_RATE as f32) else { return };
-    if film.stand.as_ref().is_none_or(|(crash, _)| *crash != since) {
-        film.stand = Some((since, Stand::choose(&film.frames, since)));
-    }
     let calm = settings.effects.strength() < 1.0;
-    film.shot = film.stand.as_ref().map(|(_, stand)| stand.shot(&picture.world, calm));
+    if film.stand.as_ref().is_none_or(|(crash, _)| *crash != since) {
+        film.stand = Some((since, Stand::choose(&film.frames, since, calm)));
+    }
+    film.shot = film.stand.as_ref().map(|(_, stand)| stand.shot(&picture.world));
     film.struck = film.shown < 0.0 && now >= 0.0;
     film.shown = now;
     if film.struck {
@@ -193,12 +193,12 @@ pub fn put_back(mut game: ResMut<Game>, mut session: ResMut<Session>) {
 /// Where somebody at the side of the road would have filmed it from.
 struct Stand {
     eye: Vec3,
-    /// Where it happened, and where the driver ended up.
-    ends: [Vec3; 2],
+    /// With reduced effects it stands still, looks here and doesn't zoom.
+    fixed: Option<Vec3>,
 }
 
 impl Stand {
-    fn choose(frames: &VecDeque<Frame>, since: u32) -> Self {
+    fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool) -> Self {
         let near = |f: &&Frame| f.world.tick >= since;
         let crash = frames.iter().find(near).unwrap_or(&frames[0]);
         let last = &frames[frames.len() - 1].world;
@@ -207,29 +207,28 @@ impl Stand {
         let to = victim(last);
         let way = if (to.s - from.s).abs() < 3.0 { crash.world.car.yaw.cos().signum() } else { (to.s - from.s).signum() };
         let s = if way > 0.0 { from.s.max(to.s) } else { from.s.min(to.s) } + way * 7.0;
+        // Across the road from it, when it all has to fit in one picture.
+        let s = if calm { from.s + way * 11.0 } else { s };
         let side: f32 = if to.x > 0.0 { -1.0 } else { 1.0 };
-        // Over the traffic if somebody would drive through the picture.
-        let spots = [(side, 2.6), (-side, 2.6), (side, 5.0), (-side, 5.0)].map(|(side, y): (f32, f32)| {
-            let y = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
-            sim::Vec3 { x: road.keep_in(side * (HALF_ROAD - 0.7), s, 0.7), y, s }
+        // Beside it if a truck would hide it, and over the traffic if that isn't enough.
+        let beside = if calm { s } else { from.s + way * 5.0 };
+        let spots = [(s, 2.6), (beside, 2.6), (s, 5.0), (beside, 5.0)].into_iter().flat_map(|(s, y)| {
+            let y: f32 = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
+            [side, -side].map(|side| sim::Vec3 { x: road.keep_in(side * (HALF_ROAD - 0.7), s, 0.7), y, s })
         });
+        let spots: Vec<_> = spots.collect();
         let hidden = |eye: &sim::Vec3| {
-            let around = frames.iter().filter(near).step_by(6);
+            let around = frames.iter().filter(|f| f.world.tick + TICK_RATE / 4 >= since).step_by(4);
             around.filter(|f| is_hidden(&f.world, eye, &victim(&f.world))).count()
         };
         let eye = spots.iter().min_by_key(|eye| hidden(eye)).unwrap_or(&spots[0]);
-        let place = |p: &sim::Vec3| at(road, p.x, p.y, p.s);
-        Self { eye: place(eye), ends: [place(&from), place(&to)] }
+        Self { eye: at(road, eye.x, eye.y, eye.s), fixed: calm.then(|| at(road, from.x, 2.8, s)) }
     }
 
-    fn shot(&self, w: &World, calm: bool) -> Shot {
+    fn shot(&self, w: &World) -> Shot {
         let eye = self.eye;
-        if calm {
-            // Stands still, and has all of it in one picture.
-            let ways = self.ends.map(|end| (end - eye).normalize_or(Vec3::NEG_Z));
-            // It is measured from top to bottom, and most of this goes across.
-            let wide = ways[0].angle_between(ways[1]).to_degrees() * 0.56 + 19.0;
-            return (eye, eye + (ways[0] + ways[1]) * 10.0 + Vec3::Y, wide.min(75.0));
+        if let Some(aim) = self.fixed {
+            return (eye, aim, 46.0);
         }
         let p = victim(w);
         let aim = at(w.road, p.x, p.y, p.s);

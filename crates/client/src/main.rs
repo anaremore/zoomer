@@ -12,7 +12,7 @@
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
-//! `--calm` reduces the effects. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
+//! `--calm` reduces the effects, and `--wear "gold cow"` puts on things from the shop. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
@@ -351,6 +351,9 @@ fn main() -> AppExit {
     }
     if let Some(who) = value("--driver").and_then(|d| d.parse().ok()) {
         settings.driver = people::cast::look(who);
+    }
+    if let Some(wear) = value("--wear") {
+        settings.wear = shop::Wear::from_text(&wear);
     }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
