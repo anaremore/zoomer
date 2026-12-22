@@ -49,6 +49,8 @@ pub enum Purpose {
     Friend,
     /// "This is me, and I want to hear from my friends."
     Meet,
+    /// "This is a release of Zoomer", by its owner. See `crates/update`.
+    Release,
 }
 
 impl Purpose {
@@ -62,6 +64,7 @@ impl Purpose {
             Purpose::Enter => b"zoomer enter 1\0",
             Purpose::Friend => b"zoomer friend 1\0",
             Purpose::Meet => b"zoomer meet 1\0",
+            Purpose::Release => b"zoomer release 1\0",
         };
         [label, body].concat()
     }
@@ -124,6 +127,18 @@ impl Identity {
         Ok(Self { keys })
     }
 
+    /// The secret itself, for whoever keeps it in another way: the owner's key for releases is
+    /// locked with a passphrase. The game never needs this.
+    pub fn seed(&self) -> io::Result<[u8; SEED]> {
+        let seed = self.keys.seed().map_err(|_| broken("a key without a seed"))?;
+        seed.as_ref().try_into().map_err(|_| broken("a key with an odd seed"))
+    }
+
+    pub fn from_seed(seed: &[u8; SEED]) -> io::Result<Self> {
+        let keys = PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, seed).map_err(|_| broken("an odd seed"))?;
+        Ok(Self { keys })
+    }
+
     /// Reads the key from a folder, or makes one the first time. A file that can't be
     /// read is left alone: it may be the only copy of who somebody is.
     pub fn open(folder: &Path) -> io::Result<Self> {
@@ -172,11 +187,11 @@ impl Identity {
         // can't read, and new files take that over.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let seed = self.keys.seed().map_err(|_| broken("a key without a seed"))?;
+        let seed = self.seed()?;
         let mut file = options.open(path)?;
         file.write_all(&KEY_MAGIC)?;
         file.write_all(&[ML_DSA])?;
-        file.write_all(seed.as_ref())?;
+        file.write_all(&seed)?;
         file.sync_all()
     }
 

@@ -1,0 +1,20 @@
+[package]
+name = "update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# For trying updates against a pretend release on this computer. Such a copy says TRIAL in its
+# `--version`, and GitHub refuses to build one.
+trial = []
+
+[dependencies]
+identity = { path = "../identity" }
+protocol = { path = "../protocol" }
+# All of these are in the game anyway: for its secure connection and for pictures.
+flate2 = "1.1.11"
+httparse = "1.10.1"
+rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum", "std", "tls12"] }
+webpki-roots = "1.0.12"
