@@ -719,11 +719,7 @@ impl Ctx<'_> {
         }
         match now {
             Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) => {
-                if let Some(room) = &self.session.room {
-                    let me = room.players.iter().find(|p| p.id == room.you);
-                    let car = me.map_or(self.settings.car, |p| p.car);
-                    self.game.begin(room.setup, car, false);
-                }
+                // Whoever runs the match has begun it already, with everyone in their place.
                 self.go(Screen::Playing);
             }
             // The match ended, or the connection did.

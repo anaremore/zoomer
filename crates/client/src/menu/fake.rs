@@ -87,12 +87,13 @@ fn serve(
     mut requests: MessageReader<Request>,
     mut session: ResMut<Session>,
     settings: Res<Settings>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     menu: Res<Menu>,
     time: Res<Time<Real>>,
     mut plan: Local<Plan>,
 ) {
     let session = &mut *session;
+    let was = session.status;
     let say = |session: &mut Session, from: u8, text: &str| {
         let number = session.chat.last().map_or(1, |l| l.number + 1);
         let player = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == from);
@@ -166,6 +167,13 @@ fn serve(
         } else {
             (session.starts_in, session.status, plan.wait) = (None, Status::Playing, 3.0);
         }
+    }
+    if session.status == Status::Playing
+        && was != Status::Playing
+        && let Some(room) = &session.room
+    {
+        let me = room.players.iter().find(|p| p.id == room.you);
+        game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
     }
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {
