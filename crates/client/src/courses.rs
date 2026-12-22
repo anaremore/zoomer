@@ -115,7 +115,7 @@ pub fn stage(road: Road) -> Stage {
             own: spiral::OWN,
             build: spiral::build,
             liven: spiral::liven,
-            finish: None,
+            finish: Some(spiral::finish),
         },
     }
 }

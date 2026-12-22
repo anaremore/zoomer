@@ -354,7 +354,10 @@ impl Car {
 
         // ------------------------------------------------------------ Body
         let drag = power * 0.93 / top.powi(3) * forward * forward.abs() + toward(forward) * 0.15;
+        // Going downhill helps up to the top speed, and the wind takes the rest.
         let hill = G * road.climb(self.s);
+        let helps = hill * self.heading().cos() * self.speed < 0.0;
+        let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
         let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * self.heading().cos();
         if on_rough {
             push -= toward(forward) * (forward.abs() - ROUGH_SPEED).max(0.0) * 1.2;

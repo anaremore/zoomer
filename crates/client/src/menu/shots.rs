@@ -153,6 +153,18 @@ fn script() -> Vec<Step> {
         Shot("setup-town"),
         Wait(17.0),
         Shot("setup-finish"),
+        RIGHT,
+        Check("the third road goes up and down", |w| {
+            game(w).world.road == sim::Road::MidnightSpiral
+        }),
+        Wait(5.0),
+        Shot("setup-spiral-city"),
+        Wait(7.0),
+        Shot("setup-spiral-ramp"),
+        Wait(9.0),
+        Shot("setup-spiral-mountain"),
+        LEFT,
+        Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
         // Driver.
         Key(KeyS),

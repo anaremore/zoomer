@@ -435,6 +435,21 @@ fn gantry() -> Mesh {
 
 /// Everything around the hole: the green, the cup, a flag and the backstop.
 fn finish() -> Mesh {
+    let mut m = green();
+    let back = -(BACKSTOP - COURSE_LENGTH) - 0.6;
+    m.cube(Vec3::new(0.0, 7.6, back), Vec3::new(HALF_ROAD * 2.0 + 2.0, 4.2, 0.8), PAINT);
+    for i in 0..6 {
+        let x = (i as f32 - 2.5) * 3.2;
+        m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
+    }
+    for side in [-1.0, 1.0] {
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
+    }
+    m.build()
+}
+
+/// The hole, the grass around it and the flag. The hole is at z = 0.
+pub fn green() -> Shape {
     let mut m = Shape::new();
     let len = sim::FUNNEL_LENGTH;
     for i in 0..7 {
@@ -460,22 +475,14 @@ fn finish() -> Mesh {
             }
         }
     }
-    let back = -(BACKSTOP - COURSE_LENGTH) - 0.6;
-    m.cube(Vec3::new(0.0, 7.6, back), Vec3::new(HALF_ROAD * 2.0 + 2.0, 4.2, 0.8), PAINT);
-    for i in 0..6 {
-        let x = (i as f32 - 2.5) * 3.2;
-        m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
-    }
-    for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
-    }
     // A flag big enough to see from the tee.
     let x = HALF_ROAD + 2.4;
     m.column(Vec3::new(x, 0.0, 0.0), 46.0, (0.45, 0.25), 6, PAINT);
     m.glowing();
     let y = |v: f32| 45.5 - v;
     m.tri(Vec3::new(x, y(9.0), 0.1), Vec3::new(x + 15.0, y(4.5), 0.1), Vec3::new(x, y(0.0), 0.1), ACCENT);
-    m.build()
+    m.lit();
+    m
 }
 
 /// Where the lamps over the start hang.

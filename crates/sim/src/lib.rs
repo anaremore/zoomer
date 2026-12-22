@@ -1580,6 +1580,30 @@ mod tests {
         assert!(events.iter().any(|e| matches!(e, Event::WallPass(gap, points) if *gap < 2.2 && *points > 20.0)), "{events:?}");
     }
 
+    /// The server takes cars for cheats that go much faster than their top speed, so
+    /// going downhill must not do that to anybody.
+    #[test]
+    fn nobody_is_too_fast_for_the_server_downhill() {
+        for kind in CarKind::ALL {
+            let [flat, hills] = [Road::LongDrive, Road::MidnightSpiral].map(|road| {
+                let mut w = open_road(kind, 60.0).with_road(road);
+                w.car.s = 690.0;
+                let mut most = 0.0_f32;
+                while w.car.s < COURSE_LENGTH {
+                    // On rails, and with boost that never ends.
+                    w.boost = 1.0;
+                    (w.car.x, w.car.yaw, w.car.drift, w.car.spin) = (0.0, 0.0, 0.0, 0.0);
+                    w.step(Input { throttle: 1.0, boost: true, ..Input::default() }, &mut Vec::new());
+                    most = most.max(w.car.speed);
+                }
+                most - kind.spec().boost_top_speed
+            });
+            println!("{kind:?}: {flat:+.1} m/s on the flat, {hills:+.1} downhill");
+            // `SPARE_SPEED` in the server is 4 m/s.
+            assert!(hills < 3.95 && hills < flat + 0.5, "{kind:?} goes {hills} m/s over");
+        }
+    }
+
     #[test]
     fn traffic_never_sends_the_ball_far_back() {
         let mut rng = Rng(5);

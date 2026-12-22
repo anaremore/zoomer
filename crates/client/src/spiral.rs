@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 
 use bevy::prelude::*;
-use sim::{HALF_ROAD, LANE_WIDTH, LANES, Road};
+use sim::{BACKSTOP, COURSE_LENGTH, Car, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road};
 
 use crate::{
     Game,
@@ -18,7 +18,7 @@ use crate::{
     courses::Piece,
     lettering::letters,
     people::{Character, rig},
-    scene::{CHROME, DARK, GLASS, Ground, PAINT},
+    scene::{self, CHROME, DARK, GLASS, Ground, PAINT},
     track::{at, facing},
 };
 use kana::kana;
@@ -39,8 +39,8 @@ const CROSSINGS: [f32; 4] = [-120.0, 75.0, 372.0, 625.0];
 const RAILWAY: f32 = 322.0;
 
 /// Every word on the signs: noodles, coffee, golf, hotel, karaoke, ball, sushi,
-/// mountain, exit.
-const WORDS: [&str; 9] = ["ラーメン", "コーヒー", "ゴルフ", "ホテル", "カラオケ", "ボール", "スシ", "山", "出口"];
+/// mountain, exit, goal.
+const WORDS: [&str; 10] = ["ラーメン", "コーヒー", "ゴルフ", "ホテル", "カラオケ", "ボール", "スシ", "山", "出口", "ゴール"];
 
 const ASPHALT: [Rgb; 3] = [0x35325A, 0x322F55, 0x38355F];
 const DECK: [Rgb; 2] = [0x4B4A78, 0x474673];
@@ -1165,7 +1165,7 @@ fn valley(plot: &mut Plot) {
     let mut s = PASS.1 + 25.0;
     while s < TO - 90.0 {
         // The view of the flag stays open.
-        if (s - 3000.0).abs() > 24.0 {
+        if !(2976.0..3046.0).contains(&s) {
             let mut it = Shape::new();
             for x in [-15.2, 15.2] {
                 it.rod(v(x, -0.5, 0.0), v(x, 9.2, 0.0), 0.13, 6, TIMBER);
@@ -1184,27 +1184,6 @@ fn valley(plot: &mut Plot) {
         }
         s += 36.0;
     }
-    // The gate of the baths, behind the hole.
-    let mut it = Shape::new();
-    for x in [-15.0, 15.0] {
-        it.column(v(x, -0.5, 0.0), 11.5, (0.75, 0.62), 12, 0xC98040);
-        it.cube(v(x, 0.4, 0.0), v(2.0, 1.4, 2.0), CONCRETE[0]);
-    }
-    it.cube(v(0.0, 9.2, 0.0), v(34.0, 0.9, 0.9), 0xC98040);
-    for i in 0..12 {
-        let x = |i: i32| -19.0 + i as f32 * 38.0 / 12.0;
-        let y = |i: i32| 11.2 + 1.0 * (x(i) / 19.0).powi(4);
-        it.rod(v(x(i), y(i), 0.0), v(x(i + 1), y(i + 1), 0.0), 0.62, 6, 0x3C4674);
-    }
-    it.cube(v(0.0, 10.2, 0.0), v(7.4, 2.4, 0.5), 0x201C44);
-    let mut words = Shape::new();
-    words.glowing();
-    kana(&mut words, "ゴルフ", 1.7, false, AMBER);
-    it.add(&words, Transform::from_xyz(0.0, 10.2, 0.28));
-    for x in [-11.0, -7.0, 7.0, 11.0] {
-        lantern(&mut it, v(x, 8.7, 0.0), 2.0, 0xFFE3B0);
-    }
-    plot.put(&it, 0.0, 0.0, 3052.0, 0.0);
     // The road leaves through a tunnel, and nobody looks into it.
     let mut it = Shape::new();
     it.cube(v(0.0, 7.0, -14.0), v(64.0, 22.0, 26.0), CONCRETE[1]);
@@ -1225,6 +1204,50 @@ fn valley(plot: &mut Plot) {
     let mut it = Shape::new();
     building(&mut it, (70.0, 20.0, 16), 4711, None);
     plot.put(&it, 0.0, 0.0, FROM + 12.0, PI);
+}
+
+/// A timber gate with a deep roof and big lanterns, across the whole road at z = 0.
+fn gate(m: &mut Shape, word: &str) {
+    for x in [-15.0, 15.0] {
+        m.column(v(x, -0.5, 0.0), 11.5, (0.75, 0.62), 12, 0xC98040);
+        m.cube(v(x, 0.4, 0.0), v(2.0, 1.4, 2.0), CONCRETE[0]);
+    }
+    m.cube(v(0.0, 9.2, 0.0), v(34.0, 0.9, 0.9), 0xC98040);
+    for i in 0..12 {
+        let x = |i: i32| -19.0 + i as f32 * 38.0 / 12.0;
+        let y = |i: i32| 11.9 + 1.0 * (x(i) / 19.0).powi(4);
+        m.rod(v(x(i), y(i), 0.0), v(x(i + 1), y(i + 1), 0.0), 0.62, 6, 0x3C4674);
+    }
+    m.cube(v(0.0, 10.0, 0.4), v(8.4, 2.6, 0.5), 0x201C44);
+    let mut words = Shape::new();
+    words.glowing();
+    kana(&mut words, word, 1.9, false, AMBER);
+    m.add(&words, Transform::from_xyz(0.0, 10.0, 0.68));
+    for x in [-12.0, -8.4, 8.4, 12.0] {
+        lantern(m, v(x, 8.75, 0.0), 2.2, 0xFFE3B0);
+    }
+}
+
+/// What stands at the end. The hole or the line is at z = 0.
+pub fn finish(mode: Mode) -> Shape {
+    if mode == Mode::Golf {
+        let mut m = scene::green();
+        let mut it = Shape::new();
+        gate(&mut it, "ゴルフ");
+        m.add(&it, Transform::from_xyz(0.0, 0.0, COURSE_LENGTH - BACKSTOP - 0.6));
+        return m;
+    }
+    let mut m = Shape::new();
+    let size = HALF_ROAD / 10.0;
+    for i in 0..20 {
+        let x = -HALF_ROAD + i as f32 * size;
+        for row in 0..3 {
+            let z = row as f32 * size;
+            m.floor((x, x + size), (z, z + size), 0.03, if (i + row) % 2 == 0 { PAINT } else { DARK });
+        }
+    }
+    gate(&mut m, "ゴール");
+    m
 }
 
 /// Everything that stands still.
@@ -1284,6 +1307,17 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             meshes.add(rig::figure(&who, &pose).build())
         })
         .collect();
+    // It has only just stopped raining in the city.
+    let umbrellas: Vec<Handle<Mesh>> = [0x4E8CFF, PAINT, AMBER, 0x2F9E78, NEON[2]]
+        .into_iter()
+        .map(|color| {
+            let mut it = Shape::new();
+            it.rod(v(-0.26, 1.0, 0.16), v(-0.26, 2.2, 0.16), 0.018, 4, CHROME);
+            it.lathe(v(-0.26, 1.95, 0.16), &[(0.60, 0.0), (0.48, 0.16), (0.26, 0.27), (0.0, 0.32)], 8, |_| color);
+            it.lathe(v(-0.26, 1.95, 0.16), &[(0.0, 0.28), (0.60, -0.01)], 8, |_| DARK);
+            meshes.add(it.build())
+        })
+        .collect();
     let mut light = Shape::new();
     light.glowing().cube(Vec3::ZERO, v(0.10, 0.17, 0.03), COOL);
     let phone = meshes.add(light.build());
@@ -1313,6 +1347,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                 .with_children(|it| {
                     it.spawn((Mesh3d(phone.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.62, 0.42)));
                     it.spawn((Mesh3d(star.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.66, 0.47).with_scale(Vec3::ZERO), Flash(seed)));
+                    if s < RAMP.0 && r(4) < 0.6 {
+                        it.spawn((Mesh3d(umbrellas[(r(5) * 5.0) as usize % 5].clone()), MeshMaterial3d(ink.clone()), Transform::default()));
+                    }
                 });
         }
     }
@@ -1345,6 +1382,14 @@ fn ground_level(s: f32) -> f32 {
     if s < RAMP.0 { 0.15 } else { 0.0 }
 }
 
+/// How much a car scares somebody at `x` across the road and `ahead` of it: 0..1.
+fn scare(car: &Car, x: f32, ahead: f32) -> f32 {
+    let away = ahead.abs() / car.speed.abs().max(12.0);
+    // Further back the closer and the more sideways the car comes.
+    let close = 1.0 - ((x - car.x).abs() / 9.0).min(1.0);
+    if away < 0.7 && car.speed.abs() > 5.0 { close * (0.5 + 3.0 * car.drift.abs()).min(1.0) } else { 0.0 }
+}
+
 type Still = (Without<Flash>, Without<Train>);
 
 pub fn animate(
@@ -1361,10 +1406,7 @@ pub fn animate(
     let car = &game.world.car;
     for (mut fan, mut t) in &mut fans {
         let ahead = fan.s - car.s;
-        let away = ahead.abs() / car.speed.abs().max(12.0);
-        // Further back the closer and the more sideways the car comes.
-        let close = 1.0 - ((fan.side * fan.x - car.x).abs() / 9.0).min(1.0);
-        let scare = if away < 0.7 { close * (0.5 + 3.0 * car.drift.abs()).min(1.0) } else { 0.0 };
+        let scare = scare(car, fan.side * fan.x, ahead);
         let quick = if scare > fan.back { 14.0 } else { 1.6 };
         fan.back += (scare - fan.back) * (1.0 - (-quick * dt).exp());
         let excited = ahead.abs() < 90.0;
@@ -1421,6 +1463,20 @@ mod tests {
         }
         println!("{total} triangles");
         assert!(total < 2_500_000);
+    }
+
+    #[test]
+    fn the_crowd_jumps_back_from_a_slide_and_not_from_traffic_jams() {
+        let mut w = sim::World::new(1, 80.0).with_road(ROAD);
+        (w.car.x, w.car.speed, w.car.drift) = (10.0, 35.0, 0.5);
+        let slide = scare(&w.car, 14.4, 10.0);
+        w.car.drift = 0.0;
+        let pass = scare(&w.car, 14.4, 10.0);
+        assert!(slide > 0.45 && pass < slide * 0.6 && pass > 0.1, "{slide} {pass}");
+        assert_eq!(scare(&w.car, -14.4, 10.0), 0.0);
+        assert_eq!(scare(&w.car, 14.4, 60.0), 0.0);
+        w.car.speed = 1.0;
+        assert_eq!(scare(&w.car, 14.4, 2.0), 0.0);
     }
 
     #[test]
