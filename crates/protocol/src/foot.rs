@@ -31,6 +31,54 @@ pub enum Act {
     Entering(u16),
 }
 
+/// Someone who has died and isn't back yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Haunt {
+    pub foot: Foot,
+    /// The step at which it began.
+    pub since: u32,
+    /// The vehicle they ride on.
+    pub on: Option<u16>,
+}
+
+/// What a car does after throwing its driver out. In a crash nobody can guess that.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wreck {
+    pub x: i16,
+    pub s: i32,
+    pub yaw: i16,
+    pub vx: i16,
+    pub vs: i16,
+    pub spin: i16,
+}
+
+impl Wreck {
+    pub fn of(b: &sim::Body) -> Self {
+        Self {
+            x: cm(b.x) as i16,
+            s: cm(b.s) as i32,
+            yaw: mrad(sim::wrap(b.yaw)),
+            vx: cm(b.vx) as i16,
+            vs: cm(b.vs) as i16,
+            spin: mrad(b.spin),
+        }
+    }
+
+    /// `like` has the size and weight.
+    pub fn body(&self, like: sim::Body) -> sim::Body {
+        let m = |cm: i16| cm as f32 / 100.0;
+        sim::Body {
+            x: m(self.x),
+            s: self.s as f32 / 100.0,
+            yaw: self.yaw as f32 / 1000.0,
+            vx: m(self.vx),
+            vs: m(self.vs),
+            spin: self.spin as f32 / 1000.0,
+            ..like
+        }
+    }
+}
+
 impl Foot {
     pub fn of(w: &sim::Walker) -> Self {
         let (act, since) = match w.act {

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
 pub use damage::Damage;
-pub use foot::{Act, Foot};
+pub use foot::{Act, Foot, Haunt, Wreck};
 mod lobby;
 mod social;
 mod voice;
@@ -29,7 +29,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 12;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -345,6 +345,8 @@ pub struct Player {
     pub connected: bool,
     /// Part of the current match, rather than waiting for the next one.
     pub playing: bool,
+    /// In this match, as counted by the server. With `sim::LIVES` of them they are out.
+    pub deaths: u8,
     pub result: Option<Score>,
 }
 
@@ -361,7 +363,7 @@ pub struct Finish {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Score {
     pub finish: Finish,
-    /// False for players who ran out of time or left.
+    /// False for players who ran out of time or lives, or left.
     pub holed: bool,
 }
 
@@ -388,6 +390,8 @@ pub struct State {
     pub ride: u16,
     /// Of that vehicle.
     pub damage: Damage,
+    /// How many times they have died in this match.
+    pub deaths: u8,
     pub body: Body,
 }
 
@@ -396,7 +400,8 @@ impl State {
     pub fn position(&self) -> i32 {
         match self.body {
             Body::Driving(car) => car.s,
-            Body::OnFoot(foot) => foot.s,
+            Body::OnFoot(foot) | Body::Dying(foot, _) => foot.s,
+            Body::Ghost(ghost) => ghost.foot.s,
         }
     }
 }
@@ -406,6 +411,9 @@ impl State {
 pub enum Body {
     Driving(Car),
     OnFoot(Foot),
+    /// Flying out of a deadly crash, and what they drove.
+    Dying(Foot, Wreck),
+    Ghost(Haunt),
 }
 
 impl Default for Body {
@@ -840,6 +848,7 @@ mod tests {
                     ready: true,
                     connected: true,
                     playing: true,
+                    deaths: 255,
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3 },
                         holed: true,
@@ -868,7 +877,7 @@ mod tests {
             for _ in 0..5000 {
                 w.step(sim::bot::drive(&w), &mut Vec::new());
             }
-            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), deaths: 0, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
         })
         .clone()
     }
@@ -891,7 +900,7 @@ mod tests {
             act: Act::Entering(u16::MAX),
             since: 255,
         };
-        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), body: Body::OnFoot(foot) }
+        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), deaths: 255, body: Body::Ghost(Haunt { foot, since: u32::MAX, on: Some(u16::MAX) }) }
     }
 
     fn report() -> Report {

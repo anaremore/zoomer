@@ -3,6 +3,7 @@
 mod config;
 mod http;
 mod limits;
+mod lives;
 mod outbox;
 mod rooms;
 mod traffic;
