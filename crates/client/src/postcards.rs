@@ -3,20 +3,22 @@
 //! Time goes by in even steps here, so nothing depends on how fast the computer is.
 //!
 //! A line is a name and then what differs from the usual:
-//! - `race`, `rain`, `hud` (everything on the glass) and `calm` (less motion blur)
+//! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur),
+//!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
 //! - `ball=60`: puts the ball that far ahead at the start
+//! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
 
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk, time::TimeUpdateStrategy};
-use sim::{CarKind, Forecast, Harm, Mode, Road};
+use sim::{CarKind, Forecast, Harm, Life, Mode, Road};
 
 use crate::{
     Game, MatchSetup,
@@ -40,6 +42,8 @@ struct Card {
     rain: bool,
     hud: bool,
     calm: bool,
+    talk: bool,
+    brutal: bool,
     road: u8,
     seed: u64,
     traffic: usize,
@@ -53,6 +57,7 @@ struct Card {
     from: Option<[f32; 7]>,
     to: Option<[f32; 7]>,
     ball: f32,
+    x: Option<f32>,
     slide: f32,
     act: String,
 }
@@ -76,6 +81,8 @@ impl Card {
                 "rain" => c.rain = true,
                 "hud" => c.hud = true,
                 "calm" => c.calm = true,
+                "talk" => c.talk = true,
+                "brutal" => c.brutal = true,
                 "road" => c.road = number(value)?,
                 "seed" => c.seed = number(value)?,
                 "traffic" => c.traffic = number(value)?,
@@ -89,6 +96,7 @@ impl Card {
                 "from" => c.from = camera(value)?,
                 "to" => c.to = camera(value)?,
                 "ball" => c.ball = number(value)?,
+                "x" => c.x = Some(number(value)?),
                 "slide" => c.slide = number(value)?,
                 "act" => c.act = value.into(),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
@@ -105,6 +113,8 @@ struct Rack {
     /// Which one is being taken, and how many frames it has had.
     now: usize,
     frame: u32,
+    /// Told when it changes, to find the second at which a clip should begin.
+    life: Life,
 }
 
 pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
@@ -114,7 +124,7 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0 })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
@@ -145,6 +155,7 @@ fn take(
         settings.wear = default();
         settings.view = View::Chase.step(card.view);
         settings.effects = if card.calm { crate::Effects::Reduced } else { crate::Effects::Full };
+        (settings.commentator, settings.drivers_talk) = (card.talk, card.talk);
         let mut outfit = settings.outfit();
         card.wear.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
         settings.set_outfit(outfit);
@@ -153,11 +164,13 @@ fn take(
             road: Road::from_index(card.road),
             seed: card.seed,
             density: card.traffic,
-            harm: Harm::Normal,
+            harm: if card.brutal { Harm::Brutal } else { Harm::Normal },
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
         };
         game.at = (card.at > 0.0).then_some(card.at);
         game.begin(setup, settings.car, true);
+        // Crashes behind the menus have no replay.
+        game.backdrop = card.act.is_empty();
         if card.at > 0.0 {
             game.world.car.speed = 40.0;
         }
@@ -174,12 +187,20 @@ fn take(
         }
     }
     let t = frame as f32 / RATE as f32;
+    if game.world.life != rack.life {
+        rack.life = game.world.life;
+        println!("{} at {t:.1} s: {:?}", card.name, rack.life);
+    }
     if card.slide != 0.0 {
         // Into it within a second, and it moves a little, as a slide does.
         let car = &mut game.world.car;
         car.drift = card.slide * (t.min(1.0) + 0.12 * (t * 2.3).sin());
         car.wheelspin = 1.0;
         car.steered = -car.drift * 0.8;
+    }
+    if let Some(x) = card.x {
+        let car = &mut game.world.car;
+        car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
     }
     still.0 = card.from.map(|from| {
         let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);

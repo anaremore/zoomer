@@ -1,0 +1,72 @@
+# Playing
+
+What the [front page](../README.md) has no room for.
+
+## Buttons
+
+Settings, Buttons lists everything there is to do, for the keyboard, a gamepad and a steering wheel. Choose
+one and press what you would rather have. If something else had it, the two change places, and the page says so.
+The same press again takes it away. Arrow keys, Enter and Esc, the arrow pad and A, and the wheel's dial, cross and
+Options always work in the menus, so you can't lock yourself out. **H** shows the buttons while driving.
+
+A steering wheel's axes can be changed there too, if yours has its pedals in another order or steers the wrong way.
+
+A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
+Controls.
+
+**F12** saves a picture of the game in the folder `Zoomer` among your pictures, in the menus too. On most Mac
+keyboards that is fn and F12. Like everything else it can be changed in Settings, Buttons.
+
+## On foot
+
+Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
+at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
+On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
+run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
+walk too. Tires are
+repaired at the wheel, the engine and steering at the hood, the gears at the back.
+
+## Friends
+
+Friends is in the main menu, in the lobby, at the results and in the pause menu.
+
+- To add somebody, send them your friend code (Copy my code), or ask for theirs and paste it with
+  Ctrl+V or the Paste button. Or choose a player in a lobby or at the results. They are a friend
+  once they say yes, which can be days later.
+- The list shows who is here and where. Choose a friend to join them or to invite them to your lobby. A
+  lobby with a password asks for it, unless its host invited you. An invitation is for one player,
+  once, and for 5 minutes.
+- Whoever you turn down only sees that there is no answer yet. Whoever you block can't
+  see you, ask you or invite you, and you don't read or hear them. They aren't told, and the
+  list of those you blocked is where you undo it.
+- "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
+- Two people with the same name have a short number behind it. The word "friend" next to a player means
+  that it really is them, whatever anybody else calls themselves.
+
+## Voices
+
+Voice chat is off until a player turns it on under Settings > Voice, and the microphone
+stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
+the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
+everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
+the lobby or the pause menu turn them up and down, and choosing them has a way to mute them.
+
+Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
+waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on
+and keeps nothing. Headphones are best, as there is no echo cancellation.
+
+## Music
+
+There is none in the download, and none in this repository. Make a folder `music` next to your settings (see below)
+and put your own tracks there. [music/README.md](../music/README.md) says which folder in it plays when. All of it is optional.
+
+## Where things are saved
+
+Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
+on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
+next to it is who you are to servers: keep it to yourself, and keep a copy. Rounds that
+wait to be handed in are in `leaderboards`, and your friends in `friends.txt`. `--player DIR` uses
+another folder for all of these, and automated runs have none without it.
+
+The copies from the releases page also write down what happens, in `zoomer.log` next to the settings. If the game
+crashes, that and `zoomer-before.log` are what to send. Never send `identity.key`.
