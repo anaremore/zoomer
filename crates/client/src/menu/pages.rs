@@ -944,14 +944,14 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
     let tabs = Tab::ALL.map(|tab| {
         let (id, open) = (Id::Tab(tab), v.menu.tab == tab);
         El::new(Node {
-            padding: UiRect::axes(px(22), px(4)),
+            padding: UiRect::axes(px(16), px(4)),
             border: UiRect::bottom(px(5)),
             ..default()
         })
         .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
         .edge(if open { ACCENT } else { Color::NONE })
         .spot(Spot::Item(id))
-        .kids([bold(tab.name(), 34.0, rows.ink(id, if open { CREAM } else { DIM }))])
+        .kids([bold(tab.name(), 32.0, rows.ink(id, if open { CREAM } else { DIM }))])
     });
     let knob = |knob: Knob, label: &str| {
         rows.slider(Id::Knob(knob), label, knob.share(s), &knob.show(knob.get(s)))
