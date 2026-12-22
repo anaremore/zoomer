@@ -1,4 +1,4 @@
-<img src="crates/client/icon/icon.png" width="128" alt="A road shaped like a Z at sunset, with a hot pink golf ball">
+<img src="crates/client/icon/icon.png" width="128" alt="A hot pink ball with a Z on it">
 
 # Zoomer
 
@@ -85,7 +85,7 @@ On a Mac hidden runs ask for full speed, as macOS slows down hidden programs aft
   also looks for a folder `music` next to the app.
 - It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
   open it once, then allow it under System Settings, Privacy & Security.
-- `crates/client/icon/icon.py` draws all the icons. Run it on a Mac, as only that makes `icon.icns`.
+- `crates/client/icon/icon.py` draws all the icons.
 
 ## Multiplayer
 
