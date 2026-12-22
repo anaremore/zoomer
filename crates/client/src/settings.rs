@@ -129,6 +129,8 @@ impl View {
 pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
+    /// Earned by finishing rounds, to spend on looks.
+    pub style_points: u32,
     pub driver: Character,
     pub plate: Plate,
     /// Captions with what people say.
@@ -182,6 +184,7 @@ impl Default for Settings {
         Self {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
+            style_points: 0,
             driver: Character::default(),
             plate: Plate::default(),
             drivers_talk: true,
@@ -290,7 +293,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\n\
+             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nstyle_points = {}\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -303,6 +306,7 @@ impl Settings {
             quote(&self.plate.text()),
             quote(&self.server),
             car_key(self.car),
+            self.style_points,
             self.master,
             self.music,
             self.engine,
@@ -362,6 +366,7 @@ impl Settings {
                     &mut s.car,
                     unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
                 ),
+                "style_points" => set(&mut s.style_points, plain.parse().ok()),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
                 "commentator" => set(&mut s.commentator, switch),
@@ -573,6 +578,7 @@ mod tests {
         Settings {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
+            style_points: 20_000_001,
             driver: Character::random(77),
             plate: Plate::new("PUTT-88"),
             drivers_talk: false,
