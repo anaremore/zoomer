@@ -563,8 +563,9 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     ]);
     title.node.padding = UiRect::axes(px(16), px(0));
 
-    // The player's own place, wherever it is.
-    let own = b.listing.as_ref().and_then(|l| l.you.as_ref());
+    // The player's own place, unless it is to be seen above.
+    let seen = b.rows().iter().skip(first).take(BOARD_ROWS).any(|r| r.you);
+    let own = b.listing.as_ref().and_then(|l| l.you.as_ref()).filter(|_| !seen);
     let mut you = El::new(Node {
         width: percent(100),
         height: px(41),
@@ -575,7 +576,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     });
     you = match own {
         Some(r) => you.fill(EMPTY.with_alpha(0.6)).kids(strip(r, ACCENT, DIM)),
-        None if b.listing.is_none() => you,
+        None if seen || b.listing.is_none() => you,
         None if v.settings.shown == Shown::Off => you.kids([medium("You left the leaderboards, in Settings, Player", 21.0, DIM)]),
         None => you.kids([medium("You are not on this board", 21.0, DIM)]),
     };

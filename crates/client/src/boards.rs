@@ -22,6 +22,7 @@ use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather}
 
 use crate::{
     Game,
+    badge::Honor,
     friends::Friends,
     menu::Menu,
     net::{Job, News, Office, Online, Session, Status, known_as},
@@ -100,8 +101,9 @@ impl Fate {
                 let places = places(week, always);
                 match best {
                     _ if places.is_empty() => "Not among the best of the week yet".into(),
-                    true => format!("Leaderboards: {places}"),
-                    false => format!("You have been better this week: {places}"),
+                    // The badge says it.
+                    true => String::new(),
+                    false => format!("You have been better: {places}"),
                 }
             }
         }
@@ -117,6 +119,16 @@ fn places(week: Place, always: Place) -> String {
 
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+struct Ranked {
+    board: Board,
+    /// This week and of all time, as far as they are known.
+    places: [Option<Place>; 2],
+    /// How long we took, in steps.
+    ticks: u32,
+    /// Whether the place of the week is that of this very match.
+    best: bool,
 }
 
 #[derive(Resource, Default)]
@@ -155,7 +167,7 @@ pub struct Boards {
     /// The seat that we proved is ours, and whether the server agreed.
     seat: Option<((String, Token), Option<bool>)>,
     /// After a match: the board it was for, and our places there.
-    ranked: Option<(Board, [Option<Place>; 2])>,
+    ranked: Option<Ranked>,
     /// How this server shows us, as far as it told us: when that was signed, and what.
     card: Option<(u64, Shown, String)>,
     /// A card on its way.
@@ -259,11 +271,27 @@ impl Boards {
         }
     }
 
-    /// Our places after a match, for the results.
+    /// What the round that was just played alone has earned.
+    pub fn honor(&self) -> Option<Honor> {
+        match self.fate {
+            Fate::Said(Verdict::Counts { best: true, week, always }) => Honor::new(week, always),
+            _ => None,
+        }
+    }
+
+    /// The same for a match, once both places are known.
+    pub fn match_honor(&self) -> Option<Honor> {
+        let ranked = self.ranked.as_ref().filter(|r| r.best)?;
+        let [Some(week), Some(always)] = ranked.places else { return None };
+        Honor::new(week, always)
+    }
+
+    /// Our places after a match that was not our best, for the results.
     pub fn match_line(&self) -> Option<String> {
-        let (_, [week, always]) = &self.ranked?;
+        let ranked = self.ranked.as_ref().filter(|r| !r.best)?;
+        let [week, always] = ranked.places;
         let text = places(week.flatten(), always.flatten());
-        (!text.is_empty()).then(|| format!("Leaderboards for matches: {text}"))
+        (!text.is_empty()).then(|| format!("You have been better: {text}"))
     }
 
     /// For the pretend server: what is known of it, and whose round it should show.
@@ -447,11 +475,14 @@ impl Boards {
                 let wanted = Query { me: None, ..self.query() };
                 if listing.query == wanted {
                     self.listing = Some(listing);
-                } else if let Some((board, places)) = &mut self.ranked
-                    && listing.query.board == *board
+                } else if let Some(ranked) = &mut self.ranked
+                    && listing.query.board == ranked.board
                 {
                     let at = usize::from(listing.query.when == When::Always);
-                    places[at] = Some(listing.you.map(|you| (you.rank, listing.total)));
+                    if at == 0 {
+                        ranked.best = listing.you.as_ref().is_some_and(|you| you.ticks == ranked.ticks);
+                    }
+                    ranked.places[at] = Some(listing.you.map(|you| (you.rank, listing.total)));
                 }
             }
             // The game takes the round itself: see `run`.
@@ -609,7 +640,7 @@ pub fn run(
     let room = session.room.as_ref().filter(|_| session.status == Status::Results && proven);
     let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
     match done.filter(|(_, r)| r.holed) {
-        Some((s, _)) if b.ranked.is_none() => {
+        Some((s, r)) if b.ranked.is_none() => {
             let board = Board {
                 solo: false,
                 rules: RULES,
@@ -619,7 +650,8 @@ pub fn run(
                 damage: s.harm.index(),
                 weather: s.weather.decide(s.seed).index(),
             };
-            b.ranked = Some((board, [None; 2]));
+            let ticks = (r.time * sim::TICK_RATE as f32).round() as u32;
+            b.ranked = Some(Ranked { board, places: [None; 2], ticks, best: false });
             for when in [When::Week(b.this_week()), When::Always] {
                 b.ask(Job::Board(Query { board, when, car: None, me: b.me(), friends: false }, vec![]));
             }

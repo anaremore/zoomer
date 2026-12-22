@@ -20,6 +20,7 @@
 mod art;
 mod audio;
 mod beach;
+mod badge;
 mod boards;
 mod bodywork;
 mod cargo;
@@ -519,7 +520,7 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
+            (hud::plugin, badge::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
             people::plugin,
             preview::plugin,
             flyover::plugin,

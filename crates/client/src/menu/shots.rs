@@ -78,6 +78,12 @@ pub fn add(app: &mut App, folder: String) {
     .add_systems(First, run);
 }
 
+/// As if the server had said so of the round that just ended.
+fn ranks(w: &mut World, week: u32, always: u32) {
+    let verdict = protocol::Verdict::Counts { best: true, week: Some((week, 300)), always: Some((always, 1000)) };
+    w.resource_mut::<Boards>().fate = crate::boards::Fate::Said(verdict);
+}
+
 fn page(w: &World) -> Option<Page> {
     let screen = *w.resource::<State<Screen>>().get();
     w.resource::<Menu>().page(screen, w.resource::<Session>().status)
@@ -1297,6 +1303,24 @@ fn script() -> Vec<Step> {
         }),
         Do(let_go),
         Shot("finish"),
+        // Every kind of badge, the best one also as it lands.
+        Do(|w| ranks(w, 1, 1)),
+        Wait(0.6),
+        Shot("badge-1-lands"),
+        Wait(1.5),
+        Shot("badge-1"),
+        Do(|w| ranks(w, 2, 14)),
+        Wait(1.0),
+        Shot("badge-2"),
+        Do(|w| ranks(w, 3, 3)),
+        Wait(4.0),
+        Shot("badge-3"),
+        Do(|w| ranks(w, 7, 128)),
+        Wait(1.0),
+        Shot("badge-7"),
+        Do(|w| ranks(w, 123, 997)),
+        Wait(1.0),
+        Shot("badge-123"),
         // The ball drops into the hole, with the player at the wheel.
         Do(|w| {
             let mut g = w.resource_mut::<Game>();

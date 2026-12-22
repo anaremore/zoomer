@@ -724,6 +724,9 @@ below). Sharing between servers is still a plan.
 - "Players" on the page switches between everyone and friends. The game sends the codes of its
   friends with that question, and the server forgets them after the answer. Friends who hide
   their name are left out, or a list of one friend would say whose hidden result it is.
+- A place on a board shows as a badge at the finish and beside the results of a match, not as text. The higher
+  the place, the more it shines: gold with a crown and confetti for the first, then silver, bronze, pink up to
+  the tenth, and a plain one below. All time counts for the first three, else the week.
 
 ## Friends (done)
 - Who is whose friend is up to the players' games, not the server. A friendship is two
