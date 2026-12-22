@@ -169,8 +169,8 @@ async fn main() {
         return;
     }
     let board = Board { solo: true, rules: sim::RULES, road: 0, mode: Mode::Race, density: 1, damage: 1, weather: 0 };
-    let query = Query { board, when: When::Week(now.number), car: None, me: None };
-    if let Some(Reply::Board(listing)) = ask(&mut desk, Ask::Board(query)).await {
+    let query = Query { board, when: When::Week(now.number), car: None, friends: false, me: None };
+    if let Some(Reply::Board(listing)) = ask(&mut desk, Ask::Board(query, Vec::new())).await {
         println!("{} on the board", listing.total);
         for r in listing.rows {
             println!("{:>3}. {:<16} {:.2} s", r.rank, r.name, f64::from(r.ticks) / f64::from(sim::TICK_RATE));
