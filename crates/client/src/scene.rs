@@ -1202,7 +1202,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
 
 /// During the introduction everyone looks at the cars from outside.
 pub fn view(game: &Game, settings: &Settings) -> View {
-    let chase = game.intro().is_some() || game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some();
+    let chase = game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
 
@@ -1726,6 +1726,11 @@ fn camera(
     }
     if let Some(finale) = game.ending() {
         let (eye, aim, wide) = finale.shot(&game.world);
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
+    if let Some(t) = game.guest {
+        let (eye, aim, wide) = crate::finale::from_afar(&game.world, t);
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

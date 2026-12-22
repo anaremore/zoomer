@@ -44,8 +44,19 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
-  `people/parts.rs` or `audio/horn.rs`. The page, saving, and showing it to the other players
+  `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
+  The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
+- What moves: `crates/client/src/epic` holds the hole shows (`blasts.rs`), the roof buddies
+  (`buddies.rs`) and the bobble heads (`bobbles.rs`). Each is a table of parts and a function that says
+  where they are at a moment. The place on the roof and on the dashboard is found by itself for every car.
+  `cargo run -- --reel DIR --items "blast_kraken buddy_rex+bobble_goat" --scene end --moments "0.5 1 2"`
+  takes pictures of them in motion. Scenes: `shop`, `end`, `line`, `drive`, `hood` and `cockpit`.
+  With `--time` it prints how long frames take.
+- Trying something from the shop starts a round of its own. Its points don't count, nothing is
+  recorded, and what was worn before comes back after it.
+- Other players get to see how many holes in one somebody has, and the looks of the last player they beat,
+  only if the bobble head that shows it is on. The game sends nothing of it otherwise.
 - Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
   holds the bodies of three of them and all five drivers, `people/lines.txt` what they say.
   After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot

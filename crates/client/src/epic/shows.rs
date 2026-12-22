@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
-use sim::{Event, Mode};
+use sim::{Event, Mode, Phase};
 
 use super::{
     OTHERS, Skins,
@@ -14,6 +14,7 @@ use crate::{
     Game,
     art::{Rgb, Shape},
     audio::{GameEvent, Play},
+    finale,
     net::{MAX_PLAYERS, Session, Status, view},
     scene::{BallMesh, Draw, Eye, Look},
     settings::{Screen, Settings},
@@ -128,13 +129,18 @@ fn light_own(
 /// When the server says that somebody made it.
 fn light_theirs(
     mut commands: Commands,
-    game: Res<Game>,
+    time: Res<Time<Real>>,
+    mut game: ResMut<Game>,
     session: Res<Session>,
     skins: Res<Skins>,
     mut shapes: ResMut<Shapes>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut done: Local<[Option<u8>; MAX_PLAYERS]>,
 ) {
+    if let Some(t) = game.guest {
+        let t = t + time.delta_secs();
+        game.guest = (t < finale::GUEST && session.status == Status::Playing).then_some(t);
+    }
     let room = session.room.as_ref().filter(|_| session.status == Status::Playing);
     let Some(room) = room else {
         // What is still running at the end of a match runs on. Nothing new starts.
@@ -159,6 +165,9 @@ fn light_theirs(
         let Some(slot) = done.iter_mut().find(|d| d.is_none()) else { continue };
         *slot = Some(player.id);
         let Some(blast) = player.wear.blast() else { continue };
+        if game.world.phase == Phase::Done && game.finale.is_some_and(|f| f.is_over()) {
+            game.guest = Some(0.0);
+        }
         let kind = stage_of(&game);
         let place = stage(game.world.road, kind == Stage::Line);
         let color = view::COLORS[(player.color as usize).min(view::COLORS.len() - 1)];

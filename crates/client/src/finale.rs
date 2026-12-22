@@ -198,6 +198,20 @@ impl Finale {
     }
 }
 
+/// Seconds that somebody who is done looks at what another one set off.
+pub const GUEST: f32 = 5.0;
+
+/// The hole or the line for whoever waits there for the others.
+pub fn from_afar(w: &World, t: f32) -> (Vec3, Vec3, f32) {
+    let near = part(t, (0.0, GUEST));
+    let there = |x: f32, y: f32, s: f32| at(w.road, x, y, COURSE_LENGTH + s);
+    if w.mode == Mode::Golf {
+        return (there(-8.4 + near, 2.8, -17.5 + near), there(0.0, 5.0, 0.0), 50.0);
+    }
+    // Looks back at who comes through.
+    (there(-3.0, 1.5 + 0.5 * near, 25.0 + 2.0 * near), there(0.0, 6.5, 0.0), 58.0)
+}
+
 /// The same view with its middle in the left half of the screen, because the result covers
 /// the right one.
 fn beside_the_result(eye: Vec3, aim: Vec3, fov: f32) -> (Vec3, Vec3, f32) {

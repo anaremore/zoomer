@@ -124,6 +124,9 @@ pub struct Game {
     pub actor: Option<stroll::Actor>,
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
+    /// We are done and wait, and somebody else sets something off at the hole: seconds
+    /// since then. The camera has a look.
+    pub guest: Option<f32>,
     /// The last seconds, to show a deadly crash again.
     pub film: film::Film,
     /// How black and white the world is, 0..1, as a ghost sees it.
@@ -186,6 +189,7 @@ impl Game {
             prize: None,
             actor: None,
             finale: None,
+            guest: None,
             film: default(),
             grey: 0.0,
             tally: default(),
@@ -231,7 +235,7 @@ impl Game {
         self.message = (String::new(), 0.0);
         self.prize = None;
         self.leftover = 0.0;
-        (self.finale, self.tally, self.helped) = (None, default(), false);
+        (self.finale, self.tally, self.helped, self.guest) = (None, default(), false, None);
         (self.film, self.grey) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
