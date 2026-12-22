@@ -29,7 +29,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 12;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;

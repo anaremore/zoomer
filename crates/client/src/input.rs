@@ -411,8 +411,12 @@ fn hum(car: &sim::Car, scraping: f32) -> [f32; 2] {
     // Held back at the line, not the moment of grip after it.
     let launch = if moving < 0.1 { car.launch } else { 0.0 };
     let boost = if car.boosting { 1.0 } else { 0.0 };
-    let low = 0.18 * slide + 0.40 * rough + 0.50 * scraping + 0.12 * boost + 0.35 * launch;
-    let high = 0.45 * slide + 0.15 * scrub + 0.25 * rough + 0.35 * scraping + 0.20 * launch;
+    // A flat tire flaps, and wheels that point the wrong way scrub.
+    let broken = |p: &sim::Part| car.damage.step(*p) == 2;
+    let flat = sim::Part::TIRES.iter().filter(|p| broken(p)).count().min(2) as f32 * moving;
+    let bent = if broken(&sim::Part::Steering) { moving } else { 0.0 };
+    let low = 0.12 * flat + 0.18 * slide + 0.40 * rough + 0.50 * scraping + 0.12 * boost + 0.35 * launch;
+    let high = 0.06 * flat + 0.08 * bent + 0.45 * slide + 0.15 * scrub + 0.25 * rough + 0.35 * scraping + 0.20 * launch;
     [low.min(1.0), high.min(1.0)]
 }
 
@@ -491,6 +495,10 @@ mod tests {
         car.x = 0.0;
         car.speed = 40.0;
         assert_eq!(hum(&car, 0.0), [0.0; 2], "an easy drive is quiet");
+        car.damage.set(sim::Part::RearLeft, 80);
+        let flat = hum(&car, 0.0);
+        assert!(flat[0] > 0.05 && flat[0] < 0.2 && flat[0] > flat[1], "a flat tire is felt, a little");
+        car.damage = default();
         car.wheelspin = 0.4;
         let small = hum(&car, 0.0);
         car.wheelspin = 1.0;

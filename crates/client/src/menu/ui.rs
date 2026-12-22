@@ -319,6 +319,11 @@ impl Rows {
 
     /// The same with anything between the arrows.
     pub fn stepper(self, id: Id, label: &str, value: impl IntoIterator<Item = El>) -> El {
+        self.wide_stepper(id, label, 190.0, value)
+    }
+
+    /// With room for long values, so the arrows stay where they are.
+    pub fn wide_stepper(self, id: Id, label: &str, width: f32, value: impl IntoIterator<Item = El>) -> El {
         let arrow = |text, step| {
             El::new(Node {
                 width: px(44),
@@ -331,7 +336,7 @@ impl Rows {
             .kids([bold(text, 34.0, self.ink(id, ACCENT))])
         };
         let middle = El::new(Node {
-            min_width: px(190),
+            min_width: px(width),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             column_gap: px(12),

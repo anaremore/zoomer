@@ -75,7 +75,7 @@ pub fn drive(w: &World) -> Input {
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
     let missed = golf && past > -run_up && !rolling;
     let at_wall = car.speed < 2.0
-        && car.heading().sin() * car.x.signum() > 0.15
+        && car.heading().sine() * car.x.sign() > 0.15
         && car.x.abs() + car.extent(&spec).0 > HALF_ROAD - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
@@ -92,7 +92,7 @@ pub fn drive(w: &World) -> Input {
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
     let mut most = if back {
-        (26.0_f32.powi(2) + 12.0 * (past + TURN_AT - 30.0).max(0.0)).sqrt()
+        (26.0_f32.squared() + 12.0 * (past + TURN_AT - 30.0).max(0.0)).sqrt()
     } else {
         f32::MAX
     };
@@ -127,7 +127,19 @@ fn wants_out(w: &World) -> bool {
     }
     let broken = w.car.damage.broken();
     let left = COURSE_LENGTH - w.car.s;
-    w.disabled() || broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0
+    let pays = broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0;
+    w.disabled() || pays && !boxed_in(w, &w.car.body())
+}
+
+/// Whether somebody stands right up against a car, so that there may be no way round it.
+fn boxed_in(w: &World, car: &Body) -> bool {
+    w.loose.iter().any(|l| {
+        let (b, room) = (&l.body, 1.0 + car.half_length);
+        l.vehicle != w.ride
+            && b.vs.abs() < 1.0
+            && (b.x - car.x).abs() < b.half_width + room
+            && (b.s - car.s).abs() < b.half_length + room
+    })
 }
 
 /// Repairs the car and gets back in.
@@ -140,25 +152,27 @@ fn walk(w: &World, me: &Walker) -> Input {
     let damage = &w.car.damage;
     let far = |p: &Part| p.distance(&car, me);
     let work = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
-    let next = work.min_by(|a, b| far(a).total_cmp(&far(b)));
-    if next.is_none() && w.at_hand() == Some(w.ride) {
+    let next = work.min_by(|a, b| far(a).order(&far(b)));
+    // A car that still drives need not wait for others to make room.
+    let enough = next.is_none() || !w.disabled() && boxed_in(w, &car);
+    if enough && w.at_hand() == Some(w.ride) {
         return Input { door: true, ..Input::default() };
     }
     let mut to = next.map_or((car.x, car.s), |part| around(&car, me, part));
     // Now and then it steps back from whoever stopped for it and is in the way.
     let waits = |i: usize| i != w.ride as usize && w.vehicle(i).is_some_and(|b| me.gap(&b) < 6.0 && b.vs.abs() < 1.0);
     if w.tick / TICK_RATE % 15 > 10 && w.loose.iter().any(|l| waits(l.vehicle as usize)) {
-        to = (-car.x.signum() * 6.0, me.s);
+        to = (-car.x.sign() * 6.0, me.s);
     }
     let (x, s) = (to.0 - me.x, to.1 - me.s);
-    let long = x.hypot(s).max(1.0);
+    let long = x.long_side(s).max(1.0);
     Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
 }
 
 /// Where to walk to get to a part of a car: round it, the shorter way that no wall blocks,
 /// until the part is within reach.
 fn around(car: &Body, me: &Walker, part: Part) -> (f32, f32) {
-    let (sin, cos) = car.yaw.sin_cos();
+    let (sin, cos) = car.yaw.sine_cosine();
     let on_road = |(r, f): (f32, f32)| (car.x + r * cos + f * sin, car.s - r * sin + f * cos);
     let (wide, long, axle) = (car.half_width + 0.55, car.half_length + 0.55, car.half_length * 0.7);
     // Places to stand, once round the car.
@@ -175,23 +189,23 @@ fn around(car: &Body, me: &Walker, part: Part) -> (f32, f32) {
     let (r, f) = me.from(car);
     // Nothing is in the way of what is on the same side of the car.
     let clear = |(a, b): (f32, f32)| {
-        let past = |v: f32, w: f32, half: f32| v * w.signum() > half + 0.2 && w.abs() > half;
+        let past = |v: f32, w: f32, half: f32| v * w.sign() > half + 0.2 && w.abs() > half;
         past(r, a, car.half_width) || past(f, b, car.half_length)
     };
-    let away = |i: usize| (spots[i].0 - r).hypot(spots[i].1 - f);
-    let start = (0..12).filter(|&i| free(i) && clear(spots[i])).min_by(|&a, &b| away(a).total_cmp(&away(b)));
+    let away = |i: usize| (spots[i].0 - r).long_side(spots[i].1 - f);
+    let start = (0..12).filter(|&i| free(i) && clear(spots[i])).min_by(|&a, &b| away(a).order(&away(b)));
     let Some(start) = start else { return on_road(spots[0]) };
     let ways = [1, 11].into_iter().filter_map(|step| {
         let path: Vec<usize> = (0..12).map(|i| (start + i * step) % 12).take_while(|&i| free(i)).collect();
         let end = path.iter().position(|&i| useful(i))?;
         let far: f32 = path[..=end].windows(2).map(|p| {
-            (spots[p[0]].0 - spots[p[1]].0).hypot(spots[p[0]].1 - spots[p[1]].1)
+            (spots[p[0]].0 - spots[p[1]].0).long_side(spots[p[0]].1 - spots[p[1]].1)
         }).sum();
         // Cuts the corners that it can.
         let next = path[..=end].iter().rev().find(|&&i| clear(spots[i])).copied().unwrap_or(start);
         Some((far, next))
     });
-    let best = ways.min_by(|a, b| a.0.total_cmp(&b.0));
+    let best = ways.min_by(|a, b| a.0.order(&b.0));
     on_road(spots[best.map_or(start, |b| b.1)])
 }
 
@@ -215,7 +229,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             s: (b.s - car.s) * way,
             vx: b.vx,
             vs: b.vs * way,
-            half_width: b.half_width + (b.half_length - b.half_width) * b.yaw.sin().abs(),
+            half_width: b.half_width + (b.half_length - b.half_width) * b.yaw.sine().abs(),
             half_length: b.half_length,
             mass: b.mass,
             hole: false,
@@ -307,7 +321,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
         let (line, pedal) = if wait == 0.0 { (line, pedal) } else if now < wait { (car.x, pedal) } else { (line, Pedal::Gas) };
         now += TICK;
         let mut pull = match pedal {
-            Pedal::Gas => (power / v).min(spec.grip * 0.6) - power * v * v / top.powi(3),
+            Pedal::Gas => (power / v).min(spec.grip * 0.6) - power * v * v / top.cubed(),
             Pedal::Hold => 0.0,
             Pedal::Brake => -spec.grip * 0.9,
             Pedal::Follow => {
@@ -334,7 +348,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
             }
             if gap <= 0.0 && gap < was && was > -spec.half_length {
                 let part = (was / (was - gap).max(0.01)).clamp(0.0, 1.0);
-                let mut c = Car { speed: v, yaw: (vx / v).clamp(-0.5, 0.5).asin(), drift: 0.0, spin: 0.0, ..*car };
+                let mut c = Car { speed: v, yaw: (vx / v).clamp(-0.5, 0.5).arcsine(), drift: 0.0, spin: 0.0, ..*car };
                 c.x = before.0 + (x - before.0) * part;
                 c.s = ball.pos.s - spec.half_length - BALL_RADIUS + 0.05;
                 let when = now - TICK * (1.0 - part);
@@ -401,18 +415,18 @@ fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f
     // Pulling with the same power all the way there.
     let spec = w.car.kind.spec();
     let power = spec.push * spec.top_speed * 0.1;
-    let end = (v.powi(3) + 3.0 * power * gap).cbrt().min(spec.top_speed * 0.8).max(v);
-    let mean = if end > v + 0.1 { (end.powi(3) - v.powi(3)) / (end * end - v * v) / 1.5 } else { v };
+    let end = (v.cubed() + 3.0 * power * gap).cube_root().min(spec.top_speed * 0.8).max(v);
+    let mean = if end > v + 0.1 { (end.cubed() - v.cubed()) / (end * end - v * v) / 1.5 } else { v };
     // When it catches up: with the ball still rolling, or where it stops.
     let faster = ball.vel.s - mean;
     let mut reach = (faster + (faster * faster + 2.0 * ROLL_SLOWDOWN * gap).sqrt()) / ROLL_SLOWDOWN;
     if reach > ball.vel.s / ROLL_SLOWDOWN {
-        reach = (gap + ball.vel.s.max(0.0).powi(2) / (2.0 * ROLL_SLOWDOWN)) / mean;
+        reach = (gap + ball.vel.s.max(0.0).squared() / (2.0 * ROLL_SLOWDOWN)) / mean;
     }
     let v = end;
     let rolling = (ball.vel.s - ROLL_SLOWDOWN * reach).max(0.0);
     let speed = rolling + 1.5 * (v - rolling).max(0.0);
-    let from = ball.pos.s + (ball.vel.s.powi(2) - rolling.powi(2)).max(0.0) / (2.0 * ROLL_SLOWDOWN);
+    let from = ball.pos.s + (ball.vel.s.squared() - rolling.squared()).max(0.0) / (2.0 * ROLL_SLOWDOWN);
     let end = (from + speed * speed / (2.0 * ROLL_SLOWDOWN)).min(COURSE_LENGTH);
     // Getting in line with the ball takes time too, and has to come first.
     let line_up = (ball.pos.x - x).abs() / 3.5;
@@ -437,7 +451,7 @@ fn after_shot(mut ball: Ball, road: Road) -> f32 {
 /// Whether something stands within `room` of the nose (1) or the tail (-1).
 fn blocked(w: &World, end: f32, room: f32) -> bool {
     let car = &w.car;
-    let (sin, cos) = car.heading().sin_cos();
+    let (sin, cos) = car.heading().sine_cosine();
     let spec = car.kind.spec();
     (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).any(|b| {
         let (dx, ds) = (b.x - car.x, b.s - car.s);
@@ -449,7 +463,7 @@ fn blocked(w: &World, end: f32, room: f32) -> bool {
 
 /// How far a car facing `heading` (0 or pi) is from the lanes that go that way.
 fn wrong_side(x: f32, heading: f32) -> f32 {
-    let way = if heading.cos() < 0.0 { -1.0 } else { 1.0 };
+    let way = if heading.cosine() < 0.0 { -1.0 } else { 1.0 };
     (TEE_X - x * way).max(0.0)
 }
 
@@ -507,7 +521,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     // Nearly standing still it fancies another move every two seconds, to get out of
     // any jam it misjudges.
     let restless = if car.speed.abs() < 3.0 { 2.0 } else { 0.0 };
-    let whim = |i: usize| (((w.clock / 2.0).floor() * 7.3 + i as f32 * 2.7).sin() * 91.7).fract().abs() * restless;
+    let whim = |i: usize| (((w.clock / 2.0).floor() * 7.3 + i as f32 * 2.7).sine() * 91.7).fract().abs() * restless;
     use Feet::*;
     let moves = [
         (0.0, Gas, 0.0), (-1.0, Gas, 0.3), (1.0, Gas, 0.3),
@@ -609,7 +623,7 @@ impl Scene<'_> {
                 if b.vs * (start.s - b.s) > 0.0 && (me.x - b.x).abs() < 2.4 && b.vs * me.vs > -12.0 * b.vs.abs() {
                     // Drivers brake for whoever is in their lane.
                     let braking = now.min(b.vs.abs() / 7.0);
-                    there.vs -= 7.0 * braking * b.vs.signum();
+                    there.vs -= 7.0 * braking * b.vs.sign();
                     there.s = b.s + (b.vs + there.vs) * 0.5 * braking;
                 }
                 if start.touches(b).is_some() {
@@ -620,7 +634,7 @@ impl Scene<'_> {
                 if me.touches(&there).is_none() {
                     continue;
                 }
-                let closing = (me.vx - there.vx).hypot(me.vs - there.vs);
+                let closing = (me.vx - there.vx).long_side(me.vs - there.vs);
                 if (there.s - me.s) * me.vs < 0.0 || me.mass >= 1.7 * b.mass && car.speed.abs() > 3.0 {
                     // A push from behind does little harm, nor does ramming a lighter car.
                     if !pushed {
@@ -642,7 +656,7 @@ impl Scene<'_> {
     /// Getting nowhere now means getting nowhere later.
     fn nowhere(&self, car: &Car) -> f32 {
         let start = &self.w.car;
-        let moved = (car.x - start.x).hypot(car.s - start.s) + wrap(car.heading() - start.heading()).abs() * 3.0;
+        let moved = (car.x - start.x).long_side(car.s - start.s) + wrap(car.heading() - start.heading()).abs() * 3.0;
         (3.0 - moved).max(0.0)
     }
 
@@ -653,9 +667,9 @@ impl Scene<'_> {
         let across = |heading| wrong_side(car.x, heading) * 0.3;
         // Facing something that is not going anywhere is no place to start from.
         let half_width = car.kind.spec().half_width;
-        let facing = car.heading().cos();
+        let facing = car.heading().cosine();
         let stuck = self.around.iter().map(|b| {
-            let (ahead, side) = ((b.s - car.s) * facing.signum(), (b.x - car.x).abs() / (b.half_width + half_width + 0.3));
+            let (ahead, side) = ((b.s - car.s) * facing.sign(), (b.x - car.x).abs() / (b.half_width + half_width + 0.3));
             if b.vs * facing < 5.0 && (0.0..30.0).contains(&ahead) && side < 1.0 { 5.0 - ahead * 0.1 - side } else { 0.0 }
         });
         let stuck = stuck.fold(0.0, f32::max);
@@ -672,6 +686,30 @@ impl Scene<'_> {
             + if facing < 0.0 { stuck } else { 0.0 };
         reverse.min(round)
     }
+}
+
+/// Plays every run on as many threads as there are processors.
+#[cfg(test)]
+pub(crate) fn in_parallel<T: Sync, R: Send>(runs: &[T], play: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(run) = runs.get(i) else { return mine };
+                        mine.push((i, play(run)));
+                    }
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    results.sort_by_key(|r| r.0);
+    results.into_iter().map(|r| r.1).collect()
 }
 
 #[cfg(test)]
@@ -705,8 +743,7 @@ mod tests {
             .into_iter()
             .flat_map(|d| (0..seeds(24)).map(move |s| (s, d)))
             .collect();
-        // Rounding differs between computers, and with it the luck: an unlucky round needs
-        // more than the usual 400 seconds. One that is stuck never ends.
+        // An unlucky round needs more than the usual 400 seconds. One that is stuck never ends.
         let results = in_parallel(&runs, |&(seed, d)| (seed, d, finish_within(World::new(seed, d), 600.0)));
         for density in [50.0, 80.0, 130.0] {
             let set: Vec<_> = results.iter().filter(|r| r.1 == density).map(|r| &r.2).collect();
@@ -781,7 +818,9 @@ mod tests {
     }
 
     fn check_balance(mode: Mode) {
-        let count = seeds(32);
+        // Races are short, and luck in traffic counts for more in them. What breaks adds
+        // some to both.
+        let count = seeds(if mode == Mode::Race { 128 } else { 64 });
         let runs: Vec<_> =
             CarKind::ALL.into_iter().flat_map(|kind| (0..count).map(move |s| (kind, s))).collect();
         let worlds = in_parallel(&runs, |&(kind, s)| finish(World::with_mode(s, 80.0, mode).with_car(kind)));
@@ -937,29 +976,6 @@ mod tests {
     /// How many rounds to play. `SEEDS=4` gives a quick answer while tuning.
     fn seeds(all: u64) -> u64 {
         std::env::var("SEEDS").ok().and_then(|s| s.parse().ok()).unwrap_or(all)
-    }
-
-    /// Plays every run on as many threads as there are processors.
-    fn in_parallel<T: Sync, R: Send>(runs: &[T], play: impl Fn(&T) -> R + Sync) -> Vec<R> {
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let mut results: Vec<(usize, R)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut mine = Vec::new();
-                        loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(run) = runs.get(i) else { return mine };
-                            mine.push((i, play(run)));
-                        }
-                    })
-                })
-                .collect();
-            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
-        });
-        results.sort_by_key(|r| r.0);
-        results.into_iter().map(|r| r.1).collect()
     }
 
     fn play(seed: u64, density: f32) -> World {

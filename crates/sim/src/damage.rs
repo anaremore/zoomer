@@ -118,7 +118,7 @@ impl Part {
     /// Meters from someone on foot to the part.
     pub fn distance(self, body: &Body, who: &Walker) -> f32 {
         let ((right, forward), at) = (who.from(body), self.place());
-        (right - at.0 * body.half_width).hypot(forward - at.1 * body.half_length)
+        (right - at.0 * body.half_width).long_side(forward - at.1 * body.half_length)
     }
 
     /// From this far it can be repaired. A long car against a wall has wheels that
@@ -154,7 +154,7 @@ pub struct Blow {
 impl Blow {
     /// `at` is a place on the road, and `from` a direction on it.
     pub(crate) fn on(body: &Body, lost: f32, at: (f32, f32), from: (f32, f32)) -> Self {
-        let (sin, cos) = body.yaw.sin_cos();
+        let (sin, cos) = body.yaw.sine_cosine();
         let turn = |(x, s): (f32, f32)| (x * cos - s * sin, x * sin + s * cos);
         let at = turn((at.0 - body.x, at.1 - body.s));
         Self {
@@ -425,7 +425,7 @@ impl World {
             return None;
         }
         let l = self.loose_at(self.ride as usize)?;
-        if l.empty.is_none_or(|e| e.keeper.is_some()) || l.body.vx.hypot(l.body.vs) > 1.0 {
+        if l.empty.is_none_or(|e| e.keeper.is_some()) || l.body.vx.long_side(l.body.vs) > 1.0 {
             return None;
         }
         let far = |p: Part| p.distance(&l.body, w);
@@ -435,7 +435,7 @@ impl World {
             .filter(|&p| damage.step(p) > 0 && far(p) < Part::reach(&l.body))
             .min_by(|&a, &b| {
                 let (a, b) = (order(a), order(b));
-                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+                a.0.cmp(&b.0).then(a.1.order(&b.1)).then(a.2.cmp(&b.2))
             })
     }
 

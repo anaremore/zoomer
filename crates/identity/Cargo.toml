@@ -1,0 +1,10 @@
+[package]
+name = "identity"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# ML-DSA signatures. The game already contains it for its secure connection.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "alloc", "prebuilt-nasm"] }
+sim = { path = "../sim" }

@@ -1,0 +1,267 @@
+//! Proves that rounds go the same way on every computer: plays many of them, and
+//! compares all there is to know about the world with what is in `proof.txt`.
+//!
+//!     cargo test --release -p sim same_on_every_computer -- --nocapture
+//!
+//! When it fails on one system only, the systems differ. It says between which two steps
+//! that started. To find the exact step, run this on both and compare the output:
+//!
+//!     ROUND=<number> FROM=<step> cargo test --release -p sim trace -- --ignored --nocapture
+//!
+//! When the rules or a course were changed on purpose, it fails everywhere. Then raise
+//! `RULES` in `record.rs`, which starts new leaderboards, and write a new file with
+//!
+//!     BLESS=1 cargo test --release -p sim same_on_every_computer
+
+use crate::{
+    exact::Exact,
+    record::tests::{Dice, setup},
+    *,
+};
+use std::fmt::Write;
+
+/// Steps between looks. Together they make a few kilobytes.
+const EVERY: u32 = 60;
+/// Seconds of play before a round is cut short.
+const LONGEST: u32 = 100;
+const EXPECTED: &str = include_str!("proof.txt");
+
+/// FNV-1a, 64 bits.
+fn hash(text: &str, from: u64) -> u64 {
+    text.bytes().fold(from, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+}
+const START: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// Every number in the world, exactly: numbers are printed with as many digits as it
+/// takes to tell them from their neighbors. New fields join in by themselves.
+fn everything(w: &World) -> String {
+    let mut text = String::with_capacity(64 * 1024);
+    write!(text, "{w:?}").unwrap();
+    // Processors may disagree about the sign of a zero, and the rules never look at it.
+    // See `exact.rs`.
+    let mut clean = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("-0.0") {
+        let end = at + 4;
+        let is_zero = !rest[end..].starts_with(|c: char| c.is_ascii_digit());
+        clean.push_str(&rest[..if is_zero { at } else { end }]);
+        clean.push_str(if is_zero { "0.0" } else { "" });
+        rest = &rest[end..];
+    }
+    clean + rest
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Round {
+    setup: Setup,
+    /// Random input instead of the bot, for all that the bot never does.
+    wild: bool,
+}
+
+/// Every setting for damage gets its turn, at every density.
+fn harm(n: usize) -> Harm {
+    Harm::ALL[(n + n / 3 + n / 9) % 3]
+}
+
+fn rounds() -> Vec<Round> {
+    let mut all = Vec::new();
+    for road in Road::ALL {
+        for mode in [Mode::Golf, Mode::Race] {
+            for density in 0..3 {
+                let n = all.len();
+                let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+                all.push(Round { setup: Setup { harm: harm(n), ..setup(road, mode, density, car, n as u64 + 1) }, wild: false });
+            }
+        }
+        for density in 0..3 {
+            let n = all.len();
+            let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+            all.push(Round { setup: Setup { harm: harm(n), ..setup(road, Mode::Golf, density, car, n as u64 + 1) }, wild: true });
+        }
+    }
+    all
+}
+
+/// Plays a round and calls `look` after every step.
+fn play(round: Round, mut look: impl FnMut(&World)) {
+    let mut w = round.setup.world();
+    let (mut input, mut events) = (Input::default(), Vec::new());
+    let mut dice = Dice(round.setup.seed);
+    while w.played < LONGEST * TICK_RATE && w.phase != Phase::Done {
+        (input.shift_up, input.shift_down, input.door, input.jump) = (false, false, false, false);
+        if round.wild && w.tick % 24 == 0 {
+            let on = |n: u64, dice: &mut Dice| dice.roll() % n == 0;
+            input = Input {
+                steer: dice.spread().cubed(),
+                throttle: (dice.spread() + 0.8).clamp(0.0, 1.0),
+                brake: (dice.spread() - 0.6).max(0.0),
+                boost: on(2, &mut dice),
+                lob: on(3, &mut dice),
+                handbrake: on(9, &mut dice),
+                manual: w.tick / 4800 % 2 == 1,
+                raw_steering: w.tick / 7200 % 2 == 1,
+                shift_up: on(5, &mut dice),
+                shift_down: on(12, &mut dice),
+                door: on(if w.foot.is_some() { 6 } else { 60 }, &mut dice),
+                walk: (dice.spread(), dice.spread()),
+                run: on(2, &mut dice),
+                jump: on(8, &mut dice),
+                fix: on(3, &mut dice),
+            };
+        } else if !round.wild && w.tick % 8 == 0 {
+            input = bot::drive(&w);
+        }
+        w.step(input, &mut events);
+        look(&w);
+        events.clear();
+    }
+}
+
+/// The functions on their own, so that a difference in one of them is named.
+fn functions() -> String {
+    type Function = fn(f32) -> f32;
+    let all: [(&str, Function); 9] = [
+        ("sine", |x| x.sine()),
+        ("cosine", |x| x.cosine()),
+        ("tangent", |x| x.tangent()),
+        ("arcsine", |x| x.wrapped(1.0).arcsine()),
+        ("arctangent", |x| x.arctangent()),
+        ("angle_over", |x| x.angle_over(0.7 - x)),
+        ("exponential", |x| (x * 0.1).exponential()),
+        ("cube_root", |x| x.cube_root()),
+        ("long_side", |x| x.long_side(0.3)),
+    ];
+    let mut text = String::new();
+    for (name, f) in all {
+        let mut h = START;
+        for i in 0..400_000_u32 {
+            // Of every size, from tiny to a few hundred.
+            let x = (i as f32 * 0.61 + 0.3).wrapped(1.0) * [0.001, 0.1, 1.0, 4.0, 300.0][i as usize % 5];
+            for x in [x, -x] {
+                h = (h ^ u64::from((f(x) + 0.0).to_bits())).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        writeln!(text, "{name} {h:016x}").unwrap();
+    }
+    text
+}
+
+/// One line for each round: what it was, how it ended, all of it as one number, and a
+/// short piece of the hash at every look.
+fn line(round: Round) -> String {
+    let (mut whole, mut looks, mut end) = (START, String::new(), String::new());
+    play(round, |w| {
+        if w.tick % EVERY == 0 || w.phase == Phase::Done {
+            let h = hash(&everything(w), START);
+            whole = (whole ^ h).wrapping_mul(0x100_0000_01b3);
+            write!(looks, "{:04x}", h >> 48).unwrap();
+        }
+        end = format!("{} {}", w.tick, w.strokes);
+    });
+    let Setup { road, mode, density, car, harm, .. } = round.setup;
+    let who = if round.wild { "wild" } else { "bot" };
+    format!("{road:?}-{mode:?}-{density}-{car:?}-{harm:?}-{who} {end} {whole:016x} {looks}")
+}
+
+#[test]
+fn same_on_every_computer() {
+    let system = format!("{} {}", std::env::consts::ARCH, std::env::consts::OS);
+    let rounds = rounds();
+    let lines = bot::in_parallel(&rounds, |r| line(*r));
+    let text = format!("rules {RULES}\n{}{}\n", functions(), lines.join("\n"));
+    let expected = EXPECTED.replace('\r', "");
+    if std::env::var_os("BLESS").is_some() {
+        let new = expected.lines().next() != text.lines().next();
+        assert!(new || expected == text, "the rules changed: raise RULES in record.rs first");
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/proof.txt"), &text).unwrap();
+        return;
+    }
+    let mut wrong = 0;
+    for (i, (ours, theirs)) in text.lines().zip(expected.lines()).enumerate() {
+        if ours == theirs {
+            continue;
+        }
+        wrong += 1;
+        let name = ours.split(' ').next().unwrap();
+        let looks = |line: &str| line.rsplit(' ').next().unwrap_or_default().as_bytes().chunks(4).map(<[u8]>::to_vec).collect::<Vec<_>>();
+        let (a, b) = (looks(ours), looks(theirs));
+        // The rules and the functions come before the rounds.
+        match i.checked_sub(10) {
+            Some(round) => {
+                let same = a.iter().zip(&b).take_while(|(a, b)| a == b).count() as u32;
+                println!(
+                    "round {round}, {name}: the same up to step {}, different by step {}",
+                    same * EVERY, (same + 1) * EVERY,
+                );
+            }
+            None => println!("{name} gives other numbers: {ours}, expected {theirs}"),
+        }
+    }
+    let steps: u32 = lines.iter().map(|l| l.split(' ').nth(1).unwrap().parse::<u32>().unwrap()).sum();
+    assert!(
+        wrong == 0 && text.lines().count() == expected.lines().count(),
+        "{wrong} lines differ on {system}, see above and the top of proof.rs"
+    );
+    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", rounds.len());
+}
+
+#[test]
+#[ignore = "prints one round step by step, for comparing two computers"]
+fn trace() {
+    let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let (round, from) = (rounds()[number("ROUND") as usize], number("FROM"));
+    play(round, |w| {
+        if (from..=from + EVERY).contains(&w.tick) {
+            println!("{} {:016x} {:?} {:?}", w.tick, hash(&everything(w), START), w.car, w.ball);
+            if w.tick == from + EVERY {
+                println!("{}", everything(w));
+            }
+        }
+    });
+}
+
+/// Plays the rounds on every core first, as the bot is slow, and then times playing
+/// them again on one.
+#[test]
+#[ignore = "prints how long rounds take to replay"]
+fn speed() {
+    let mut runs = Vec::new();
+    for road in Road::ALL {
+        for density in 0..3 {
+            runs.extend([1, 2].map(|seed| setup(road, Mode::Golf, density, CarKind::Coupe, seed)));
+        }
+    }
+    let rounds = bot::in_parallel(&runs, |setup| {
+        let (mut w, mut inputs) = (setup.world(), Vec::new());
+        while w.phase != Phase::Done && w.tick < 150 * TICK_RATE {
+            if w.tick % 8 == 0 {
+                inputs.push(bot::drive(&w));
+            }
+            w.step(*inputs.last().unwrap(), &mut Vec::new());
+        }
+        (inputs, w.tick)
+    });
+    for (runs, rounds) in runs.chunks(2).zip(rounds.chunks(2)) {
+        let steps: u32 = rounds.iter().map(|r| r.1).sum();
+        let (mut best, mut loose) = (f64::MAX, 0);
+        for _ in 0..3 {
+            loose = 0;
+            let start = std::time::Instant::now();
+            for (setup, (inputs, ticks)) in runs.iter().zip(rounds) {
+                let (mut w, mut events) = (setup.world(), Vec::new());
+                for i in 0..*ticks {
+                    w.step(inputs[i as usize / 8], &mut events);
+                    events.clear();
+                    loose += w.loose.len();
+                }
+            }
+            best = best.min(start.elapsed().as_secs_f64());
+        }
+        let step = best / f64::from(steps);
+        println!(
+            "{:?} {}: {:.0} ns a step, {:.0} ms for 4 minutes, {:.0} vehicles off the rails",
+            runs[0].road, SPACINGS[usize::from(runs[0].density)], step * 1e9, step * 57_600e3,
+            loose as f64 / f64::from(steps),
+        );
+    }
+}

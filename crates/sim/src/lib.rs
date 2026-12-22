@@ -7,14 +7,22 @@
 mod bodies;
 pub mod bot;
 mod car;
+mod check;
 mod damage;
+pub mod exact;
 mod foot;
 mod garage;
 mod hops;
+mod input;
 mod pit;
+#[cfg(test)]
+mod proof;
+mod record;
 mod road;
 mod shared;
+mod squeeze;
 
+use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
@@ -22,6 +30,7 @@ pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
+pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::Road;
 pub use shared::{Guest, Role};
 
@@ -322,7 +331,7 @@ impl Ball {
         let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
         self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
         if grounded {
-            self.vel.x *= (-0.9 * dt).exp();
+            self.vel.x *= (-0.9 * dt).exponential();
             let to_hole = COURSE_LENGTH - self.pos.s;
             if to_hole < FUNNEL_LENGTH {
                 self.vel.x += (-self.pos.x * 3.0 - self.vel.x * 2.0) * dt;
@@ -452,7 +461,7 @@ pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
     }
     let spec = car.kind.spec();
     // Work in the car's own frame: right, up, forward.
-    let (sin, cos) = car.heading().sin_cos();
+    let (sin, cos) = car.heading().sine_cosine();
     let local = |x: f32, s: f32| (x * cos - s * sin, x * sin + s * cos);
     let (right, forward) = local(ball.pos.x - car.x, ball.pos.s - car.s);
     let on_box = (
@@ -555,7 +564,7 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
 /// Brings an angle into -pi..pi.
 pub fn wrap(angle: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
-    (angle + PI).rem_euclid(TAU) - PI
+    (angle + PI).wrapped(TAU) - PI
 }
 
 // ------------------------------------------------------------------ World
@@ -630,6 +639,7 @@ pub enum Mode {
     Race,
 }
 
+#[derive(Debug)]
 pub struct World {
     pub mode: Mode,
     /// Who decides what traffic does.
@@ -961,6 +971,7 @@ impl World {
         if self.phase != Phase::Done {
             return;
         }
+        let input = input.rounded();
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -986,7 +997,7 @@ impl World {
                 let off = *at - middle;
                 if off.abs() > wall {
                     // Eased back, because it can touch the edge from further out.
-                    *at -= (off - wall.copysign(off)) * (14.0 * DT);
+                    *at -= (off - wall.signed_like(off)) * (14.0 * DT);
                     if off * *speed > 0.0 {
                         *speed *= -0.3;
                     }
@@ -998,6 +1009,8 @@ impl World {
     }
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
+        // What is saved of a round has to be what it was played with.
+        let input = input.rounded();
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
@@ -1160,7 +1173,7 @@ impl World {
         let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         let lane = lanes
-            .max_by(|&a, &b| self.room_ahead(a, back).total_cmp(&self.room_ahead(b, back)))
+            .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
             .unwrap_or(0);
         // Leave room for a run-up when the ball is close.
         let away = (self.ball.pos.s - self.car.s).abs();
@@ -1198,7 +1211,7 @@ impl World {
 
     /// Practice only: puts the ball back in front of the car, at rest.
     pub fn drop_ball(&mut self, ahead: f32) {
-        let way = if self.car.yaw.cos() < 0.0 { -1.0 } else { 1.0 };
+        let way = if self.car.yaw.cosine() < 0.0 { -1.0 } else { 1.0 };
         let s = (self.car.s + way * ahead).clamp(ROAD_START + 5.0, COURSE_LENGTH - 80.0);
         self.ball = Ball::resting_at(self.car.x, s);
         self.phase = Phase::Playing;

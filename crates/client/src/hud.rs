@@ -350,7 +350,7 @@ fn text(
                 format!("par {PAR}   target {target:.0}{best}")
             }
             Label::Style => format!("{:.0} style", w.style),
-            Label::Combo => format!("x{} near miss", w.combo),
+            Label::Combo => format!("x{} {}", w.combo, game.chain.name()),
             Label::Ball => format!(
                 "ball {}   hole {}",
                 units.distance((w.ball.pos.s - w.car.s).abs()),

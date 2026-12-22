@@ -3,3 +3,7 @@ name = "sim"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[dependencies]
+# Sines and the like that are the same on every system. Pinned: see `exact.rs`.
+libm = { version = "=0.2.16", default-features = false }

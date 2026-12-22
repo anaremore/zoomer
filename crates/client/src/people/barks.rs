@@ -254,7 +254,7 @@ struct Before {
     /// How far ahead the ball was.
     gap: f32,
     since_hit: f32,
-    streak: u32,
+    near_misses: u32,
 }
 
 fn listen(
@@ -301,10 +301,11 @@ fn listen(
             _ => {}
         }
     }
-    if w.combo > before.streak && w.combo >= 4 {
+    // Drifts keep a run going too, but these lines are about the cars that were missed.
+    if w.near_misses > before.near_misses && w.combo >= 4 {
         moments.push(Moment::Streak);
     }
-    before.streak = w.combo;
+    before.near_misses = w.near_misses;
 
     // Drove right past the ball without touching it.
     let gap = w.ball.pos.s - w.car.s;

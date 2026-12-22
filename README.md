@@ -12,7 +12,8 @@ Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
     cargo test --workspace          # rules, bot, menu, settings and force safety tests
 
 Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
-on Linux and `~/Library/Application Support/Zoomer` on macOS.
+on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
+next to it is who you are to servers: keep it to yourself, and keep a copy.
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
 entry with its shape to the end of its table in `parts.rs`. What people say is in
@@ -32,6 +33,11 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`).
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
+  Rounds must go the same way on every computer, to the last bit, so use `exact.rs` instead
+  of the standard sine and the like. After changing the rules or a course, raise `RULES`
+  and run `BLESS=1 cargo test --release -p sim same_on_every_computer`. Without `BLESS`
+  this checks a computer against the others.
+- `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
