@@ -6,7 +6,8 @@ use sim::CarKind;
 use crate::{
     art::Shape,
     lettering::letters,
-    scene::{DARK, PAINT},
+    shop::Wear,
+    trim,
 };
 
 pub const LENGTH: usize = 8;
@@ -51,31 +52,39 @@ impl Plate {
     }
 
     /// The plate on the back of a car.
-    pub fn shape(&self, kind: CarKind) -> Shape {
-        let l = kind.spec().half_length;
-        // On top of the blank plate that is part of the body.
-        let at = match kind {
-            CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
-            CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::plate(kind),
-            CarKind::Dogleg => Vec3::new(0.0, 0.53, l),
-            CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.03),
-            CarKind::Pickup => Vec3::new(0.0, 0.72, l + 0.03),
-            CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.04),
-            CarKind::IceCream => Vec3::new(0.0, 0.72, l + 0.03),
-            CarKind::Bus => Vec3::new(0.0, 0.76, l + 0.03),
-            CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => {
-                crate::legends::make(kind).map_or_else(default, |m| m.plate)
-            }
-        };
+    pub fn shape(&self, kind: CarKind, wear: Wear) -> Shape {
+        let at = place(kind);
         let mut m = Shape::new();
-        m.cube(at, Vec3::new(0.52, 0.15, 0.02), PAINT);
+        let look = trim::plate(wear);
+        m.cube(at, Vec3::new(0.52, 0.15, 0.02), look.base);
+        let mut extra = Shape::new();
+        (look.extra)(&mut extra);
+        m.add(&extra, Transform::from_translation(at + Vec3::Z * 0.0105));
         let mut ink = Shape::new();
-        let wide = letters(&mut ink, &self.text(), 0.105, DARK);
+        let wide = letters(&mut ink, &self.text(), 0.105, look.ink);
         // Long ones are squeezed, like on real plates.
-        let squeeze = (0.46 / wide.max(0.01)).min(1.0);
-        let place = Transform::from_translation(at + Vec3::Z * 0.013);
+        let squeeze = ((0.46 - look.margin) / wide.max(0.01)).min(1.0);
+        let place = Transform::from_translation(at + Vec3::new(look.margin / 2.0, 0.0, 0.015));
         m.add(&ink, place.with_scale(Vec3::new(squeeze, 1.0, 1.0)));
         m
+    }
+}
+
+/// The middle of the plate, on top of the blank one that is part of the body.
+pub fn place(kind: CarKind) -> Vec3 {
+    let l = kind.spec().half_length;
+    match kind {
+        CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::plate(kind),
+        CarKind::Dogleg => Vec3::new(0.0, 0.53, l),
+        CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.03),
+        CarKind::Pickup => Vec3::new(0.0, 0.72, l + 0.03),
+        CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.04),
+        CarKind::IceCream => Vec3::new(0.0, 0.72, l + 0.03),
+        CarKind::Bus => Vec3::new(0.0, 0.76, l + 0.03),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => {
+            crate::legends::make(kind).map_or_else(default, |m| m.plate)
+        }
     }
 }
 
@@ -94,7 +103,7 @@ mod tests {
         assert_eq!(Plate::from_bytes(p.bytes()), p);
         for kind in CarKind::EVERY {
             for text in ["", "WWWWWWWW", "1"] {
-                let (low, high) = Plate::new(text).shape(kind).bounds();
+                let (low, high) = Plate::new(text).shape(kind, Wear::default()).bounds();
                 assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");
             }
         }

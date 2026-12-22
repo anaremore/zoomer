@@ -15,49 +15,79 @@ use crate::{
     art::{Ink, Shape},
     garage,
     people::{Character, seat},
-    scene::DARK,
+    scene::{DARK, PINK},
     settings::{Screen, Settings},
+    shop::{Shelf, Wear},
+    trim,
 };
 
 pub const LAYER: usize = 1;
 /// Size in the menus. The picture is twice as fine.
 pub const SIZE: (f32, f32) = (560.0, 190.0);
 
-/// What the menus put on screen.
+/// The same in the shop, where there is room for a larger one.
+pub const SHOP_SIZE: (f32, f32) = (570.0, 380.0);
+
+/// What the menus put on screen: the car, and what is tried on in the shop.
 #[derive(Resource)]
-pub struct Preview(pub Handle<Image>);
+pub struct Preview(pub Handle<Image>, pub Handle<Image>);
 
 #[derive(Component)]
 struct Turntable;
 
+/// The camera for the shop, or the one for every other page.
 #[derive(Component)]
-struct Booth;
+struct Booth {
+    shop: bool,
+}
+
+/// The ball on the turntable.
+#[derive(Component)]
+struct Rolling;
 
 pub fn plugin(app: &mut App) {
-    let size = (SIZE.0 as u32 * 2, SIZE.1 as u32 * 2);
-    let image = Image::new_target_texture(size.0, size.1, TextureFormat::Rgba8UnormSrgb, None);
-    let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Preview(image)).add_systems(Startup, setup).add_systems(Update, show);
+    let mut images = app.world_mut().resource_mut::<Assets<Image>>();
+    let [car, shop] = [SIZE, SHOP_SIZE].map(|(w, h)| {
+        images.add(Image::new_target_texture(w as u32 * 2, h as u32 * 2, TextureFormat::Rgba8UnormSrgb, None))
+    });
+    app.insert_resource(Preview(car, shop)).add_systems(Startup, setup).add_systems(Update, show);
 }
 
 fn setup(mut commands: Commands, preview: Res<Preview>) {
-    commands.spawn((
-        Booth,
-        Camera3d::default(),
-        Camera {
-            order: -1,
-            is_active: false,
-            clear_color: ClearColorConfig::Custom(Color::srgb(0.95, 0.66, 0.40)),
-            ..default()
-        },
-        RenderTarget::Image(preview.0.clone().into()),
-        Tonemapping::None,
-        DebandDither::Disabled,
-        RenderLayers::layer(LAYER),
-        Projection::Perspective(PerspectiveProjection { fov: 0.36, ..default() }),
-        Transform::default(),
-    ));
+    for (image, shop) in [(&preview.0, false), (&preview.1, true)] {
+        commands.spawn((
+            Booth { shop },
+            Camera3d::default(),
+            Camera {
+                order: if shop { -3 } else { -1 },
+                is_active: false,
+                clear_color: ClearColorConfig::Custom(Color::srgb(0.95, 0.66, 0.40)),
+                ..default()
+            },
+            RenderTarget::Image(image.clone().into()),
+            Tonemapping::None,
+            DebandDither::Disabled,
+            RenderLayers::layer(LAYER),
+            Projection::Perspective(PerspectiveProjection { fov: 0.36, ..default() }),
+            Transform::default(),
+        ));
+    }
 }
+
+/// What is on the turntable.
+#[derive(Clone, Copy, PartialEq)]
+struct Shown {
+    car: CarKind,
+    locked: bool,
+    who: Character,
+    plate: crate::plate::Plate,
+    wear: Wear,
+    /// `None` outside the shop.
+    shelf: Option<Shelf>,
+}
+
+/// The circle that a ball with a trail rolls around.
+const RING: f32 = 3.0;
 
 fn show(
     mut commands: Commands,
@@ -67,71 +97,144 @@ fn show(
     screen: Res<State<Screen>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
-    mut booth: Single<(&mut Camera, &mut Transform), With<Booth>>,
+    mut booths: Query<(&mut Camera, &mut Transform, &Booth)>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
-    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, bool)>>,
+    mut balls: Query<&mut Transform, (With<Rolling>, Without<Booth>, Without<Turntable>)>,
+    mut shown: Local<Option<Shown>>,
 ) {
-    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
-    let (camera, eye) = &mut *booth;
-    if camera.is_active != on {
-        camera.is_active = on;
-    }
-    if !on {
-        return;
+    let shelf = match screen.get() {
+        Screen::Setup | Screen::Lobby => None,
+        // The driver has a stage of their own.
+        Screen::Shop if !matches!(menu.shelf(), Shelf::Clothes | Shelf::Moves) => Some(menu.shelf()),
+        _ => {
+            for (mut camera, ..) in booths.iter_mut().filter(|(c, ..)| c.is_active) {
+                camera.is_active = false;
+            }
+            return;
+        }
+    };
+    let Some((mut camera, mut eye, _)) = booths.iter_mut().find(|(.., b)| b.shop == shelf.is_some()) else { return };
+    if !camera.is_active {
+        camera.is_active = true;
     }
     let (car, locked) = menu.car(&settings);
-    if *shown != Some((car, settings.driver, settings.plate, locked)) {
-        *shown = Some((car, settings.driver, settings.plate, locked));
+    let outfit = menu.dressed(&settings);
+    // A horn changes nothing to look at.
+    let shelf = shelf.map(|s| if s == Shelf::Horn { Shelf::Paint } else { s });
+    let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf };
+    let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
+    if *shown != Some(now) {
+        // The next thing on a shelf is seen from where the last one was.
+        let same_place = shown.is_some_and(|s| s.shelf == shelf);
+        let turned = table.iter().next().filter(|_| same_place).map(|(_, t)| t.rotation);
+        *shown = Some(now);
         for (old, _) in &table {
             commands.entity(old).despawn();
         }
+        let ink = inks.add(Ink::default());
+        let layer = RenderLayers::layer(LAYER);
+        let start = Quat::from_rotation_y(if ball { 0.0 } else { 2.5 });
+        let mut root = commands.spawn((
+            Turntable,
+            Transform::from_rotation(turned.unwrap_or(start)),
+            Visibility::default(),
+            layer.clone(),
+        ));
+        if ball {
+            let alone = shelf == Some(Shelf::Ball);
+            root.with_children(|root| {
+                let size = if alone { 1.0 } else { 0.62 };
+                root.spawn((
+                    Rolling,
+                    Mesh3d(meshes.add(trim::ball(PINK, true, now.wear))),
+                    MeshMaterial3d(ink.clone()),
+                    Transform::from_xyz(if alone { 0.0 } else { RING }, 0.0, 0.0).with_scale(Vec3::splat(size)),
+                    layer.clone(),
+                ));
+                for i in (0..14).filter(|_| !alone) {
+                    let angle = -0.34 - i as f32 * 0.27;
+                    let fade = 1.0 - i as f32 / 16.0;
+                    let scale = sim::BALL_RADIUS * 0.6 * fade;
+                    root.spawn((
+                        Mesh3d(meshes.add(trim::piece(i, PINK, now.wear))),
+                        MeshMaterial3d(ink.clone()),
+                        Transform::from_translation(Quat::from_rotation_y(angle) * Vec3::X * RING)
+                            .with_rotation(Quat::from_rotation_y(angle))
+                            .with_scale(Vec3::splat(scale)),
+                        layer.clone(),
+                    ));
+                }
+            });
+            let away = if alone { sim::BALL_RADIUS * 8.5 } else { 19.0 };
+            *eye = Transform::from_xyz(0.0, away * if alone { 0.12 } else { 0.42 }, away).looking_at(Vec3::ZERO, Vec3::Y);
+            return;
+        }
+        let root = root.id();
         let spec = car.spec();
         let mut floor = Shape::new();
         let r = spec.half_length + 0.9;
         floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
-        let ink = inks.add(Ink::default());
+        commands.entity(root).insert((Mesh3d(meshes.add(floor.build())), MeshMaterial3d(ink.clone())));
         let colors = (car, garage::paint(car));
         let body = if locked {
             let mut dark = garage::with_front_wheels(car, garage::paint(car));
             dark.silhouette(DARK);
-            let place = (Transform::default(), RenderLayers::layer(LAYER));
-            commands.spawn((Mesh3d(meshes.add(dark.build())), MeshMaterial3d(ink.clone()), place)).id()
+            let place = (Transform::default(), layer);
+            commands.spawn((Mesh3d(meshes.add(dark.build())), MeshMaterial3d(ink), place)).id()
         } else {
-            let (body, driver) =
-                seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, settings.plate, LAYER);
+            let (body, driver) = seat::spawn_car(
+                &mut commands,
+                &mut meshes,
+                &ink,
+                colors,
+                &now.who,
+                (settings.plate, now.wear),
+                LAYER,
+            );
             commands.entity(driver).insert(seat::ShowOff);
             body
         };
-        commands
-            .spawn((
-                Turntable,
-                Mesh3d(meshes.add(floor.build())),
-                MeshMaterial3d(ink),
-                RenderLayers::layer(LAYER),
-                Transform::from_rotation(Quat::from_rotation_y(2.5)),
-            ))
-            .add_child(body);
+        commands.entity(root).add_child(body);
+        if shelf == Some(Shelf::Plate) {
+            // Right behind it.
+            let at = crate::plate::place(car);
+            *eye = Transform::from_translation(at + Vec3::new(0.0, 0.55, 3.6)).looking_at(at + Vec3::Y * 0.05, Vec3::Y);
+            return;
+        }
         // Far enough back to fit it whichever way it is turned.
-        let away = f32::max(r * 2.75, spec.height * 6.0);
+        let wide = if shelf.is_some() { 3.6 } else { 2.75 };
+        let away = f32::max(r * wide, spec.height * if shelf.is_some() { 4.2 } else { 6.0 });
         let middle = Vec3::Y * spec.height * 0.45;
-        **eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away))
-            .looking_at(middle, Vec3::Y);
+        *eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away)).looking_at(middle, Vec3::Y);
     }
+    let sway = (time.elapsed_secs() * 0.7).sin();
     for (_, mut t) in &mut table {
-        t.rotate_y(time.delta_secs() * 0.6);
+        match shelf {
+            // These are only on one side of the car, or best seen from there.
+            Some(Shelf::Plate) => t.rotation = Quat::from_rotation_y(sway * 0.12),
+            Some(Shelf::Wheels) => t.rotation = Quat::from_rotation_y(1.57 + sway * 0.6),
+            // So that a face on it is never turned away for long.
+            Some(Shelf::Ball) => t.rotation = Quat::from_rotation_y(sway * 0.9) * Quat::from_rotation_x(sway * 0.25),
+            _ => t.rotate_y(time.delta_secs() * 0.6),
+        }
+    }
+    for mut t in &mut balls {
+        if shelf == Some(Shelf::Trail) {
+            t.rotation = (Quat::from_rotation_x(-time.delta_secs() * 0.9) * t.rotation).normalize();
+        }
     }
 }
 
-/// `--showroom FILE [--car N]`: a picture of every car, or of one, from the front, the
+/// `--showroom FILE [--car N] [--wear "KEY KEY"]`: a picture of every car, or of one, from the front, the
 /// side and the back. Then the game closes.
 /// With `--hurt engine=90,front-left=80` they are broken like that.
-pub struct Showroom(pub String, pub Option<CarKind>, pub sim::Damage);
+pub struct Showroom(pub String, pub Option<CarKind>, pub Wear, pub sim::Damage);
 
 const SHOW_LAYER: usize = 5;
 
 impl Plugin for Showroom {
     fn build(&self, app: &mut App) {
-        let (file, only, hurt) = (self.0.clone(), self.1, self.2);
+        let (file, only, wear, hurt) = (self.0.clone(), self.1, self.2, self.3);
         let image = Image::new_target_texture(2100, if only.is_some() { 700 } else { 2450 }, TextureFormat::Rgba8UnormSrgb, None);
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         let target = image.clone();
@@ -154,9 +257,9 @@ impl Plugin for Showroom {
                     let who = crate::people::cast::look(row);
                     let colors = (kind, garage::paint(kind));
                     let (body, _) =
-                        seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, default(), SHOW_LAYER);
+                        seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, (default(), wear), SHOW_LAYER);
                     if !hurt.is_whole() {
-                        let whole = garage::with_front_wheels(kind, garage::paint(kind));
+                        let whole = trim::whole(kind, garage::paint(kind), wear);
                         let size = (spec.half_width, spec.height, spec.half_length);
                         let broken = crate::wear::batter(&whole, size, &hurt, true);
                         commands.entity(body).insert(Mesh3d(meshes.add(broken.build())));

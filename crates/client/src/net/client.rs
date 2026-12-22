@@ -19,8 +19,9 @@ use super::{
 };
 use crate::{
     people::{self, Character},
-    plate::Plate,
+    plate::{self, Plate},
     settings::{MatchSetup, Settings},
+    shop::{self, Wear},
 };
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
@@ -218,9 +219,15 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
     }
 }
 
+/// Some bytes of a look, or as many of them as there are.
+fn part(look: &Look, from: usize, count: usize) -> &[u8] {
+    let rest = look.0.get(from..).unwrap_or_default();
+    &rest[..count.min(rest.len())]
+}
+
 fn look(me: &Settings) -> Look {
-    // First the driver, always as long, and then the license plate.
-    Look([&me.driver.to_bytes()[..], me.plate.bytes()].concat())
+    // First the driver and the license plate, always as long, and then what was bought.
+    Look([&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes()].concat())
 }
 
 impl Default for Client {
@@ -537,7 +544,8 @@ impl Client {
                     color: p.color,
                     car: CarKind::from_index(p.car),
                     driver: Character::from_bytes(&p.look.0),
-                    plate: Plate::from_bytes(p.look.0.get(people::BYTES..).unwrap_or_default()),
+                    plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
+                    wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
                     ready: p.ready,
                     connected: p.connected,
                     result: p.result.map(|r| PlayerResult {

@@ -39,6 +39,10 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
   this checks a computer against the others.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
+- Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
+  To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
+  `people/parts.rs` or `audio/horn.rs`. The page, saving, and showing it to the other players
+  follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
 Write a test only for what would really hurt and nothing else would notice: safety of the

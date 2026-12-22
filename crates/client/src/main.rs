@@ -45,12 +45,14 @@ mod rides;
 mod rough;
 mod scene;
 mod settings;
+mod shop;
 mod signals;
 mod spiral;
 mod stroll;
 mod threads;
 mod timing;
 mod track;
+mod trim;
 mod voice;
 mod wear;
 
@@ -331,6 +333,12 @@ fn main() -> AppExit {
     if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
         settings.car = CarKind::from_index(car);
     }
+    // In hidden runs, to photograph things from the shop: `--wear "gold flames cow"`.
+    if automated && let Some(keys) = value("--wear") {
+        let mut outfit = settings.outfit();
+        keys.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
+        settings.set_outfit(outfit);
+    }
     if let Some(who) = value("--driver").and_then(|d| d.parse().ok()) {
         settings.driver = people::cast::look(who);
     }
@@ -360,6 +368,7 @@ fn main() -> AppExit {
     let offscreen = automated && flag("--offscreen");
     let only = value("--car").and(Some(settings.car));
 
+    let wear = settings.wear;
     let mut app = App::new();
     app
         .add_plugins(
@@ -437,7 +446,7 @@ fn main() -> AppExit {
         )
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
-        app.add_plugins(preview::Showroom(file, only, hurt));
+        app.add_plugins(preview::Showroom(file, only, wear, hurt));
     }
     app.run()
 }

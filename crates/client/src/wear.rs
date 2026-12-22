@@ -13,6 +13,8 @@ use crate::{
     rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
+    shop::Wear,
+    trim,
 };
 
 /// What is behind a panel that has come off.
@@ -177,17 +179,18 @@ pub struct Whole(pub Shape);
 
 /// Shapes of broken cars that were needed lately, by what they are and how they look.
 #[derive(Resource, Default)]
-pub struct Yard(HashMap<(Kind, u32, u32, u16), Handle<Mesh>>);
+pub struct Yard(HashMap<(Kind, u32, u32, Wear, u16), Handle<Mesh>>);
 
 /// Nobody sees more different wrecks than this for long.
 const KEPT: usize = 48;
 
 impl Yard {
-    /// `which` tells apart cars that look different for some other reason.
+    /// `which` tells apart cars that look different for some other reason, and `on` is
+    /// what somebody bought for it.
     pub fn get(
         &mut self,
         meshes: &mut Assets<Mesh>,
-        (kind, color, which): (Kind, u32, u32),
+        (kind, color, which, on): (Kind, u32, u32, Wear),
         damage: &Damage,
         tires: bool,
         whole: impl FnOnce() -> Shape,
@@ -195,7 +198,7 @@ impl Yard {
         if self.0.len() >= KEPT {
             self.0.clear();
         }
-        let key = (kind, color, which, looks(damage, tires));
+        let key = (kind, color, which, on, looks(damage, tires));
         self.0.entry(key).or_insert_with(|| meshes.add(batter(&whole(), kind.size(), damage, tires).build())).clone()
     }
 }
@@ -229,36 +232,48 @@ pub fn parked(
     mut yard: ResMut<Yard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bodies: Query<(&TrafficBody, &mut Mesh3d)>,
-    mut shown: Local<Vec<(u32, u16)>>,
+    mut shown: Local<Vec<(u32, (u16, Wear))>>,
 ) {
     let w = &game.world;
-    let now: Vec<(u32, u16)> = w
+    // Players' own cars have on what was bought for them.
+    let on = |vehicle: u32| {
+        let slot = vehicle.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
+        look.wears.get(slot).map_or(Wear::default(), |on| on.of_car())
+    };
+    let now: Vec<(u32, (u16, Wear))> = w
         .loose
         .iter()
-        .filter_map(|l| Some((l.vehicle, looks(&l.empty?.damage, true))))
-        .filter(|l| l.1 != 0)
+        .filter_map(|l| Some((l.vehicle, (looks(&l.empty?.damage, true), on(l.vehicle)))))
+        .filter(|l| l.1.0 != 0)
         .collect();
     if *shown == now {
         return;
     }
     let before = std::mem::replace(&mut *shown, now);
     for (body, mut mesh) in &mut bodies {
-        let is = |all: &[(u32, u16)]| all.iter().find(|l| l.0 as usize == body.0).map(|l| l.1);
+        let is = |all: &[(u32, (u16, Wear))]| all.iter().find(|l| l.0 as usize == body.0).map(|l| l.1);
         let (was, is) = (is(&before), is(&shown));
         if was == is {
             continue;
         }
         let v = w.traffic.vehicles[body.0];
         let damage = w.loose_at(body.0).and_then(|l| l.empty).map(|e| e.damage);
+        let on = on(body.0 as u32);
+        let dressed = match v.kind {
+            Kind::Own(car) if on != Wear::default() => Some(car),
+            _ => None,
+        };
+        let dressed = dressed.map(|car| move || trim::parked(car, rides::own_paint(car, v.color), on));
         let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color))).cloned();
         let want = match damage.filter(|_| is.is_some()) {
             Some(damage) => {
                 let club = crew::ride(w, body.0 as u32);
                 let which = if club.is_some() { body.0 as u32 } else { u32::MAX };
-                Some(yard.get(&mut meshes, (v.kind, v.color, which), &damage, true, || {
-                    club.unwrap_or_else(|| rides::shape(v.kind, v.color))
+                Some(yard.get(&mut meshes, (v.kind, v.color, which, on), &damage, true, || {
+                    club.or_else(|| dressed.map(|make| make())).unwrap_or_else(|| rides::shape(v.kind, v.color))
                 }))
             }
+            None if dressed.is_some() => dressed.map(|make| meshes.add(make().build())),
             None => club.taken(body.0, v.color).cloned().or_else(ordinary),
         };
         if let Some(want) = want {

@@ -28,6 +28,8 @@ use crate::{
     audio::Venue,
     rough::crew,
     settings::{Settings, View},
+    shop::{Shelf, Wear},
+    trim,
     signals::Signals,
     track::{at, facing, heading, lying, on_road},
     wear,
@@ -92,6 +94,8 @@ struct RoadWheel {
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
+    /// Turns as the car moves on.
+    rolls: bool,
 }
 #[derive(Component)]
 struct Flame;
@@ -120,7 +124,7 @@ pub struct BallMesh;
 #[derive(Component)]
 pub struct BallMarker;
 #[derive(Component)]
-pub struct TrailDot(usize);
+pub struct TrailDot(pub usize);
 #[derive(Component)]
 struct SkyDome;
 /// Index into the traffic list.
@@ -159,6 +163,8 @@ pub struct Look {
     /// The color of your own ball, and your car if it isn't its usual one.
     pub ball: Rgb,
     pub paint: Option<Rgb>,
+    /// What everyone's own car has on from the shop.
+    pub wears: [Wear; sim::PLAYERS],
     /// Pieces of straight road, shared along the course.
     road: Handle<Mesh>,
     scenery: Vec<Handle<Mesh>>,
@@ -169,7 +175,7 @@ pub struct Look {
     lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned, and what everyone's own cars look like.
     shown: Option<(Road, u64, usize)>,
-    own: [Option<(Kind, u32)>; sim::PLAYERS],
+    own: [Option<(Kind, u32, Wear)>; sim::PLAYERS],
 }
 
 impl Look {
@@ -722,6 +728,7 @@ fn setup(
         gold,
         ball: PINK,
         paint: None,
+        wears: default(),
         shown: None,
         own: [None; sim::PLAYERS],
     });
@@ -911,19 +918,23 @@ fn spawn_traffic(
     let first = game.world.own(0) as usize;
     for slot in 0..sim::PLAYERS {
         let v = &game.world.traffic.vehicles[first + slot];
-        let want = (v.kind, v.color);
-        if look.own[slot] == Some(want) {
+        let (want, wear) = ((v.kind, v.color), look.wears[slot].of_car());
+        if look.own[slot] == Some((v.kind, v.color, wear)) {
             continue;
         }
-        let mesh = match look.bodies.get(&want) {
-            Some(mesh) => mesh.clone(),
-            None => {
+        let mesh = match (v.kind, look.bodies.get(&want)) {
+            // Not kept for later, because hardly anybody else has the same.
+            (Kind::Own(car), _) if wear != Wear::default() => {
+                meshes.add(trim::parked(car, rides::own_paint(car, v.color), wear).build())
+            }
+            (_, Some(mesh)) => mesh.clone(),
+            _ => {
                 let mesh = meshes.add(rides::shape(v.kind, v.color).build());
                 look.bodies.insert(want, mesh.clone());
                 mesh
             }
         };
-        look.own[slot] = Some(want);
+        look.own[slot] = Some((v.kind, v.color, wear));
         for (_, mut body) in bodies.iter_mut().filter(|(b, _)| b.0 == first + slot) {
             body.0 = mesh.clone();
         }
@@ -933,6 +944,7 @@ fn spawn_traffic(
         return;
     }
     look.shown = Some(key);
+    look.own = default();
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -963,7 +975,7 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, Option<Rgb>, u32)>>,
+    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, Option<Rgb>, u32, Wear)>>,
 ) {
     let (kind, who) = (game.world.car.kind, settings.driver);
     let w = &game.world;
@@ -972,10 +984,18 @@ fn spawn_player(
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;
     let plate = if taken { crate::foot::plate_of(w, w.ride) } else { settings.plate };
     let which = if taken { w.ride } else { u32::MAX };
-    if *shown == Some((kind, who, plate, look.paint, which)) {
+    // Another player's car keeps what they put on it, and traffic has nothing on.
+    let wear = if taken {
+        let slot = w.ride.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
+        look.wears.get(slot).copied().unwrap_or_default()
+    } else {
+        settings.wear
+    };
+    let wear = wear.of_car();
+    if *shown == Some((kind, who, plate, look.paint, which, wear)) {
         return;
     }
-    *shown = Some((kind, who, plate, look.paint, which));
+    *shown = Some((kind, who, plate, look.paint, which, wear));
     let paint = match v.kind {
         Kind::Own(car) if taken => rides::own_paint(car, v.color),
         _ => look.paint.unwrap_or(garage::paint(kind)),
@@ -987,7 +1007,7 @@ fn spawn_player(
     } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
         rides::driven(v.kind, v.color)
     } else {
-        garage::body(kind, paint)
+        trim::body(kind, paint, wear)
     };
     let mut ground = None;
     if tricks::hops(kind) {
@@ -1034,14 +1054,23 @@ fn spawn_player(
                     Flame,
                 ));
             }
-            // What lies on the road stays there like the wheels do, but doesn't turn.
-            let ground = ground.map(|flat| (Vec3::ZERO, flat));
-            for (i, (home, wheel)) in garage::turning(kind).into_iter().chain(ground).enumerate() {
+            for (i, (home, wheel)) in trim::turning(kind, wear).into_iter().enumerate() {
                 car.spawn((
                     Mesh3d(meshes.add(wheel.build())),
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(home),
-                    RoadWheel { which: i, home, steers: i < 2 },
+                    RoadWheel { which: i, home, steers: i < 2, rolls: true },
+                ));
+            }
+            // Stay flat on the road like the wheels: what was bought, and what a car that
+            // hops had there.
+            for light in trim::underglow(kind, wear).into_iter().chain(ground) {
+                car.spawn((
+                    Mesh3d(meshes.add(light.build())),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::default(),
+                    NotShadowCaster,
+                    RoadWheel { which: usize::MAX, home: Vec3::ZERO, steers: false, rolls: false },
                 ));
             }
             let mut part = |shape: Shape, place: Vec3, part: Inside| {
@@ -1054,7 +1083,7 @@ fn spawn_player(
                 ));
             };
             let eye = fit.eye;
-            part(garage::cabin(kind, garage::paint(kind)), eye, Inside::Cabin);
+            part(garage::cabin(kind, trim::paint(wear, garage::paint(kind))), eye, Inside::Cabin);
             part(garage::steering_wheel(kind, who.arms().hands), eye + garage::steering(kind), Inside::Steering);
             for side in [-1.0, 1.0] {
                 part(garage::arm(who.arms()), eye, Inside::Arm(side));
@@ -1067,7 +1096,7 @@ fn spawn_player(
         })
         .id();
     let colors = (kind, paint);
-    let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, plate, car, 0);
+    let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, (plate, wear), car, 0);
     commands.entity(driver).insert((Inside::Driver, seat::Me, Transform::from_xyz(0.0, -low, 0.0)));
 }
 
@@ -1277,10 +1306,13 @@ fn place(
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;
-        t.rotation = level;
-        if wheel.which < 4 {
-            t.rotation *= Quat::from_rotation_y(steered) * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
+        if !wheel.rolls {
+            t.rotation = level;
+            continue;
         }
+        t.rotation = level
+            * Quat::from_rotation_y(steered)
+            * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
         t.scale = Vec3::ONE;
         if let Some((down, size)) = wear::flat(&w.car.damage, wheel.which) {
             t.translation -= level * Vec3::Y * wheel.home.y * down;
@@ -1351,8 +1383,10 @@ fn strobe(
 
 fn trail(
     game: Res<Game>,
+    settings: Res<Settings>,
     mut history: Local<VecDeque<Vec3>>,
     mut last: Local<f32>,
+    eye: Single<&Transform, (With<Eye>, Without<TrailDot>)>,
     mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
     let w = &game.world;
@@ -1369,12 +1403,17 @@ fn trail(
         history.truncate(TRAIL + 2);
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
+    let size = BALL_RADIUS * 0.62;
+    let bought = settings.wear.on(Shelf::Trail).is_some();
     for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
             Some(&p) if speed > 0.25 => {
-                t.translation = p;
-                t.scale = Vec3::splat(BALL_RADIUS * 0.62 * fade * speed);
+                *t = if bought {
+                    trim::trail_place(p, history[dot.0 + 1], size * fade * speed, eye.translation)
+                } else {
+                    Transform::from_translation(p).with_scale(Vec3::splat(size * fade * speed))
+                };
                 v.set_if_neq(Visibility::Inherited);
             }
             _ => _ = v.set_if_neq(Visibility::Hidden),
