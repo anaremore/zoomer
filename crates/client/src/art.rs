@@ -18,6 +18,7 @@ use bevy::{
         },
     },
     shader::{ShaderRef, load_shader_library},
+    tasks::{ComputeTaskPool, TaskPool},
 };
 
 pub fn plugin(app: &mut App) {
@@ -802,14 +803,50 @@ impl Shape {
         self.positions.chunks(3).map(|p| ([p[0], p[1], p[2]], (p[1] - p[0]).cross(p[2] - p[0])))
     }
 
+    /// Corners that are the same in every way are stored, sent and worked out only once.
     pub fn build(&self) -> Mesh {
-        let count = self.positions.len() as u32;
+        let count = self.positions.len();
+        let corner = |i: usize| {
+            let (p, n, c) = (self.positions[i], self.normals[i], self.colors[i]);
+            [p.x, p.y, p.z, n.x, n.y, n.z, c[0], c[1], c[2], c[3]].map(f32::to_bits)
+        };
+        // Twins are nearly always close together, so remembering the latest corner in each
+        // of a few slots finds them, much faster than remembering them all.
+        const SLOTS: u32 = 13;
+        let mut seen = vec![u32::MAX; 1 << SLOTS];
+        let mut kept: Vec<usize> = Vec::with_capacity(count);
+        let indices: Vec<u32> = (0..count)
+            .map(|i| {
+                let it = corner(i);
+                let mixed = it.iter().fold(0_u64, |h, &v| {
+                    (h.rotate_left(5) ^ u64::from(v)).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                });
+                let slot = &mut seen[(mixed >> (64 - SLOTS)) as usize];
+                if kept.get(*slot as usize).is_none_or(|&k| corner(k) != it) {
+                    *slot = kept.len() as u32;
+                    kept.push(i);
+                }
+                *slot
+            })
+            .collect();
+        let positions: Vec<Vec3> = kept.iter().map(|&i| self.positions[i]).collect();
+        let normals: Vec<Vec3> = kept.iter().map(|&i| self.normals[i]).collect();
+        let colors: Vec<[f32; 4]> = kept.iter().map(|&i| self.colors[i]).collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone())
-            .with_inserted_indices(Indices::U32((0..count).collect()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+            .with_inserted_indices(Indices::U32(indices))
     }
+}
+
+/// Makes meshes on all cores at once, and returns them in order.
+pub fn build_all<J: FnOnce() -> Mesh + Send>(jobs: impl IntoIterator<Item = J>) -> Vec<Mesh> {
+    ComputeTaskPool::get_or_init(TaskPool::default).scope(|scope| {
+        for job in jobs {
+            scope.spawn(async move { job() });
+        }
+    })
 }
 
 /// Repeatable 0..1 value for placing scenery.
@@ -832,6 +869,22 @@ mod tests {
                 assert!((face - middle).dot(n[0]) > -1e-4, "inside-out face at {face}");
             }
         }
+    }
+
+    #[test]
+    fn meshes_share_corners_but_draw_the_same_triangles() {
+        let mut s = Shape::new();
+        s.floor((-10.0, 10.0), (-10.0, 10.0), 0.0, 0).punch(Vec3::new(1.0, 0.0, 2.0), 3.5);
+        s.cube(Vec3::Y * 5.0, Vec3::ONE, 0x808080).blob(Vec3::Y * 9.0, Vec3::ONE, 0.2, 3, 0x123456);
+        let mesh = s.build();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(kept)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("no positions");
+        };
+        assert!(kept.len() * 2 < s.positions.len());
+        let drawn: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| kept[i].into()).collect();
+        assert_eq!(drawn, s.positions);
     }
 
     #[test]

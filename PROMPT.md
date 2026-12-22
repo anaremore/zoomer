@@ -533,8 +533,11 @@ reflections, and a different sky. Every player gets the same weather.
   length, and whether the time and strokes are possible at all and good enough for the
   board. Only what is left is replayed: one at a time, at low priority, never while the
   server is busy, with a cap on its length and on how many each player may hand in.
-- Measured on a busy desktop PC: a round of 2 to 5 minutes replays in 0.3 to 2.6 s on one
-  core, and the computer driver's inputs take 5 to 11 kB. Heavy traffic is the slow case.
+- Measured on a busy desktop PC: a round of 2 to 5 minutes replays in 0.1 to 2 s on one
+  core. Heavy traffic is the slow case. The computer driver's inputs take 4 to 9 kB.
+- To keep a person's replay small too, round the pedals and the wheel to small whole
+  numbers before the rules use them, so nothing is lost by saving them that way. Take
+  new input at most 60 times a second, store only changes, and compress the result.
 - A changed game can still lie to an honest server in a match, so impossible movement is
   rejected as today.
 - Nothing here may slow down a match or bring a server down. Check the cheap things

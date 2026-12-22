@@ -55,6 +55,8 @@ pub enum Id {
     Start,
     Name,
     Plate,
+    /// Done saying who you are.
+    Meet,
     Code,
     /// One in the list, by its code.
     Lobby([u8; 5]),
@@ -227,6 +229,8 @@ pub enum Page {
     Main,
     Setup,
     Driver,
+    /// The first time the game opens: who is driving?
+    Hello,
     /// Multiplayer, but not in a room.
     Door,
     NewLobby,
@@ -247,6 +251,7 @@ impl Page {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
             Page::Driver => Id::Preset,
+            Page::Hello => Id::Name,
             Page::Door => menu.came_in,
             Page::NewLobby => Id::Create,
             Page::Locked => Id::Password,
@@ -301,6 +306,8 @@ pub struct Menu {
     /// Unattended run: ignore the real mouse and window focus.
     pub automated: bool,
     overlay: Option<Overlay>,
+    /// Nobody has said who they are yet.
+    pub stranger: bool,
     focus: Option<Id>,
     /// What was last chosen on the main menu, to return to.
     came_from: Id,
@@ -345,6 +352,7 @@ impl Menu {
             open: !bot,
             automated,
             overlay: None,
+            stranger: false,
             focus: None,
             came_from: Id::Solo,
             came_in: Id::NewLobby,
@@ -366,6 +374,28 @@ impl Menu {
             bot,
             fake_cursor: None,
             fake_button: None,
+        }
+    }
+
+    /// Asks who is driving, before anything else. Names nobody chose are not offered.
+    pub fn greet(&mut self, settings: &mut Settings) {
+        let usual = Settings::default();
+        self.stranger = true;
+        if settings.player_name == usual.player_name {
+            settings.player_name.clear();
+        }
+        if settings.plate == usual.plate {
+            settings.plate = Plate::new("");
+        }
+        self.plate = settings.plate.text();
+    }
+
+    /// What a stranger still has to fill in.
+    fn missing(&self, settings: &Settings) -> Option<Id> {
+        if settings.player_name.trim().is_empty() {
+            Some(Id::Name)
+        } else {
+            self.plate.trim().is_empty().then_some(Id::Plate)
         }
     }
 
@@ -411,6 +441,7 @@ impl Menu {
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
             (Screen::Setup, _) => Page::Setup,
+            (Screen::Driver, _) if self.stranger => Page::Hello,
             (Screen::Driver, _) => Page::Driver,
             (Screen::Lobby, _) => match status {
                 Status::Offline => match self.door {
@@ -429,13 +460,21 @@ impl Menu {
 
 pub struct MenuPlugin {
     pub bot: bool,
+    /// Nobody is watching, or it goes straight into a round: don't ask who is driving.
+    pub busy: bool,
     /// Walk through the menus and save pictures here.
     pub shots: Option<String>,
 }
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Menu::new(self.bot, self.shots.is_some()))
+        let mut menu = Menu::new(self.bot, self.shots.is_some());
+        let mut settings = app.world_mut().resource_mut::<Settings>();
+        if !self.busy && !settings.introduced {
+            menu.greet(&mut settings);
+            app.insert_state(Screen::Driver);
+        }
+        app.insert_resource(menu)
         .add_systems(Startup, setup)
         .add_systems(Update, (live.after(draw), fit, video));
         if let Some(folder) = &self.shots {
@@ -797,6 +836,16 @@ impl Ctx<'_> {
             Id::Solo => self.go(Screen::Setup),
             Id::Multiplayer => self.go(Screen::Lobby),
             Id::OpenDriver => self.go(Screen::Driver),
+            Id::Meet => match self.menu.missing(&self.settings) {
+                Some(field) => self.menu.focus = Some(field),
+                None => {
+                    self.settings.introduced = true;
+                    self.settings.clamp();
+                    self.menu.stranger = false;
+                    self.menu.came_from = Id::Solo;
+                    self.go(Screen::MainMenu);
+                }
+            },
             Id::Randomize => {
                 self.settings.driver = Character::random(Dice::new().next());
                 self.menu.outfit = Some(self.settings.driver);
@@ -911,7 +960,7 @@ impl Ctx<'_> {
         self.sounds.write(UiSound::Back);
         match page {
             // Too easy to hit by accident, so the first press only points at it.
-            Page::Main => self.menu.focus = Some(Id::Quit),
+            Page::Main | Page::Hello => self.menu.focus = Some(Id::Quit),
             Page::Room | Page::Results if self.menu.focus != Some(Id::Leave) => {
                 self.menu.focus = Some(Id::Leave);
             }
@@ -1158,7 +1207,7 @@ pub fn drive(
     }
 
     // An emptied field goes back to its default once it is left.
-    if ctx.menu.typing().is_none() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
+    if ctx.menu.typing().is_none() && !ctx.menu.stranger && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
         ctx.settings.clamp();
     }
     // A screen change only happens next frame, and it still counts as a menu.

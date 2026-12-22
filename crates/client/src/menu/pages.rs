@@ -38,6 +38,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(rows),
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
+        Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
         Page::NewLobby => new_lobby(v, rows),
         Page::Locked => locked(v, rows),
@@ -308,6 +309,47 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
         .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()]);
+    let mut portrait = portrait(settings);
+    portrait = portrait.kids([
+        spring(),
+        rows.button(Id::Randomize, "Surprise me", 30.0),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([clothes, portrait]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("DRIVER"), both]
+}
+
+/// Who is driving? Asked once, before the main menu.
+fn hello(v: &View, rows: Rows) -> Vec<El> {
+    let who = &v.settings.driver;
+    let name = cast::ready_made(who).map_or("Your own", |i| cast::CAST[i].name);
+    let note = match v.menu.missing(v.settings) {
+        Some(Id::Name) => "Everyone sees your name, on the course and on the scoreboard.",
+        Some(_) => "And something for the license plate. Up to 8 letters and numbers.",
+        None => "You can change all of this later, and dress your driver.",
+    };
+    let form = panel(800.0).kids([
+        rows.field(Id::Name, "Name", &v.settings.player_name, "Type your name", 380.0),
+        rows.field(Id::Plate, "License plate", &v.menu.plate, "Type anything", 380.0),
+        rows.choice(Id::Preset, "Driver", name),
+        rows.button(Id::Randomize, "Surprise me", 30.0),
+        space(8.0),
+        medium(note, 21.0, DIM).inset(),
+        spring(),
+        rows.button(Id::Meet, "Let's go", 46.0),
+        rows.button(Id::Quit, "Quit", 30.0),
+    ]);
+    let mut both = line(22.0).kids([form, portrait(v.settings)]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("WHO'S DRIVING?"), both]
+}
+
+/// The driver, and what they are like.
+fn portrait(settings: &Settings) -> El {
+    let who = &settings.driver;
+    let person = &cast::CAST[who.voice as usize];
+    let own = cast::ready_made(who).is_none();
     let mut picture = El::new(Node {
         width: px(stage::SIZE.0),
         height: px(stage::SIZE.1),
@@ -317,18 +359,11 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
     });
     picture.driver = true;
     let talks = if own { format!("Talks like {}", person.name) } else { person.name.into() };
-    let mut portrait = panel(480.0);
-    portrait = portrait.kids([
+    panel(480.0).kids([
         picture,
         bold(talks, 28.0, CREAM).inset(),
         medium(person.attitude, 20.0, DIM).wrap(420.0).inset(),
-        spring(),
-        rows.button(Id::Randomize, "Surprise me", 30.0),
-        rows.button(Id::Back, "Back", 30.0),
-    ]);
-    let mut both = line(22.0).kids([clothes, portrait]);
-    both.node.align_items = AlignItems::Stretch;
-    vec![heading("DRIVER"), both]
+    ])
 }
 
 /// Bad news, in the server's own plain words.

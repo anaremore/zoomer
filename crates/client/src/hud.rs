@@ -456,7 +456,11 @@ fn bars(
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
         };
-        node.width = percent(v.clamp(0.0, 1.0) * 100.0);
+        let width = percent(v.clamp(0.0, 1.0) * 100.0);
+        // Any change makes the whole page get laid out again.
+        if node.width != width {
+            node.width = width;
+        }
     }
     for (pin, mut node) in &mut pins {
         let s = match pin {
@@ -465,7 +469,10 @@ fn bars(
             Pin::Ball if w.mode == Mode::Race => w.car.s,
             Pin::Ball => w.ball.pos.s,
         };
-        node.left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        let left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        if node.left != left {
+            node.left = left;
+        }
     }
 }
 
@@ -487,17 +494,24 @@ fn visibility(
     let share = ending.map_or(share, |f| (f.age / 0.3).min(1.0));
     // Lower down, where it doesn't cover the cars, or beside the driver at the end.
     let beside = ending.is_some();
-    announcement.left = percent(if beside { 57.0 } else { 0.0 });
-    announcement.width = percent(if beside { 39.0 } else { 100.0 });
-    announcement.padding = UiRect::vertical(px(if beside { 14.0 } else { 0.0 }));
+    let place = Node {
+        left: percent(if beside { 57.0 } else { 0.0 }),
+        width: percent(if beside { 39.0 } else { 100.0 }),
+        padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
+        top: percent(match ending {
+            Some(_) => 24.0,
+            None if share > 0.0 => 63.0,
+            None => 20.0,
+        }),
+        ..announcement.clone()
+    };
+    announcement.set_if_neq(place);
     plate.set_if_neq(BackgroundColor(if beside { PANEL } else { Color::NONE }));
-    announcement.top = percent(match ending {
-        Some(_) => 24.0,
-        None if share > 0.0 => 63.0,
-        None => 20.0,
-    });
+    let height = percent(share * 11.0);
     for mut bar in &mut bars {
-        bar.height = percent(share * 11.0);
+        if bar.height != height {
+            bar.height = height;
+        }
     }
 }
 

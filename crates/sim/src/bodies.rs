@@ -280,6 +280,32 @@ struct Railed {
     speed: f32,
 }
 
+/// The space along and across the road that a vehicle takes up. Nearly all pairs are
+/// clear of each other, and this tells much quicker than `Body::touches`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Room {
+    x: f32,
+    s: f32,
+    wide: f32,
+    /// Below zero for a vehicle that isn't there, which nothing touches.
+    long: f32,
+}
+
+impl Room {
+    fn of(body: Option<Body>) -> Self {
+        match body {
+            Some(b) => Self { x: b.x, s: b.s, wide: b.reach((1.0, 0.0)), long: b.reach((0.0, 1.0)) },
+            None => Self { long: f32::NEG_INFINITY, ..Self::default() },
+        }
+    }
+
+    /// Certainly not touching: there is a little to spare, whatever the rounding.
+    fn clear_of(&self, other: &Self) -> bool {
+        (self.s - other.s).abs() > self.long + other.long + 0.02
+            || (self.x - other.x).abs() > self.wide + other.wide + 0.02
+    }
+}
+
 impl Loose {
     /// Wrecks are cleared away after this long.
     pub const CLEARED: f32 = 9.0;
@@ -804,25 +830,10 @@ impl World {
                 }
             }
         }
-    }
-
-    /// Whether two vehicles are certainly too far from each other to touch. Nearly all
-    /// pairs are, and this is much quicker than working out both bodies.
-    fn apart(&self, first: usize, second: usize) -> bool {
-        // Where it is, as far as that is easy to tell, and how far it can reach.
-        let rough = |i: usize| match self.loose_at(i) {
-            Some(l) => (l.body.s, Some(l.body.x), l.body.half_length + l.body.half_width),
-            None => {
-                let (w, _, l) = self.traffic.vehicles[i].kind.size();
-                (self.traffic.position(i, self.time), None, l + w)
-            }
-        };
-        let (a, b) = (rough(first), rough(second));
-        // A little more than `Body::touches` allows, whatever the rounding. In the hole
-        // a vehicle on the rails is not where the rails say.
-        let most = a.2 + b.2 + 0.01;
-        let odd = self.traffic.hole && (a.0 - COURSE_LENGTH).abs().min((b.0 - COURSE_LENGTH).abs()) < 400.0;
-        (!odd && (a.0 - b.0).abs() > most) || matches!((a.1, b.1), (Some(a), Some(b)) if (a - b).abs() > most)
+        self.paired.clear();
+        self.paired.extend(self.pairs.iter().flat_map(|p| [p.0, p.1]));
+        self.paired.sort_unstable();
+        self.paired.dedup();
     }
 
     /// Moves everything that is off the rails, and lets it all hit each other.
@@ -833,9 +844,14 @@ impl World {
                 self.loose[i].step(&vehicle, self.road, self.traffic.hole, DT);
             }
         }
+        let mut rooms = std::mem::take(&mut self.rooms);
+        rooms.resize(self.traffic.vehicles.len(), Room::default());
+        for &i in &self.paired {
+            rooms[i as usize] = Room::of(self.vehicle(i as usize));
+        }
         for k in 0..self.pairs.len() {
             let (first, second) = (self.pairs[k].0 as usize, self.pairs[k].1 as usize);
-            if self.apart(first, second) {
+            if rooms[first].clear_of(&rooms[second]) {
                 continue;
             }
             let wrecked = |i| self.loose_at(i).is_some_and(|l| l.wrecked.is_some());
@@ -853,10 +869,12 @@ impl World {
             (self.loose[a].body, self.loose[b].body) = (one, two);
             self.loose[a].hurt(push / one.mass);
             self.loose[b].hurt(push / two.mass);
+            (rooms[first], rooms[second]) = (Room::of(Some(one)), Room::of(Some(two)));
             let hit = push / one.mass.min(two.mass);
             if hit > 5.0 {
                 events.push(Event::Pileup(second as u32, hit));
             }
         }
+        self.rooms = rooms;
     }
 }

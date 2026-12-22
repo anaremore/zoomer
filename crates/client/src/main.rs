@@ -7,7 +7,8 @@
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
-//! `--time` measures how long a frame takes, running as fast as it can.
+//! `--time` measures how long a frame takes, running as fast as it can. `--steady` moves
+//! the world the same amount every frame, so two builds draw the same pictures.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
@@ -25,6 +26,8 @@ mod flyover;
 mod foot;
 mod garage;
 mod hud;
+#[cfg(windows)]
+mod icon;
 mod input;
 mod lettering;
 mod menu;
@@ -41,6 +44,8 @@ mod scene;
 mod settings;
 mod signals;
 mod stroll;
+mod threads;
+mod timing;
 mod track;
 mod voice;
 
@@ -276,6 +281,10 @@ fn main() -> AppExit {
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
     }
+    if flag("--time") {
+        // The menus keep the window as the settings say.
+        settings.vsync = false;
+    }
     let mut game = Game::new(setup, settings.car, bot);
     game.actor = flag("--stroll").then(stroll::Actor::default);
     game.at = value("--at").and_then(|s| s.parse().ok());
@@ -311,11 +320,7 @@ fn main() -> AppExit {
                         visible: !hidden,
                         skip_taskbar: hidden,
                         mode: menu::window_mode(&settings),
-                        present_mode: if flag("--time") {
-                            bevy::window::PresentMode::AutoNoVsync
-                        } else {
-                            menu::present_mode(&settings)
-                        },
+                        present_mode: menu::present_mode(&settings),
                         ..default()
                     }),
                     ..default()
@@ -351,6 +356,10 @@ fn main() -> AppExit {
             foot::plugin,
             settings::plugin,
             signals::plugin,
+            threads::plugin,
+            timing::plugin,
+            #[cfg(windows)]
+            icon::plugin,
         ))
         // The pretend server stands in for the real networking.
         .add_plugins(if flag("--fake-lobby") || menu_shots.is_some() {
@@ -359,7 +368,7 @@ fn main() -> AppExit {
             net::plugin
         })
         .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
-        .add_plugins(menu::MenuPlugin { bot, shots: menu_shots })
+        .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
             (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw)
@@ -633,7 +642,7 @@ fn take_screenshots(
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
-    // How many frames fit in the last seconds, when no pictures are being saved.
+    // Frames since the last picture, which is when `--time` starts to measure.
     *late = if *taken < COUNT { 0 } else { *late + 1 };
     if *taken < COUNT {
         // Catch the car lined up with the ball, when there is most to see.
@@ -655,8 +664,13 @@ fn take_screenshots(
                 .observe(save_to_disk(format!("{dir}/shot{}.png", *taken)));
             *taken += 1;
         }
-    } else if now > *last + 4.0 {
-        println!("{:.1} ms per frame", 1000.0 * 4.0 / *late as f32);
+    } else if *late == 30 {
+        // The last picture is out of the way.
+        timing::run_free();
+    } else if *late == 90 {
+        timing::restart();
+    } else if now > *last + 12.0 {
+        timing::report();
         exit.write(AppExit::Success);
     }
 }

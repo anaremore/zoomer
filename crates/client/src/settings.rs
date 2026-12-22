@@ -127,6 +127,8 @@ impl View {
 
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct Settings {
+    /// The player has said who they are, which the game asks when it first opens.
+    pub introduced: bool,
     pub player_name: String,
     pub car: sim::CarKind,
     /// Special cars that the player has won.
@@ -184,6 +186,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            introduced: false,
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
             unlocked: Vec::new(),
@@ -318,7 +321,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
+             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -327,6 +330,7 @@ impl Settings {
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
              driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
+            self.introduced,
             quote(&self.player_name),
             quote(&self.plate.text()),
             quote(&self.server),
@@ -382,6 +386,7 @@ impl Settings {
             let number = plain.parse::<f32>().ok().filter(|v| v.is_finite());
             let switch = plain.parse::<bool>().ok();
             match name.trim() {
+                "introduced" => set(&mut s.introduced, switch),
                 "player_name" => set(&mut s.player_name, unquote(value)),
                 "plate" => set(&mut s.plate, unquote(value).map(|v| Plate::new(&v))),
                 "server_address" => set(&mut s.server, unquote(value)),
@@ -609,6 +614,7 @@ mod tests {
 
     fn unusual() -> Settings {
         Settings {
+            introduced: true,
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],

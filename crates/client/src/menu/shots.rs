@@ -131,6 +131,54 @@ fn script() -> Vec<Step> {
         Check("starts at the main menu", |w| page(w) == Some(Page::Main) && game(w).bot),
         Check("no hands on the car", |w| game(w).hands_off),
         Shot("main"),
+        // The first time.
+        Do(|w| {
+            w.resource_scope(|w, mut menu: Mut<Menu>| menu.greet(&mut w.resource_mut::<Settings>()));
+            w.resource_mut::<Menu>().focus = None;
+            w.resource_mut::<NextState<Screen>>().set(Screen::Driver);
+        }),
+        Wait(1.0),
+        Check("a stranger is asked for a name", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Name) && settings(w).player_name.is_empty()
+        }),
+        Shot("hello-empty"),
+        Click(Id::Meet, 0.2),
+        Release,
+        Check("nobody gets past without one", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Name)
+        }),
+        Type("robin"),
+        ENTER,
+        Check("next is the plate", |w| focus(w) == Some(Id::Plate)),
+        Click(Id::Meet, 0.2),
+        Release,
+        Check("which has to be filled in too", |w| focus(w) == Some(Id::Plate)),
+        ESC,
+        Check("and Escape is no way round it", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Quit)
+        }),
+        Click(Id::Plate, 0.5),
+        Release,
+        Type("birdie"),
+        ENTER,
+        RIGHT,
+        Check("then who to be", |w| settings(w).driver == cast::look(1)),
+        Wait(1.0),
+        Shot("hello"),
+        DOWN,
+        DOWN,
+        ENTER,
+        Wait(0.5),
+        Check("and on to the main menu", |w| {
+            let s = settings(w);
+            page(w) == Some(Page::Main) && focus(w) == Some(Id::Solo) && s.introduced
+                && s.player_name.eq_ignore_ascii_case("robin") && s.plate.text() == "BIRDIE"
+        }),
+        Do(|w| {
+            let usual = Settings::default();
+            let mut s = w.resource_mut::<Settings>();
+            (s.player_name, s.plate, s.driver) = (usual.player_name, usual.plate, usual.driver);
+        }),
         UP,
         Check("focus wraps to the bottom", |w| focus(w) == Some(Id::Quit)),
         DOWN,

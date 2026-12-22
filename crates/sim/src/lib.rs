@@ -667,6 +667,10 @@ pub struct World {
     near: Vec<u32>,
     /// Vehicles close enough to run into each other, at least one of them loose.
     pairs: Vec<(u32, u32)>,
+    /// Everyone in `pairs`, once.
+    paired: Vec<u32>,
+    /// For every vehicle in `paired`: the space it takes up during this step.
+    rooms: Vec<bodies::Room>,
     /// Cars that traffic watches out for, when this world has none of its own.
     pub cars: Vec<Body>,
     /// Balls of the other players.
@@ -740,6 +744,8 @@ impl World {
             slots: vec![0; traffic.vehicles.len()],
             near: Vec::new(),
             pairs: Vec::new(),
+            paired: Vec::new(),
+            rooms: Vec::new(),
             role: Role::Solo,
             cars: Vec::new(),
             guests: Vec::new(),

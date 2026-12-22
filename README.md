@@ -1,3 +1,5 @@
+<img src="crates/client/icon/icon.png" width="128" alt="A road shaped like a Z at sunset, with a hot pink golf ball">
+
 # Zoomer
 
 Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
