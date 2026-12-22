@@ -42,7 +42,7 @@ const FRONT_HOLD: f32 = 0.88;
 /// the same load hold more than one that carries it all, so leaning costs grip.
 const LOAD: f32 = 0.09;
 /// How high the weight sits, as a share of the car's height.
-const MIDDLE: f32 = 0.36;
+const MIDDLE: f32 = 0.32;
 /// How the springs settle: 1 would be without swinging over.
 const DAMPING: f32 = 0.65;
 /// Weight of all that turns with the back wheels, as a share of the car's: with the engine,
@@ -446,7 +446,7 @@ impl Car {
             spec.grip * ground.grip() * load * (1.0 + LOAD - LOAD * share) * (1.0 + wing * fast)
         };
         let grip_front = carries(spec.front, spec.front - shift, 0.22) * limp.front;
-        let grip_rear = carries(1.0 - spec.front, 1.0 - spec.front + shift, 0.30) * limp.rear * spec.balance
+        let grip_rear = carries(1.0 - spec.front, 1.0 - spec.front + shift, 0.50) * limp.rear * spec.balance
             * (1.0 + 0.5 * self.launch);
 
         // ------------------------------------------------------- Steering
@@ -514,7 +514,7 @@ impl Car {
         let slip = slips / (rolls.abs().max(5.0) * FRONT_SLIP);
         // Brakes are strongest at the front, and never quite lock. What they take is
         // missing for the corner, and comes back as the driver eases off.
-        let along_front = -toward(forward) * (stop * 0.71).min(grip_front * 0.94);
+        let along_front = -toward(forward) * (stop * 0.76).min(grip_front * 0.94);
         let spare = (grip_front.squared() - along_front.squared()).max(0.0).sqrt();
         let across_front = -spare * tire(slip.abs(), FRONT_HOLD) * slip.sign();
         self.grip_used = slip.abs().min(1.0) * settle;
@@ -538,7 +538,7 @@ impl Car {
             // With the brakes on, or slower than the road, the clutch is in.
             let free = self.shifting > 0.0 || self.gear == 0 || wheel.abs() < forward.abs();
             let heavy = if free { LOOSE } else { TURNING };
-            let brakes = toward(wheel) * (stop * 0.29).min(grip_rear * 0.75);
+            let brakes = toward(wheel) * (stop * 0.24).min(grip_rear * 0.75);
             // As if the engine had to turn only the car, or low power would feel lame.
             let turns = drive * (1.0 + heavy) - brakes;
             let before = wheel;
