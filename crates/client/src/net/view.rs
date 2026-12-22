@@ -327,7 +327,6 @@ fn cars(
     game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
-    look: Res<Look>,
     club: Res<crate::rough::crew::Club>,
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,

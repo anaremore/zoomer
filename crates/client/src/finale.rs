@@ -154,9 +154,11 @@ pub fn coast(w: &World) -> sim::Input {
     let off = sim::wrap(w.car.heading());
     let near = |b: sim::Body| (b.x - w.car.x).abs() < 2.6 && (0.0..22.0).contains(&(b.s - w.car.s));
     let blocked = (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).any(near);
+    // Any longer on the brake, and it would back up.
+    let brake = if w.car.speed < 1.0 { 0.0 } else if blocked { 1.0 } else { 0.15 };
     sim::Input {
         steer: (-off * 1.5).clamp(-0.4, 0.4),
-        brake: if blocked { 1.0 } else { 0.15 },
+        brake,
         ..default()
     }
 }
@@ -219,6 +221,21 @@ mod tests {
         }
         assert_eq!(paid, 1);
         assert_eq!(f.pace(Mode::Race), 0.0);
+    }
+
+    #[test]
+    fn a_car_that_has_to_stop_does_not_back_up() {
+        for speed in [60.0, 8.0, 0.0] {
+            let (mut w, _) = done(Mode::Race, None);
+            w.car.speed = speed;
+            for _ in 0..(20.0 / sim::DT) as usize {
+                // Somebody is always in the way.
+                let input = sim::Input { brake: coast(&w).brake.ceil(), ..coast(&w) };
+                w.roll_on(input, &mut Vec::new());
+                assert!(w.car.speed > -0.1 && w.car.gear >= 0, "{:?}", w.car);
+            }
+            assert!(w.car.speed < 1.0);
+        }
     }
 
     #[test]
