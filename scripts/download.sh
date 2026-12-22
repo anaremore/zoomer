@@ -146,7 +146,9 @@ for one in $which; do
         mac "$one"
         papers "$folder" $papers
         rm -f "${out:?}/${name:?}.zip"
-        ditto -c -k --keepParent "$folder" "$out/$name.zip"
+        # Without what macOS notes about files. The updater would unpack that as files of their own,
+        # and an app with more in it than was signed is refused.
+        ditto -c -k --norsrc --noextattr --keepParent "$folder" "$out/$name.zip"
         ;;
     Linux)
         name=$start-linux-x64

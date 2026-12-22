@@ -3,7 +3,8 @@ Online highway golf at 155 mph
 
 START
   Windows: unpack the whole zip first, then open Zoomer.exe.
-  Mac:     open the zip, move Zoomer to Applications, then open it.
+  Mac:     open the zip, move Zoomer to Applications, then open it. Do move it: while it is
+           in Downloads, macOS doesn't let it get newer versions by itself.
            It needs a Mac with Apple silicon (M1 or later).
   Linux:   unpack it, then start ./zoomer. See LINUX below.
 

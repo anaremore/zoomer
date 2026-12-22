@@ -7,7 +7,7 @@
 # certificate from Apple, so whoever downloads it has to allow it once under System Settings,
 # Privacy & Security.
 # ZOOMER_TRIAL=1 makes one that takes updates from a pretend release: see docs/BUILDING.md.
-# To pack it: ditto -c -k --keepParent target/Zoomer.app Zoomer-mac.zip
+# To pack it: ditto -c -k --norsrc --noextattr --keepParent target/Zoomer.app Zoomer-mac.zip
 set -eu
 out=$(mkdir -p "${1:-$(dirname "$0")/../target}" && cd "${1:-$(dirname "$0")/../target}" && pwd)
 [ -z "${MUSIC:-}" ] || MUSIC=$(cd "$MUSIC" && pwd)
