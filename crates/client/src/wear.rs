@@ -1,0 +1,317 @@
+//! What broken cars look like. Panels dent, hang loose and come off in steps, tires go
+//! flat, and engines smoke. Works on the finished shape of any car, so nothing has to be
+//! made twice, and new cars break like the rest. See `sim::Damage`.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+use sim::{CarKind, Damage, Kind, Part};
+
+use crate::{
+    Game,
+    art::{Rgb, Shape, scatter},
+    rides,
+    rough::crew,
+    scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
+};
+
+/// What is behind a panel that has come off.
+const BARE: Rgb = 0x4A4160;
+
+/// Everything about damage that shows on the outside, as one number. 0 is whole.
+/// `tires` is for cars whose wheels are part of the shape.
+pub fn looks(damage: &Damage, tires: bool) -> u16 {
+    if damage.is_whole() {
+        return 0;
+    }
+    let panels = Part::PANELS.iter().fold(0, |all, p| all << 2 | u16::from(damage.step(*p)));
+    let flats = Part::TIRES.iter().fold(0, |all, p| all << 1 | u16::from(damage.step(*p) == 2));
+    panels << 4 | if tires { flats } else { 0 }
+}
+
+fn smooth(from: f32, to: f32, v: f32) -> f32 {
+    let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much a point belongs to a panel, 0..1. `at` counts in half sizes of the car,
+/// with the front at -1.
+fn belongs(panel: Part, at: Vec3) -> f32 {
+    // Bumpers and doors, not the roof.
+    let low = 1.0 - smooth(0.62, 0.95, at.y);
+    low * match panel {
+        Part::Nose => smooth(0.62, 0.98, -at.z),
+        Part::Tail => smooth(0.66, 0.98, at.z),
+        _ => {
+            let side = if panel == Part::Left { -at.x } else { at.x };
+            smooth(0.55, 0.92, side) * (1.0 - smooth(0.3, 0.56, at.z.abs()))
+        }
+    }
+}
+
+/// Noise without steps, -0.5..0.5 along each axis. What lies close together moves together,
+/// so that lamps and stripes stay on the metal they are on.
+fn crumple(p: Vec3) -> Vec3 {
+    let cell = p.floor();
+    let t = p - cell;
+    let corner = |x: i32, y: i32, z: i32| {
+        let c = cell.as_ivec3() + IVec3::new(x, y, z);
+        let r = |k: i32| scatter(c.x.wrapping_mul(31) ^ c.y.wrapping_mul(7), c.z.wrapping_mul(17) ^ k) - 0.5;
+        Vec3::new(r(1), r(2), r(3))
+    };
+    let along = |y, z| corner(0, y, z).lerp(corner(1, y, z), t.x);
+    along(0, 0).lerp(along(1, 0), t.y).lerp(along(0, 1).lerp(along(1, 1), t.y), t.z)
+}
+
+/// The same car after what it has been through. `(half width, height, half length)`.
+pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
+    let (w, h, l) = size;
+    let half = Vec3::new(w, h, l);
+    // Long vehicles have large panels, and nobody needs more detail in those.
+    let fine = whole.refined((l * 0.1).clamp(0.22, 0.6));
+    let bent: Vec<(Part, u8)> =
+        Part::PANELS.into_iter().map(|p| (p, damage.step(p))).filter(|p| p.1 > 0).collect();
+    let flat: Vec<Part> = Part::TIRES.into_iter().filter(|p| tires && damage.step(*p) == 2).collect();
+    let mut m = fine.moved(|p| {
+        let at = p / half;
+        let mut to = p;
+        for &(panel, step) in &bent {
+            let much = belongs(panel, at);
+            if much <= 0.0 {
+                continue;
+            }
+            let deep = much * [0.0, 0.07, 0.11, 0.14][step as usize] * if panel == Part::Nose || panel == Part::Tail {
+                l.min(3.0)
+            } else {
+                w * 1.1
+            };
+            let wild = crumple(p * 2.4) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
+            to += wild + match panel {
+                Part::Nose => Vec3::Z * deep,
+                Part::Tail => Vec3::NEG_Z * deep,
+                Part::Left => Vec3::X * deep,
+                _ => Vec3::NEG_X * deep,
+            };
+        }
+        for tire in &flat {
+            let (x, z) = tire.place();
+            let wheel = at.x * x > 0.62 && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
+            if wheel {
+                to.y *= 0.8;
+                to.x += x * 0.05 * (1.0 - p.y / 0.62);
+            }
+        }
+        to.y = to.y.max(p.y.min(0.06));
+        to
+    });
+    m.repaint(|p| {
+        // Nothing is behind a door that stands open, either.
+        let bare = |panel: Part, step: u8| step == 3 || step == 2 && matches!(panel, Part::Left | Part::Right);
+        let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half) > 0.45;
+        bent.iter().any(gone).then_some(BARE)
+    });
+    for (panel, _) in bent.iter().filter(|p| p.1 == 2) {
+        hang(&mut m, *panel, size, whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
+    }
+    m
+}
+
+/// A bumper with one end on the road, or a door that stands open.
+fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4]) {
+    let mut piece = Shape::new();
+    let place = match panel {
+        Part::Nose | Part::Tail => {
+            piece.cube(Vec3::ZERO, Vec3::new(w * 1.86, 0.17, 0.09), CHROME);
+            piece.cube(Vec3::Y * -0.045, Vec3::new(w * 1.8, 0.05, 0.1), DARK);
+            let (way, tilt): (f32, f32) = if panel == Part::Nose { (-1.0, 0.17) } else { (1.0, -0.19) };
+            let drop = (w * tilt.abs()).min(0.24);
+            Transform::from_xyz(0.03, 0.14 + drop, way * (l + 0.03))
+                .with_rotation(Quat::from_rotation_z(drop.atan2(w) * tilt.signum()) * Quat::from_rotation_y(0.05 * tilt.signum()))
+        }
+        _ => {
+            let (long, tall) = ((l * 0.42).min(1.3), (h * 0.34).min(0.75));
+            let side = if panel == Part::Left { -1.0 } else { 1.0 };
+            // Hinged at its front edge.
+            piece.cube(Vec3::new(0.0, 0.0, long / 2.0), Vec3::new(0.05, tall, long), CHROME);
+            piece.recolor(paint);
+            piece.cube(Vec3::new(-side * 0.03, 0.0, long / 2.0), Vec3::new(0.03, tall * 0.8, long * 0.85), DARK);
+            Transform::from_xyz(side * w * 0.99, 0.32 + tall / 2.0, -long * 0.55)
+                .with_rotation(Quat::from_rotation_y(side * 0.34) * Quat::from_rotation_x(0.07))
+        }
+    };
+    m.add(&piece, place);
+}
+
+/// How the car sags towards its flat tires: rolled and pitched, in radians.
+pub fn sag(damage: &Damage) -> Quat {
+    if damage.is_whole() {
+        return Quat::IDENTITY;
+    }
+    let (mut roll, mut pitch) = (0.0, 0.0);
+    for tire in Part::TIRES.into_iter().filter(|p| damage.step(*p) == 2) {
+        let (x, z) = tire.place();
+        roll -= x * 0.022;
+        pitch -= z.signum() * 0.009;
+    }
+    Quat::from_rotation_z(roll) * Quat::from_rotation_x(pitch)
+}
+
+/// A flat tire sits lower and bulges: how far down as a share of its radius, and the size.
+pub fn flat(damage: &Damage, wheel: usize) -> Option<(f32, Vec3)> {
+    let tire = Part::TIRES.get(wheel)?;
+    (damage.step(*tire) == 2).then_some((0.2, Vec3::new(1.25, 0.8, 0.8)))
+}
+
+/// The player's car as it left the garage, to break from.
+#[derive(Component)]
+pub struct Whole(pub Shape);
+
+/// Shapes of broken cars that were needed lately, by what they are and how they look.
+#[derive(Resource, Default)]
+pub struct Yard(HashMap<(Kind, u32, u32, u16), Handle<Mesh>>);
+
+/// Nobody sees more different wrecks than this for long.
+const KEPT: usize = 48;
+
+impl Yard {
+    /// `which` tells apart cars that look different for some other reason.
+    pub fn get(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        (kind, color, which): (Kind, u32, u32),
+        damage: &Damage,
+        tires: bool,
+        whole: impl FnOnce() -> Shape,
+    ) -> Handle<Mesh> {
+        if self.0.len() >= KEPT {
+            self.0.clear();
+        }
+        let key = (kind, color, which, looks(damage, tires));
+        self.0.entry(key).or_insert_with(|| meshes.add(batter(&whole(), kind.size(), damage, tires).build())).clone()
+    }
+}
+
+/// The player's own car.
+pub fn own(
+    game: Res<Game>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut car: Query<(Entity, &Whole, &mut Mesh3d), With<PlayerCar>>,
+    mut shown: Local<Option<(Entity, u16)>>,
+) {
+    let (Ok((entity, whole, mut mesh)), car) = (car.single_mut(), &game.world.car) else { return };
+    let tires = rides::from_the_road(car.kind);
+    let now = (entity, looks(&car.damage, tires));
+    let before = shown.replace(now);
+    // It comes out of the garage whole.
+    if before == Some(now) || now.1 == 0 && before.is_none_or(|b| b.0 != entity) {
+        return;
+    }
+    let spec = car.kind.spec();
+    let size = (spec.half_width, spec.height, spec.half_length);
+    let new = if now.1 == 0 { whole.0.build() } else { batter(&whole.0, size, &car.damage, tires).build() };
+    mesh.0 = meshes.add(new);
+}
+
+/// Cars that somebody left on the road.
+pub fn parked(
+    game: Res<Game>,
+    look: Res<Look>,
+    club: Res<crew::Club>,
+    mut yard: ResMut<Yard>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut bodies: Query<(&TrafficBody, &mut Mesh3d)>,
+    mut shown: Local<Vec<(u32, u16)>>,
+) {
+    let w = &game.world;
+    let now: Vec<(u32, u16)> = w
+        .loose
+        .iter()
+        .filter_map(|l| Some((l.vehicle, looks(&l.empty?.damage, true))))
+        .filter(|l| l.1 != 0)
+        .collect();
+    if *shown == now {
+        return;
+    }
+    let before = std::mem::replace(&mut *shown, now);
+    for (body, mut mesh) in &mut bodies {
+        let is = |all: &[(u32, u16)]| all.iter().find(|l| l.0 as usize == body.0).map(|l| l.1);
+        let (was, is) = (is(&before), is(&shown));
+        if was == is {
+            continue;
+        }
+        let v = w.traffic.vehicles[body.0];
+        let damage = w.loose_at(body.0).and_then(|l| l.empty).map(|e| e.damage);
+        let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color))).cloned();
+        let want = match damage.filter(|_| is.is_some()) {
+            Some(damage) => {
+                let club = crew::ride(w, body.0 as u32);
+                let which = if club.is_some() { body.0 as u32 } else { u32::MAX };
+                Some(yard.get(&mut meshes, (v.kind, v.color, which), &damage, true, || {
+                    club.unwrap_or_else(|| rides::shape(v.kind, v.color))
+                }))
+            }
+            None => club.taken(body.0, v.color).cloned().or_else(ordinary),
+        };
+        if let Some(want) = want {
+            mesh.0 = want;
+        }
+    }
+}
+
+/// Where a part is on a car, in the car's own space and at a height that suits it.
+pub fn spot(kind: CarKind, part: Part) -> Vec3 {
+    let spec = kind.spec();
+    let (x, z) = part.place();
+    let y = if part.is_tire() { 0.15 } else { (spec.height * 0.55).min(1.2) };
+    Vec3::new(x * spec.half_width, y, -z * spec.half_length * if part == Part::Engine { 0.8 } else { 1.0 })
+}
+
+/// What to call a part.
+pub fn name(part: Part) -> &'static str {
+    match part {
+        Part::FrontLeft => "front left tire",
+        Part::FrontRight => "front right tire",
+        Part::RearLeft => "rear left tire",
+        Part::RearRight => "rear right tire",
+        Part::Engine => "engine",
+        Part::Drivetrain => "drivetrain",
+        Part::Steering => "steering",
+        Part::Nose => "front bumper",
+        Part::Tail => "rear bumper",
+        Part::Left => "left side",
+        Part::Right => "right side",
+    }
+}
+
+/// Where to stand to repair it.
+pub fn whereabouts(part: Part) -> &'static str {
+    match part {
+        Part::Engine | Part::Steering | Part::Nose => "at the hood",
+        Part::Drivetrain | Part::Tail => "at the back",
+        Part::Left | Part::Right => "at the side",
+        _ => "at the wheel",
+    }
+}
+
+/// `engine=90,front-left=80`, to see a broken car without breaking one.
+pub fn parse(text: &str) -> Damage {
+    let mut damage = Damage::default();
+    for (name, level) in text.split(',').filter_map(|p| p.split_once('=')) {
+        let part = match name {
+            "front-left" => Part::FrontLeft,
+            "front-right" => Part::FrontRight,
+            "rear-left" => Part::RearLeft,
+            "rear-right" => Part::RearRight,
+            "engine" => Part::Engine,
+            "drivetrain" => Part::Drivetrain,
+            "steering" => Part::Steering,
+            "nose" => Part::Nose,
+            "tail" => Part::Tail,
+            "left" => Part::Left,
+            "right" => Part::Right,
+            _ => continue,
+        };
+        damage.set(part, level.parse().unwrap_or(0));
+    }
+    damage
+}

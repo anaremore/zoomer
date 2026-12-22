@@ -243,7 +243,7 @@ mod tests {
     use sim::{CarKind, Mode, Phase, Recorder, Road, Setup, bot};
 
     fn round() -> Recording {
-        let setup = Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Police, seed: 4 };
+        let setup = Setup { road: Road::LongDrive, mode: Mode::Race, density: 0, car: CarKind::Police, harm: Default::default(), seed: 4 };
         let (mut world, mut recorder, mut wanted) = (setup.world(), Recorder::new(setup), Default::default());
         while world.phase != Phase::Done {
             if world.tick % 8 == 0 {

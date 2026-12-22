@@ -6,11 +6,13 @@
 
 #![forbid(unsafe_code)]
 
+mod damage;
 mod foot;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+pub use damage::Damage;
 pub use foot::{Act, Foot};
 mod lobby;
 mod social;
@@ -45,8 +47,8 @@ pub const SHOVES_AT_ONCE: usize = 8;
 pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
-pub const MAX_TO_SERVER: usize = 640;
-pub const MAX_TO_CLIENT: usize = 1300;
+pub const MAX_TO_SERVER: usize = 768;
+pub const MAX_TO_CLIENT: usize = 1600;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -295,6 +297,8 @@ pub struct Setup {
     pub road: u8,
     pub seed: u64,
     pub density: u8,
+    /// `sim::Harm::index`.
+    pub damage: u8,
 }
 
 /// The whole room, sent again whenever anything in it changes.
@@ -382,8 +386,8 @@ pub struct State {
     pub tick: u32,
     /// The vehicle they drive, or drove last: its number in `sim::World`.
     pub ride: u16,
-    /// Of that vehicle, in hundredths. At 100 it goes no further.
-    pub damage: u8,
+    /// Of that vehicle.
+    pub damage: Damage,
     pub body: Body,
 }
 
@@ -481,8 +485,7 @@ pub struct Loose {
 /// Nobody sits in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Empty {
-    /// Hundredths.
-    pub damage: u8,
+    pub damage: Damage,
     /// The place on the grid of whoever is getting in.
     pub keeper: Option<u8>,
 }
@@ -499,10 +502,6 @@ pub struct Air {
 /// Float to integer casts in Rust saturate, and NaN becomes 0.
 fn cm(meters: f32) -> f32 {
     (meters * 100.0).round()
-}
-
-pub fn hundredths(share: f32) -> u8 {
-    (share * 100.0).round() as u8
 }
 
 fn mrad(angle: f32) -> i16 {
@@ -555,7 +554,7 @@ impl Loose {
             wrecked: l.wrecked.map(|t| (t * 20.0).ceil() as u8),
             air: (air != Air::default()).then_some(air),
             aim: cm(l.aim) as i16,
-            empty: l.empty.map(|e| Empty { damage: hundredths(e.damage), keeper: e.keeper }),
+            empty: l.empty.map(|e| Empty { damage: Damage(e.damage), keeper: e.keeper }),
         }
     }
 
@@ -585,7 +584,7 @@ impl Loose {
             wrecked: self.wrecked.map(|t| t as f32 / 20.0),
             accel: self.accel as f32 / 10.0,
             aim: m(self.aim),
-            empty: self.empty.map(|e| sim::Empty { damage: e.damage as f32 / 100.0, keeper: e.keeper }),
+            empty: self.empty.map(|e| sim::Empty { damage: e.damage.0, keeper: e.keeper }),
         })
     }
 }
@@ -782,6 +781,7 @@ impl Setup {
     pub fn is_valid(&self) -> bool {
         (self.density as usize) < SPACINGS.len()
             && (self.road as usize) < sim::Road::ALL.len()
+            && (self.damage as usize) < sim::Harm::ALL.len()
     }
 }
 
@@ -828,7 +828,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2 },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2 },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             players: (0..4)
                 .map(|id| Player {
@@ -868,9 +868,14 @@ mod tests {
             for _ in 0..5000 {
                 w.step(sim::bot::drive(&w), &mut Vec::new());
             }
-            State { tick: w.tick, ride: 400, damage: 80, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
         })
         .clone()
+    }
+
+    /// Everything broken as badly as can be.
+    fn ruin() -> Damage {
+        Damage(sim::Damage::from_levels([sim::WORST; sim::PARTS], true))
     }
 
     /// The largest there can be.
@@ -886,7 +891,7 @@ mod tests {
             act: Act::Entering(u16::MAX),
             since: 255,
         };
-        State { tick: u32::MAX, ride: u16::MAX, damage: 255, body: Body::OnFoot(foot) }
+        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), body: Body::OnFoot(foot) }
     }
 
     fn report() -> Report {
@@ -908,7 +913,7 @@ mod tests {
             wrecked: Some(255),
             air: Some(air),
             aim: i16::MIN,
-            empty: Some(Empty { damage: 255, keeper: Some(3) }),
+            empty: Some(Empty { damage: ruin(), keeper: Some(3) }),
         }
     }
 
@@ -976,7 +981,8 @@ mod tests {
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
-        assert!(size < 32, "{size}");
+        // Two dented parts are 3 of these.
+        assert!(size < 35, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
     }
@@ -993,7 +999,7 @@ mod tests {
             wrecked: Some(0.5),
             accel: -7.9,
             aim: 5.55,
-            empty: Some(sim::Empty { damage: 0.35, keeper: Some(2) }),
+            empty: Some(sim::Empty { damage: sim::Damage::wreck(7), keeper: Some(2) }),
         };
         let wire = Loose::of(&sent);
         let got = wire.on(&traffic, 7).unwrap();
@@ -1033,7 +1039,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0 })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),

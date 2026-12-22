@@ -28,6 +28,7 @@ use crate::{
     settings::Settings,
     track::{at, lying},
     voice::Voice,
+    wear,
 };
 
 /// `Player::color` is an index into this list.
@@ -336,6 +337,7 @@ fn cars(
     >,
     time: Res<Time>,
     mut falls: Local<[sim::Fall; sim::PLAYERS]>,
+    mut yard: ResMut<wear::Yard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
 ) {
@@ -382,11 +384,24 @@ fn cars(
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
         let own = r.kind.spot().and_then(|i| models.cars[color].get(i));
         let Some(want) = taken.or(own) else { continue };
-        if mesh.0 != *want {
-            mesh.0 = want.clone();
+        let tires = rides::from_the_road(r.kind);
+        let want = if wear::looks(&r.damage, tires) == 0 {
+            want.clone()
+        } else {
+            // Theirs, or whatever they took, but broken.
+            let v = game.world.traffic.vehicles[r.ride as usize];
+            let (kind, tint) = if tires { (v.kind, v.color) } else { (sim::Kind::Own(r.kind), color as u32) };
+            let which = if tires && club.has(r.ride as usize) { r.ride } else { u32::MAX - 1 };
+            yard.get(&mut meshes, (kind, tint, which), &r.damage, tires, || match kind {
+                sim::Kind::Own(_) if !tires => garage::loaded(r.kind, COLORS[color]),
+                _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(v.kind, v.color)),
+            })
+        };
+        if mesh.0 != want {
+            mesh.0 = want;
         }
         t.translation = place;
-        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y);
+        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y) * wear::sag(&r.damage);
     }
 }
 
@@ -452,8 +467,9 @@ fn wheels(
             t.scale = Vec3::ZERO;
             continue;
         };
-        t.scale = Vec3::ONE;
-        t.translation = *home;
+        let (down, size) = wear::flat(&r.damage, wheel.1).unwrap_or((0.0, Vec3::ONE));
+        t.scale = size;
+        t.translation = *home - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
         if mesh.0 != *want {

@@ -245,11 +245,12 @@ pub struct MatchSetup {
     pub seed: u64,
     /// Index into `SPACINGS`.
     pub density: usize,
+    pub harm: sim::Harm,
 }
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1 }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal }
     }
 }
 
@@ -335,7 +336,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
              driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_seed = {}\nsame_traffic = {}\n",
             self.introduced,
             quote(&self.player_name),
             quote(&self.plate.text()),
@@ -372,6 +373,7 @@ impl Settings {
             if self.solo.mode == sim::Mode::Race { "race" } else { "golf" },
             self.solo.road.index(),
             self.solo.density,
+            self.solo.harm.index(),
             self.solo.seed,
             self.same_traffic,
         )
@@ -468,6 +470,7 @@ impl Settings {
                     &mut s.solo.density,
                     plain.parse().ok().filter(|d| *d < crate::SPACINGS.len()),
                 ),
+                "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "same_traffic" => set(&mut s.same_traffic, switch),
                 _ => {}
@@ -665,6 +668,7 @@ mod tests {
                 road: sim::Road::CoastBends,
                 seed: 4821,
                 density: 2,
+                harm: sim::Harm::Brutal,
             },
             same_traffic: true,
         }

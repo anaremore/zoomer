@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use sim::{Act, CarKind, Event, HALF_ROAD, Kind, Phase, Walker};
+use sim::{Act, CarKind, Event, HALF_ROAD, Kind, Part, Phase, Walker};
 
 use crate::{
     Game,
@@ -21,6 +21,7 @@ use crate::{
     scene::{Draw, Look},
     settings::Settings,
     track::{at, facing},
+    wear,
 };
 
 pub fn plugin(app: &mut App) {
@@ -352,7 +353,8 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
         return stuck.then(|| format!("Broken down.  {}: get out and repair it", keys.door));
     };
     if walker.fixing {
-        return Some(format!("Repairing  {:.0}%", w.fixing * 100.0));
+        let part = w.mending.map_or("car", wear::name);
+        return Some(format!("Repairing the {part}  {:.0}%", w.fixing * 100.0));
     }
     if let Act::Entering(..) = walker.act {
         return walker.robbing.then(|| "Out you get!".into());
@@ -367,8 +369,16 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
         let verb = if w.has_driver(vehicle) { "steal" } else { "get into" };
         lines.push(format!("{}: {verb} {}", keys.door, name(what, mine)));
     }
-    if w.can_fix() {
-        lines.push(format!("Hold {}: repair it", keys.fix));
+    if let Some(part) = w.work_at_hand() {
+        let seconds = part.fix_seconds(w.car.damage.level(part));
+        lines.push(format!("Hold {}: repair the {}  ({seconds:.1} s)", keys.fix, wear::name(part)));
+    } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
+        // Somewhere else on the car, worst first.
+        let damage = &w.car.damage;
+        let broken = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
+        if let Some(part) = broken.max_by_key(|p| damage.level(*p)) {
+            lines.push(format!("Broken: {}. Repair it {}", wear::name(part), wear::whereabouts(part)));
+        }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }

@@ -366,17 +366,18 @@ Don't call a step done because it compiles. Run it.
 
 ## Planned: big crashes
 Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcomes:
-- Disabled: the car stops working but the driver is fine. They get out and repair it
+- Disabled (done, see below): the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
 - Catastrophic: the driver is thrown out of the car. A short replay of the accident
   plays, then they go back to the start of the course with the clock still running.
   That is meant to hurt, so only the very worst crashes do it. The replay can
   always be skipped, and it never pauses the match for anyone else.
 - Both must be rare for someone driving reasonably well. Measure how often the bot
-  triggers them. A driver standing on the road is safe from traffic, ragdolls stay
+  triggers them. The rules already report every blow, with how hard it was and where on
+  the car it landed (`Event::Struck`), which is what this should start from. A driver standing on the road is safe from traffic, ragdolls stay
   cartoonish with no blood, and force feedback is off outside the car.
 
-## Planned: damage you can feel
+## Damage you can feel
 
 Not a full soft-body simulation, but a light version of one: a hit breaks something in
 particular, the car drives like it, and the repair fits it.
@@ -391,10 +392,18 @@ particular, the car drives like it, and the repair fits it.
   stops a car.
 - Panels dent, hang loose and come off, in steps rather than by simulating metal.
 - Repairs are per part: stand at the wheel to change it, at the hood for the engine.
-  How long one takes depends on the part and how bad it is. Until then: one damage
-  number, and 1.5 to 5 seconds.
+  How long one takes depends on the part and how bad it is, 1.5 to 5 seconds.
 - The server only needs a small state per part, so it stays cheap to send, and every
-  player sees the same flat tire.
+  player sees the same flat tire. It does not believe a car that gets better on the
+  road, or a repair that is too quick or done from too far away.
+- Small hits stay forgiving: they leave a scratch that is never seen or felt. Hitting
+  the ball never breaks anything. Big cars take more than small ones.
+- Damage belongs to the car, not the driver: whoever takes it gets it as it is.
+- A small diagram next to the speed shows what is broken, only while something is.
+- The round's setup has it: Off (cars never break, crashes still spin and stop them),
+  Normal, or Brutal (parts break much easier and are felt more). The same for everyone in
+  a match, chosen by the host, and servers can restrict it like courses and traffic.
+- The numbers are in `sim/src/damage.rs`. All of this is built.
 
 ## Planned: on foot
 - Whenever someone is out of a car they control their character directly: walk, run,
@@ -465,6 +474,7 @@ kept for next time. The defaults are what most people should play first.
   boost, how bad a crash must be to send you back to the start, and several rounds in a
   row with one total score.
 - Records only count with the usual rules, or get a board of their own.
+  A record holds the setting for damage, so the boards can tell rounds without it apart.
 
 ## Planned: ghosts
 Part of the big crashes. In a match, a crash that throws the driver out for good makes a
@@ -659,7 +669,7 @@ ghost of them instead of sending them straight back to the start.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
-a course editor, free roam, damage modeling, and installers or auto-update.
+a course editor, free roam, soft-body damage, and installers or auto-update.
 
 ## How to work
 Make reasonable decisions yourself and note the important ones in the README. Ask

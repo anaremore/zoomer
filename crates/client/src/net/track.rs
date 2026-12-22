@@ -130,7 +130,7 @@ impl Track {
             crashed: flags & CRASHED != 0,
             foot,
             ride: self.state.ride as u32,
-            disabled: self.state.damage >= 100,
+            damage: self.state.damage.0,
             ..Remote::default()
         })
     }
@@ -167,7 +167,7 @@ impl Motion {
     }
 
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
-        let damage = protocol::hundredths(w.damage);
+        let damage = protocol::Damage(w.car.damage);
         if let Some(walker) = &w.foot {
             let body = Body::OnFoot(Foot::of(walker));
             return State { tick: w.tick, ride: w.ride as u16, damage, body };
