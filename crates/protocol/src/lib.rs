@@ -9,17 +9,23 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+mod lobby;
 mod social;
+pub use lobby::{
+    Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
+    decode_lobbies, default_lobby_name, encode_lobbies,
+};
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
 /// Average distance between vehicles in a lane, for each `Setup::density`.
 pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
 pub const NAME_LENGTH: usize = 16;
+pub const LOBBY_NAME_LENGTH: usize = 24;
 pub const CODE_LENGTH: usize = 5;
 /// No characters that look alike: 0 O, 1 I L, 2 Z, 5 S, 8 B.
 pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
@@ -62,9 +68,10 @@ impl Look {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Enter {
-    Create,
-    Join(String),
-    /// Back into a room after losing the connection.
+    /// Opens a lobby that everyone on the server can see.
+    Create { name: String, password: Password },
+    Join { code: String, password: Password },
+    /// Back into a room after losing the connection. Needs no password.
     Resume { code: String, token: Token },
 }
 
@@ -90,6 +97,13 @@ pub enum Refusal {
     /// Broke the rules of the protocol.
     Kicked,
     ShuttingDown,
+    /// This lobby is locked, and no password came along.
+    NeedsPassword,
+    WrongPassword,
+    /// Too many wrong passwords from the same address.
+    TooManyGuesses,
+    /// This server only has its own lobbies.
+    NoCreating,
 }
 
 impl Refusal {
@@ -99,9 +113,13 @@ impl Refusal {
             Refusal::RoomFull => "That room is full.",
             Refusal::ServerFull => "The server is full. Try again later.",
             Refusal::Expired => "You were away too long and lost your place in the room.",
-            Refusal::Idle => "The room was closed because nobody was playing.",
+            Refusal::Idle => "You were let go because nothing happened for a long time.",
             Refusal::Kicked => "The server closed the connection because of invalid data.",
             Refusal::ShuttingDown => "The server is restarting. Try again in a minute.",
+            Refusal::NeedsPassword => "This lobby needs a password.",
+            Refusal::WrongPassword => "That is not the password.",
+            Refusal::TooManyGuesses => "Too many wrong passwords. Wait a few minutes.",
+            Refusal::NoCreating => "On this server you can only join the lobbies that are there.",
         }
     }
 }
@@ -260,11 +278,16 @@ pub struct Setup {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Room {
     pub code: String,
+    pub name: String,
+    pub locked: bool,
+    /// `NOBODY` in a lobby that starts by itself.
     pub host: u8,
     pub setup: Setup,
     pub phase: Phase,
     pub players: Vec<Player>,
     pub hear: Hear,
+    /// Server time, in microseconds, at which the next match starts by itself.
+    pub starts: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -637,7 +660,11 @@ pub fn encode_hello(hello: &Hello) -> Vec<u8> {
 
 pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
     let hello: Hello = decode(after_header(bytes)?, MAX_TO_SERVER)?;
-    if hello.look.is_valid() { Ok(hello) } else { Err(Error::Malformed) }
+    let password = match &hello.enter {
+        Enter::Create { password, .. } | Enter::Join { password, .. } => password.is_valid(),
+        Enter::Resume { .. } => true,
+    };
+    if hello.look.is_valid() && password { Ok(hello) } else { Err(Error::Malformed) }
 }
 
 pub fn encode_greeting(greeting: &Greeting) -> Vec<u8> {
@@ -686,6 +713,7 @@ impl Room {
             && self.players.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
+            && clean_lobby_name(&self.name).as_deref() == Some(&self.name)
     }
 }
 
@@ -702,14 +730,18 @@ pub fn is_car(index: u8) -> bool {
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.
 pub fn clean_name(name: &str) -> String {
+    tidy(name, NAME_LENGTH).unwrap_or("Player".into())
+}
+
+fn tidy(name: &str, length: usize) -> Option<String> {
     let kept: String = name
         .chars()
         .take(200)
         .filter(|c| c.is_alphanumeric() || c.is_ascii_punctuation() || *c == ' ')
         .collect();
     let words: Vec<&str> = kept.split_whitespace().collect();
-    let name: String = words.join(" ").chars().take(NAME_LENGTH).collect();
-    if name.is_empty() { "Player".into() } else { name.trim_end().into() }
+    let name: String = words.join(" ").chars().take(length).collect();
+    (!name.is_empty()).then(|| name.trim_end().into())
 }
 
 /// Accepts lower case, spaces and dashes. None if it can't be a room code.
@@ -732,6 +764,8 @@ mod tests {
     fn room() -> Room {
         Room {
             code: "ACDE3".into(),
+            name: "Å".repeat(LOBBY_NAME_LENGTH),
+            locked: true,
             host: 0,
             setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2 },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
@@ -752,6 +786,7 @@ mod tests {
                 })
                 .collect(),
             hear: Hear::Nearby,
+            starts: Some(u64::MAX),
         }
     }
 
@@ -821,6 +856,11 @@ mod tests {
         };
         let bytes = encode_hello(&hello);
         assert!(bytes.len() < MAX_TO_SERVER);
+        assert_eq!(decode_hello(&bytes), Ok(hello.clone()));
+        let password = Password("Å".repeat(PASSWORD_LENGTH));
+        let hello = Hello { enter: Enter::Create { name: "Å".repeat(LOBBY_NAME_LENGTH), password }, ..hello };
+        let bytes = encode_hello(&hello);
+        assert!(bytes.len() < MAX_TO_SERVER, "{}", bytes.len());
         assert_eq!(decode_hello(&bytes), Ok(hello));
 
         let greeting = Greeting::Welcome { you: 3, token: [9; 16], room: room() };
@@ -833,7 +873,7 @@ mod tests {
         }
         let much = Look(vec![9; MAX_LOOK + 1]);
         assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
-        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Join { code: String::new(), password: Password::default() } };
         assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
         let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
@@ -898,7 +938,7 @@ mod tests {
 
     #[test]
     fn other_versions_are_told_to_update() {
-        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
         assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
@@ -920,8 +960,9 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join("ACDE3".into()) }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
+            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, playing: false, locked: true, permanent: false }; 3], more: 0, may_create: true }),
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
             encode(&ToClient::Room(room())),
@@ -950,6 +991,7 @@ mod tests {
                 }
             }
             let _ = decode_hello(&bytes);
+            let _ = decode_lobbies(&bytes);
             let _ = decode_to_server(&bytes).map(|_| accepted += 1);
             for room in [
                 decode_to_client(&bytes).ok().and_then(|m| match m {

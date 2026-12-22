@@ -790,6 +790,83 @@ fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
     assert!(bots[1].session.error.as_ref().unwrap().contains("Can't reach the server"));
 }
 
+/// Finds lobbies, opens one with a password, and plays in one that has no host.
+#[test]
+fn lobbies_are_found_and_joined() {
+    let config = server::Config { countdown: ms(500), ..Default::default() };
+    let config = config.load(
+        r#"{"lobbies": [{"name": "Coast race", "course": "Coast Bends", "mode": "race"}]}"#,
+    );
+    let mut server = Server::start(config.unwrap());
+    let url = format!("ws://{}/play", server.address);
+    let began = Instant::now();
+    let browser = Browser::open(&url);
+    let mut listing = Listing::default();
+    let mut look = |until: &dyn Fn(&Listing) -> bool| {
+        let end = Instant::now() + ms(5000);
+        while !until(&listing) {
+            assert!(Instant::now() < end, "{listing:?}");
+            sleep(ms(10));
+            browser.update(&mut listing);
+        }
+        listing.clone()
+    };
+    let list = look(&|l| l.find == Find::Online && l.ping_ms.is_some());
+    assert_eq!((list.lobbies.len(), list.may_create), (1, true));
+    let race = list.lobbies[0].clone();
+    assert!(race.permanent && race.name == "Coast race" && race.players == 0);
+
+    let mut bots: Vec<Bot> =
+        ["Ann", "Bob"].map(|name| Bot::new(name, url.clone(), CarKind::Coupe, 0.0)).into();
+    let password = |text: &str| protocol::Password(text.into());
+    bots[0].ask(Request::Open { name: String::new(), password: password("pässword") });
+    run(&mut bots, began, 5, |b| b[0].session.status == Status::Lobby);
+    assert!(bots[0].room().locked && bots[0].room().hosted());
+    let list = look(&|l| l.lobbies.len() == 2);
+    let own = list.lobbies[1].clone();
+    assert!(own.locked && own.name == "Ann's lobby" && own.code == bots[0].room().code);
+
+    // Without the password, with a wrong one, and with the right one.
+    let tries = [
+        (Request::Join(own.code.clone()), "needs a password"),
+        (Request::Unlock { code: own.code.clone(), password: password("password") }, "not the password"),
+    ];
+    for (request, error) in tries {
+        bots[1].ask(request);
+        run(&mut bots, began, 5, |b| b[1].session.status == Status::Offline);
+        assert_eq!(bots[1].session.locked.as_ref(), Some(&own.code));
+        assert!(bots[1].session.error.as_ref().unwrap().contains(error));
+    }
+    bots[1].ask(Request::Unlock { code: own.code.clone(), password: password("pässword") });
+    run(&mut bots, began, 5, |b| b[0].room().players.len() == 2);
+
+    // What one says, both read once and in the same order.
+    bots[0].ask(Request::Say(protocol::Say::Text("tea?".into())));
+    bots[1].ask(Request::Say(protocol::Say::Phrase(1)));
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.chat.len() == 2));
+    let said = |b: &Bot| b.session.chat.iter().map(|l| (l.from, l.text.clone())).collect::<Vec<_>>();
+    assert_eq!(said(&bots[0]), said(&bots[1]));
+    assert!(said(&bots[0]).contains(&(0, "tea?".into())));
+
+    // On to the one without a host. The empty lobby is gone from the list.
+    for bot in &mut bots {
+        bot.ask(Request::Join(race.code.clone()));
+    }
+    run(&mut bots, began, 5, |b| {
+        b.iter().all(|b| b.session.room.iter().any(|r| r.code == race.code && r.players.len() == 2))
+    });
+    assert!(!bots[0].room().hosted() && bots[0].session.chat.is_empty());
+    let list = look(&|l| l.lobbies.len() == 1 && l.lobbies[0].players == 2);
+    assert!(!list.lobbies[0].playing);
+    bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
+    run(&mut bots, began, 5, |b| b[0].session.starts_in.is_some_and(|left| left < 0.6));
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.status == Status::Playing && b.world.is_some()));
+    look(&|l| l.lobbies[0].playing);
+
+    server.stop();
+    look(&|l| matches!(&l.find, Find::Offline(why) if !why.is_empty()) && l.lobbies.is_empty());
+}
+
 /// Speaks WebSocket without any of the game's manners.
 mod rude {
     use futures_util::{SinkExt, StreamExt};
@@ -798,8 +875,12 @@ mod rude {
     pub type Socket = WebSocketStream<tokio::net::TcpStream>;
 
     pub async fn connect(address: std::net::SocketAddr) -> Result<Socket, String> {
+        open(address, "play").await
+    }
+
+    pub async fn open(address: std::net::SocketAddr, door: &str) -> Result<Socket, String> {
         let stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let url = format!("ws://{address}/play");
+        let url = format!("ws://{address}/{door}");
         client_async(url, stream).await.map(|c| c.0).map_err(|e| e.to_string())
     }
 
@@ -832,11 +913,12 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
     assert_eq!(ask(at, &"x".repeat(20_000)), "");
 
     let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), enter });
+    let create = || Enter::Create { name: String::new(), password: Default::default() };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         // Another version hears ours, and nothing else.
         let mut s = rude::connect(at).await.unwrap();
-        let mut old = hello(Enter::Create);
+        let mut old = hello(create());
         old[3] = 77;
         rude::send(&mut s, old).await;
         assert_eq!(rude::rest(&mut s).await, [protocol::version_reply()]);
@@ -847,7 +929,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
         assert!(rude::rest(&mut s).await.is_empty());
         for bad in [vec![255; 40], vec![0; 100_000]] {
             let mut s = rude::connect(at).await.unwrap();
-            rude::send(&mut s, hello(Enter::Create)).await;
+            rude::send(&mut s, hello(create())).await;
             let long = bad.len() > 1000;
             rude::send(&mut s, bad).await;
             let heard = rude::rest(&mut s).await;
@@ -860,7 +942,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
         }
         // A flood.
         let mut s = rude::connect(at).await.unwrap();
-        rude::send(&mut s, hello(Enter::Create)).await;
+        rude::send(&mut s, hello(create())).await;
         for _ in 0..3000 {
             rude::send(&mut s, protocol::encode(&ToServer::Ping(0))).await;
         }
@@ -871,10 +953,16 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
 
         // A connection that goes quiet is dropped.
         let mut s = rude::connect(at).await.unwrap();
-        rude::send(&mut s, hello(Enter::Create)).await;
+        rude::send(&mut s, hello(create())).await;
         let quiet = Instant::now();
         tokio::time::timeout(ms(5000), rude::rest(&mut s)).await.unwrap();
         assert!(quiet.elapsed() > ms(1300));
+
+        // The list of lobbies isn't there to be talked to, and comes at once.
+        let mut s = rude::open(at, "lobbies").await.unwrap();
+        rude::send(&mut s, vec![1, 2, 3]).await;
+        let heard = tokio::time::timeout(ms(1000), rude::rest(&mut s)).await.unwrap();
+        assert!(heard.len() <= 1 && heard.iter().all(|b| protocol::decode_lobbies(b).is_ok()));
 
         // Too many at once from one address.
         let mut open = Vec::new();
@@ -884,7 +972,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
                 Err(error) => break error,
             }
         };
-        assert!(open.len() <= 8 && refused.contains("429"), "{} {refused}", open.len());
+        assert!(open.len() <= 16 && refused.contains("429"), "{} {refused}", open.len());
     });
     assert!(server.health().starts_with("HTTP/1.1 200 OK"));
 }

@@ -15,6 +15,10 @@ path = "src/main.rs"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
 protocol = { path = "../protocol" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.157"
 sim = { path = "../sim" }
+# Compares passwords without giving away how much of a guess was right.
+subtle = "2.6.1"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }

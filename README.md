@@ -34,6 +34,33 @@ picks one of those from the command line.
   the server can't be reached except through its proxy. Players connect to
   `/play`, and `/health` is the health check.
 - `docker build -t zoomer-server .` builds only the server.
+- `/play` is the game, `/lobbies` the live list of lobbies, and `/health` the health check.
+  Behind Cloudflare, the last address in `X-Forwarded-For` is Cloudflare's own, and then
+  (only then) `CF-Connecting-IP` says who the player is.
+
+### Lobbies of your own
+
+Players can open lobbies, with a password if they like. To have some that are always
+there, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file with it:
+
+    {
+      "players_may_create": true,
+      "max_player_lobbies": 200,
+      "lobbies": [
+        {"name": "Coast race", "course": "Coast Bends", "mode": "race", "count": 3},
+        {"name": "Club night", "course": "Long Drive", "mode": "golf", "traffic": "heavy",
+         "voice": "nearby", "password": "change me"}
+      ]
+    }
+
+- Only `name` and `course` are needed. `mode` is golf or race, `traffic` light, medium or
+  heavy, and `voice` everyone, nearby or off (who hears whom during a match). `count` makes
+  several, with a number after the name.
+- These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
+  ready, if there are at least two. At the results it goes on as soon as everyone wants to
+  play again, or back to the lobby after 30 seconds. Whoever does nothing for 3 minutes
+  between matches is let go. They never close, and start fresh when everyone has left.
+- With a mistake in it the server doesn't start, and says what to fix.
 
 How it stays in sync: a match is a seed, a mode, a road and a start time on the
 server's clock. Every client counts 1/240 s steps from that start, and undisturbed

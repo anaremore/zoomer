@@ -240,7 +240,7 @@ impl Rows {
         if self.focused(id) { INK } else { normal }
     }
 
-    fn row(self, id: Id, height: f32) -> El {
+    pub fn row(self, id: Id, height: f32) -> El {
         El::new(Node {
             width: percent(100),
             height: px(height),

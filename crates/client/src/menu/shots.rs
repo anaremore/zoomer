@@ -20,7 +20,7 @@ use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
     Game,
     chat::Chat,
-    input::Controls,
+    input::{Controls, pad},
     net::{Session, Status},
     people::{
         Slot,
@@ -33,6 +33,8 @@ use crate::{
 enum Step {
     Wait(f32),
     Key(KeyCode),
+    /// A button of a gamepad.
+    Pad(usize),
     Type(&'static str),
     /// Click an item, this far across its slider or itself.
     Click(Id, f32),
@@ -270,7 +272,123 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
         Shot("door"),
+        LEFT,
+        Check("left leads to the list", |w| matches!(focus(w), Some(Id::Lobby(_)))),
+        Click(Id::Lobby(*b"JJJJJ"), 0.5),
         DOWN,
+        DOWN,
+        Check("the list goes on past what is in view", |w| {
+            focus(w) == Some(Id::Lobby(*b"LLLLL")) && w.resource::<Menu>().scroll == 2
+        }),
+        Release,
+        Shot("door-list"),
+        Do(|w| {
+            // Somebody opened a lobby, so all others moved down.
+            let mut session = w.resource_mut::<Session>();
+            let first = session.listing.lobbies.remove(0);
+            session.listing.lobbies.push(first);
+        }),
+        Wait(0.2),
+        Check("the focus stays with its lobby when the list changes", |w| {
+            focus(w) == Some(Id::Lobby(*b"LLLLL")) && page(w) == Some(Page::Door)
+        }),
+        DOWN,
+        DOWN,
+        Check("after the last lobby comes the rest of the page", |w| focus(w) == Some(Id::Name)),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.listing.lobbies.clear();
+        }),
+        Shot("door-empty"),
+        Do(|w| {
+            w.resource_mut::<Session>().listing = crate::net::Listing {
+                find: crate::net::Find::Offline(
+                    "Can't reach the server. Check its address and your internet connection.".into(),
+                ),
+                ..default()
+            };
+        }),
+        Shot("door-offline"),
+        // A lobby of my own, with nothing but a gamepad.
+        DOWN,
+        Pad(pad::A),
+        Check("a new lobby has a page of its own", |w| {
+            page(w) == Some(Page::NewLobby) && focus(w) == Some(Id::Create)
+        }),
+        Pad(pad::UP),
+        Pad(pad::UP),
+        Pad(pad::A),
+        Check("a gamepad gets a keyboard on the screen", |w| page(w) == Some(Page::Board)),
+        Pad(pad::A),
+        Pad(pad::UP),
+        Pad(pad::A),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::RIGHT),
+        Pad(pad::A),
+        Check("letters are chosen one by one", |w| w.resource::<Menu>().lobby_name == "gtn"),
+        Shot("board"),
+        Click(Id::Erase, 0.5),
+        Release,
+        Click(Id::Done, 0.5),
+        Release,
+        Check("the keyboard goes away again", |w| {
+            page(w) == Some(Page::NewLobby)
+                && focus(w) == Some(Id::Password)
+                && w.resource::<Menu>().lobby_name == "gt"
+        }),
+        Type("beer"),
+        Shot("new-lobby"),
+        ENTER,
+        ENTER,
+        Wait(1.2),
+        Check("my lobby is open and locked", |w| {
+            let room = w.resource::<Session>().room.as_ref();
+            room.is_some_and(|r| r.name == "gt" && r.locked && r.host == r.you)
+        }),
+        ESC,
+        ESC,
+        // One that needs a password.
+        Click(Id::Lobby(*b"DDDDD"), 0.5),
+        Release,
+        Check("a locked lobby asks for the password", |w| {
+            page(w) == Some(Page::Locked) && focus(w) == Some(Id::Password)
+        }),
+        Type("ben"),
+        ENTER,
+        Wait(1.2),
+        Check("a wrong password can be tried again", |w| {
+            page(w) == Some(Page::Locked) && w.resource::<Menu>().password.is_empty()
+        }),
+        Type("beer"),
+        Shot("locked"),
+        ENTER,
+        Wait(1.2),
+        Check("the right one opens it", |w| page(w) == Some(Page::Room)),
+        ESC,
+        ESC,
+        // One of the server's own, which starts by itself.
+        Check("back at the lobby I came from", |w| focus(w) == Some(Id::Lobby(*b"DDDDD"))),
+        UP,
+        ENTER,
+        Wait(1.2),
+        Check("nobody is the host here", |w| {
+            page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
+        }),
+        ENTER,
+        Wait(0.5),
+        Shot("room-permanent"),
+        Wait(4.0),
+        Check("it starts once everyone is ready", |w| page(w).is_none()),
+        Wait(3.5),
+        Check("anyone can ask for another match", |w| {
+            page(w) == Some(Page::Results) && focus(w) == Some(Id::Ready)
+        }),
+        Shot("results-permanent"),
+        ESC,
+        ESC,
+        Click(Id::Code, 0.1),
+        Release,
         Type("full"),
         ENTER,
         Check("connecting", |w| page(w) == Some(Page::Connecting)),
@@ -315,6 +433,8 @@ fn script() -> Vec<Step> {
         }),
         ESC,
         Check("second Esc leaves", |w| page(w) == Some(Page::Door)),
+        Click(Id::NewLobby, 0.5),
+        Release,
         Click(Id::Create, 0.5),
         Release,
         Wait(1.2),
@@ -466,6 +586,10 @@ fn run(world: &mut World) {
     }
     match step {
         Wait(seconds) => world.resource_mut::<Script>().wait = seconds,
+        Pad(button) => {
+            // As if it were held in the frame before this one.
+            world.resource_mut::<Menu>().fake_button = Some(button);
+        }
         Key(code) => tap(world, window, code, None),
         Type(text) => text.chars().for_each(|c| tap(world, window, letter(c), Some(c))),
         Click(id, across) => {

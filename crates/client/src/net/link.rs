@@ -11,7 +11,7 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
+    Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Refusal, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
     ToServer,
 };
 use tokio::{
@@ -42,6 +42,8 @@ pub enum Event {
     Lost,
     /// It is over. Holds the reason, in plain words.
     Ended(String),
+    /// The server doesn't let us in.
+    Refused(Refusal),
 }
 
 /// News of our own that hasn't been sent yet. Something newer replaces it.
@@ -104,10 +106,10 @@ impl Link {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
                 let reason = match runtime {
                     Ok(runtime) => runtime.block_on(worker.run(hello)),
-                    Err(error) => Some(format!("Networking could not start: {error}")),
+                    Err(error) => Some(Event::Ended(format!("Networking could not start: {error}"))),
                 };
                 if let Some(reason) = reason {
-                    let _ = worker.tell.send(Event::Ended(reason));
+                    let _ = worker.tell.send(reason);
                 }
             })
             .expect("threads can be started");
@@ -157,14 +159,15 @@ impl Link {
     }
 }
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-enum End {
+pub enum End {
     /// The player left.
     Left,
     /// Worth trying again.
     Lost(String),
     Final(String),
+    Refused(Refusal),
 }
 
 struct Worker {
@@ -178,8 +181,8 @@ struct Worker {
 }
 
 impl Worker {
-    /// Returns the reason it ended, or None if the player left.
-    async fn run(&mut self, mut hello: Hello) -> Option<String> {
+    /// Returns how it ended, or None if the player left.
+    async fn run(&mut self, mut hello: Hello) -> Option<Event> {
         let mut lost_at: Option<Instant> = None;
         let mut pause = Duration::ZERO;
         loop {
@@ -196,21 +199,22 @@ impl Worker {
                     let _ = self.tell.send(Event::Welcome { you, room });
                     self.converse(socket).await
                 }
-                Ok((_, Greeting::Refused(why))) => End::Final(why.text().into()),
+                Ok((_, Greeting::Refused(why))) => End::Refused(why),
             };
             let reason = match end {
                 End::Left => return None,
-                End::Final(reason) => return Some(reason),
+                End::Final(reason) => return Some(Event::Ended(reason)),
+                End::Refused(why) => return Some(Event::Refused(why)),
                 End::Lost(reason) => reason,
             };
             // The first connection gets one try.
-            let Some((code, token)) = &self.place else { return Some(reason) };
+            let Some((code, token)) = &self.place else { return Some(Event::Ended(reason)) };
             hello.enter = Enter::Resume { code: code.clone(), token: *token };
             if lost_at.is_none() {
                 let _ = self.tell.send(Event::Lost);
             }
             if lost_at.get_or_insert_with(Instant::now).elapsed() > RECONNECT {
-                return Some("The connection to the server was lost.".into());
+                return Some(Event::Ended("The connection to the server was lost.".into()));
             }
             tokio::select! {
                 _ = sleep(pause) => {}
@@ -240,7 +244,7 @@ impl Worker {
                         Some(Ok(_)) | Some(Err(_)) | None => return End::Lost(String::new()),
                     };
                     match protocol::decode_to_client(&bytes) {
-                        Ok(ToClient::Closed(why)) => return End::Final(why.text().into()),
+                        Ok(ToClient::Closed(why)) => return End::Refused(why),
                         Ok(message) => {
                             if let ToClient::News(news) = &message {
                                 seen = news.number;
@@ -342,11 +346,18 @@ fn tls() -> Connector {
     Connector::Rustls(Arc::new(config))
 }
 
-async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End> {
-    let unreachable = || {
-        End::Lost("Can't reach the server. Check its address and your internet connection.".into())
-    };
-    let Some((uri, host, port)) = address(server) else {
+fn unreachable() -> End {
+    End::Lost("Can't reach the server. Check its address and your internet connection.".into())
+}
+
+/// Opens a connection to one of the server's doors: `play` is in the address in
+/// the settings, and the others are next to it.
+pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, End> {
+    let Some((uri, host, port)) = address(server).and_then(|(uri, host, port)| {
+        let uri = uri.to_string();
+        let uri = if door == "play" { uri } else { format!("{}/{door}", uri.rsplit_once('/')?.0) };
+        Some((uri.parse::<Uri>().ok()?, host, port))
+    }) else {
         return Err(End::Final("The server address in the settings isn't valid.".into()));
     };
     let attempt = async {
@@ -355,9 +366,9 @@ async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End>
         let limits = WebSocketConfig::default()
             .read_buffer_size(8192)
             .write_buffer_size(0)
-            .max_message_size(Some(MAX_TO_CLIENT))
-            .max_frame_size(Some(MAX_TO_CLIENT));
-        let (mut socket, _) = client_async_tls_with_config(uri, stream, Some(limits), Some(tls()))
+            .max_message_size(Some(largest))
+            .max_frame_size(Some(largest));
+        let (socket, _) = client_async_tls_with_config(uri, stream, Some(limits), Some(tls()))
             .await
             .map_err(|error| match error {
                 tungstenite::Error::Http(r) if r.status() == 429 => End::Lost(
@@ -373,17 +384,25 @@ async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End>
                 }
                 _ => unreachable(),
             })?;
+        Ok(socket)
+    };
+    timeout(CONNECT_TIME, attempt).await.unwrap_or_else(|_| Err(unreachable()))
+}
+
+async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End> {
+    let mut socket = dial(server, "play", MAX_TO_CLIENT).await?;
+    let greet = async {
         let hello = protocol::encode_hello(hello);
         socket.send(Message::Binary(hello.into())).await.map_err(|_| unreachable())?;
         match socket.next().await {
-            Some(Ok(Message::Binary(bytes))) => match protocol::decode_greeting(&bytes) {
-                Ok(greeting) => Ok((socket, greeting)),
-                Err(error) => Err(End::Final(error.text().into())),
-            },
+            Some(Ok(Message::Binary(bytes))) => {
+                protocol::decode_greeting(&bytes).map_err(|error| End::Final(error.text().into()))
+            }
             _ => Err(unreachable()),
         }
     };
-    timeout(CONNECT_TIME, attempt).await.unwrap_or_else(|_| Err(unreachable()))
+    let greeting = timeout(CONNECT_TIME, greet).await.unwrap_or_else(|_| Err(unreachable()))?;
+    Ok((socket, greeting))
 }
 
 #[cfg(test)]
