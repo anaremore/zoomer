@@ -206,6 +206,7 @@ fn script() -> Vec<Step> {
         }),
         UP,
         RIGHT,
+        Wait(1.0),
         Check("it rains behind the menu", |w| {
             settings(w).solo.weather == sim::Forecast::Rain && game(w).world.weather == sim::Weather::Rain
         }),

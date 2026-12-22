@@ -1112,10 +1112,16 @@ pub fn drive(
     // Keep the show behind the menus going.
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
-    // Choosing another course shows it at once.
+    // Choosing another course or weather shows it at once.
     let choosing = matches!(ctx.page(), Some(Page::Setup | Page::Room));
     let chosen = ctx.chosen();
-    let other = choosing && (ctx.game.world.road, ctx.game.world.mode) != (chosen.road, chosen.mode);
+    let shown = &ctx.game.world;
+    let sky = match chosen.weather {
+        sim::Forecast::Clear => shown.weather == sim::Weather::Clear,
+        sim::Forecast::Rain => shown.weather == sim::Weather::Rain,
+        sim::Forecast::Surprise => true,
+    };
+    let other = choosing && ((shown.road, shown.mode) != (chosen.road, chosen.mode) || !sky);
     if (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing {
         ctx.backdrop();
     }
