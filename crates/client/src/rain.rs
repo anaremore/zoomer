@@ -223,10 +223,13 @@ fn fall(
     let covered = is_covered(w.road, w.car.s);
     *open += (f32::from(!covered) - *open) * 0.12;
 
-    // Drops that land. Asked first, as whatever is changed is sent to the graphics card again.
+    // Drops that land, though not on what the menus show. Only a change is sent to the
+    // graphics card again.
     let splash = if covered { 0.0 } else { effects };
-    if inks.iter().any(|(_, ink)| ink.look.rain.y != splash) {
-        for (_, ink) in inks.iter_mut() {
+    let other: Vec<_> =
+        inks.iter().filter(|(_, ink)| ink.look.rain.x > 0.0 && ink.look.rain.y != splash).map(|(id, _)| id).collect();
+    for id in other {
+        if let Some(mut ink) = inks.get_mut(id) {
             ink.look.rain.y = splash;
         }
     }

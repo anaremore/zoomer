@@ -945,7 +945,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, if host { 70.0 } else { 130.0 }, false));
+    .kids(car_picker(v, rows, if host { 70.0 } else { 106.0 }, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));

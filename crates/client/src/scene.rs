@@ -762,10 +762,7 @@ fn relight(
     // The sky in the mirrors, which show no more of it than this.
     let haze = course.palette.haze;
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
-    // Pieces with lamps have an ink of their own.
-    for (_, ink) in inks.iter_mut() {
-        ink.look = course.palette;
-    }
+    let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
     *water.0 = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
@@ -780,18 +777,18 @@ fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
     old: Query<Entity, With<Ground>>,
-    mut shown: Local<Option<(Road, Mode)>>,
+    mut shown: Local<Option<(Road, Mode, Weather)>>,
 ) {
-    let (road, mode) = (game.world.road, game.world.mode);
-    if *shown == Some((road, mode)) {
+    // Pieces with lamps have an ink of their own, which the weather changes too.
+    let now @ (road, mode, weather) = (game.world.road, game.world.mode, game.world.weather);
+    if shown.replace(now) == Some(now) {
         return;
     }
-    *shown = Some((road, mode));
     for e in &old {
         commands.entity(e).despawn();
     }
     let Stage { look: course, own, build, liven, finish, .. } = courses::stage(road);
-    let course = course.under(game.world.weather);
+    let course = course.under(weather);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
