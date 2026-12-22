@@ -254,7 +254,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 }
                 // Coming up from behind, they brake; beside each other it is only a rub.
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
-                let lost = (v - o.vs).max(0.0) * share * k(16, 1.0);
+                let lost = (v - o.vs).max(0.0) * share;
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
                 let pain = if was_beside {
                     1.2
@@ -282,7 +282,8 @@ fn nudge(meeting: f32) -> f32 {
 fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f32 {
     let Some(ball) = balls.get(step) else {
         // Speed now is worth as much as the distance it takes to make up.
-        return -(s + v * 2.0) / 60.0;
+        let across = if w.mode == Mode::Golf { (x + 2.0).abs() * k(19, 0.05) } else { 0.0 };
+        return across - (s + v * 2.0) / 60.0;
     };
     let gap = ball.pos.s - w.car.s - s;
     let past = if gap < 0.0 { (4.0 - gap * 0.2).min(k(2, OVERSHOT)) } else { 0.0 };
@@ -378,9 +379,9 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     for (steer, pedal, hold) in [
         (0.0, 0, 0.0), (-1.0, 0, 0.3), (1.0, 0, 0.3),
         (0.0, 1, 0.0), (-0.6, 1, 0.3), (0.6, 1, 0.3), (0.0, 3, 0.0),
-        (-1.0, 2, 0.2), (1.0, 2, 0.2), (-1.0, 2, 0.8), (1.0, 2, 0.8),
+        (-1.0, 2, 0.2), (1.0, 2, 0.2), (-1.0, 2, 0.8), (1.0, 2, 0.8), (-1.0, 2, 1.6), (1.0, 2, 1.6),
     ] {
-        if pedal == 2 && car.speed < 5.0 || pedal == 3 && car.speed < 10.0 {
+        if pedal == 2 && car.speed.abs() < k(16, 5.0) || pedal == 3 && car.speed < 10.0 {
             continue;
         }
         let first = Input {
@@ -444,7 +445,7 @@ impl Scene<'_> {
         let mut now = 0.0;
         let mut pushed = false;
         for i in 0..132 {
-            let input = if now < hold { first } else { self.straighten(&car, first, goal) };
+            let input = if now < hold && (hold < 1.5 || wrap(goal - car.heading()).abs() > k(13, 1.0)) { first } else { self.straighten(&car, first, goal) };
             now += dt;
             if let Some(lost) = car.step(input, false, w.road, dt) {
                 cost += lost * 0.1 + 0.3 * dt;
@@ -473,7 +474,7 @@ impl Scene<'_> {
                 if (there.s - me.s) * me.vs < 0.0 {
                     // A push from behind does little harm.
                     if !pushed {
-                        cost += 0.5 + closing * k(13, 0.08);
+                        cost += 0.5 + closing * 0.08;
                     }
                     pushed = true;
                     continue;
@@ -676,6 +677,25 @@ mod tests {
                     w.clock, w.car.s, w.car.x, w.car.speed, w.car.yaw, w.ball.pos.s, w.ball.pos.x,
                     w.ball.vel.s, input.steer, input.throttle, input.brake, w.strokes, w.crashed, w.car.gear, w.car.drift, w.car.spin, w.car.pull.0
                 );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "TEMP wall"]
+    fn wall() {
+        let w = World::new(1, 80.0);
+        for dt in [DT, 1.0 / 60.0] {
+            for (steer, gas, brake) in [(-0.6, 0.0, 1.0), (0.0, 0.0, 1.0), (0.6, 0.0, 1.0), (1.0, 0.0, 1.0), (-1.0, 1.0, 0.0), (1.0, 1.0, 0.0)] {
+                let mut car = Car { x: -10.9, s: 921.0, yaw: 0.02, drift: 0.42, speed: 0.0, gear: -1, ..w.car };
+                car.kind = CarKind::IceCream;
+                let input = Input { steer, throttle: gas, brake, ..Input::default() };
+                let mut t = String::new();
+                for i in 0..(3.0 / dt) as usize {
+                    let hit = car.step(input, false, w.road, dt);
+                    if i % (0.5 / dt) as usize == 0 { t += &format!(" [x{:.2} s{:.1} v{:.2} h{:.2} {:?}]", car.x, car.s - 921.0, car.speed, car.heading(), hit); }
+                }
+                println!("dt {dt:.4} steer {steer} gas {gas} {t}");
             }
         }
     }
