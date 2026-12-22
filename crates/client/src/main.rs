@@ -28,6 +28,7 @@ mod preview;
 mod scene;
 mod settings;
 mod signals;
+mod threads;
 mod timing;
 mod track;
 
@@ -219,6 +220,10 @@ fn main() -> AppExit {
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
     }
+    if flag("--time") {
+        // The menus keep the window as the settings say.
+        settings.vsync = false;
+    }
     let mut game = Game::new(setup, settings.car, bot);
     game.at = value("--at").and_then(|s| s.parse().ok());
     if game.at.is_some() {
@@ -247,11 +252,7 @@ fn main() -> AppExit {
                         },
                         focused: !automated,
                         mode: menu::window_mode(&settings),
-                        present_mode: if flag("--time") {
-                            bevy::window::PresentMode::AutoNoVsync
-                        } else {
-                            menu::present_mode(&settings)
-                        },
+                        present_mode: menu::present_mode(&settings),
                         ..default()
                     }),
                     ..default()
@@ -282,6 +283,8 @@ fn main() -> AppExit {
             preview::plugin,
             settings::plugin,
             signals::plugin,
+            threads::plugin,
+            timing::plugin,
         ))
         // The pretend server stands in for the real networking.
         .add_plugins(if flag("--fake-lobby") || menu_shots.is_some() {
@@ -289,8 +292,6 @@ fn main() -> AppExit {
         } else {
             net::plugin
         })
-        .add_plugins(if flag("--time") { timing::plugin as fn(&mut App) } else { |_: &mut App| {} })
-        .add_plugins(if flag("--steady") { timing::steady as fn(&mut App) } else { |_: &mut App| {} })
         .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
         .add_systems(
             Update,
@@ -457,7 +458,7 @@ fn take_screenshots(
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
-    // How many frames fit in the last seconds, when no pictures are being saved.
+    // Frames since the last picture, which is when `--time` starts to measure.
     *late = if *taken < COUNT { 0 } else { *late + 1 };
     if *taken < COUNT {
         // Catch the car lined up with the ball, when there is most to see.
@@ -481,9 +482,10 @@ fn take_screenshots(
         }
     } else if *late == 30 {
         // The last picture is out of the way.
+        timing::run_free();
+    } else if *late == 90 {
         timing::restart();
-    } else if now > *last + 4.0 {
-        println!("{:.1} ms per frame", 1000.0 * 4.0 / *late as f32);
+    } else if now > *last + 12.0 {
         timing::report();
         exit.write(AppExit::Success);
     }

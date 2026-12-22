@@ -9,6 +9,7 @@ use bevy::{
     ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
     mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
     pbr::{MaterialPipeline, MaterialPipelineKey},
+    platform::collections::HashMap,
     prelude::*,
     render::{
         RenderApp,
@@ -515,13 +516,29 @@ impl Shape {
         Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
     }
 
+    /// Corners that are the same in every way are stored, sent and worked out only once.
     pub fn build(&self) -> Mesh {
-        let count = self.positions.len() as u32;
+        let count = self.positions.len();
+        let mut seen = HashMap::with_capacity(count);
+        let mut kept = Vec::with_capacity(count);
+        let indices: Vec<u32> = (0..count)
+            .map(|i| {
+                let (p, n, c) = (self.positions[i], self.normals[i], self.colors[i]);
+                let corner = [p.x, p.y, p.z, n.x, n.y, n.z, c[0], c[1], c[2], c[3]].map(f32::to_bits);
+                *seen.entry(corner).or_insert_with(|| {
+                    kept.push(i);
+                    kept.len() as u32 - 1
+                })
+            })
+            .collect();
+        let positions: Vec<Vec3> = kept.iter().map(|&i| self.positions[i]).collect();
+        let normals: Vec<Vec3> = kept.iter().map(|&i| self.normals[i]).collect();
+        let colors: Vec<[f32; 4]> = kept.iter().map(|&i| self.colors[i]).collect();
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals.clone())
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors.clone())
-            .with_inserted_indices(Indices::U32((0..count).collect()))
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+            .with_inserted_indices(Indices::U32(indices))
     }
 }
 
@@ -545,6 +562,21 @@ mod tests {
                 assert!((face - middle).dot(n[0]) > -1e-4, "inside-out face at {face}");
             }
         }
+    }
+
+    #[test]
+    fn meshes_share_corners_but_draw_the_same_triangles() {
+        let mut s = Shape::new();
+        s.cube(Vec3::Y, Vec3::ONE, 0x808080).blob(Vec3::ZERO, Vec3::ONE, 0.2, 3, 0x123456);
+        let mesh = s.build();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(kept)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("no positions");
+        };
+        assert!(kept.len() * 2 < s.positions.len());
+        let drawn: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| kept[i].into()).collect();
+        assert_eq!(drawn, s.positions);
     }
 
     #[test]

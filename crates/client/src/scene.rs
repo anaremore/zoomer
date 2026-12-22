@@ -628,6 +628,7 @@ fn setup(
             Mesh3d(pink.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             TrailDot(i),
         ));
@@ -640,6 +641,7 @@ fn setup(
             Mesh3d(mark.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             Mark(i),
         ));
@@ -649,6 +651,7 @@ fn setup(
             Mesh3d(cream.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             Shard::default(),
         ));
@@ -1028,7 +1031,7 @@ fn inside(
 /// Sliding back tires leave black lines behind.
 fn marks(
     game: Res<Game>,
-    mut marks: Query<(&Mark, &mut Transform)>,
+    mut marks: Query<(&Mark, &mut Transform, &mut Visibility)>,
     mut state: Local<(usize, Option<[Vec3; 2]>, f32)>,
 ) {
     let w = &game.world;
@@ -1043,7 +1046,7 @@ fn marks(
     });
     if fresh {
         *last = None;
-        marks.iter_mut().for_each(|(_, mut t)| t.scale = Vec3::ZERO);
+        marks.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));
     }
     if w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
         *last = None;
@@ -1060,8 +1063,9 @@ fn marks(
     }
     let slots = [*next, *next + 1];
     *next = (*next + 2) % MARKS;
-    for (mark, mut t) in &mut marks {
+    for (mark, mut t, mut v) in &mut marks {
         let Some(side) = slots.iter().position(|s| *s == mark.0) else { continue };
+        v.set_if_neq(Visibility::Inherited);
         let along = now[side] - from[side];
         t.translation = (now[side] + from[side]) / 2.0;
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
@@ -1178,7 +1182,7 @@ fn trail(
     game: Res<Game>,
     mut history: Local<VecDeque<Vec3>>,
     mut last: Local<f32>,
-    mut dots: Query<(&TrailDot, &mut Transform)>,
+    mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
     let w = &game.world;
     let here = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
@@ -1193,14 +1197,15 @@ fn trail(
         history.truncate(TRAIL + 2);
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
-    for (dot, mut t) in &mut dots {
+    for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
             Some(&p) if speed > 0.25 => {
                 t.translation = p;
                 t.scale = Vec3::splat(BALL_RADIUS * 0.62 * fade * speed);
+                v.set_if_neq(Visibility::Inherited);
             }
-            _ => t.scale = Vec3::ZERO,
+            _ => _ = v.set_if_neq(Visibility::Hidden),
         }
     }
 }
@@ -1209,7 +1214,7 @@ fn burst(
     time: Res<Time<Real>>,
     look: Res<Look>,
     mut game: ResMut<Game>,
-    mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d)>,
+    mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -1244,7 +1249,8 @@ fn burst(
     let mut free = shards.iter_mut().filter(|(s, ..)| s.life <= 0.0);
     for (origin, n, mesh, size, spread, drift, span, gravity) in jobs {
         for _ in 0..n {
-            let Some((mut shard, mut t, mut m)) = free.next() else { break };
+            let Some((mut shard, mut t, mut m, mut v)) = free.next() else { break };
+            v.set_if_neq(Visibility::Inherited);
             *count = count.wrapping_add(1);
             let r = |k: i32| scatter(*count, k) * 2.0 - 1.0;
             shard.velocity = drift + Vec3::new(r(1), r(2), r(3)) * spread;
@@ -1258,8 +1264,9 @@ fn burst(
     }
     drop(free);
     game.bursts.clear();
-    for (mut shard, mut t, _) in &mut shards {
+    for (mut shard, mut t, _, mut v) in &mut shards {
         if shard.life <= 0.0 {
+            v.set_if_neq(Visibility::Hidden);
             continue;
         }
         shard.life -= dt;

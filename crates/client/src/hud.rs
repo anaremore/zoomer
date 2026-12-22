@@ -396,7 +396,11 @@ fn bars(
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
         };
-        node.width = percent(v.clamp(0.0, 1.0) * 100.0);
+        let width = percent(v.clamp(0.0, 1.0) * 100.0);
+        // Any change makes the whole page get laid out again.
+        if node.width != width {
+            node.width = width;
+        }
     }
     for (pin, mut node) in &mut pins {
         let s = match pin {
@@ -405,7 +409,10 @@ fn bars(
             Pin::Ball if w.mode == Mode::Race => w.car.s,
             Pin::Ball => w.ball.pos.s,
         };
-        node.left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        let left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        if node.left != left {
+            node.left = left;
+        }
     }
 }
 
@@ -423,9 +430,14 @@ fn visibility(
     // Slides away in the last moments, as the camera settles behind the car.
     let share = game.intro().map_or(0.0, |left| (left / 0.6).min(1.0));
     // Lower down, where it doesn't cover the cars.
-    announcement.top = percent(if share > 0.0 { 63.0 } else { 20.0 });
+    let (top, height) = (percent(if share > 0.0 { 63.0 } else { 20.0 }), percent(share * 11.0));
+    if announcement.top != top {
+        announcement.top = top;
+    }
     for mut bar in &mut bars {
-        bar.height = percent(share * 11.0);
+        if bar.height != height {
+            bar.height = height;
+        }
     }
 }
 
