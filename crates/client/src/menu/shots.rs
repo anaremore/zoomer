@@ -140,7 +140,7 @@ fn version(text: &str) -> ::update::Version {
 /// As long as it gets.
 fn offer(by_hand: Option<&'static str>) -> Update {
     let line = "Something new that takes a whole long line to say what it is good for, and then a bit more";
-    let news = format!("Boats on the beach road\nThe bus has a horn\n{}", [line; 9].join("\n"));
+    let news = [line; 9].join("\n");
     Update::Out(Offer { version: version("10.20.30"), news: ::update::clean(&news), size: 64_123_456, by_hand })
 }
 
@@ -1129,8 +1129,10 @@ fn script() -> Vec<Step> {
             update(w, offer(None));
         }),
         Shot("door-newer-server"),
-        Click(Id::OpenUpdate, 0.5),
-        Release,
+        DOWN,
+        LEFT,
+        Check("left leads to the update", |w| focus(w) == Some(Id::OpenUpdate)),
+        ENTER,
         Check("a newer server leads to the update", |w| page(w) == Some(Page::Update) && focus(w) == Some(Id::TakeUpdate)),
         ESC,
         Check("and back to the lobbies", |w| page(w) == Some(Page::Door)),

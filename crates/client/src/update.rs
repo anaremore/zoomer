@@ -236,6 +236,9 @@ impl Updates {
 
     /// For automated runs.
     pub fn pretend(&mut self, step: Step) {
+        if let Step::Getting(_, percent) = step {
+            self.percent.store(percent, Relaxed);
+        }
         (self.step, self.on) = (step, true);
         self.next_look = f32::MAX;
     }

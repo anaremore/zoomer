@@ -1,6 +1,6 @@
 ## What is new
 
-- (Write it here before you sign: up to 10 lines, which players see in the game.)
+- (Write it here before you sign: up to 6 lines, which players see in the game.)
 
 ## Downloads
 

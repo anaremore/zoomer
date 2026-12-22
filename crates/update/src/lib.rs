@@ -256,7 +256,7 @@ impl Manifest {
     }
 }
 
-pub const NEWS_LINES: usize = 10;
+pub const NEWS_LINES: usize = 6;
 const NEWS_WIDTH: usize = 90;
 
 /// Text for the player: plain, and no more than fits on the page. Even a signed one, as it

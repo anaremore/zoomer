@@ -98,7 +98,7 @@ change to how the game looks, run it again and look at them before you commit. I
    workflow. GitHub then makes the game and the server for Windows, Mac and Linux, in about an hour. It unpacks and
    starts each of them, and checks that all six come from the same commit.
 3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Write what is new into its text,
-   below "What is new". Players see up to 10 lines of it in the game, 90 letters each. Then try the downloads.
+   below "What is new". Players see up to 6 lines of it in the game, 90 letters each. Then try the downloads.
 4. Sign it, see below, and publish it on the releases page. If you let it run again, delete the draft from before.
 
 - The version is in one place, `Cargo.toml`. GitHub stops if the tag or one of the programs says something else.
