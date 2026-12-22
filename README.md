@@ -33,6 +33,8 @@ picks one of those from the command line.
   `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
   the server can't be reached except through its proxy. Players connect to
   `/play`, and `/health` is the health check.
+- The game connects to `wss://zoomer.naremore.com/play` unless another address is set
+  under Settings > Player. For a server on your own PC, use `ws://127.0.0.1:8080/play`.
 - `docker build -t zoomer-server .` builds only the server.
 
 How it stays in sync: a match is a seed, a mode, a road and a start time on the
