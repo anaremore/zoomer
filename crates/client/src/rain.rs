@@ -49,12 +49,12 @@ pub fn over(clear: Palette) -> Palette {
         let own = c3.dot(Vec3::new(0.21, 0.72, 0.07));
         (c3.lerp(own * Vec3::new(0.92, 0.99, 1.14), share) * by).extend(c.w)
     };
-    let by = if night { 0.85 } else { 0.72 };
+    let by = if night { 0.85 } else { 0.66 };
     for band in &mut p.bands {
-        *band = gray(*band, 0.62, by);
+        *band = gray(*band, 0.72, by);
     }
     for c in [&mut p.haze, &mut p.haze_sun, &mut p.cloud, &mut p.cloud_under, &mut p.foam] {
-        *c = gray(*c, 0.62, by);
+        *c = gray(*c, 0.72, by);
     }
     for c in p.hills.iter_mut() {
         *c = gray(*c, 0.45, by);

@@ -233,7 +233,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             let age = fract(beat);
             let off = abs(length(fract(cell) - spot) - age * 0.26);
             let ring = (1.0 - smoothstep(0.018, 0.045, off)) * (1.0 - age) * (1.0 - smoothstep(12.0, 34.0, distance));
-            color = mix(color, haze_color(-eye), ring * 0.30 * look.rain.y);
+            color = mix(color, haze_color(-eye), ring * 0.20 * look.rain.y);
         }
         if look.light.a > 0.0 && !indoors {
             // Headlights: a beam on whatever is in front of the camera, with a hard edge.

@@ -742,6 +742,7 @@ fn relight(
     mut water: Single<(&mut Visibility, &mut Mesh3d), With<Sea>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut venue: ResMut<Venue>,
+    mut clear: ResMut<ClearColor>,
     mut shown: Local<Option<(Road, Weather)>>,
 ) {
     let now @ (road, weather) = (game.world.road, game.world.weather);
@@ -751,6 +752,9 @@ fn relight(
     let Stage { look: course, music, .. } = courses::stage(road);
     let course = course.under(weather);
     *venue = music;
+    // The sky in the mirrors, which show no more of it than this.
+    let haze = course.palette.haze;
+    clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
     // Pieces with lamps have an ink of their own.
     for (_, ink) in inks.iter_mut() {
         ink.look = course.palette;
