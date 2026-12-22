@@ -269,7 +269,9 @@ fn fall(
     }
     for r in session.remotes.iter().filter(|r| r.foot.is_none()) {
         let spec = r.kind.spec();
-        add(r.car.x, r.car.s, r.yaw, (spec.half_width, spec.half_length), 0.62, r.car_speed);
+        // They fade when they get close, and so does this.
+        let near = ((r.car.s - w.car.s).abs() / 14.0).min(1.0);
+        add(r.car.x, r.car.s, r.yaw, (spec.half_width, spec.half_length), 0.62, r.car_speed * near);
     }
     wet.sort_by(|a, b| a.away.total_cmp(&b.away));
     for (plume, mut place, mut visible) in &mut plumes {
