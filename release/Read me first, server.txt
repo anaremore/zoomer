@@ -32,6 +32,8 @@ SETTINGS
                     "lobbies": [{"name": "Coast race", "course": "Coast Bends", "mode": "race"}]}
   ZOOMER_BOARDS  The path of a file for the leaderboards, in a folder that lasts. None without it.
                  The server's own key, identity.key, is made next to it. Never give that away.
+  ZOOMER_UPDATE  "off" keeps this version. Otherwise the server gets newer ones by itself and puts
+                 them in place while nobody plays. For that it has to be allowed to write to its folder.
 
   Windows:       set PORT=9000
                  set ZOOMER_CONFIG=config.json

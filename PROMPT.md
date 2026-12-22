@@ -24,6 +24,10 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   signed, so the first start needs a click more. "Read me first" in the zip explains it.
 - For the Mac `scripts/mac-app.sh` makes `Zoomer.app`. It is signed ad hoc: without a paid
   certificate from Apple, friends have to allow it once in the system settings.
+- Both update themselves from the releases, the game after asking and the server while nobody is there
+  (`crates/update`). They only take what the owner signed on their own PC, with the same kind of signature as
+  players have, so the account on GitHub is not enough to send anybody a program. What was built from
+  the source never replaces itself, nor does a server in a container.
 - The game and server compare protocol versions and show a clear "update needed"
   message when they don't match, with the address of the downloads.
 
@@ -869,7 +873,7 @@ below). Sharing between servers is still a plan.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
-a course editor, free roam, soft-body damage, and installers or auto-update.
+a course editor, free roam, soft-body damage, and installers.
 
 ## How to work
 Make reasonable decisions yourself and note the important ones in docs/. Ask

@@ -30,8 +30,7 @@ LINUX
 
 PLAY WITH FRIENDS
   Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
-  Everyone needs the same version of the game. If it says "Update needed", get the newest
-  one from the page above.
+  Everyone needs the same version of the game. If the server has a newer one, the game offers it.
 
 CONTROLS
   Keyboard, gamepad and steering wheel all work. Settings, Buttons shows and changes
@@ -46,7 +45,8 @@ MUSIC
   and put your own tracks there (ogg, mp3, wav or flac). All of them are optional.
 
 A NEWER VERSION
-  Close the game and put the new folder, or on a Mac the new app, in the place of the old one.
+  The game says when there is one, and gets it if you want. Settings, Player turns that off.
+  By hand: close the game and put the new folder, or on a Mac the new app, in the place of the old one.
   Nothing of yours is in it: settings, music and pictures are somewhere else.
 
 IF SOMETHING GOES WRONG

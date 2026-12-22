@@ -73,6 +73,25 @@ with it. Everything can be left out:
   only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
 
+## Updates
+
+A server from the releases page keeps itself up to date. `ZOOMER_UPDATE=off` in its environment turns that off.
+
+- It looks for a newer release every 6 to 12 hours, gets it, and waits until nobody has been in a lobby for a
+  minute. Bots don't count. Then it restarts, which takes some seconds.
+- It only takes releases that the owner of Zoomer signed on their own PC. What GitHub says is not enough.
+- The new version is tried first, with your settings and a copy of the leaderboards kept aside, where only this computer can
+  reach it. If it isn't well, the old one goes on, and that version is never tried again. The log says why.
+- Settings, leaderboards, letters to friends and the server's key stay as they are.
+- It works however you start it. On Linux and Mac the new version takes over the same process. On Windows
+  the old one stays as a second process that only waits for the new one, and ends with it.
+- The user it runs as has to be allowed to write to the folder of the program. If not, the log only says that a
+  newer version is out. The same goes for a server that was built from the source, and for one in a
+  container: make a new image for those.
+- Next to the program there is a folder `zoomer-server-update`. It may be deleted while the server is stopped.
+- On Linux a new file has none of the rights given by `setcap`. For a port below 1024 use a proxy, or
+  `AmbientCapabilities` in systemd.
+
 ## Bots
 
 A lobby with bots is never empty: whoever comes alone can start right away. For example:

@@ -51,6 +51,7 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 - `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
   the rules change; mismatched players are told to update.
+- `crates/update`: what the updaters of the game and the server share. `crates/release`: the owner's tool that signs a release.
 - `crates/server`: rooms, in memory only, and leaderboards in a file if you want them. [SERVER.md](SERVER.md) has the rest.
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
@@ -95,9 +96,9 @@ change to how the game looks, run it again and look at them before you commit. I
 2. Push a tag with the same number, `git tag v0.1.0 && git push origin v0.1.0`, or choose Actions, Release, Run
    workflow. GitHub then makes the game and the server for Windows, Mac and Linux, in about an hour. It unpacks and
    starts each of them, and checks that all six come from the same commit.
-3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Try them. Whatever else
-   belongs to it, such as a signature, is added now: `gh release upload v0.1.0 FILE`. Then publish it on the releases page.
-   If you let it run again, delete the draft from before.
+3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Write what is new into its text,
+   below "What is new". Players see up to 10 lines of it in the game, 90 letters each. Then try the downloads.
+4. Sign it, see below, and publish it on the releases page. If you let it run again, delete the draft from before.
 
 - The version is in one place, `Cargo.toml`. GitHub stops if the tag or one of the programs says something else.
 - The files have the same names in every release. Each has one folder in it that can be replaced as a whole:
@@ -117,6 +118,40 @@ change to how the game looks, run it again and look at them before you commit. I
 - These copies are built with `--profile player --features player`. They have no console: what they would say is in
   `zoomer.log` next to the settings, and that of the time before in `zoomer-before.log`. Automated runs
   write to whoever started them, as always.
+
+## Signing a release
+
+Games and servers only update to a release that its owner signed. The key for that is on the owner's own PC and
+nowhere else. Until there is one, and its public half is in `KEYS` in `crates/update/src/lib.rs`, nothing updates itself.
+
+Once, in PowerShell or another real terminal (not Git Bash), as it doesn't show the passphrase:
+
+    cargo run --release -p release -- key
+
+This makes `.zoomer-release/release.key` in your home folder, locked with a passphrase, and prints the line for `KEYS`. Commit
+that line. The first release that has it can only be got by hand. All after it come by themselves.
+Keep a copy of the file somewhere else. If the file or the passphrase is lost, everybody has to get the next release
+by hand. If somebody else may have both, make a new key and tell people to get the next release by hand.
+
+For every release, from the commit it was made of:
+
+    git checkout v0.2.0             # or the commit that the draft names
+    cargo run --release -p release -- sign v0.2.0
+
+It gets the six downloads of the draft with [gh](https://cli.github.com), compares them with their sums, starts the two for this
+computer to ask for their version, and shows everything. After a yes it writes `zoomer-update.signed`, and after
+another it puts that into the draft. It never publishes. `--folder FOLDER` signs files that are here already.
+
+- Your signature says "these files are mine", whoever made them. So look whether the run under Actions was yours
+  and the commit is the right one, and try the downloads before you sign.
+- Upload nothing new to a release after signing it: the sums wouldn't fit any more, and nobody could update.
+- To take back a bad release, publish a better one with a higher number. Nobody goes back to a lower one.
+- To change the key, have the old and the new one in `KEYS` for one release, signed with the old one.
+
+To try it all without GitHub, `ZOOMER_TRIAL=1 ZOOMER_RELEASE=v0.2.0 scripts/download.sh` makes copies that take their
+updates from `ZOOMER_TRIAL_HOME` (`http://127.0.0.1:PORT/...`) if signed by `ZOOMER_TRIAL_KEY`. `ZOOMER_TRIAL_BROKEN=v0.2.0` makes
+that version fail at its start. `Zoomer --trial-update --player FOLDER` updates by itself in a hidden window. Such copies say TRIAL in their `--version`. The
+signing tool, `scripts/smoke.sh` and GitHub refuse them.
 
 ## An app for macOS
 

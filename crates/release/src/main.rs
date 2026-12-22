@@ -100,6 +100,9 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
         Some(file) => fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?,
         None => body.map_or(String::new(), |b| what_is_new(&b)),
     };
+    if news.contains("(Write it here") {
+        return Err("The draft doesn't say yet what is new. Write it there first, below \"What is new\".".into());
+    }
     let manifest = Manifest { version, protocol: protocol::VERSION, files: files(&folder)?, news: clean(&news) };
     try_them(&folder, &manifest)?;
 

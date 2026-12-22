@@ -1,3 +1,9 @@
+## What is new
+
+- (Write it here before you sign: up to 10 lines, which players see in the game.)
+
+## Downloads
+
 | | The game | A server of your own |
 | --- | --- | --- |
 | Windows 10 or 11 | **`Zoomer-windows-x64.zip`** | `Zoomer-server-windows-x64.zip` |
@@ -12,4 +18,5 @@ To play you only need the game. Unpack it and open Zoomer. It is not signed, so 
 - Linux doesn't ask. It needs glibc 2.35 or newer and a Vulkan driver, and has hardly been played there yet.
 
 Everyone in a match needs the same version. "Read me first" in each download has the rest.
-`SHA256SUMS.txt` is for checking that a file arrived as it was made here.
+`SHA256SUMS.txt` is for checking that a file arrived as it was made here. `zoomer-update.signed` is for the game and the
+server, which update themselves.

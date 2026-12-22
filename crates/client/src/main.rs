@@ -463,7 +463,11 @@ fn main() -> AppExit {
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
-    let automated = showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on;
+    #[cfg(feature = "trial")]
+    let trial = flag("--trial-update");
+    #[cfg(not(feature = "trial"))]
+    let trial = false;
+    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on;
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -479,10 +483,6 @@ fn main() -> AppExit {
     #[cfg(feature = "player")]
     log_file::start(store.folder());
     // An update that has just been made, or didn't work out.
-    #[cfg(feature = "trial")]
-    let trial = flag("--trial-update");
-    #[cfg(not(feature = "trial"))]
-    let trial = false;
     let Some(updates) = update::Updates::begin(value("--player").map(Into::into).or(store.folder().map(Into::into)), !automated || trial) else {
         return AppExit::Success;
     };
