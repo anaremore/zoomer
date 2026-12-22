@@ -18,14 +18,19 @@ use identity::{
 use protocol::*;
 use sim::{CarKind, Harm, Input, Phase as Play_, Recorder, Recording, Road, Weather, bot};
 use tokio::{net::TcpStream, time::sleep};
-use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
+use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::{Message, client::IntoClientRequest}};
 
 type Socket = WebSocketStream<TcpStream>;
 
 async fn dial(port: u16, door: &str) -> Option<Socket> {
     let stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
     stream.set_nodelay(true).ok()?;
-    Some(client_async(format!("ws://127.0.0.1:{port}/{door}"), stream).await.ok()?.0)
+    let mut request = format!("ws://127.0.0.1:{port}/{door}").into_client_request().ok()?;
+    // With `TRUST_PROXY=1` every connection comes from somewhere else, which is the worst case.
+    static LAST: AtomicU32 = AtomicU32::new(1);
+    let from = std::net::Ipv4Addr::from(0x0a00_0000 + LAST.fetch_add(1, Relaxed));
+    request.headers_mut().insert("X-Forwarded-For", from.to_string().parse().ok()?);
+    Some(client_async(request, stream).await.ok()?.0)
 }
 
 async fn hear(socket: &mut Socket) -> Option<Vec<u8>> {
