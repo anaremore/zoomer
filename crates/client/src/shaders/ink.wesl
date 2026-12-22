@@ -10,7 +10,7 @@ import bevy_pbr::render::{
     shadows::fetch_directional_shadow,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
-import zoomer::shaders::living::{Living, from_balls, living, mirror};
+import zoomer::shaders::living::{Living, from_balls, headlights, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
 
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
@@ -278,13 +278,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             color = mix(color, haze_color(-eye), ring * 0.20 * look.rain.y);
         }
         if look.light.a > 0.0 && !indoors {
-            // Headlights: a beam on whatever is in front of the camera, with a hard edge.
-            let ahead = -normalize(view_bindings::view.world_from_view[2].xz);
-            let to = world.xz - view_bindings::view.world_position.xz;
-            let far = dot(to, ahead);
-            let side = abs(to.x * ahead.y - to.y * ahead.x);
-            let beam = step(world.y, view_bindings::view.world_position.y + 1.5) * step(12.0, far) * step(side, 1.2 + far * 0.13) * (1.0 - smoothstep(30.0, 75.0, far));
-            color += paint.rgb * look.light.a * beam;
+            color += (paint.rgb + 0.02) * vec3<f32>(5.2, 4.4, 2.8) * look.light.a * headlights(world.xyz);
         }
     } else if paint.a > 0.25 {
         let t = view_bindings::globals.time;

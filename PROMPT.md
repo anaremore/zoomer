@@ -875,6 +875,17 @@ In this order, after the first release:
    road in cars drawn at random, each round with a twist. Getting down at all counts, and first counts more.
    With contact on. Also as golf, where the ball rolls along.
 
+## Planned: motorcycles
+- Four to start with. A basic scooter that everybody has from the start, and three to unlock by something
+  done in the game: a long, low V-twin cruiser, a crotch rocket, and a dirt bike, which belongs to the ramps
+  of Quarry Drop. Invented makes, no real brands. A sidecar with a golf bag in it may come later.
+- They fit between two lanes of cars, which is where their near misses come from. In exchange they are light: they
+  hit the ball less hard, traffic knocks them over, and a crash throws the rider off, who has to pick the bike up.
+- They lean into bends and balance by themselves. Nobody has to hold one upright, with a wheel, gamepad or keys.
+- The cruiser is slow to turn and hits hardest, the crotch rocket is the fastest and the least forgiving, the
+  dirt bike jumps and lands best and minds grass and sand least, and the scooter forgives everything but is slow.
+- Views from the saddle with handlebars and mirrors, riders with helmets, and an engine sound for each.
+
 ## Later
 - Golf meets open world: get out anywhere, swap cars, and play holes across a larger
   map. A long-term direction, so don't build for it now beyond the separation above.

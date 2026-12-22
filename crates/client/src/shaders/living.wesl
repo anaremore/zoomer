@@ -188,13 +188,16 @@ fn mirror(tint: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>) -> vec3<f32> {
 
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
 // the engine, which knows the few there are. The radius of a light says what kind it is:
-// 1 throws spots that wander, 2 is a pool with soft steps.
+// 1 throws spots that wander, 2 is a pool with soft steps, and 10 and more are headlights.
 fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     let ranges = clustered::unpack_clusterable_object_index_ranges(clustered::view_fragment_cluster_index(pixel, view_z, false));
     for (var i = ranges.first_point_light_index_offset; i < ranges.first_spot_light_index_offset; i++) {
         let id = clustered::get_clusterable_object_id(i);
         let place = view_bindings::clustered_lights.data[id].position_radius;
+        if place.w > 9.0 {
+            continue; // Headlights, see below.
+        }
         let tint = view_bindings::clustered_lights.data[id].color_inverse_square_range;
         let to = world - place.xyz;
         let share = dot(to, to) * tint.w;
@@ -227,4 +230,30 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
         sum += color * spot * (1.0 - share * share) * 1.35;
     }
     return (base * 1.9 + 0.045) * sum;
+}
+
+// The headlights of the car: two beams from its nose, each brighter in the middle, that get wider
+// and fade out. See `scene::headlights`. The engine's sorting of lamps by place loses this one, as it
+// doesn't shine like others, so look through the list itself. It has at most a handful of lamps, and
+// after the first with headlights there may be old ones.
+fn headlights(world: vec3<f32>) -> f32 {
+    for (var i = 0u; i < min(arrayLength(&view_bindings::clustered_lights.data), 12u); i++) {
+        let lamp = view_bindings::clustered_lights.data[i];
+        if lamp.position_radius.w < 9.0 {
+            continue;
+        }
+        // See `scene::aim`.
+        let ahead = normalize(lamp.color_inverse_square_range.xz);
+        let to = world - lamp.position_radius.xyz;
+        let far = dot(to.xz, ahead);
+        if far < 0.0 || to.y > 1.2 + far * 0.05 {
+            return 0.0;
+        }
+        let across = to.x * ahead.y - to.z * ahead.x;
+        // How far off the middle of the nearer beam, where 1 is its edge.
+        let off = abs(abs(across) - (lamp.position_radius.w - 10.0)) / (0.30 + far * 0.15);
+        let beam = 0.55 * (1.0 - smoothstep(0.88, 1.0, off)) + 0.45 * (1.0 - smoothstep(0.50, 0.62, off));
+        return beam * smoothstep(0.0, 2.5, far) * (1.0 - smoothstep(22.0, 70.0, far));
+    }
+    return 0.0;
 }

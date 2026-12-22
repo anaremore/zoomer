@@ -200,6 +200,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
         .add_systems(Startup, setup)
+        .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
             (relight, spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
@@ -692,7 +693,7 @@ fn setup(
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
         MotionBlur { shutter_angle: 0.7, samples: BLUR_SAMPLES },
-        // Sorts lamps into parts of the picture, and the sun is the only one there is.
+        // Sorts lamps into parts of the picture, and there are hardly any but the sun.
         ClusterConfig::Single,
         Print::default(),
         Projection::Perspective(PerspectiveProjection { far: 4000.0, ..default() }),
@@ -1050,6 +1051,7 @@ fn spawn_player(
             Transform::default(),
         ))
         .with_children(|car| {
+            car.spawn(headlights(kind));
             for side in [-1.0, 1.0] {
                 if kind == CarKind::Police {
                     let color = if side > 0.0 { 0x4C8DFF } else { 0xFF3B46 };
@@ -1390,6 +1392,27 @@ fn place(
             let left = l.wrecked.map_or(1.0, |s| (sim::Loose::CLEARED - s) / 0.3);
             t.scale = Vec3::splat(left.clamp(0.0, 1.0));
         }
+    }
+}
+
+/// The headlights of the player's car. Only dark courses show them: `headlights` in `living.wesl`
+/// makes two beams of this one lamp.
+#[derive(Component)]
+struct Headlights;
+
+fn headlights(kind: CarKind) -> impl Bundle {
+    let spec = kind.spec();
+    // A radius of 10 and more says that it is headlights, and the rest how far off the middle they are.
+    // The range isn't how far they shine.
+    let light = PointLight { range: 3.0, radius: 10.0 + spec.half_width * 0.68, shadow_maps_enabled: false, ..default() };
+    (Headlights, light, Transform::from_xyz(0.0, 0.7, -spec.half_length))
+}
+
+/// The engine tells the shader no direction for such a lamp, so its color says where it points.
+fn aim(mut lamps: Query<(&mut PointLight, &GlobalTransform), With<Headlights>>) {
+    for (mut light, place) in &mut lamps {
+        let ahead = place.forward();
+        light.color = Color::linear_rgb(ahead.x, 0.0, ahead.z);
     }
 }
 
