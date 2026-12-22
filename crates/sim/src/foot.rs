@@ -100,7 +100,7 @@ impl Walker {
     }
 
     pub fn pace(&self) -> f32 {
-        self.vx.hypot(self.vs)
+        self.vx.long_side(self.vs)
     }
 
     /// Moves for one step and lands on the road.
@@ -141,14 +141,14 @@ impl Walker {
 
     /// Where `(x, s)` is from a vehicle's middle, to its right and to its front.
     fn from(&self, b: &Body) -> (f32, f32) {
-        let ((sin, cos), dx, ds) = (b.yaw.sin_cos(), self.x - b.x, self.s - b.s);
+        let ((sin, cos), dx, ds) = (b.yaw.sine_cosine(), self.x - b.x, self.s - b.s);
         (dx * cos - ds * sin, dx * sin + ds * cos)
     }
 
     /// Meters between them and the bodywork.
     pub fn gap(&self, b: &Body) -> f32 {
         let (right, forward) = self.from(b);
-        (right.abs() - b.half_width).max(0.0).hypot((forward.abs() - b.half_length).max(0.0))
+        (right.abs() - b.half_width).max(0.0).long_side((forward.abs() - b.half_length).max(0.0))
     }
 
     /// Keeps bodywork out of people. Returns how fast it came at them if that was
@@ -162,15 +162,15 @@ impl Walker {
         if over.0 <= 0.0 || over.1 <= 0.0 {
             return None;
         }
-        let (sin, cos) = b.yaw.sin_cos();
+        let (sin, cos) = b.yaw.sine_cosine();
         // Out by the shortest way, but whoever is in front of it stays in front.
         let ahead = b.vx * sin + b.vs * cos;
         let side = over.0 < over.1 && !(ahead.abs() > KNOCK && forward * ahead > 0.0 && over.1 < 1.5);
         let (n, depth) = if side {
-            let way = right.signum();
+            let way = right.sign();
             ((cos * way, -sin * way), over.0)
         } else {
-            let way = forward.signum();
+            let way = forward.sign();
             ((sin * way, cos * way), over.1)
         };
         self.x += n.0 * depth;
@@ -185,7 +185,7 @@ impl Walker {
         (hit > KNOCK && closing > KNOCK).then(|| {
             let pace = (0.62 * hit).min(24.0);
             let up = (3.2 + hit * 0.14).min(8.5);
-            let across = if n.1.abs() > 0.7 { self.x.signum() * 2.5 } else { 0.0 };
+            let across = if n.1.abs() > 0.7 { self.x.sign() * 2.5 } else { 0.0 };
             self.knock(n.0 * pace + across + b.vx * 0.3, n.1 * pace, up);
             hit
         })
@@ -205,7 +205,7 @@ pub fn door(kind: Kind, b: &Body, side: f32) -> (f32, f32) {
         _ => 0.05,
     };
     let (right, forward) = (side * (b.half_width + 0.5), b.half_length * front);
-    let (sin, cos) = b.yaw.sin_cos();
+    let (sin, cos) = b.yaw.sine_cosine();
     (b.x + right * cos + forward * sin, b.s - right * sin + forward * cos)
 }
 
@@ -234,7 +234,7 @@ impl World {
         }
         let share = lost / self.car.kind.spec().crash_speed;
         let before = self.disabled();
-        self.damage = (self.damage + 0.13 * share.powf(1.5).min(1.7)).min(1.0);
+        self.damage = (self.damage + 0.13 * (share * share.sqrt()).min(1.7)).min(1.0);
         if self.damage > 0.97 {
             self.damage = 1.0;
         }
@@ -285,10 +285,10 @@ impl World {
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
         let upright = self.loose_at(index).is_none_or(|l| {
-            l.body.y.abs() < 0.3 && l.roll.rem_euclid(std::f32::consts::TAU).sin().abs() < 0.3 && l.roll.cos() > 0.0
+            l.body.y.abs() < 0.3 && l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0
         });
         upright
-            && self.vehicle(index).is_some_and(|b| b.vx.hypot(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
+            && self.vehicle(index).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
     }
 
     /// Lets a player get into a vehicle, throwing out whoever drives it. The first
@@ -359,7 +359,7 @@ impl World {
         let fits = |side: f32| door(kind, &body, side).0.abs() < HALF_ROAD - GIRTH;
         let side = if fits(-1.0) { -1.0 } else { 1.0 };
         let (x, s) = door(kind, &body, side);
-        let (sin, cos) = body.yaw.sin_cos();
+        let (sin, cos) = body.yaw.sine_cosine();
         let mut walker = Walker::at(x, s, wrap(body.yaw));
         let fast = self.car.speed.abs() > SLOW_ENOUGH;
         if fast {
@@ -392,7 +392,7 @@ impl World {
     fn sit(&mut self, vehicle: u32, events: &mut Vec<Event>) {
         let Some(l) = self.loose_at(vehicle as usize).copied() else { return };
         let kind = self.traffic.vehicles[vehicle as usize].kind.car();
-        let (b, (sin, cos)) = (l.body, l.body.yaw.sin_cos());
+        let (b, (sin, cos)) = (l.body, l.body.yaw.sine_cosine());
         self.drive_off(vehicle);
         self.car = Car {
             x: b.x,
@@ -419,7 +419,7 @@ impl World {
             .filter(|&i| self.enterable(i, w) && self.keeper(i).is_none_or(|k| k == self.me))
             .min_by(|&a, &b| {
                 let gap = |i: u32| self.vehicle(i as usize).map_or(f32::MAX, |b| w.gap(&b));
-                gap(a).total_cmp(&gap(b))
+                gap(a).order(&gap(b))
             })
     }
 
@@ -430,7 +430,7 @@ impl World {
             && self.loose_at(self.ride as usize).is_some_and(|l| {
                 l.empty.is_some_and(|e| e.keeper.is_none())
                     && w.gap(&l.body) < REACH
-                    && l.body.vx.hypot(l.body.vs) < 1.0
+                    && l.body.vx.long_side(l.body.vs) < 1.0
             })
     }
 
@@ -451,17 +451,17 @@ impl World {
                 if !(x.is_finite() && s.is_finite()) {
                     (x, s) = (0.0, 0.0);
                 }
-                let long = x.hypot(s).max(1.0);
+                let long = x.long_side(s).max(1.0);
                 let pace = if input.run { RUN } else { JOG } / long;
                 let grip = if w.y > 0.0 { 5.0 } else { 32.0 } * DT;
                 let (dx, ds) = (x * pace - w.vx, s * pace - w.vs);
-                let change = dx.hypot(ds);
+                let change = dx.long_side(ds);
                 let share = if change > grip { grip / change } else { 1.0 };
                 (w.vx, w.vs) = (w.vx + dx * share, w.vs + ds * share);
-                if x.hypot(s) > 0.1 {
-                    w.yaw = wrap(w.yaw + wrap(x.atan2(s) - w.yaw) * (12.0 * DT).min(1.0));
+                if x.long_side(s) > 0.1 {
+                    w.yaw = wrap(w.yaw + wrap(x.angle_over(s) - w.yaw) * (12.0 * DT).min(1.0));
                 } else if w.fixing && let Some(b) = self.vehicle(self.ride as usize) {
-                    w.yaw = (b.x - w.x).atan2(b.s - w.s);
+                    w.yaw = (b.x - w.x).angle_over(b.s - w.s);
                 }
                 if input.jump && w.y <= 0.0 && !w.fixing {
                     w.vy = JUMP;
@@ -486,7 +486,7 @@ impl World {
                         (w.vx, w.vs) = (0.0, 0.0);
                         if w.y < -LIP {
                             // Climbs out, on the side that is nearer.
-                            (w.x, w.y) = ((HOLE_HALF_SIZE + 1.0).copysign(w.x), 0.0);
+                            (w.x, w.y) = ((HOLE_HALF_SIZE + 1.0).signed_like(w.x), 0.0);
                         }
                         w.act = Act::Rising(0.0);
                     }
@@ -519,7 +519,7 @@ impl World {
     fn enter(&mut self, vehicle: u32, t: f32, w: &mut Walker, events: &mut Vec<Event>) -> Option<u32> {
         let index = vehicle as usize;
         let keeper = self.keeper(vehicle);
-        let there = self.vehicle(index).filter(|b| b.vx.hypot(b.vs) < SLOW_ENOUGH * 1.6 && w.gap(b) < REACH * 2.0);
+        let there = self.vehicle(index).filter(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH * 1.6 && w.gap(b) < REACH * 2.0);
         let lost = keeper.is_some_and(|k| k != self.me);
         let Some(b) = there.filter(|_| !lost && t < THROW_OUT_SECONDS + PATIENCE) else {
             self.let_be(vehicle, self.me);
@@ -530,7 +530,7 @@ impl World {
         let kind = self.traffic.vehicles[index].kind;
         // Not by a door that is up against the wall: then it's over the bonnet.
         let edge = HALF_ROAD - GIRTH;
-        let far = |p: (f32, f32)| (p.0 - w.x).hypot(p.1 - w.s);
+        let far = |p: (f32, f32)| (p.0 - w.x).long_side(p.1 - w.s);
         let cost = |p: (f32, f32)| far(p) + if p.0.abs() > edge { 20.0 } else { 0.0 };
         let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
         let to = if cost(left) < cost(right) { left } else { right };
@@ -540,7 +540,7 @@ impl World {
         let size = far(to).max(0.01);
         w.vx = b.vx + (to.0 - w.x) / size * pull;
         w.vs = b.vs + (to.1 - w.s) / size * pull;
-        w.yaw = (b.x - w.x).atan2(b.s - w.s) * 0.3 + w.yaw * 0.7;
+        w.yaw = (b.x - w.x).angle_over(b.s - w.s) * 0.3 + w.yaw * 0.7;
         w.safe = w.safe.max(0.1);
         let needed = if w.robbing { THROW_OUT_SECONDS } else { ENTER_SECONDS };
         (t >= needed && keeper == Some(self.me) && far(to) < 0.8).then_some(vehicle)
@@ -590,7 +590,7 @@ impl World {
             if l.wrecked.is_some() || (b.s - self.car.s).abs() > 110.0 {
                 continue;
             }
-            let pace = b.vx.hypot(b.vs);
+            let pace = b.vx.long_side(b.vs);
             let near = self.foot.as_ref().is_some_and(|w| w.gap(b) < 14.0);
             let cross = (pace < 1.5 && l.accel <= 0.0) || l.accel < -5.0;
             let often = if near || l.accel < -5.0 { 14 } else { 45 };

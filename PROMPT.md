@@ -501,6 +501,14 @@ ghost of them instead of sending them straight back to the start.
 - Signatures use ML-DSA-65 (FIPS 204), which is made to resist quantum computers, from a
   maintained library and never our own cryptography. The format carries an algorithm
   number, so it can be replaced later.
+- Done: `crates/identity`. The library is AWS-LC through `aws-lc-rs`, which the game already
+  contains for its connection. No Ed25519 next to it: AWS-LC is widely used and reviewed, and
+  the algorithm number leaves room for a pair. The key is made on first start, in
+  `identity.key` beside the settings, readable only by its owner. On Windows that rests on
+  the player's profile folder being private. A damaged file is never replaced. Signatures
+  say what they are for, so one for a round is no use for entering a server. A public key
+  takes 1952 bytes and a signature 3309. Not used over the network yet. A server that
+  checks signatures needs a C compiler in its Docker build.
 - Recovery and other PCs: an encrypted backup file and recovery words. Whoever loses both
   loses the identity, as there is nobody to ask, so the game reminds players to back up.
 - Items across servers: the player keeps them, and each comes with a receipt signed by
@@ -557,10 +565,15 @@ ghost of them instead of sending them straight back to the start.
 - Any other server can check the same replay again, so a solo record needs no trust in
   whoever passed it on. Records of matches rest on the signature of the server that ran
   them, and say so.
-- First step, before anything else here: make the rules give exactly the same result on
-  every machine. The sine, tangent and similar functions differ between systems, so the
-  rules need their own version of them. Test it by comparing long rounds on Windows, macOS
-  and Linux, bit for bit. Without this there are no solo records.
+- Done: the rules give exactly the same result on every machine. The sine, tangent and
+  similar functions differ between systems, so the rules use their own (`exact.rs`: the
+  `libm` crate, plain Rust, pinned to one version), and a test fails when the standard ones
+  come back. Speed is unchanged. `cargo test --release -p sim same_on_every_computer --
+  --nocapture` plays 27 rounds over every course, mode and density in 3 s and compares the
+  whole world with hashes in the repository. The same on macOS (arm64) and on Linux (arm64,
+  and x86-64 in an emulator). Still to run on real Windows and Linux PCs.
+- `RULES` in `record.rs` is the version of the rules. A change to them or to a course fails
+  that test until `RULES` goes up and the hashes are written anew, as `proof.rs` explains.
 - Solo and group rounds have boards of their own, since others can help or be in the way.
   Solo records use the layout of the week, the same traffic for everyone, so nobody tries
   thousands of layouts for a lucky one. The weekly seed is signed by the starting server.
@@ -571,11 +584,32 @@ ghost of them instead of sending them straight back to the start.
   length, and whether the time and strokes are possible at all and good enough for the
   board. Only what is left is replayed: one at a time, at low priority, never while the
   server is busy, with a cap on its length and on how many each player may hand in.
-- Measured on a busy desktop PC: a round of 2 to 5 minutes replays in 0.1 to 2 s on one
-  core. Heavy traffic is the slow case. The computer driver's inputs take 4 to 9 kB.
-- To keep a person's replay small too, round the pedals and the wheel to small whole
-  numbers before the rules use them, so nothing is lost by saving them that way. Take
-  new input at most 60 times a second, store only changes, and compress the result.
+- Done: records and replays (`record.rs`). The wheel is rounded to 4095 steps each way and
+  each pedal to 63 before the rules use them, so nothing is lost by saving them that way.
+  Hands off, that moves the car by under 5 mm in 2 s, and by under 1% of a swerve at the
+  limit of grip at 300 km/h. The wheel and pedals count anew at most 60 times a second,
+  counted from the last change, so an input waits 12.5 ms at the very most and hardly ever
+  with 60 pictures a second. Buttons never wait. Only changes are stored, packed by a
+  range coder.
+- Matches don't record, so they gain no input lag at all: their results rest on the word of
+  the server. Should they ever need a replay, it would have to hold every input at the
+  full rate and what the server said about traffic.
+- Measured on an Apple M3, one core: 4 minutes replay in 0.06 s in light, 0.1 to 0.2 s in
+  medium and 0.7 s in heavy traffic. They take 8 to 9 kB for the computer driver, and 12 to
+  18 kB for an imitation of a person with trembling hands. No real wheel was recorded yet:
+  `--record FILE` saves a round played alone, and `cargo run --release -p identity
+  --example replay FILE` checks it. A signature adds 5.3 kB. A round may last 15 minutes
+  and take 128 kB.
+- Done: the simple math (`check.rs`), in some 30 us. The least time comes from the engine,
+  the length of the course and the inside of its bends: 33 to 40 s for a race, which is 84 to
+  91% of a perfect drive on a straight road, and 19 to 22 s for golf, where a ball could fly
+  most of the way. Strokes are at least 1 s apart. It must never refuse a real round, so it
+  leaves the close calls to the replay. Opening a signed record takes 0.3 ms.
+- Decided: solo records have a fixed start, so everyone meets the same traffic. However
+  long the introduction was watched, the world is set to the same tick when the countdown
+  begins. The check refuses records that started elsewhere. The boards also need the same
+  layout for everyone: suggested, one per course, mode and amount of traffic that changes
+  every week, with a board for each week next to the best of all time.
 - A changed game can still lie to an honest server in a match, so impossible movement is
   rejected as today.
 - Nothing here may slow down a match or bring a server down. Check the cheap things
