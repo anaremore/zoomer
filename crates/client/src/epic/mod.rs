@@ -9,6 +9,7 @@ pub mod blasts;
 pub mod bobbles;
 pub mod buddies;
 pub mod doll;
+pub mod floor;
 pub mod shows;
 
 use std::collections::HashSet;
@@ -40,6 +41,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, keep_time.before(Draw))
         .add_systems(Update, ((mine, theirs), doll::act).chain().after(Draw).after(view::Remotes));
     shows::plugin(app);
+    floor::plugin(app);
 }
 
 /// What can be seen through: your own buddy, and the shows of the others.

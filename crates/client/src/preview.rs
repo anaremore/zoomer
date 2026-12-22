@@ -116,7 +116,7 @@ fn show(
     let shelf = match screen.get() {
         Screen::Setup | Screen::Lobby => None,
         // The driver has a stage of their own.
-        Screen::Shop if !matches!(menu.shelf(), Shelf::Clothes | Shelf::Moves) => Some(menu.shelf()),
+        Screen::Shop if !menu.shelf().on_driver() => Some(menu.shelf()),
         _ => {
             for (mut camera, ..) in booths.iter_mut().filter(|(c, ..)| c.is_active) {
                 camera.is_active = false;
@@ -202,7 +202,7 @@ fn show(
             let what = (blast, Stage::Hole, shows::Owner::Shop);
             let show = shows::spawn(&mut commands, &mut meshes, &mut shapes, &ink, what, PINK, Transform::default(), LAYER);
             commands.entity(show).insert(Turntable);
-            *eye = Transform::from_xyz(0.0, 13.0, 74.0).looking_at(Vec3::Y * 7.6, Vec3::Y);
+            *eye = Transform::from_xyz(0.0, 9.5, 57.0).looking_at(Vec3::Y * 7.0, Vec3::Y);
             return;
         }
         if let Some(bobble) = now.wear.bobble().filter(|_| shelf == Some(Shelf::Bobble)) {

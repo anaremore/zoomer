@@ -374,7 +374,7 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
     let shelves = Shelf::ALL.map(|shelf| {
         let id = Id::Shelf(shelf);
         El::new(Node {
-            padding: UiRect::axes(px(10), px(2)),
+            padding: UiRect::axes(px(8), px(2)),
             border: UiRect::bottom(px(5)),
             ..default()
         })
@@ -387,19 +387,22 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
     tabs.node.padding = UiRect::new(px(14), px(20), px(8), px(8));
 
     let outfit = s.outfit();
+    // Closer together where there is a lot to choose from.
+    let many = ITEMS.iter().filter(|i| i.shelf() == open).count();
+    let (high, small) = if many > 8 { (440.0 / many as f32 - 2.0, 0.86) } else { (50.0, 1.0) };
     let goods = ITEMS.iter().enumerate().filter(|(_, i)| i.shelf() == open).map(|(i, item)| {
         let id = Id::Goods(i);
         let ink = |normal| rows.ink(id, normal);
         let state = if s.has(item) {
             let on = outfit.has_on(item);
-            bold(if on { "On" } else { "Yours" }, 25.0, ink(if on { ACCENT } else { CREAM }))
+            bold(if on { "On" } else { "Yours" }, 25.0 * small, ink(if on { ACCENT } else { CREAM }))
         } else if v.menu.asking == Some(i) {
-            bold(format!("Buy for {}?", thousands(item.price)), 25.0, ink(CREAM))
+            bold(format!("Buy for {}?", thousands(item.price)), 25.0 * small, ink(CREAM))
         } else {
             let enough = s.style_points >= item.price;
-            bold(thousands(item.price), 25.0, ink(if enough { CREAM } else { DIM }))
+            bold(thousands(item.price), 25.0 * small, ink(if enough { CREAM } else { DIM }))
         };
-        rows.row(id, 50.0).kids([medium(item.name, 27.0, ink(CREAM)), spring()]).kids([swatch(item), state])
+        rows.row(id, high).kids([medium(item.name, 27.0 * small, ink(CREAM)), spring()]).kids([swatch(item), state])
     });
     let mut goods = column(2.0).kids(goods);
     // Every shelf is as tall as the fullest, so the page never jumps.
@@ -421,7 +424,7 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
-    let on_driver = matches!(open, Shelf::Clothes | Shelf::Moves);
+    let on_driver = open.on_driver();
     let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
     let mut picture = El::new(Node {
         width: px(wide * preview::SHOP_SIZE.1 / high),
@@ -480,6 +483,7 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Plate => "Your own letters stay on it",
         Shelf::Ball => "It keeps its color. These are marks on it",
         Shelf::Trail => "What your ball leaves behind",
+        Shelf::Glasses => "The first thing anybody sees of you",
         Shelf::Clothes => "Dyed on the Driver page",
         Shelf::Moves => "For the end of a good round",
         Shelf::Horn => "They sound as you look at them",

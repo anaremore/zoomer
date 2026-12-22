@@ -6,7 +6,7 @@
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 
-use super::{Character, Slot, parts};
+use super::{Character, Slot, glasses::Living, parts};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
@@ -410,13 +410,19 @@ const HEADROOM: f32 = 0.48;
 pub struct Person {
     pub frame: Frame,
     pub pose: Pose,
+    /// How exciting it is at the moment, 0..1, for glasses that care.
+    pub thrill: f32,
 }
+
+/// A piece of glasses that never keep still.
+#[derive(Component)]
+struct Lively(Entity, &'static Living, usize);
 
 #[derive(Component)]
 struct Limb(Entity, Joint);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PostUpdate, move_limbs.before(TransformSystems::Propagate));
+    app.add_systems(PostUpdate, (move_limbs, liven).before(TransformSystems::Propagate));
 }
 
 fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>) {
@@ -424,6 +430,13 @@ fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>)
         if let Ok(person) = people.get(who) {
             *at = person.pose.place(&person.frame, joint);
         }
+    }
+}
+
+fn liven(time: Res<Time<Real>>, groove: Res<crate::epic::Groove>, people: Query<&Person>, mut pieces: Query<(&Lively, &mut Transform)>) {
+    for (&Lively(who, living, i), mut at) in &mut pieces {
+        let thrill = people.get(who).map_or(0.0, |p| p.thrill);
+        *at = (living.place)(i, time.elapsed_secs_wrapped(), groove.beat, thrill);
     }
 }
 
@@ -442,7 +455,7 @@ pub fn spawn<M: Material>(
     let pose = pose.unwrap_or_default();
     let person = commands
         .spawn((
-            Person { frame, pose },
+            Person { frame, pose, thrill: 0.0 },
             Transform::default(),
             Visibility::default(),
             ChildOf(parent),
@@ -471,6 +484,23 @@ pub fn spawn<M: Material>(
             ))
             .id();
     }
+    if let Some(living) = it.part(Slot::Glasses).living {
+        for i in 0..living.count {
+            let mut piece = crate::art::Shape::new();
+            (living.draw)(i, &mut piece, it.paint(Slot::Glasses, 0), it.paint(Slot::Glasses, 1));
+            if indoors {
+                piece.brighten();
+            }
+            commands.spawn((
+                Lively(person, living, i),
+                Mesh3d(meshes.add(piece.build())),
+                MeshMaterial3d(ink.clone()),
+                (living.place)(i, 0.0, 0.0, 0.0),
+                RenderLayers::layer(layer),
+                ChildOf(joints[Head as usize]),
+            ));
+        }
+    }
     person
 }
 
@@ -482,9 +512,20 @@ pub fn celebrate(it: &Character, t: f32) -> Pose {
     }
 }
 
+/// Draws the lively glasses of somebody who is too small to have them move.
+pub fn still(it: &Character, head: &mut crate::art::Shape) {
+    let Some(living) = it.part(Slot::Glasses).living else { return };
+    for i in 0..living.count {
+        let mut piece = crate::art::Shape::new();
+        (living.draw)(i, &mut piece, it.paint(Slot::Glasses, 0), it.paint(Slot::Glasses, 1));
+        head.add(&piece, (living.place)(i, 0.4, 0.4, 0.0));
+    }
+}
+
 /// Somebody who won't move, as one shape.
 pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
-    let (frame, limbs) = parts::build(it);
+    let (frame, mut limbs) = parts::build(it);
+    still(it, &mut limbs[Head as usize]);
     let mut all = crate::art::Shape::new();
     for (limb, place) in limbs.iter().zip(pose.places(&frame)) {
         all.add(limb, place);

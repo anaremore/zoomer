@@ -32,12 +32,18 @@ pub enum Shelf {
     Bobble,
     /// These two are parts of the driver.
     Clothes,
+    Glasses,
     Moves,
 }
 
 impl Shelf {
+    /// These go on the driver, who has a stage of their own.
+    pub fn on_driver(self) -> bool {
+        matches!(self, Shelf::Clothes | Shelf::Glasses | Shelf::Moves)
+    }
+
     /// In the order of the shop.
-    pub const ALL: [Shelf; 14] = [
+    pub const ALL: [Shelf; 15] = [
         Shelf::Paint,
         Shelf::Finish,
         Shelf::Stripes,
@@ -47,6 +53,7 @@ impl Shelf {
         Shelf::Ball,
         Shelf::Trail,
         Shelf::Clothes,
+        Shelf::Glasses,
         Shelf::Moves,
         Shelf::Horn,
         Shelf::Bobble,
@@ -81,6 +88,7 @@ impl Shelf {
             Shelf::Ball => "Ball",
             Shelf::Trail => "Trail",
             Shelf::Clothes => "Clothes",
+            Shelf::Glasses => "Glasses",
             Shelf::Moves => "Moves",
             Shelf::Horn => "Horn",
             Shelf::Blast => "Hole show",
@@ -146,6 +154,7 @@ impl Item {
             Make::Blast(_) => Shelf::Blast,
             Make::Buddy(_) => Shelf::Buddy,
             Make::Bobble(_) => Shelf::Bobble,
+            Make::Part(Slot::Glasses, _) => Shelf::Glasses,
             Make::Part(Slot::Celebration, _) => Shelf::Moves,
             Make::Part(..) => Shelf::Clothes,
         }
@@ -164,7 +173,7 @@ const fn item(key: &'static str, name: &'static str, price: u32, make: Make, blu
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 71] = [
+pub static ITEMS: [Item; 92] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -241,6 +250,17 @@ pub static ITEMS: [Item; 71] = [
     item("hat_propeller", "Propeller cap", 1_750, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
     item("hat_cone", "Traffic cone", 2_250, Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
     item("hat_green", "Hole in one", 4_000, Make::Part(Slot::Hat, "green"), "A whole green on your head, flag and all"),
+    item("eyes_three_d", "3D glasses", 500, Make::Part(Slot::Glasses, "three_d"), "The road was in 3D all along"),
+    item("eyes_huge", "Way too big", 1_500, Make::Part(Slot::Glasses, "huge"), "Room for two more eyes in there"),
+    item("eyes_hearts", "Heart eyes", 2_500, Make::Part(Slot::Glasses, "hearts"), "You really love this game"),
+    item("eyes_monocle", "Monocle", 3_000, Make::Part(Slot::Glasses, "monocle"), "I say, what a splendid pileup"),
+    item("eyes_shutters", "Shutters", 3_500, Make::Part(Slot::Glasses, "shutters"), "Can't see a thing. Looks great"),
+    item("eyes_stars", "Star power", 4_500, Make::Part(Slot::Glasses, "stars"), "No autographs while driving"),
+    item("eyes_disguise", "Clever disguise", 6_000, Make::Part(Slot::Glasses, "disguise"), "Nobody will ever know"),
+    item("eyes_shield", "Speed shield", 7_500, Make::Part(Slot::Glasses, "shield"), "One lens from ear to ear. No faster, sorry"),
+    item("eyes_pixels", "Eight bits", 9_000, Make::Part(Slot::Glasses, "pixels"), "Slides onto your nose after a very good line"),
+    item("eyes_hypno", "Hypnosis", 26_000, Make::Part(Slot::Glasses, "hypno"), "They turn with the music. You want to let me win"),
+    item("eyes_loud", "Loud shades", 34_000, Make::Part(Slot::Glasses, "loud"), "Dance to the music, and jump at a close one"),
     item("top_racer", "Racing suit", 2_250, Make::Part(Slot::Top, "racer"), "The top half is the fast half"),
     item("top_robe", "Bathrobe", 2_750, Make::Part(Slot::Top, "robe"), "Up early, dressed late"),
     item("shoes_bunny", "Bunny slippers", 2_000, Make::Part(Slot::Shoes, "bunny"), "Good grip on every pedal"),
@@ -249,6 +269,16 @@ pub static ITEMS: [Item; 71] = [
     item("move_chicken", "The chicken", 2_250, Make::Part(Slot::Celebration, "chicken"), "Weddings will never be the same"),
     item("move_guitar", "Air guitar", 3_000, Make::Part(Slot::Celebration, "guitar"), "The solo has eleven minutes"),
     item("move_moonwalk", "Backwards walk", 4_500, Make::Part(Slot::Celebration, "moonwalk"), "Looks forward, goes back"),
+    item("move_tube", "Tube man", 9_000, Make::Part(Slot::Celebration, "tube_man"), "Full of hot air until somebody trips over the fan"),
+    item("move_switch", "The switch-up", 12_000, Make::Part(Slot::Celebration, "switch_up"), "Everybody at school can do it by now"),
+    item("move_smooth", "Too smooth", 14_000, Make::Part(Slot::Celebration, "too_smooth"), "There was some dust on that shoulder"),
+    item("move_barbecue", "Barbecue dad", 16_000, Make::Part(Slot::Celebration, "barbecue"), "Flip, flip, smoke in the eyes, and who's hungry?"),
+    item("move_wave", "The wave", 18_000, Make::Part(Slot::Celebration, "wave"), "In at one hand, out at the other, and back"),
+    item("move_faint", "The faint", 20_000, Make::Part(Slot::Celebration, "faint"), "It is all too much. Checks if you are looking"),
+    item("move_feet", "Quick feet", 24_000, Make::Part(Slot::Celebration, "quick_feet"), "Runs very hard and stays right here"),
+    item("move_swing", "The perfect swing", 28_000, Make::Part(Slot::Celebration, "perfect_swing"), "The first half of it is lovely"),
+    item("move_star", "Main character", 42_000, Make::Part(Slot::Celebration, "main_character"), "Walk, spin, look. Brings its own dance floor"),
+    item("move_worm", "The worm", 50_000, Make::Part(Slot::Celebration, "worm"), "All the way down, on a dance floor of its own"),
 ];
 
 pub fn find(key: &str) -> Option<&'static Item> {

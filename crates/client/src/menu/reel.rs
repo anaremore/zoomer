@@ -106,6 +106,8 @@ fn put_on(world: &mut World, items: &str, scene: &str, setup: MatchSetup) {
         _ => settings.view,
     };
     let car = settings.car;
+    // Nobody has to click on the window for it to go on.
+    world.resource_mut::<Menu>().automated = true;
     let mut screen = Screen::Playing;
     if scene == "shop" {
         screen = Screen::Shop;

@@ -457,6 +457,7 @@ fn waving(m: &mut Shape, who: &Character) {
 fn head(m: &mut Shape, who: &Character) {
     let (_, limbs) = parts::build(who);
     let mut head = limbs[Joint::Head as usize].clone();
+    crate::people::rig::still(who, &mut head);
     let top = head.bounds().1.y;
     if top > 0.50 {
         head.lower(0.37, 0.13 / (top - 0.37));

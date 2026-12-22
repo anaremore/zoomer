@@ -571,13 +571,13 @@ fn main() -> AppExit {
                 app.add_plugins((net::plugin, boards::plugin, friends::plugin));
             }
         })
-        .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
-        .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_plugins(move |app: &mut App| {
-            if let Some(folder) = reel.clone() {
-                menu::reel::add(app, folder, setup);
+            offscreen::plugin(app, offscreen.then_some(size));
+            if let Some(folder) = &reel {
+                menu::reel::add(app, folder.clone(), setup);
             }
         })
+        .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
             (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show)

@@ -181,22 +181,29 @@ impl Finale {
     /// Far enough away for something as tall as a house, with the car in front of it.
     fn from_the_stands(&self, w: &World) -> (Vec3, Vec3, f32) {
         let t = part(self.age, (0.0, self.cut()));
-        let (x, _, speed) = self.from;
+        let (x, ..) = self.from;
         let side = if x > 0.0 { -1.0 } else { 1.0 };
         if w.mode == Mode::Golf {
             // First the ball as it drops, then back and up.
             let back = ease((t * 4.0).min(1.0));
             let eye = at(w.road, side * (6.0 + 2.4 * back), 2.1 + 0.5 * back, COURSE_LENGTH - 9.5 - 7.0 * back - 1.2 * t);
-            let aim = at(w.road, 0.0, 0.6 + 3.4 * back, COURSE_LENGTH);
-            return (eye, aim, 42.0 + 6.0 * back);
+            let aim = at(w.road, 0.0, 0.6 + 3.7 * back, COURSE_LENGTH);
+            return beside_the_result(eye, aim, 42.0 + 5.0 * back);
         }
-        // Ahead of the line, looking back at who comes over it.
-        let ahead = 24.0 + speed * self.cut() * 0.14;
-        let eye = at(w.road, x + side * 4.6, 1.3 + 0.8 * t, COURSE_LENGTH + ahead);
-        let car = at(w.road, w.car.x, 2.0, w.car.s);
-        let line = at(w.road, 0.0, 8.5, COURSE_LENGTH);
-        (eye, line.lerp(car, 0.22 + 0.25 * t), 58.0)
+        // Rolls along ahead of the car, looking back at it and at what it set off.
+        let eye = at(w.road, w.car.x + side * (3.4 + 0.8 * t), 1.15 + 0.5 * t, w.car.s + 9.5 + 1.5 * t);
+        let line = at(w.road, 0.0, 6.0, COURSE_LENGTH);
+        let car = at(w.road, w.car.x, 1.6, w.car.s);
+        beside_the_result(eye, car.lerp(line, 0.62), 60.0)
     }
+}
+
+/// The same view with its middle in the left half of the screen, because the result covers
+/// the right one.
+fn beside_the_result(eye: Vec3, aim: Vec3, fov: f32) -> (Vec3, Vec3, f32) {
+    let way = aim - eye;
+    let right = way.cross(Vec3::Y).normalize_or_zero();
+    (eye, aim + right * way.length() * (fov.to_radians() / 2.0).tan() * 0.50, fov)
 }
 
 /// What the car does by itself after the end: keeps to the road, and off the car ahead.

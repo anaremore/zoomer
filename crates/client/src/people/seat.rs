@@ -268,11 +268,15 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, (follow_game, show_off, act).chain());
 }
 
-fn follow_game(game: Res<Game>, mut me: Query<&mut Driver, With<Me>>) {
+fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
     for mut driver in &mut me {
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
-            (driver.act, driver.since) = (Act::Taunt, t);
+            // Starts on a beat, and stays on it.
+            if driver.act != Act::Taunt || t < 0.02 {
+                *start = groove.beat.round();
+            }
+            (driver.act, driver.since) = (Act::Taunt, ((groove.beat - *start) * 0.5).max(0.0));
             continue;
         }
         (driver.act, driver.since) =
@@ -290,7 +294,10 @@ fn act(
     time: Res<Time<Real>>,
     mut drivers: Query<(&mut Driver, Has<Me>, Has<ShowOff>)>,
     mut people: Query<&mut Person>,
+    game: Res<Game>,
+    mut close: MessageReader<crate::audio::GameEvent>,
 ) {
+    let near = close.read().any(|e| matches!(e.0, sim::Event::NearMiss(..)));
     let dt = time.delta_secs().min(0.05);
     for (mut driver, me, show) in &mut drivers {
         if !me && !show {
@@ -298,8 +305,14 @@ fn act(
         }
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
         let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since);
-        // Smooths over the change from one act to the next.
-        person.pose = person.pose.blend(&want, (dt * 14.0).min(1.0));
+        // Smooths over the change from one act to the next. A dance has to be sharper.
+        let quick = if driver.act == Act::Taunt { 20.0 } else { 14.0 };
+        person.pose = person.pose.blend(&want, (dt * quick).min(1.0));
+        if me {
+            let slides = game.world.phase == sim::Phase::Playing && game.world.car.is_drifting();
+            let least = if near { 1.0 } else if slides { 0.7 } else { 0.0 };
+            person.thrill = (person.thrill - dt * 0.8).max(least);
+        }
     }
 }
 
