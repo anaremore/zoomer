@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers, VisibilityRange},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod},
+    light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
 };
@@ -17,7 +17,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, scatter},
+    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
     courses::{self, Stage},
     cup, rides,
     garage,
@@ -67,6 +67,7 @@ const CHUNK: f32 = 100.0;
 const MARKS: usize = 360;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
+const BLUR_SAMPLES: u32 = 6;
 
 /// Where the camera is held for a picture: its place, what it looks at (across, up and
 /// along the road) and how wide it sees.
@@ -593,6 +594,7 @@ fn setup(
             Mesh3d(pink.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             TrailDot(i),
         ));
@@ -605,6 +607,7 @@ fn setup(
             Mesh3d(mark.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             Mark(i),
         ));
@@ -614,6 +617,7 @@ fn setup(
             Mesh3d(cream.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
+            Visibility::Hidden,
             NotShadowCaster,
             Shard::default(),
         ));
@@ -659,21 +663,20 @@ fn setup(
         Tonemapping::None,
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
-        MotionBlur { shutter_angle: 0.7, samples: 6 },
+        MotionBlur { shutter_angle: 0.7, samples: BLUR_SAMPLES },
+        // Sorts lamps into parts of the picture, and the sun is the only one there is.
+        ClusterConfig::Single,
         Print::default(),
         Projection::Perspective(PerspectiveProjection { far: 4000.0, ..default() }),
         Transform::default(),
     ));
 
-    let mut bodies = HashMap::new();
-    for kind in [Kind::Car, Kind::Van, Kind::Truck] {
-        for style in 0..rides::STYLES {
-            bodies.insert((kind, style), meshes.add(rides::shape(kind, style).build()));
-        }
-    }
-    for legend in [Kind::Taxi, Kind::Woodie] {
-        bodies.insert((legend, 0), meshes.add(rides::shape(legend, 0).build()));
-    }
+    let all = [Kind::Car, Kind::Van, Kind::Truck]
+        .into_iter()
+        .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
+        .chain([(Kind::Taxi, 0), (Kind::Woodie, 0)]);
+    let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
+    let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
@@ -796,6 +799,12 @@ fn spawn_world(
             }
         }
     }
+    // The whole of each up close, then simpler ones for further away.
+    let versions = pieces.iter().flat_map(|piece| [0.0].into_iter().chain(piece.afar.iter().map(|a| a.1)).map(move |least| (piece, least)));
+    let mut built = build_all(versions.map(|(piece, least)| {
+        move || if least > 0.0 { piece.shape.from_afar(least).build() } else { piece.shape.build() }
+    }))
+    .into_iter();
     for (i, piece) in pieces.iter().enumerate() {
         let ink = if piece.lamps.is_empty() {
             look.ink.clone()
@@ -810,10 +819,9 @@ fn spawn_world(
             }
             inks.add(Ink::new(course.palette, &lamps))
         };
-        // The whole of it up close, then simpler ones for further away.
-        for (i, &(from, least)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
+        for (i, &(from, _)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
-            let mesh = if i == 0 { piece.shape.build() } else { piece.shape.from_afar(least).build() };
+            let mesh = built.next().expect("one for each");
             let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
             let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
             if !piece.afar.is_empty() {
@@ -1133,7 +1141,7 @@ fn inside(
 /// Sliding back tires leave black lines behind.
 fn marks(
     game: Res<Game>,
-    mut marks: Query<(&Mark, &mut Transform)>,
+    mut marks: Query<(&Mark, &mut Transform, &mut Visibility)>,
     mut state: Local<(usize, Option<[Vec3; 2]>, f32)>,
 ) {
     let w = &game.world;
@@ -1148,7 +1156,7 @@ fn marks(
     });
     if fresh {
         *last = None;
-        marks.iter_mut().for_each(|(_, mut t)| t.scale = Vec3::ZERO);
+        marks.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));
     }
     if w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
         *last = None;
@@ -1165,8 +1173,9 @@ fn marks(
     }
     let slots = [*next, *next + 1];
     *next = (*next + 2) % MARKS;
-    for (mark, mut t) in &mut marks {
+    for (mark, mut t, mut v) in &mut marks {
         let Some(side) = slots.iter().position(|s| *s == mark.0) else { continue };
+        v.set_if_neq(Visibility::Inherited);
         let along = now[side] - from[side];
         t.translation = (now[side] + from[side]) / 2.0;
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
@@ -1284,7 +1293,7 @@ fn trail(
     game: Res<Game>,
     mut history: Local<VecDeque<Vec3>>,
     mut last: Local<f32>,
-    mut dots: Query<(&TrailDot, &mut Transform)>,
+    mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
     let w = &game.world;
     let shown = w.ball_shown();
@@ -1300,14 +1309,15 @@ fn trail(
         history.truncate(TRAIL + 2);
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
-    for (dot, mut t) in &mut dots {
+    for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
             Some(&p) if speed > 0.25 => {
                 t.translation = p;
                 t.scale = Vec3::splat(BALL_RADIUS * 0.62 * fade * speed);
+                v.set_if_neq(Visibility::Inherited);
             }
-            _ => t.scale = Vec3::ZERO,
+            _ => _ = v.set_if_neq(Visibility::Hidden),
         }
     }
 }
@@ -1316,7 +1326,7 @@ fn burst(
     time: Res<Time<Real>>,
     look: Res<Look>,
     mut game: ResMut<Game>,
-    mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d)>,
+    mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -1365,7 +1375,8 @@ fn burst(
     let mut free = shards.iter_mut().filter(|(s, ..)| s.life <= 0.0);
     for (origin, n, mesh, size, spread, drift, span, gravity) in jobs {
         for _ in 0..n {
-            let Some((mut shard, mut t, mut m)) = free.next() else { break };
+            let Some((mut shard, mut t, mut m, mut v)) = free.next() else { break };
+            v.set_if_neq(Visibility::Inherited);
             *count = count.wrapping_add(1);
             let r = |k: i32| scatter(*count, k) * 2.0 - 1.0;
             shard.velocity = drift + Vec3::new(r(1), r(2), r(3)) * spread;
@@ -1379,8 +1390,9 @@ fn burst(
     }
     drop(free);
     game.bursts.clear();
-    for (mut shard, mut t, _) in &mut shards {
+    for (mut shard, mut t, _, mut v) in &mut shards {
         if shard.life <= 0.0 {
+            v.set_if_neq(Visibility::Hidden);
             continue;
         }
         shard.life -= dt;
@@ -1520,6 +1532,8 @@ fn camera(
         p.fov = fov.to_radians().min(1.6);
     }
     blur.shutter_angle = 0.7 * effects;
+    // With effects off there is nothing to look up.
+    blur.samples = if effects > 0.0 { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() { 0.0 } else { rush };

@@ -466,7 +466,10 @@ fn lamps(
         let siren = session.remotes.get(lamp.0).is_some_and(|r| r.siren);
         let mine = (beat < 1.0) == (lamp.1 < 0.0);
         let on = siren && mine && !(0.4..0.55).contains(&beat.fract());
-        t.scale = Vec3::splat(f32::from(on));
+        let scale = Vec3::splat(f32::from(on));
+        if t.scale != scale {
+            t.scale = scale;
+        }
     }
 }
 

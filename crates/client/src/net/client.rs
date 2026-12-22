@@ -45,6 +45,8 @@ pub struct Client {
     /// Code of the room we want to join.
     asked: Option<String>,
     token: Option<protocol::Token>,
+    /// Password of a whole server, and its address.
+    pass: Option<(String, Password)>,
     base: Instant,
     clock: Clock,
     you: u8,
@@ -205,6 +207,16 @@ impl Match {
     }
 }
 
+/// As the server knows it.
+pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
+    protocol::Setup {
+        mode: setup.mode.into(),
+        road: setup.road.index(),
+        seed: setup.seed,
+        density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
+    }
+}
+
 fn look(me: &Settings) -> Look {
     // First the driver, always as long, and then the license plate.
     Look([&me.driver.to_bytes()[..], me.plate.bytes()].concat())
@@ -217,6 +229,7 @@ impl Default for Client {
             link: None,
             asked: None,
             token: None,
+            pass: None,
             look: Look::default(),
             base,
             clock: Clock::new(base),
@@ -257,6 +270,10 @@ impl Client {
                     return;
                 }
             },
+            Request::Knock(password) => {
+                self.pass = Some((me.server.clone(), password.clone()));
+                return;
+            }
             Request::Leave => {
                 self.reset(session);
                 return;
@@ -265,12 +282,7 @@ impl Client {
             Request::SetColor(color) => return self.send(ToServer::Color(*color)),
             Request::SetCar(car) => return self.send(ToServer::Car(car.index())),
             Request::SetSetup(setup) => {
-                return self.send(ToServer::Setup(protocol::Setup {
-                    mode: setup.mode.into(),
-                    road: setup.road.index(),
-                    seed: setup.seed,
-                    density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
-                }));
+                return self.send(ToServer::Setup(to_wire(setup)));
             }
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
@@ -279,19 +291,34 @@ impl Client {
         };
         self.reset(session);
         self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
-        let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), look: look(me), enter };
+        let hello = Hello {
+            name: protocol::clean_name(&me.player_name),
+            car: me.car.index(),
+            look: look(me),
+            password: self.password(&me.server).unwrap_or_default(),
+            enter,
+        };
         self.link = Some(Link::open(&me.server, hello, self.base));
         session.status = Status::Connecting;
     }
 
     fn reset(&mut self, session: &mut Session) {
         // Dropping the old link leaves its room.
-        *self = Self::default();
+        *self = Self { pass: self.pass.take(), ..Self::default() };
         *session = Session {
             error: session.error.take(),
             listing: std::mem::take(&mut session.listing),
             ..Session::default()
         };
+    }
+
+    /// What the player said to get into this server.
+    pub fn password(&self, server: &str) -> Option<Password> {
+        self.pass.as_ref().filter(|p| p.0 == server).map(|p| p.1.clone())
+    }
+
+    pub fn forget_password(&mut self) {
+        self.pass = None;
     }
 
     /// For when the program is about to exit.
@@ -324,7 +351,8 @@ impl Client {
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
             match event {
-                Event::Welcome { you, token, room } => {
+                Event::Welcome { you, token, room, house } => {
+                    session.house = house;
                     self.you = you;
                     self.token = Some(token);
                     // Changes made while we were away are sent again.
@@ -400,6 +428,9 @@ impl Client {
                     session.error = Some(why.text().into());
                     let asked = self.asked.take();
                     self.reset(session);
+                    if why == Refusal::ServerLocked {
+                        self.pass = None;
+                    }
                     if matches!(why, Refusal::NeedsPassword | Refusal::WrongPassword | Refusal::TooManyGuesses) {
                         session.locked = asked;
                     }
@@ -490,6 +521,7 @@ impl Client {
             code: room.code.clone(),
             name: room.name.clone(),
             locked: room.locked,
+            seats: room.seats,
             you: self.you,
             host: room.host,
             hear: room.hear,

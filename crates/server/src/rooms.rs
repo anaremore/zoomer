@@ -7,8 +7,8 @@ use std::{
 };
 
 use protocol::{
-    Act, BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
-    Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, MAX_PLAYERS, Mode, NOBODY, Notice,
+    Act, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
+    Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Listen, Setup, Spoken, State, ToServer, Token, clean_code, clean_name,
 };
@@ -120,6 +120,8 @@ struct Party {
     /// Last time somebody did something.
     touched: u64,
     hear: Hear,
+    /// How many players fit in.
+    capacity: u8,
     /// The last things said, for whoever joins. Never written anywhere else.
     chat: VecDeque<Line>,
     said: u32,
@@ -131,6 +133,7 @@ struct Party {
 
 pub struct Rooms {
     config: Config,
+    house: House,
     rooms: HashMap<String, Party>,
     connections: u64,
 }
@@ -154,7 +157,7 @@ fn new_seed() -> u64 {
 }
 
 /// Takes the same time however much of a guess is right.
-fn is_password(right: &Password, guess: &Password) -> bool {
+pub fn is_password(right: &Password, guess: &Password) -> bool {
     let fixed = |p: &Password| {
         let mut bytes = [0; 4 * protocol::PASSWORD_LENGTH + 1];
         let length = p.0.len().min(bytes.len() - 1);
@@ -167,7 +170,7 @@ fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, config };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
@@ -190,15 +193,16 @@ impl Rooms {
             password,
             order: self.connections,
             host: if preset.is_some() { NOBODY } else { 0 },
+            capacity: preset.as_ref().map_or(self.config.seats, |p| p.seats),
             preset,
-            setup: Setup { mode: Mode::Golf, road: 0, seed: new_seed(), density: 1 },
+            setup: self.house.setup(new_seed()),
             phase: Phase::Lobby,
             seats: Vec::new(),
             matches: 0,
             traffic: None,
             next_id: 0,
             touched: now,
-            hear: Hear::default(),
+            hear: if self.house.voice { Hear::default() } else { Hear::Off },
             chat: VecDeque::new(),
             said: 0,
             starts: None,
@@ -215,7 +219,7 @@ impl Rooms {
         let mut all: Vec<&Party> = self.rooms.values().collect();
         all.sort_by_key(|p| {
             let playing = matches!(p.phase, Phase::Playing { .. });
-            let few = MAX_PLAYERS - p.seats.len();
+            let few = (p.capacity as usize).saturating_sub(p.seats.len());
             let rank = if p.preset.is_some() { (false, false, 0) } else { (few == 0, playing, few) };
             (p.preset.is_none(), rank, p.order)
         });
@@ -226,23 +230,57 @@ impl Rooms {
             mode: p.setup.mode,
             road: p.setup.road,
             players: p.seats.len() as u8,
+            seats: p.capacity,
             playing: matches!(p.phase, Phase::Playing { .. }),
             locked: !p.password.0.is_empty(),
             permanent: p.preset.is_some(),
         };
         let lobbies = all.iter().take(MAX_LISTED).map(lobby).collect();
-        Lobbies { lobbies, more, may_create: self.may_create().is_ok() }
+        Lobbies {
+            gate: Gate::Open,
+            house: self.house.clone(),
+            players: self.count().1.min(self.config.max_players) as u16,
+            max_players: self.config.max_players as u16,
+            lobbies,
+            more,
+            may_create: self.may_create().is_ok(),
+        }
+    }
+
+    /// What those hear who don't have the password of the server.
+    pub fn outside(&self, gate: Gate) -> Lobbies {
+        let house = House { name: self.house.name.clone(), ..House::default() };
+        Lobbies { gate, house, ..Lobbies::default() }
+    }
+
+    /// Whether this opens the door to the server itself.
+    fn may_enter(&self, password: &Password, may_guess: bool) -> Result<(), Refusal> {
+        if self.config.password.0.is_empty() {
+            Ok(())
+        } else if password.0.is_empty() {
+            Err(Refusal::ServerLocked)
+        } else if !may_guess {
+            Err(Refusal::TooManyGuesses)
+        } else if !is_password(&self.config.password, password) {
+            Err(Refusal::ServerLocked)
+        } else {
+            Ok(())
+        }
     }
 
     fn may_create(&self) -> Result<(), Refusal> {
         let made = self.rooms.values().filter(|p| p.preset.is_none()).count();
         if !self.config.may_create {
             Err(Refusal::NoCreating)
-        } else if made >= self.config.max_rooms {
+        } else if made >= self.config.max_rooms || self.is_full() {
             Err(Refusal::ServerFull)
         } else {
             Ok(())
         }
+    }
+
+    fn is_full(&self) -> bool {
+        self.count().1 >= self.config.max_players
     }
 
     /// Rooms and seated players.
@@ -262,9 +300,16 @@ impl Rooms {
         self.connections += 1;
         let connection = self.connections;
         let car = CarKind::from_index(hello.car);
+        if !matches!(hello.enter, Enter::Resume { .. }) {
+            self.may_enter(&hello.password, may_guess)?;
+        }
+        let is_full = self.is_full();
         let (code, player) = match hello.enter {
             Enter::Create { name, password } => {
                 self.may_create()?;
+                if !self.house.passwords && !password.0.is_empty() {
+                    return Err(Refusal::NoPasswords);
+                }
                 let name = protocol::clean_lobby_name(&name)
                     .unwrap_or_else(|| protocol::default_lobby_name(&hello.name));
                 let code = self.open(name, password, None, now);
@@ -274,8 +319,10 @@ impl Rooms {
             Enter::Join { code, password } => {
                 let code = clean_code(&code).ok_or(Refusal::NoSuchRoom)?;
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
-                if party.seats.len() >= MAX_PLAYERS {
+                if party.seats.len() >= party.capacity as usize {
                     return Err(Refusal::RoomFull);
+                } else if is_full {
+                    return Err(Refusal::ServerFull);
                 }
                 if !party.password.0.is_empty() {
                     if password.0.is_empty() {
@@ -307,7 +354,7 @@ impl Rooms {
         let seat = party.seat(player).expect("seated above");
         seat.touched = now;
         let outbox = seat.outbox.clone();
-        outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room });
+        outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room, house: self.house.clone() });
         party.chat.iter().for_each(|line| outbox.chat(line.clone()));
         party.catch_up(player);
         party.announce();
@@ -317,7 +364,7 @@ impl Rooms {
     /// An error means the connection must be closed.
     pub fn receive(&mut self, now: u64, key: &Key, message: ToServer) -> Result<(), Refusal> {
         let party = self.rooms.get_mut(&key.code).ok_or(Refusal::Expired)?;
-        let config = &self.config;
+        let (config, house) = (&self.config, &self.house);
         let is_host = party.host == key.player;
         let phase = party.phase;
         let seat = party
@@ -339,7 +386,11 @@ impl Rooms {
             }
             ToServer::Say(say) => {
                 party.touched = now;
-                party.say(key.player, say, now);
+                if house.chat {
+                    party.say(key.player, say, now);
+                } else {
+                    seat.outbox.notice(Notice::NotHere);
+                }
                 return Ok(());
             }
             _ => party.touched = now,
@@ -385,6 +436,8 @@ impl Rooms {
                     Some(Notice::HostOnly)
                 } else if phase != Phase::Lobby {
                     Some(Notice::NotNow)
+                } else if !house.allows(&setup) {
+                    Some(Notice::NotHere)
                 } else {
                     party.setup = setup;
                     None
@@ -393,6 +446,8 @@ impl Rooms {
             ToServer::Hear(hear) => {
                 if !is_host {
                     Some(Notice::HostOnly)
+                } else if !house.voice {
+                    Some(Notice::NotHere)
                 } else {
                     party.hear = hear;
                     None
@@ -441,10 +496,9 @@ impl Rooms {
         Ok(())
     }
 
-    /// The connection ended. The seat is kept for a while.
     /// Opens a player's ears. Whoever listened with the same token before is cut off.
     pub fn listen(&mut self, listen: &Listen) -> Option<(Key, Arc<Voicebox>)> {
-        let party = self.rooms.get_mut(&listen.code)?;
+        let party = self.rooms.get_mut(&listen.code).filter(|_| self.house.voice)?;
         let mut seats = party.seats.iter_mut();
         let seat = seats.find(|s| !s.gone && bool::from(s.token.ct_eq(&listen.token)))?;
         let voicebox = Arc::new(Voicebox::default());
@@ -470,6 +524,7 @@ impl Rooms {
         }
     }
 
+    /// The connection ended. The seat is kept for a while.
     pub fn disconnected(&mut self, now: u64, key: &Key) {
         let Some(party) = self.rooms.get_mut(&key.code) else { return };
         let seat = party.seats.iter_mut().find(|s| s.id == key.player);
@@ -633,6 +688,7 @@ impl Party {
             phase: self.phase,
             players,
             hear: self.hear,
+            seats: self.capacity,
             starts: self.starts,
         }
     }
@@ -1266,12 +1322,14 @@ mod tests {
         rooms: Rooms,
         now: u64,
         seats: Vec<(Key, Arc<Outbox>)>,
+        /// Of the server, for whoever enters next.
+        password: Password,
     }
 
     impl Table {
         /// A room with this many players, who are called P0, P1...
         fn new(players: usize) -> Self {
-            let mut t = Self { rooms: Rooms::new(Config::default()), now: SECOND, seats: vec![] };
+            let mut t = Self { rooms: Rooms::new(Config::default()), now: SECOND, seats: vec![], password: Password::default() };
             for i in 0..players {
                 let enter = match t.seats.first() {
                     None => create("", ""),
@@ -1284,7 +1342,7 @@ mod tests {
 
         fn enter(&mut self, name: &str, enter: Enter) -> Result<usize, Refusal> {
             let outbox = Arc::new(Outbox::default());
-            let hello = Hello { name: name.into(), car: 0, look: Look::default(), enter };
+            let hello = Hello { name: name.into(), car: 0, look: Look::default(), password: self.password.clone(), enter };
             let key = self.rooms.enter(self.now, hello, true, outbox.clone())?;
             self.seats.push((key, outbox));
             Ok(self.seats.len() - 1)
@@ -1593,7 +1651,7 @@ mod tests {
             assert_eq!(t.last(who) == fast, who == 0);
         }
         // Unknown cars on the way in become the default.
-        let hello = Hello { name: "X".into(), car: 200, look: Look::default(), enter: create("", "") };
+        let hello = Hello { name: "X".into(), car: 200, look: Look::default(), password: Password::default(), enter: create("", "") };
         let key = t.rooms.enter(t.now, hello, true, Arc::default()).unwrap();
         assert_eq!(t.rooms.rooms[&key.code].seats[0].car, CarKind::default());
     }
@@ -1975,7 +2033,7 @@ mod tests {
             {"name": "Coast", "course": "Coast Bends", "mode": "race", "voice": "nearby"},
             {"name": "Club", "course": "Long Drive", "password": "Tee"}]}"#;
         let config = Config::default().read(text).unwrap();
-        Table { rooms: Rooms::new(config), now: SECOND, seats: vec![] }
+        Table { rooms: Rooms::new(config), now: SECOND, seats: vec![], password: Password::default() }
     }
 
     #[test]
@@ -2016,15 +2074,100 @@ mod tests {
         assert_eq!((names(&t), t.rooms.list().may_create), (vec!["Coast".into(), "Club".into()], true));
 
         let config = Config { may_create: false, ..t.rooms.config.clone() };
-        let mut t = Table { rooms: Rooms::new(config), now: SECOND, seats: vec![] };
+        let mut t = Table { rooms: Rooms::new(config), now: SECOND, seats: vec![], password: Password::default() };
         assert_eq!(t.enter("Ann", create("", "")), Err(Refusal::NoCreating));
         // Hundreds of lobbies still make one list.
-        let mut t = Table { rooms: Rooms::new(Config::default()), now: SECOND, seats: vec![] };
+        let mut t = Table { rooms: Rooms::new(Config::default()), now: SECOND, seats: vec![], password: Password::default() };
         for _ in 0..130 {
             t.enter("Ann", create("", "")).unwrap();
         }
         let list = t.rooms.list();
         assert_eq!((list.lobbies.len(), list.more), (MAX_LISTED, 30));
+    }
+
+    #[test]
+    fn a_locked_server_shows_and_opens_nothing_without_its_password() {
+        let config = Config { password: Password("open sesame".into()), ..owned().rooms.config };
+        let config = config.read(r#"{"name": "Garage", "welcome": "Hi", "password": "open sesame",
+            "lobbies": [{"name": "Club", "course": "Long Drive", "password": "Tee"}]}"#).unwrap();
+        let mut t = Table { rooms: Rooms::new(config), now: SECOND, seats: vec![], password: Password::default() };
+        let club = t.rooms.list().lobbies[0].code.clone();
+        let outside = t.rooms.outside(Gate::Locked);
+        assert_eq!((outside.house.name.as_str(), outside.house.welcome.as_str()), ("Garage", ""));
+        assert!(outside.lobbies.is_empty() && !outside.may_create && outside.max_players == 0);
+        // Not even whether there is such a lobby.
+        for enter in [create("", ""), join(&club, "Tee"), join("AAAAA", "")] {
+            for wrong in ["", "open", "Open sesame"] {
+                t.password = Password(wrong.into());
+                assert_eq!(t.enter("Ann", enter.clone()), Err(Refusal::ServerLocked));
+            }
+        }
+        t.password = Password("open sesame".into());
+        t.enter("Ann", create("", "")).unwrap();
+        assert_eq!(t.enter("Bob", join(&club, "")), Err(Refusal::NeedsPassword));
+        t.enter("Bob", join(&club, "Tee")).unwrap();
+        let Greeting::Welcome { token, house, .. } = welcome(&t.seats[1].1) else { panic!() };
+        assert_eq!(house.welcome, "Hi");
+        // Coming back works without, and too many wrong guesses close the door.
+        t.password = Password::default();
+        t.enter("Bob", Enter::Resume { code: club, token }).unwrap();
+        let password = Password("open sesame".into());
+        let hello = Hello { name: "X".into(), car: 0, look: Look::default(), password, enter: create("", "") };
+        assert_eq!(t.rooms.enter(t.now, hello, false, Arc::default()), Err(Refusal::TooManyGuesses));
+    }
+
+    #[test]
+    fn the_server_decides_how_many_play_and_what() {
+        let config = Config::default().read(
+            r#"{"max_players": 4, "players_per_lobby": 3, "player_passwords": false, "voice": false,
+                "chat": false, "modes": ["race"], "courses": ["Coast Bends"], "traffic": ["light", "heavy"],
+                "lobbies": [{"name": "Golf for two", "course": "Long Drive", "players_per_lobby": 2}]}"#,
+        );
+        let rooms = Rooms::new(config.unwrap());
+        let mut t = Table { rooms, now: SECOND, seats: vec![], password: Password::default() };
+        assert_eq!(t.enter("Ann", create("", "secret")), Err(Refusal::NoPasswords));
+        t.enter("Ann", create("", "")).unwrap();
+        let code = t.seats[0].0.code.clone();
+        let Greeting::Welcome { token, .. } = welcome(&t.seats[0].1) else { panic!() };
+        let setup = t.room().setup;
+        assert_eq!((setup.mode, setup.road, setup.density, t.room().seats), (Mode::Race, 1, 0, 3));
+        assert_eq!(t.room().hear, Hear::Off);
+
+        // The host can't get round any of it.
+        for no in [
+            ToServer::Setup(Setup { mode: Mode::Golf, ..setup }),
+            ToServer::Setup(Setup { road: 0, ..setup }),
+            ToServer::Setup(Setup { density: 1, ..setup }),
+            ToServer::Hear(Hear::Everyone),
+            ToServer::Say(Say::Text("hello".into())),
+            ToServer::Say(Say::Phrase(1)),
+        ] {
+            t.say(0, no.clone()).unwrap();
+            assert_eq!(t.notice(0), Some(Notice::NotHere), "{no:?}");
+        }
+        t.say(0, ToServer::Setup(Setup { density: 2, ..setup })).unwrap();
+        assert_eq!((t.room().setup.density, t.room().hear), (2, Hear::Off));
+        assert!(t.rooms.rooms[&code].chat.is_empty());
+        assert!(t.rooms.listen(&Listen { code: code.clone(), token }).is_none());
+
+        // Three in this one, and with the fourth the whole server is full.
+        t.enter("Bob", join(&code, "")).unwrap();
+        t.enter("Cid", join(&code, "")).unwrap();
+        assert_eq!(t.enter("Dan", join(&code, "")), Err(Refusal::RoomFull));
+        assert!(t.rooms.list().may_create);
+        let two = t.rooms.list().lobbies[0].clone();
+        assert_eq!((two.seats, two.mode), (2, Mode::Golf));
+        t.enter("Dan", join(&two.code, "")).unwrap();
+        assert_eq!(t.enter("Eve", join(&two.code, "")), Err(Refusal::ServerFull));
+        assert_eq!(t.enter("Eve", create("", "")), Err(Refusal::ServerFull));
+        let list = t.rooms.list();
+        assert_eq!((list.players, list.max_players, list.may_create), (4, 4, false));
+        // Whoever lost their connection still has their place.
+        t.rooms.disconnected(t.now, &t.seats[0].0.clone());
+        assert_eq!(t.enter("Eve", create("", "")), Err(Refusal::ServerFull));
+        t.enter("Ann", Enter::Resume { code, token }).unwrap();
+        t.say(1, ToServer::Leave).unwrap();
+        t.enter("Eve", join(&two.code, "")).unwrap();
     }
 
     #[test]
@@ -2038,7 +2181,7 @@ mod tests {
             assert_eq!(t.enter("Bob", join(&code, wrong)), Err(Refusal::WrongPassword));
         }
         // After too many guesses even the right one doesn't count, but open lobbies do.
-        let hello = |enter| Hello { name: "Bob".into(), car: 0, look: Look::default(), enter };
+        let hello = |enter| Hello { name: "Bob".into(), car: 0, look: Look::default(), password: Password::default(), enter };
         let guess = |t: &mut Table, enter| t.rooms.enter(t.now, hello(enter), false, Arc::default());
         assert_eq!(guess(&mut t, join(&code, "hush hush")), Err(Refusal::TooManyGuesses));
         let coast = t.rooms.list().lobbies[0].code.clone();

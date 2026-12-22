@@ -5,7 +5,7 @@ use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
     camera::RenderTarget,
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{NotShadowCaster, ShadowFilteringMethod},
+    light::{NotShadowCaster, cluster::ClusterConfig, ShadowFilteringMethod},
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
     render::render_resource::{AsBindGroup, TextureFormat},
@@ -65,6 +65,7 @@ fn setup(
         Tonemapping::None,
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
+        ClusterConfig::Single,
         Projection::Perspective(PerspectiveProjection { fov: 0.34, far: 4000.0, ..default() }),
         Transform::default(),
     ));
