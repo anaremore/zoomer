@@ -1,0 +1,33 @@
+#!/bin/sh
+# Writes the licences of everything in the game or the server into FILE:
+#
+#     scripts/licences.sh client|server FILE
+#
+# Needs cargo-about (cargo install cargo-about --locked). It stops if a library has a licence
+# that isn't in release/about.toml, or none.
+set -eu
+what=$1
+out=$2
+cd "$(dirname "$0")/.."
+
+cargo about generate --locked --fail -c release/about.toml -m "crates/$what/Cargo.toml" -o "$out" release/licences.hbs
+
+part() {
+    printf '\n----------------------------------------------------------------------------------------\n%s\n\n' "$1" >> "$out"
+    shift
+    cat "$@" | tr -d '\r' >> "$out"
+}
+
+part "The Rust standard library: https://github.com/rust-lang/rust
+Under the MIT License, as above, or the Apache License 2.0." /dev/null
+[ "$what" = client ] || exit 0
+
+# These aren't Rust, so cargo-about doesn't see them.
+version=$(sed -n '/^name = "sdl3-src"/{n;s/^version = "\(.*\)"/\1/p;}' Cargo.lock | tr -d '\r')
+sdl=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"sdl3-src-$version"/SDL | head -n 1)
+part "Simple DirectMedia Layer (SDL) 3, for the steering wheel and gamepads: https://libsdl.org" "$sdl/LICENSE.txt"
+part "HIDAPI, a part of SDL: https://github.com/libusb/hidapi" "$sdl/src/hidapi/LICENSE-orig.txt"
+part "Kanit, the typeface: https://github.com/cadsondemak/kanit" crates/client/src/fonts/Kanit-OFL.txt
+part "Fira Mono, a typeface that comes with Bevy: https://github.com/mozilla/Fira
+Digitized data copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
+with Reserved Font Name Fira. Under the SIL Open Font License 1.1, as above." /dev/null

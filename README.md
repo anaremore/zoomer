@@ -2,7 +2,26 @@
 
 # Zoomer
 
-Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
+Online highway golf at 155 mph: your car is the club, the road is the hole, and the traffic
+doesn't care. Two to four friends, or alone against the clock.
+
+## Download
+
+**[Get the newest version](https://github.com/anaremore/zoomer/releases)**, for Windows 10 and 11 or for a Mac with
+Apple silicon. Unpack the zip and open Zoomer. There is no installer and no account.
+
+- The game isn't signed, so your computer warns you the first time.
+  Windows says "Windows protected your PC": choose **More info**, then **Run anyway**.
+  macOS says it could not check Zoomer: choose **Done**, then open System Settings, Privacy & Security,
+  scroll down and choose **Open Anyway**.
+- Multiplayer, Open a lobby. Friends see it in the list, or type its code. Everyone needs the same version.
+- Keyboard, gamepad and steering wheel all work, and Settings, Buttons changes what every button does.
+- There is no music in it. `Read me first.txt` in the zip says how to add your own, and where to look if
+  something goes wrong.
+
+## Build it yourself
+
+[PROMPT.md](PROMPT.md) is the full design.
 
     cargo run                       # play: starts at the main menu
     cargo run -- --bot              # watch the computer play
@@ -61,6 +80,24 @@ tuned, and not with real time to wait for. Look at those in the game instead.
 and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
 Nothing else should be running, and a laptop without a fan has to be cool.
 On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
+
+### Downloads for a release
+
+1. Raise `version` in `Cargo.toml`, run `cargo check` for the lockfile, and get both on `main`.
+2. Push a tag with the same number, `git tag v0.1.0 && git push origin v0.1.0`, or choose Actions, Release, Run
+   workflow. GitHub then makes the zips for Windows and Mac and the server for Linux, in about an hour.
+3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Try them, then
+   publish it on the releases page.
+
+- `scripts/download.sh` makes the zip for the computer it runs on, in `target/download`. On Windows it runs in Git Bash.
+  It needs Python, and cargo-about 0.9.3 (`cargo install cargo-about --locked`).
+- `scripts/check_exe.py` stops it if the program needs a library that a clean Windows doesn't have, opens
+  a console window, or names a folder of whoever built it.
+- `scripts/licences.sh` collects the licences of all libraries. It stops at one that isn't in
+  `release/about.toml`, so look whether a new one goes together with ours before you add it there.
+- These copies are built with `--profile player --features player`. They have no console: what they would say is in
+  `zoomer.log` next to the settings, and that of the time before in `zoomer-before.log`. Automated runs
+  write to whoever started them, as always.
 
 ### An app for macOS
 

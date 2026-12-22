@@ -1,0 +1,44 @@
+ZOOMER
+Online highway golf at 155 mph
+
+START
+  Windows: unpack the whole zip first, then open Zoomer.exe.
+  Mac:     open the zip, move Zoomer to Applications, then open it.
+           It needs a Mac with Apple silicon (M1 or later).
+
+THE WARNING THE FIRST TIME
+  The game is not signed, because a certificate costs money every year. So your computer
+  warns you once. Only go on if you got the game from
+  https://github.com/anaremore/zoomer/releases
+  The page also has the SHA-256 sum of every file, to compare.
+
+  Windows: "Windows protected your PC". Choose "More info", then "Run anyway".
+  Mac:     It says that Apple could not check Zoomer. Choose "Done". Then open System Settings,
+           Privacy & Security, scroll down to Zoomer and choose "Open Anyway".
+
+PLAY WITH FRIENDS
+  Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
+  Everyone needs the same version of the game. If it says "Update needed", get the newest
+  one from the page above.
+
+CONTROLS
+  Keyboard, gamepad and steering wheel all work. Settings, Buttons shows every button.
+  H shows them while driving.
+
+MUSIC
+  There is none in the download. Make a folder "music" next to the game, with folders
+  "menu", "coast", "city", "drift", "street", "beach", "finish" and "results" in it, and put
+  your own tracks there (ogg, mp3, wav or flac). All of them are optional.
+
+IF SOMETHING GOES WRONG
+  The game writes down what happens in zoomer.log. zoomer-before.log is from the time before.
+  Windows: type %APPDATA%\Zoomer into the address bar of a folder
+  Mac:     in the Finder, Go, Go to Folder: ~/Library/Application Support/Zoomer
+  Your settings and your player's key (identity.key) are there too. Never send anybody that key.
+  Zoomer needs a graphics card with DirectX 12 or Vulkan, and its newest driver.
+  Report problems at https://github.com/anaremore/zoomer/issues
+
+REMOVE
+  Delete the game, and the folder above if you want your settings gone as well.
+
+The game is under the MIT License (LICENSE.txt). "Licences of libraries.txt" has the rest.

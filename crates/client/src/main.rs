@@ -20,6 +20,8 @@
 //! automated runs otherwise do without.
 //! `--calm` reduces the effects, and `--wear "gold cow"` puts on things from the shop. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
+#![cfg_attr(feature = "player", windows_subsystem = "windows")]
+
 mod art;
 mod audio;
 #[cfg(target_os = "macos")]
@@ -45,6 +47,8 @@ mod icon;
 mod input;
 mod legends;
 mod lettering;
+#[cfg(feature = "player")]
+mod log_file;
 mod menu;
 mod mirror;
 mod net;
@@ -422,6 +426,8 @@ fn main() -> AppExit {
         })
         .unwrap_or((1600_u32, 900_u32));
     let (store, mut settings) = settings::Store::open(!automated);
+    #[cfg(feature = "player")]
+    log_file::start(store.folder());
     // Who we are, made on the first start. The leaderboards need it.
     let own = value("--player").map(std::path::PathBuf::from);
     let folder = own.as_deref().or(store.folder());

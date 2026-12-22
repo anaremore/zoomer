@@ -18,10 +18,13 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
   force feedback is not required there.
 - Friends download a zip, run it, and enter a room code. No installer or account.
+- GitHub builds the downloads and puts them into a draft of a release (`.github/workflows/release.yml`). They
+  need nothing installed, have no console window, and don't say who built them. They aren't
+  signed, so the first start needs a click more. "Read me first" in the zip explains it.
 - For the Mac `scripts/mac-app.sh` makes `Zoomer.app`. It is signed ad hoc: without a paid
   certificate from Apple, friends have to allow it once in the system settings.
 - The game and server compare protocol versions and show a clear "update needed"
-  message when they don't match.
+  message when they don't match, with the address of the downloads.
 
 ## Core loop
 1. Create a room and get a short code. Friends enter it to join.

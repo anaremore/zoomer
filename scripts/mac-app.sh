@@ -18,8 +18,8 @@ build=${CARGO_TARGET_DIR:-target}/app
 hide="-ffile-prefix-map=$HOME=/home"
 CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide" OBJCFLAGS="${OBJCFLAGS:-} $hide" \
     RUSTFLAGS="--remap-path-prefix=$HOME=/home" \
-    cargo build --release --locked -p zoomer --target-dir "$build" --config 'profile.release.strip=true'
-program=$build/release/zoomer
+    cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
+program=$build/player/zoomer
 if strings -a "$program" | grep -q "$HOME"; then
     echo "The program has names of folders under $HOME in it." >&2
     exit 1

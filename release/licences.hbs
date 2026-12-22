@@ -1,0 +1,19 @@
+The libraries in Zoomer, and their licences
+===========================================
+
+Zoomer itself is under the MIT License, see LICENSE.txt. The people below made the
+libraries in it. The source of each is at the address next to its name.
+
+{{#each overview}}
+{{{name}}}: {{count}}
+{{/each}}
+{{#each licenses}}
+
+----------------------------------------------------------------------------------------
+{{{name}}}, for:
+{{#each used_by}}
+    {{{crate.name}}} {{{crate.version}}}  https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

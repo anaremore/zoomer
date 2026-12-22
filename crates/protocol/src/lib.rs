@@ -740,10 +740,10 @@ impl Error {
     pub fn text(self) -> &'static str {
         match self {
             Error::Version(v) if v > VERSION => {
-                "Update needed: the server has a newer version. Download the latest Zoomer."
+                "Update needed: the server has a newer version. Get the latest Zoomer at github.com/anaremore/zoomer/releases"
             }
             Error::Version(_) => {
-                "Update needed: this server runs an older version than your game."
+                "Update needed: this server is older than your game. Its owner can get the latest at github.com/anaremore/zoomer/releases"
             }
             Error::Malformed => "That address doesn't belong to a Zoomer server.",
         }
