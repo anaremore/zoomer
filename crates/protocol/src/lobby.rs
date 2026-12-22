@@ -53,6 +53,8 @@ pub struct House {
     pub traffic: u8,
     pub damage: u8,
     pub weather: u8,
+    /// Whether they can have computer opponents.
+    pub bots: bool,
     /// Seconds to come back after losing the connection.
     pub reconnect: u8,
 }
@@ -70,6 +72,7 @@ impl Default for House {
             traffic: u8::MAX,
             damage: u8::MAX,
             weather: u8::MAX,
+            bots: true,
             reconnect: 15,
         }
     }
@@ -143,7 +146,10 @@ pub struct Lobby {
     pub mode: Mode,
     /// `sim::Road::index`.
     pub road: u8,
+    /// People, without the bots.
     pub players: u8,
+    /// Computer opponents. They make room for people, so theirs are free seats.
+    pub bots: u8,
     /// How many fit in.
     pub seats: u8,
     /// A match is running. Whoever joins waits for the next one.
@@ -179,7 +185,7 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
         clean_code(&l.code).as_deref() == Some(&l.code)
             && (l.road as usize) < sim::Road::ALL.len()
             && l.seats as usize <= MAX_PLAYERS
-            && l.players <= l.seats
+            && l.players.saturating_add(l.bots) <= l.seats
             && clean_lobby_name(&l.name).as_deref() == Some(&l.name)
     };
     if list.house.is_sane() && list.lobbies.len() <= MAX_LISTED && list.lobbies.iter().all(sane) {
@@ -214,7 +220,8 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             mode: Mode::Race,
             road: 1,
-            players: 4,
+            players: 3,
+            bots: 1,
             seats: 4,
             playing: true,
             locked: true,
@@ -243,7 +250,8 @@ mod tests {
             Lobby { name: String::new(), ..lobby() },
             Lobby { road: 200, ..lobby() },
             Lobby { players: 5, seats: 5, ..lobby() },
-            Lobby { players: 4, seats: 3, ..lobby() },
+            Lobby { players: 3, bots: 1, seats: 3, ..lobby() },
+            Lobby { bots: 255, ..lobby() },
         ] {
             let list = Lobbies { lobbies: vec![bad], ..Default::default() };
             assert_eq!(decode_lobbies(&encode_lobbies(&list)), Err(Error::Malformed));

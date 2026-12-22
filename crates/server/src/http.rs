@@ -4,7 +4,7 @@ use std::{
     io::{Error, ErrorKind},
     net::{IpAddr, SocketAddr},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
     time::{Duration, Instant},
@@ -32,6 +32,7 @@ use tokio_tungstenite::{
 };
 
 use crate::{
+    bots::{Crew, Hired},
     Config,
     boards::Boards,
     friends::{self, Friends},
@@ -119,8 +120,13 @@ pub async fn run(
     let tray = boards.as_ref().map(|b| b.tray.clone());
     // Those of friends come on top, so that they take none away from playing.
     let slots = Arc::new(Semaphore::new(config.max_connections.saturating_add(MOST_GUESTS)));
+    let (crew, hired) = std::sync::mpsc::channel();
+    let mut rooms = Rooms::new(config.clone()).with_boards(tray);
+    if config.max_bots > 0 {
+        rooms = rooms.with_crew(crew);
+    }
     let server = Arc::new(Server {
-        rooms: Mutex::new(Rooms::new(config.clone()).with_boards(tray)),
+        rooms: Mutex::new(rooms),
         friends: Friends::new(config.address.clone()),
         porch: Semaphore::new(MOST_GUESTS),
         guests: Arc::default(),
@@ -132,6 +138,8 @@ pub async fn run(
         desks: Semaphore::new(MOST_DESKS),
         readers: Arc::default(),
     });
+    let weak = Arc::downgrade(&server);
+    std::thread::Builder::new().name("bots".into()).spawn(move || drive_bots(&hired, &weak))?;
     let mut tasks = JoinSet::new();
     let looking = tokio::spawn({
         let server = server.clone();
@@ -184,6 +192,29 @@ pub async fn run(
     Ok(())
 }
 
+/// Sleeps as long as there are no bots, and ends with the server.
+fn drive_bots(hired: &std::sync::mpsc::Receiver<Hired>, server: &Weak<Server>) {
+    crate::boards::step_back(5);
+    let mut crew = Crew::default();
+    loop {
+        if crew.is_empty() {
+            let Ok(first) = hired.recv() else { return };
+            crew.hire(first);
+        }
+        hired.try_iter().for_each(|h| crew.hire(h));
+        let Some(server) = server.upgrade() else { return };
+        let wait = crew.work(
+            server.now(),
+            |key, message| server.rooms().receive(server.now(), key, message),
+            |key| server.rooms().dismiss(server.now(), key),
+        );
+        drop(server);
+        let before = Instant::now();
+        std::thread::sleep(wait);
+        crew.overslept(before.elapsed().saturating_sub(wait));
+    }
+}
+
 async fn serve(
     server: Arc<Server>,
     mut stream: TcpStream,
@@ -206,7 +237,7 @@ async fn serve(
     let path = request.uri().path();
     match path {
         "/health" | "/healthz" => {
-            let (rooms, players) = server.rooms().count();
+            let ((rooms, players), bots) = { let all = server.rooms(); (all.count(), all.bots()) };
             let listed = server.config.listed;
             let boards = match &server.boards {
                 None => "off",
@@ -214,7 +245,7 @@ async fn serve(
                 Some(_) => "broken",
             };
             let friends = if server.friends.is_open() { "on" } else { "off" };
-            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\nboards {boards}\nfriends {friends}\n");
+            let body = format!("ok\nrooms {rooms}\nplayers {players}\nbots {bots}\nlisted {listed}\nboards {boards}\nfriends {friends}\n");
             return respond(&mut stream, "200 OK", &body).await;
         }
         "/play" | "/lobbies" | "/voice" | "/friends" => {}

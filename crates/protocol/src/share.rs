@@ -1,0 +1,206 @@
+//! What a player's world in a match and the server tell each other. The game uses this, and
+//! so do the bots of the server: nobody can tell them apart by how they talk.
+
+use std::collections::HashMap;
+
+use sim::{Life, Mode, Road, TICK_RATE, World};
+
+use crate::{
+    Ball, Body, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Report, Shove, State, Wreck,
+};
+
+/// Steps between updates: 60 per second, and fewer while waiting on the grid.
+const SEND_EVERY: u32 = TICK_RATE / 60;
+const SEND_WAITING: u32 = TICK_RATE / 15;
+/// Our ball flies by itself, so others need to hear about it less often.
+const BALL_EVERY: u32 = TICK_RATE / 10;
+/// Give up on an answer after this long, on top of the round trip.
+const NO_ANSWER: u32 = 2 * TICK_RATE;
+
+/// Something of the server's that our own car touched.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Touched {
+    Vehicle(u16),
+    Ball(u8),
+}
+
+/// Lasts for one match.
+#[derive(Default)]
+pub struct Share {
+    pub motion: Motion,
+    last_sent: u32,
+    /// Our ball as last sent, and whether to mention it soon.
+    ball: Report,
+    pub ball_news: bool,
+    /// Hits by others on our ball that are in our world.
+    taken: u16,
+    /// Strokes and hits on the others' balls that are in our world.
+    known: HashMap<u8, (u16, u16)>,
+    /// What we touched and the server hasn't answered yet: mark and step. Until
+    /// then, what it says about these is out of date.
+    unanswered: HashMap<Touched, (u16, u32)>,
+}
+
+impl Share {
+    /// After a lost connection, when the server says anew how everything is.
+    pub fn start_over(&mut self) {
+        self.unanswered.clear();
+        self.ball_news = true;
+    }
+
+    /// Whether to believe news about something we may have touched since.
+    fn believes(&self, about: Touched) -> bool {
+        !self.unanswered.contains_key(&about)
+    }
+
+    /// Changes our world to match. False if it is about a step we haven't reached.
+    pub fn settle(&mut self, news: &News, you: u8, world: &mut World) -> bool {
+        let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick);
+        if latest > world.tick && latest - world.tick < TICK_RATE {
+            return false;
+        }
+        let ago = |tick: u32| world.tick.saturating_sub(tick);
+        let (now, tick) = (ago(news.tick), world.tick);
+        self.unanswered.retain(|_, (mark, at)| {
+            (mark.wrapping_sub(news.heard) as i16) > 0 && tick - *at < NO_ANSWER + world.patience
+        });
+        for m in &news.moves {
+            if !self.believes(Touched::Vehicle(m.vehicle)) {
+                continue;
+            }
+            match m.now {
+                Now::Loose(loose) => {
+                    if let Some(state) = loose.on(&world.traffic, m.vehicle) {
+                        world.settle(state, now.saturating_add(m.ago));
+                    }
+                }
+                Now::Rails(start) => world.rail(m.vehicle as u32, start as i64),
+                Now::Driven => world.drive_off(m.vehicle as u32),
+            }
+        }
+        for &(owner, report) in &news.balls {
+            let steps = world.tick.saturating_sub(report.tick);
+            if owner == you {
+                if (report.number.wrapping_sub(self.taken) as i16) > 0 {
+                    self.taken = report.number;
+                    self.ball_news = true;
+                    world.settle_ball(report.ball.into(), steps);
+                }
+            } else if self.believes(Touched::Ball(owner)) {
+                self.known.insert(owner, (report.number, report.strokes));
+                world.settle_guest(owner, report.ball.into(), steps);
+            }
+        }
+        true
+    }
+
+    /// Our own news, if it is time for some.
+    /// `mark` counts our shoves and hits, over all matches.
+    pub fn play(&mut self, world: &mut World, mark: &mut u16, signals: u8, hit: bool) -> Option<Play> {
+        let every = if world.tick < sim::GO_TICK { SEND_WAITING } else { SEND_EVERY };
+        // The first touch goes out at once.
+        let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
+        let urgent = hit
+            || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(v as u16)))
+            || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
+        if world.tick - self.last_sent < every && !urgent {
+            return None;
+        }
+        self.last_sent = world.tick;
+        let tick = world.tick;
+        let mut touch = |about: Touched| {
+            *mark = mark.wrapping_add(1);
+            self.unanswered.insert(about, (*mark, tick));
+            *mark
+        };
+        let mut shoves = Vec::new();
+        for v in std::mem::take(&mut world.shoved) {
+            if let Some(l) = world.loose_at(v as usize) {
+                let vehicle = v as u16;
+                let mark = touch(Touched::Vehicle(vehicle));
+                shoves.push(Shove { mark, tick, vehicle, loose: Loose::of(l) });
+            }
+        }
+        let mut hits = Vec::new();
+        for owner in std::mem::take(&mut world.struck) {
+            if let Some(guest) = world.guests.iter().find(|g| g.id == owner) {
+                let (number, strokes) = self.known.get(&owner).copied().unwrap_or_default();
+                let report = Report { tick, number, strokes, ball: Ball::of(&guest.ball) };
+                hits.push(Hit { mark: touch(Touched::Ball(owner)), owner, report });
+            }
+        }
+        let report = Report {
+            tick,
+            number: self.taken,
+            strokes: world.strokes.min(u16::MAX as u32) as u16,
+            ball: Ball::of(&world.ball),
+        };
+        let due = self.ball_news || hit || tick - self.ball.tick >= BALL_EVERY;
+        let new = (report.ball, report.number, report.strokes)
+            != (self.ball.ball, self.ball.number, self.ball.strokes);
+        let ball = (world.mode == Mode::Golf && !report.ball.teed && due && new).then_some(report);
+        if let Some(ball) = ball {
+            (self.ball, self.ball_news) = (ball, false);
+        }
+        let state = Some(self.motion.state(world, signals));
+        Some(Play { seen: 0, state, ball, shoves, hits })
+    }
+}
+
+/// Measures how our own car is moving, for others to guess with.
+#[derive(Default)]
+pub struct Motion {
+    last: Option<(f32, f32)>,
+    turn: f32,
+    accel: f32,
+}
+
+impl Motion {
+    /// Call after every step.
+    pub fn step(&mut self, car: &sim::Car, road: Road) {
+        // Counted forwards, also for a car that slides backwards.
+        let way = car.speed.signum();
+        let toward = if way < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
+        let Some((speed, before)) = self.last.replace((car.speed.abs(), toward)) else { return };
+        let bend = road.curvature(car.s);
+        let along = car.velocity_s() / (1.0 - bend * car.x);
+        let accel = (car.speed.abs() - speed) * way / sim::DT;
+        let turn = sim::wrap(toward - before) / sim::DT + bend * along;
+        if accel.abs() > 60.0 || turn.abs() > 8.0 {
+            // A collision or a fresh start is over at once.
+            (self.turn, self.accel) = (0.0, 0.0);
+            return;
+        }
+        // Over about a twentieth of a second.
+        let share = sim::DT * 20.0;
+        self.accel += (accel - self.accel) * share;
+        self.turn += (turn - self.turn) * share;
+    }
+
+    pub fn state(&self, w: &sim::World, signals: u8) -> State {
+        let damage = Damage(w.car.damage);
+        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, body };
+        if let Some(walker) = &w.foot {
+            let foot = Foot::of(walker);
+            return state(match w.life {
+                Life::Alive => Body::OnFoot(foot),
+                Life::Dying(_) => {
+                    let wreck = w.vehicle(w.ride as usize).map_or(Wreck::default(), |b| Wreck::of(&b));
+                    Body::Dying(foot, wreck)
+                }
+                Life::Ghost { since, on } => Body::Ghost(Haunt { foot, since, on: on.map(|v| v as u16) }),
+            });
+        }
+        // A finished player's world stands still.
+        let done = w.phase == sim::Phase::Done;
+        let mut car = Car::of(&w.car, self.turn, self.accel);
+        if done {
+            (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
+        }
+        if w.crashed > 0.0 {
+            car.flags |= CRASHED;
+        }
+        car.flags |= signals;
+        state(Body::Driving(car))
+    }
+}
