@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     bodywork::{grounded, lamp, mirror},
-    scene::{ACCENT, DARK, GLASS, LAMP, PAINT, TAIL},
+    scene::{ACCENT, DARK, LAMP, PAINT, TAIL},
 };
 
 const SALT: Rgb = 0xF6F2E8;
@@ -108,8 +108,7 @@ fn body(paint: Rgb) -> Shape {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
         m.rod(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
-    // Its frame has to stay well below the driver's eyes.
-    screen(&mut m, 0.36, (0.86, -0.52), 0.13, GLASS);
+    shield(&mut m);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
     m.rod(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
     spat(&mut m, AXLES.0, 0.38, paint, true);
@@ -162,4 +161,31 @@ fn body(paint: Rgb) -> Shape {
     m.cube(v(0.0, 0.80, -2.0), v(0.10, 0.02, 0.9), PAINT);
     grounded(&mut m, 0.90, 4.4);
     m
+}
+
+/// A tall clear shield as on a motorcycle. Glass in this world can't be seen through, so there is
+/// only its edge, which passes over the driver's eyes, and two gleams for those who come towards it.
+fn shield(m: &mut Shape) {
+    // `round` goes from -1 to 1 along it, and `up` from its foot to its top.
+    let point = |round: f32, up: f32| {
+        let a = round * 1.2;
+        v(a.sin() * 0.37 * (1.0 - up * 0.14), 0.84 + up * 0.46 * (1.0 - 0.10 * round * round), -0.52 + (1.0 - a.cos()) * 0.16 + up * 0.17)
+    };
+    m.surface(Surface::Lit);
+    const PARTS: i32 = 16;
+    for i in 0..PARTS {
+        let at = |i: i32| point(i as f32 / PARTS as f32 * 2.0 - 1.0, 1.0);
+        m.rod(at(i), at(i + 1), 0.004, 5, CHROME);
+    }
+    for side in [-1.0, 1.0] {
+        m.rod(point(side, 0.0), point(side, 1.0), 0.004, 5, CHROME);
+    }
+    for (from, wide) in [(-0.62, 0.16), (-0.36, 0.06)] {
+        let lean = 0.30;
+        for i in 0..4 {
+            let (low, high) = (0.30 + i as f32 * 0.15, 0.45 + i as f32 * 0.15);
+            let (l, h) = (from + low * lean, from + high * lean);
+            m.quad(point(l + wide, low), point(l, low), point(h, high), point(h + wide, high), 0xFFFFFF);
+        }
+    }
 }

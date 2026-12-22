@@ -858,6 +858,23 @@ below). Sharing between servers is still a plan.
   option, with mute and volume for each player and a sign of who is talking. The
   microphone stays closed until the player turns voice on.
 
+## Planned: contact, new courses and downhill
+In this order, after the first release:
+1. Contact between player cars, as said under Networking. The putting course and downhill need it.
+2. Four or five new courses, each with one feature that no other has. To choose from:
+   - The putting course: nine short, closed holes on felt with low walls, and no traffic. Real cars on a giant
+     mini golf course: windmill, loop, ramp, tunnel, bank shots. Few strokes, played in turns or all at once, with
+     one scorecard for the nine. The one most true to golf, and probably the only one with real chances of a hole in one.
+   - Quarry Drop: ramps and jumps from ledge to ledge, down to a hole at the bottom.
+   - Avalanche Pass: a steep mountain road in snow, with something big coming down behind.
+   - Drawbridge Bay: bridges that open, to jump or to wait for.
+   - Aircraft Carrier: a short deck, a catapult, and a ball that must not go into the sea.
+   - Loop City: loops and corkscrews. Last, after a trial, as cars and balls have to hold on to a road overhead.
+   - Small pieces for any of them: car transporters as ramps, half pipe walls, split roads, wind tunnels.
+3. Downhill, a third mode: no engine, only gravity, steering and brakes. Three to five short rounds down a steep
+   road in cars drawn at random, each round with a twist. Getting down at all counts, and first counts more.
+   With contact on. Also as golf, where the ball rolls along.
+
 ## Later
 - Golf meets open world: get out anywhere, swap cars, and play holes across a larger
   map. A long-term direction, so don't build for it now beyond the separation above.

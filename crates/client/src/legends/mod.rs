@@ -126,19 +126,18 @@ impl Tube {
     }
 }
 
-/// A low windscreen that bends round the driver, with a frame along its top. `at` is the
-/// height and z of its foot in the middle.
+/// A low windscreen that bends round the driver. `at` is the height and z of its foot in the
+/// middle. It has no frame, which would lie across the road for whoever sits behind it.
 fn screen(m: &mut Shape, half: f32, at: (f32, f32), tall: f32, glass: Rgb) {
     const PARTS: i32 = 10;
     let point = |i: i32, up: f32| {
         let a = i as f32 / PARTS as f32 * 1.25;
-        v(a.sin() * half * (1.0 - up * 0.12) / 0.95, at.0 + up * tall, at.1 + (1.0 - a.cos()) * half * 1.3 + up * tall * 0.8)
+        v(a.sin() * half * (1.0 - up * 0.12) / 0.95, at.0 + up * tall, at.1 + (1.0 - a.cos()) * half * 1.3 + up * 0.17)
     };
     for i in 0..PARTS {
         let (a, b, c, d) = (point(i, 0.0), point(i + 1, 0.0), point(i + 1, 1.0), point(i, 1.0));
         m.surface(Surface::Glass).quad(b, a, d, c, glass);
-        m.surface(Surface::Lit).rod(d, c, 0.012, 5, CHROME);
-        m.rod(a, b, 0.012, 5, SEAL);
+        m.surface(Surface::Lit).rod(a, b, 0.012, 5, SEAL);
     }
 }
 
