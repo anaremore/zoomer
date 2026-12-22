@@ -7,7 +7,8 @@
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
-//! `--time` measures how long a frame takes, running as fast as it can.
+//! `--time` measures how long a frame takes, running as fast as it can. `--steady` moves
+//! the world the same amount every frame, so two builds draw the same pictures.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
@@ -27,6 +28,7 @@ mod preview;
 mod scene;
 mod settings;
 mod signals;
+mod timing;
 mod track;
 
 use bevy::{
@@ -287,6 +289,8 @@ fn main() -> AppExit {
         } else {
             net::plugin
         })
+        .add_plugins(if flag("--time") { timing::plugin as fn(&mut App) } else { |_: &mut App| {} })
+        .add_plugins(if flag("--steady") { timing::steady as fn(&mut App) } else { |_: &mut App| {} })
         .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
         .add_systems(
             Update,
@@ -475,8 +479,12 @@ fn take_screenshots(
                 .observe(save_to_disk(format!("{dir}/shot{}.png", *taken)));
             *taken += 1;
         }
+    } else if *late == 30 {
+        // The last picture is out of the way.
+        timing::restart();
     } else if now > *last + 4.0 {
         println!("{:.1} ms per frame", 1000.0 * 4.0 / *late as f32);
+        timing::report();
         exit.write(AppExit::Success);
     }
 }
