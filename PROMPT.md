@@ -137,7 +137,8 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
   "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
-  hydraulics. Every new course needs its own before it counts as finished.
+  hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
+  underneath. Every new course needs its own before it counts as finished.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars

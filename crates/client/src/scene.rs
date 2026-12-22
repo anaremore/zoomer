@@ -806,7 +806,14 @@ fn spawn_world(
     // The whole of each up close, then simpler ones for further away.
     let versions = pieces.iter().flat_map(|piece| [0.0].into_iter().chain(piece.afar.iter().map(|a| a.1)).map(move |least| (piece, least)));
     let mut built = build_all(versions.map(|(piece, least)| {
-        move || if least > 0.0 { piece.shape.from_afar(least).build() } else { piece.shape.build() }
+        move || {
+            let far = (least > 0.0).then(|| piece.shape.from_afar(least));
+            let shape = far.as_ref().unwrap_or(&piece.shape);
+            // Without lamps it stays in one part.
+            let parts = if piece.lamps.is_empty() { vec![] } else { shape.parted().to_vec() };
+            let whole = if parts.is_empty() { std::slice::from_ref(shape) } else { &parts[..] };
+            whole.iter().map(|part| (!part.is_empty()).then(|| part.build())).collect::<Vec<_>>()
+        }
     }))
     .into_iter();
     for (i, piece) in pieces.iter().enumerate() {
@@ -825,11 +832,14 @@ fn spawn_world(
         };
         for (i, &(from, _)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
-            let mesh = built.next().expect("one for each");
-            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-            let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
-            if !piece.afar.is_empty() {
-                it.insert(range);
+            let parts = built.next().expect("one for each");
+            for (mesh, ink) in parts.into_iter().zip([&look.ink, &ink]) {
+                let Some(mesh) = mesh else { continue };
+                let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+                let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
+                if !piece.afar.is_empty() {
+                    it.insert(range);
+                }
             }
         }
     }

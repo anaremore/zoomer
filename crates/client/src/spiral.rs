@@ -10,7 +10,7 @@ use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use bevy::prelude::*;
+use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, prelude::*};
 use sim::{BACKSTOP, COURSE_LENGTH, Car, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road};
 
 use crate::{
@@ -1353,8 +1353,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             commands
                 .spawn((tag.clone(), Mesh3d(looks[(r(3) * 12.0) as usize % 12].clone()), MeshMaterial3d(ink.clone()), place, fan, Visibility::default()))
                 .with_children(|it| {
-                    it.spawn((Mesh3d(phone.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.62, 0.42)));
-                    it.spawn((Mesh3d(star.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.66, 0.47).with_scale(Vec3::ZERO), Flash(seed)));
+                    let near = VisibilityRange::abrupt(0.0, 150.0);
+                    it.spawn((Mesh3d(phone.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.62, 0.42), near, NotShadowCaster));
+                    it.spawn((Mesh3d(star.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.66, 0.47), Visibility::Hidden, Flash(seed), NotShadowCaster));
                     if s < RAMP.0 && r(4) < 0.6 {
                         it.spawn((Mesh3d(umbrellas[(r(5) * 5.0) as usize % 5].clone()), MeshMaterial3d(ink.clone()), Transform::default()));
                     }
@@ -1398,13 +1399,11 @@ fn scare(car: &Car, x: f32, ahead: f32) -> f32 {
     if away < 0.7 && car.speed.abs() > 5.0 { close * (0.5 + 3.0 * car.drift.abs()).min(1.0) } else { 0.0 }
 }
 
-type Still = (Without<Flash>, Without<Train>);
-
 pub fn animate(
     time: Res<Time>,
     game: Res<Game>,
-    mut fans: Query<(&mut Fan, &mut Transform), Still>,
-    mut flashes: Query<(&Flash, &mut Transform), Without<Train>>,
+    mut fans: Query<(&mut Fan, &mut Transform), Without<Train>>,
+    mut flashes: Query<(&Flash, &mut Visibility)>,
     mut trains: Query<(&Train, &mut Transform)>,
 ) {
     if game.paused || game.world.road != ROAD {
@@ -1414,6 +1413,10 @@ pub fn animate(
     let car = &game.world.car;
     for (mut fan, mut t) in &mut fans {
         let ahead = fan.s - car.s;
+        // Too small to see from here, and everything that moves costs time.
+        if ahead.abs() > 160.0 {
+            continue;
+        }
         let scare = scare(car, fan.side * fan.x, ahead);
         let quick = if scare > fan.back { 14.0 } else { 1.6 };
         fan.back += (scare - fan.back) * (1.0 - (-quick * dt).exp());
@@ -1422,11 +1425,11 @@ pub fn animate(
         let hop = if scare > 0.2 { 0.35 * (1.0 - fan.back) } else if excited { beat.max(0.0) * 0.14 } else { 0.0 };
         *t = stand(&fan, hop);
     }
-    for (flash, mut t) in &mut flashes {
+    for (flash, mut shown) in &mut flashes {
         // Each phone goes off for a moment now and then.
         let tick = (now * 7.0) as i32;
         let on = scatter(flash.0 * 31, tick) < 0.05;
-        t.scale = Vec3::splat(f32::from(on));
+        shown.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     }
     for (train, mut t) in &mut trains {
         let x = 330.0 - ((now * 24.0 + train.phase) % 660.0);
