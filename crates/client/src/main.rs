@@ -14,6 +14,7 @@ mod art;
 mod audio;
 mod bodywork;
 mod cargo;
+mod fleet;
 mod flyover;
 mod garage;
 mod hud;
@@ -209,7 +210,9 @@ fn main() -> AppExit {
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
-    let automated = screenshots.is_some() || menu_shots.is_some() || auto.on;
+    let showroom = value("--showroom");
+    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || auto.on;
+    let hidden = automated && !flag("--show");
     let size = value("--size")
         .and_then(|s| {
             let (w, h) = s.split_once('x')?;
@@ -242,8 +245,10 @@ fn main() -> AppExit {
         game.world.show_intro();
     }
     let resolution = WindowResolution::from(size);
+    let only = value("--car").and(Some(settings.car));
 
-    App::new()
+    let mut app = App::new();
+    app
         .add_plugins(
             DefaultPlugins
                 .set(WindowPlugin {
@@ -256,6 +261,9 @@ fn main() -> AppExit {
                             resolution
                         },
                         focused: !automated,
+                        // Drawn as always, but not put on the desktop.
+                        visible: !hidden,
+                        skip_taskbar: hidden,
                         mode: menu::window_mode(&settings),
                         present_mode: if flag("--time") {
                             bevy::window::PresentMode::AutoNoVsync
@@ -269,7 +277,7 @@ fn main() -> AppExit {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
-        .insert_resource(if flag("--time") {
+        .insert_resource(if flag("--time") || hidden {
             bevy::winit::WinitSettings::continuous()
         } else {
             bevy::winit::WinitSettings::default()
@@ -310,8 +318,11 @@ fn main() -> AppExit {
                 .after(net::Receive)
                 .before(scene::Draw),
         )
-        .add_systems(Update, take_screenshots)
-        .run()
+        .add_systems(Update, take_screenshots);
+    if let Some(file) = showroom {
+        app.add_plugins(preview::Showroom(file, only));
+    }
+    app.run()
 }
 
 /// Shortcuts while driving. The ones that change the round only work solo.
@@ -321,17 +332,25 @@ fn menu_keys(
     menu: Res<menu::Menu>,
     session: Res<net::Session>,
     controls: Res<input::Controls>,
+    time: Res<Time<Real>>,
+    mut finished: Local<f32>,
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
 ) {
+    let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
+    // Seconds on the finish screen. The same button is the handbrake or the horn, so one
+    // pressed while crossing the line must not start over.
+    let done = !menu.open && game.world.phase == Phase::Done;
+    *finished = if done { *finished + time.delta_secs() } else { 0.0 };
+    let again = focused && controls.confirm && *finished > 0.8;
     let solo = session.status != net::Status::Playing;
     if !menu.open && solo {
         // The press that chose Start must not skip it as well.
         let settled = game.intro().is_some_and(|left| left < sim::INTRO - 0.4);
-        if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.cross) {
+        if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.confirm) {
             game.world.skip_intro();
         }
-        if keys.just_pressed(KeyCode::KeyR) {
+        if keys.just_pressed(KeyCode::KeyR) || again {
             game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyN) {
@@ -370,7 +389,6 @@ fn menu_keys(
             game.bot = !game.bot;
         }
     }
-    let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
     game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
