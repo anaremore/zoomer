@@ -7,6 +7,7 @@
 mod bodies;
 pub mod bot;
 mod car;
+mod damage;
 mod foot;
 mod garage;
 mod hops;
@@ -16,8 +17,9 @@ mod shared;
 
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
+pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use hops::{Deck, Plate};
-pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
+pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
 pub use road::Road;
@@ -599,8 +601,14 @@ pub enum Event {
     Jumped,
     /// The driver of this vehicle is held up and says so.
     Honk(u32),
+    /// A hit that damaged the car: where it landed and how hard.
+    Struck(Blow),
+    /// This part of the car just got a step worse. See `Damage::step`.
+    Broke(Part),
     /// The car has taken too much and won't go any further.
     Disabled,
+    /// This part is as good as new, and with `Repaired` so is the rest.
+    Mended(Part),
     Repaired,
 }
 
@@ -627,6 +635,8 @@ pub struct World {
     /// Who decides what traffic does.
     pub role: Role,
     pub road: Road,
+    /// How easily cars break.
+    pub harm: Harm,
     pub traffic: Traffic,
     /// Steps taken so far. In multiplayer this follows the server's clock.
     pub tick: u32,
@@ -702,10 +712,10 @@ pub struct World {
     pub ride: u32,
     /// The player's place on the grid, by which vehicles are kept for them.
     pub me: u8,
-    /// How badly damaged `ride` is. From 1 up it doesn't go any more.
-    pub damage: f32,
-    /// How far the repair is, 0..1.
+    /// How far the repair is, 0..1, of which part, and the step of the last one.
     pub fixing: f32,
+    pub mending: Option<Part>,
+    mended: u32,
     /// Vehicles that some player drives, so they are nowhere among the traffic.
     pub(crate) taken: Vec<bool>,
     /// Vehicles whose drivers were just thrown out.
@@ -734,12 +744,14 @@ impl World {
             foot: None,
             ride,
             me: 0,
-            damage: 0.0,
             fixing: 0.0,
+            mending: None,
+            mended: 0,
             taken: vec![false; traffic.vehicles.len()],
             evicted: Vec::new(),
             mode,
             road: Road::default(),
+            harm: Harm::default(),
             loose: Vec::new(),
             slots: vec![0; traffic.vehicles.len()],
             near: Vec::new(),
@@ -828,6 +840,11 @@ impl World {
     /// Picks the road, before play starts.
     pub fn with_road(mut self, road: Road) -> Self {
         self.road = road;
+        self
+    }
+
+    pub fn with_harm(mut self, harm: Harm) -> Self {
+        self.harm = harm;
         self
     }
 
@@ -950,7 +967,7 @@ impl World {
             self.move_the_rest(events);
         }
         if self.foot.is_none() {
-            self.car.step(input, false, self.road, DT);
+            self.car.step(input, false, self.road, self.harm, DT);
             self.fall_in(events);
         }
         if self.mode == Mode::Golf {
@@ -1025,7 +1042,7 @@ impl World {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
-            self.car.step(locked, false, self.road, DT);
+            self.car.step(locked, false, self.road, self.harm, DT);
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1048,9 +1065,10 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            if let Some(lost) = self.car.step(input, boosting, self.road, DT) {
+            if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, DT) {
+                let lost = blow.lost;
                 self.drop_drift();
-                self.wear(lost, events);
+                self.wear(blow, events);
                 if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
                 } else {
@@ -1116,7 +1134,7 @@ impl World {
             if self.crashed > 0.0 {
                 continue;
             }
-            self.wear(lost, events);
+            self.wear(Blow::on(&mine, lost, contact.at, contact.normal), events);
             if lost > spec.crash_speed {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
@@ -1157,6 +1175,8 @@ impl World {
             s: self.car.s,
             yaw: if back { std::f32::consts::PI } else { 0.0 },
             speed,
+            damage: self.car.damage,
+            ailing: self.car.ailing,
             ..Car::new(self.car.kind)
         };
         self.invulnerable = 2.0;

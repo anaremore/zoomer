@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use protocol::{Loose, Now, Setup, Shove};
-use sim::{Body, CarKind, DT, HALF_ROAD, TICK_RATE, Walker, World};
+use sim::{Body, CarKind, DT, HALF_ROAD, Part, TICK_RATE, Walker, World};
 
 /// Guesses further off than this are corrected.
 const OFF: f32 = 0.15;
@@ -39,7 +39,8 @@ pub struct Traffic {
 impl Traffic {
     pub fn new(setup: &Setup) -> Self {
         let spacing = protocol::SPACINGS[setup.density as usize];
-        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road), setup.mode.into());
+        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road), setup.mode.into())
+            .with_harm(sim::Harm::from_index(setup.damage));
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
@@ -98,11 +99,6 @@ impl Traffic {
         (true, self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l)))
     }
 
-    /// Meters between someone and a vehicle that is out on the road.
-    pub fn gap(&self, vehicle: u16, walker: &Walker) -> Option<f32> {
-        self.world.loose_at(vehicle as usize).map(|l| walker.gap(&l.body))
-    }
-
     /// They didn't get in after all.
     pub fn let_be(&mut self, vehicle: u16, who: u8) {
         self.world.let_be(vehicle as u32, who);
@@ -116,13 +112,26 @@ impl Traffic {
     }
 
     /// A player got out and left it there.
-    pub fn abandon(&mut self, vehicle: u16, body: Body, damage: u8) -> Option<News> {
-        self.world.abandon(vehicle as u32, body, damage as f32 / 100.0);
+    pub fn abandon(&mut self, vehicle: u16, body: Body, damage: sim::Damage) -> Option<News> {
+        self.world.abandon(vehicle as u32, body, damage);
         self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
     }
 
-    pub fn mend(&mut self, vehicle: u16, damage: u8) {
-        self.world.mend(vehicle as u32, damage as f32 / 100.0);
+    /// What is broken on a vehicle that nobody sits in.
+    pub fn damage(&self, vehicle: u16) -> Option<sim::Damage> {
+        Some(self.world.loose_at(vehicle as usize)?.empty?.damage)
+    }
+
+    /// Meters from someone to a part of a vehicle, compared to how far they can reach.
+    pub fn beyond_reach(&self, vehicle: u16, part: Part, walker: &Walker) -> Option<f32> {
+        let body = &self.world.loose_at(vehicle as usize)?.body;
+        Some(part.distance(body, walker) - Part::reach(body))
+    }
+
+    /// Settles what is broken on it, and says so to everyone.
+    pub fn mend(&mut self, vehicle: u16, damage: sim::Damage) -> Option<News> {
+        self.world.mend(vehicle as u32, damage);
+        self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
     }
 
     /// Moves everything up to a step. `cars` are the players', who get braked for.
@@ -241,7 +250,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2 }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1 }
     }
 
     /// Follows the news like a player who doesn't touch anything.

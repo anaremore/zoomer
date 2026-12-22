@@ -31,9 +31,9 @@ const GLANCE: f32 = 0.8;
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
     /// From the first body to the second.
-    normal: (f32, f32),
+    pub(crate) normal: (f32, f32),
     depth: f32,
-    at: (f32, f32),
+    pub(crate) at: (f32, f32),
 }
 
 impl Body {
@@ -146,8 +146,8 @@ impl Body {
     }
 
     /// Bounces off the barriers, turning as real bodywork would. Returns how much
-    /// speed it took, or `None` if it isn't touching one.
-    pub(crate) fn off_walls(&mut self) -> Option<f32> {
+    /// speed it took and where, or `None` if it isn't touching one.
+    pub(crate) fn off_walls(&mut self) -> Option<(f32, (f32, f32))> {
         let over = self.x.abs() + self.reach((1.0, 0.0)) - HALF_ROAD;
         if over <= 0.0 {
             return None;
@@ -162,12 +162,12 @@ impl Body {
         let v = self.speed_at(at);
         let meeting = v.0 * side;
         if meeting <= 0.0 {
-            return Some(0.0);
+            return Some((0.0, at));
         }
         let j = (1.0 + BOUNCE) * meeting / self.give(at, (1.0, 0.0));
         let rub = (-v.1 / self.give(at, (0.0, 1.0))).clamp(-RUB * j, RUB * j);
         self.push(at, (-side * j, rub));
-        Some(j.hypot(rub) / self.mass)
+        Some((j.hypot(rub) / self.mass, at))
     }
 }
 
@@ -195,8 +195,7 @@ pub struct Loose {
 /// A vehicle without its driver.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Empty {
-    /// See `World::damage`.
-    pub damage: f32,
+    pub damage: Damage,
     /// The player who is about to get in.
     pub keeper: Option<u8>,
 }

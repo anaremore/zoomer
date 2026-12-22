@@ -46,7 +46,7 @@ pub fn drive(w: &World) -> Input {
     if let Some(walker) = &w.foot {
         return walk(w, walker);
     }
-    if w.disabled() && w.crashed <= 0.0 {
+    if wants_out(w) {
         let stopped = w.car.speed.abs() < 1.0;
         return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
     }
@@ -119,18 +119,80 @@ pub fn drive(w: &World) -> Input {
     }
 }
 
+/// Whether it pays to stop and repair the car. A single broken part only does early on,
+/// once the car has come to a halt anyway, and nothing does just before the end.
+fn wants_out(w: &World) -> bool {
+    if w.crashed > 0.0 || w.phase != Phase::Playing {
+        return false;
+    }
+    let broken = w.car.damage.broken();
+    let left = COURSE_LENGTH - w.car.s;
+    w.disabled() || broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0
+}
+
 /// Repairs the car and gets back in.
 fn walk(w: &World, me: &Walker) -> Input {
     let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
-    if w.damage > 0.0 && w.can_fix() {
+    if w.work_at_hand().is_some_and(|p| !p.is_panel()) {
         return Input { fix: true, ..Input::default() };
     }
-    if w.damage <= 0.0 && w.at_hand() == Some(w.ride) {
+    // Looks don't matter to it.
+    let damage = &w.car.damage;
+    let far = |p: &Part| p.distance(&car, me);
+    let work = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
+    let next = work.min_by(|a, b| far(a).total_cmp(&far(b)));
+    if next.is_none() && w.at_hand() == Some(w.ride) {
         return Input { door: true, ..Input::default() };
     }
-    let (x, s) = (car.x - me.x, car.s - me.s);
+    let mut to = next.map_or((car.x, car.s), |part| around(&car, me, part));
+    // Now and then it steps back from whoever stopped for it and is in the way.
+    let waits = |i: usize| i != w.ride as usize && w.vehicle(i).is_some_and(|b| me.gap(&b) < 6.0 && b.vs.abs() < 1.0);
+    if w.tick / TICK_RATE % 15 > 10 && w.loose.iter().any(|l| waits(l.vehicle as usize)) {
+        to = (-car.x.signum() * 6.0, me.s);
+    }
+    let (x, s) = (to.0 - me.x, to.1 - me.s);
     let long = x.hypot(s).max(1.0);
     Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
+}
+
+/// Where to walk to get to a part of a car: round it, the shorter way that no wall blocks,
+/// until the part is within reach.
+fn around(car: &Body, me: &Walker, part: Part) -> (f32, f32) {
+    let (sin, cos) = car.yaw.sin_cos();
+    let on_road = |(r, f): (f32, f32)| (car.x + r * cos + f * sin, car.s - r * sin + f * cos);
+    let (wide, long, axle) = (car.half_width + 0.55, car.half_length + 0.55, car.half_length * 0.7);
+    // Places to stand, once round the car.
+    let right = [(0.0, long), (wide, long), (wide, axle), (wide, 0.0), (wide, -axle), (wide, -long)];
+    let spots: [(f32, f32); 12] = std::array::from_fn(|i| {
+        let (r, f) = right[i % 6];
+        if i < 6 { (r, f) } else { (-r, -f) }
+    });
+    let free = |i: usize| on_road(spots[i]).0.abs() < HALF_ROAD - 0.36;
+    let useful = |i: usize| {
+        let (x, s) = on_road(spots[i]);
+        free(i) && part.distance(car, &Walker::at(x, s, 0.0)) < Part::reach(car) - 0.1
+    };
+    let (r, f) = me.from(car);
+    // Nothing is in the way of what is on the same side of the car.
+    let clear = |(a, b): (f32, f32)| {
+        let past = |v: f32, w: f32, half: f32| v * w.signum() > half + 0.2 && w.abs() > half;
+        past(r, a, car.half_width) || past(f, b, car.half_length)
+    };
+    let away = |i: usize| (spots[i].0 - r).hypot(spots[i].1 - f);
+    let start = (0..12).filter(|&i| free(i) && clear(spots[i])).min_by(|&a, &b| away(a).total_cmp(&away(b)));
+    let Some(start) = start else { return on_road(spots[0]) };
+    let ways = [1, 11].into_iter().filter_map(|step| {
+        let path: Vec<usize> = (0..12).map(|i| (start + i * step) % 12).take_while(|&i| free(i)).collect();
+        let end = path.iter().position(|&i| useful(i))?;
+        let far: f32 = path[..=end].windows(2).map(|p| {
+            (spots[p[0]].0 - spots[p[1]].0).hypot(spots[p[0]].1 - spots[p[1]].1)
+        }).sum();
+        // Cuts the corners that it can.
+        let next = path[..=end].iter().rev().find(|&&i| clear(spots[i])).copied().unwrap_or(start);
+        Some((far, next))
+    });
+    let best = ways.min_by(|a, b| a.0.total_cmp(&b.0));
+    on_road(spots[best.map_or(start, |b| b.1)])
 }
 
 /// Sideways acceleration that brings the car onto a line and settles it there.
@@ -535,8 +597,8 @@ impl Scene<'_> {
             let round = hold == ALL_THE_WAY && wrap(goal - car.heading()).abs() < 1.0;
             let input = if now < hold && !round { first } else { self.straighten(&car, first, goal) };
             now += dt;
-            if let Some(lost) = car.step(input, false, w.road, dt) {
-                cost += lost * 0.1 + 0.3 * dt;
+            if let Some(blow) = car.step(input, false, w.road, w.harm, dt) {
+                cost += blow.lost * 0.1 + 0.3 * dt;
             }
             if i % 4 > 0 {
                 continue;
@@ -669,23 +731,33 @@ mod tests {
     /// Every car gets to the end of every road, in both modes.
     #[test]
     fn every_car_finishes_every_road() {
+        finishes_everywhere(Harm::Normal, seeds(4));
+    }
+
+    #[test]
+    fn every_car_finishes_whether_or_not_it_breaks() {
+        finishes_everywhere(Harm::Off, seeds(2));
+        finishes_everywhere(Harm::Brutal, seeds(4));
+    }
+
+    fn finishes_everywhere(harm: Harm, each: u64) {
         let mut runs = Vec::new();
         for road in Road::ALL {
             for mode in [Mode::Golf, Mode::Race] {
                 for kind in CarKind::ALL {
-                    runs.extend((0..seeds(4)).map(|seed| (road, mode, kind, seed)));
+                    runs.extend((0..each).map(|seed| (road, mode, kind, seed)));
                 }
             }
         }
         let worlds = in_parallel(&runs, |&(road, mode, kind, seed)| {
             // It is a poor golfer round bends, and sometimes needs a good deal longer.
-            finish_within(World::with_mode(seed + 50, 80.0, mode).with_road(road).with_car(kind), 900.0)
+            finish_within(World::with_mode(seed + 50, 80.0, mode).with_road(road).with_harm(harm).with_car(kind), 900.0)
         });
-        let each = seeds(4) as usize;
+        let each = each as usize;
         for (run, worlds) in runs.chunks(each).zip(worlds.chunks(each)) {
             let mean = |f: fn(&World) -> f32| worlds.iter().map(f).sum::<f32>() / each as f32;
             println!(
-                "{:?} {:?} {:?}: time {:.1} strokes {:.1} crashes {:.1}",
+                "{harm:?} {:?} {:?} {:?}: time {:.1} strokes {:.1} crashes {:.1}",
                 run[0].0, run[0].1, run[0].2,
                 mean(|w| w.clock), mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
             );
@@ -694,7 +766,7 @@ mod tests {
         for (run, w) in &stuck {
             println!("{run:?} is stuck: car {:.0} ball {:?}", w.car.s, w.ball.pos);
         }
-        assert!(stuck.is_empty(), "{} runs got stuck", stuck.len());
+        assert!(stuck.is_empty(), "{} runs got stuck with {harm:?}", stuck.len());
     }
 
     /// No car may be a clear winner or a trap, in either mode.
@@ -780,8 +852,9 @@ mod tests {
             .into_iter()
             .flat_map(|kind| (0..seeds(32)).flat_map(move |s| [(kind, s, Mode::Golf), (kind, s, Mode::Race)]))
             .collect();
+        let harm = std::env::var("HARM").map_or(Harm::Normal, |h| Harm::from_index(h.parse().unwrap()));
         let results = in_parallel(&runs, |&(kind, seed, mode)| {
-            let mut w = World::with_mode(seed, 80.0, mode).with_car(kind);
+            let mut w = World::with_mode(seed, 80.0, mode).with_harm(harm).with_car(kind);
             let (mut input, mut broken, mut on_foot, mut thrown) = (Input::default(), 0, 0, 0);
             for i in 0..(400.0 / DT) as usize {
                 if i % 8 == 0 {
@@ -814,8 +887,8 @@ mod tests {
         }
         for (run, (w, broken, on_foot, _)) in runs.iter().zip(&results).filter(|(_, r)| r.0.phase != Phase::Done) {
             println!(
-                "stuck {run:?}: {broken} breakdowns, {on_foot:.0} s on foot, damage {:.2}, at {:.1} {:.0}, {:?}, car {:?}",
-                w.damage, w.car.x, w.car.s, w.foot, w.vehicle(w.ride as usize)
+                "stuck {run:?}: {broken} breakdowns, {on_foot:.0} s on foot, {:?}, at {:.1} {:.0}, {:?}, car {:?}",
+                w.car.damage, w.car.x, w.car.s, w.foot, w.vehicle(w.ride as usize)
             );
         }
     }
@@ -828,7 +901,8 @@ mod tests {
         let kind = CarKind::from_index(std::env::var("CAR").map_or(0, |c| c.parse().unwrap()));
         let spacing = std::env::var("SPACING").map_or(80.0, |s| s.parse().unwrap());
         let road = Road::from_index(std::env::var("ROAD").map_or(0, |r| r.parse().unwrap()));
-        let mut w = World::with_mode(seed, spacing, mode).with_road(road).with_car(kind);
+        let harm = std::env::var("HARM").map_or(Harm::Normal, |h| Harm::from_index(h.parse().unwrap()));
+        let mut w = World::with_mode(seed, spacing, mode).with_road(road).with_harm(harm).with_car(kind);
         let mut input = Input::default();
         for i in 0..(400.0 / DT) as usize {
             if i % 8 == 0 {
@@ -844,6 +918,12 @@ mod tests {
                     w.clock, w.car.s, w.car.x, w.car.speed, w.car.yaw, w.ball.pos.s, w.ball.pos.x,
                     w.ball.vel.s, input.steer, input.throttle, input.brake, w.strokes, w.crashed, w.car.gear, w.car.drift, w.car.spin, w.car.pull.0
                 );
+                if let (Some(f), Some(car)) = (&w.foot, w.vehicle(w.ride as usize)) {
+                    println!(
+                        "        on foot at s{:5.1} x{:5.1} {:?}, car s{:5.1} x{:5.1} yaw{:5.2}, mending {:?} {:.0}%, walk {:.1?} {:?}",
+                        f.s, f.x, f.act, car.s, car.x, car.yaw, w.mending, w.fixing * 100.0, input.walk, w.car.damage
+                    );
+                }
                 // What is in the way, for a car that gets nowhere.
                 for i in (0..w.traffic.vehicles.len()).filter(|_| w.car.speed.abs() < 1.0) {
                     let Some(b) = w.vehicle(i).filter(|b| (b.s - w.car.s).abs() < 12.0) else { continue };
