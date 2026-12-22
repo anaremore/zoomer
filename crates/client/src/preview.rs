@@ -227,13 +227,14 @@ fn show(
 
 /// `--showroom FILE [--car N] [--wear "KEY KEY"]`: a picture of every car, or of one, from the front, the
 /// side and the back. Then the game closes.
-pub struct Showroom(pub String, pub Option<CarKind>, pub Wear);
+/// With `--hurt engine=90,front-left=80` they are broken like that.
+pub struct Showroom(pub String, pub Option<CarKind>, pub Wear, pub sim::Damage);
 
 const SHOW_LAYER: usize = 5;
 
 impl Plugin for Showroom {
     fn build(&self, app: &mut App) {
-        let (file, only, wear) = (self.0.clone(), self.1, self.2);
+        let (file, only, wear, hurt) = (self.0.clone(), self.1, self.2, self.3);
         let image = Image::new_target_texture(2100, if only.is_some() { 700 } else { 2450 }, TextureFormat::Rgba8UnormSrgb, None);
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         let target = image.clone();
@@ -257,6 +258,12 @@ impl Plugin for Showroom {
                     let colors = (kind, garage::paint(kind));
                     let (body, _) =
                         seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, (default(), wear), SHOW_LAYER);
+                    if !hurt.is_whole() {
+                        let whole = trim::whole(kind, garage::paint(kind), wear);
+                        let size = (spec.half_width, spec.height, spec.half_length);
+                        let broken = crate::wear::batter(&whole, size, &hurt, true);
+                        commands.entity(body).insert(Mesh3d(meshes.add(broken.build())));
+                    }
                     commands
                         .entity(body)
                         .insert(Transform::from_translation(place).with_rotation(Quat::from_rotation_y(turn)));

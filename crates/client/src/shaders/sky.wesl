@@ -79,9 +79,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     // Clouds: a lit shape with a darker underside, worked out only where there is one.
     let c = vec2<f32>(t * 0.006 + 40.3, el * 13.0 + 20.7);
     if el > 0.03 {
-        let cover = clouds_around(az, c) - 0.10 * smoothstep(0.35, 0.0, el);
+        let cover = clouds_around(az, c) - 0.10 * smoothstep(0.35, 0.0, el) + look.cloud_under.a;
         if cover > 0.575 {
-            let under = clouds_around(az, c + vec2<f32>(0.10, 0.42));
+            let under = clouds_around(az, c + vec2<f32>(0.10, 0.42)) + look.cloud_under.a;
             let shape = smoothstep(0.575, 0.585, cover) * smoothstep(0.03, 0.07, el);
             let cloud = mix(
                 look.cloud_under.rgb,
@@ -92,10 +92,11 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         }
     }
 
-    // Hills climb on the right and run out behind. Open sea with a few islands on the left.
-    let land = smoothstep(look.land.x, look.land.y, az) * (1.0 - smoothstep(2.2, 3.0, az));
+    // Hills climb on one side and run out behind. Open sea with a few islands on the other.
+    let way = select(1.0, -1.0, look.land.x > look.land.y);
+    let land = smoothstep(look.land.x * way, look.land.y * way, az * way) * (1.0 - smoothstep(2.2, 3.0, az * way));
     let islands = smoothstep(0.62, 0.9, noise(vec2<f32>(az * 5.0, 9.0))) * look.land.z;
-    let mass = max(land, islands * step(az, 0.0));
+    let mass = max(land, islands * step(az * way, 0.0));
     let far = (0.05 + 0.11 * ridge(az, 7.0, 3.0)) * mass * look.hills[0].a;
     let mid = (0.025 + 0.085 * ridge(az, 10.0, 11.0)) * land * look.hills[1].a;
     let near = (0.012 + 0.05 * ridge(az, 15.0, 23.0)) * land * look.hills[2].a;

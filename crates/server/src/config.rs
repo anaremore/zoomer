@@ -8,7 +8,7 @@ use protocol::{
     WELCOME_LENGTH, clean_lobby_name, clean_welcome,
 };
 use serde::{Deserialize, Deserializer};
-use sim::Road;
+use sim::{Harm, Road};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -96,6 +96,8 @@ pub struct Preset {
     pub road: u8,
     /// Index into `protocol::SPACINGS`.
     pub density: u8,
+    /// `sim::Harm::index`.
+    pub damage: u8,
     pub hear: Hear,
     pub seats: u8,
 }
@@ -120,6 +122,7 @@ struct Written {
     courses: Option<Vec<String>>,
     modes: Option<Vec<String>>,
     traffic: Option<Vec<String>>,
+    damage: Option<Vec<String>>,
     voice: Option<bool>,
     chat: Option<bool>,
     idle_minutes: Option<u64>,
@@ -138,6 +141,8 @@ struct WrittenLobby {
     mode: String,
     #[serde(default = "medium")]
     traffic: String,
+    #[serde(default = "normal")]
+    damage: String,
     voice: Option<String>,
     #[serde(default, deserialize_with = "secret")]
     password: Option<String>,
@@ -151,6 +156,9 @@ fn golf() -> String {
 }
 fn medium() -> String {
     "medium".into()
+}
+fn normal() -> String {
+    "normal".into()
 }
 fn one() -> usize {
     1
@@ -253,6 +261,7 @@ impl WrittenLobby {
             road: Road::ALL[choose("course", &self.course, &courses)?].index(),
             mode: [Mode::Golf, Mode::Race][choose("mode", &self.mode, &MODES)?],
             density: choose("traffic", &self.traffic, &TRAFFIC)? as u8,
+            damage: choose("damage", &self.damage, &Harm::ALL.map(Harm::name))? as u8,
             hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,
@@ -275,6 +284,7 @@ impl Config {
             courses: bits("courses", "course", written.courses, &courses)?,
             modes: bits("modes", "mode", written.modes, &MODES)?,
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
+            damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
@@ -360,7 +370,7 @@ mod tests {
             r#"{"name": "Bruno's garage", "welcome": "Be nice. Race on Fridays!", "password": "open sesame",
                 "listed": false, "max_players": 40, "max_player_lobbies": 5, "players_per_lobby": 3,
                 "max_per_address": 6, "player_passwords": false, "courses": ["coast bends"],
-                "modes": ["race"], "traffic": ["Light", "heavy"], "voice": false, "chat": false,
+                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "voice": false, "chat": false,
                 "idle_minutes": 10, "reconnect_seconds": 60, "match_minutes": 5, "results_seconds": 20,
                 "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off"},
                             {"name": "Three", "course": "Long Drive"}]}"#,
@@ -375,6 +385,7 @@ mod tests {
             modes: 0b10,
             courses: 0b10,
             traffic: 0b101,
+            damage: 0b011,
             reconnect: 60,
         };
         assert_eq!(c.house(), house);
@@ -421,6 +432,8 @@ mod tests {
             (r#"{"courses": []}"#.into(), "\"courses\" is empty"),
             (r#"{"modes": ["polo"]}"#.into(), "\"golf\", \"race\""),
             (r#"{"traffic": ["some"]}"#.into(), "\"heavy\""),
+            (r#"{"damage": ["some"]}"#.into(), "\"Brutal\""),
+            (lobby(r#", "damage": "some""#), "\"Brutal\""),
             (r#"{"voice": "nearby"}"#.into(), "expected a boolean"),
             (lobby(r#", "players_per_lobby": 9"#), "lobby \"A\": \"players_per_lobby\" must be"),
             (lobby(r#", "voice": "nearby""#).replacen('{', r#"{"voice": false, "#, 1), "false for the whole server"),

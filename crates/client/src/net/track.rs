@@ -62,7 +62,7 @@ impl Track {
         match self.state.body {
             Body::Driving(car) => car.ahead(road, self.late(now)),
             Body::OnFoot(foot) => {
-                let w = foot.ahead(self.late(now));
+                let w = foot.ahead(road, self.late(now));
                 Pose { x: w.x, s: w.s, yaw: w.yaw, heading: w.yaw, ..Pose::default() }
             }
         }
@@ -114,7 +114,7 @@ impl Track {
         let (flags, foot) = match self.state.body {
             Body::Driving(car) => (car.flags, None),
             Body::OnFoot(foot) => {
-                let w = foot.ahead(self.late(now));
+                let w = foot.ahead(road, self.late(now));
                 (0, Some(sim::Walker { x: p.x, s: p.s, yaw: p.heading, ..w }))
             }
         };
@@ -130,7 +130,7 @@ impl Track {
             crashed: flags & CRASHED != 0,
             foot,
             ride: self.state.ride as u32,
-            disabled: self.state.damage >= 100,
+            damage: self.state.damage.0,
             ..Remote::default()
         })
     }
@@ -167,7 +167,7 @@ impl Motion {
     }
 
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
-        let damage = protocol::hundredths(w.damage);
+        let damage = protocol::Damage(w.car.damage);
         if let Some(walker) = &w.foot {
             let body = Body::OnFoot(Foot::of(walker));
             return State { tick: w.tick, ride: w.ride as u16, damage, body };

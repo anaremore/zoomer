@@ -30,8 +30,9 @@ use crate::{
     settings::Settings,
     shop::{Shelf, Wear},
     trim,
-    track::{at, facing},
+    track::{at, lying},
     voice::Voice,
+    wear,
 };
 
 /// `Player::color` is an index into this list.
@@ -78,7 +79,7 @@ impl Material for Ghost {
 /// Which remote player this belongs to, as an index into `Session::remotes`.
 #[derive(Component)]
 struct Car(usize);
-/// A wheel of a remote car: which player, and which one of `garage::turning`.
+/// A wheel of a remote car: which player, and which one of `garage::turning`, or `GLOW`.
 #[derive(Component)]
 struct Wheel(usize, usize);
 #[derive(Component)]
@@ -116,6 +117,8 @@ struct Models {
     balls: Vec<Handle<Mesh>>,
 }
 
+/// The number of the light under a car, after its wheels.
+const GLOW: usize = 4;
 const OTHERS: usize = MAX_PLAYERS - 1;
 /// Pieces of a trail behind the ball of somebody else.
 const BITS: usize = 9;
@@ -130,6 +133,7 @@ struct Dress {
     car: Option<(CarKind, Rgb, Wear)>,
     body: Handle<Mesh>,
     wheels: Vec<(Vec3, Handle<Mesh>)>,
+    glow: Option<Handle<Mesh>>,
     /// Their color, and what their ball has on.
     ball: Option<(usize, Wear)>,
     marked: Handle<Mesh>,
@@ -205,6 +209,13 @@ fn setup(
                     Transform::from_scale(Vec3::ZERO),
                 ));
             }
+            car.spawn((
+                Wheel(i, GLOW),
+                Mesh3d(wheels[0][0].1.clone()),
+                MeshMaterial3d(skin.clone()),
+                Transform::from_scale(Vec3::ZERO),
+                NotShadowCaster,
+            ));
         });
         // The trail thins out with the ball.
         let skin = ghosts.add(Ghost::default());
@@ -396,6 +407,7 @@ fn dress(
             it.rest = 1.0;
             if let Some((kind, paint, wear)) = car {
                 it.body = meshes.add(trim::loaded(kind, paint, wear).build());
+                it.glow = trim::underglow(kind, wear).map(|light| meshes.add(light.build()));
                 let wheels = trim::turning(kind, wear).into_iter();
                 it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
             }
@@ -452,6 +464,7 @@ fn cars(
     >,
     time: Res<Time>,
     mut falls: Local<[sim::Fall; sim::PLAYERS]>,
+    mut yard: ResMut<wear::Yard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
 ) {
@@ -496,14 +509,30 @@ fn cars(
         // Somebody else's own car keeps that player's color.
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
-        let own = models.cars[color].get(r.kind.index() as usize);
-        let dressed = dressed.car(car.0, &game.world, r).map(|d| &d.body);
-        let Some(want) = dressed.or(taken).or(own) else { continue };
-        if mesh.0 != *want {
-            mesh.0 = want.clone();
+        let own = r.kind.spot().and_then(|i| models.cars[color].get(i));
+        let dressed = dressed.car(car.0, &game.world, r);
+        let Some(want) = dressed.map(|d| &d.body).or(taken).or(own) else { continue };
+        let tires = rides::from_the_road(r.kind);
+        let want = if wear::looks(&r.damage, tires) == 0 {
+            want.clone()
+        } else if let Some((kind, paint, on)) = dressed.and_then(|d| d.car) {
+            let what = (sim::Kind::Own(kind), color as u32, u32::MAX - 1, on);
+            yard.get(&mut meshes, what, &r.damage, tires, || trim::loaded(kind, paint, on))
+        } else {
+            // Theirs, or whatever they took, but broken.
+            let v = game.world.traffic.vehicles[r.ride as usize];
+            let (kind, tint) = if tires { (v.kind, v.color) } else { (sim::Kind::Own(r.kind), color as u32) };
+            let which = if tires && club.has(r.ride as usize) { r.ride } else { u32::MAX - 1 };
+            yard.get(&mut meshes, (kind, tint, which, default()), &r.damage, tires, || match kind {
+                sim::Kind::Own(_) if !tires => garage::loaded(r.kind, COLORS[color]),
+                _ => crate::rough::crew::ride(&game.world, r.ride).unwrap_or_else(|| rides::driven(v.kind, v.color)),
+            })
+        };
+        if mesh.0 != want {
+            mesh.0 = want;
         }
         t.translation = place;
-        t.rotation = facing(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y);
+        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y) * wear::sag(&r.damage);
     }
 }
 
@@ -568,14 +597,26 @@ fn wheels(
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         // Some cars have their rear wheels built in.
-        let usual = models.wheels.get(r.kind.index() as usize);
-        let wheels = dressed.car(wheel.0, &game.world, r).map(|d| &d.wheels).or(usual);
+        let dressed = dressed.car(wheel.0, &game.world, r);
+        // The light under it lies on the road like the wheels.
+        if wheel.1 == GLOW {
+            let light = dressed.and_then(|d| d.glow.as_ref());
+            t.scale = if light.is_some() { Vec3::ONE } else { Vec3::ZERO };
+            t.rotation = wear::sag(&r.damage).inverse();
+            if let Some(light) = light.filter(|light| mesh.0 != **light) {
+                mesh.0 = light.clone();
+            }
+            continue;
+        }
+        let usual = r.kind.spot().and_then(|i| models.wheels.get(i));
+        let wheels = dressed.map(|d| &d.wheels).or(usual);
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;
         };
-        t.scale = Vec3::ONE;
-        t.translation = *home;
+        let (down, size) = wear::flat(&r.damage, wheel.1).unwrap_or((0.0, Vec3::ONE));
+        t.scale = size;
+        t.translation = *home - Vec3::Y * home.y * down;
         let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
         if mesh.0 != *want {

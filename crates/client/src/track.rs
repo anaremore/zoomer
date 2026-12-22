@@ -45,13 +45,32 @@ pub fn heading(road: Road, s: f32) -> f32 {
     middle(road, s).1
 }
 
-/// `x` across the road (right is positive), `y` up, `s` along it.
+/// `x` across the road (right is positive), `y` up from its surface, `s` along it.
 pub fn at(road: Road, x: f32, y: f32, s: f32) -> Vec3 {
     let (p, h) = middle(road, s);
-    Vec3::new(p.x + h.cos() * x, y, p.y + h.sin() * x)
+    Vec3::new(p.x + h.cos() * x, road.elevation(s) + y, p.y + h.sin() * x)
 }
 
-/// Faces along the road, turned `yaw` radians to the right.
+/// Faces along the road, turned `yaw` radians to the right, and stands upright.
 pub fn facing(road: Road, s: f32, yaw: f32) -> Quat {
     Quat::from_rotation_y(-(heading(road, s) + yaw))
+}
+
+/// The same for things that lie on the road and tilt with it, like cars.
+pub fn lying(road: Road, s: f32, yaw: f32) -> Quat {
+    let slope = road.climb(s);
+    if slope == 0.0 {
+        return facing(road, s, yaw);
+    }
+    facing(road, s, 0.0) * Quat::from_rotation_x(slope.atan()) * Quat::from_rotation_y(-yaw)
+}
+
+/// Across and along the road for a place in the world, starting from a guess.
+pub fn on_road(road: Road, place: Vec3, mut s: f32) -> (f32, f32) {
+    let mut x = 0.0;
+    for _ in 0..3 {
+        let local = facing(road, s, 0.0).inverse() * (place - at(road, 0.0, 0.0, s));
+        (x, s) = (local.x, s - local.z);
+    }
+    (x, s)
 }

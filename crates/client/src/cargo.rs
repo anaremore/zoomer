@@ -3,14 +3,14 @@
 //! They are for show: they never slow a car or move the ball.
 
 use bevy::prelude::*;
-use sim::{CarKind, HALF_ROAD, Road, wrap};
+use sim::{CarKind, Road, wrap};
 
 use crate::{
     Burst, Game,
     art::{Rgb, Shape},
     garage::{TAN, bag},
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
-    track::{at, facing},
+    track::{facing, on_road},
 };
 
 /// A little heavier than real, like the ball's, so things come down in time to be seen.
@@ -29,6 +29,8 @@ enum Look {
     Hay(Rgb),
     Board,
     Clubs(Rgb),
+    /// Two colors: the board and its stripe.
+    Surf(Rgb, Rgb),
 }
 
 /// One thing on a car: what it is, its middle in the car's own space, and half its size.
@@ -62,8 +64,43 @@ fn things(kind: CarKind) -> Vec<Thing> {
             thing(Look::Clubs(0xC65A3A), [0.24, 1.12, 1.0], [0.34, 1.0, 0.34]),
             thing(Look::Clubs(TEAL), [-0.2, 1.12, 1.0], [0.34, 1.0, 0.34]),
         ],
+        // Three side by side on the rack, and one across the top of them.
+        CarKind::Woodie => vec![
+            thing(Look::Surf(TEAL, scene::PAINT), [-0.53, h + 0.13, 0.35], [0.5, 0.09, 2.9]),
+            thing(Look::Surf(ACCENT, 0x2A3A66), [0.0, h + 0.13, 0.55], [0.5, 0.09, 2.6]),
+            thing(Look::Surf(scene::PAINT, 0xF58B3C), [0.53, h + 0.13, 0.3], [0.5, 0.09, 3.0]),
+            thing(Look::Surf(0x4FA8DC, scene::PAINT), [0.2, h + 0.24, 0.45], [0.48, 0.09, 2.5]),
+        ],
         _ => Vec::new(),
     }
+}
+
+/// A surfboard lying flat with its nose to -z, `half` its size.
+pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
+    const PARTS: i32 = 12;
+    // Rounder at the back than at the nose.
+    let wide = |i: i32| {
+        let t = i as f32 / PARTS as f32;
+        half.x * (t.powf(0.62) * (1.0 - t).powf(0.38) * 1.94).min(1.0).max(0.05)
+    };
+    let at = |x: f32, y: f32, i: i32| {
+        let t = i as f32 / PARTS as f32;
+        // The nose turns up a little.
+        Vec3::new(x, y + half.y * 1.6 * (0.3 - t).max(0.0), half.z * (2.0 * t - 1.0))
+    };
+    for i in 0..PARTS {
+        let (a, b) = (wide(i), wide(i + 1));
+        let (h, j) = (half.y, i + 1);
+        m.quad(at(-b, h, j), at(b, h, j), at(a, h, i), at(-a, h, i), color);
+        m.quad(at(-a, -h, i), at(a, -h, i), at(b, -h, j), at(-b, -h, j), color);
+        m.quad(at(a, -h, i), at(a, h, i), at(b, h, j), at(b, -h, j), color);
+        m.quad(at(-b, -h, j), at(-b, h, j), at(-a, h, i), at(-a, -h, i), color);
+        let s = half.x * 0.16;
+        m.quad(at(-s, h + 0.006, j), at(s, h + 0.006, j), at(s, h + 0.006, i), at(-s, h + 0.006, i), stripe);
+    }
+    // They travel upside down, with the fin up.
+    let (a, b, c) = (Vec3::new(0.0, half.y, half.z * 0.62), Vec3::new(0.0, half.y, half.z * 0.86), Vec3::new(0.0, half.y + 0.14, half.z * 0.92));
+    m.tri(a, b, c, stripe).tri(c, b, a, stripe);
 }
 
 fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
@@ -87,6 +124,11 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
             let (y, z) = ((c.y - thing.half.y, c.y + thing.half.y), thing.half.z);
             m.block_at(c.x, y, (0.24, c.z - z * 0.9, c.z + z), (0.2, c.z - z, c.z + z * 0.95), TEAL);
             m.cube(c + Vec3::Y * thing.half.y, Vec3::new(0.07, 0.01, z * 1.8), scene::PAINT);
+        }
+        Look::Surf(color, stripe) => {
+            let mut it = Shape::new();
+            surfboard(&mut it, thing.half, color, stripe);
+            m.add(&it, Transform::from_translation(c));
         }
         Look::Clubs(color) => bag(m, c - Vec3::Y * thing.half.y, color),
     }
@@ -129,16 +171,6 @@ struct Ride {
     spin: f32,
 }
 
-/// Across and along the road for a place in the world, starting from a guess.
-fn on_road(road: Road, place: Vec3, mut s: f32) -> (f32, f32) {
-    let mut x = 0.0;
-    for _ in 0..3 {
-        let local = facing(road, s, 0.0).inverse() * (place - at(road, 0.0, 0.0, s));
-        (x, s) = (local.x, s - local.z);
-    }
-    (x, s)
-}
-
 impl Tumble {
     /// Pushes one point of the box out of a surface, with bounce and rubbing.
     fn push(&mut self, half: Vec3, arm: Vec3, normal: Vec3, depth: f32, surface: Vec3) {
@@ -177,20 +209,24 @@ impl Tumble {
         let (x, s) = on_road(road, self.place, self.s);
         self.s = s;
         let across = facing(road, s, 0.0) * Vec3::X;
+        let level = road.elevation(s);
         let mut landed = 0.0_f32;
         for i in 0..8 {
             let sign = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
             let arm = self.turn * (half * Vec3::new(sign(1), sign(2), sign(4)));
             let point = self.place + arm;
-            let floor = crate::courses::floor(road, x + arm.dot(across), s);
+            let floor = level + crate::courses::floor(road, x + arm.dot(across), s);
             if point.y < floor {
                 landed = landed.max(-self.velocity.y);
                 self.push(half, arm, Vec3::Y, floor - point.y, Vec3::ZERO);
             }
             // The walls keep in whatever does not fly over them.
-            let out = (x + arm.dot(across)).abs() - HALF_ROAD;
-            if (0.0..0.6).contains(&out) && x.abs() < HALF_ROAD && point.y < WALL {
-                self.push(half, arm, -across * x.signum(), out, Vec3::ZERO);
+            let side = x.signum();
+            let (edge, way) = road.wall(side, s);
+            let out = ((x + arm.dot(across)).abs() - edge) * way.cos();
+            if (0.0..0.6).contains(&out) && x.abs() < edge && point.y - level < WALL {
+                let normal = facing(road, s, way) * Vec3::X * -side;
+                self.push(half, arm, normal, out, Vec3::ZERO);
             }
         }
         if landed > 0.0 && self.velocity.length() < 0.35 && self.spin.length() < 0.6 {
@@ -349,7 +385,7 @@ fn carry(
                 let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);
                 let reach = thing.half.min_element();
                 if side.abs() > b.half_width + reach || ahead.abs() > b.half_length + reach
-                    || t.place.y - reach > *height {
+                    || t.place.y - w.road.elevation(t.s) - reach > *height {
                     continue;
                 }
                 let face = facing(w.road, b.s, 0.0);
@@ -383,7 +419,7 @@ fn carry(
             }
             State::Free(f) => {
                 *t = Transform::from_translation(f.place).with_rotation(f.turn);
-                visible.set_if_neq(if f.place.y < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
+                visible.set_if_neq(if f.place.y - w.road.elevation(f.s) < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
             }
         }
     }

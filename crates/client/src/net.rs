@@ -157,8 +157,8 @@ pub struct Remote {
     pub foot: Option<sim::Walker>,
     /// The number of the vehicle they drive, or drove last.
     pub ride: u32,
-    /// Their car won't go any further.
-    pub disabled: bool,
+    /// What is broken on their car.
+    pub damage: sim::Damage,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
 }

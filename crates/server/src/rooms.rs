@@ -13,7 +13,7 @@ use protocol::{
     Listen, Setup, Spoken, State, ToServer, Token, clean_code, clean_name,
 };
 use subtle::ConstantTimeEq;
-use sim::{COURSE_LENGTH, CarKind, GO_TICK, TICK_RATE};
+use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
 
 use crate::{
     Config, Preset,
@@ -37,6 +37,9 @@ const MAX_BALL_SPEED: i64 = 230_00;
 /// Sent flying, or thrown out of the fastest car.
 const MAX_FOOT_SPEED: i64 = 45_00;
 const MAX_CAR_SPEED: i64 = 110_00;
+/// Nobody knows to the centimeter where somebody stands: this much further than they
+/// can reach is still beside it, in meters.
+const ARM: f32 = 0.8;
 /// Hits on others' balls older than this are ignored.
 const TOO_LATE: u32 = 3 * TICK_RATE;
 /// Traffic no longer watches out for players we haven't heard from for this long.
@@ -86,6 +89,10 @@ struct Seat {
     wants: Option<u16>,
     /// How far they are ahead of what legs can do, in cm.
     lead: i64,
+    /// What they last said is broken on it. `last` has what we make of that.
+    claimed: protocol::Damage,
+    /// Steps they have spent on repairs that aren't finished.
+    work: u32,
     /// They may say something once this is less than a whole burst ahead.
     chatted: u64,
     /// Last time they did something.
@@ -656,6 +663,8 @@ impl Party {
             driving: car,
             wants: None,
             lead: 0,
+            claimed: protocol::Damage::default(),
+            work: 0,
             chatted: 0,
             touched: 0,
             ears: None,
@@ -748,10 +757,11 @@ impl Party {
                 (seat.slot, seat.ride) = (slot as u8, traffic.own(slot));
             }
             (seat.driving, seat.wants, seat.lead) = (seat.car, None, 0);
+            (seat.claimed, seat.work) = (protocol::Damage::default(), 0);
             seat.last = State {
                 tick: 0,
                 ride: seat.ride,
-                damage: 0,
+                damage: protocol::Damage::default(),
                 body: Body::Driving(Car::of(&car, 0.0, 0.0)),
             };
             let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
@@ -769,7 +779,7 @@ impl Party {
         (self.starts, self.results_end) = (None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density };
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage };
             self.hear = p.hear;
         }
     }
@@ -946,8 +956,10 @@ impl Party {
     }
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
+        let road = sim::Road::from_index(self.setup.road);
         let Some(seat) = self.seat(id) else { return Ok(()) };
-        if !seat.believes(&state, now) || !self.changes_places(id, &mut state) {
+        let before = seat.strikes;
+        if !seat.believes(&state, now, road) || !self.changes_places(id, &mut state) {
             let seat = self.seat(id).expect("found above");
             return seat.strike();
         }
@@ -959,8 +971,9 @@ impl Party {
             }
         }
         seat.last = state;
+        let kicked = seat.strikes > MAX_STRIKES.max(before);
         self.players().filter(|s| s.id != id).for_each(|s| s.outbox.state(id, state));
-        Ok(())
+        if kicked { Err(Refusal::Kicked) } else { Ok(()) }
     }
 
     /// Works out what a player's getting out, wanting in and driving off means for the
@@ -968,30 +981,47 @@ impl Party {
     fn changes_places(&mut self, id: u8, state: &mut State) -> bool {
         let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else { return false };
         let Some(traffic) = &mut self.traffic else { return true };
+        // Where nothing breaks, nothing is broken.
+        let unbreakable = self.setup.damage == Harm::Off.index();
+        if unbreakable && !state.damage.0.is_whole() {
+            seat.strikes += 1;
+            state.damage = Default::default();
+        }
         let mut news = None;
         let mut only = None;
         match (seat.sits(), state.body) {
             (true, Body::Driving(_)) if state.ride != seat.ride => return false,
-            (true, Body::Driving(_)) => {}
+            (true, Body::Driving(car)) => {
+                let before = seat.last.damage;
+                // Nobody crashes without a dent, apart from into the hole.
+                let crashed = |b: &Body| matches!(b, Body::Driving(c) if c.flags & CRASHED != 0);
+                let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00;
+                let dented = unbreakable || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
+                if crashed(&state.body) && !crashed(&seat.last.body) && !dented && !hole {
+                    seat.strikes += 1;
+                }
+                seat.own_up(state, before.0);
+            }
             (false, Body::Driving(_)) => {
                 // Only in what we let them have, and nobody can take that from them.
                 let kind = traffic.kind(state.ride);
                 let Some(kind) = kind.filter(|_| traffic.keeper(state.ride) == Some(seat.slot)) else {
                     return false;
                 };
+                seat.own_up(state, traffic.damage(state.ride).unwrap_or_default());
                 (seat.ride, seat.driving, seat.wants, seat.lead) = (state.ride, kind, None, 0);
                 news = Some(traffic.drive_off(state.ride));
             }
             (sat, Body::OnFoot(foot)) => {
                 state.ride = seat.ride;
                 if sat {
+                    seat.own_up(state, seat.last.damage.0);
+                    seat.work = 0;
                     if let Some(body) = seat.body(traffic.road(), state.tick) {
-                        news = traffic.abandon(seat.ride, body, state.damage);
+                        news = traffic.abandon(seat.ride, body, state.damage.0);
                     }
-                } else if state.damage != seat.last.damage && seat.beside(traffic, foot) {
-                    traffic.mend(seat.ride, state.damage);
                 } else {
-                    state.damage = seat.last.damage;
+                    news = seat.repair(traffic, state, foot);
                 }
                 let wants = if let Act::Entering(vehicle) = foot.act { Some(vehicle) } else { None };
                 if let Some(old) = seat.wants.filter(|_| seat.wants != wants) {
@@ -1021,6 +1051,7 @@ impl Party {
     /// A player says where their own ball is.
     fn ball(&mut self, id: u8, report: Report, now: u32) -> Result<(), Refusal> {
         let golf = self.setup.mode == Mode::Golf;
+        let road = sim::Road::from_index(self.setup.road);
         let Some(seat) = self.seat(id).filter(|s| s.result.is_none()) else { return Ok(()) };
         // They haven't heard yet that somebody hit it, or are a moment behind that.
         let old = report.number != seat.ball.number || report.tick <= seat.ball.tick;
@@ -1032,7 +1063,7 @@ impl Party {
         if !golf
             || report.tick > now.saturating_add(EARLY_TICKS)
             || report.strokes < seat.ball.strokes
-            || !ball_in_bounds(&report.ball)
+            || !ball_in_bounds(&report.ball, road)
             || moved > MAX_BALL_SPEED * steps / TICK_RATE as i64 + 20_00
         {
             return seat.strike();
@@ -1049,6 +1080,7 @@ impl Party {
     /// on a ball that had already been sent elsewhere is undone.
     fn hit(&mut self, id: u8, hit: &Hit, now: u32) {
         let golf = self.setup.mode == Mode::Golf;
+        let road = sim::Road::from_index(self.setup.road);
         let (ball, tick) = (&hit.report.ball, hit.report.tick);
         let on_time = tick <= now.saturating_add(EARLY_TICKS) && tick + TOO_LATE >= now && tick >= GO_TICK;
         let able = self.seats.iter().any(|s| {
@@ -1060,7 +1092,7 @@ impl Party {
         let known = hit.report.strokes == owner.ball.strokes
             && (hit.report.number == owner.ball.number || owner.hit_by == Some(id));
         let fair = golf && id != hit.owner && !owner.ball.ball.teed && !ball.teed;
-        if !(able && on_time && known && fair && ball_in_bounds(ball)) {
+        if !(able && on_time && known && fair && ball_in_bounds(ball, road)) {
             let truth = owner.ball;
             if let Some(seat) = self.seat(id) {
                 seat.outbox.ball(hit.owner, truth);
@@ -1154,18 +1186,60 @@ impl Seat {
         matches!(self.last.body, Body::Driving(_))
     }
 
-    /// On foot next to their own last car, which nobody else is getting into.
-    fn beside(&self, traffic: &Traffic, foot: protocol::Foot) -> bool {
-        traffic.gap(self.ride, &foot.walker()).is_some_and(|gap| gap < 2.0 * sim::REACH)
-            && traffic.keeper(self.ride).is_none()
+    /// Nothing mends itself. Whoever says so is still believed to have what we know of,
+    /// and each time they say something new it counts as cheating.
+    fn own_up(&mut self, state: &mut State, known: sim::Damage) {
+        let said = std::mem::replace(&mut self.claimed, state.damage);
+        if !state.damage.0.covers(&known) && state.damage != said {
+            self.strikes += 1;
+        }
+        state.damage.0 = state.damage.0.worse_of(&known);
+    }
+
+    /// On foot, parts of their last car can be mended one at a time: standing beside
+    /// them, after long enough at work. Returns what everyone has to hear about it.
+    fn repair(&mut self, traffic: &mut Traffic, state: &mut State, foot: protocol::Foot) -> Option<crate::traffic::News> {
+        let Body::OnFoot(before) = self.last.body else { return None };
+        let steps = state.tick.saturating_sub(self.last.tick);
+        let beside = |part: Part| {
+            [before, foot].iter().any(|f| {
+                traffic.beyond_reach(self.ride, part, &f.walker()).is_some_and(|far| far < ARM)
+            })
+        };
+        // Updates get lost, so the time in between counts if it can.
+        self.work += match (before.act, foot.act) {
+            _ if !Part::ALL.into_iter().any(beside) => 0,
+            (Act::Fixing, _) => steps.min(2 * TICK_RATE),
+            (_, Act::Fixing) => steps.min(TICK_RATE / 4),
+            _ => 0,
+        };
+        self.work = self.work.min((sim::LONGEST_FIX * 1.5) as u32 * TICK_RATE);
+        let said = std::mem::replace(&mut self.claimed, state.damage);
+        let known = traffic.damage(self.ride).unwrap_or(self.last.damage.0);
+        let free = traffic.keeper(self.ride).is_none();
+        let (mut now, mut honest) = (known, true);
+        for part in Part::ALL.into_iter().filter(|p| state.damage.0.level(*p) < known.level(*p)) {
+            let needed = (part.fix_seconds(known.level(part)) * 0.93 * TICK_RATE as f32) as u32;
+            if state.damage.0.level(part) == 0 && beside(part) && free && self.work >= needed {
+                self.work -= needed;
+                now.set(part, 0);
+            } else {
+                honest = false;
+            }
+        }
+        let news = !honest && state.damage != said;
+        self.strikes += u32::from(news);
+        state.damage.0 = now;
+        // Those who are wrong about it hear how it really is.
+        if now != known || news { traffic.mend(self.ride, now) } else { None }
     }
 
     /// Whether the game could have got them from their last position to this one.
-    fn believes(&mut self, new: &State, now: u32) -> bool {
+    fn believes(&mut self, new: &State, now: u32, road: sim::Road) -> bool {
         let Body::OnFoot(to) = new.body else {
             // What they get into may be faster than what they had.
             let top = if self.sits() { self.top_speed() } else { MAX_CAR_SPEED };
-            return plausible(&self.last, new, now, top);
+            return plausible(&self.last, new, now, top, road);
         };
         let before = match self.last.body {
             Body::Driving(car) => (car.speed as i64).abs(),
@@ -1175,11 +1249,12 @@ impl Seat {
         let steps = new.tick.saturating_sub(self.last.tick) as i64;
         let moved = (to.s as i64 - self.position()).abs();
         // Small steps too far add up, so running faster than possible doesn't work.
-        let lead = (self.lead + moved - limit.max(before) * steps / TICK_RATE as i64).max(0);
+        let limit_along = gained(limit.max(before), &self.last, new, road);
+        let lead = (self.lead + moved - limit_along * steps / TICK_RATE as i64).max(0);
         let fine = new.tick > self.last.tick
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && new.tick >= GO_TICK
-            && to.x.unsigned_abs() <= 13_00
+            && on_course(road, to.x, to.s)
             && (-3_00..=30_00).contains(&to.y)
             && (-265_00..=3500_00).contains(&to.s)
             && to.pace() <= limit
@@ -1224,7 +1299,7 @@ impl Seat {
         let late = tick.saturating_sub(self.last.tick) as f32 * sim::DT;
         let car = match self.last.body {
             Body::Driving(car) => car,
-            Body::OnFoot(foot) => return Some(foot.ahead(late).body()),
+            Body::OnFoot(foot) => return Some(foot.ahead(road, late).body()),
         };
         let p = car.ahead(road, late);
         let mut car = sim::Car::new(self.driving);
@@ -1241,8 +1316,28 @@ impl Seat {
     }
 }
 
-fn ball_in_bounds(b: &protocol::Ball) -> bool {
-    b.x.unsigned_abs() <= 13_00
+/// Between the barriers, wherever they are on this course.
+fn on_course(road: sim::Road, x: i16, s: i32) -> bool {
+    let (x, s) = (x as f32 / 100.0, s as f32 / 100.0);
+    // Both are rounded, and the barriers may run at an angle.
+    (x - road.keep_in(x, s, 0.0)).abs() < 0.03
+}
+
+/// How far along the road this speed gets anyone: further than they move on the inside
+/// of a bend.
+fn gained(speed: i64, last: &State, new: &State, road: sim::Road) -> i64 {
+    let gain = |state: &State| {
+        let x = match state.body {
+            Body::Driving(car) => car.x,
+            Body::OnFoot(foot) => foot.x,
+        };
+        road.gain(x as f32 / 100.0, state.position() as f32 / 100.0)
+    };
+    (speed as f32 * gain(last).max(gain(new)).max(1.0)) as i64
+}
+
+fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
+    on_course(road, b.x, b.s)
         && (0..=200_00).contains(&b.y)
         && (-195_00..=3035_00).contains(&b.s)
         && b.curl.unsigned_abs() <= 10_00
@@ -1250,7 +1345,7 @@ fn ball_in_bounds(b: &protocol::Ball) -> bool {
 }
 
 /// Whether the game could have got from one position to the other.
-fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
+fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Road) -> bool {
     if new.tick <= last.tick || new.tick > now.saturating_add(EARLY_TICKS) {
         return false;
     }
@@ -1258,11 +1353,12 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
     let Body::Driving(to) = new.body else { return false };
     let moved = (to.s as i64 - last.position() as i64).abs();
     // Nobody leaves the grid before the start.
-    let most = if new.tick < GO_TICK { 50 } else { top_speed * steps / TICK_RATE as i64 + 10_00 };
+    let along = gained(top_speed, last, new, road);
+    let most = if new.tick < GO_TICK { 50 } else { along * steps / TICK_RATE as i64 + 10_00 };
     // Out of the hole, and back a little to go round it.
     let from_end = |s: i64| (s - COURSE_LENGTH as i64 * 100).abs();
     let pulled_out = from_end(last.position() as i64) <= 4_00 && from_end(to.s as i64) <= 50_00;
-    to.x.unsigned_abs() <= 13_00
+    on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
         && (-265_00..=3500_00).contains(&to.s)
         && (moved <= most || pulled_out)
@@ -1347,7 +1443,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2 })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1 })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -1424,7 +1520,7 @@ mod tests {
         let mut t = Table::new(2);
         let before = t.room().setup;
         for m in [
-            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0 }),
+            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1 }),
             ToServer::Start,
             ToServer::Rematch,
         ] {
@@ -1436,8 +1532,8 @@ mod tests {
         assert_eq!(t.notice(0), Some(Notice::NotReady));
         t.setup(Mode::Race);
         assert_eq!(t.room().setup.mode, Mode::Race);
-        for (road, density) in [(0, protocol::SPACINGS.len() as u8), (sim::Road::ALL.len() as u8, 1)] {
-            let bad = Setup { mode: Mode::Golf, road, seed: 1, density };
+        for (road, density, damage) in [(0, protocol::SPACINGS.len() as u8, 1), (sim::Road::ALL.len() as u8, 1, 1), (0, 1, 3)] {
+            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }
 
@@ -1499,6 +1595,33 @@ mod tests {
         t.start();
         t.drive(0, 68).unwrap();
         assert_eq!(t.finish(0, 3), Err(Refusal::Kicked));
+    }
+
+    /// Straight across the cove there is less way to go than along the road.
+    #[test]
+    fn the_boardwalk_is_believed_and_the_sea_is_not() {
+        let road = sim::Road::BeachBoulevard;
+        let at = |tick: u32, x: f32, s: f32| State {
+            tick,
+            body: Body::Driving(Car { x: (x * 100.0) as i16, s: (s * 100.0) as i32, speed: 90_00, ..Car::default() }),
+            ..State::default()
+        };
+        let top = 95_00 + SPARE_SPEED;
+        let (mut s, mut tick) = (sim::COVE, GO_TICK + 100);
+        let mut last = at(tick, 10.0, s);
+        while s < sim::COVE_END - 1.0 {
+            for _ in 0..24 {
+                let (x, way) = road.boardwalk(s).unwrap_or((10.0, 0.0));
+                s += 90.0 * way.cos() * road.gain(x, s) / TICK_RATE as f32;
+            }
+            tick += 24;
+            let x = road.boardwalk(s).map_or(10.0, |b| b.0);
+            let new = at(tick, x, s);
+            assert!(plausible(&last, &new, tick, top, road), "at {s}");
+            assert!(!plausible(&last, &at(tick, x + 5.0, s), tick, top, road), "in the sea at {s}");
+            assert!(s > sim::COVE_END - 80.0 || x < 14.0 || !plausible(&last, &new, tick, top, sim::Road::LongDrive));
+            last = new;
+        }
     }
 
     #[test]
@@ -1787,6 +1910,129 @@ mod tests {
         assert!(!matches!(about[1], Some(protocol::Now::Loose(l)) if l.vs > 5_00), "{about:?}");
     }
 
+    fn broken(parts: &[(Part, u8)]) -> protocol::Damage {
+        let mut damage = sim::Damage::default();
+        for &(part, level) in parts {
+            damage.set(part, level);
+        }
+        protocol::Damage(damage)
+    }
+
+    #[test]
+    fn cars_never_mend_themselves_on_the_road() {
+        let mut t = Table::new(2);
+        t.setup(Mode::Race);
+        t.start();
+        while t.last(0).tick < GO_TICK + 500 {
+            t.drive(0, 1).unwrap();
+        }
+        let hurt = broken(&[(Part::Engine, 60), (Part::FrontLeft, 80)]);
+        let before = t.seat(0).strikes;
+        let say = |t: &mut Table, damage: protocol::Damage, flags: u8| {
+            t.now += SECOND / 10;
+            let last = t.last(0);
+            let Body::Driving(car) = last.body else { panic!() };
+            let body = Body::Driving(Car { flags, ..car });
+            t.say(0, play(State { tick: last.tick + 24, damage, body, ..last })).unwrap();
+            (t.last(0).damage, t.seat(0).strikes - before)
+        };
+        assert_eq!(say(&mut t, hurt, 0), (hurt, 0));
+        // Whole again, or a bit better: everyone still sees it broken.
+        assert_eq!(say(&mut t, broken(&[]), 0), (hurt, 1));
+        assert_eq!(say(&mut t, broken(&[]), 0), (hurt, 1), "the same story counts once");
+        assert_eq!(say(&mut t, broken(&[(Part::Engine, 60), (Part::FrontLeft, 79)]), 0), (hurt, 2));
+        let worse = broken(&[(Part::Engine, 60), (Part::FrontLeft, 80), (Part::Tail, 20)]);
+        assert_eq!(say(&mut t, worse, 0), (worse, 2));
+        // A crash that broke nothing.
+        assert_eq!(say(&mut t, worse, CRASHED), (worse, 3));
+        // Getting out doesn't help either.
+        let last = t.last(0);
+        let Body::Driving(car) = last.body else { panic!() };
+        let out = State { damage: broken(&[]), ..foot(&last, last.tick + 1, car.x - 150, car.s, Act::Leaving) };
+        t.say(0, play(out)).unwrap();
+        assert_eq!((t.last(0).damage, t.seat(0).strikes - before), (worse, 4));
+        // Nor does making up a new story every time.
+        let mut thrown_out = false;
+        for i in 0..200u8 {
+            let last = t.last(0);
+            let lie = broken(&[(Part::Engine, i % 2)]);
+            t.now += SECOND / 10;
+            thrown_out |= t.say(0, play(State { tick: last.tick + 1, damage: lie, ..last })).is_err();
+        }
+        assert!(thrown_out);
+
+        // Where nothing breaks, nothing is broken, and a crash isn't suspicious.
+        let mut t = Table::new(2);
+        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index() })).unwrap();
+        t.start();
+        while t.last(0).tick < GO_TICK + 500 {
+            t.drive(0, 1).unwrap();
+        }
+        let before = t.seat(0).strikes;
+        for (damage, flags, strikes) in [(broken(&[]), CRASHED, 0), (broken(&[(Part::Engine, 60)]), 0, 1)] {
+            t.now += SECOND / 10;
+            let last = t.last(0);
+            let Body::Driving(car) = last.body else { panic!() };
+            let body = Body::Driving(Car { flags, ..car });
+            t.say(0, play(State { tick: last.tick + 24, damage, body, ..last })).unwrap();
+            assert_eq!((t.last(0).damage, t.seat(0).strikes - before), (broken(&[]), strikes));
+        }
+    }
+
+    #[test]
+    fn repairs_take_their_time_and_a_hand_on_the_part() {
+        let (mut t, vehicle, x, s) = around_a_car();
+        // Player 2 owns the car, which stands with a flat and a hurt engine.
+        let hurt = broken(&[(Part::FrontLeft, 80), (Part::Engine, 60)]);
+        let room = t.rooms.rooms.values_mut().next().unwrap();
+        room.traffic.as_mut().unwrap().mend(vehicle, hurt.0);
+        let half = sim::CarKind::default().spec().half_length;
+        let wheel = s + (half * 62.0) as i32;
+        let step = |t: &mut Table, steps: u32, at: i32, act: Act, damage: protocol::Damage| {
+            let last = t.last(2);
+            t.now += steps as u64 * SECOND / TICK_RATE as u64;
+            t.say(2, play(State { damage, ..foot(&last, last.tick + steps, x - 150, at, act) })).unwrap();
+            (t.last(2).damage, t.seat(2).strikes)
+        };
+        let flat_fixed = broken(&[(Part::Engine, 60)]);
+        assert_eq!(step(&mut t, 24, s, Act::Free, hurt), (hurt, 0));
+        assert_eq!(step(&mut t, 48, wheel, Act::Free, hurt), (hurt, 0));
+        heard(&t, vehicle);
+        // At once.
+        assert_eq!(step(&mut t, 24, wheel, Act::Free, flat_fixed), (hurt, 1));
+        // Everyone, the cheat too, is told how it really is.
+        for now in heard(&t, vehicle) {
+            assert!(matches!(now, Some(protocol::Now::Loose(l)) if l.empty.unwrap().damage == hurt), "{now:?}");
+        }
+        step(&mut t, 24, wheel, Act::Fixing, hurt);
+        // After a second at work.
+        for _ in 0..10 {
+            step(&mut t, 24, wheel, Act::Fixing, hurt);
+        }
+        assert_eq!(step(&mut t, 4, wheel, Act::Fixing, flat_fixed), (hurt, 2));
+        // The right time, but the wrong part, and then one that is only half mended.
+        let needed = Part::FrontLeft.fix_seconds(80) + 0.05;
+        for _ in 0..((needed - 1.0) * 10.0) as u32 {
+            step(&mut t, 24, wheel, Act::Fixing, hurt);
+        }
+        assert_eq!(step(&mut t, 4, wheel, Act::Fixing, broken(&[(Part::FrontLeft, 80)])), (hurt, 3));
+        assert_eq!(step(&mut t, 4, wheel, Act::Fixing, broken(&[(Part::FrontLeft, 20), (Part::Engine, 60)])), (hurt, 4));
+        assert_eq!(step(&mut t, 4, wheel, Act::Fixing, flat_fixed), (flat_fixed, 4), "honest work");
+        for now in heard(&t, vehicle) {
+            assert!(matches!(now, Some(protocol::Now::Loose(l)) if l.empty.unwrap().damage == flat_fixed), "{now:?}");
+        }
+        // That used up the time, so the engine needs its own.
+        assert_eq!(step(&mut t, 4, s + (half * 100.0) as i32, Act::Fixing, broken(&[])), (flat_fixed, 5));
+        // Whoever takes it has the hurt engine too, whatever they say.
+        let last = t.last(0);
+        t.say(0, play(foot(&last, last.tick + 1, x - 160, s, Act::Entering(vehicle)))).unwrap();
+        assert_eq!(keeper(&t, vehicle), Some(0));
+        let last = t.last(0);
+        let car = Body::Driving(Car { x, s, ..Car::default() });
+        t.say(0, play(State { tick: last.tick + 1, ride: vehicle, damage: broken(&[]), body: car })).unwrap();
+        assert_eq!((t.last(0).damage, t.seat(0).ride, t.seat(0).strikes), (flat_fixed, vehicle, 1));
+    }
+
     #[test]
     fn whoever_hits_a_ball_first_decides_where_it_goes() {
         let mut t = Table::new(3);
@@ -1983,6 +2229,7 @@ mod tests {
         let config = Config::default().read(
             r#"{"max_players": 4, "players_per_lobby": 3, "player_passwords": false, "voice": false,
                 "chat": false, "modes": ["race"], "courses": ["Coast Bends"], "traffic": ["light", "heavy"],
+                "damage": ["off", "brutal"],
                 "lobbies": [{"name": "Golf for two", "course": "Long Drive", "players_per_lobby": 2}]}"#,
         );
         let rooms = Rooms::new(config.unwrap());
@@ -1992,7 +2239,7 @@ mod tests {
         let code = t.seats[0].0.code.clone();
         let Greeting::Welcome { token, .. } = welcome(&t.seats[0].1) else { panic!() };
         let setup = t.room().setup;
-        assert_eq!((setup.mode, setup.road, setup.density, t.room().seats), (Mode::Race, 1, 0, 3));
+        assert_eq!((setup.mode, setup.road, setup.density, setup.damage, t.room().seats), (Mode::Race, 1, 0, 0, 3));
         assert_eq!(t.room().hear, Hear::Off);
 
         // The host can't get round any of it.
@@ -2000,6 +2247,7 @@ mod tests {
             ToServer::Setup(Setup { mode: Mode::Golf, ..setup }),
             ToServer::Setup(Setup { road: 0, ..setup }),
             ToServer::Setup(Setup { density: 1, ..setup }),
+            ToServer::Setup(Setup { damage: 1, ..setup }),
             ToServer::Hear(Hear::Everyone),
             ToServer::Say(Say::Text("hello".into())),
             ToServer::Say(Say::Phrase(1)),
@@ -2007,8 +2255,8 @@ mod tests {
             t.say(0, no.clone()).unwrap();
             assert_eq!(t.notice(0), Some(Notice::NotHere), "{no:?}");
         }
-        t.say(0, ToServer::Setup(Setup { density: 2, ..setup })).unwrap();
-        assert_eq!((t.room().setup.density, t.room().hear), (2, Hear::Off));
+        t.say(0, ToServer::Setup(Setup { density: 2, damage: 2, ..setup })).unwrap();
+        assert_eq!((t.room().setup.density, t.room().setup.damage, t.room().hear), (2, 2, Hear::Off));
         assert!(t.rooms.rooms[&code].chat.is_empty());
         assert!(t.rooms.listen(&Listen { code: code.clone(), token }).is_none());
 

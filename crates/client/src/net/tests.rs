@@ -230,6 +230,7 @@ impl Bot {
         if let Some(setup) = self.online.0.update(now, &mut self.session) {
             let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
                 .with_road(setup.road)
+                .with_harm(setup.harm)
                 .with_car(self.online.0.car())
                 .with_slot(self.online.0.slot());
             let world = self.world.insert(world);
@@ -434,7 +435,7 @@ fn four_players_play_a_match() {
     let config = server::Config { match_limit: ms(14_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
-    let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0 };
+    let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };
     let mut bots = gather(&lines, setup);
     bots[1].thief_of = Some(0);
     bots[3].thief_of = Some(2);

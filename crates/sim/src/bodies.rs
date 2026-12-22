@@ -31,9 +31,9 @@ const GLANCE: f32 = 0.8;
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
     /// From the first body to the second.
-    normal: (f32, f32),
+    pub(crate) normal: (f32, f32),
     depth: f32,
-    at: (f32, f32),
+    pub(crate) at: (f32, f32),
 }
 
 impl Body {
@@ -152,28 +152,33 @@ impl Body {
     }
 
     /// Bounces off the barriers, turning as real bodywork would. Returns how much
-    /// speed it took, or `None` if it isn't touching one.
-    pub(crate) fn off_walls(&mut self) -> Option<f32> {
-        let over = self.x.abs() + self.reach((1.0, 0.0)) - HALF_ROAD;
+    /// speed it took and where, or `None` if it isn't touching one.
+    pub(crate) fn off_walls(&mut self, road: Road) -> Option<(f32, (f32, f32))> {
+        let side = self.x.sign();
+        let (edge, way) = road.wall(side, self.s);
+        // Out through the barrier, and along it.
+        let (sin, cos) = way.sine_cosine();
+        let (n, t) = ((side * cos, -side * sin), (sin, cos));
+        let over = (self.x.abs() - edge) * cos + self.reach(n);
         if over <= 0.0 {
             return None;
         }
-        let side = self.x.sign();
-        self.x -= side * over;
+        self.x -= n.0 * over;
+        self.s -= n.1 * over;
         let at = self
             .corners()
             .into_iter()
-            .max_by(|a, b| (a.0 * side).order(&(b.0 * side)))
+            .max_by(|a, b| (a.0 * n.0 + a.1 * n.1).order(&(b.0 * n.0 + b.1 * n.1)))
             .unwrap_or((self.x, self.s));
         let v = self.speed_at(at);
-        let meeting = v.0 * side;
+        let meeting = v.0 * n.0 + v.1 * n.1;
         if meeting <= 0.0 {
-            return Some(0.0);
+            return Some((0.0, at));
         }
-        let j = (1.0 + BOUNCE) * meeting / self.give(at, (1.0, 0.0));
-        let rub = (-v.1 / self.give(at, (0.0, 1.0))).clamp(-RUB * j, RUB * j);
-        self.push(at, (-side * j, rub));
-        Some(j.long_side(rub) / self.mass)
+        let j = (1.0 + BOUNCE) * meeting / self.give(at, n);
+        let rub = (-(v.0 * t.0 + v.1 * t.1) / self.give(at, t)).clamp(-RUB * j, RUB * j);
+        self.push(at, (t.0 * rub - n.0 * j, t.1 * rub - n.1 * j));
+        Some((j.long_side(rub) / self.mass, at))
     }
 }
 
@@ -201,8 +206,7 @@ pub struct Loose {
 /// A vehicle without its driver.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Empty {
-    /// See `World::damage`.
-    pub damage: f32,
+    pub damage: Damage,
     /// The player who is about to get in.
     pub keeper: Option<u8>,
 }
@@ -408,7 +412,7 @@ impl Loose {
         if down {
             b.off_pit_walls();
         } else {
-            b.off_walls();
+            b.off_walls(road);
         }
     }
 }

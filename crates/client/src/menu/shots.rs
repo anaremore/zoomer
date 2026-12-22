@@ -205,15 +205,21 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("cars wrap around to a locked one, which can't be picked", |w| {
             let menu = w.resource::<Menu>();
-            menu.car(settings(w)) == (CarKind::Taxi, true) && settings(w).car == CarKind::Coupe
+            menu.car(settings(w)) == (CarKind::Woodie, true) && settings(w).car == CarKind::Coupe
         }),
         Wait(0.5),
         Shot("setup-locked"),
         LEFT,
-        Check("past it comes the police car", |w| settings(w).car == CarKind::Police),
+        LEFT,
+        Check("the taxi is locked too", |w| w.resource::<Menu>().car(settings(w)) == (CarKind::Taxi, true)),
+        LEFT,
+        Check("past them comes the police car", |w| settings(w).car == CarKind::Police),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
+        UP,
+        RIGHT,
+        Check("damage is brutal", |w| settings(w).solo.harm == sim::Harm::Brutal),
         UP,
         RIGHT,
         Check("pattern can be kept", |w| settings(w).same_traffic),
@@ -235,6 +241,32 @@ fn script() -> Vec<Step> {
         Shot("setup-town"),
         Wait(17.0),
         Shot("setup-finish"),
+        RIGHT,
+        Check("the third road goes through town by night", |w| {
+            game(w).world.road == sim::Road::RoughSide
+        }),
+        Wait(5.0),
+        Shot("setup-rough"),
+        RIGHT,
+        Check("the fourth goes up and down", |w| {
+            game(w).world.road == sim::Road::MidnightSpiral
+        }),
+        Wait(5.0),
+        Shot("setup-spiral-city"),
+        Wait(7.0),
+        Shot("setup-spiral-ramp"),
+        Wait(9.0),
+        Shot("setup-spiral-mountain"),
+        RIGHT,
+        Check("the beach is a course too", |w| game(w).world.road == sim::Road::BeachBoulevard),
+        Wait(4.0),
+        Shot("setup-beach"),
+        Wait(8.0),
+        Shot("setup-beach-cove"),
+        LEFT,
+        LEFT,
+        LEFT,
+        Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
         // Driver.
         Key(KeyS),
@@ -643,12 +675,12 @@ fn script() -> Vec<Step> {
         }),
         Wait(0.2),
         Shot("door-welcome"),
-        // Its rules: only races, no heavy traffic, no passwords, nothing to say or hear.
+        // Its rules: only races, no heavy traffic or damage, no passwords, nothing to say or hear.
         Do(|w| {
             let house = &mut w.resource_mut::<Session>().listing.house;
             house.name = "The Nineteenth Hole".into();
             (house.voice, house.chat, house.passwords) = (false, false, false);
-            (house.modes, house.traffic) = (0b10, 0b011);
+            (house.modes, house.traffic, house.damage) = (0b10, 0b011, 0b011);
         }),
         Click(Id::NewLobby, 0.5),
         Release,
@@ -661,8 +693,13 @@ fn script() -> Vec<Step> {
         Check("light traffic comes after medium where heavy is not allowed", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.density == 0)
         }),
+        Click(Id::Harm, 0.9),
+        Release,
+        Check("no damage comes after normal where brutal is not allowed", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.harm == sim::Harm::Off)
+        }),
         Key(KeyT),
-        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Density)),
+        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Harm)),
         Shot("room-rules"),
         // As full as this page gets.
         Do(|w| {
@@ -821,9 +858,16 @@ fn script() -> Vec<Step> {
         Click(Id::Car, 0.3),
         Release,
         Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        // Past the other one.
+        Click(Id::Car, 0.3),
+        Release,
+        Click(Id::Car, 0.3),
+        Release,
         Click(Id::Car, 0.3),
         Release,
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
+        Key(ArrowLeft),
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),

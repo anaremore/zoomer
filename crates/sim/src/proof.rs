@@ -58,6 +58,11 @@ struct Round {
     wild: bool,
 }
 
+/// Every setting for damage gets its turn, at every density.
+fn harm(n: usize) -> Harm {
+    Harm::ALL[(n + n / 3 + n / 9) % 3]
+}
+
 fn rounds() -> Vec<Round> {
     let mut all = Vec::new();
     for road in Road::ALL {
@@ -65,13 +70,13 @@ fn rounds() -> Vec<Round> {
             for density in 0..3 {
                 let n = all.len();
                 let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
-                all.push(Round { setup: setup(road, mode, density, car, n as u64 + 1), wild: false });
+                all.push(Round { setup: Setup { harm: harm(n), ..setup(road, mode, density, car, n as u64 + 1) }, wild: false });
             }
         }
         for density in 0..3 {
             let n = all.len();
             let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
-            all.push(Round { setup: setup(road, Mode::Golf, density, car, n as u64 + 1), wild: true });
+            all.push(Round { setup: Setup { harm: harm(n), ..setup(road, Mode::Golf, density, car, n as u64 + 1) }, wild: true });
         }
     }
     all
@@ -153,9 +158,9 @@ fn line(round: Round) -> String {
         }
         end = format!("{} {}", w.tick, w.strokes);
     });
-    let Setup { road, mode, density, car, .. } = round.setup;
+    let Setup { road, mode, density, car, harm, .. } = round.setup;
     let who = if round.wild { "wild" } else { "bot" };
-    format!("{road:?}-{mode:?}-{density}-{car:?}-{who} {end} {whole:016x} {looks}")
+    format!("{road:?}-{mode:?}-{density}-{car:?}-{harm:?}-{who} {end} {whole:016x} {looks}")
 }
 
 #[test]

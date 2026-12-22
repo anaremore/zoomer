@@ -75,13 +75,12 @@ impl Foot {
     }
 
     /// Where they are some time later if they keep going.
-    pub fn ahead(&self, seconds: f32) -> sim::Walker {
+    pub fn ahead(&self, road: sim::Road, seconds: f32) -> sim::Walker {
         let mut w = self.walker();
         // People turn on the spot, so guess less far than for cars.
         let t = seconds.clamp(0.0, 0.35);
-        let edge = sim::HALF_ROAD;
-        w.x = (w.x + w.vx * t).clamp(-edge, edge);
-        w.s += w.vs * t;
+        w.s += w.vs * road.gain(w.x, w.s) * t;
+        w.x = road.keep_in(w.x + w.vx * t, w.s, 0.0);
         w.y = (w.y + w.vy * t - 7.0 * t * t).max(0.0);
         let on = |a: f32| a + t;
         w.act = match w.act {
@@ -121,10 +120,10 @@ mod tests {
         w.act = sim::Act::Entering(321, 0.5);
         let wire = Foot::of(&w);
         assert_eq!(Foot::of(&wire.walker()), wire);
-        let later = wire.ahead(0.1);
+        let later = wire.ahead(sim::Road::default(), 0.1);
         assert!((later.s - 1501.0).abs() < 0.01 && later.act == sim::Act::Entering(321, 0.6), "{later:?}");
         let wild = Foot { x: i16::MAX, vs: i16::MIN, vy: i16::MIN, since: 255, ..Foot::default() };
-        let p = wild.ahead(f32::MAX);
+        let p = wild.ahead(sim::Road::default(), f32::MAX);
         assert!(p.x <= sim::HALF_ROAD && p.y == 0.0 && p.s.is_finite());
         w.x = f32::NAN;
         assert_eq!(Foot::of(&w).x, 0);

@@ -1,0 +1,511 @@
+//! What stands along the boulevard: palms, hotels, stalls, parasols and lifeguards.
+
+use super::{shore::{SIDEWALK, cove, deck, height, water}, *};
+use crate::{
+    people::{Character, rig},
+    place::{hang, lamp_post, palm, table},
+    scene::{DARK, GLASS},
+};
+use sim::{COURSE_LENGTH, COVE, COVE_END, HALF_ROAD};
+
+/// The busy part of town. Beyond it there is only what one sees from here.
+const BUSY: (f32, f32) = (-420.0, 3420.0);
+const PASTEL: [Rgb; 8] = [0xFFE3B8, 0xBFEBDD, 0xF9C9A4, 0xCFE3F7, 0xFFF3DC, 0xDCD0F0, 0xFBE08E, 0xB9E0C0];
+
+pub fn build(plot: &mut Plot) {
+    palms(plot);
+    hotels(plot);
+    promenade(plot);
+    beach(plot);
+    overhead(plot);
+}
+
+/// Whether there is room for something on the promenade.
+fn on_deck(s: f32) -> bool {
+    deck(s) > 6.9 && (s - COURSE_LENGTH).abs() > 45.0 && !(COVE - 95.0..COVE + 30.0).contains(&s)
+}
+
+fn palms(plot: &mut Plot) {
+    // A few to choose from. They stand in rows, which gives a strong sense of speed.
+    let some: Vec<Shape> = (0..6)
+        .map(|i| {
+            let mut m = Shape::new();
+            palm(&mut m, 1.0 + rand(i, 1) * 0.25, i);
+            m
+        })
+        .collect();
+    let mut s = BUSY.0;
+    let mut i = 0;
+    while s < BUSY.1 {
+        let it = &some[(rand(i, 2) * 6.0) as usize % 6];
+        plot.put_scaled(it, Side::Town, 3.4, SIDEWALK, s, rand(i, 3) * TAU, 1.0 + rand(i, 4) * 0.3);
+        if deck(s) > 6.9 && (s - COURSE_LENGTH).abs() > 12.0 {
+            plot.put_scaled(it, Side::Sea, 6.0, 0.0, s + 11.0, rand(i, 5) * TAU, 1.0 + rand(i, 6) * 0.25);
+        }
+        if i % 3 == 0 {
+            plot.put_scaled(it, Side::Town, 9.4, SIDEWALK, s + 12.0, rand(i, 7) * TAU, 0.75);
+        }
+        s += 24.0;
+        i += 1;
+    }
+}
+
+/// A seaside hotel: rounded ledges, ribbon windows and its name on the roof. The front is
+/// z = 0, and it goes back from there.
+fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
+    let r = |n: i32| rand(seed * 17, n);
+    let (wall, trim) = (any(&PASTEL, r(1)), any(&BRIGHT, r(2)));
+    let half = wide / 2.0;
+    let ground = 4.2;
+    let high = ground + floors as f32 * 3.3;
+    let slab = |m: &mut Shape, y: (f32, f32), w: f32, z: (f32, f32), color: Rgb| {
+        m.block(y, (w, z.0, z.1), (w, z.0, z.1), color);
+    };
+    slab(m, (0.0, ground), half - 0.4, (-deep, -0.8), CREAM);
+    // Shop windows under an awning.
+    let bays = (wide / 4.2) as i32;
+    for i in 0..bays {
+        let x = -half + (i as f32 + 0.5) * wide / bays as f32;
+        m.cube(v(x, 1.6, -0.76), v(wide / bays as f32 - 0.8, 2.5, 0.1), 0x3D7F94);
+        for k in 0..4 {
+            let w = (wide / bays as f32 - 0.5) / 4.0;
+            let x = x + (k as f32 - 1.5) * w;
+            let color = if k % 2 == 0 { trim } else { WHITE };
+            m.quad(v(x - w / 2.0, 2.9, 0.9), v(x + w / 2.0, 2.9, 0.9), v(x + w / 2.0, 3.7, -0.8), v(x - w / 2.0, 3.7, -0.8), color);
+            m.quad(v(x - w / 2.0, 2.6, 0.9), v(x + w / 2.0, 2.6, 0.9), v(x + w / 2.0, 2.9, 0.9), v(x - w / 2.0, 2.9, 0.9), color);
+        }
+    }
+    slab(m, (ground, high), half, (-deep, -0.6), wall);
+    slab(m, (ground - 0.15, ground + 0.15), half + 0.25, (-deep, 0.0), WHITE);
+    let tower = if r(3) > 0.5 { 0.0 } else { (half - 3.0) * (r(4) - 0.5).signum() };
+    for f in 0..floors {
+        let y = ground + f as f32 * 3.3;
+        for part in [-1.0, 1.0] {
+            // On both sides of the tower.
+            let (a, b) = if part < 0.0 { (-half + 0.5, tower - 1.7) } else { (tower + 1.7, half - 0.5) };
+            if b - a < 1.5 {
+                continue;
+            }
+            m.cube(v((a + b) / 2.0, y + 1.75, -0.58), v(b - a, 1.5, 0.12), 0x4E93A8);
+            for k in 1..((b - a) / 2.6) as i32 {
+                m.cube(v(a + k as f32 * 2.6, y + 1.75, -0.52), v(0.16, 1.5, 0.12), WHITE);
+            }
+            // A ledge that keeps the sun out, or a balcony.
+            if r(5) > 0.45 {
+                m.cube(v((a + b) / 2.0, y + 2.75, -0.2), v(b - a + 0.6, 0.16, 0.9), WHITE);
+            } else {
+                m.cube(v((a + b) / 2.0, y + 0.55, 0.0), v(b - a, 0.8, 0.12), trim);
+                m.cube(v((a + b) / 2.0, y + 0.1, -0.3), v(b - a, 0.14, 0.8), WHITE);
+            }
+        }
+    }
+    // The tower, with fins that run up past the roof.
+    m.cube(v(tower, (ground + high) / 2.0 + 1.4, -1.0), v(2.9, high - ground + 2.8, 1.6), WHITE);
+    for x in [-0.8, 0.0, 0.8] {
+        m.cube(v(tower + x, (ground + high) / 2.0 + 2.0, -0.1), v(0.26, high - ground + 4.0, 0.5), trim);
+    }
+    slab(m, (high, high + 0.7), half + 0.1, (-deep, -0.5), WHITE);
+    let across = (wide * 0.8).min(name.len() as f32 * 1.35);
+    let side = if tower.abs() < 1.0 { 0.0 } else { -tower.signum() * 1.6 };
+    let y = if tower.abs() < 1.0 { high + 4.4 } else { high + 1.7 };
+    words(m, name, v(side, y, 0.1), 1.9, across, INK_BLUE);
+    for k in [-0.4, 0.4] {
+        m.cube(v(side + across * k, (high + y) / 2.0, -0.1), v(0.14, y - high, 0.14), DARK);
+    }
+}
+
+fn hotels(plot: &mut Plot) {
+    const NAMES: [&str; 14] = [
+        "THE FLAMINGOLF", "HOTEL BOGEY", "SEA BREEZE", "THE SAND TRAP", "OCEAN VIEW-ISH", "THE LAZY PELICAN", "MOTEL 18",
+        "TIDE & SEEK", "HOTEL MULLIGAN", "THE SUNBURN INN", "PALM READERS", "THE NINETEENTH", "CASA CADDIE", "SHORE THING",
+    ];
+    let mut s = BUSY.0;
+    let mut i = 0;
+    while s < BUSY.1 {
+        let r = |n: i32| rand(i * 5 + 3, n);
+        let wide = 17.0 + (r(1) * 5.0).floor() * 2.5;
+        let floors = 2 + (r(2) * r(2) * 6.0) as i32 + i32::from(i % 5 == 2) * 2;
+        let mut m = Shape::new();
+        hotel(&mut m, NAMES[(i * 5) as usize % NAMES.len()], (wide, 14.0, floors), i);
+        // On the inside of a bend they need more room to stand side by side.
+        let middle = s + wide / 2.0;
+        let squeeze = 1.0 + ROAD.curvature(middle).min(0.0) * -40.0;
+        plot.face(&m, Side::Town, 14.5, SIDEWALK, s + wide * squeeze / 2.0);
+        s += (wide + 5.0 + r(3) * 7.0) * squeeze;
+        i += 1;
+    }
+    // Taller ones a few streets back, plain and pale.
+    for i in 0..58 {
+        let r = |n: i32| rand(i * 3 + 700, n);
+        let s = BUSY.0 - 100.0 + i as f32 * 70.0 + r(1) * 25.0;
+        if ROAD.curvature(s) < -1.0 / 300.0 {
+            continue;
+        }
+        let (w, h) = (16.0 + r(2) * 14.0, 22.0 + r(3) * r(3) * 46.0);
+        let mut m = Shape::new();
+        m.block((0.0, h), (w / 2.0, -14.0, 0.0), (w / 2.0, -14.0, 0.0), any(&PASTEL, r(4)));
+        m.block((h, h + 1.0), (w / 2.0 + 0.4, -14.4, 0.4), (w / 2.0 + 0.4, -14.4, 0.4), WHITE);
+        for f in 0..(h / 4.4) as i32 {
+            m.cube(v(0.0, 3.0 + f as f32 * 4.4, 0.02), v(w - 2.0, 1.8, 0.2), 0x8FBFCF);
+        }
+        plot.face(&m, Side::Town, 52.0 + r(5) * 55.0, 0.2, s);
+    }
+}
+
+/// A wooden stall with a striped awning. The front is +z.
+pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
+    let r = |n: i32| rand(seed * 11, n);
+    m.cube(v(0.0, 0.5, 0.75), v(3.4, 1.0, 0.7), WHITE);
+    for i in 0..7 {
+        m.cube(v(-1.5 + i as f32 * 0.5, 0.5, 1.11), v(0.22, 0.86, 0.03), color);
+    }
+    m.cube(v(0.0, 1.04, 0.8), v(3.6, 0.08, 0.95), TIMBER);
+    m.cube(v(0.0, 1.5, -0.95), v(3.4, 3.0, 0.12), CREAM);
+    for x in [-1.65, 1.65] {
+        m.cube(v(x, 1.4, 1.0), v(0.1, 2.8, 0.1), WHITE);
+        m.cube(v(x, 1.3, -0.1), v(0.08, 2.4, 1.7), CREAM);
+    }
+    for i in 0..8 {
+        let (a, b) = (-1.9 + i as f32 * 0.475, -1.9 + (i + 1) as f32 * 0.475);
+        let c = if i % 2 == 0 { color } else { WHITE };
+        let (low, high) = (v(0.0, 2.45, 1.75), v(0.0, 3.05, -1.05));
+        m.quad(low + Vec3::X * a, low + Vec3::X * b, high + Vec3::X * b, high + Vec3::X * a, c);
+        m.quad(high + Vec3::X * a, high + Vec3::X * b, low + Vec3::X * b, low + Vec3::X * a, c);
+        let drop = Vec3::Y * 0.3;
+        m.quad(low + Vec3::X * a - drop, low + Vec3::X * b - drop, low + Vec3::X * b, low + Vec3::X * a, c);
+    }
+    m.cube(v(0.0, 3.45, 0.2), v(3.5, 0.85, 0.12), INK_BLUE);
+    words(m, name, v(0.0, 3.45, 0.28), 0.62, 3.1, LEMON);
+    // Whatever they sell.
+    for i in 0..9 {
+        let at = v(-1.4 + i as f32 * 0.35, 1.2, 0.75 + (r(i) - 0.5) * 0.4);
+        m.blob(at, v(0.12, 0.13 + r(i + 20) * 0.1, 0.12), 0.0, i, any(&BRIGHT, r(i + 9)));
+    }
+}
+
+/// Boards for hire, standing in a rack. They face +z.
+fn board_rack(m: &mut Shape, seed: i32) {
+    for y in [0.5, 1.3] {
+        m.rod(v(-1.9, y, -0.25), v(1.9, y, -0.25), 0.05, 5, TIMBER);
+    }
+    for x in [-1.9, 1.9] {
+        m.rod(v(x, 0.0, -0.4), v(x, 1.6, -0.2), 0.07, 5, TIMBER);
+    }
+    for i in 0..6 {
+        let mut it = Shape::new();
+        let (a, b) = (any(&BRIGHT, rand(seed + i, 71)), any(&[WHITE, CREAM, LEMON], rand(seed + i, 72)));
+        crate::cargo::surfboard(&mut it, v(0.25, 0.035, 1.15 + rand(seed + i, 73) * 0.25), a, b);
+        let stand = Quat::from_rotation_x(PI / 2.0 - 0.14);
+        m.add(&it, Transform::from_xyz(-1.5 + i as f32 * 0.6, 1.25, 0.0).with_rotation(stand));
+    }
+}
+
+fn promenade(plot: &mut Plot) {
+    const STALLS: [&str; 10] = [
+        "ICE COLD", "SURF HIRE", "CORN DOGS", "LEMONADE", "SUN HATS", "POSTCARDS", "TACOS", "BIG SHADES", "SAND CASTLES", "SMOOTHIES",
+    ];
+    let mut lamp = Shape::new();
+    lamp_post(&mut lamp);
+    let mut i = 0;
+    let mut s = BUSY.0 + 6.0;
+    while s < BUSY.1 {
+        if on_deck(s) {
+            match i % 5 {
+                0 | 3 => {
+                    let mut m = Shape::new();
+                    stall(&mut m, STALLS[(i / 2) as usize % STALLS.len()], any(&BRIGHT, rand(i, 51)), i);
+                    plot.face(&m, Side::Sea, 4.0, 0.06, s);
+                }
+                1 => {
+                    for k in 0..3 {
+                        let mut m = Shape::new();
+                        table(&mut m, any(&BRIGHT, rand(i + k, 52)));
+                        plot.put(&m, Side::Sea, 3.0 + (k % 2) as f32 * 1.2, 0.06, s - 4.0 + k as f32 * 3.6, rand(i + k, 53) * TAU);
+                    }
+                }
+                2 => {
+                    let mut m = Shape::new();
+                    board_rack(&mut m, i * 7);
+                    plot.face(&m, Side::Sea, 4.0, 0.06, s);
+                }
+                _ => {
+                    // A bench with a view of the sea.
+                    let mut m = Shape::new();
+                    m.cube(v(0.0, 0.48, 0.0), v(2.2, 0.08, 0.5), AQUA);
+                    m.cube(v(0.0, 0.85, 0.24), v(2.2, 0.4, 0.07), AQUA);
+                    for x in [-0.9, 0.9] {
+                        m.cube(v(x, 0.24, 0.0), v(0.1, 0.48, 0.5), DARK);
+                    }
+                    plot.put(&m, Side::Sea, 4.6, 0.06, s, -PI / 2.0);
+                }
+            }
+        }
+        if deck(s + 9.0) > 6.9 {
+            plot.put(&lamp, Side::Sea, 1.2, 0.06, s + 9.0, 0.0);
+        }
+        plot.put(&lamp, Side::Town, 1.2, SIDEWALK, s + 9.0, 0.0);
+        s += 17.5;
+        i += 1;
+    }
+    // People, all of whom have come to watch the golf.
+    for i in 0..44 {
+        let who = Character::random(i as u32 * 41 + 11);
+        let t = i as f32 * 0.37;
+        let pose = match i % 5 {
+            0 => rig::wave(t),
+            1 => rig::fist_pump(t),
+            2 => rig::sprinkler(t),
+            3 => rig::slow_clap(t),
+            _ => rig::idle(t),
+        };
+        let s = -150.0 + (i / 2) as f32 * 148.0 + (i % 2) as f32 * 1.4 + rand(i / 2, 55) * 60.0;
+        let figure = rig::figure(&who, &pose);
+        if i % 4 < 2 && deck(s) > 6.9 {
+            plot.put(&figure, Side::Sea, 1.5 + rand(i, 56) * 0.6, 0.06, s, -PI / 2.0 + 0.7 + PI);
+        } else {
+            plot.put(&figure, Side::Town, 1.5 + rand(i, 56) * 0.6, SIDEWALK, s, PI / 2.0 - 0.7 + PI);
+        }
+    }
+}
+
+/// A big parasol stuck in the sand, tilted against the sun.
+fn parasol(m: &mut Shape, color: Rgb) {
+    const SIDES: i32 = 10;
+    m.rod(v(0.0, -0.5, 0.0), v(0.0, 2.35, 0.0), 0.035, 5, WHITE);
+    for i in 0..SIDES {
+        let p = |i: i32, r: f32, y: f32| {
+            let a = i as f32 / SIDES as f32 * TAU;
+            v(a.cos() * r, y, -a.sin() * r)
+        };
+        let c = if i % 2 == 0 { color } else { WHITE };
+        let (a, b, d, e, top) = (p(i, 1.7, 1.75), p(i + 1, 1.7, 1.75), p(i + 1, 1.0, 2.25), p(i, 1.0, 2.25), v(0.0, 2.5, 0.0));
+        m.quad(a, b, d, e, c).tri(e, d, top, c);
+        m.quad(e, d, b, a, c).tri(top, d, e, c);
+    }
+}
+
+/// A hut on stilts with a ramp. It looks out to sea, which is +x.
+fn lifeguard(m: &mut Shape, color: Rgb) {
+    for (x, z) in [(-1.2, -1.2), (1.2, -1.2), (-1.2, 1.2), (1.2, 1.2)] {
+        m.rod(v(x * 1.25, -1.0, z * 1.25), v(x, 2.0, z), 0.1, 6, WHITE);
+    }
+    m.cube(v(0.3, 2.05, 0.0), v(3.9, 0.16, 3.2), TIMBER);
+    m.cube(v(-0.3, 3.2, 0.0), v(2.2, 2.2, 2.4), color);
+    m.cube(v(0.85, 3.45, 0.0), v(0.1, 1.0, 1.7), GLASS);
+    for z in [-1.24, 1.24] {
+        m.cube(v(-0.2, 3.45, z), v(1.2, 0.9, 0.06), GLASS);
+    }
+    m.block_at(0.1, (4.3, 4.75), (1.7, -1.7, 1.7), (0.9, -0.7, 0.7), WHITE);
+    for z in [-1.5, 1.5] {
+        m.rod(v(1.0, 2.9, z), v(2.2, 2.9, z), 0.04, 4, WHITE);
+        m.rod(v(2.2, 2.1, z), v(2.2, 2.9, z), 0.04, 4, WHITE);
+    }
+    m.rod(v(2.2, 2.9, -1.5), v(2.2, 2.9, 1.5), 0.04, 4, WHITE);
+    // The ramp goes down towards the road.
+    m.quad(v(-1.5, 2.1, 0.6), v(-5.2, -0.1, 0.6), v(-5.2, -0.1, -0.6), v(-1.5, 2.1, -0.6), TIMBER);
+    m.quad(v(-1.5, 2.1, -0.6), v(-5.2, -0.1, -0.6), v(-5.2, -0.1, 0.6), v(-1.5, 2.1, 0.6), TIMBER);
+    m.rod(v(-1.2, 4.4, 1.1), v(-1.2, 6.6, 1.1), 0.05, 5, WHITE);
+    let (a, b, c) = (v(-1.2, 6.5, 1.1), v(-1.2, 5.6, 1.1), v(-2.7, 6.0, 1.3));
+    m.tri(a, b, c, LEMON).tri(c, b, a, LEMON);
+    let mut sign = Shape::new();
+    words(&mut sign, "LIFEGUARD", Vec3::ZERO, 0.5, 2.1, WHITE);
+    m.add(&sign, Transform::from_xyz(-1.42, 3.7, 0.0).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
+}
+
+fn volleyball(m: &mut Shape) {
+    for z in [-4.5, 4.5] {
+        m.rod(v(0.0, -0.5, z), v(0.0, 2.5, z), 0.07, 6, LEMON);
+    }
+    for i in 0..5 {
+        let y = 1.5 + i as f32 * 0.24;
+        m.rod(v(0.0, y, -4.5), v(0.0, y, 4.5), if i % 4 == 0 { 0.035 } else { 0.012 }, 3, WHITE);
+    }
+    for i in 0..18 {
+        let z = -4.25 + i as f32 * 0.5;
+        m.rod(v(0.0, 1.5, z), v(0.0, 2.46, z), 0.012, 3, WHITE);
+    }
+    m.sphere(v(1.7, 2.9, 1.0), Vec3::splat(0.16), (5, 8), |_, s| if s % 2 == 0 { WHITE } else { SKY_BLUE });
+}
+
+fn castle(m: &mut Shape, seed: i32) {
+    let sand = 0xE9C88E;
+    for (x, z) in [(-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6), (0.0, 0.0)] {
+        let h = if x == 0.0 { 1.25 } else { 0.75 };
+        m.lathe(v(x, -0.1, z), &[(0.3, 0.0), (0.24, h), (0.3, h), (0.3, h + 0.12), (0.0, h + 0.12)], 9, |_| sand);
+    }
+    m.cube(v(0.0, 0.2, 0.0), v(1.2, 0.5, 1.2), sand);
+    m.rod(v(0.0, 1.2, 0.0), v(0.0, 1.9, 0.0), 0.02, 3, TIMBER);
+    let c = any(&BRIGHT, rand(seed, 5));
+    m.tri(v(0.0, 1.9, 0.0), v(0.0, 1.6, 0.0), v(0.4, 1.75, 0.0), c).tri(v(0.4, 1.75, 0.0), v(0.0, 1.6, 0.0), v(0.0, 1.9, 0.0), c);
+}
+
+fn beach(plot: &mut Plot) {
+    // Parasols with towels and loungers, in loose rows.
+    for i in 0..430 {
+        let r = |n: i32| rand(i * 3 + 91, n);
+        let s = BUSY.0 + 60.0 + i as f32 * 8.6 + r(1) * 5.0;
+        let (from, to) = (deck(s) + 4.0, water(s) - 7.0);
+        if cove(s) > 0.01 || s > BUSY.1 {
+            continue;
+        }
+        let out = mix(from, to, r(2));
+        let y = height(out, s);
+        let color = any(&BRIGHT, r(3));
+        let mut m = Shape::new();
+        if r(4) > 0.18 {
+            let mut shade = Shape::new();
+            parasol(&mut shade, color);
+            m.add(&shade, Transform::from_rotation(Quat::from_rotation_z(-0.14 - r(5) * 0.12)));
+        }
+        for k in 0..1 + (r(6) * 2.5) as i32 {
+            let z = 0.4 + k as f32 * 1.15;
+            let cloth = any(&BRIGHT, r(7 + k));
+            if r(12) > 0.5 {
+                m.cube(v(0.9, 0.12, z), v(1.9, 0.05, 0.85), cloth);
+                m.cube(v(0.9, 0.15, z), v(0.3, 0.02, 0.87), WHITE);
+            } else {
+                m.cube(v(1.1, 0.34, z), v(1.3, 0.07, 0.6), cloth);
+                m.quad(v(0.45, 0.36, z + 0.3), v(0.45, 0.36, z - 0.3), v(-0.05, 0.85, z - 0.3), v(-0.05, 0.85, z + 0.3), cloth);
+                m.quad(v(-0.05, 0.85, z + 0.3), v(-0.05, 0.85, z - 0.3), v(0.45, 0.36, z - 0.3), v(0.45, 0.36, z + 0.3), cloth);
+                for (x, dz) in [(0.55, -0.25), (0.55, 0.25), (1.65, -0.25), (1.65, 0.25)] {
+                    m.rod(v(x, -0.2, z + dz), v(x, 0.32, z + dz), 0.03, 4, WHITE);
+                }
+            }
+        }
+        plot.put(&m, Side::Sea, out, y, s, (r(15) - 0.5) * 0.5);
+    }
+    for i in 0..27 {
+        let s = BUSY.0 + 40.0 + i as f32 * 145.0;
+        if cove(s) > 0.01 {
+            continue;
+        }
+        let mut m = Shape::new();
+        lifeguard(&mut m, [TANGERINE, AQUA, LEMON, SKY_BLUE][i as usize % 4]);
+        plot.put(&m, Side::Sea, 27.0, height(27.0, s), s, 0.0);
+        let s = s + 62.0;
+        if cove(s) > 0.01 {
+            continue;
+        }
+        let mut m = Shape::new();
+        if i % 2 == 0 { volleyball(&mut m) } else { castle(&mut m, i) }
+        plot.put(&m, Side::Sea, 20.0, height(20.0, s), s, rand(i, 97) * 0.6);
+    }
+    // Buoys keep the swimmers in.
+    for i in 0..230 {
+        let s = BUSY.0 + i as f32 * 16.0;
+        if cove(s) < 0.01 {
+            let mut m = Shape::new();
+            m.blob(Vec3::ZERO, v(0.45, 0.45, 0.45), 0.0, 1, if i % 2 == 0 { LEMON } else { TANGERINE });
+            plot.put(&m, Side::Sea, water(s) + 48.0, -3.05, s, 0.0);
+        }
+    }
+}
+
+/// What hangs over the road: flags, and a sign where the boardwalk leaves it.
+fn overhead(plot: &mut Plot) {
+    for i in 0..21 {
+        let s = -80.0 + i as f32 * 160.0;
+        if cove(s) > 0.0 || (s - COURSE_LENGTH).abs() < 90.0 || (COVE - 130.0..COVE + 60.0).contains(&s) {
+            continue;
+        }
+        let mut m = Shape::new();
+        let x = HALF_ROAD + 0.8;
+        for side in [-1.0, 1.0] {
+            m.rod(v(side * x, 0.0, 0.0), v(side * x, 8.6, 0.0), 0.11, 7, WHITE);
+            m.sphere(v(side * x, 8.7, 0.0), Vec3::splat(0.22), (5, 8), |_, _| LEMON);
+        }
+        hang(&mut m, v(-x, 8.4, 0.0), v(x, 8.4, 0.0), 1.3, 0.025, 1.1, |m, p, k| {
+            let c = BRIGHT[k as usize % BRIGHT.len()];
+            let (a, b, d) = (p + Vec3::X * -0.36, p + Vec3::X * 0.36, p - Vec3::Y * 0.85);
+            m.tri(d, b, a, c).tri(a, b, d, c);
+        });
+        plot.at(s).add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0)));
+    }
+    let s = COVE - 74.0;
+    let mut m = Shape::new();
+    let x = HALF_ROAD + 0.9;
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * x, 4.4, 0.0), v(0.45, 8.8, 0.45), WHITE);
+    }
+    m.cube(v(0.0, 8.5, 0.0), v(x * 2.0, 0.35, 0.35), WHITE);
+    for (from, to, back, ink, text) in [(-1.6, 6.6, INK_BLUE, WHITE, "COVE ROAD"), (7.0, 13.4, LEMON, INK_BLUE, "BOARDWALK")] {
+        let (middle, wide) = ((from + to) / 2.0, to - from);
+        m.cube(v(middle, 7.5, 0.1), v(wide, 2.9, 0.16), WHITE);
+        m.cube(v(middle, 7.5, 0.13), v(wide - 0.3, 2.6, 0.16), back);
+        words(&mut m, text, v(middle, 6.85, 0.23), 0.85, wide - 0.9, ink);
+    }
+    // Arrows: round the bend to the left, and straight on.
+    let arrow = |m: &mut Shape, at: Vec3, turn: f32, color: Rgb| {
+        let q = Quat::from_rotation_z(turn);
+        let p = |x: f32, y: f32| at + q * v(x, y, 0.0);
+        m.quad(p(-0.13, -0.5), p(0.13, -0.5), p(0.13, 0.15), p(-0.13, 0.15), color);
+        m.tri(p(-0.42, 0.1), p(0.42, 0.1), p(0.0, 0.6), color);
+    };
+    arrow(&mut m, v(2.5, 8.05, 0.23), 0.9, WHITE);
+    arrow(&mut m, v(10.2, 8.05, 0.23), 0.0, INK_BLUE);
+    plot.at(s).add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0)));
+    // Arrows on boards where the road bends away and where it comes back.
+    for (s, x) in [(COVE + 235.0, -1.0), (COVE_END - 130.0, -1.0)] {
+        for k in 0..3 {
+            let mut it = Shape::new();
+            it.cube(v(0.0, 1.5, 0.0), v(2.4, 1.0, 0.1), LEMON);
+            for i in 0..3 {
+                arrow(&mut it, v(-0.7 + i as f32 * 0.7, 1.5, 0.06), x * PI / 2.0, INK_BLUE);
+            }
+            for x in [-0.9, 0.9] {
+                it.rod(v(x, 0.0, -0.06), v(x, 1.2, -0.06), 0.05, 5, WHITE);
+            }
+            plot.put(&it, Side::Town, 2.0, SIDEWALK, s + k as f32 * 9.0, -0.5);
+        }
+    }
+}
+
+/// A wave about to break, 34 m long, rolling towards -x. Its foot is at y = 0.
+pub fn breaker() -> Shape {
+    let mut m = Shape::new();
+    let rows: Vec<Vec<Vec3>> = [(1.5, 0.0), (0.7, 0.4), (0.0, 0.62), (-0.35, 0.5), (-0.5, 0.0)]
+        .iter()
+        .map(|&(x, y)| {
+            (0..=16)
+                .map(|i| {
+                    let t = i as f32 / 16.0;
+                    let size = (t * PI).sin().max(0.0).sqrt();
+                    v(x * size + (1.0 - size) * 2.2, y * size, 17.0 - 34.0 * t)
+                })
+                .collect()
+        })
+        .collect();
+    m.sea();
+    m.skin(&rows, |i, _| (i < 2).then_some(0x9CFFF0));
+    m.lit();
+    m.skin(&rows, |i, _| (i >= 2).then_some(WHITE));
+    // The same from behind.
+    let back: Vec<Vec<Vec3>> = rows.iter().rev().cloned().collect();
+    m.skin(&back, |_, _| Some(WHITE));
+    m
+}
+
+/// A small plane flying to -z with words behind it, to be read from both sides.
+pub fn plane(text: &str) -> Shape {
+    let mut m = Shape::new();
+    m.lathe(Vec3::ZERO, &[(0.0, -3.2), (0.18, -3.1), (0.5, -1.0), (0.62, 1.2), (0.5, 2.4), (0.2, 2.6), (0.0, 2.6)], 10, |i| if i > 3 { WHITE } else { LEMON });
+    let mut it = Shape::new();
+    it.add(&m, Transform::from_rotation(Quat::from_rotation_x(-PI / 2.0)));
+    it.cube(v(0.0, 0.75, -1.0), v(9.4, 0.12, 1.4), LEMON);
+    it.cube(v(0.0, -0.45, -1.0), v(8.4, 0.12, 1.3), LEMON);
+    it.cube(v(0.0, 0.1, 2.8), v(3.0, 0.08, 0.8), LEMON);
+    it.cube(v(0.0, 0.6, 2.9), v(0.08, 1.1, 0.8), TANGERINE);
+    for x in [-3.2, 3.2] {
+        it.rod(v(x, -0.45, -1.0), v(x, 0.75, -1.0), 0.05, 4, WHITE);
+    }
+    it.cube(v(0.0, 0.0, -2.75), v(0.16, 2.2, 0.06), DARK);
+    it.rod(v(0.0, 0.0, 3.2), v(0.0, 0.0, 9.0), 0.02, 3, DARK);
+    let mut banner = Shape::new();
+    let wide = letters(&mut banner, text, 2.5, INK_BLUE);
+    let middle = 9.0 + wide / 2.0 + 0.5;
+    it.cube(v(0.0, 0.0, middle), v(0.05, 3.0, wide + 1.6), WHITE);
+    for side in [-1.0, 1.0] {
+        it.add(&banner, Transform::from_xyz(side * 0.04, 0.0, middle).with_rotation(Quat::from_rotation_y(side * PI / 2.0)));
+    }
+    it
+}

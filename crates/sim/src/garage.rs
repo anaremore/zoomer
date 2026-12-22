@@ -19,6 +19,10 @@ pub enum CarKind {
     Sedan,
     Van,
     Truck,
+    /// The legendary car of Midnight Spiral.
+    Dogleg,
+    /// The special one from the beach. Also see `Kind::Woodie`.
+    Woodie,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -68,7 +72,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 8] = [
+    pub const GARAGE: [CarKind; 10] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -77,10 +81,12 @@ impl CarKind {
         CarKind::Bus,
         CarKind::Police,
         CarKind::Taxi,
+        CarKind::Dogleg,
+        CarKind::Woodie,
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 11] = [
+    pub const EVERY: [CarKind; 13] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -92,7 +98,14 @@ impl CarKind {
         CarKind::Sedan,
         CarKind::Van,
         CarKind::Truck,
+        CarKind::Dogleg,
+        CarKind::Woodie,
     ];
+
+    /// Position in `GARAGE`, for those that can stand in it.
+    pub fn spot(self) -> Option<usize> {
+        Self::GARAGE.iter().position(|c| *c == self)
+    }
 
     /// Position in `EVERY`, for saving and sending.
     pub fn index(self) -> u8 {
@@ -212,6 +225,36 @@ impl CarKind {
                 special: true,
                 ..coupe
             },
+            CarKind::Dogleg => CarSpec {
+                name: "The Dogleg",
+                blurb: "Goes round every corner sideways, straights too",
+                height: 1.27,
+                half_length: 2.3,
+                top_speed: 71.0,
+                boost_top_speed: 95.0,
+                grip: 14.5,
+                // Swings out further than anything else on the road.
+                slide: 1.65,
+                special: true,
+                ..coupe
+            },
+            CarKind::Woodie => CarSpec {
+                name: "Sandpiper",
+                blurb: "A surf wagon. Corners like it is still catching waves",
+                half_width: 0.95,
+                height: 1.75,
+                half_length: 2.5,
+                top_speed: 70.0,
+                boost_top_speed: 95.0,
+                push: 16.5,
+                grip: 13.8,
+                slide: 1.35,
+                power: 1.06,
+                mass: 1.7,
+                crash_speed: 21.0,
+                special: true,
+                ..coupe
+            },
             CarKind::Sedan => CarSpec {
                 name: "Family car",
                 blurb: "It was somebody's this morning",
@@ -262,9 +305,9 @@ impl CarKind {
                 half_width: 1.25,
                 height: 3.0,
                 half_length: 5.0,
-                top_speed: 66.0,
-                boost_top_speed: 82.0,
-                push: 13.0,
+                top_speed: 62.0,
+                boost_top_speed: 78.0,
+                push: 12.0,
                 grip: 11.0,
                 slide: 0.8,
                 power: 1.1,

@@ -8,6 +8,7 @@ use crate::{
     art::{Rgb, Shape},
     people::Arms,
     rides,
+    spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, PAINT, TAIL, TEAL},
 };
 
@@ -31,7 +32,7 @@ pub fn fit(kind: CarKind) -> Fit {
     let l = spec.half_length;
     let back = l + 4.2;
     match kind {
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::fit(kind),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::fit(kind),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -45,6 +46,13 @@ pub fn fit(kind: CarKind) -> Fit {
             camera: (2.35, back),
             eye: Vec3::new(-0.4, 1.09, 0.7),
             hood: Vec3::new(0.0, 1.27, -0.55),
+        },
+        CarKind::Dogleg => Fit {
+            front: (0.86, -1.395, 0.35),
+            exhaust: Vec3::new(0.56, 0.27, l + 0.1),
+            camera: (2.25, back),
+            eye: Vec3::new(-0.38, 1.02, 0.40),
+            hood: Vec3::new(0.0, 1.10, -0.75),
         },
         CarKind::Police => Fit {
             front: (0.88, -l * 0.62, 0.36),
@@ -95,6 +103,8 @@ pub fn paint(kind: CarKind) -> Rgb {
         CarKind::Bus => ACCENT,
         CarKind::Police => 0x2B2647,
         CarKind::Taxi => ACCENT,
+        CarKind::Dogleg => dogleg::PEARL,
+        CarKind::Woodie => rides::SEAFOAM,
         CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::CAR_PAINTS[0],
     }
 }
@@ -114,12 +124,13 @@ fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::Coupe => (0.86, 1.364, 0.36, 0.30),
         CarKind::Muscle => (0.88, 1.488, 0.39, 0.34),
         CarKind::Police => (0.88, 1.488, 0.36, 0.26),
+        CarKind::Dogleg => (0.87, 1.395, 0.36, 0.30),
         CarKind::Pickup => (0.93, 1.674, 0.46, 0.30),
         CarKind::GolfCart => (0.55, 0.86, 0.26, 0.20),
         CarKind::IceCream => (0.93, 1.56, 0.36, 0.26),
         CarKind::Bus => (1.04, 2.75, 0.50, 0.42),
         // Theirs are part of the body.
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => (0.0, 0.0, 0.0, 0.0),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => (0.0, 0.0, 0.0, 0.0),
     }
 }
 
@@ -136,13 +147,13 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
         for side in [-1.0, 1.0] {
             let steel = |colors| bodywork::steel(Vec3::ZERO, radius, width, side, colors);
             let wheel = match kind {
-                CarKind::Coupe | CarKind::Muscle => bodywork::alloy(Vec3::ZERO, radius, width, side),
+                CarKind::Coupe | CarKind::Muscle | CarKind::Dogleg => bodywork::alloy(Vec3::ZERO, radius, width, side),
                 CarKind::Police => steel((0x4A4166, CHROME)),
                 CarKind::Pickup => steel((PAINT, CHROME)),
                 CarKind::GolfCart => steel((PAINT, ACCENT)),
                 CarKind::IceCream => steel((0xFFF1D6, 0xC65A3A)),
                 CarKind::Bus => steel((PAINT, DARK)),
-                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => Shape::new(),
+                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => Shape::new(),
             };
             wheels.push((v(side * x, radius, z), wheel));
         }
@@ -154,6 +165,7 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
 pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
     match kind {
         CarKind::Taxi | CarKind::Sedan => bodywork::SALOON.hole,
+        CarKind::Woodie => rides::WAGON.hole,
         CarKind::Van => bodywork::VAN.hole,
         // The cab is all the way at the front.
         CarKind::Truck => {
@@ -191,7 +203,8 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::IceCream => fleet::ice_cream(paint),
         CarKind::Bus => fleet::bus(paint),
         CarKind::Police => fleet::police(paint),
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::body(kind).unwrap_or_default(),
+        CarKind::Dogleg => dogleg::body(paint),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::body(kind).unwrap_or_default(),
     }
 }
 
@@ -287,6 +300,7 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
     let door = match kind {
         CarKind::Coupe => (v(0.98, 0.89, -0.278), Vec2::new(0.15, 0.09)),
         CarKind::Muscle => (v(1.07, 0.89, 0.052), Vec2::new(0.15, 0.09)),
+        CarKind::Dogleg => (v(1.00, 0.96, -0.318), Vec2::new(0.15, 0.09)),
         CarKind::Police => (v(1.07, 0.95, -0.398), Vec2::new(0.15, 0.09)),
         CarKind::Pickup => (v(w + 0.08, 1.22, -0.688), Vec2::new(0.17, 0.19)),
         CarKind::Bus => (v(w + 0.16, 1.95, -l + 0.172), Vec2::new(0.19, 0.48)),

@@ -46,7 +46,7 @@ pub fn drive(w: &World) -> Input {
     if let Some(walker) = &w.foot {
         return walk(w, walker);
     }
-    if w.disabled() && w.crashed <= 0.0 {
+    if wants_out(w) {
         let stopped = w.car.speed.abs() < 1.0;
         return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
     }
@@ -74,9 +74,10 @@ pub fn drive(w: &World) -> Input {
     // Rolling along beside or behind the car it only takes some braking.
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
     let missed = golf && past > -run_up && !rolling;
+    let wall = w.road.wall(car.x, car.s);
     let at_wall = car.speed < 2.0
-        && car.heading().sine() * car.x.sign() > 0.15
-        && car.x.abs() + car.extent(&spec).0 > HALF_ROAD - 0.5;
+        && (car.heading() - wall.1).sine() * car.x.sign() > 0.15
+        && car.x.abs() + car.extent(&spec).0 > wall.0 - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
     if (missed || at_wall || touching || jammed || turned > 0.7) && !(back && car.speed > 6.0) {
@@ -87,7 +88,10 @@ pub fn drive(w: &World) -> Input {
     let (line, pedal) = plan(w, way, golf && !back);
     let rate = sideways(car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
-    let bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
+    let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
+    if car.x > HALF_ROAD {
+        bend *= w.road.gain(car.x, car.s);
+    }
     let steer = car.steer_for(way * rate + bend * car.speed);
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
@@ -119,18 +123,94 @@ pub fn drive(w: &World) -> Input {
     }
 }
 
+/// Whether it pays to stop and repair the car. A single broken part only does early on,
+/// once the car has come to a halt anyway, and nothing does just before the end.
+fn wants_out(w: &World) -> bool {
+    if w.crashed > 0.0 || w.phase != Phase::Playing {
+        return false;
+    }
+    let broken = w.car.damage.broken();
+    let left = COURSE_LENGTH - w.car.s;
+    let pays = broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0;
+    w.disabled() || pays && !boxed_in(w, &w.car.body())
+}
+
+/// Whether somebody stands right up against a car, so that there may be no way round it.
+fn boxed_in(w: &World, car: &Body) -> bool {
+    w.loose.iter().any(|l| {
+        let (b, room) = (&l.body, 1.0 + car.half_length);
+        l.vehicle != w.ride
+            && b.vs.abs() < 1.0
+            && (b.x - car.x).abs() < b.half_width + room
+            && (b.s - car.s).abs() < b.half_length + room
+    })
+}
+
 /// Repairs the car and gets back in.
 fn walk(w: &World, me: &Walker) -> Input {
     let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
-    if w.damage > 0.0 && w.can_fix() {
+    if w.work_at_hand().is_some_and(|p| !p.is_panel()) {
         return Input { fix: true, ..Input::default() };
     }
-    if w.damage <= 0.0 && w.at_hand() == Some(w.ride) {
+    // Looks don't matter to it.
+    let damage = &w.car.damage;
+    let far = |p: &Part| p.distance(&car, me);
+    let work = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
+    let next = work.min_by(|a, b| far(a).order(&far(b)));
+    // A car that still drives need not wait for others to make room.
+    let enough = next.is_none() || !w.disabled() && boxed_in(w, &car);
+    if enough && w.at_hand() == Some(w.ride) {
         return Input { door: true, ..Input::default() };
     }
-    let (x, s) = (car.x - me.x, car.s - me.s);
+    let mut to = next.map_or((car.x, car.s), |part| around(&car, me, part));
+    // Now and then it steps back from whoever stopped for it and is in the way.
+    let waits = |i: usize| i != w.ride as usize && w.vehicle(i).is_some_and(|b| me.gap(&b) < 6.0 && b.vs.abs() < 1.0);
+    if w.tick / TICK_RATE % 15 > 10 && w.loose.iter().any(|l| waits(l.vehicle as usize)) {
+        to = (-car.x.sign() * 6.0, me.s);
+    }
+    let (x, s) = (to.0 - me.x, to.1 - me.s);
     let long = x.long_side(s).max(1.0);
     Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
+}
+
+/// Where to walk to get to a part of a car: round it, the shorter way that no wall blocks,
+/// until the part is within reach.
+fn around(car: &Body, me: &Walker, part: Part) -> (f32, f32) {
+    let (sin, cos) = car.yaw.sine_cosine();
+    let on_road = |(r, f): (f32, f32)| (car.x + r * cos + f * sin, car.s - r * sin + f * cos);
+    let (wide, long, axle) = (car.half_width + 0.55, car.half_length + 0.55, car.half_length * 0.7);
+    // Places to stand, once round the car.
+    let right = [(0.0, long), (wide, long), (wide, axle), (wide, 0.0), (wide, -axle), (wide, -long)];
+    let spots: [(f32, f32); 12] = std::array::from_fn(|i| {
+        let (r, f) = right[i % 6];
+        if i < 6 { (r, f) } else { (-r, -f) }
+    });
+    let free = |i: usize| on_road(spots[i]).0.abs() < HALF_ROAD - 0.36;
+    let useful = |i: usize| {
+        let (x, s) = on_road(spots[i]);
+        free(i) && part.distance(car, &Walker::at(x, s, 0.0)) < Part::reach(car) - 0.1
+    };
+    let (r, f) = me.from(car);
+    // Nothing is in the way of what is on the same side of the car.
+    let clear = |(a, b): (f32, f32)| {
+        let past = |v: f32, w: f32, half: f32| v * w.sign() > half + 0.2 && w.abs() > half;
+        past(r, a, car.half_width) || past(f, b, car.half_length)
+    };
+    let away = |i: usize| (spots[i].0 - r).long_side(spots[i].1 - f);
+    let start = (0..12).filter(|&i| free(i) && clear(spots[i])).min_by(|&a, &b| away(a).order(&away(b)));
+    let Some(start) = start else { return on_road(spots[0]) };
+    let ways = [1, 11].into_iter().filter_map(|step| {
+        let path: Vec<usize> = (0..12).map(|i| (start + i * step) % 12).take_while(|&i| free(i)).collect();
+        let end = path.iter().position(|&i| useful(i))?;
+        let far: f32 = path[..=end].windows(2).map(|p| {
+            (spots[p[0]].0 - spots[p[1]].0).long_side(spots[p[0]].1 - spots[p[1]].1)
+        }).sum();
+        // Cuts the corners that it can.
+        let next = path[..=end].iter().rev().find(|&&i| clear(spots[i])).copied().unwrap_or(start);
+        Some((far, next))
+    });
+    let best = ways.min_by(|a, b| a.0.order(&b.0));
+    on_road(spots[best.map_or(start, |b| b.1)])
 }
 
 /// Sideways acceleration that brings the car onto a line and settles it there.
@@ -196,9 +276,10 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     }
 
     let mut best = (f32::MAX, car.x, Pedal::Gas);
-    let edge = HALF_ROAD - spec.half_width - 0.25;
+    let side = spec.half_width + 0.25;
+    let edge = w.road.keep_in(f32::MAX, if playing { w.ball.pos.s } else { car.s }, side);
     let mut consider = |line: f32, wait: f32| {
-        let line = line.clamp(-edge, edge);
+        let line = line.clamp(side - HALF_ROAD, edge);
         for pedal in [Pedal::Gas, Pedal::Hold, Pedal::Brake, Pedal::Follow] {
             if pedal == Pedal::Follow && (!playing || wait > 0.0) {
                 continue;
@@ -253,14 +334,12 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 ((follow_speed(&spec, ball, car.s + s) - v) * 3.0).clamp(-spec.grip * 0.9, 6.0)
             }
         };
-        if x.abs() + spec.half_width * 0.5 > ROUGH {
-            pull -= (v - 18.0).max(0.0) * 1.2;
-        }
+        pull -= w.road.under(x, car.s + s, spec.half_width).drag(v);
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
         vx += sideways(v, vx, x, line) * TICK;
         x += vx * TICK;
-        s += v * TICK;
+        s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
 
         if let Some(ball) = balls.get(step + 1) {
             let was = balls[step].pos.s - car.s - before.1 - spec.half_length - BALL_RADIUS;
@@ -535,8 +614,8 @@ impl Scene<'_> {
             let round = hold == ALL_THE_WAY && wrap(goal - car.heading()).abs() < 1.0;
             let input = if now < hold && !round { first } else { self.straighten(&car, first, goal) };
             now += dt;
-            if let Some(lost) = car.step(input, false, w.road, dt) {
-                cost += lost * 0.1 + 0.3 * dt;
+            if let Some(blow) = car.step(input, false, w.road, w.harm, dt) {
+                cost += blow.lost * 0.1 + 0.3 * dt;
             }
             if i % 4 > 0 {
                 continue;
@@ -644,10 +723,11 @@ mod tests {
     #[test]
     fn every_road_can_be_finished() {
         let roads = Road::ALL.into_iter().flat_map(|road| [(road, Mode::Golf), (road, Mode::Race)]);
-        let runs: Vec<_> = roads.zip(CarKind::ALL.into_iter().cycle()).collect();
-        let worlds = in_parallel(&runs, |&((road, mode), kind)| {
+        let harms = [Harm::Normal, Harm::Brutal].into_iter().cycle();
+        let runs: Vec<_> = roads.zip(CarKind::ALL.into_iter().cycle()).zip(harms).map(|((r, k), h)| (r, k, h)).collect();
+        let worlds = in_parallel(&runs, |&((road, mode), kind, harm)| {
             // It is a poor golfer round bends, and sometimes needs a good deal longer.
-            finish_within(World::with_mode(50, 80.0, mode).with_road(road).with_car(kind), 900.0)
+            finish_within(World::with_mode(50, 80.0, mode).with_road(road).with_harm(harm).with_car(kind), 900.0)
         });
         for (run, w) in runs.iter().zip(&worlds) {
             assert!(w.phase == Phase::Done, "{run:?} is stuck: car {:.0} ball {:?}", w.car.s, w.ball.pos);

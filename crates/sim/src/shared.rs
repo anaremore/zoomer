@@ -189,6 +189,15 @@ impl World {
         if state.empty.is_some() && self.vehicle(index).is_some() && self.loose_at(index).is_none_or(|l| l.empty.is_none()) {
             self.evicted.push(state.vehicle);
         }
+        if state.vehicle == self.ride && self.foot.is_some() && let Some(e) = &mut state.empty {
+            // The car we left. The server may not have heard of our last repair yet, but
+            // after that it knows best.
+            if self.mended > 0 && self.tick - self.mended < self.patience {
+                e.damage = self.car.damage;
+            } else {
+                self.car.damage = e.damage;
+            }
+        }
         self.taken[index] = false;
         let before = self.shown(index);
         for _ in 0..steps_ago {

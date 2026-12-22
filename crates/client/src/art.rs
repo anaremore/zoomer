@@ -72,12 +72,13 @@ pub struct Palette {
     pub disc: Vec4,
     /// Its two halos and itself, outside in, each with its strength.
     pub rings: [Vec4; 3],
-    /// Clouds with how solid they are, and their undersides.
+    /// Clouds with how solid they are, and their undersides with how much more of the sky
+    /// they cover: 0 for the few of the coast, 0.06 for a lot.
     pub cloud: Vec4,
     pub cloud_under: Vec4,
     /// Far, middle and near hills, each with its height (1 is that of the coast).
     pub hills: [Vec4; 3],
-    /// Hills rise between these two directions, then: how much of the rest has islands,
+    /// Hills rise between these two directions, on the left if the first is the larger. Then: how much of the rest has islands,
     /// and how high the skyline of a city stands (0 for none, 1 is a big one).
     pub land: Vec4,
     /// Lit windows in the skyline, and the share of them that is lit.
@@ -380,6 +381,13 @@ impl Facet {
     }
 }
 
+/// Paint without a shine: drawn as `Lit`, but still known as paint.
+pub const MATTE: f32 = 1.25;
+
+fn is_paint(color: [f32; 4]) -> bool {
+    color[3] == 2.0 || color[3] == MATTE
+}
+
 impl Shape {
     /// Takes out every triangle that `pick` wants.
     pub fn take(&mut self, pick: impl Fn(&Facet) -> bool) -> Vec<Facet> {
@@ -582,7 +590,6 @@ impl Shape {
         self
     }
 
-    #[cfg(test)]
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3
     }
@@ -777,16 +784,44 @@ impl Shape {
 
     /// What is left of it from far away: only faces of at least this many square meters.
     pub fn from_afar(&self, least: f32) -> Shape {
-        let mut far = Shape::new();
+        self.only(|p, _| (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least)
+    }
+
+    /// Everything but the wet ground, and the wet ground. Only the second needs to know
+    /// the lamps around it, and the card is much quicker with things that share an `Ink`.
+    pub fn parted(&self) -> [Shape; 2] {
+        [false, true].map(|wet| self.only(|_, surface| (surface > 4.5) == wet))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
+    /// The faces that pass, by their corners and their surface as `surface` writes it.
+    fn only(&self, keep: impl Fn(&[Vec3], f32) -> bool) -> Shape {
+        let mut left = Shape::new();
         for (i, p) in self.positions.chunks(3).enumerate() {
-            if (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least {
-                let corners = i * 3..i * 3 + 3;
-                far.positions.extend_from_slice(p);
-                far.normals.extend_from_slice(&self.normals[corners.clone()]);
-                far.colors.extend_from_slice(&self.colors[corners]);
+            let corners = i * 3..i * 3 + 3;
+            if keep(p, self.colors[i * 3][3]) {
+                left.positions.extend_from_slice(p);
+                left.normals.extend_from_slice(&self.normals[corners.clone()]);
+                left.colors.extend_from_slice(&self.colors[corners]);
             }
         }
-        far
+        left
+    }
+
+    /// The faces that have their first corner where `near` says, and the others.
+    pub fn split(&self, near: impl Fn(Vec3) -> bool) -> (Shape, Shape) {
+        let mut both = (Shape::new(), Shape::new());
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            let to = if near(p[0]) { &mut both.0 } else { &mut both.1 };
+            let corners = i * 3..i * 3 + 3;
+            to.positions.extend_from_slice(p);
+            to.normals.extend_from_slice(&self.normals[corners.clone()]);
+            to.colors.extend_from_slice(&self.colors[corners]);
+        }
+        both
     }
 
     /// A car with dark windows, made to be looked into: without the glass, and with a lining
@@ -822,6 +857,10 @@ impl Shape {
 
     /// The same shape with every point moved, and its faces lit to match.
     pub fn warped(&self, f: impl Fn(Vec3) -> Vec3) -> Mesh {
+        self.moved(f).build()
+    }
+
+    pub fn moved(&self, f: impl Fn(Vec3) -> Vec3) -> Shape {
         let positions: Vec<Vec3> = self.positions.iter().map(|&p| f(p)).collect();
         let face = |p: &[Vec3]| (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
         let normals = positions
@@ -833,7 +872,64 @@ impl Shape {
                 [0, 1, 2].map(|i| (turn * n[i]).normalize_or(Vec3::Y))
             })
             .collect();
-        Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
+        Self { positions, normals, colors: self.colors.clone(), alpha: None }
+    }
+
+    /// The same shape with every edge longer than `most` cut in half until none is left,
+    /// so that `moved` has something to bend. Faces that shared an edge still do.
+    pub fn refined(&self, most: f32) -> Shape {
+        type Corner = (Vec3, Vec3, [f32; 4]);
+        let corner = |j: usize| (self.positions[j], self.normals[j], self.colors[j]);
+        let mut todo: Vec<[Corner; 3]> =
+            (0..self.positions.len()).step_by(3).map(|i| [corner(i), corner(i + 1), corner(i + 2)]).collect();
+        let mut fine = Shape::new();
+        while let Some(face) = todo.pop() {
+            let long = |i: usize| face[i].0.distance_squared(face[(i + 1) % 3].0);
+            let i = (0..3).max_by(|&a, &b| long(a).total_cmp(&long(b))).unwrap_or(0);
+            if long(i) <= most * most {
+                for (p, n, c) in face {
+                    fine.positions.push(p);
+                    fine.normals.push(n);
+                    fine.colors.push(c);
+                }
+                continue;
+            }
+            let (a, b, c) = (face[i], face[(i + 1) % 3], face[(i + 2) % 3]);
+            let middle = ((a.0 + b.0) / 2.0, ((a.1 + b.1) / 2.0).normalize_or(a.1), a.2);
+            todo.extend([[a, middle, c], [middle, b, c]]);
+        }
+        fine
+    }
+
+    /// The color that covers most of the shiny part of it where `f` says to look.
+    pub fn paint_at(&self, f: impl Fn(Vec3) -> bool) -> [f32; 4] {
+        let mut found: Vec<([f32; 4], f32)> = Vec::new();
+        for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks(3)) {
+            if !is_paint(colors[0]) || !f((p[0] + p[1] + p[2]) / 3.0) {
+                continue;
+            }
+            let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
+            match found.iter_mut().find(|c| c.0 == colors[0]) {
+                Some(c) => c.1 += area,
+                None => found.push((colors[0], area)),
+            }
+        }
+        found.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or([0.5, 0.5, 0.5, 2.0], |c| c.0)
+    }
+
+    /// Gives all of it one color, from `paint_at`.
+    pub fn recolor(&mut self, color: [f32; 4]) {
+        self.colors.fill(color);
+    }
+
+    /// Paints over shiny faces, wherever `f` of their middle has a color.
+    pub fn repaint(&mut self, f: impl Fn(Vec3) -> Option<Rgb>) -> &mut Self {
+        for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks_mut(3)) {
+            if is_paint(colors[0]) && let Some(color) = f((p[0] + p[1] + p[2]) / 3.0) {
+                colors.fill(linear(color, 1.0));
+            }
+        }
+        self
     }
 
     /// The same for a shape that is already out in the world: `place` is the middle of
@@ -937,7 +1033,7 @@ impl Shape {
 }
 
 /// Makes meshes on all cores at once, and returns them in order.
-pub fn build_all<J: FnOnce() -> Mesh + Send>(jobs: impl IntoIterator<Item = J>) -> Vec<Mesh> {
+pub fn build_all<T: Send + 'static>(jobs: impl IntoIterator<Item = impl FnOnce() -> T + Send>) -> Vec<T> {
     ComputeTaskPool::get_or_init(TaskPool::default).scope(|scope| {
         for job in jobs {
             scope.spawn(async move { job() });

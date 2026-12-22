@@ -82,6 +82,10 @@ struct Sound {
     count: Option<u32>,
     /// Seconds until each kind of contact may be heard again.
     rest: [f32; 5],
+    /// Seconds until a flat tire slaps the road again, and whether the engine and the gears
+    /// were failing a moment ago.
+    flap: f32,
+    failing: (bool, bool),
     /// Meters walked since the last footstep, and seconds since the last turn of a spanner.
     walked: f32,
     turned: f32,
@@ -113,6 +117,8 @@ pub fn plugin(app: &mut App) {
             folder: None,
             count: None,
             rest: [0.0; 5],
+            flap: 0.0,
+            failing: (false, false),
             walked: 0.0,
             turned: 0.0,
             chime: 0.0,
@@ -171,7 +177,7 @@ fn describe(
         car: w.car.kind,
         bought: settings.wear.horn(),
         speed: sound.coasting,
-        throttle: if done || w.disabled() { 0.0 } else { pedals.throttle },
+        throttle: if done || w.disabled() || w.car.misfiring { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
         boosting: w.car.boosting && !done,
         neutral: done || w.crashed > 0.0 || w.disabled() || matches!(w.phase, Phase::Ready(_)),
@@ -259,7 +265,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
             continue;
         }
         let size = match v.kind {
-            Kind::Car | Kind::Taxi | Kind::Own(_) => 0.0,
+            Kind::Car | Kind::Taxi | Kind::Own(_) | Kind::Legend(_) => 0.0,
             Kind::Van => 0.4,
             Kind::Truck => 1.0,
         };
@@ -289,7 +295,7 @@ fn one_shots(
     mut clicks: MessageReader<UiSound>,
     mut sound: ResMut<Sound>,
 ) {
-    let Sound { link, rng, count, rest, chime, boosting, walked, turned, .. } = &mut *sound;
+    let Sound { link, rng, count, rest, chime, boosting, walked, turned, flap, failing, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
@@ -338,6 +344,24 @@ fn one_shots(
             play(shots::spanner().vary(rng, 0.06));
         }
     }
+    if heard && w.foot.is_none() {
+        let speed = w.car.speed.abs();
+        let flats = sim::Part::TIRES.iter().filter(|p| w.car.damage.step(**p) == 2).count();
+        *flap -= time.delta_secs();
+        if flats > 0 && speed > 3.0 && *flap <= 0.0 {
+            // Once a turn, and no faster than can be told apart.
+            *flap = (2.1 / speed / flats as f32).max(0.09);
+            play(shots::flap().vary(rng, 0.12));
+        }
+        let now = (w.car.misfiring, w.car.slipping);
+        if now.0 && !failing.0 {
+            play(shots::backfire().vary(rng, 0.12));
+        }
+        if now.1 && !failing.1 {
+            play(shots::grind().vary(rng, 0.10));
+        }
+        *failing = now;
+    }
     // Where a vehicle is heard: to the side, and how loud.
     let place = |vehicle: u32| {
         w.vehicle(vehicle as usize).map(|b| {
@@ -377,7 +401,7 @@ fn one_shots(
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
-            Event::Drift(..) => play(shots::style_stroke()),
+            Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Finished => shots::finished().into_iter().for_each(&mut play),
@@ -402,6 +426,17 @@ fn one_shots(
                 play(shots::honk(size, (vehicle ^ w.tick / 97) % 3 == 0).vary(rng, 0.02).placed(side, faint));
             }
             Event::Honk(_) => {}
+            Event::Struck(_) => {}
+            Event::Broke(part) => {
+                let bad = w.car.damage.step(part);
+                match part {
+                    _ if part.is_panel() && bad < 2 => {}
+                    _ if part.is_panel() => play(shots::clatter(bad == 3).vary(rng, 0.06)),
+                    _ if part.is_tire() && bad == 2 => play(shots::puncture()),
+                    _ => play(shots::snap(bad == 2).vary(rng, 0.05)),
+                }
+            }
+            Event::Mended(_) => play(shots::fitted()),
             Event::Disabled => play(shots::broken()),
             Event::Repaired => play(shots::repaired()),
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) | Event::Pileup(..) => {}

@@ -402,17 +402,21 @@ impl Punch {
 }
 
 /// What the heavy and the light motor of a gamepad do while driving, 0..1.
-fn hum(car: &sim::Car, scraping: f32) -> [f32; 2] {
+fn hum(car: &sim::Car, road: sim::Road, scraping: f32) -> [f32; 2] {
     let moving = (car.speed.abs() / 25.0).min(1.0);
     let slide = car.wheelspin * (0.3 + 0.7 * moving);
     // Front tires past what they can hold.
     let scrub = ((car.grip_used - 0.85) / 0.15).clamp(0.0, 1.0) * moving;
-    let rough = if car.on_rough() { moving } else { 0.0 };
+    let rough = if car.on_rough(road) { moving } else { 0.0 };
     // Held back at the line, not the moment of grip after it.
     let launch = if moving < 0.1 { car.launch } else { 0.0 };
     let boost = if car.boosting { 1.0 } else { 0.0 };
-    let low = 0.18 * slide + 0.40 * rough + 0.50 * scraping + 0.12 * boost + 0.35 * launch;
-    let high = 0.45 * slide + 0.15 * scrub + 0.25 * rough + 0.35 * scraping + 0.20 * launch;
+    // A flat tire flaps, and wheels that point the wrong way scrub.
+    let broken = |p: &sim::Part| car.damage.step(*p) == 2;
+    let flat = sim::Part::TIRES.iter().filter(|p| broken(p)).count().min(2) as f32 * moving;
+    let bent = if broken(&sim::Part::Steering) { moving } else { 0.0 };
+    let low = 0.12 * flat + 0.18 * slide + 0.40 * rough + 0.50 * scraping + 0.12 * boost + 0.35 * launch;
+    let high = 0.06 * flat + 0.08 * bent + 0.45 * slide + 0.15 * scrub + 0.25 * rough + 0.35 * scraping + 0.20 * launch;
     [low.min(1.0), high.min(1.0)]
 }
 
@@ -439,7 +443,7 @@ pub fn feedback(
         hum: {
             let w = &game.world;
             let drives = !game.hands_off && w.phase != Phase::Done && w.foot.is_none() && w.crashed <= 0.0;
-            let [low, high] = if drives { hum(&w.car, game.scraping) } else { [0.0; 2] };
+            let [low, high] = if drives { hum(&w.car, w.road, game.scraping) } else { [0.0; 2] };
             [low.max(0.6 * punched), high.max(0.3 * punched)]
         },
         strength: settings.wheel_strength,
@@ -447,6 +451,15 @@ pub fn feedback(
         kick_id: game.kick_id,
         kick: game.kick,
     });
+}
+
+/// Degrees the wheel turns by itself for every m/s^2 that a broken car pulls sideways.
+const TUG: f32 = 5.0;
+
+/// How much a flat front tire shakes the wheel.
+fn flapping(w: &sim::World) -> f32 {
+    let flats = sim::Part::TIRES[..2].iter().filter(|p| w.car.damage.step(**p) == 2).count();
+    flats as f32 * 0.12 * (w.car.speed.abs() / 25.0).min(1.0)
 }
 
 fn effect(game: &Game) -> Effect {
@@ -464,8 +477,10 @@ fn effect(game: &Game) -> Effect {
         Effect::Drive {
             stiffness: weight * lightness,
             // In a slide the wheel turns itself towards the way the car is going.
-            center: (-w.car.drift * 75.0).clamp(-60.0, 60.0),
-            vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8,
+            // Flat tires and bent steering tug at it as well. This only moves where it wants
+            // to be: how hard it may pull is up to the limiter, as always.
+            center: (-w.car.drift * 75.0 + w.car.damage.tug(w.harm) * TUG).clamp(-60.0, 60.0),
+            vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8 + flapping(w),
         }
     }
 }
@@ -479,19 +494,23 @@ mod tests {
         let mut car = sim::Car::new(sim::CarKind::Coupe);
         car.x = 0.0;
         car.speed = 40.0;
-        assert_eq!(hum(&car, 0.0), [0.0; 2], "an easy drive is quiet");
+        assert_eq!(hum(&car, sim::Road::LongDrive, 0.0), [0.0; 2], "an easy drive is quiet");
+        car.damage.set(sim::Part::RearLeft, 80);
+        let flat = hum(&car, sim::Road::LongDrive, 0.0);
+        assert!(flat[0] > 0.05 && flat[0] < 0.2 && flat[0] > flat[1], "a flat tire is felt, a little");
+        car.damage = default();
         car.wheelspin = 0.4;
-        let small = hum(&car, 0.0);
+        let small = hum(&car, sim::Road::LongDrive, 0.0);
         car.wheelspin = 1.0;
-        let big = hum(&car, 0.0);
+        let big = hum(&car, sim::Road::LongDrive, 0.0);
         assert!(small[1] > 0.1 && big[1] > small[1] && big[1] > big[0]);
         car.wheelspin = 0.0;
         car.x = 11.9;
-        assert!(hum(&car, 0.0)[0] > 0.3, "the shoulder is rough");
+        assert!(hum(&car, sim::Road::LongDrive, 0.0)[0] > 0.3, "the shoulder is rough");
         car.speed = 0.0;
-        assert_eq!(hum(&car, 0.0), [0.0; 2], "but not when parked on it");
+        assert_eq!(hum(&car, sim::Road::LongDrive, 0.0), [0.0; 2], "but not when parked on it");
         car.launch = 1.0;
-        assert!(hum(&car, 0.0)[0] > 0.3);
+        assert!(hum(&car, sim::Road::LongDrive, 0.0)[0] > 0.3);
     }
 
     #[test]
@@ -504,6 +523,12 @@ mod tests {
             effect(&g)
         };
         assert!(matches!(game(|_| ()), Effect::Drive { .. }));
+        // Nor may what a broken car does to the wheel.
+        let flat = |g: &mut Game| {
+            g.world.car.speed = 40.0;
+            g.world.car.damage.set(sim::Part::FrontLeft, 80);
+        };
+        assert!(matches!(game(flat), Effect::Drive { center, .. } if center != 0.0));
         for off in [
             game(|g| g.hands_off = true),
             game(|g| g.paused = true),
@@ -513,6 +538,7 @@ mod tests {
             // A crash must not let any through either.
             game(|g| (g.world.crashed, g.hands_off) = (0.5, true)),
             game(|g| (g.world.crashed, g.paused) = (0.5, true)),
+            game(|g| (g.world.car.damage, g.paused) = (crate::wear::parse("front-left=80"), true)),
         ] {
             assert_eq!(off, Effect::Off);
         }

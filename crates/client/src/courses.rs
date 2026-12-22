@@ -35,13 +35,15 @@
 use std::ops::Range;
 
 use bevy::prelude::*;
-use sim::{Mode, Road};
+use sim::{Kind, Mode, Phase, Road};
 
 use crate::{
-    art::{Ink, Lamp, Palette, Shape},
+    Game,
+    art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    place, rough, scene,
+    beach, place, rough, scene,
     scene::Ground,
+    spiral,
 };
 
 /// The light, haze and sky of a course.
@@ -51,20 +53,21 @@ pub struct CourseLook {
     /// Where the light that casts the shadows comes from. It need not be where the sun is
     /// painted: long shadows across the road look best.
     pub light_from: Vec3,
-    /// Whether there is water at 3.2 m below the start.
+    /// Whether there is water at 3.2 m below the start, and its color.
     pub sea: bool,
+    pub water: Rgb,
 }
 
 impl CourseLook {
     /// The coast in the evening.
     pub fn sunset() -> Self {
-        Self { palette: Palette::sunset(), light_from: Vec3::new(-7.0, 5.5, 2.2), sea: true }
+        Self { palette: Palette::sunset(), light_from: Vec3::new(-7.0, 5.5, 2.2), sea: true, water: scene::SEA }
     }
 
     /// A clear night in the city: moon, stars, a skyline with its lights on, and
     /// headlights on whatever is ahead of the camera.
     pub fn night() -> Self {
-        Self { palette: Palette::night(), light_from: Vec3::new(-5.0, 7.0, 3.0), sea: false }
+        Self { palette: Palette::night(), light_from: Vec3::new(-5.0, 7.0, 3.0), sea: false, water: scene::SEA }
     }
 }
 
@@ -127,13 +130,50 @@ pub fn stage(road: Road) -> Stage {
             liven: rough::crew::liven,
             finish: Some(rough::finish),
         },
+        Road::MidnightSpiral => Stage {
+            look: CourseLook::night(),
+            music: Venue::Drift,
+            own: spiral::OWN,
+            build: spiral::build,
+            liven: spiral::liven,
+            finish: Some(spiral::finish),
+            ..Stage::plain()
+        },
+        Road::BeachBoulevard => Stage {
+            look: beach::look(),
+            music: Venue::Beach,
+            own: beach::FROM..beach::TO,
+            build: beach::build,
+            liven: beach::liven,
+            ..Stage::plain()
+        },
     }
 }
 
-/// Height of whatever is underfoot, `x` across the road and `s` along it.
-pub fn floor(road: Road, x: f32, _s: f32) -> f32 {
+/// Says so when the legendary car of the course comes into sight.
+pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
+    let w = &game.world;
+    if w.phase != Phase::Playing {
+        *told = false;
+        return;
+    }
+    let near = |i: usize| w.vehicle(i).is_some_and(|b| (0.0..150.0).contains(&(b.s - w.car.s)));
+    let seen = w.traffic.vehicles.iter().enumerate().find_map(|(i, v)| match v.kind {
+        Kind::Legend(car) if !*told && near(i) => Some(car),
+        _ => None,
+    });
+    if let Some(car) = seen {
+        *told = true;
+        game.say(format!("IS THAT {}?", car.spec().name.to_uppercase()), 1.8);
+    }
+}
+
+/// Height above the road of whatever is underfoot, `x` across the road and `s` along it.
+pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::RoughSide => rough::floor(x),
+        Road::MidnightSpiral => spiral::floor(x, s),
+        Road::BeachBoulevard => beach::floor(x, s),
     }
 }

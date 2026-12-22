@@ -2,12 +2,14 @@
 //! randomness beyond the course seed, so a bot can play it in tests.
 //!
 //! Coordinates: `x` is across the road (right is positive), `y` is up and `s`
-//! is distance along the road, all in meters. Speeds are in m/s.
+//! is distance along the road, all in meters. Speeds are in m/s. Heights and speeds
+//! upwards are measured from the road's surface, also where it climbs.
 
 mod bodies;
 pub mod bot;
 mod car;
 mod check;
+mod damage;
 pub mod exact;
 mod foot;
 mod garage;
@@ -24,12 +26,13 @@ mod squeeze;
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
+pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use hops::{Deck, Plate};
-pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
+pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
 pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
-pub use road::Road;
+pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
 
 /// Fixed steps per second.
@@ -62,11 +65,13 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// Sliding closer to a wall than this is a wall pass, on courses that pay for it.
+const WALL_GAP: f32 = 2.2;
+const NO_WALL: (f32, f32, f32) = (0.0, 0.0, WALL_GAP);
 const RESPAWN_SPEED: f32 = 48.0;
 
 /// Past the edge line. No traffic here, but it slows cars, and slow balls end up in it.
 pub const ROUGH: f32 = 11.3;
-const ROUGH_SPEED: f32 = 18.0;
 /// Where slow balls come to rest: beside the trucks in the right lane, on the line.
 const GUTTER: f32 = 11.4;
 
@@ -74,6 +79,8 @@ pub const BALL_RADIUS: f32 = 0.8;
 const GRAVITY: f32 = 14.0;
 const ROLL_SLOWDOWN: f32 = 7.0;
 const AIR_SLOWDOWN: f32 = 2.0;
+/// The same in sand, where it hardly bounces either.
+const SAND_SLOWDOWN: f32 = 17.0;
 
 pub const HOLE_HALF_SIZE: f32 = 3.5;
 pub const HOLE_DEPTH: f32 = 2.8;
@@ -156,6 +163,8 @@ pub enum Kind {
     Truck,
     /// One on every course. Whoever finishes in it may keep it.
     Taxi,
+    /// The legendary car of a course: see `Road::legend`.
+    Legend(CarKind),
     /// A player's own car, which is only on the road once they have got out of it.
     Own(CarKind),
 }
@@ -167,11 +176,16 @@ impl Kind {
             Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
             Kind::Truck => (1.25, 3.8, 7.5),
-            Kind::Own(car) => {
+            Kind::Own(car) | Kind::Legend(car) => {
                 let spec = car.spec();
                 (spec.half_width, spec.height, spec.half_length)
             }
         }
+    }
+
+    /// Whether whoever finishes in it may keep it.
+    pub fn is_legend(self) -> bool {
+        matches!(self, Kind::Taxi | Kind::Legend(_))
     }
 
     /// Tonnes.
@@ -180,7 +194,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
             Kind::Truck => 14.0,
-            Kind::Own(car) => car.spec().mass,
+            Kind::Own(car) | Kind::Legend(car) => car.spec().mass,
         }
     }
 
@@ -191,7 +205,7 @@ impl Kind {
             Kind::Van => CarKind::Van,
             Kind::Truck => CarKind::Truck,
             Kind::Taxi => CarKind::Taxi,
-            Kind::Own(car) => car,
+            Kind::Own(car) | Kind::Legend(car) => car,
         }
     }
 }
@@ -281,6 +295,23 @@ impl Traffic {
         Self { vehicles, hole: false }
     }
 
+    /// Lets the legendary car of a road take the place of an ordinary one, in about two
+    /// rounds out of three and somewhere else each time.
+    pub fn invite(&mut self, road: Road) {
+        let Some(car) = road.legend() else { return };
+        if self.vehicles.iter().any(|v| matches!(v.kind, Kind::Legend(_))) {
+            return;
+        }
+        // The starts are as random as the seed, and the same for everyone.
+        let mut rng = Rng(self.vehicles.iter().fold(7, |h, v| h.rotate_left(5) ^ v.start as u64));
+        let (comes, place) = (rng.next() < 0.67, 300.0 + rng.next() * 1500.0 - LOOP_START);
+        let near = |v: &Vehicle| (v.start - (place * UNITS as f32) as i64).abs();
+        let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0);
+        if let Some(v) = ordinary.min_by_key(|v| near(v)).filter(|_| comes) {
+            (v.kind, v.color) = (Kind::Legend(car), 0);
+        }
+    }
+
     pub fn position(&self, index: usize, time: f32) -> f32 {
         let v = &self.vehicles[index];
         let time = (time as f64 * UNITS as f64).round();
@@ -326,10 +357,38 @@ impl Ball {
             return event;
         }
         let grounded = self.on_ground() && self.vel.y.abs() < 0.5;
-        let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
-        self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
-        if grounded {
+        let ground = road.ground(self.pos.x, self.pos.s);
+        let slowdown = match ground {
+            _ if !grounded => AIR_SLOWDOWN,
+            Ground::Sand => SAND_SLOWDOWN,
+            _ => ROLL_SLOWDOWN * road.drag(self.pos.s),
+        } * dt;
+        if grounded && self.pos.x > HALF_ROAD {
+            // Out on the beach it goes any way it likes, until it is slow. Then it rolls
+            // down the sand and back to the road.
+            let speed = self.vel.x.long_side(self.vel.s);
+            if speed < 3.0 || self.vel.x < 0.0 && self.vel.s.abs() < 3.0 {
+                let home = 4.0 + ((self.pos.x - HALF_ROAD) * 0.3).min(10.0);
+                self.vel.x -= (home + self.vel.x) * 2.0 * dt;
+                self.vel.s *= 1.0 - 2.0 * dt;
+            } else {
+                let keep = 1.0 - slowdown / speed.max(slowdown);
+                self.vel.x *= keep;
+                self.vel.s *= keep;
+            }
+        } else {
+            self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
+        }
+        if grounded && self.pos.x <= HALF_ROAD {
+            self.vel.s -= GRAVITY * road.climb(self.pos.s) * dt;
+            if let Some(flow) = road.flow(self.pos.s)
+                && self.vel.s < flow
+            {
+                self.vel.s = (self.vel.s + ROLL_SLOWDOWN * 1.5 * dt).min(flow);
+            }
             self.vel.x *= (-0.9 * dt).exponential();
+            // A gutter that carries the ball along has to hold it through the bend.
+            let (slow, pull) = if road.flow(self.pos.s).is_some() { (24.0, 8.0) } else { (10.0, 4.0) };
             let to_hole = COURSE_LENGTH - self.pos.s;
             if to_hole < FUNNEL_LENGTH {
                 self.vel.x += (-self.pos.x * 3.0 - self.vel.x * 2.0) * dt;
@@ -337,13 +396,14 @@ impl Ball {
                     // The green slopes back down to the hole.
                     self.vel.s -= 10.0 * dt;
                 }
-            } else if self.vel.s.abs() < 10.0 {
+            } else if self.vel.s.abs() < slow {
                 // The road slopes, so slow balls roll out of traffic to your side, and
                 // settle where a car can still get a good run at them.
                 let off = GUTTER - self.pos.x;
-                self.vel.x += ((off * 3.0).clamp(-4.0, 4.0) - self.vel.x * 0.8) * dt;
+                self.vel.x += ((off * 3.0).clamp(-pull, pull) - self.vel.x * 0.8) * dt;
             }
-        } else {
+        }
+        if !grounded {
             self.vel.y -= GRAVITY * dt;
         }
         self.vel.x += self.curl * dt;
@@ -355,24 +415,46 @@ impl Ball {
         let (x, s) = (self.vel.x, self.vel.s);
         self.vel.x -= bend * s * along * dt;
         self.vel.s += bend * x * along * dt;
+        // The road falls away under it past a crest, and comes up to meet it in a dip.
+        self.vel.y -= road.crest(self.pos.s) * along * along * dt;
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
         self.pos.s += along * dt;
 
         if self.pos.y < BALL_RADIUS {
             self.pos.y = BALL_RADIUS;
-            self.vel.y = if self.vel.y < -3.0 { -self.vel.y * 0.45 } else { 0.0 };
+            let spring = if ground == Ground::Sand { 0.12 } else { 0.45 };
+            self.vel.y = if self.vel.y < -3.0 { -self.vel.y * spring } else { 0.0 };
         }
         hops::step(road, self, before);
-        let edge = HALF_ROAD - BALL_RADIUS;
+        if let Some(top) = road.ceiling(self.pos.s)
+            && self.pos.y > top - BALL_RADIUS
+        {
+            self.pos.y = top - BALL_RADIUS;
+            self.vel.y = -self.vel.y.abs() * 0.4;
+        }
+        let side = self.pos.x.sign();
+        let (edge, way) = road.wall(side, self.pos.s);
+        let (sin, cos) = way.sine_cosine();
+        let edge = edge - BALL_RADIUS / cos;
         if self.pos.x.abs() > edge {
-            self.pos.x = self.pos.x.clamp(-edge, edge);
+            self.pos.x = edge * side;
             self.curl = 0.0;
-            if self.vel.x * self.pos.x > 0.0 {
-                if self.vel.x.abs() > 2.0 {
+            let n = (side * cos, -side * sin);
+            let meeting = self.vel.x * n.0 + self.vel.s * n.1;
+            if meeting > 0.0 {
+                if meeting > 2.0 {
                     event = BallEvent::Barrier;
                 }
-                self.vel.x *= -0.6;
+                if road.guides() && self.vel.s.abs() > self.vel.x.abs() * 0.5 {
+                    let speed = self.vel.x.long_side(self.vel.s);
+                    self.vel.x *= -0.35;
+                    let along = ((speed * 0.97).squared() - self.vel.x.squared()).max(0.0).sqrt();
+                    self.vel.s = along.max(self.vel.s.abs()).signed_like(self.vel.s);
+                } else {
+                    self.vel.x -= n.0 * meeting * 1.6;
+                    self.vel.s -= n.1 * meeting * 1.6;
+                }
             }
         }
         if self.pos.s < BALL_START {
@@ -593,6 +675,8 @@ pub enum Event {
     NearMiss(f32, f32),
     /// Finished a drift cleanly: seconds and style points.
     Drift(f32, f32),
+    /// Slid along a wall without touching it: how close (m) and style points.
+    WallPass(f32, f32),
     /// Style took a stroke off.
     StyleStroke,
     /// The player got out, and whether that was at speed.
@@ -608,8 +692,14 @@ pub enum Event {
     Jumped,
     /// The driver of this vehicle is held up and says so.
     Honk(u32),
+    /// A hit that damaged the car: where it landed and how hard.
+    Struck(Blow),
+    /// This part of the car just got a step worse. See `Damage::step`.
+    Broke(Part),
     /// The car has taken too much and won't go any further.
     Disabled,
+    /// This part is as good as new, and with `Repaired` so is the rest.
+    Mended(Part),
     Repaired,
 }
 
@@ -637,6 +727,8 @@ pub struct World {
     /// Who decides what traffic does.
     pub role: Role,
     pub road: Road,
+    /// How easily cars break.
+    pub harm: Harm,
     pub traffic: Traffic,
     /// Steps taken so far. In multiplayer this follows the server's clock.
     pub tick: u32,
@@ -666,6 +758,8 @@ pub struct World {
     /// Points this drift will pay if it ends cleanly, and how long it has lasted.
     pub drift_points: f32,
     drift_seconds: f32,
+    /// The same for sliding close along a wall: points, seconds and the smallest gap.
+    wall: (f32, f32, f32),
     hit_cooldown: f32,
     stroke_cooldown: f32,
     skip_cooldown: f32,
@@ -712,10 +806,10 @@ pub struct World {
     pub ride: u32,
     /// The player's place on the grid, by which vehicles are kept for them.
     pub me: u8,
-    /// How badly damaged `ride` is. From 1 up it doesn't go any more.
-    pub damage: f32,
-    /// How far the repair is, 0..1.
+    /// How far the repair is, 0..1, of which part, and the step of the last one.
     pub fixing: f32,
+    pub mending: Option<Part>,
+    mended: u32,
     /// Vehicles that some player drives, so they are nowhere among the traffic.
     pub(crate) taken: Vec<bool>,
     /// Vehicles whose drivers were just thrown out.
@@ -744,12 +838,14 @@ impl World {
             foot: None,
             ride,
             me: 0,
-            damage: 0.0,
             fixing: 0.0,
+            mending: None,
+            mended: 0,
             taken: vec![false; traffic.vehicles.len()],
             evicted: Vec::new(),
             mode,
             road: Road::default(),
+            harm: Harm::default(),
             loose: Vec::new(),
             slots: vec![0; traffic.vehicles.len()],
             near: Vec::new(),
@@ -791,6 +887,7 @@ impl World {
             touched: 0.0,
             drift_points: 0.0,
             drift_seconds: 0.0,
+            wall: NO_WALL,
             hit_cooldown: 0.0,
             stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
@@ -838,6 +935,12 @@ impl World {
     /// Picks the road, before play starts.
     pub fn with_road(mut self, road: Road) -> Self {
         self.road = road;
+        self.traffic.invite(road);
+        self
+    }
+
+    pub fn with_harm(mut self, harm: Harm) -> Self {
+        self.harm = harm;
         self
     }
 
@@ -913,8 +1016,18 @@ impl World {
             self.drop_drift();
         } else if self.car.is_drifting() {
             let streak = 1.0 + 0.25 * self.combo.min(8) as f32;
-            let rate = 320.0 * self.car.drift.abs() * (self.car.speed / 45.0);
+            let (worth, walls) = self.road.drift_style();
+            let rate = 320.0 * self.car.drift.abs() * (self.car.speed / 45.0) * worth;
             self.drift_points += rate * streak * DT;
+            let gap = HALF_ROAD - self.car.x.abs() - self.car.extent(&self.car.kind.spec()).0;
+            if walls && gap < WALL_GAP {
+                let (points, seconds, least) = &mut self.wall;
+                *points += rate * 2.0 * (1.6 - gap.max(0.0) / WALL_GAP) * streak * DT;
+                *seconds += DT;
+                *least = least.min(gap.max(0.0));
+            } else {
+                self.pay_wall(events);
+            }
             self.drift_seconds += DT;
             self.boost = (self.boost + 0.08 * DT).min(1.0);
             if self.combo > 0 {
@@ -922,6 +1035,7 @@ impl World {
                 self.combo_left = COMBO_SECONDS;
             }
         } else if self.drift_seconds > 0.0 {
+            self.pay_wall(events);
             let (points, seconds) = (self.drift_points, self.drift_seconds);
             self.drop_drift();
             if seconds > 0.7 {
@@ -933,8 +1047,17 @@ impl World {
         }
     }
 
+    fn pay_wall(&mut self, events: &mut Vec<Event>) {
+        let (points, seconds, gap) = std::mem::replace(&mut self.wall, NO_WALL);
+        if seconds > 0.3 {
+            events.push(Event::WallPass(gap, points));
+            self.earn(points, events);
+        }
+    }
+
     fn drop_drift(&mut self) {
         (self.drift_points, self.drift_seconds) = (0.0, 0.0);
+        self.wall = NO_WALL;
     }
 
     fn end_combo(&mut self) {
@@ -961,7 +1084,7 @@ impl World {
             self.move_the_rest(events);
         }
         if self.foot.is_none() {
-            self.car.step(input, false, self.road, DT);
+            self.car.step(input, false, self.road, self.harm, DT);
             self.fall_in(events);
         }
         if self.mode == Mode::Golf {
@@ -1038,7 +1161,7 @@ impl World {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
-            self.car.step(locked, false, self.road, DT);
+            self.car.step(locked, false, self.road, self.harm, DT);
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1061,9 +1184,10 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            if let Some(lost) = self.car.step(input, boosting, self.road, DT) {
+            if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, DT) {
+                let lost = blow.lost;
                 self.drop_drift();
-                self.wear(lost, events);
+                self.wear(blow, events);
                 if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
                 } else {
@@ -1129,7 +1253,7 @@ impl World {
             if self.crashed > 0.0 {
                 continue;
             }
-            self.wear(lost, events);
+            self.wear(Blow::on(&mine, lost, contact.at, contact.normal), events);
             if lost > spec.crash_speed {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
@@ -1170,6 +1294,8 @@ impl World {
             s: self.car.s,
             yaw: if back { std::f32::consts::PI } else { 0.0 },
             speed,
+            damage: self.car.damage,
+            ailing: self.car.ailing,
             ..Car::new(self.car.kind)
         };
         self.invulnerable = 2.0;
@@ -1289,6 +1415,25 @@ mod tests {
         }
         assert!(w.car.s > 100.0);
         assert_eq!((w.strokes, w.ball.pos.s), (0, 60.0));
+    }
+
+    /// The server takes cars for cheats that go much faster than their top speed, so
+    /// going downhill must not do that to anybody.
+    #[test]
+    fn nobody_is_too_fast_for_the_server_downhill() {
+        for kind in CarKind::GARAGE {
+            let mut w = open_road(kind, 60.0).with_road(Road::MidnightSpiral);
+            w.car.s = 690.0;
+            while w.car.s < COURSE_LENGTH {
+                // On rails, and with boost that never ends.
+                w.boost = 1.0;
+                (w.car.x, w.car.yaw, w.car.drift, w.car.spin) = (0.0, 0.0, 0.0, 0.0);
+                w.step(Input { throttle: 1.0, boost: true, ..Input::default() }, &mut Vec::new());
+                // `SPARE_SPEED` in the server is 4 m/s.
+                let over = w.car.speed - kind.spec().boost_top_speed;
+                assert!(over < 3.95, "{kind:?} goes {over} m/s over");
+            }
+        }
     }
 
     #[test]

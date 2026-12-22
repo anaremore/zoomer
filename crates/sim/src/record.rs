@@ -13,7 +13,7 @@ use crate::{
 
 /// Goes up with every change that makes any round go differently, on any course. The
 /// test in `proof.rs` notices those. Rounds only compare within one version.
-pub const RULES: u16 = 1;
+pub const RULES: u16 = 2;
 /// Distances between vehicles, by traffic density. Rounds on an empty road aren't recorded.
 pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
 /// Longest round that can be recorded, from the first light: 15 minutes.
@@ -35,13 +35,14 @@ pub struct Setup {
     /// Place in `SPACINGS`.
     pub density: u8,
     pub car: CarKind,
+    pub harm: Harm,
     pub seed: u64,
 }
 
 impl Setup {
     pub fn world(&self) -> World {
         let spacing = SPACINGS[usize::from(self.density).min(SPACINGS.len() - 1)];
-        World::with_mode(self.seed, spacing, self.mode).with_road(self.road).with_car(self.car)
+        World::with_mode(self.seed, spacing, self.mode).with_road(self.road).with_harm(self.harm).with_car(self.car)
     }
 }
 
@@ -140,8 +141,9 @@ impl Recording {
         out.extend(self.claim.strokes.to_le_bytes());
         out.push(self.claim.style_strokes);
         out.extend((self.changes.len() as u32).to_le_bytes());
+        out.push(self.setup.harm.index());
         // Room for things to come, so that the size of the head stays.
-        out.extend([0; 3]);
+        out.extend([0; 2]);
         debug_assert_eq!(out.len(), HEAD);
         let (mut writer, mut model) = (Writer::new(), Model::new());
         for change in &self.changes {
@@ -161,11 +163,12 @@ impl Recording {
         }
         let rules = u16::from_le_bytes(head.take()?);
         let [road, mode, density, car] = head.take()?;
-        let setup = Setup {
+        let mut setup = Setup {
             road: *Road::ALL.get(usize::from(road)).ok_or(Refused::Garbage)?,
             mode: *[Mode::Golf, Mode::Race].get(usize::from(mode)).ok_or(Refused::Garbage)?,
             density,
             car: *CarKind::EVERY.get(usize::from(car)).ok_or(Refused::Garbage)?,
+            harm: Harm::default(),
             seed: u64::from_le_bytes(head.take()?),
         };
         let go = u32::from(u16::from_le_bytes(head.take()?));
@@ -176,7 +179,8 @@ impl Recording {
             style_strokes: u8::from_le_bytes(head.take()?),
         };
         let count = u32::from_le_bytes(head.take()?);
-        let _: [u8; 3] = head.take()?;
+        let [harm, _, _] = head.take()?;
+        setup.harm = *Harm::ALL.get(usize::from(harm)).ok_or(Refused::Garbage)?;
         let mut recording = Self { rules, setup, go, helped: helped != 0, claim, changes: Vec::new() };
         // Before the inputs, as this also limits how many of those there can be.
         if !recording.is_sound() || count > recording.end() {
@@ -419,7 +423,7 @@ pub(crate) mod tests {
     }
 
     pub fn setup(road: Road, mode: Mode, density: u8, car: CarKind, seed: u64) -> Setup {
-        Setup { road, mode, density, car, seed }
+        Setup { road, mode, density, car, harm: Harm::Normal, seed }
     }
 
     /// A person at a wheel: wants what the bot wants, but gets there with the speed of
@@ -515,7 +519,7 @@ pub(crate) mod tests {
     /// The real thing. Playing it takes a while, so all tests share one.
     fn sample() -> Recording {
         static ONCE: std::sync::OnceLock<Recording> = std::sync::OnceLock::new();
-        ONCE.get_or_init(|| play(setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4), 60, Some(STEADY)).0.unwrap()).clone()
+        ONCE.get_or_init(|| play(Setup { harm: Harm::Brutal, ..setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4) }, 60, Some(STEADY)).0.unwrap()).clone()
     }
 
     #[test]

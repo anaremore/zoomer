@@ -22,10 +22,6 @@ const LEAVE_SECONDS: f32 = 0.45;
 /// How long to stand at the door waiting for the server's word.
 const PATIENCE: f32 = 2.5;
 const RISE_SECONDS: f32 = 0.9;
-/// Holding the key this long repairs a car that won't go any more.
-pub const FIX_SECONDS: f32 = 5.0;
-/// The same for a car with hardly a scratch.
-const PATCH_SECONDS: f32 = 1.5;
 /// People as round posts: radius in meters, weight in tonnes.
 const GIRTH: f32 = 0.35;
 const WEIGHT: f32 = 0.08;
@@ -124,9 +120,9 @@ impl Walker {
                 self.fixing = false;
             }
         }
-        let edge = HALF_ROAD - GIRTH;
-        if self.x.abs() > edge {
-            self.x = self.x.clamp(-edge, edge);
+        let inside = road.keep_in(self.x, self.s, GIRTH);
+        if self.x != inside {
+            self.x = inside;
             self.vx *= -0.3;
         }
         self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
@@ -140,7 +136,7 @@ impl Walker {
     }
 
     /// Where `(x, s)` is from a vehicle's middle, to its right and to its front.
-    fn from(&self, b: &Body) -> (f32, f32) {
+    pub(crate) fn from(&self, b: &Body) -> (f32, f32) {
         let ((sin, cos), dx, ds) = (b.yaw.sine_cosine(), self.x - b.x, self.s - b.s);
         (dx * cos - ds * sin, dx * sin + ds * cos)
     }
@@ -192,11 +188,6 @@ impl Walker {
     }
 }
 
-/// How long a repair takes: the worse the damage, the longer.
-pub fn fix_seconds(damage: f32) -> f32 {
-    PATCH_SECONDS + (FIX_SECONDS - PATCH_SECONDS) * damage.clamp(0.0, 1.0)
-}
-
 /// Beside the driver's door: `side` is -1 for the left. Returns `(x, s)`.
 pub fn door(kind: Kind, b: &Body, side: f32) -> (f32, f32) {
     let front = match kind {
@@ -210,11 +201,6 @@ pub fn door(kind: Kind, b: &Body, side: f32) -> (f32, f32) {
 }
 
 impl World {
-    /// Too badly damaged to go anywhere.
-    pub fn disabled(&self) -> bool {
-        self.damage >= 1.0
-    }
-
     /// Whether the player sits in this vehicle now.
     pub(crate) fn drives(&self, vehicle: u32) -> bool {
         self.foot.is_none() && self.ride == vehicle && self.role != Role::Host
@@ -227,27 +213,10 @@ impl World {
         (self.foot.is_none() && stolen && kind.spec().special).then_some(kind)
     }
 
-    /// The car takes damage from a hit that cost it this much speed.
-    pub(crate) fn wear(&mut self, lost: f32, events: &mut Vec<Event>) {
-        if lost < 3.0 {
-            return;
-        }
-        let share = lost / self.car.kind.spec().crash_speed;
-        let before = self.disabled();
-        self.damage = (self.damage + 0.13 * (share * share.sqrt()).min(1.7)).min(1.0);
-        if self.damage > 0.97 {
-            self.damage = 1.0;
-        }
-        if self.disabled() && !before {
-            self.fixing = 0.0;
-            events.push(Event::Disabled);
-        }
-    }
-
     // ------------------------------------------------- Vehicles and players
 
     /// Leaves a vehicle on the road with nobody in it.
-    pub fn abandon(&mut self, vehicle: u32, mut body: Body, damage: f32) {
+    pub fn abandon(&mut self, vehicle: u32, mut body: Body, damage: Damage) {
         let index = vehicle as usize;
         let Some(v) = self.traffic.vehicles.get(index).copied() else { return };
         body.mass = v.kind.mass();
@@ -306,7 +275,7 @@ impl World {
         let l = &mut self.loose[slot];
         if empty.is_none() {
             // Wrecks still go, for a while.
-            let damage = if l.wrecked.is_some() { 0.7 } else { 0.0 };
+            let damage = if l.wrecked.is_some() && self.harm != Harm::Off { Damage::wreck(vehicle) } else { Damage::default() };
             l.empty = Some(Empty { damage, keeper: None });
             self.evicted.push(vehicle);
         }
@@ -340,7 +309,7 @@ impl World {
     }
 
     /// Changes what is known about the damage of a car nobody sits in.
-    pub fn mend(&mut self, vehicle: u32, damage: f32) {
+    pub fn mend(&mut self, vehicle: u32, damage: Damage) {
         let slot = self.slots.get(vehicle as usize).copied().unwrap_or(0) as usize;
         if let Some(e) = slot.checked_sub(1).and_then(|s| self.loose[s].empty.as_mut()) {
             e.damage = damage;
@@ -356,7 +325,10 @@ impl World {
         self.drop_drift();
         self.end_combo();
         // By the driver's door, unless there is a wall.
-        let fits = |side: f32| door(kind, &body, side).0.abs() < HALF_ROAD - GIRTH;
+        let fits = |side: f32| {
+            let (x, s) = door(kind, &body, side);
+            self.road.keep_in(x, s, GIRTH) == x
+        };
         let side = if fits(-1.0) { -1.0 } else { 1.0 };
         let (x, s) = door(kind, &body, side);
         let (sin, cos) = body.yaw.sine_cosine();
@@ -370,17 +342,18 @@ impl World {
             walker.act = Act::Leaving(0.0);
         }
         walker.safe = 0.8;
-        self.fixing = 0.0;
+        (self.fixing, self.mending) = (0.0, None);
+        let damage = self.car.damage;
         self.boost_off();
         self.foot = Some(walker);
-        self.abandon(self.ride, body, self.damage);
+        self.abandon(self.ride, body, damage);
         self.near.push(self.ride);
         self.follow(&walker);
         events.push(Event::GotOut(fast));
     }
 
     fn boost_off(&mut self) {
-        self.car = Car { boosting: false, ..Car::new(self.car.kind) };
+        self.car = Car { damage: self.car.damage, ..Car::new(self.car.kind) };
     }
 
     /// `car` goes where the player goes.
@@ -399,9 +372,9 @@ impl World {
             s: b.s,
             yaw: wrap(b.yaw),
             speed: (b.vx * sin + b.vs * cos).max(0.0),
+            damage: l.empty.map_or(Damage::default(), |e| e.damage),
             ..Car::new(kind)
         };
-        self.damage = l.empty.map_or(0.0, |e| e.damage);
         self.ride = vehicle;
         self.foot = None;
         self.fixing = 0.0;
@@ -423,27 +396,10 @@ impl World {
             })
     }
 
-    /// Whether the player's last car is right here and needs work.
-    pub fn can_fix(&self) -> bool {
-        let Some(w) = self.foot.as_ref().filter(|w| w.act == Act::Free && w.y < 0.2) else { return false };
-        self.damage > 0.05
-            && self.loose_at(self.ride as usize).is_some_and(|l| {
-                l.empty.is_some_and(|e| e.keeper.is_none())
-                    && w.gap(&l.body) < REACH
-                    && l.body.vx.long_side(l.body.vs) < 1.0
-            })
-    }
-
     pub(crate) fn on_foot(&mut self, input: Input, events: &mut Vec<Event>) {
         let Some(mut w) = self.foot else { return };
         w.safe = (w.safe - DT).max(0.0);
-        w.fixing = input.fix && self.can_fix();
-        self.fixing = if w.fixing { self.fixing + DT / fix_seconds(self.damage) } else { (self.fixing - DT).max(0.0) };
-        if self.fixing >= 1.0 {
-            (self.damage, self.fixing) = (0.0, 0.0);
-            self.mend(self.ride, 0.0);
-            events.push(Event::Repaired);
-        }
+        w.fixing = self.repair(input.fix, events);
         let mut entered = None;
         match w.act {
             Act::Free => {
@@ -529,12 +485,13 @@ impl World {
         };
         let kind = self.traffic.vehicles[index].kind;
         // Not by a door that is up against the wall: then it's over the bonnet.
-        let edge = HALF_ROAD - GIRTH;
+        let road = self.road;
+        let inside = |p: (f32, f32)| (road.keep_in(p.0, p.1, GIRTH), p.1);
         let far = |p: (f32, f32)| (p.0 - w.x).long_side(p.1 - w.s);
-        let cost = |p: (f32, f32)| far(p) + if p.0.abs() > edge { 20.0 } else { 0.0 };
+        let cost = |p: (f32, f32)| far(p) + if inside(p) != p { 20.0 } else { 0.0 };
         let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
         let to = if cost(left) < cost(right) { left } else { right };
-        let to = (to.0.clamp(-edge, edge), to.1);
+        let to = inside(to);
         // Runs along with it. A vehicle never drags anyone faster than they can run.
         let pull = (far(to) * 9.0).min(RUN);
         let size = far(to).max(0.01);
@@ -758,6 +715,7 @@ mod tests {
             (Kind::Van, CarKind::Van),
             (Kind::Truck, CarKind::Truck),
             (Kind::Taxi, CarKind::Taxi),
+            (Kind::Legend(CarKind::Dogleg), CarKind::Dogleg),
         ] {
             let mut w = quiet(CarKind::Coupe);
             w.car.x = 11.5;
@@ -775,7 +733,7 @@ mod tests {
             let e = run(&mut w, 2.0, DOOR);
             assert!(e.contains(&Event::Evicted(i as u32)) && e.contains(&Event::GotIn), "{kind:?}: {e:?}");
             assert!(w.foot.is_none() && w.car.kind == car && w.ride == i as u32);
-            assert_eq!(w.earned(), (kind == Kind::Taxi).then_some(CarKind::Taxi));
+            assert_eq!(w.earned(), car.spec().special.then_some(car));
             assert!(w.vehicle(i).is_none(), "it is no longer traffic");
             let own = w.own(0) as usize;
             assert!(w.vehicle(own).is_some(), "the old one stays behind");
@@ -784,26 +742,40 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_broken_car_goes_again_after_a_repair_on_foot() {
-        let mut w = quiet(CarKind::Coupe);
-        let mut events = Vec::new();
-        while !w.disabled() {
-            w.wear(25.0, &mut events);
+    /// Gets out and stands next to a part, by walking there like the bot does.
+    fn stand_by(w: &mut World, part: Part) {
+        if w.foot.is_none() {
+            run(w, 0.6, DOOR);
         }
-        assert!(events.contains(&Event::Disabled));
+        let b = w.vehicle(w.ride as usize).unwrap();
+        let (sin, cos) = b.yaw.sine_cosine();
+        let (r, f) = part.place();
+        let (r, f) = (r * (b.half_width + 0.5), f * (b.half_length + if f.abs() == 1.0 { 0.5 } else { 0.0 }));
+        w.foot = Some(Walker::at(b.x + r * cos + f * sin, b.s - r * sin + f * cos, 0.0));
+    }
+
+    const FIX: Input = Input { fix: true, door: false, ..DOOR };
+
+    #[test]
+    fn a_dead_engine_goes_again_after_a_repair_at_the_hood() {
+        let mut w = quiet(CarKind::Coupe);
+        w.car.damage.set(Part::Engine, WORST);
         run(&mut w, 2.0, Input { throttle: 1.0, boost: true, ..go(0.0, 0.0) });
-        assert!(w.car.speed.abs() < 0.5, "{}", w.car.speed);
-        run(&mut w, 0.6, DOOR);
-        assert!(w.can_fix());
-        let fix = Input { fix: true, ..go(0.0, 0.0) };
-        let e = run(&mut w, FIX_SECONDS * 0.8, fix);
-        assert!(!e.contains(&Event::Repaired) && w.foot.unwrap().fixing);
-        let e = run(&mut w, FIX_SECONDS * 0.3, fix);
-        assert!(e.contains(&Event::Repaired) && w.damage == 0.0);
+        assert!(w.disabled() && w.car.speed.abs() < 0.5, "{}", w.car.speed);
+        stand_by(&mut w, Part::Drivetrain);
+        assert_eq!(w.work_at_hand(), None, "not from behind the car");
+        stand_by(&mut w, Part::Engine);
+        assert_eq!(w.work_at_hand(), Some(Part::Engine));
+        let e = run(&mut w, LONGEST_FIX * 0.9, FIX);
+        assert!(!e.contains(&Event::Mended(Part::Engine)) && w.foot.unwrap().fixing);
+        let e = run(&mut w, LONGEST_FIX * 0.2, FIX);
+        assert!(e.contains(&Event::Mended(Part::Engine)) && e.contains(&Event::Repaired), "{e:?}");
+        let b = w.vehicle(w.ride as usize).unwrap();
+        let door = door(Kind::Car, &b, -1.0);
+        w.foot = Some(Walker::at(door.0, door.1, 0.0));
         run(&mut w, 1.5, DOOR);
         run(&mut w, 2.0, Input { throttle: 1.0, ..go(0.0, 0.0) });
-        assert!(w.car.speed > 15.0);
+        assert!(w.car.speed > 15.0 && w.car.damage.is_whole());
     }
 
     /// Someone stands in front of a car that blocks the lane. Drivers get angry at the
@@ -818,7 +790,7 @@ mod tests {
         // No way round.
         for (n, x) in [(1, lane_x(4)), (2, lane_x(5))] {
             let body = Body { x, s: 1000.0, vx: 0.0, vs: 0.0, yaw: 0.0, ..w.vehicle(own).unwrap() };
-            w.abandon(w.own(n), body, 0.0);
+            w.abandon(w.own(n), body, Damage::default());
         }
         let from = w.vehicle(own).unwrap().s;
         let stand = |w: &mut World, x: f32, seconds: f32| {
@@ -846,7 +818,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut b = Car::new(CarKind::Coupe).body();
                 (b.x, b.s, b.yaw) = (side * (HALF_ROAD - 1.0), 500.0, yaw);
-                w.abandon(w.ride, b, 0.0);
+                w.abandon(w.ride, b, Damage::default());
                 // Beside it, or squeezed in between it and the wall.
                 let x = (b.x + from * 1.4).clamp(GIRTH - HALF_ROAD, HALF_ROAD - GIRTH);
                 w.foot = Some(Walker::at(x, 500.5, 0.0));

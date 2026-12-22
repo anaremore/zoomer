@@ -179,6 +179,20 @@ fn pattern(v: &View) -> &'static str {
     if v.settings.same_traffic { "The same" } else { "Different" }
 }
 
+/// Rows that take up less room, where there are many.
+fn low(mut row: El) -> El {
+    row.node.height = px(43);
+    row
+}
+
+/// How the round is played, apart from what and where. Another rule is one more row.
+fn house_rules(rules: impl IntoIterator<Item = El>) -> El {
+    let mut all = column(0.0).kids([medium("House rules", 18.0, DIM).inset()]).kids(rules.into_iter().map(low));
+    all.node.padding = UiRect::vertical(px(4));
+    all.node.flex_shrink = 0.0;
+    all.fill(EMPTY.with_alpha(0.45))
+}
+
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
@@ -187,8 +201,11 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
         rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
-        rows.choice(Id::Density, "Traffic", density_name(s)),
-        rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
+        house_rules([
+            rows.choice(Id::Density, "Traffic", density_name(s)),
+            rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
+            rows.choice(Id::Harm, "Damage", s.harm.name()),
+        ]),
     ]);
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
@@ -237,6 +254,10 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let settings = v.settings;
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
+    let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == Some(car)) {
+        Some(road) => format!("Some nights it drives on {}. Steal it and finish in it", road.name()),
+        None => "Steal one from traffic and finish in it to keep it".into(),
+    };
     let bars = STRENGTHS.map(|(name, strength)| {
         // The lowest car still shows a stub, so the bar doesn't look broken.
         let share = 0.1 + 0.9 * standing(car, strength);
@@ -261,7 +282,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let mut all = vec![
         car_picture(height),
         rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
-        medium(if locked { "Steal one from traffic and finish in it to keep it" } else { spec.blurb }, 20.0, if locked { ACCENT } else { DIM }).inset(),
+        medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset(),
     ];
     if compare {
         all.push(bars);
@@ -383,7 +404,11 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
         Some(item) => (item.name, item.blurb, offer(s, v.menu.asking.is_some(), item)),
         None => (open.name(), about(open), "Move down to try things on.".into()),
     };
-    let hint = if open == Shelf::Wheels && s.car == CarKind::Taxi { "The taxi keeps its own wheels.".into() } else { hint };
+    let hint = match s.car {
+        CarKind::Taxi if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
+        CarKind::Woodie if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
+        _ => hint,
+    };
     let show = panel(620.0).kids([
         picture,
         bold(name, 28.0, CREAM).inset(),
@@ -934,18 +959,21 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             if some { rows.choice(id, label, value) } else { fact(label, value.into()) }
         };
         options.kids([
-            choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2),
-            choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len()),
-            choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
-            rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
-            if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() },
+            low(choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2)),
+            low(choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len())),
+            house_rules([
+                choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
+                rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
+                choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
+            ]),
+            low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
     } else {
         options.kids([
-            fact("Mode", mode_name(s.mode).into()),
-            fact("Course", s.road.name().into()),
-            fact("Traffic", density_name(s).into()),
-            hear(),
+            low(fact("Mode", mode_name(s.mode).into())),
+            low(fact("Course", s.road.name().into())),
+            house_rules([fact("Traffic", density_name(s).into()), fact("Damage", s.harm.name().into())]),
+            low(hear()),
         ])
     };
     options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);

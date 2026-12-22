@@ -9,6 +9,7 @@ use crate::{
     bodywork::{Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, v},
     garage::{SIREN, TAN},
     lettering::letters,
+    spiral::dogleg,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL},
 };
 
@@ -23,10 +24,11 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
         CarKind::Coupe => Some(&crate::bodywork::COUPE),
         CarKind::Muscle => Some(&MUSCLE),
         CarKind::Pickup => Some(&PICKUP),
-        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => None,
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => None,
         CarKind::IceCream => Some(&ICE_CREAM),
         CarKind::Bus => Some(&BUS),
         CarKind::Police => Some(&POLICE),
+        CarKind::Dogleg => Some(&dogleg::HULL),
     }
 }
 
@@ -93,13 +95,16 @@ fn pipe(m: &mut Shape, at: Vec3, radius: f32, long: f32) {
 
 /// The windows of each car, whose posts only outside views need.
 fn top(kind: CarKind) -> Option<Top> {
+    if kind == CarKind::Dogleg {
+        return Some(dogleg::top(true));
+    }
     let (y, low, high, posts): (_, _, _, &'static [f32]) = match kind {
         CarKind::Muscle => ((0.82, 1.34), (0.87, -0.29, 1.80), (0.67, 0.30, 1.05), &[0.02, 0.06, 0.10, 0.15, 0.19]),
         CarKind::Police => ((0.875, 1.44), (0.87, -0.75, 1.62), (0.70, -0.12, 0.98), &[0.10, 0.52]),
         CarKind::Pickup => ((1.12, 1.84), (0.91, -0.97, 0.76), (0.79, -0.40, 0.66), &[0.02]),
         CarKind::IceCream => ((1.10, 1.98), (0.93, -2.40, -1.0), (0.88, -1.98, -1.0), &[]),
         CarKind::Bus => ((1.45, 2.52), (1.11, -4.82, 4.84), (1.11, -4.70, 4.80), &[]),
-        CarKind::Coupe | CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => return None,
+        _ => return None,
     };
     Some(Top { y, low, high, posts, open: true })
 }

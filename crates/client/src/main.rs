@@ -1,7 +1,7 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-2>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-4>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
@@ -15,6 +15,7 @@
 
 mod art;
 mod audio;
+mod beach;
 mod bodywork;
 mod cargo;
 mod chat;
@@ -34,6 +35,7 @@ mod menu;
 mod mirror;
 mod net;
 mod offscreen;
+mod parts;
 mod people;
 mod place;
 mod plate;
@@ -44,19 +46,21 @@ mod scene;
 mod settings;
 mod shop;
 mod signals;
+mod spiral;
 mod stroll;
 mod threads;
 mod timing;
 mod track;
 mod trim;
 mod voice;
+mod wear;
 
 use bevy::{
     app::AppExit,
     prelude::*,
     window::{PrimaryWindow, WindowResolution},
 };
-use sim::{CarKind, Event, Mode, Phase, Road, World as Course};
+use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course};
 
 use settings::{MatchSetup, Screen, Settings};
 
@@ -76,6 +80,7 @@ pub struct Game {
     pub density: usize,
     pub mode: Mode,
     pub road: Road,
+    harm: sim::Harm,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -93,6 +98,8 @@ pub struct Game {
     pub kick: f32,
     /// Rounds start this far along the road, already moving, to try one place out.
     pub at: Option<f32>,
+    /// Rounds start with this broken, to see and feel it.
+    pub hurt: sim::Damage,
     /// A special car that this round has won.
     pub prize: Option<CarKind>,
     /// A bot that gets out of its car, for pictures.
@@ -117,13 +124,14 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density } = setup;
+        let MatchSetup { mode, road, seed, density, harm } = setup;
         Self {
-            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_road(road).with_car(car),
+            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_road(road).with_harm(harm).with_car(car),
             seed,
             density,
             mode,
             road,
+            harm,
             best: None,
             bot,
             paused: false,
@@ -135,6 +143,7 @@ impl Game {
             kick_id: 0,
             kick: 0.0,
             at: None,
+            hurt: default(),
             prize: None,
             actor: None,
             finale: None,
@@ -165,6 +174,7 @@ impl Game {
     fn restart(&mut self, car: CarKind) {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
             .with_road(self.road)
+            .with_harm(self.harm)
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.prize = None;
@@ -175,25 +185,28 @@ impl Game {
             mode: self.mode,
             density: self.density as u8,
             car,
+            harm: self.harm,
             seed: self.seed,
         };
-        let counts = self.density != NO_TRAFFIC && self.at.is_none() && self.actor.is_none() && !self.backdrop;
+        let counts = self.density != NO_TRAFFIC && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
             self.world.car.s = s;
             self.world.drop_ball(70.0);
         }
+        self.world.car.damage = self.hurt;
     }
 
     /// Starts a round, or the bot's drive behind the menus.
     pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
-        if (self.mode, self.road, self.seed, self.density)
-            != (setup.mode, setup.road, setup.seed, density) {
+        if (self.mode, self.road, self.seed, self.density, self.harm)
+            != (setup.mode, setup.road, setup.seed, density, setup.harm) {
             self.best = None;
         }
         self.mode = setup.mode;
         self.road = setup.road;
+        self.harm = setup.harm;
         self.seed = setup.seed;
         self.density = density;
         self.bot = bot;
@@ -239,6 +252,10 @@ pub enum Burst {
     BallTraffic,
     Crash,
     Bump,
+    /// Where on our car a hit landed, right and forward in half sizes, and how hard.
+    Struck(f32, f32, f32),
+    /// A bumper or door flies off.
+    LostPanel(Part),
     /// Dust where somebody was knocked over.
     Thrown,
     Holed,
@@ -331,10 +348,12 @@ fn main() -> AppExit {
         // The menus keep the window as the settings say.
         settings.vsync = false;
     }
+    let hurt = value("--hurt").map_or(default(), |h| wear::parse(&h));
     let mut game = Game::new(setup, settings.car, bot);
     game.actor = flag("--stroll").then(stroll::Actor::default);
     game.at = value("--at").and_then(|s| s.parse().ok());
-    if game.at.is_some() || records.file.is_some() {
+    game.hurt = hurt;
+    if game.at.is_some() || records.file.is_some() || !hurt.is_whole() {
         game.restart(settings.car);
     }
     let still = value("--look").and_then(|v| {
@@ -397,7 +416,7 @@ fn main() -> AppExit {
             scene::plugin,
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, chat::plugin, voice::plugin),
+            (hud::plugin, parts::plugin, chat::plugin, voice::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,
@@ -426,7 +445,7 @@ fn main() -> AppExit {
         )
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
-        app.add_plugins(preview::Showroom(file, only, wear));
+        app.add_plugins(preview::Showroom(file, only, wear, hurt));
     }
     app.run()
 }
@@ -614,6 +633,9 @@ fn advance(
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
             }
+            Event::WallPass(_, points) if points > 40.0 => {
+                game.say(format!("WALL PASS  +{points:.0}"), 1.2);
+            }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);
                 game.say("BALL HIT TRAFFIC", 0.9);
@@ -628,6 +650,25 @@ fn advance(
                 const LINES: [&str; 4] =
                     ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
                 game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+            }
+            Event::Struck(blow) => {
+                game.bursts.push(Burst::Struck(blow.at.0, blow.at.1, blow.lost));
+            }
+            Event::Broke(part) => {
+                let worst = game.world.car.damage.step(part);
+                if part.is_panel() && worst == 3 {
+                    game.bursts.push(Burst::LostPanel(part));
+                }
+                let news = match part {
+                    _ if worst < 2 || part.is_panel() => None,
+                    Part::Engine => Some("ENGINE FAILING"),
+                    Part::Drivetrain => Some("GEARS SLIPPING"),
+                    Part::Steering => Some("STEERING BENT"),
+                    _ => Some("FLAT TIRE"),
+                };
+                if let Some(news) = news {
+                    game.say(news, 1.4);
+                }
             }
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
@@ -775,7 +816,7 @@ mod tests {
             .insert_resource(input::Controls::new(false))
             .insert_resource(Game::new(default(), default(), false))
             .add_systems(Update, (advance, keep_recording).chain());
-        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1 };
+        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default() };
         app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
         for i in 0..30_000 {
             let mut game = app.world_mut().resource_mut::<Game>();

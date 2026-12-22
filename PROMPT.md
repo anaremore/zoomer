@@ -142,7 +142,9 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
   "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
-  hydraulics. Every new course needs its own before it counts as finished.
+  hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
+  underneath. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
+  fly off the roof. Every new course needs its own before it counts as finished.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -222,6 +224,11 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   phones lines the hairpins and jumps back. Its memorable idea is the spiral, which can
   carry a well-hit ball all the way round. Its legendary car is a drift car with
   underglow. The place, crews, signs and cars are invented, with nothing from the films.
+- The beach is Beach Boulevard: noon, white sand and turquoise water, hotels on one side
+  and the sea on the other. Its memorable idea is a shortcut: the road swings inland round
+  a cove, and a narrow boardwalk runs straight across, past the pier and its wheel. It is
+  up to four seconds faster, if you stay on the planks. Beside them is sand, which slows
+  cars and balls far more than gravel does.
 - The course menu shows a live flyover of the chosen course and a map of its bends.
 - Define each course as a spline plus data (width, banking, hazards, traffic, tee,
   hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
@@ -359,17 +366,18 @@ Don't call a step done because it compiles. Run it.
 
 ## Planned: big crashes
 Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcomes:
-- Disabled: the car stops working but the driver is fine. They get out and repair it
+- Disabled (done, see below): the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
 - Catastrophic: the driver is thrown out of the car. A short replay of the accident
   plays, then they go back to the start of the course with the clock still running.
   That is meant to hurt, so only the very worst crashes do it. The replay can
   always be skipped, and it never pauses the match for anyone else.
 - Both must be rare for someone driving reasonably well. Measure how often the bot
-  triggers them. A driver standing on the road is safe from traffic, ragdolls stay
+  triggers them. The rules already report every blow, with how hard it was and where on
+  the car it landed (`Event::Struck`), which is what this should start from. A driver standing on the road is safe from traffic, ragdolls stay
   cartoonish with no blood, and force feedback is off outside the car.
 
-## Planned: damage you can feel
+## Damage you can feel
 
 Not a full soft-body simulation, but a light version of one: a hit breaks something in
 particular, the car drives like it, and the repair fits it.
@@ -384,10 +392,18 @@ particular, the car drives like it, and the repair fits it.
   stops a car.
 - Panels dent, hang loose and come off, in steps rather than by simulating metal.
 - Repairs are per part: stand at the wheel to change it, at the hood for the engine.
-  How long one takes depends on the part and how bad it is. Until then: one damage
-  number, and 1.5 to 5 seconds.
+  How long one takes depends on the part and how bad it is, 1.5 to 5 seconds.
 - The server only needs a small state per part, so it stays cheap to send, and every
-  player sees the same flat tire.
+  player sees the same flat tire. It does not believe a car that gets better on the
+  road, or a repair that is too quick or done from too far away.
+- Small hits stay forgiving: they leave a scratch that is never seen or felt. Hitting
+  the ball never breaks anything. Big cars take more than small ones.
+- Damage belongs to the car, not the driver: whoever takes it gets it as it is.
+- A small diagram next to the speed shows what is broken, only while something is.
+- The round's setup has it: Off (cars never break, crashes still spin and stop them),
+  Normal, or Brutal (parts break much easier and are felt more). The same for everyone in
+  a match, chosen by the host, and servers can restrict it like courses and traffic.
+- The numbers are in `sim/src/damage.rs`. All of this is built.
 
 ## Planned: on foot
 - Whenever someone is out of a car they control their character directly: walk, run,
@@ -399,7 +415,7 @@ particular, the car drives like it, and the repair fits it.
 - Players can get out whenever they like and take any car on the road, throwing its
   driver out. The stolen car drives and hits like its closest match in the garage.
 - Done: getting out, walking, stealing, repairing, special cars that are won by finishing
-  in one (the taxi is the first). Still to come: seats for passengers.
+  in one (the taxi, and the surf wagon at the beach). Still to come: seats for passengers.
 
 ## Planned: traffic that reacts
 - Drivers brake for people on foot, stopped cars and anything else in their lane, and
@@ -458,6 +474,7 @@ kept for next time. The defaults are what most people should play first.
   boost, how bad a crash must be to send you back to the start, and several rounds in a
   row with one total score.
 - Records only count with the usual rules, or get a board of their own.
+  A record holds the setting for damage, so the boards can tell rounds without it apart.
 
 ## Planned: ghosts
 Part of the big crashes. In a match, a crash that throws the driver out for good makes a
@@ -601,8 +618,8 @@ ghost of them instead of sending them straight back to the start.
   the server. Should they ever need a replay, it would have to hold every input at the
   full rate and what the server said about traffic.
 - Measured on an Apple M3, one core: 4 minutes replay in 0.06 s in light, 0.1 to 0.2 s in
-  medium and 0.7 s in heavy traffic. They take 8 to 9 kB for the computer driver, and 12 to
-  18 kB for an imitation of a person with trembling hands. No real wheel was recorded yet:
+  medium and 0.7 s in heavy traffic. They take 8 to 10 kB for the computer driver, and 12 to
+  19 kB for an imitation of a person with trembling hands. No real wheel was recorded yet:
   `--record FILE` saves a round played alone, and `cargo run --release -p identity
   --example replay FILE` checks it. A signature adds 5.3 kB. A round may last 15 minutes
   and take 128 kB.
@@ -652,7 +669,7 @@ ghost of them instead of sending them straight back to the start.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
-a course editor, free roam, damage modeling, and installers or auto-update.
+a course editor, free roam, soft-body damage, and installers or auto-update.
 
 ## How to work
 Make reasonable decisions yourself and note the important ones in the README. Ask

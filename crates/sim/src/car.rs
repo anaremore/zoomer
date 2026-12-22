@@ -5,7 +5,7 @@
 //! for more than they can give, whether by power, the handbrake, lifting off or a
 //! flick of the wheel, and it comes back when they get their grip back.
 
-use crate::*;
+use crate::{damage::Limp, *};
 use std::f32::consts::PI;
 
 pub const TOP_GEAR: i8 = 6;
@@ -67,6 +67,13 @@ pub struct Car {
     pub launch: f32,
     /// Its way down into the hole.
     pub fall: Fall,
+    /// What is broken on it.
+    pub damage: Damage,
+    /// Seconds it has been going with something broken. See `Damage::limp`.
+    pub(crate) ailing: f32,
+    /// The engine misses a beat, or the drivetrain slips, right now.
+    pub misfiring: bool,
+    pub slipping: bool,
 }
 
 impl Car {
@@ -90,6 +97,10 @@ impl Car {
             pull: (0.0, 0.0),
             boosting: false,
             launch: 0.0,
+            damage: Damage::default(),
+            ailing: 0.0,
+            misfiring: false,
+            slipping: false,
         }
     }
 
@@ -107,9 +118,9 @@ impl Car {
         self.yaw + self.drift
     }
 
-    /// On the shoulder, which slows it.
-    pub fn on_rough(&self) -> bool {
-        self.x.abs() + self.kind.spec().half_width * 0.5 > ROUGH
+    /// Off the asphalt: gravel, sand, or the planks of the boardwalk.
+    pub fn on_rough(&self, road: Road) -> bool {
+        road.under(self.x, self.s, self.kind.spec().half_width) != Ground::Road
     }
 
     /// Half the space it takes up across and along the road. A little less than
@@ -191,7 +202,7 @@ impl Car {
     }
 
     /// Picks the gear, and says what the gas and brake pedals mean in it.
-    fn gearbox(&mut self, input: Input, forward: f32, top: f32, dt: f32) -> (f32, f32) {
+    fn gearbox(&mut self, input: Input, forward: f32, top: f32, limp: &Limp, dt: f32) -> (f32, f32) {
         self.shifting = (self.shifting - dt).max(0.0);
         let before = self.gear;
         let (gas, brake) = (input.throttle.clamp(0.0, 1.0), input.brake.clamp(0.0, 1.0));
@@ -201,7 +212,7 @@ impl Car {
             if input.shift_up {
                 self.gear = match self.gear {
                     -1 if !slow => -1,
-                    g => (g + 1).min(TOP_GEAR),
+                    g => (g + 1).min(limp.top_gear),
                 };
             } else if input.shift_down {
                 // Refuse gears that would wreck the engine, and reverse at speed.
@@ -235,7 +246,7 @@ impl Car {
                     let forward = if self.drift.abs() > 0.3 { self.speed } else { forward };
                     let g = self.gear;
                     let lazy = if gas > 0.7 { 0.98 } else { 0.7 };
-                    if g < TOP_GEAR && self.revs_in(g, forward, top) > lazy {
+                    if g < limp.top_gear && self.revs_in(g, forward, top) > lazy {
                         self.gear += 1;
                     } else if g > 1 && self.revs_in(g - 1, forward, top) < lazy - 0.18 {
                         self.gear -= 1;
@@ -243,8 +254,9 @@ impl Car {
                 }
             }
         }
+        self.gear = self.gear.min(limp.top_gear);
         if self.gear != before {
-            self.shifting = SHIFT_SECONDS;
+            self.shifting = SHIFT_SECONDS * limp.shift;
         }
         pedals
     }
@@ -263,14 +275,17 @@ impl Car {
         held
     }
 
-    /// Returns true when touching a barrier, with how much speed that took.
-    pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, dt: f32) -> Option<f32> {
+    /// Returns how it hit a barrier while touching one.
+    pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, dt: f32) -> Option<Blow> {
         self.boosting = boosting;
         let spec = self.kind.spec();
         let (forward, side) = self.split();
         let held = self.launch_control(input, dt);
-        let (gas, brake) = self.gearbox(input, forward, spec.top_speed, dt);
-        let on_rough = self.on_rough();
+        let limp = self.damage.limp(self.ailing, harm);
+        self.ailing = if limp == Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
+        (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
+        let (gas, brake) = self.gearbox(input, forward, spec.top_speed, &limp, dt);
+        let ground = road.under(self.x, self.s, spec.half_width);
 
         // Where the axles are, and how hard the body is to turn.
         let base = spec.half_length * 1.24;
@@ -278,9 +293,9 @@ impl Car {
         let inertia = (spec.half_length.squared() + spec.half_width.squared()) * 0.36;
         // Speed presses the car down a little, and hard braking or power moves
         // weight from one end to the other.
-        let grip = spec.grip * (1.0 + 0.25 * (forward / 80.0).squared()) * if on_rough { 0.8 } else { 1.0 };
+        let grip = spec.grip * (1.0 + 0.25 * (forward / 80.0).squared()) * ground.grip();
         let shift = (self.pull.0 * spec.height * 0.36 / (base * G)).clamp(-0.22, 0.22);
-        let (load_front, load_rear) = (grip * (0.5 - shift), grip * (0.5 + shift));
+        let (load_front, load_rear) = (grip * (0.5 - shift) * limp.front, grip * (0.5 + shift) * limp.rear);
 
         // ------------------------------------------------------- Steering
         let steer = input.steer.clamp(-1.0, 1.0);
@@ -288,7 +303,7 @@ impl Car {
         // Where the front wheels would point if nobody held them.
         let natural = ((side + front * self.spin) / rolling).arctangent() * forward.sign();
         self.steered = if input.raw_steering {
-            steer * LOCK
+            steer * LOCK * limp.lock
         } else {
             // Turns the wheels as far as the tires can use, measured from the way the
             // car is really going, so countersteer comes in by itself in a slide.
@@ -297,17 +312,24 @@ impl Car {
             } else {
                 0.0
             };
-            slide + steer * self.useful_lock(&spec)
+            slide + steer * self.useful_lock(&spec) * limp.lock
+        };
+        if limp.tug != 0.0 {
+            // As far as it takes to pull the car that way at this speed.
+            let speed = forward.abs().max(8.0);
+            self.steered += (limp.tug * (base / (speed * speed) + 0.0018)).clamp(-0.05, 0.05);
         }
-        .clamp(-LOCK, LOCK);
+        self.steered = self.steered        .clamp(-LOCK, LOCK);
 
         // ----------------------------------------------------------- Drive
         let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
         let power = spec.push * spec.top_speed * 0.27 * if boosting { 1.45 } else { 1.0 };
+        let full = power;
+        let power = power * limp.power;
         let revs = self.revs_in(self.gear, forward, spec.top_speed).max(0.0);
         if !held {
             let idle = 0.13 + 0.2 * gas * f32::from(revs < 0.3);
-            self.revs += (revs.max(idle) + self.wheelspin * 0.12 - self.revs) * (20.0 * dt).min(1.0);
+            self.revs += (revs.max(idle) + self.wheelspin * 0.12 + f32::from(limp.slip) * gas * 0.3 - self.revs) * (20.0 * dt).min(1.0);
         }
         let limit = if boosting && self.gear == TOP_GEAR { 1.5 } else { 1.02 };
         let mut drive = 0.0;
@@ -315,7 +337,8 @@ impl Car {
             let reach = if self.gear < 0 { REVERSE } else { GEARS[self.gear as usize - 1] * spec.top_speed };
             let torque = if revs < limit { 1.5 - 0.5 * revs } else { 0.0 };
             let way = f32::from(self.gear.signum());
-            drive = way * gas * power / reach * torque;
+            let through = if limp.misfire { 0.0 } else if limp.slip { 0.3 } else { 1.0 };
+            drive = way * gas * power / reach * torque * through;
             // The engine holds the car back when you lift off.
             drive -= way * (1.0 - gas) * (0.5 + 1.6 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
                 * f32::from(forward * way > 0.5);
@@ -361,12 +384,15 @@ impl Car {
         self.grip_used = (slip_front.abs() / FRONT_PEAK * settle).min(1.0);
 
         // ------------------------------------------------------------ Body
-        let drag = power * 0.93 / top.cubed() * forward * forward.abs() + toward(forward) * 0.15;
-        let mut push = along_rear + along_front * cos - across_front * sin - drag;
-        if on_rough {
-            push -= toward(forward) * (forward.abs() - ROUGH_SPEED).max(0.0) * 1.2;
-        }
-        let sideways = across_rear + across_front * cos + along_front * sin;
+        let drag = full * 0.93 / top.cubed() * forward * forward.abs() + toward(forward) * (0.15 + limp.drag);
+        // Going downhill helps up to the top speed, and the wind takes the rest.
+        let hill = G * road.climb(self.s);
+        let (across_hill, up_hill) = self.heading().sine_cosine();
+        let helps = hill * up_hill * self.speed < 0.0;
+        let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
+        let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * up_hill;
+        push -= toward(forward) * ground.drag(forward.abs());
+        let sideways = across_rear + across_front * cos + along_front * sin + hill * across_hill;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
         let pace = self.speed.abs();
@@ -422,14 +448,16 @@ impl Car {
         self.s += self.velocity_s() / (1.0 - bend * self.x) * dt;
         self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
         let mut body = self.body();
-        let lost = body.off_walls()?;
+        let (lost, at) = body.off_walls(road)?;
         self.take(&body);
         // Bodywork drags along a barrier, which also straightens the car out.
         let way = if self.heading().cosine() < 0.0 { PI } else { 0.0 };
-        let off = wrap(self.heading() - way);
+        let wall = road.wall(self.x, self.s).1;
+        let off = wrap(self.heading() - wall - way);
         if self.speed > 6.0 && off.abs() < 0.5 && off * way.cosine() * self.x > 0.0 {
             self.spin -= (off * 9.0 + self.spin * 4.0) * dt;
         }
-        Some(lost)
+        let (sin, cos) = wall.sine_cosine();
+        Some(Blow::on(&body, lost, at, (self.x.sign() * cos, -self.x.sign() * sin)))
     }
 }

@@ -428,6 +428,77 @@ pub fn broken() -> Shot {
     .important(0.3)
 }
 
+/// A tire bursts, and lets go of its air.
+pub fn puncture() -> Shot {
+    Shot::new([
+        noise(0.85, 700.0, 0.5, 0.045),
+        tone(0.5, 150.0, 0.10).slide(52.0, 0.04),
+        noise(0.30, 5200.0, 0.8, 0.55).slide(2600.0, 0.6).at(0.03).attack(0.01),
+        noise(0.16, 380.0, 1.4, 0.10).at(0.28),
+        noise(0.12, 360.0, 1.4, 0.10).at(0.44),
+    ])
+    .important(0.35)
+}
+
+/// Something under the car gives.
+pub fn snap(broken: bool) -> Shot {
+    let p = if broken { 1.0 } else { 0.55 };
+    Shot::new([
+        tone(0.34 * p, 196.0, 0.09).slide(92.0, 0.04),
+        noise(0.36 * p, 1350.0, 1.3, 0.035),
+        tone(0.13 * p, 611.0, 0.26),
+        tone(0.07 * p, 1187.0, 0.17).at(0.01),
+        noise(0.18 * p, 820.0, 2.4, 0.13).at(0.07).attack(0.02),
+    ])
+}
+
+/// A panel works loose, or comes off and skips down the road.
+pub fn clatter(off: bool) -> Shot {
+    let p = if off { 1.0 } else { 0.5 };
+    let hit = |amp: f32, freq, at| tone(amp * p, freq, 0.12).at(at);
+    Shot::new([
+        noise(0.4 * p, 1500.0, 0.9, 0.05),
+        hit(0.16, 431.0, 0.0),
+        noise(0.28 * p, 2100.0, 1.1, 0.04).at(0.16),
+        hit(0.12, 523.0, 0.16),
+        noise(if off { 0.2 } else { 0.0 }, 1900.0, 1.1, 0.04).at(0.33),
+        hit(if off { 0.09 } else { 0.0 }, 466.0, 0.33),
+        noise(if off { 0.1 } else { 0.0 }, 2600.0, 1.4, 0.3).at(0.42).attack(0.05),
+    ])
+}
+
+/// One slap of a flat tire on the road.
+pub fn flap() -> Shot {
+    Shot::new([noise(0.15, 340.0, 1.1, 0.035), tone(0.13, 92.0, 0.05).slide(60.0, 0.03)])
+}
+
+/// The engine misses a beat and bangs in the exhaust.
+pub fn backfire() -> Shot {
+    Shot::new([
+        noise(0.34, 560.0, 0.7, 0.04),
+        tone(0.24, 128.0, 0.07).slide(58.0, 0.03),
+        noise(0.12, 2300.0, 1.0, 0.02),
+    ])
+}
+
+/// Gears that don't catch.
+pub fn grind() -> Shot {
+    Shot::new([
+        noise(0.13, 1700.0, 3.5, 0.11).attack(0.01),
+        noise(0.10, 860.0, 3.0, 0.12).at(0.02).attack(0.01),
+        warm(0.06, 233.0, 0.12).attack(0.01),
+    ])
+}
+
+/// One part is in place again.
+pub fn fitted() -> Shot {
+    Shot::new([
+        noise(0.14, 2100.0, 1.6, 0.012),
+        tone(0.24, 150.0, 0.08).slide(82.0, 0.04),
+        tone(0.12, scale(523.25, 2), 0.18).at(0.06).attack(0.004),
+    ])
+}
+
 /// One turn of a spanner.
 pub fn spanner() -> Shot {
     Shot::new([

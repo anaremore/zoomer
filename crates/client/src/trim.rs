@@ -6,7 +6,7 @@ use sim::{BALL_RADIUS, CarKind};
 use std::f32::consts::{PI, TAU};
 
 use crate::{
-    art::{Facet, Rgb, Shape, linear, scatter},
+    art::{Facet, MATTE, Rgb, Shape, linear, scatter},
     bodywork::RUBBER,
     cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
@@ -37,9 +37,10 @@ pub fn paint(wear: Wear, usual: Rgb) -> Rgb {
 /// Finish and stripes, on everything of a car that has its paint. `usual` is the paint
 /// it would have without a bought one.
 pub fn finish(m: &mut Shape, kind: CarKind, usual: Rgb, wear: Wear) {
-    let color = paint(wear, usual);
-    // The taxi only comes in one color, so it is painted over.
-    let from = if rides::from_the_road(kind) { garage::paint(kind) } else { color };
+    // The taxi and the surf wagon only come in one color, so they are painted over.
+    let only = rides::from_the_road(kind).then(|| garage::paint(kind));
+    let color = paint(wear, only.unwrap_or(usual));
+    let from = only.unwrap_or(color);
     let works = [Shelf::Finish, Shelf::Stripes].map(|s| wear.on(s).map(|i| i.make));
     if works.iter().all(Option::is_none) && from == color {
         return;
@@ -64,25 +65,29 @@ pub fn underglow(kind: CarKind, wear: Wear) -> Option<Shape> {
 /// `garage::body` with everything on it, except the light under it.
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = garage::body(kind, paint(wear, usual));
+    // The Dogleg has a light of its own, which makes room for a bought one.
+    if wear.on(Shelf::Glow).is_some() {
+        m.take(|f| f.colors[0][3] < 0.25 && f.at.iter().all(|p| p.y < 0.02));
+    }
     finish(&mut m, kind, usual, wear);
     m
 }
 
-/// The same with that light, and with what is tied onto the car.
+/// The same with what is tied onto the car.
 pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = body(kind, usual, wear);
     cargo::load(&mut m, kind);
-    if let Some(light) = underglow(kind, wear) {
-        m.add(&light, Transform::IDENTITY);
-    }
     m
 }
 
-/// And with its wheels, for a car that stands still.
+/// And with its wheels and that light, for a car that stands still.
 pub fn whole(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = loaded(kind, usual, wear);
     for (place, wheel) in turning(kind, wear) {
         m.add(&wheel, Transform::from_translation(place));
+    }
+    if let Some(light) = underglow(kind, wear) {
+        m.add(&light, Transform::IDENTITY);
     }
     m
 }
@@ -97,7 +102,7 @@ pub fn parked(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     m
 }
 
-/// `garage::turning` with the wheels that were bought. The taxi keeps its own.
+/// `garage::turning` with the wheels that were bought. The taxi and the surf wagon keep theirs.
 pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
     let mut wheels = garage::turning(kind);
     if let Some(Make::Wheels(draw)) = wear.on(Shelf::Wheels).map(|i| i.make) {
@@ -150,6 +155,7 @@ impl Painter {
         let (low, high) = match fleet::hull(kind) {
             Some(h) => (h.sill, h.belt.iter().map(|b| b.1).sum::<f32>() / h.belt.len() as f32),
             None if kind == CarKind::GolfCart => (0.27, 0.80),
+            None if kind == CarKind::Woodie => (0.27, 1.02),
             None => (0.25, 0.88),
         };
         Self { facets, low, high, long: spec.half_length, wide: spec.half_width, paint, kind }
@@ -249,7 +255,7 @@ fn blend(a: [f32; 4], b: Rgb, share: f32) -> [f32; 4] {
 // ---------------------------------------------------------------- Finishes
 
 pub fn matte(p: &mut Painter) {
-    p.tone(|_, _, c| [c[0], c[1], c[2], 1.0]);
+    p.tone(|_, _, c| [c[0], c[1], c[2], MATTE]);
 }
 
 pub fn two_tone(p: &mut Painter) {
@@ -310,8 +316,13 @@ pub fn swoosh(p: &mut Painter) {
 }
 
 pub fn number(p: &mut Painter) {
+    // Its doors already say what it is, and its bonnet is dark.
+    if p.kind == CarKind::Dogleg {
+        let middle = Vec2::new(0.0, p.long * 0.25);
+        return one(p, Face::Top, middle, p.wide * 0.33, |x, y| Vec2::new(x, -y));
+    }
     // No room on these doors, so it goes on the bonnet and the boot.
-    if matches!(p.kind, CarKind::Police | CarKind::Pickup | CarKind::GolfCart) {
+    if matches!(p.kind, CarKind::Police | CarKind::Pickup | CarKind::GolfCart | CarKind::Woodie) {
         for (z, r) in [(-0.62, 0.52), (0.80, 0.34)] {
             let (middle, r) = (Vec2::new(0.0, p.long * z), p.wide * r);
             one(p, Face::Top, middle, r, |x, y| Vec2::new(x, -y));
