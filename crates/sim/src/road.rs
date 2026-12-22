@@ -147,14 +147,23 @@ impl Road {
         }
     }
 
-    /// Target time in seconds, before strokes are added.
+    /// Strokes for a good round, after style. In half of its rounds the bot needs more.
+    pub fn par(self) -> u32 {
+        match self {
+            Road::LongDrive => 14,
+            Road::MidnightSpiral => 17,
+            Road::CoastBends | Road::RoughSide => 21,
+            Road::BeachBoulevard => 25,
+        }
+    }
+
+    /// Seconds for a good round of golf, before strokes are added.
     pub fn par_time(self) -> f32 {
         match self {
-            Road::LongDrive => 65.0,
-            Road::CoastBends => 80.0,
-            Road::RoughSide => 85.0,
-            Road::MidnightSpiral => 95.0,
-            Road::BeachBoulevard => 75.0,
+            Road::LongDrive => 135.0,
+            Road::MidnightSpiral => 195.0,
+            Road::CoastBends | Road::RoughSide => 200.0,
+            Road::BeachBoulevard => 220.0,
         }
     }
 
