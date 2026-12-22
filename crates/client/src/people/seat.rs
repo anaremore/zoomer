@@ -41,6 +41,7 @@ fn room(kind: CarKind) -> Room {
         CarKind::GolfCart => (0.42, 0.85, h - 0.13, 0.82),
         CarKind::IceCream => (0.4, 1.1, 1.85, 0.92),
         CarKind::Bus => (0.55, 1.45, 2.4, 1.08),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => crate::legends::make(kind).map_or_else(default, |m| m.room),
     };
     Room { floor, belt, roof, scale }
 }
@@ -356,9 +357,24 @@ pub fn spawn_driver<M: Material>(
     layer: usize,
 ) -> Entity {
     let seat = seat(kind, who);
+    let inside = spawn_inside(commands, meshes, ink, (kind, paint), &seat, plate, car, layer);
+    spawn_person(commands, meshes, ink, who, seat, inside, layer);
+    inside
+}
+
+fn spawn_inside<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    (kind, paint): (CarKind, Rgb),
+    seat: &Seat,
+    plate: Plate,
+    car: Entity,
+    layer: usize,
+) -> Entity {
     let inside = commands
         .spawn((
-            Mesh3d(meshes.add(interior(kind, paint, &seat).build())),
+            Mesh3d(meshes.add(interior(kind, paint, seat).build())),
             MeshMaterial3d(ink.clone()),
             Transform::default(),
             RenderLayers::layer(layer),
@@ -372,12 +388,40 @@ pub fn spawn_driver<M: Material>(
         RenderLayers::layer(layer),
         ChildOf(inside),
     ));
+    inside
+}
+
+fn spawn_person<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    who: &Character,
+    seat: Seat,
+    inside: Entity,
+    layer: usize,
+) -> Entity {
     let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true);
     commands.entity(person).insert(seat.place);
     commands
         .entity(inside)
         .insert(Driver { who: *who, seat, person, act: Act::Drive, since: 0.0 });
-    inside
+    person
+}
+
+/// The same for somebody in traffic. Returns what is inside the car, and the driver.
+pub fn spawn_stranger<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    car: (CarKind, Rgb),
+    who: &Character,
+    plate: Plate,
+    on: Entity,
+) -> (Entity, Entity) {
+    let seat = seat(car.0, who);
+    let inside = spawn_inside(commands, meshes, ink, car, &seat, plate, on, 0);
+    let person = spawn_person(commands, meshes, ink, who, seat, inside, 0);
+    (inside, person)
 }
 
 /// A car of this kind and color with this character at the wheel, on its own. Returns

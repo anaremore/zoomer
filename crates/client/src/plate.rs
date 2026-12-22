@@ -63,6 +63,9 @@ impl Plate {
             CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.04),
             CarKind::IceCream => Vec3::new(0.0, 0.72, l + 0.03),
             CarKind::Bus => Vec3::new(0.0, 0.76, l + 0.03),
+            CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => {
+                crate::legends::make(kind).map_or_else(default, |m| m.plate)
+            }
         };
         let mut m = Shape::new();
         m.cube(at, Vec3::new(0.52, 0.15, 0.02), PAINT);

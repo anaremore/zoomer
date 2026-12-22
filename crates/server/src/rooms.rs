@@ -1109,7 +1109,9 @@ impl Party {
     fn finish(&mut self, id: u8, f: Finish, now: u32, config: &Config) -> Result<(), Refusal> {
         let mode = self.setup.mode;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
-        let Some(seat) = self.seat(id).filter(|s| s.playing && s.result.is_none()) else {
+        let traffic = self.traffic.as_ref();
+        let playing = |s: &&mut Seat| s.id == id && s.playing && s.result.is_none();
+        let Some(seat) = self.seats.iter_mut().find(playing) else {
             return Ok(());
         };
         let finished_at = GO_TICK.saturating_add(f.ticks);
@@ -1141,7 +1143,10 @@ impl Party {
         if !scored || !on_time {
             return Err(Refusal::Kicked);
         }
-        seat.result = Some(Score { finish: f, holed: true });
+        // Only in a car we let them take from the road, and only while it still drives.
+        let prize = traffic.and_then(|t| t.prize(seat.ride));
+        let won = prize.filter(|_| seat.sits() && !seat.last.damage.0.is_stuck()).map(CarKind::index);
+        seat.result = Some(Score { finish: f, holed: true, won });
         if deadline.is_none() {
             let limit = (micros(config.finish_limit) * TICK_RATE as u64 / 1_000_000) as u32;
             let deadline = Some(finished_at.saturating_add(limit));
@@ -1312,7 +1317,7 @@ impl Seat {
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(GO_TICK);
         let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0 };
-        self.result.get_or_insert(Score { finish, holed: false });
+        self.result.get_or_insert(Score { finish, holed: false, won: None });
     }
 }
 

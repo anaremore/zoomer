@@ -198,6 +198,12 @@ impl Kind {
         }
     }
 
+    /// As fast as its driver will go, on the lane's `usual` speed. Those of legendary
+    /// cars know what they have.
+    pub(crate) fn fastest(self, usual: f32) -> f32 {
+        if matches!(self, Kind::Legend(_)) { bodies::FLIGHT } else { usual.abs() }
+    }
+
     /// What it drives like with a player in it.
     pub fn car(self) -> CarKind {
         match self {
@@ -298,17 +304,17 @@ impl Traffic {
     /// Lets the legendary car of a road take the place of an ordinary one, in about two
     /// rounds out of three and somewhere else each time.
     pub fn invite(&mut self, road: Road) {
-        let Some(car) = road.legend() else { return };
         if self.vehicles.iter().any(|v| matches!(v.kind, Kind::Legend(_))) {
             return;
         }
-        // The starts are as random as the seed, and the same for everyone.
+        // The starts are as random as the seed, and the same for everyone. Any further
+        // down the road, and nobody would catch up with it before the end.
         let mut rng = Rng(self.vehicles.iter().fold(7, |h, v| h.rotate_left(5) ^ v.start as u64));
-        let (comes, place) = (rng.next() < 0.67, 300.0 + rng.next() * 1500.0 - LOOP_START);
+        let (comes, place) = (rng.next() < 0.67, rng.next() * 800.0 - LOOP_START);
         let near = |v: &Vehicle| (v.start - (place * UNITS as f32) as i64).abs();
         let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0);
         if let Some(v) = ordinary.min_by_key(|v| near(v)).filter(|_| comes) {
-            (v.kind, v.color) = (Kind::Legend(car), 0);
+            (v.kind, v.color) = (Kind::Legend(road.legend()), 0);
         }
     }
 
@@ -789,6 +795,9 @@ pub struct World {
     /// rails, and otherwise the step at which we thought so.
     confirmed: Vec<bool>,
     woken: Vec<u32>,
+    /// Seconds for which the driver of the legendary car still dares to flee. Below
+    /// zero they have pulled over, and that is how long they need to calm down.
+    nerve: f32,
     /// For how many looks each driver has stood between two lanes.
     stuck: Vec<u32>,
     /// Steps to wait for the server to agree. Longer on a slow connection.
@@ -865,6 +874,7 @@ impl World {
             woken: vec![0; traffic.vehicles.len()],
             stuck: vec![0; traffic.vehicles.len()],
             patience: TICK_RATE,
+            nerve: bodies::NERVE,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
             tick: 0,

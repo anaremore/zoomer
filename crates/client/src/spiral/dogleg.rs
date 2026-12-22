@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Rgb, Shape, Surface},
     bodywork::{Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, v},
+    legends::underglow,
     lettering::letters,
     scene::{CHROME, DARK, LAMP, TAIL},
 };
@@ -106,30 +107,7 @@ pub fn body(paint: Rgb) -> Shape {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }
     grounded(&mut m, 0.93, 2.2);
-    light(&mut m);
+    // The light underneath, and the tubes it comes from.
+    underglow(&mut m, (0.94, 2.24), [GLOW, 0x5E8A3A, 0xE4FFA0]);
     m
-}
-
-/// The light underneath: a pool on the road with a hard edge, and the tubes it comes from.
-fn light(m: &mut Shape) {
-    m.glowing();
-    let ring = |w: f32, l: f32, y: f32| Top::ring((w, -l, l), y, 0.45);
-    let mut half = Shape::new();
-    half.glowing();
-    half.skin(&[ring(1.12, 2.37, 0.018), ring(0.80, 2.0, 0.018)], |_, _| Some(GLOW));
-    half.skin(&[ring(1.21, 2.41, 0.015), ring(1.12, 2.37, 0.015)], |_, _| Some(0x5E8A3A));
-    half.mirrored();
-    m.add(&half, Transform::IDENTITY);
-    for side in [-1.0, 1.0] {
-        m.cube(v(side * 0.93, 0.125, 0.0), v(0.04, 0.03, 1.8), 0xE4FFA0);
-    }
-    m.surface(Surface::Lit);
-}
-
-/// Dark windows, for when it drives by with somebody else in it.
-pub fn shut(m: &mut Shape) {
-    let mut half = Shape::new();
-    top(false).sides(&mut half, DARK);
-    half.mirrored();
-    m.add(&half, Transform::IDENTITY);
 }

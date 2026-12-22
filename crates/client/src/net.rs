@@ -62,6 +62,8 @@ pub struct PlayerResult {
     pub style_strokes: u32,
     pub score: f32,
     pub holed: bool,
+    /// The special car they finished in, which the server says is theirs.
+    pub won: Option<sim::CarKind>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -31,6 +31,8 @@ enum Look {
     Clubs(Rgb),
     /// Two colors: the board and its stripe.
     Surf(Rgb, Rgb),
+    /// Lunch, with the cloth hanging out.
+    Basket,
 }
 
 /// One thing on a car: what it is, its middle in the car's own space, and half its size.
@@ -71,6 +73,7 @@ fn things(kind: CarKind) -> Vec<Thing> {
             thing(Look::Surf(scene::PAINT, 0xF58B3C), [0.53, h + 0.13, 0.3], [0.5, 0.09, 3.0]),
             thing(Look::Surf(0x4FA8DC, scene::PAINT), [0.2, h + 0.24, 0.45], [0.48, 0.09, 2.5]),
         ],
+        CarKind::Bogetta => vec![thing(Look::Basket, [0.0, 0.92, 1.10], [0.62, 0.34, 0.40])],
         _ => Vec::new(),
     }
 }
@@ -103,6 +106,47 @@ pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
     m.tri(a, b, c, stripe).tri(c, b, a, stripe);
 }
 
+/// Woven willow with a lid, a checked cloth, and bread and a bottle that don't fit in.
+fn basket(m: &mut Shape, c: Vec3, half: Vec3) {
+    const WEAVE: [Rgb; 2] = [0xC98B4A, 0xA96F38];
+    let at = |x: f32, y: f32, z: f32| c + Vec3::new(x, y, z) * half;
+    m.cube(at(0.0, -0.25, 0.0), half * Vec3::new(1.88, 1.4, 1.88), WEAVE[1]);
+    let (rows, turns) = (4, 7);
+    for i in 0..rows {
+        for k in 0..turns {
+            let color = WEAVE[(i + k) % 2];
+            let y = -0.84 + (i as f32 + 0.5) * 1.3 / rows as f32;
+            let along = -0.94 + (k as f32 + 0.5) * 1.88 / turns as f32;
+            let size = Vec3::new(1.88 / turns as f32 * 0.94, 1.3 / rows as f32 * 0.88, 0.0);
+            for side in [-1.0, 1.0] {
+                m.cube(at(along, y, side * 0.95), half * size + Vec3::Z * 0.02, color);
+                m.cube(at(side * 0.95, y, along), half * Vec3::new(0.0, size.y, size.x) + Vec3::X * 0.02, color);
+            }
+        }
+    }
+    // The cloth, over the front edge and the sides.
+    for x in 0..8 {
+        for z in 0..5 {
+            let color = if (x + z) % 2 == 0 { scene::PAINT } else { 0x3C6FC4 };
+            let middle = at(-0.875 + x as f32 * 0.25, 0.50, -0.8 + z as f32 * 0.4);
+            m.cube(middle, half * Vec3::new(0.25, 0.10, 0.4), color);
+            if z == 4 {
+                m.cube(at(-0.875 + x as f32 * 0.25, 0.30, 1.03), half * Vec3::new(0.25, 0.42, 0.05), color);
+            }
+        }
+    }
+    m.rod(at(-0.55, 0.72, 0.5), at(0.45, 0.86, -0.3), 0.045, 7, 0xE0A050);
+    m.rod(at(0.62, 0.45, 0.35), at(0.72, 1.25, 0.25), 0.036, 8, 0x2C6B45);
+    m.rod(at(0.72, 1.25, 0.25), at(0.75, 1.62, 0.22), 0.014, 6, 0x2C6B45);
+    // Two handles, standing up.
+    for side in [-1.0, 1.0] {
+        let x = side * 0.86;
+        m.rod(at(x, 0.4, -0.45), at(x, 1.0, -0.25), 0.014, 5, WEAVE[1]);
+        m.rod(at(x, 1.0, -0.25), at(x, 1.0, 0.25), 0.014, 5, WEAVE[1]);
+        m.rod(at(x, 1.0, 0.25), at(x, 0.4, 0.45), 0.014, 5, WEAVE[1]);
+    }
+}
+
 fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
     let size = thing.half * 2.0;
     match thing.look {
@@ -130,6 +174,7 @@ fn draw(m: &mut Shape, thing: &Thing, c: Vec3) {
             surfboard(&mut it, thing.half, color, stripe);
             m.add(&it, Transform::from_translation(c));
         }
+        Look::Basket => basket(m, c, thing.half),
         Look::Clubs(color) => bag(m, c - Vec3::Y * thing.half.y, color),
     }
 }

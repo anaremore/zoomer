@@ -1,5 +1,6 @@
 //! The cars players can pick. Every car trades something away, so none of them
-//! is simply the best; the `garage_is_balanced` tests check that with the bot.
+//! is simply the best. Measure that with the bot after changing one:
+//! `cargo run --release -p sim --example balance`.
 
 use crate::Kind;
 
@@ -21,8 +22,14 @@ pub enum CarKind {
     Truck,
     /// The legendary car of Midnight Spiral.
     Dogleg,
-    /// The special one from the beach. Also see `Kind::Woodie`.
+    /// The one from the beach.
     Woodie,
+    /// The one from the Long Drive.
+    Albatross,
+    /// The one from the Coast Bends.
+    Bogetta,
+    /// The one from the Rough Side.
+    ShotCaller,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -72,7 +79,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 10] = [
+    pub const GARAGE: [CarKind; 13] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -83,10 +90,13 @@ impl CarKind {
         CarKind::Taxi,
         CarKind::Dogleg,
         CarKind::Woodie,
+        CarKind::Albatross,
+        CarKind::Bogetta,
+        CarKind::ShotCaller,
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 13] = [
+    pub const EVERY: [CarKind; 16] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -100,6 +110,9 @@ impl CarKind {
         CarKind::Truck,
         CarKind::Dogleg,
         CarKind::Woodie,
+        CarKind::Albatross,
+        CarKind::Bogetta,
+        CarKind::ShotCaller,
     ];
 
     /// Position in `GARAGE`, for those that can stand in it.
@@ -252,6 +265,57 @@ impl CarKind {
                 power: 1.06,
                 mass: 1.7,
                 crash_speed: 21.0,
+                special: true,
+                ..coupe
+            },
+            CarKind::Albatross => CarSpec {
+                name: "The Albatross",
+                blurb: "Built for one straight line. Everything else is a surprise",
+                half_width: 0.95,
+                height: 1.55,
+                half_length: 4.6,
+                top_speed: 74.0,
+                boost_top_speed: 98.0,
+                push: 16.0,
+                grip: 13.5,
+                slide: 0.85,
+                power: 1.06,
+                mass: 2.2,
+                crash_speed: 21.0,
+                special: true,
+                ..coupe
+            },
+            CarKind::Bogetta => CarSpec {
+                name: "La Bogetta",
+                blurb: "A tiny racer with a big lunch",
+                half_width: 0.72,
+                height: 1.12,
+                half_length: 1.65,
+                top_speed: 69.0,
+                boost_top_speed: 91.0,
+                push: 18.5,
+                grip: 17.0,
+                slide: 1.15,
+                power: 0.98,
+                mass: 0.7,
+                crash_speed: 18.0,
+                special: true,
+                ..coupe
+            },
+            CarKind::ShotCaller => CarSpec {
+                name: "The Shot Caller",
+                blurb: "Low, slow to turn, and it hops at the lights",
+                half_width: 1.0,
+                height: 1.3,
+                half_length: 2.75,
+                top_speed: 71.0,
+                boost_top_speed: 95.0,
+                push: 17.0,
+                grip: 13.6,
+                slide: 1.25,
+                power: 1.08,
+                mass: 1.9,
+                crash_speed: 22.0,
                 special: true,
                 ..coupe
             },

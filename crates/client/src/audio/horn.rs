@@ -57,6 +57,41 @@ fn horn(kind: CarKind) -> Horn {
         CarKind::Dogleg => Horn { notes: [554.0, 740.0, 0.0], bite: 3.4, bright: 3800.0, ..coupe },
         // Two cheerful notes that have been in the sun for sixty years.
         CarKind::Woodie => Horn { notes: [349.0, 440.0, 523.0], bite: 1.7, bright: 2300.0, sag: 0.07, ..coupe },
+        // Meant for ships.
+        CarKind::Albatross => Horn {
+            notes: [98.0, 147.0, 196.0],
+            bite: 2.8,
+            bright: 1700.0,
+            attack: 0.09,
+            release: 0.35,
+            sag: 0.04,
+            air: 0.12,
+            level: 1.15,
+            ..coupe
+        },
+        // It means well.
+        CarKind::Bogetta => Horn {
+            manner: Manner::Beeps(0.09, 0.15),
+            notes: [784.0, 988.0, 0.0],
+            bite: 2.0,
+            bright: 4200.0,
+            release: 0.02,
+            sag: 0.05,
+            level: 1.0,
+            ..coupe
+        },
+        // A chord from a much nicer evening.
+        CarKind::ShotCaller => Horn {
+            notes: [220.0, 277.2, 415.3],
+            bite: 2.4,
+            bright: 2600.0,
+            attack: 0.03,
+            release: 0.22,
+            sag: 0.02,
+            air: 0.03,
+            level: 1.05,
+            ..coupe
+        },
         CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bright: 2400.0, ..coupe },
         // One long air horn, lower than the bus.
         CarKind::Truck => Horn {

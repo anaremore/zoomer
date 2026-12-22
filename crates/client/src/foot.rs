@@ -11,6 +11,7 @@ use crate::{
     Game,
     audio::GameEvent,
     input::Controls,
+    legends,
     net::{Session, Status},
     people::{
         Character, Dice,
@@ -74,7 +75,9 @@ fn robbed(
         let thief = thieves.min_by(|p, q| p.gap(&b).total_cmp(&q.gap(&b)));
         let side = thief.map_or(-1.0, |t| if t.x < b.x { -1.0 } else { 1.0 });
         let (x, s) = sim::door(w.traffic.vehicles[vehicle as usize].kind, &b, side);
-        let who = Character::random(vehicle.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995);
+        let kind = w.traffic.vehicles[vehicle as usize].kind;
+        let who = legends::drivers::person(kind.car()).filter(|_| matches!(kind, Kind::Legend(_)));
+        let who = who.unwrap_or_else(|| Character::random(vehicle.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995));
         all.0.retain(|v| v.vehicle != vehicle);
         all.0.push(Victim {
             vehicle,
@@ -125,7 +128,11 @@ fn robbed(
                 let to = thief.unwrap_or((w.car.x, w.car.s));
                 p.yaw = turn(p.yaw, (to.0 - p.x).atan2(to.1 - p.s), dt);
                 if !v.said && (p.s - w.car.s).abs() < 60.0 && !barks.busy() {
-                    v.said = barks.say(Who::Stranger, Moment::Robbed);
+                    let who = match w.traffic.vehicles[v.vehicle as usize].kind {
+                        Kind::Legend(car) => Who::Legend(car),
+                        _ => Who::Stranger,
+                    };
+                    v.said = barks.say(who, Moment::Robbed);
                 }
             } else {
                 // Off to the side of the road, to wait for a lift.
@@ -402,7 +409,12 @@ fn lower(car: CarKind) -> String {
 }
 
 /// A plate for a vehicle that belongs to nobody in the game.
-pub fn some_plate(vehicle: u32) -> crate::plate::Plate {
+pub fn plate_of(world: &sim::World, vehicle: u32) -> crate::plate::Plate {
+    if let Some(Kind::Legend(car)) = world.traffic.vehicles.get(vehicle as usize).map(|v| v.kind)
+        && let Some(plate) = legends::drivers::plate(car)
+    {
+        return plate;
+    }
     let mut dice = Dice(vehicle.wrapping_mul(0x2c1b_3c6d) | 1);
     dice.next();
     const LETTERS: &[u8] = b"ABCDEFGHJKLMNPRSTVWXYZ";

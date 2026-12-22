@@ -546,6 +546,7 @@ impl Client {
                         style_strokes: r.finish.style_strokes as u32,
                         score: r.total(),
                         holed: r.holed,
+                        won: r.won.map(CarKind::from_index),
                     }),
                 })
                 .collect(),

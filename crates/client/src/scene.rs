@@ -22,6 +22,7 @@ use crate::{
     cup, rides,
     garage,
     input::Controls,
+    legends::{self, tricks},
     people::{Character, seat},
     preview,
     audio::Venue,
@@ -195,7 +196,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -694,7 +695,7 @@ fn setup(
     let all = [Kind::Car, Kind::Van, Kind::Truck]
         .into_iter()
         .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
-        .chain(Road::ALL.into_iter().filter_map(Road::legend).map(|car| (Kind::Legend(car), 0)))
+        .chain(Road::ALL.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
         .chain([(Kind::Taxi, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
     let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
@@ -969,7 +970,7 @@ fn spawn_player(
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;
-    let plate = if taken { crate::foot::some_plate(w.ride) } else { settings.plate };
+    let plate = if taken { crate::foot::plate_of(w, w.ride) } else { settings.plate };
     let which = if taken { w.ride } else { u32::MAX };
     if *shown == Some((kind, who, plate, look.paint, which)) {
         return;
@@ -981,13 +982,18 @@ fn spawn_player(
     };
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
     let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
-    let body = if let Some(lowrider) = lowrider {
+    let mut body = if let Some(lowrider) = lowrider {
         lowrider
     } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
         rides::driven(v.kind, v.color)
     } else {
         garage::body(kind, paint)
     };
+    let mut ground = None;
+    if tricks::hops(kind) {
+        let (flat, rest) = tricks::flat(&body);
+        (ground, body) = (Some(flat), rest);
+    }
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -1028,7 +1034,9 @@ fn spawn_player(
                     Flame,
                 ));
             }
-            for (i, (home, wheel)) in garage::turning(kind).into_iter().enumerate() {
+            // What lies on the road stays there like the wheels do, but doesn't turn.
+            let ground = ground.map(|flat| (Vec3::ZERO, flat));
+            for (i, (home, wheel)) in garage::turning(kind).into_iter().chain(ground).enumerate() {
                 car.spawn((
                     Mesh3d(meshes.add(wheel.build())),
                     MeshMaterial3d(look.ink.clone()),
@@ -1242,13 +1250,13 @@ fn place(
     >,
     mut flames: Query<&mut Transform, (Only<Flame>, Without<BallMesh>, Without<BallMarker>)>,
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
-    controls: Res<Controls>,
+    (controls, hop): (Res<Controls>, Res<tricks::Hop>),
     // How far round the front and back wheels are, and when that was.
     mut rolled: Local<([f32; 2], f32)>,
 ) {
     let w = &game.world;
     let (transform, visible) = &mut *car;
-    **transform = pose(w);
+    **transform = pose(w) * hop.now;
     let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
         && !view(&game, &settings).on_board();
     **visible = if w.foot.is_some() || blink && (w.time * 12.0) as i32 % 2 == 0 {
@@ -1259,6 +1267,7 @@ fn place(
     // The wheels stay on the road while the body moves on its springs. Locked ones
     // don't roll, and spinning ones roll faster than the road goes by.
     let level = lean(&w.car).inverse();
+    let down = Transform::from_isometry(hop.now.to_isometry().inverse());
     let passed = (w.time - rolled.1).clamp(0.0, 0.1);
     rolled.1 = w.time;
     let forward = w.car.speed * w.car.drift.cos();
@@ -1268,14 +1277,16 @@ fn place(
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;
-        t.rotation = level
-            * Quat::from_rotation_y(steered)
-            * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
+        t.rotation = level;
+        if wheel.which < 4 {
+            t.rotation *= Quat::from_rotation_y(steered) * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
+        }
         t.scale = Vec3::ONE;
         if let Some((down, size)) = wear::flat(&w.car.damage, wheel.which) {
             t.translation -= level * Vec3::Y * wheel.home.y * down;
             t.scale = size;
         }
+        *t = down * *t;
     }
     for mut flame in &mut flames {
         let flicker = 0.8 + 0.5 * (w.time * 90.0).sin().abs();

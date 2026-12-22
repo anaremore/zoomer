@@ -1,0 +1,164 @@
+//! The Albatross, the legendary car of the Long Drive: a speed record car from the salt
+//! flats, as long as a bus. An albatross is three under par, hence the number on its fin.
+
+use super::*;
+use crate::{
+    bodywork::{grounded, lamp, mirror},
+    scene::{ACCENT, DARK, GLASS, LAMP, PAINT, TAIL},
+};
+
+const SALT: Rgb = 0xF6F2E8;
+const COBALT: Rgb = 0x2450C8;
+/// The beacon on the fin, which shows from the far end of the straight.
+const BEACON: Rgb = 0x9DF0FF;
+
+const HULL: Tube = Tube {
+    wide: &[(-4.58, 0.03), (-4.25, 0.34), (-3.6, 0.52), (-2.4, 0.60), (-0.6, 0.62), (1.6, 0.62), (2.9, 0.56), (3.9, 0.40), (4.5, 0.25)],
+    low: &[(-4.58, 0.36), (-4.0, 0.21), (-3.0, 0.16), (2.4, 0.16), (4.5, 0.40)],
+    high: &[(-4.58, 0.44), (-4.25, 0.57), (-3.4, 0.72), (-1.2, 0.86), (0.6, 0.90), (2.4, 0.92), (3.6, 0.86), (4.5, 0.74)],
+};
+/// What the driver leans their head on, which runs into the fin.
+const HEADREST: Tube = Tube {
+    wide: &[(0.84, 0.16), (0.98, 0.23), (1.9, 0.17), (3.0, 0.03)],
+    low: &[(0.84, 0.70), (3.0, 0.72)],
+    high: &[(0.84, 1.10), (0.98, 1.20), (1.9, 1.10), (3.0, 0.92)],
+};
+
+/// Middle of the front and back wheels.
+const AXLES: (f32, f32) = (-2.85, 2.75);
+
+pub fn make() -> Make {
+    Make {
+        paint: SALT,
+        fit: Fit {
+            front: (0.79, AXLES.0, 0.38),
+            exhaust: v(0.0, 0.57, 4.72),
+            camera: (2.75, 9.3),
+            eye: v(0.0, 1.13, 0.30),
+            hood: v(0.0, 1.22, -0.95),
+        },
+        rear: (0.79, AXLES.1, 0.42, 0.26),
+        hollow: (0.40, -0.48, 0.92),
+        room: (0.24, 0.86, 1.50, 0.78),
+        plate: v(0.0, 0.33, 4.60),
+        mirror: v(0.70, 1.06, -0.378),
+        open: true,
+        body,
+        wheel,
+    }
+}
+
+/// Polished to a mirror, with one mark to see it turn by.
+fn wheel(radius: f32, width: f32, side: f32) -> Shape {
+    let (r, w) = (radius, width / 2.0);
+    let mut it = tire(radius, width, RUBBER);
+    it.lathe(Vec3::ZERO, &[(r * 0.72, w * 0.96), (r * 0.70, w * 1.05), (r * 0.40, w * 1.14), (0.0, w * 1.18)], 24, |i| {
+        if i == 0 { 0x8E88A8 } else { CHROME }
+    });
+    for x in [-0.45, 0.45] {
+        it.lathe(v(x * r, w * 1.08, 0.0), &[(r * 0.10, 0.0), (r * 0.09, 0.02), (0.0, 0.021)], 8, |_| COBALT);
+    }
+    upright(&it, side)
+}
+
+/// The covers over the wheels, thin and long like everything on it.
+fn spat(m: &mut Shape, z: f32, radius: f32, paint: Rgb, front: bool) {
+    let long = radius * 2.6;
+    let rows: Vec<Vec<Vec3>> = (0..=8)
+        .map(|i| {
+            let a = i as f32 / 8.0 * PI;
+            (0..=20)
+                .map(|j| {
+                    let t = 1.0 - j as f32 / 10.0;
+                    let thick = (1.0 - t.abs().powf(2.4)).max(0.0).powf(0.6);
+                    v(0.79 + a.cos() * 0.165 * thick, radius * 1.02 + a.sin() * (radius * 0.36 + 0.10) * thick, z + t * long)
+                })
+                .collect()
+        })
+        .collect();
+    m.surface(Surface::Paint).skin(&rows, |i, _| Some(if i == 3 || i == 4 { COBALT } else { paint }));
+    m.surface(Surface::Lit);
+    let (y, end) = (radius * 1.12, long * 0.80);
+    if front {
+        lamp(m, v(0.79, y, z - end), 0.085, true, LAMP);
+    } else {
+        lamp(m, v(0.79, y, z + end), 0.080, false, TAIL);
+    }
+    // An arm to hold each of them.
+    for dz in [-0.45, 0.45] {
+        m.rod(v(0.45, 0.42, z + dz), v(0.76, 0.42, z + dz), 0.05, 6, paint);
+    }
+}
+
+fn body(paint: Rgb) -> Shape {
+    let mut m = Shape::new();
+    let hollow = (0.40, -0.48, 0.92);
+    let inside = move |p: Vec3| p.x < hollow.0 && p.y > 0.6 && p.z > hollow.1 && p.z < hollow.2;
+    m.surface(Surface::Paint);
+    HULL.skin(&mut m, |p| {
+        // A spear in cobalt from nose to tail, and a cobalt belly.
+        let spear = (p.y - 0.60).abs() < 0.035 + 0.05 * ((p.z + 4.6) / 9.2);
+        (!inside(p)).then_some(if spear && p.x > 0.1 || p.y < 0.24 || p.z < -4.12 { COBALT } else { paint })
+    });
+    HEADREST.skin(&mut m, |_| Some(paint));
+    m.surface(Surface::Lit);
+    // A soft edge round the driver.
+    let rim = [(0.0, hollow.1), (0.30, hollow.1), (0.40, hollow.1 + 0.12), (0.40, hollow.2 - 0.12), (0.24, hollow.2)];
+    for pair in rim.windows(2) {
+        let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
+        m.rod(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
+    }
+    screen(&mut m, 0.36, (0.86, -0.52), 0.24, GLASS);
+    mirror(&mut m, v(0.60, 1.03, -0.44), paint);
+    m.rod(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
+    spat(&mut m, AXLES.0, 0.38, paint, true);
+    spat(&mut m, AXLES.1, 0.42, paint, false);
+    // Twelve short pipes: it burns more fuel than some countries.
+    for i in 0..6 {
+        let z = -2.3 + i as f32 * 0.24;
+        let from = HULL.at(z, 0.70);
+        m.rod(from - Vec3::X * 0.05, from + v(0.07, 0.05, 0.05), 0.042, 8, CHROME);
+        m.rod(from + v(0.07, 0.05, 0.05), from + v(0.085, 0.055, 0.12), 0.040, 8, RUBBER);
+    }
+    // The belt of rivets behind the driver.
+    for i in 0..7 {
+        let p = HULL.at(1.35, 0.24 + i as f32 * 0.075);
+        m.cube(p, v(0.02, 0.02, 0.02), CHROME);
+    }
+    m.mirrored();
+
+    // The fin, with the score on it.
+    m.surface(Surface::Paint);
+    m.block((0.86, 1.72), (0.055, 2.35, 4.40), (0.03, 3.62, 4.48), paint);
+    m.block((1.50, 1.725), (0.045, 3.45, 4.47), (0.034, 3.615, 4.485), COBALT);
+    m.surface(Surface::Lit);
+    on_both_sides(&mut m, "-3", 0.34, (0.062, 1.22, 3.92), COBALT);
+    m.glowing().sphere(v(0.0, 1.79, 4.02), v(0.075, 0.06, 0.13), (6, 10), |_, _| BEACON);
+    m.cube(v(0.0, 1.28, 4.455), v(0.035, 0.62, 0.02), BEACON);
+    m.surface(Surface::Lit);
+    // One big pipe, still warm, and the pack with the parachute under it.
+    let mut pipe = Shape::new();
+    pipe.lathe(Vec3::ZERO, &[(0.26, -0.12), (0.25, 0.10), (0.215, 0.10), (0.18, -0.10)], 20, |i| if i < 2 { CHROME } else { 0x3B3156 });
+    pipe.glowing().lathe(Vec3::ZERO, &[(0.19, -0.06), (0.11, -0.05), (0.0, -0.05)], 20, |i| if i == 0 { 0xF58B3C } else { 0xFFDFA0 });
+    m.add(&pipe, Transform::from_xyz(0.0, 0.58, 4.50).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+    m.cube(v(0.0, 0.33, 4.44), v(0.56, 0.18, 0.28), SEAL);
+    for x in [-0.23, 0.23] {
+        m.cube(v(x, 0.33, 4.45), v(0.05, 0.19, 0.29), ACCENT);
+    }
+    on_both_sides(&mut m, "ALBATROSS", 0.20, (0.632, 0.40, -0.05), COBALT);
+    // The mouth: hardly one at all.
+    m.surface(Surface::Lit).cube(v(0.0, 0.40, -4.56), v(0.10, 0.05, 0.06), RUBBER);
+    // Seams of the long bonnet, and a badge.
+    for z in [-3.3, -1.0] {
+        let points: Vec<Vec3> = (0..=16).map(|i| HULL.at(z, 0.42 + i as f32 / 16.0 * 0.58)).collect();
+        for pair in points.windows(2) {
+            for side in [-1.0, 1.0] {
+                let flip = v(side, 1.0, 1.0);
+                m.rod(pair[0] * flip, pair[1] * flip, 0.006, 3, SEAL);
+            }
+        }
+    }
+    m.cube(v(0.0, 0.80, -2.0), v(0.10, 0.02, 0.9), PAINT);
+    grounded(&mut m, 0.90, 4.4);
+    m
+}

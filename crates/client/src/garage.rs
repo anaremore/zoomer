@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
-    bodywork, cargo, fleet,
+    bodywork, cargo, fleet, legends,
     art::{Rgb, Shape},
     people::Arms,
     rides,
@@ -31,8 +31,12 @@ pub fn fit(kind: CarKind) -> Fit {
     let spec = kind.spec();
     let l = spec.half_length;
     let back = l + 4.2;
+    if let Some(make) = legends::make(kind) {
+        return make.fit;
+    }
     match kind {
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::fit(kind),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => unreachable!("made above"),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -95,6 +99,7 @@ pub fn fit(kind: CarKind) -> Fit {
 /// The color used when nobody has picked one.
 pub fn paint(kind: CarKind) -> Rgb {
     match kind {
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or(PAINT, |m| m.paint),
         CarKind::Coupe => TEAL,
         CarKind::Muscle => 0x4456B0,
         CarKind::Pickup => 0xD9662F,
@@ -121,6 +126,7 @@ pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
 /// The back wheels: half the distance between them, z, radius and width.
 fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or_else(default, |m| m.rear),
         CarKind::Coupe => (0.86, 1.364, 0.36, 0.30),
         CarKind::Muscle => (0.88, 1.488, 0.39, 0.34),
         CarKind::Police => (0.88, 1.488, 0.36, 0.26),
@@ -143,17 +149,19 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
     if rides::from_the_road(kind) {
         return wheels;
     }
+    let special = legends::make(kind);
     for (x, z, radius, width) in [(x, z, radius, width), rear(kind)] {
         for side in [-1.0, 1.0] {
             let steel = |colors| bodywork::steel(Vec3::ZERO, radius, width, side, colors);
             let wheel = match kind {
+                _ if let Some(make) = &special => (make.wheel)(radius, width, side),
                 CarKind::Coupe | CarKind::Muscle | CarKind::Dogleg => bodywork::alloy(Vec3::ZERO, radius, width, side),
                 CarKind::Police => steel((0x4A4166, CHROME)),
                 CarKind::Pickup => steel((PAINT, CHROME)),
                 CarKind::GolfCart => steel((PAINT, ACCENT)),
                 CarKind::IceCream => steel((0xFFF1D6, 0xC65A3A)),
                 CarKind::Bus => steel((PAINT, DARK)),
-                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => Shape::new(),
+                _ => Shape::new(),
             };
             wheels.push((v(side * x, radius, z), wheel));
         }
@@ -173,7 +181,7 @@ pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
             let ahead = kind.spec().half_length - 1.2;
             Some((w, front - ahead, back - ahead))
         }
-        _ => fleet::hull(kind)?.hole,
+        _ => legends::make(kind).map(|m| m.hollow).or_else(|| fleet::hull(kind)?.hole),
     }
 }
 
@@ -196,6 +204,7 @@ pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
 /// The car without its front wheels and what is tied onto it.
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     match kind {
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Coupe => bodywork::coupe(paint),
         CarKind::Muscle => fleet::muscle(paint),
         CarKind::Pickup => fleet::pickup(paint),
@@ -231,6 +240,11 @@ pub fn bag(m: &mut Shape, base: Vec3, color: Rgb) {
     }
 }
 
+/// Nothing over the driver's head but the sky.
+pub fn roofless(kind: CarKind) -> bool {
+    kind == CarKind::GolfCart || legends::make(kind).is_some_and(|m| m.open)
+}
+
 /// Where the gauges are, measured from the driver's eyes: revs, then speed.
 pub const GAUGES: [Vec3; 2] = [Vec3::new(-0.095, -0.185, -0.70), Vec3::new(0.095, -0.185, -0.70)];
 /// The middle of the steering wheel, also from the eyes. Its rim stays below the gauges.
@@ -244,7 +258,7 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     const TOP: Rgb = 0x3B3156;
     let eye = fit(kind).eye;
     let spec = kind.spec();
-    let open = kind == CarKind::GolfCart;
+    let open = roofless(kind);
     let mut m = Shape::new();
     m.indoors();
     // The dashboard runs from door to door, wherever the driver sits.
@@ -295,7 +309,10 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
     }
     let (w, h, l) = size(kind);
     let eye = fit(kind).eye;
-    let mut all = vec![(v(0.0, h - 0.16, eye.z - 0.499), Vec2::new(0.21, 0.052), (0.0, 1.0))];
+    let mut all = Vec::new();
+    if !roofless(kind) {
+        all.push((v(0.0, h - 0.16, eye.z - 0.499), Vec2::new(0.21, 0.052), (0.0, 1.0)));
+    }
     // The ones on the doors: their middle and size.
     let door = match kind {
         CarKind::Coupe => (v(0.98, 0.89, -0.278), Vec2::new(0.15, 0.09)),
@@ -304,7 +321,10 @@ pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
         CarKind::Police => (v(1.07, 0.95, -0.398), Vec2::new(0.15, 0.09)),
         CarKind::Pickup => (v(w + 0.08, 1.22, -0.688), Vec2::new(0.17, 0.19)),
         CarKind::Bus => (v(w + 0.16, 1.95, -l + 0.172), Vec2::new(0.19, 0.48)),
-        _ => return all,
+        _ => match legends::make(kind) {
+            Some(make) => (make.mirror, Vec2::new(0.15, 0.09)),
+            None => return all,
+        },
     };
     for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
         all.push((door.0 * v(side, 1.0, 1.0), door.1, part));

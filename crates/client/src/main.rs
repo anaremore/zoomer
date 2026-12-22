@@ -30,6 +30,7 @@ mod hud;
 #[cfg(windows)]
 mod icon;
 mod input;
+mod legends;
 mod lettering;
 mod menu;
 mod mirror;
@@ -411,7 +412,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            foot::plugin,
+            (foot::plugin, legends::plugin),
             settings::plugin,
             signals::plugin,
             threads::plugin,
@@ -682,8 +683,13 @@ fn advance(
             }
             Event::GotIn => {
                 let kind = game.world.car.kind;
-                if game.world.earned().is_some() {
+                let w = &game.world;
+                if w.earned().is_some() {
                     game.say(format!("{}!\nFinish in it to keep it", kind.spec().name.to_uppercase()), 2.5);
+                } else if w.prize(w.ride).is_some() {
+                    game.say(legends::DEAD, 2.2);
+                } else if (w.ride as usize) < w.own(0) as usize {
+                    game.say("JUST BORROWED", 1.4);
                 }
             }
             Event::Refused => game.say("TOO LATE", 0.9),
@@ -692,6 +698,7 @@ fn advance(
                 game.bursts.push(Burst::Thrown);
                 game.say("OOF!", 1.0);
             }
+            Event::Disabled if game.world.prize(game.world.ride).is_some() => game.say(legends::DEAD, 2.2),
             Event::Disabled => game.say("BROKEN DOWN", 1.4),
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
             Event::NearMiss(_, points) => {
@@ -700,8 +707,9 @@ fn advance(
             }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
-                if !game.bot && let Some(car) = game.world.earned() && !settings.owns(car) {
-                    settings.unlock(car);
+                // In a match the server says what is won: see `legends::claim`.
+                let alone = shared.is_none() && !game.bot;
+                if alone && let Some(car) = game.world.earned() && settings.unlock(car) {
                     game.prize = Some(car);
                 }
                 let score = game.world.score();

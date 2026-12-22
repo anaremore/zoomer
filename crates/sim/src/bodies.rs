@@ -257,6 +257,16 @@ const GIVES_UP: u32 = 150;
 const IN_VIEW: f32 = 300.0;
 const SHOVING: u32 = 60;
 
+/// How fast legendary cars flee, in m/s: too fast for traffic, and slow enough for
+/// anything on wheels to stay with them.
+pub(crate) const FLIGHT: f32 = 42.0;
+/// Seconds their drivers keep that up. A car on their bumper wears them down faster.
+pub(crate) const NERVE: f32 = 12.0;
+/// Then they stand beside the road for this long, and that is the time to take it.
+const CALMS_DOWN: f32 = 8.0;
+/// They notice whoever comes up behind them this close.
+const NOTICES: f32 = 70.0;
+
 /// Everything drivers going one way have to mind, in order along the road, so that each
 /// only looks at what is near.
 struct Seen {
@@ -389,7 +399,7 @@ impl Loose {
                 forward -= forward.clamp(-drag * dt, drag * dt);
                 b.spin -= b.spin.clamp(-3.5 * dt, 3.5 * dt);
             } else {
-                forward = (forward + self.accel * dt).clamp(0.0, vehicle.speed.abs());
+                forward = (forward + self.accel * dt).clamp(0.0, vehicle.kind.fastest(vehicle.speed));
                 // Hold the lane, and get back into it after a nudge.
                 let way = if vehicle.speed < 0.0 { PI } else { 0.0 };
                 let dir = vehicle.speed.sign();
@@ -639,12 +649,6 @@ impl World {
 
     fn mind_the_traffic(&mut self) {
         let time = self.time;
-        let obstacles: Vec<Obstacle> = self
-            .loose
-            .iter()
-            .filter(|l| !l.is_gone() && !self.in_hole(&l.body))
-            .map(|l| Obstacle::of(&l.body, l.wrecked.is_none()))
-            .collect();
         let players: Vec<Obstacle> = if self.role == Role::Host {
             self.cars.iter().filter(|c| !self.in_hole(c)).map(|c| Obstacle::of(c, false)).collect()
         } else if let (Some(walker), Phase::Playing) = (&self.foot, self.phase) {
@@ -655,6 +659,14 @@ impl World {
         } else {
             Vec::new()
         };
+        let hunted = self.hunt(&players);
+        let gave_up = hunted.filter(|_| self.nerve < 0.0);
+        let obstacles: Vec<Obstacle> = self
+            .loose
+            .iter()
+            .filter(|l| !l.is_gone() && !self.in_hole(&l.body))
+            .map(|l| Obstacle::of(&l.body, l.wrecked.is_none() && gave_up != Some(l.vehicle)))
+            .collect();
         // Meeting someone who drives at you on the wrong side is a game of chicken:
         // nobody brakes unless that player has all but stopped.
         let facing = |way: f32| {
@@ -680,6 +692,13 @@ impl World {
             others.clear();
             others.extend(seen(speed).near(b.s).filter(|o| (o.x, o.s) != (b.x, b.s)));
             let size = (b.half_width, b.half_length);
+            if hunted == Some(l.vehicle) {
+                held.push(l.vehicle);
+                let (aim, accel) = self.flee(&l, &others, &railed, &players);
+                (self.loose[i].aim, self.loose[i].accel) = (aim, accel);
+                continue;
+            }
+            let legend = matches!(self.traffic.vehicles[l.vehicle as usize].kind, Kind::Legend(_));
             let home = self.home(l.vehicle as usize, &b);
             let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &railed);
             self.loose[i].aim = aim;
@@ -707,11 +726,15 @@ impl World {
             }
             let need = braking(b.x, aim, b.s, speed, size, &others);
             // Creeping past something is done slowly.
-            let need = if (aim - b.x).abs() > 0.8 && speed.abs() > 9.0 { need.max(3.0) } else { need };
+            let need = if (aim - b.x).abs() > 0.8 && speed.abs() > 9.0 && !legend { need.max(3.0) } else { need };
             if braking(b.x, aim, b.s, top, size, &others) > 1.0 || aim != home {
                 held.push(l.vehicle);
             }
-            self.loose[i].accel = if need < 0.2 {
+            self.loose[i].accel = if need < 0.2 && legend {
+                // Back to the pace of the lane, from either side.
+                let off = top.abs() - speed.abs();
+                if off.abs() < 0.35 { 0.0 } else { (off * 3.0).clamp(-3.0, 3.0) }
+            } else if need < 0.2 {
                 3.0
             } else if need < 1.5 {
                 0.0
@@ -738,6 +761,80 @@ impl World {
             let slot = self.wake(i);
             self.loose[slot].accel = -2.5;
         }
+    }
+
+    /// The legendary car, if its driver has better things to do than to stay in lane:
+    /// a player is after them, or has worn them out.
+    fn hunt(&mut self, players: &[Obstacle]) -> Option<u32> {
+        let look = 24.0 * DT;
+        let index = self.traffic.vehicles.iter().position(|v| matches!(v.kind, Kind::Legend(_)))?;
+        let b = self.vehicle(index)?;
+        let out = self.loose_at(index).is_some_and(|l| l.wrecked.is_some());
+        // Near the hole it is just another car.
+        if out || self.phase != Phase::Playing || b.y < 0.0 || !(-100.0..COURSE_LENGTH - 260.0).contains(&b.s) {
+            return None;
+        }
+        let behind = |p: &Obstacle| b.s - p.s;
+        if self.nerve < 0.0 {
+            // Nobody drives off while someone stands at the door.
+            let watched = players.iter().any(|p| p.person && behind(p).abs() < 12.0);
+            if !watched {
+                self.nerve += look;
+            }
+            if self.nerve >= 0.0 {
+                self.nerve = NERVE * 0.6;
+                return None;
+            }
+            return Some(index as u32);
+        }
+        // Whoever stands or crawls in front of them is an obstacle, not a hunter.
+        let after = |p: &&Obstacle| !p.person && p.speed > 15.0 && (-12.0..NOTICES).contains(&behind(p));
+        let Some(near) = players.iter().filter(after).map(|p| behind(p).abs()).min_by(f32::order) else {
+            self.nerve = (self.nerve + look * 0.5).min(NERVE);
+            return None;
+        };
+        self.nerve -= look * if near < 14.0 { 2.5 } else { 1.0 };
+        if self.nerve < 0.0 {
+            self.nerve = -CALMS_DOWN;
+        }
+        self.wake(index);
+        Some(index as u32)
+    }
+
+    /// What the driver of the legendary car does about it: where across the road they
+    /// go, and how hard on which pedal.
+    fn flee(&self, l: &Loose, others: &[Obstacle], railed: &[Railed], players: &[Obstacle]) -> (f32, f32) {
+        let b = l.body;
+        let size = (b.half_width, b.half_length);
+        let from = railed.partition_point(|r| r.s <= b.s - 40.0);
+        let near = railed[from..].iter().take_while(|r| r.s < b.s + SIGHT);
+        let mut all = others.to_vec();
+        all.extend(near.map(|r| Obstacle { x: r.x, s: r.s, size: r.size, speed: r.speed, room: 4.0, person: false }));
+        let need = |x: f32| braking(b.x, x, b.s, b.vs.max(0.0), size, &all).max(braking(x, x, b.s, b.vs.max(0.0), size, &all));
+        if self.nerve < 0.0 {
+            return (l.aim, -(if b.vs > 0.2 { 5.0_f32.max(need(l.aim)) } else { 5.0 }).min(BRAKES));
+        }
+        let beside = |x: f32| {
+            all.iter().any(|o| {
+                let room = o.size.1 + size.1 + 3.0;
+                (o.x - x).abs() < o.size.0 + size.0 + 0.3 && (o.s - b.s).abs() < room
+            })
+        };
+        let edge = HALF_ROAD - size.0 - 0.3;
+        let home = self.home(l.vehicle as usize, &b);
+        let cost = |x: f32| {
+            // Never where the hunter is coming from.
+            let hunted = players.iter().any(|p| (p.x - x).abs() < 2.0 && (-10.0..45.0).contains(&(b.s - p.s)));
+            need(x).max(0.0) * 2.0 + (x - b.x).abs() * 0.35 + (x - l.aim).abs() * 0.3 + if hunted { 3.0 } else { 0.0 }
+        };
+        let aim = [0.0, 1.0, -1.0, 2.0, -2.0]
+            .into_iter()
+            .map(|lanes| home + lanes * LANE_WIDTH)
+            .filter(|x| *x > size.0 + 0.2 && *x < edge && ((x - b.x).abs() < 1.5 || !beside(*x)))
+            .min_by(|a, b| cost(*a).order(&cost(*b)))
+            .unwrap_or(b.x);
+        let need = need(aim);
+        (aim, if need < 0.6 { 7.0 } else { -(need * 1.15).min(BRAKES) })
     }
 
     /// Everyone who is still on the rails, in order along the road.

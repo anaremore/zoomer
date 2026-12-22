@@ -42,8 +42,8 @@ const BOAT: Hull = Hull {
 };
 
 /// Wire wheels on thin white-wall tires.
-fn wires(center: Vec3, side: f32) -> Shape {
-    let (r, w) = (0.29, 0.09);
+pub fn wires(center: Vec3, r: f32, side: f32) -> Shape {
+    let w = 0.09;
     let mut it = Shape::new();
     it.lathe(Vec3::ZERO, &[(r * 0.6, -w), (r, -w), (r, w * 0.8), (r * 0.94, w), (r * 0.74, w * 1.03), (r * 0.70, w * 0.9)], 20, |i| {
         if i == 3 { PAINT } else { RUBBER }
@@ -64,7 +64,7 @@ fn rolling() -> Shape {
     let mut m = Shape::new();
     for z in [BOAT.arches[0].0, BOAT.arches[1].0] {
         for side in [-1.0, 1.0] {
-            m.add(&wires(v(side * 0.80, 0.29, z), side), Transform::IDENTITY);
+            m.add(&wires(v(side * 0.80, 0.29, z), 0.29, side), Transform::IDENTITY);
         }
         m.rod(v(-0.75, 0.29, z), v(0.75, 0.29, z), 0.04, 5, SEAL);
     }

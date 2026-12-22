@@ -75,7 +75,7 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     let mut cars = vec![setup.car.spec()];
     if changes_cars {
         cars.extend([CarKind::Sedan, CarKind::Van, CarKind::Truck, CarKind::Taxi].map(CarKind::spec));
-        cars.extend(setup.road.legend().map(CarKind::spec));
+        cars.push(setup.road.legend().spec());
     }
     let most = |f: fn(&CarSpec) -> f32| cars.iter().map(f).fold(0.0, f32::max);
     let (top, power, long) = (most(|c| c.boost_top_speed), most(|c| c.power), most(|c| c.half_length));

@@ -313,9 +313,7 @@ fn text(
     // A manual gearbox needs the paddles.
     let (boost, lob) =
         if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
-    let prize = game.prize.map_or(String::new(), |car| {
-        format!("\n{} unlocked! It is in your garage now", car.spec().name)
-    });
+    let prize = crate::legends::prize(&game, &settings);
     for (label, mut text) in &mut labels {
         let new = match label {
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),

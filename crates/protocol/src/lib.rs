@@ -29,7 +29,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 14;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -363,6 +363,8 @@ pub struct Score {
     pub finish: Finish,
     /// False for players who ran out of time or left.
     pub holed: bool,
+    /// `sim::CarKind::index` of the special car they finished in, which is theirs now.
+    pub won: Option<u8>,
 }
 
 impl Score {
@@ -843,6 +845,7 @@ mod tests {
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3 },
                         holed: true,
+                        won: None,
                     }),
                 })
                 .collect(),
@@ -1118,6 +1121,6 @@ mod tests {
         (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);
         w.clock = w.played as f32 / TICK_RATE as f32;
         let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1 };
-        assert_eq!(Score { finish, holed: true }.total(), w.score());
+        assert_eq!(Score { finish, holed: true, won: None }.total(), w.score());
     }
 }

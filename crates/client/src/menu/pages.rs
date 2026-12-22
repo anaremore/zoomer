@@ -250,7 +250,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let settings = v.settings;
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
-    let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == Some(car)) {
+    let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == car) {
         Some(road) => format!("Some nights it drives on {}. Steal it and finish in it", road.name()),
         None => "Steal one from traffic and finish in it to keep it".into(),
     };
@@ -1411,6 +1411,7 @@ mod tests {
                 style_strokes: 0,
                 score,
                 holed,
+                won: None,
             }),
         }
     }

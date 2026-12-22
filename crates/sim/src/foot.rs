@@ -206,11 +206,18 @@ impl World {
         self.foot.is_none() && self.ride == vehicle && self.role != Role::Host
     }
 
-    /// The special car that the player took from the road and is driving.
+    /// What there is to win by finishing in this vehicle. Not somebody else's own car,
+    /// however special it is.
+    pub fn prize(&self, vehicle: u32) -> Option<CarKind> {
+        let kind = self.traffic.vehicles.get(vehicle as usize)?.kind;
+        kind.is_legend().then(|| kind.car())
+    }
+
+    /// The special car that the player took from the road and is driving. It counts as
+    /// long as it goes, whatever it looks like.
     pub fn earned(&self) -> Option<CarKind> {
-        let kind = self.car.kind;
-        let stolen = self.ride != self.own(self.me as usize);
-        (self.foot.is_none() && stolen && kind.spec().special).then_some(kind)
+        let prize = self.prize(self.ride)?;
+        (self.foot.is_none() && !self.disabled()).then_some(prize)
     }
 
     // ------------------------------------------------- Vehicles and players

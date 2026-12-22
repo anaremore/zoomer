@@ -117,11 +117,13 @@ impl Road {
     }
 
     /// The legendary car that turns up in the traffic here on some nights, and nowhere else.
-    pub fn legend(self) -> Option<CarKind> {
+    pub fn legend(self) -> CarKind {
         match self {
-            Road::MidnightSpiral => Some(CarKind::Dogleg),
-            Road::BeachBoulevard => Some(CarKind::Woodie),
-            _ => None,
+            Road::LongDrive => CarKind::Albatross,
+            Road::CoastBends => CarKind::Bogetta,
+            Road::RoughSide => CarKind::ShotCaller,
+            Road::MidnightSpiral => CarKind::Dogleg,
+            Road::BeachBoulevard => CarKind::Woodie,
         }
     }
 

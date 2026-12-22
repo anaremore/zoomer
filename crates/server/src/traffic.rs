@@ -82,6 +82,11 @@ impl Traffic {
         Some(self.world.traffic.vehicles.get(vehicle as usize)?.kind.car())
     }
 
+    /// What whoever finishes in a vehicle may keep.
+    pub fn prize(&self, vehicle: u16) -> Option<CarKind> {
+        self.world.prize(vehicle as u32)
+    }
+
     /// Whoever is getting into a vehicle.
     pub fn keeper(&self, vehicle: u16) -> Option<u8> {
         self.world.keeper(vehicle as u32)

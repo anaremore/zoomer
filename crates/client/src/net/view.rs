@@ -426,7 +426,7 @@ fn drivers(
         let paint = rides::paint_of(w, r.ride, r.kind).unwrap_or(mine);
         // Their own plate stays on their own car.
         let own = !rides::from_the_road(r.kind) && paint == mine;
-        let plate = if own { player.plate } else { crate::foot::some_plate(r.ride) };
+        let plate = if own { player.plate } else { crate::foot::plate_of(&game.world, r.ride) };
         let want = (r.kind, paint, player.driver, plate);
         if let Some((driver, had)) = shown[i] {
             if had == want {

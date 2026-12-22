@@ -8,6 +8,8 @@
 # Moments: start, whiff (drove past the ball), hit (a big one), streak (near misses),
 # crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race),
 # steal (took a car), thrown (hit while on foot), robbed (lost a car, for strangers).
+# For the commentator: rumor (a legendary car is ahead). For the drivers of those, whose
+# keys are in legends/drivers.rs: chased, dodge, hit, caught (gave up), escape and robbed.
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
 
@@ -99,6 +101,12 @@ thrown: Airborne, and without the ball. Most irregular.
 thrown: A lovely high arc. No club was used.
 thrown: Pedestrians are reminded that they are not one.
 thrown*: Good distance. Poor lie.
+rumor: I'm told a rather special car is just ahead. Discreetly, now.
+rumor: The gallery is staring down the road. One of the legends, I hear.
+rumor: Somebody worth robbing is up ahead. I never said that.
+rumor: That is no ordinary commuter ahead. Eyes open.
+rumor: Collectors at home may wish to sit down. Look ahead.
+rumor*: Look ahead. I've waited eleven years to see that car.
 
 [prescott]
 whiff: That ball was out of position. Make a note.
@@ -281,3 +289,94 @@ robbed: Who raised you?!
 robbed: That car has feelings!
 robbed: It pulls to the left! Serves you right!
 robbed*: Honestly? It was time for a change.
+
+# The drivers of the legendary cars. They run, they gloat, and then they get tired.
+[dogleg]
+chased: You drive in a STRAIGHT line? In public?
+chased: Oh good, an audience. Watch the back end.
+chased: Try to keep up. Sideways, if you can.
+dodge: Left is just right with style!
+dodge: Missed me! By a full angle!
+dodge: That's called an apex. Look it up.
+hit: Mind the wing! It's load-bearing!
+hit: Contact? In a drift? How crude!
+hit: I was going to hit that myself!
+caught: Tires. Gone. Give me a minute.
+caught: Right. Smoke break. Tire smoke. Nobody touch it.
+escape: And he exits, sideways!
+escape: Tell them you saw me from behind!
+robbed: At least take it out sideways!
+robbed: It only turns if you believe in it!
+robbed: You'll be back! Facing the wrong way!
+
+[sandpiper]
+chased: Whoa. Somebody had too much coffee.
+chased: Dude, the ocean isn't going anywhere.
+chased: You're chasing a wagon. Think about that.
+dodge: Just riding the wave, friend!
+dodge: Wipeout! Yours, not mine!
+dodge: She floats like a cork!
+hit: Hey! That's real wood! It had a name!
+hit: Splinters! You're getting splinters!
+hit: Not cool! Watch the boards!
+caught: Okay. Nap time. Ten minutes.
+caught: I'm just gonna listen to the waves a second.
+escape: Later! Bring sunscreen next time!
+escape: Peace! And quiet, finally!
+robbed: Water the boards! They get thirsty!
+robbed: There's sand in the seat. You earned it.
+robbed: Fine. I'll walk. The beach is that way.
+
+[albatross]
+chased: You there! This is a RECORD attempt!
+chased: Kindly leave my slipstream, sir or madam!
+chased: I have been faster than you while asleep!
+dodge: Steering! I knew it had some!
+dodge: Nine meters of me, and you still missed!
+dodge: Hard to starboard! Whichever that is!
+hit: That is polished ALUMINUM, you hooligan!
+hit: You've dented history!
+hit: My ears! My rivets!
+caught: Halt! Turnaround! The rules require a rest!
+caught: Fuel stop. She drinks like a wedding.
+escape: A new record! Somebody write it down!
+escape: And they were never seen again. Splendid!
+robbed: It does not turn! You'll find out!
+robbed: Mind the parachute! It has opinions!
+robbed: That car has no reverse! Nor have I!
+
+[bogetta]
+chased: No! These sandwiches are for FOUR!
+chased: Shoo! I'm late for lunch!
+chased: You smell the cheese, don't you?
+dodge: Too slow! Too hungry!
+dodge: I fit through gaps you can't even see!
+dodge: Ha! Around you like a fork round noodles!
+hit: The EGGS! You monster!
+hit: Careful! The soup is open!
+hit: I felt that in my potato salad!
+caught: Fine. A short break. With olives.
+caught: Pfff. One bite. Then I drive on.
+escape: More for me!
+escape: Bye! I'd wave, but I'm holding a pickle!
+robbed: Take the car! LEAVE THE BASKET!
+robbed: At least finish the soup!
+robbed: The bread is fresh! You don't deserve it!
+
+[shot_caller]
+chased: Easy. This car doesn't do hurry.
+chased: You want a race? I want a parade.
+chased: Forty coats of paint. Stay back forty feet.
+dodge: Smooth. Like butter on a warm fender.
+dodge: You can't rush me. You can't catch me.
+dodge: See that? That was me being polite.
+hit: Did you just TOUCH the gold leaf?
+hit: That's coat number one through nine, gone!
+hit: My mother can see you, you know!
+caught: Time to let her stretch. Watch her hop.
+caught: Pulling over. She wants to be looked at.
+escape: Told you. No hurry.
+escape: Slow wins. Fast crashes. Good night.
+robbed: Hey! At least hit the switches right!
+robbed: Wave at people! She likes it when you wave!
+robbed: Wax her Sundays! Promise me!

@@ -65,7 +65,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, read.after(input::read).before(scene::Draw));
 }
 
-fn read(
+pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
     game: Res<Game>,

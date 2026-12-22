@@ -4,13 +4,14 @@
 use std::collections::HashSet;
 
 use bevy::{prelude::*, text::FontSize};
-use sim::{Event, Mode, Phase};
+use sim::{CarKind, Event, Mode, Phase};
 
 use super::{Dice, cast::CAST};
 use crate::{
     Game,
     audio::GameEvent,
     hud::{ACCENT, CREAM, PANEL},
+    legends,
     menu::{INK, Menu},
     settings::Settings,
 };
@@ -43,10 +44,17 @@ pub enum Moment {
     Thrown,
     /// Lost a car to a player. Only for strangers.
     Robbed,
+    /// A legendary car is about. For the commentator.
+    Rumor,
+    /// Its driver notices who is after them, swerves out of reach, gives up, or is rid of them.
+    Chased,
+    Dodge,
+    Caught,
+    Escape,
 }
 
 impl Moment {
-    const ALL: [Moment; 12] = [
+    const ALL: [Moment; 17] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -59,6 +67,11 @@ impl Moment {
         Moment::Steal,
         Moment::Thrown,
         Moment::Robbed,
+        Moment::Rumor,
+        Moment::Chased,
+        Moment::Dodge,
+        Moment::Caught,
+        Moment::Escape,
     ];
 
     /// As written in `lines.txt`.
@@ -76,6 +89,11 @@ impl Moment {
             Moment::Steal => "steal",
             Moment::Thrown => "thrown",
             Moment::Robbed => "robbed",
+            Moment::Rumor => "rumor",
+            Moment::Chased => "chased",
+            Moment::Dodge => "dodge",
+            Moment::Caught => "caught",
+            Moment::Escape => "escape",
         }
     }
 
@@ -90,7 +108,8 @@ impl Moment {
             Moment::Steal => 0.5,
             Moment::Pileup => 0.3,
             Moment::Overshoot => 0.9,
-            Moment::Holed | Moment::Finish | Moment::Robbed => 1.0,
+            // Whoever says the others decides that for themselves.
+            _ => 1.0,
         }
     }
 
@@ -109,6 +128,8 @@ pub enum Who {
     Crew,
     /// Whoever was driving the car that a player took.
     Stranger,
+    /// The driver of a legendary car.
+    Legend(CarKind),
 }
 
 struct Line {
@@ -129,7 +150,7 @@ fn read(text: &'static str) -> Vec<Line> {
                 "commentator" => Some(Who::Commentator),
                 "crew" => Some(Who::Crew),
                 "stranger" => Some(Who::Stranger),
-                _ => driver.map(|i| Who::Driver(i as u8)),
+                _ => driver.map(|i| Who::Driver(i as u8)).or_else(|| legends::drivers::named(name).map(Who::Legend)),
             };
             continue;
         }
@@ -391,6 +412,7 @@ fn caption(
         Who::Driver(i) => (CAST[i as usize].name, ACCENT, INK, INK, CREAM),
         Who::Crew => ("The Back Nine Car Club", MINT, INK, INK, MINT),
         Who::Stranger => ("The owner of that car", CREAM, INK, INK, CREAM),
+        Who::Legend(car) => (legends::drivers::name(car), CREAM, INK, ACCENT, INK),
     };
     if words.0.0 != line.text {
         (words.0.0, words.1.0) = (line.text.into(), ink);

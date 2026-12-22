@@ -122,6 +122,64 @@ pub fn tune(kind: CarKind) -> Tune {
             level: 0.95,
             ..coupe
         },
+        // A dozen cylinders from an old airplane, all pulling and hardly any gears.
+        CarKind::Albatross => Tune {
+            idle: 560.0,
+            redline: 4300.0,
+            gears: &[29.0, 55.0, 99.0],
+            shift: 0.22,
+            banks: &[0, 1, 0, 1, 0, 1, 0, 1],
+            uneven: 1.15,
+            bite: 1.35,
+            pipes: [0.0061, 0.0066],
+            bright: 0.85,
+            chest: (70.0, 1.4),
+            throat: (240.0, 0.9),
+            breath: 1.6,
+            crackle: 1.4,
+            gear_whine: 2.4,
+            turbo: 0.6,
+            heft: 0.6,
+            ..coupe
+        },
+        // Four thimbles that go round eleven thousand times a minute.
+        CarKind::Bogetta => Tune {
+            idle: 1500.0,
+            redline: 11_000.0,
+            gears: &[13.0, 23.0, 35.0, 49.0, 66.0, 92.0],
+            shift: 0.09,
+            banks: &[0, 1, 1, 0],
+            uneven: 0.9,
+            bite: 1.2,
+            pipes: [0.0017, 0.0019],
+            bright: 1.6,
+            chest: (210.0, 0.3),
+            throat: (930.0, 0.9),
+            breath: 1.7,
+            crackle: 1.2,
+            gear_whine: 1.6,
+            level: 0.88,
+            heft: 0.05,
+            ..coupe
+        },
+        // A big V8 that never hurries, through two long pipes.
+        CarKind::ShotCaller => Tune {
+            idle: 540.0,
+            redline: 4700.0,
+            gears: &[25.0, 48.0, 97.0],
+            shift: 0.24,
+            banks: &[0, 0, 1, 1, 0, 1, 0, 1],
+            uneven: 1.7,
+            bite: 0.85,
+            pipes: [0.0074, 0.0092],
+            bright: 0.6,
+            chest: (66.0, 1.6),
+            throat: (210.0, 0.4),
+            breath: 0.7,
+            crackle: 0.6,
+            heft: 0.6,
+            ..coupe
+        },
         // A sensible four, revved harder than it ever was before.
         CarKind::Sedan => Tune {
             idle: 850.0,

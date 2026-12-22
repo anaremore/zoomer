@@ -22,7 +22,7 @@ fn player(id: u8, name: &str, ready: bool) -> Player {
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
     let (strokes, style_strokes) = if mode == Mode::Golf { (strokes, style) } else { (0, 0) };
     let score = time + (strokes - style_strokes) as f32 * sim::STROKE_SECONDS;
-    Some(PlayerResult { time, strokes, style_strokes, score, holed })
+    Some(PlayerResult { time, strokes, style_strokes, score, holed, won: None })
 }
 
 /// What happens next, and when.
