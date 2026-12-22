@@ -137,39 +137,39 @@ week. Both have to survive updates. One server at a time may use them.
 
 1. Make a volume. 1 GB is enough for good: the file never grows beyond 768 MB, and SQLite
    needs a little room next to it while it writes.
-2. Mount it at `/data` in the container. The server runs as user and group 65532, who must be able to
+2. Mount it at `/zoomer-data` in the container. The server runs as user and group 65532, who must be able to
    write there. A new Docker volume does that by itself. For a folder of the host:
    `chown 65532:65532 FOLDER`. On Kubernetes: `fsGroup: 65532`.
-3. Set `ZOOMER_BOARDS=/data/boards.db`.
+3. Set `ZOOMER_BOARDS=/zoomer-data/boards.db`.
 4. Set `"address"` in `ZOOMER_CONFIG` to what players connect to, without `/play`. They sign it when they
    come in, so that no server in between can pose as them. Without it, or if it differs from
    what is in the game's settings, matches go on as always but get on no board. Rounds played
    alone don't need it.
-5. Start it. The log says `leaderboards in /data/boards.db`, and `/health` says `boards on`. If the
+5. Start it. The log says `leaderboards in /zoomer-data/boards.db`, and `/health` says `boards on`. If the
    file can't be used it says `boards broken`, the log says why, and matches go on without.
 
 With Docker:
 
     docker volume create zoomer-boards
-    docker run -d --name zoomer -p 8080:8080 -v zoomer-boards:/data \
-      -e ZOOMER_BOARDS=/data/boards.db -e ZOOMER_CONFIG='{"address": "zoomer.example"}' zoomer-server
+    docker run -d --name zoomer -p 8080:8080 -v zoomer-boards:/zoomer-data \
+      -e ZOOMER_BOARDS=/zoomer-data/boards.db -e ZOOMER_CONFIG='{"address": "zoomer.example"}' zoomer-server
 
 A backup, also while the server is running. The folder must be new, and it holds the server's
 key, so keep it as safe as a password:
 
-    docker exec zoomer /zoomer-server --boards /data/boards.db backup /data/backup-1
-    docker cp zoomer:/data/backup-1 .
+    docker exec zoomer /zoomer-server --boards /zoomer-data/boards.db backup /zoomer-data/backup-1
+    docker cp zoomer:/zoomer-data/backup-1 .
 
 Don't copy `boards.db` itself while the server runs: it may be in the middle of writing. The
 image has no shell, so remove old backups from the volume with another one:
-`docker run --rm -v zoomer-boards:/data alpine rm -r /data/backup-1`.
+`docker run --rm -v zoomer-boards:/zoomer-data alpine rm -r /zoomer-data/backup-1`.
 
 To go back to a backup, stop the server, and put both files of the backup in the place of the ones in the
 volume. Remove `boards.db-journal` if there is one, as it belongs to the old file:
 
     docker stop zoomer
-    docker run --rm -v zoomer-boards:/data -v "$PWD/backup-1:/from:ro" alpine sh -c \
-      'rm -f /data/boards.db-journal && cp /from/* /data/ && chown 65532:65532 /data/*'
+    docker run --rm -v zoomer-boards:/zoomer-data -v "$PWD/backup-1:/from:ro" alpine sh -c \
+      'rm -f /zoomer-data/boards.db-journal && cp /from/* /zoomer-data/ && chown 65532:65532 /zoomer-data/*'
     docker start zoomer
 
 The server never replaces a damaged file, since it might be the only copy. Move it away to begin anew,
