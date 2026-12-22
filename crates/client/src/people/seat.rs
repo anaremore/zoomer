@@ -138,7 +138,7 @@ pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform
         let row = (up / 2) as f32 * 0.9;
         // Without a roof they sit on the tail, behind the seats.
         let (y, z) = match crate::legends::make(kind) {
-            Some(make) if make.open => (room(kind).belt + 0.16, hips.z + 0.8 + row),
+            Some(make) if make.open => (room(kind).belt + 0.16, hips.z + 0.8 + row * 0.55),
             _ => (kind.spec().height + 0.1, 0.3 + row),
         };
         Vec3::new(x, y, z) - hips
