@@ -19,7 +19,7 @@ use crate::{
     people::{Character, seat},
     art::{Rgb, Shape},
     garage,
-    scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot},
+    scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
     track::{at, facing},
 };
@@ -257,10 +257,10 @@ fn cars(
     session: Res<Session>,
     models: Res<Models>,
     mut ghosts: ResMut<Assets<Ghost>>,
-    camera: Single<&Transform, (With<Camera3d>, Without<Car>)>,
+    camera: Single<&Transform, (With<Eye>, Without<Car>)>,
     mut cars: Query<
         (&Car, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
-        Without<Camera3d>,
+        Without<Eye>,
     >,
 ) {
     for (car, mut mesh, material, mut t, mut visible) in &mut cars {
@@ -273,7 +273,9 @@ fn cars(
         let place = at(road, r.car.x, 0.0, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
-        let solid = smooth(2.0, 20.0, distance) * if r.crashed { 0.7 } else { 1.0 };
+        // Whole on the grid, where nobody has to see past them yet.
+        let grid = 1.0 - game.world.clock / 1.5;
+        let solid = smooth(2.0, 20.0, distance).max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         let want = &models.cars[color_of(&session, r.id)][r.kind.index() as usize];
@@ -359,10 +361,10 @@ fn balls(
     session: Res<Session>,
     models: Res<Models>,
     mut ghosts: ResMut<Assets<Ghost>>,
-    camera: Single<&Transform, (With<Camera3d>, Without<Ball>)>,
+    camera: Single<&Transform, (With<Eye>, Without<Ball>)>,
     mut balls: Query<
         (&Ball, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
-        Without<Camera3d>,
+        Without<Eye>,
     >,
 ) {
     let road = game.world.road;
@@ -398,7 +400,7 @@ fn balls(
 fn tags(
     game: Res<Game>,
     session: Res<Session>,
-    camera: Single<(&Camera, &Transform), With<Camera3d>>,
+    camera: Single<(&Camera, &Transform), With<Eye>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut BorderColor, &mut Visibility)>,
     mut texts: Query<(&TagText, &mut Text)>,
 ) {

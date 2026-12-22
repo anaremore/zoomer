@@ -67,6 +67,10 @@ const SHARDS: usize = 160;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Draw;
 
+/// The camera of the game itself. The menus have 3D cameras of their own, and a
+/// `Single` that matches more than one skips its system without a word.
+#[derive(Component)]
+pub struct Eye;
 #[derive(Component)]
 pub struct PlayerCar;
 #[derive(Component)]
@@ -752,6 +756,7 @@ fn setup(
         SkyDome,
     ));
     commands.spawn((
+        Eye,
         Camera3d::default(),
         // The palette is already final, so nothing should remap it.
         Tonemapping::None,
@@ -1332,10 +1337,10 @@ fn camera(
     time: Res<Time<Real>>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
-        (With<Camera3d>, Without<SkyDome>),
+        (With<Eye>, Without<SkyDome>),
     >,
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
-    mut sea: Single<&mut Transform, (With<Sea>, Without<Camera3d>)>,
+    mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
 ) {
     let car = &game.world.car;
