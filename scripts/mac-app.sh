@@ -6,6 +6,7 @@
 # MUSIC=music puts the tracks of that folder inside. The app is signed ad hoc, without a
 # certificate from Apple, so whoever downloads it has to allow it once under System Settings,
 # Privacy & Security.
+# ZOOMER_TRIAL=1 makes one that takes updates from a pretend release: see docs/BUILDING.md.
 # To pack it: ditto -c -k --keepParent target/Zoomer.app Zoomer-mac.zip
 set -eu
 out=$(mkdir -p "${1:-$(dirname "$0")/../target}" && cd "${1:-$(dirname "$0")/../target}" && pwd)
@@ -22,7 +23,7 @@ export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 asks=$(clang --print-runtime-dir)/libclang_rt.osx.a
 CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide" OBJCFLAGS="${OBJCFLAGS:-} $hide" \
     RUSTFLAGS="--remap-path-prefix=$HOME=/home -Clink-arg=$asks" \
-    cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
+    cargo build --profile player --features "player${ZOOMER_TRIAL:+,trial}" --locked -p zoomer --target-dir "$build"
 program=$build/player/zoomer
 if strings -a "$program" | grep -q "$HOME"; then
     echo "The program has names of folders under $HOME in it." >&2

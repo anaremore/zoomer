@@ -14,8 +14,11 @@ THE WARNING THE FIRST TIME
   The page also has the SHA-256 sum of every file, to compare.
 
   Windows: "Windows protected your PC". Choose "More info", then "Run anyway".
-  Mac:     It says that Apple could not check Zoomer. Choose "Done". Then open System Settings,
-           Privacy & Security, scroll down to Zoomer and choose "Open Anyway".
+  Mac:     "Zoomer" Not Opened: Apple could not verify that it is free of malware. Choose "Done",
+           not "Move to Trash". Then open System Settings, Privacy & Security, scroll down to
+           "Zoomer" was blocked, and choose "Open Anyway". The line is only there after you have
+           tried to open it, and for about an hour. macOS asks once more whether to open it: say
+           yes, and type your Mac's password or use Touch ID. After that it opens as usual.
 
 LINUX
   Nobody has played it on Linux much yet, so please report what is odd.

@@ -76,7 +76,7 @@ mac() {
     else
         hide="-ffile-prefix-map=$HOME=/home"
         CFLAGS="${CFLAGS:-} $hide" RUSTFLAGS="--remap-path-prefix=$HOME=/home" \
-            cargo build --profile player --locked -p server --target-dir "$build"
+            cargo build --profile player ${trial:+--features trial} --locked -p server --target-dir "$build"
         program=$folder/zoomer-server
         cp "$build/player/zoomer-server" "$program"
         # Apple silicon runs nothing without a signature, even if it is nobody's.

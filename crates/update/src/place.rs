@@ -339,7 +339,11 @@ impl Place {
             // The way the Finder does it, or macOS would ask this copy instead of that one about
             // the microphone. It lasts as long as the game does.
             let mut open = Command::new("/usr/bin/open");
-            open.args(["-n", "-W"]).arg(&self.thing).arg("--args");
+            open.args(["-n", "-W"]);
+            // Not in front of whoever works on this Mac, if it is only being tried in a hidden window.
+            #[cfg(feature = "trial")]
+            open.arg("-g");
+            open.arg(&self.thing).arg("--args");
             open
         } else {
             Command::new(&self.program)
