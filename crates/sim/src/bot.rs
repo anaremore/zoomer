@@ -38,9 +38,18 @@ struct Other {
     half_length: f32,
     mass: f32,
     kind: Kind,
+    /// Not a vehicle, but the hole.
+    hole: bool,
 }
 
 pub fn drive(w: &World) -> Input {
+    if let Some(walker) = &w.foot {
+        return walk(w, walker);
+    }
+    if w.disabled() && w.crashed <= 0.0 {
+        let stopped = w.car.speed.abs() < 1.0;
+        return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
+    }
     let car = &w.car;
     let spec = car.kind.spec();
     let golf = w.mode == Mode::Golf;
@@ -110,6 +119,20 @@ pub fn drive(w: &World) -> Input {
     }
 }
 
+/// Repairs the car and gets back in.
+fn walk(w: &World, me: &Walker) -> Input {
+    let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
+    if w.damage > 0.0 && w.can_fix() {
+        return Input { fix: true, ..Input::default() };
+    }
+    if w.damage <= 0.0 && w.at_hand() == Some(w.ride) {
+        return Input { door: true, ..Input::default() };
+    }
+    let (x, s) = (car.x - me.x, car.s - me.s);
+    let long = x.hypot(s).max(1.0);
+    Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
+}
+
 /// Sideways acceleration that brings the car onto a line and settles it there.
 fn sideways(speed: f32, vx: f32, x: f32, line: f32) -> f32 {
     let most = (speed * 0.4).min(8.0);
@@ -121,7 +144,7 @@ fn sideways(speed: f32, vx: f32, x: f32, line: f32) -> f32 {
 fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     let car = &w.car;
     let spec = car.kind.spec();
-    let others: Vec<Other> = (0..w.traffic.vehicles.len())
+    let mut others: Vec<Other> = (0..w.traffic.vehicles.len())
         .filter(|&i| w.loose_at(i).is_some() || (w.traffic.position(i, w.time) - car.s).abs() < 380.0)
         .filter_map(|i| Some((w.vehicle(i)?, w.traffic.vehicles[i].kind)))
         .map(|(b, kind)| Other {
@@ -133,9 +156,23 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             half_width: b.half_width + (b.half_length - b.half_width) * b.yaw.sin().abs(),
             half_length: b.half_length,
             mass: b.mass,
+            hole: false,
         })
         .filter(|o| o.s > -40.0 && o.s < 380.0)
         .collect();
+    if w.traffic.hole && car.body().fits_hole() {
+        others.push(Other {
+            kind: Kind::Car,
+            x: 0.0,
+            s: (COURSE_LENGTH - car.s) * way,
+            vx: 0.0,
+            vs: 0.0,
+            half_width: HOLE_HALF_SIZE - spec.half_width,
+            half_length: HOLE_HALF_SIZE - spec.half_length,
+            mass: 100.0,
+            hole: true,
+        });
+    }
 
     let mut balls = Vec::new();
     if playing {
@@ -147,7 +184,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
                 if ball.teed {
                     break;
                 }
-                for o in &others {
+                for o in others.iter().filter(|o| !o.hole) {
                     let (x, s) = (o.x + o.vx * now, car.s + o.s + o.vs * now);
                     if (s - ball.pos.s).abs() < 10.0 {
                         ball.collide(x, s, o.vs, o.kind);
@@ -249,6 +286,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
         }
 
         for o in others {
+            if o.hole && v > 40.0 {
+                // Fast enough to jump it.
+                continue;
+            }
             let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s);
             let (long, wide) = (o.half_length + spec.half_length + 0.6, o.half_width + spec.half_width + 0.25);
             if ds.abs() < long && dx.abs() < wide {
@@ -743,6 +784,53 @@ mod tests {
                 println!("{kind:?} faces {} in {mean:.1} s, at most {slowest:.1} s", if back { "back" } else { "on" });
                 assert!(mean < 10.0, "{kind:?} takes {mean} s to turn");
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "prints how often cars break down, for working on the damage"]
+    fn breakdowns() {
+        let runs: Vec<_> = CarKind::ALL
+            .into_iter()
+            .flat_map(|kind| (0..seeds(32)).flat_map(move |s| [(kind, s, Mode::Golf), (kind, s, Mode::Race)]))
+            .collect();
+        let results = in_parallel(&runs, |&(kind, seed, mode)| {
+            let mut w = World::with_mode(seed, 80.0, mode).with_car(kind);
+            let (mut input, mut broken, mut on_foot, mut thrown) = (Input::default(), 0, 0, 0);
+            for i in 0..(400.0 / DT) as usize {
+                if i % 8 == 0 {
+                    input = drive(&w);
+                }
+                let mut events = Vec::new();
+                w.step(input, &mut events);
+                broken += events.iter().filter(|e| **e == Event::Disabled).count();
+                thrown += events.iter().filter(|e| matches!(e, Event::Thrown(_))).count();
+                on_foot += usize::from(w.foot.is_some());
+                if w.phase == Phase::Done {
+                    break;
+                }
+            }
+            (w, broken, on_foot as f32 * DT, thrown)
+        });
+        for mode in [Mode::Golf, Mode::Race] {
+            for kind in CarKind::ALL {
+                let set: Vec<_> =
+                    runs.iter().zip(&results).filter(|(r, _)| r.0 == kind && r.2 == mode).map(|(_, r)| r).collect();
+                let n = set.len() as f32;
+                println!(
+                    "{mode:?} {kind:?}: {:.2} breakdowns, {:.1} s on foot, {:.2} times knocked over, {:.0} s in all",
+                    set.iter().map(|r| r.1).sum::<usize>() as f32 / n,
+                    set.iter().map(|r| r.2).sum::<f32>() / n,
+                    set.iter().map(|r| r.3).sum::<usize>() as f32 / n,
+                    set.iter().map(|r| r.0.clock).sum::<f32>() / n,
+                );
+            }
+        }
+        for (run, (w, broken, on_foot, _)) in runs.iter().zip(&results).filter(|(_, r)| r.0.phase != Phase::Done) {
+            println!(
+                "stuck {run:?}: {broken} breakdowns, {on_foot:.0} s on foot, damage {:.2}, at {:.1} {:.0}, {:?}, car {:?}",
+                w.damage, w.car.x, w.car.s, w.foot, w.vehicle(w.ride as usize)
+            );
         }
     }
 

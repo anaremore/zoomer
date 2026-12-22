@@ -276,6 +276,14 @@ fn carry(
     }
     let passed = w.time - hold.time;
     hold.time = w.time;
+    if w.foot.is_some() {
+        // It stays with the car, which stands there without us.
+        hold.before = None;
+        for (_, _, _, mut visible) in &mut pieces {
+            visible.set_if_neq(Visibility::Hidden);
+        }
+        return;
+    }
     let pose = scene::pose(w);
     let way = facing(w.road, w.car.s, w.car.yaw) * Vec3::NEG_Z;
     let bend = w.road.curvature(w.car.s) * w.car.velocity_s();

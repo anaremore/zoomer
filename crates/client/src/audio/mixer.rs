@@ -11,6 +11,7 @@ use super::{
     players::{OTHERS, Other, Players},
     shots::{Shot, Shots},
     traffic::{Near, Traffic, VOICES},
+    voices::{Packet, Speaker, Voices},
 };
 
 /// What the car is doing.
@@ -28,6 +29,8 @@ pub struct Drive {
     pub scrape: f32,
     pub horn: bool,
     pub siren: bool,
+    /// Nobody is in the car, and it is somewhere else.
+    pub away: bool,
 }
 
 /// Volumes as set by the player, 0..1.
@@ -37,6 +40,7 @@ pub struct Volumes {
     pub music: f32,
     pub engine: f32,
     pub sfx: f32,
+    pub voice: f32,
 }
 
 /// Sent once per rendered frame.
@@ -45,6 +49,7 @@ pub struct State {
     pub drive: Drive,
     pub near: [Option<Near>; VOICES],
     pub others: [Option<Other>; OTHERS],
+    pub speakers: [Option<Speaker>; OTHERS],
     pub volumes: Volumes,
     /// The car and traffic can be heard.
     pub world: bool,
@@ -72,10 +77,14 @@ const MUSIC_ALONE: f32 = 1.1;
 /// The player's own siren is on the roof, and may be on for the whole round.
 const SIREN_INSIDE: f32 = 0.18;
 
+const TALK_DUCK: f32 = 0.45;
+
 pub struct Mixer {
     state: State,
     left_in_block: usize,
     speed: Smooth,
+    /// How much of the player's own car there is to hear.
+    aboard: Smooth,
     /// Wind takes longer to change than the engine does.
     air: Smooth,
     engine: Engine,
@@ -84,8 +93,9 @@ pub struct Mixer {
     horn: Horns,
     siren: Siren,
     players: Players,
+    voices: Voices,
     shots: Shots,
-    volumes: [Smooth; 4],
+    volumes: [Smooth; 5],
     world: Smooth,
     sea: Smooth,
     duck_target: f32,
@@ -105,6 +115,7 @@ impl Mixer {
             state: State::default(),
             left_in_block: 0,
             speed: Smooth::new(0.0, 0.03, rate / BLOCK as f32),
+            aboard: Smooth::new(1.0, 0.12, rate),
             air: Smooth::new(0.0, 0.09, rate / BLOCK as f32),
             engine: Engine::new(rate),
             ambience: Ambience::new(rate),
@@ -112,6 +123,7 @@ impl Mixer {
             horn: Horns::new(rate),
             siren: Siren::new(rate),
             players: Players::new(rate),
+            voices: Voices::new(rate),
             shots: Shots::new(rate),
             volumes: std::array::from_fn(|_| Smooth::new(0.0, 0.03, rate)),
             world: Smooth::new(0.0, 0.05, rate),
@@ -138,12 +150,17 @@ impl Mixer {
                 d.brake = finite(d.brake).clamp(0.0, 1.0);
                 self.traffic.follow(&state.near);
                 self.players.follow(&state.others);
+                self.voices.follow(&state.speakers);
             }
             Command::Shot(shot) => {
                 self.duck_target = self.duck_target.max(shot.duck);
                 self.shots.play(shot);
             }
         }
+    }
+
+    pub fn hear(&mut self, packet: Packet) {
+        self.voices.hear(packet);
     }
 
     pub fn tick(&mut self, music: Option<&mut Consumer<[f32; 2]>>) -> [f32; 2] {
@@ -163,6 +180,7 @@ impl Mixer {
             self.horn.control(d.car, d.horn && !yelp, 1.0);
             self.siren.control(d.siren, yelp, 1.0);
             self.players.control();
+            self.voices.control();
         }
         self.left_in_block -= 1;
 
@@ -173,13 +191,17 @@ impl Mixer {
             * self.music_room.tick(if self.state.world { MUSIC_DRIVING } else { MUSIC_ALONE });
         let engine_level = self.volumes[2].tick(curve(engine_level));
         let sfx = self.volumes[3].tick(curve(sfx));
+        let voice_level = self.volumes[4].tick(curve(v.voice));
         let world = self.world.tick(if self.state.world { 1.0 } else { 0.0 });
         let sea = self.sea.tick(if self.state.sea { 1.0 } else { 0.0 });
         self.duck_target *= self.duck_fade;
-        let room = 1.0 - self.duck.tick(self.duck_target);
+        let duck = self.duck.tick(self.duck_target);
+        // Everything steps back a little when somebody talks.
+        let room = (1.0 - duck) * (1.0 - TALK_DUCK * self.voices.talking.value * voice_level.min(1.0));
         let muffle = self.muffle.tick(if self.state.muffled { 1.0 } else { 0.0 });
 
-        let engine = self.engine.tick();
+        let aboard = self.aboard.tick(if self.state.drive.away { 0.0 } else { 1.0 });
+        let engine = self.engine.tick().map(|x| x * aboard);
         let around = self.ambience.tick(self.air.value);
         let traffic = self.traffic.tick();
         let horn = self.horn.tick();
@@ -187,6 +209,7 @@ impl Mixer {
         let others = self.players.tick();
         let [shots, ui] = self.shots.tick();
         let song = self.music.tick(music);
+        let voices = self.voices.tick();
 
         let mut out = [0.0; 2];
         for i in 0..2 {
@@ -198,6 +221,7 @@ impl Mixer {
             let mix = (background + (shots[i] + horn) * sfx) * world
                 + around.sea[i] * sea * sfx * room
                 + ui[i] * sfx
+                + voices[i] * voice_level
                 + song;
             out[i] = self.block_dc[i].tick(mix);
         }

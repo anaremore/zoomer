@@ -35,10 +35,16 @@ pub enum Moment {
     Overshoot,
     Holed,
     Finish,
+    /// Took a car that wasn't theirs.
+    Steal,
+    /// Was hit while out of the car.
+    Thrown,
+    /// Lost a car to a player. Only for strangers.
+    Robbed,
 }
 
 impl Moment {
-    const ALL: [Moment; 9] = [
+    const ALL: [Moment; 12] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -48,6 +54,9 @@ impl Moment {
         Moment::Overshoot,
         Moment::Holed,
         Moment::Finish,
+        Moment::Steal,
+        Moment::Thrown,
+        Moment::Robbed,
     ];
 
     /// As written in `lines.txt`.
@@ -62,6 +71,9 @@ impl Moment {
             Moment::Overshoot => "overshoot",
             Moment::Holed => "holed",
             Moment::Finish => "finish",
+            Moment::Steal => "steal",
+            Moment::Thrown => "thrown",
+            Moment::Robbed => "robbed",
         }
     }
 
@@ -72,10 +84,11 @@ impl Moment {
             Moment::Whiff => 0.9,
             Moment::Hit => 0.35,
             Moment::Streak => 0.5,
-            Moment::Crash => 0.75,
+            Moment::Crash | Moment::Thrown => 0.75,
+            Moment::Steal => 0.5,
             Moment::Pileup => 0.3,
             Moment::Overshoot => 0.9,
-            Moment::Holed | Moment::Finish => 1.0,
+            Moment::Holed | Moment::Finish | Moment::Robbed => 1.0,
         }
     }
 
@@ -90,6 +103,8 @@ pub enum Who {
     Commentator,
     /// A place in the cast.
     Driver(u8),
+    /// Whoever was driving the car that a player took.
+    Stranger,
 }
 
 struct Line {
@@ -108,6 +123,7 @@ fn read(text: &'static str) -> Vec<Line> {
             let driver = CAST.iter().position(|p| p.key == name);
             who = match name {
                 "commentator" => Some(Who::Commentator),
+                "stranger" => Some(Who::Stranger),
                 _ => driver.map(|i| Who::Driver(i as u8)),
             };
             continue;
@@ -162,6 +178,11 @@ impl Barks {
                 return;
             }
         }
+    }
+
+    /// Somebody's words are on screen.
+    pub fn busy(&self) -> bool {
+        self.now.is_some()
     }
 
     /// Returns false if this person has nothing new to say about it.
@@ -263,6 +284,8 @@ fn listen(
             Event::Crash => moments.push(Moment::Crash),
             Event::Pileup(_, force) if force > 8.0 => moments.push(Moment::Pileup),
             Event::TooFast => moments.push(Moment::Overshoot),
+            Event::GotIn if w.ride != w.own(w.me as usize) => moments.push(Moment::Steal),
+            Event::Thrown(_) => moments.push(Moment::Thrown),
             Event::Holed => moments.push(Moment::Holed),
             Event::Finished => moments.push(Moment::Finish),
             _ => {}
@@ -355,6 +378,7 @@ fn caption(
     let (who, paper, ink, tag_paper, tag_ink) = match line.who {
         Who::Commentator => (COMMENTATOR, PANEL, CREAM, ACCENT, INK),
         Who::Driver(i) => (CAST[i as usize].name, ACCENT, INK, INK, CREAM),
+        Who::Stranger => ("The owner of that car", CREAM, INK, INK, CREAM),
     };
     if words.0.0 != line.text {
         (words.0.0, words.1.0) = (line.text.into(), ink);
@@ -391,10 +415,10 @@ mod tests {
     fn everybody_has_enough_to_say() {
         let lines = read(LINES);
         let count = |who| lines.iter().filter(|l| l.who == who).count();
-        assert!(count(Who::Commentator) >= 60);
+        assert!(count(Who::Commentator) >= 60 && count(Who::Stranger) >= 12);
         for i in 0..CAST.len() as u8 {
             assert!(count(Who::Driver(i)) >= 12, "{}", CAST[i as usize].name);
-            for moment in &Moment::ALL[1..] {
+            for moment in Moment::ALL[1..].iter().filter(|m| **m != Moment::Robbed) {
                 let any = lines.iter().any(|l| l.who == Who::Driver(i) && l.moment == *moment);
                 assert!(any, "{} is silent about {moment:?}", CAST[i as usize].name);
             }
@@ -440,6 +464,7 @@ mod tests {
                 match barks.now.map(|n| barks.lines[n.0].who) {
                     Some(Who::Commentator) => assert!(commentator),
                     Some(Who::Driver(i)) => assert_eq!(driver, Some(i)),
+                    Some(Who::Stranger) => panic!("nobody was robbed"),
                     None => {}
                 }
             }

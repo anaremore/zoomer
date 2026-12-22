@@ -73,6 +73,76 @@ pub fn tune(kind: CarKind) -> Tune {
     };
     match kind {
         CarKind::Coupe => coupe,
+        // A tired diesel four that has done half a million.
+        CarKind::Taxi => Tune {
+            idle: 760.0,
+            redline: 5000.0,
+            gears: &[15.0, 27.0, 42.0, 61.0, 97.0],
+            shift: 0.14,
+            banks: &[0, 0, 0, 0],
+            uneven: 1.3,
+            pipes: [0.0036, 0.0039],
+            bright: 0.7,
+            knock: 0.45,
+            crackle: 0.2,
+            turbo: 0.35,
+            level: 0.95,
+            ..coupe
+        },
+        // A sensible four, revved harder than it ever was before.
+        CarKind::Sedan => Tune {
+            idle: 850.0,
+            redline: 6400.0,
+            gears: &[15.0, 27.0, 41.0, 58.0, 89.0],
+            shift: 0.16,
+            banks: &[0, 0, 0, 0],
+            uneven: 1.1,
+            pipes: [0.0033, 0.0035],
+            bright: 0.8,
+            chest: (140.0, 0.6),
+            crackle: 0.15,
+            level: 0.9,
+            ..coupe
+        },
+        CarKind::Van => Tune {
+            idle: 780.0,
+            redline: 4800.0,
+            gears: &[13.0, 24.0, 38.0, 56.0, 85.0],
+            shift: 0.2,
+            banks: &[0, 0, 0, 0],
+            uneven: 1.4,
+            pipes: [0.0044, 0.0048],
+            bright: 0.65,
+            chest: (100.0, 1.0),
+            knock: 0.5,
+            crackle: 0.1,
+            turbo: 0.3,
+            level: 0.95,
+            heft: 0.6,
+            ..coupe
+        },
+        // Eighteen wheels, and as many gears as fit.
+        CarKind::Truck => Tune {
+            idle: 480.0,
+            redline: 2100.0,
+            gears: &[8.0, 14.0, 21.0, 30.0, 42.0, 71.0],
+            shift: 0.32,
+            uneven: 1.3,
+            bite: 1.4,
+            pipes: [0.0098, 0.0127],
+            bright: 0.55,
+            chest: (54.0, 1.7),
+            throat: (165.0, 0.8),
+            breath: 0.9,
+            knock: 1.0,
+            crackle: 0.0,
+            gear_whine: 1.6,
+            turbo: 0.8,
+            air_brakes: 1.0,
+            level: 0.9,
+            heft: 1.0,
+            ..coupe
+        },
         // A big, lazy V8.
         CarKind::Muscle => Tune {
             idle: 720.0,

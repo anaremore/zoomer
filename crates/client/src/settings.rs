@@ -129,6 +129,8 @@ impl View {
 pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
+    /// Special cars that the player has won.
+    pub unlocked: Vec<CarKind>,
     /// Earned by finishing rounds, to spend on looks.
     pub style_points: u32,
     pub driver: Character,
@@ -141,6 +143,19 @@ pub struct Settings {
     pub music: f32,
     pub engine: f32,
     pub sfx: f32,
+    /// Id of the device that plays the game. Empty is the system's choice.
+    pub speakers: String,
+    /// Hear the others, and talk to them.
+    pub voice: bool,
+    /// Without having to hold a button.
+    pub open_mic: bool,
+    /// An open microphone sends nothing below this level, 0..1.
+    pub noise_gate: f32,
+    /// Id of the device, empty for the system's choice, or `voice::NO_MIC`.
+    pub microphone: String,
+    pub mic_volume: f32,
+    /// How loud the others are.
+    pub voice_volume: f32,
     pub effects: Effects,
     /// Added to the camera's field of view, in degrees.
     pub fov_offset: f32,
@@ -171,6 +186,7 @@ impl Default for Settings {
         Self {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
+            unlocked: Vec::new(),
             style_points: 0,
             driver: Character::default(),
             plate: Plate::default(),
@@ -180,6 +196,13 @@ impl Default for Settings {
             music: 0.6,
             engine: 0.7,
             sfx: 0.9,
+            speakers: String::new(),
+            voice: false,
+            open_mic: false,
+            noise_gate: 0.35,
+            microphone: String::new(),
+            mic_volume: 1.0,
+            voice_volume: 0.9,
             effects: Effects::Full,
             fov_offset: 0.0,
             units: Units::Standard,
@@ -198,6 +221,8 @@ impl Default for Settings {
     }
 }
 
+/// Some microphones are very quiet.
+pub const MIC_VOLUME: f32 = 4.0;
 pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 pub const NAME_LENGTH: usize = 16;
@@ -236,10 +261,29 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::IceCream => "ice_cream",
         CarKind::Bus => "bus",
         CarKind::Police => "police",
+        CarKind::Taxi => "taxi",
+        // These can't be picked, only driven.
+        CarKind::Sedan => "sedan",
+        CarKind::Van => "van",
+        CarKind::Truck => "truck",
     }
 }
 
 impl Settings {
+    /// Whether this car can be picked: most always can, special ones have to be won.
+    pub fn owns(&self, car: CarKind) -> bool {
+        CarKind::GARAGE.contains(&car) && (!car.spec().special || self.unlocked.contains(&car))
+    }
+
+    /// Returns false if they had it already.
+    pub fn unlock(&mut self, car: CarKind) -> bool {
+        let new = car.spec().special && !self.owns(car);
+        if new {
+            self.unlocked.push(car);
+        }
+        new
+    }
+
     /// Forces every value into its allowed range.
     pub fn clamp(&mut self) {
         let d = Self::default();
@@ -250,6 +294,9 @@ impl Settings {
         fix(&mut self.music, (0.0, 1.0), d.music);
         fix(&mut self.engine, (0.0, 1.0), d.engine);
         fix(&mut self.sfx, (0.0, 1.0), d.sfx);
+        fix(&mut self.noise_gate, (0.0, 1.0), d.noise_gate);
+        fix(&mut self.mic_volume, (0.0, MIC_VOLUME), d.mic_volume);
+        fix(&mut self.voice_volume, (0.0, 1.0), d.voice_volume);
         fix(&mut self.fov_offset, FOV_OFFSET, d.fov_offset);
         fix(&mut self.wheel_strength, (0.0, MAX_FORCE), d.wheel_strength);
         fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
@@ -260,6 +307,9 @@ impl Settings {
                 *text = default;
             }
         };
+        if !self.owns(self.car) {
+            self.car = d.car;
+        }
         tidy(&mut self.player_name, NAME_LENGTH, d.player_name);
         tidy(&mut self.server, SERVER_LENGTH, d.server);
     }
@@ -268,8 +318,10 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nstyle_points = {}\n\
+             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
+             speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
+             mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
@@ -279,11 +331,19 @@ impl Settings {
             quote(&self.plate.text()),
             quote(&self.server),
             car_key(self.car),
+            self.unlocked.iter().map(|c| car_key(*c)).collect::<Vec<_>>().join(" "),
             self.style_points,
             self.master,
             self.music,
             self.engine,
             self.sfx,
+            quote(&self.speakers),
+            self.voice,
+            self.open_mic,
+            self.noise_gate,
+            quote(&self.microphone),
+            self.mic_volume,
+            self.voice_volume,
             self.effects.name(),
             self.fov_offset,
             self.units.key(),
@@ -330,8 +390,15 @@ impl Settings {
                 }
                 "car" => set(
                     &mut s.car,
-                    unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
+                    unquote(value).and_then(|v| CarKind::GARAGE.into_iter().find(|c| car_key(*c) == v)),
                 ),
+                "unlocked" => {
+                    for key in unquote(value).unwrap_or_default().split_whitespace() {
+                        if let Some(car) = CarKind::GARAGE.into_iter().find(|c| car_key(*c) == key) {
+                            s.unlock(car);
+                        }
+                    }
+                }
                 "style_points" => set(&mut s.style_points, plain.parse().ok()),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
@@ -340,6 +407,13 @@ impl Settings {
                 "music" => set(&mut s.music, number),
                 "engine" => set(&mut s.engine, number),
                 "sfx" => set(&mut s.sfx, number),
+                "speakers" => set(&mut s.speakers, unquote(value)),
+                "voice" => set(&mut s.voice, switch),
+                "open_mic" => set(&mut s.open_mic, switch),
+                "noise_gate" => set(&mut s.noise_gate, number),
+                "microphone" => set(&mut s.microphone, unquote(value)),
+                "mic_volume" => set(&mut s.mic_volume, number),
+                "voice_volume" => set(&mut s.voice_volume, number),
                 "effects" => set(
                     &mut s.effects,
                     unquote(value).and_then(|v| {
@@ -537,6 +611,7 @@ mod tests {
         Settings {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
+            unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
             driver: Character::random(77),
             plate: Plate::new("PUTT-88"),
@@ -546,6 +621,13 @@ mod tests {
             music: 0.0,
             engine: 1.0,
             sfx: 0.5,
+            speakers: "wasapi:{0.0.0}.{a \\ \"b\"}".into(),
+            voice: true,
+            open_mic: true,
+            noise_gate: 0.5,
+            microphone: "none".into(),
+            mic_volume: 2.5,
+            voice_volume: 0.25,
             effects: Effects::Reduced,
             fov_offset: 12.0,
             units: Units::Metric,
@@ -609,6 +691,21 @@ mod tests {
         for text in ["car = \"hovercraft\"", "car = 3", "car = \"bus", "car ="] {
             assert_eq!(Settings::from_text(text).car, CarKind::Coupe);
         }
+    }
+
+    #[test]
+    fn special_cars_have_to_be_won_and_stay_won() {
+        let mut s = Settings::default();
+        assert!(s.owns(CarKind::Bus) && !s.owns(CarKind::Taxi) && !s.owns(CarKind::Truck));
+        // Nobody gets one by writing it into the file.
+        assert_eq!(Settings::from_text("car = \"taxi\"").car, CarKind::Coupe);
+        assert!(s.unlock(CarKind::Taxi) && !s.unlock(CarKind::Taxi) && !s.unlock(CarKind::Truck));
+        s.car = CarKind::Taxi;
+        let read = Settings::from_text(&s.to_text());
+        assert_eq!(read, s);
+        assert!(read.owns(CarKind::Taxi));
+        let odd = Settings::from_text("unlocked = \"spaceship taxi bus taxi\"");
+        assert_eq!(odd.unlocked, [CarKind::Taxi]);
     }
 
     #[test]

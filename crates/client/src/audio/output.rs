@@ -23,6 +23,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use super::{
     mixer::{Command, Mixer},
     music::{self, Folder},
+    voices::Packet,
     wav,
 };
 
@@ -36,6 +37,16 @@ pub enum Mode {
 pub struct Link {
     commands: Producer<Command>,
     music: mpsc::Sender<Folder>,
+    device: Arc<Mutex<String>>,
+    chosen: String,
+    wake: mpsc::Sender<Stop>,
+}
+
+/// Why a stream has to end.
+enum Stop {
+    Lost(cpal::Error),
+    /// The player wants to hear the game somewhere else.
+    Moved,
 }
 
 impl Link {
@@ -46,6 +57,15 @@ impl Link {
 
     pub fn play_from(&mut self, folder: Folder) {
         let _ = self.music.send(folder);
+    }
+
+    /// Moves the sound to the device with this id. Empty is the system's choice.
+    pub fn play_on(&mut self, id: &str) {
+        if self.chosen != id {
+            self.chosen = id.into();
+            *self.device.lock().unwrap() = id.into();
+            let _ = self.wake.send(Stop::Moved);
+        }
     }
 
     /// Commands the mixer has not picked up yet.
@@ -60,6 +80,7 @@ struct Core {
     mixer: Mixer,
     commands: Consumer<Command>,
     music: Consumer<[f32; 2]>,
+    voices: Consumer<Packet>,
 }
 
 impl Core {
@@ -71,11 +92,15 @@ impl Core {
                 self.mixer.apply(&command);
             }
         }
+        while self.voices.pop().is_ok() {}
     }
 
     fn listen(&mut self) {
         while let Ok(command) = self.commands.pop() {
             self.mixer.apply(&command);
+        }
+        while let Ok(packet) = self.voices.pop() {
+            self.mixer.hear(packet);
         }
     }
 
@@ -86,21 +111,25 @@ impl Core {
 
 const DEFAULT_RATE: u32 = 48_000;
 
-pub fn start(mode: Mode) -> Option<Link> {
+pub fn start(mode: Mode) -> Option<(Link, Producer<Packet>)> {
     let (commands, command_queue) = RingBuffer::new(256);
     let (song, song_queue) = RingBuffer::new(DEFAULT_RATE as usize / 4);
     let (folders, folder_queue) = mpsc::channel();
+    let (ear, voices) = RingBuffer::new(100);
+    let (wake, stops) = mpsc::channel();
+    let device = Arc::new(Mutex::new(String::new()));
     let rate = Arc::new(AtomicU32::new(DEFAULT_RATE));
     let core =
-        Core { mixer: Mixer::new(DEFAULT_RATE as f32), commands: command_queue, music: song_queue };
+        Core { mixer: Mixer::new(DEFAULT_RATE as f32), commands: command_queue, music: song_queue, voices };
 
     let music_rate = rate.clone();
+    let (chosen, lost) = (device.clone(), wake.clone());
     let spawned = thread::Builder::new()
         .name("music".into())
         .spawn(move || music::run(folder_queue, song, music_rate))
         .and_then(|_| {
             thread::Builder::new().name("audio".into()).spawn(move || match mode {
-                Mode::Speakers => speakers(core, &rate),
+                Mode::Speakers => speakers(core, &rate, &chosen, &lost, &stops),
                 Mode::Capture(path) => {
                     if let Err(error) = capture(core, &path) {
                         warn!("could not write {}: {error}", path.display());
@@ -112,23 +141,30 @@ pub fn start(mode: Mode) -> Option<Link> {
         warn!("no sound: {error}");
         return None;
     }
-    Some(Link { commands, music: folders })
+    Some((Link { commands, music: folders, device, chosen: String::new(), wake }, ear))
 }
 
 /// Keeps a stream open, and opens another when the device goes away.
-fn speakers(core: Core, rate: &AtomicU32) {
+fn speakers(
+    core: Core,
+    rate: &AtomicU32,
+    device: &Mutex<String>,
+    lost: &mpsc::Sender<Stop>,
+    stops: &mpsc::Receiver<Stop>,
+) {
     // The callback only ever tries this lock, and nothing else holds it while
     // a stream is running.
     let core = Arc::new(Mutex::new(core));
     let mut complained = false;
     loop {
-        let (lost, wait) = mpsc::channel();
-        match open(&core, rate, lost) {
+        while stops.try_recv().is_ok() {}
+        let id = device.lock().unwrap().clone();
+        match open(&core, rate, &id, lost.clone()) {
             Ok(stream) => {
                 complained = false;
-                let reason = wait.recv();
+                let reason = stops.recv();
                 drop(stream);
-                if let Ok(reason) = reason {
+                if let Ok(Stop::Lost(reason)) = reason {
                     info!("sound device lost ({reason}), looking for another");
                 }
                 thread::sleep(Duration::from_millis(200));
@@ -138,7 +174,7 @@ fn speakers(core: Core, rate: &AtomicU32) {
                     warn!("no sound device, playing on without sound: {error}");
                     complained = true;
                 }
-                thread::sleep(Duration::from_secs(3));
+                let _ = stops.recv_timeout(Duration::from_secs(3));
             }
         }
     }
@@ -147,10 +183,13 @@ fn speakers(core: Core, rate: &AtomicU32) {
 fn open(
     core: &Arc<Mutex<Core>>,
     rate: &AtomicU32,
-    lost: mpsc::Sender<cpal::Error>,
+    id: &str,
+    lost: mpsc::Sender<Stop>,
 ) -> Result<Stream, cpal::Error> {
-    let device = cpal::default_host()
-        .default_output_device()
+    let host = cpal::default_host();
+    let chosen = id.parse().ok().and_then(|id| host.device_by_id(&id));
+    let device = chosen
+        .or_else(|| host.default_output_device())
         .ok_or_else(|| cpal::Error::from(ErrorKind::DeviceNotAvailable))?;
     let supported = device.default_output_config()?;
     let format = supported.sample_format();
@@ -178,7 +217,7 @@ fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: StreamConfig,
     core: Arc<Mutex<Core>>,
-    lost: mpsc::Sender<cpal::Error>,
+    lost: mpsc::Sender<Stop>,
 ) -> Result<Stream, cpal::Error> {
     let channels = config.channels.max(1) as usize;
     device.build_output_stream(
@@ -206,7 +245,7 @@ fn build<T: SizedSample + FromSample<f32>>(
             // The stream carries on after these.
             ErrorKind::DeviceChanged | ErrorKind::Xrun | ErrorKind::RealtimeDenied => {}
             _ => {
-                let _ = lost.send(error);
+                let _ = lost.send(Stop::Lost(error));
             }
         },
         None,

@@ -35,6 +35,7 @@ struct Room {
 fn room(kind: CarKind) -> Room {
     let h = kind.spec().height;
     let (floor, belt, roof, scale) = match kind {
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => crate::rides::room(kind),
         CarKind::Coupe | CarKind::Muscle | CarKind::Police => (0.3, h * 0.6, h - 0.07, 0.8),
         CarKind::Pickup => (0.55, 1.12, h - 0.08, 0.86),
         CarKind::GolfCart => (0.42, 0.85, h - 0.13, 0.82),
@@ -376,7 +377,7 @@ mod tests {
     #[test]
     fn everybody_fits_in_every_car_with_both_hands_on_the_wheel() {
         for who in everybody() {
-            for kind in CarKind::ALL {
+            for kind in CarKind::EVERY {
                 let (seat, room) = (seat(kind, &who), room(kind));
                 let frame = crate::people::parts::build(&who).0;
                 let at = |j: Joint| {
@@ -399,7 +400,7 @@ mod tests {
     #[test]
     fn nobody_puts_a_hand_through_the_roof() {
         for who in everybody() {
-            for kind in CarKind::ALL {
+            for kind in CarKind::EVERY {
                 let seat = seat(kind, &who);
                 let frame = crate::people::parts::build(&who).0;
                 for i in 0..240 {

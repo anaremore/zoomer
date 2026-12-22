@@ -13,7 +13,8 @@
 //! 4. `liven`: spawns what moves. Put the `Ground` it is given on every entity, and it goes
 //!    when the course does. Animate it in a system of your own, see `place::drift`.
 //! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
-//!    and banner.
+//!    and banner. In golf the hole is a real pit: it is cut out of the pieces from `build`
+//!    by itself, and `finish` puts `cup::inside` around it, see `scene::green`.
 //!
 //! `floor` says how high the ground beside the road is, so that whatever falls off a car
 //! lands on it. Add an arm there if yours differs from the ordinary verges.
@@ -34,6 +35,7 @@ use bevy::prelude::*;
 use sim::{Mode, Road};
 
 use crate::{
+    audio::Venue,
     art::{Ink, Lamp, Palette, Shape},
     place, scene,
     scene::Ground,
@@ -80,6 +82,8 @@ impl From<Shape> for Piece {
 /// See the top of this file.
 pub struct Stage {
     pub look: CourseLook,
+    /// Which music plays.
+    pub venue: Venue,
     /// Distances along the road.
     pub own: Range<f32>,
     pub build: fn() -> Vec<Piece>,
@@ -93,6 +97,7 @@ impl Stage {
     pub fn plain() -> Self {
         Self {
             look: CourseLook::sunset(),
+            venue: Venue::Coast,
             own: 0.0..0.0,
             build: Vec::new,
             liven: |_, _, _, _| {},
@@ -112,6 +117,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::MidnightSpiral => Stage {
             look: CourseLook::night(),
+            venue: Venue::Drift,
             own: spiral::OWN,
             build: spiral::build,
             liven: spiral::liven,

@@ -5,7 +5,7 @@
 //! only so fast, so for a tenth of a second that is a good guess. When the next
 //! message shows that the guess was off, the difference is blended away.
 
-use protocol::{BOOSTING, Body, CRASHED, Car, HORN, Pose, SIREN, State};
+use protocol::{BOOSTING, Body, CRASHED, Car, Foot, HORN, Pose, SIREN, State};
 use sim::{CarKind, GO_TICK, Road, TICK_RATE, Vec3};
 
 use super::Remote;
@@ -42,18 +42,30 @@ impl Track {
     pub fn waiting(kind: CarKind, slot: usize) -> Self {
         let mut car = sim::Car::new(kind);
         (car.x, car.s) = sim::grid(slot);
-        let state = State { tick: 0, body: Body::Driving(Car::of(&car, 0.0, 0.0)) };
+        let body = Body::Driving(Car::of(&car, 0.0, 0.0));
+        let state = State { body, ..State::default() };
         Self { state, off: Pose::default() }
     }
 
-    fn car(&self) -> Car {
-        let Body::Driving(car) = self.state.body;
-        car
+    /// The vehicle they drive. None on foot, or before anything was heard.
+    pub fn ride(&self) -> Option<u16> {
+        (self.state.tick > 0).then_some(self.state.ride)
+    }
+
+    /// Seconds from the last thing we heard to step `now`.
+    fn late(&self, now: f64) -> f32 {
+        ((now - self.state.tick as f64) / RATE) as f32
     }
 
     /// The best guess for step `now`.
     fn guess(&self, now: f64, road: Road) -> Pose {
-        self.car().ahead(road, ((now - self.state.tick as f64) / RATE) as f32)
+        match self.state.body {
+            Body::Driving(car) => car.ahead(road, self.late(now)),
+            Body::OnFoot(foot) => {
+                let w = foot.ahead(self.late(now));
+                Pose { x: w.x, s: w.s, yaw: w.yaw, heading: w.yaw, ..Pose::default() }
+            }
+        }
     }
 
     fn shown(&self, now: f64, road: Road) -> Pose {
@@ -74,9 +86,11 @@ impl Track {
             return;
         }
         let before = self.shown(now, road);
+        // Out of a car or into one is a step to the side that needs no blending.
+        let same = std::mem::discriminant(&self.state.body) == std::mem::discriminant(&state.body);
         self.state = state;
         self.off = less(before, self.guess(now, road));
-        if self.off.x.abs() > JUMP.0 || self.off.s.abs() > JUMP.1 {
+        if !same || self.off.x.abs() > JUMP.0 || self.off.s.abs() > JUMP.1 {
             self.off = Pose::default();
         }
     }
@@ -97,9 +111,15 @@ impl Track {
             *part *= keep;
         }
         let p = self.shown(now, road);
-        let flags = self.car().flags;
+        let (flags, foot) = match self.state.body {
+            Body::Driving(car) => (car.flags, None),
+            Body::OnFoot(foot) => {
+                let w = foot.ahead(self.late(now));
+                (0, Some(sim::Walker { x: p.x, s: p.s, yaw: p.heading, ..w }))
+            }
+        };
         Some(Remote {
-            car: Vec3 { x: p.x, y: 0.0, s: p.s },
+            car: Vec3 { x: p.x, y: foot.map_or(0.0, |w| w.y), s: p.s },
             car_speed: p.speed.abs(),
             yaw: p.yaw,
             drift: sim::wrap(p.heading - p.yaw),
@@ -108,6 +128,9 @@ impl Track {
             horn: flags & HORN != 0,
             siren: flags & SIREN != 0,
             crashed: flags & CRASHED != 0,
+            foot,
+            ride: self.state.ride as u32,
+            disabled: self.state.damage >= 100,
             ..Remote::default()
         })
     }
@@ -144,6 +167,11 @@ impl Motion {
     }
 
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
+        let damage = protocol::hundredths(w.damage);
+        if let Some(walker) = &w.foot {
+            let body = Body::OnFoot(Foot::of(walker));
+            return State { tick: w.tick, ride: w.ride as u16, damage, body };
+        }
         // A finished player's world stands still.
         let done = w.phase == sim::Phase::Done;
         let mut car = Car::of(&w.car, self.turn, self.accel);
@@ -154,7 +182,7 @@ impl Motion {
             car.flags |= CRASHED;
         }
         car.flags |= signals;
-        State { tick: w.tick, body: Body::Driving(car) }
+        State { tick: w.tick, ride: w.ride as u16, damage, body: Body::Driving(car) }
     }
 }
 

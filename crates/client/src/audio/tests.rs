@@ -123,7 +123,7 @@ fn centroid(take: &Take) -> f32 {
 }
 
 fn full() -> Volumes {
-    Volumes { master: 1.0, music: 1.0, engine: 1.0, sfx: 1.0 }
+    Volumes { master: 1.0, music: 1.0, engine: 1.0, sfx: 1.0, voice: 1.0 }
 }
 
 fn driving(speed: f32) -> State {
@@ -219,7 +219,7 @@ fn engine_sweeps_and_shifts_smoothly() {
 #[test]
 fn every_gearbox_holds_a_gear_at_any_steady_speed() {
     let dt = BLOCK as f32 / RATE;
-    for car in CarKind::ALL {
+    for car in CarKind::EVERY {
         for speed in 0..100 {
             for throttle in [0.0, 0.5, 1.0] {
                 let drive = Drive { car, speed: speed as f32, throttle, ..Drive::default() };
@@ -260,7 +260,7 @@ fn test_drive(car: CarKind) -> (Take, Vec<(usize, f32)>) {
 #[test]
 fn every_car_has_its_own_clean_voice() {
     let mut voices = Vec::new();
-    for car in CarKind::ALL {
+    for car in CarKind::EVERY {
         let (take, gears) = test_drive(car);
         let r = check(&format!("car_{car:?}"), &take);
         let second = RATE as usize;
@@ -627,6 +627,16 @@ fn every_one_shot_is_clean() {
         ("chime", shots::chime().to_vec()),
         ("count", one(shots::countdown(false))),
         ("go", one(shots::countdown(true))),
+        ("honk", one(shots::honk(0.0, true))),
+        ("honk_truck", one(shots::honk(1.0, false))),
+        ("door_open", one(shots::door(false))),
+        ("door_shut", one(shots::door(true))),
+        ("thrown", one(shots::thrown(25.0))),
+        ("step", one(shots::step(true))),
+        ("hop", one(shots::hop())),
+        ("broken", one(shots::broken())),
+        ("spanner", one(shots::spanner())),
+        ("repaired", one(shots::repaired())),
         ("ui_move", one(shots::ui_move())),
         ("ui_confirm", one(shots::ui_confirm())),
         ("ui_back", one(shots::ui_back())),
@@ -863,7 +873,7 @@ fn real_music_decodes_and_leaves_room() {
     show("real_crossfades", &take);
 
     // How far the effects stand above the music, at the default volumes.
-    let volumes = Volumes { master: 0.8, music: 0.6, engine: 0.7, sfx: 0.9 };
+    let volumes = Volumes { master: 0.8, music: 0.6, engine: 0.7, sfx: 0.9, voice: 0.9 };
     let mix = |music: bool, shot: Option<Shot>, driving_on: bool| {
         let mut jukebox =
             Jukebox::new(vec![PathBuf::from(std::env::var_os("ZOOMER_MUSIC").unwrap())], 4);
@@ -930,7 +940,7 @@ fn real_music_decodes_and_leaves_room() {
 #[test]
 #[ignore = "needs a sound device"]
 fn speakers_open_and_pull_sound() {
-    let mut link = output::start(output::Mode::Speakers).unwrap();
+    let (mut link, _) = output::start(output::Mode::Speakers).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1500));
     for _ in 0..50 {
         link.send(Command::State(State::default()));

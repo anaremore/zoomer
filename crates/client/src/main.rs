@@ -8,6 +8,7 @@
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
 //! `--time` measures how long a frame takes, running as fast as it can.
+//! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
@@ -15,9 +16,12 @@ mod audio;
 mod bodywork;
 mod cargo;
 mod courses;
+mod cup;
+mod chat;
 mod finale;
 mod fleet;
 mod flyover;
+mod foot;
 mod garage;
 mod hud;
 mod input;
@@ -29,11 +33,14 @@ mod people;
 mod place;
 mod plate;
 mod preview;
+mod rides;
 mod scene;
 mod settings;
 mod signals;
 mod spiral;
+mod stroll;
 mod track;
+mod voice;
 
 use bevy::{
     app::AppExit,
@@ -73,6 +80,10 @@ pub struct Game {
     pub kick: f32,
     /// Rounds start this far along the road, already moving, to try one place out.
     pub at: Option<f32>,
+    /// A special car that this round has won.
+    pub prize: Option<CarKind>,
+    /// A bot that gets out of its car, for pictures.
+    pub actor: Option<stroll::Actor>,
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
     pub tally: finale::Tally,
@@ -105,6 +116,8 @@ impl Game {
             kick_id: 0,
             kick: 0.0,
             at: None,
+            prize: None,
+            actor: None,
             finale: None,
             tally: default(),
             helped: false,
@@ -132,6 +145,7 @@ impl Game {
             .with_road(self.road)
             .with_car(car);
         self.message = (String::new(), 0.0);
+        self.prize = None;
         self.leftover = 0.0;
         (self.finale, self.tally, self.helped) = (None, default(), false);
         if let Some(s) = self.at {
@@ -162,7 +176,7 @@ impl Game {
 
     /// Takes a place on the grid of a match, before the introduction.
     pub fn line_up(&mut self, slot: usize) {
-        (self.world.car.x, self.world.car.s) = sim::grid(slot);
+        self.world.take_place(slot);
         self.world.show_intro();
     }
 
@@ -183,6 +197,8 @@ pub enum Burst {
     BallTraffic,
     Crash,
     Bump,
+    /// Dust where somebody was knocked over.
+    Thrown,
     Holed,
     /// Two other vehicles hit each other: where, and how hard.
     Pileup(f32, f32, f32),
@@ -259,6 +275,7 @@ fn main() -> AppExit {
         settings.view = settings::View::Chase.step(view);
     }
     let mut game = Game::new(setup, settings.car, bot);
+    game.actor = flag("--stroll").then(stroll::Actor::default);
     game.at = value("--at").and_then(|s| s.parse().ok());
     if game.at.is_some() {
         game.restart(settings.car);
@@ -313,7 +330,8 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .insert_resource(store)
         .insert_resource(input::Controls::new(!automated))
-        .insert_resource(Screenshots(screenshots))
+        .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
+        .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
         .insert_resource(scene::Still(still))
         .insert_resource(auto)
         .init_resource::<net::Online>()
@@ -323,10 +341,11 @@ fn main() -> AppExit {
             scene::plugin,
             cargo::plugin,
             mirror::plugin,
-            hud::plugin,
+            (hud::plugin, chat::plugin, voice::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,
+            foot::plugin,
             settings::plugin,
             signals::plugin,
         ))
@@ -344,7 +363,7 @@ fn main() -> AppExit {
                 .after(net::Receive)
                 .before(scene::Draw),
         )
-        .add_systems(Update, take_screenshots);
+        .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw)));
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only));
     }
@@ -410,8 +429,9 @@ fn menu_keys(
             game.world.drop_ball(70.0);
         }
         if keys.just_pressed(KeyCode::KeyX) {
-            let next = (settings.car.index() + 1) % CarKind::ALL.len() as u8;
-            settings.car = CarKind::from_index(next);
+            let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
+            let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
+            settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
             game.best = None;
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
@@ -492,9 +512,14 @@ fn advance(
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
     for i in 0..due.steps {
         let before = events.len();
-        let drive = if i < due.steered { bot.unwrap_or(controls.drive) } else { default() };
+        let drive = match &mut game.actor {
+            _ if i >= due.steered => default(),
+            Some(actor) => actor.drive(&mut game.world),
+            None => bot.unwrap_or(controls.drive),
+        };
         game.world.step(drive, &mut events);
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
+        (controls.drive.door, controls.drive.jump) = (false, false);
         if shared.is_some() {
             online.stepped(&mut game.world, &events[before..]);
         }
@@ -531,6 +556,11 @@ fn advance(
                 game.bursts.push(Burst::Crash);
                 game.say("CRASH", 0.9);
             }
+            Event::FellIn => {
+                const LINES: [&str; 4] =
+                    ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
+                game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+            }
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
                 game.scraping = 1.0;
@@ -546,9 +576,31 @@ fn advance(
                 }
             }
             Event::Scrape => game.scraping = 1.0,
+            Event::GotOut(true) => {
+                game.shake = game.shake.max(0.6);
+                game.say("BAIL OUT!", 1.0);
+            }
+            Event::GotIn => {
+                let kind = game.world.car.kind;
+                if game.world.earned().is_some() {
+                    game.say(format!("{}!\nFinish in it to keep it", kind.spec().name.to_uppercase()), 2.5);
+                }
+            }
+            Event::Refused => game.say("TOO LATE", 0.9),
+            Event::Thrown(speed) => {
+                game.shake = game.shake.max((speed / 25.0).clamp(0.3, 1.0));
+                game.bursts.push(Burst::Thrown);
+                game.say("OOF!", 1.0);
+            }
+            Event::Disabled => game.say("BROKEN DOWN", 1.4),
+            Event::Repaired => game.say("GOOD AS NEW", 1.2),
             Event::NearMiss(_, points) => game.tally.near += points,
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
+                if !game.bot && let Some(car) = game.world.earned() && !settings.owns(car) {
+                    settings.unlock(car);
+                    game.prize = Some(car);
+                }
                 let score = game.world.score();
                 let record = game.best.is_none_or(|b| score < b);
                 if record && !game.bot {

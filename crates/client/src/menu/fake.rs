@@ -1,5 +1,5 @@
 //! `--fake-lobby`: a pretend server, for building and photographing the lobby.
-//! Joining with the code FULL shows an error.
+//! Joining with the code FULL shows an error. The password of locked lobbies is "beer".
 
 use bevy::prelude::*;
 use sim::{CarKind, Mode, Phase};
@@ -7,7 +7,7 @@ use sim::{CarKind, Mode, Phase};
 use super::Menu;
 use crate::{
     Game,
-    net::{Player, PlayerResult, Request, Room, Session, Status},
+    net::{Find, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
     settings::{MatchSetup, Settings},
 };
 
@@ -30,6 +30,35 @@ fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Optio
 struct Plan {
     wait: f32,
     join: Option<String>,
+    password: String,
+    /// For the next lobby that is opened.
+    name: String,
+    looked: bool,
+}
+
+fn listing() -> Listing {
+    let lobby = |code: &str, name: &str, players: u8, locked: bool| protocol::Lobby {
+        code: code.into(),
+        name: name.into(),
+        mode: if players == 2 { protocol::Mode::Race } else { protocol::Mode::Golf },
+        road: players % 2,
+        players,
+        playing: players == 3,
+        locked,
+        permanent: name.contains("race"),
+    };
+    let lobbies = vec![
+        lobby("CCCCC", "Coast race", 2, false),
+        lobby("DDDDD", "WWWWWWWWWWWWWWWWWWWWWWWW", 1, true),
+        lobby("EEEEE", "Bruno's lobby", 3, false),
+        lobby("FFFFF", "Tea and slices", 1, false),
+        lobby("GGGGG", "Late shift", 2, true),
+        lobby("HHHHH", "Beginners", 1, false),
+        lobby("JJJJJ", "Jo's lobby", 4, false),
+        lobby("KKKKK", "Holes and potholes", 4, false),
+        lobby("LLLLL", "Last one", 4, true),
+    ];
+    Listing { find: Find::Online, lobbies, more: 0, may_create: true, ping_ms: Some(38.0) }
 }
 
 fn serve(
@@ -42,16 +71,35 @@ fn serve(
     mut plan: Local<Plan>,
 ) {
     let session = &mut *session;
+    let say = |session: &mut Session, from: u8, text: &str| {
+        let number = session.chat.last().map_or(1, |l| l.number + 1);
+        let player = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == from);
+        let Some((name, color)) = player.map(|p| (p.name.clone(), p.color)) else { return };
+        let at = std::time::Instant::now();
+        session.chat.push(Said { number, from, name, color, text: text.into(), phrase: false, at });
+    };
     plan.wait -= time.delta_secs();
+    if !std::mem::replace(&mut plan.looked, true) {
+        session.listing = listing();
+    }
     for request in requests.read() {
         let you = session.room.as_ref().map_or(0, |r| r.you);
         let me = session.room.as_mut().and_then(|r| r.players.iter_mut().find(|p| p.id == you));
         match request {
-            Request::Create | Request::Join(_) => {
+            Request::Create | Request::Join(_) | Request::Open { .. } | Request::Unlock { .. } => {
                 session.status = Status::Connecting;
-                session.error = None;
+                (session.error, session.locked) = (None, None);
                 plan.wait = 1.0;
-                plan.join = if let Request::Join(code) = request { Some(code.clone()) } else { None };
+                (plan.join, plan.password) = match request {
+                    Request::Join(code) => (Some(code.clone()), String::new()),
+                    Request::Unlock { code, password } => (Some(code.clone()), password.0.clone()),
+                    _ => (None, String::new()),
+                };
+                if let Request::Open { name, password } = request {
+                    let usual = protocol::default_lobby_name(&settings.player_name);
+                    plan.name = protocol::clean_lobby_name(name).unwrap_or(usual);
+                    plan.password = password.0.clone();
+                }
             }
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
@@ -70,16 +118,43 @@ fn serve(
                     p.ready = p.id != you;
                 }
             }
-            Request::Leave => *session = Session::default(),
+            Request::Leave => *session = Session { listing: listing(), ..default() },
+            Request::Say(words) => say(session, you, words.text()),
+            Request::SetHear(hear) => session.room.iter_mut().for_each(|r| r.hear = *hear),
+        }
+    }
+    // Lobbies without a host start by themselves.
+    if let Some(room) = &session.room
+        && !room.hosted()
+        && matches!(session.status, Status::Lobby | Status::Results)
+    {
+        if !room.players.iter().all(|p| p.ready) {
+            session.starts_in = None;
+        } else if session.starts_in.is_none() {
+            (session.starts_in, plan.wait) = (Some(4.0), 4.0);
+        } else if plan.wait > 0.0 {
+            session.starts_in = Some(plan.wait);
+        } else {
+            (session.starts_in, session.status, plan.wait) = (None, Status::Playing, 3.0);
         }
     }
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {
             if plan.join.as_deref() == Some("FULL") {
-                *session = Session::default();
+                *session = Session { listing: listing(), ..default() };
                 session.error = Some("That room is full. Ask your friends for a new code.".into());
                 return;
             }
+            let lobby = listing().lobbies.into_iter().find(|l| plan.join.as_ref() == Some(&l.code));
+            let locked = lobby.as_ref().map_or(plan.join.is_none() && !plan.password.is_empty(), |l| l.locked);
+            if locked && plan.join.is_some() && plan.password != "beer" {
+                *session = Session { listing: listing(), locked: plan.join.take(), ..default() };
+                session.error = Some(protocol::Refusal::WrongPassword.text().into());
+                return;
+            }
+            let permanent = lobby.as_ref().is_some_and(|l| l.permanent);
+            let name = lobby.map_or(std::mem::take(&mut plan.name), |l| l.name);
+            let name = if name.is_empty() { "Mika's lobby".into() } else { name };
             let you = if plan.join.is_some() { 2 } else { 0 };
             let mut players =
                 vec![player(0, "Mika", true), player(1, "Bruno", true), player(2, "Jo", true)];
@@ -88,21 +163,29 @@ fn serve(
             // The widest name there can be, to see that it fits.
             if you == 0 {
                 players[1].name = "WWWWWWWWWWWWWWWW".into();
-            } else {
+            } else if !permanent {
                 players.push(Player { connected: false, ..player(3, "WWWWWWWWWWWWWWWW", false) });
             }
             session.room = Some(Room {
                 code: plan.join.take().unwrap_or("KTRW".into()),
                 you,
-                host: 0,
+                host: if permanent { protocol::NOBODY } else { 0 },
+                name,
+                locked,
                 setup: MatchSetup { seed: 4821, ..default() },
                 players,
+                hear: default(),
             });
+            say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
+            say(session, 1, "I am so ready. This time I will not hit the ice cream van, I promise, whatever it plays.");
             session.ping_ms = 38.0;
             session.status = Status::Lobby;
         }
         Status::Playing if plan.wait <= 0.0 || game.world.phase == Phase::Done => {
             if let Some(room) = &mut session.room {
+                if !room.hosted() {
+                    room.players.iter_mut().for_each(|p| p.ready = p.id != room.you);
+                }
                 let mode = room.setup.mode;
                 let results = [
                     result(mode, 81.4, 6, 1, true),

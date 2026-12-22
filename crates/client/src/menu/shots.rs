@@ -19,6 +19,7 @@ use sim::{CarKind, Mode, Phase};
 use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
     Game,
+    chat::Chat,
     input::{Controls, Device, pad},
     net::{Session, Status},
     people::{
@@ -27,11 +28,14 @@ use crate::{
         cast,
     },
     settings::{Screen, Settings},
+    voice::Voice,
 };
 
 enum Step {
     Wait(f32),
     Key(KeyCode),
+    /// A button of a gamepad.
+    Pad(usize),
     Type(&'static str),
     /// Click an item, this far across its slider or itself.
     Click(Id, f32),
@@ -85,6 +89,12 @@ fn game(w: &World) -> &Game {
     w.resource::<Game>()
 }
 
+/// As if this player were saying something for a moment.
+fn talks(w: &mut World, id: u8) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    w.resource_mut::<Voice>().pretend_talking(id, until);
+}
+
 fn press_a(w: &mut World) {
     w.resource_mut::<Controls>().wheel.buttons = vec![pad::A];
 }
@@ -105,7 +115,7 @@ fn let_go(w: &mut World) {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyP, KeyS, Tab as TabKey,
+        Escape, KeyB, KeyP, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -128,7 +138,14 @@ fn script() -> Vec<Step> {
         Shot("setup-golf"),
         UP,
         LEFT,
-        Check("cars wrap around to the police car", |w| settings(w).car == CarKind::Police),
+        Check("cars wrap around to a locked one, which can't be picked", |w| {
+            let menu = w.resource::<Menu>();
+            menu.car(settings(w)) == (CarKind::Taxi, true) && settings(w).car == CarKind::Coupe
+        }),
+        Wait(0.5),
+        Shot("setup-locked"),
+        LEFT,
+        Check("past it comes the police car", |w| settings(w).car == CarKind::Police),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
@@ -250,6 +267,35 @@ fn script() -> Vec<Step> {
         Release,
         Check("clicking a slider sets it", |w| (settings(w).music - 0.25).abs() < 0.02),
         Shot("settings-audio"),
+        Click(Id::Tab(Tab::Voice), 0.5),
+        Release,
+        Check("voice is off until it is wanted, and the microphone closed", |w| {
+            !settings(w).voice && !w.resource::<Voice>().has_mic()
+        }),
+        Shot("settings-voice-off"),
+        DOWN,
+        ENTER,
+        Wait(0.6),
+        Check("the meter shows the microphone", |w| {
+            let voice = w.resource::<Voice>();
+            settings(w).voice && voice.has_mic() && voice.level() > 0.3
+        }),
+        Shot("settings-voice"),
+        Click(Id::OpenMic, 0.9),
+        Release,
+        Click(Id::Knob(Knob::Gate), 0.5),
+        Release,
+        Check("an open microphone has a gate", |w| {
+            settings(w).open_mic && (settings(w).noise_gate - 0.5).abs() < 0.03
+        }),
+        Shot("settings-voice-open"),
+        Click(Id::Microphone, 0.9),
+        Release,
+        Check("one can just listen", |w| {
+            settings(w).microphone == crate::voice::NO_MIC && !w.resource::<Voice>().has_mic()
+        }),
+        Click(Id::Microphone, 0.9),
+        Release,
         Click(Id::Tab(Tab::Video), 0.5),
         Release,
         DOWN,
@@ -303,7 +349,123 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
         Shot("door"),
+        LEFT,
+        Check("left leads to the list", |w| matches!(focus(w), Some(Id::Lobby(_)))),
+        Click(Id::Lobby(*b"JJJJJ"), 0.5),
         DOWN,
+        DOWN,
+        Check("the list goes on past what is in view", |w| {
+            focus(w) == Some(Id::Lobby(*b"LLLLL")) && w.resource::<Menu>().scroll == 2
+        }),
+        Release,
+        Shot("door-list"),
+        Do(|w| {
+            // Somebody opened a lobby, so all others moved down.
+            let mut session = w.resource_mut::<Session>();
+            let first = session.listing.lobbies.remove(0);
+            session.listing.lobbies.push(first);
+        }),
+        Wait(0.2),
+        Check("the focus stays with its lobby when the list changes", |w| {
+            focus(w) == Some(Id::Lobby(*b"LLLLL")) && page(w) == Some(Page::Door)
+        }),
+        DOWN,
+        DOWN,
+        Check("after the last lobby comes the rest of the page", |w| focus(w) == Some(Id::Name)),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.listing.lobbies.clear();
+        }),
+        Shot("door-empty"),
+        Do(|w| {
+            w.resource_mut::<Session>().listing = crate::net::Listing {
+                find: crate::net::Find::Offline(
+                    "Can't reach the server. Check its address and your internet connection.".into(),
+                ),
+                ..default()
+            };
+        }),
+        Shot("door-offline"),
+        // A lobby of my own, with nothing but a gamepad.
+        DOWN,
+        Pad(pad::A),
+        Check("a new lobby has a page of its own", |w| {
+            page(w) == Some(Page::NewLobby) && focus(w) == Some(Id::Create)
+        }),
+        Pad(pad::UP),
+        Pad(pad::UP),
+        Pad(pad::A),
+        Check("a gamepad gets a keyboard on the screen", |w| page(w) == Some(Page::Board)),
+        Pad(pad::A),
+        Pad(pad::UP),
+        Pad(pad::A),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::RIGHT),
+        Pad(pad::A),
+        Check("letters are chosen one by one", |w| w.resource::<Menu>().lobby_name == "gtn"),
+        Shot("board"),
+        Click(Id::Erase, 0.5),
+        Release,
+        Click(Id::Done, 0.5),
+        Release,
+        Check("the keyboard goes away again", |w| {
+            page(w) == Some(Page::NewLobby)
+                && focus(w) == Some(Id::Password)
+                && w.resource::<Menu>().lobby_name == "gt"
+        }),
+        Type("beer"),
+        Shot("new-lobby"),
+        ENTER,
+        ENTER,
+        Wait(1.2),
+        Check("my lobby is open and locked", |w| {
+            let room = w.resource::<Session>().room.as_ref();
+            room.is_some_and(|r| r.name == "gt" && r.locked && r.host == r.you)
+        }),
+        ESC,
+        ESC,
+        // One that needs a password.
+        Click(Id::Lobby(*b"DDDDD"), 0.5),
+        Release,
+        Check("a locked lobby asks for the password", |w| {
+            page(w) == Some(Page::Locked) && focus(w) == Some(Id::Password)
+        }),
+        Type("ben"),
+        ENTER,
+        Wait(1.2),
+        Check("a wrong password can be tried again", |w| {
+            page(w) == Some(Page::Locked) && w.resource::<Menu>().password.is_empty()
+        }),
+        Type("beer"),
+        Shot("locked"),
+        ENTER,
+        Wait(1.2),
+        Check("the right one opens it", |w| page(w) == Some(Page::Room)),
+        ESC,
+        ESC,
+        // One of the server's own, which starts by itself.
+        Check("back at the lobby I came from", |w| focus(w) == Some(Id::Lobby(*b"DDDDD"))),
+        UP,
+        ENTER,
+        Wait(1.2),
+        Check("nobody is the host here", |w| {
+            page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
+        }),
+        ENTER,
+        Wait(0.5),
+        Shot("room-permanent"),
+        Wait(4.0),
+        Check("it starts once everyone is ready", |w| page(w).is_none()),
+        Wait(3.5),
+        Check("anyone can ask for another match", |w| {
+            page(w) == Some(Page::Results) && focus(w) == Some(Id::Ready)
+        }),
+        Shot("results-permanent"),
+        ESC,
+        ESC,
+        Click(Id::Code, 0.1),
+        Release,
         Type("full"),
         ENTER,
         Check("connecting", |w| page(w) == Some(Page::Connecting)),
@@ -322,8 +484,33 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
         Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
+        Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
+        Do(|w| talks(w, 0)),
         Shot("room-guest"),
+        Click(Id::Person(1), 0.5),
+        Release,
+        Check("a click mutes a player", |w| w.resource::<Voice>().gain(1) == 0.0),
+        Click(Id::Person(0), 0.5),
+        Release,
+        RIGHT,
+        RIGHT,
+        Check("left and right change how loud they are", |w| w.resource::<Voice>().gain(0) == 1.5),
+        Shot("room-volumes"),
+        Key(KeyT),
+        Check("T leads to the chat", |w| focus(w) == Some(Id::Say)),
+        Type("tea? or beer"),
+        Shot("room-typing"),
         ENTER,
+        Check("Enter sends it and stays there", |w| {
+            let last = w.resource::<Session>().chat.last();
+            last.is_some_and(|l| l.text == "tea? or beer" && l.from == 2) && focus(w) == Some(Id::Say)
+        }),
+        ENTER,
+        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 3),
+        DOWN,
+        UP,
+        Click(Id::Ready, 0.5),
+        Release,
         Check("ready", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players[2].ready)
         }),
@@ -333,15 +520,27 @@ fn script() -> Vec<Step> {
         }),
         ESC,
         Check("second Esc leaves", |w| page(w) == Some(Page::Door)),
+        Click(Id::NewLobby, 0.5),
+        Release,
         Click(Id::Create, 0.5),
         Release,
         Wait(1.2),
         Check("in a room as the host", |w| focus(w) == Some(Id::StartMatch)),
         Click(Id::Car, 0.3),
         Release,
+        Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        Click(Id::Car, 0.3),
+        Release,
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
         Key(ArrowLeft),
         Key(ArrowLeft),
+        Key(ArrowLeft),
+        Check("somebody new in a place is not muted", |w| w.resource::<Voice>().gain(1) == 1.0),
+        Click(Id::Hear, 0.9),
+        Release,
+        Check("the host picks who hears whom", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
+        }),
         Shot("room-host"),
         Click(Id::StartMatch, 0.5),
         Release,
@@ -357,8 +556,39 @@ fn script() -> Vec<Step> {
         }),
         Shot("pause-online"),
         ESC,
+        Key(KeyCode::Digit2),
+        Check("one key says something ready-made", |w| {
+            w.resource::<Session>().chat.last().is_some_and(|l| l.text == protocol::PHRASES[1])
+        }),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW)),
+        ENTER,
+        Check("Enter opens the chat on the road", |w| {
+            w.resource::<Chat>().open && w.resource::<Chat>().text.is_empty()
+        }),
+        Type("ben"),
+        Check("typing keeps the gas down and does nothing else", |w| {
+            let drive = w.resource::<Controls>().drive;
+            w.resource::<Chat>().text == "ben" && drive.throttle == 1.0 && !drive.shift_up && page(w).is_none()
+        }),
+        Do(|w| talks(w, 1)),
+        Shot("chat-online"),
+        ESC,
+        Check("Esc closes only the chat", |w| !w.resource::<Chat>().open && page(w).is_none()),
+        ENTER,
+        ENTER,
+        Check("what was typed is still there to send", |w| {
+            w.resource::<Session>().chat.last().is_some_and(|l| l.text == "ben")
+        }),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        ENTER,
+        Type("r"),
         Wait(5.0),
         Check("results", |w| page(w) == Some(Page::Results)),
+        Check("a sentence begun on the road goes on at the results", |w| {
+            focus(w) == Some(Id::Say) && w.resource::<Chat>().text == "r"
+        }),
+        Key(Backspace),
+        DOWN,
         Wait(3.0),
         Shot("results-golf"),
         ENTER,
@@ -480,7 +710,9 @@ fn script() -> Vec<Step> {
         Do(|w| show_driver(w, 6)),
         Wait(4.2),
         Shot("driver-shot-6"),
-        Wait(1.0),
+        // On a busy computer it may still be running, and A would only skip the rest.
+        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = crate::finale::LENGTH)),
+        Wait(0.5),
         Do(press_a),
         Check("A plays again", |w| {
             game(w).world.phase != Phase::Done && w.resource::<Controls>().device == Device::Gamepad
@@ -527,6 +759,10 @@ fn run(world: &mut World) {
     }
     match step {
         Wait(seconds) => world.resource_mut::<Script>().wait = seconds,
+        Pad(button) => {
+            // As if it were held in the frame before this one.
+            world.resource_mut::<Menu>().fake_button = Some(button);
+        }
         Key(code) => tap(world, window, code, None),
         Type(text) => text.chars().for_each(|c| tap(world, window, letter(c), Some(c))),
         Click(id, across) => {
