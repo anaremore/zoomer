@@ -14,7 +14,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Palette, Rgb, Shape, scatter, tone},
-    courses::{CourseLook, Piece},
+    courses::{CourseLook, Less, Piece},
     lettering::letters,
     scene::Ground,
     track::{at, facing},
@@ -172,7 +172,7 @@ fn plot() -> Plot {
 }
 
 /// From how far away a simpler version of a piece will do, and the smallest face in it.
-const AFAR: [(f32, f32); 2] = [(220.0, 0.03), (600.0, 0.3)];
+const AFAR: [(f32, Less); 2] = [(220.0, Less::Faces(0.03)), (600.0, Less::Faces(0.3))];
 
 /// Everything that stands still, in world space.
 pub fn build() -> Vec<Piece> {
