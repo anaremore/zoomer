@@ -19,6 +19,9 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
+Controls.
+
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
 On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
@@ -80,7 +83,7 @@ with it. Everything can be left out:
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
 | `player_passwords` | `true` | Whether those can have a password. |
-| `courses`, `modes`, `traffic` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy"]`. |
+| `courses`, `modes`, `traffic` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy", "none"]`. |
 | `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
 | `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
@@ -89,7 +92,7 @@ with it. Everything can be left out:
 | `lobbies` | none | Lobbies that are always there, up to 100. |
 
 - Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
-  `traffic` light, medium (if left out) or heavy, and `voice` everyone, nearby or off (who
+  `traffic` light, medium (if left out), heavy or none, and `voice` everyone, nearby or off (who
   hears whom during a match). `password` and `players_per_lobby` work as above, and
   `count` makes several, with a number after the name. The lists of courses, modes and
   traffic are only for the players' lobbies.

@@ -371,12 +371,77 @@ pub fn look_around(
     }
 }
 
-pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
+/// What the gamepad has yet to say about things that only happen once.
+#[derive(Default)]
+pub struct Punch {
+    left: f32,
+    boosting: bool,
+    launch: f32,
+    vibration: Option<f32>,
+}
+
+/// Seconds that a punch takes.
+const PUNCH: f32 = 0.22;
+
+impl Punch {
+    /// 0..1: the boost coming in, a launch let go, or a taste of the new setting.
+    fn step(&mut self, car: &sim::Car, vibration: f32, dt: f32) -> f32 {
+        let boost = car.boosting && !self.boosting;
+        let launched = car.launch > 0.3 && car.launch < self.launch;
+        let changed = self.vibration.is_some_and(|v| v != vibration);
+        // It counts down for a while after a launch, which is still the same one.
+        if boost || launched || changed {
+            self.left = PUNCH;
+        }
+        self.boosting = car.boosting;
+        self.launch = if launched { 0.0 } else if car.launch < 0.3 || self.launch > 0.0 { car.launch } else { 0.0 };
+        self.vibration = Some(vibration);
+        self.left = (self.left - dt).max(0.0);
+        self.left / PUNCH
+    }
+}
+
+/// What the heavy and the light motor of a gamepad do while driving, 0..1.
+fn hum(car: &sim::Car, scraping: f32) -> [f32; 2] {
+    let moving = (car.speed.abs() / 25.0).min(1.0);
+    let slide = car.wheelspin * (0.3 + 0.7 * moving);
+    // Front tires past what they can hold.
+    let scrub = ((car.grip_used - 0.85) / 0.15).clamp(0.0, 1.0) * moving;
+    let rough = if car.on_rough() { moving } else { 0.0 };
+    // Held back at the line, not the moment of grip after it.
+    let launch = if moving < 0.1 { car.launch } else { 0.0 };
+    let boost = if car.boosting { 1.0 } else { 0.0 };
+    let low = 0.18 * slide + 0.40 * rough + 0.50 * scraping + 0.12 * boost + 0.35 * launch;
+    let high = 0.45 * slide + 0.15 * scrub + 0.25 * rough + 0.35 * scraping + 0.20 * launch;
+    [low.min(1.0), high.min(1.0)]
+}
+
+pub fn feedback(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    c: Res<Controls>,
+    time: Res<Time<Real>>,
+    mut punch: Local<Punch>,
+) {
+    let changing = punch.vibration.is_some_and(|v| v != settings.vibration) || game.hands_off && punch.left > 0.0;
+    let punched = punch.step(&game.world.car, settings.vibration, time.delta_secs());
     let Some(link) = &c.link else { return };
     link.send(Command {
         // Nobody is holding the wheel while a gamepad steers.
         effect: if c.pad_steers.is_some() { Effect::Off } else { effect(&game) },
-        rumble: matches!(effect(&game), Effect::Drive { .. }),
+        // Only in the hands of whoever plays with it, and never behind a menu, except to
+        // try the setting.
+        rumble: if c.device == Device::Gamepad && (changing || !(game.paused || game.hands_off || game.bot)) {
+            settings.vibration
+        } else {
+            0.0
+        },
+        hum: {
+            let w = &game.world;
+            let drives = !game.hands_off && w.phase != Phase::Done && w.foot.is_none() && w.crashed <= 0.0;
+            let [low, high] = if drives { hum(&w.car, game.scraping) } else { [0.0; 2] };
+            [low.max(0.6 * punched), high.max(0.3 * punched)]
+        },
         strength: settings.wheel_strength,
         invert: true,
         kick_id: game.kick_id,
@@ -408,6 +473,55 @@ fn effect(game: &Game) -> Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gamepad_hums_with_the_drive() {
+        let mut car = sim::Car::new(sim::CarKind::Coupe);
+        car.x = 0.0;
+        car.speed = 40.0;
+        assert_eq!(hum(&car, 0.0), [0.0; 2], "an easy drive is quiet");
+        car.wheelspin = 0.4;
+        let small = hum(&car, 0.0);
+        car.wheelspin = 1.0;
+        let big = hum(&car, 0.0);
+        assert!(small[1] > 0.1 && big[1] > small[1] && big[1] > big[0]);
+        car.wheelspin = 0.0;
+        car.x = 11.9;
+        assert!(hum(&car, 0.0)[0] > 0.3, "the shoulder is rough");
+        car.speed = 0.0;
+        assert_eq!(hum(&car, 0.0), [0.0; 2], "but not when parked on it");
+        car.launch = 1.0;
+        assert!(hum(&car, 0.0)[0] > 0.3);
+    }
+
+    #[test]
+    fn a_launch_and_a_boost_punch_once() {
+        let mut car = sim::Car::new(sim::CarKind::Coupe);
+        let mut p = Punch::default();
+        let mut punches = 0;
+        let mut before = 0.0;
+        let mut step = |car: &sim::Car, vibration: f32| {
+            let now = p.step(car, vibration, 1.0 / 60.0);
+            punches += i32::from(now > before);
+            before = now;
+            punches
+        };
+        for i in 0..=60 {
+            car.launch = i as f32 / 60.0;
+            assert_eq!(step(&car, 0.8), 0);
+        }
+        for i in 0..100 {
+            car.launch = 1.0 - i as f32 / 100.0;
+            step(&car, 0.8);
+        }
+        assert_eq!(step(&car, 0.8), 1);
+        car.boosting = true;
+        for _ in 0..60 {
+            step(&car, 0.8);
+        }
+        assert_eq!(step(&car, 0.8), 2);
+        assert_eq!(step(&car, 0.5), 3);
+    }
 
     #[test]
     fn a_pedal_counts_once_it_has_been_released() {

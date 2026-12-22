@@ -452,6 +452,8 @@ fn cars(
     >,
     time: Res<Time>,
     mut falls: Local<[sim::Fall; sim::PLAYERS]>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut opened: Local<std::collections::HashMap<(sim::Kind, u32), Handle<Mesh>>>,
 ) {
     for (car, mut mesh, material, mut t, mut visible) in &mut cars {
         // On foot they are drawn elsewhere, and so is the car they left.
@@ -485,8 +487,11 @@ fn cars(
         // Out of the garage in their own color, or taken from the road as it was.
         let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
         let taken = taken.and_then(|v| {
-            let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color)));
-            club.taken(r.ride as usize, v.color).or_else(ordinary)
+            if let Some(theirs) = club.taken(r.ride as usize, v.color) {
+                return Some(theirs);
+            }
+            let style = rides::style(v.kind, v.color);
+            Some(&*opened.entry((v.kind, style)).or_insert_with(|| meshes.add(rides::driven(v.kind, style).build())))
         });
         // Somebody else's own car keeps that player's color.
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
@@ -511,6 +516,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
+    club: Res<crate::rough::crew::Club>,
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -538,6 +544,10 @@ fn drivers(
         }
         let driver =
             seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, (plate, wear), car, 0);
+        let v = w.traffic.vehicles.get(r.ride as usize);
+        if v.is_some_and(|v| club.taken(r.ride as usize, v.color).is_some()) {
+            commands.entity(driver).insert(Transform::from_xyz(0.0, -crate::rough::crew::LOWER, 0.0));
+        }
         shown[i] = Some((driver, want));
     }
 }
