@@ -11,7 +11,7 @@
 use bevy::{
     app::AppExit,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::save_to_disk,
     time::Real,
 };
 use sim::{CarKind, Mode, Phase, Road};
@@ -126,6 +126,7 @@ fn lobby(
 fn pictures(
     mut commands: Commands,
     auto: Res<Auto>,
+    canvas: Res<crate::offscreen::Canvas>,
     session: Res<Session>,
     game: Res<Game>,
     time: Res<Time<Real>>,
@@ -158,7 +159,7 @@ fn pictures(
     let left = (sim::GO_TICK as f32 - w.tick as f32) * sim::DT;
     if session.status == Status::Playing && *early < BEFORE.len() && left <= BEFORE[*early] && left > 0.0 {
         commands
-            .spawn(Screenshot::primary_window())
+            .spawn(canvas.shot())
             .observe(save_to_disk(format!("{dir}/before-{}.png", *early)));
         *early += 1;
     }
@@ -174,7 +175,7 @@ fn pictures(
         println!("net: picture {name} at {:.1} s, next car {nearest:.1} m ahead", w.clock);
         *taken = if ended { 100 } else { *taken + 1 };
         commands
-            .spawn(Screenshot::primary_window())
+            .spawn(canvas.shot())
             .observe(save_to_disk(format!("{dir}/{name}.png")));
     }
 }

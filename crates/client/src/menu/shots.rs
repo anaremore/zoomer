@@ -10,7 +10,7 @@ use bevy::{
         mouse::MouseButtonInput,
     },
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::save_to_disk,
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
@@ -443,7 +443,8 @@ fn run(world: &mut World) {
             let mut script = world.resource_mut::<Script>();
             script.wait = 0.4;
             let path = format!("{}/{name}.png", script.folder);
-            world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            let shot = world.resource::<crate::offscreen::Canvas>().shot();
+            world.spawn(shot).observe(save_to_disk(path));
         }
         Check(what, test) => {
             let passed = test(world);
