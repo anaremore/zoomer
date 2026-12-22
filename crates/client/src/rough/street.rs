@@ -270,6 +270,7 @@ fn lights(plot: &mut Plot) {
     lamp.glowing().cube(v(0.0, LAMP_HEIGHT + 0.40, 2.68), v(0.28, 0.07, 0.74), SODIUM).lit();
     for (side, s) in lamps() {
         plot.face(&lamp, side * 14.3, 0.1, s);
+        plot.lamp((side * 11.6, LAMP_HEIGHT + 0.5, s), SODIUM, 0.45, 13.0);
     }
 }
 

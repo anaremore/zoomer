@@ -17,7 +17,7 @@ use crate::{
         parts,
         rig::{self, Joint, Person, Pose},
     },
-    scene::{CHROME, DARK, Eye, LAMP, PAINT, TAIL},
+    scene::{CHROME, DARK, Eye, Ground, LAMP, PAINT, TAIL},
     settings::Settings,
 };
 
@@ -527,13 +527,7 @@ fn putt(t: f32) -> (f32, f32) {
 }
 
 /// Everything here belongs to the course, so it is marked with `tag`.
-pub fn liven<T: Component + Clone>(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    glows: &mut Assets<StandardMaterial>,
-    ink: &Handle<Ink>,
-    tag: T,
-) {
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     let mut thing = |commands: &mut Commands, mesh: Mesh, place: Transform, s: Option<f32>, how: How| {
         commands.spawn((tag.clone(), Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), place, Moves { s, how })).id()
     };
@@ -602,10 +596,16 @@ pub fn liven<T: Component + Clone>(
         ..default()
     };
     let cone = Cone { radius: 1.0, height: 1.0 }.mesh().resolution(28).build();
-    commands.spawn((
-        tag.clone(), Mesh3d(meshes.add(cone)), MeshMaterial3d(glows.add(glow(0.045))), Transform::default(),
+    let beam = commands.spawn((
+        tag.clone(), Mesh3d(meshes.add(cone)), Transform::default(),
         NotShadowCaster, NoFrustumCulling, Moves { s: None, how: How::Beam },
-    ));
+    )).id();
+    commands.queue(move |world: &mut bevy::prelude::World| {
+        let air = world.resource_mut::<Assets<StandardMaterial>>().add(glow(0.05));
+        if let Ok(mut beam) = world.get_entity_mut(beam) {
+            beam.insert(MeshMaterial3d(air));
+        }
+    });
 
     // The ones who move. They hang from places of their own.
     let dancer = |commands: &mut Commands, meshes: &mut Assets<Mesh>, who: &Character, place: Transform, s: f32, how: How| {

@@ -67,7 +67,7 @@ fn setup(
     commands.spawn((
         Floor,
         Mesh3d(meshes.add(floor.build())),
-        MeshMaterial3d(inks.add(Ink {})),
+        MeshMaterial3d(inks.add(Ink::default())),
         RenderLayers::layer(LAYER),
         Transform::from_translation(PLACE),
         Visibility::default(),

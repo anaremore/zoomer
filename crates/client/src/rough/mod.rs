@@ -6,11 +6,12 @@
 //! `crew` the club, its cars and whatever else moves. Everything is placed by distance
 //! along the road, in real meters. All names and signs are made up.
 
-use bevy::{camera::visibility::VisibilityRange, prelude::*};
-use sim::Road;
+use bevy::prelude::*;
+use sim::{Mode, Road};
 
 use crate::{
-    art::{Rgb, Shape, Surface, scatter},
+    art::{Lamp, Rgb, Shape, Surface, scatter},
+    courses::Piece,
     lettering::letters,
     track::{at, facing},
 };
@@ -21,8 +22,8 @@ mod street;
 
 pub const ROAD: Road = Road::RoughSide;
 /// The whole course has scenery of its own, from behind the start to past the end.
-const FROM: f32 = -1000.0;
-const TO: f32 = 4600.0;
+pub const FROM: f32 = -1000.0;
+pub const TO: f32 = 4600.0;
 const PIECE: f32 = 100.0;
 
 // Neon and lamps. Never pink or red: those are the ball and tail lights.
@@ -84,11 +85,13 @@ fn wire(m: &mut Shape, a: Vec3, b: Vec3, sag: f32) {
 /// Collects shapes in world space, in pieces of 100 m so what is out of sight is skipped.
 struct Plot {
     pieces: Vec<Shape>,
+    /// By how far along the road they are.
+    lamps: Vec<(f32, Lamp)>,
 }
 
 impl Plot {
     fn new() -> Self {
-        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize] }
+        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize], lamps: Vec::new() }
     }
 
     fn at(&mut self, s: f32) -> &mut Shape {
@@ -107,10 +110,22 @@ impl Plot {
         self.put(shape, x, y, s, -x.signum() * std::f32::consts::FRAC_PI_2);
     }
 
-    /// A strip that follows the road: across, up and along it.
+    /// Something that lights the wet ground, or is only mirrored in it if `reach` is 0.
+    fn lamp(&mut self, (x, y, s): (f32, f32, f32), color: Rgb, wide: f32, reach: f32) {
+        self.lamps.push((s, Lamp { place: at(ROAD, x, y, s), color, wide, reach }));
+    }
+
+    /// A neon sign in the wet: a narrow streak in a darker tone, so that the lines and
+    /// whatever is on the road stay easy to see.
+    fn mirrored(&mut self, place: (f32, f32, f32), color: Rgb) {
+        let dim = |shift: u32, night: f32| (mix(night, ((color >> shift) & 255) as f32, 0.62) as u32) << shift;
+        self.lamp(place, dim(16, 60.0) | dim(8, 48.0) | dim(0, 100.0), 0.85, 0.0);
+    }
+
+    /// Wet ground that follows the road: across, up and along it.
     fn strip(&mut self, x: (f32, f32), y: (f32, f32), s: (f32, f32), color: Rgb) {
         let q = [at(ROAD, x.0, y.0, s.0), at(ROAD, x.1, y.1, s.0), at(ROAD, x.1, y.1, s.1), at(ROAD, x.0, y.0, s.1)];
-        self.at((s.0 + s.1) / 2.0).quad(q[0], q[1], q[2], q[3], color);
+        self.at((s.0 + s.1) / 2.0).surface(Surface::Wet).quad(q[0], q[1], q[2], q[3], color).lit();
     }
 
     /// Paint on the road, cut up so it bends along.
@@ -146,28 +161,35 @@ fn plot() -> Plot {
     plot
 }
 
-/// How far away the next version of a piece takes over, and the smallest face in it, in
-/// square meters. The street runs dead straight for a kilometer, so most of it is
-/// always in sight, and most of that is smaller than a pixel.
-const AFAR: [(f32, f32); 3] = [(0.0, 0.0), (170.0, 0.03), (550.0, 0.3)];
+/// From how far away a simpler version of a piece will do, and the smallest face in it.
+/// The street runs dead straight for a kilometer, so most of it is always in sight, and
+/// most of that is smaller than a pixel.
+const AFAR: [(f32, f32); 2] = [(170.0, 0.03), (550.0, 0.3)];
 
-/// Everything that stands still, in world space, and from how far away to show it.
-pub fn build() -> Vec<(Mesh, VisibilityRange)> {
-    let mut all = Vec::new();
-    for piece in &plot().pieces {
-        for (i, (from, least)) in AFAR.into_iter().enumerate() {
-            let to = AFAR.get(i + 1).map_or(f32::MAX, |next| next.0);
-            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-            all.push((if i == 0 { piece.build() } else { piece.from_afar(least).build() }, range));
-        }
-    }
-    all
+/// Everything that stands still, in world space.
+pub fn build() -> Vec<Piece> {
+    let plot = plot();
+    let lamps = |i: usize| {
+        let (from, to) = (FROM + i as f32 * PIECE, FROM + (i + 1) as f32 * PIECE);
+        // What lights the ground comes first, from the neighbors too, so that no pool of
+        // light ends where a piece does. Then the neon.
+        let lit = plot.lamps.iter().filter(|(s, l)| l.reach > 0.0 && (from - l.reach..to + l.reach).contains(s));
+        let signs = plot.lamps.iter().filter(|(s, l)| l.reach <= 0.0 && (from..to).contains(s));
+        lit.chain(signs).map(|(_, l)| *l).collect()
+    };
+    let lamps: Vec<Vec<Lamp>> = (0..plot.pieces.len()).map(lamps).collect();
+    plot.pieces.into_iter().zip(lamps).map(|(shape, lamps)| Piece { shape, lamps, afar: &AFAR }).collect()
+}
+
+/// The sidewalk is a step up from the road.
+pub fn floor(x: f32) -> f32 {
+    if x.abs() < 13.4 { 0.0 } else { 0.14 }
 }
 
 /// What the end of the course looks like, around the hole or under the checkered line.
 /// Built like the road: z = 0 is the hole, and -z is further on.
-pub fn finish(race: bool) -> Mesh {
-    street::finish(race).build()
+pub fn finish(mode: Mode) -> Shape {
+    street::finish(mode == Mode::Race)
 }
 
 #[cfg(test)]
@@ -188,6 +210,8 @@ mod tests {
             println!("  {name} {}", count(part));
         }
         shops::weigh();
+        let most = build().iter().map(|p| p.lamps.len()).max();
+        println!("most lamps in a piece: {most:?} of {}", crate::art::LAMPS);
         for (from, least) in AFAR {
             let left: usize = plot().pieces.iter().map(|p| p.from_afar(least).triangles()).sum();
             println!("beyond {from} m: {left}");

@@ -865,6 +865,16 @@ pub(super) fn build(plot: &mut Plot) {
         make(&mut it);
         plot.face(&it, side * FRONT, 0.05, s);
     }
+    // What they throw on the wet street: signs, and light from under a roof.
+    for (side, s, y, color) in [
+        (1.0, 175.0, 4.6, LIME), (-1.0, 330.0, 8.0, VIOLET), (1.0, 700.0, 4.6, AMBER), (-1.0, 1060.0, 9.0, CYAN),
+        (1.0, 1058.0, 5.3, LIME), (1.0, 1480.0, 5.0, CYAN), (1.0, 2600.0, 5.0, LIME), (-1.0, 2650.0, 4.6, CYAN),
+    ] {
+        plot.mirrored((side * (FRONT - 0.3), y, s), color);
+    }
+    for (x, s, reach) in [(17.6, 1058.0, 8.0), (20.5, 1480.0, 15.0), (18.6, 2594.5, 9.0), (18.6, 2605.5, 9.0)] {
+        plot.lamp((x, 5.0, s), WARM, 0.4, reach);
+    }
     let mut n = 0;
     for side in [-1.0_f32, 1.0] {
         let mut s = -300.0;
@@ -901,6 +911,7 @@ pub(super) fn build(plot: &mut Plot) {
                     }
                     last = which;
                     shop(&mut it, &SHOPS[which], w, n);
+                    plot.mirrored((side * (FRONT - 0.3), 4.8, s + long / 2.0), SHOPS[which].color);
                 }
                 1 => tenement(&mut it, w, n),
                 2 => dingbat(&mut it, w, n),
