@@ -64,6 +64,8 @@ windows() {
 
 mac() {
     [ "$(uname -m)" = arm64 ] || fail "The download is for Apple silicon."
+    # The oldest macOS both run on.
+    export MACOSX_DEPLOYMENT_TARGET=11.0
     folder=$work/$start
     mkdir "$folder"
     if [ "$1" = game ]; then

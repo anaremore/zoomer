@@ -16,8 +16,12 @@ cd "$(dirname "$0")/.."
 # as other flags would build everything anew each time.
 build=${CARGO_TARGET_DIR:-target}/app
 hide="-ffile-prefix-map=$HOME=/home"
+# The oldest macOS it runs on. Without this the C libraries are made for the Mac that builds.
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+# SDL asks which macOS it is on with a function of clang's own library, which Rust leaves out.
+asks=$(clang --print-runtime-dir)/libclang_rt.osx.a
 CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide" OBJCFLAGS="${OBJCFLAGS:-} $hide" \
-    RUSTFLAGS="--remap-path-prefix=$HOME=/home" \
+    RUSTFLAGS="--remap-path-prefix=$HOME=/home -Clink-arg=$asks" \
     cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
 program=$build/player/zoomer
 if strings -a "$program" | grep -q "$HOME"; then
