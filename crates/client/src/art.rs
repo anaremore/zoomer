@@ -17,10 +17,11 @@ use bevy::{
             AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
         },
     },
-    shader::ShaderRef,
+    shader::{ShaderRef, load_shader_library},
 };
 
 pub fn plugin(app: &mut App) {
+    load_shader_library!(app, "shaders/look.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
     embedded_asset!(app, "shaders/ghost_prepass.wesl");
     embedded_asset!(app, "shaders/sky.wesl");
@@ -34,9 +35,199 @@ pub fn plugin(app: &mut App) {
     ));
 }
 
-/// One material for the whole world. Color lives in the mesh.
-#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
-pub struct Ink {}
+/// How a course looks: its light, haze and sky. `CourseLook` holds one for each course.
+/// Colors are linear, see `tone`. The same as in `look.wesl`.
+#[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
+pub struct Palette {
+    /// Towards the painted sun or moon. `with_sun` keeps it in step with `disc`.
+    pub sun: Vec4,
+    /// What distance fades into away from the sun, and how far off that is, in meters.
+    pub haze: Vec4,
+    /// The same towards the sun, and how much of it covers things that glow.
+    pub haze_sun: Vec4,
+    /// Tints everything in the light. Last: how strong the headlights are.
+    pub light: Vec4,
+    /// What is in the shade: its color times `shade`, plus `deep`, plus a little `bounce`
+    /// from the ground.
+    pub shade: Vec4,
+    pub deep: Vec4,
+    pub bounce: Vec4,
+    /// The same for leaves, and the light that shines through them, with its strength.
+    pub leaf_shade: Vec4,
+    pub leaf_deep: Vec4,
+    pub leaf_glow: Vec4,
+    /// The bright edge around things that stand before the sun, with its strength.
+    pub rim: Vec4,
+    /// The highlight on paint, and the upper sky seen in it.
+    pub shine: Vec4,
+    pub gloss: Vec4,
+    /// Light strokes on the sea, and the road of light under the sun with its strength.
+    pub foam: Vec4,
+    pub glitter: Vec4,
+    /// Bands of sky from the bottom up, each with the height in radians where it starts.
+    pub bands: [Vec4; 5],
+    /// The sun or moon: to the right of north and up in radians, its size (1 is the sun of
+    /// the coast), and how full of stars the sky is, 0..0.3.
+    pub disc: Vec4,
+    /// Its two halos and itself, outside in, each with its strength.
+    pub rings: [Vec4; 3],
+    /// Clouds with how solid they are, and their undersides.
+    pub cloud: Vec4,
+    pub cloud_under: Vec4,
+    /// Far, middle and near hills, each with its height (1 is that of the coast).
+    pub hills: [Vec4; 3],
+    /// Hills rise between these two directions, then: how much of the rest has islands,
+    /// and how high the skyline of a city stands (0 for none, 1 is a big one).
+    pub land: Vec4,
+    /// Lit windows in the skyline, and the share of them that is lit.
+    pub windows: Vec4,
+    /// What wet ground shows of the sky, and how much of it. See `Surface::Wet`.
+    pub wet: Vec4,
+}
+
+/// A color of the palette for a shader, with a number to go with it.
+pub fn tone(color: Rgb, number: f32) -> Vec4 {
+    linear(color, number).into()
+}
+
+impl Palette {
+    /// The coast in the evening.
+    pub fn sunset() -> Self {
+        let v = Vec4::new;
+        Self {
+            sun: v(-0.1969, 0.1346, -0.9711, 0.0),
+            haze: v(0.86, 0.47, 0.36, 900.0),
+            haze_sun: v(1.0, 0.63, 0.34, 0.35),
+            light: v(1.0, 1.0, 1.0, 0.0),
+            shade: v(0.40, 0.33, 0.60, 0.0),
+            deep: v(0.012, 0.006, 0.035, 0.0),
+            bounce: v(1.0, 0.55, 0.9, 0.0),
+            leaf_shade: v(0.36, 0.42, 0.62, 0.0),
+            leaf_deep: v(0.008, 0.010, 0.030, 0.0),
+            leaf_glow: v(0.62, 0.42, 0.10, 0.8),
+            rim: v(1.0, 0.78, 0.45, 1.0),
+            shine: v(1.0, 0.93, 0.78, 0.0),
+            gloss: v(0.62, 0.23, 0.32, 0.0),
+            foam: v(0.72, 0.42, 0.36, 0.0),
+            glitter: v(1.0, 0.80, 0.50, 0.8),
+            bands: [
+                v(1.0, 0.66, 0.36, 0.0),
+                v(1.0, 0.53, 0.30, 0.085),
+                v(0.93, 0.39, 0.29, 0.205),
+                v(0.72, 0.27, 0.32, 0.355),
+                v(0.42, 0.18, 0.33, 0.555),
+            ],
+            disc: v(-0.20, 0.135, 1.0, 0.0),
+            rings: [v(1.0, 0.72, 0.42, 0.35), v(1.0, 0.80, 0.50, 0.5), v(1.0, 0.95, 0.76, 1.0)],
+            cloud: v(1.0, 0.70, 0.50, 0.9),
+            cloud_under: v(0.82, 0.33, 0.34, 0.0),
+            hills: [v(0.78, 0.36, 0.36, 1.0), v(0.52, 0.22, 0.35, 1.0), v(0.30, 0.13, 0.30, 1.0)],
+            land: v(-0.10, 0.55, 0.35, 0.0),
+            windows: Vec4::ZERO,
+            wet: Vec4::ZERO,
+        }
+    }
+
+    /// The city on a clear night, wet from the rain. Things in the light stay bright
+    /// enough to read at speed.
+    pub fn night() -> Self {
+        Self {
+            haze: tone(0x2C2A66, 800.0),
+            haze_sun: tone(0x4A3A80, 0.25),
+            light: tone(0xC3C8F2, 0.42),
+            shade: Vec4::new(0.30, 0.30, 0.55, 0.0),
+            deep: Vec4::new(0.006, 0.006, 0.028, 0.0),
+            bounce: Vec4::new(0.8, 0.7, 1.3, 0.0),
+            leaf_shade: Vec4::new(0.24, 0.32, 0.55, 0.0),
+            leaf_deep: Vec4::new(0.004, 0.007, 0.024, 0.0),
+            leaf_glow: tone(0x6E7FC8, 0.5),
+            rim: tone(0xBFD0FF, 0.8),
+            shine: tone(0xEAF0FF, 0.0),
+            gloss: tone(0x3A2F7A, 0.0),
+            foam: tone(0x6C78C0, 0.0),
+            glitter: tone(0xDDE6FF, 0.8),
+            bands: [
+                tone(0x4B3E8C, 0.0),
+                tone(0x382F7A, 0.07),
+                tone(0x292566, 0.17),
+                tone(0x1D1C52, 0.32),
+                tone(0x141440, 0.54),
+            ],
+            rings: [tone(0x4A4694, 0.6), tone(0x6F6BB8, 0.7), tone(0xFFF4DA, 1.0)],
+            cloud: tone(0x5A519C, 0.8),
+            cloud_under: tone(0x352F72, 0.0),
+            hills: [tone(0x2E2A66, 1.0), tone(0x231F54, 1.0), tone(0x191640, 1.0)],
+            land: Vec4::new(-0.10, 0.55, 0.0, 1.0),
+            windows: tone(0xFFCE7A, 0.34),
+            wet: tone(0x433C86, 0.55),
+            ..Self::sunset()
+        }
+        .with_sun(-0.32, 0.30, 0.8, 0.16)
+    }
+
+    /// Puts the sun or moon somewhere else: see `disc` for the numbers.
+    pub fn with_sun(mut self, right: f32, up: f32, size: f32, stars: f32) -> Self {
+        self.disc = Vec4::new(right, up, size, stars);
+        self.sun = Vec4::new(right.sin() * up.cos(), up.sin(), -right.cos() * up.cos(), 0.0);
+        self
+    }
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Self::sunset()
+    }
+}
+
+/// Something bright that shines on wet ground and is mirrored in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    pub place: Vec3,
+    pub color: Rgb,
+    /// Half of how wide it is.
+    pub wide: f32,
+    /// How far around it the ground is lit. 0 for signs that are only mirrored.
+    pub reach: f32,
+}
+
+/// As many lamps as a piece of ground can have.
+pub const LAMPS: usize = 24;
+
+/// The same as in `ink.wesl`.
+#[derive(Clone, Copy, ShaderType)]
+struct LampList {
+    count: Vec4,
+    list: [Vec4; LAMPS * 2],
+}
+
+/// One material for the whole world. Color lives in the mesh. The menus use the default
+/// one, and a course has its own, see `courses.rs`.
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+pub struct Ink {
+    #[uniform(1)]
+    pub look: Palette,
+    #[uniform(2)]
+    lamps: LampList,
+}
+
+impl Ink {
+    /// Lamps past the first `LAMPS` are left out.
+    pub fn new(look: Palette, lamps: &[Lamp]) -> Self {
+        let mut list = [Vec4::ZERO; LAMPS * 2];
+        for (two, lamp) in list.chunks_exact_mut(2).zip(lamps) {
+            two[0] = lamp.place.extend(lamp.wide);
+            two[1] = tone(lamp.color, lamp.reach);
+        }
+        let count = Vec4::splat(lamps.len().min(LAMPS) as f32);
+        Self { look, lamps: LampList { count, list } }
+    }
+}
+
+impl Default for Ink {
+    fn default() -> Self {
+        Self::new(Palette::sunset(), &[])
+    }
+}
 
 impl Material for Ink {
     fn fragment_shader() -> ShaderRef {
@@ -57,7 +248,10 @@ impl Material for Ink {
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
-pub struct Sky {}
+pub struct Sky {
+    #[uniform(1)]
+    pub look: Palette,
+}
 
 impl Material for Sky {
     fn fragment_shader() -> ShaderRef {
@@ -120,6 +314,8 @@ pub enum Surface {
     Glass,
     /// Lets light through.
     Leaves,
+    /// Ground that mirrors the lamps around it. See `courses.rs`.
+    Wet,
 }
 
 /// Builds flat-shaded meshes. Forward is -z, up is y, right is x.
@@ -165,6 +361,7 @@ impl Shape {
             Surface::Paint => 2.0,
             Surface::Glass => 3.0,
             Surface::Leaves => 4.0,
+            Surface::Wet => 5.0,
         });
         self
     }

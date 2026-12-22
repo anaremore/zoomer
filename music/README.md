@@ -8,8 +8,6 @@ between them.
 | `menu/` | in the menus |
 | `coast/` | on coastal courses |
 | `city/` | on city courses |
-| `drift/`, `street/`, `beach/` | on courses that are still being built |
-| `finish/` | once, in the slow motion at the finish: 7 to 8 seconds long |
 | `results/` | after holing out (empty: the course music carries on) |
 
 - Formats: `.ogg` (Vorbis, not Opus), `.mp3`, `.wav` and `.flac`, at any sample rate.

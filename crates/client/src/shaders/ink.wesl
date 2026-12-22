@@ -1,16 +1,15 @@
 // Flat poster shading: a base color, one hard shadow tone and a bright top tone, with
 // ink lines around things and printed dots in the shade.
 // Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing,
-// 2 = car paint, 3 = glass, 4 = leaves. See `art::Surface`.
+// 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground. See `art::Surface`.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_view_bindings as view_bindings,
     shadows::fetch_directional_shadow,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
+import zoomer::shaders::look::{look, haze_color};
 
-// Where the painted sun stands, see `sky.wesl`.
-const SUN: vec3<f32> = vec3<f32>(-0.1969, 0.1346, -0.9711);
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
 
 @if(GHOST)
@@ -67,11 +66,64 @@ fn edge(at: vec4<f32>, distance: f32) -> f32 {
 }
 }
 
-// Distant things take the color of the sky behind them: gold near the sun, dusty rose
-// away from it. `sky.wesl` ends in the same colors at the horizon.
-fn haze_color(dir: vec3<f32>) -> vec3<f32> {
-    let near_sun = dot(normalize(dir.xz), normalize(SUN.xz));
-    return mix(vec3<f32>(0.86, 0.47, 0.36), vec3<f32>(1.0, 0.63, 0.34), smoothstep(0.2, 0.95, near_sun));
+// The lamps around a piece of wet ground: x, y, z and half width, then color and how far
+// its light falls on the ground.
+@if(!GHOST)
+struct Lamps {
+    count: vec4<f32>,
+    list: array<vec4<f32>, 48>,
+}
+@if(!GHOST)
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var<uniform> lamps: Lamps;
+
+// Light on wet ground: a pool under each lamp with a hard edge, and its reflection, a
+// streak that reaches for whoever looks at it, broken up by ripples.
+@if(!GHOST)
+fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    var color = base;
+    let from_eye = world.xz - eye.xz;
+    let away = length(from_eye);
+    let up = max(eye.y - world.y, 0.0);
+    // The sky in it, more so at a glance.
+    let glance = 1.0 - up / max(length(world - eye), 0.01);
+    color = mix(color, look.wet.rgb, look.wet.a * smoothstep(0.80, 1.0, glance));
+    // Ripples are bands across the view that get longer further out.
+    let band = floor(log2(max(away, 1.0)) * 13.0);
+    let ripple = hash(vec2<f32>(band, 5.0)) - 0.5;
+    let gap = hash(vec2<f32>(band, 9.0));
+    for (var i = 0u; i < u32(lamps.count.x); i++) {
+        let place = lamps.list[i * 2u];
+        let tint = lamps.list[i * 2u + 1u];
+        let from_lamp = distance(world, place.xyz);
+        if tint.a > 0.0 {
+            let d = length(world.xz - place.xz) / tint.a;
+            if d < 1.0 && abs(place.y - world.y) < 14.0 {
+                let pool = 0.10 + 0.13 * step(d, 0.72) + 0.15 * step(d, 0.42) + 0.10 * dots(pixel, 1.0 - d);
+                color += (base * 2.2 + 0.03) * tint.rgb * pool;
+            }
+        }
+        let to_lamp = place.xz - eye.xz;
+        let far = length(to_lamp);
+        let height = place.y - world.y;
+        if height < 0.3 || far < 1.0 || far > 230.0 {
+            continue;
+        }
+        let way = to_lamp / far;
+        let along = dot(from_eye, way);
+        // Where a mirror would show it. Rough water smears it along the view.
+        let mirror = far * up / (up + height);
+        let stretch = along / max(mirror, 0.1);
+        if along < 0.5 || along > far || stretch < 0.45 {
+            continue;
+        }
+        let across = from_eye.x * way.y - from_eye.y * way.x + ripple * (0.25 + along * 0.012);
+        let wide = (place.w * along / far + 0.05) * (0.75 + 0.5 * gap);
+        let tail = 1.0 - smoothstep(1.0, 3.4, stretch);
+        let head = smoothstep(0.45, 0.80, stretch);
+        let on = step(abs(across), wide) * step(0.92 - 0.95 * head * tail, gap);
+        color = mix(color, tint.rgb, on * 0.62 * (1.0 - smoothstep(120.0, 230.0, far)));
+    }
+    return color;
 }
 
 @fragment
@@ -100,23 +152,23 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let shadow = fetch_directional_shadow(0u, world, normal, view_z, in.position.xy);
         let is_paint = paint.a > 1.5 && paint.a < 2.5;
         let is_glass = paint.a > 2.5 && paint.a < 3.5;
-        let is_leaves = paint.a > 3.5;
+        let is_leaves = paint.a > 3.5 && paint.a < 4.5;
         // Inside a car there is light everywhere.
         let indoors = paint.a < 0.95;
         let open = select(smoothstep(0.4, 0.6, shadow), 1.0, indoors);
         let lit = open * smoothstep(0.02, 0.06, facing);
         let bright = mix(0.86, 1.04, step(0.55, facing));
-        let dark = paint.rgb * vec3<f32>(0.40, 0.33, 0.60) + vec3<f32>(0.012, 0.006, 0.035);
+        let dark = paint.rgb * look.shade.rgb + look.deep.rgb;
         var shade = mix(dark, paint.rgb * 0.8, select(0.0, 0.5, indoors));
         // Light bounces off the ground and the sky into the shade.
-        shade += paint.rgb * select(0.0, 0.07, normal.y > 0.5) * vec3<f32>(1.0, 0.55, 0.9);
-        var light = paint.rgb * bright;
+        shade += paint.rgb * select(0.0, 0.07, normal.y > 0.5) * look.bounce.rgb;
+        var light = paint.rgb * bright * look.light.rgb;
         if is_leaves {
-            shade = paint.rgb * vec3<f32>(0.36, 0.42, 0.62) + vec3<f32>(0.008, 0.010, 0.030);
-            light = paint.rgb * mix(0.92, 1.28, step(0.62, facing));
+            shade = paint.rgb * look.leaf_shade.rgb + look.leaf_deep.rgb;
+            light = paint.rgb * mix(0.92, 1.28, step(0.62, facing)) * look.light.rgb;
             // The sun shines through the rim of every crown.
-            let through = smoothstep(0.45, 0.75, dot(normal, SUN)) * smoothstep(0.75, 0.35, dot(normal, eye));
-            shade = mix(shade, vec3<f32>(0.62, 0.42, 0.10), through * 0.8);
+            let through = smoothstep(0.45, 0.75, dot(normal, look.sun.xyz)) * smoothstep(0.75, 0.35, dot(normal, eye));
+            shade = mix(shade, look.leaf_glow.rgb, through * look.leaf_glow.a);
         }
         // Where round things turn away from the light, dots carry it into the shade.
         let near = 1.0 - smoothstep(60.0, 160.0, distance);
@@ -132,13 +184,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             let bounce = reflect(-eye, normal);
             let up = bounce.y;
             let glancing = pow(1.0 - max(dot(normal, eye), 0.0), 3.0);
-            let sky = mix(haze_color(bounce), vec3<f32>(0.62, 0.23, 0.32), smoothstep(0.18, 0.62, up));
+            let sky = mix(haze_color(bounce), look.gloss.rgb, smoothstep(0.18, 0.62, up));
             if is_paint {
                 let band = smoothstep(0.03, 0.05, up) * (1.0 - smoothstep(0.42, 0.44, up));
                 color = mix(color, sky, band * (0.10 + 0.55 * glancing));
                 // One crisp highlight where the lamp of the sun would be.
                 let shine = max(dot(bounce, sun), 0.0);
-                color = mix(color, vec3<f32>(1.0, 0.93, 0.78), smoothstep(0.955, 0.965, shine) * open * 0.85);
+                color = mix(color, look.shine.rgb, smoothstep(0.955, 0.965, shine) * open * 0.85);
             } else {
                 let stripe = step(0.62, fract((world.x + world.z) * 0.22 + world.y * 0.55));
                 let gleam = smoothstep(0.02, 0.05, up) * (0.30 + 0.5 * glancing);
@@ -148,9 +200,23 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // A rim of low sun around everything that stands before it.
         if !indoors {
             let rim = smoothstep(0.62, 0.74, 1.0 - max(dot(normal, eye), 0.0))
-                * smoothstep(0.30, 0.45, dot(normal, SUN)) * smoothstep(0.1, 0.6, dot(-eye, SUN));
+                * smoothstep(0.30, 0.45, dot(normal, look.sun.xyz)) * smoothstep(0.1, 0.6, dot(-eye, look.sun.xyz));
             let up_close = 1.0 - smoothstep(70.0, 200.0, distance);
-            color = mix(color, vec3<f32>(1.0, 0.78, 0.45), rim * up_close * select(0.35, 0.85, is_paint || is_glass) * step(normal.y, 0.97));
+            color = mix(color, look.rim.rgb, rim * look.rim.a * up_close * select(0.35, 0.85, is_paint || is_glass) * step(normal.y, 0.97));
+        }
+@if(!GHOST) {
+        if paint.a > 4.5 {
+            color = wet_ground(color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
+        }
+}
+        if look.light.a > 0.0 && !indoors {
+            // Headlights: a beam on whatever is in front of the camera, with a hard edge.
+            let ahead = -normalize(view_bindings::view.world_from_view[2].xz);
+            let to = world.xz - view_bindings::view.world_position.xz;
+            let far = dot(to, ahead);
+            let side = abs(to.x * ahead.y - to.y * ahead.x);
+            let beam = step(12.0, far) * step(side, 1.2 + far * 0.13) * (1.0 - smoothstep(30.0, 75.0, far));
+            color += paint.rgb * look.light.a * beam;
         }
     } else if paint.a > 0.25 {
         let t = view_bindings::globals.time;
@@ -168,17 +234,17 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let taper = step(thick, (1.0 - reach * reach) * 0.92);
         let fade = 1.0 - smoothstep(250.0, 700.0, distance);
         color = mix(color, color * vec3<f32>(0.62, 0.68, 0.82), step(0.66, wave) * taper * fade);
-        color = mix(color, vec3<f32>(0.72, 0.42, 0.36), step(wave, 0.10) * taper * 0.55);
+        color = mix(color, look.foam.rgb, step(wave, 0.10) * taper * 0.55);
         // The road of light under the sun.
-        let off = abs(atan2(dir.x, -dir.z) + 0.2);
+        let off = abs(atan2(dir.x, -dir.z) - look.disc.x);
         let glitter = 1.0 - smoothstep(0.015, 0.20 + 14.0 / distance, off);
-        color = mix(color, vec3<f32>(1.0, 0.80, 0.50), step(1.0 - glitter * 0.8, hash(vec2<f32>(floor(along * 2.0), row))) * taper);
+        color = mix(color, look.glitter.rgb, step(1.0 - glitter * look.glitter.a, hash(vec2<f32>(floor(along * 2.0), row))) * taper);
     }
 
     // Distance fades into the horizon color in soft steps.
-    let haze = 1.0 - exp(-pow(distance / 900.0, 1.6));
+    let haze = 1.0 - exp(-pow(distance / look.haze.a, 1.6));
     let stepped = mix(haze, floor(haze * 9.0) / 9.0, 0.5);
-    let glow_keep = select(1.0, 0.35, paint.a < 0.25);
+    let glow_keep = select(1.0, look.haze_sun.a, paint.a < 0.25);
     color = mix(color, haze_color(-eye), stepped * glow_keep);
 
     // Ink around things. It gets lighter with distance and never touches what glows.

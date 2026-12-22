@@ -182,7 +182,7 @@ impl Tumble {
             let sign = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
             let arm = self.turn * (half * Vec3::new(sign(1), sign(2), sign(4)));
             let point = self.place + arm;
-            let floor = scene::floor_at(x + arm.dot(across));
+            let floor = crate::courses::floor(road, x + arm.dot(across), s);
             if point.y < floor {
                 landed = landed.max(-self.velocity.y);
                 self.push(half, arm, Vec3::Y, floor - point.y, Vec3::ZERO);

@@ -18,11 +18,11 @@ use sim::{
 use crate::{
     Burst, Game,
     bodywork,
-    art::{Ink, Print, Rgb, Shape, Sky, scatter},
+    art::{Ink, LAMPS, Print, Rgb, Shape, Sky, scatter},
+    courses::{self, Stage},
     garage,
     input::Controls,
     people::{Character, seat},
-    place as stretch,
     preview,
     settings::{Settings, View},
     signals::Signals,
@@ -121,7 +121,7 @@ struct SkyDome;
 struct TrafficBody(usize);
 /// Anything that belongs to the course and goes when it changes.
 #[derive(Component, Clone)]
-struct Ground;
+pub struct Ground;
 #[derive(Component)]
 struct Sea;
 
@@ -179,7 +179,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -574,7 +574,7 @@ fn setup(
     mut gizmos: ResMut<GizmoConfigStore>,
 ) {
     gizmos.config_mut::<DefaultGizmoConfigGroup>().0.line.width = 7.0;
-    let ink = inks.add(Ink {});
+    let ink = inks.add(Ink::default());
     let pink = meshes.add(puff(PINK, true));
     let cream = meshes.add(puff(PAINT, true));
     let smoke = meshes.add(puff(0xD9B7A6, false));
@@ -649,7 +649,7 @@ fn setup(
         .build(),
         Transform::from_xyz(-7.0, 5.5, 2.2).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky {}));
+    let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky::default()));
     commands.spawn((
         Mesh3d(sky.0.clone()),
         MeshMaterial3d(sky.1.clone()),
@@ -707,12 +707,34 @@ fn setup(
 /// Every mix of 7 paints and 3 body shapes.
 const STYLES: u32 = 21;
 
+/// Turns the light, the haze and the sky into those of the course.
+fn relight(
+    game: Res<Game>,
+    look: Res<Look>,
+    mut inks: ResMut<Assets<Ink>>,
+    mut skies: ResMut<Assets<Sky>>,
+    mut light: Single<&mut Transform, With<DirectionalLight>>,
+    mut sea: Single<&mut Visibility, With<Sea>>,
+    mut shown: Local<Option<Road>>,
+) {
+    let road = game.world.road;
+    if shown.replace(road) == Some(road) {
+        return;
+    }
+    let course = courses::stage(road).look;
+    let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
+    let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
+    **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
+    **sea = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
+}
+
 /// Lays out the road and everything beside it when the course changes.
 fn spawn_world(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
     old: Query<Entity, With<Ground>>,
     mut shown: Local<Option<(Road, Mode)>>,
 ) {
@@ -724,6 +746,7 @@ fn spawn_world(
     for e in &old {
         commands.entity(e).despawn();
     }
+    let Stage { look: course, own, build, liven, finish, .. } = courses::stage(road);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
@@ -733,7 +756,7 @@ fn spawn_world(
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
     for i in first..last {
         let start = i as f32 * CHUNK;
-        if road == Road::CoastBends && (stretch::FROM..stretch::TO).contains(&(start + 1.0)) {
+        if own.contains(&(start + 1.0)) {
             continue;
         }
         let variant = (scatter(i, 77) * 12.0) as usize % 12;
@@ -750,17 +773,28 @@ fn spawn_world(
             spawn(look.sign.clone(), place(start));
         }
     }
-    if road == Road::CoastBends {
-        for piece in stretch::build() {
-            spawn(meshes.add(piece), Transform::default());
-        }
-        stretch::liven(&mut commands, &mut meshes, &look.ink, Ground);
+    let pieces = build();
+    for (i, piece) in pieces.iter().enumerate() {
+        let ink = if piece.lamps.is_empty() {
+            look.ink.clone()
+        } else {
+            // Its own lamps first, then those of its neighbors.
+            let around = [i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
+            let lamps: Vec<_> = [piece].into_iter().chain(around).flat_map(|p| p.lamps.iter().copied()).take(LAMPS).collect();
+            inks.add(Ink::new(course.palette, &lamps))
+        };
+        commands.spawn((Ground, Mesh3d(meshes.add(piece.shape.build())), MeshMaterial3d(ink), Transform::default()));
     }
+    liven(&mut commands, &mut meshes, &look.ink, Ground);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
-    spawn(finish.clone(), place(COURSE_LENGTH));
+    let finish = match finish {
+        Some(finish) => meshes.add(finish(mode).build()),
+        None if mode == Mode::Race => look.race_finish.clone(),
+        None => look.finish.clone(),
+    };
+    spawn(finish, place(COURSE_LENGTH));
     let start = place(sim::GRID + START_GATE);
     spawn(look.start.clone(), start);
     for i in 0..3 {
@@ -964,7 +998,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
 
 /// During the introduction everyone looks at the cars from outside.
 fn view(game: &Game, settings: &Settings) -> View {
-    if game.intro().is_some() || game.ending().is_some() { View::Chase } else { settings.view }
+    if game.intro().is_some() { View::Chase } else { settings.view }
 }
 
 /// Shows what the driver sees, and moves the steering wheel, arms and needles.
@@ -1353,11 +1387,6 @@ fn camera(
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }
-    if let Some(finale) = game.ending() {
-        let (eye, aim, wide) = finale.shot(&game.world);
-        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
-        fov = wide;
-    }
     if let Some([x, y, s, to_x, to_y, to_s, wide]) = still.0 {
         **transform = Transform::from_translation(at(road, x, y, s))
             .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
@@ -1371,8 +1400,6 @@ fn camera(
     }
     blur.shutter_angle = 0.7 * effects;
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
-    // No speed lines over the slow motion.
-    let rush = if game.ending().is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
 }

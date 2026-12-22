@@ -88,16 +88,6 @@ fn game(w: &World) -> &Game {
 fn press_a(w: &mut World) {
     w.resource_mut::<Controls>().wheel.buttons = vec![pad::A];
 }
-/// The end of a round in another car.
-fn show_driver(w: &mut World, car: u8) {
-    let mut g = w.resource_mut::<Game>();
-    g.begin(crate::MatchSetup { mode: Mode::Race, ..default() }, CarKind::from_index(car), false);
-    g.world.skip_intro();
-    g.world.car.s = 800.0;
-    g.world.car.speed = 45.0;
-    g.world.style = 900.0;
-    g.world.phase = Phase::Done;
-}
 fn let_go(w: &mut World) {
     w.resource_mut::<Controls>().wheel.buttons.clear();
 }
@@ -402,73 +392,14 @@ fn script() -> Vec<Step> {
         ESC,
         Check("back to driving", |w| page(w).is_none() && !game(w).paused),
         // Over the line, then again with a gamepad.
-        Do(|w| {
-            let mut g = w.resource_mut::<Game>();
-            g.world.style = 1261.0;
-            g.tally = crate::finale::Tally { near: 900.0, drift: 361.0 };
-            g.world.phase = Phase::Done;
-        }),
+        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
         Do(press_a),
         Check("a press on the line does not start over", |w| {
             game(w).world.phase == Phase::Done
         }),
         Do(let_go),
-        Shot("finish-line"),
-        Wait(1.4),
-        Shot("finish-driver"),
-        Check("points that the bot drove for are not saved", |w| settings(w).style_points == 0),
-        Do(press_a),
-        Check("A skips the slow motion", |w| {
-            game(w).world.phase == Phase::Done
-                && game(w).finale.is_some_and(|f| f.age >= crate::finale::LENGTH)
-        }),
-        Do(let_go),
+        Wait(1.2),
         Shot("finish"),
-        // The ball drops into the hole, with the player at the wheel.
-        Do(|w| {
-            let mut g = w.resource_mut::<Game>();
-            let setup = crate::MatchSetup { mode: Mode::Golf, ..default() };
-            g.begin(setup, CarKind::Coupe, false);
-            g.world.skip_intro();
-        }),
-        Wait(4.0),
-        // The longest texts that come up.
-        Do(|w| {
-            w.resource_mut::<Settings>().units = crate::settings::Units::Metric;
-            let mut g = w.resource_mut::<Game>();
-            g.best = Some(188.8);
-            (g.world.style, g.world.strokes) = (28_888.0, 28);
-            (g.world.combo, g.world.combo_left) = (28, 3.0);
-            (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
-        }),
-        Shot("hud-widest"),
-        Do(|w| {
-            w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
-            let mut g = w.resource_mut::<Game>();
-            g.world.style = 5300.0;
-            g.tally = crate::finale::Tally { near: 5000.0, drift: 0.0 };
-            g.world.strokes = 4;
-            g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
-            g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
-            g.world.phase = Phase::Done;
-        }),
-        Shot("finish-hole"),
-        Wait(5.0),
-        Check("style points are saved once", |w| settings(w).style_points == 5300),
-        Shot("finish-golf"),
-        Do(|w| show_driver(w, 1)),
-        Wait(4.2),
-        Shot("driver-shot-1"),
-        Do(|w| show_driver(w, 3)),
-        Wait(4.2),
-        Shot("driver-shot-3"),
-        Do(|w| show_driver(w, 4)),
-        Wait(4.2),
-        Shot("driver-shot-4"),
-        Do(|w| show_driver(w, 6)),
-        Wait(4.2),
-        Shot("driver-shot-6"),
-        Wait(1.0),
         Do(press_a),
         Check("A plays again", |w| {
             game(w).world.phase != Phase::Done && w.resource::<Controls>().device == Device::Gamepad

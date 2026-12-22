@@ -30,11 +30,6 @@ pub enum Folder {
     Coast,
     City,
     Results,
-    /// A sting for the slow motion at the finish.
-    Finish,
-    Drift,
-    Street,
-    Beach,
 }
 
 impl Folder {
@@ -44,10 +39,6 @@ impl Folder {
             Folder::Coast => "coast",
             Folder::City => "city",
             Folder::Results => "results",
-            Folder::Finish => "finish",
-            Folder::Drift => "drift",
-            Folder::Street => "street",
-            Folder::Beach => "beach",
         }
     }
 }
@@ -141,7 +132,7 @@ impl Jukebox {
             return;
         }
         let files = self.scan(folder);
-        if matches!(folder, Folder::Results | Folder::Finish) && files.is_empty() {
+        if folder == Folder::Results && files.is_empty() {
             // Nothing special to play, so the course music carries on.
             return;
         }
@@ -154,8 +145,7 @@ impl Jukebox {
         while self.decks.len() > 2 {
             self.decks.remove(0);
         }
-        // A sting has to land on its first beat.
-        let quiet = self.decks.is_empty() || folder == Folder::Finish;
+        let quiet = self.decks.is_empty();
         self.next(if quiet { 1.0 } else { 0.0 });
     }
 

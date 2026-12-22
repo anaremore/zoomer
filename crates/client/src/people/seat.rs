@@ -218,10 +218,6 @@ pub fn plugin(app: &mut App) {
 fn follow_game(game: Res<Game>, mut me: Query<&mut Driver, With<Me>>) {
     let w = &game.world;
     for mut driver in &mut me {
-        if let Some(t) = game.ending().and_then(|f| f.applause()) {
-            (driver.act, driver.since) = (Act::Taunt, t);
-            continue;
-        }
         (driver.act, driver.since) =
             if w.clock > 0.0 { (Act::Drive, w.clock) } else { on_grid(w.time) };
     }

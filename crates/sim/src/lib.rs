@@ -798,40 +798,6 @@ impl World {
         }
     }
 
-    /// Lets everything move on after the end, for the finish in slow motion. Nothing
-    /// that happens now counts. In a match the others are already moving by the clock.
-    pub fn roll_on(&mut self, input: Input, events: &mut Vec<Event>) {
-        if self.phase != Phase::Done {
-            return;
-        }
-        if self.role != Role::Guided {
-            self.tick += 1;
-            self.time = self.tick as f32 / TICK_RATE as f32;
-            self.move_the_rest(events);
-        }
-        self.car.step(input, false, self.road, DT);
-        if self.mode == Mode::Golf {
-            // Over the edge and down, off the walls of the cup.
-            let (ball, wall) = (&mut self.ball, HOLE_HALF_SIZE - BALL_RADIUS);
-            ball.vel.y -= 25.0 * DT;
-            ball.pos.y = (ball.pos.y + ball.vel.y * DT).max(-3.0 * BALL_RADIUS);
-            let slide = |at: &mut f32, speed: &mut f32, middle: f32| {
-                *speed *= 1.0 - 2.0 * DT;
-                *at += *speed * DT;
-                let off = *at - middle;
-                if off.abs() > wall {
-                    // Eased back, because it can touch the edge from further out.
-                    *at -= (off - wall.copysign(off)) * (14.0 * DT);
-                    if off * *speed > 0.0 {
-                        *speed *= -0.3;
-                    }
-                }
-            };
-            slide(&mut ball.pos.x, &mut ball.vel.x, 0.0);
-            slide(&mut ball.pos.s, &mut ball.vel.s, COURSE_LENGTH);
-        }
-    }
-
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
