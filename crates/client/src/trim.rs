@@ -332,12 +332,10 @@ pub fn number(p: &mut Painter) {
         }
         return;
     }
-    if p.kind == CarKind::Bogetta {
-        return one(p, Face::Top, Vec2::new(0.0, -0.92), 0.19, |x, y| Vec2::new(x, -y));
-    }
-    // Behind the names these have on their doors.
+    // Beside the names and numbers these already have.
     let (middle, r) = match p.kind {
         CarKind::Albatross => (Vec2::new(1.55, 0.38), 0.18),
+        CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
         _ => (p.at(0.5, 0.52), p.tall() * 0.44),
     };
@@ -464,7 +462,13 @@ pub fn cow(p: &mut Painter) {
 
 pub fn shark(p: &mut Painter) {
     let t = p.tall();
-    let nose = p.at(0.0, 0.0);
+    let mut nose = p.at(0.0, 0.0);
+    // The tips of these keep their own color.
+    nose.x += match p.kind {
+        CarKind::Albatross => 0.45,
+        CarKind::Bogetta => 0.35,
+        _ => 0.0,
+    };
     let to = |x: f32, y: f32| nose + Vec2::new(x, y) * t;
     // The mouth: a slice that ends in a corner, which turns up.
     let (long, low, high) = (1.55, 0.12, 0.60);

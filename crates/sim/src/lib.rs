@@ -201,7 +201,12 @@ impl Kind {
     /// As fast as its driver will go, on the lane's `usual` speed. Those of legendary
     /// cars know what they have.
     pub(crate) fn fastest(self, usual: f32) -> f32 {
-        if matches!(self, Kind::Legend(_)) { bodies::FLIGHT } else { usual.abs() }
+        match self {
+            // On a mountain nobody would stay with it any faster.
+            Kind::Legend(CarKind::Dogleg) => bodies::FLIGHT * 0.65,
+            Kind::Legend(_) => bodies::FLIGHT,
+            _ => usual.abs(),
+        }
     }
 
     /// What it drives like with a player in it.
@@ -307,12 +312,16 @@ impl Traffic {
         if self.vehicles.iter().any(|v| matches!(v.kind, Kind::Legend(_))) {
             return;
         }
-        // The starts are as random as the seed, and the same for everyone. Any further
-        // down the road, and nobody would catch up with it before the end.
+        // The starts are as random as the seed, and the same for everyone. It drives on
+        // during the countdown. With a longer lead, those who mind the traffic would only
+        // catch up with it at the end.
         let mut rng = Rng(self.vehicles.iter().fold(7, |h, v| h.rotate_left(5) ^ v.start as u64));
-        let (comes, place) = (rng.next() < 0.67, rng.next() * 800.0 - LOOP_START);
+        // Nobody is fast on the way up the mountain, so there it is in the slow lane.
+        let slow = road == Road::MidnightSpiral;
+        let (from, room) = if slow { (-200.0, 250.0) } else { (-150.0, 400.0) };
+        let (comes, place) = (rng.next() < 0.67, from + rng.next() * room - LOOP_START);
         let near = |v: &Vehicle| (v.start - (place * UNITS as f32) as i64).abs();
-        let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0);
+        let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0 && (!slow || v.speed < 25.0));
         if let Some(v) = ordinary.min_by_key(|v| near(v)).filter(|_| comes) {
             (v.kind, v.color) = (Kind::Legend(road.legend()), 0);
         }
