@@ -791,13 +791,19 @@ mod tests {
     fn check_balance(mode: Mode) {
         // Races are short, and luck in traffic counts for more in them.
         let count = seeds(if mode == Mode::Race { 128 } else { 32 });
-        // The special cars as well.
-        let cars: Vec<CarKind> = CarKind::ALL.into_iter().chain([CarKind::Taxi, CarKind::Woodie]).collect();
-        let runs: Vec<_> =
-            cars.iter().flat_map(|&kind| (0..count).map(move |s| (kind, s))).collect();
-        let worlds = in_parallel(&runs, |&(kind, s)| finish(World::with_mode(s, 80.0, mode).with_car(kind)));
+        // The special cars as well. Each is judged on its own, so luck has to count for less.
+        let cars: Vec<(CarKind, u64)> = CarKind::ALL
+            .into_iter()
+            .map(|kind| (kind, count))
+            .chain([CarKind::Taxi, CarKind::Woodie].map(|kind| (kind, seeds(128))))
+            .collect();
+        let runs: Vec<_> = cars.iter().flat_map(|&(kind, count)| (0..count).map(move |s| (kind, s))).collect();
+        let worlds = in_parallel(&runs, |&(kind, s)| finish_within(World::with_mode(s, 80.0, mode).with_car(kind), 600.0));
         let mut scores = Vec::new();
-        for (kind, runs) in cars.iter().zip(worlds.chunks(count as usize)) {
+        let mut left = &worlds[..];
+        for &(kind, count) in &cars {
+            let runs;
+            (runs, left) = left.split_at(count as usize);
             let mean = |f: fn(&World) -> f32| runs.iter().map(f).sum::<f32>() / count as f32;
             println!(
                 "{mode:?} {kind:?}: score {:.1} time {:.1} strokes {:.1} crashes {:.1} finished {}/{count}",
@@ -809,7 +815,7 @@ mod tests {
         }
         assert!(worlds.iter().all(|w| w.phase == Phase::Done), "somebody got stuck");
         let average = scores[..CarKind::ALL.len()].iter().sum::<f32>() / CarKind::ALL.len() as f32;
-        for (kind, score) in cars.iter().zip(scores) {
+        for ((kind, _), score) in cars.iter().zip(scores) {
             let off = score / average - 1.0;
             assert!(off.abs() < 0.08, "{mode:?} {kind:?} is {:.0}% off", off * 100.0);
         }
