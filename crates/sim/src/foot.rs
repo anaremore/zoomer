@@ -630,6 +630,7 @@ mod tests {
         shift_down: false,
         manual: false,
         raw_steering: false,
+        help: Help::Normal,
         door: true,
         walk: (0.0, 0.0),
         run: false,

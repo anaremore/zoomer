@@ -27,7 +27,7 @@ mod weather;
 
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
-pub use car::{Car, LOCK, TOP_GEAR};
+pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use hops::{Deck, Plate};
@@ -140,8 +140,10 @@ pub struct Input {
     pub shift_down: bool,
     /// The driver changes gear.
     pub manual: bool,
-    /// The front wheels follow the steering exactly, with no help in slides.
+    /// There is a steering wheel, which the front wheels follow exactly. Thumbs and keys turn
+    /// them as far as the tires can use instead.
     pub raw_steering: bool,
+    pub help: Help,
     /// True for the one step in which the player wants to get out or in.
     pub door: bool,
     /// On foot: which way to go, across and along the road, at most 1 long.
@@ -1168,7 +1170,7 @@ impl World {
             Phase::Ready(_) if self.tick < self.go => {
                 self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
                 self.car.launch_control(input, DT);
-                self.car.steered = input.steer.clamp(-1.0, 1.0) * LOCK;
+                self.car.point(&input);
                 self.refresh_ahead();
                 return;
             }

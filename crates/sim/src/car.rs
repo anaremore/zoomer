@@ -1,9 +1,13 @@
-//! How the player's car drives: two axles on tires that slip, weight that shifts
-//! between them, rear-wheel drive through a gearbox, and brakes.
+//! How the player's car drives: two axles on tires that slip, weight that moves about on
+//! springs, rear-wheel drive through a gearbox and a differential, and brakes.
 //!
-//! Slides are not a special mode. The back steps out when the rear tires are asked
-//! for more than they can give, whether by power, the handbrake, lifting off or a
-//! flick of the wheel, and it comes back when they get their grip back.
+//! Slides are not a special mode. A tire has so much grip, which it spends on pulling,
+//! braking and cornering together, in proportion to how it slips each way. The back steps
+//! out when that is asked too much of it, by power, the handbrake, lifting off, a gear
+//! change or a flick of the wheel, and what happens then follows from the same few lines.
+//!
+//! What differs from car to car is in `garage.rs`, with what each number does. What all
+//! cars share is right below.
 
 use crate::{damage::Limp, *};
 use std::f32::consts::PI;
@@ -12,23 +16,85 @@ pub const TOP_GEAR: i8 = 6;
 /// Speed at the red line in each gear, as a share of the car's top speed.
 pub(crate) const GEARS: [f32; 6] = [0.22, 0.36, 0.52, 0.69, 0.87, 1.12];
 const REVERSE: f32 = 14.0;
+/// Below the first speed the handbrake whips the car round, from the second on it is only a
+/// brake (m/s).
+const WHIP: (f32, f32) = (14.0, 24.0);
 /// Seconds without drive while changing gear.
 const SHIFT_SECONDS: f32 = 0.11;
 /// The front wheels turn this far, in radians.
-pub const LOCK: f32 = 0.62;
+pub const LOCK: f32 = 0.66;
+/// How much of that a steering wheel gives in proportion. The rest comes on towards the
+/// end, so that it is calm around the middle and quick enough to catch a slide. Nothing
+/// else ever changes the way from the wheel to the road.
+const DIRECT: f32 = 0.42;
 const G: f32 = 9.81;
 
-/// Share of its grip a tire gives at a slip angle: a steep rise, a peak, then a
-/// gentle fall, which is what makes slides catchable.
-fn tire(slip: f32, stiffness: f32) -> f32 {
-    (1.45 * (stiffness * slip).arctangent()).sine()
+/// How far a tire slips where it grips best, sideways as well as spinning: the tangent of
+/// 7 and 6.5 degrees. Lower is sharper. The back needs less, so the car runs straight by itself.
+const FRONT_SLIP: f32 = 0.13;
+const REAR_SLIP: f32 = 0.09;
+/// Past the best, half of what a sliding tire loses is gone after this many times as much
+/// slip again. Higher lets go more gently.
+const LETS_GO: f32 = 2.0;
+/// Of the front tires, once they slide: see `CarSpec::hold`.
+const FRONT_HOLD: f32 = 0.88;
+/// What a tire loses in grip for every share of extra weight on it. Two tires with
+/// the same load hold more than one that carries it all, so leaning costs grip.
+const LOAD: f32 = 0.09;
+/// How high the weight sits, as a share of the car's height.
+const MIDDLE: f32 = 0.36;
+/// How the springs settle: 1 would be without swinging over.
+const DAMPING: f32 = 0.65;
+/// Weight of all that turns with the back wheels, as a share of the car's: with the engine,
+/// and with the clutch pressed. More makes them spin up more slowly.
+const TURNING: f32 = 0.16;
+const LOOSE: f32 = 0.05;
+/// How much of the difference in speed a gear change sends to the back wheels, when the
+/// driver does it and when the gearbox does.
+const KICK: [f32; 2] = [0.40, 0.12];
+
+/// Share of its grip a tire gives, by its slip as a share of the best one.
+fn tire(slip: f32, hold: f32) -> f32 {
+    if slip < 1.0 {
+        slip * (3.0 - 3.0 * slip + slip * slip)
+    } else {
+        hold + (1.0 - hold) / (1.0 + ((slip - 1.0) / LETS_GO).squared())
+    }
 }
-/// The back tires are stiffer, so the car runs straight by itself at speed.
-const FRONT: f32 = 12.0;
-const REAR: f32 = 19.0;
-/// Slip angles where they grip best: 9 and 6 degrees.
-const FRONT_PEAK: f32 = 0.157;
-const REAR_PEAK: f32 = 0.099;
+
+/// The slip at which a tire gives this share of its grip, below the best one.
+fn slip_for(share: f32) -> f32 {
+    1.0 - (1.0 - share).max(0.0).cube_root()
+}
+
+/// How much a driver is helped in a slide. None of these steer or brake for anybody.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Help {
+    /// A slide builds up a little more slowly than it would.
+    #[default]
+    Normal,
+    /// Much more slowly, and the engine holds back when the wheels spin.
+    Relaxed,
+    /// Nothing but tires and weight.
+    Sim,
+}
+
+impl Help {
+    pub const ALL: [Self; 3] = [Self::Normal, Self::Relaxed, Self::Sim];
+
+    /// How hard it slows down the swing of a slide, 1/s.
+    fn calm(self) -> f32 {
+        [4.0, 8.0, 0.0][self as usize]
+    }
+
+    /// The front wheels of a real car turn to where it is going by themselves, and the driver
+    /// lets the steering wheel slip through the hands. That is what makes a slide possible to
+    /// hold. This much of it happens here: with thumbs and keys, which feel nothing of it,
+    /// and with a steering wheel, which can only pull a little.
+    fn follow(self, wheel: bool) -> f32 {
+        if wheel { [0.55, 0.80, 0.0][self as usize] } else { [0.80, 0.92, 0.60][self as usize] }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Car {
@@ -55,12 +121,20 @@ pub struct Car {
     pub(crate) chosen: bool,
     /// Angle of the front wheels, positive to the right.
     pub steered: f32,
-    /// 0..1, how much of the front tires' grip is in use.
+    /// 0..1, how far the front tires slip, where 1 is as far as does any good.
     pub grip_used: f32,
-    /// 0..1, how much the rear tires are sliding or spinning.
+    /// 0..1, how much the rear tires are sliding or spinning. Starts just before they let go.
     pub wheelspin: f32,
-    /// Acceleration of the body, forward and to the right, m/s^2.
+    /// How much faster the back tires turn than the road goes by, m/s.
+    pub spun: f32,
+    /// How the body leans on its springs, as the acceleration it leans for: forward and to
+    /// the right, m/s^2. The weight on the tires goes by this, and so does what one sees.
     pub pull: (f32, f32),
+    /// How fast that changes.
+    pub(crate) sway: (f32, f32),
+    /// What the front tires do to a steering wheel, positive to the right. About 0.45 at
+    /// most: it goes light just before they let go.
+    pub align: f32,
     pub boosting: bool,
     /// Launch control, 0..1. Builds while holding the handbrake on the gas at a
     /// standstill, and gives perfect traction for a moment when it is let go.
@@ -94,7 +168,10 @@ impl Car {
             steered: 0.0,
             grip_used: 0.0,
             wheelspin: 0.0,
+            spun: 0.0,
             pull: (0.0, 0.0),
+            sway: (0.0, 0.0),
+            align: 0.0,
             boosting: false,
             launch: 0.0,
             damage: Damage::default(),
@@ -134,11 +211,72 @@ impl Car {
         self.speed > 8.0 && self.drift.abs() > 0.14
     }
 
-    /// The most the steering help turns the front wheels at this speed.
-    fn useful_lock(&self, spec: &CarSpec) -> f32 {
+    /// Meters between the axles, and from the middle of the weight to each of them.
+    fn axles(spec: &CarSpec) -> (f32, f32, f32) {
+        let base = spec.half_length * 1.24;
+        (base, base * (1.0 - spec.front), base * spec.front)
+    }
+
+    /// Where the front wheels would point if nobody held them: the way they are going.
+    pub fn natural(&self) -> f32 {
+        let (forward, side) = self.split();
+        let front = Self::axles(&self.kind.spec()).1;
+        ((side + front * self.spin) / forward.abs().max(3.0)).arctangent() * forward.sign()
+    }
+
+    /// How far the front wheels go by themselves in a slide. Nothing at all before one: a
+    /// steering wheel only gets help once the car is well sideways.
+    fn follows(&self, input: &Input) -> f32 {
+        if self.speed * self.drift.cosine() < 4.0 {
+            return 0.0;
+        }
+        let natural = self.natural();
+        let from = if input.raw_steering { 0.09 } else { 0.04 };
+        natural.sign() * (natural.abs() - from).max(0.0) * input.help.follow(input.raw_steering)
+    }
+
+    /// Without a steering wheel, how far the player can turn the front wheels: as far as the
+    /// tires can use at this speed, and against a slide all the way.
+    fn useful(&self, spec: &CarSpec, own: f32, steer: f32) -> f32 {
         let base = spec.half_length * 1.24;
         let speed = self.speed.abs();
-        ((base * spec.grip / (speed * speed).max(1.0)).arctangent() + FRONT_PEAK * 1.05).min(LOCK)
+        let useful = (base * spec.grip / (speed * speed).max(1.0)).arctangent() + FRONT_SLIP;
+        let against = if own * steer > 0.0 { (self.natural() - own).abs() } else { 0.0 };
+        (useful + against).min(LOCK)
+    }
+
+    /// The angle of the front wheels for this input.
+    fn steering(&self, input: &Input, spec: &CarSpec, lock: f32) -> f32 {
+        let steer = input.steer.clamp(-1.0, 1.0);
+        let own = self.follows(input);
+        if input.raw_steering {
+            return own + LOCK * lock * steer * (DIRECT + (1.0 - DIRECT) * steer * steer);
+        }
+        own + steer * self.useful(spec, own, steer) * lock
+    }
+
+    /// Turns the front wheels while waiting on the grid.
+    pub(crate) fn point(&mut self, input: &Input) {
+        self.steered = self.steering(input, &self.kind.spec(), 1.0);
+    }
+
+    /// The `steer` that points the front wheels at an angle, with the rest of this input.
+    pub fn steer_to(&self, angle: f32, input: &Input, weather: Weather) -> f32 {
+        let own = self.follows(input);
+        let angle = angle - own;
+        if !input.raw_steering {
+            let spec = weather.on(self.kind.spec());
+            return (angle / self.useful(&spec, own, angle)).clamp(-1.0, 1.0);
+        }
+        let share = (angle / LOCK).clamp(-1.0, 1.0);
+        // Newton's method. The curve only ever gets steeper, so it always arrives.
+        let mut steer = share.sign();
+        for _ in 0..6 {
+            let square = steer * steer;
+            let off = steer * (DIRECT + (1.0 - DIRECT) * square) - share;
+            steer -= off / (DIRECT + 3.0 * (1.0 - DIRECT) * square);
+        }
+        steer.clamp(-1.0, 1.0)
     }
 
     /// Steering input that settles into turning at `rate` rad/s.
@@ -146,9 +284,10 @@ impl Car {
         let spec = weather.on(self.kind.spec());
         let speed = self.speed.max(3.0);
         let share = (rate * speed / spec.grip).clamp(-0.93, 0.93);
-        let slip = (share.arcsine() / 1.45).tangent() / FRONT;
-        let angle = (rate * spec.half_length * 1.24 / speed).arctangent() + slip * 0.6;
-        ((angle + (rate - self.spin) * 0.03) / self.useful_lock(&spec)).clamp(-1.0, 1.0)
+        let front = slip_for(share.abs()) * FRONT_SLIP * share.sign();
+        let angle = (rate * spec.half_length * 1.24 / speed).arctangent() + front * 0.7 + (rate - self.spin) * 0.03;
+        let most = self.useful(&spec, 0.0, 0.0);
+        (angle / most).clamp(-1.0, 1.0)
     }
 
     /// Forward and sideways speed of the body.
@@ -242,13 +381,17 @@ impl Car {
                     (self.gear, self.chosen) = (-1, false);
                     pedals = (brake, gas);
                 } else if self.shifting <= 0.0 {
-                    // Sideways, the wheels keep turning at road speed.
-                    let forward = if self.drift.abs() > 0.3 { self.speed } else { forward };
+                    // In a slide the wheels turn faster than the car goes. It changes up when they
+                    // run out of revs, but not on wheelspin alone, and is slow to change back.
+                    let slides = self.speed > 8.0 && self.drift.abs() > 0.2;
                     let g = self.gear;
-                    let lazy = if gas > 0.7 { 0.98 } else { 0.7 };
-                    if g < limp.top_gear && self.revs_in(g, forward, top) > lazy {
+                    let (up, down) = if slides || gas > 0.7 { (0.98, 0.80) } else { (0.7, 0.52) };
+                    let wheels = forward + self.spun;
+                    let (high, low) = if slides { (wheels, self.speed.max(wheels * 0.8)) } else { (forward, forward) };
+                    let enough = !slides || self.revs_in(g, self.speed, top) > 0.62;
+                    if g < limp.top_gear && enough && self.revs_in(g, high, top) > up {
                         self.gear += 1;
-                    } else if g > 1 && self.revs_in(g - 1, forward, top) < lazy - 0.18 {
+                    } else if g > 1 && self.revs_in(g - 1, low, top) < down {
                         self.gear -= 1;
                     }
                 }
@@ -284,104 +427,130 @@ impl Car {
         let limp = self.damage.limp(self.ailing, harm);
         self.ailing = if limp == Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
+        let was_shifting = self.shifting > 0.0;
         let (gas, brake) = self.gearbox(input, forward, spec.top_speed, &limp, dt);
         let ground = road.under(self.x, self.s, spec.half_width);
 
         // Where the axles are, and how hard the body is to turn.
-        let base = spec.half_length * 1.24;
-        let (front, rear) = (base * 0.48, base * 0.52);
-        let inertia = (spec.half_length.squared() + spec.half_width.squared()) * 0.36;
-        // Speed presses the car down a little, and hard braking or power moves
-        // weight from one end to the other.
-        let grip = spec.grip * (1.0 + 0.25 * (forward / 80.0).squared()) * ground.grip();
-        let shift = (self.pull.0 * spec.height * 0.36 / (base * G)).clamp(-0.22, 0.22);
-        let (load_front, load_rear) = (grip * (0.5 - shift) * limp.front, grip * (0.5 + shift) * limp.rear);
+        let (base, front, rear) = Self::axles(&spec);
+        let inertia = (spec.half_length.squared() + spec.half_width.squared()) * 0.33;
+        // What each axle carries, as a share of the car: braking moves weight to the front,
+        // power to the back, and leaning from the inner tires to the outer ones.
+        let high = spec.height * MIDDLE;
+        let shift = (self.pull.0 * high / (base * G)).clamp(-0.25, 0.25);
+        let leaning = (self.pull.1.abs() * high / (spec.half_width * 0.85 * G)).min(0.95);
+        // Speed presses the car down a little, mostly at the back.
+        let fast = (forward / 80.0).squared();
+        let carries = |own: f32, load: f32, wing: f32| {
+            let share = (load / own) * (1.0 + leaning * leaning);
+            spec.grip * ground.grip() * load * (1.0 + LOAD - LOAD * share) * (1.0 + wing * fast)
+        };
+        let grip_front = carries(spec.front, spec.front - shift, 0.22) * limp.front;
+        let grip_rear = carries(1.0 - spec.front, 1.0 - spec.front + shift, 0.30) * limp.rear * spec.balance
+            * (1.0 + 0.5 * self.launch);
 
         // ------------------------------------------------------- Steering
-        let steer = input.steer.clamp(-1.0, 1.0);
-        let rolling = forward.abs().max(3.0);
-        // Where the front wheels would point if nobody held them.
-        let natural = ((side + front * self.spin) / rolling).arctangent() * forward.sign();
-        self.steered = if input.raw_steering {
-            steer * LOCK * limp.lock
-        } else {
-            // Turns the wheels as far as the tires can use, measured from the way the
-            // car is really going, so countersteer comes in by itself in a slide.
-            let slide = if forward > 4.0 {
-                natural.sign() * (natural.abs() - 0.05).max(0.0) * 0.95
-            } else {
-                0.0
-            };
-            slide + steer * self.useful_lock(&spec) * limp.lock
-        };
+        self.steered = self.steering(&input, &spec, limp.lock);
         if limp.tug != 0.0 {
             // As far as it takes to pull the car that way at this speed.
             let speed = forward.abs().max(8.0);
             self.steered += (limp.tug * (base / (speed * speed) + 0.0018)).clamp(-0.05, 0.05);
         }
-        self.steered = self.steered        .clamp(-LOCK, LOCK);
+        self.steered = self.steered.clamp(-LOCK, LOCK);
 
         // ----------------------------------------------------------- Drive
         let top = if boosting { spec.boost_top_speed } else { spec.top_speed };
-        let power = spec.push * spec.top_speed * 0.27 * if boosting { 1.45 } else { 1.0 };
-        let full = power;
-        let power = power * limp.power;
-        let revs = self.revs_in(self.gear, forward, spec.top_speed).max(0.0);
+        let full = spec.push * spec.top_speed * 0.27 * if boosting { 1.45 } else { 1.0 };
+        let reach = if self.gear <= 0 { REVERSE } else { GEARS[self.gear as usize - 1] * spec.top_speed };
+        let way = f32::from(self.gear.signum());
+        // How fast the back tires go, and the engine with them.
+        let mut wheel = forward + self.spun;
+        let engaged = self.gear != 0 && self.shifting <= 0.0 && !held && !input.handbrake;
+        if engaged && was_shifting {
+            // The clutch comes in, and pulls the wheels to the speed of the engine.
+            let kick = (way * self.revs * reach - wheel) * KICK[usize::from(!input.manual)];
+            wheel += kick.clamp(-7.0, 7.0);
+        }
+        let revs = if self.gear == 0 { 0.0 } else { (way * wheel / reach).max(0.0) };
         if !held {
             let idle = 0.13 + 0.2 * gas * f32::from(revs < 0.3);
-            self.revs += (revs.max(idle) + self.wheelspin * 0.12 + f32::from(limp.slip) * gas * 0.3 - self.revs) * (20.0 * dt).min(1.0);
+            // It takes a moment to slow down for the next gear.
+            let quick = if self.shifting > 0.0 { 5.0 } else { 20.0 };
+            self.revs += (revs.max(idle) + f32::from(limp.slip) * gas * 0.3 - self.revs) * (quick * dt).min(1.0);
         }
         let limit = if boosting && self.gear == TOP_GEAR { 1.5 } else { 1.02 };
         let mut drive = 0.0;
         if self.gear != 0 && self.shifting <= 0.0 && !held {
-            let reach = if self.gear < 0 { REVERSE } else { GEARS[self.gear as usize - 1] * spec.top_speed };
-            let torque = if revs < limit { 1.5 - 0.5 * revs } else { 0.0 };
-            let way = f32::from(self.gear.signum());
+            let torque = (1.5 - 0.5 * revs) * ((limit + 0.03 - revs) / 0.03).clamp(0.0, 1.0);
             let through = if limp.misfire { 0.0 } else if limp.slip { 0.3 } else { 1.0 };
-            drive = way * gas * power / reach * torque * through;
+            // In the low gears it could always spin the wheels. How badly is up to the car.
+            let most = spec.punch * self.kind.spec().grip * (1.0 - spec.front) * if boosting { 1.15 } else { 1.0 };
+            drive = way * gas * (full * limp.power / reach * torque).min(most) * through;
             // The engine holds the car back when you lift off.
-            drive -= way * (1.0 - gas) * (0.5 + 1.6 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
+            drive -= way * (1.0 - gas) * (0.5 + 1.8 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
                 * f32::from(forward * way > 0.5);
+        }
+        // Without a lock, the engine only turns the tire with less weight on it once that
+        // one lets go, and the car can't be pushed sideways with the gas.
+        let open = grip_rear * (1.0 - leaning);
+        let wasted = (drive.abs() - open).max(0.0) * (1.0 - spec.diff);
+        drive -= wasted * drive.sign();
+        if self.launch > 0.0 {
+            drive = drive.min(grip_rear * 0.95);
+        }
+        if input.help == Help::Relaxed && drive * self.spun > 0.0 {
+            let much = 1.5 + 0.10 * forward.abs();
+            drive *= (2.0 - self.spun.abs() / much).clamp(0.0, 1.0);
         }
 
         // --------------------------------------------------- Tires, per axle
         let settle = (self.speed.abs() / 4.0).min(1.0);
         let toward = |v: f32| (v / 0.5).clamp(-1.0, 1.0);
-        let stop = brake * grip * 0.97;
+        let stop = brake * spec.grip * ground.grip() * (1.0 + 0.25 * fast);
         // How the front contact patch moves, seen along and across the wheel.
         let (sin, cos) = self.steered.sine_cosine();
         let over = side + front * self.spin;
-        let slip_front = ((over * cos - forward * sin) / (forward * cos + over * sin).abs().max(3.0)).arctangent();
-        let slip_rear = ((side - rear * self.spin) / rolling).arctangent();
-        // Brakes are strongest at the front, and never quite lock.
-        let along_front = -toward(forward) * (stop * 0.62).min(load_front * 0.92);
-        let across_front =
-            -tire(slip_front, FRONT) * (load_front.squared() - along_front.squared()).max(0.0).sqrt();
+        let (rolls, slips) = (forward * cos + over * sin, over * cos - forward * sin);
+        let slip = slips / (rolls.abs().max(5.0) * FRONT_SLIP);
+        // Brakes are strongest at the front, and never quite lock. What they take is
+        // missing for the corner, and comes back as the driver eases off.
+        let along_front = -toward(forward) * (stop * 0.71).min(grip_front * 0.94);
+        let spare = (grip_front.squared() - along_front.squared()).max(0.0).sqrt();
+        let across_front = -spare * tire(slip.abs(), FRONT_HOLD) * slip.sign();
+        self.grip_used = slip.abs().min(1.0) * settle;
+        // The tires push behind the point that they turn about, less so the more they
+        // slip, and the wheels lean back a little like those of a shopping cart.
+        let grips = (1.0 - slip.abs()).max(0.0).cubed();
+        let trail = 3.0 * slip.abs() * grips + 0.25 * tire(slip.abs(), FRONT_HOLD);
+        self.align = slip.sign() * trail * spare / (spec.grip * spec.front) * settle;
 
-        // The back is a touch grippier, less so on cars built to slide.
-        let hold = load_rear * (1.17 - 0.09 * spec.slide) * (1.0 + 0.5 * self.launch);
-        let asked = drive - toward(forward) * (stop * 0.38).min(load_rear * 0.9);
-        let (along_rear, across_rear, spinning) = if input.handbrake && !held {
-            // Locked: it drags straight back against wherever it is sliding.
-            let across = side - rear * self.spin;
-            let size = forward.long_side(across).max(1.0);
-            // Whipped round, they skid more easily, or grippy cars would stop halfway.
-            let whip = steer.abs() * ((20.0 - self.speed.abs()) / 10.0).clamp(0.0, 1.0);
-            let drag = hold * 0.6 * (1.0 - 0.6 * whip);
-            (-forward / size * drag, -across / size * drag, 1.0)
-        } else if asked.abs() > hold {
-            // Spinning up: less push, and little left to hold it sideways.
-            let over = ((asked.abs() - hold) / hold).min(1.0);
-            let left = 0.74 - 0.2 * over;
-            (asked.sign() * hold * (0.92 - 0.12 * over), -tire(slip_rear, REAR) * hold * left, over)
-        } else {
-            let spare = (1.0 - (asked / hold).squared()).sqrt().max(0.5);
-            (asked, -tire(slip_rear, REAR) * hold * spare, 0.0)
-        };
-        let sliding = ((slip_rear.abs() - REAR_PEAK) / 0.3).clamp(0.0, 1.0) * settle;
-        let want = f32::max(spinning, sliding);
+        // The back tires slip along as well as across, and push against both together.
+        let across = side - rear * self.spin;
+        let locked = input.handbrake && !held;
+        if locked {
+            wheel -= wheel * (35.0 * dt).min(1.0);
+        }
+        let pace = forward.abs().max(5.0) * REAR_SLIP;
+        let size = (wheel - forward).long_side(across) / pace;
+        // Meters a second of slip to force, right now.
+        let stiff = grip_rear * if size > 1e-3 { tire(size, spec.hold) / size } else { 3.0 } / pace;
+        if !locked {
+            // With the brakes on, or slower than the road, the clutch is in.
+            let free = self.shifting > 0.0 || self.gear == 0 || wheel.abs() < forward.abs();
+            let heavy = if free { LOOSE } else { TURNING };
+            let brakes = toward(wheel) * (stop * 0.29).min(grip_rear * 0.75);
+            // As if the engine had to turn only the car, or low power would feel lame.
+            let turns = drive * (1.0 + heavy) - brakes;
+            let before = wheel;
+            wheel = (wheel + dt / heavy * (turns + stiff * forward)) / (1.0 + dt / heavy * stiff);
+            if before * wheel < 0.0 && drive * wheel <= 0.0 {
+                wheel = 0.0;
+            }
+        }
+        let (along_rear, across_rear) = (stiff * (wheel - forward), -stiff * across);
+        let sliding = ((size - 0.75) / 2.5).clamp(0.0, 1.0) * settle.max((self.spun.abs() / 4.0).min(1.0));
+        let want = if locked { settle } else { sliding.max((wasted / grip_rear).min(0.6)) };
         self.wheelspin += (want - self.wheelspin) * (18.0 * dt).min(1.0);
-        self.grip_used = (slip_front.abs() / FRONT_PEAK * settle).min(1.0);
 
         // ------------------------------------------------------------ Body
         let drag = full * 0.93 / top.cubed() * forward * forward.abs() + toward(forward) * (0.15 + limp.drag);
@@ -396,41 +565,45 @@ impl Car {
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
         let pace = self.speed.abs();
-        if input.handbrake && pace > 2.0 {
-            // Whips the car round in the width of a road, all the way for as long as the
-            // wheel is held over. Long cars take longer, and at speed it only starts a slide.
-            let share = ((42.0 - pace) / 18.0).clamp(0.0, 1.0);
+        if input.handbrake && pace > 2.0 && pace < WHIP.1 {
+            // At town speed it whips the car round in the width of a road, for as long as the
+            // wheel is held over. Long cars take longer. Any faster it is up to the tires.
+            let share = ((WHIP.1 - pace) / (WHIP.1 - WHIP.0)).clamp(0.0, 1.0);
+            let steer = input.steer.clamp(-1.0, 1.0);
             let rate = steer * 4.6 * (2.2 / spec.half_length).sqrt().min(1.0);
             turn += (rate - self.spin) * 6.0 * share * steer.abs();
-        } else if !input.raw_steering && forward > 4.0 {
-            // The same help keeps a slide from turning into a spin: the further round
-            // it is, the harder it is to turn further. Past the point of no return it
-            // lets the car come round instead of leaving it hanging sideways.
-            let more = (self.drift.abs() - 0.35).max(0.0);
-            let caught = ((1.15 - self.drift.abs()) / 0.3).clamp(0.0, 1.0);
-            if self.spin * self.drift > 0.0 {
-                turn -= self.spin * more * 22.0 * caught;
-            }
-        } else if !input.raw_steering && self.gear > 0 {
+        } else if !input.raw_steering && self.gear > 0 && forward <= 4.0 {
             // Slow, or facing back the way it came: stops turning when the wheel is
             // let go, so the gas pulls it straight away.
-            turn -= self.spin * 9.0 * (1.0 - steer.abs());
+            turn -= self.spin * 9.0 * (1.0 - input.steer.abs().min(1.0));
         }
-        self.pull.0 += (push - self.pull.0) * (12.0 * dt).min(1.0);
-        self.pull.1 += (sideways - self.pull.1) * (12.0 * dt).min(1.0);
+        if forward > 4.0 && !input.handbrake {
+            // Slows down how the slide changes, whichever way, and never says how far it goes.
+            // Past the point of no return it lets the car come round.
+            let much = ((self.drift.abs() - 0.10) / 0.25).clamp(0.0, 1.0) * ((1.25 - self.drift.abs()) / 0.3).clamp(0.0, 1.0);
+            turn -= (self.spin - sideways / pace.max(8.0)) * input.help.calm() * much;
+        }
+        // The body leans on its springs, swings over a little, and comes to rest.
+        let springs = |lean: &mut f32, rate: &mut f32, to: f32| {
+            *rate += ((to - *lean) * spec.springs - *rate * 2.0 * DAMPING) * spec.springs * dt;
+            *lean += *rate * dt;
+        };
+        springs(&mut self.pull.0, &mut self.sway.0, push);
+        springs(&mut self.pull.1, &mut self.sway.1, sideways);
 
         let mut spin = self.spin + turn * dt;
         let mut next = forward + (push + side * self.spin) * dt;
         let mut slide = side + (sideways - forward * self.spin) * dt;
         // Brakes and drag stop a car; they never push it backwards.
-        if next * forward < 0.0 && drive * next <= 0.0 {
+        if next * forward < 0.0 && wheel * next <= 0.0 {
             next = 0.0;
         }
         if held {
-            next = 0.0;
+            (next, wheel) = (0.0, 0.0);
         }
+        self.spun = (wheel - next).clamp(-60.0, 60.0);
         // At walking pace the wheels simply roll where they point.
-        let pace = self.speed.abs() / if input.handbrake && !held { 2.0 } else { 4.0 };
+        let pace = (self.speed.abs() + self.spun.abs() * 0.5) / if locked { 2.0 } else { 4.0 };
         let walking = 1.0 - pace.min(1.0);
         let rolled = forward * self.steered.tangent() / base;
         let ease = walking * (12.0 * dt).min(1.0);
