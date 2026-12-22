@@ -98,8 +98,8 @@ pub fn surfboard(m: &mut Shape, half: Vec3, color: Rgb, stripe: Rgb) {
         let s = half.x * 0.16;
         m.quad(at(-s, h + 0.006, j), at(s, h + 0.006, j), at(s, h + 0.006, i), at(-s, h + 0.006, i), stripe);
     }
-    // The fin, underneath.
-    let (a, b, c) = (Vec3::new(0.0, -half.y, half.z * 0.62), Vec3::new(0.0, -half.y, half.z * 0.86), Vec3::new(0.0, -half.y - 0.1, half.z * 0.9));
+    // They travel upside down, with the fin up.
+    let (a, b, c) = (Vec3::new(0.0, half.y, half.z * 0.62), Vec3::new(0.0, half.y, half.z * 0.86), Vec3::new(0.0, half.y + 0.14, half.z * 0.92));
     m.tri(a, b, c, stripe).tri(c, b, a, stripe);
 }
 

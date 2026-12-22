@@ -95,7 +95,7 @@ pub fn paint(kind: CarKind) -> Rgb {
         CarKind::Bus => ACCENT,
         CarKind::Police => 0x2B2647,
         CarKind::Taxi => ACCENT,
-        CarKind::Woodie => rides::CREAM,
+        CarKind::Woodie => rides::SEAFOAM,
         CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::CAR_PAINTS[0],
     }
 }

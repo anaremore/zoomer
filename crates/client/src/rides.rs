@@ -9,7 +9,7 @@ use crate::{
     bodywork::{self, Hull, Top},
     garage::{self, Fit},
     lettering::letters,
-    scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
+    scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL},
     settings::PLAYER_COLORS,
 };
 
@@ -98,7 +98,8 @@ fn taxi() -> Shape {
     m
 }
 
-pub const CREAM: Rgb = 0xF4E6C6;
+const CREAM: Rgb = 0xF4E6C6;
+pub const SEAFOAM: Rgb = 0x7CD0C4;
 const WOOD: Rgb = 0xB8743E;
 const WOOD_DARK: Rgb = 0x9C5E31;
 const ASH: Rgb = 0xEBC68C;
@@ -120,9 +121,7 @@ const WAGON: Hull = Hull {
 /// along its sides and little lights around the roof. The boards on top are cargo.
 fn woodie() -> Shape {
     let hull = &WAGON;
-    let mut m = hull.build(CREAM);
-    // Turquoise below, wood from the doors back.
-    hull.panel(&mut m, (-2.05, -0.72), (0.06, 0.5), TEAL);
+    let mut m = hull.build(SEAFOAM);
     let top = Top {
         y: (1.03, 1.70),
         low: (0.84, -0.78, 2.36),
@@ -133,7 +132,7 @@ fn woodie() -> Shape {
     top.sides(&mut m, ASH);
     top.roof(&mut m, CREAM);
     m.surface(Surface::Lit);
-    let on = |z: f32, t: f32| hull.on_side(z, t) + Vec3::X * 0.012;
+    let on = |z: f32, t: f32| hull.on_side(z, t) + Vec3::X * 0.016;
     // Around the back wheel, not across it.
     for (from, to, low) in [(-0.62, 0.22, 0.10), (0.22, 1.02, 0.10), (1.02, 1.98, 0.74), (1.98, 2.24, 0.10)] {
         let steps = 5;
@@ -141,7 +140,8 @@ fn woodie() -> Shape {
             let z = |i: i32| to + (from - to) * i as f32 / steps as f32;
             let q = |i: i32, t: f32| on(z(i), t);
             let color = if i % 2 == 0 { WOOD } else { WOOD_DARK };
-            for (a, b) in [(low, (low + 0.93) / 2.0), ((low + 0.93) / 2.0, 0.93)] {
+            for k in 0..8 {
+                let (a, b) = (low + (0.93 - low) * k as f32 / 8.0, low + (0.93 - low) * (k + 1) as f32 / 8.0);
                 m.quad(q(i, a), q(i + 1, a), q(i + 1, b), q(i, b), color);
             }
         }
@@ -154,7 +154,7 @@ fn woodie() -> Shape {
     }
     m.cube(hull.on_side(0.08, 0.84) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
     hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
-    bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), CREAM);
+    bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), SEAFOAM);
     // Big round eyes, and small round lights at the back.
     m.surface(Surface::Lit);
     bodywork::lamp(&mut m, Vec3::new(0.62, 0.70, -2.43), 0.15, true, LAMP);

@@ -71,7 +71,10 @@ fn road(plot: &mut Plot, i: i32, s: (f32, f32)) {
     for side in [-1.0, 1.0] {
         plot.strip((side * edge - 0.1, side * edge + 0.1), 0.014, s, WHITE);
         // Sand that the wind has blown over the edge line.
-        let blown = |k: i32| edge - 0.9 * (rand(k, 2 + side as i32) - 0.35).max(0.0) * 2.0;
+        let blown = |k: i32| {
+            let k = k as f32 + side * 40.0;
+            edge - 0.45 * ((k * 0.31).sin() + (k * 0.173).sin()).max(0.0)
+        };
         let (a, b) = (blown(i), blown(i + 1));
         if side > 0.0 {
             plot.ribbon((a, b), (ROUGH, ROUGH), 0.010, s, SAND[1]);

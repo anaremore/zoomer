@@ -176,7 +176,18 @@ const AFAR: [(f32, f32); 2] = [(220.0, 0.03), (600.0, 0.3)];
 
 /// Everything that stands still, in world space.
 pub fn build() -> Vec<Piece> {
-    plot().pieces.into_iter().map(|shape| Piece { afar: &AFAR, ..shape.into() }).collect()
+    let mut pieces = Vec::new();
+    for (i, shape) in plot().pieces.into_iter().enumerate() {
+        // How far away a piece is goes by its middle, so what lies far to the side must not
+        // pull at it.
+        let middle = at(ROAD, 0.0, 0.0, FROM + (i as f32 + 0.5) * PIECE);
+        let (near, far) = shape.split(|p| p.distance(middle) < 170.0);
+        pieces.push(Piece { afar: &AFAR, ..near.into() });
+        if far.triangles() > 0 {
+            pieces.push(far.into());
+        }
+    }
+    pieces
 }
 
 /// How high the ground is beside the road, for whatever falls off a car.

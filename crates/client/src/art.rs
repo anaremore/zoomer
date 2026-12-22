@@ -505,7 +505,6 @@ impl Shape {
         self
     }
 
-    #[cfg(test)]
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3
     }
@@ -710,6 +709,19 @@ impl Shape {
             }
         }
         far
+    }
+
+    /// The faces that have their first corner where `near` says, and the others.
+    pub fn split(&self, near: impl Fn(Vec3) -> bool) -> (Shape, Shape) {
+        let mut both = (Shape::new(), Shape::new());
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            let to = if near(p[0]) { &mut both.0 } else { &mut both.1 };
+            let corners = i * 3..i * 3 + 3;
+            to.positions.extend_from_slice(p);
+            to.normals.extend_from_slice(&self.normals[corners.clone()]);
+            to.colors.extend_from_slice(&self.colors[corners]);
+        }
+        both
     }
 
     /// Moves faces that are already there indoors. See `indoors`.
