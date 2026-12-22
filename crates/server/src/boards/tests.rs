@@ -1,0 +1,404 @@
+use super::{store::*, *};
+use futures_util::{SinkExt, StreamExt};
+use identity::boards::{Week, entry};
+use protocol::{Ask, Desk, Listing, Mode, When, decode_desk, decode_reply, encode_ask};
+use sim::{Harm, Input, Phase, Recorder, Road, Weather, bot};
+use std::net::SocketAddr;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
+
+/// An empty folder that goes away again.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("zoomer-boards-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("boards.db")
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn setup(week: &Week, car: CarKind) -> Setup {
+    let (road, mode, density) = (Road::LongDrive, sim::Mode::Race, 0);
+    Setup { road, mode, density, car, harm: Harm::Normal, weather: Weather::Clear, seed: week.seed(road, mode, density) }
+}
+
+/// A round from start to end, by the bot or whoever `drive` is.
+fn play(setup: Setup, mut drive: impl FnMut(&sim::World) -> Input) -> Recording {
+    let (mut world, mut recorder) = (setup.world(), Recorder::new(setup));
+    while world.phase != Phase::Done {
+        let input = recorder.take(drive(&world));
+        world.step(input, &mut Vec::new());
+    }
+    recorder.finish(&world).unwrap()
+}
+
+fn by_bot(setup: Setup) -> Recording {
+    let mut wanted = Input::default();
+    play(setup, |w| {
+        if w.tick % 8 == 0 {
+            wanted = bot::drive(w);
+        }
+        wanted
+    })
+}
+
+fn card(name: &str, shown: Shown, at: u64) -> Card {
+    Card { at, shown, name: name.into() }
+}
+
+fn board(solo: bool) -> Board {
+    Board { solo, rules: RULES, road: 0, mode: Mode::Race, density: 0, damage: 1, weather: 0 }
+}
+
+fn run(player: u8, seconds: u32, week: u32) -> Run {
+    let claim = Outcome { ticks: seconds * sim::TICK_RATE, strokes: 0, style_strokes: 0 };
+    Run { board: board(false), week, car: 0, claim, player: Id([player; 32]), card: card("Robin", Shown::Name, 1), at: 1, proof: None }
+}
+
+fn all(store: &Store, when: When) -> Listing {
+    store.listing(&Query { board: board(false), when, car: None, me: Some([1; 32]) }).unwrap()
+}
+
+#[test]
+fn records_last_and_only_the_best_of_each_player_count() {
+    let folder = Folder::new("last");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    let root = store.week(500, [3; 16]).unwrap();
+    for (player, seconds, week) in [(1, 90, 500), (2, 80, 500), (1, 70, 499), (1, 85, 500), (1, 99, 500)] {
+        store.add(&run(player, seconds, week)).unwrap();
+    }
+    drop(store);
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    assert_eq!(store.week(500, [4; 16]).unwrap(), root, "a layout never changes");
+    let ticks = |l: &Listing| l.rows.iter().map(|r| (r.tag[0], r.ticks / sim::TICK_RATE)).collect::<Vec<_>>();
+    assert_eq!(ticks(&all(&store, When::Week(500))), [(2, 80), (1, 85)]);
+    let always = all(&store, When::Always);
+    assert_eq!(ticks(&always), [(1, 70), (2, 80)]);
+    assert_eq!((always.you.unwrap().rank, always.query.me), (1, None));
+
+    // Hidden, then gone, then back. Words from before don't count any more.
+    store.card(Id([1; 32]), &card("Robin", Shown::Hidden, 5)).unwrap();
+    store.card(Id([1; 32]), &card("Robin", Shown::Name, 4)).unwrap();
+    let hidden = &all(&store, When::Always).rows[0];
+    assert!(hidden.name.is_empty() && hidden.tag == [0; 4]);
+    store.card(Id([1; 32]), &card("Robin", Shown::Off, 6)).unwrap();
+    assert_eq!(all(&store, When::Always).rows.len(), 1);
+
+    // Old weeks shrink to what is still somebody's best. Those who left are forgotten.
+    let later = identity::boards::end_of(530);
+    store.clean(later).unwrap();
+    assert_eq!(ticks(&all(&store, When::Always)), [(2, 80)]);
+    store.card(Id([1; 32]), &card("Robin", Shown::Name, 7)).unwrap();
+    assert_eq!(all(&store, When::Always).rows.len(), 1, "their results are really gone");
+
+    // What the owner takes down stays down.
+    let number = all(&store, When::Always).rows[0].number;
+    assert!(store.strike_player(number).unwrap() && !store.strike(number, 0).unwrap());
+    assert_eq!(store.add(&run(2, 60, 531)).unwrap(), Added::Struck);
+    let copy = folder.0.join("copy.db");
+    store.back_up(&copy).unwrap();
+    assert!(Store::open(&copy, PAGES).is_ok());
+}
+
+#[test]
+fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
+    let folder = Folder::new("full");
+    let mut store = Store::open(&folder.file(), 40).unwrap();
+    let mut kept = 0;
+    let full = loop {
+        let mut run = run(1, 100, 500);
+        (run.player, run.week) = (Id(digest_of(&[&u32::to_le_bytes(kept)])), kept);
+        match store.add(&run) {
+            Ok(_) => kept += 1,
+            Err(e) => break e,
+        }
+    };
+    assert!(matches!(full, Trouble::Later(_)) && kept > 10, "{full}");
+    assert_eq!(all(&store, When::Always).total, kept);
+    drop(store);
+    // Somebody pulled the plug in the middle of writing: there is still a journal.
+    let mut good = Store::open(&folder.file(), PAGES).unwrap();
+    good.add(&run(1, 50, 500)).unwrap();
+    drop(good);
+
+    let mut bytes = std::fs::read(folder.file()).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[4096..middle].fill(0x5a);
+    std::fs::write(folder.file(), &bytes).unwrap();
+    assert!(matches!(Store::open(&folder.file(), PAGES), Err(Trouble::Broken(_))));
+    let boards = Boards::open(&folder.file(), None, vec![]);
+    while boards.is_open() {
+        std::thread::yield_now();
+    }
+    boards.close();
+    assert_eq!(std::fs::read(folder.file()).unwrap(), bytes, "the damaged file is left for the owner");
+}
+
+// ------------------------------------------------------------- Over the network
+
+struct Table {
+    address: SocketAddr,
+    stop: Option<oneshot::Sender<()>>,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl Table {
+    async fn open(folder: &Folder) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let config = crate::Config { boards: Some(folder.file()), address: Some("zoomer.example:443".into()), ..Default::default() };
+        let (stop, stopped) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            crate::run(listener, config, async { drop(stopped.await) }).await.unwrap();
+        });
+        Self { address, stop: Some(stop), server }
+    }
+
+    async fn close(mut self) {
+        let _ = self.stop.take().unwrap().send(());
+        self.server.await.unwrap();
+    }
+
+    async fn socket(&self, door: &str) -> WebSocketStream<TcpStream> {
+        let stream = TcpStream::connect(self.address).await.unwrap();
+        client_async(format!("ws://{}/{door}", self.address), stream).await.unwrap().0
+    }
+
+    async fn visit(&self) -> Visit {
+        let mut socket = self.socket("boards").await;
+        let Some(Ok(Message::Binary(desk))) = socket.next().await else { panic!("no greeting") };
+        Visit { socket, desk: decode_desk(&desk).unwrap() }
+    }
+}
+
+struct Visit {
+    socket: WebSocketStream<TcpStream>,
+    desk: Desk,
+}
+
+impl Visit {
+    async fn hear(&mut self) -> Option<Reply> {
+        match self.socket.next().await {
+            Some(Ok(Message::Binary(bytes))) => Some(decode_reply(&bytes).unwrap()),
+            _ => None,
+        }
+    }
+
+    async fn ask(&mut self, ask: Ask) -> Option<Reply> {
+        self.socket.send(Message::Binary(encode_ask(&ask).into())).await.ok()?;
+        self.hear().await
+    }
+
+    async fn week(&mut self) -> Week {
+        let Some(Reply::Week(note)) = self.ask(Ask::Week).await else { panic!("no layout") };
+        Week::open(&note).unwrap().1
+    }
+
+    /// Until it is decided.
+    async fn hand_in(&mut self, round: Vec<u8>, card: Vec<u8>) -> Verdict {
+        let mut reply = self.ask(Ask::HandIn { round, card }).await;
+        loop {
+            match reply {
+                Some(Reply::HandedIn(Verdict::Waiting(_))) => reply = self.hear().await,
+                Some(Reply::HandedIn(verdict)) => return verdict,
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    async fn listing(&mut self, board: Board) -> Listing {
+        let Some(Reply::Board(l)) = self.ask(Ask::Board(Query { board, when: When::Always, car: None, me: None })).await else {
+            panic!("no board")
+        };
+        l
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_true_round_counts_and_nothing_else_does() {
+    let folder = Folder::new("solo");
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    let week = visit.week().await;
+    let (robin, other, liar) = (Identity::new().unwrap(), Identity::new().unwrap(), Identity::new().unwrap());
+    let named = |who: &Identity, name: &str| card(name, Shown::Name, now()).sign(who).unwrap();
+    let round = by_bot(setup(&week, CarKind::Coupe));
+    let good = robin.sign_recording(&round).unwrap();
+
+    // Nothing about these is played again, or even kept in mind.
+    let no = Verdict::Refused;
+    let changed = |change: &dyn Fn(&mut Recording)| {
+        let mut round = round.clone();
+        change(&mut round);
+        round
+    };
+    let helped = changed(&|r| r.helped = true);
+    let elsewhere = changed(&|r| r.setup.seed = 4);
+    let early = changed(&|r| r.go += 1);
+    let older = changed(&|r| r.rules -= 1);
+    let untrue = changed(&|r| r.claim.ticks += 1);
+    for (bad, why) in [(helped, Unfit::Computer), (elsewhere, Unfit::Layout), (early, Unfit::Layout), (older, Unfit::Rules)] {
+        assert_eq!(visit.hand_in(robin.sign_recording(&bad).unwrap(), named(&robin, "Robin")).await, no(why));
+    }
+    assert_eq!(visit.hand_in(good.clone(), named(&other, "Robin")).await, no(Unfit::Garbage), "somebody else's name");
+    assert_eq!(visit.hand_in(good.clone(), card("Robin", Shown::Off, now()).sign(&robin).unwrap()).await, no(Unfit::Off));
+
+    // The real one, twice, and after the server was closed in between.
+    let Verdict::Counts { best: true, week: Some((1, 1)), always: Some((1, 1)) } = visit.hand_in(good.clone(), named(&robin, "Robin")).await else {
+        panic!("it should count")
+    };
+    drop(visit);
+    table.close().await;
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    assert_eq!(visit.week().await, week);
+    let again = visit.hand_in(good, named(&robin, "Robin")).await;
+    assert_eq!(again, Verdict::Counts { best: false, week: Some((1, 1)), always: Some((1, 1)) });
+    let row = visit.listing(board(true)).await.rows.remove(0);
+    assert_eq!((row.name.as_str(), row.tag, row.ticks, row.replay), ("Robin", robin.id().tag(), round.claim.ticks, true));
+
+    // Everyone can watch it, and nobody can pass it off as theirs, not even with a change
+    // that makes no difference.
+    let Some(Reply::Round(_, Some(body))) = visit.ask(Ask::Watch(row.number)).await else { panic!("no round") };
+    let mut inputs = Recording::decode(&body).unwrap().inputs();
+    let mut fresh = 0;
+    let stolen = play(round.setup, |_| {
+        fresh += 1;
+        Input { run: fresh < COUNTDOWN_TICKS, ..inputs.take() }
+    });
+    assert_eq!(stolen.claim, round.claim);
+    assert!(stolen.encode() != body);
+    let theirs = other.sign_recording(&stolen).unwrap();
+    assert_eq!(visit.hand_in(theirs, named(&other, "Mallory")).await, no(Unfit::Copy));
+
+    // Claiming what isn't true, which costs whoever does it their next hour.
+    assert_eq!(visit.hand_in(liar.sign_recording(&untrue).unwrap(), named(&liar, "Liar")).await, no(Unfit::Untrue));
+    assert_eq!(visit.hand_in(liar.sign_recording(&round).unwrap(), named(&liar, "Liar")).await, no(Unfit::TooMany));
+    assert_eq!(visit.listing(board(true)).await.total, 1);
+    table.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn strange_and_endless_visitors_are_shown_out() {
+    let folder = Folder::new("strange");
+    let table = Table::open(&folder).await;
+    let mut visit = table.visit().await;
+    let robin = Identity::new().unwrap();
+    // Signed nonsense, too much of it, and bytes that mean nothing.
+    let nonsense = robin.sign_whole(Purpose::Recording, &[7; 3000]).unwrap();
+    let mine = card("Robin", Shown::Name, now()).sign(&robin).unwrap();
+    assert_eq!(visit.hand_in(nonsense, mine).await, Verdict::Refused(Unfit::Garbage));
+    let huge = Message::Binary(vec![0; protocol::MAX_ASK + 1].into());
+    let _ = visit.socket.send(huge).await;
+    assert_eq!(visit.hear().await, None);
+    let mut visit = table.visit().await;
+    visit.socket.send(Message::Binary(vec![1, 2, 3].into())).await.unwrap();
+    assert_eq!(visit.hear().await, None);
+    // Somebody who never stops asking.
+    let mut visit = table.visit().await;
+    let mut answers = 0;
+    while visit.ask(Ask::Watch(1)).await.is_some() {
+        answers += 1;
+        assert!(answers < 100);
+    }
+    // One address only gets so many connections, and that takes none away from playing.
+    let mut open = Vec::new();
+    for _ in 0..20 {
+        let stream = TcpStream::connect(table.address).await.unwrap();
+        open.extend(client_async(format!("ws://{}/boards", table.address), stream).await.ok());
+    }
+    assert!(open.len() < 10);
+    table.socket("play").await;
+    table.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_of_a_key_can_say_who_sits_there() {
+    use protocol::{Enter, Greeting, Hello, Look, Password};
+    let folder = Folder::new("seat");
+    let table = Table::open(&folder).await;
+    let mut socket = table.socket("play").await;
+    let enter = Enter::Create { name: String::new(), password: Password::default() };
+    let hello = Hello { name: "Robin".into(), car: 0, look: Look::default(), password: Password::default(), enter };
+    socket.send(Message::Binary(protocol::encode_hello(&hello).into())).await.unwrap();
+    let Some(Ok(Message::Binary(greeting))) = socket.next().await else { panic!() };
+    let Greeting::Welcome { token, room, .. } = protocol::decode_greeting(&greeting).unwrap() else { panic!() };
+
+    let (robin, mallory) = (Identity::new().unwrap(), Identity::new().unwrap());
+    let try_it = async |old: Option<[u8; 32]>, token, address: &str, signer: &Identity, owner: &Identity| {
+        let mut visit = table.visit().await;
+        let said = entry(&old.unwrap_or(visit.desk.challenge), &token, address);
+        let (proof, card) = (signer.sign(Purpose::Enter, &said).unwrap(), card("Robin", Shown::Name, now()).sign(owner).unwrap());
+        let ask = Ask::Prove { code: room.code.clone(), token, proof, card };
+        let first = visit.ask(ask.clone()).await;
+        // A challenge is only good for one answer.
+        assert_eq!(visit.ask(ask).await, Some(Reply::Proven(false)));
+        first == Some(Reply::Proven(true))
+    };
+    let here = "zoomer.example:443";
+    assert!(!try_it(None, token, "evil.example:443", &robin, &robin).await, "meant for another server");
+    assert!(!try_it(Some([5; 32]), token, here, &robin, &robin).await, "an old challenge");
+    assert!(!try_it(None, [9; 16], here, &robin, &robin).await, "no such seat");
+    assert!(!try_it(None, token, here, &mallory, &robin).await, "with somebody else's name");
+    assert!(try_it(None, token, here, &robin, &robin).await);
+    table.close().await;
+}
+
+/// The judge in the middle of a flood: bounded, fair, and quiet while a match needs the time.
+#[test]
+fn a_flood_is_held_back() {
+    let judge = Judge::default();
+    let start = Instant::now();
+    let (tell, _verdicts) = tokio::sync::mpsc::unbounded_channel();
+    let recording = by_bot(setup(&Week { number: 1, root: [0; 16] }, CarKind::Coupe));
+    let case = |n: u32, from: IpAddr| Case {
+        from,
+        player: Id(digest_of(&[&n.to_le_bytes()])),
+        card: card("Flood", Shown::Name, 1),
+        board: board(true),
+        week: 1,
+        recording: recording.clone(),
+        signed: vec![0; 20_000],
+        digest: digest_of(&[b"round", &n.to_le_bytes()]),
+        tell: tell.clone(),
+    };
+    let ip = |n: u32| IpAddr::from([10, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
+    assert_eq!((0..100).filter(|_| judge.admits(ip(1), start)).count(), 20);
+    // A thousand from one address, then a thousand from everywhere.
+    assert_eq!((0..1000).filter(|n| judge.take(case(*n, ip(1))).is_ok()).count(), 8);
+    assert_eq!((1000..2000).filter(|n| judge.take(case(*n, ip(*n))).is_ok()).count(), 92);
+    assert_eq!(judge.take(case(3000, ip(3000))), Err(Verdict::Later));
+    for n in 0..20_000 {
+        judge.admits(ip(n), start);
+    }
+
+    // As long as matches struggle, nothing is played again.
+    let pulse = Pulse::default();
+    pulse.beat(Duration::from_secs(1), Duration::ZERO, true);
+    let done = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        s.spawn(|| judge.work(&pulse, |case, trace| done.lock().unwrap().push((case.from, trace.is_some()))));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(done.lock().unwrap().is_empty());
+        pulse.beat(Duration::ZERO, Duration::ZERO, false);
+        while done.lock().unwrap().len() < 3 {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        judge.close();
+    });
+    let done = done.into_inner().unwrap();
+    assert!(done.iter().all(|d| d.1));
+    assert!(done.iter().filter(|d| d.0 == ip(1)).count() <= 1, "one address holds up nobody else");
+}

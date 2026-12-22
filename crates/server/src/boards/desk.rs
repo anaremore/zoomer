@@ -7,6 +7,10 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
+use identity::{
+    Id,
+    boards::{Card, entry, week_of},
+};
 use protocol::{Ask, Desk, Reply, Token, decode_ask, encode_desk, encode_reply};
 use tokio::{
     net::TcpStream,
@@ -17,8 +21,6 @@ use tokio_tungstenite::{
     WebSocketStream,
     tungstenite::{Error, Message},
 };
-
-use identity::{Id, boards::{Card, entry, week_of}};
 
 use super::{Boards, Job};
 use crate::limits::Bucket;
