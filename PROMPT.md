@@ -372,7 +372,8 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
   along and pursuit modes all build on that one system.
 - Players can get out whenever they like and take any car on the road, throwing its
   driver out. The stolen car drives and hits like its closest match in the garage.
-- Start small: getting out, walking, repairing, and getting into any seat.
+- Done: getting out, walking, stealing, repairing, special cars that are won by finishing
+  in one (the taxi is the first). Still to come: seats for passengers.
 
 ## Planned: traffic that reacts
 - Drivers brake for people on foot, stopped cars and anything else in their lane, and

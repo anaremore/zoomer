@@ -4,6 +4,7 @@
 #![allow(dead_code)] // The menus don't show everything yet.
 
 mod auto;
+mod browse;
 mod client;
 mod clock;
 mod link;
@@ -14,12 +15,16 @@ mod view;
 
 use bevy::{app::AppExit, prelude::*, time::Real};
 
+use protocol::Password;
+
 use crate::{
     Game,
     settings::{MatchSetup, Screen, Settings},
     signals::Signals,
 };
 pub use auto::Auto;
+pub use link::dial;
+use browse::Browser;
 use client::Client;
 
 pub const MAX_PLAYERS: usize = 4;
@@ -65,7 +70,57 @@ pub struct Room {
     pub host: u8,
     pub setup: MatchSetup,
     pub players: Vec<Player>,
+    /// Who hears whom during a match.
+    pub hear: protocol::Hear,
+    pub name: String,
+    /// Others need a password to get in.
+    pub locked: bool,
 }
+
+impl Room {
+    /// False in the server's own lobbies, where matches start by themselves.
+    pub fn hosted(&self) -> bool {
+        self.host != protocol::NOBODY
+    }
+}
+
+/// How the search for lobbies is going.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Find {
+    #[default]
+    Looking,
+    Online,
+    /// Why there is no list, in plain words. We keep trying.
+    Offline(String),
+}
+
+/// The server's lobbies, while the player looks for a game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Listing {
+    pub find: Find,
+    pub lobbies: Vec<protocol::Lobby>,
+    /// This many more are not in the list.
+    pub more: u16,
+    pub may_create: bool,
+    pub ping_ms: Option<f32>,
+}
+
+/// Something that was said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub number: u32,
+    pub from: u8,
+    pub name: String,
+    pub color: u8,
+    pub text: String,
+    /// One of the ready-made phrases, which also show up over the car.
+    pub phrase: bool,
+    /// When it got here.
+    pub at: std::time::Instant,
+}
+
+/// Lines of chat kept for reading back.
+const CHAT_KEPT: usize = 50;
 
 /// Another player's car and ball, already smoothed for this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -84,6 +139,12 @@ pub struct Remote {
     pub horn: bool,
     pub siren: bool,
     pub crashed: bool,
+    /// Out of the car. `car` is then where they are.
+    pub foot: Option<sim::Walker>,
+    /// The number of the vehicle they drive, or drove last.
+    pub ride: u32,
+    /// Their car won't go any further.
+    pub disabled: bool,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
 }
@@ -105,12 +166,24 @@ pub struct Session {
     pub reconnecting: bool,
     /// Seconds until the match ends, once somebody has finished.
     pub time_left: Option<f32>,
+    /// Oldest first.
+    pub chat: Vec<Said>,
+    /// Only while the player looks for a game.
+    pub listing: Listing,
+    /// Code of the lobby that wants a password, or didn't like the last one.
+    pub locked: Option<String>,
+    /// Seconds until a lobby without a host starts the next match.
+    pub starts_in: Option<f32>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
 pub enum Request {
     Create,
     Join(String),
+    /// The same with everything the player can choose. Empty means the usual name
+    /// and no password.
+    Open { name: String, password: Password },
+    Unlock { code: String, password: Password },
     SetReady(bool),
     SetColor(u8),
     SetCar(sim::CarKind),
@@ -121,6 +194,9 @@ pub enum Request {
     /// Host only: back to the lobby after results.
     Rematch,
     Leave,
+    Say(protocol::Say),
+    /// Host only.
+    SetHear(protocol::Hear),
 }
 
 /// The connection, for the few places outside this module that need it.
@@ -143,6 +219,11 @@ const MAX_STEPS: u32 = 2 * sim::TICK_RATE;
 const MAX_STEERED: u32 = sim::TICK_RATE / 4;
 
 impl Online {
+    /// Room code and secret token, if we are in a room.
+    pub fn place(&self) -> Option<(String, protocol::Token)> {
+        self.0.place()
+    }
+
     /// None outside multiplayer matches, or when `tick` shows that the menus
     /// have put another world in place of the match's. Every step is still 1/240 s, however
     /// late the frame is, so nothing can pass through traffic.
@@ -190,6 +271,8 @@ fn receive(
     mut session: ResMut<Session>,
     mut game: ResMut<Game>,
     mut screen: ResMut<NextState<Screen>>,
+    shown: Res<State<Screen>>,
+    mut browser: Local<Option<Browser>>,
 ) {
     let session = &mut *session;
     let flag = |on: bool, bit: u8| if on { bit } else { 0 };
@@ -206,6 +289,12 @@ fn receive(
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         screen.set(Screen::Playing);
+    }
+    // The list only costs the server something while somebody looks at it.
+    if *shown.get() == Screen::Lobby && session.status == Status::Offline {
+        browser.get_or_insert_with(|| Browser::open(&settings.server)).update(&mut session.listing);
+    } else if browser.take().is_some() {
+        session.listing = Listing::default();
     }
     if session.status == Status::Playing
         && session.error != error

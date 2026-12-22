@@ -587,7 +587,8 @@ const SALOON: Hull = Hull {
     arches: [(-1.364, 0.39), (1.364, 0.39)],
     axle: 0.33,
     flare: 0.02,
-    hole: None,
+    // Under the windows, for when a player sits in it.
+    hole: Some((0.74, -0.78, 1.3)),
     bed: None,
 };
 

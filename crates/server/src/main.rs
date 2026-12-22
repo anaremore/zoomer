@@ -3,6 +3,8 @@
 //! - `PORT`: default 8080.
 //! - `TRUST_PROXY=1`: take player addresses from the `X-Forwarded-For` header.
 //!   Only for a server that can't be reached except through its proxy.
+//! - `ZOOMER_CONFIG`: lobbies that are always there, and whether players may open
+//!   their own. Either JSON or the path of a file with it. See the README.
 //!
 //! `zoomer-server --healthcheck` asks a running server whether it is well.
 
@@ -26,7 +28,15 @@ fn main() -> ExitCode {
     }
     let trust_proxy = std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true");
     let host = std::env::var("HOST").unwrap_or("0.0.0.0".into());
-    match serve(&host, port, server::Config { trust_proxy, ..Default::default() }) {
+    let config = server::Config { trust_proxy, ..Default::default() };
+    let config = match config.load(&std::env::var("ZOOMER_CONFIG").unwrap_or_default()) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("ZOOMER_CONFIG: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match serve(&host, port, config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
@@ -44,6 +54,8 @@ async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result
         protocol::VERSION,
         if config.trust_proxy { ", trusting X-Forwarded-For" } else { "" },
     );
+    let most = if config.may_create { config.max_rooms } else { 0 };
+    println!("{} lobbies of our own, up to {most} by players", config.lobbies.len());
     server::run(listener, config, stop()).await?;
     println!("stopped");
     Ok(())

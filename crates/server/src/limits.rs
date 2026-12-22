@@ -39,6 +39,28 @@ impl Bucket {
 struct Usage {
     open: usize,
     attempts: Bucket,
+    /// Wrong passwords.
+    guesses: Bucket,
+}
+
+impl Usage {
+    fn new(now: Instant) -> Self {
+        Self {
+            open: 0,
+            attempts: Bucket::new(0.5, 40.0, now),
+            // Ten right away, then one a minute.
+            guesses: Bucket::new(1.0 / 60.0, 10.0, now),
+        }
+    }
+
+    /// Nothing to remember about this address.
+    fn is_fresh(&mut self, now: Instant) -> bool {
+        self.attempts.refill(now);
+        self.guesses.refill(now);
+        self.open == 0
+            && self.attempts.left >= self.attempts.burst
+            && self.guesses.left >= self.guesses.burst
+    }
 }
 
 /// Counts connections and connection attempts per address.
@@ -55,19 +77,28 @@ impl Addresses {
         let address = network(address);
         let mut map = self.0.lock().unwrap();
         if map.len() > 5000 {
-            map.retain(|_, u| {
-                u.attempts.refill(now);
-                u.open > 0 || u.attempts.left < u.attempts.burst
-            });
+            map.retain(|_, u| !u.is_fresh(now));
         }
-        let usage = map
-            .entry(address)
-            .or_insert_with(|| Usage { open: 0, attempts: Bucket::new(0.5, 40.0, now) });
+        let usage = map.entry(address).or_insert_with(|| Usage::new(now));
         if usage.open >= most || !usage.attempts.take(now) {
             return None;
         }
         usage.open += 1;
         Some(Permit(self.clone(), address))
+    }
+
+    /// Whether to look at another password from here at all.
+    pub fn may_guess(&self, address: IpAddr, now: Instant) -> bool {
+        let mut map = self.0.lock().unwrap();
+        map.get_mut(&network(address)).is_none_or(|u| {
+            u.guesses.refill(now);
+            u.guesses.left >= 1.0
+        })
+    }
+
+    pub fn wrong_guess(&self, address: IpAddr, now: Instant) {
+        let mut map = self.0.lock().unwrap();
+        map.entry(network(address)).or_insert_with(|| Usage::new(now)).guesses.take(now);
     }
 }
 
@@ -75,6 +106,50 @@ impl Drop for Permit {
     fn drop(&mut self) {
         if let Some(usage) = self.0.0.lock().unwrap().get_mut(&self.1) {
             usage.open -= 1;
+        }
+    }
+}
+
+/// Where Cloudflare's machines connect from: address and length of the prefix.
+/// From https://www.cloudflare.com/ips/ in December 2026.
+const CLOUDFLARE_V4: [([u8; 4], u32); 15] = [
+    ([173, 245, 48, 0], 20),
+    ([103, 21, 244, 0], 22),
+    ([103, 22, 200, 0], 22),
+    ([103, 31, 4, 0], 22),
+    ([141, 101, 64, 0], 18),
+    ([108, 162, 192, 0], 18),
+    ([190, 93, 240, 0], 20),
+    ([188, 114, 96, 0], 20),
+    ([197, 234, 240, 0], 22),
+    ([198, 41, 128, 0], 17),
+    ([162, 158, 0, 0], 15),
+    ([104, 16, 0, 0], 13),
+    ([104, 24, 0, 0], 14),
+    ([172, 64, 0, 0], 13),
+    ([131, 0, 72, 0], 22),
+];
+/// The first 32 bits of the address, and how many of them count.
+const CLOUDFLARE_V6: [(u32, u32); 7] = [
+    (0x2400_cb00, 32),
+    (0x2606_4700, 32),
+    (0x2803_f800, 32),
+    (0x2405_b500, 32),
+    (0x2405_8100, 32),
+    (0x2a06_98c0, 29),
+    (0x2c0f_f248, 32),
+];
+
+pub fn is_cloudflare(address: IpAddr) -> bool {
+    let within = |a: u32, prefix: u32, length: u32| (a ^ prefix) >> (32 - length) == 0;
+    match address.to_canonical() {
+        IpAddr::V4(a) => {
+            let a = u32::from(a);
+            CLOUDFLARE_V4.iter().any(|&(p, length)| within(a, u32::from_be_bytes(p), length))
+        }
+        IpAddr::V6(a) => {
+            let a = (u128::from(a) >> 96) as u32;
+            CLOUDFLARE_V6.iter().any(|&(p, length)| within(a, p, length))
         }
     }
 }
@@ -111,5 +186,27 @@ mod tests {
         assert_eq!(tries, 40);
         let later = now + Duration::from_secs(10);
         assert!(addresses.admit(ip("192.0.2.9"), 3, later).is_some());
+
+        let guesses = (0..100).filter(|_| {
+            let may = addresses.may_guess(ip("192.0.2.9"), now);
+            addresses.wrong_guess(ip("192.0.2.9"), now);
+            may
+        });
+        assert_eq!(guesses.count(), 10);
+        assert!(addresses.may_guess(ip("192.0.2.10"), now));
+        assert!(!addresses.may_guess(ip("192.0.2.9"), now + Duration::from_secs(50)));
+        assert!(addresses.may_guess(ip("192.0.2.9"), now + Duration::from_secs(70)));
+    }
+
+    #[test]
+    fn cloudflare_is_recognized() {
+        for (address, is) in [
+            ("172.64.0.1", true), ("172.71.255.255", true), ("172.72.0.0", false),
+            ("104.16.0.0", true), ("104.28.0.0", false), ("::ffff:104.17.1.1", true),
+            ("2606:4700::1", true), ("2606:4701::1", false), ("2a06:98c7::1", true),
+            ("2a06:98c8::1", false), ("172.18.0.2", false), ("127.0.0.1", false), ("::1", false),
+        ] {
+            assert_eq!(is_cloudflare(address.parse().unwrap()), is, "{address}");
+        }
     }
 }

@@ -11,28 +11,31 @@ mod ui;
 use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
-    input::{ButtonState, keyboard::KeyboardInput},
+    input::{ButtonState, keyboard::KeyboardInput, mouse::MouseWheel},
     prelude::*,
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
+use protocol::Hear;
 use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects, Game, SPACINGS,
     audio::UiSound,
+    chat::Chat,
     input::{Controls, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
     settings::{
-        FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
+        FOV_OFFSET, MIC_VOLUME, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
+use crate::voice::{NO_MIC, Voice};
 use pages::View;
-pub use ui::INK;
+pub use ui::{INK, microphone};
 use ui::{El, Fonts, Live, Spot};
 
 /// Everything that can have focus.
@@ -53,13 +56,28 @@ pub enum Id {
     Name,
     Plate,
     Code,
+    /// One in the list, by its code.
+    Lobby([u8; 5]),
+    /// Leads to the page with a name and a password for a new lobby.
+    NewLobby,
+    LobbyName,
+    Password,
     Create,
     Join,
+    /// Join with the password.
+    Unlock,
+    /// On the keyboard for those who hold a gamepad or a wheel.
+    Key(char),
+    Shift,
+    Erase,
+    Done,
     Color,
     Ready,
     StartMatch,
     Leave,
     Rematch,
+    /// Something to say to everyone in the room.
+    Say,
     Tab(Tab),
     Knob(Knob),
     Fullscreen,
@@ -79,6 +97,14 @@ pub enum Id {
     Randomize,
     DriversTalk,
     Commentator,
+    VoiceChat,
+    OpenMic,
+    Microphone,
+    Speakers,
+    /// Who hears whom during a match.
+    Hear,
+    /// How loud another player is, by their number in the room.
+    Person(u8),
     Resume,
     Restart,
     QuitToMenu,
@@ -88,6 +114,7 @@ pub enum Id {
 pub enum Tab {
     #[default]
     Audio,
+    Voice,
     Video,
     Controls,
     Buttons,
@@ -95,12 +122,13 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 5] =
-        [Tab::Audio, Tab::Video, Tab::Controls, Tab::Buttons, Tab::Player];
+    const ALL: [Tab; 6] =
+        [Tab::Audio, Tab::Voice, Tab::Video, Tab::Controls, Tab::Buttons, Tab::Player];
 
     fn name(self) -> &'static str {
         match self {
             Tab::Audio => "Audio",
+            Tab::Voice => "Voice",
             Tab::Video => "Video",
             Tab::Controls => "Controls",
             Tab::Buttons => "Buttons",
@@ -116,6 +144,9 @@ pub enum Knob {
     Music,
     Engine,
     Effects,
+    Voices,
+    Microphone,
+    Gate,
     Fov,
     WheelStrength,
     WheelRange,
@@ -128,6 +159,9 @@ impl Knob {
             Knob::Music => &mut s.music,
             Knob::Engine => &mut s.engine,
             Knob::Effects => &mut s.sfx,
+            Knob::Voices => &mut s.voice_volume,
+            Knob::Microphone => &mut s.mic_volume,
+            Knob::Gate => &mut s.noise_gate,
             Knob::Fov => &mut s.fov_offset,
             Knob::WheelStrength => &mut s.wheel_strength,
             Knob::WheelRange => &mut s.wheel_range,
@@ -140,6 +174,9 @@ impl Knob {
             Knob::Music => s.music,
             Knob::Engine => s.engine,
             Knob::Effects => s.sfx,
+            Knob::Voices => s.voice_volume,
+            Knob::Microphone => s.mic_volume,
+            Knob::Gate => s.noise_gate,
             Knob::Fov => s.fov_offset,
             Knob::WheelStrength => s.wheel_strength,
             Knob::WheelRange => s.wheel_range,
@@ -150,6 +187,7 @@ impl Knob {
     fn range(self) -> (f32, f32, f32, f32) {
         match self {
             Knob::Fov => (FOV_OFFSET.0, FOV_OFFSET.1, 1.0, 1.0),
+            Knob::Microphone => (0.0, MIC_VOLUME, 0.1, 0.05),
             Knob::WheelStrength => (0.0, MAX_FORCE, 0.01, 0.01),
             Knob::WheelRange => (WHEEL_RANGE.0, WHEEL_RANGE.1, 5.0, 5.0),
             _ => (0.0, 1.0, 0.05, 0.01),
@@ -191,7 +229,12 @@ pub enum Page {
     Driver,
     /// Multiplayer, but not in a room.
     Door,
+    NewLobby,
+    /// Asks for the password of a lobby.
+    Locked,
     Connecting,
+    /// A keyboard on the screen, in front of any other page.
+    Board,
     Room,
     Results,
     Settings,
@@ -205,14 +248,43 @@ impl Page {
             Page::Setup => Id::Start,
             Page::Driver => Id::Preset,
             Page::Door => menu.came_in,
+            Page::NewLobby => Id::Create,
+            Page::Locked => Id::Password,
+            Page::Board => Id::Key('g'),
             Page::Connecting => Id::Leave,
-            Page::Results => Id::Rematch,
+            Page::Results if items.contains(&Id::Rematch) => Id::Rematch,
+            Page::Results => Id::Ready,
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
             Page::Room => Id::Ready,
             Page::Settings => Id::Tab(menu.tab),
             Page::Pause => Id::Resume,
         }
     }
+}
+
+/// Where in the multiplayer pages, outside a room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Door {
+    #[default]
+    List,
+    New,
+    Locked,
+}
+
+/// Lobbies that fit on the page at once.
+const LIST_ROWS: usize = 7;
+
+fn lobby_id(lobby: &protocol::Lobby) -> Option<Id> {
+    lobby.code.as_bytes().try_into().ok().map(Id::Lobby)
+}
+
+/// The keyboard on the screen is up.
+#[derive(Clone, Copy, Debug)]
+struct Board {
+    /// What is being typed, and where to go from there.
+    field: Id,
+    next: Id,
+    capitals: bool,
 }
 
 /// A menu on top of a round in progress. The screen stays `Playing`.
@@ -237,6 +309,17 @@ pub struct Menu {
     tab: Tab,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
+    /// A car that is looked at but can't be picked yet.
+    locked: Option<CarKind>,
+    door: Door,
+    /// The first lobby of the list that is in view.
+    scroll: usize,
+    /// Code of the lobby whose password is being typed.
+    wanted: String,
+    /// Name and password being typed.
+    lobby_name: String,
+    password: String,
+    board: Option<Board>,
     /// Room code being typed.
     code: String,
     /// License plate as it is being typed, spaces at the end and all.
@@ -252,17 +335,68 @@ pub struct Menu {
     bot: bool,
     /// Stands in for the mouse in automated runs.
     fake_cursor: Option<Vec2>,
+    /// And this for a button of a gamepad.
+    fake_button: Option<usize>,
 }
 
 impl Menu {
+    fn new(bot: bool, automated: bool) -> Self {
+        Self {
+            open: !bot,
+            automated,
+            overlay: None,
+            focus: None,
+            came_from: Id::Solo,
+            came_in: Id::NewLobby,
+            order: Vec::new(),
+            tab: Tab::default(),
+            outfit: None,
+            locked: None,
+            door: Door::default(),
+            scroll: 0,
+            wanted: String::new(),
+            lobby_name: String::new(),
+            password: String::new(),
+            board: None,
+            code: String::new(),
+            plate: String::new(),
+            pressed: None,
+            drawn: None,
+            last_status: Status::Offline,
+            bot,
+            fake_cursor: None,
+            fake_button: None,
+        }
+    }
+
     /// Solo play stops behind these.
     pub fn pauses(&self) -> bool {
         self.overlay.is_some()
     }
 
+    /// The car on the turntable, and whether it is still locked.
+    pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
+        (self.locked.unwrap_or(settings.car), self.locked.is_some())
+    }
+
     /// Choosing a celebration, so it should be shown.
     pub fn celebrating(&self) -> bool {
         self.focus == Some(Id::Part(Slot::Celebration))
+    }
+
+    /// The microphone is being set up, so it has to be heard.
+    pub fn shows_voice(&self) -> bool {
+        self.drawn == Some(Page::Settings) && self.tab == Tab::Voice
+    }
+
+    /// Somebody may choose where sound comes from or goes to.
+    pub fn shows_devices(&self) -> bool {
+        self.drawn == Some(Page::Settings) && matches!(self.tab, Tab::Voice | Tab::Audio)
+    }
+
+    /// The field that takes what is typed.
+    pub fn typing(&self) -> Option<Id> {
+        self.board.map(|b| b.field).or(self.focus.filter(|f| is_field(*f)))
     }
 
     fn over_play(&self) -> bool {
@@ -272,13 +406,18 @@ impl Menu {
     fn page(&self, screen: Screen, status: Status) -> Option<Page> {
         Some(match (screen, self.overlay) {
             (Screen::Playing, None) => return None,
+            _ if self.board.is_some() => Page::Board,
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
             (Screen::Setup, _) => Page::Setup,
             (Screen::Driver, _) => Page::Driver,
             (Screen::Lobby, _) => match status {
-                Status::Offline => Page::Door,
+                Status::Offline => match self.door {
+                    Door::List => Page::Door,
+                    Door::New => Page::NewLobby,
+                    Door::Locked => Page::Locked,
+                },
                 Status::Connecting => Page::Connecting,
                 // `Playing` only lasts a frame here, until the screen changes.
                 Status::Lobby | Status::Playing => Page::Room,
@@ -296,24 +435,7 @@ pub struct MenuPlugin {
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Menu {
-            open: !self.bot,
-            automated: self.shots.is_some(),
-            overlay: None,
-            focus: None,
-            came_from: Id::Solo,
-            came_in: Id::Create,
-            order: Vec::new(),
-            tab: Tab::default(),
-            outfit: None,
-            code: String::new(),
-            plate: String::new(),
-            pressed: None,
-            drawn: None,
-            last_status: Status::Offline,
-            bot: self.bot,
-            fake_cursor: None,
-        })
+        app.insert_resource(Menu::new(self.bot, self.shots.is_some()))
         .add_systems(Startup, setup)
         .add_systems(Update, (live.after(draw), fit, video));
         if let Some(folder) = &self.shots {
@@ -402,6 +524,8 @@ pub struct Ctx<'w> {
     settings: ResMut<'w, Settings>,
     game: ResMut<'w, Game>,
     session: Res<'w, Session>,
+    chat: ResMut<'w, Chat>,
+    voice: ResMut<'w, Voice>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
     requests: MessageWriter<'w, Request>,
@@ -429,10 +553,18 @@ impl Ctx<'_> {
     fn go(&mut self, screen: Screen) {
         self.menu.overlay = None;
         self.menu.focus = None;
+        self.menu.locked = None;
+        self.menu.board = None;
+        self.door(Door::List);
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
             self.backdrop();
         }
         self.next.set(screen);
+    }
+
+    fn door(&mut self, door: Door) {
+        self.menu.door = door;
+        self.menu.password.clear();
     }
 
     fn overlay(&mut self, overlay: Option<Overlay>, focus: Option<Id>) {
@@ -455,6 +587,17 @@ impl Ctx<'_> {
             return;
         }
         let screen = *self.screen.get();
+        self.menu.board = None;
+        if now == Status::Offline {
+            if let Some(code) = &self.session.locked {
+                self.menu.wanted = code.clone();
+                self.door(Door::Locked);
+            } else if self.menu.door == Door::Locked {
+                self.door(Door::List);
+            }
+        } else if now == Status::Lobby {
+            self.door(Door::List);
+        }
         match now {
             Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) => {
                 if let Some(room) = &self.session.room {
@@ -465,7 +608,13 @@ impl Ctx<'_> {
                 self.go(Screen::Playing);
             }
             // The match ended, or the connection did.
-            _ if was == Status::Playing && screen == Screen::Playing => self.go(Screen::Lobby),
+            _ if was == Status::Playing && screen == Screen::Playing => {
+                self.go(Screen::Lobby);
+                // Somebody in the middle of a sentence goes on with it.
+                if self.chat.busy {
+                    self.menu.focus = Some(Id::Say);
+                }
+            }
             _ => {
                 if now == Status::Lobby && was == Status::Connecting {
                     // The room doesn't know yet what this player drives.
@@ -503,9 +652,15 @@ impl Ctx<'_> {
                 }
             }
             Id::Car => {
-                let count = CarKind::ALL.len() as i32;
-                let index = (self.settings.car.index() as i32 + by).rem_euclid(count);
-                self.settings.car = CarKind::from_index(index as u8);
+                let count = CarKind::GARAGE.len() as i32;
+                let now = self.menu.car(&self.settings).0;
+                let car = CarKind::from_index((now.index() as i32 + by).rem_euclid(count) as u8);
+                // Special cars can be admired from the first day.
+                self.menu.locked = (!self.settings.owns(car)).then_some(car);
+                if self.menu.locked.is_some() {
+                    return true;
+                }
+                self.settings.car = car;
                 if self.page() == Some(Page::Room) {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
@@ -553,6 +708,26 @@ impl Ctx<'_> {
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
+            Id::VoiceChat => self.settings.voice ^= true,
+            Id::OpenMic => self.settings.open_mic ^= true,
+            Id::Microphone => {
+                let next = another(&self.voice.microphones, &self.settings.microphone, true, by);
+                self.settings.microphone = next;
+            }
+            Id::Speakers => {
+                self.settings.speakers = another(&self.voice.speakers, &self.settings.speakers, false, by);
+            }
+            Id::Hear => {
+                let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
+                let all = [Hear::Everyone, Hear::Nearby, Hear::Off];
+                let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
+                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
+            }
+            Id::Person(id) => {
+                let tuned = self.voice.tune(id);
+                tuned.volume = (tuned.volume + 0.25 * by as f32).clamp(0.0, 2.0);
+                tuned.muted = false;
+            }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
             Id::Units => {
@@ -582,6 +757,11 @@ impl Ctx<'_> {
             let next = if let Id::Tint(_, i) = id { i + 1 } else { 0 };
             let more = next < self.settings.driver.part(slot).color_count();
             return self.focus(if more { Id::Tint(slot, next) } else { Id::Part(slot) });
+        }
+        if let Id::Person(id) = id {
+            self.voice.tune(id).muted ^= true;
+            self.sounds.write(UiSound::Move);
+            return;
         }
         if matches!(id, Id::Knob(_)) || self.step(id, 1) {
             return;
@@ -616,15 +796,50 @@ impl Ctx<'_> {
                 self.game.begin(setup, car, bot);
                 self.go(Screen::Playing);
             }
+            Id::NewLobby => {
+                self.menu.came_in = Id::NewLobby;
+                self.door(Door::New);
+                self.menu.focus = None;
+            }
             Id::Create => {
-                self.menu.came_in = Id::Create;
-                self.requests.write(Request::Create);
+                let password = protocol::Password(self.menu.password.clone());
+                self.requests.write(Request::Open { name: self.menu.lobby_name.clone(), password });
+            }
+            Id::Lobby(_) => {
+                let lobbies = &self.session.listing.lobbies;
+                let Some(lobby) = lobbies.iter().find(|l| lobby_id(l) == Some(id)).cloned() else { return };
+                self.menu.came_in = id;
+                if lobby.locked {
+                    self.menu.wanted = lobby.code;
+                    self.door(Door::Locked);
+                    self.menu.focus = None;
+                } else {
+                    self.requests.write(Request::Join(lobby.code));
+                }
+            }
+            Id::Password | Id::Unlock => {
+                if !self.menu.password.is_empty() {
+                    let password = protocol::Password(self.menu.password.clone());
+                    self.requests.write(Request::Unlock { code: self.menu.wanted.clone(), password });
+                }
+            }
+            Id::Key(c) => self.enter(c),
+            Id::Erase => drop(self.field().map(|(text, ..)| text.pop())),
+            Id::Shift => self.menu.board.iter_mut().for_each(|b| b.capitals ^= true),
+            Id::Done => {
+                if let Some(board) = self.menu.board.take() {
+                    self.menu.focus = Some(board.next);
+                }
             }
             Id::Code | Id::Join => {
                 if !self.menu.code.is_empty() {
                     self.menu.came_in = Id::Code;
                     self.requests.write(Request::Join(self.menu.code.clone()));
                 }
+            }
+            Id::Say => {
+                let text = std::mem::take(&mut self.chat.text);
+                self.requests.write(Request::Say(protocol::Say::Text(text)));
             }
             Id::Ready => {
                 let ready = self.session.room.as_ref().is_some_and(|room| {
@@ -680,6 +895,11 @@ impl Ctx<'_> {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
             Page::Setup | Page::Driver | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::NewLobby | Page::Locked => {
+                self.door(Door::List);
+                self.menu.focus = Some(self.menu.came_in);
+            }
+            Page::Board => self.menu.focus = self.menu.board.take().map(|b| b.field),
             Page::Pause => self.overlay(None, None),
         }
     }
@@ -687,11 +907,14 @@ impl Ctx<'_> {
     /// The text being edited, how long it may get, and which characters fit.
     fn field(&mut self) -> Option<(&mut String, usize, fn(char) -> Option<char>)> {
         let printable: fn(char) -> Option<char> = |c| (!c.is_control()).then_some(c);
-        Some(match self.menu.focus? {
+        Some(match self.menu.typing()? {
             Id::Code => (&mut self.menu.code, 8, |c| {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
             }),
             Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
+            Id::Say => (&mut self.chat.text, protocol::MAX_SAY, printable),
+            Id::LobbyName => (&mut self.menu.lobby_name, protocol::LOBBY_NAME_LENGTH, printable),
+            Id::Password => (&mut self.menu.password, protocol::PASSWORD_LENGTH, printable),
             Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
@@ -700,9 +923,32 @@ impl Ctx<'_> {
         })
     }
 
-    fn is_field(&self) -> bool {
-        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Plate | Id::Server))
+    /// Types one character, if it fits.
+    fn enter(&mut self, c: char) {
+        let c = if self.menu.board.is_some_and(|b| b.capitals) { c.to_ascii_uppercase() } else { c };
+        if let Some((text, length, fits)) = self.field()
+            && let Some(c) = fits(c)
+            && text.chars().count() < length
+        {
+            text.push(c);
+        }
     }
+}
+
+/// The device before or after this one. The first is the system's choice, and the
+/// last, for microphones, is to do without.
+fn another(devices: &[(String, String)], now: &str, or_none: bool, by: i32) -> String {
+    let ids = devices.iter().map(|d| d.0.as_str());
+    let all: Vec<&str> = std::iter::once("").chain(ids).chain(or_none.then_some(NO_MIC)).collect();
+    let at = all.iter().position(|id| *id == now).unwrap_or(0) as i32;
+    all[(at + by).rem_euclid(all.len() as i32) as usize].into()
+}
+
+fn is_field(id: Id) -> bool {
+    matches!(
+        id,
+        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Say | Id::LobbyName | Id::Password
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -716,6 +962,20 @@ struct Item {
 /// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
+    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done) && matches!(direction, Move::Up | Move::Down) {
+        // From key to key by place: the nearest row, and there the nearest key.
+        let here = items[at].area.center();
+        let down = if direction == Move::Down { 1.0 } else { -1.0 };
+        let cost = |i: &Item| {
+            let away = i.area.center() - here;
+            let ahead = away.y * down;
+            // Past the last row it goes on at the first.
+            let rows = if ahead > 1.0 { ahead } else { ahead + 10_000.0 };
+            (away.y.abs() > 1.0).then_some(rows * 100.0 + away.x.abs())
+        };
+        let costs = items.iter().filter_map(|i| Some((cost(i)?, i.id)));
+        return costs.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
+    }
     let is_tab = |id: Id| matches!(id, Id::Tab(_));
     let count = items.len();
     let step = match direction {
@@ -752,6 +1012,7 @@ pub fn drive(
     held: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     mut typed: MessageReader<KeyboardInput>,
+    mut wheeled: MessageReader<MouseWheel>,
     window: Query<&Window, With<PrimaryWindow>>,
     spots: Query<(&Spot, &ComputedNode, &UiGlobalTransform)>,
     mut wheel_before: Local<Vec<usize>>,
@@ -777,6 +1038,7 @@ pub fn drive(
         .iter()
         .copied()
         .filter(|b| !wheel_before.contains(b))
+        .chain(ctx.menu.fake_button.take())
         .collect();
     wheel_before.clone_from(&controls.wheel.buttons);
     let cursor = if ctx.menu.automated {
@@ -785,6 +1047,10 @@ pub fn drive(
         window.single().ok().and_then(|w| w.physical_cursor_position())
     };
     let cursor_moved = cursor != std::mem::replace(&mut *cursor_before, cursor);
+    // While somebody types on the road, the keyboard is the chat's.
+    if ctx.chat.busy {
+        typed.clear();
+    }
     let keys: Vec<KeyboardInput> =
         typed.read().filter(|k| k.state == ButtonState::Pressed).cloned().collect();
 
@@ -812,9 +1078,24 @@ pub fn drive(
         if let Some(at) = cursor {
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
         }
+        let turned: f32 = wheeled.read().map(|w| w.y).sum();
+        if page == Some(Page::Door) && turned != 0.0 && !ctx.menu.automated {
+            scroll(&mut ctx, if turned > 0.0 { -1 } else { 1 });
+        }
         for button in pressed {
-            if let Some(m) = wheel_move(button) {
-                act(&mut ctx, &items, m);
+            let Some(m) = wheel_move(button) else { continue };
+            let field = ctx.menu.focus.filter(|f| m == Move::Confirm && is_field(*f));
+            if let Some(field) = field {
+                // There are no letters on a gamepad.
+                let next = neighbor(&items, field, Move::Down).unwrap_or(field);
+                let next = if field == Id::Say { Id::Say } else { next };
+                ctx.menu.board = Some(Board { field, next, capitals: false });
+                ctx.menu.focus = None;
+                break;
+            }
+            act(&mut ctx, &items, m);
+            if ctx.page() != page {
+                break;
             }
         }
         let shortcut = held.any_pressed([
@@ -834,7 +1115,7 @@ pub fn drive(
     }
 
     // A plate shows on the car while it is being typed.
-    if ctx.menu.focus == Some(Id::Plate) {
+    if ctx.menu.typing() == Some(Id::Plate) {
         let new = Plate::new(&ctx.menu.plate);
         if ctx.settings.plate != new {
             ctx.settings.plate = new;
@@ -844,7 +1125,7 @@ pub fn drive(
     }
 
     // An emptied field goes back to its default once it is left.
-    if !ctx.is_field() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
+    if ctx.menu.typing().is_none() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
         ctx.settings.clamp();
     }
     // A screen change only happens next frame, and it still counts as a menu.
@@ -895,7 +1176,7 @@ fn point(
             });
             match arrow {
                 Some(by) => drop(ctx.step(id, by)),
-                None if ctx.is_field() => {}
+                None if is_field(id) => {}
                 None => ctx.confirm(id),
             }
         }
@@ -905,7 +1186,7 @@ fn point(
 }
 
 fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
-    if ctx.is_field() {
+    if ctx.menu.typing().is_some() {
         if key.key_code == KeyCode::Backspace {
             if let Some((text, ..)) = ctx.field() {
                 if shortcut {
@@ -917,16 +1198,15 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
             return;
         }
         let new = key.text.as_deref().filter(|t| !shortcut && !t.chars().any(char::is_control));
-        if let (Some(new), Some((text, length, fits))) = (new, ctx.field()) {
-            for c in new.chars().filter_map(fits) {
-                if text.chars().count() < length {
-                    text.push(c);
-                }
-            }
+        if let Some(new) = new {
+            new.chars().for_each(|c| ctx.enter(c));
             return;
         }
     }
     let m = match key.key_code {
+        KeyCode::KeyT if !key.repeat && !shortcut && items.iter().any(|i| i.id == Id::Say) => {
+            return ctx.focus(Id::Say);
+        }
         KeyCode::ArrowUp | KeyCode::KeyW => Move::Up,
         KeyCode::ArrowDown | KeyCode::KeyS => Move::Down,
         KeyCode::ArrowLeft | KeyCode::KeyA => Move::Left,
@@ -941,10 +1221,25 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
+    let unlocks = focus == Id::Password && ctx.page() == Some(Page::Locked);
+    if let (Id::Lobby(_), Move::Up | Move::Down) = (focus, m) {
+        // Also to those that are out of view. The page follows.
+        let all = &ctx.session.listing.lobbies;
+        let to = all.iter().position(|l| lobby_id(l) == Some(focus)).and_then(|at| {
+            let to = if m == Move::Up { at.checked_sub(1)? } else { at + 1 };
+            all.get(to).and_then(lobby_id)
+        });
+        if let Some(to) = to {
+            return ctx.focus(to);
+        }
+    }
     match m {
         Move::Back => ctx.back(),
         // Enter in a field moves on, except that a room code is ready to use.
-        Move::Confirm if ctx.is_field() && focus != Id::Code => act(ctx, items, Move::Down),
+        Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
+        Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say) && !unlocks => {
+            act(ctx, items, Move::Down);
+        }
         Move::Confirm => ctx.confirm(focus),
         Move::Left | Move::Right if ctx.step(focus, if m == Move::Left { -1 } else { 1 }) => {}
         _ => {
@@ -962,6 +1257,19 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     }
 }
 
+/// The mouse wheel moves the list of lobbies.
+fn scroll(ctx: &mut Ctx, by: isize) {
+    let all = &ctx.session.listing.lobbies;
+    let last = all.len().saturating_sub(LIST_ROWS);
+    let first = ctx.menu.scroll.saturating_add_signed(by).min(last);
+    // The focus stays in view, or the page would jump back to it.
+    let at = all.iter().position(|l| lobby_id(l) == ctx.menu.focus);
+    if let Some(at) = at {
+        ctx.menu.focus = lobby_id(&all[at.clamp(first, first + LIST_ROWS - 1)]);
+    }
+    ctx.menu.scroll = first;
+}
+
 // ---------------------------------------------------------------- Drawing
 
 /// Rebuilds the page if anything about it changed.
@@ -970,6 +1278,8 @@ pub fn draw(
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
+    chat: Res<Chat>,
+    voice: Res<Voice>,
     controls: Res<Controls>,
     screen: Res<State<Screen>>,
     fonts: Res<Fonts>,
@@ -983,12 +1293,19 @@ pub fn draw(
         menu.drawn = None;
         return;
     };
+    let lobbies = &session.listing.lobbies;
+    menu.scroll = menu.scroll.min(lobbies.len().saturating_sub(LIST_ROWS));
+    if let Some(at) = lobbies.iter().position(|l| lobby_id(l) == menu.focus) {
+        menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(LIST_ROWS), at);
+    }
     let build = |menu: &Menu| {
         pages::build(&View {
             page,
             menu,
             settings: &settings,
             session: &session,
+            draft: &chat.text,
+            voice: &voice,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),
         })
@@ -1017,6 +1334,7 @@ pub fn draw(
 /// Moves the live input display and blinks the text cursor.
 fn live(
     controls: Res<Controls>,
+    voice: Res<Voice>,
     time: Res<Time<Real>>,
     mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
 ) {
@@ -1026,6 +1344,7 @@ fn live(
         match part {
             Live::Steer => node.left = percent(50.0 + raw.steer * 50.0),
             Live::Gas => node.width = percent(raw.throttle * 100.0),
+            Live::Voice => node.width = percent(voice.level() * 100.0),
             Live::Brake => node.width = percent(raw.brake * 100.0),
             Live::Caret => {
                 let on = time.elapsed_secs().fract() < 0.6;
@@ -1114,6 +1433,25 @@ mod tests {
         assert_eq!(go(Id::Tab(Tab::Video), Move::Up), Some(Id::Start));
         assert_eq!(go(Id::Back, Move::Right), Some(Id::Start));
         assert_eq!(go(Id::Start, Move::Left), Some(Id::Back));
+    }
+
+    #[test]
+    fn the_screen_keyboard_is_walked_by_place() {
+        // Two rows of three keys, and a wide one below.
+        let mut items: Vec<Item> = "abcdef"
+            .chars()
+            .enumerate()
+            .map(|(i, c)| item(Id::Key(c), (i % 3) as f32 * 50.0, (i / 3) as f32 * 50.0, 40.0))
+            .collect();
+        items.push(item(Id::Shift, 0.0, 100.0, 40.0));
+        items.push(item(Id::Done, 60.0, 100.0, 90.0));
+        let go = |from, m| neighbor(&items, from, m);
+        assert_eq!(go(Id::Key('b'), Move::Down), Some(Id::Key('e')));
+        assert_eq!(go(Id::Key('f'), Move::Down), Some(Id::Done));
+        assert_eq!(go(Id::Done, Move::Down), Some(Id::Key('c')));
+        assert_eq!(go(Id::Key('a'), Move::Up), Some(Id::Shift));
+        assert_eq!(go(Id::Key('a'), Move::Right), Some(Id::Key('b')));
+        assert_eq!(go(Id::Shift, Move::Up), Some(Id::Key('d')));
     }
 
     #[test]

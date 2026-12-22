@@ -17,6 +17,12 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
+at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
+On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
+run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
+walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it.
+
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
 - `crates/client`: the game window, input and wheel feel.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
@@ -35,8 +41,49 @@ picks one of those from the command line.
   `/play`, and `/health` is the health check.
 - Settings > Player holds the address of the server to play on. For a server on your own PC, use `ws://127.0.0.1:8080/play`.
 - `docker build -t zoomer-server .` builds only the server.
+- `/play` is the game, `/lobbies` the live list of lobbies, and `/health` the health check.
+  Behind Cloudflare, the last address in `X-Forwarded-For` is Cloudflare's own, and then
+  (only then) `CF-Connecting-IP` says who the player is.
 
-How it stays in sync: a match is a seed, a mode, a road and a start time on the
+### Lobbies of your own
+
+Players can open lobbies, with a password if they like. To have some that are always
+there, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file with it:
+
+    {
+      "players_may_create": true,
+      "max_player_lobbies": 200,
+      "lobbies": [
+        {"name": "Coast race", "course": "Coast Bends", "mode": "race", "count": 3},
+        {"name": "Club night", "course": "Long Drive", "mode": "golf", "traffic": "heavy",
+         "voice": "nearby", "password": "change me"}
+      ]
+    }
+
+- Only `name` and `course` are needed. `mode` is golf or race, `traffic` light, medium or
+  heavy, and `voice` everyone, nearby or off (who hears whom during a match). `count` makes
+  several, with a number after the name.
+- These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
+  ready, if there are at least two. At the results it goes on as soon as everyone wants to
+  play again, or back to the lobby after 30 seconds. Whoever does nothing for 3 minutes
+  between matches is let go. They never close, and start fresh when everyone has left.
+- With a mistake in it the server doesn't start, and says what to fix.
+
+### Voices
+
+Voice chat is off until a player turns it on under Settings > Voice, and the microphone
+stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
+the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
+everyone. For the match the host picks everyone, nearby cars, or off. Choose a player in
+the lobby or the pause menu to turn them up, down or off.
+
+Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
+waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on
+and keeps nothing. Headphones are best, as there is no echo cancellation.
+
+### How it stays in sync
+
+A match is a seed, a mode, a road and a start time on the
 server's clock. Every client counts 1/240 s steps from that start, and undisturbed
 traffic is integer math on the step number, so it matches to the last bit on every
 platform and is never sent.
@@ -48,6 +95,10 @@ platform and is never sent.
   Clients report what they ran into, and hear only what they could not have guessed.
 - Anyone can hit any ball that has left its tee. The first hit to reach the server
   counts, and costs the ball's owner nothing.
+- Every vehicle has a number, the players' own cars too (after the traffic), and a player
+  drives one of those numbers or walks. A car with nobody in it is one more disturbed
+  vehicle on the server. Opening a door is a request: the first to reach the server keeps
+  the car, and everyone hears the same. Walking itself never waits (`sim/src/foot.rs`).
 - A driver's look is a few bytes that only the game understands. It goes out on joining
   and after a change of clothes, along with the rest of the room.
 - Nothing queues. Every message holds the latest of each thing, and something newer
@@ -56,4 +107,5 @@ platform and is never sent.
 Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
-the wheel is left alone. `net/auto.rs` lists more switches.
+the wheel is left alone. `net/auto.rs` lists more switches,
+such as `--net-voice` to talk with a made up voice.

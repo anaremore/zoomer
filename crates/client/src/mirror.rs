@@ -126,6 +126,7 @@ fn look(
     let kind = game.world.car.kind;
     let on = matches!(settings.view, View::Cockpit | View::Dash)
         && game.intro().is_none()
+        && game.world.foot.is_none()
         && game.ending().is_none()
         && kind != CarKind::GolfCart;
     let (camera, place) = &mut *camera;
@@ -148,7 +149,7 @@ mod tests {
 
     #[test]
     fn mirrors_sit_where_the_driver_can_see_them() {
-        for kind in CarKind::ALL {
+        for kind in CarKind::EVERY {
             let eye = garage::fit(kind).eye;
             let mirrors = garage::mirrors(kind);
             assert_eq!(mirrors.is_empty(), kind == CarKind::GolfCart, "{kind:?}");
