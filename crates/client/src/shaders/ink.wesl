@@ -215,7 +215,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             let to = world.xz - view_bindings::view.world_position.xz;
             let far = dot(to, ahead);
             let side = abs(to.x * ahead.y - to.y * ahead.x);
-            let beam = step(12.0, far) * step(side, 1.2 + far * 0.13) * (1.0 - smoothstep(30.0, 75.0, far));
+            let beam = step(world.y, view_bindings::view.world_position.y + 1.5) * step(12.0, far) * step(side, 1.2 + far * 0.13) * (1.0 - smoothstep(30.0, 75.0, far));
             color += paint.rgb * look.light.a * beam;
         }
     } else if paint.a > 0.25 {

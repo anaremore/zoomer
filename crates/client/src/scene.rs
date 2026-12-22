@@ -26,7 +26,7 @@ use crate::{
     preview,
     settings::{Settings, View},
     signals::Signals,
-    track::{at, facing, heading},
+    track::{at, facing, heading, lying, on_road},
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
@@ -132,6 +132,8 @@ struct Shard {
     span: f32,
     size: f32,
     gravity: f32,
+    /// Height of the ground where it was thrown.
+    floor: f32,
 }
 
 #[derive(Resource)]
@@ -179,7 +181,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::spiral::animate, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -937,7 +939,7 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     Transform::from_translation(at(w.road, car.x, 0.0, car.s))
-        .with_rotation(facing(w.road, car.s, car.heading()) * lean(car))
+        .with_rotation(lying(w.road, car.s, car.heading()) * lean(car))
 }
 
 /// How the body sits on its springs.
@@ -1053,7 +1055,7 @@ fn marks(
     let body = pose(w);
     let now = [-1.0, 1.0].map(|side| {
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
-        (body.translation + facing(w.road, w.car.s, w.car.heading()) * wheel).with_y(0.022)
+        body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel + Vec3::Y * 0.022
     });
     if fresh {
         *last = None;
@@ -1158,7 +1160,7 @@ fn place(
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         t.translation = at(w.road, b.x, b.y, b.s);
-        t.rotation = facing(w.road, b.s, b.yaw);
+        t.rotation = lying(w.road, b.s, b.yaw);
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
@@ -1268,6 +1270,7 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
+            shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
             t.translation = origin;
             m.0 = mesh.clone();
         }
@@ -1284,8 +1287,9 @@ fn burst(
         t.translation += shard.velocity * dt;
         let left = (shard.life / shard.span).clamp(0.0, 1.0);
         t.scale = Vec3::splat(shard.size * left.sqrt());
-        if t.translation.y < 0.05 {
-            t.translation.y = 0.05;
+        let floor = shard.floor + 0.05;
+        if t.translation.y < floor {
+            t.translation.y = floor;
             shard.velocity.y = shard.velocity.y.abs() * 0.4;
         }
     }
@@ -1349,7 +1353,7 @@ fn camera(
     let want = follow(car) + into_bend * car.yaw.cos().abs();
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
-    let way = facing(road, car.s, *look);
+    let way = lying(road, car.s, *look);
     let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
     let glance_at = controls.glance;
@@ -1360,8 +1364,14 @@ fn camera(
         let turned = way * Quat::from_rotation_y(-glance_at.x);
         let reach = back.hypot(height - 0.9);
         eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
-        eye.y = eye.y.max(0.35);
         aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
+    }
+    // Over the ground, and under whatever hangs over the road.
+    let (_, s) = on_road(road, eye, car.s);
+    let ground = road.elevation(s);
+    eye.y = eye.y.max(ground + 0.35);
+    if let Some(top) = road.ceiling(s) {
+        eye.y = eye.y.min(ground + top - 0.7);
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)

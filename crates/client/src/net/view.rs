@@ -23,7 +23,7 @@ use crate::{
     plate::Plate,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
-    track::{at, facing},
+    track::{at, lying},
 };
 
 /// `Player::color` is an index into this list.
@@ -208,7 +208,7 @@ fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<
         return;
     }
     let look = courses::stage(road).look.palette;
-    for (_, mut ghost) in ghosts.iter_mut() {
+    for (_, ghost) in ghosts.iter_mut() {
         ghost.look = look;
     }
 }
@@ -300,7 +300,7 @@ fn cars(
             mesh.0 = want.clone();
         }
         t.translation = place;
-        t.rotation = facing(road, r.car.s, r.yaw + r.drift);
+        t.rotation = lying(road, r.car.s, r.yaw + r.drift);
     }
 }
 

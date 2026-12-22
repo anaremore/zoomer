@@ -2,7 +2,8 @@
 //! randomness beyond the course seed, so a bot can play it in tests.
 //!
 //! Coordinates: `x` is across the road (right is positive), `y` is up and `s`
-//! is distance along the road, all in meters. Speeds are in m/s.
+//! is distance along the road, all in meters. Speeds are in m/s. Heights and speeds
+//! upwards are measured from the road's surface, also where it climbs.
 
 mod bodies;
 pub mod bot;
@@ -47,6 +48,9 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// Sliding closer to a wall than this is a wall pass, on courses that pay for it.
+const WALL_GAP: f32 = 2.2;
+const NO_WALL: (f32, f32, f32) = (0.0, 0.0, WALL_GAP);
 const RESPAWN_SPEED: f32 = 48.0;
 
 /// Past the edge line. No traffic here, but it slows cars, and slow balls end up in it.
@@ -266,10 +270,18 @@ impl Ball {
             return event;
         }
         let grounded = self.on_ground() && self.vel.y.abs() < 0.5;
-        let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
+        let slowdown = if grounded { ROLL_SLOWDOWN * road.drag(self.pos.s) } else { AIR_SLOWDOWN } * dt;
         self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
         if grounded {
+            self.vel.s -= GRAVITY * road.climb(self.pos.s) * dt;
+            if let Some(flow) = road.flow(self.pos.s)
+                && self.vel.s < flow
+            {
+                self.vel.s = (self.vel.s + ROLL_SLOWDOWN * 1.5 * dt).min(flow);
+            }
             self.vel.x *= (-0.9 * dt).exp();
+            // A gutter that carries the ball along has to hold it through the bend.
+            let (slow, pull) = if road.flow(self.pos.s).is_some() { (24.0, 8.0) } else { (10.0, 4.0) };
             let to_hole = COURSE_LENGTH - self.pos.s;
             if to_hole < FUNNEL_LENGTH {
                 self.vel.x += (-self.pos.x * 3.0 - self.vel.x * 2.0) * dt;
@@ -277,11 +289,11 @@ impl Ball {
                     // The green slopes back down to the hole.
                     self.vel.s -= 10.0 * dt;
                 }
-            } else if self.vel.s.abs() < 10.0 {
+            } else if self.vel.s.abs() < slow {
                 // The road slopes, so slow balls roll out of traffic to your side, and
                 // settle where a car can still get a good run at them.
                 let off = GUTTER - self.pos.x;
-                self.vel.x += ((off * 3.0).clamp(-4.0, 4.0) - self.vel.x * 0.8) * dt;
+                self.vel.x += ((off * 3.0).clamp(-pull, pull) - self.vel.x * 0.8) * dt;
             }
         } else {
             self.vel.y -= GRAVITY * dt;
@@ -294,6 +306,8 @@ impl Ball {
         let (x, s) = (self.vel.x, self.vel.s);
         self.vel.x -= bend * s * along * dt;
         self.vel.s += bend * x * along * dt;
+        // The road falls away under it past a crest, and comes up to meet it in a dip.
+        self.vel.y -= road.crest(self.pos.s) * along * along * dt;
         self.pos.x += self.vel.x * dt;
         self.pos.y += self.vel.y * dt;
         self.pos.s += along * dt;
@@ -301,6 +315,12 @@ impl Ball {
         if self.pos.y < BALL_RADIUS {
             self.pos.y = BALL_RADIUS;
             self.vel.y = if self.vel.y < -3.0 { -self.vel.y * 0.45 } else { 0.0 };
+        }
+        if let Some(top) = road.ceiling(self.pos.s)
+            && self.pos.y > top - BALL_RADIUS
+        {
+            self.pos.y = top - BALL_RADIUS;
+            self.vel.y = -self.vel.y.abs() * 0.4;
         }
         let edge = HALF_ROAD - BALL_RADIUS;
         if self.pos.x.abs() > edge {
@@ -310,7 +330,14 @@ impl Ball {
                 if self.vel.x.abs() > 2.0 {
                     event = BallEvent::Barrier;
                 }
-                self.vel.x *= -0.6;
+                if road.guides() && self.vel.s.abs() > self.vel.x.abs() * 0.5 {
+                    let speed = self.vel.x.hypot(self.vel.s);
+                    self.vel.x *= -0.35;
+                    let along = ((speed * 0.97).powi(2) - self.vel.x.powi(2)).max(0.0).sqrt();
+                    self.vel.s = along.max(self.vel.s.abs()) * self.vel.s.signum();
+                } else {
+                    self.vel.x *= -0.6;
+                }
             }
         }
         if self.pos.s < BALL_START {
@@ -526,6 +553,8 @@ pub enum Event {
     NearMiss(f32, f32),
     /// Finished a drift cleanly: seconds and style points.
     Drift(f32, f32),
+    /// Slid along a wall without touching it: how close (m) and style points.
+    WallPass(f32, f32),
     /// Style took a stroke off.
     StyleStroke,
 }
@@ -582,6 +611,8 @@ pub struct World {
     /// Points this drift will pay if it ends cleanly, and how long it has lasted.
     pub drift_points: f32,
     drift_seconds: f32,
+    /// The same for sliding close along a wall: points, seconds and the smallest gap.
+    wall: (f32, f32, f32),
     hit_cooldown: f32,
     stroke_cooldown: f32,
     skip_cooldown: f32,
@@ -666,6 +697,7 @@ impl World {
             touched: 0.0,
             drift_points: 0.0,
             drift_seconds: 0.0,
+            wall: NO_WALL,
             hit_cooldown: 0.0,
             stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
@@ -763,8 +795,18 @@ impl World {
             self.drop_drift();
         } else if self.car.is_drifting() {
             let streak = 1.0 + 0.25 * self.combo.min(8) as f32;
-            let rate = 320.0 * self.car.drift.abs() * (self.car.speed / 45.0);
+            let (worth, walls) = self.road.drift_style();
+            let rate = 320.0 * self.car.drift.abs() * (self.car.speed / 45.0) * worth;
             self.drift_points += rate * streak * DT;
+            let gap = HALF_ROAD - self.car.x.abs() - self.car.extent(&self.car.kind.spec()).0;
+            if walls && gap < WALL_GAP {
+                let (points, seconds, least) = &mut self.wall;
+                *points += rate * 2.0 * (1.6 - gap.max(0.0) / WALL_GAP) * streak * DT;
+                *seconds += DT;
+                *least = least.min(gap.max(0.0));
+            } else {
+                self.pay_wall(events);
+            }
             self.drift_seconds += DT;
             self.boost = (self.boost + 0.08 * DT).min(1.0);
             if self.combo > 0 {
@@ -772,6 +814,7 @@ impl World {
                 self.combo_left = COMBO_SECONDS;
             }
         } else if self.drift_seconds > 0.0 {
+            self.pay_wall(events);
             let (points, seconds) = (self.drift_points, self.drift_seconds);
             self.drop_drift();
             if seconds > 0.7 {
@@ -783,8 +826,17 @@ impl World {
         }
     }
 
+    fn pay_wall(&mut self, events: &mut Vec<Event>) {
+        let (points, seconds, gap) = std::mem::replace(&mut self.wall, NO_WALL);
+        if seconds > 0.3 {
+            events.push(Event::WallPass(gap, points));
+            self.earn(points, events);
+        }
+    }
+
     fn drop_drift(&mut self) {
         (self.drift_points, self.drift_seconds) = (0.0, 0.0);
+        self.wall = NO_WALL;
     }
 
     fn end_combo(&mut self) {
@@ -1481,6 +1533,51 @@ mod tests {
             ball.step(Road::CoastBends, DT);
         }
         assert!(ball.pos.x < -3.0 && (speed(&ball) - 26.0).abs() < 0.3, "{ball:?}");
+    }
+
+    #[test]
+    fn slopes_are_felt_by_cars_and_the_ball() {
+        let road = Road::MidnightSpiral;
+        let coast = |s: f32| {
+            let mut w = open_road(CarKind::Coupe, 20.0).with_road(road);
+            w.car.s = s;
+            go(&mut w, 1.0, |_| Input { throttle: 0.3, ..Input::default() }, |_| false);
+            w.car.speed
+        };
+        let (flat, up, down) = (coast(20.0), coast(800.0), coast(2235.0));
+        assert!(up < flat - 0.1 && down > flat + 0.3, "{up} {flat} {down}");
+        let mut events = Vec::new();
+        let roll = |s: f32, speed: f32| {
+            let mut ball = Ball { teed: false, ..Ball::resting_at(6.0, s) };
+            ball.vel.s = speed;
+            for _ in 0..(40.0 / DT) as usize {
+                ball.step(road, DT);
+                assert!(ball.pos.y < 10.5 || road.ceiling(ball.pos.s).is_none());
+            }
+            ball
+        };
+        // Balls come to rest on a slope, and a good drive goes all the way round.
+        let rest = roll(2235.0, 1.0);
+        assert!(rest.vel.s.abs() < 0.1 && (rest.pos.s - 2235.0).abs() < 5.0, "{rest:?}");
+        let round = roll(700.0, 75.0).pos.s - 700.0;
+        println!("a full drive goes {round:.0} m up the spiral");
+        assert!(round > 380.0, "{round}");
+        // A lob under the upper deck stays under it.
+        let mut lob = Ball { teed: false, vel: Vec3 { x: 0.0, y: 40.0, s: 30.0 }, ..Ball::resting_at(0.0, 760.0) };
+        for _ in 0..480 {
+            lob.step(road, DT);
+            assert!(lob.pos.y < 10.0);
+        }
+        // Sliding close along the wall pays, touching it does not.
+        let mut w = open_road(CarKind::Coupe, 40.0).with_road(road);
+        for _ in 0..120 {
+            (w.car.x, w.car.s, w.car.speed, w.car.yaw, w.car.drift) = (10.4, 100.0, 40.0, 0.0, 0.3);
+            w.step(Input { throttle: 0.5, ..Input::default() }, &mut events);
+        }
+        w.car.x = 0.0;
+        w.car.drift = 0.3;
+        w.step(Input::default(), &mut events);
+        assert!(events.iter().any(|e| matches!(e, Event::WallPass(gap, points) if *gap < 2.2 && *points > 20.0)), "{events:?}");
     }
 
     #[test]

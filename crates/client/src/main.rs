@@ -1,7 +1,7 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-2>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
@@ -32,6 +32,7 @@ mod preview;
 mod scene;
 mod settings;
 mod signals;
+mod spiral;
 mod track;
 
 use bevy::{
@@ -516,6 +517,9 @@ fn advance(
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
+            }
+            Event::WallPass(_, points) if points > 40.0 => {
+                game.say(format!("WALL PASS  +{points:.0}"), 1.2);
             }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);

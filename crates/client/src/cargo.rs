@@ -10,7 +10,7 @@ use crate::{
     art::{Rgb, Shape},
     garage::{TAN, bag},
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
-    track::{at, facing},
+    track::{facing, on_road},
 };
 
 /// A little heavier than real, like the ball's, so things come down in time to be seen.
@@ -129,16 +129,6 @@ struct Ride {
     spin: f32,
 }
 
-/// Across and along the road for a place in the world, starting from a guess.
-fn on_road(road: Road, place: Vec3, mut s: f32) -> (f32, f32) {
-    let mut x = 0.0;
-    for _ in 0..3 {
-        let local = facing(road, s, 0.0).inverse() * (place - at(road, 0.0, 0.0, s));
-        (x, s) = (local.x, s - local.z);
-    }
-    (x, s)
-}
-
 impl Tumble {
     /// Pushes one point of the box out of a surface, with bounce and rubbing.
     fn push(&mut self, half: Vec3, arm: Vec3, normal: Vec3, depth: f32, surface: Vec3) {
@@ -177,19 +167,20 @@ impl Tumble {
         let (x, s) = on_road(road, self.place, self.s);
         self.s = s;
         let across = facing(road, s, 0.0) * Vec3::X;
+        let level = road.elevation(s);
         let mut landed = 0.0_f32;
         for i in 0..8 {
             let sign = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
             let arm = self.turn * (half * Vec3::new(sign(1), sign(2), sign(4)));
             let point = self.place + arm;
-            let floor = crate::courses::floor(road, x + arm.dot(across), s);
+            let floor = level + crate::courses::floor(road, x + arm.dot(across), s);
             if point.y < floor {
                 landed = landed.max(-self.velocity.y);
                 self.push(half, arm, Vec3::Y, floor - point.y, Vec3::ZERO);
             }
             // The walls keep in whatever does not fly over them.
             let out = (x + arm.dot(across)).abs() - HALF_ROAD;
-            if (0.0..0.6).contains(&out) && x.abs() < HALF_ROAD && point.y < WALL {
+            if (0.0..0.6).contains(&out) && x.abs() < HALF_ROAD && point.y - level < WALL {
                 self.push(half, arm, -across * x.signum(), out, Vec3::ZERO);
             }
         }
@@ -341,7 +332,7 @@ fn carry(
                 let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);
                 let reach = thing.half.min_element();
                 if side.abs() > b.half_width + reach || ahead.abs() > b.half_length + reach
-                    || t.place.y - reach > *height {
+                    || t.place.y - w.road.elevation(t.s) - reach > *height {
                     continue;
                 }
                 let face = facing(w.road, b.s, 0.0);
@@ -375,7 +366,7 @@ fn carry(
             }
             State::Free(f) => {
                 *t = Transform::from_translation(f.place).with_rotation(f.turn);
-                visible.set_if_neq(if f.place.y < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
+                visible.set_if_neq(if f.place.y - w.road.elevation(f.s) < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
             }
         }
     }
@@ -425,7 +416,7 @@ mod tests {
             for road in Road::ALL {
                 let s = 300.0;
                 let mut t = Tumble {
-                    place: at(road, 4.0, 2.5, s),
+                    place: crate::track::at(road, 4.0, 2.5, s),
                     turn: facing(road, s, 0.3),
                     velocity: facing(road, s, 0.25 * i as f32 - 0.5) * Vec3::new(0.0, 3.0, -35.0),
                     spin: Vec3::new(4.0, 2.0, -3.0),
@@ -439,8 +430,8 @@ mod tests {
                     turned += t.spin.length() * STEP;
                     assert!(t.place.is_finite() && t.velocity.length() < 60.0);
                 }
-                let (x, _) = on_road(road, t.place, t.s);
-                let floor = scene::floor_at(x);
+                let (x, s) = on_road(road, t.place, t.s);
+                let floor = road.elevation(s) + crate::courses::floor(road, x, s);
                 let height = t.place.y - floor;
                 assert!(turned > 3.0, "slid without tumbling: {turned}");
                 assert!(t.velocity.length() < 0.5, "still going at {:?}", t.velocity);

@@ -37,6 +37,7 @@ use crate::{
     art::{Ink, Lamp, Palette, Shape},
     place, scene,
     scene::Ground,
+    spiral,
 };
 
 /// The light, haze and sky of a course.
@@ -109,12 +110,20 @@ pub fn stage(road: Road) -> Stage {
             liven: place::liven,
             ..Stage::plain()
         },
+        Road::MidnightSpiral => Stage {
+            look: CourseLook::night(),
+            own: spiral::OWN,
+            build: spiral::build,
+            liven: spiral::liven,
+            finish: None,
+        },
     }
 }
 
-/// Height of whatever is underfoot, `x` across the road and `s` along it.
-pub fn floor(road: Road, x: f32, _s: f32) -> f32 {
+/// Height above the road of whatever is underfoot, `x` across the road and `s` along it.
+pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
+        Road::MidnightSpiral => spiral::floor(x, s),
     }
 }

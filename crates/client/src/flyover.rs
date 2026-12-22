@@ -72,6 +72,13 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(-6.0, 5.0, 1490.0), (0.0, 7.0, 1560.0), (4.0, 9.0, 1600.0), (2.0, 7.0, 1690.0)],
             [(-34.0, 30.0, 1960.0), (-30.0, 36.0, 2040.0), (0.0, 0.0, 2110.0), (0.0, 0.0, 2190.0)],
         ],
+        Road::MidnightSpiral => &[
+            [(-9.0, 13.0, 95.0), (-7.0, 9.0, 150.0), (0.0, 2.0, 170.0), (4.0, 3.0, 240.0)],
+            [(48.0, 9.0, 640.0), (56.0, 30.0, 690.0), (-40.0, 12.0, 730.0), (-46.0, 18.0, 740.0)],
+            [(4.0, 2.2, 1190.0), (4.0, 2.2, 1290.0), (2.0, 2.0, 1230.0), (2.0, 2.0, 1330.0)],
+            [(-60.0, 34.0, 1580.0), (-50.0, 26.0, 1640.0), (0.0, 0.0, 1640.0), (0.0, -4.0, 1790.0)],
+            [(60.0, 26.0, 2070.0), (52.0, 22.0, 2120.0), (0.0, 0.0, 2110.0), (0.0, 0.0, 2180.0)],
+        ],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];
@@ -112,7 +119,8 @@ fn fly(
 /// The course from above, start on the left, as points within `size`. The bends are drawn
 /// up to four times too wide, or a course miles long would look straight.
 pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
-    const POINTS: usize = 64;
+    // Enough for a spiral to look round.
+    const POINTS: usize = 150;
     let line: Vec<Vec2> = (0..=POINTS)
         .map(|i| at(setup.road, 0.0, 0.0, COURSE_LENGTH * i as f32 / POINTS as f32).xz())
         .collect();
@@ -138,12 +146,13 @@ mod tests {
         for road in Road::ALL {
             for i in 0..400 {
                 let t = frame(road, i as f32 * 0.1);
-                assert!(t.translation.y > 1.0 && t.rotation.is_finite());
+                let low = if road == Road::MidnightSpiral { -57.0 } else { 0.0 };
+                assert!(t.translation.y > low + 1.0 && t.rotation.is_finite());
             }
             let size = Vec2::new(200.0, 60.0);
             let map = map(&MatchSetup { road, ..default() }, size);
             assert!(map.iter().all(|p| p.cmpge(Vec2::splat(-0.01)).all() && p.cmple(size + 0.01).all()));
-            assert!(map[0].x < 20.0 && map[64].x > 60.0, "{:?} {:?}", map[0], map[64]);
+            assert!(map[0].x < 60.0 && map[150].x > map[0].x + 40.0, "{:?} {:?}", map[0], map[150]);
         }
     }
 }

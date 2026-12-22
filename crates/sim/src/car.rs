@@ -354,11 +354,12 @@ impl Car {
 
         // ------------------------------------------------------------ Body
         let drag = power * 0.93 / top.powi(3) * forward * forward.abs() + toward(forward) * 0.15;
-        let mut push = along_rear + along_front * cos - across_front * sin - drag;
+        let hill = G * road.climb(self.s);
+        let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * self.heading().cos();
         if on_rough {
             push -= toward(forward) * (forward.abs() - ROUGH_SPEED).max(0.0) * 1.2;
         }
-        let sideways = across_rear + across_front * cos + along_front * sin;
+        let sideways = across_rear + across_front * cos + along_front * sin + hill * self.heading().sin();
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
         let pace = self.speed.abs();
