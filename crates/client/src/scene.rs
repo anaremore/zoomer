@@ -193,66 +193,6 @@ pub fn plugin(app: &mut App) {
 
 // ----------------------------------------------------------------- Models
 
-/// Body, cabin and trim shared by every car. `cabin` is (front, back) at the
-/// bottom and top of the windows.
-fn car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
-    let (w, h, _) = size;
-    let mut m = open_car_mesh(size, paint, low, high);
-    m.block((h * 0.60, h - 0.07), (w * 0.88, low.0, low.1), (w * 0.72, high.0, high.1), GLASS);
-    m
-}
-
-/// The same with no glass, for cars with somebody to see inside.
-pub fn open_car_mesh(size: (f32, f32, f32), paint: Rgb, low: (f32, f32), high: (f32, f32)) -> Shape {
-    let (w, h, l) = size;
-    let belt = h * 0.60;
-    let mut m = Shape::new();
-    m.block((0.28, belt * 0.62), (w, -l, l), (w, -l + 0.02, l - 0.02), paint);
-    // Open under the windows, because the driver looks down into it.
-    m.tub(0.0, (belt * 0.62, belt), (w, -l + 0.02, l - 0.02), (w * 0.93, -l + 0.16, l - 0.1), paint);
-    m.floor((-w * 0.93, w * 0.93), (-l + 0.16, low.0), belt, paint);
-    m.floor((-w * 0.93, w * 0.93), (low.1, l - 0.1), belt, paint);
-    for side in [-1.0, 1.0] {
-        let (a, b) = (side * w * 0.86, side * w * 0.93);
-        m.floor((a.min(b), a.max(b)), (low.0, low.1), belt, paint);
-    }
-    m.block(
-        (h - 0.07, h),
-        (w * 0.76, high.0 - 0.06, high.1 + 0.06),
-        (w * 0.68, high.0 + 0.05, high.1 - 0.05),
-        paint,
-    );
-    // Middle pillars.
-    for side in [-1.0, 1.0] {
-        let z = (low.0 + low.1) / 2.0;
-        m.block_at(side * w * 0.81, (belt, h - 0.05), (0.09, z - 0.07, z + 0.07), (0.05, z - 0.06, z + 0.06), paint);
-        // Dark arches make the wheels read from far away.
-        for end in [-1.0, 1.0] {
-            m.cube(Vec3::new(side * (w - 0.08), 0.42, end * l * 0.62), Vec3::new(0.18, 0.5, 0.86), DARK);
-        }
-        m.cube(Vec3::new(side * (w + 0.07), belt + 0.08, low.0 + 0.25), Vec3::new(0.16, 0.12, 0.1), paint);
-    }
-    m.cube(Vec3::new(0.0, 0.42, l), Vec3::new(w * 1.98, 0.15, 0.14), CHROME);
-    m.cube(Vec3::new(0.0, 0.42, -l), Vec3::new(w * 1.98, 0.15, 0.14), CHROME);
-    m.cube(Vec3::new(0.0, 0.62, l), Vec3::new(0.46, 0.14, 0.05), PAINT);
-    m.cube(Vec3::new(0.0, 0.64, -l + 0.01), Vec3::new(w * 1.1, 0.16, 0.05), DARK);
-    m.glowing();
-    for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * w * 0.74, 0.68, l), Vec3::new(w * 0.42, 0.17, 0.05), TAIL);
-        m.cube(Vec3::new(side * w * 0.76, 0.66, -l), Vec3::new(w * 0.3, 0.18, 0.06), LAMP);
-    }
-    m.lit();
-    m
-}
-
-pub fn add_wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
-    for &z in zs {
-        for side in [-1.0, 1.0] {
-            m.wheel(Vec3::new(side * (x - 0.09), radius, z), radius, 0.24, CHROME);
-        }
-    }
-}
-
 /// `style` is any number; it picks the paint and body shape.
 fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
     let paint = CAR_PAINTS[style as usize % CAR_PAINTS.len()];

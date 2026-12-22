@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;

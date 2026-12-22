@@ -69,6 +69,15 @@ fn held_on(p: &Pad) -> impl Iterator<Item = usize> {
     p.buttons.clone().into_iter().map(|b| pad::FIRST + b).chain(ways)
 }
 
+/// What the player last used, so that hints name the right buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Device {
+    #[default]
+    Keyboard,
+    Gamepad,
+    Wheel,
+}
+
 #[derive(Resource)]
 pub struct Controls {
     /// What the car gets. Neutral while a menu is up.
@@ -86,9 +95,10 @@ pub struct Controls {
     pub glance: Vec2,
     /// Seconds since the player last moved the view.
     settled: f32,
-    /// The cross button on the wheel went down.
-    pub cross: bool,
-    /// Wheel buttons held in the last frame.
+    /// Cross on the wheel or A on a gamepad went down.
+    pub confirm: bool,
+    pub device: Device,
+    /// Buttons held in the last frame.
     before: Vec<usize>,
     pedals: Pedals,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
@@ -106,7 +116,8 @@ impl Controls {
             turned: 0.0,
             glance: Vec2::ZERO,
             settled: 0.0,
-            cross: false,
+            confirm: false,
+            device: Device::default(),
             before: Vec::new(),
             pedals: Pedals::default(),
             link: use_wheel.then(Wheel::start),
@@ -146,7 +157,6 @@ pub fn read(
 ) {
     let c = &mut *c;
     if let Some(link) = &c.link {
-        c.before = std::mem::take(&mut c.wheel.buttons);
         c.wheel = link.telemetry();
         c.pad = link.pad();
         c.wheel.buttons.extend(held_on(&c.pad));
@@ -222,7 +232,17 @@ pub fn read(
         || button(pad::X)
         || (!manual && button(LEFT_PADDLE));
     c.raw.handbrake = held(&[KeyCode::Space]) || button(SQUARE) || button(pad::A) || pedal(CLUTCH) > 0.5;
-    c.cross = pressed(CROSS);
+    c.confirm = pressed(CROSS) || pressed(pad::A);
+    let new = |b: &&usize| !c.before.contains(b);
+    if keys.get_just_pressed().next().is_some() {
+        c.device = Device::Keyboard;
+    } else if let Some(&b) = c.wheel.buttons.iter().find(new) {
+        c.device = if b >= pad::FIRST { Device::Gamepad } else { Device::Wheel };
+    } else if tilt != 0.0 || c.pad.triggers.iter().any(|t| *t > 0.3) {
+        c.device = Device::Gamepad;
+    } else if pedals[THROTTLE..].iter().any(|p| *p > 0.3) {
+        c.device = Device::Wheel;
+    }
     c.raw.manual = manual;
     c.raw.raw_steering = !settings.steering_help;
     c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || pressed(pad::RB) || (manual && pressed(RIGHT_PADDLE));
@@ -242,6 +262,7 @@ pub fn read(
         c.drive.steer * 1.9
     };
     c.turned += (turned - c.turned) * (time.delta_secs() * 25.0).min(1.0);
+    c.before.clone_from(&c.wheel.buttons);
 }
 
 /// Drag with the right mouse button to look around the car, tilt the right stick, or hold

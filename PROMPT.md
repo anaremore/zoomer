@@ -51,6 +51,14 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Players line up on a grid (`grid(slot)` in the sim), side by side in rows. Traffic
   going their way is held in a queue behind the grid and none is ahead of them until
   everyone has gone, so no traffic ever drives through a waiting car.
+- Crossing the line plays a short slow-motion cinematic made in the game, about four
+  seconds: a low camera at the line as the car comes past, then a close pass around the
+  car and driver as it rolls on, then the result. In golf the camera is at the hole as the
+  ball drops. Any confirm button skips it. The clock stops at the line, so it never costs
+  time, and online it only plays for whoever finished: the match goes on for the others.
+- The finish makes a point of the style being banked: the round's points count up large
+  during the close pass, split into near misses, drifts and the rest, then drop into the
+  player's saved total. In golf it also shows the strokes they took off.
 - Before the countdown a 7 second cinematic shows the cars: along the front bumpers,
   down the side, then down over the waiting traffic to behind the player's car.
   Solo players can skip it. Restarting skips it. Online it always plays, in step for
@@ -202,6 +210,13 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   personally when their cars get hit: they honk, trash talk and give chase. Play it for
   laughs and swagger. The crew is invented and mixed, with its own colors and golf-themed
   name, never a real gang or an ethnic joke. No drugs, no shootings.
+- One course is the drift course: a city like Tokyo at night, in the rain-slick glow of
+  signs, that climbs from crowded crossings up a spiral parking garage or ramp and down a
+  mountain pass of linked hairpins. Every bend is built to be taken sideways, clean
+  drifts earn more style here, and close passes along the wall pay best. A crowd with
+  phones lines the hairpins and jumps back. Its memorable idea is the spiral, which can
+  carry a well-hit ball all the way round. Its legendary car is a drift car with
+  underglow. The place, crews, signs and cars are invented, with nothing from the films.
 - The course menu shows a live flyover of the chosen course and a map of its bends.
 - Define each course as a spline plus data (width, banking, hazards, traffic, tee,
   hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
@@ -440,6 +455,58 @@ reflections, and a different sky. Every player gets the same weather.
   the other is there, and lets them join each other. Seeing friends on other servers would
   need one shared service, so that waits. Blocking and muting go by ID, not by name.
 - Being found is optional: players can appear offline.
+
+## Planned: leaderboards
+- Boards that last, for each course, mode and traffic level, with golf and race apart:
+  all time and this week, everyone and friends, and per car.
+- The entry is a record of the finished round: course, rules version, seed, car, result,
+  time and the players' IDs, signed by the server that ran it and by the player.
+  Records are never changed, only added, and each names the one before it from the same
+  server, so removing or altering an old one is noticed.
+- Several servers can keep the boards together. They swap records they lack, and as
+  records only ever add up, all end with the same set in any order. No blockchain: there
+  is nothing to spend twice, so nobody has to agree on an order.
+- A signature proves who reported a result, not that it is true. Every server lists the
+  servers it believes, by default only the official one, and shows where a record came from.
+- Records travel two ways. A player's game keeps the player's own and offers a server the
+  ones it lacks on joining, which works between servers that never met. And servers ask
+  the ones they know every few minutes for what is new since last time.
+- Servers find each other through a starting server, the official one by default, through
+  the servers they already know, and through players, whose games pass on the public
+  servers they have been to. The network survives without any one of these. The same list
+  is the server browser in the game.
+- Public is the default, for servers and for players passing them on, and both can turn it
+  off. The server's choice wins: one that isn't public is never mentioned by anybody.
+- What is passed around is a note the server signs itself: its key, name, address, and
+  the time. A public server makes a new one every 10 minutes. After 30 minutes it leaves
+  the browser, and after 7 days every list deletes it, so lists prune themselves and
+  nobody can bring back a dead server with an old note. Refuse notes from the future.
+- A server is its key, not its address: a newer note replaces the older one, so moving
+  leaves nothing behind.
+- A note is only a tip. Before listing a server, connect and have it prove its key, a few
+  at a time and never inside a private network, so tips can't be used to attack others.
+  Ask one that doesn't answer less and less often. Cap the list, per address too, and
+  when it is full, keep those with the longest good record.
+- Being found is not being trusted: results from unknown servers stay off the main boards
+  until the owner approves the server or a replay confirms them. Limit how much and how
+  often one server may send, and check every signature before storing anything.
+- The best results carry the inputs of the whole round, so any server can play it again
+  and check. That needs the car physics to give the same result on every machine, or a
+  tolerance: decide with measurements before promising it.
+- Players can't forge records: only the server that ran the round can sign its result, and
+  the player's game merely carries it. Solo rounds without a server don't count. A changed
+  game can still lie to an honest server, so impossible movement is rejected as today and
+  the best results are replayed before they are listed.
+- Nothing here may slow down a match or bring a server down. Check the cheap things
+  first: size, format, duplicates and known issuer, before any signature or replay. Fetch
+  at our own pace instead of accepting floods. Limit by address, by server and in total,
+  as IDs cost nothing to make. Keep only what the boards need, so storage is bounded.
+  Run it apart from the matches, at low priority, and pause it when the server is busy.
+  Test all of this with forged, altered, repeated, oversized and endless input.
+- A change to the rules or a course starts a new board, and the old one stays readable.
+- Players can hide their name, or take themselves off the boards.
+- This is the first thing the server has to keep on disk. Start with one file database on
+  one server and backups. Sharing between servers comes after identity works.
 
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
