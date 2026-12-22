@@ -52,6 +52,8 @@ pub struct El {
     pub spot: Option<Spot>,
     /// Shows the car on its turntable.
     pub car: bool,
+    /// Shows what is tried on in the shop.
+    pub goods: bool,
     /// Shows the film of the course.
     pub film: bool,
     /// Shows the driver on their stage.
@@ -61,7 +63,7 @@ pub struct El {
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, film: false, driver: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, goods: false, film: false, driver: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -126,6 +128,9 @@ impl El {
         if self.car {
             e.insert(ImageNode::new(fonts.car.clone()));
         }
+        if self.goods {
+            e.insert(ImageNode::new(fonts.goods.clone()));
+        }
         if self.film {
             e.insert(ImageNode::new(fonts.film.clone()));
         }
@@ -163,6 +168,7 @@ pub struct Fonts {
     pub medium: Handle<Font>,
     /// The picture of the car being chosen.
     pub car: Handle<Image>,
+    pub goods: Handle<Image>,
     /// The film of the course being chosen.
     pub film: Handle<Image>,
     pub driver: Handle<Image>,

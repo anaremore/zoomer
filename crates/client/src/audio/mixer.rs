@@ -18,6 +18,8 @@ use super::{
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drive {
     pub car: sim::CarKind,
+    /// A horn from the shop, see `horn::pick`.
+    pub bought: u8,
     pub speed: f32,
     pub throttle: f32,
     pub brake: f32,
@@ -59,6 +61,8 @@ pub struct State {
     pub sea: bool,
     /// Somebody else leans on a horn, this loud.
     pub angry: f32,
+    /// A horn that is tried out in the shop, or 0.
+    pub tried: u8,
     /// Music sits quietly in the background.
     pub muffled: bool,
 }
@@ -97,6 +101,8 @@ pub struct Mixer {
     horn: Horns,
     angry: Horns,
     angry_level: Smooth,
+    tried: Horns,
+    trying: u8,
     siren: Siren,
     players: Players,
     voices: Voices,
@@ -129,6 +135,8 @@ impl Mixer {
             horn: Horns::new(rate),
             angry: Horns::new(rate),
             angry_level: Smooth::new(0.0, 0.05, rate),
+            tried: Horns::new(rate),
+            trying: 0,
             siren: Siren::new(rate),
             players: Players::new(rate),
             voices: Voices::new(rate),
@@ -185,13 +193,17 @@ impl Mixer {
             self.ambience.control(&d, air);
             self.traffic.control();
             let yelp = d.siren && d.horn;
-            self.horn.control(d.car, d.horn && !yelp, 1.0);
+            self.horn.control((d.car, d.bought), d.horn && !yelp, 1.0);
             self.siren.control(d.siren, yelp, 1.0);
             // A big old car with three trumpets, a bit lower than the muscle car's.
-            self.angry.control(sim::CarKind::Muscle, self.state.angry > 0.0, 0.84);
+            self.angry.control((sim::CarKind::Muscle, 0), self.state.angry > 0.0, 0.84);
             if self.state.angry > 0.0 {
                 self.angry_level.value = finite(self.state.angry).clamp(0.0, 1.0);
             }
+            // Another one waits until the last one has died away.
+            let next = if self.state.tried > 0 { self.state.tried } else { self.trying };
+            self.trying = next;
+            self.tried.control((sim::CarKind::Coupe, next), self.state.tried > 0, 1.0);
             self.players.control();
             self.voices.control();
         }
@@ -218,6 +230,7 @@ impl Mixer {
         let around = self.ambience.tick(self.air.value);
         let traffic = self.traffic.tick();
         let horn = self.horn.tick() + self.angry.tick() * self.angry_level.value;
+        let tried = self.tried.tick();
         let siren = self.siren.tick() * SIREN_INSIDE;
         let others = self.players.tick();
         let [shots, ui] = self.shots.tick();
@@ -233,7 +246,7 @@ impl Mixer {
             let song = lerp(song[i], low * 0.5, muffle) * music_level * lerp(1.0, room, 0.7);
             let mix = (background + (shots[i] + horn) * sfx) * world
                 + around.sea[i] * sea * sfx * room
-                + ui[i] * sfx
+                + (ui[i] + tried * 0.7) * sfx
                 + voices[i] * voice_level
                 + song;
             out[i] = self.block_dc[i].tick(mix);

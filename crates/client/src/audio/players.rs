@@ -18,6 +18,8 @@ pub const OTHERS: usize = 3;
 pub struct Other {
     pub id: u8,
     pub car: CarKind,
+    /// A horn from the shop, see `horn::pick`.
+    pub bought: u8,
     pub speed: f32,
     pub boosting: bool,
     pub crashed: bool,
@@ -162,7 +164,7 @@ impl Players {
             }
             voice.near = near;
             let yelp = o.siren && o.horn;
-            voice.horn.control(o.car, o.horn && !yelp, bend);
+            voice.horn.control((o.car, o.bought), o.horn && !yelp, bend);
             voice.siren.control(o.siren, yelp, bend);
             if !voice.wanted && fade < 0.0003 {
                 voice.now = None;

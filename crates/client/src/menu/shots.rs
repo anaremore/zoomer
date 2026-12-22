@@ -28,6 +28,7 @@ use crate::{
         cast,
     },
     settings::{Screen, Settings},
+    shop::{self, Shelf},
     voice::Voice,
 };
 
@@ -97,6 +98,18 @@ fn game(w: &World) -> &Game {
 fn talks(w: &mut World, id: u8) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
     w.resource_mut::<Voice>().pretend_talking(id, until);
+}
+
+/// A thing in the shop.
+fn goods(key: &str) -> Id {
+    Id::Goods(shop::ITEMS.iter().position(|i| i.key == key).unwrap_or(usize::MAX))
+}
+fn has_on(w: &World, key: &str) -> bool {
+    shop::find(key).is_some_and(|i| settings(w).outfit().has_on(i))
+}
+/// It is on the turntable or the stage, bought or not.
+fn tries(w: &World, key: &str) -> bool {
+    shop::find(key).is_some_and(|i| w.resource::<Menu>().dressed(settings(w)).has_on(i))
 }
 
 fn press_a(w: &mut World) {
@@ -338,6 +351,137 @@ fn script() -> Vec<Step> {
         Release,
         ESC,
         Check("back from the driver", |w| focus(w) == Some(Id::OpenDriver)),
+        // Shop.
+        DOWN,
+        ENTER,
+        Check("the shop opens on its first shelf", |w| {
+            page(w) == Some(Page::Shop) && focus(w) == Some(Id::Shelf(Shelf::Paint))
+        }),
+        DOWN,
+        ENTER,
+        ENTER,
+        Check("nothing is free", |w| {
+            focus(w) == Some(goods("midnight")) && settings(w).bought.is_empty() && settings(w).wear == default()
+        }),
+        Check("but it can be tried on", |w| tries(w, "midnight")),
+        Wait(1.0),
+        Shot("shop-poor"),
+        Do(|w| w.resource_mut::<Settings>().style_points = 6_000),
+        DOWN,
+        ENTER,
+        Check("it asks before it takes any points", |w| {
+            settings(w).bought.is_empty() && settings(w).style_points == 6_000
+        }),
+        Shot("shop-asking"),
+        DOWN,
+        UP,
+        ENTER,
+        Check("and again after looking at something else", |w| settings(w).bought.is_empty()),
+        ENTER,
+        Check("the second Enter buys it and puts it on", |w| {
+            has_on(w, "mint") && settings(w).bought == ["mint"] && settings(w).style_points == 5_000
+        }),
+        Wait(1.0),
+        Shot("shop-paint"),
+        ENTER,
+        Check("Enter takes it off", |w| !has_on(w, "mint") && settings(w).bought == ["mint"]),
+        ENTER,
+        Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 5_000),
+        UP,
+        UP,
+        Check("up leads to the open shelf", |w| focus(w) == Some(Id::Shelf(Shelf::Paint))),
+        Check("only what is on shows from there", |w| tries(w, "mint")),
+        RIGHT,
+        Check("right opens the next one", |w| w.resource::<Menu>().shelf == Shelf::Finish),
+        DOWN,
+        Pad(pad::RIGHT),
+        Check("from a thing, right leads to the next shelf too", |w| focus(w) == Some(goods("swoosh"))),
+        Wait(0.5),
+        Shot("shop-stripes"),
+        Pad(pad::DOWN),
+        Pad(pad::A),
+        Pad(pad::A),
+        Check("a gamepad can buy", |w| has_on(w, "number") && settings(w).style_points == 3_250),
+        // The buttons of a wheel: plus, then cross.
+        Pad(19),
+        Pad(0),
+        Pad(0),
+        Check("a wheel can buy", |w| has_on(w, "whitewall") && settings(w).style_points == 1_750),
+        Wait(1.0),
+        Shot("shop-wheels"),
+        Click(Id::Shelf(Shelf::Glow), 0.5),
+        Release,
+        Click(goods("glow_disco"), 0.5),
+        Release,
+        Check("what costs too much stays there", |w| {
+            tries(w, "glow_disco") && !has_on(w, "glow_disco") && settings(w).bought.len() == 3
+        }),
+        Wait(1.0),
+        Shot("shop-glow"),
+        Click(Id::Shelf(Shelf::Plate), 0.5),
+        Release,
+        Click(goods("plate_europe"), 0.5),
+        Release,
+        Click(goods("plate_europe"), 0.5),
+        Release,
+        Check("two clicks buy as well", |w| has_on(w, "plate_europe") && settings(w).style_points == 750),
+        Wait(1.0),
+        Shot("shop-plate"),
+        Do(|w| w.resource_mut::<Settings>().style_points = 1_234_567),
+        Click(Id::Shelf(Shelf::Ball), 0.5),
+        Release,
+        Click(goods("ball_smile"), 0.5),
+        Release,
+        Wait(1.0),
+        Shot("shop-ball"),
+        Click(Id::Shelf(Shelf::Trail), 0.5),
+        Release,
+        Click(goods("trail_ducks"), 0.5),
+        Release,
+        Wait(1.0),
+        Shot("shop-trail"),
+        Click(Id::Shelf(Shelf::Clothes), 0.5),
+        Release,
+        Click(goods("hat_green"), 0.5),
+        Release,
+        ENTER,
+        Check("clothes go on the driver", |w| has_on(w, "hat_green")),
+        Wait(1.0),
+        Shot("shop-clothes"),
+        Click(Id::Shelf(Shelf::Moves), 0.5),
+        Release,
+        Click(goods("move_guitar"), 0.5),
+        Release,
+        Check("a celebration is shown", |w| w.resource::<Menu>().celebrating()),
+        Wait(1.4),
+        Shot("shop-moves"),
+        RIGHT,
+        Check("a horn sounds", |w| w.resource::<Menu>().tried_horn() == 1),
+        Wait(1.0),
+        Check("but not for long", |w| w.resource::<Menu>().tried_horn() == 0),
+        Shot("shop-horn"),
+        RIGHT,
+        Check("after the last shelf comes the first", |w| focus(w) == Some(goods("midnight"))),
+        ESC,
+        Check("back from the shop", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Shop)),
+        // The driver page has what was bought, and nothing that was not.
+        UP,
+        ENTER,
+        Click(Id::Part(Slot::Hat), 0.2),
+        LEFT,
+        RIGHT,
+        Check("a bought hat is among the others", |w| has_on(w, "hat_green")),
+        RIGHT,
+        Check("the others are not", |w| settings(w).driver.pick(Slot::Hat).part == 0),
+        Release,
+        ESC,
+        Do(|w| {
+            let usual = Settings::default();
+            let mut s = w.resource_mut::<Settings>();
+            (s.style_points, s.wear, s.driver) = (0, usual.wear, usual.driver);
+            s.bought.clear();
+        }),
+        DOWN,
         // Settings.
         DOWN,
         ENTER,
@@ -450,6 +594,7 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Main) && focus(w) == Some(Id::OpenSettings)
         }),
         // Multiplayer.
+        UP,
         UP,
         UP,
         ENTER,

@@ -21,7 +21,7 @@ use sim::{CarKind, Mode, Phase, Road};
 use super::{Request, Session, Status};
 use crate::{
     Game,
-    settings::{MatchSetup, Settings},
+    settings::{MatchSetup, Screen, Settings},
 };
 
 const PICTURES: usize = 14;
@@ -76,7 +76,16 @@ pub fn plugin(app: &mut App) {
     );
 }
 
-fn enter(auto: Res<Auto>, mut settings: ResMut<Settings>, mut requests: MessageWriter<Request>) {
+fn enter(
+    auto: Res<Auto>,
+    mut settings: ResMut<Settings>,
+    mut requests: MessageWriter<Request>,
+    mut screen: ResMut<NextState<Screen>>,
+) {
+    if auto.on {
+        // Where people come from. The menus have a part in starting a match too.
+        screen.set(Screen::Lobby);
+    }
     if let Some(server) = &auto.server {
         settings.server = server.clone();
     }
