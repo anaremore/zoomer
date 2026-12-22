@@ -57,10 +57,15 @@ const CROSSFADE_SECONDS: f32 = 2.0;
 
 /// Next to the program first, then where it was started from.
 fn default_roots() -> Vec<PathBuf> {
-    let beside = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("music")));
+    let program = std::env::current_exe().ok();
+    let beside = program.as_ref().and_then(|p| Some(p.parent()?.join("music")));
+    // In `Zoomer.app` the program is in Contents/MacOS, where only programs may be.
+    let app = program.as_ref().and_then(|p| p.parent()?.parent()).filter(|p| p.ends_with("Contents"));
+    let inside = app.map(|p| p.join("Resources/music"));
+    let next_to = app.and_then(|p| Some(p.parent()?.parent()?.join("music")));
     let here = std::env::current_dir().ok().map(|p| p.join("music"));
     let mut roots: Vec<PathBuf> = Vec::new();
-    for root in [beside, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
+    for root in [beside, inside, next_to, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
         if !roots.contains(&root) {
             roots.push(root);
         }

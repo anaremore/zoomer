@@ -12,8 +12,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Mutex,
-        Arc,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -26,8 +25,7 @@ use bevy::{
     render::{
         Render, RenderApp, RenderSystems,
         diagnostic::RenderDiagnosticsPlugin,
-        render_resource::{PollType, TextureFormat},
-        renderer::{RenderDevice, RenderQueue},
+        render_resource::TextureFormat,
     },
     time::TimeUpdateStrategy,
     window::PrimaryWindow,
@@ -35,7 +33,7 @@ use bevy::{
 
 use sim::Phase;
 
-use crate::Game;
+use crate::{Game, offscreen::KeepUp};
 
 /// Every frame moves the world by this much with `--steady`, however long it took, so
 /// two builds draw exactly the same frames.
@@ -78,7 +76,12 @@ pub fn plugin(app: &mut App) {
         return;
     }
     if flag("--along") {
-        app.init_resource::<Drive>().add_systems(First, along.after(begin));
+        let args: Vec<String> = std::env::args().collect();
+        let until = args.iter().position(|a| a == "--until").and_then(|i| args.get(i + 1)?.parse().ok());
+        app.insert_resource(Drive { until: until.unwrap_or(f32::MAX), ..default() }).add_systems(First, along.after(begin));
+    }
+    if !app.is_plugin_added::<KeepUp>() {
+        app.add_plugins(KeepUp);
     }
     app.add_plugins(RenderDiagnosticsPlugin)
         .insert_resource(Launched(Instant::now()))
@@ -119,7 +122,7 @@ pub fn plugin(app: &mut App) {
                 None => render.add_systems(Render, mark.after(set).before(PostCleanup)),
             };
         }
-        render.add_systems(Render, (end_render, keep_up).chain().after(PostCleanup));
+        render.add_systems(Render, end_render.after(PostCleanup));
     }
 }
 
@@ -166,26 +169,12 @@ fn end_render(began: Res<Began>) {
     note("render world", ms(began.0));
 }
 
-/// Lets the graphics card fall behind by one frame at most, as a window would. Without one
-/// nothing holds the game back: frames pile up in memory, and what they cost doesn't show.
-fn keep_up(device: Res<RenderDevice>, queue: Res<RenderQueue>, behind: Local<Arc<AtomicU32>>) {
-    behind.fetch_add(1, Ordering::Relaxed);
-    let done = behind.clone();
-    queue.on_submitted_work_done(move || {
-        done.fetch_sub(1, Ordering::Relaxed);
-    });
-    while behind.load(Ordering::Relaxed) > 1 {
-        if device.poll(PollType::Poll).is_err() {
-            return;
-        }
-        std::thread::sleep(Duration::from_micros(50));
-    }
-}
-
 /// What `--along` has seen: how far along the road each frame was, and how long it took.
 #[derive(Resource, Default)]
 struct Drive {
     frames: u32,
+    /// Stops there, for a look at one place.
+    until: f32,
     seen: Vec<(f32, f64)>,
 }
 
@@ -198,8 +187,9 @@ fn along(mut drive: ResMut<Drive>, game: Res<Game>, mut last: Local<Option<Insta
     if drive.frames == 30 {
         run_free();
     }
-    if drive.frames < 90 || game.world.phase != Phase::Playing {
-        if game.world.phase == Phase::Done && !drive.seen.is_empty() {
+    let over = game.world.phase == Phase::Done || game.world.car.s > drive.until;
+    if over || drive.frames < 90 || game.world.phase != Phase::Playing {
+        if over && !drive.seen.is_empty() {
             report_drive(&mut drive.seen);
             report();
             drive.seen.clear();

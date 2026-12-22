@@ -12,6 +12,7 @@
 //! the world the same amount every frame, so two builds draw the same pictures.
 //! `--along` has the bot drive the whole course and prints how long frames
 //! take on each part of the road, then exits. Best with `--race --steady`.
+//! `--until <meters>` ends it there.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
@@ -36,7 +37,7 @@ mod foot;
 mod friends;
 mod garage;
 mod hud;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod icon;
 mod input;
 mod legends;
@@ -531,7 +532,7 @@ fn main() -> AppExit {
             signals::plugin,
             threads::plugin,
             timing::plugin,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             icon::plugin,
         ))
         // The pretend server stands in for the real networking.
