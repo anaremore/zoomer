@@ -15,6 +15,7 @@ mod audio;
 mod bodywork;
 mod cargo;
 mod courses;
+mod finale;
 mod fleet;
 mod flyover;
 mod garage;
@@ -71,7 +72,16 @@ pub struct Game {
     pub kick: f32,
     /// Rounds start this far along the road, already moving, to try one place out.
     pub at: Option<f32>,
+    /// The end of the round in slow motion.
+    pub finale: Option<finale::Finale>,
+    pub tally: finale::Tally,
+    /// The bot had the wheel for a while, so the points are not the player's.
+    helped: bool,
+    /// The bot drives around behind a menu.
+    backdrop: bool,
     leftover: f32,
+    /// The same for slow motion.
+    rolled: f32,
 }
 
 impl Game {
@@ -94,8 +104,20 @@ impl Game {
             kick_id: 0,
             kick: 0.0,
             at: None,
+            finale: None,
+            tally: default(),
+            helped: false,
+            backdrop: false,
             leftover: 0.0,
+            rolled: 0.0,
         }
+    }
+
+    /// The slow motion at the end has the camera. In a match only until it is over, so
+    /// that the others can be watched after it.
+    pub fn ending(&self) -> Option<&finale::Finale> {
+        let solo = !self.world.is_guided();
+        self.finale.as_ref().filter(|f| solo || f.age < finale::LENGTH)
     }
 
     /// The camera is showing off the cars before the countdown.
@@ -110,6 +132,7 @@ impl Game {
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.leftover = 0.0;
+        (self.finale, self.tally, self.helped) = (None, default(), false);
         if let Some(s) = self.at {
             self.world.car.s = s;
             self.world.drop_ball(70.0);
@@ -128,6 +151,7 @@ impl Game {
         self.seed = setup.seed;
         self.density = density;
         self.bot = bot;
+        self.backdrop = bot;
         self.restart(car);
         // Only the first time: nobody wants to watch it again after a restart.
         if !bot && density != NO_TRAFFIC {
@@ -351,7 +375,12 @@ fn menu_keys(
         if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.confirm) {
             game.world.skip_intro();
         }
-        if keys.just_pressed(KeyCode::KeyR) || again {
+        let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
+        if rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter)) {
+            if let Some(f) = &mut game.finale {
+                f.age = finale::LENGTH;
+            }
+        } else if keys.just_pressed(KeyCode::KeyR) || again {
             game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyN) {
@@ -399,7 +428,7 @@ fn menu_keys(
 fn advance(
     time: Res<Time<Real>>,
     mut controls: ResMut<input::Controls>,
-    settings: Res<settings::Settings>,
+    mut settings: ResMut<settings::Settings>,
     mut online: ResMut<net::Online>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
@@ -416,6 +445,39 @@ fn advance(
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
     let shared = online.due(frame, game.world.tick);
+    game.helped |= game.bot;
+    let mut events = Vec::new();
+    if game.world.phase == Phase::Done && !game.backdrop {
+        if game.finale.is_none() {
+            let counts = !game.helped;
+            game.finale = Some(finale::Finale::new(
+                &game.world,
+                game.tally,
+                counts.then_some(settings.style_points),
+            ));
+            // Saved at once, so skipping or quitting loses nothing.
+            if counts && game.world.style >= 1.0 {
+                settings.style_points =
+                    settings.style_points.saturating_add(game.world.style as u32);
+            }
+            game.leftover = 0.0;
+        }
+        let mode = game.world.mode;
+        if let Some(f) = &mut game.finale {
+            if f.pays(dt) {
+                forward.write(audio::GameEvent(Event::StyleStroke));
+            }
+            game.rolled += dt * f.pace(mode);
+            f.age += dt;
+        }
+        while game.rolled >= sim::DT {
+            game.rolled -= sim::DT;
+            let drive = finale::coast(&game.world);
+            game.world.roll_on(drive, &mut events);
+        }
+        // Whatever bumps into each other now is only for show.
+        events.clear();
+    }
     if shared.is_some() {
         game.leftover = 0.0;
         online.settle(&mut game.world);
@@ -426,7 +488,6 @@ fn advance(
         game.leftover -= steps as f32 * sim::DT;
         net::Due { steps, steered: steps }
     });
-    let mut events = Vec::new();
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
     for i in 0..due.steps {
         let before = events.len();
@@ -450,8 +511,11 @@ fn advance(
                 game.bursts.push(Burst::Bump);
                 game.say("NOT YOUR BALL!", 1.0);
             }
-            Event::Drift(seconds, points) if points > 60.0 => {
-                game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
+            Event::Drift(seconds, points) => {
+                game.tally.drift += points;
+                if points > 60.0 {
+                    game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
+                }
             }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);
@@ -478,6 +542,7 @@ fn advance(
                 }
             }
             Event::Scrape => game.scraping = 1.0,
+            Event::NearMiss(_, points) => game.tally.near += points,
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
                 let score = game.world.score();

@@ -27,6 +27,16 @@ fn clouds(p: vec2<f32>) -> f32 {
     return noise(p) * 0.55 + noise(p * 2.1 + 7.0) * 0.28 + noise(p * 4.3 + 19.0) * 0.17;
 }
 
+// The same clouds, blended straight behind the player so that the ends of the sky meet.
+fn clouds_around(az: f32, off: vec2<f32>) -> f32 {
+    let here = clouds(vec2<f32>(az * 3.2, 0.0) + off);
+    if abs(az) < 2.5 {
+        return here;
+    }
+    let other = clouds(vec2<f32>((az - sign(az) * 6.2831853) * 3.2, 0.0) + off);
+    return mix(here, other, 0.5 * smoothstep(2.5, 3.1415927, abs(az)));
+}
+
 // Angular hill outline built from straight-edged facets.
 fn ridge(az: f32, scale: f32, seed: f32) -> f32 {
     let x = az * scale + seed;
@@ -44,7 +54,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let t = view_bindings::globals.time;
 
     // Bands with slightly wavy edges, like layered paper.
-    let wave = (noise(vec2<f32>(az * 3.0, 2.0)) - 0.5) * 0.03;
+    let wave = (noise(vec2<f32>(az * 3.0, 2.0)) - 0.5) * 0.03 * (1.0 - smoothstep(2.5, 3.1, abs(az)));
     let e = el + wave;
     var color = look.bands[0].rgb;
     for (var i = 1; i < 5; i++) {
@@ -67,9 +77,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, look.rings[2].rgb, (1.0 - smoothstep(0.074, 0.076, sun)) * look.rings[2].a);
 
     // Clouds: a lit shape with a darker underside.
-    let c = vec2<f32>(az * 3.2 + t * 0.006 + 40.3, el * 13.0 + 20.7);
-    let cover = clouds(c) - 0.10 * smoothstep(0.35, 0.0, el);
-    let under = clouds(c + vec2<f32>(0.10, 0.42));
+    let c = vec2<f32>(t * 0.006 + 40.3, el * 13.0 + 20.7);
+    let cover = clouds_around(az, c) - 0.10 * smoothstep(0.35, 0.0, el);
+    let under = clouds_around(az, c + vec2<f32>(0.10, 0.42));
     let shape = smoothstep(0.575, 0.585, cover) * smoothstep(0.03, 0.07, el);
     let cloud = mix(
         look.cloud_under.rgb,
@@ -78,8 +88,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     );
     color = mix(color, cloud, shape * look.cloud.a);
 
-    // Hills climb on the right. Open sea with a few islands on the left.
-    let land = smoothstep(look.land.x, look.land.y, az);
+    // Hills climb on the right and run out behind. Open sea with a few islands on the left.
+    let land = smoothstep(look.land.x, look.land.y, az) * (1.0 - smoothstep(2.2, 3.0, az));
     let islands = smoothstep(0.62, 0.9, noise(vec2<f32>(az * 5.0, 9.0))) * look.land.z;
     let mass = max(land, islands * step(az, 0.0));
     let far = (0.05 + 0.11 * ridge(az, 7.0, 3.0)) * mass * look.hills[0].a;
