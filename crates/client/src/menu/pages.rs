@@ -918,7 +918,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
     if online && v.settings.voice {
         all.push(
-            panel(700.0)
+            panel(860.0)
                 .kids(others.map(|p| {
                     let (id, tuned) = (Id::Person(p.id), v.voice.tuned(p.id));
                     let volume = if tuned.muted { "Muted".into() } else { percents(tuned.volume) };
