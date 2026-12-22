@@ -1100,7 +1100,7 @@ fn buttons(manual: bool) -> Vec<El> {
         ["Repair", "Hold E", "Hold X", "Hold cross"],
         ["", "", "", ""],
         ["Chat", "Enter or T", "", ""],
-        ["Say something quick", "1 to 6", "D-pad left, right", ""],
+        ["Quick phrases", "1 to 6", "D-pad left, right", ""],
         ["Talk (voice chat)", "V", "Right stick click", "R3 or L3"],
         ["Play again", "R", "A", "Cross"],
         ["Menu", "Esc", "Menu", "Options"],

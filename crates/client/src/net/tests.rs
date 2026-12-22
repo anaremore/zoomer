@@ -815,6 +815,7 @@ fn a_pile_up_looks_the_same_to_everyone() {
 /// Two players on foot open the door of the same car at the same moment.
 #[test]
 fn only_one_of_two_thieves_gets_the_car_and_everyone_knows_who() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 61)).collect();
     let began = Instant::now();
