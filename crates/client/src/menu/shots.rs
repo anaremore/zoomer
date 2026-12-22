@@ -14,13 +14,13 @@ use bevy::{
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
-use sim::{CarKind, Mode};
+use sim::{CarKind, Mode, Phase};
 
 use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
     Game,
     chat::Chat,
-    input::{Controls, pad},
+    input::{Controls, Device, pad},
     net::{Session, Status},
     people::{
         Slot,
@@ -93,6 +93,13 @@ fn game(w: &World) -> &Game {
 fn talks(w: &mut World, id: u8) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
     w.resource_mut::<Voice>().pretend_talking(id, until);
+}
+
+fn press_a(w: &mut World) {
+    w.resource_mut::<Controls>().wheel.buttons = vec![pad::A];
+}
+fn let_go(w: &mut World) {
+    w.resource_mut::<Controls>().wheel.buttons.clear();
 }
 
 fn script() -> Vec<Step> {
@@ -277,6 +284,11 @@ fn script() -> Vec<Step> {
         Check("right opens the next tab", |w| w.resource::<Menu>().tab == Tab::Controls),
         DOWN,
         Shot("settings-controls"),
+        Click(Id::Tab(Tab::Buttons), 0.5),
+        Release,
+        Shot("settings-buttons"),
+        Click(Id::Tab(Tab::Controls), 0.5),
+        Release,
         Click(Id::Knob(Knob::WheelStrength), 1.0),
         Release,
         Check("wheel strength stops at the limit", |w| {
@@ -598,6 +610,20 @@ fn script() -> Vec<Step> {
         Check("back to pause", |w| focus(w) == Some(Id::OpenSettings)),
         ESC,
         Check("back to driving", |w| page(w).is_none() && !game(w).paused),
+        // Over the line, then again with a gamepad.
+        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
+        Do(press_a),
+        Check("a press on the line does not start over", |w| {
+            game(w).world.phase == Phase::Done
+        }),
+        Do(let_go),
+        Wait(1.2),
+        Shot("finish"),
+        Do(press_a),
+        Check("A plays again", |w| {
+            game(w).world.phase != Phase::Done && w.resource::<Controls>().device == Device::Gamepad
+        }),
+        Do(let_go),
         ESC,
         UP,
         ENTER,

@@ -6,7 +6,7 @@ use std::{
     io::{Read, Write},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
@@ -23,6 +23,27 @@ const FRAME: Duration = Duration::from_millis(8);
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
+}
+
+/// Whole matches keep a computer busy, and one that is too busy fails them for no
+/// good reason. So only two are played at a time.
+struct Turn;
+
+static PLAYING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Turn {
+    fn wait() -> Self {
+        let playing = PLAYING.0.lock().unwrap();
+        *PLAYING.1.wait_while(playing, |n| *n >= 2).unwrap() += 1;
+        Self
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *PLAYING.0.lock().unwrap() -= 1;
+        PLAYING.1.notify_one();
+    }
 }
 
 // ---------------------------------------------------------------- Server
@@ -552,6 +573,7 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
 
 #[test]
 fn four_players_finish_a_race() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 1)).collect();
     let began = Instant::now();
@@ -666,6 +688,7 @@ fn four_players_finish_a_race() {
 /// One player goes after another's ball, all the way until time is up.
 #[test]
 fn balls_can_be_stolen_and_time_runs_out() {
+    let _turn = Turn::wait();
     let config = server::Config { match_limit: ms(35_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
@@ -721,6 +744,7 @@ fn little_is_added_to_the_delay_of_the_network() {
 /// Everyone stops in the middle of heavy traffic.
 #[test]
 fn a_pile_up_looks_the_same_to_everyone() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 41)).collect();
     let began = Instant::now();
@@ -852,6 +876,7 @@ fn talk(bot: &Bot, voice_server: String, began: Instant) -> Talk {
 /// everybody talks the whole time.
 #[test]
 fn voices_arrive_soon_and_do_not_hold_up_the_game() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let new = |i| Line::new(server.address, i);
     let lines: Vec<Line> = (1..5).chain(1..5).map(new).collect();

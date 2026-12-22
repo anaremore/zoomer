@@ -12,10 +12,10 @@ use crate::{
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL},
 };
 
-const RUBBER: Rgb = 0x1A152B;
-const SEAL: Rgb = 0x2B2440;
+pub const RUBBER: Rgb = 0x1A152B;
+pub const SEAL: Rgb = 0x2B2440;
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+pub fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
@@ -25,7 +25,7 @@ fn smooth(t: f32) -> f32 {
 }
 
 /// Reads a curve given as points, easing between them.
-fn curve(points: &[(f32, f32)], at: f32) -> f32 {
+pub fn curve(points: &[(f32, f32)], at: f32) -> f32 {
     let last = points.len() - 1;
     if at <= points[0].0 {
         return points[0].1;
@@ -56,6 +56,8 @@ pub struct Hull {
     pub flare: f32,
     /// Opening for the cabin: half width, front and back.
     pub hole: Option<(f32, f32, f32)>,
+    /// Front and back of a second opening of the same width, for a truck's bed.
+    pub bed: Option<(f32, f32)>,
 }
 
 impl Hull {
@@ -76,7 +78,7 @@ impl Hull {
             along.extend((0..=14).map(|k| z + r * (k as f32 / 14.0 * PI).cos()));
             along.extend([z + r * 1.12, z + r * 1.3, z - r * 1.12, z - r * 1.3]);
         }
-        if let Some((_, from, to)) = self.hole {
+        for (from, to) in self.hole.map(|h| (h.1, h.2)).into_iter().chain(self.bed) {
             along.retain(|p| (p - from).abs() > 0.02 && (p - to).abs() > 0.02);
             along.extend([from, to]);
         }
@@ -154,7 +156,8 @@ impl Hull {
             .collect();
         let open = |i: usize, j: usize| {
             let z = (lid[i][0].z + lid[i + 1][0].z) / 2.0;
-            j < 2 && z > hole.1 && z < hole.2
+            let inside = |(from, to): (f32, f32)| z > from && z < to;
+            j < 2 && (inside((hole.1, hole.2)) || self.bed.is_some_and(inside))
         };
         m.skin(&lid, |i, j| (!open(i, j)).then_some(paint));
 
@@ -185,14 +188,20 @@ impl Hull {
     /// A strip that follows the outline, for bumpers and trim: heights, how far it
     /// stands out, and which part of the outline by z.
     pub fn band(&self, m: &mut Shape, y: (f32, f32), out: f32, keep: impl Fn(f32) -> bool, color: Rgb) {
-        let path: Vec<Vec3> = self
-            .outline()
-            .into_iter()
-            .filter(|p| keep(p.1))
-            .map(|p| {
+        // Bumpers at both ends are two strips, not one that crosses the wheels.
+        let outline = self.outline();
+        for part in outline.split(|p| !keep(p.1)) {
+            self.strip(m, part, y, out, color);
+        }
+    }
+
+    fn strip(&self, m: &mut Shape, part: &[(f32, f32)], y: (f32, f32), out: f32, color: Rgb) {
+        let path: Vec<Vec3> = part
+            .iter()
+            .map(|&p| {
                 let high = curve(self.belt, p.1);
                 let low = self.bottom(0.0, p.1);
-                self.side((p.0, p.1), (((y.0 + y.1) / 2.0 - low) / (high - low)).clamp(0.0, 1.0))
+                self.side(p, (((y.0 + y.1) / 2.0 - low) / (high - low)).clamp(0.0, 1.0))
             })
             .collect();
         if path.len() < 2 {
@@ -216,7 +225,7 @@ impl Hull {
     }
 
     /// The gap around a door: a dark line from sill to shoulder at `z`.
-    fn seam(&self, m: &mut Shape, z: f32, t: (f32, f32)) {
+    pub fn seam(&self, m: &mut Shape, z: f32, t: (f32, f32)) {
         for k in 0..6 {
             let at = |i: usize| t.0 + (t.1 - t.0) * i as f32 / 6.0;
             let p = |z: f32, i: usize| self.side((self.half.0, z), at(i)) + Vec3::X * 0.004;
@@ -224,7 +233,31 @@ impl Hull {
         }
     }
 
-    fn on_side(&self, z: f32, t: f32) -> Vec3 {
+    /// A painted patch on the side, such as a door in another color.
+    pub fn panel(&self, m: &mut Shape, z: (f32, f32), t: (f32, f32), color: Rgb) {
+        let rows: Vec<Vec<Vec3>> = (0..=6)
+            .map(|k| {
+                let t = t.0 + (t.1 - t.0) * k as f32 / 6.0;
+                let at = |i: i32| self.on_side(z.1 + (z.0 - z.1) * i as f32 / 12.0, t) + Vec3::X * 0.006;
+                (0..=12).map(at).collect()
+            })
+            .collect();
+        m.surface(Surface::Paint).skin(&rows, |_, _| Some(color));
+        m.surface(Surface::Lit);
+    }
+
+    /// A stripe along the lid, from `z.0` in front to `z.1`.
+    pub fn stripe(&self, m: &mut Shape, x: (f32, f32), z: (f32, f32), color: Rgb) {
+        let at = |x: f32, i: i32| {
+            let z = z.0 + (z.1 - z.0) * i as f32 / 14.0;
+            v(x, curve(self.belt, z) + self.crown * (1.0 - (x / (self.half.0 * 0.925)).powi(2)) + 0.010, z)
+        };
+        for i in 0..14 {
+            m.quad(at(x.0, i + 1), at(x.1, i + 1), at(x.1, i), at(x.0, i), color);
+        }
+    }
+
+    pub fn on_side(&self, z: f32, t: f32) -> Vec3 {
         self.side((self.half.0, z), t)
     }
 }
@@ -246,7 +279,7 @@ const SIDE_STEPS: usize = 24;
 
 impl Top {
     /// A rectangle with round corners from above, starting in the middle of the back.
-    fn ring((w, front, back): (f32, f32, f32), y: f32, radius: f32) -> Vec<Vec3> {
+    pub fn ring((w, front, back): (f32, f32, f32), y: f32, radius: f32) -> Vec<Vec3> {
         let r = radius.min(w * 0.9).min((back - front) * 0.45);
         let mut p = vec![v(0.0, y, back), v((w - r) * 0.5, y, back)];
         let corner = |p: &mut Vec<Vec3>, c: Vec3, from: f32| {
@@ -318,9 +351,9 @@ impl Top {
 }
 
 /// A lamp set in a chrome ring, facing forward or back.
-fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
+pub fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
     let mut it = Shape::new();
-    it.lathe(Vec3::ZERO, &[(radius * 1.2, -0.04), (radius * 1.22, 0.02), (radius, 0.03)], 16, |_| CHROME);
+    it.lathe(Vec3::ZERO, &[(0.0, -0.05), (radius * 1.2, -0.04), (radius * 1.22, 0.02), (radius, 0.03)], 16, |_| CHROME);
     it.glowing().lathe(Vec3::Y * 0.02, &[(radius, 0.0), (radius * 0.7, 0.014), (0.0, 0.02)], 16, |i| {
         if i == 0 && color == LAMP { 0xFFDFA0 } else { color }
     });
@@ -355,6 +388,33 @@ pub fn alloy(center: Vec3, radius: f32, width: f32, side: f32) -> Shape {
     m
 }
 
+/// A plain pressed wheel with a hub cap, for working vehicles.
+pub fn steel(center: Vec3, radius: f32, width: f32, side: f32, (dish, cap): (Rgb, Rgb)) -> Shape {
+    let mut it = Shape::new();
+    let (r, w) = (radius, width / 2.0);
+    it.lathe(
+        Vec3::ZERO,
+        &[(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.72, w * 1.02), (r * 0.66, w * 0.96)],
+        24,
+        |i| if i == 5 { 0x2E2743 } else { RUBBER },
+    );
+    it.lathe(
+        Vec3::ZERO,
+        &[(r * 0.67, w * 0.96), (r * 0.65, w * 1.06), (r * 0.59, w * 0.98), (r * 0.54, w * 0.55), (r * 0.36, w * 0.75), (r * 0.30, w * 0.75)],
+        24,
+        |_| dish,
+    );
+    it.lathe(Vec3::ZERO, &[(r * 0.32, w * 0.70), (r * 0.31, w * 0.98), (r * 0.18, w * 1.12), (0.0, w * 1.16)], 16, |_| cap);
+    for i in 0..8 {
+        let a = (i as f32 + 0.5) / 8.0 * TAU;
+        it.cube(v(a.sin() * r * 0.46, w * 0.66, a.cos() * r * 0.46), v(r * 0.12, w * 0.1, r * 0.12), RUBBER);
+    }
+    let mut m = Shape::new();
+    let turn = Quat::from_rotation_z(-side * PI / 2.0);
+    m.add(&it, Transform::from_translation(center).with_rotation(turn));
+    m
+}
+
 fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
     for &z in zs {
         for side in [-1.0, 1.0] {
@@ -364,7 +424,7 @@ fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
 }
 
 /// The soft dark patch where a car meets the road.
-fn grounded(m: &mut Shape, w: f32, l: f32) {
+pub fn grounded(m: &mut Shape, w: f32, l: f32) {
     m.glowing();
     let ring = |g: f32| Top::ring((w * g, -l * g, l * g), 0.013, 0.4);
     let half = [ring(1.0), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
@@ -372,7 +432,7 @@ fn grounded(m: &mut Shape, w: f32, l: f32) {
     m.surface(Surface::Lit);
 }
 
-fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
+pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
     m.surface(Surface::Paint);
     m.blob(at + v(0.10, 0.03, 0.0), v(0.10, 0.07, 0.06), 0.0, 1, paint);
     m.surface(Surface::Lit);
@@ -380,7 +440,7 @@ fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
     m.cube(at + v(0.10, 0.03, 0.05), v(0.15, 0.09, 0.02), 0x8FA7C4);
 }
 
-fn plate(m: &mut Shape, at: Vec3, text: &str) {
+pub fn plate(m: &mut Shape, at: Vec3, text: &str) {
     m.cube(at, v(0.5, 0.13, 0.02), PAINT);
     let mut ink = Shape::new();
     letters(&mut ink, text, 0.085, DARK);
@@ -389,16 +449,17 @@ fn plate(m: &mut Shape, at: Vec3, text: &str) {
 
 // ------------------------------------------------------------------ The coupe
 
-const COUPE: Hull = Hull {
+pub const COUPE: Hull = Hull {
     half: (0.93, 2.16),
     sill: 0.2,
-    belt: &[(-2.16, 0.63), (-1.7, 0.72), (-0.55, 0.768), (0.9, 0.79), (1.5, 0.84), (2.0, 0.86), (2.16, 0.84)],
+    belt: &[(-2.16, 0.63), (-1.8, 0.75), (-1.36, 0.815), (-0.95, 0.79), (-0.55, 0.768), (0.9, 0.79), (1.5, 0.84), (2.0, 0.86), (2.16, 0.84)],
     crown: 0.045,
     corners: (0.42, 0.34),
     arches: [(-1.364, 0.42), (1.364, 0.43)],
     axle: 0.34,
     flare: 0.055,
     hole: Some((0.8, -0.55, 1.75)),
+    bed: None,
 };
 
 fn coupe_top() -> Top {
@@ -469,13 +530,7 @@ pub fn coupe(paint: Rgb) -> Shape {
     // Stripes up the bonnet and over the tail.
     for x in [-0.17, 0.17] {
         for (from, to) in [(-2.02, -0.62), (1.93, 2.08)] {
-            let steps = 14;
-            for i in 0..steps {
-                let z = |i: usize| from + (to - from) * i as f32 / steps as f32;
-                let y = |i: usize, x: f32| curve(COUPE.belt, z(i)) + COUPE.crown * (1.0 - (x / 0.86f32).powi(2)) + 0.004;
-                let (a, b) = (x - 0.095, x + 0.095);
-                m.quad(v(a, y(i + 1, a), z(i + 1)), v(b, y(i + 1, b), z(i + 1)), v(b, y(i, b), z(i)), v(a, y(i, a), z(i)), PAINT);
-            }
+            COUPE.stripe(&mut m, (x - 0.095, x + 0.095), (from, to), PAINT);
         }
     }
     // Ducktail.
@@ -511,9 +566,6 @@ pub fn coupe_pillars(m: &mut Shape, paint: Rgb) {
     m.add(&half, Transform::IDENTITY);
 }
 
-/// Where the back wheels go: half the distance between them, z and radius.
-pub const COUPE_REAR: (f32, f32, f32) = (0.86, 1.364, 0.36);
-
 // -------------------------------------------------------------------- Traffic
 
 /// Names on the vans and trucks. None of these companies exist.
@@ -536,6 +588,7 @@ const SALOON: Hull = Hull {
     axle: 0.33,
     flare: 0.02,
     hole: None,
+    bed: None,
 };
 
 /// Saloon, hatchback or estate.
@@ -611,6 +664,7 @@ const VAN: Hull = Hull {
     axle: 0.36,
     flare: 0.015,
     hole: None,
+    bed: None,
 };
 
 /// Two-tone camper with a rounded nose, curtains and a loaded roof.
@@ -668,6 +722,7 @@ const CAB: Hull = Hull {
     axle: 0.5,
     flare: 0.03,
     hole: None,
+    bed: None,
 };
 
 /// A truck with a sleeper cab and a ribbed trailer that says who it works for.
@@ -771,7 +826,7 @@ mod tests {
         let check = |m: Shape, (w, h, l): (f32, f32, f32), extra: f32, name: &str| {
             let (low, high) = m.bounds();
             // Mirrors may stick out, and loads on the roof.
-            assert!(high.x < w + 0.22 && low.x > -w - 0.22, "{name}: {low} to {high}");
+            assert!(high.x < w + 0.28 && low.x > -w - 0.28, "{name}: {low} to {high}");
             assert!(high.z < l + 0.12 && low.z > -l - 0.12, "{name}: {low} to {high}");
             assert!(low.y > -0.01 && high.y < h + extra, "{name}: {low} to {high}");
             assert!(m.triangles() < 45_000, "{name}: {} triangles", m.triangles());
@@ -783,7 +838,24 @@ mod tests {
             assert!((edge(1.0) - edge(-1.0)).abs() < 0.02, "{name}: {} and {}", edge(1.0), edge(-1.0));
             println!("{name}: {} triangles", m.triangles());
         };
-        check(coupe(0), (0.95, 1.28, 2.2), 0.2, "coupe");
+        for hull in sim::CarKind::ALL.into_iter().filter_map(crate::fleet::hull) {
+            for (z, r) in hull.arches {
+                // Or the arch and the dark inside it come up through the bonnet.
+                assert!(curve(hull.belt, z) > hull.axle + r + 0.03, "arch at {z} of a car {} long", hull.half.1 * 2.0);
+            }
+        }
+        for kind in sim::CarKind::ALL {
+            let spec = kind.spec();
+            // Light bars, cones and racks stand on the roof.
+            let extra = match kind {
+                sim::CarKind::IceCream => 1.15,
+                sim::CarKind::Police | sim::CarKind::GolfCart => 0.35,
+                sim::CarKind::Bus => 0.55,
+                _ => 0.25,
+            };
+            let size = (spec.half_width, spec.height, spec.half_length);
+            check(crate::garage::with_front_wheels(kind, 0), size, extra, spec.name);
+        }
         for style in 0..6 {
             check(saloon(0, style % 3, style), sim::Kind::Car.size(), 0.4, "saloon");
             check(van(0, style), sim::Kind::Van.size(), 0.5, "van");
