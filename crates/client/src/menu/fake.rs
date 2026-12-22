@@ -7,7 +7,7 @@ use sim::{CarKind, Mode, Phase};
 use super::Menu;
 use crate::{
     Game,
-    net::{Player, PlayerResult, Request, Room, Session, Status},
+    net::{Player, PlayerResult, Request, Room, Said, Session, Status},
     settings::{MatchSetup, Settings},
 };
 
@@ -42,6 +42,13 @@ fn serve(
     mut plan: Local<Plan>,
 ) {
     let session = &mut *session;
+    let say = |session: &mut Session, from: u8, text: &str| {
+        let number = session.chat.last().map_or(1, |l| l.number + 1);
+        let player = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == from);
+        let Some((name, color)) = player.map(|p| (p.name.clone(), p.color)) else { return };
+        let at = std::time::Instant::now();
+        session.chat.push(Said { number, from, name, color, text: text.into(), phrase: false, at });
+    };
     plan.wait -= time.delta_secs();
     for request in requests.read() {
         let you = session.room.as_ref().map_or(0, |r| r.you);
@@ -71,6 +78,8 @@ fn serve(
                 }
             }
             Request::Leave => *session = Session::default(),
+            Request::Say(words) => say(session, you, words.text()),
+            Request::SetHear(hear) => session.room.iter_mut().for_each(|r| r.hear = *hear),
         }
     }
     match session.status {
@@ -97,7 +106,10 @@ fn serve(
                 host: 0,
                 setup: MatchSetup { seed: 4821, ..default() },
                 players,
+                hear: default(),
             });
+            say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
+            say(session, 1, "I am so ready. This time I will not hit the ice cream van, I promise, whatever it plays.");
             session.ping_ms = 38.0;
             session.status = Status::Lobby;
         }

@@ -9,6 +9,9 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+mod social;
+pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
+
 /// Raise this whenever a message, the course or the rules change.
 pub const VERSION: u16 = 2;
 
@@ -117,6 +120,9 @@ pub enum ToServer {
     Leave,
     Finish(Finish),
     Play(Play),
+    Say(Say),
+    /// Host only: who hears whom during the match.
+    Hear(Hear),
 }
 
 /// What a player did, many times per second. Everything in it replaces what was
@@ -158,6 +164,7 @@ pub enum ToClient {
     News(News),
     Notice(Notice),
     Closed(Refusal),
+    Chat(Line),
 }
 
 /// What the others did and what traffic is up to. Like `Play`, the latest only.
@@ -199,6 +206,8 @@ pub enum Notice {
     NeedPlayers,
     ColorTaken,
     NotNow,
+    /// Too many lines of chat in a short time.
+    TooChatty,
 }
 
 impl Notice {
@@ -209,6 +218,7 @@ impl Notice {
             Notice::NeedPlayers => "You need at least two players.",
             Notice::ColorTaken => "Someone else has that color.",
             Notice::NotNow => "You can't do that right now.",
+            Notice::TooChatty => "That was a lot at once. Wait a moment.",
         }
     }
 }
@@ -254,6 +264,7 @@ pub struct Room {
     pub setup: Setup,
     pub phase: Phase,
     pub players: Vec<Player>,
+    pub hear: Hear,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,6 +674,7 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
     let message = decode(bytes, MAX_TO_CLIENT)?;
     match &message {
         ToClient::Room(room) if !room.is_sane() => Err(Error::Malformed),
+        ToClient::Chat(line) if !line.is_sane() => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -739,7 +751,12 @@ mod tests {
                     }),
                 })
                 .collect(),
+            hear: Hear::Nearby,
         }
+    }
+
+    fn line() -> Line {
+        Line { number: u32::MAX, from: 3, name: "Å".repeat(16), color: 3, say: Say::Text("🙂".repeat(MAX_SAY)) }
     }
 
     fn state() -> State {
@@ -811,7 +828,7 @@ mod tests {
         assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
-        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK]))] {
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
         let much = Look(vec![9; MAX_LOOK + 1]);
@@ -820,6 +837,12 @@ mod tests {
         assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
         let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        let m = ToClient::Chat(line());
+        assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        for say in [Say::Text("a\nb".into()), Say::Text("x".repeat(MAX_SAY + 1)), Say::Phrase(99)] {
+            let m = ToClient::Chat(Line { say, ..line() });
+            assert_eq!(decode_to_client(&encode(&m)), Err(Error::Malformed));
+        }
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
@@ -903,6 +926,8 @@ mod tests {
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
+            encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
+            encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
         ];
         let mut accepted = 0;
         for round in 0..400_000 {

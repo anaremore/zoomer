@@ -22,6 +22,7 @@ use wheel::limiter::MAX_FORCE;
 use crate::{
     Effects, Game, SPACINGS,
     audio::UiSound,
+    chat::Chat,
     input::{Controls, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
@@ -58,6 +59,8 @@ pub enum Id {
     StartMatch,
     Leave,
     Rematch,
+    /// Something to say to everyone in the room.
+    Say,
     Tab(Tab),
     Knob(Knob),
     Fullscreen,
@@ -394,6 +397,7 @@ pub struct Ctx<'w> {
     settings: ResMut<'w, Settings>,
     game: ResMut<'w, Game>,
     session: Res<'w, Session>,
+    chat: ResMut<'w, Chat>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
     requests: MessageWriter<'w, Request>,
@@ -457,7 +461,13 @@ impl Ctx<'_> {
                 self.go(Screen::Playing);
             }
             // The match ended, or the connection did.
-            _ if was == Status::Playing && screen == Screen::Playing => self.go(Screen::Lobby),
+            _ if was == Status::Playing && screen == Screen::Playing => {
+                self.go(Screen::Lobby);
+                // Somebody in the middle of a sentence goes on with it.
+                if self.chat.busy {
+                    self.menu.focus = Some(Id::Say);
+                }
+            }
             _ => {
                 if now == Status::Lobby && was == Status::Connecting {
                     // The room doesn't know yet what this player drives.
@@ -618,6 +628,10 @@ impl Ctx<'_> {
                     self.requests.write(Request::Join(self.menu.code.clone()));
                 }
             }
+            Id::Say => {
+                let text = std::mem::take(&mut self.chat.text);
+                self.requests.write(Request::Say(protocol::Say::Text(text)));
+            }
             Id::Ready => {
                 let ready = self.session.room.as_ref().is_some_and(|room| {
                     room.players.iter().any(|p| p.id == room.you && p.ready)
@@ -684,6 +698,7 @@ impl Ctx<'_> {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
             }),
             Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
+            Id::Say => (&mut self.chat.text, protocol::MAX_SAY, printable),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
             }),
@@ -692,7 +707,7 @@ impl Ctx<'_> {
     }
 
     fn is_field(&self) -> bool {
-        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Server))
+        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Server | Id::Say))
     }
 }
 
@@ -776,6 +791,10 @@ pub fn drive(
         window.single().ok().and_then(|w| w.physical_cursor_position())
     };
     let cursor_moved = cursor != std::mem::replace(&mut *cursor_before, cursor);
+    // While somebody types on the road, the keyboard is the chat's.
+    if ctx.chat.busy {
+        typed.clear();
+    }
     let keys: Vec<KeyboardInput> =
         typed.read().filter(|k| k.state == ButtonState::Pressed).cloned().collect();
 
@@ -908,6 +927,9 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
         }
     }
     let m = match key.key_code {
+        KeyCode::KeyT if !key.repeat && !shortcut && items.iter().any(|i| i.id == Id::Say) => {
+            return ctx.focus(Id::Say);
+        }
         KeyCode::ArrowUp | KeyCode::KeyW => Move::Up,
         KeyCode::ArrowDown | KeyCode::KeyS => Move::Down,
         KeyCode::ArrowLeft | KeyCode::KeyA => Move::Left,
@@ -925,7 +947,10 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     match m {
         Move::Back => ctx.back(),
         // Enter in a field moves on, except that a room code is ready to use.
-        Move::Confirm if ctx.is_field() && focus != Id::Code => act(ctx, items, Move::Down),
+        Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
+        Move::Confirm if ctx.is_field() && !matches!(focus, Id::Code | Id::Say) => {
+            act(ctx, items, Move::Down);
+        }
         Move::Confirm => ctx.confirm(focus),
         Move::Left | Move::Right if ctx.step(focus, if m == Move::Left { -1 } else { 1 }) => {}
         _ => {
@@ -951,6 +976,7 @@ pub fn draw(
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
+    chat: Res<Chat>,
     controls: Res<Controls>,
     screen: Res<State<Screen>>,
     fonts: Res<Fonts>,
@@ -970,6 +996,7 @@ pub fn draw(
             menu,
             settings: &settings,
             session: &session,
+            draft: &chat.text,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),
         })

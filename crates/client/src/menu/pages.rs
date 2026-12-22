@@ -22,6 +22,8 @@ pub struct View<'a> {
     pub menu: &'a Menu,
     pub settings: &'a Settings,
     pub session: &'a Session,
+    /// What is being typed for the others to read.
+    pub draft: &'a str,
     pub wheel: &'a Telemetry,
     /// The gamepad, if there is one.
     pub pad: Option<&'a str>,
@@ -36,7 +38,7 @@ pub fn build(v: &View) -> El {
         Page::Door => door(v, rows),
         Page::Connecting => connecting(v, rows),
         Page::Room => v.session.room.as_ref().map_or(vec![], |r| room(v, r, rows)),
-        Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(r, rows)),
+        Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(v, r, rows)),
         Page::Settings => settings(v, rows),
         Page::Pause => pause(v, rows),
     };
@@ -373,6 +375,35 @@ fn player_color(index: u8) -> Color {
     print(PLAYER_COLORS[index as usize % PLAYER_COLORS.len()].1)
 }
 
+/// The last things said, and a line to type in. `height` is for what was said.
+fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
+    let mut said = El::new(Node {
+        width: percent(100),
+        height: px(height),
+        flex_direction: FlexDirection::Column,
+        // The newest is at the bottom, and what doesn't fit goes off the top.
+        justify_content: JustifyContent::End,
+        overflow: Overflow::clip(),
+        padding: UiRect::axes(px(16), px(4)),
+        row_gap: px(2),
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.35));
+    let lines = &v.session.chat;
+    if lines.is_empty() {
+        said = said.kids([medium("Nobody has said anything yet", 20.0, DIM)]);
+    }
+    said = said.kids(lines[lines.len().saturating_sub(8)..].iter().map(|l| {
+        let mut words = medium(&l.text, 21.0, CREAM).wrap(width);
+        (words.node.flex_shrink, words.node.flex_basis, words.node.flex_grow) = (1.0, px(0), 1.0);
+        let mut row = line(10.0).kids([bold(&l.name, 21.0, player_color(l.color)), words]);
+        row.node.align_items = AlignItems::Start;
+        row.node.flex_shrink = 0.0;
+        row
+    }));
+    panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
+}
+
 fn seat(player: Option<&Player>, room: &Room) -> El {
     let slot = El::new(Node {
         width: percent(100),
@@ -491,7 +522,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 
     let mut side_by_side = line(22.0);
     side_by_side.node.align_items = AlignItems::Start;
-    let left = column(14.0).kids([people]).kids(problem(v.session));
+    let left = column(14.0).kids([people, chat_box(v, rows, 660.0, 124.0)]).kids(problem(v.session));
     vec![heading("LOBBY"), side_by_side.kids([left, options])]
 }
 
@@ -518,7 +549,7 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
     sorted
 }
 
-fn results(room: &Room, rows: Rows) -> Vec<El> {
+fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
@@ -608,7 +639,14 @@ fn results(room: &Room, rows: Rows) -> Vec<El> {
             )
             .inset(),
         ]),
-        actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
+        {
+            let mut below = line(22.0);
+            below.node.align_items = AlignItems::Start;
+            below.kids([
+                actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
+                chat_box(v, rows, 698.0, 124.0),
+            ])
+        },
     ]
 }
 

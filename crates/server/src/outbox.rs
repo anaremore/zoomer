@@ -1,14 +1,15 @@
 //! What is waiting to be sent to one player. Nothing here can grow: there is
 //! one slot for the room, for each player, for each ball and for each vehicle on
-//! the road. Something newer replaces what has not been sent yet.
+//! the road, and a few for chat. Something newer replaces what has not been sent yet.
 
 use std::{
+    collections::VecDeque,
     sync::Mutex,
     time::{Duration, Instant},
 };
 
 use protocol::{
-    Greeting, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
+    Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
 };
 use tokio::sync::Notify;
 
@@ -21,6 +22,8 @@ const NEWS_EVERY: Duration = Duration::from_millis(8);
 /// second's worth or more, the connection is stuck and we wait. Buffers in the
 /// network or the proxy would otherwise fill up with old positions.
 const MAX_IN_FLIGHT: u16 = 64;
+/// Lines of chat kept for a player who isn't getting any, and for who joins later.
+pub const CHAT_KEPT: usize = 20;
 
 #[derive(Default)]
 pub struct Outbox {
@@ -34,6 +37,7 @@ struct Waiting {
     room: Option<Room>,
     notice: Option<Notice>,
     pong: Option<ToClient>,
+    chat: VecDeque<Line>,
     states: Vec<(u8, State)>,
     balls: Vec<(u8, Report)>,
     moves: Vec<traffic::News>,
@@ -71,6 +75,15 @@ impl Outbox {
 
     pub fn notice(&self, notice: Notice) {
         self.put(|w| w.notice = Some(notice));
+    }
+
+    pub fn chat(&self, line: Line) {
+        self.put(|w| {
+            if w.chat.len() >= CHAT_KEPT {
+                w.chat.pop_front();
+            }
+            w.chat.push_back(line);
+        });
     }
 
     pub fn pong(&self, sent: u64, server: u64) {
@@ -128,6 +141,8 @@ impl Outbox {
             ToClient::Notice(notice)
         } else if let Some(pong) = w.pong.take() {
             pong
+        } else if let Some(line) = w.chat.pop_front() {
+            ToClient::Chat(line)
         } else if !w.answer && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
             || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
         {

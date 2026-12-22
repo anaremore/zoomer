@@ -64,7 +64,26 @@ pub struct Room {
     pub host: u8,
     pub setup: MatchSetup,
     pub players: Vec<Player>,
+    /// Who hears whom during a match.
+    pub hear: protocol::Hear,
 }
+
+/// Something that was said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub number: u32,
+    pub from: u8,
+    pub name: String,
+    pub color: u8,
+    pub text: String,
+    /// One of the ready-made phrases, which also show up over the car.
+    pub phrase: bool,
+    /// When it got here.
+    pub at: std::time::Instant,
+}
+
+/// Lines of chat kept for reading back.
+const CHAT_KEPT: usize = 50;
 
 /// Another player's car and ball, already smoothed for this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -104,6 +123,8 @@ pub struct Session {
     pub reconnecting: bool,
     /// Seconds until the match ends, once somebody has finished.
     pub time_left: Option<f32>,
+    /// Oldest first.
+    pub chat: Vec<Said>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -120,6 +141,9 @@ pub enum Request {
     /// Host only: back to the lobby after results.
     Rematch,
     Leave,
+    Say(protocol::Say),
+    /// Host only.
+    SetHear(protocol::Hear),
 }
 
 /// The connection, for the few places outside this module that need it.

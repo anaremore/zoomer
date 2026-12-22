@@ -1,18 +1,21 @@
 //! Rooms and the rules for who may do what. No sockets and no clock: time
 //! comes in as microseconds, so tests can play through hours in an instant.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
 use protocol::{
     BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
-    Hello, Hit, Look, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Score,
+    Hear, Hello, Hit, Line, Look, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Setup, State, ToServer, Token, clean_code, clean_name,
 };
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, TICK_RATE};
 
 use crate::{
     Config,
-    outbox::Outbox,
+    outbox::{CHAT_KEPT, Outbox},
     traffic::{News, Traffic},
 };
 
@@ -32,6 +35,9 @@ const MAX_BALL_SPEED: i64 = 230_00;
 const TOO_LATE: u32 = 3 * TICK_RATE;
 /// Traffic no longer watches out for players we haven't heard from for this long.
 const SILENT: u32 = 2 * TICK_RATE;
+/// How often somebody may say something on average, and how often in a row.
+const CHAT_EVERY: u64 = 1_500_000;
+const CHAT_BURST: u64 = 5;
 
 /// One player's place in a room. `connection` tells an old, half-dead
 /// connection apart from the one that replaced it.
@@ -65,6 +71,8 @@ struct Seat {
     strikes: u32,
     /// The last of their shoves and hits that we have dealt with.
     heard: u16,
+    /// They may say something once this is less than a whole burst ahead.
+    chatted: u64,
 }
 
 struct Party {
@@ -79,6 +87,10 @@ struct Party {
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
+    hear: Hear,
+    /// The last things said, for whoever joins. Never written anywhere else.
+    chat: VecDeque<Line>,
+    said: u32,
 }
 
 pub struct Rooms {
@@ -138,6 +150,9 @@ impl Rooms {
                     traffic: None,
                     next_id: 0,
                     touched: now,
+                    hear: Hear::default(),
+                    chat: VecDeque::new(),
+                    said: 0,
                 };
                 let player = party.sit(&hello.name, car, hello.look, outbox, connection);
                 self.rooms.insert(code.clone(), party);
@@ -170,6 +185,7 @@ impl Rooms {
         let seat = party.seat(player).expect("seated above");
         let outbox = seat.outbox.clone();
         outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room });
+        party.chat.iter().for_each(|line| outbox.chat(line.clone()));
         party.catch_up(player);
         party.announce();
         Ok(Key { code, player, connection })
@@ -194,6 +210,11 @@ impl Rooms {
             ToServer::Play(play) => {
                 seat.outbox.confirm(play.seen);
                 return party.play(key.player, play, now);
+            }
+            ToServer::Say(say) => {
+                party.touched = now;
+                party.say(key.player, say, now);
+                return Ok(());
             }
             _ => party.touched = now,
         }
@@ -242,6 +263,14 @@ impl Rooms {
                     None
                 }
             }
+            ToServer::Hear(hear) => {
+                if !is_host {
+                    Some(Notice::HostOnly)
+                } else {
+                    party.hear = hear;
+                    None
+                }
+            }
             ToServer::Start => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -272,8 +301,7 @@ impl Rooms {
                 None
             }
             // Handled above.
-            ToServer::Ping(_)
-            | ToServer::Play(_) => None,
+            ToServer::Ping(_) | ToServer::Play(_) | ToServer::Say(_) => None,
         };
         if let Some(notice) = refused {
             if let Some(seat) = party.seat(key.player) {
@@ -383,6 +411,7 @@ impl Party {
             hit_by: None,
             strikes: 0,
             heard: 0,
+            chatted: 0,
         });
         id
     }
@@ -409,6 +438,29 @@ impl Party {
             setup: self.setup,
             phase: self.phase,
             players,
+            hear: self.hear,
+        }
+    }
+
+    /// Passes on what somebody said. Everyone, the speaker included, gets all lines
+    /// in the order in which they came in here.
+    fn say(&mut self, id: u8, say: Say, now: u64) {
+        let Some(say) = say.clean() else { return };
+        let Some(seat) = self.seat(id) else { return };
+        let next = seat.chatted.max(now) + CHAT_EVERY;
+        if next > now + CHAT_BURST * CHAT_EVERY {
+            return seat.outbox.notice(Notice::TooChatty);
+        }
+        seat.chatted = next;
+        let (name, color) = (seat.name.clone(), seat.color);
+        self.said = self.said.wrapping_add(1);
+        let line = Line { number: self.said, from: id, name, color, say };
+        if self.chat.len() >= CHAT_KEPT {
+            self.chat.pop_front();
+        }
+        self.chat.push_back(line.clone());
+        for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none()) {
+            seat.outbox.chat(line.clone());
         }
     }
 
@@ -1260,6 +1312,84 @@ mod tests {
         t.wait(16.0);
         assert_eq!(t.enter("", resume), Err(Refusal::Expired));
         assert!(!t.room().players[1].result.unwrap().holed, "still on the scorecard");
+    }
+
+    /// Everything waiting for this player, as they would get it.
+    fn drain(t: &Table, who: usize) -> Vec<protocol::ToClient> {
+        let mut all = Vec::new();
+        while let crate::outbox::Next::Send(bytes) = t.seats[who].1.next(Instant::now()) {
+            all.extend(protocol::decode_to_client(&bytes));
+        }
+        all
+    }
+
+    fn lines(t: &Table, who: usize) -> Vec<Line> {
+        let line = |m| if let protocol::ToClient::Chat(line) = m { Some(line) } else { None };
+        drain(t, who).into_iter().filter_map(line).collect()
+    }
+
+    #[test]
+    fn everyone_reads_the_same_chat_in_the_same_order() {
+        let text = |t: &str| ToServer::Say(Say::Text(t.into()));
+        let mut t = Table::new(3);
+        (0..3).for_each(|i| drop(lines(&t, i)));
+        t.say(1, text("  hi\u{202e} all\n")).unwrap();
+        t.say(0, ToServer::Say(Say::Phrase(1))).unwrap();
+        t.say(2, text("\u{0} \u{200b}")).unwrap();
+        t.say(2, ToServer::Say(Say::Phrase(200))).unwrap();
+        t.say(2, text(&"long ".repeat(60))).unwrap();
+        let all = lines(&t, 0);
+        let said: Vec<_> = all.iter().map(|l| (l.number, l.from, l.name.as_str(), l.say.text())).collect();
+        let long = "long ".repeat(24);
+        assert_eq!(said, [(1, 1, "P1", "hi all"), (2, 0, "P0", "Sorry!"), (3, 2, "P2", long.trim_end())]);
+        assert_eq!((lines(&t, 1), lines(&t, 2)), (all.clone(), all.clone()));
+
+        // Whoever joins later can read back a little, but not everything.
+        t.enter("Late", t_join(&t)).unwrap();
+        assert_eq!(lines(&t, 3), all);
+        for i in 0..60 {
+            t.wait(1.5);
+            t.say(i % 3, text(&format!("{i}"))).unwrap();
+        }
+        t.seats.pop();
+        let party = t.rooms.rooms.values().next().unwrap();
+        assert_eq!(party.chat.len(), CHAT_KEPT);
+        assert_eq!(party.chat.back().unwrap().say.text(), "59");
+        // Somebody who got nothing for a while has missed the oldest.
+        assert_eq!(lines(&t, 0).iter().map(|l| l.say.text().to_owned()).collect::<Vec<_>>(),
+            (40..60).map(|i| i.to_string()).collect::<Vec<_>>());
+    }
+
+    fn t_join(t: &Table) -> Enter {
+        Enter::Join(t.seats[0].0.code.clone())
+    }
+
+    #[test]
+    fn nobody_can_flood_the_chat() {
+        let mut t = Table::new(2);
+        drain(&t, 1);
+        for _ in 0..200 {
+            t.say(0, ToServer::Say(Say::Phrase(0))).unwrap();
+        }
+        assert_eq!(t.notice(0), Some(Notice::TooChatty));
+        // The other one is not held up by that.
+        t.say(1, ToServer::Say(Say::Phrase(2))).unwrap();
+        let from: Vec<u8> = lines(&t, 1).iter().map(|l| l.from).collect();
+        assert_eq!(from, [0, 0, 0, 0, 0, 1]);
+        t.wait(3.0);
+        for _ in 0..200 {
+            t.say(0, ToServer::Say(Say::Phrase(0))).unwrap();
+        }
+        assert_eq!(lines(&t, 1).len(), 2);
+    }
+
+    #[test]
+    fn the_host_decides_who_hears_whom() {
+        let mut t = Table::new(2);
+        t.say(1, ToServer::Hear(Hear::Off)).unwrap();
+        assert_eq!((t.notice(1), t.room().hear), (Some(Notice::HostOnly), Hear::Everyone));
+        t.say(0, ToServer::Hear(Hear::Nearby)).unwrap();
+        assert_eq!(t.room().hear, Hear::Nearby);
     }
 
     fn welcome(outbox: &Outbox) -> Greeting {

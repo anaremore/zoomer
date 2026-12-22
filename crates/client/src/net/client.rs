@@ -12,7 +12,7 @@ use protocol::{
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
-    Player, PlayerResult, Request, Room, Session, Status,
+    CHAT_KEPT, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
     track::{Motion, Track},
@@ -250,6 +250,8 @@ impl Client {
             }
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
+            Request::Say(say) => return self.send(ToServer::Say(say.clone())),
+            Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
         };
         self.reset(session);
         let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), look: look(me), enter };
@@ -336,6 +338,24 @@ impl Client {
                     }
                     ToClient::Notice(notice) => session.error = Some(notice.text().into()),
                     ToClient::Closed(_) => {}
+                    ToClient::Chat(line) => {
+                        // After a lost connection the server repeats the last lines.
+                        let last = session.chat.last().map(|l| l.number);
+                        if last.is_none_or(|n| line.number.wrapping_sub(n) as i32 > 0) {
+                            if session.chat.len() >= CHAT_KEPT {
+                                session.chat.remove(0);
+                            }
+                            session.chat.push(Said {
+                                number: line.number,
+                                from: line.from,
+                                text: line.say.text().into(),
+                                phrase: matches!(line.say, protocol::Say::Phrase(_)),
+                                name: line.name,
+                                color: line.color,
+                                at,
+                            });
+                        }
+                    }
                 },
                 Event::Lost => {
                     session.reconnecting = true;
@@ -413,6 +433,7 @@ impl Client {
             code: room.code.clone(),
             you: self.you,
             host: room.host,
+            hear: room.hear,
             setup,
             players: room
                 .players

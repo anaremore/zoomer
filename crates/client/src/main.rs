@@ -14,6 +14,7 @@ mod art;
 mod audio;
 mod bodywork;
 mod cargo;
+mod chat;
 mod flyover;
 mod garage;
 mod hud;
@@ -288,7 +289,7 @@ fn main() -> AppExit {
             scene::plugin,
             cargo::plugin,
             mirror::plugin,
-            hud::plugin,
+            (hud::plugin, chat::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,
