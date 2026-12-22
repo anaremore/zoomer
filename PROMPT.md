@@ -34,8 +34,20 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 
 ## Driving
 - It should feel like a real sim: weight shifts under the brakes, tires slip before
-  they grip, power slides the back out, and slides are caught on the wheel. Steering
-  help, on by default, keeps it playable on a keyboard and can be turned off.
+  they grip, power slides the back out, and slides are caught on the wheel.
+- The nose goes where it is pointed. At the limit the car runs a little wide, and the
+  driver changes that: lifting off or braking into a bend tucks the nose in, power widens
+  the line or brings the back round. At highway speed it stays calm with any steering.
+- A drift can be started with power, the handbrake, a gear change, a lift or a flick, held
+  with gas and countersteer, and lost by flooring it. A decent player can hold one all the
+  way up Midnight Spiral after some practice, on a wheel, a gamepad or a keyboard. No rails.
+- "Steering and stability" in Settings: Relaxed, Normal or Sim. Normal slows down how fast
+  a slide grows and countersteers in part, never all of it. Relaxed does more of both and
+  holds the gas back when the wheels spin. Sim does nothing for a steering wheel, and only
+  a little countersteering for thumbs and keys. None of them say how far a slide goes.
+- The tires (`car.rs`): grip falls gently past its best, and is shared between pulling,
+  braking and cornering. Weight moves on springs, and the same numbers lean the body and
+  the camera. What differs from car to car is in `garage.rs`, with what each number does.
 - The handbrake starts slides and whips the car round. Holding it with the gas at a
   standstill gives launch control. Turning round takes one move inside the road.
 - The gravel shoulder slows cars down, so it is never a fast lane.
@@ -73,7 +85,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   pictures. They are numbered, and none is ever overwritten.
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
-- Keyboard: smoothed steering, with less steering angle at speed.
+- Keyboard: smoothed steering and gas, with less steering angle at speed.
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
 - Tab changes the view, Y on an Xbox controller, circle on the wheel. The rest of the
@@ -84,7 +96,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that
   detects axes, inverted or combined pedals, and resting positions. Support pedals
   and shifters that appear as separate USB devices. Save per device.
-- Wheel steering is direct: no smoothing or speed-based steering reduction. Offer
+- Wheel steering is direct: no smoothing or speed-based steering reduction, except with
+  "Relaxed". It is finer around the middle than towards the end. Offer
   rotation range, linearity, and pedal deadzone settings.
 
 ## Force feedback
@@ -96,6 +109,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   computed from the physics rather than from canned animations:
   - Self-aligning torque that builds with cornering load and goes light as the
     front tires lose grip, so I can feel the limit.
+    In a slide it pulls into the countersteer. Up to 5 degrees it only pulls to the
+    middle, or a wheel that is let go of at speed starts to swing by itself.
   - Damping and friction for stability at speed and when nearly stopped.
   - Subtle road texture, curbs, scrapes, short impact jolts, and a
     thump on ball hits that scales with power.
@@ -390,15 +405,17 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - Disabled (done, see below): the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
 - Catastrophic: one hit that costs the car more than 50 m/s (180 km/h) throws the driver
-  out, unless damage is off. That takes a head-on crash at speed. They tumble down
+  out, unless damage is off. So does a sudden stop: from more than 40 m/s (90 mph) down by more
+  than 36 (80 mph) in one hit, whatever it was. Head-on into any car, a wall or a car that stands
+  still does that, but not a slower car going the same way. They tumble down
   the road, everybody watches that for two seconds, and a replay of the last moments
   follows, from another angle each time: the roadside, low on the asphalt, a crane, right behind
   or around them, and never one where something is in the way. Any controller can skip it, it never pauses the world or anyone else, and with
   reduced effects its camera stands still.
 - Alone they are then back at the start in their own car, with the clock still running and
   the ball where it was. In a match they are a ghost first, see below.
-- Both must be rare for someone driving reasonably well. The bot flies out about once in
-  half an hour of driving, in 7 of 100 rounds.
+- Both must be rare for someone driving reasonably well. The bot flies out in a
+  quarter of its crashes, in 18 of 100 races.
 - Drivers brake for somebody standing on the road, but a vehicle faster than 22 m/s
   (80 km/h) kills them as well. Ragdolls stay cartoonish with no blood, and force feedback
   is off outside the car and during the replay.

@@ -42,7 +42,7 @@ impl Best {
                 if revs < 1.5 { power / reach * (1.5 - 0.5 * revs) } else { 0.0 }
             })
             .fold(0.0, f32::max);
-        let grip = spec.grip * (1.0 + 0.25 * (speed / 80.0).squared()) * 0.72 * 1.17 * 1.5;
+        let grip = spec.grip * (1.0 + 0.25 * (speed / 80.0).squared()) * 0.80 * spec.balance * 1.5;
         drive.min(grip) - power * 0.93 / spec.boost_top_speed.cubed() * speed * speed
     }
 

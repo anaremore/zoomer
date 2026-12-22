@@ -7,7 +7,7 @@ use bevy::{
 };
 use std::f32::consts::PI;
 
-use sim::{Input, Phase, wrap};
+use sim::{Help, Input, Phase, wrap};
 use wheel::{Command, Effect, Pad, Telemetry, Wheel, limiter::MAX_FORCE};
 
 use crate::{Game, chat::Chat, settings::Settings};
@@ -89,6 +89,8 @@ pub struct Controls {
     /// The wheel. Its buttons include those of the gamepad, see `pad`.
     pub wheel: Telemetry,
     pub pad: Pad,
+    /// How far the key for the gas has got, 0..1.
+    key_gas: f32,
     /// The gamepad steers, and has since the wheel was at this many degrees.
     pad_steers: Option<f32>,
     /// How far round the steering wheel in the car is, in radians.
@@ -117,6 +119,7 @@ impl Controls {
             raw: Input::default(),
             wheel: Telemetry::default(),
             pad: Pad::default(),
+            key_gas: 0.0,
             pad_steers: None,
             turned: 0.0,
             glance: Vec2::ZERO,
@@ -241,7 +244,11 @@ pub fn read(
     let (gas, brake) = if settings.swap_pedals { (BRAKE, THROTTLE) } else { (THROTTLE, BRAKE) };
     let key = |options: &[KeyCode]| f32::from(held(options));
     let gas_key = key(&[KeyCode::KeyW, KeyCode::ArrowUp]).max(f32::from(chat.gas));
-    c.raw.throttle = pedal(gas).max(c.pad.triggers[1]).max(gas_key);
+    // A key is all or nothing, but a foot takes a moment, and the tires need it.
+    let rate = if gas_key > 0.0 { 4.0 } else { 7.0 };
+    let step = rate * time.delta_secs();
+    c.key_gas += (gas_key - c.key_gas).clamp(-step, step);
+    c.raw.throttle = pedal(gas).max(c.pad.triggers[1]).max(c.key_gas);
     c.raw.brake = pedal(brake).max(c.pad.triggers[0]).max(key(&[KeyCode::KeyS, KeyCode::ArrowDown]));
     // The paddles change gear with a manual gearbox, and the buttons behind them
     // always boost and lob.
@@ -267,7 +274,11 @@ pub fn read(
         c.device = Device::Wheel;
     }
     c.raw.manual = manual;
-    c.raw.raw_steering = !settings.steering_help;
+    // A steering wheel points the front wheels directly. Thumbs and keys get as much as the
+    // tires can use.
+    let at_wheel = has_wheel && !left && !right && c.pad_steers.is_none();
+    c.raw.raw_steering = at_wheel && settings.handling != Help::Relaxed;
+    c.raw.help = settings.handling;
     c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || pressed(pad::RB) || (manual && pressed(RIGHT_PADDLE));
     c.raw.shift_down = keys.just_pressed(KeyCode::KeyQ) || pressed(pad::LB) || (manual && pressed(LEFT_PADDLE));
     c.raw.door = keys.just_pressed(KeyCode::KeyC) || pressed(PAD_UP) || pressed(pad::DOWN);
@@ -405,8 +416,8 @@ impl Punch {
 fn hum(car: &sim::Car, road: sim::Road, scraping: f32) -> [f32; 2] {
     let moving = (car.speed.abs() / 25.0).min(1.0);
     let slide = car.wheelspin * (0.3 + 0.7 * moving);
-    // Front tires past what they can hold.
-    let scrub = ((car.grip_used - 0.85) / 0.15).clamp(0.0, 1.0) * moving;
+    // Front tires on their way to what they can hold. It starts well before that.
+    let scrub = ((car.grip_used - 0.6) / 0.4).clamp(0.0, 1.0).powi(2) * moving;
     let rough = if car.on_rough(road) { moving } else { 0.0 };
     // Held back at the line, not the moment of grip after it.
     let launch = if moving < 0.1 { car.launch } else { 0.0 };
@@ -426,13 +437,14 @@ pub fn feedback(
     c: Res<Controls>,
     time: Res<Time<Real>>,
     mut punch: Local<Punch>,
+    mut felt: Local<Felt>,
 ) {
     let changing = punch.vibration.is_some_and(|v| v != settings.vibration) || game.hands_off && punch.left > 0.0;
     let punched = punch.step(&game.world.car, settings.vibration, time.delta_secs());
     let Some(link) = &c.link else { return };
     link.send(Command {
         // Nobody is holding the wheel while a gamepad steers.
-        effect: if c.pad_steers.is_some() { Effect::Off } else { effect(&game) },
+        effect: if c.pad_steers.is_some() { Effect::Off } else { felt.smooth(effect(&game, &c.raw, settings.wheel_range), time.delta_secs()) },
         // Only in the hands of whoever plays with it, and never behind a menu, except to
         // try the setting.
         rumble: if c.device == Device::Gamepad && (changing || !(game.paused || game.hands_off || game.bot)) {
@@ -462,7 +474,58 @@ fn flapping(w: &sim::World) -> f32 {
     flats as f32 * 0.12 * (w.car.speed.abs() / 25.0).min(1.0)
 }
 
-fn effect(game: &Game) -> Effect {
+/// How hard the front tires pull at the wheel. The limits are in the `wheel` crate, and
+/// this can only ever choose something below them.
+const ALIGN: f32 = 1.5;
+/// Degrees from the middle to which the wheel crate pulls at most.
+const FURTHEST: f32 = 90.0;
+
+/// Up to this angle, in radians, it pulls to the middle and not to where the car goes. A
+/// wheel that answers to every little sway of the car swings by itself at speed.
+const STRAIGHT: f32 = 0.09;
+
+/// What the wheel does at the moment, so that nothing about it ever jumps.
+#[derive(Default)]
+pub struct Felt {
+    stiffness: f32,
+    center: f32,
+}
+
+impl Felt {
+    /// Follows within a few hundredths of a second. Letting go is not delayed.
+    fn smooth(&mut self, effect: Effect, dt: f32) -> Effect {
+        let Effect::Drive { stiffness, vibration, center } = effect else {
+            *self = Self::default();
+            return effect;
+        };
+        let share = 1.0 - (-dt / 0.025).exp();
+        self.center += (center - self.center) * share;
+        self.stiffness += (stiffness - self.stiffness) * share;
+        Effect::Drive { stiffness: self.stiffness, vibration, center: self.center }
+    }
+}
+
+/// Where the front tires would turn the wheel, in degrees, and how hard they pull it there
+/// for every degree, as `Effect::Drive` has it.
+///
+/// Tires roll where they are going, so that is where the wheel wants to be. In a corner it
+/// pulls back to the middle, and in a slide into the countersteer. They pull harder the more
+/// they are bent and the more weight is on them, up to shortly before they let go: then it
+/// goes light, which is how one feels it coming.
+fn aligning(car: &sim::Car, input: &Input, weather: sim::Weather, range: f32) -> (f32, f32) {
+    let at = |angle: f32| car.steer_to(angle, input, weather) * range;
+    let goes = car.natural();
+    let (rests, now) = (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered));
+    let off = (rests - now).abs();
+    // Close to the middle the two cancel out, and it is as stiff as it gets.
+    let stiffness = if off < 3.0 { 1.0 } else { (70.0 * ALIGN * car.align.abs() / off).min(1.0) };
+    // The wheel crate pulls no further round than this. Hands that are past it already, on
+    // the way to where the tires want them, are left alone instead of being pulled back.
+    let past = if rests.abs() > FURTHEST { ((FURTHEST - now * rests.signum()) / 20.0).clamp(0.0, 1.0) } else { 1.0 };
+    (rests.clamp(-FURTHEST, FURTHEST), stiffness * past)
+}
+
+fn effect(game: &Game, input: &Input, range: f32) -> Effect {
     let w = &game.world;
     // A menu, a pause, the bot or another window in front always means no force.
     if game.paused || game.hands_off || game.bot || w.phase == Phase::Done || w.foot.is_some() {
@@ -471,15 +534,14 @@ fn effect(game: &Game) -> Effect {
         // Lets the crash jolt play out with no steering pull.
         Effect::Drive { stiffness: 0.0, vibration: 0.0, center: 0.0 }
     } else {
-        // Heavier with speed, then lighter as the front tires run out of grip.
-        let weight = 0.15 + 0.85 * (w.car.speed.abs() / 60.0).min(1.0);
-        let lightness = 1.0 - 0.35 * w.car.grip_used.powi(4);
+        // Next to nothing at parking speed.
+        let weight = 0.15 + 0.85 * (w.car.speed.abs() / 45.0).min(1.0);
+        let (rests, stiffness) = aligning(&w.car, input, w.weather, range);
         Effect::Drive {
-            stiffness: weight * lightness,
-            // In a slide the wheel turns itself towards the way the car is going.
+            stiffness: weight * stiffness,
             // Flat tires and bent steering tug at it as well. This only moves where it wants
             // to be: how hard it may pull is up to the limiter, as always.
-            center: (-w.car.drift * 75.0 + w.car.damage.tug(w.harm) * TUG).clamp(-60.0, 60.0),
+            center: (rests + w.car.damage.tug(w.harm) * TUG).clamp(-FURTHEST, FURTHEST),
             vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8 + flapping(w),
         }
     }
@@ -520,7 +582,7 @@ mod tests {
             g.hands_off = false;
             g.world.phase = Phase::Playing;
             change(&mut g);
-            effect(&g)
+            effect(&g, &Input { raw_steering: true, ..Input::default() }, 180.0)
         };
         assert!(matches!(game(|_| ()), Effect::Drive { .. }));
         // Nor may what a broken car does to the wheel.
@@ -541,6 +603,45 @@ mod tests {
             game(|g| (g.world.car.damage, g.paused) = (crate::wear::parse("front-left=80"), true)),
         ] {
             assert_eq!(off, Effect::Off);
+        }
+    }
+
+    /// Turns the wheel for a tenth of a second at speed, and lets go. It has to come to rest, and not swing up.
+    #[test]
+    fn a_wheel_let_go_of_calms_down() {
+        const RANGE: f32 = 180.0;
+        for (speed, from) in [(45.0, 40.0), (67.0, 40.0), (85.0, 20.0)] {
+            let mut g = Game::new(default(), default(), false);
+            g.world = sim::World::with_mode(1, 100_000.0, sim::Mode::Race);
+            (g.hands_off, g.world.phase) = (false, Phase::Playing);
+            (g.world.car.s, g.world.car.speed, g.world.car.gear) = (700.0, speed, 5);
+            let (mut felt, mut limiter) = (Felt::default(), wheel::limiter::Limiter::default());
+            // Degrees and degrees a second, of a wheel like a G29.
+            let (mut angle, mut rate, mut widest) = (from, 0.0_f32, 0.0_f32);
+            for frame in 0..360 {
+                g.world.car.x = 0.0;
+                if frame < 6 {
+                    (angle, rate) = (from, 0.0);
+                }
+                let input = Input { raw_steering: true, steer: (angle / RANGE).clamp(-1.0, 1.0), throttle: 0.4, ..default() };
+                for _ in 0..4 {
+                    g.world.step(input, &mut Vec::new());
+                }
+                let Effect::Drive { stiffness, center, .. } = felt.smooth(effect(&g, &input, RANGE), 1.0 / 60.0) else { panic!() };
+                for _ in 0..8 {
+                    let dt = 1.0 / 480.0;
+                    // As the wheel crate has it.
+                    let pull = ((center - angle) / 70.0 * stiffness).clamp(-1.0, 1.0) - (rate / 900.0).clamp(-0.5, 0.5);
+                    let force = limiter.step(Some(pull.clamp(-1.0, 1.0) * wheel::limiter::MAX_FORCE), rate, dt);
+                    let rubs = 0.12 * (rate / 5.0).clamp(-1.0, 1.0);
+                    rate += ((force * 2.1 - rubs) / 0.035).to_degrees() * dt;
+                    angle += rate * dt;
+                }
+                if frame > 240 {
+                    widest = widest.max(angle.abs());
+                }
+            }
+            assert!(widest < from * 0.5 && g.world.car.drift.abs() < 0.1, "at {speed} m/s it still swings {widest} degrees");
         }
     }
 }

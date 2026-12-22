@@ -4,15 +4,15 @@
 //! the rules got. So everything is rounded first, and nothing is lost by saving it.
 //!
 //! The wheel gets 13 bits: 4095 steps to either side. A G29 reports 65536 steps over
-//! 900 degrees, 0.0137 degrees each. With full lock at 110 degrees, as it comes, a step
-//! here is two of those, so rounding is off by one step of the wheel's own sensor at most.
+//! 900 degrees, 0.0137 degrees each. With full lock at 180 degrees, as it comes, a step
+//! here is three of those, so rounding is off by 0.022 degrees at most.
 //! Set to all of its 450 degrees it is off by 0.055 degrees, still far less than a hand
 //! can hold still. Each bit more would add 1.7 kB to a record of 4 minutes.
 //!
 //! The pedals get 6 bits, so they are off by 0.8% at most, where a foot does well to hit
 //! 5%. The 8 bits of their sensors mostly flicker, which took up half of every record.
 
-use crate::Input;
+use crate::{Help, Input};
 
 /// Steps of the wheel to either side.
 const STEER: f32 = 4095.0;
@@ -31,9 +31,12 @@ pub(crate) struct Pressed {
     pub buttons: u16,
 }
 
-/// Held for as long as the player holds them, and then those that last a single step.
-pub(crate) const BUTTONS: u32 = 11;
-const HELD: u16 = (1 << 7) - 1;
+/// How many there are.
+pub(crate) const BUTTONS: u32 = 13;
+/// Those that last a single step.
+const ONCE: u16 = 0b1111 << 7;
+/// Which help there is in slides. Never both.
+const HELPS: [(u16, Help); 2] = [(1 << 11, Help::Relaxed), (1 << 12, Help::Sim)];
 
 impl Pressed {
     pub fn of(input: &Input) -> Self {
@@ -51,6 +54,8 @@ impl Pressed {
             input.shift_down,
             input.door,
             input.jump,
+            input.help == Help::Relaxed,
+            input.help == Help::Sim,
         ];
         Self {
             steer: round(input.steer, STEER) as i16,
@@ -79,12 +84,13 @@ impl Pressed {
             shift_down: on(8),
             door: on(9),
             jump: on(10),
+            help: HELPS.into_iter().find(|h| self.buttons & h.0 != 0).map_or(Help::Normal, |h| h.1),
         }
     }
 
     /// One step later: gear changes and the like are over.
     pub fn held(self) -> Self {
-        Self { buttons: self.buttons & HELD, ..self }
+        Self { buttons: self.buttons & !ONCE, ..self }
     }
 
     /// Whether this is something `of` can give.
@@ -94,6 +100,7 @@ impl Pressed {
             && self.walk.0 != i8::MIN
             && self.walk.1 != i8::MIN
             && self.buttons < 1 << BUTTONS
+            && HELPS.iter().any(|h| self.buttons & h.0 == 0)
     }
 
     /// Whether anybody ever wants to get out of the car.
