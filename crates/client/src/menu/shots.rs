@@ -1041,6 +1041,10 @@ fn script() -> Vec<Step> {
         Check("nobody is the host here", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
+        Check("a bot sits here, and is ready", |w| {
+            let room = w.resource::<Session>().room.clone();
+            room.is_some_and(|r| r.players.iter().any(|p| p.bot && p.ready))
+        }),
         ENTER,
         Wait(0.5),
         Shot("room-permanent"),
@@ -1148,6 +1152,18 @@ fn script() -> Vec<Step> {
         Release,
         Check("the host picks who hears whom", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
+        }),
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Check("the host asks for a bot and says how good", |w| {
+            let normal = protocol::Bots { count: 1, skill: protocol::Skill::Normal };
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.bots == normal && r.players.iter().any(|p| p.bot))
         }),
         Click(Id::Density, 0.9),
         Release,

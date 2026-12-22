@@ -114,6 +114,8 @@ with it. Everything can be left out:
 | `match_minutes` | 10 | The longest match, 2 to 60. |
 | `results_seconds` | 30 | How long lobbies of your own show the results, 5 to 600. |
 | `lobbies` | none | Lobbies that are always there, up to 100. |
+| `max_bots` | 8 | Computer opponents on the whole server, 0 to 1000. 0 means none anywhere. |
+| `player_bots` | `true` | Whether players can have some in their own lobbies. |
 
 - Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
@@ -125,6 +127,8 @@ with it. Everything can be left out:
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
   play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
   minutes between matches is let go. They never close, and start fresh when everyone has left.
+- `"bots": 2` puts computer opponents into a lobby, 0 to 3 of them, and `skill` says how good
+  they are: easy, normal (if left out) or hard.
 - Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
   only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
@@ -242,6 +246,34 @@ platform and is never sent.
   and after a change of clothes, along with the rest of the room.
 - Nothing queues. Every message holds the latest of each thing, and something newer
   replaces what has not been sent yet (`Play` and `News` in the protocol).
+
+### Bots
+
+A lobby with bots is never empty: whoever comes alone can start right away. For example:
+
+    {
+      "lobbies": [
+        {"name": "Sunday drive", "course": "Long Drive", "mode": "race", "traffic": "light", "bots": 2, "skill": "easy"},
+        {"name": "Coast sprint", "course": "Coast Bends", "mode": "race", "bots": 2},
+        {"name": "Spiral masters", "course": "Midnight Spiral", "mode": "race", "bots": 3, "skill": "hard"},
+        {"name": "Nineteenth hole", "course": "Long Drive", "traffic": "light", "bots": 2, "skill": "easy"}
+      ]
+    }
+
+- They come with the first person and go with the last. Without people none drive, and that
+  costs nothing. They are always ready, but never start a match among themselves.
+- People come first. Everyone who joins gets a seat as long as fewer than `players_per_lobby`
+  people are there. If bots have filled the lobby, one of them leaves, in the middle of a
+  match if need be. With one bot less than there is room for, that is rare.
+- A bot that finishes first doesn't start the last minute for the others. Once all people
+  are done, bots have 20 seconds left.
+- They play by the same rules as people, on the same road and with the same checks. `skill`
+  is how late they react, how fast they dare to go and how often they don't pay attention.
+- They are marked as bots everywhere. They are on no leaderboard and win no cars. A match of
+  one person against bots only doesn't count for the leaderboards of matches.
+- All of them share one thread that steps back behind the matches (`server/src/bots`). If it
+  gets too busy, they think less often. Lobbies of players get half of `max_bots`, so that
+  there are always some left for your own. `/health` says how many there are.
 
 Computer drivers never get on the leaderboards. Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for

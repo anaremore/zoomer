@@ -76,7 +76,7 @@ struct Match {
     slot: usize,
     others: Vec<u8>,
     /// Everyone's own car and color, by place on the grid.
-    cars: Vec<(CarKind, u8)>,
+    cars: Vec<(usize, CarKind, u8)>,
     /// Our world has been told that it isn't alone.
     guided: bool,
     /// The others' balls as they were in the last frame.
@@ -181,6 +181,7 @@ impl Client {
             Request::Rematch => return self.send(ToServer::Rematch),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
+            Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
         };
         self.reset(session);
         self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
@@ -422,6 +423,7 @@ impl Client {
             you: self.you,
             host: room.host,
             hear: room.hear,
+            bots: room.bots,
             setup,
             players: room
                 .players
@@ -435,6 +437,7 @@ impl Client {
                     driver: Character::from_bytes(&p.look.0),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
                     wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
+                    bot: p.bot,
                     ready: p.ready,
                     connected: p.connected,
                     deaths: p.deaths,
@@ -470,13 +473,13 @@ impl Client {
                 self.kinds.clear();
                 self.news.clear();
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
-                let players: Vec<(u8, CarKind)> =
-                    playing.map(|p| (p.id, CarKind::from_index(p.car))).collect();
-                for (slot, &(id, kind)) in players.iter().enumerate() {
+                let players: Vec<(u8, usize, CarKind)> =
+                    playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
+                for &(id, slot, kind) in &players {
                     self.tracks.insert(id, Track::waiting(kind, slot));
                 }
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
-                let cars = playing.map(|p| (CarKind::from_index(p.car), p.color)).collect();
+                let cars = playing.map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
                 self.playing = Some(Match {
                     cars,
                     number,
@@ -486,7 +489,7 @@ impl Client {
                     seen: 0,
                     finish: None,
                     share: Share::default(),
-                    slot: players.iter().position(|p| p.0 == self.you).unwrap_or(0),
+                    slot: players.iter().find(|p| p.0 == self.you).map_or(0, |p| p.1),
                     others: players.iter().map(|p| p.0).filter(|&id| id != self.you).collect(),
                     guided: false,
                     shown: Vec::new(),
@@ -534,8 +537,8 @@ impl Client {
             m.guided = true;
             let golf = world.mode == Mode::Golf;
             world.guide(if golf { &m.others } else { &[] });
-            for (slot, (car, color)) in m.cars.iter().enumerate().take(sim::PLAYERS) {
-                world.set_player(slot, *car, *color as u32 + 1);
+            for &(slot, car, color) in &m.cars {
+                world.set_player(slot, car, color as u32 + 1);
             }
         }
         world.cars.clone_from(&self.bodies);

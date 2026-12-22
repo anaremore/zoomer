@@ -18,7 +18,7 @@ use bevy::{
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
 use identity::{boards::Shown, friends::Code};
-use protocol::Hear;
+use protocol::{Bots, Hear};
 use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
@@ -129,6 +129,7 @@ pub enum Id {
     Speakers,
     /// Who hears whom during a match.
     Hear,
+    Bots,
     /// Another player in the room by their number: how loud they are, and more about them.
     Person(u8),
     /// Somebody on the pages about friends, by their code.
@@ -1061,6 +1062,18 @@ impl Ctx<'_> {
                 let all = [Hear::Everyone, Hear::Nearby, Hear::Off];
                 let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
                 self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
+            }
+            // None, and then every number of every skill.
+            Id::Bots => {
+                let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
+                let (most, all) = (room.seats.saturating_sub(1).max(1) as i32, protocol::Skill::ALL);
+                let Bots { count, skill } = room.bots;
+                let now = if count == 0 { 0 } else { skill as i32 * most + count as i32 };
+                let bots = match (now + by).rem_euclid(all.len() as i32 * most + 1) {
+                    0 => Bots { count: 0, skill },
+                    n => Bots { count: ((n - 1) % most + 1) as u8, skill: all[((n - 1) / most) as usize] },
+                };
+                self.requests.write(Request::SetBots(bots));
             }
             // Without voices there is nothing to turn up.
             Id::Person(_) if !self.settings.voice || !self.session.house.voice => return false,
