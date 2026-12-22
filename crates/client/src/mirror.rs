@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn mirrors_sit_where_the_driver_can_see_them() {
-        for kind in CarKind::ALL {
+        for kind in CarKind::EVERY {
             let eye = garage::fit(kind).eye;
             let mirrors = garage::mirrors(kind);
             assert_eq!(mirrors.is_empty(), kind == CarKind::GolfCart, "{kind:?}");

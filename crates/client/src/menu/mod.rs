@@ -234,6 +234,8 @@ pub struct Menu {
     tab: Tab,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
+    /// A car that is looked at but can't be picked yet.
+    locked: Option<CarKind>,
     /// Room code being typed.
     code: String,
     /// License plate as it is being typed, spaces at the end and all.
@@ -255,6 +257,11 @@ impl Menu {
     /// Solo play stops behind these.
     pub fn pauses(&self) -> bool {
         self.overlay.is_some()
+    }
+
+    /// The car on the turntable, and whether it is still locked.
+    pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
+        (self.locked.unwrap_or(settings.car), self.locked.is_some())
     }
 
     /// Choosing a celebration, so it should be shown.
@@ -303,6 +310,7 @@ impl Plugin for MenuPlugin {
             order: Vec::new(),
             tab: Tab::default(),
             outfit: None,
+            locked: None,
             code: String::new(),
             plate: String::new(),
             pressed: None,
@@ -426,6 +434,7 @@ impl Ctx<'_> {
     fn go(&mut self, screen: Screen) {
         self.menu.overlay = None;
         self.menu.focus = None;
+        self.menu.locked = None;
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
             self.backdrop();
         }
@@ -500,9 +509,15 @@ impl Ctx<'_> {
                 }
             }
             Id::Car => {
-                let count = CarKind::ALL.len() as i32;
-                let index = (self.settings.car.index() as i32 + by).rem_euclid(count);
-                self.settings.car = CarKind::from_index(index as u8);
+                let count = CarKind::GARAGE.len() as i32;
+                let now = self.menu.car(&self.settings).0;
+                let car = CarKind::from_index((now.index() as i32 + by).rem_euclid(count) as u8);
+                // Special cars can be admired from the first day.
+                self.menu.locked = (!self.settings.owns(car)).then_some(car);
+                if self.menu.locked.is_some() {
+                    return true;
+                }
+                self.settings.car = car;
                 if self.page() == Some(Page::Room) {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }

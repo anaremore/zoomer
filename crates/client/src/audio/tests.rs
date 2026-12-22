@@ -219,7 +219,7 @@ fn engine_sweeps_and_shifts_smoothly() {
 #[test]
 fn every_gearbox_holds_a_gear_at_any_steady_speed() {
     let dt = BLOCK as f32 / RATE;
-    for car in CarKind::ALL {
+    for car in CarKind::EVERY {
         for speed in 0..100 {
             for throttle in [0.0, 0.5, 1.0] {
                 let drive = Drive { car, speed: speed as f32, throttle, ..Drive::default() };
@@ -260,7 +260,7 @@ fn test_drive(car: CarKind) -> (Take, Vec<(usize, f32)>) {
 #[test]
 fn every_car_has_its_own_clean_voice() {
     let mut voices = Vec::new();
-    for car in CarKind::ALL {
+    for car in CarKind::EVERY {
         let (take, gears) = test_drive(car);
         let r = check(&format!("car_{car:?}"), &take);
         let second = RATE as usize;
@@ -627,6 +627,16 @@ fn every_one_shot_is_clean() {
         ("chime", shots::chime().to_vec()),
         ("count", one(shots::countdown(false))),
         ("go", one(shots::countdown(true))),
+        ("honk", one(shots::honk(0.0, true))),
+        ("honk_truck", one(shots::honk(1.0, false))),
+        ("door_open", one(shots::door(false))),
+        ("door_shut", one(shots::door(true))),
+        ("thrown", one(shots::thrown(25.0))),
+        ("step", one(shots::step(true))),
+        ("hop", one(shots::hop())),
+        ("broken", one(shots::broken())),
+        ("spanner", one(shots::spanner())),
+        ("repaired", one(shots::repaired())),
         ("ui_move", one(shots::ui_move())),
         ("ui_confirm", one(shots::ui_confirm())),
         ("ui_back", one(shots::ui_back())),

@@ -88,7 +88,7 @@ mod tests {
         assert_eq!(Plate::from_bytes(&[]).text(), "");
         let p = Plate::new("PUTT-88");
         assert_eq!(Plate::from_bytes(p.bytes()), p);
-        for kind in CarKind::ALL {
+        for kind in CarKind::EVERY {
             for text in ["", "WWWWWWWW", "1"] {
                 let (low, high) = Plate::new(text).shape(kind).bounds();
                 assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");

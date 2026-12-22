@@ -278,6 +278,9 @@ fn text(
     // A manual gearbox needs the paddles.
     let (boost, lob) =
         if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
+    let prize = game.prize.map_or(String::new(), |car| {
+        format!("{} unlocked! It is in your garage now\n", car.spec().name)
+    });
     for (label, mut text) in &mut labels {
         let new = match label {
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
@@ -336,10 +339,10 @@ fn text(
                     format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds\n{next}", w.clock),
+                Phase::Done if race => format!("{:.1} seconds\n{prize}{next}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}\n{next}",
+                    "{:.1}s  +  {} strokes  =  {:.1}\n{prize}{next}",
                     w.clock,
                     w.net_strokes(),
                     w.score()

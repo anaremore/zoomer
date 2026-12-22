@@ -92,6 +92,15 @@ fn taxi() -> Shape {
     m
 }
 
+/// The paint of what somebody drives, whoever it belonged to at first.
+pub fn paint_of(world: &sim::World, ride: u32, driven: CarKind) -> Option<Rgb> {
+    let v = world.traffic.vehicles.get(ride as usize)?;
+    match v.kind {
+        Kind::Own(car) if car == driven => Some(own_paint(car, v.color)),
+        _ => None,
+    }
+}
+
 pub fn fit(kind: CarKind) -> Fit {
     let spec = kind.spec();
     let (w, l) = (spec.half_width, spec.half_length);

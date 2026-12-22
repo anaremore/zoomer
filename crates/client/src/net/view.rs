@@ -286,7 +286,10 @@ fn cars(
         // Out of the garage in their own color, or taken from the road as it was.
         let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
         let taken = taken.and_then(|v| look.bodies.get(&(v.kind, rides::style(v.kind, v.color))));
-        let own = models.cars[color_of(&session, r.id)].get(r.kind.index() as usize);
+        // Somebody else's own car keeps that player's color.
+        let paint = rides::paint_of(&game.world, r.ride, r.kind);
+        let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
+        let own = models.cars[color].get(r.kind.index() as usize);
         let Some(want) = taken.or(own) else { continue };
         if mesh.0 != *want {
             mesh.0 = want.clone();
@@ -312,8 +315,12 @@ fn drivers(
         let Some(r) = session.remotes.get(i).filter(|_| in_match(&session)) else { continue };
         let players = session.room.iter().flat_map(|room| &room.players);
         let Some(player) = players.into_iter().find(|p| p.id == r.id) else { continue };
-        let paint = COLORS[color_of(&session, r.id)];
-        let want = (r.kind, paint, player.driver, player.plate);
+        let mine = COLORS[color_of(&session, r.id)];
+        let paint = rides::paint_of(w, r.ride, r.kind).unwrap_or(mine);
+        // Their own plate stays on their own car.
+        let own = !rides::from_the_road(r.kind) && paint == mine;
+        let plate = if own { player.plate } else { crate::foot::some_plate(r.ride) };
+        let want = (r.kind, paint, player.driver, plate);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -325,7 +332,7 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver =
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, player.plate, car, 0);
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, plate, car, 0);
         shown[i] = Some((driver, want));
     }
 }

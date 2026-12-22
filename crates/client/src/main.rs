@@ -73,6 +73,8 @@ pub struct Game {
     pub kick: f32,
     /// Rounds start this far along the road, already moving, to try one place out.
     pub at: Option<f32>,
+    /// A special car that this round has won.
+    pub prize: Option<CarKind>,
     /// A bot that gets out of its car, for pictures.
     pub actor: Option<stroll::Actor>,
     leftover: f32,
@@ -98,6 +100,7 @@ impl Game {
             kick_id: 0,
             kick: 0.0,
             at: None,
+            prize: None,
             actor: None,
             leftover: 0.0,
         }
@@ -114,6 +117,7 @@ impl Game {
             .with_road(self.road)
             .with_car(car);
         self.message = (String::new(), 0.0);
+        self.prize = None;
         self.leftover = 0.0;
         if let Some(s) = self.at {
             self.world.car.s = s;
@@ -372,8 +376,9 @@ fn menu_keys(
             game.world.drop_ball(70.0);
         }
         if keys.just_pressed(KeyCode::KeyX) {
-            let next = (settings.car.index() + 1) % CarKind::ALL.len() as u8;
-            settings.car = CarKind::from_index(next);
+            let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
+            let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
+            settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
             game.best = None;
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
@@ -392,7 +397,7 @@ fn menu_keys(
 fn advance(
     time: Res<Time<Real>>,
     mut controls: ResMut<input::Controls>,
-    settings: Res<settings::Settings>,
+    mut settings: ResMut<settings::Settings>,
     mut online: ResMut<net::Online>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
@@ -425,7 +430,7 @@ fn advance(
         let before = events.len();
         let drive = match &mut game.actor {
             _ if i >= due.steered => default(),
-            Some(actor) => actor.drive(&game.world),
+            Some(actor) => actor.drive(&mut game.world),
             None => bot.unwrap_or(controls.drive),
         };
         game.world.step(drive, &mut events);
@@ -496,6 +501,10 @@ fn advance(
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
+                if !game.bot && let Some(car) = game.world.earned() && !settings.owns(car) {
+                    settings.unlock(car);
+                    game.prize = Some(car);
+                }
                 let score = game.world.score();
                 let record = game.best.is_none_or(|b| score < b);
                 if record && !game.bot {

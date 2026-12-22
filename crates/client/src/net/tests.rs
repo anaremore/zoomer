@@ -193,6 +193,12 @@ struct Bot {
     thief_of: Option<u8>,
     /// Stops on the road, sideways, between these times.
     parks: Option<(f32, f32)>,
+    /// Gets out and goes for the car of the player in this place, once the other one
+    /// who wants it is there too.
+    wants: Option<usize>,
+    /// How often it got into a car, and was too late for one.
+    got_in: u32,
+    refused: u32,
     /// The traffic at every whole second of the match.
     traffic: HashMap<u32, Road>,
     /// What this bot really did, and what it saw of the others.
@@ -226,6 +232,9 @@ impl Bot {
             late,
             thief_of: None,
             parks: None,
+            wants: None,
+            got_in: 0,
+            refused: 0,
             traffic: HashMap::new(),
             car: Vec::new(),
             ball: Vec::new(),
@@ -252,6 +261,9 @@ impl Bot {
         if self.parks.is_some_and(|(from, to)| (from..to).contains(&world.clock)) {
             return sim::Input { brake: f32::from(world.car.speed > 1.0), handbrake: true, ..Default::default() };
         }
+        if let Some(slot) = self.wants {
+            return self.steal(world, world.own(slot));
+        }
         let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
         match theirs.map(|g| g.ball).filter(|b| !b.teed) {
             Some(ball) => {
@@ -262,6 +274,29 @@ impl Bot {
             }
             None => sim::bot::drive(world),
         }
+    }
+
+    fn steal(&self, world: &World, car: u32) -> sim::Input {
+        let still = sim::Input { handbrake: true, ..Default::default() };
+        let Some(me) = &world.foot else {
+            let mine = world.ride == car && self.got_in > 0;
+            return if mine { sim::bot::drive(world) } else { sim::Input { door: world.clock > 1.0, ..still } };
+        };
+        let Some(b) = world.vehicle(car as usize) else { return Default::default() };
+        let (x, s) = sim::door(world.traffic.vehicles[car as usize].kind, &b, -1.0);
+        let (dx, ds) = (x - me.x, s - me.s);
+        let far = dx.hypot(ds);
+        let walk = if far > 0.3 { (dx / far, ds / far) } else { (0.0, 0.0) };
+        // Around the back of it.
+        let walk = if me.x > b.x && far > 1.0 {
+            if me.s > b.s - b.half_length - 0.6 { (0.0, -1.0) } else { (-1.0, 0.0) }
+        } else {
+            walk
+        };
+        let others = self.session.remotes.iter().filter_map(|r| r.foot);
+        let both = others.filter(|w| w.gap(&b) < sim::REACH - 0.4).count() > 0;
+        let door = world.at_hand() == Some(car) && (both || world.clock > 20.0);
+        sim::Input { walk, door, ..Default::default() }
     }
 
     /// One frame, just like `receive` and `advance` in the game.
@@ -309,6 +344,8 @@ impl Bot {
             }
         }
         self.strokes.resize(world.strokes as usize, world.tick);
+        self.got_in += events.iter().filter(|e| matches!(e, sim::Event::GotIn)).count() as u32;
+        self.refused += events.iter().filter(|e| matches!(e, sim::Event::Refused)).count() as u32;
         self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;
         let spot = |who, v: sim::Vec3| Spot { tick, who, x: v.x, s: v.s };
         let exact = |who, x, s| Spot { tick: world.tick as f64, who, x, s };
@@ -748,6 +785,45 @@ fn a_pile_up_looks_the_same_to_everyone() {
     }
     assert!(most > 20, "{most}");
     compare(&bots, false);
+}
+
+/// Two players on foot open the door of the same car at the same moment.
+#[test]
+fn only_one_of_two_thieves_gets_the_car_and_everyone_knows_who() {
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 61)).collect();
+    let began = Instant::now();
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 0 };
+    let mut bots = gather(&lines, began, setup);
+    (bots[0].wants, bots[1].wants) = (Some(0), Some(0));
+    start(&mut bots, began);
+    // Everyone sees them walk about, and the cars they left.
+    run(&mut bots, began, 40, |b| clock(&b[0]) > 3.0);
+    for b in &bots {
+        let (w, me) = (b.world.as_ref().unwrap(), b.room().you);
+        let on_foot = b.session.remotes.iter().filter(|r| r.foot.is_some()).map(|r| r.id);
+        let ids: Vec<u8> = bots[..2].iter().map(|b| b.room().you).filter(|id| *id != me).collect();
+        assert_eq!(on_foot.collect::<Vec<_>>(), ids);
+        for slot in 0..2 {
+            assert!(w.loose_at(w.own(slot) as usize).is_some_and(|l| l.empty.is_some()), "car {slot} is missing");
+        }
+        assert!(w.vehicle(w.own(2) as usize).is_none(), "somebody drives this one");
+    }
+    run(&mut bots, began, 40, |b| b[0].got_in + b[1].got_in > 0 && b[0].refused + b[1].refused > 0);
+    let after = clock(&bots[0]);
+    run(&mut bots, began, 10, |b| clock(&b[0]) > after + 1.5);
+    let got: Vec<u32> = bots.iter().map(|b| b.got_in).collect();
+    println!("got in {got:?} at {after:.1} s");
+    assert_eq!(got[0] + got[1], 1, "{got:?}");
+    let (winner, loser) = if got[0] == 1 { (0, 1) } else { (1, 0) };
+    let (car, id) = (bots[0].world.as_ref().unwrap().own(0), bots[winner].room().you);
+    assert!(bots[loser].world.as_ref().unwrap().foot.is_some());
+    for (i, b) in bots.iter().enumerate().filter(|(i, _)| *i != winner) {
+        let r = b.session.remotes.iter().find(|r| r.id == id).unwrap();
+        assert!(r.foot.is_none() && r.ride == car && r.kind == CarKind::Bus, "Bot {i} sees {:?} in {}", r.kind, r.ride);
+        // It is driven, so it doesn't stand where it was any more.
+        assert!(b.world.as_ref().unwrap().vehicle(car as usize).is_none());
+    }
 }
 
 /// The host drops out for good, and later the server stops.

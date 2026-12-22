@@ -12,6 +12,7 @@ use crate::{
     art::{Ink, Shape},
     garage,
     people::{Character, seat},
+    scene::DARK,
     settings::{Screen, Settings},
 };
 
@@ -59,12 +60,13 @@ fn show(
     mut commands: Commands,
     time: Res<Time<Real>>,
     settings: Res<Settings>,
+    menu: Res<crate::menu::Menu>,
     screen: Res<State<Screen>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
     mut booth: Single<(&mut Camera, &mut Transform), With<Booth>>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
-    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate)>>,
+    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, bool)>>,
 ) {
     let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
     let (camera, eye) = &mut *booth;
@@ -74,9 +76,9 @@ fn show(
     if !on {
         return;
     }
-    let car = settings.car;
-    if *shown != Some((car, settings.driver, settings.plate)) {
-        *shown = Some((car, settings.driver, settings.plate));
+    let (car, locked) = menu.car(&settings);
+    if *shown != Some((car, settings.driver, settings.plate, locked)) {
+        *shown = Some((car, settings.driver, settings.plate, locked));
         for (old, _) in &table {
             commands.entity(old).despawn();
         }
@@ -86,9 +88,17 @@ fn show(
         floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
         let ink = inks.add(Ink {});
         let colors = (car, garage::paint(car));
-        let (body, driver) =
-            seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, settings.plate, LAYER);
-        commands.entity(driver).insert(seat::ShowOff);
+        let body = if locked {
+            let mut dark = garage::with_front_wheels(car, garage::paint(car));
+            dark.silhouette(DARK);
+            let place = (Transform::default(), RenderLayers::layer(LAYER));
+            commands.spawn((Mesh3d(meshes.add(dark.build())), MeshMaterial3d(ink.clone()), place)).id()
+        } else {
+            let (body, driver) =
+                seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, settings.plate, LAYER);
+            commands.entity(driver).insert(seat::ShowOff);
+            body
+        };
         commands
             .spawn((
                 Turntable,

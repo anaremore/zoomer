@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn everybody_fits_in_every_car_with_both_hands_on_the_wheel() {
         for who in everybody() {
-            for kind in CarKind::ALL {
+            for kind in CarKind::EVERY {
                 let (seat, room) = (seat(kind, &who), room(kind));
                 let frame = crate::people::parts::build(&who).0;
                 let at = |j: Joint| {
@@ -396,7 +396,7 @@ mod tests {
     #[test]
     fn nobody_puts_a_hand_through_the_roof() {
         for who in everybody() {
-            for kind in CarKind::ALL {
+            for kind in CarKind::EVERY {
                 let seat = seat(kind, &who);
                 let frame = crate::people::parts::build(&who).0;
                 for i in 0..240 {

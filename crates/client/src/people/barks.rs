@@ -464,6 +464,7 @@ mod tests {
                 match barks.now.map(|n| barks.lines[n.0].who) {
                     Some(Who::Commentator) => assert!(commentator),
                     Some(Who::Driver(i)) => assert_eq!(driver, Some(i)),
+                    Some(Who::Stranger) => panic!("nobody was robbed"),
                     None => {}
                 }
             }

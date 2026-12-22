@@ -70,7 +70,15 @@ impl Actor {
         self.stage == Stage::Done && self.since > 480
     }
 
-    pub fn drive(&mut self, w: &World) -> Input {
+    pub fn drive(&mut self, w: &mut World) -> Input {
+        if self.stage == Stage::Bail && w.foot.is_none() {
+            // Something to repair afterwards.
+            w.damage = 1.0;
+        }
+        self.act(w)
+    }
+
+    fn act(&mut self, w: &World) -> Input {
         if w.phase != Phase::Playing {
             return Input::default();
         }
@@ -84,6 +92,7 @@ impl Actor {
         let brake = Input { brake: f32::from(w.car.speed > 0.5), handbrake: w.car.speed < 3.0, ..idle };
         if let Some(me) = &w.foot {
             match me.act {
+                Act::Tumbling(t) if t > 0.25 && self.stage == Stage::Bail => self.picture("bail"),
                 Act::Tumbling(t) if t > 0.25 => self.picture("tumble"),
                 Act::Rising(t) if t > 0.4 => self.picture("rise"),
                 Act::Entering(_, t) if t > 0.62 => self.picture("steal"),
@@ -177,7 +186,7 @@ impl Actor {
                 Input { walk: walk(to.0, to.1), run: me.gap(&b) > 4.0, door: there && w.at_hand() == Some(which), ..idle }
             }
             Stage::Joyride => {
-                if t > 1.7 {
+                if t > 2.4 {
                     self.picture("fist");
                 }
                 if t > 5.0 {
@@ -187,8 +196,8 @@ impl Actor {
                     self.next(w, Stage::Bail);
                 }
                 // Looks back at who is left behind.
-                self.orbit.x = if (1.2..2.4).contains(&t) { std::f32::consts::PI } else { 0.0 };
-                if t < 0.3 { idle } else { bot::drive(w) }
+                self.orbit.x = if t < 2.6 { std::f32::consts::PI } else { 0.0 };
+                if t < 2.6 { Input { handbrake: true, ..idle } } else { bot::drive(w) }
             }
             Stage::Bail => {
                 self.orbit = Vec2::new(0.4, -0.2);
@@ -249,6 +258,8 @@ pub fn pictures(
     }
     let actor = game.bypass_change_detection().actor.as_mut().unwrap();
     controls.orbit = actor.orbit;
+    // From the car it only looks back.
+    controls.glance.x = if actor.stage == Stage::Joyride { actor.orbit.x * 0.93 } else { 0.0 };
     for line in actor.log.drain(..) {
         println!("{line}");
     }
