@@ -358,7 +358,9 @@ impl Loose {
         if down && self.wrecked.is_none() {
             self.wrecked = Some(0.0);
         }
-        if let Some(t) = self.wrecked.as_mut().filter(|_| self.empty.is_none()) {
+        // Nobody tows away what everyone is after, unless it is down in the hole.
+        let kept = self.empty.is_some() || (matches!(vehicle.kind, Kind::Legend(_)) && !down);
+        if let Some(t) = self.wrecked.as_mut().filter(|_| !kept) {
             *t += dt;
         }
         let bend = road.curvature(b.s);
@@ -378,7 +380,7 @@ impl Loose {
             self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
             self.roll_speed = 0.0;
             // Comes to rest on its wheels or its roof.
-            let half = if self.empty.is_some() { TAU } else { PI };
+            let half = if kept { TAU } else { PI };
             let rest = (self.roll / half).round() * half;
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
