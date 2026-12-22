@@ -548,7 +548,7 @@ impl World {
             if let Some(hit) = hit {
                 w.safe = 0.6;
                 events.push(Event::Thrown(hit));
-                if hit > DEADLY_ON_FOOT && self.life == Life::Alive {
+                if self.is_deadly(hit, DEADLY_ON_FOOT) && self.life == Life::Alive {
                     self.die(events);
                 }
             }

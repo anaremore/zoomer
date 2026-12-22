@@ -38,6 +38,7 @@ pub struct Auto {
     players: usize,
     race: bool,
     road: Road,
+    weather: sim::Forecast,
     shots: Option<String>,
     talk: bool,
     voice: bool,
@@ -60,6 +61,7 @@ impl Auto {
             players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
             race: has("--race"),
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
+            weather: if has("--rain") { sim::Forecast::Rain } else { default() },
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
@@ -137,7 +139,7 @@ fn lobby(
         requests.write(Request::SetReady(true));
         if auto.create {
             let mode = if auto.race { Mode::Race } else { Mode::Golf };
-            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, ..default() }));
+            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, ..default() }));
         }
     }
     if auto.create

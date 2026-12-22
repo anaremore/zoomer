@@ -12,7 +12,7 @@ use bevy::{
 use sim::{
     wrap,
     BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
-    LANES, Mode, Part, Phase, Road,
+    LANES, Mode, Part, Phase, Road, Weather,
 };
 
 use crate::{
@@ -192,7 +192,7 @@ impl Look {
 }
 
 /// The layer of the sky around the player's own camera.
-const SKY: usize = 6;
+pub const SKY: usize = 6;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
@@ -750,14 +750,19 @@ fn relight(
     mut water: Single<(&mut Visibility, &mut Mesh3d), With<Sea>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut venue: ResMut<Venue>,
-    mut shown: Local<Option<Road>>,
+    mut clear: ResMut<ClearColor>,
+    mut shown: Local<Option<(Road, Weather)>>,
 ) {
-    let road = game.world.road;
-    if shown.replace(road) == Some(road) {
+    let now @ (road, weather) = (game.world.road, game.world.weather);
+    if shown.replace(now) == Some(now) {
         return;
     }
     let Stage { look: course, music, .. } = courses::stage(road);
+    let course = course.under(weather);
     *venue = music;
+    // The sky in the mirrors, which show no more of it than this.
+    let haze = course.palette.haze;
+    clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
@@ -773,17 +778,18 @@ fn spawn_world(
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
     old: Query<Entity, With<Ground>>,
-    mut shown: Local<Option<(Road, Mode)>>,
+    mut shown: Local<Option<(Road, Mode, Weather)>>,
 ) {
-    let (road, mode) = (game.world.road, game.world.mode);
-    if *shown == Some((road, mode)) {
+    // Pieces with lamps have an ink of their own, which the weather changes too.
+    let now @ (road, mode, weather) = (game.world.road, game.world.mode, game.world.weather);
+    if shown.replace(now) == Some(now) {
         return;
     }
-    *shown = Some((road, mode));
     for e in &old {
         commands.entity(e).despawn();
     }
     let Stage { look: course, own, build, liven, finish, .. } = courses::stage(road);
+    let course = course.under(weather);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };

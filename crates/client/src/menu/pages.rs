@@ -181,7 +181,7 @@ fn pattern(v: &View) -> &'static str {
 
 /// Rows that take up less room, where there are many.
 fn low(mut row: El) -> El {
-    row.node.height = px(43);
+    row.node.height = px(39);
     row
 }
 
@@ -205,6 +205,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
+            rows.choice(Id::Weather, "Weather", s.weather.name()),
         ]),
     ]);
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
@@ -944,7 +945,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, if host { 84.0 } else { 130.0 }, false));
+    .kids(car_picker(v, rows, if host { 70.0 } else { 106.0 }, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -965,6 +966,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
                 rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
                 choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
+                choice(Id::Weather, "Weather", s.weather.name(), house.weather, sim::Forecast::ALL.len()),
             ]),
             low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
@@ -972,7 +974,11 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         options.kids([
             low(fact("Mode", mode_name(s.mode).into())),
             low(fact("Course", s.road.name().into())),
-            house_rules([fact("Traffic", density_name(s).into()), fact("Damage", s.harm.name().into())]),
+            house_rules([
+                fact("Traffic", density_name(s).into()),
+                fact("Damage", s.harm.name().into()),
+                fact("Weather", s.weather.name().into()),
+            ]),
             low(hear()),
         ])
     };

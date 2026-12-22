@@ -23,6 +23,7 @@ mod record;
 mod road;
 mod shared;
 mod squeeze;
+mod weather;
 
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
@@ -36,6 +37,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
+pub use weather::{Forecast, Weather};
 
 /// Fixed steps per second.
 pub const TICK_RATE: u32 = 240;
@@ -752,6 +754,7 @@ pub struct World {
     pub road: Road,
     /// How easily cars break.
     pub harm: Harm,
+    pub weather: Weather,
     pub traffic: Traffic,
     /// Steps taken so far. In multiplayer this follows the server's clock.
     pub tick: u32,
@@ -880,6 +883,7 @@ impl World {
             mode,
             road: Road::default(),
             harm: Harm::default(),
+            weather: Weather::default(),
             loose: Vec::new(),
             slots: vec![0; traffic.vehicles.len()],
             near: Vec::new(),
@@ -976,6 +980,11 @@ impl World {
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
         self.harm = harm;
+        self
+    }
+
+    pub fn with_weather(mut self, weather: Weather) -> Self {
+        self.weather = weather;
         self
     }
 
@@ -1119,7 +1128,7 @@ impl World {
             self.move_the_rest(events);
         }
         if self.foot.is_none() {
-            self.car.step(input, false, self.road, self.harm, DT);
+            self.car.step(input, false, self.road, self.harm, self.weather, DT);
             self.fall_in(events);
         }
         if self.mode == Mode::Golf {
@@ -1200,7 +1209,7 @@ impl World {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
-            self.car.step(locked, false, self.road, self.harm, DT);
+            self.car.step(locked, false, self.road, self.harm, self.weather, DT);
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1223,11 +1232,11 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, DT) {
+            if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
-                if lost > DEADLY {
+                if self.is_deadly(lost, DEADLY) {
                     self.fly_out(blow, events);
                 } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
@@ -1300,7 +1309,7 @@ impl World {
             }
             let blow = Blow::on(&mine, lost, contact.at, contact.normal);
             self.wear(blow, events);
-            if lost > DEADLY {
+            if self.is_deadly(lost, DEADLY) {
                 self.fly_out(blow, events);
                 return;
             }

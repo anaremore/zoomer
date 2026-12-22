@@ -35,13 +35,13 @@
 use std::ops::Range;
 
 use bevy::prelude::*;
-use sim::{Kind, Mode, Phase, Road};
+use sim::{Kind, Mode, Phase, Road, Weather};
 
 use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, place, rough, scene,
+    beach, place, rain, rough, scene,
     scene::Ground,
     spiral,
 };
@@ -68,6 +68,14 @@ impl CourseLook {
     /// headlights on whatever is ahead of the camera.
     pub fn night() -> Self {
         Self { palette: Palette::night(), light_from: Vec3::new(-5.0, 7.0, 3.0), sea: false, water: scene::SEA }
+    }
+
+    /// The same course in some weather.
+    pub fn under(self, weather: Weather) -> Self {
+        match weather {
+            Weather::Clear => self,
+            Weather::Rain => Self { palette: rain::over(self.palette), ..self },
+        }
     }
 }
 

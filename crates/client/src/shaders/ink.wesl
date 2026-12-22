@@ -138,11 +138,17 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let distance = length(to_eye);
     let eye = to_eye / distance;
 @if(VERTEX_COLORS)
-    let paint = in.color;
+    var paint = in.color;
 @else
-    let paint = vec4<f32>(1.0, 0.0, 1.0, 1.0);
+    var paint = vec4<f32>(1.0, 0.0, 1.0, 1.0);
     var color = paint.rgb;
     let normal = normalize(in.world_normal);
+
+    if look.rain.x > 0.0 && normal.y > 0.7 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
+        // Everything that the rain falls on is darker, asphalt more than the lines on it.
+        let bright = dot(paint.rgb, vec3<f32>(0.21, 0.72, 0.07));
+        paint = vec4<f32>(paint.rgb * mix(1.0, mix(0.52, 0.90, smoothstep(0.08, 0.55, bright)), look.rain.x), paint.a);
+    }
 
     if paint.a > 0.75 {
         let view = view_bindings::view.view_from_world;
@@ -219,6 +225,16 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             color = wet_ground(color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
         }
 }
+        if look.rain.y > 0.0 && distance < 34.0 && normal.y > 0.95 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
+            // A drop lands: a ring that opens and is gone.
+            let cell = world.xz * 1.35;
+            let beat = view_bindings::globals.time * 2.2 + hash(floor(cell)) * 7.0;
+            let spot = 0.3 + 0.4 * vec2<f32>(hash(floor(cell) + floor(beat)), hash(floor(cell) + floor(beat) + 19.0));
+            let age = fract(beat);
+            let off = abs(length(fract(cell) - spot) - age * 0.26);
+            let ring = (1.0 - smoothstep(0.018, 0.045, off)) * (1.0 - age) * (1.0 - smoothstep(12.0, 34.0, distance));
+            color = mix(color, haze_color(-eye), ring * 0.20 * look.rain.y);
+        }
         if look.light.a > 0.0 && !indoors {
             // Headlights: a beam on whatever is in front of the camera, with a hard edge.
             let ahead = -normalize(view_bindings::view.world_from_view[2].xz);

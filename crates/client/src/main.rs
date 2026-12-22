@@ -7,6 +7,7 @@
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
+//! `--rain` makes it rain.
 //! `--time` measures how long a frame takes, running as fast as it can. `--steady` moves
 //! the world the same amount every frame, so two builds draw the same pictures.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
@@ -43,6 +44,7 @@ mod people;
 mod place;
 mod plate;
 mod preview;
+mod rain;
 mod rides;
 mod rough;
 mod scene;
@@ -84,6 +86,8 @@ pub struct Game {
     pub mode: Mode,
     pub road: Road,
     harm: sim::Harm,
+    /// What was asked for. `world.weather` is what it turned out to be.
+    weather: sim::Forecast,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -131,14 +135,19 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather } = setup;
         Self {
-            world: Course::with_mode(seed, SPACINGS[density].0, mode).with_road(road).with_harm(harm).with_car(car),
+            world: Course::with_mode(seed, SPACINGS[density].0, mode)
+                .with_road(road)
+                .with_harm(harm)
+                .with_weather(weather.decide(seed))
+                .with_car(car),
             seed,
             density,
             mode,
             road,
             harm,
+            weather,
             best: None,
             bot,
             paused: false,
@@ -184,6 +193,7 @@ impl Game {
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
             .with_road(self.road)
             .with_harm(self.harm)
+            .with_weather(self.weather.decide(self.seed))
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.prize = None;
@@ -196,6 +206,7 @@ impl Game {
             density: self.density as u8,
             car,
             harm: self.harm,
+            weather: self.world.weather,
             seed: self.seed,
         };
         let counts = self.density != NO_TRAFFIC && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
@@ -210,13 +221,14 @@ impl Game {
     /// Starts a round, or the bot's drive behind the menus.
     pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
-        if (self.mode, self.road, self.seed, self.density, self.harm)
-            != (setup.mode, setup.road, setup.seed, density, setup.harm) {
+        if (self.mode, self.road, self.seed, self.density, self.harm, self.world.weather)
+            != (setup.mode, setup.road, setup.seed, density, setup.harm, setup.weather.decide(setup.seed)) {
             self.best = None;
         }
         self.mode = setup.mode;
         self.road = setup.road;
         self.harm = setup.harm;
+        self.weather = setup.weather;
         self.seed = setup.seed;
         self.density = density;
         self.bot = bot;
@@ -317,7 +329,8 @@ fn main() -> AppExit {
     let road = value("--road").and_then(|r| r.parse().ok()).map_or(Road::default(), Road::from_index);
     // An empty road and a key that brings the ball back.
     let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
-    let setup = MatchSetup { mode, road, density, ..default() };
+    let weather = if flag("--rain") { sim::Forecast::Rain } else { default() };
+    let setup = MatchSetup { mode, road, density, weather, ..default() };
     let intro = flag("--intro");
     let bot = screenshots.is_some() || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
@@ -431,7 +444,7 @@ fn main() -> AppExit {
         .add_plugins((
             art::plugin,
             audio::plugin,
-            scene::plugin,
+            (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
             (hud::plugin, parts::plugin, chat::plugin, voice::plugin),
@@ -857,7 +870,7 @@ mod tests {
             .insert_resource(input::Controls::new(false))
             .insert_resource(Game::new(default(), default(), false))
             .add_systems(Update, (advance, keep_recording).chain());
-        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default() };
+        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain };
         app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
         for i in 0..30_000 {
             let mut game = app.world_mut().resource_mut::<Game>();
