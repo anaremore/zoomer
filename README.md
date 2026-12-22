@@ -85,12 +85,17 @@ On a Mac hidden runs ask for full speed, as macOS slows down hidden programs aft
 
 1. Raise `version` in `Cargo.toml`, run `cargo check` for the lockfile, and get both on `main`.
 2. Push a tag with the same number, `git tag v0.1.0 && git push origin v0.1.0`, or choose Actions, Release, Run
-   workflow. GitHub then makes the zips for Windows and Mac and the server for Linux, in about an hour.
+   workflow. GitHub then makes the game and the server for Windows, Mac and Linux, in about an hour. It unpacks and
+   starts each of them, and checks that all six come from the same commit.
 3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Try them, then
    publish it on the releases page.
 
-- `scripts/download.sh` makes the zip for the computer it runs on, in `target/download`. On Windows it runs in Git Bash.
-  It needs Python, and cargo-about 0.9.3 (`cargo install cargo-about --locked`).
+- `scripts/download.sh` makes both for the computer it runs on, in `target/download`, and `scripts/smoke.sh` tries them.
+  On Windows they run in Git Bash. They need cargo-about 0.9.3 (`cargo install cargo-about --locked`), and Python on Windows.
+  On Linux: `musl-tools libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev cmake`, and
+  `rustup target add x86_64-unknown-linux-musl`, as the server for Linux needs nothing of the system it runs on.
+  The game needs the glibc of the Linux it was built on, so build it on an old one: Ubuntu 22.04 has 2.35.
+- `--version` says of the game and of the server which version, protocol, rules and commit it is.
 - `scripts/check_exe.py` stops it if the program needs a library that a clean Windows doesn't have, opens
   a console window, or names a folder of whoever built it.
 - `scripts/licences.sh` collects the licences of all libraries. It stops at one that isn't in

@@ -18,7 +18,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
   force feedback is not required there.
 - Friends download a zip, run it, and enter a room code. No installer or account.
-- GitHub builds the downloads and puts them into a draft of a release (`.github/workflows/release.yml`). They
+- GitHub builds the downloads and puts them into a draft of a release (`.github/workflows/release.yml`): the game
+  and the server, each for Windows x64, Macs with Apple silicon and Linux x64, all from one commit. They
   need nothing installed, have no console window, and don't say who built them. They aren't
   signed, so the first start needs a click more. "Read me first" in the zip explains it.
 - For the Mac `scripts/mac-app.sh` makes `Zoomer.app`. It is signed ad hoc: without a paid
@@ -74,6 +75,15 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 ## Input
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
+- Settings, Buttons lists everything there is to do, each kind of device apart, with up to two
+  places for each. Choose one and press the new key, button, paddle, pedal or stick. If something
+  else had it, the two change places, and the page says so. The same press again takes it away.
+- Finding the way in the menus never changes: arrow keys, Enter and Esc, the arrow pad and A, the wheel's
+  dial, cross and Options. So nobody can lock themselves out, whatever device they have.
+  Whoever has nothing to press waits 10 seconds, and everything stays as it was.
+- All hints on screen say what the button is really called: by the player's keyboard layout, and as
+  it is printed on an Xbox, PlayStation or Switch gamepad, or on the wheel.
+- The settings only hold what differs from the usual. Whatever can't be read there is the usual again.
 - Keyboard: smoothed steering, with less steering angle at speed.
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
