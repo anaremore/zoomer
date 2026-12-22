@@ -1521,6 +1521,9 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
+        Check("winning against a person earns something", |w| settings(w).bought.iter().any(|b| b == "number")),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
+        Wait(1.0),
         Shot("results-golf"),
         Click(Id::Rematch, 0.2),
         Release,
@@ -1646,6 +1649,9 @@ fn script() -> Vec<Step> {
             (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
         }),
         Shot("hud-widest"),
+        Wait(0.6),
+        Check("a long combo earns something", |w| settings(w).bought.iter().any(|b| b == "eyes_shield")),
+        Shot("unlocked-combo"),
         Do(|w| {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();

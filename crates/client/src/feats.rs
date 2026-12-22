@@ -319,26 +319,28 @@ const SHOWN_FOR: f32 = 6.0;
 #[derive(Component)]
 struct Unlocked(f32);
 
-/// In a corner that is empty on the road: at the bottom on the left. On the pages of the menus
-/// that is where the pages are, so there it is on the right.
+/// Never over the road, nor over anything else to read: in the sky on the right while driving,
+/// below the picture at the end of a round, and in the corner of a page.
 fn show(
     mut commands: Commands,
     time: Res<Time<Real>>,
     assets: Res<AssetServer>,
-    menu: Res<Menu>,
+    (menu, game): (Res<Menu>, Res<Game>),
     mut news: ResMut<News>,
     mut shown: Query<(Entity, &mut Unlocked, &mut Node, &mut UiTransform)>,
     mut sounds: MessageWriter<GameEvent>,
 ) {
+    let ending = !menu.open && game.ending().is_some();
     let place = |mut node: Node| {
-        (node.left, node.right) = if menu.open { (auto(), px(28)) } else { (px(28), auto()) };
+        (node.left, node.right) = if ending { (px(28), auto()) } else { (auto(), px(28)) };
+        (node.top, node.bottom) = if menu.open || ending { (auto(), px(5)) } else { (px(215), auto()) };
         node
     };
     if let Ok((entity, mut it, mut node, mut transform)) = shown.single_mut() {
         it.0 += time.delta_secs().min(0.05);
         // Out from the edge of the screen, and back.
         let away = (1.0 - it.0 / 0.25).max(1.0 - (SHOWN_FOR - it.0) / 0.25).clamp(0.0, 1.0).powi(2);
-        transform.translation = Val2::px(away * if menu.open { 560.0 } else { -560.0 }, 0.0);
+        transform.translation = Val2::px(away * if ending { -560.0 } else { 560.0 }, 0.0);
         let moved = place(node.clone());
         node.set_if_neq(moved);
         if it.0 >= SHOWN_FOR {
@@ -358,10 +360,9 @@ fn show(
     };
     let node = place(Node {
         position_type: PositionType::Absolute,
-        bottom: px(28),
         align_items: AlignItems::Center,
         column_gap: px(18),
-        padding: UiRect::new(px(18), px(24), px(8), px(10)),
+        padding: UiRect::new(px(18), px(24), px(3), px(5)),
         border: UiRect::left(px(6)),
         ..default()
     });

@@ -359,6 +359,7 @@ fn picture(v: &View, open: Shelf) -> El {
         (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
         (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
         (Some(item), _) => offer(s, v.menu.asking.is_some(), item),
+        _ if v.menu.stock.is_empty() => String::new(),
         _ => "Move down to try things on.".into(),
     };
     let mut show = panel(620.0).kids([
