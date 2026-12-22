@@ -580,7 +580,7 @@ impl Car {
         if forward > 4.0 && !input.handbrake {
             // Slows down how the slide changes, whichever way, and never says how far it goes.
             // Past the point of no return it lets the car come round.
-            let much = ((self.drift.abs() - 0.10) / 0.25).clamp(0.0, 1.0) * ((1.25 - self.drift.abs()) / 0.3).clamp(0.0, 1.0);
+            let much = ((self.drift.abs() - 0.10) / 0.25).clamp(0.0, 1.0) * ((0.95 - self.drift.abs()) / 0.35).clamp(0.0, 1.0);
             turn -= (self.spin - sideways / pace.max(8.0)) * input.help.calm() * much;
         }
         // The body leans on its springs, swings over a little, and comes to rest.
