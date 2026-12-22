@@ -126,6 +126,7 @@ fn look(
     let on = matches!(settings.view, View::Cockpit | View::Dash)
         && game.intro().is_none()
         && game.world.foot.is_none()
+        && game.ending().is_none()
         && kind != CarKind::GolfCart;
     let (camera, place) = &mut *camera;
     if camera.is_active != on {

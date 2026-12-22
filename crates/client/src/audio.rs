@@ -48,12 +48,15 @@ pub enum UiSound {
 }
 
 /// Which music a course gets. Set this when loading a course.
-#[allow(dead_code)] // There is no city course yet.
+#[allow(dead_code)] // Not every course is there yet.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Venue {
     #[default]
     Coast,
     City,
+    Drift,
+    Street,
+    Beach,
 }
 
 #[derive(Resource)]
@@ -125,10 +128,15 @@ fn describe(
         Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
+        // Ends just before the track does, or it would start over.
+        Screen::Playing if game.finale.is_some_and(|f| f.age < 7.3) => Folder::Finish,
         Screen::Playing if done || session.status == Status::Results => Folder::Results,
         Screen::Playing => match *venue {
             Venue::Coast => Folder::Coast,
             Venue::City => Folder::City,
+            Venue::Drift => Folder::Drift,
+            Venue::Street => Folder::Street,
+            Venue::Beach => Folder::Beach,
         },
     };
     if sound.folder != Some(folder) {

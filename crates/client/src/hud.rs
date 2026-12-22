@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    Game, SPACINGS,
+    Game, SPACINGS, finale,
     input::{Controls, Device},
     menu::Menu,
     net::{Session, Status},
@@ -34,6 +34,11 @@ enum Label {
     Ball,
     Message,
     Detail,
+    /// The style points paid out at the end, what for, and the total.
+    Payout,
+    PaidFor,
+    Banked,
+    Next,
     Help,
 }
 
@@ -141,7 +146,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
     commands.spawn((
         hud(),
-        panel(Node { left: px(28), top: px(24), ..default() }),
+        // Every panel has room for its longest text, so none changes size while driving.
+        panel(Node { left: px(28), top: px(24), width: px(350), ..default() }),
         children![
             write(Label::Score, true, 46.0, CREAM),
             write(Label::Strokes, false, 22.0, CREAM),
@@ -150,29 +156,29 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((
         hud(),
-        panel(Node { right: px(28), bottom: px(28), align_items: AlignItems::End, ..default() }),
+        panel(Node { right: px(28), bottom: px(28), width: px(330), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Speed, true, 68.0, CREAM),
             write(Label::Gear, true, 26.0, ACCENT),
-            bar(Bar::Revs, 230.0, 6.0, CREAM),
-            bar(Bar::Boost, 230.0, 14.0, ACCENT),
+            bar(Bar::Revs, 288.0, 6.0, CREAM),
+            bar(Bar::Boost, 288.0, 14.0, ACCENT),
         ],
     ));
     commands.spawn((
         hud(),
-        panel(Node { right: px(28), top: px(24), align_items: AlignItems::End, ..default() }),
+        panel(Node { right: px(28), top: px(24), width: px(280), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Style, true, 28.0, CREAM),
-            bar(Bar::Style, 190.0, 9.0, PINK),
+            bar(Bar::Style, 238.0, 9.0, PINK),
         ],
     ));
     commands.spawn((
         hud(),
         ComboPanel,
-        panel(Node { right: px(28), top: px(120), align_items: AlignItems::End, ..default() }),
+        panel(Node { right: px(28), top: px(120), width: px(280), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Combo, true, 34.0, ACCENT),
-            bar(Bar::Combo, 150.0, 6.0, ACCENT),
+            bar(Bar::Combo, 238.0, 6.0, ACCENT),
         ],
     ));
 
@@ -223,7 +229,12 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     ));
                 });
             top.spawn((
-                Node { padding: UiRect::axes(px(12), px(1)), ..default() },
+                Node {
+                    width: px(370),
+                    padding: UiRect::axes(px(12), px(1)),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
                 BackgroundColor(PANEL),
                 children![write(Label::Ball, false, 19.0, CREAM)],
             ));
@@ -250,6 +261,22 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 write(Label::Detail, false, 30.0, CREAM),
                 TextLayout::justify(Justify::Center),
                 TextShadow { offset: Vec2::splat(2.5), color: Color::srgb(0.14, 0.11, 0.23) },
+            ),
+            (
+                write(Label::Payout, true, 46.0, ACCENT),
+                TextShadow { offset: Vec2::splat(3.0), color: Color::srgb(0.14, 0.11, 0.23) },
+            ),
+            (
+                write(Label::PaidFor, false, 22.0, CREAM),
+                TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
+            ),
+            (
+                write(Label::Banked, false, 26.0, ACCENT),
+                TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
+            ),
+            (
+                write(Label::Next, false, 24.0, CREAM),
+                TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
         ],
     ));
@@ -279,12 +306,14 @@ fn text(
     };
     let race = w.mode == Mode::Race;
     let advice = crate::foot::prompt(&game, &controls);
+    let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
+    let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     // A manual gearbox needs the paddles.
     let (boost, lob) =
         if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
     let prize = game.prize.map_or(String::new(), |car| {
-        format!("{} unlocked! It is in your garage now\n", car.spec().name)
+        format!("\n{} unlocked! It is in your garage now", car.spec().name)
     });
     for (label, mut text) in &mut labels {
         let new = match label {
@@ -349,10 +378,10 @@ fn text(
                     format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds\n{prize}{next}", w.clock),
+                Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}\n{prize}{next}",
+                    "{:.1}s  +  {} strokes  =  {:.1}{prize}",
                     w.clock,
                     w.net_strokes(),
                     w.score()
@@ -369,6 +398,11 @@ fn text(
                 }
                 Phase::Playing => String::new(),
             },
+            Label::Payout => payout[0].clone(),
+            Label::PaidFor => payout[1].clone(),
+            Label::Banked => payout[2].clone(),
+            Label::Next if w.phase == Phase::Done && !rolling => next.into(),
+            Label::Next => String::new(),
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
                  Boost: {boost} or Shift      Lob: {lob} or Ctrl\n\
@@ -435,15 +469,27 @@ fn visibility(
     mut hud: Single<&mut Visibility, With<Hud>>,
     mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
     mut bars: Query<&mut Node, With<Letterbox>>,
-    mut announcement: Single<&mut Node, (With<Announcement>, Without<Letterbox>)>,
+    announcement: Single<(&mut Node, &mut BackgroundColor), (With<Announcement>, Without<Letterbox>)>,
 ) {
+    let (mut announcement, mut plate) = announcement.into_inner();
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open));
-    dials.set_if_neq(show(game.intro().is_none()));
+    let ending = game.ending();
+    dials.set_if_neq(show(game.intro().is_none() && ending.is_none()));
     // Slides away in the last moments, as the camera settles behind the car.
     let share = game.intro().map_or(0.0, |left| (left / 0.6).min(1.0));
-    // Lower down, where it doesn't cover the cars.
-    announcement.top = percent(if share > 0.0 { 63.0 } else { 20.0 });
+    let share = ending.map_or(share, |f| (f.age / 0.3).min(1.0));
+    // Lower down, where it doesn't cover the cars, or beside the driver at the end.
+    let beside = ending.is_some();
+    announcement.left = percent(if beside { 57.0 } else { 0.0 });
+    announcement.width = percent(if beside { 39.0 } else { 100.0 });
+    announcement.padding = UiRect::vertical(px(if beside { 14.0 } else { 0.0 }));
+    plate.set_if_neq(BackgroundColor(if beside { PANEL } else { Color::NONE }));
+    announcement.top = percent(match ending {
+        Some(_) => 24.0,
+        None if share > 0.0 => 63.0,
+        None => 20.0,
+    });
     for mut bar in &mut bars {
         bar.height = percent(share * 11.0);
     }

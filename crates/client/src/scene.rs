@@ -984,7 +984,8 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
 
 /// During the introduction everyone looks at the cars from outside.
 fn view(game: &Game, settings: &Settings) -> View {
-    if game.intro().is_some() || game.world.foot.is_some() { View::Chase } else { settings.view }
+    let chase = game.intro().is_some() || game.ending().is_some() || game.world.foot.is_some();
+    if chase { View::Chase } else { settings.view }
 }
 
 /// Shows what the driver sees, and moves the steering wheel, arms and needles.
@@ -1393,6 +1394,11 @@ fn camera(
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }
+    if let Some(finale) = game.ending() {
+        let (eye, aim, wide) = finale.shot(&game.world);
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
     if let Some([x, y, s, to_x, to_y, to_s, wide]) = still.0 {
         **transform = Transform::from_translation(at(road, x, y, s))
             .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
@@ -1406,6 +1412,8 @@ fn camera(
     }
     blur.shutter_angle = 0.7 * effects;
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
+    // No speed lines over the slow motion.
+    let rush = if game.ending().is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
 }

@@ -155,6 +155,11 @@ impl World {
 
     // ------------------------------------------------------------- Traffic
 
+    /// Part of a match, by the server's clock.
+    pub fn is_guided(&self) -> bool {
+        self.role == Role::Guided
+    }
+
     /// Where to draw a vehicle.
     pub fn shown(&self, index: usize) -> Option<Body> {
         let mut body = self.vehicle(index)?;
