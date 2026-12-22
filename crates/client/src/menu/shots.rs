@@ -28,6 +28,7 @@ use crate::{
         cast,
     },
     settings::{Screen, Settings},
+    voice::Voice,
 };
 
 enum Step {
@@ -86,6 +87,12 @@ fn settings(w: &World) -> &Settings {
 }
 fn game(w: &World) -> &Game {
     w.resource::<Game>()
+}
+
+/// As if this player were saying something for a moment.
+fn talks(w: &mut World, id: u8) {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    w.resource_mut::<Voice>().pretend_talking(id, until);
 }
 
 fn script() -> Vec<Step> {
@@ -224,6 +231,35 @@ fn script() -> Vec<Step> {
         Release,
         Check("clicking a slider sets it", |w| (settings(w).music - 0.25).abs() < 0.02),
         Shot("settings-audio"),
+        Click(Id::Tab(Tab::Voice), 0.5),
+        Release,
+        Check("voice is off until it is wanted, and the microphone closed", |w| {
+            !settings(w).voice && !w.resource::<Voice>().has_mic()
+        }),
+        Shot("settings-voice-off"),
+        DOWN,
+        ENTER,
+        Wait(0.6),
+        Check("the meter shows the microphone", |w| {
+            let voice = w.resource::<Voice>();
+            settings(w).voice && voice.has_mic() && voice.level() > 0.3
+        }),
+        Shot("settings-voice"),
+        Click(Id::OpenMic, 0.9),
+        Release,
+        Click(Id::Knob(Knob::Gate), 0.5),
+        Release,
+        Check("an open microphone has a gate", |w| {
+            settings(w).open_mic && (settings(w).noise_gate - 0.5).abs() < 0.03
+        }),
+        Shot("settings-voice-open"),
+        Click(Id::Microphone, 0.9),
+        Release,
+        Check("one can just listen", |w| {
+            settings(w).microphone == crate::voice::NO_MIC && !w.resource::<Voice>().has_mic()
+        }),
+        Click(Id::Microphone, 0.9),
+        Release,
         Click(Id::Tab(Tab::Video), 0.5),
         Release,
         DOWN,
@@ -408,7 +444,17 @@ fn script() -> Vec<Step> {
         }),
         Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
         Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
+        Do(|w| talks(w, 0)),
         Shot("room-guest"),
+        Click(Id::Person(1), 0.5),
+        Release,
+        Check("a click mutes a player", |w| w.resource::<Voice>().gain(1) == 0.0),
+        Click(Id::Person(0), 0.5),
+        Release,
+        RIGHT,
+        RIGHT,
+        Check("left and right change how loud they are", |w| w.resource::<Voice>().gain(0) == 1.5),
+        Shot("room-volumes"),
         Key(KeyT),
         Check("T leads to the chat", |w| focus(w) == Some(Id::Say)),
         Type("tea? or beer"),
@@ -444,6 +490,12 @@ fn script() -> Vec<Step> {
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
         Key(ArrowLeft),
         Key(ArrowLeft),
+        Check("somebody new in a place is not muted", |w| w.resource::<Voice>().gain(1) == 1.0),
+        Click(Id::Hear, 0.9),
+        Release,
+        Check("the host picks who hears whom", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
+        }),
         Shot("room-host"),
         Click(Id::StartMatch, 0.5),
         Release,
@@ -473,6 +525,7 @@ fn script() -> Vec<Step> {
             let drive = w.resource::<Controls>().drive;
             w.resource::<Chat>().text == "ben" && drive.throttle == 1.0 && !drive.shift_up && page(w).is_none()
         }),
+        Do(|w| talks(w, 1)),
         Shot("chat-online"),
         ESC,
         Check("Esc closes only the chat", |w| !w.resource::<Chat>().open && page(w).is_none()),

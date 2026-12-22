@@ -376,7 +376,8 @@ fn text(
                 settings.wheel_strength * 100.0,
                 if settings.swap_pedals { " (swapped)" } else { "" },
                 if online {
-                    "Enter or T: chat    1 to 6, or left, down and right on a gamepad: say something quick\n"
+                    "Enter or T: chat    1 to 6, or left, down and right on a gamepad: say something quick\n\
+                     Hold V, the right stick or R3 on the wheel: talk, with voice chat on in the settings\n"
                 } else {
                     ""
                 },

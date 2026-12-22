@@ -63,7 +63,21 @@ there, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file with it:
   between matches is let go. They never close, and start fresh when everyone has left.
 - With a mistake in it the server doesn't start, and says what to fix.
 
-How it stays in sync: a match is a seed, a mode, a road and a start time on the
+### Voices
+
+Voice chat is off until a player turns it on under Settings > Voice, and the microphone
+stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
+the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
+everyone. For the match the host picks everyone, nearby cars, or off. Choose a player in
+the lobby or the pause menu to turn them up, down or off.
+
+Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
+waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on
+and keeps nothing. Headphones are best, as there is no echo cancellation.
+
+### How it stays in sync
+
+A match is a seed, a mode, a road and a start time on the
 server's clock. Every client counts 1/240 s steps from that start, and undisturbed
 traffic is integer math on the step number, so it matches to the last bit on every
 platform and is never sent.
@@ -83,4 +97,5 @@ platform and is never sent.
 Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
-the wheel is left alone. `net/auto.rs` lists more switches.
+the wheel is left alone. `net/auto.rs` lists more switches,
+such as `--net-voice` to talk with a made up voice.

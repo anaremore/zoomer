@@ -86,6 +86,10 @@ impl Voice {
         self.shared.sending.load(Relaxed)
     }
 
+    pub fn has_mic(&self) -> bool {
+        self.mic.is_some()
+    }
+
     pub fn problem(&self) -> Option<String> {
         self.mic.as_ref()?;
         self.shared.problem.lock().unwrap().clone()
