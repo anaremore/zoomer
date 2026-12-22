@@ -2,6 +2,7 @@
 //! to friends who are away, are kept on disk, if that is turned on.
 
 mod boards;
+mod bots;
 mod config;
 mod friends;
 mod http;

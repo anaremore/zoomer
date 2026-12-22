@@ -4,8 +4,8 @@
 use std::{path::PathBuf, time::Duration};
 
 use protocol::{
-    Hear, House, LOBBY_NAME_LENGTH, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
-    WELCOME_LENGTH, clean_lobby_name, clean_welcome,
+    Bots, Hear, House, LOBBY_NAME_LENGTH, MAX_BOTS, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
+    Skill, WELCOME_LENGTH, clean_lobby_name, clean_welcome,
 };
 use serde::{Deserialize, Deserializer};
 use sim::{Forecast, Harm, Road};
@@ -36,6 +36,8 @@ pub struct Config {
     /// Everyone in all lobbies together, and in each lobby that a player opens.
     pub max_players: usize,
     pub seats: u8,
+    /// Computer opponents on the whole server. Lobbies of players get half of them at most.
+    pub max_bots: usize,
     /// All open connections, and those from one address.
     pub max_connections: usize,
     pub max_per_address: usize,
@@ -75,6 +77,7 @@ impl Default for Config {
             max_rooms: 200,
             max_players: 1000,
             seats: MAX_PLAYERS as u8,
+            max_bots: 8,
             max_connections: connections(1000),
             max_per_address: 16,
             finish_limit: Duration::from_secs(60),
@@ -112,6 +115,7 @@ pub struct Preset {
     pub weather: u8,
     pub hear: Hear,
     pub seats: u8,
+    pub bots: Bots,
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
@@ -132,6 +136,8 @@ struct Written {
     players_per_lobby: Option<u64>,
     max_per_address: Option<u64>,
     players_may_create: Option<bool>,
+    max_bots: Option<u64>,
+    player_bots: Option<bool>,
     player_passwords: Option<bool>,
     courses: Option<Vec<String>>,
     modes: Option<Vec<String>>,
@@ -164,6 +170,9 @@ struct WrittenLobby {
     #[serde(default, deserialize_with = "secret")]
     password: Option<String>,
     players_per_lobby: Option<u64>,
+    #[serde(default)]
+    bots: u64,
+    skill: Option<String>,
     #[serde(default = "one")]
     count: usize,
 }
@@ -286,6 +295,12 @@ impl WrittenLobby {
         }
         let mut players = seats;
         number("players_per_lobby", self.players_per_lobby, 2, MAX_PLAYERS as u64, &mut players)?;
+        let most = u64::from(MAX_BOTS).min(players as u64 - 1);
+        if self.bots > most {
+            return Err(format!("\"bots\" must be from 0 to {most}, not {}. One seat is for a person", self.bots));
+        }
+        let skill = self.skill.as_deref().unwrap_or(Skill::default().name());
+        let skill = Skill::ALL[choose("skill", skill, &Skill::ALL.map(Skill::name))?];
         if self.count == 0 || self.count > MAX_LISTED {
             return Err(format!("count must be from 1 to {MAX_LISTED}"));
         }
@@ -299,6 +314,7 @@ impl WrittenLobby {
             hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,
+            bots: Bots { count: self.bots as u8, skill },
         })
     }
 }
@@ -315,6 +331,7 @@ impl Config {
             voice: written.voice.unwrap_or(true),
             chat: written.chat.unwrap_or(true),
             passwords: written.player_passwords.unwrap_or(true),
+            bots: written.player_bots.unwrap_or(true) && written.max_bots != Some(0),
             courses: bits("courses", "course", written.courses, &courses)?,
             modes: bits("modes", "mode", written.modes, &MODES)?,
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
@@ -329,6 +346,7 @@ impl Config {
         self.may_create = written.players_may_create.unwrap_or(true);
         number("max_players", written.max_players, 2, 10_000, &mut self.max_players)?;
         number("max_player_lobbies", written.max_player_lobbies, 0, 5_000, &mut self.max_rooms)?;
+        number("max_bots", written.max_bots, 0, 1_000, &mut self.max_bots)?;
         // One player needs one for the game, one for voice, and one more when changing lobbies.
         number("max_per_address", written.max_per_address, 3, 10_000, &mut self.max_per_address)?;
         let mut seats = self.seats as usize;
@@ -424,6 +442,7 @@ mod tests {
             traffic: 0b101,
             damage: 0b011,
             weather: 0b101,
+            bots: true,
             reconnect: 60,
         };
         assert_eq!(c.house(), house);

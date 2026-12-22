@@ -51,6 +51,14 @@ struct Waiting {
     closed: Option<Refusal>,
 }
 
+/// The same before it is written down, for the bots.
+pub enum Due {
+    Greeting(Greeting),
+    Message(ToClient),
+    Closed(Refusal),
+    Wait(Option<Duration>),
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Next {
     Send(Vec<u8>),
@@ -128,12 +136,21 @@ impl Outbox {
     }
 
     pub fn next(&self, now: Instant) -> Next {
+        match self.due(now) {
+            Due::Greeting(greeting) => Next::Send(protocol::encode_greeting(&greeting)),
+            Due::Message(message) => Next::Send(encode(&message)),
+            Due::Closed(why) => Next::SendAndClose(encode(&ToClient::Closed(why))),
+            Due::Wait(time) => Next::Wait(time),
+        }
+    }
+
+    pub fn due(&self, now: Instant) -> Due {
         let w = &mut *self.waiting.lock().unwrap();
         if let Some(greeting) = w.greeting.take() {
-            return Next::Send(protocol::encode_greeting(&greeting));
+            return Due::Greeting(greeting);
         }
         if let Some(why) = w.closed {
-            return Next::SendAndClose(encode(&ToClient::Closed(why)));
+            return Due::Closed(why);
         }
         let message = if let Some(room) = w.room.take() {
             ToClient::Room(room)
@@ -146,11 +163,11 @@ impl Outbox {
         } else if !w.answer && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
             || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
         {
-            return Next::Wait(None);
+            return Due::Wait(None);
         } else {
             let since = w.last_news.map_or(NEWS_EVERY, |t| now.saturating_duration_since(t));
             if since < NEWS_EVERY {
-                return Next::Wait(Some(NEWS_EVERY - since));
+                return Due::Wait(Some(NEWS_EVERY - since));
             }
             w.last_news = Some(now);
             w.sent = w.sent.wrapping_add(1);
@@ -174,7 +191,7 @@ impl Outbox {
         if !w.answer {
             w.told = w.heard;
         }
-        Next::Send(encode(&message))
+        Due::Message(message)
     }
 }
 

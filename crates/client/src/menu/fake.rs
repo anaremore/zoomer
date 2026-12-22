@@ -90,7 +90,12 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, deaths: 0, result: None, aces: id * 3, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, deaths: 0, result: None, aces: id * 3, rival: Some(crate::people::cast::look(id as usize + 3)) }
+}
+
+/// A computer opponent.
+fn bot(id: u8, name: &str) -> Player {
+    Player { who: None, bot: true, car: CarKind::Coupe, wear: default(), ..player(id, name, true) }
 }
 
 /// The others have been to the shop.
@@ -160,6 +165,7 @@ fn listing() -> Listing {
         mode: if players == 2 { protocol::Mode::Race } else { protocol::Mode::Golf },
         road: players % 2,
         players,
+        bots: if players < 3 { players } else { 0 },
         seats: 4,
         playing: players == 3,
         locked,
@@ -263,6 +269,14 @@ fn serve(
             }
             Request::Say(words) => say(session, you, words.text()),
             Request::SetHear(hear) => session.room.iter_mut().for_each(|r| r.hear = *hear),
+            Request::SetBots(bots) => {
+                if let Some(room) = &mut session.room {
+                    room.bots = *bots;
+                    room.players.retain(|p| !p.bot);
+                    let free = (room.seats as usize).saturating_sub(room.players.len()).min(bots.count.into());
+                    room.players.extend([bot(3, "Miss Fortune")].into_iter().take(free));
+                }
+            }
         }
     }
     // Lobbies without a host start by themselves.
@@ -315,6 +329,9 @@ fn serve(
             } else if !permanent {
                 players.push(Player { connected: false, ..player(3, "WWWWWWWWWWWWWWWW", false) });
             }
+            if permanent {
+                players.push(bot(3, "Miss Fortune"));
+            }
             session.house = session.listing.house.clone();
             let setup = session.house.setup(4821);
             session.room = Some(Room {
@@ -334,6 +351,7 @@ fn serve(
                 },
                 players,
                 hear: default(),
+                bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
             say(session, 1, "I am so ready. This time I will not hit the ice cream van, I promise, whatever it plays.");
@@ -351,6 +369,7 @@ fn serve(
                     result(mode, 81.4, 6, 1, true),
                     result(mode, 74.9, 9, 0, true).map(|r| PlayerResult { won, ..r }),
                     result(mode, 120.0, 7, 0, false),
+                    result(mode, 88.2, 8, 0, true),
                 ];
                 for (p, r) in room.players.iter_mut().zip(results) {
                     p.result = r;

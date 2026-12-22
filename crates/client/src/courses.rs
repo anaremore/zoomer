@@ -85,8 +85,20 @@ pub struct Piece {
     /// What lights and is mirrored in its `Surface::Wet` ground.
     pub lamps: Vec<Lamp>,
     /// For a course with long views: from how far away a simpler version is drawn, in
-    /// meters, and the smallest face still in it, in square meters. Nearest first.
-    pub afar: &'static [(f32, f32)],
+    /// meters, and which. Nearest first.
+    pub afar: &'static [(f32, Less)],
+}
+
+/// What is left of a piece from far away.
+#[derive(Clone, Copy)]
+pub enum Less {
+    /// Only faces of at least this many square meters.
+    Faces(f32),
+    /// Everything, with nothing further from its place than this many meters. Much more is
+    /// left than with `Faces`, but one doesn't see the change even in small things such as
+    /// letters and leaves. From afar a version throws the shadow of the next one, and the
+    /// last none at all: it has to start further off than shadows are drawn.
+    Merged(f32),
 }
 
 impl From<Shape> for Piece {

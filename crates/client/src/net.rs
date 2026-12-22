@@ -61,6 +61,8 @@ pub struct Player {
     /// What the bobble heads on their dashboard need: holes in one, and who they beat last.
     pub aces: u8,
     pub rival: Option<crate::people::Character>,
+    /// The server plays them.
+    pub bot: bool,
     pub ready: bool,
     pub connected: bool,
     /// In this match. With `sim::LIVES` of them they are out.
@@ -93,6 +95,8 @@ pub struct Room {
     pub locked: bool,
     /// How many players fit in.
     pub seats: u8,
+    /// How many the server should fill free seats with.
+    pub bots: protocol::Bots,
 }
 
 impl Room {
@@ -234,6 +238,8 @@ pub enum Request {
     Say(protocol::Say),
     /// Host only.
     SetHear(protocol::Hear),
+    /// Host only.
+    SetBots(protocol::Bots),
 }
 
 /// The connection, for the few places outside this module that need it.

@@ -57,6 +57,26 @@ wheel, cheating, hostile messages, passwords, lost saves, wrong scores, computer
 disagree. Not for looks, wording, sounds, how a car feels, or numbers that are there to be
 tuned, and not with real time to wait for. Look at those in the game instead.
 
+`cargo run --release -- --along --race --steady --road 1` has the bot drive a course in a hidden window
+and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
+Nothing else should be running, and a laptop without a fan has to be cool.
+On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
+
+### An app for macOS
+
+    scripts/mac-app.sh              # makes target/Zoomer.app
+    ditto -c -k --keepParent target/Zoomer.app Zoomer-mac.zip
+
+- The app holds all it needs and runs from any folder. It is for the kind of Mac it was made on.
+  The version comes from `Cargo.toml`.
+  The first time takes a while: it builds in a folder of its own, `target/app`, so that the program
+  doesn't name the folders of whoever built it.
+- `MUSIC=music scripts/mac-app.sh` puts the tracks of that folder inside. Without them the game
+  also looks for a folder `music` next to the app.
+- It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
+  open it once, then allow it under System Settings, Privacy & Security.
+- `crates/client/icon/icon.py` draws all the icons. Run it on a Mac, as only that makes `icon.icns`.
+
 ## Multiplayer
 
     cargo run -p server             # a server on port 8080
@@ -114,6 +134,8 @@ with it. Everything can be left out:
 | `match_minutes` | 10 | The longest match, 2 to 60. |
 | `results_seconds` | 30 | How long lobbies of your own show the results, 5 to 600. |
 | `lobbies` | none | Lobbies that are always there, up to 100. |
+| `max_bots` | 8 | Computer opponents on the whole server, 0 to 1000. 0 means none anywhere. |
+| `player_bots` | `true` | Whether players can have some in their own lobbies. |
 
 - Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
@@ -125,6 +147,8 @@ with it. Everything can be left out:
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
   play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
   minutes between matches is let go. They never close, and start fresh when everyone has left.
+- `"bots": 2` puts computer opponents into a lobby, 0 to 3 of them, and `skill` says how good
+  they are: easy, normal (if left out) or hard.
 - Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
   only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
@@ -242,6 +266,36 @@ platform and is never sent.
   and after a change of clothes, along with the rest of the room.
 - Nothing queues. Every message holds the latest of each thing, and something newer
   replaces what has not been sent yet (`Play` and `News` in the protocol).
+
+### Bots
+
+A lobby with bots is never empty: whoever comes alone can start right away. For example:
+
+    {
+      "lobbies": [
+        {"name": "Sunday drive", "course": "Long Drive", "mode": "race", "traffic": "light", "bots": 2, "skill": "easy"},
+        {"name": "Coast sprint", "course": "Coast Bends", "mode": "race", "bots": 2},
+        {"name": "Spiral masters", "course": "Midnight Spiral", "mode": "race", "bots": 3, "skill": "hard"},
+        {"name": "Nineteenth hole", "course": "Long Drive", "traffic": "light", "bots": 2, "skill": "easy"}
+      ]
+    }
+
+- They come with the first person and go with the last. Without people none drive, and that
+  costs nothing. They are always ready, but never start a match among themselves.
+- People come first. Everyone who joins gets a seat as long as fewer than `players_per_lobby`
+  people are there. If bots have filled the lobby, one of them leaves, in the middle of a
+  match if need be. With one bot less than there is room for, that is rare.
+- A bot that finishes first doesn't start the last minute for the others. Once all people
+  are done, bots have 20 seconds left, and 30 in golf.
+- They play by the same rules as people, on the same road and with the same checks. `skill`
+  is how late they react, how fast they dare to go and how often they don't pay attention.
+- They are marked as bots everywhere. They are on no leaderboard and win no cars. A match of
+  one person against bots only doesn't count for the leaderboards of matches.
+- All of them share one thread that steps back behind the matches (`server/src/bots`). If it
+  gets too busy, they think less often. Lobbies of players get half of `max_bots`, so that
+  there are always some left for your own. `/health` says how many there are.
+- On a desktop core one bot costs about 0.4% in a race and 0.8% in golf, in heavy traffic
+  0.9% and 1.5%.
 
 Computer drivers never get on the leaderboards. Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for

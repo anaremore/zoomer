@@ -10,6 +10,9 @@
 //! `--rain` makes it rain.
 //! `--time` measures how long a frame takes, running as fast as it can. `--steady` moves
 //! the world the same amount every frame, so two builds draw the same pictures.
+//! `--along` has the bot drive the whole course and prints how long frames
+//! take on each part of the road, then exits. Best with `--race --steady`.
+//! `--until <meters>` ends it there.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
@@ -19,7 +22,10 @@
 
 mod art;
 mod audio;
+#[cfg(target_os = "macos")]
+mod awake;
 mod beach;
+mod badge;
 mod boards;
 mod bodywork;
 mod cargo;
@@ -35,7 +41,7 @@ mod foot;
 mod friends;
 mod garage;
 mod hud;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod icon;
 mod input;
 mod legends;
@@ -429,13 +435,18 @@ fn main() -> AppExit {
     let weather = if flag("--rain") { sim::Forecast::Rain } else { default() };
     let setup = MatchSetup { mode, road, density, weather, ..default() };
     let intro = flag("--intro");
-    let bot = screenshots.is_some() || flag("--bot");
+    let along = flag("--along");
+    let bot = screenshots.is_some() || along || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
-    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || reel.is_some() || auto.on;
+    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on;
     let hidden = automated && !flag("--show");
+    #[cfg(target_os = "macos")]
+    if hidden {
+        awake::stay();
+    }
     let size = value("--size")
         .and_then(|s| {
             let (w, h) = s.split_once('x')?;
@@ -477,7 +488,7 @@ fn main() -> AppExit {
     if flag("--calm") {
         settings.effects = Effects::Reduced;
     }
-    if flag("--time") {
+    if flag("--time") || along {
         // The menus keep the window as the settings say.
         settings.vsync = false;
     }
@@ -551,7 +562,7 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
+            (hud::plugin, badge::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
             people::plugin,
             preview::plugin,
             flyover::plugin,
@@ -560,7 +571,7 @@ fn main() -> AppExit {
             signals::plugin,
             threads::plugin,
             timing::plugin,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             icon::plugin,
         ))
         // The pretend server stands in for the real networking.

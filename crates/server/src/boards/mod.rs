@@ -119,10 +119,13 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-/// On Linux, where every thread has a priority of its own, this one gets the lowest.
-fn step_back() {
+/// On Linux, where every thread has a priority of its own, this one gets a lower one. 19 is
+/// the lowest.
+pub fn step_back(by: i32) {
     #[cfg(target_os = "linux")]
-    let _ = rustix::process::setpriority_process(None, 19);
+    let _ = rustix::process::setpriority_process(None, by);
+    #[cfg(not(target_os = "linux"))]
+    let _ = by;
 }
 
 impl Boards {
@@ -146,12 +149,12 @@ impl Boards {
         let clerk = Clerk { jobs, tray: boards.tray.clone(), judge: boards.judge.clone(), open: boards.open.clone(), letters: boards.letters.clone(), store: None, key: None, note: None, cleaned: 0, retry: None };
         let path = path.to_owned();
         let work = move || {
-            step_back();
+            step_back(19);
             clerk.run(&path, strike, pages);
         };
         let (judge, pulse, tray, line) = (boards.judge.clone(), boards.pulse.clone(), boards.tray.clone(), boards.line.clone());
         let judging = move || {
-            step_back();
+            step_back(19);
             judge.work(&pulse, |case, trace| {
                 tray.words().push_back(Word::Judged(Box::new(case), trace));
                 let _ = line.try_send(Job::Look);

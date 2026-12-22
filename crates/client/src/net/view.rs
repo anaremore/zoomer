@@ -804,10 +804,10 @@ fn tags(
             }
         }
         let players = session.room.iter().flat_map(|room| &room.players);
-        let name = players.into_iter().find(|p| p.id == r.id).map_or("", |p| &p.name);
+        let name = players.into_iter().find(|p| p.id == r.id).map_or(String::new(), |p| if p.bot { format!("{}  BOT", p.name) } else { p.name.clone() });
         for (_, mut text) in texts.iter_mut().filter(|t| t.0.0 == tag.0) {
             if text.0 != name {
-                text.0 = name.into();
+                text.0.clone_from(&name);
             }
         }
     }

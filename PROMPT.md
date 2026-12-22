@@ -18,6 +18,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
   force feedback is not required there.
 - Friends download a zip, run it, and enter a room code. No installer or account.
+- For the Mac `scripts/mac-app.sh` makes `Zoomer.app`. It is signed ad hoc: without a paid
+  certificate from Apple, friends have to allow it once in the system settings.
 - The game and server compare protocol versions and show a clear "update needed"
   message when they don't match.
 
@@ -291,6 +293,17 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   and high presets with auto-detection.
 - Include a toggleable overlay: fps, 1% lows, frame time, physics rate, force
   feedback rate, ping.
+- Done on a Mac (MacBook Air M3, 1600x900, a whole drive of Coast Bends by the bot): Porto Bogey, the
+  town from 1200 to 1700 m, was drawn with all its 709,000 triangles from any distance, for shadows
+  too. Now it has simpler versions from 110 m on, which look the same. Median 7.2 ms before and 6.4
+  after, 95% under 10.0 and 8.7, 99% under 10.3 and 9.1. In the town itself 10.2 and 9.0. In full
+  screen 14.3 and 12.3 there. Loading takes 0.2 s longer.
+- Any big piece of scenery made by hand needs simpler versions: `afar` in `courses.rs`. The other
+  four courses have no such spot.
+- The jump near 1240 m seen earlier, to twice the frame time, was most likely not the town: macOS slows down
+  hidden programs after half a minute, and hidden runs now ask it not to (`awake.rs`).
+- `--offscreen` took 4.4 GB on a Mac, as frames were asked for faster than they were drawn. Now it
+  waits for them and takes 1.4 GB.
 
 ## Look and sound
 - Show mph, yards and miles by default, with km/h and meters as a setting.
@@ -542,6 +555,22 @@ ghost of them instead of sending them straight back to the start.
   owner can also turn off lobbies made by players.
 - Lobby names follow the same rules as player names: short, no control characters.
 
+## Computer opponents online
+- Asked for: some lobbies on the owner's server that are always open, where somebody who
+  comes alone finds opponents and can start right away.
+- Done: a bot is an ordinary player of the server's own (`server/src/bots`). It has a
+  `World` of its own, talks to the room through the same checks as everybody, and uses the
+  same code for its messages as the game (`protocol/src/share.rs`), so clients show it like
+  anybody else. `sim::bot` decides what to do, and `hands.rs` makes it human: it reacts
+  late, dares less, strays and dreams. Bots cheat with nothing, and only easy and normal ones
+  slow down a little when they are far ahead.
+- People come first, with seats as well as with the processor: one bot leaves for whoever
+  needs its seat, and all bots together think less often when the server gets busy.
+- Decided: a bot's finish doesn't start the last minute, and people who are done wait 20
+  seconds for bots at most, and 30 in golf. Winning against bots alone counts for no leaderboard. Bots never
+  type, only say the ready-made phrases, and rarely.
+- Still open: bots are poor golfers. Around bends they need many strokes, also the hard ones.
+
 ## Planned: identity without accounts
 - On first start the game makes a key pair and keeps the secret half on the player's PC.
   There is no sign up, email or password. A player's ID is a hash of the public key, and
@@ -724,6 +753,9 @@ below). Sharing between servers is still a plan.
 - "Players" on the page switches between everyone and friends. The game sends the codes of its
   friends with that question, and the server forgets them after the answer. Friends who hide
   their name are left out, or a list of one friend would say whose hidden result it is.
+- A place on a board shows as a badge at the finish and beside the results of a match, not as text. The higher
+  the place, the more it shines: gold with a crown and confetti for the first, then silver, bronze, pink up to
+  the tenth, and a plain one below. All time counts for the first three, else the week.
 
 ## Friends (done)
 - Who is whose friend is up to the players' games, not the server. A friendship is two

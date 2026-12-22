@@ -35,6 +35,12 @@ symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30.13", default-features = false }
 
+# The same for the Dock.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSData", "NSProcessInfo", "NSString"] }
+
 # Puts the icon in the program file.
 [build-dependencies]
 winresource = "0.1"

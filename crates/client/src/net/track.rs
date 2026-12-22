@@ -5,7 +5,7 @@
 //! only so fast, so for a tenth of a second that is a good guess. When the next
 //! message shows that the guess was off, the difference is blended away.
 
-use protocol::{BOOSTING, Body, CRASHED, Car, Foot, HORN, Haunt, Pose, SIREN, State, Wreck};
+use protocol::{BOOSTING, Body, CRASHED, Car, HORN, Haunt, Pose, SIREN, State};
 use sim::{CarKind, GO_TICK, Life, Road, TICK_RATE, Vec3};
 
 use super::Remote;
@@ -138,63 +138,5 @@ impl Track {
             damage: self.state.damage.0,
             ..Remote::default()
         })
-    }
-}
-
-/// Measures how our own car is moving, for others to guess with.
-#[derive(Default)]
-pub struct Motion {
-    last: Option<(f32, f32)>,
-    turn: f32,
-    accel: f32,
-}
-
-impl Motion {
-    /// Call after every step.
-    pub fn step(&mut self, car: &sim::Car, road: Road) {
-        // Counted forwards, also for a car that slides backwards.
-        let way = car.speed.signum();
-        let toward = if way < 0.0 { car.yaw + std::f32::consts::PI } else { car.yaw };
-        let Some((speed, before)) = self.last.replace((car.speed.abs(), toward)) else { return };
-        let bend = road.curvature(car.s);
-        let along = car.velocity_s() / (1.0 - bend * car.x);
-        let accel = (car.speed.abs() - speed) * way / sim::DT;
-        let turn = sim::wrap(toward - before) / sim::DT + bend * along;
-        if accel.abs() > 60.0 || turn.abs() > 8.0 {
-            // A collision or a fresh start is over at once.
-            (self.turn, self.accel) = (0.0, 0.0);
-            return;
-        }
-        // Over about a twentieth of a second.
-        let share = sim::DT * 20.0;
-        self.accel += (accel - self.accel) * share;
-        self.turn += (turn - self.turn) * share;
-    }
-
-    pub fn state(&self, w: &sim::World, signals: u8) -> State {
-        let damage = protocol::Damage(w.car.damage);
-        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, body };
-        if let Some(walker) = &w.foot {
-            let foot = Foot::of(walker);
-            return state(match w.life {
-                Life::Alive => Body::OnFoot(foot),
-                Life::Dying(_) => {
-                    let wreck = w.vehicle(w.ride as usize).map_or(Wreck::default(), |b| Wreck::of(&b));
-                    Body::Dying(foot, wreck)
-                }
-                Life::Ghost { since, on } => Body::Ghost(Haunt { foot, since, on: on.map(|v| v as u16) }),
-            });
-        }
-        // A finished player's world stands still.
-        let done = w.phase == sim::Phase::Done;
-        let mut car = Car::of(&w.car, self.turn, self.accel);
-        if done {
-            (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
-        }
-        if w.crashed > 0.0 {
-            car.flags |= CRASHED;
-        }
-        car.flags |= signals;
-        state(Body::Driving(car))
     }
 }
