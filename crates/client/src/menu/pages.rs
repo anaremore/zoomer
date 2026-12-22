@@ -5,15 +5,16 @@ use sim::{CarKind, CarSpec, Mode};
 use wheel::Telemetry;
 
 use super::{
-    Id, Knob, Menu, Page, Tab,
-    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring},
+    Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
+    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
     SPACINGS,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
-    net::{MAX_PLAYERS, Player, Room, Session, Status},
+    net::{Find, MAX_PLAYERS, Player, Room, Session, Status},
     people::{Slot, cast, stage},
+    voice::{NO_MIC, Voice},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
@@ -22,6 +23,9 @@ pub struct View<'a> {
     pub menu: &'a Menu,
     pub settings: &'a Settings,
     pub session: &'a Session,
+    pub voice: &'a Voice,
+    /// What is being typed for the others to read.
+    pub draft: &'a str,
     pub wheel: &'a Telemetry,
     /// The gamepad, if there is one.
     pub pad: Option<&'a str>,
@@ -34,9 +38,12 @@ pub fn build(v: &View) -> El {
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
         Page::Door => door(v, rows),
+        Page::NewLobby => new_lobby(v, rows),
+        Page::Locked => locked(v, rows),
+        Page::Board => board(v, rows),
         Page::Connecting => connecting(v, rows),
         Page::Room => v.session.room.as_ref().map_or(vec![], |r| room(v, r, rows)),
-        Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(r, rows)),
+        Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(v, r, rows)),
         Page::Settings => settings(v, rows),
         Page::Pause => pause(v, rows),
     };
@@ -175,7 +182,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.choice(Id::Density, "Traffic", density_name(s)),
         rows.choice(Id::Pattern, "Where cars appear", pattern),
     ]);
-    let car = panel(620.0).kids(car_picker(v.settings, rows, preview::SIZE.1, true)).kids([
+    let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
         rows.button(Id::Start, "Start", 46.0),
         rows.button(Id::Back, "Back", 30.0),
@@ -200,7 +207,7 @@ fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
     let all = CarKind::ALL.map(|c| strength(&c.spec()));
     let low = all.iter().copied().fold(f32::MAX, f32::min);
     let high = all.iter().copied().fold(f32::MIN, f32::max);
-    if high > low { (strength(&car.spec()) - low) / (high - low) } else { 1.0 }
+    if high > low { ((strength(&car.spec()) - low) / (high - low)).clamp(0.0, 1.0) } else { 1.0 }
 }
 
 /// The car itself, turning slowly.
@@ -218,8 +225,9 @@ fn car_picture(height: f32) -> El {
 }
 
 /// The car's name to step through, what it is like, and how it compares.
-fn car_picker(settings: &Settings, rows: Rows, height: f32, compare: bool) -> Vec<El> {
-    let car = settings.car;
+fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
+    let settings = v.settings;
+    let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
     let bars = STRENGTHS.map(|(name, strength)| {
         // The lowest car still shows a stub, so the bar doesn't look broken.
@@ -244,8 +252,8 @@ fn car_picker(settings: &Settings, rows: Rows, height: f32, compare: bool) -> Ve
     bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
     let mut all = vec![
         car_picture(height),
-        rows.choice(Id::Car, "Car", spec.name),
-        medium(spec.blurb, 20.0, DIM).inset(),
+        rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
+        medium(if locked { "Steal one from traffic and finish in it to keep it" } else { spec.blurb }, 20.0, if locked { ACCENT } else { DIM }).inset(),
     ];
     if compare {
         all.push(bars);
@@ -332,25 +340,220 @@ fn problem(session: &Session) -> Option<El> {
 
 /// Outside any room: open one or join one.
 fn door(v: &View, rows: Rows) -> Vec<El> {
+    let listing = &v.session.listing;
+    let mut own = panel(490.0).kids([
+        rows.field(Id::Name, "Your name", &v.settings.player_name, "Player", 260.0),
+        space(10.0),
+    ]);
+    own = if listing.may_create || listing.find != Find::Online {
+        own.kids([rows.button(Id::NewLobby, "Open a lobby", 40.0)])
+    } else {
+        own.kids([
+            rows.waiting("Open a lobby", 40.0),
+            medium("No room for new ones on this server", 20.0, DIM).inset(),
+        ])
+    };
+    own = own.kids([
+        space(10.0),
+        rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 260.0),
+        if v.menu.code.is_empty() {
+            rows.waiting("Join", 40.0)
+        } else {
+            rows.button(Id::Join, "Join", 40.0)
+        },
+        spring(),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([lobbies(v, rows), own]);
+    both.node.align_items = AlignItems::Stretch;
+    let mut all = vec![heading("MULTIPLAYER"), both];
+    all.extend(problem(v.session));
+    all
+}
+
+fn padlock(color: Color) -> El {
+    let part = |left: f32, top: f32, width: f32, height: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(width),
+        height: px(height),
+        ..default()
+    };
+    let shackle = Node {
+        border: UiRect::new(px(3), px(3), px(3), px(0)),
+        border_radius: BorderRadius::top(px(7)),
+        ..part(3.0, 0.0, 14.0, 12.0)
+    };
+    El::new(Node { width: px(20), height: px(24), flex_shrink: 0.0, ..default() })
+        .kids([El::new(shackle).edge(color), El::new(part(0.0, 11.0, 20.0, 13.0)).fill(color)])
+}
+
+/// Every lobby on the server, as it is right now.
+fn lobbies(v: &View, rows: Rows) -> El {
+    let listing = &v.session.listing;
+    let all = &listing.lobbies;
+    let cell = |width: f32, el: El| {
+        El::new(Node { width: px(width), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).kids([el])
+    };
+    let shown = all.iter().skip(v.menu.scroll).take(LIST_ROWS).filter_map(|l| {
+        let id = lobby_id(l)?;
+        let full = l.players as usize >= MAX_PLAYERS;
+        let dim = rows.ink(id, DIM);
+        let ink = rows.ink(id, if full { DIM } else { CREAM });
+        let state = match l.players {
+            _ if l.playing => "Playing",
+            0 => "Empty",
+            _ if full => "Full",
+            _ => "Waiting",
+        };
+        let road = sim::Road::from_index(l.road);
+        let lock = if l.locked { padlock(ink) } else { El::new(default()) };
+        Some(rows.row(id, 52.0).kids([
+            cell(22.0, lock),
+            cell(370.0, bold(&l.name, 25.0, ink)),
+            cell(140.0, medium(road.name(), 21.0, dim)),
+            cell(58.0, medium(mode_name(l.mode.into()), 21.0, dim)),
+            cell(84.0, medium(state, 21.0, dim)),
+            spring(),
+            bold(format!("{}/{MAX_PLAYERS}", l.players), 25.0, ink),
+        ]))
+    });
+    let mut list = El::new(Node {
+        width: percent(100),
+        height: px(LIST_ROWS as f32 * 52.0),
+        flex_direction: FlexDirection::Column,
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.35));
+    let note = |t: &str| medium(t, 24.0, CREAM).wrap(780.0).inset();
+    list = match &listing.find {
+        Find::Looking => list.kids([space(12.0), note("Looking for lobbies...")]),
+        Find::Offline(why) => list.kids([
+            space(12.0),
+            note(why),
+            medium("Trying again every few seconds", 20.0, DIM).inset(),
+        ]),
+        Find::Online if all.is_empty() => {
+            list.kids([space(12.0), note("Nobody has a lobby yet. Open one, and others will find it here.")])
+        }
+        Find::Online => list.kids(shown),
+    };
+    let count = match all.len() {
+        0 => String::new(),
+        n if n <= LIST_ROWS && listing.more == 0 => "Choose one to join".into(),
+        n => {
+            let first = v.menu.scroll;
+            let last = (first + LIST_ROWS).min(n);
+            format!("{} to {last} of {}", first + 1, n + listing.more as usize)
+        }
+    };
+    let ping = listing.ping_ms.map_or(String::new(), |ms| format!("{ms:.0} ms"));
+    let mut title =
+        line(16.0).kids([bold("Lobbies", 34.0, CREAM), spring(), medium(ping, 20.0, DIM)]);
+    title.node.padding = UiRect::axes(px(16), px(0));
+    panel(930.0).kids([title, list, medium(count, 20.0, DIM).inset()])
+}
+
+fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
+    let usual = protocol::default_lobby_name(&v.settings.player_name);
     let mut all = vec![
-        heading("MULTIPLAYER"),
-        panel(700.0).kids([
-            rows.field(Id::Name, "Your name", &v.settings.player_name, "Player", 320.0),
+        heading("NEW LOBBY"),
+        panel(760.0).kids([
+            rows.field(Id::LobbyName, "Name", &v.menu.lobby_name, &usual, 480.0),
+            rows.field(Id::Password, "Password", &hidden(&v.menu.password), "none, so anyone can join", 480.0),
+            medium("Everyone on the server sees the lobby in the list.", 20.0, DIM).inset(),
             space(10.0),
-            rows.button(Id::Create, "Create a room", 40.0),
-            space(10.0),
-            rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 320.0),
-            if v.menu.code.is_empty() {
-                rows.waiting("Join the room", 40.0)
-            } else {
-                rows.button(Id::Join, "Join the room", 40.0)
-            },
-            space(10.0),
+            rows.button(Id::Create, "Open the lobby", 46.0),
             rows.button(Id::Back, "Back", 30.0),
         ]),
     ];
     all.extend(problem(v.session));
     all
+}
+
+fn locked(v: &View, rows: Rows) -> Vec<El> {
+    let lobby = v.session.listing.lobbies.iter().find(|l| l.code == v.menu.wanted);
+    let name = lobby.map_or(format!("Room {}", v.menu.wanted), |l| l.name.clone());
+    let mut title = line(16.0).kids([padlock(CREAM), bold(name, 27.0, CREAM)]);
+    title.node.padding = UiRect::axes(px(16), px(0));
+    let mut all = vec![
+        heading("PASSWORD"),
+        panel(760.0).kids([
+            title,
+            space(6.0),
+            rows.field(Id::Password, "Password", &hidden(&v.menu.password), "", 480.0),
+            space(10.0),
+            if v.menu.password.is_empty() {
+                rows.waiting("Join", 46.0)
+            } else {
+                rows.button(Id::Unlock, "Join", 46.0)
+            },
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ];
+    all.extend(problem(v.session));
+    all
+}
+
+/// Somebody may be looking over the player's shoulder.
+fn hidden(password: &str) -> String {
+    "*".repeat(password.chars().count())
+}
+
+const KEYS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.?", "-_!@:/&()+"];
+
+/// Letters to choose one by one, for those who hold a gamepad or a wheel.
+fn board(v: &View, rows: Rows) -> Vec<El> {
+    let Some(board) = v.menu.board else { return vec![] };
+    let (title, text) = match board.field {
+        Id::Name => ("YOUR NAME", v.settings.player_name.clone()),
+        Id::Plate => ("LICENSE PLATE", v.menu.plate.clone()),
+        Id::Server => ("SERVER ADDRESS", v.settings.server.clone()),
+        Id::Code => ("ROOM CODE", v.menu.code.clone()),
+        Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
+        Id::Password => ("PASSWORD", hidden(&v.menu.password)),
+        _ => ("SAY", v.draft.into()),
+    };
+    let key = |id: Id, text: String, width: f32| {
+        let mut el = rows.row(id, 62.0).kids([bold(text, 32.0, rows.ink(id, CREAM))]);
+        el.node.width = px(width);
+        el.node.padding = UiRect::ZERO;
+        el.node.justify_content = JustifyContent::Center;
+        if rows.focused(id) { el } else { el.fill(EMPTY.with_alpha(0.55)) }
+    };
+    let letters = KEYS.map(|row| {
+        line(6.0).kids(row.chars().map(|c| {
+            let shown = if board.capitals { c.to_ascii_uppercase() } else { c };
+            key(Id::Key(c), shown.into(), 74.0)
+        }))
+    });
+    let typed = El::new(Node {
+        width: px(794),
+        height: px(58),
+        padding: UiRect::axes(px(14), px(0)),
+        align_items: AlignItems::Center,
+        // The end stays in view.
+        justify_content: if text.chars().count() > 34 { JustifyContent::End } else { JustifyContent::Start },
+        overflow: Overflow::clip(),
+        ..default()
+    })
+    .fill(INK)
+    .kids([
+        bold(text, 32.0, CREAM),
+        El::new(Node { width: px(3), height: px(28), margin: UiRect::left(px(3)), flex_shrink: 0.0, ..default() })
+            .fill(PINK)
+            .spot(Spot::Live(Live::Caret)),
+    ]);
+    let last = line(6.0).kids([
+        key(Id::Shift, if board.capitals { "abc" } else { "ABC" }.into(), 154.0),
+        key(Id::Key(' '), "Space".into(), 314.0),
+        key(Id::Erase, "Erase".into(), 154.0),
+        key(Id::Done, "Done".into(), 154.0),
+    ]);
+    let mut keys = column(6.0).kids([typed, space(4.0)]).kids(letters).kids([last]);
+    keys.node.padding = UiRect::left(px(6));
+    vec![heading(title), panel(846.0).kids([keys])]
 }
 
 fn connecting(v: &View, rows: Rows) -> Vec<El> {
@@ -373,7 +576,36 @@ fn player_color(index: u8) -> Color {
     print(PLAYER_COLORS[index as usize % PLAYER_COLORS.len()].1)
 }
 
-fn seat(player: Option<&Player>, room: &Room) -> El {
+/// The last things said, and a line to type in. `height` is for what was said.
+fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
+    let mut said = El::new(Node {
+        width: percent(100),
+        height: px(height),
+        flex_direction: FlexDirection::Column,
+        // The newest is at the bottom, and what doesn't fit goes off the top.
+        justify_content: JustifyContent::End,
+        overflow: Overflow::clip(),
+        padding: UiRect::axes(px(16), px(4)),
+        row_gap: px(2),
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.35));
+    let lines = &v.session.chat;
+    if lines.is_empty() {
+        said = said.kids([medium("Nobody has said anything yet", 20.0, DIM)]);
+    }
+    said = said.kids(lines[lines.len().saturating_sub(8)..].iter().map(|l| {
+        let mut words = medium(&l.text, 21.0, CREAM).wrap(width);
+        (words.node.flex_shrink, words.node.flex_basis, words.node.flex_grow) = (1.0, px(0), 1.0);
+        let mut row = line(10.0).kids([bold(&l.name, 21.0, player_color(l.color)), words]);
+        row.node.align_items = AlignItems::Start;
+        row.node.flex_shrink = 0.0;
+        row
+    }));
+    panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
+}
+
+fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let slot = El::new(Node {
         width: percent(100),
         height: px(66),
@@ -386,7 +618,22 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
     let Some(p) = player else {
         return slot.kids([dot(26.0, EMPTY), medium("Open seat", 24.0, DIM)]);
     };
-    let mut notes = vec![p.car.spec().name];
+    // The others' voices can be turned down or off right here.
+    let id = Id::Person(p.id);
+    let tuned = v.voice.tuned(p.id);
+    let slot = if v.settings.voice && p.id != room.you {
+        let row = rows.row(id, 66.0);
+        if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
+    } else {
+        slot
+    };
+    let volume = match tuned {
+        t if t.muted => "muted".into(),
+        t if t.volume != 1.0 => format!("voice {}", percents(t.volume)),
+        _ => String::new(),
+    };
+    let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
+    let mut notes = vec![p.car.spec().name, &volume];
     if p.id == room.host {
         notes.push("host");
     }
@@ -394,18 +641,22 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
         notes.push("you");
     }
     let state = if !p.connected {
-        medium("Offline", 22.0, DIM)
+        medium("Offline", 22.0, rows.ink(id, DIM))
     } else if p.ready {
-        bold("Ready", 24.0, ACCENT)
+        bold("Ready", 24.0, rows.ink(id, ACCENT))
     } else if p.id == room.host {
         medium("", 22.0, DIM)
     } else {
-        medium("Not ready", 22.0, DIM)
+        medium("Not ready", 22.0, rows.ink(id, DIM))
     };
     slot.kids([
         dot(26.0, player_color(p.color)),
-        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(notes.join("   "), 18.0, DIM)]),
+        column(-4.0).kids([
+            bold(&p.name, 27.0, rows.ink(id, CREAM)),
+            medium(notes.join("   "), 18.0, rows.ink(id, DIM)),
+        ]),
         spring(),
+        if talks { talking(rows.ink(id, ACCENT)) } else { El::new(default()) },
         state,
     ])
 }
@@ -417,6 +668,7 @@ pub fn can_start(room: &Room) -> bool {
 
 fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let host = room.you == room.host;
+    let alone = room.players.iter().filter(|p| p.connected).count() < 2;
     let me = room.players.iter().find(|p| p.id == room.you);
     let s = &room.setup;
 
@@ -424,12 +676,16 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         line(20.0).kids([
             column(-6.0).kids([
                 medium("Room code", 22.0, DIM),
-                medium("Tell your friends", 18.0, DIM),
+                medium(
+                    if room.locked { "Friends need the password too" } else { "Tell your friends" },
+                    18.0,
+                    DIM,
+                ),
             ]),
             spring(),
             bold(room.code.to_uppercase(), 100.0, ACCENT),
         ]),
-        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(room.players.get(i), room))),
+        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(v, room.players.get(i), room, rows))),
         space(4.0),
         medium(
             format!("{} of {MAX_PLAYERS} players   {:.0} ms", room.players.len(), v.session.ping_ms),
@@ -447,7 +703,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v.settings, rows, 130.0, false));
+    .kids(car_picker(v, rows, if host { 84.0 } else { 130.0 }, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -467,12 +723,14 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                     bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
                 ],
             ),
+            rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)),
         ])
     } else {
         options.kids([
             fact("Mode", mode_name(s.mode).into()),
             fact("Course", s.road.name().into()),
             fact("Traffic", density_name(s).into()),
+            fact("Voices in the match", hear_name(room.hear).into()),
         ])
     };
     options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
@@ -485,14 +743,32 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         rows.waiting("Waiting for players", 38.0)
     }]);
     if !host {
-        options = options.kids([medium("The host starts the match", 20.0, DIM).inset()]);
+        let when = match v.session.starts_in {
+            _ if room.hosted() => "The host starts the match".into(),
+            Some(left) => format!("Starts in {:.0}", left.ceil()),
+            None if alone => "Waiting for at least one more player".into(),
+            None => "The match starts when everyone is ready".into(),
+        };
+        options = options.kids([medium(when, 20.0, if v.session.starts_in.is_some() { ACCENT } else { DIM }).inset()]);
     }
     options = options.kids([rows.button(Id::Leave, "Leave the room", 30.0)]);
 
     let mut side_by_side = line(22.0);
     side_by_side.node.align_items = AlignItems::Start;
-    let left = column(14.0).kids([people]).kids(problem(v.session));
-    vec![heading("LOBBY"), side_by_side.kids([left, options])]
+    let left = column(14.0).kids([people, chat_box(v, rows, 660.0, 124.0)]).kids(problem(v.session));
+    vec![bold(&room.name, 64.0, CREAM).shadow(5.0), side_by_side.kids([left, options])]
+}
+
+fn hear_name(hear: protocol::Hear) -> &'static str {
+    match hear {
+        protocol::Hear::Everyone => "Everyone",
+        protocol::Hear::Nearby => "Nearby cars",
+        protocol::Hear::Off => "Off",
+    }
+}
+
+fn percents(share: f32) -> String {
+    format!("{:.0}%", share * 100.0)
 }
 
 fn capital(word: &str) -> String {
@@ -518,7 +794,7 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
     sorted
 }
 
-fn results(room: &Room, rows: Rows) -> Vec<El> {
+fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
@@ -590,6 +866,16 @@ fn results(room: &Room, rows: Rows) -> Vec<El> {
     let mut actions = panel(520.0);
     actions = if room.you == room.host {
         actions.kids([rows.button(Id::Rematch, "Rematch", 46.0)])
+    } else if !room.hosted() {
+        let ready = room.players.iter().any(|p| p.id == room.you && p.ready);
+        let when = match v.session.starts_in {
+            Some(left) => format!("Starts in {:.0}", left.ceil()),
+            None => "Goes on when everyone wants to".into(),
+        };
+        actions.kids([
+            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 46.0),
+            medium(when, 20.0, DIM).inset(),
+        ])
     } else {
         actions.kids([medium("Waiting for the host to start again", 24.0, CREAM).inset(), space(4.0)])
     };
@@ -608,7 +894,14 @@ fn results(room: &Room, rows: Rows) -> Vec<El> {
             )
             .inset(),
         ]),
-        actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
+        {
+            let mut below = line(22.0);
+            below.node.align_items = AlignItems::Start;
+            below.kids([
+                actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
+                chat_box(v, rows, 698.0, 124.0),
+            ])
+        },
     ]
 }
 
@@ -623,6 +916,18 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::QuitToMenu, if online { "Leave the match" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
+    let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
+    if online && v.settings.voice {
+        all.push(
+            panel(860.0)
+                .kids(others.map(|p| {
+                    let (id, tuned) = (Id::Person(p.id), v.voice.tuned(p.id));
+                    let volume = if tuned.muted { "Muted".into() } else { percents(tuned.volume) };
+                    rows.choice(id, &p.name, &volume)
+                }))
+                .kids([medium("How loud their voices are. Enter to mute.", 20.0, DIM).inset()]),
+        );
+    }
     if online {
         all.push(panel(520.0).kids([medium("The match keeps going", 24.0, CREAM)]));
     }
@@ -640,14 +945,14 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
     let tabs = Tab::ALL.map(|tab| {
         let (id, open) = (Id::Tab(tab), v.menu.tab == tab);
         El::new(Node {
-            padding: UiRect::axes(px(22), px(4)),
+            padding: UiRect::axes(px(16), px(4)),
             border: UiRect::bottom(px(5)),
             ..default()
         })
         .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
         .edge(if open { ACCENT } else { Color::NONE })
         .spot(Spot::Item(id))
-        .kids([bold(tab.name(), 34.0, rows.ink(id, if open { CREAM } else { DIM }))])
+        .kids([bold(tab.name(), 32.0, rows.ink(id, if open { CREAM } else { DIM }))])
     });
     let knob = |knob: Knob, label: &str| {
         rows.slider(Id::Knob(knob), label, knob.share(s), &knob.show(knob.get(s)))
@@ -658,7 +963,9 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             knob(Knob::Music, "Music"),
             knob(Knob::Engine, "Engine"),
             knob(Knob::Effects, "Hits and effects"),
+            rows.choice(Id::Speakers, "Play sound on", &device_name(&v.voice.speakers, &s.speakers)),
         ],
+        Tab::Voice => voice(v, rows, knob),
         Tab::Video => vec![
             rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
@@ -689,7 +996,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
     body.node.min_height = px(480);
     vec![
         heading("SETTINGS"),
-        panel(940.0).kids([
+        panel(if v.menu.tab == Tab::Buttons { 1500.0 } else { 940.0 }).kids([
             line(6.0).kids(tabs),
             space(8.0),
             body,
@@ -698,12 +1005,81 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
     ]
 }
 
+/// The name of a device, or what stands in for one.
+fn device_name(devices: &[(String, String)], id: &str) -> String {
+    if id.is_empty() {
+        return "System default".into();
+    }
+    let name = devices.iter().find(|d| d.0 == id).map_or("Not plugged in", |d| &d.1);
+    // Some are as long as a sentence.
+    let mut short: String = name.chars().take(26).collect();
+    if short.len() < name.len() {
+        short = format!("{}...", short.trim_end());
+    }
+    short
+}
+
+fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
+    let s = v.settings;
+    let mut all = vec![rows.choice(Id::VoiceChat, "Voice chat", on_off(s.voice))];
+    if !s.voice {
+        all.push(
+            medium("Hear the other players, and talk to them. Until then the microphone stays off.", 20.0, DIM)
+                .inset(),
+        );
+        return all;
+    }
+    let listens = s.microphone == NO_MIC;
+    let microphone =
+        if listens { "None, just listen".into() } else { device_name(&v.voice.microphones, &s.microphone) };
+    all.extend([
+        knob(Knob::Voices, "The others"),
+        rows.choice(Id::Microphone, "Microphone", &microphone),
+    ]);
+    if listens {
+        return all;
+    }
+    all.extend([
+        knob(Knob::Microphone, "Your volume"),
+        rows.choice(Id::OpenMic, "Talk", if s.open_mic { "Just speak" } else { "Hold a button" }),
+    ]);
+    if s.open_mic {
+        all.push(knob(Knob::Gate, "Ignore quieter than"));
+    }
+    let open = v.voice.is_open();
+    let level = El::new(Node { width: px(300), height: px(16), ..default() }).fill(EMPTY).kids([
+        El::new(Node { width: percent(0), height: percent(100), ..default() })
+            .fill(if open { ACCENT } else { DIM })
+            .spot(Spot::Live(Live::Voice)),
+    ]);
+    let mut meter = line(16.0).kids([
+        medium("You sound like this", 27.0, CREAM),
+        spring(),
+        if open { talking(ACCENT) } else { El::new(default()) },
+        level,
+        space(0.0),
+    ]);
+    meter.node.height = px(54);
+    // In line with the sliders.
+    meter.node.padding = UiRect::new(px(16), px(146), px(0), px(0));
+    all.push(meter);
+    let help = v.voice.problem().unwrap_or_else(|| {
+        if s.open_mic {
+            "Set the bar above so that only your voice gets past it.".into()
+        } else {
+            "Hold V, the right stick of a gamepad, or R3 on the wheel to talk.".into()
+        }
+    });
+    all.push(medium(help, 20.0, DIM).wrap(850.0).inset());
+    all
+}
+
 /// What every button does, on each kind of controller.
 fn buttons(manual: bool) -> Vec<El> {
     let (boost, lob) = if manual { ("R2", "L2") } else { ("Right paddle", "Left paddle") };
     let gears = if manual { "Paddles" } else { "" };
-    let rows = [
-        ["", "Keyboard", "Gamepad", "Wheel"],
+    let driving = [
+        ["Driving", "Keyboard", "Gamepad", "Wheel"],
         ["Gas and brake", "W  S", "Triggers", "Pedals"],
         ["Steer", "A  D", "Left stick", "Wheel"],
         ["Handbrake", "Space", "A", "Clutch or square"],
@@ -714,6 +1090,18 @@ fn buttons(manual: bool) -> Vec<El> {
         ["Look around", "Right mouse drag", "Right stick", "Arrow pad"],
         ["Horn", "F", "Left stick click", "Cross"],
         ["Police siren", "G", "D-pad up", "Triangle"],
+    ];
+    let rest = [
+        ["On foot", "Keyboard", "Gamepad", "Wheel"],
+        ["Get out, in or steal", "C", "D-pad down", "Arrow pad up"],
+        ["Walk", "W A S D", "Left stick", "Pedals"],
+        ["Look", "Mouse", "Right stick", "Arrow pad"],
+        ["Run, jump", "Shift  Space", "B  A", "R2  Square"],
+        ["Repair", "Hold E", "Hold X", "Hold cross"],
+        ["", "", "", ""],
+        ["Chat", "Enter or T", "", ""],
+        ["Quick phrases", "1 to 6", "D-pad left, right", ""],
+        ["Talk (voice chat)", "V", "Right stick click", "R3 or L3"],
         ["Play again", "R", "A", "Cross"],
         ["Menu", "Esc", "Menu", "Options"],
     ];
@@ -722,21 +1110,25 @@ fn buttons(manual: bool) -> Vec<El> {
         cell.node.width = px(width);
         cell
     };
-    let mut list: Vec<El> = rows
-        .into_iter()
-        .enumerate()
-        .map(|(i, [what, keys, pad, wheel])| {
-            let ink = if i == 0 { ACCENT } else { CREAM };
-            line(0.0)
-                .kids([
-                    cell(what, 220.0, DIM),
-                    cell(keys, 230.0, ink),
-                    cell(pad, 210.0, ink),
-                    cell(wheel, 200.0, ink),
-                ])
-                .inset()
-        })
-        .collect();
+    let table = |rows: &[[&str; 4]]| {
+        let rows = rows.iter().enumerate().map(|(i, [what, keys, pad, wheel])| {
+            let (name, ink) = if i == 0 { (ACCENT, ACCENT) } else { (DIM, CREAM) };
+            let mut row = line(0.0).kids([
+                cell(what, 195.0, name),
+                cell(keys, 180.0, ink),
+                cell(pad, 175.0, ink),
+                cell(wheel, 170.0, ink),
+            ]);
+            row.node.min_height = px(29);
+            row
+        });
+        let mut table = El::new(Node { flex_direction: FlexDirection::Column, ..default() }).kids(rows);
+        table.node.width = px(720);
+        table
+    };
+    let mut list = vec![line(16.0).kids([table(&driving), table(&rest)]).inset()];
+    // Side by side, starting at the same height.
+    list[0].node.align_items = AlignItems::FlexStart;
     list.push(space(6.0));
     list.push(
         medium(
@@ -834,6 +1226,7 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::Board;
     use crate::net::PlayerResult;
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
@@ -898,6 +1291,54 @@ mod tests {
         assert!(standing(CarKind::Coupe, |s| s.mass.ln()) > 0.2);
     }
 
+    /// Everything written on a page.
+    fn text(page: Page, menu: &Menu, session: &Session) -> String {
+        let (settings, wheel) = (Settings::default(), Telemetry::default());
+        let voice = Voice::default();
+        let v = View { page, menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
+        build(&v).all_text()
+    }
+
+    #[test]
+    fn the_list_of_lobbies_says_what_is_going_on() {
+        let menu = Menu::new(false, true);
+        let mut session = Session::default();
+        assert!(text(Page::Door, &menu, &session).contains("Looking for lobbies"));
+        session.listing.find = Find::Offline("Can't reach the server.".into());
+        assert!(text(Page::Door, &menu, &session).contains("Can't reach the server."));
+        session.listing.find = Find::Online;
+        assert!(text(Page::Door, &menu, &session).contains("Nobody has a lobby yet"));
+        assert!(text(Page::Door, &menu, &session).contains("No room for new ones"));
+        let lobby = |i: usize| protocol::Lobby {
+            code: format!("AAAA{i}"),
+            name: format!("Lobby {i}"),
+            mode: protocol::Mode::Race,
+            road: 0,
+            players: i as u8 % 5,
+            playing: i == 6,
+            locked: false,
+            permanent: false,
+        };
+        session.listing.lobbies = (0..9).map(lobby).collect();
+        (session.listing.more, session.listing.may_create) = (4, true);
+        let all = text(Page::Door, &menu, &session);
+        for part in ["Lobby 0|", "Lobby 6|", "4/4|", "Full|", "Empty|", "Playing|", "1 to 7 of 13|"] {
+            assert!(all.contains(part), "{part} in {all}");
+        }
+        assert!(!all.contains("Lobby 7") && !all.contains("No room for new ones"));
+    }
+
+    #[test]
+    fn passwords_are_not_shown() {
+        let mut menu = Menu::new(false, true);
+        menu.password = "ü secret".into();
+        menu.board = Some(Board { field: Id::Password, next: Id::Unlock, capitals: false });
+        for page in [Page::Locked, Page::NewLobby, Page::Board] {
+            let all = text(page, &menu, &Session::default());
+            assert!(all.contains("********|") && !all.contains("secret"), "{all}");
+        }
+    }
+
     #[test]
     fn race_results_never_mention_strokes() {
         let mut room = Room {
@@ -906,9 +1347,13 @@ mod tests {
             host: 0,
             setup: MatchSetup { mode: Mode::Race, ..default() },
             players: vec![player(0, Some((60.0, 60.0, true))), player(1, None)],
+            hear: default(),
+            name: "Here".into(),
+            locked: false,
         };
         let text = |room: &Room| {
-            results(room, Rows(None)).iter().map(El::all_text).collect::<String>().to_lowercase()
+            let session = Session { room: Some(room.clone()), ..default() };
+            text(Page::Results, &Menu::new(false, true), &session).to_lowercase()
         };
         assert!(!text(&room).contains("stroke") && text(&room).contains("60.0"));
         room.setup.mode = Mode::Golf;
@@ -923,6 +1368,9 @@ mod tests {
             host: 0,
             setup: default(),
             players: vec![player(0, None), player(1, None)],
+            hear: default(),
+            name: "Here".into(),
+            locked: false,
         };
         room.players[0].ready = false;
         assert!(can_start(&room));

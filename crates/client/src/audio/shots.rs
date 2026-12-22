@@ -358,6 +358,99 @@ pub fn chime() -> [Shot; 2] {
     [bells(0.085, 1.0, 0.26), bells(0.028, 2.76, 0.07)]
 }
 
+/// Another driver's horn, for a moment. `size` goes from 0 for a car to 1 for a truck.
+pub fn honk(size: f32, long: bool) -> Shot {
+    let (low, high) = if size > 0.7 { (146.8, 185.0) } else { (lerp(392.0, 311.1, size), lerp(493.9, 370.0, size)) };
+    let decay = if long { 0.34 } else { 0.13 };
+    Shot::new([
+        warm(0.20, low, decay).attack(0.012),
+        warm(0.18, high, decay).attack(0.012),
+        tone(0.06, low * 3.0, decay * 0.8).attack(0.012),
+        tone(0.05, high * 2.0, decay * 0.8).attack(0.012),
+        noise(0.03, high * 4.0, 2.0, decay * 0.6).attack(0.01),
+    ])
+}
+
+/// The catch of a car door, and the thump when it falls shut.
+pub fn door(shut: bool) -> Shot {
+    let at = if shut { 0.0 } else { 0.10 };
+    Shot::new([
+        noise(0.16, 2100.0, 1.6, 0.012),
+        tone(0.05, 1240.0, 0.02),
+        tone(if shut { 0.42 } else { 0.10 }, 128.0, 0.10).slide(70.0, 0.04).at(at),
+        noise(if shut { 0.26 } else { 0.08 }, 480.0, 0.8, 0.05).at(at),
+        noise(0.07, 1500.0, 1.0, 0.03).at(at + 0.012),
+    ])
+}
+
+/// Somebody meets a car: a slapstick thud, a rising whistle, and a landing.
+pub fn thrown(speed: f32) -> Shot {
+    let p = (speed / 25.0).clamp(0.2, 1.0);
+    let lands = 0.55 + 0.35 * p;
+    Shot::new([
+        tone(lerp(0.4, 0.75, p), 150.0, 0.13).slide(58.0, 0.05),
+        noise(lerp(0.25, 0.5, p), 620.0, 0.7, 0.05),
+        warm(0.20, 180.0, 0.10).slide(330.0, 0.08).at(0.01),
+        tone(0.09, 420.0, 0.42).slide(980.0, 0.35).at(0.05).attack(0.06),
+        tone(0.34, 120.0, 0.09).slide(62.0, 0.04).at(lands),
+        noise(0.22, 700.0, 0.7, 0.05).at(lands),
+        noise(0.12, 900.0, 0.8, 0.16).at(lands + 0.08).attack(0.04),
+    ])
+    .important(0.3)
+}
+
+pub fn step(running: bool) -> Shot {
+    let level = if running { 0.11 } else { 0.06 };
+    Shot::new([
+        noise(level, 900.0, 0.9, 0.018),
+        tone(level * 0.9, 130.0, 0.03).slide(85.0, 0.02),
+        noise(level * 0.4, 3000.0, 1.2, 0.02).at(0.012),
+    ])
+}
+
+pub fn hop() -> Shot {
+    Shot::new([
+        noise(0.10, 700.0, 0.8, 0.05).slide(1600.0, 0.05).attack(0.01),
+        warm(0.07, 210.0, 0.07).slide(320.0, 0.06),
+    ])
+}
+
+/// The engine gives up: a clank, a wheeze and steam.
+pub fn broken() -> Shot {
+    Shot::new([
+        tone(0.4, 140.0, 0.12).slide(60.0, 0.05),
+        noise(0.35, 1100.0, 1.0, 0.05),
+        tone(0.11, 523.0, 0.2),
+        warm(0.24, 170.0, 0.45).slide(58.0, 0.5).at(0.10).attack(0.02),
+        warm(0.14, 120.0, 0.22).slide(50.0, 0.3).at(0.62).attack(0.02),
+        noise(0.17, 4200.0, 0.9, 0.8).at(0.25).attack(0.2),
+    ])
+    .important(0.3)
+}
+
+/// One turn of a spanner.
+pub fn spanner() -> Shot {
+    Shot::new([
+        tone(0.12, 1660.0, 0.05),
+        tone(0.07, 2790.0, 0.035),
+        noise(0.12, 2400.0, 1.4, 0.012),
+        warm(0.06, 340.0, 0.04).at(0.004),
+    ])
+}
+
+pub fn repaired() -> Shot {
+    let note = |i, at, long| tone(0.16, scale(523.25, i), long).at(at).attack(0.004);
+    Shot::new([
+        noise(0.16, 2100.0, 1.6, 0.012),
+        tone(0.30, 128.0, 0.10).slide(70.0, 0.04),
+        note(0, 0.10, 0.12),
+        note(2, 0.19, 0.12),
+        note(5, 0.28, 0.35),
+        warm(0.12, 98.0, 0.4).slide(130.0, 0.2).at(0.25).attack(0.05),
+    ])
+    .important(0.15)
+}
+
 pub fn countdown(go: bool) -> Shot {
     let (note, decay) = if go { (987.77, 0.34) } else { (493.88, 0.09) };
     Shot::new([

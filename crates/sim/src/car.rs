@@ -65,12 +65,15 @@ pub struct Car {
     /// Launch control, 0..1. Builds while holding the handbrake on the gas at a
     /// standstill, and gives perfect traction for a moment when it is let go.
     pub launch: f32,
+    /// Its way down into the hole.
+    pub fall: Fall,
 }
 
 impl Car {
     pub fn new(kind: CarKind) -> Self {
         Self {
             kind,
+            fall: Fall::default(),
             x: TEE_X,
             s: GRID,
             speed: 0.0,
@@ -152,7 +155,7 @@ impl Car {
         let spec = self.kind.spec();
         Body {
             x: self.x,
-            y: 0.0,
+            y: self.fall.y,
             s: self.s,
             yaw: self.heading(),
             vx: self.velocity_x(),

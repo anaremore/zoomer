@@ -7,6 +7,7 @@ use crate::{
     bodywork, cargo, fleet,
     art::{Rgb, Shape},
     people::Arms,
+    rides,
     scene::{ACCENT, CHROME, DARK, PAINT, TAIL, TEAL},
 };
 
@@ -30,6 +31,7 @@ pub fn fit(kind: CarKind) -> Fit {
     let l = spec.half_length;
     let back = l + 4.2;
     match kind {
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::fit(kind),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -92,6 +94,8 @@ pub fn paint(kind: CarKind) -> Rgb {
         CarKind::IceCream => MINT,
         CarKind::Bus => ACCENT,
         CarKind::Police => 0x2B2647,
+        CarKind::Taxi => ACCENT,
+        CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::CAR_PAINTS[0],
     }
 }
 
@@ -114,6 +118,8 @@ fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::GolfCart => (0.55, 0.86, 0.26, 0.20),
         CarKind::IceCream => (0.93, 1.56, 0.36, 0.26),
         CarKind::Bus => (1.04, 2.75, 0.50, 0.42),
+        // Theirs are part of the body.
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => (0.0, 0.0, 0.0, 0.0),
     }
 }
 
@@ -123,6 +129,9 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
     let (x, z, radius) = fit(kind).front;
     let width = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
     let mut wheels = Vec::new();
+    if rides::from_the_road(kind) {
+        return wheels;
+    }
     for (x, z, radius, width) in [(x, z, radius, width), rear(kind)] {
         for side in [-1.0, 1.0] {
             let steel = |colors| bodywork::steel(Vec3::ZERO, radius, width, side, colors);
@@ -133,6 +142,7 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
                 CarKind::GolfCart => steel((PAINT, ACCENT)),
                 CarKind::IceCream => steel((0xFFF1D6, 0xC65A3A)),
                 CarKind::Bus => steel((PAINT, DARK)),
+                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => Shape::new(),
             };
             wheels.push((v(side * x, radius, z), wheel));
         }
@@ -171,6 +181,7 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::IceCream => fleet::ice_cream(paint),
         CarKind::Bus => fleet::bus(paint),
         CarKind::Police => fleet::police(paint),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::body(kind).unwrap_or_default(),
     }
 }
 
@@ -304,8 +315,8 @@ pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
 
 fn wheel_radius(kind: CarKind) -> f32 {
     match kind {
-        CarKind::Bus => 0.22,
-        CarKind::IceCream | CarKind::Pickup => 0.185,
+        CarKind::Bus | CarKind::Truck => 0.22,
+        CarKind::IceCream | CarKind::Pickup | CarKind::Van => 0.185,
         _ => 0.165,
     }
 }

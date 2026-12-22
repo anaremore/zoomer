@@ -7,12 +7,12 @@ use std::{
 };
 
 use protocol::{
-    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Phase, Play, Report, Shove, ToClient, ToServer,
+    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Password, Phase, Play, Refusal, Report, Shove, ToClient, ToServer,
 };
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
-    Player, PlayerResult, Request, Room, Session, Status,
+    CHAT_KEPT, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
     track::{Motion, Track},
@@ -42,6 +42,9 @@ enum Touched {
 
 pub struct Client {
     link: Option<Link>,
+    /// Code of the room we want to join.
+    asked: Option<String>,
+    token: Option<protocol::Token>,
     base: Instant,
     clock: Clock,
     you: u8,
@@ -61,6 +64,9 @@ pub struct Client {
     updated: Option<Instant>,
     /// How old what we show of others is, in steps. Averaged.
     age: f64,
+    /// What the others drive at the moment, and where that is.
+    kinds: HashMap<u8, CarKind>,
+    bodies: Vec<sim::Body>,
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -77,6 +83,8 @@ struct Match {
     /// Our place on the grid, and who else plays.
     slot: usize,
     others: Vec<u8>,
+    /// Everyone's own car and color, by place on the grid.
+    cars: Vec<(CarKind, u8)>,
     /// Our world has been told that it isn't alone.
     guided: bool,
     motion: Motion,
@@ -126,6 +134,7 @@ impl Match {
                     }
                 }
                 Now::Rails(start) => world.rail(m.vehicle as u32, start as i64),
+                Now::Driven => world.drive_off(m.vehicle as u32),
             }
         }
         for &(owner, report) in &news.balls {
@@ -206,6 +215,8 @@ impl Default for Client {
         let base = Instant::now();
         Self {
             link: None,
+            asked: None,
+            token: None,
             look: Look::default(),
             base,
             clock: Clock::new(base),
@@ -219,6 +230,8 @@ impl Default for Client {
             signals: 0,
             updated: None,
             age: 0.0,
+            kinds: HashMap::new(),
+            bodies: Vec::new(),
         }
     }
 }
@@ -227,9 +240,18 @@ impl Client {
     pub fn request(&mut self, request: &Request, me: &Settings, session: &mut Session) {
         session.error = None;
         let enter = match request {
-            Request::Create => Enter::Create,
-            Request::Join(code) => match protocol::clean_code(code) {
-                Some(code) => Enter::Join(code),
+            Request::Create => Enter::Create { name: String::new(), password: Password::default() },
+            Request::Open { name, password } => {
+                Enter::Create { name: name.clone(), password: password.clone() }
+            }
+            Request::Join(code) | Request::Unlock { code, .. } => match protocol::clean_code(code) {
+                Some(code) => {
+                    let password = match request {
+                        Request::Unlock { password, .. } => password.clone(),
+                        _ => Password::default(),
+                    };
+                    Enter::Join { code, password }
+                }
                 None => {
                     session.error = Some("A room code has 5 letters and numbers.".into());
                     return;
@@ -252,8 +274,11 @@ impl Client {
             }
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
+            Request::Say(say) => return self.send(ToServer::Say(say.clone())),
+            Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
         };
         self.reset(session);
+        self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
         let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), look: look(me), enter };
         self.link = Some(Link::open(&me.server, hello, self.base));
         session.status = Status::Connecting;
@@ -262,7 +287,11 @@ impl Client {
     fn reset(&mut self, session: &mut Session) {
         // Dropping the old link leaves its room.
         *self = Self::default();
-        *session = Session { error: session.error.take(), ..Session::default() };
+        *session = Session {
+            error: session.error.take(),
+            listing: std::mem::take(&mut session.listing),
+            ..Session::default()
+        };
     }
 
     /// For when the program is about to exit.
@@ -295,8 +324,9 @@ impl Client {
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
             match event {
-                Event::Welcome { you, room } => {
+                Event::Welcome { you, token, room } => {
                     self.you = you;
+                    self.token = Some(token);
                     // Changes made while we were away are sent again.
                     let me = room.players.iter().find(|p| p.id == you);
                     self.look = me.map(|p| p.look.clone()).unwrap_or_default();
@@ -338,6 +368,24 @@ impl Client {
                     }
                     ToClient::Notice(notice) => session.error = Some(notice.text().into()),
                     ToClient::Closed(_) => {}
+                    ToClient::Chat(line) => {
+                        // After a lost connection the server repeats the last lines.
+                        let last = session.chat.last().map(|l| l.number);
+                        if last.is_none_or(|n| line.number.wrapping_sub(n) as i32 > 0) {
+                            if session.chat.len() >= CHAT_KEPT {
+                                session.chat.remove(0);
+                            }
+                            session.chat.push(Said {
+                                number: line.number,
+                                from: line.from,
+                                text: line.say.text().into(),
+                                phrase: matches!(line.say, protocol::Say::Phrase(_)),
+                                name: line.name,
+                                color: line.color,
+                                at,
+                            });
+                        }
+                    }
                 },
                 Event::Lost => {
                     session.reconnecting = true;
@@ -348,11 +396,26 @@ impl Client {
                     self.reset(session);
                     return None;
                 }
+                Event::Refused(why) => {
+                    session.error = Some(why.text().into());
+                    let asked = self.asked.take();
+                    self.reset(session);
+                    if matches!(why, Refusal::NeedsPassword | Refusal::WrongPassword | Refusal::TooManyGuesses) {
+                        session.locked = asked;
+                    }
+                    return None;
+                }
             }
         }
 
+        self.bodies.clear();
         session.remotes.clear();
         session.time_left = None;
+        // Never during a match, when the clock may only change gradually.
+        let starts = self.room.as_ref().and_then(|r| r.starts);
+        session.starts_in = starts.and_then(|at| {
+            Some((at as f64 / 1e6 - self.clock.server_time(now, false)?).max(0.0) as f32)
+        });
         if self.playing.as_ref().is_none_or(|m| m.over) {
             return begin;
         }
@@ -368,13 +431,20 @@ impl Client {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
-                (remote.id, remote.kind) = (p.id, CarKind::from_index(p.car));
+                let own = CarKind::from_index(p.car);
+                (remote.id, remote.kind) = (p.id, self.kinds.get(&p.id).copied().unwrap_or(own));
                 let ball = self.playing.iter().flat_map(|m| &m.shown).find(|b| b.0 == p.id);
                 if let Some(&(_, place, speed)) = ball {
                     (remote.ball, remote.ball_speed) = (place, speed);
                 }
                 if !finished {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
+                }
+                if remote.foot.is_none() {
+                    let mut car = sim::Car::new(remote.kind);
+                    (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
+                    (car.yaw, car.drift) = (remote.yaw, remote.drift);
+                    self.bodies.push(car.body());
                 }
                 session.remotes.push(remote);
             }
@@ -384,6 +454,11 @@ impl Client {
         }
         session.remote_age_ms = (self.age * 1000.0 / TICK_RATE as f64) as f32;
         begin
+    }
+
+    /// Room code and secret token, which open the voice connection.
+    pub fn place(&self) -> Option<(String, protocol::Token)> {
+        Some((self.room.as_ref()?.code.clone(), self.token?))
     }
 
     fn road(&self) -> Road {
@@ -413,8 +488,11 @@ impl Client {
         };
         session.room = Some(Room {
             code: room.code.clone(),
+            name: room.name.clone(),
+            locked: room.locked,
             you: self.you,
             host: room.host,
+            hear: room.hear,
             setup,
             players: room
                 .players
@@ -456,6 +534,7 @@ impl Client {
                     return None;
                 }
                 self.tracks.clear();
+                self.kinds.clear();
                 self.news.clear();
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let players: Vec<(u8, CarKind)> =
@@ -463,7 +542,10 @@ impl Client {
                 for (slot, &(id, kind)) in players.iter().enumerate() {
                     self.tracks.insert(id, Track::waiting(kind, slot));
                 }
+                let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
+                let cars = playing.map(|p| (CarKind::from_index(p.car), p.color)).collect();
                 self.playing = Some(Match {
+                    cars,
                     number,
                     start: start as f64 / 1e6,
                     deadline,
@@ -523,7 +605,11 @@ impl Client {
             m.guided = true;
             let golf = world.mode == Mode::Golf;
             world.guide(if golf { &m.others } else { &[] });
+            for (slot, (car, color)) in m.cars.iter().enumerate().take(sim::PLAYERS) {
+                world.set_player(slot, *car, *color as u32 + 1);
+            }
         }
+        world.cars.clone_from(&self.bodies);
         if std::mem::take(&mut self.doubt) {
             world.doubt();
         }
@@ -536,6 +622,12 @@ impl Client {
                 break;
             }
             self.news.pop_front();
+        }
+        for (&id, track) in &self.tracks {
+            let vehicle = track.ride().and_then(|r| world.traffic.vehicles.get(r as usize));
+            if let Some(v) = vehicle {
+                self.kinds.insert(id, v.kind.car());
+            }
         }
         let speed = |v: Vec3| v.s.hypot(v.x).hypot(v.y);
         m.shown = world.guests.iter().map(|g| (g.id, g.shown(), speed(g.ball.vel))).collect();

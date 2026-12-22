@@ -635,8 +635,8 @@ fn downtown(plot: &mut Plot) {
     }
 }
 
-/// The 19th Hole car wash. In golf there is a drain in its forecourt with a rug of
-/// plastic grass around it; the ball stops at the strips in the doorway.
+/// The 19th Hole car wash. In golf its drain is the hole, with a rug of plastic
+/// grass around it; the ball stops at the strips in the doorway.
 pub fn finish(race: bool) -> Shape {
     let mut m = Shape::new();
     if race {
@@ -671,7 +671,7 @@ pub fn finish(race: bool) -> Shape {
         }
         m.floor((-HALF_ROAD, HALF_ROAD), (-30.0, 0.0), 0.02, 0x3E8F6B);
         let h = HOLE_HALF_SIZE;
-        // The drain: a steel frame, black water and a grate pushed aside.
+        // The drain, without its grate: a steel frame, striped so that nobody walks in.
         m.floor((-h - 0.7, h + 0.7), (-h - 0.7, h + 0.7), 0.03, 0xA9A4BC);
         for i in 0..14 {
             let x = -h - 0.6 + i as f32 * (h * 2.0 + 1.2) / 14.0;
@@ -679,8 +679,6 @@ pub fn finish(race: bool) -> Shape {
                 m.floor((x, x + 0.28), (z - 0.33, z + 0.33), 0.036, if i % 2 == 0 { ACCENT } else { DARK });
             }
         }
-        m.glowing().floor((-h, h), (-h, h), 0.045, 0x120C22);
-        m.floor((-h + 0.3, h - 0.3), (-h + 0.3, h - 0.3), 0.05, 0x1C2440).lit();
         for i in 1..5 {
             let z = i as f32 * 14.0;
             for side in [-1.0f32, 1.0] {
@@ -689,6 +687,8 @@ pub fn finish(race: bool) -> Shape {
                 if side < 0.0 { m.quad(d, c, b, a, PAINT) } else { m.quad(a, b, c, d, PAINT) };
             }
         }
+        m.punch(Vec3::ZERO, h);
+        crate::cup::inside(&mut m);
     }
     m.add(&car_wash(), Transform::from_xyz(0.0, 0.0, -(WASH - COURSE_LENGTH)));
     m

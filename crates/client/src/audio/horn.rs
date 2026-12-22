@@ -51,7 +51,21 @@ fn horn(kind: CarKind) -> Horn {
         level: 1.0,
     };
     match kind {
-        CarKind::Coupe => coupe,
+        CarKind::Coupe | CarKind::Sedan => coupe,
+        CarKind::Taxi => Horn { notes: [370.0, 466.0, 0.0], bite: 3.0, level: 1.05, ..coupe },
+        CarKind::Van => Horn { notes: [330.0, 392.0, 0.0], bright: 2400.0, ..coupe },
+        // One long air horn, lower than the bus.
+        CarKind::Truck => Horn {
+            notes: [87.3, 110.0, 130.8],
+            bite: 4.2,
+            bright: 2000.0,
+            attack: 0.08,
+            release: 0.25,
+            sag: 0.1,
+            air: 0.2,
+            level: 1.25,
+            ..coupe
+        },
         // Three big trumpets that do not quite agree.
         CarKind::Muscle => Horn {
             notes: [277.0, 349.0, 418.0],

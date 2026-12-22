@@ -152,26 +152,46 @@ pub fn lowrider(paint: Rgb, style: u32) -> Shape {
 /// Which vehicles belong to the club. They go about in packs: whoever shares a stretch
 /// of the same lane at the start stays in it, wherever they end up later.
 #[derive(Resource, Default)]
-pub struct Club(Vec<bool>);
+pub struct Club {
+    ours: Vec<bool>,
+    /// A lowrider of each style in one piece, for whoever takes one.
+    pub whole: Vec<Handle<Mesh>>,
+}
 
 impl Club {
     pub fn gather(&mut self, world: &World) {
-        self.0 = world.traffic.vehicles.iter().map(|v| world.road == ROAD && ours(v)).collect();
+        self.ours = world.traffic.vehicles.iter().map(|v| world.road == ROAD && ours(v)).collect();
     }
 
     pub fn has(&self, vehicle: usize) -> bool {
-        self.0.get(vehicle) == Some(&true)
+        self.ours.get(vehicle) == Some(&true)
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.0.contains(&true)
+        !self.ours.contains(&true)
     }
+
+    /// What another player drives, if they took it from the club.
+    pub fn taken(&self, vehicle: usize, color: u32) -> Option<&Handle<Mesh>> {
+        self.whole.get((color % STYLES) as usize).filter(|_| self.has(vehicle))
+    }
+}
+
+/// What a vehicle that somebody took from traffic looks like, if it was the club's.
+pub fn ride(world: &World, vehicle: u32) -> Option<Shape> {
+    let it = world.traffic.vehicles.get(vehicle as usize).filter(|v| world.road == ROAD && ours(v))?;
+    let style = it.color % STYLES;
+    Some(lowrider(CANDY[style as usize], style))
 }
 
 fn ours(it: &Vehicle) -> bool {
     // 300 m of lane, in the units that positions come in.
     let pack = it.start.div_euclid(sim::TICK_RATE as i64 * 256 * 300) as i32;
     it.kind == Kind::Car && rand(pack, (it.x * 10.0) as i32) < 0.34
+}
+
+pub fn whole(meshes: &mut Assets<Mesh>) -> Vec<Handle<Mesh>> {
+    (0..STYLES).map(|i| meshes.add(lowrider(CANDY[i as usize], i).build())).collect()
 }
 
 /// The meshes of the lowriders in traffic: wheels, then bodies by style.
@@ -758,11 +778,17 @@ mod tests {
         let cars = world.traffic.vehicles.iter().filter(|v| v.kind == Kind::Car).count();
         let mut club = Club::default();
         club.gather(&world);
-        let ours = club.0.iter().filter(|c| **c).count();
+        let ours = club.ours.iter().filter(|c| **c).count();
         println!("{ours} of {cars} cars are lowriders");
         assert!(ours * 10 > cars && ours * 2 < cars);
         club.gather(&World::with_mode(7, 80.0, Mode::Golf));
         assert!(club.is_empty());
+
+        // Whoever takes a lowrider drives a lowrider, and any other car stays as it was.
+        club.gather(&world);
+        for i in 0..world.traffic.vehicles.len() {
+            assert_eq!(ride(&world, i as u32).is_some(), club.has(i));
+        }
     }
 
     #[test]

@@ -1,0 +1,277 @@
+//! Talking to the others. The microphone is only open while voice is switched on
+//! and there is somebody to hear it, or its settings are being changed.
+
+pub mod line;
+pub mod mic;
+
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::Ordering::Relaxed, mpsc},
+    time::{Duration, Instant},
+};
+
+use bevy::{platform::cell::SyncCell, prelude::*, text::FontSize};
+
+use crate::{
+    audio::Ears,
+    chat::{Chat, player_color},
+    hud::{ACCENT, CREAM, PANEL},
+    input::{Controls, pad},
+    menu::{Menu, microphone},
+    net::{MAX_PLAYERS, Online, Player, Session, Status},
+    settings::Settings,
+};
+use protocol::Hear;
+use line::{Heard, Line, Mouth, Place};
+use mic::{Mic, Shared, Source};
+
+const KEY: KeyCode = KeyCode::KeyV;
+/// The right stick of a gamepad pressed in, and R3 and L3 on the wheel.
+const BUTTONS: [usize; 3] = [pad::RIGHT_STICK, 10, 11];
+/// Somebody is shown as talking for this long after we heard them.
+const LINGERS: Duration = Duration::from_millis(250);
+/// In place of a microphone's id: only listen.
+pub const NO_MIC: &str = "none";
+
+/// How loud one other player is, for as long as the game runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuned {
+    pub volume: f32,
+    pub muted: bool,
+}
+
+impl Default for Tuned {
+    fn default() -> Self {
+        Self { volume: 1.0, muted: false }
+    }
+}
+
+#[derive(Resource, Default)]
+pub struct Voice {
+    shared: Arc<Shared>,
+    mouth: Arc<Mouth>,
+    heard: Heard,
+    line: Option<Line>,
+    mic: Option<Mic>,
+    /// By room and player.
+    tuned: HashMap<u8, Tuned>,
+    room: String,
+    /// Names of what is plugged in, once somebody wants to choose.
+    pub microphones: Vec<(String, String)>,
+    pub speakers: Vec<(String, String)>,
+    looking: Option<SyncCell<mpsc::Receiver<[Vec<(String, String)>; 2]>>>,
+    looked: bool,
+    /// Automated run: no real devices.
+    pretend: bool,
+}
+
+impl Voice {
+    /// Whether this player is saying something, muted or not.
+    pub fn is_talking(&self, id: u8) -> bool {
+        self.heard.lock().unwrap().iter().any(|h| h.0 == id && h.1.elapsed() < LINGERS)
+    }
+
+    /// Others hear us right now.
+    pub fn is_sending(&self) -> bool {
+        self.line.is_some() && self.shared.sending.load(Relaxed)
+    }
+
+    /// 0 to 1.
+    pub fn level(&self) -> f32 {
+        self.shared.level.get()
+    }
+
+    /// The microphone is loud enough for the noise gate, or the button is held.
+    pub fn is_open(&self) -> bool {
+        self.shared.sending.load(Relaxed)
+    }
+
+    pub fn has_mic(&self) -> bool {
+        self.mic.is_some()
+    }
+
+    pub fn problem(&self) -> Option<String> {
+        self.mic.as_ref()?;
+        self.shared.problem.lock().unwrap().clone()
+    }
+
+    pub fn tuned(&self, id: u8) -> Tuned {
+        self.tuned.get(&id).copied().unwrap_or_default()
+    }
+
+    pub fn tune(&mut self, id: u8) -> &mut Tuned {
+        self.tuned.entry(id).or_default()
+    }
+
+    /// For what `Voices` in the mixer needs to know.
+    pub fn gain(&self, id: u8) -> f32 {
+        let t = self.tuned(id);
+        if t.muted { 0.0 } else { t.volume }
+    }
+
+    /// As if this player were talking until then. For pictures.
+    pub fn pretend_talking(&mut self, id: u8, until: Instant) {
+        self.heard.lock().unwrap().push((id, until));
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    let automated = |a: String| {
+        ["--screenshots", "--menu-shots", "--net-create", "--net-join"].contains(&a.as_str())
+    };
+    app.insert_resource(Voice { pretend: std::env::args().any(automated), ..default() })
+        .add_systems(Startup, setup)
+        .add_systems(Update, show)
+        .add_systems(PostUpdate, run);
+}
+
+/// Who is talking, while driving. Also those who are behind us.
+#[derive(Component)]
+struct Talkers;
+#[derive(Component)]
+struct Row(usize);
+#[derive(Component)]
+struct Name(usize);
+
+fn setup(mut commands: Commands, assets: Res<AssetServer>) {
+    let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
+    commands
+        .spawn((
+            Talkers,
+            Visibility::Hidden,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(28),
+                top: px(110),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::End,
+                row_gap: px(3),
+                ..default()
+            },
+        ))
+        .with_children(|all| {
+            for i in 0..MAX_PLAYERS {
+                let paper = Node {
+                    padding: UiRect::axes(px(12), px(1)),
+                    column_gap: px(10),
+                    align_items: AlignItems::Center,
+                    display: Display::None,
+                    ..default()
+                };
+                all.spawn((Row(i), paper, BackgroundColor(PANEL))).with_children(|row| {
+                    row.spawn((
+                        Name(i),
+                        Text::new(""),
+                        TextFont { font: font.clone().into(), font_size: FontSize::Px(20.0), ..default() },
+                        TextColor(CREAM),
+                    ));
+                    row.spawn(icon(ACCENT));
+                });
+            }
+        });
+}
+
+/// A small microphone.
+pub fn icon(color: Color) -> impl Bundle {
+    let part = |(node, full): (Node, bool)| {
+        let (fill, edge) = if full { (color, Color::NONE) } else { (Color::NONE, color) };
+        (node, BackgroundColor(fill), BorderColor::all(edge))
+    };
+    let [head, cup, foot] = microphone().map(part);
+    (Node { width: px(18), height: px(26), flex_shrink: 0.0, ..default() }, children![head, cup, foot])
+}
+
+fn show(
+    voice: Res<Voice>,
+    session: Res<Session>,
+    menu: Res<Menu>,
+    mut all: Single<&mut Visibility, With<Talkers>>,
+    mut rows: Query<(&Row, &mut Node)>,
+    mut names: Query<(&Name, &mut Text, &mut TextColor)>,
+) {
+    let room = session.room.as_ref().filter(|_| session.status == Status::Playing && !menu.open);
+    all.set_if_neq(if room.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let Some(room) = room else { return };
+    let talks = |p: &&Player| {
+        if p.id == room.you { voice.is_sending() } else { voice.is_talking(p.id) && voice.gain(p.id) > 0.0 }
+    };
+    let talking: Vec<&Player> = room.players.iter().filter(talks).collect();
+    for (row, mut node) in &mut rows {
+        let display = if row.0 < talking.len() { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (name, mut text, mut color) in &mut names {
+        let Some(p) = talking.get(name.0) else { continue };
+        let new = if p.id == room.you { "You" } else { &p.name };
+        if text.0 != new {
+            text.0 = new.into();
+        }
+        color.set_if_neq(TextColor(player_color(p.color)));
+    }
+}
+
+fn run(
+    mut voice: ResMut<Voice>,
+    settings: Res<Settings>,
+    session: Res<Session>,
+    online: Res<Online>,
+    ears: Res<Ears>,
+    menu: Res<Menu>,
+    chat: Res<Chat>,
+    keys: Res<ButtonInput<KeyCode>>,
+    controls: Res<Controls>,
+) {
+    let voice = &mut *voice;
+    let code = session.room.as_ref().map_or("", |r| &r.code);
+    if voice.room != code {
+        // Somebody else has that number now.
+        voice.room = code.into();
+        voice.tuned.clear();
+        voice.heard.lock().unwrap().clear();
+    }
+
+    let place = online.place().filter(|_| settings.voice);
+    let place = place.map(|(code, token)| Place { server: settings.server.clone(), code, token });
+    if voice.line.as_ref().map(|l| &l.place) != place.as_ref() {
+        voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.0.clone(), voice.heard.clone()));
+    }
+
+    // Nobody would hear it in a match without voices.
+    let heard = session.room.as_ref().is_some_and(|r| session.status != Status::Playing || r.hear != Hear::Off);
+    let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
+    let source = match voice.pretend {
+        true => Source::Pretend,
+        false => Source::Device(settings.microphone.clone()),
+    };
+    if voice.mic.as_ref().map(|m| &m.source) != wanted.then_some(&source) {
+        // The old one closes before the new one opens.
+        voice.mic = None;
+        if wanted {
+            voice.mic = Some(Mic::open(source, voice.shared.clone(), voice.mouth.clone()));
+        }
+    }
+    let typing = chat.busy || (menu.open && menu.typing().is_some());
+    let button = BUTTONS.iter().any(|b| controls.wheel.buttons.contains(b));
+    voice.shared.talk.store((keys.pressed(KEY) && !typing) || button, Relaxed);
+    voice.shared.open.store(settings.open_mic || voice.pretend, Relaxed);
+    voice.shared.gate.set(settings.noise_gate);
+    voice.shared.gain.set(settings.mic_volume);
+
+    if menu.shows_devices() && !voice.looked && !voice.pretend {
+        voice.looked = true;
+        let (tell, found) = mpsc::channel();
+        voice.looking = Some(SyncCell::new(found));
+        std::thread::spawn(move || drop(tell.send(mic::devices())));
+    } else if !menu.shows_devices() {
+        // Something may have been plugged in by the next time.
+        voice.looked = false;
+    }
+    if let Some(found) = &mut voice.looking
+        && let Ok([microphones, speakers]) = found.get().try_recv()
+    {
+        (voice.microphones, voice.speakers) = (microphones, speakers);
+        voice.looking = None;
+    }
+}

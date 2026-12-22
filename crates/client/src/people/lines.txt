@@ -6,7 +6,8 @@
 #   moment*: text    the same, but rare
 #
 # Moments: start, whiff (drove past the ball), hit (a big one), streak (near misses),
-# crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race).
+# crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race),
+# steal (took a car), thrown (hit while on foot), robbed (lost a car, for strangers).
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
 
@@ -88,6 +89,16 @@ finish: The quickest round I've seen without a club, or a ball.
 finish: The clubhouse asks that we keep the noise down.
 finish: Victory, or at the very least, arrival.
 finish*: A good walk, entirely avoided.
+steal: A change of club, taken from another player's bag.
+steal: The rules are silent on this. So am I.
+steal: They appear to have borrowed it. Permanently.
+steal: Ownership is such a fluid thing on this stretch.
+steal*: I shall need a moment to update the scorecard.
+thrown: The player is now in play.
+thrown: Airborne, and without the ball. Most irregular.
+thrown: A lovely high arc. No club was used.
+thrown: Pedestrians are reminded that they are not one.
+thrown*: Good distance. Poor lie.
 
 [prescott]
 whiff: That ball was out of position. Make a note.
@@ -107,6 +118,10 @@ holed: Was there a doubt? Engrave it.
 holed: I'd shake your hand, but I'm busy winning.
 finish: Put me down as first. I'll check it later.
 finish: I have already written my speech.
+steal: My caddie will explain.
+steal: Members may use any vehicle on the course.
+thrown: Do you know who you just hit?
+thrown: That shot does not count.
 
 [gus]
 whiff: Ha ha! I hate that ball so much!
@@ -126,6 +141,10 @@ holed: Hooray! Nobody talk to me!
 holed: Best moment of my week! It's been an awful week!
 finish: All done! Don't follow me home!
 finish: What a treat! Never again!
+steal: Yours is mine now. Have a nice day!
+steal: Free sample!
+thrown: Who left a road here?
+thrown: I'm fine! I'm smiling! See?
 
 [inga]
 whiff: Ball secured. By not touching it.
@@ -145,6 +164,10 @@ holed: Hole filled. The site is now safe.
 holed: Signed off. Do not look at the car.
 finish: Arrived with all four wheels. That's a pass.
 finish: I will be reporting myself in the morning.
+steal: Your seat was adjusted wrong. I fixed it.
+steal: Consider this an inspection.
+thrown: That bumper is two millimeters too low.
+thrown: Eleven meters. Acceptable.
 
 [roxy]
 whiff: That was a feint. The ball bought it.
@@ -164,6 +187,10 @@ holed: That's a wrap. Somebody bring me a sandwich.
 holed: No doubles, no nets, no insurance.
 finish: And I walk away without looking back.
 finish: Roll credits. My name goes first.
+steal: Thank you! You've been a great audience!
+steal: I need a ride with more bass.
+thrown: Stage dive!
+thrown: Nobody caught me. Rude.
 
 [doug]
 whiff: The royal we have missed.
@@ -183,6 +210,10 @@ holed: I claim this hole, and the land around it.
 holed: Let there be a feast! Is the gas station open?
 finish: The king has arrived. Validate his parking.
 finish: Rename this road. You know what to call it.
+steal: Just moving it for you, pal.
+steal: I'll bring it back. Probably. No.
+thrown: Walk it off. Walk it off.
+thrown: I felt that in my lawn chair.
 
 [skip]
 whiff: Was that it? I thought it was a landmark.
@@ -202,6 +233,10 @@ holed: Found it! The map said this was a lake.
 holed: Do they stamp your passport here?
 finish: Is this the hotel?
 finish: Best shortcut ever. Where are we?
+steal: Yoink, dude.
+steal: Sharing is, like, caring?
+thrown: Whoa. Free flight.
+thrown: The road came up super fast.
 
 [crew]
 start: Mind the paint, tourist.
@@ -227,3 +262,22 @@ crash: Nice swing. Shame about your entire car.
 crash: We know a garage. It's ours. It's expensive.
 crash: Boombox still works! Party's still on!
 crash*: Birdie says you owe him one lowrider.
+
+# Drivers who have just been thrown out of their car.
+[stranger]
+robbed: Hey! I was sitting in that!
+robbed: That's a rental!
+robbed: My sandwich is in there!
+robbed: I just had it washed!
+robbed: You could have ASKED!
+robbed: The brakes are bad anyway! Ha!
+robbed: I know what your plate says!
+robbed: My golf clubs! Not the golf clubs!
+robbed: Mum said this would happen!
+robbed: It's not even paid off!
+robbed: The radio is stuck on polka! Enjoy!
+robbed: I hope the seat is wet!
+robbed: Who raised you?!
+robbed: That car has feelings!
+robbed: It pulls to the left! Serves you right!
+robbed*: Honestly? It was time for a change.

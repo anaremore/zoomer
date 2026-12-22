@@ -6,27 +6,44 @@
 
 #![forbid(unsafe_code)]
 
+mod foot;
+
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+pub use foot::{Act, Foot};
+mod lobby;
+mod social;
+mod voice;
+pub use lobby::{
+    Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
+    decode_lobbies, default_lobby_name, encode_lobbies,
+};
+pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
+pub use voice::{
+    EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
+    Voice, decode_listen, decode_voice, encode_listen, encode_voice,
+};
+
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 5;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
 /// Average distance between vehicles in a lane, for each `Setup::density`.
 pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
 pub const NAME_LENGTH: usize = 16;
+pub const LOBBY_NAME_LENGTH: usize = 24;
 pub const CODE_LENGTH: usize = 5;
 /// No characters that look alike: 0 O, 1 I L, 2 Z, 5 S, 8 B.
 pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
 
 /// Vehicles and balls that fit in one message, each way. More have to wait a moment.
 pub const SHOVES_AT_ONCE: usize = 8;
-pub const MOVES_AT_ONCE: usize = 24;
+pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
-pub const MAX_TO_SERVER: usize = 512;
+pub const MAX_TO_SERVER: usize = 640;
 pub const MAX_TO_CLIENT: usize = 1300;
 
 const MAGIC: &[u8; 3] = b"ZMR";
@@ -59,9 +76,10 @@ impl Look {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Enter {
-    Create,
-    Join(String),
-    /// Back into a room after losing the connection.
+    /// Opens a lobby that everyone on the server can see.
+    Create { name: String, password: Password },
+    Join { code: String, password: Password },
+    /// Back into a room after losing the connection. Needs no password.
     Resume { code: String, token: Token },
 }
 
@@ -87,6 +105,13 @@ pub enum Refusal {
     /// Broke the rules of the protocol.
     Kicked,
     ShuttingDown,
+    /// This lobby is locked, and no password came along.
+    NeedsPassword,
+    WrongPassword,
+    /// Too many wrong passwords from the same address.
+    TooManyGuesses,
+    /// This server only has its own lobbies.
+    NoCreating,
 }
 
 impl Refusal {
@@ -96,9 +121,13 @@ impl Refusal {
             Refusal::RoomFull => "That room is full.",
             Refusal::ServerFull => "The server is full. Try again later.",
             Refusal::Expired => "You were away too long and lost your place in the room.",
-            Refusal::Idle => "The room was closed because nobody was playing.",
+            Refusal::Idle => "You were let go because nothing happened for a long time.",
             Refusal::Kicked => "The server closed the connection because of invalid data.",
             Refusal::ShuttingDown => "The server is restarting. Try again in a minute.",
+            Refusal::NeedsPassword => "This lobby needs a password.",
+            Refusal::WrongPassword => "That is not the password.",
+            Refusal::TooManyGuesses => "Too many wrong passwords. Wait a few minutes.",
+            Refusal::NoCreating => "On this server you can only join the lobbies that are there.",
         }
     }
 }
@@ -117,6 +146,9 @@ pub enum ToServer {
     Leave,
     Finish(Finish),
     Play(Play),
+    Say(Say),
+    /// Host only: who hears whom during the match.
+    Hear(Hear),
 }
 
 /// What a player did, many times per second. Everything in it replaces what was
@@ -158,6 +190,7 @@ pub enum ToClient {
     News(News),
     Notice(Notice),
     Closed(Refusal),
+    Chat(Line),
 }
 
 /// What the others did and what traffic is up to. Like `Play`, the latest only.
@@ -189,6 +222,8 @@ pub enum Now {
     Loose(Loose),
     /// Back on the rails, with this `sim::Vehicle::start`.
     Rails(u32),
+    /// Some player drives it, so it is wherever that player is.
+    Driven,
 }
 
 /// A request the server turned down.
@@ -199,6 +234,8 @@ pub enum Notice {
     NeedPlayers,
     ColorTaken,
     NotNow,
+    /// Too many lines of chat in a short time.
+    TooChatty,
 }
 
 impl Notice {
@@ -209,6 +246,7 @@ impl Notice {
             Notice::NeedPlayers => "You need at least two players.",
             Notice::ColorTaken => "Someone else has that color.",
             Notice::NotNow => "You can't do that right now.",
+            Notice::TooChatty => "That was a lot at once. Wait a moment.",
         }
     }
 }
@@ -250,10 +288,16 @@ pub struct Setup {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Room {
     pub code: String,
+    pub name: String,
+    pub locked: bool,
+    /// `NOBODY` in a lobby that starts by itself.
     pub host: u8,
     pub setup: Setup,
     pub phase: Phase,
     pub players: Vec<Player>,
+    pub hear: Hear,
+    /// Server time, in microseconds, at which the next match starts by itself.
+    pub starts: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,13 +365,28 @@ impl Score {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub tick: u32,
+    /// The vehicle they drive, or drove last: its number in `sim::World`.
+    pub ride: u16,
+    /// Of that vehicle, in hundredths. At 100 it goes no further.
+    pub damage: u8,
     pub body: Body,
 }
 
-/// What the player is doing. Later versions can add other ways to get around.
+impl State {
+    /// Along the road, in cm.
+    pub fn position(&self) -> i32 {
+        match self.body {
+            Body::Driving(car) => car.s,
+            Body::OnFoot(foot) => foot.s,
+        }
+    }
+}
+
+/// What the player is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Body {
     Driving(Car),
+    OnFoot(Foot),
 }
 
 impl Default for Body {
@@ -399,6 +458,18 @@ pub struct Loose {
     /// Twentieths of a second.
     pub wrecked: Option<u8>,
     pub air: Option<Air>,
+    /// Where the driver wants to be across the road.
+    pub aim: i16,
+    pub empty: Option<Empty>,
+}
+
+/// Nobody sits in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Empty {
+    /// Hundredths.
+    pub damage: u8,
+    /// The place on the grid of whoever is getting in.
+    pub keeper: Option<u8>,
 }
 
 /// Off the ground, or not on its wheels.
@@ -413,6 +484,10 @@ pub struct Air {
 /// Float to integer casts in Rust saturate, and NaN becomes 0.
 fn cm(meters: f32) -> f32 {
     (meters * 100.0).round()
+}
+
+pub fn hundredths(share: f32) -> u8 {
+    (share * 100.0).round() as u8
 }
 
 fn mrad(angle: f32) -> i16 {
@@ -464,6 +539,8 @@ impl Loose {
             accel: (l.accel * 10.0).round() as i8,
             wrecked: l.wrecked.map(|t| (t * 20.0).ceil() as u8),
             air: (air != Air::default()).then_some(air),
+            aim: cm(l.aim) as i16,
+            empty: l.empty.map(|e| Empty { damage: hundredths(e.damage), keeper: e.keeper }),
         }
     }
 
@@ -492,6 +569,8 @@ impl Loose {
             roll_speed: rad(air.roll_speed),
             wrecked: self.wrecked.map(|t| t as f32 / 20.0),
             accel: self.accel as f32 / 10.0,
+            aim: m(self.aim),
+            empty: self.empty.map(|e| sim::Empty { damage: e.damage as f32 / 100.0, keeper: e.keeper }),
         })
     }
 }
@@ -626,7 +705,11 @@ pub fn encode_hello(hello: &Hello) -> Vec<u8> {
 
 pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
     let hello: Hello = decode(after_header(bytes)?, MAX_TO_SERVER)?;
-    if hello.look.is_valid() { Ok(hello) } else { Err(Error::Malformed) }
+    let password = match &hello.enter {
+        Enter::Create { password, .. } | Enter::Join { password, .. } => password.is_valid(),
+        Enter::Resume { .. } => true,
+    };
+    if hello.look.is_valid() && password { Ok(hello) } else { Err(Error::Malformed) }
 }
 
 pub fn encode_greeting(greeting: &Greeting) -> Vec<u8> {
@@ -663,6 +746,7 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
     let message = decode(bytes, MAX_TO_CLIENT)?;
     match &message {
         ToClient::Room(room) if !room.is_sane() => Err(Error::Malformed),
+        ToClient::Chat(line) if !line.is_sane() => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -674,6 +758,7 @@ impl Room {
             && self.players.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
+            && clean_lobby_name(&self.name).as_deref() == Some(&self.name)
     }
 }
 
@@ -685,19 +770,23 @@ impl Setup {
 }
 
 pub fn is_car(index: u8) -> bool {
-    (index as usize) < sim::CarKind::ALL.len()
+    (index as usize) < sim::CarKind::GARAGE.len()
 }
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.
 pub fn clean_name(name: &str) -> String {
+    tidy(name, NAME_LENGTH).unwrap_or("Player".into())
+}
+
+fn tidy(name: &str, length: usize) -> Option<String> {
     let kept: String = name
         .chars()
         .take(200)
         .filter(|c| c.is_alphanumeric() || c.is_ascii_punctuation() || *c == ' ')
         .collect();
     let words: Vec<&str> = kept.split_whitespace().collect();
-    let name: String = words.join(" ").chars().take(NAME_LENGTH).collect();
-    if name.is_empty() { "Player".into() } else { name.trim_end().into() }
+    let name: String = words.join(" ").chars().take(length).collect();
+    (!name.is_empty()).then(|| name.trim_end().into())
 }
 
 /// Accepts lower case, spaces and dashes. None if it can't be a room code.
@@ -720,6 +809,8 @@ mod tests {
     fn room() -> Room {
         Room {
             code: "ACDE3".into(),
+            name: "Å".repeat(LOBBY_NAME_LENGTH),
+            locked: true,
             host: 0,
             setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2 },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
@@ -739,7 +830,13 @@ mod tests {
                     }),
                 })
                 .collect(),
+            hear: Hear::Nearby,
+            starts: Some(u64::MAX),
         }
+    }
+
+    fn line() -> Line {
+        Line { number: u32::MAX, from: 3, name: "Å".repeat(16), color: 3, say: Say::Text("🙂".repeat(MAX_SAY)) }
     }
 
     fn state() -> State {
@@ -747,7 +844,23 @@ mod tests {
         for _ in 0..5000 {
             w.step(sim::bot::drive(&w), &mut Vec::new());
         }
-        State { tick: w.tick, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+        State { tick: w.tick, ride: 400, damage: 80, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+    }
+
+    /// The largest there can be.
+    fn on_foot() -> State {
+        let foot = Foot {
+            x: i16::MIN,
+            y: i16::MIN,
+            s: i32::MIN,
+            yaw: i16::MIN,
+            vx: i16::MIN,
+            vy: i16::MIN,
+            vs: i16::MIN,
+            act: Act::Entering(u16::MAX),
+            since: 255,
+        };
+        State { tick: u32::MAX, ride: u16::MAX, damage: 255, body: Body::OnFoot(foot) }
     }
 
     fn report() -> Report {
@@ -768,6 +881,8 @@ mod tests {
             accel: -80,
             wrecked: Some(255),
             air: Some(air),
+            aim: i16::MIN,
+            empty: Some(Empty { damage: 255, keeper: Some(3) }),
         }
     }
 
@@ -787,7 +902,7 @@ mod tests {
         News {
             number: u16::MAX,
             heard: u16::MAX,
-            cars: (0..3).map(|i| (i, state())).collect(),
+            cars: (0..3).map(|i| (i, if i == 1 { on_foot() } else { state() })).collect(),
             balls: (0..4).map(|i| (i, report())).collect(),
             tick: u32::MAX,
             moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
@@ -804,6 +919,11 @@ mod tests {
         };
         let bytes = encode_hello(&hello);
         assert!(bytes.len() < MAX_TO_SERVER);
+        assert_eq!(decode_hello(&bytes), Ok(hello.clone()));
+        let password = Password("Å".repeat(PASSWORD_LENGTH));
+        let hello = Hello { enter: Enter::Create { name: "Å".repeat(LOBBY_NAME_LENGTH), password }, ..hello };
+        let bytes = encode_hello(&hello);
+        assert!(bytes.len() < MAX_TO_SERVER, "{}", bytes.len());
         assert_eq!(decode_hello(&bytes), Ok(hello));
 
         let greeting = Greeting::Welcome { you: 3, token: [9; 16], room: room() };
@@ -811,15 +931,21 @@ mod tests {
         assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
-        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK]))] {
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
         let much = Look(vec![9; MAX_LOOK + 1]);
         assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
-        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Join { code: String::new(), password: Password::default() } };
         assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
         let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        let m = ToClient::Chat(line());
+        assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        for say in [Say::Text("a\nb".into()), Say::Text("x".repeat(MAX_SAY + 1)), Say::Phrase(99)] {
+            let m = ToClient::Chat(Line { say, ..line() });
+            assert_eq!(decode_to_client(&encode(&m)), Err(Error::Malformed));
+        }
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
@@ -839,12 +965,14 @@ mod tests {
             roll_speed: -4.0,
             wrecked: Some(0.5),
             accel: -7.9,
+            aim: 5.55,
+            empty: Some(sim::Empty { damage: 0.35, keeper: Some(2) }),
         };
         let wire = Loose::of(&sent);
         let got = wire.on(&traffic, 7).unwrap();
         assert_eq!(Loose::of(&got), wire);
         assert!((got.body.s - sent.body.s).abs() < 0.01 && got.body.mass == sent.body.mass);
-        assert_eq!((got.wrecked, got.accel), (sent.wrecked, sent.accel));
+        assert_eq!((got.wrecked, got.accel, got.aim, got.empty), (sent.wrecked, sent.accel, sent.aim, sent.empty));
         assert_eq!(wire.on(&traffic, 9999), None);
         assert_eq!(Ball::of(&report().ball.into()), report().ball);
     }
@@ -875,7 +1003,7 @@ mod tests {
 
     #[test]
     fn other_versions_are_told_to_update() {
-        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
         assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
@@ -897,12 +1025,15 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join("ACDE3".into()) }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
+            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, playing: false, locked: true, permanent: false }; 3], more: 0, may_create: true }),
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
+            encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
+            encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
         ];
         let mut accepted = 0;
         for round in 0..400_000 {
@@ -925,6 +1056,7 @@ mod tests {
                 }
             }
             let _ = decode_hello(&bytes);
+            let _ = decode_lobbies(&bytes);
             let _ = decode_to_server(&bytes).map(|_| accepted += 1);
             for room in [
                 decode_to_client(&bytes).ok().and_then(|m| match m {

@@ -14,6 +14,10 @@
 //!    when the course does. Animate it in a system of your own, see `place::drift`.
 //! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
 //!    and banner.
+//! 6. `music`: which folder of songs is played there.
+//!
+//! A course that builds the road at the hole itself gets the hole cut out of its flat ground
+//! in golf; its `finish` still has to call `cup::inside`.
 //!
 //! `floor` says how high the ground beside the road is, so that whatever falls off a car
 //! lands on it. Add an arm there if yours differs from the ordinary verges.
@@ -35,6 +39,7 @@ use sim::{Mode, Road};
 
 use crate::{
     art::{Ink, Lamp, Palette, Shape},
+    audio::Venue,
     place, rough, scene,
     scene::Ground,
 };
@@ -82,6 +87,7 @@ impl From<Shape> for Piece {
 /// See the top of this file.
 pub struct Stage {
     pub look: CourseLook,
+    pub music: Venue,
     /// Distances along the road.
     pub own: Range<f32>,
     pub build: fn() -> Vec<Piece>,
@@ -95,6 +101,7 @@ impl Stage {
     pub fn plain() -> Self {
         Self {
             look: CourseLook::sunset(),
+            music: Venue::Coast,
             own: 0.0..0.0,
             build: Vec::new,
             liven: |_, _, _, _| {},
@@ -114,6 +121,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::RoughSide => Stage {
             look: CourseLook::night(),
+            music: Venue::Street,
             own: rough::FROM..rough::TO,
             build: rough::build,
             liven: rough::crew::liven,

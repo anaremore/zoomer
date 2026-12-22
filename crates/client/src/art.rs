@@ -482,7 +482,7 @@ impl Shape {
         self
     }
 
-    #[cfg(test)]
+    /// Its lowest and highest corner.
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let (low, high) = (Vec3::MAX, Vec3::MIN);
         self.positions.iter().fold((low, high), |(low, high), p| (low.min(*p), high.max(*p)))
@@ -496,6 +496,12 @@ impl Shape {
     #[cfg(test)]
     pub fn normals(&self) -> impl Iterator<Item = &Vec3> {
         self.normals.iter()
+    }
+
+    /// Only its outline is left: everything in one color.
+    pub fn silhouette(&mut self, color: Rgb) -> &mut Self {
+        self.colors.fill(linear(color, 0.0));
+        self
     }
 
     #[cfg(test)]
@@ -727,6 +733,75 @@ impl Shape {
         Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
     }
 
+    /// The same for a shape that is already out in the world: `place` is the middle of
+    /// the square and which way it is turned.
+    pub fn punch_at(&mut self, place: Transform, half: f32) -> &mut Self {
+        let mut level = Shape::new();
+        level.add(self, Transform::from_matrix(place.to_matrix().inverse()));
+        level.punch(Vec3::ZERO, half);
+        self.positions.clear();
+        self.normals.clear();
+        self.colors.clear();
+        self.add(&level, place)
+    }
+
+    /// Cuts a square out of everything flat near the ground, around a point on it.
+    pub fn punch(&mut self, middle: Vec3, half: f32) -> &mut Self {
+        type Corner = (Vec3, Vec3, [f32; 4]);
+        // The part of a face on one side of a line across x (0) or z (2).
+        fn side(face: &[Corner], axis: usize, at: f32, sign: f32) -> Vec<Corner> {
+            let mut kept = Vec::new();
+            for (i, &a) in face.iter().enumerate() {
+                let b = face[(i + 1) % face.len()];
+                let (da, db) = ((a.0[axis] - at) * sign, (b.0[axis] - at) * sign);
+                if da >= 0.0 {
+                    kept.push(a);
+                }
+                if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+                    let t = da / (da - db);
+                    kept.push((a.0.lerp(b.0, t), a.1.lerp(b.1, t), a.2));
+                }
+            }
+            kept
+        }
+        let old = std::mem::take(self);
+        self.alpha = old.alpha;
+        for i in (0..old.positions.len()).step_by(3) {
+            let corner = |j: usize| (old.positions[j], old.normals[j], old.colors[j]);
+            let mut rest = vec![corner(i), corner(i + 1), corner(i + 2)];
+            let mut pieces = Vec::new();
+            if rest.iter().all(|c| (c.0.y - middle.y).abs() < 0.1) {
+                for (axis, sign) in [(0, 1.0), (0, -1.0), (2, 1.0), (2, -1.0)] {
+                    let edge = middle[axis] + sign * half;
+                    pieces.push(side(&rest, axis, edge, sign));
+                    rest = side(&rest, axis, edge, -sign);
+                }
+                // Nothing of it was over the hole, so it can stay whole.
+                if rest.len() < 3 {
+                    pieces = vec![vec![corner(i), corner(i + 1), corner(i + 2)]];
+                }
+            } else {
+                pieces.push(rest);
+            }
+            for piece in pieces.iter().filter(|p| p.len() >= 3) {
+                for j in 1..piece.len() - 1 {
+                    for (p, n, c) in [piece[0], piece[j], piece[j + 1]] {
+                        self.positions.push(p);
+                        self.normals.push(n);
+                        self.colors.push(c);
+                    }
+                }
+            }
+        }
+        self
+    }
+
+    /// The corners of every face and which way it looks.
+    #[cfg(test)]
+    pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], Vec3)> {
+        self.positions.chunks(3).map(|p| ([p[0], p[1], p[2]], (p[1] - p[0]).cross(p[2] - p[0])))
+    }
+
     pub fn build(&self) -> Mesh {
         let count = self.positions.len() as u32;
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
@@ -757,6 +832,23 @@ mod tests {
                 assert!((face - middle).dot(n[0]) > -1e-4, "inside-out face at {face}");
             }
         }
+    }
+
+    #[test]
+    fn a_hole_takes_away_just_its_own_size() {
+        let mut s = Shape::new();
+        s.floor((-10.0, 10.0), (-10.0, 10.0), 0.0, 0).cube(Vec3::Y * 3.0, Vec3::ONE, 0);
+        let area = |s: &Shape| -> f32 { s.faces().map(|(_, n)| n.length() / 2.0).sum() };
+        let before = area(&s);
+        s.punch(Vec3::new(1.0, 0.0, 2.0), 3.5);
+        assert!((before - area(&s) - 49.0).abs() < 0.01);
+        for (corners, normal) in s.faces() {
+            assert!(normal.y >= -1e-3 || corners[0].y > 1.0, "turned over");
+        }
+        // Off to one side it changes nothing.
+        let faces = s.positions.len();
+        s.punch(Vec3::new(40.0, 0.0, 0.0), 3.5);
+        assert_eq!(s.positions.len(), faces);
     }
 
     #[test]
