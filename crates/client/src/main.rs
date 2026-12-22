@@ -22,6 +22,7 @@ mod menu;
 mod mirror;
 mod net;
 mod people;
+mod place;
 mod preview;
 mod scene;
 mod settings;

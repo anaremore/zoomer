@@ -122,7 +122,7 @@ pub enum Surface {
 }
 
 /// Builds flat-shaded meshes. Forward is -z, up is y, right is x.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shape {
     positions: Vec<Vec3>,
     normals: Vec<Vec3>,
@@ -288,6 +288,11 @@ impl Shape {
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let (low, high) = (Vec3::MAX, Vec3::MIN);
         self.positions.iter().fold((low, high), |(low, high), p| (low.min(*p), high.max(*p)))
+    }
+
+    #[cfg(test)]
+    pub fn points(&self) -> impl Iterator<Item = &Vec3> {
+        self.positions.iter()
     }
 
     #[cfg(test)]

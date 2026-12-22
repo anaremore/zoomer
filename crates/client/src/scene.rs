@@ -22,6 +22,7 @@ use crate::{
     garage,
     input::Controls,
     people::{Character, seat},
+    place as stretch,
     preview,
     settings::{Settings, View},
     signals::Signals,
@@ -116,7 +117,7 @@ struct SkyDome;
 #[derive(Component)]
 struct TrafficBody(usize);
 /// Anything that belongs to the course and goes when it changes.
-#[derive(Component)]
+#[derive(Component, Clone)]
 struct Ground;
 #[derive(Component)]
 struct Sea;
@@ -155,7 +156,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -349,7 +350,7 @@ fn bent(shape: &Shape, road: Road, start: f32) -> Mesh {
 }
 
 /// Height of the fields made by `road_chunk`.
-fn ground(x: f32) -> f32 {
+pub fn ground(x: f32) -> f32 {
     let steps = [(24.0, -0.05), (44.0, 1.5), (74.0, 3.0), (120.0, 9.0), (190.0, 15.0), (420.0, 24.0)];
     for w in steps.windows(2) {
         let ((x0, y0), (x1, y1)) = (w[0], w[1]);
@@ -754,6 +755,9 @@ fn spawn_world(
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
     for i in first..last {
         let start = i as f32 * CHUNK;
+        if road == Road::CoastBends && (stretch::FROM..stretch::TO).contains(&(start + 1.0)) {
+            continue;
+        }
         let variant = (scatter(i, 77) * 12.0) as usize % 12;
         if (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0) {
             // Straights share a dozen meshes between them.
@@ -768,6 +772,15 @@ fn spawn_world(
             spawn(look.sign.clone(), place(start));
         }
     }
+    if road == Road::CoastBends {
+        for piece in stretch::build() {
+            spawn(meshes.add(piece), Transform::default());
+        }
+        stretch::liven(&mut commands, &mut meshes, &look.ink, Ground);
+    }
+    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+    };
     let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
     spawn(finish.clone(), place(COURSE_LENGTH));
     let start = place(sim::GRID + START_GATE);

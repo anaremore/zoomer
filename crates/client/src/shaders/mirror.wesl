@@ -1,8 +1,8 @@
 // What the camera behind the car sees, on the glass of a mirror.
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 
-@group(#{MATERIAL_BIND_GROUP}) @binding(0) var behind: texture_2d<f32>;
-@group(#{MATERIAL_BIND_GROUP}) @binding(1) var behind_sampler: sampler;
+@group(3) @binding(0) var behind: texture_2d<f32>;
+@group(3) @binding(1) var behind_sampler: sampler;
 
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
