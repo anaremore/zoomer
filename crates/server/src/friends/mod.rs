@@ -105,7 +105,7 @@ impl Friends {
         if let Some(boards) = boards {
             let old = boards.old_letters();
             if !old.is_empty() {
-                self.hub().letters.load(old);
+                self.hub().load(old);
             }
         }
         let mut cleaned = self.cleaned.lock().unwrap_or_else(|p| p.into_inner());
