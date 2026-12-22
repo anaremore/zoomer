@@ -10,7 +10,7 @@ use bevy::{
         mouse::MouseButtonInput,
     },
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::save_to_disk,
     ui::UiGlobalTransform,
     window::PrimaryWindow,
 };
@@ -172,7 +172,13 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
-        Check("the third road goes up and down", |w| {
+        Check("the third road goes through town by night", |w| {
+            game(w).world.road == sim::Road::RoughSide
+        }),
+        Wait(5.0),
+        Shot("setup-rough"),
+        RIGHT,
+        Check("the fourth goes up and down", |w| {
             game(w).world.road == sim::Road::MidnightSpiral
         }),
         Wait(5.0),
@@ -181,6 +187,7 @@ fn script() -> Vec<Step> {
         Shot("setup-spiral-ramp"),
         Wait(9.0),
         Shot("setup-spiral-mountain"),
+        LEFT,
         LEFT,
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
@@ -791,7 +798,8 @@ fn run(world: &mut World) {
             let mut script = world.resource_mut::<Script>();
             script.wait = 0.4;
             let path = format!("{}/{name}.png", script.folder);
-            world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+            let shot = world.resource::<crate::offscreen::Canvas>().shot();
+            world.spawn(shot).observe(save_to_disk(path));
         }
         Check(what, test) => {
             let passed = test(world);

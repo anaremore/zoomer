@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::{
-    camera::visibility::{NoFrustumCulling, RenderLayers},
+    camera::visibility::{NoFrustumCulling, RenderLayers, VisibilityRange},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
@@ -17,14 +17,15 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    audio::Venue,
+    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, scatter},
     courses::{self, Stage},
     cup, rides,
-    art::{Ink, LAMPS, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
     people::{Character, seat},
     preview,
+    audio::Venue,
+    rough::crew,
     settings::{Settings, View},
     signals::Signals,
     track::{at, facing, heading, lying, on_road},
@@ -159,7 +160,7 @@ pub struct Look {
     start: Handle<Mesh>,
     lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned, and what everyone's own cars look like.
-    shown: Option<(u64, usize, Road)>,
+    shown: Option<(Road, u64, usize)>,
     own: [Option<(Kind, u32)>; sim::PLAYERS],
 }
 
@@ -181,10 +182,12 @@ const SKY: usize = 6;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
+        .init_resource::<crew::Club>()
+        .init_resource::<crew::Temper>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::spiral::animate, courses::rumor, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -723,26 +726,12 @@ fn relight(
     if shown.replace(road) == Some(road) {
         return;
     }
-    let Stage { look: course, venue: music, .. } = courses::stage(road);
+    let Stage { look: course, music, .. } = courses::stage(road);
     *venue = music;
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
     **sea = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
-}
-
-/// Cuts the hole out of whatever lies on the ground there.
-fn cut(shape: &mut Shape, hole: Transform) {
-    let away = hole.to_matrix().inverse();
-    let over = |p: Vec3| away.transform_point3(p).xz().abs().max_element() < CHUNK;
-    if !shape.faces().any(|(corners, _)| corners.into_iter().any(over)) {
-        return;
-    }
-    let (mut flat, mut done) = (Shape::new(), Shape::new());
-    flat.add(shape, Transform::from_matrix(away));
-    flat.punch(Vec3::ZERO, HOLE_HALF_SIZE);
-    done.add(&flat, hole);
-    *shape = done;
 }
 
 /// Lays out the road and everything beside it when the course changes.
@@ -800,10 +789,14 @@ fn spawn_world(
         }
     }
     let mut pieces = build();
-    if mode == Mode::Golf {
+    if mode == Mode::Golf && own.contains(&COURSE_LENGTH) {
         let hole = place(COURSE_LENGTH);
         for piece in &mut pieces {
-            cut(&mut piece.shape, hole);
+            let (low, high) = piece.shape.bounds();
+            let near = hole.translation.clamp(low, high).distance(hole.translation) < HOLE_HALF_SIZE * 1.5;
+            if near {
+                piece.shape.punch_at(hole, HOLE_HALF_SIZE);
+            }
         }
     }
     for (i, piece) in pieces.iter().enumerate() {
@@ -812,10 +805,24 @@ fn spawn_world(
         } else {
             // Its own lamps first, then those of its neighbors.
             let around = [i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
-            let lamps: Vec<_> = [piece].into_iter().chain(around).flat_map(|p| p.lamps.iter().copied()).take(LAMPS).collect();
+            let mut lamps: Vec<Lamp> = Vec::new();
+            for lamp in [piece].into_iter().chain(around).flat_map(|p| &p.lamps) {
+                if lamps.len() < LAMPS && !lamps.contains(lamp) {
+                    lamps.push(*lamp);
+                }
+            }
             inks.add(Ink::new(course.palette, &lamps))
         };
-        commands.spawn((Ground, Mesh3d(meshes.add(piece.shape.build())), MeshMaterial3d(ink), Transform::default()));
+        // The whole of it up close, then simpler ones for further away.
+        for (i, &(from, least)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
+            let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
+            let mesh = if i == 0 { piece.shape.build() } else { piece.shape.from_afar(least).build() };
+            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+            let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
+            if !piece.afar.is_empty() {
+                it.insert(range);
+            }
+        }
     }
     liven(&mut commands, &mut meshes, &look.ink, Ground);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
@@ -848,6 +855,7 @@ fn spawn_traffic(
     mut commands: Commands,
     game: Res<Game>,
     mut look: ResMut<Look>,
+    mut club: ResMut<crew::Club>,
     mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<TrafficBody>>,
     mut bodies: Query<(&TrafficBody, &mut Mesh3d)>,
@@ -873,7 +881,7 @@ fn spawn_traffic(
             body.0 = mesh.clone();
         }
     }
-    let key = (game.seed, game.density, game.world.road);
+    let key = (game.world.road, game.seed, game.density);
     if look.shown == Some(key) {
         return;
     }
@@ -881,14 +889,22 @@ fn spawn_traffic(
     for e in &old {
         commands.entity(e).despawn();
     }
+    club.gather(&game.world);
+    let fleet = (!club.is_empty()).then(|| crew::Fleet::new(&mut meshes));
+    if club.whole.is_empty() && fleet.is_some() {
+        club.whole = crew::whole(&mut meshes);
+    }
     for (i, v) in game.world.traffic.vehicles.iter().enumerate() {
-        commands.spawn((
+        let body = commands.spawn((
             TrafficBody(i),
             Mesh3d(look.bodies.get(&(v.kind, rides::style(v.kind, v.color))).cloned().unwrap_or_default()),
             MeshMaterial3d(look.ink.clone()),
             Transform::default(),
             Visibility::Hidden,
-        ));
+        )).id();
+        if let Some(fleet) = fleet.as_ref().filter(|_| club.has(i)) {
+            fleet.dress(&mut commands, &look.ink, body, v.color, i as f32 * 0.31);
+        }
     }
 }
 
@@ -917,7 +933,14 @@ fn spawn_player(
         Kind::Own(car) if taken => rides::own_paint(car, v.color),
         _ => look.paint.unwrap_or(garage::paint(kind)),
     };
-    let body = if rides::from_the_road(kind) && taken { rides::shape(v.kind, v.color) } else { garage::body(kind, paint) };
+    let lowrider = if taken { crew::ride(w, w.ride) } else { None };
+    let body = if let Some(lowrider) = lowrider {
+        lowrider
+    } else if rides::from_the_road(kind) && taken {
+        rides::shape(v.kind, v.color)
+    } else {
+        garage::body(kind, paint)
+    };
     for e in &old {
         commands.entity(e).despawn();
     }

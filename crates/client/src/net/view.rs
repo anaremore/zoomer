@@ -328,6 +328,7 @@ fn cars(
     session: Res<Session>,
     models: Res<Models>,
     look: Res<Look>,
+    club: Res<crate::rough::crew::Club>,
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,
     mut cars: Query<
@@ -368,7 +369,10 @@ fn cars(
         thin(&mut ghosts, material, solid);
         // Out of the garage in their own color, or taken from the road as it was.
         let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
-        let taken = taken.and_then(|v| look.bodies.get(&(v.kind, rides::style(v.kind, v.color))));
+        let taken = taken.and_then(|v| {
+            let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color)));
+            club.taken(r.ride as usize, v.color).or_else(ordinary)
+        });
         // Somebody else's own car keeps that player's color.
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));

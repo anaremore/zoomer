@@ -10,12 +10,14 @@ pub mod bot;
 mod car;
 mod foot;
 mod garage;
+mod hops;
 mod pit;
 mod road;
 mod shared;
 
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
+pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
@@ -371,6 +373,7 @@ impl Ball {
         // It moves in a straight line, so a bending road turns away underneath it.
         let bend = road.curvature(self.pos.s);
         let along = self.vel.s / (1.0 - bend * self.pos.x);
+        let before = (self.pos.y, self.pos.s);
         let (x, s) = (self.vel.x, self.vel.s);
         self.vel.x -= bend * s * along * dt;
         self.vel.s += bend * x * along * dt;
@@ -384,6 +387,7 @@ impl Ball {
             self.pos.y = BALL_RADIUS;
             self.vel.y = if self.vel.y < -3.0 { -self.vel.y * 0.45 } else { 0.0 };
         }
+        hops::step(road, self, before);
         if let Some(top) = road.ceiling(self.pos.s)
             && self.pos.y > top - BALL_RADIUS
         {

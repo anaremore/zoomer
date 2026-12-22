@@ -482,7 +482,7 @@ impl Shape {
         self
     }
 
-    #[cfg(test)]
+    /// Its lowest and highest corner.
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let (low, high) = (Vec3::MAX, Vec3::MIN);
         self.positions.iter().fold((low, high), |(low, high), p| (low.min(*p), high.max(*p)))
@@ -697,6 +697,20 @@ impl Shape {
         self
     }
 
+    /// What is left of it from far away: only faces of at least this many square meters.
+    pub fn from_afar(&self, least: f32) -> Shape {
+        let mut far = Shape::new();
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            if (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least {
+                let corners = i * 3..i * 3 + 3;
+                far.positions.extend_from_slice(p);
+                far.normals.extend_from_slice(&self.normals[corners.clone()]);
+                far.colors.extend_from_slice(&self.colors[corners]);
+            }
+        }
+        far
+    }
+
     /// Moves faces that are already there indoors. See `indoors`.
     pub fn brighten(&mut self) -> &mut Self {
         self.colors.iter_mut().filter(|c| c[3] == 1.0).for_each(|c| c[3] = 0.85);
@@ -717,6 +731,18 @@ impl Shape {
             })
             .collect();
         Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
+    }
+
+    /// The same for a shape that is already out in the world: `place` is the middle of
+    /// the square and which way it is turned.
+    pub fn punch_at(&mut self, place: Transform, half: f32) -> &mut Self {
+        let mut level = Shape::new();
+        level.add(self, Transform::from_matrix(place.to_matrix().inverse()));
+        level.punch(Vec3::ZERO, half);
+        self.positions.clear();
+        self.normals.clear();
+        self.colors.clear();
+        self.add(&level, place)
     }
 
     /// Cuts a square out of everything flat near the ground, around a point on it.
@@ -771,6 +797,7 @@ impl Shape {
     }
 
     /// The corners of every face and which way it looks.
+    #[cfg(test)]
     pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], Vec3)> {
         self.positions.chunks(3).map(|p| ([p[0], p[1], p[2]], (p[1] - p[0]).cross(p[2] - p[0])))
     }

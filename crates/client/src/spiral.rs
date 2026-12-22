@@ -1251,6 +1251,10 @@ pub fn finish(mode: Mode) -> Shape {
     m
 }
 
+/// The ramp and the mountain are in sight from nearly everywhere, but not their studs,
+/// leaves and window frames.
+const AFAR: [(f32, f32); 2] = [(200.0, 0.03), (550.0, 0.25)];
+
 /// Everything that stands still.
 pub fn build() -> Vec<Piece> {
     let mut plot = Plot::new();
@@ -1260,6 +1264,9 @@ pub fn build() -> Vec<Piece> {
     ramp(&mut plot);
     mountain(&mut plot);
     valley(&mut plot);
+    for piece in &mut plot.pieces {
+        piece.afar = &AFAR;
+    }
     plot.pieces
 }
 

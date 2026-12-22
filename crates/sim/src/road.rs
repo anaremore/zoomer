@@ -16,6 +16,7 @@ pub enum Road {
     #[default]
     LongDrive,
     CoastBends,
+    RoughSide,
     MidnightSpiral,
 }
 
@@ -30,6 +31,15 @@ const COAST: [Bend; 7] = [
     (1740.0, 1890.0, 120.0),
     (1990.0, 2240.0, -260.0),
     (2340.0, 2520.0, 280.0),
+];
+/// City blocks: long straights, and corners that come in pairs.
+const ROUGH: [Bend; 6] = [
+    (380.0, 520.0, 110.0),
+    (640.0, 780.0, -110.0),
+    (1240.0, 1420.0, -130.0),
+    (1760.0, 1890.0, 100.0),
+    (1960.0, 2090.0, -100.0),
+    (2300.0, 2480.0, 130.0),
 ];
 /// Two street corners, twice round the spiral, and seven bends down the mountain.
 const SPIRAL: [Bend; 9] = [
@@ -55,7 +65,7 @@ const HEADROOM: f32 = 10.4;
 const EASE: f32 = 45.0;
 
 impl Road {
-    pub const ALL: [Road; 3] = [Road::LongDrive, Road::CoastBends, Road::MidnightSpiral];
+    pub const ALL: [Road; 4] = [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral];
 
     /// Position in `ALL`, for saving and sending.
     pub fn index(self) -> u8 {
@@ -71,7 +81,7 @@ impl Road {
     pub fn legend(self) -> Option<CarKind> {
         match self {
             Road::MidnightSpiral => Some(CarKind::Dogleg),
-            Road::LongDrive | Road::CoastBends => None,
+            _ => None,
         }
     }
 
@@ -79,6 +89,7 @@ impl Road {
         match self {
             Road::LongDrive => "Long Drive",
             Road::CoastBends => "Coast Bends",
+            Road::RoughSide => "Rough Side",
             Road::MidnightSpiral => "Midnight Spiral",
         }
     }
@@ -87,6 +98,7 @@ impl Road {
         match self {
             Road::LongDrive => "Dead straight and flat out",
             Road::CoastBends => "Seven bends to drift through",
+            Road::RoughSide => "City blocks by night. Bounce it off the plates",
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
         }
     }
@@ -96,6 +108,7 @@ impl Road {
         match self {
             Road::LongDrive => 65.0,
             Road::CoastBends => 80.0,
+            Road::RoughSide => 85.0,
             Road::MidnightSpiral => 95.0,
         }
     }
@@ -105,6 +118,7 @@ impl Road {
         let bends: &[Bend] = match self {
             Road::LongDrive => &[],
             Road::CoastBends => &COAST,
+            Road::RoughSide => &ROUGH,
             Road::MidnightSpiral => &SPIRAL,
         };
         for &(start, end, radius) in bends {
@@ -118,7 +132,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
         }
     }
