@@ -362,9 +362,14 @@ impl Car {
 
         // ------------------------------------------------------------ Body
         let drag = power * 0.93 / top.cubed() * forward * forward.abs() + toward(forward) * 0.15;
-        let mut push = along_rear + along_front * cos - across_front * sin - drag;
+        // Going downhill helps up to the top speed, and the wind takes the rest.
+        let hill = G * road.climb(self.s);
+        let (across_hill, up_hill) = self.heading().sine_cosine();
+        let helps = hill * up_hill * self.speed < 0.0;
+        let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
+        let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * up_hill;
         push -= toward(forward) * ground.drag(forward.abs());
-        let sideways = across_rear + across_front * cos + along_front * sin;
+        let sideways = across_rear + across_front * cos + along_front * sin + hill * across_hill;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
         let pace = self.speed.abs();

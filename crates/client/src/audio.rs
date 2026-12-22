@@ -254,7 +254,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
             continue;
         }
         let size = match v.kind {
-            Kind::Car | Kind::Taxi | Kind::Woodie | Kind::Own(_) => 0.0,
+            Kind::Car | Kind::Taxi | Kind::Own(_) | Kind::Legend(_) => 0.0,
             Kind::Van => 0.4,
             Kind::Truck => 1.0,
         };
@@ -372,7 +372,7 @@ fn one_shots(
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
-            Event::Drift(..) => play(shots::style_stroke()),
+            Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Finished => shots::finished().into_iter().for_each(&mut play),

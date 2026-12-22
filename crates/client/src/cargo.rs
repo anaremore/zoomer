@@ -10,7 +10,7 @@ use crate::{
     art::{Rgb, Shape},
     garage::{TAN, bag},
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
-    track::{at, facing},
+    track::{facing, on_road},
 };
 
 /// A little heavier than real, like the ball's, so things come down in time to be seen.
@@ -171,16 +171,6 @@ struct Ride {
     spin: f32,
 }
 
-/// Across and along the road for a place in the world, starting from a guess.
-fn on_road(road: Road, place: Vec3, mut s: f32) -> (f32, f32) {
-    let mut x = 0.0;
-    for _ in 0..3 {
-        let local = facing(road, s, 0.0).inverse() * (place - at(road, 0.0, 0.0, s));
-        (x, s) = (local.x, s - local.z);
-    }
-    (x, s)
-}
-
 impl Tumble {
     /// Pushes one point of the box out of a surface, with bounce and rubbing.
     fn push(&mut self, half: Vec3, arm: Vec3, normal: Vec3, depth: f32, surface: Vec3) {
@@ -219,12 +209,13 @@ impl Tumble {
         let (x, s) = on_road(road, self.place, self.s);
         self.s = s;
         let across = facing(road, s, 0.0) * Vec3::X;
+        let level = road.elevation(s);
         let mut landed = 0.0_f32;
         for i in 0..8 {
             let sign = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
             let arm = self.turn * (half * Vec3::new(sign(1), sign(2), sign(4)));
             let point = self.place + arm;
-            let floor = crate::courses::floor(road, x + arm.dot(across), s);
+            let floor = level + crate::courses::floor(road, x + arm.dot(across), s);
             if point.y < floor {
                 landed = landed.max(-self.velocity.y);
                 self.push(half, arm, Vec3::Y, floor - point.y, Vec3::ZERO);
@@ -233,7 +224,7 @@ impl Tumble {
             let side = x.signum();
             let (edge, way) = road.wall(side, s);
             let out = ((x + arm.dot(across)).abs() - edge) * way.cos();
-            if (0.0..0.6).contains(&out) && x.abs() < edge && point.y < WALL {
+            if (0.0..0.6).contains(&out) && x.abs() < edge && point.y - level < WALL {
                 let normal = facing(road, s, way) * Vec3::X * -side;
                 self.push(half, arm, normal, out, Vec3::ZERO);
             }
@@ -394,7 +385,7 @@ fn carry(
                 let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);
                 let reach = thing.half.min_element();
                 if side.abs() > b.half_width + reach || ahead.abs() > b.half_length + reach
-                    || t.place.y - reach > *height {
+                    || t.place.y - w.road.elevation(t.s) - reach > *height {
                     continue;
                 }
                 let face = facing(w.road, b.s, 0.0);
@@ -428,7 +419,7 @@ fn carry(
             }
             State::Free(f) => {
                 *t = Transform::from_translation(f.place).with_rotation(f.turn);
-                visible.set_if_neq(if f.place.y < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
+                visible.set_if_neq(if f.place.y - w.road.elevation(f.s) < -4.0 { Visibility::Hidden } else { Visibility::Inherited });
             }
         }
     }

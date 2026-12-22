@@ -46,11 +46,14 @@ impl Best {
         drive.min(grip) - power * 0.93 / spec.boost_top_speed.cubed() * speed * speed
     }
 
-    /// Speed after another `dt` seconds.
-    fn on(&mut self, dt: f32) -> f32 {
+    /// Speed after another `dt` seconds. Going downhill adds `help` (m/s²), but only up to
+    /// the top speed.
+    fn on(&mut self, dt: f32, help: f32) -> f32 {
         self.time += dt;
+        let top = self.cars.iter().map(|c| c.boost_top_speed).fold(0.0, f32::max);
+        let help = if self.speed < top { help } else { 0.0 };
         let pull = self.cars.iter().map(|c| Self::pull(c, self.speed)).fold(0.0, f32::max);
-        self.speed += pull * dt;
+        self.speed += (pull + help) * dt;
         if self.time >= FIRST_WRECK {
             self.speed = self.speed.max(RESPAWN_SPEED);
         }
@@ -71,7 +74,8 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     const DT: f32 = 1.0 / 60.0;
     let mut cars = vec![setup.car.spec()];
     if changes_cars {
-        cars.extend([CarKind::Sedan, CarKind::Van, CarKind::Truck, CarKind::Taxi, CarKind::Woodie].map(CarKind::spec));
+        cars.extend([CarKind::Sedan, CarKind::Van, CarKind::Truck, CarKind::Taxi].map(CarKind::spec));
+        cars.extend(setup.road.legend().map(CarKind::spec));
     }
     let most = |f: fn(&CarSpec) -> f32| cars.iter().map(f).fold(0.0, f32::max);
     let (top, power, long) = (most(|c| c.boost_top_speed), most(|c| c.power), most(|c| c.half_length));
@@ -80,7 +84,7 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     let mut s = GRID + SLACK;
     let steps = |time: f32| (time * TICK_RATE as f32) as u32;
     while s < goal {
-        s += best.on(DT) * DT / shortcut(setup.road, s);
+        s += best.on(DT, (-GRAVITY * setup.road.climb(s)).max(0.0)) * DT / shortcut(setup.road, s);
     }
     // One of these steps may have been too many.
     let there = steps((best.time - DT).max(0.0));
@@ -90,8 +94,12 @@ fn quickest(setup: &Setup, changes_cars: bool) -> (u32, u32) {
     // From there on the ball flies as if hit at top speed all the way. A ball that comes
     // towards the car is hit harder, but nothing sends one back faster than traffic does.
     let ball = 1.5 * power * top * TOP * SHOVES + 0.7 * 31.0;
-    let (mut s, mut time) = (0.0, 0.0);
+    // Rolling downhill can only add what the height is worth.
+    let (mut s, mut time, mut highest) = (0.0, 0.0, 0.0_f32);
     while s < COURSE_LENGTH - HOLE_HALF_SIZE {
+        let height = setup.road.elevation(s);
+        highest = highest.max(height);
+        let ball = (ball.squared() + 2.0 * GRAVITY * (highest - height)).sqrt();
         time += 4.0 * shortcut(setup.road, s).min(shortcut(setup.road, s + 4.0)) / ball;
         s += 4.0;
     }

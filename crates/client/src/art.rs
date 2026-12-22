@@ -697,16 +697,31 @@ impl Shape {
 
     /// What is left of it from far away: only faces of at least this many square meters.
     pub fn from_afar(&self, least: f32) -> Shape {
-        let mut far = Shape::new();
+        self.only(|p, _| (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least)
+    }
+
+    /// Everything but the wet ground, and the wet ground. Only the second needs to know
+    /// the lamps around it, and the card is much quicker with things that share an `Ink`.
+    pub fn parted(&self) -> [Shape; 2] {
+        [false, true].map(|wet| self.only(|_, surface| (surface > 4.5) == wet))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
+    /// The faces that pass, by their corners and their surface as `surface` writes it.
+    fn only(&self, keep: impl Fn(&[Vec3], f32) -> bool) -> Shape {
+        let mut left = Shape::new();
         for (i, p) in self.positions.chunks(3).enumerate() {
-            if (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least {
-                let corners = i * 3..i * 3 + 3;
-                far.positions.extend_from_slice(p);
-                far.normals.extend_from_slice(&self.normals[corners.clone()]);
-                far.colors.extend_from_slice(&self.colors[corners]);
+            let corners = i * 3..i * 3 + 3;
+            if keep(p, self.colors[i * 3][3]) {
+                left.positions.extend_from_slice(p);
+                left.normals.extend_from_slice(&self.normals[corners.clone()]);
+                left.colors.extend_from_slice(&self.colors[corners]);
             }
         }
-        far
+        left
     }
 
     /// The faces that have their first corner where `near` says, and the others.
@@ -870,7 +885,7 @@ impl Shape {
 }
 
 /// Makes meshes on all cores at once, and returns them in order.
-pub fn build_all<J: FnOnce() -> Mesh + Send>(jobs: impl IntoIterator<Item = J>) -> Vec<Mesh> {
+pub fn build_all<T: Send + 'static>(jobs: impl IntoIterator<Item = impl FnOnce() -> T + Send>) -> Vec<T> {
     ComputeTaskPool::get_or_init(TaskPool::default).scope(|scope| {
         for job in jobs {
             scope.spawn(async move { job() });

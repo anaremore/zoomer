@@ -381,7 +381,9 @@ fn name(kind: Kind, mine: bool) -> String {
         Kind::Van => "the van".into(),
         Kind::Truck => "the truck".into(),
         Kind::Taxi => "the taxi".into(),
-        Kind::Woodie => "the surf wagon".into(),
+        Kind::Legend(CarKind::Woodie) => "the surf wagon".into(),
+        // Their names start with it.
+        Kind::Legend(car) => lower(car),
     }
 }
 

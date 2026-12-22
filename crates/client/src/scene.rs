@@ -28,7 +28,7 @@ use crate::{
     rough::crew,
     settings::{Settings, View},
     signals::Signals,
-    track::{at, facing, heading},
+    track::{at, facing, heading, lying, on_road},
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
@@ -135,6 +135,8 @@ struct Shard {
     span: f32,
     size: f32,
     gravity: f32,
+    /// Height of the ground where it was thrown.
+    floor: f32,
     smoke: bool,
 }
 
@@ -187,7 +189,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::beach::animate, (crew::animate, crew::take_offence), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -428,6 +430,21 @@ fn gantry() -> Mesh {
 
 /// Everything around the hole: the green, the cup, a flag and the backstop.
 fn finish() -> Mesh {
+    let mut m = green();
+    let back = -(BACKSTOP - COURSE_LENGTH) - 0.6;
+    m.cube(Vec3::new(0.0, 7.6, back), Vec3::new(HALF_ROAD * 2.0 + 2.0, 4.2, 0.8), PAINT);
+    for i in 0..6 {
+        let x = (i as f32 - 2.5) * 3.2;
+        m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
+    }
+    for side in [-1.0, 1.0] {
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
+    }
+    m.build()
+}
+
+/// The hole, the grass around it and the flag. The hole is at z = 0.
+pub fn green() -> Shape {
     let mut m = Shape::new();
     let len = sim::FUNNEL_LENGTH;
     for i in 0..7 {
@@ -452,15 +469,6 @@ fn finish() -> Mesh {
             }
         }
     }
-    let back = -(BACKSTOP - COURSE_LENGTH) - 0.6;
-    m.cube(Vec3::new(0.0, 7.6, back), Vec3::new(HALF_ROAD * 2.0 + 2.0, 4.2, 0.8), PAINT);
-    for i in 0..6 {
-        let x = (i as f32 - 2.5) * 3.2;
-        m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
-    }
-    for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
-    }
     m.punch(Vec3::ZERO, h);
     cup::inside(&mut m);
     // A flag big enough to see from the tee.
@@ -469,7 +477,8 @@ fn finish() -> Mesh {
     m.glowing();
     let y = |v: f32| 45.5 - v;
     m.tri(Vec3::new(x, y(9.0), 0.1), Vec3::new(x + 15.0, y(4.5), 0.1), Vec3::new(x, y(0.0), 0.1), ACCENT);
-    m.build()
+    m.lit();
+    m
 }
 
 /// Where the lamps over the start hang.
@@ -675,7 +684,8 @@ fn setup(
     let all = [Kind::Car, Kind::Van, Kind::Truck]
         .into_iter()
         .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
-        .chain([(Kind::Taxi, 0), (Kind::Woodie, 0)]);
+        .chain(Road::ALL.into_iter().filter_map(Road::legend).map(|car| (Kind::Legend(car), 0)))
+        .chain([(Kind::Taxi, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
     let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
     commands.insert_resource(Look {
@@ -803,7 +813,18 @@ fn spawn_world(
     // The whole of each up close, then simpler ones for further away.
     let versions = pieces.iter().flat_map(|piece| [0.0].into_iter().chain(piece.afar.iter().map(|a| a.1)).map(move |least| (piece, least)));
     let mut built = build_all(versions.map(|(piece, least)| {
-        move || if least > 0.0 { piece.shape.from_afar(least).build() } else { piece.shape.build() }
+        move || {
+            let far = (least > 0.0).then(|| piece.shape.from_afar(least));
+            let shape = far.as_ref().unwrap_or(&piece.shape);
+            // Without lamps it stays in one part.
+            let parts = if piece.lamps.is_empty() { vec![] } else { shape.parted().to_vec() };
+            let whole = if parts.is_empty() { std::slice::from_ref(shape) } else { &parts[..] };
+            let mesh = |part: &Shape| {
+                let (low, high) = part.bounds();
+                (part.build(), high.y - low.y)
+            };
+            whole.iter().map(|part| (!part.is_empty()).then(|| mesh(part))).collect::<Vec<_>>()
+        }
     }))
     .into_iter();
     for (i, piece) in pieces.iter().enumerate() {
@@ -822,11 +843,18 @@ fn spawn_world(
         };
         for (i, &(from, _)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
-            let mesh = built.next().expect("one for each");
-            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-            let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
-            if !piece.afar.is_empty() {
-                it.insert(range);
+            let parts = built.next().expect("one for each");
+            for (mesh, ink) in parts.into_iter().zip([&look.ink, &ink]) {
+                let Some((mesh, height)) = mesh else { continue };
+                let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+                let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
+                if !piece.afar.is_empty() {
+                    it.insert(range);
+                }
+                // Flat ground has nothing under it to throw a shadow on.
+                if height < 1.0 {
+                    it.insert(NotShadowCaster);
+                }
             }
         }
     }
@@ -1031,7 +1059,7 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     Transform::from_translation(at(w.road, car.x, car.fall.y, car.s))
-        .with_rotation(facing(w.road, car.s, car.heading()) * lean(car) * dive(car.fall.y))
+        .with_rotation(lying(w.road, car.s, car.heading()) * lean(car) * dive(car.fall.y))
 }
 
 /// Nose first over the edge of the hole, and flat again at the bottom.
@@ -1154,7 +1182,7 @@ fn marks(
     let body = pose(w);
     let now = [-1.0, 1.0].map(|side| {
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
-        (body.translation + facing(w.road, w.car.s, w.car.heading()) * wheel).with_y(0.022)
+        body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel + Vec3::Y * 0.022
     });
     if fresh {
         *last = None;
@@ -1260,7 +1288,7 @@ fn place(
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         t.translation = at(w.road, b.x, b.y, b.s);
-        t.rotation = facing(w.road, b.s, b.yaw) * dive(b.y);
+        t.rotation = lying(w.road, b.s, b.yaw) * dive(b.y);
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
@@ -1394,6 +1422,7 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
+            shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
             shard.smoke = *mesh == look.smoke;
             t.translation = origin;
             m.0 = mesh.clone();
@@ -1414,8 +1443,9 @@ fn burst(
         t.translation += shard.velocity * dt;
         let left = (shard.life / shard.span).clamp(0.0, 1.0);
         t.scale = Vec3::splat(shard.size * left.sqrt());
-        if t.translation.y < 0.05 {
-            t.translation.y = 0.05;
+        let floor = shard.floor + 0.05;
+        if t.translation.y < floor {
+            t.translation.y = floor;
             shard.velocity.y = shard.velocity.y.abs() * 0.4;
         }
     }
@@ -1480,7 +1510,7 @@ fn camera(
     let want = follow(car) + into_bend * car.yaw.cos().abs();
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
-    let way = facing(road, car.s, *look);
+    let way = lying(road, car.s, *look);
     let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
     if car.fall.caught() {
@@ -1496,8 +1526,14 @@ fn camera(
         let turned = way * Quat::from_rotation_y(-glance_at.x);
         let reach = back.hypot(height - 0.9);
         eye = middle + turned * Vec3::new(0.0, rise.sin(), rise.cos()) * reach;
-        eye.y = eye.y.max(0.35);
         aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
+    }
+    // Over the ground, and under whatever hangs over the road.
+    let (_, s) = on_road(road, eye, car.s);
+    let ground = road.elevation(s);
+    eye.y = eye.y.max(ground + 0.35);
+    if let Some(top) = road.ceiling(s) {
+        eye.y = eye.y.min(ground + top - 0.7);
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)

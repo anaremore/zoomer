@@ -233,6 +233,10 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let settings = v.settings;
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
+    let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == Some(car)) {
+        Some(road) => format!("Some nights it drives on {}. Steal it and finish in it", road.name()),
+        None => "Steal one from traffic and finish in it to keep it".into(),
+    };
     let bars = STRENGTHS.map(|(name, strength)| {
         // The lowest car still shows a stub, so the bar doesn't look broken.
         let share = 0.1 + 0.9 * standing(car, strength);
@@ -257,7 +261,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let mut all = vec![
         car_picture(height),
         rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
-        medium(if locked { "Steal one from traffic and finish in it to keep it" } else { spec.blurb }, 20.0, if locked { ACCENT } else { DIM }).inset(),
+        medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset(),
     ];
     if compare {
         all.push(bars);

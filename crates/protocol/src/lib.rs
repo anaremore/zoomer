@@ -27,7 +27,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 11;
+pub const VERSION: u16 = 10;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -786,7 +786,7 @@ impl Setup {
 }
 
 pub fn is_car(index: u8) -> bool {
-    (index as usize) < sim::CarKind::GARAGE.len()
+    sim::CarKind::EVERY.get(index as usize).is_some_and(|car| car.spot().is_some())
 }
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.

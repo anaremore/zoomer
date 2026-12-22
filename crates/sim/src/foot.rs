@@ -762,6 +762,7 @@ mod tests {
             (Kind::Van, CarKind::Van),
             (Kind::Truck, CarKind::Truck),
             (Kind::Taxi, CarKind::Taxi),
+            (Kind::Legend(CarKind::Dogleg), CarKind::Dogleg),
         ] {
             let mut w = quiet(CarKind::Coupe);
             w.car.x = 11.5;
@@ -779,7 +780,7 @@ mod tests {
             let e = run(&mut w, 2.0, DOOR);
             assert!(e.contains(&Event::Evicted(i as u32)) && e.contains(&Event::GotIn), "{kind:?}: {e:?}");
             assert!(w.foot.is_none() && w.car.kind == car && w.ride == i as u32);
-            assert_eq!(w.earned(), (kind == Kind::Taxi).then_some(CarKind::Taxi));
+            assert_eq!(w.earned(), car.spec().special.then_some(car));
             assert!(w.vehicle(i).is_none(), "it is no longer traffic");
             let own = w.own(0) as usize;
             assert!(w.vehicle(own).is_some(), "the old one stays behind");

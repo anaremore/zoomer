@@ -35,13 +35,15 @@
 use std::ops::Range;
 
 use bevy::prelude::*;
-use sim::{Mode, Road};
+use sim::{Kind, Mode, Phase, Road};
 
 use crate::{
+    Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
     beach, place, rough, scene,
     scene::Ground,
+    spiral,
 };
 
 /// The light, haze and sky of a course.
@@ -128,6 +130,15 @@ pub fn stage(road: Road) -> Stage {
             liven: rough::crew::liven,
             finish: Some(rough::finish),
         },
+        Road::MidnightSpiral => Stage {
+            look: CourseLook::night(),
+            music: Venue::Drift,
+            own: spiral::OWN,
+            build: spiral::build,
+            liven: spiral::liven,
+            finish: Some(spiral::finish),
+            ..Stage::plain()
+        },
         Road::BeachBoulevard => Stage {
             look: beach::look(),
             music: Venue::Beach,
@@ -139,11 +150,30 @@ pub fn stage(road: Road) -> Stage {
     }
 }
 
-/// Height of whatever is underfoot, `x` across the road and `s` along it.
+/// Says so when the legendary car of the course comes into sight.
+pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
+    let w = &game.world;
+    if w.phase != Phase::Playing {
+        *told = false;
+        return;
+    }
+    let near = |i: usize| w.vehicle(i).is_some_and(|b| (0.0..150.0).contains(&(b.s - w.car.s)));
+    let seen = w.traffic.vehicles.iter().enumerate().find_map(|(i, v)| match v.kind {
+        Kind::Legend(car) if !*told && near(i) => Some(car),
+        _ => None,
+    });
+    if let Some(car) = seen {
+        *told = true;
+        game.say(format!("IS THAT {}?", car.spec().name.to_uppercase()), 1.8);
+    }
+}
+
+/// Height above the road of whatever is underfoot, `x` across the road and `s` along it.
 pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::RoughSide => rough::floor(x),
+        Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),
     }
 }

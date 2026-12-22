@@ -36,7 +36,7 @@ fn room(kind: CarKind) -> Room {
     let h = kind.spec().height;
     let (floor, belt, roof, scale) = match kind {
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::room(kind),
-        CarKind::Coupe | CarKind::Muscle | CarKind::Police => (0.3, h * 0.6, h - 0.07, 0.8),
+        CarKind::Coupe | CarKind::Muscle | CarKind::Police | CarKind::Dogleg => (0.3, h * 0.6, h - 0.07, 0.8),
         CarKind::Pickup => (0.55, 1.12, h - 0.08, 0.86),
         CarKind::GolfCart => (0.42, 0.85, h - 0.13, 0.82),
         CarKind::IceCream => (0.4, 1.1, 1.85, 0.92),

@@ -197,9 +197,10 @@ fn script() -> Vec<Step> {
         Wait(0.5),
         Shot("setup-locked"),
         LEFT,
+        LEFT,
         Check("the taxi is locked too", |w| w.resource::<Menu>().car(settings(w)) == (CarKind::Taxi, true)),
         LEFT,
-        Check("past it comes the police car", |w| settings(w).car == CarKind::Police),
+        Check("past them comes the police car", |w| settings(w).car == CarKind::Police),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
@@ -225,6 +226,21 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
+        Check("the third road goes through town by night", |w| {
+            game(w).world.road == sim::Road::RoughSide
+        }),
+        Wait(5.0),
+        Shot("setup-rough"),
+        RIGHT,
+        Check("the fourth goes up and down", |w| {
+            game(w).world.road == sim::Road::MidnightSpiral
+        }),
+        Wait(5.0),
+        Shot("setup-spiral-city"),
+        Wait(7.0),
+        Shot("setup-spiral-ramp"),
+        Wait(9.0),
+        Shot("setup-spiral-mountain"),
         RIGHT,
         Check("the beach is a course too", |w| game(w).world.road == sim::Road::BeachBoulevard),
         Wait(4.0),
@@ -233,7 +249,8 @@ fn script() -> Vec<Step> {
         Shot("setup-beach-cove"),
         LEFT,
         LEFT,
-        Check("and back", |w| game(w).world.road == sim::Road::from_index(1)),
+        LEFT,
+        Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
         // Driver.
         Key(KeyS),
@@ -688,6 +705,9 @@ fn script() -> Vec<Step> {
         Click(Id::Car, 0.3),
         Release,
         Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        // Past the other one.
+        Click(Id::Car, 0.3),
+        Release,
         Click(Id::Car, 0.3),
         Release,
         Click(Id::Car, 0.3),

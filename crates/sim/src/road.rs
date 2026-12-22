@@ -5,12 +5,16 @@
 //! have to steer to stay on it, and the ball flies straight on towards the
 //! outside. Traffic follows its lane, so it needs no knowledge of bends.
 //!
+//! Height is a number for each distance too. A road that passes over itself is no
+//! special case: heights are measured from the road's own surface, and only a
+//! `ceiling` tells the ball that there is another deck above it.
+//!
 //! The barriers stand `HALF_ROAD` from the middle, except where a course opens up:
 //! see `wall`. What lies between the edge line and the barrier is up to `ground`.
 
 use std::sync::OnceLock;
 
-use crate::{HALF_ROAD, Kind, ROUGH as SHOULDER, exact::Exact};
+use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, exact::Exact};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -18,6 +22,7 @@ pub enum Road {
     LongDrive,
     CoastBends,
     RoughSide,
+    MidnightSpiral,
     BeachBoulevard,
 }
 
@@ -53,6 +58,26 @@ const ROUGH: [Bend; 6] = [
     (1960.0, 2090.0, -100.0),
     (2300.0, 2480.0, 130.0),
 ];
+/// Two street corners, twice round the spiral, and seven bends down the mountain.
+const SPIRAL: [Bend; 9] = [
+    (150.0, 312.8, 90.0),
+    (422.8, 586.5, -85.0),
+    (686.5, 1460.3, -58.0),
+    (1530.3, 1737.7, 62.0),
+    (1777.7, 1985.0, -60.0),
+    (2025.0, 2227.1, 60.0),
+    (2272.1, 2400.8, -80.0),
+    (2420.8, 2595.7, 62.0),
+    (2635.7, 2784.5, -85.0),
+];
+/// Start, end and how much higher the end is (m).
+type Climb = (f32, f32, f32);
+const SPIRAL_CLIMBS: [Climb; 2] = [(664.0, 1484.0, 29.0), (1545.0, 2830.0, -86.0)];
+/// Where the ball runs on the smooth concrete of the spiral.
+const SMOOTH: (f32, f32) = (690.0, 1460.0);
+/// Where the upper deck of the spiral hangs over the lower one, and how high.
+const UNDER: (f32, f32) = (636.0, 1128.0);
+const HEADROOM: f32 = 10.4;
 /// Along the sea front, round the cove and back to it. The turns add up to nothing, so the
 /// sea stays on the right.
 const BEACH: [Bend; 8] = [
@@ -78,7 +103,8 @@ pub const PLANKS: (f32, f32) = (1.8, 3.0);
 const EASE: f32 = 45.0;
 
 impl Road {
-    pub const ALL: [Road; 4] = [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::BeachBoulevard];
+    pub const ALL: [Road; 5] =
+        [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
 
     /// Position in `ALL`, for saving and sending.
     pub fn index(self) -> u8 {
@@ -90,11 +116,21 @@ impl Road {
         Self::ALL.get(index as usize).copied().unwrap_or_default()
     }
 
+    /// The legendary car that turns up in the traffic here on some nights, and nowhere else.
+    pub fn legend(self) -> Option<CarKind> {
+        match self {
+            Road::MidnightSpiral => Some(CarKind::Dogleg),
+            Road::BeachBoulevard => Some(CarKind::Woodie),
+            _ => None,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Road::LongDrive => "Long Drive",
             Road::CoastBends => "Coast Bends",
             Road::RoughSide => "Rough Side",
+            Road::MidnightSpiral => "Midnight Spiral",
             Road::BeachBoulevard => "Beach Boulevard",
         }
     }
@@ -104,6 +140,7 @@ impl Road {
             Road::LongDrive => "Dead straight and flat out",
             Road::CoastBends => "Seven bends to drift through",
             Road::RoughSide => "City blocks by night. Bounce it off the plates",
+            Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
         }
     }
@@ -114,6 +151,7 @@ impl Road {
             Road::LongDrive => 65.0,
             Road::CoastBends => 80.0,
             Road::RoughSide => 85.0,
+            Road::MidnightSpiral => 95.0,
             Road::BeachBoulevard => 75.0,
         }
     }
@@ -124,6 +162,7 @@ impl Road {
             Road::LongDrive => &[],
             Road::CoastBends => &COAST,
             Road::RoughSide => &ROUGH,
+            Road::MidnightSpiral => &SPIRAL,
             Road::BeachBoulevard => &BEACH,
         };
         for &(start, end, radius) in bends {
@@ -135,12 +174,78 @@ impl Road {
         0.0
     }
 
-    /// The car everybody is looking for on this course.
-    pub fn legend(self) -> Kind {
+    fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide => Kind::Taxi,
-            Road::BeachBoulevard => Kind::Woodie,
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard => &[],
+            Road::MidnightSpiral => &SPIRAL_CLIMBS,
         }
+    }
+
+    /// Height of the road above the start, in meters.
+    pub fn elevation(self, s: f32) -> f32 {
+        // How far into an easing the climb has come, as a share of `EASE`.
+        let eased = |t: f32| t * t * t - t * t * t * t / 2.0;
+        let mut height = 0.0;
+        for &(start, end, rise) in self.climbs() {
+            let run = end - start - EASE;
+            let into = ((s - start) / EASE).clamp(0.0, 1.0);
+            let left = ((end - s) / EASE).clamp(0.0, 1.0);
+            let steady = s.clamp(start + EASE, end - EASE) - start - EASE;
+            let last = if s > end - EASE { 0.5 - eased(left) } else { 0.0 };
+            height += rise / run * (EASE * eased(into) + steady + EASE * last);
+        }
+        height
+    }
+
+    /// Slope: meters up for each meter along.
+    pub fn climb(self, s: f32) -> f32 {
+        for &(start, end, rise) in self.climbs() {
+            if s > start && s < end {
+                let t = ((s - start).min(end - s) / EASE).min(1.0);
+                return rise / (end - start - EASE) * t * t * (3.0 - 2.0 * t);
+            }
+        }
+        0.0
+    }
+
+    /// How fast the slope changes: positive in a dip, negative over a crest.
+    pub fn crest(self, s: f32) -> f32 {
+        for &(start, end, rise) in self.climbs() {
+            if s > start && s < end {
+                let (from, to) = (s - start, end - s);
+                let t = (from.min(to) / EASE).min(1.0);
+                let way = if from < to { 1.0 } else { -1.0 };
+                return way * rise / (end - start - EASE) * 6.0 * t * (1.0 - t) / EASE;
+            }
+        }
+        0.0
+    }
+
+    /// Free height above the road where something hangs over it.
+    pub fn ceiling(self, s: f32) -> Option<f32> {
+        (self == Road::MidnightSpiral && s > UNDER.0 && s < UNDER.1).then_some(HEADROOM)
+    }
+
+    /// How much the ground slows a rolling ball, as a share of ordinary asphalt. The
+    /// smooth deck of the spiral carries a well-hit ball all the way round.
+    pub fn drag(self, s: f32) -> f32 {
+        if self == Road::MidnightSpiral && s > SMOOTH.0 && s < SMOOTH.1 { 0.55 } else { 1.0 }
+    }
+
+    /// The rain gutter of a bend: slow balls roll on at this speed until the road is
+    /// straight again, where there is room for a good swing at them.
+    pub fn flow(self, s: f32) -> Option<f32> {
+        (self == Road::MidnightSpiral && s < COURSE_LENGTH && self.curvature(s).abs() > 0.001).then_some(17.0)
+    }
+
+    /// Smooth walls that turn the ball along the road instead of stopping it.
+    pub fn guides(self) -> bool {
+        self == Road::MidnightSpiral
+    }
+
+    /// What a clean drift is worth here, and whether sliding along a wall pays too.
+    pub fn drift_style(self) -> (f32, bool) {
+        if self == Road::MidnightSpiral { (1.5, true) } else { (1.0, false) }
     }
 
     /// The boardwalk at a distance along the road: how far to the right it is, and which

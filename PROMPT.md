@@ -142,7 +142,8 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
   "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
-  hydraulics. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
+  hydraulics. Midnight Spiral: "The Dogleg", a wide white drift car with a lime light
+  underneath. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
   fly off the roof. Every new course needs its own before it counts as finished.
 
 Collisions are real physics for everything on the road: position, angle, speed and
@@ -607,8 +608,8 @@ ghost of them instead of sending them straight back to the start.
   the server. Should they ever need a replay, it would have to hold every input at the
   full rate and what the server said about traffic.
 - Measured on an Apple M3, one core: 4 minutes replay in 0.06 s in light, 0.1 to 0.2 s in
-  medium and 0.7 s in heavy traffic. They take 8 to 9 kB for the computer driver, and 12 to
-  18 kB for an imitation of a person with trembling hands. No real wheel was recorded yet:
+  medium and 0.7 s in heavy traffic. They take 8 to 10 kB for the computer driver, and 12 to
+  19 kB for an imitation of a person with trembling hands. No real wheel was recorded yet:
   `--record FILE` saves a round played alone, and `cargo run --release -p identity
   --example replay FILE` checks it. A signature adds 5.3 kB. A round may last 15 minutes
   and take 128 kB.
