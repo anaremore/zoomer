@@ -236,22 +236,26 @@ pub fn take_offence(
         barks.butt_in(Who::Crew, Moment::Start);
     }
     for GameEvent(event) in events.read() {
-        let moment = match event {
-            Event::Crash => Moment::Crash,
-            Event::Bump(_) | Event::Rammed(_) => Moment::Hit,
-            _ => continue,
-        };
-        let close = |i: &usize| w.vehicle(*i).is_some_and(|b| (b.s - w.car.s).abs() < 6.5 && (b.x - w.car.x).abs() < 3.2);
-        let hurt = (0..w.traffic.vehicles.len()).filter(|&i| club.has(i) && w.loose_at(i).is_some()).any(|i| close(&i));
-        if hurt {
-            if temper.left <= 0.0 {
-                temper.left = 1.9;
-            }
-            if settings.drivers_talk {
-                barks.butt_in(Who::Crew, moment);
-            }
+        let Some(moment) = offence(w, &club, event) else { continue };
+        if temper.left <= 0.0 {
+            temper.left = 1.9;
+        }
+        if settings.drivers_talk {
+            barks.butt_in(Who::Crew, moment);
         }
     }
+}
+
+/// What the club thinks of something that just happened, if it happened to one of its cars.
+fn offence(w: &World, club: &Club, event: &Event) -> Option<Moment> {
+    let moment = match event {
+        Event::Crash => Moment::Crash,
+        Event::Bump(_) | Event::Rammed(_) => Moment::Hit,
+        _ => return None,
+    };
+    let close = |b: sim::Body| (b.s - w.car.s).abs() < 6.5 && (b.x - w.car.x).abs() < 3.2;
+    let ours = (0..w.traffic.vehicles.len()).filter(|&i| club.has(i) && w.loose_at(i).is_some());
+    ours.filter_map(|i| w.vehicle(i)).any(close).then_some(moment)
 }
 
 /// Where the lookouts call out whoever is coming.
@@ -759,6 +763,39 @@ mod tests {
         assert!(ours * 10 > cars && ours * 2 < cars);
         club.gather(&World::with_mode(7, 80.0, Mode::Golf));
         assert!(club.is_empty());
+    }
+
+    #[test]
+    fn the_club_only_minds_its_own_cars() {
+        let mut minded = [0, 0];
+        let start = World::with_mode(7, 80.0, Mode::Race).with_road(ROAD);
+        let mut club = Club::default();
+        club.gather(&start);
+        for i in (0..start.traffic.vehicles.len()).step_by(3) {
+            if start.traffic.vehicles[i].kind != Kind::Car || start.traffic.vehicles[i].speed < 0.0 {
+                continue;
+            }
+            let mut w = World::with_mode(7, 80.0, Mode::Race).with_road(ROAD);
+            let mut events = Vec::new();
+            while w.phase != Phase::Playing {
+                w.step(default(), &mut events);
+            }
+            // Straight into the back of it.
+            let it = w.vehicle(i).unwrap();
+            (w.car.x, w.car.s, w.car.speed) = (it.x, it.s - 8.0, 45.0);
+            w.invulnerable = 0.0;
+            for _ in 0..240 {
+                events.clear();
+                w.step(default(), &mut events);
+                if events.iter().any(|e| offence(&w, &club, e).is_some()) {
+                    minded[usize::from(club.has(i))] += 1;
+                    break;
+                }
+            }
+        }
+        let [others, ours] = minded;
+        println!("minded {ours} hits on lowriders and {others} on others");
+        assert!(ours > 5 && others * 5 < ours, "{ours} {others}");
     }
 
     #[test]
