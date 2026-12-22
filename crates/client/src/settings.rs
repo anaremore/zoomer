@@ -12,7 +12,7 @@ use std::{
 
 use bevy::{app::AppExit, prelude::*};
 use identity::boards::Shown;
-use sim::CarKind;
+use sim::{CarKind, Help};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
@@ -191,9 +191,8 @@ pub struct Settings {
     pub view: View,
     /// The driver changes gear.
     pub manual: bool,
-    /// Turns the front wheels no further than the tires can use, and countersteers
-    /// in a slide. Without it they go exactly where the steering wheel says.
-    pub steering_help: bool,
+    /// How much the game helps to steer and to hold a slide.
+    pub handling: Help,
     /// Address of the multiplayer server, e.g. `ws://127.0.0.1:8080/play`.
     pub server: String,
     /// The last round set up for playing solo.
@@ -240,12 +239,12 @@ impl Default for Settings {
             fullscreen: false,
             vsync: true,
             wheel_strength: 0.25,
-            wheel_range: 110.0,
+            wheel_range: 180.0,
             vibration: 0.8,
             swap_pedals: false,
             view: View::Chase,
             manual: false,
-            steering_help: true,
+            handling: Help::Normal,
             server: SERVER.into(),
             solo: MatchSetup::default(),
             weekly: true,
@@ -262,6 +261,8 @@ const SHOWN: [(Shown, &str); 3] = [(Shown::Name, "name"), (Shown::Hidden, "hidde
 pub const MIC_VOLUME: f32 = 4.0;
 pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
+/// The default when the steering went by the speed of the car.
+const OLD_WHEEL_RANGE: f32 = 110.0;
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
 const SERVER: &str = "wss://zoomer.naremore.com/play";
@@ -396,7 +397,7 @@ impl Settings {
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
-             view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
+             view = \"{}\"\nmanual = {}\nhandling = "{}"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n",
             self.introduced,
@@ -430,7 +431,7 @@ impl Settings {
             self.vibration,
             self.view.key(),
             self.manual,
-            self.steering_help,
+            help_key(self.handling),
             self.driver.to_text(),
             self.drivers_talk,
             self.hidden,
@@ -457,6 +458,8 @@ impl Settings {
             }
         }
         let mut s = Self::default();
+        // The file is from before the cars were made anew.
+        let mut before_handling = true;
         for line in text.trim_start_matches('\u{feff}').lines() {
             let Some((name, value)) = line.split_once('=') else { continue };
             let value = value.trim();
@@ -527,7 +530,12 @@ impl Settings {
                     unquote(value).and_then(|v| View::ALL.into_iter().find(|w| w.key() == v)),
                 ),
                 "manual" => set(&mut s.manual, switch),
-                "steering_help" => set(&mut s.steering_help, switch),
+                "handling" => {
+                    set(&mut s.handling, unquote(value).and_then(|v| Help::ALL.into_iter().find(|h| help_key(*h) == v)));
+                    before_handling = false;
+                }
+                // What it was before there were three to choose from.
+                "steering_help" => set(&mut s.handling, switch.map(|on| if on { Help::Normal } else { Help::Sim })),
                 "solo_mode" => set(
                     &mut s.solo.mode,
                     unquote(value).and_then(|v| match v.as_str() {
@@ -554,6 +562,10 @@ impl Settings {
                 _ => {}
             }
         }
+        // A wheel went less far round then. Whoever chose something else keeps it.
+        if before_handling && s.wheel_range == OLD_WHEEL_RANGE {
+            s.wheel_range = Self::default().wheel_range;
+        }
         s.clamp();
         s
     }
@@ -568,6 +580,15 @@ impl Settings {
                 Self::default()
             }
         }
+    }
+}
+
+/// As written in the settings file.
+fn help_key(help: Help) -> &'static str {
+    match help {
+        Help::Relaxed => "relaxed",
+        Help::Normal => "normal",
+        Help::Sim => "sim",
     }
 }
 
@@ -744,7 +765,7 @@ mod tests {
             swap_pedals: true,
             view: View::Cockpit,
             manual: true,
-            steering_help: false,
+            handling: Help::Relaxed,
             server: "wss://golf.example/play".into(),
             solo: MatchSetup {
                 mode: sim::Mode::Race,
@@ -774,6 +795,17 @@ mod tests {
         // Somebody's own server stays, and so does a local one chosen since.
         assert_eq!(server("server = \"wss://golf.example/play\""), "wss://golf.example/play");
         assert_eq!(server("server_address = \"ws://127.0.0.1:8080/play\""), OLD_SERVER);
+    }
+
+    #[test]
+    fn older_files_keep_how_the_car_steers() {
+        let read = |text: &str| {
+            let s = Settings::from_text(text);
+            (s.handling, s.wheel_range)
+        };
+        assert_eq!(read("wheel_range = 110.0\nsteering_help = true"), (Help::Normal, 180.0));
+        assert_eq!(read("wheel_range = 270.0\nsteering_help = false"), (Help::Sim, 270.0));
+        assert_eq!(read("wheel_range = 110.0\nhandling = \"relaxed\""), (Help::Relaxed, 110.0), "chosen since");
     }
 
     #[test]

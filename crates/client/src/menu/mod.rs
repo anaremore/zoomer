@@ -19,7 +19,7 @@ use bevy::{
 };
 use identity::{boards::Shown, friends::Code};
 use protocol::Hear;
-use sim::{CarKind, Mode, Phase};
+use sim::{CarKind, Help, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
@@ -113,7 +113,7 @@ pub enum Id {
     SwapPedals,
     View,
     Manual,
-    SteeringHelp,
+    Handling,
     Server,
     /// A ready-made driver, or the player's own.
     Preset,
@@ -1080,7 +1080,11 @@ impl Ctx<'_> {
             Id::SwapPedals => self.settings.swap_pedals ^= true,
             Id::View => self.settings.view = self.settings.view.step(by),
             Id::Manual => self.settings.manual ^= true,
-            Id::SteeringHelp => self.settings.steering_help ^= true,
+            Id::Handling => {
+                let all = [Help::Relaxed, Help::Normal, Help::Sim];
+                let at = all.iter().position(|h| *h == self.settings.handling).unwrap_or(1) as i32;
+                self.settings.handling = all[(at + by).rem_euclid(3) as usize];
+            }
             Id::Motion => {
                 let all = [Effects::Full, Effects::Reduced, Effects::Off];
                 let at = all.iter().position(|e| *e == self.settings.effects).unwrap_or(0);

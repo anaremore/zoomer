@@ -138,7 +138,7 @@ impl Ambience {
         let moving = smoothstep(2.0, 30.0, speed);
         let scrape = self.scrape.tick(d.scrape.clamp(0.0, 1.0));
         self.scrape_level.aim(scrape * lerp(0.0, 1.0, moving));
-        let scrub = self.scrub.tick(smoothstep(0.8, 1.0, d.grip_used));
+        let scrub = self.scrub.tick(smoothstep(0.6, 1.0, d.grip_used));
         self.scrub_level.aim(scrub * moving);
         self.scrub_band.set(760.0 + 420.0 * fast, 2.2, self.rate);
 

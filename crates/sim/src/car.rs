@@ -27,6 +27,9 @@ pub const LOCK: f32 = 0.66;
 /// end, so that it is calm around the middle and quick enough to catch a slide. Nothing
 /// else ever changes the way from the wheel to the road.
 const DIRECT: f32 = 0.42;
+/// How much less than the best angle keys and thumbs can ask of the front tires at speed.
+/// More is calmer, and costs a little grip.
+const CAREFUL: f32 = 0.4;
 const G: f32 = 9.81;
 
 /// How far a tire slips where it grips best, sideways as well as spinning: the tangent of
@@ -132,7 +135,7 @@ pub struct Car {
     pub pull: (f32, f32),
     /// How fast that changes.
     pub(crate) sway: (f32, f32),
-    /// What the front tires do to a steering wheel, positive to the right. About 0.45 at
+    /// What the front tires do to a steering wheel, positive to the right. About 0.55 at
     /// most: it goes light just before they let go.
     pub align: f32,
     pub boosting: bool,
@@ -240,7 +243,9 @@ impl Car {
     fn useful(&self, spec: &CarSpec, own: f32, steer: f32) -> f32 {
         let base = spec.half_length * 1.24;
         let speed = self.speed.abs();
-        let useful = (base * spec.grip / (speed * speed).max(1.0)).arctangent() + FRONT_SLIP;
+        // The last of the grip takes a lot of angle, and upsets the car at speed.
+        let slip = FRONT_SLIP * (1.0 - CAREFUL * ((speed - 12.0) / 25.0).clamp(0.0, 1.0));
+        let useful = (base * spec.grip / (speed * speed).max(1.0)).arctangent() + slip;
         let against = if own * steer > 0.0 { (self.natural() - own).abs() } else { 0.0 };
         (useful + against).min(LOCK)
     }
@@ -481,7 +486,8 @@ impl Car {
         let limit = if boosting && self.gear == TOP_GEAR { 1.5 } else { 1.02 };
         let mut drive = 0.0;
         if self.gear != 0 && self.shifting <= 0.0 && !held {
-            let torque = (1.5 - 0.5 * revs) * ((limit + 0.03 - revs) / 0.03).clamp(0.0, 1.0);
+            // Strongest low down, and past the red line, on boost, no more power than there is.
+            let torque = (1.5 - 0.5 * revs).min(1.0 / revs.max(1.0)) * ((limit + 0.03 - revs) / 0.03).clamp(0.0, 1.0);
             let through = if limp.misfire { 0.0 } else if limp.slip { 0.3 } else { 1.0 };
             // In the low gears it could always spin the wheels. How badly is up to the car.
             let most = spec.punch * self.kind.spec().grip * (1.0 - spec.front) * if boosting { 1.15 } else { 1.0 };
@@ -521,7 +527,7 @@ impl Car {
         // The tires push behind the point that they turn about, less so the more they
         // slip, and the wheels lean back a little like those of a shopping cart.
         let grips = (1.0 - slip.abs()).max(0.0).cubed();
-        let trail = 3.0 * slip.abs() * grips + 0.25 * tire(slip.abs(), FRONT_HOLD);
+        let trail = 3.0 * slip.abs() * grips + 0.4 * tire(slip.abs(), FRONT_HOLD);
         self.align = slip.sign() * trail * spare / (spec.grip * spec.front) * settle;
 
         // The back tires slip along as well as across, and push against both together.
@@ -553,7 +559,7 @@ impl Car {
         self.wheelspin += (want - self.wheelspin) * (18.0 * dt).min(1.0);
 
         // ------------------------------------------------------------ Body
-        let drag = full * 0.93 / top.cubed() * forward * forward.abs() + toward(forward) * (0.15 + limp.drag);
+        let drag = full * 1.07 / top.cubed() * forward * forward.abs() + toward(forward) * (0.15 + limp.drag);
         // Going downhill helps up to the top speed, and the wind takes the rest.
         let hill = G * road.climb(self.s);
         let (across_hill, up_hill) = self.heading().sine_cosine();
@@ -632,5 +638,94 @@ impl Car {
         }
         let (sin, cos) = wall.sine_cosine();
         Some(Blow::on(&body, lost, at, (self.x.sign() * cos, -self.x.sign() * sin)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Somebody who holds a slide on Midnight Spiral with a steering wheel. They see all of it
+    /// a fifth of a second late and turn the wheel no faster than people do. From 300 m on,
+    /// `then` may change what they do. Gives how far it went sideways without a break, and
+    /// the largest angle.
+    fn drifts(kind: CarKind, then: impl Fn(&mut Input)) -> (f32, f32) {
+        let road = Road::MidnightSpiral;
+        let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(road).with_car(kind);
+        w.phase = Phase::Playing;
+        let pace = (kind.spec().grip * 58.0).sqrt() * 0.94;
+        // Thrown in already.
+        (w.car.s, w.car.x, w.car.speed, w.boost, w.car.gear) = (740.0, 0.0, pace, 0.0, 3);
+        (w.car.drift, w.car.spin, w.car.spun, w.car.steered) = (-0.45, -pace / 58.0, 8.0, 0.33);
+        let mut seen = Vec::new();
+        let (mut input, mut most, mut far) = (Input { raw_steering: true, ..Input::default() }, 0.0_f32, 0.0_f32);
+        let mut hand = w.car.steer_to(0.33, &input, w.weather);
+        while w.car.s < 1430.0 && seen.len() < 240 * 60 {
+            seen.push(w.car);
+            let old = |steps: usize| seen[seen.len().saturating_sub(steps)];
+            let (late, before) = (old(48), old(56));
+            // The spiral goes to the left, so everything is negative here.
+            let (angle, rate) = (-late.drift, -(late.drift - before.drift) * 30.0);
+            let off = 0.55 + late.x * 0.012 - (angle + rate * 0.2);
+            let lead = (0.1 + off * 0.4 - rate * 0.15).clamp(-0.3, 0.17);
+            let to = late.natural() - lead;
+            let step = 650.0 / 180.0 * DT;
+            hand += (late.steer_to(to, &input, w.weather) - hand).clamp(-step, step);
+            input.steer = hand;
+            input.throttle = (0.6 + off * 0.8 + (pace - late.speed) * 0.05).clamp(0.0, 1.0);
+            if w.car.s > 990.0 {
+                then(&mut input);
+            }
+            let mut events = Vec::new();
+            w.step(input, &mut events);
+            if events.iter().any(|e| matches!(e, Event::Bump(_) | Event::Scrape)) {
+                break;
+            }
+            most = most.max(w.car.drift.abs());
+            if w.car.s > 745.0 && (w.car.drift > -0.17 || w.car.speed < 8.0) {
+                break;
+            }
+            far = w.car.s - 740.0;
+        }
+        (far, most)
+    }
+
+    #[test]
+    fn a_person_holds_a_slide_all_the_way_up_the_spiral() {
+        for kind in [CarKind::Coupe, CarKind::Muscle, CarKind::Dogleg] {
+            let (far, most) = drifts(kind, |_| ());
+            println!("{kind:?}: {far:.0} m, {:.0} degrees", most.to_degrees());
+            assert!(far > 600.0 && most < 1.2, "{kind:?}: {far} m, {most}");
+        }
+    }
+
+    #[test]
+    fn flooring_it_and_letting_go_of_the_wheel_spins_the_car() {
+        let (far, most) = drifts(CarKind::Coupe, |i| (i.throttle, i.steer) = (1.0, 0.0));
+        println!("{far:.0} m, {:.0} degrees", most.to_degrees());
+        assert!(most > 1.4, "{most}");
+    }
+
+    /// Full lock with keys is as much as the tires can use, at any speed.
+    #[test]
+    fn every_car_goes_where_it_is_pointed() {
+        // The golf cart is not made for the last of these speeds.
+        for kind in CarKind::EVERY.into_iter().filter(|k| *k != CarKind::GolfCart) {
+            for speed in [15.0, 25.0, 45.0] {
+                let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_car(kind);
+                w.phase = Phase::Playing;
+                w.car.speed = speed;
+                let mut turning = 0.0;
+                for i in 0..480 {
+                    (w.car.x, w.car.s, w.boost) = (0.0, 500.0, 0.0);
+                    w.step(Input { steer: (i as f32 / 48.0).min(1.0), throttle: if w.car.speed < speed { 0.4 } else { 0.0 }, ..Input::default() }, &mut Vec::new());
+                    if i >= 240 {
+                        turning += w.car.spin * w.car.speed / 240.0;
+                    }
+                }
+                let share = turning / kind.spec().grip;
+                assert!(share > 0.62 && w.car.drift.abs() < 0.15, "{kind:?} at {speed}: {share} of its grip, {} sideways", w.car.drift);
+            }
+        }
     }
 }
