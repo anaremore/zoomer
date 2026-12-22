@@ -1493,7 +1493,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
-            g.tally = crate::finale::Tally { near: 900.0, drift: 361.0 };
+            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0 };
             g.world.phase = Phase::Done;
         }),
         Do(press_a),
@@ -1552,7 +1552,7 @@ fn script() -> Vec<Step> {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 5300.0;
-            g.tally = crate::finale::Tally { near: 5000.0, drift: 0.0 };
+            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0 };
             g.world.strokes = 4;
             g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };

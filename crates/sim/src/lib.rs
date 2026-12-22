@@ -70,6 +70,10 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// Whoever changes lanes this many seconds before running into somebody cuts up traffic.
+const CUT_SECONDS: f32 = 1.0;
+/// With somebody else this close (m) in the new lane, it was a gap between two.
+const CUT_ROOM: f32 = 24.0;
 /// Sliding closer to a wall than this is a wall pass, on courses that pay for it.
 const WALL_GAP: f32 = 2.2;
 const NO_WALL: (f32, f32, f32) = (0.0, 0.0, WALL_GAP);
@@ -695,6 +699,9 @@ pub enum Event {
     Scrape,
     /// Near miss: how close (m) and the style points earned.
     NearMiss(f32, f32),
+    /// Cut up traffic: changed lanes this many seconds before running into somebody, whether
+    /// into a gap between two, and the style points earned.
+    CutUp(f32, bool, f32),
     /// Finished a drift cleanly: seconds and style points.
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
@@ -777,9 +784,10 @@ pub struct World {
     pub crashed: f32,
     pub invulnerable: f32,
     pub near_misses: u32,
+    pub cuts: u32,
     pub crashes: u32,
     pub style: f32,
-    /// Near misses in a row, and seconds left to keep the run going.
+    /// Near misses, cuts and drifts in a row, and seconds left to keep the run going.
     pub combo: u32,
     pub combo_left: f32,
     /// Time since touching traffic, so a clipped car can't pay out as a near miss.
@@ -831,6 +839,8 @@ pub struct World {
     guest_cooldown: f32,
     /// Which vehicles were ahead of the car last step.
     ahead: Vec<bool>,
+    /// The last time each of them was right in the way: how many seconds away it was, and when.
+    in_way: Vec<(f32, f32)>,
     /// The player, while out of the car. `car` then only says where they are.
     pub foot: Option<Walker>,
     pub life: Life,
@@ -908,6 +918,7 @@ impl World {
             patience: TICK_RATE,
             nerve: bodies::NERVE,
             ahead: vec![false; traffic.vehicles.len()],
+            in_way: vec![(f32::MAX, f32::MIN); traffic.vehicles.len()],
             traffic,
             tick: 0,
             time: 0.0,
@@ -922,6 +933,7 @@ impl World {
             crashed: 0.0,
             invulnerable: 4.0,
             near_misses: 0,
+            cuts: 0,
             crashes: 0,
             style: 0.0,
             combo: 0,
@@ -1046,6 +1058,29 @@ impl World {
         self.boost = (self.boost + (0.06 + 0.08 * close) * fast).min(1.0);
         events.push(Event::NearMiss(gap, points));
         self.earn(points, events);
+    }
+
+    /// Late, fast and into a tight spot is worth the most. `late` is 0..1.
+    fn cut_up(&mut self, late: f32, tight: bool, closing: f32, events: &mut Vec<Event>) {
+        self.cuts += 1;
+        self.combo += 1;
+        self.combo_left = COMBO_SECONDS;
+        let fast = (closing / 40.0).min(2.0);
+        let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
+        let points = 80.0 * (0.4 + late) * fast * streak * if tight { 1.5 } else { 1.0 };
+        self.boost = (self.boost + (0.03 + 0.05 * late) * fast).min(1.0);
+        events.push(Event::CutUp((1.0 - late) * CUT_SECONDS, tight, points));
+        self.earn(points, events);
+    }
+
+    /// Whether somebody other than `passed` is just ahead or behind in the lane the car is in now.
+    fn is_between(&self, passed: usize, half_width: f32) -> bool {
+        self.near.iter().any(|&i| {
+            i as usize != passed
+                && self.vehicle(i as usize).is_some_and(|b| {
+                    (b.s - self.car.s).abs() < CUT_ROOM && (b.x - self.car.x).abs() < b.half_width + half_width
+                })
+        })
     }
 
     fn earn(&mut self, points: f32, events: &mut Vec<Event>) {
@@ -1277,15 +1312,28 @@ impl World {
             let Some(theirs) = self.vehicle(i) else { continue };
             let ds = theirs.s - self.car.s;
             let was_ahead = std::mem::replace(&mut self.ahead[i], ds > 0.0);
+            let (half_width, half_length) = self.car.extent(&spec);
+            let gap = (theirs.x - self.car.x).abs() - theirs.half_width - half_width;
+            let nearing = self.car.velocity_s() - theirs.vs;
+            if gap < 0.0 && ds > 0.0 && nearing > 10.0 {
+                self.in_way[i] = ((ds - theirs.half_length - half_length).max(0.0) / nearing, self.time);
+            }
             if ds.abs() > 20.0 {
                 continue;
             }
-            let gap = (theirs.x - self.car.x).abs() - theirs.half_width - self.car.extent(&spec).0;
-            if was_ahead != (ds > 0.0) && (0.0..NEAR_MISS_GAP).contains(&gap) {
-                let closing = (self.car.velocity_s() - theirs.vs).abs();
+            if was_ahead != (ds > 0.0) && gap >= 0.0 {
+                let closing = nearing.abs();
                 let clean = self.touched <= 0.0 && self.invulnerable <= 0.0 && self.crashed <= 0.0;
                 if self.car.speed > 20.0 && closing > 10.0 && clean {
-                    self.near_miss(gap, closing, events);
+                    let (left, when) = std::mem::replace(&mut self.in_way[i], (f32::MAX, f32::MIN));
+                    // Only right after it: whoever stays beside somebody for a while just overtakes.
+                    if was_ahead && self.car.speed > 30.0 && left < CUT_SECONDS && self.time - when < CUT_SECONDS * 1.5 {
+                        let tight = self.is_between(i, half_width);
+                        self.cut_up(1.0 - left / CUT_SECONDS, tight, closing, events);
+                    }
+                    if gap < NEAR_MISS_GAP {
+                        self.near_miss(gap, closing, events);
+                    }
                 }
             }
             if self.invulnerable > 0.0 {
@@ -1567,6 +1615,26 @@ mod tests {
             w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
         }
         (w, events)
+    }
+
+    #[test]
+    fn changing_lanes_late_pays_and_only_driving_past_does_not() {
+        let cut = |swerves: bool, ds: f32| {
+            let (mut w, mut events) = contact(70.0, 3.6, ds);
+            if swerves {
+                w.car.x = 0.0;
+                w.step(Input::default(), &mut events);
+                w.car.x = 3.6;
+            }
+            for _ in 0..TICK_RATE {
+                w.step(Input::default(), &mut events);
+            }
+            let points = events.iter().map(|e| if let Event::CutUp(_, _, points) = e { *points } else { 0.0 }).sum::<f32>();
+            (points, w.cuts, w.combo)
+        };
+        assert_eq!(cut(false, 30.0), (0.0, 0, 0));
+        assert_eq!(cut(true, 30.0).1, 1);
+        assert!(cut(true, 30.0).0 > cut(true, 42.0).0 && cut(true, 42.0).0 > 0.0);
     }
 
     #[test]

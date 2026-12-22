@@ -933,6 +933,12 @@ fn advance(
                 game.tally.near += points;
                 game.chain.near = true;
             }
+            Event::CutUp(left, tight, points) => {
+                game.tally.cut += points;
+                game.chain.cut = true;
+                let what = if tight { "THREADED IT" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" };
+                game.say(format!("{what}  +{points:.0}"), 0.8);
+            }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
                 // In a match the server says what is won: see `legends::claim`.
