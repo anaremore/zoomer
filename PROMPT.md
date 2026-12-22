@@ -456,7 +456,7 @@ kept for next time. The defaults are what most people should play first.
 ## Planned: ghosts
 Part of the big crashes. In a match, a crash that throws the driver out for good makes a
 ghost of them instead of sending them straight back to the start.
-- There is no health, and cars wear out but people don't. Proposed, not decided: no
+- There is no health, and cars wear out but people don't. Decided: no
   health bar. One hit is deadly if it is hard enough: a catastrophic crash at the wheel, or
   a fast vehicle on foot. Anything less knocks people over or breaks the car, as now. The
   server decides, from the speed that was lost.
@@ -467,7 +467,7 @@ ghost of them instead of sending them straight back to the start.
   whoever they ride with. They can't finish, score or hit a ball.
 - Decided: a ghost sees the world in black and white with a 10 second countdown on the
   screen. At zero the color comes back and they are in their own car.
-- Recommended, not decided: they come back where the ghost is. Only cars that were behind
+- Decided: they come back where the ghost is. Only cars that were behind
   can pick them up, so it is no shortcut, and in golf their ball stays where it was, so
   riding far away costs them. Riding past the finish doesn't count: they come back before it.
 - They come back standing still and facing down the road, see-through and untouchable for

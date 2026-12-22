@@ -94,6 +94,7 @@ pub struct Game {
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
     pub tally: finale::Tally,
+    pub chain: finale::Chain,
     /// The bot had the wheel for a while, so the points are not the player's.
     helped: bool,
     /// The bot drives around behind a menu.
@@ -127,6 +128,7 @@ impl Game {
             actor: None,
             finale: None,
             tally: default(),
+            chain: default(),
             helped: false,
             backdrop: false,
             leftover: 0.0,
@@ -522,6 +524,9 @@ fn advance(
         game.leftover -= steps as f32 * sim::DT;
         net::Due { steps, steered: steps }
     });
+    if game.world.combo == 0 {
+        game.chain = default();
+    }
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
     for i in 0..due.steps {
         let before = events.len();
@@ -552,6 +557,7 @@ fn advance(
             }
             Event::Drift(seconds, points) => {
                 game.tally.drift += points;
+                game.chain.drift = true;
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
@@ -604,7 +610,10 @@ fn advance(
             }
             Event::Disabled => game.say("BROKEN DOWN", 1.4),
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
-            Event::NearMiss(_, points) => game.tally.near += points,
+            Event::NearMiss(_, points) => {
+                game.tally.near += points;
+                game.chain.near = true;
+            }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
                 if !game.bot && let Some(car) = game.world.earned() && !settings.owns(car) {
