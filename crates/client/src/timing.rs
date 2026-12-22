@@ -4,27 +4,38 @@
 //! The screen or its driver may hold frames back, which hides what they cost. So once the
 //! pictures are saved the game is drawn into a picture of the same size instead of the
 //! window, as fast as it will go.
+//!
+//! `--along` does the same over a whole drive, and says how long frames take on each part of
+//! the road.
 
 use std::{
     collections::BTreeMap,
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering},
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use bevy::{
+    app::AppExit,
     camera::RenderTarget,
     diagnostic::DiagnosticsStore,
     prelude::*,
     render::{
-        Render, RenderApp, RenderSystems, diagnostic::RenderDiagnosticsPlugin,
-        render_resource::TextureFormat,
+        Render, RenderApp, RenderSystems,
+        diagnostic::RenderDiagnosticsPlugin,
+        render_resource::{PollType, TextureFormat},
+        renderer::{RenderDevice, RenderQueue},
     },
     time::TimeUpdateStrategy,
     window::PrimaryWindow,
 };
+
+use sim::Phase;
+
+use crate::Game;
 
 /// Every frame moves the world by this much with `--steady`, however long it took, so
 /// two builds draw exactly the same frames.
@@ -63,8 +74,11 @@ pub fn plugin(app: &mut App) {
     if flag("--steady") {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(STEADY));
     }
-    if !flag("--time") {
+    if !flag("--time") && !flag("--along") {
         return;
+    }
+    if flag("--along") {
+        app.init_resource::<Drive>().add_systems(First, along.after(begin));
     }
     app.add_plugins(RenderDiagnosticsPlugin)
         .insert_resource(Launched(Instant::now()))
@@ -105,7 +119,7 @@ pub fn plugin(app: &mut App) {
                 None => render.add_systems(Render, mark.after(set).before(PostCleanup)),
             };
         }
-        render.add_systems(Render, end_render.after(PostCleanup));
+        render.add_systems(Render, (end_render, keep_up).chain().after(PostCleanup));
     }
 }
 
@@ -150,6 +164,72 @@ fn begin_render(mut began: ResMut<Began>, mut stage: ResMut<Stage>) {
 
 fn end_render(began: Res<Began>) {
     note("render world", ms(began.0));
+}
+
+/// Lets the graphics card fall behind by one frame at most, as a window would. Without one
+/// nothing holds the game back: frames pile up in memory, and what they cost doesn't show.
+fn keep_up(device: Res<RenderDevice>, queue: Res<RenderQueue>, behind: Local<Arc<AtomicU32>>) {
+    behind.fetch_add(1, Ordering::Relaxed);
+    let done = behind.clone();
+    queue.on_submitted_work_done(move || {
+        done.fetch_sub(1, Ordering::Relaxed);
+    });
+    while behind.load(Ordering::Relaxed) > 1 {
+        if device.poll(PollType::Poll).is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_micros(50));
+    }
+}
+
+/// What `--along` has seen: how far along the road each frame was, and how long it took.
+#[derive(Resource, Default)]
+struct Drive {
+    frames: u32,
+    seen: Vec<(f32, f64)>,
+}
+
+/// Meters of road in one line of the report.
+const PART: f32 = 100.0;
+
+fn along(mut drive: ResMut<Drive>, game: Res<Game>, mut last: Local<Option<Instant>>, mut exit: MessageWriter<AppExit>) {
+    let frame = last.replace(Instant::now()).map_or(0.0, ms);
+    drive.frames += 1;
+    if drive.frames == 30 {
+        run_free();
+    }
+    if drive.frames < 90 || game.world.phase != Phase::Playing {
+        if game.world.phase == Phase::Done && !drive.seen.is_empty() {
+            report_drive(&mut drive.seen);
+            report();
+            drive.seen.clear();
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
+    if drive.seen.is_empty() {
+        restart();
+    }
+    drive.seen.push((game.world.car.s, frame));
+}
+
+fn report_drive(seen: &mut [(f32, f64)]) {
+    let line = |name: &str, all: &mut Vec<f64>| {
+        all.sort_by(f64::total_cmp);
+        let at = |share: f64| all[((all.len() - 1) as f64 * share) as usize];
+        println!(
+            "{name:<16} median {:>7.2}  p95 {:>7.2}  p99 {:>7.2}  worst {:>7.2}  n {}",
+            at(0.5), at(0.95), at(0.99), at(1.0), all.len()
+        );
+    };
+    let mut parts: BTreeMap<i32, Vec<f64>> = BTreeMap::new();
+    for (s, frame) in seen.iter() {
+        parts.entry((s / PART).floor() as i32).or_default().push(*frame);
+    }
+    for (part, mut all) in parts {
+        line(&format!("from {:>5.0} m", part as f32 * PART), &mut all);
+    }
+    line("the whole drive", &mut seen.iter().map(|f| f.1).collect());
 }
 
 /// Stop drawing in the window from the next frame on.
