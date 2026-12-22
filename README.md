@@ -66,7 +66,7 @@ with it. Everything can be left out:
 | --- | --- | --- |
 | `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
 | `welcome` | none | A line below the name. Up to 100 characters. |
-| `password` | none | For the whole server. Without it nobody sees more than the name. 1 to 32 characters. |
+| `password` | none | For the whole server. Without it nobody sees more than the name, and the number of lobbies and players in `/health`. 1 to 32 characters. |
 | `listed` | `true` | Public or private: whether others may be told about this server. There is no such list yet, so for now it only shows in `/health`. |
 | `max_players` | 1000 | People in lobbies at once, 2 to 10000. The next one is told that the server is full. |
 | `players_per_lobby` | 4 | 2 to 4. A lobby of your own can have its own number. |

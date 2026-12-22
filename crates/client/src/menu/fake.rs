@@ -189,6 +189,7 @@ fn serve(
                 players.push(Player { connected: false, ..player(3, "WWWWWWWWWWWWWWWW", false) });
             }
             session.house = session.listing.house.clone();
+            let setup = session.house.setup(4821);
             session.room = Some(Room {
                 code: plan.join.take().unwrap_or("KTRW".into()),
                 you,
@@ -196,7 +197,12 @@ fn serve(
                 name,
                 locked,
                 seats: 4,
-                setup: MatchSetup { seed: 4821, ..default() },
+                setup: MatchSetup {
+                    mode: setup.mode.into(),
+                    road: sim::Road::from_index(setup.road),
+                    seed: setup.seed,
+                    density: setup.density as usize,
+                },
                 players,
                 hear: default(),
             });

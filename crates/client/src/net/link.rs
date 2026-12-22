@@ -27,6 +27,9 @@ use tokio_tungstenite::{
     tungstenite::{self, Message, http::Uri, protocol::WebSocketConfig},
 };
 
+/// We keep trying to get back in for a little longer than the server keeps our place, since
+/// it notices later that we are gone. It also says why when it is too late.
+const LONGER: Duration = Duration::from_secs(3);
 const CONNECT_TIME: Duration = Duration::from_secs(6);
 /// A connection this quiet is dead: the server answers a ping every second.
 const SILENCE: Duration = Duration::from_secs(5);
@@ -183,7 +186,7 @@ impl Worker {
     async fn run(&mut self, mut hello: Hello) -> Option<Event> {
         let mut lost_at: Option<Instant> = None;
         let mut pause = Duration::ZERO;
-        // How long to keep trying to get back in. The server gives up then too.
+        // How long to keep trying to get back in.
         let mut patience = Duration::ZERO;
         loop {
             let end = tokio::select! {
@@ -196,7 +199,7 @@ impl Worker {
                 Ok((socket, Greeting::Welcome { you, token, room, house })) => {
                     self.place = Some((room.code.clone(), token));
                     (lost_at, pause) = (None, Duration::ZERO);
-                    patience = Duration::from_secs(house.reconnect.into());
+                    patience = Duration::from_secs(house.reconnect.into()) + LONGER;
                     let _ = self.tell.send(Event::Welcome { you, token, room, house });
                     self.converse(socket).await
                 }

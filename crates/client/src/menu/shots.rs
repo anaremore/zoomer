@@ -447,6 +447,15 @@ fn script() -> Vec<Step> {
         Key(KeyT),
         Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Density)),
         Shot("room-rules"),
+        // As full as this page gets.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            (session.house.chat, session.house.voice) = (true, true);
+            session.house.name = "W".repeat(protocol::LOBBY_NAME_LENGTH);
+            session.error = Some(protocol::Notice::NotHere.text().into());
+        }),
+        Wait(0.2),
+        Shot("room-full"),
         ESC,
         ESC,
         Do(|w| w.resource_mut::<Session>().listing.house = default()),

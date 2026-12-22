@@ -806,12 +806,19 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     side_by_side.node.align_items = AlignItems::Start;
     let mut left = column(14.0).kids([people]);
     if house.chat {
-        left = left.kids([chat_box(v, rows, 660.0, 124.0)]);
+        // Bad news needs some of the room.
+        let height = if v.session.error.is_some() { 80.0 } else { 124.0 };
+        left = left.kids([chat_box(v, rows, 660.0, height)]);
     }
-    let mut all = vec![bold(&room.name, 64.0, CREAM).shadow(5.0)];
     let words: Vec<&str> = [&house.name, &house.welcome].into_iter().map(|t| &**t).filter(|t| !t.is_empty()).collect();
+    // Both together are as high as the name alone.
+    let mut all = vec![bold(&room.name, if words.is_empty() { 64.0 } else { 46.0 }, CREAM).shadow(5.0)];
     if !words.is_empty() {
-        all.push(medium(words.join("   "), 22.0, CREAM).wrap(1330.0));
+        let mut strip = line(0.0).fill(PANEL).kids([medium(words.join("   "), 20.0, CREAM).wrap(1310.0)]);
+        strip.node.width = Val::Auto;
+        strip.node.align_self = AlignSelf::Start;
+        strip.node.padding = UiRect::axes(px(16), px(0));
+        all.push(strip);
     }
     all.push(side_by_side.kids([left.kids(problem(v.session)), options]));
     all

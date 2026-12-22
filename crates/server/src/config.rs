@@ -321,7 +321,7 @@ impl Config {
 
     /// What players are told about this server.
     pub fn house(&self) -> House {
-        let reconnect = self.reconnect.as_secs().clamp(1, u8::MAX.into()) as u8;
+        let reconnect = self.reconnect.as_secs_f32().ceil() as u8;
         House { reconnect, ..self.house.clone() }
     }
 
