@@ -445,15 +445,6 @@ mod tests {
     }
 
     #[test]
-    fn a_steady_line_adds_little_delay() {
-        let arrivals: Vec<_> = (0..500).map(|n| (n as u64 * 20 + 30, n)).collect();
-        let (delays, made_up) = play(&mut Buffer::new(), &arrivals);
-        assert_eq!((delays.len(), made_up), (500, MADE_UP), "only once they have stopped");
-        // 30 ms on the way, and at most two frames in hand.
-        assert!(delays.iter().all(|d| (30..=75).contains(d)), "{delays:?}");
-    }
-
-    #[test]
     fn a_stall_is_survived_and_the_delay_comes_back_down() {
         // Nothing for 200 ms after two seconds, and then all of it at once.
         let arrive = |n: u16| {
@@ -492,47 +483,5 @@ mod tests {
         buffer.put(packet(3, false));
         buffer.put(packet(20_000, false));
         assert_eq!((buffer.depth(), buffer.next), (1, 20_000));
-    }
-
-    #[test]
-    fn voices_bend_and_fade_with_distance() {
-        let rate = 48_000.0;
-        let mut bend = Bend::new(rate);
-        let tone = |i: usize| (i as f32 / rate * 300.0 * std::f32::consts::TAU).sin();
-        let mut crossings = 0;
-        let mut before = 0.0;
-        for i in 0..48_000 {
-            let out = bend.tick(tone(i), 1.2);
-            assert!(out.abs() < 1.2);
-            crossings += usize::from(i > 24_000 && before < 0.0 && out >= 0.0);
-            before = out;
-        }
-        assert!((165..=195).contains(&crossings), "300 Hz became {} Hz", crossings * 2);
-
-        let loudness = |ds: f32| {
-            let mut encoder =
-                opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
-            let mut voices = Voices::new(rate);
-            let place = Some(Place { dx: 3.0, ds, closing: 0.0 });
-            voices.follow(&[Some(Speaker { id: 1, gain: 1.0, place }), None, None]);
-            let mut sides = [0.0_f32; 2];
-            for n in 0..25 {
-                let frame: Vec<f32> = (0..VOICE_FRAME).map(|i| tone(n * VOICE_FRAME + i) * 0.5).collect();
-                let sound = encoder.encode_vec_float(&frame, MAX_SPOKEN).unwrap();
-                voices.hear(Packet::new(&Spoken { from: 1, number: n as u16, last: false, sound }));
-                for i in 0..VOICE_FRAME {
-                    if i % BLOCK == 0 {
-                        voices.control();
-                    }
-                    let out = voices.tick();
-                    sides = [0, 1].map(|s| sides[s].max(out[s].abs()));
-                }
-            }
-            sides
-        };
-        let (near, far, gone) = (loudness(4.0), loudness(80.0), loudness(EARSHOT + 1.0));
-        assert!(near[1] > 0.3 && near[1] > near[0] * 1.3, "from the right: {near:?}");
-        assert!(far[1] < near[1] * 0.6 && far[1] > 0.02, "{far:?}");
-        assert!(gone[1] < 1e-3, "{gone:?}");
     }
 }

@@ -361,29 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn lobbies_are_read_from_one_line_or_a_file() {
-        let text = r#"{"players_may_create": false, "max_player_lobbies": 7, "lobbies": [
-            {"name": "Coast race", "course": "Coast Bends", "mode": "race", "traffic": "light", "damage": "brutal",
-             "voice": "nearby", "count": 2},
-            {"name": "Friends", "course": "long drive", "password": "tea time"}]}"#;
-        let config = read(&text.replace('\n', " ")).unwrap();
-        assert!(!config.may_create && config.max_rooms == 7);
-        let names: Vec<_> = config.lobbies.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["Coast race 1", "Coast race 2", "Friends"]);
-        let (race, friends) = (&config.lobbies[1], &config.lobbies[2]);
-        assert_eq!((race.mode, race.road, race.density, race.damage, race.hear), (Mode::Race, 1, 0, 2, Hear::Nearby));
-        assert_eq!((friends.mode, friends.road, friends.density, friends.damage), (Mode::Golf, 0, 1, 1));
-        assert!(friends.password.0 == "tea time" && race.password.0.is_empty());
-
-        let path = std::env::temp_dir().join(format!("zoomer-config-{}.json", std::process::id()));
-        std::fs::write(&path, text).unwrap();
-        let from_file = read(path.to_str().unwrap()).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(from_file.lobbies, config.lobbies);
-        assert!(read("  ").unwrap().may_create && read("{}").unwrap().lobbies.is_empty());
-    }
-
-    #[test]
     fn everything_can_be_set_and_nothing_has_to_be() {
         let usual = read("{}").unwrap();
         assert_eq!(format!("{usual:?}"), format!("{:?}", Config::default()));

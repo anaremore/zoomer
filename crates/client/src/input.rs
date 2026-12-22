@@ -514,79 +514,6 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_and_a_boost_punch_once() {
-        let mut car = sim::Car::new(sim::CarKind::Coupe);
-        let mut p = Punch::default();
-        let mut punches = 0;
-        let mut before = 0.0;
-        let mut step = |car: &sim::Car, vibration: f32| {
-            let now = p.step(car, vibration, 1.0 / 60.0);
-            punches += i32::from(now > before);
-            before = now;
-            punches
-        };
-        for i in 0..=60 {
-            car.launch = i as f32 / 60.0;
-            assert_eq!(step(&car, 0.8), 0);
-        }
-        for i in 0..100 {
-            car.launch = 1.0 - i as f32 / 100.0;
-            step(&car, 0.8);
-        }
-        assert_eq!(step(&car, 0.8), 1);
-        car.boosting = true;
-        for _ in 0..60 {
-            step(&car, 0.8);
-        }
-        assert_eq!(step(&car, 0.8), 2);
-        assert_eq!(step(&car, 0.5), 3);
-    }
-
-    #[test]
-    fn a_pedal_counts_once_it_has_been_released() {
-        let mut p = Pedals::default();
-        // Connected with the brake reading half pressed and the clutch all the way.
-        let stuck = [0.0, 1.0, 0.0, -1.0];
-        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
-        assert_eq!(p.read(&[0.0, -1.0, 0.0, -1.0])[1..], [1.0, 0.0, 0.0]);
-        assert_eq!(p.read(&[0.0, 1.0, 1.0, 1.0])[1..], [0.0; 3]);
-        assert_eq!(p.read(&[0.0, 1.0, -1.0, 1.0])[BRAKE], 1.0);
-        // Unplugging starts over.
-        p.read(&[]);
-        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
-    }
-
-    #[test]
-    fn a_flat_tire_tugs_at_the_wheel_and_only_while_somebody_drives() {
-        let game = |part: sim::Part, change: fn(&mut Game)| {
-            let mut g = Game::new(default(), default(), false);
-            (g.hands_off, g.world.phase, g.world.car.speed) = (false, Phase::Playing, 40.0);
-            g.world.car.damage.set(part, 80);
-            change(&mut g);
-            effect(&g)
-        };
-        let center = |e: Effect| if let Effect::Drive { center, vibration, stiffness } = e {
-            assert!((0.0..=1.0).contains(&stiffness) && (0.0..=1.0).contains(&vibration));
-            center
-        } else {
-            panic!("{e:?}")
-        };
-        assert!(center(game(sim::Part::FrontLeft, |_| ())) < -5.0);
-        assert!(center(game(sim::Part::FrontRight, |_| ())) > 5.0);
-        assert!(center(game(sim::Part::Steering, |_| ())) > 5.0);
-        assert_eq!(center(game(sim::Part::Engine, |_| ())), 0.0);
-        // Everything at once still asks for no more than a slide does.
-        let all = |g: &mut Game| sim::Part::ALL.into_iter().step_by(2).for_each(|p| g.world.car.damage.set(p, 100));
-        assert!(center(game(sim::Part::FrontRight, all)).abs() <= 60.0);
-        assert_eq!(game(sim::Part::FrontLeft, |g| g.hands_off = true), Effect::Off);
-        assert_eq!(game(sim::Part::FrontLeft, |g| g.bot = true), Effect::Off);
-        assert_eq!(
-            game(sim::Part::FrontLeft, |g| g.world.crashed = 0.5),
-            Effect::Drive { stiffness: 0.0, vibration: 0.0, center: 0.0 }
-        );
-    }
-
-    #[test]
     fn force_is_only_on_while_a_person_drives() {
         let game = |change: fn(&mut Game)| {
             let mut g = Game::new(default(), default(), false);
@@ -596,6 +523,12 @@ mod tests {
             effect(&g)
         };
         assert!(matches!(game(|_| ()), Effect::Drive { .. }));
+        // Nor may what a broken car does to the wheel.
+        let flat = |g: &mut Game| {
+            g.world.car.speed = 40.0;
+            g.world.car.damage.set(sim::Part::FrontLeft, 80);
+        };
+        assert!(matches!(game(flat), Effect::Drive { center, .. } if center != 0.0));
         for off in [
             game(|g| g.hands_off = true),
             game(|g| g.paused = true),
@@ -605,6 +538,7 @@ mod tests {
             // A crash must not let any through either.
             game(|g| (g.world.crashed, g.hands_off) = (0.5, true)),
             game(|g| (g.world.crashed, g.paused) = (0.5, true)),
+            game(|g| (g.world.car.damage, g.paused) = (crate::wear::parse("front-left=80"), true)),
         ] {
             assert_eq!(off, Effect::Off);
         }

@@ -135,31 +135,3 @@ fn show(
         words.0 = summary(&damage);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_part_has_its_own_place_in_the_diagram() {
-        for (i, a) in Part::ALL.into_iter().enumerate() {
-            let [x, y, w, h] = outline(a);
-            assert!(x >= 0.0 && y >= 0.0 && x + w <= 78.0 && y + h <= 125.0, "{a:?}");
-            for b in Part::ALL.into_iter().skip(i + 1) {
-                let [u, v, p, q] = outline(b);
-                assert!(x + w <= u || u + p <= x || y + h <= v || v + q <= y, "{a:?} covers {b:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn it_says_the_worst_first() {
-        let mut damage = Damage::default();
-        damage.set(Part::Nose, 60);
-        assert_eq!(summary(&damage), "Bodywork");
-        damage.set(Part::FrontLeft, 75);
-        assert_eq!(summary(&damage), "Flat tire");
-        damage.set(Part::Engine, 100);
-        assert_eq!(summary(&damage), "Engine dead\nand 1 more");
-    }
-}

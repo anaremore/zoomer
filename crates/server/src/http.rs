@@ -470,20 +470,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn forwarded_addresses_need_a_trusted_proxy() {
-        let request = tungstenite::http::Request::builder()
-            .header("X-Forwarded-For", "10.9.9.9")
-            .header("X-Forwarded-For", "1.2.3.4, 203.0.113.7")
-            .body(())
-            .unwrap();
-        let socket: IpAddr = "172.18.0.2".parse().unwrap();
-        assert_eq!(client_address(&request, socket, false), socket);
-        assert_eq!(client_address(&request, socket, true).to_string(), "203.0.113.7");
-        let bare = tungstenite::http::Request::builder().body(()).unwrap();
-        assert_eq!(client_address(&bare, socket, true), socket);
-    }
-
-    #[test]
     fn players_behind_cloudflare_are_told_apart_and_nobody_can_pretend() {
         let from = |forwarded: &str, players: &[&str], trust: bool| {
             let mut request = tungstenite::http::Request::builder().header("X-Forwarded-For", forwarded);

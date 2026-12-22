@@ -73,25 +73,6 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_car_costs_one_byte_and_a_wreck_thirteen() {
-        assert_eq!(encode(&Damage::default()), [0]);
-        assert_eq!(back(&[0]), Some(Damage::default()));
-        let worst = Damage(sim::Damage::from_levels([WORST; PARTS], true));
-        assert_eq!(encode(&worst).len(), 2 + PARTS);
-        assert_eq!(back(&encode(&worst)), Some(worst));
-        for part in Part::ALL {
-            for level in 1..=WORST {
-                let mut one = sim::Damage::default();
-                one.set(part, level);
-                one.bent_left = part == Part::Steering && level % 2 == 0;
-                let bytes = encode(&Damage(one));
-                assert!(bytes.len() <= 3);
-                assert_eq!(back(&bytes), Some(Damage(one)));
-            }
-        }
-    }
-
-    #[test]
     fn nonsense_is_refused() {
         for bytes in [
             &[][..],

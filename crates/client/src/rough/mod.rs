@@ -198,28 +198,6 @@ mod tests {
     use sim::HALF_ROAD;
 
     #[test]
-    #[ignore = "prints what is made of how many triangles"]
-    fn weigh() {
-        let count = |build: fn(&mut Plot)| {
-            let mut plot = Plot::new();
-            build(&mut plot);
-            plot.pieces.iter().map(Shape::triangles).sum::<usize>()
-        };
-        println!("street {} shops {} crew {}", count(street::build), count(shops::build), count(crew::build));
-        for (name, part) in street::PARTS {
-            println!("  {name} {}", count(part));
-        }
-        shops::weigh();
-        let most = build().iter().map(|p| p.lamps.len()).max();
-        println!("most lamps in a piece: {most:?} of {}", crate::art::LAMPS);
-        for (from, least) in AFAR {
-            let left: usize = plot().pieces.iter().map(|p| p.from_afar(least).triangles()).sum();
-            println!("beyond {from} m: {left}");
-        }
-        println!("lowrider {}", crew::lowrider(MINT, 1).triangles());
-    }
-
-    #[test]
     fn nothing_stands_on_the_road() {
         let plot = plot();
         let mut total = 0;

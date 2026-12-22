@@ -909,37 +909,3 @@ impl Kit {
         tube(m, (-0.02, 0.03), (r * 0.8, r * 0.86), color);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_part_has_a_shape_and_known_colors() {
-        for slot in Slot::ALL {
-            assert!((3..=8).contains(&slot.parts().len()), "{slot:?}");
-            for part in slot.parts() {
-                for name in part.paints.iter().filter(|n| !n.is_empty()) {
-                    assert!(slot.palette().iter().any(|c| c.0 == *name), "{}: {name}", part.key);
-                }
-                assert!(
-                    match part.make {
-                        Make::Build(_) => slot == Slot::Body,
-                        Make::Move(_) => slot == Slot::Celebration,
-                        Make::Draw(_) => !matches!(slot, Slot::Body | Slot::Celebration),
-                    },
-                    "{} is in the wrong table",
-                    part.key
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn any_part_fits_any_body() {
-        for seed in 1..300 {
-            let (_, limbs) = build(&Character::random(seed * 7919));
-            assert!(limbs.iter().all(|m| m.build().count_vertices() > 0));
-        }
-    }
-}

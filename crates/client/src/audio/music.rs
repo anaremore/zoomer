@@ -354,14 +354,6 @@ impl Track {
     }
 }
 
-/// Plays a whole file, and counts the packets that could not be decoded.
-#[cfg(test)]
-pub fn decode_all(path: &Path, rate: f32) -> Result<(Vec<[f32; 2]>, u32), String> {
-    let mut track = Track::open(path)?;
-    let sound = std::iter::from_fn(|| track.tick(rate)).collect();
-    Ok((sound, track.bad))
-}
-
 /// Windowed sinc weights for every position between two source frames.
 /// `cutoff` is a fraction of the source's own limit.
 fn make_filter(cutoff: f32) -> Vec<[f32; REACH * 2]> {

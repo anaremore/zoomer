@@ -9,7 +9,7 @@ Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
     cargo run -p wheel_test         # check a wheel and its force feedback
     cargo run -- --fake-lobby       # try the lobby without a server
     cargo run -- --menu-shots DIR   # test every menu and save pictures of them
-    cargo test --workspace          # rules, bot, menu, settings and force safety tests
+    cargo test --workspace          # everything that must never break, in under a minute
 
 Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
 on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
@@ -41,11 +41,16 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
 - `crates/client`: the game window, input and wheel feel.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
+Write a test only for what would really hurt and nothing else would notice: safety of the
+wheel, cheating, hostile messages, passwords, lost saves, wrong scores, computers that
+disagree. Not for looks, wording, sounds, how a car feels, or numbers that are there to be
+tuned, and not with real time to wait for. Look at those in the game instead.
+
 ## Multiplayer
 
     cargo run -p server             # a server on port 8080
     cargo test -p protocol -p server
-    cargo test -p zoomer net::      # whole matches over a bad network, about 2 min
+    cargo test -p zoomer net::      # a whole match over a bad network, about 30 s
 
 - `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
   the rules change; mismatched players are told to update.

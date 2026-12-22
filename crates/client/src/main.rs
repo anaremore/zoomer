@@ -214,6 +214,15 @@ impl Game {
         }
     }
 
+    /// How fast time goes by in the world: slower at the end, and not at all in a pause.
+    pub fn pace(&self) -> f32 {
+        match &self.finale {
+            _ if self.paused => 0.0,
+            Some(f) if self.world.phase == Phase::Done => f.pace(self.world.mode),
+            _ => 1.0,
+        }
+    }
+
     /// Takes a place on the grid of a match, before the introduction.
     pub fn line_up(&mut self, slot: usize) {
         self.world.take_place(slot);

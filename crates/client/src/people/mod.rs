@@ -354,30 +354,4 @@ mod tests {
         assert_eq!(read.part(Slot::Top).key, "tuxedo");
         assert_eq!(read.paint(Slot::Top, 1), PAINTS[1].1);
     }
-
-    #[test]
-    fn names_are_unique_and_fit_the_text_form() {
-        let check = |names: Vec<&str>| {
-            for (i, name) in names.iter().enumerate() {
-                assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{name}");
-                assert!(!names[..i].contains(name), "{name} is there twice");
-            }
-        };
-        for slot in Slot::ALL {
-            check(slot.parts().iter().map(|p| p.key).collect());
-            check(slot.palette().iter().map(|c| c.0).collect());
-            for part in slot.parts() {
-                assert!(part.colors(slot).iter().all(|c| (*c as usize) < slot.palette().len()));
-            }
-        }
-    }
-
-    #[test]
-    fn nobody_wears_tail_light_red_or_ball_pink() {
-        for (name, rgb) in PAINTS {
-            let hsl = Hsla::from(Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
-            let loud = hsl.saturation > 0.45 && hsl.lightness > 0.3;
-            assert!(!loud || (12.0..300.0).contains(&hsl.hue), "{name}: hue {}", hsl.hue);
-        }
-    }
 }

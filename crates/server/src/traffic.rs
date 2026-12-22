@@ -267,22 +267,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_empty_road_stays_empty() {
-        for road in sim::Road::ALL {
-            let empty = Setup { density: 3, road: road.index(), ..setup() };
-            let mut server = Traffic::new(&empty).with_player(0, CarKind::Coupe, 0);
-            let mut world = World::with_mode(4, protocol::SPACINGS[3], sim::Mode::Race).with_road(road);
-            world.guide(&[]);
-            while server.world.tick < sim::GO_TICK + 5 * TICK_RATE {
-                follow(&mut world, &server.advance(server.world.tick + 4, Vec::new()));
-            }
-            // Only the players' own cars have a number.
-            assert_eq!(server.own(0), 0);
-            assert_eq!(world.traffic.vehicles.len(), server.world.traffic.vehicles.len());
-        }
-    }
-
     /// A stopped car makes a jam. Someone who only hears the news 25 steps late
     /// must see nearly the same as the server, and someone who comes back later too.
     #[test]
