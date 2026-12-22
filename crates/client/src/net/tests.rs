@@ -201,6 +201,9 @@ struct Bot {
     cars_seen: Vec<Spot>,
     balls_seen: Vec<Spot>,
     ages: Vec<f32>,
+    /// Milliseconds from one frame to the next. Long ones mean that this computer
+    /// is too busy for the other numbers to say much about the network.
+    took: Vec<f32>,
     stolen: u32,
     /// When step 0 was, by this bot's reckoning, compared to a shared clock.
     zero: Vec<(f64, f64)>,
@@ -227,6 +230,7 @@ impl Bot {
             cars_seen: Vec::new(),
             balls_seen: Vec::new(),
             ages: Vec::new(),
+            took: Vec::new(),
             stolen: 0,
             zero: Vec::new(),
             frames: [0; 2],
@@ -338,9 +342,11 @@ fn run(bots: &mut [Bot], began: Instant, limit: u64, mut done: impl FnMut(&mut [
             }
             panic!("took longer than {limit} s");
         }
-        let next = Instant::now() + FRAME;
+        let start = Instant::now();
         bots.iter_mut().for_each(|b| b.frame(began));
-        sleep(next.saturating_duration_since(Instant::now()));
+        sleep((start + FRAME).saturating_duration_since(Instant::now()));
+        let took = start.elapsed().as_secs_f32() * 1000.0;
+        bots.iter_mut().for_each(|b| b.took.push(took));
     }
 }
 
@@ -423,6 +429,9 @@ fn compare(bots: &[Bot], golf: bool) {
         share(&mut wrong, 0.95),
         share(&mut wrong, 0.99),
     );
+    let mut took = bots[0].took.clone();
+    let slow = share(&mut took, 0.99);
+    println!("test frames took {slow:.0} ms (99%), at most {:.0} ms", took[took.len() - 1]);
     assert!(wrong.len() > 5000 && share(&mut wrong, 0.5) < 0.6 && share(&mut wrong, 0.9) < 5.0);
     if golf {
         let mut wrong: Vec<f32> = bots.iter().flat_map(|b| off(&b.balls_seen, &balls)).collect();
