@@ -385,7 +385,7 @@ impl Car {
                     // run out of revs, but not on wheelspin alone, and is slow to change back.
                     let slides = self.speed > 8.0 && self.drift.abs() > 0.2;
                     let g = self.gear;
-                    let (up, down) = if slides || gas > 0.7 { (0.98, 0.80) } else { (0.7, 0.52) };
+                    let (up, down) = if slides { (0.98, 0.66) } else if gas > 0.7 { (0.98, 0.80) } else { (0.7, 0.52) };
                     let wheels = forward + self.spun;
                     let (high, low) = if slides { (wheels, self.speed.max(wheels * 0.8)) } else { (forward, forward) };
                     let enough = !slides || self.revs_in(g, self.speed, top) > 0.62;

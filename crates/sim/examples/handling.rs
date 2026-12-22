@@ -7,7 +7,7 @@
 //! hands and feet that take time and tremble, and uses a wheel, a gamepad or a keyboard.
 //! It gets to practice, which is to try a few dozen styles and keep the best.
 
-use sim::{CarKind, DT, Event, Help, Input, Mode, Phase, Road, World, wrap};
+use sim::{Car, CarKind, DT, Event, Input, Mode, Phase, Road, Weather, World, wrap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const G: f32 = 9.81;
@@ -16,12 +16,12 @@ const MPH: f32 = 0.447_04;
 // ------------------------------------------------- What the devices do to the steering
 
 fn direct() -> Input {
-    Input { raw_steering: true, help: Help::Sim, ..Input::default() }
+    Input { raw_steering: true, ..Input::default() }
 }
 
 /// The steering input that points the front wheels at an angle.
-fn hand_for(w: &World, input: &Input, angle: f32) -> f32 {
-    w.car.steer_to(angle, input, w.weather)
+fn hand_for(car: &Car, input: &Input, angle: f32) -> f32 {
+    car.steer_to(angle, input, Weather::Clear)
 }
 
 /// What the game asks the rules for, for somebody who never changed the settings.
@@ -89,7 +89,7 @@ impl Field {
 
     fn angled(&self, angle: f32) -> Input {
         let i = direct();
-        Input { steer: hand_for(&self.w, &i, angle), ..i }
+        Input { steer: hand_for(&self.w.car, &i, angle), ..i }
     }
 
     fn slid(&self) -> f32 {
@@ -175,7 +175,7 @@ fn follow(car: CarKind, speed: f32, seconds: f32, line: impl Fn(f32) -> f32) -> 
         }
         worst = worst.max(off.abs());
         lost |= f.w.car.drift.abs() > 0.5;
-        hands.turn(&f.w, device(Device::Wheel), angle)
+        hands.turn(&f.w.car, device(Device::Wheel), angle)
     });
     (last_off, worst, lost)
 }
@@ -246,9 +246,9 @@ impl Hands {
     }
 
     /// As near as they get to this angle of the front wheels.
-    fn turn(&mut self, w: &World, input: Input, angle: f32) -> Input {
+    fn turn(&mut self, car: &Car, input: Input, angle: f32) -> Input {
         self.wander += (self.dice.spread() * 6.0 - self.wander) * 4.0 * DT;
-        let want = hand_for(w, &input, angle);
+        let want = hand_for(car, &input, angle);
         let toward = |at: &mut f32, to: f32, rate: f32| *at += (to - *at).clamp(-rate * DT, rate * DT);
         match self.device {
             Device::Wheel => {
@@ -314,11 +314,15 @@ struct Style {
     steer: f32,
     calm: f32,
     feed: f32,
-    /// Steering beyond where the car goes, that keeps it turning.
+    /// How far they countersteer, as a share of where the car goes, and how much less than
+    /// that, which keeps it turning.
+    follow: f32,
     lead: f32,
     /// Seconds on the handbrake to get it sideways, and metres into the bend at which to pull.
     pull: f32,
     start: f32,
+    /// How hard they turn in for it, in radians beyond where the car goes.
+    turn: f32,
     /// Seconds by which they think ahead, and how much the place on the road matters to them.
     sense: f32,
     place: f32,
@@ -326,31 +330,36 @@ struct Style {
 
 impl Style {
     /// Every number in here, with how far it can go.
-    fn parts(&mut self) -> [(&mut f32, f32, f32); 11] {
+    fn parts(&mut self) -> [(&mut f32, f32, f32); 13] {
         [
             (&mut self.angle, 0.28, 0.70),
             (&mut self.pace, 0.65, 1.05),
             (&mut self.gas, 0.2, 1.0),
-            (&mut self.steer, 0.2, 2.5),
+            (&mut self.steer, 0.0, 2.5),
             (&mut self.calm, 0.0, 0.7),
             (&mut self.feed, -1.0, 2.0),
+            (&mut self.follow, 0.6, 1.1),
             (&mut self.lead, 0.0, 0.22),
             (&mut self.pull, 0.05, 0.6),
             (&mut self.start, -10.0, 30.0),
+            (&mut self.turn, 0.05, 0.25),
             (&mut self.sense, 0.05, 0.25),
             (&mut self.place, 0.2, 2.0),
         ]
     }
 }
 
+/// What people try first: half of them anything at all, and half what a friend told them,
+/// which is a moderate slide on half the gas, with small corrections.
 fn styles() -> Vec<Style> {
     let mut dice = Dice(99);
-    let zero = Style { angle: 0.0, pace: 0.0, gas: 0.0, steer: 0.0, calm: 0.0, feed: 0.0, lead: 0.0, pull: 0.0, start: 0.0, sense: 0.0, place: 0.0 };
-    (0..300)
-        .map(|_| {
-            let mut style = zero;
+    let told = Style { angle: 0.38, pace: 0.88, gas: 0.55, steer: 0.6, calm: 0.3, feed: 0.0, follow: 0.9, lead: 0.12, pull: 0.25, start: 10.0, turn: 0.12, sense: 0.18, place: 0.8 };
+    (0..400)
+        .map(|i| {
+            let mut style = told;
             for (v, low, high) in style.parts() {
-                *v = (low + high) / 2.0 + (high - low) / 2.0 * dice.spread();
+                let any = (low + high) / 2.0 + (high - low) / 2.0 * dice.spread();
+                *v = if i % 2 == 0 { any } else { (*v + (high - low) * 0.15 * dice.spread()).clamp(low, high) };
             }
             style
         })
@@ -371,11 +380,14 @@ struct Drifter {
     hands: Hands,
     style: Style,
     seen: Vec<Seen>,
+    cars: Vec<Car>,
     /// Steps since the way of the bend changed.
     since: u32,
     way: f32,
     /// Steps on the handbrake for this bend.
     pulled: u32,
+    /// Steps since it should have been sideways.
+    straight: u32,
 }
 
 /// A fifth of a second.
@@ -385,13 +397,14 @@ const FEELS: usize = 24;
 
 impl Drifter {
     fn new(device: Device, style: Style, seed: u64) -> Self {
-        Self { hands: Hands::new(device, seed), style, seen: Vec::new(), since: 0, way: 0.0, pulled: 0 }
+        Self { hands: Hands::new(device, seed), style, seen: Vec::new(), cars: Vec::new(), since: 0, way: 0.0, pulled: 0, straight: 0 }
     }
 
     /// `bend` is the bend they drive for, and `x` where they want to be.
     fn drive(&mut self, w: &World, bend: f32) -> Input {
         let car = &w.car;
         self.seen.push(Seen { drift: car.drift, speed: car.speed, x: car.x, yaw: car.yaw, natural: w.car.natural() });
+        self.cars.push(w.car);
         let old = self.seen[self.seen.len().saturating_sub(LATE)];
         let older = self.seen[self.seen.len().saturating_sub(LATE + 8)];
         // A steering wheel pulls to where the car is going, and hands answer to that sooner
@@ -415,19 +428,26 @@ impl Drifter {
         let fast = (grip / bend.abs().max(1.0 / 400.0)).sqrt() * style.pace;
         let goal = (style.angle + (leaving * 0.02).clamp(-0.15, 0.2)).max(0.2);
         let off = goal - ahead;
-        let front = (style.lead + off * style.steer * 0.35 - rate * style.calm * 0.35).clamp(-0.35, 0.30);
-        let angle = (natural * way + front) * way;
+        let front = (style.lead + off * style.steer * 0.35 - rate * style.calm * 0.35).clamp(-0.30, 0.17);
+        let angle = natural * style.follow + front * way;
         let fast = fast * (1.0 - (leaving * 0.025).clamp(-0.25, 0.25));
         let gas = style.gas + (fast - old.speed) * 0.12 + off * style.feed;
         // Starting: brakes to the speed, then a pull of the handbrake while turning in.
         let sideways = ahead > 0.16;
         let into = self.since as f32 * DT * old.speed;
         let flick = !sideways && into > style.start && old.speed > 9.0;
+        // It went straight again: once more from the start.
+        self.straight = if sideways || !flick { 0 } else { self.straight + 1 };
+        if self.straight > 200 {
+            (self.straight, self.pulled) = (0, 0);
+        }
         let pull = flick && (self.pulled as f32) < style.pull / DT;
         self.pulled += u32::from(pull);
         // Before that it goes round like anybody else.
         let line = 1.3 * (bend * old.speed.powi(2) / grip * 0.09 + car.kind.spec().half_length * 1.24 * bend) - (old.yaw + old.x * 0.01) * 0.6;
-        let input = self.hands.turn(w, device(self.hands.device), if flick { 0.3 * way } else if sideways { angle } else { line });
+        // In a slide the hands go by how the car stood when they last knew.
+        let then = self.cars[self.cars.len().saturating_sub(if sideways || flick { feels } else { 1 })];
+        let input = self.hands.turn(&then, device(self.hands.device), if flick { natural + style.turn * way } else if sideways { angle } else { line });
         let slow = old.speed > fast * 1.15 && !sideways;
         Input {
             throttle: if slow { self.hands.press(0.0) } else { self.hands.press(gas) },
@@ -563,17 +583,20 @@ fn catch(car: CarKind, device: Device) -> f32 {
             let style = Style { angle: 0.0, steer: 0.9, calm: 0.2, ..styles()[0] };
             let mut hands = Hands::new(device, seed + 1);
             let mut seen: Vec<Seen> = Vec::new();
+            let mut cars: Vec<Car> = Vec::new();
             for i in 0..720 {
                 if i == 60 {
                     w.car.spin += knock;
                 }
                 let car = &w.car;
-                seen.push(Seen { drift: car.drift, natural: w.car.natural(), ..Seen::default() });
+                cars.push(w.car);
+                seen.push(Seen { drift: car.drift, ..Seen::default() });
                 let old = seen[seen.len().saturating_sub(LATE)];
                 let older = seen[seen.len().saturating_sub(LATE + 24)];
                 let rate = (old.drift - older.drift) / 0.1;
                 let front = (-(old.drift + rate * 0.12) * style.steer * 0.35 - rate * style.calm * 0.35).clamp(-0.25, 0.25);
-                let input = hands.turn(&w, self::device(device), old.natural + front);
+                let then = cars[cars.len().saturating_sub(LATE)];
+                let input = hands.turn(&then, self::device(device), then.natural() * 0.9 + front);
                 let gas = hands.press(0.3);
                 w.step(Input { throttle: gas, ..input }, &mut Vec::new());
                 (w.car.x, w.car.s) = (0.0, 500.0);
@@ -638,10 +661,10 @@ fn practice(car: CarKind, device: Device, from: f32, to: f32) -> (Style, Vec<Run
     let by = |a: &(f32, Style), b: &(f32, Style)| b.0.total_cmp(&a.0);
     let mut good: Vec<(f32, Style)> = styles().iter().map(|s| (worth(s, 1..3), *s)).collect();
     good.sort_by(by);
-    good.truncate(12);
+    good.truncate(16);
     // Then small changes to what went best, for as long as an evening lasts.
     let mut dice = Dice(7);
-    for round in 0..8 {
+    for round in 0..14 {
         let share = 0.35 / (1.0 + round as f32 * 0.4);
         let mut tried: Vec<(f32, Style)> = good.iter().map(|g| (worth(&g.1, 1..5), g.1)).collect();
         for (_, style) in &good {
@@ -654,7 +677,7 @@ fn practice(car: CarKind, device: Device, from: f32, to: f32) -> (Style, Vec<Run
             }
         }
         tried.sort_by(by);
-        tried.truncate(12);
+        tried.truncate(16);
         good = tried;
     }
     let best = good.iter().map(|(_, s)| (worth(s, 5..15), *s)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
@@ -672,10 +695,10 @@ fn basics(car: CarKind) -> String {
         let _ = worst;
         if lost { "lost".into() } else { format!("{:.1}", t - 40.0 / (v * MPH)) }
     };
-    let slalom = (6..16)
-        .map(|v| v as f32 * 10.0)
+    let slalom = (8..30)
+        .map(|v| v as f32 * 5.0)
         .take_while(|v| {
-            let (_, worst, lost) = follow(car, v * MPH, 8.0, |s| 2.5 * (s / 60.0 * std::f32::consts::TAU).sin() * (s / 60.0).min(1.0));
+            let (_, worst, lost) = follow(car, v * MPH, 8.0, |s| 2.5 * (s / 100.0 * std::f32::consts::TAU).sin() * (s / 100.0).min(1.0));
             !lost && worst < 1.3
         })
         .last()
