@@ -622,7 +622,7 @@ fn advance(
             }
             Event::Scrape => game.scraping = 1.0,
             Event::GotOut(true) => {
-                game.shake = game.shake.max(0.6);
+                game.jolt(0.6);
                 game.say("BAIL OUT!", 1.0);
             }
             Event::GotIn => {
@@ -633,7 +633,7 @@ fn advance(
             }
             Event::Refused => game.say("TOO LATE", 0.9),
             Event::Thrown(speed) => {
-                game.shake = game.shake.max((speed / 25.0).clamp(0.3, 1.0));
+                game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
                 game.say("OOF!", 1.0);
             }

@@ -118,6 +118,11 @@ impl Car {
         self.yaw + self.drift
     }
 
+    /// On the shoulder, which slows it.
+    pub fn on_rough(&self) -> bool {
+        self.x.abs() + self.kind.spec().half_width * 0.5 > ROUGH
+    }
+
     /// Half the space it takes up across and along the road. A little less than
     /// the true corners when turned, in the player's favor.
     pub(crate) fn extent(&self, spec: &CarSpec) -> (f32, f32) {
@@ -280,7 +285,7 @@ impl Car {
         self.ailing = if limp == Limp::NONE { 0.0 } else { (self.ailing + dt) % 600.0 };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
         let (gas, brake) = self.gearbox(input, forward, spec.top_speed, &limp, dt);
-        let on_rough = self.x.abs() + spec.half_width * 0.5 > ROUGH;
+        let on_rough = self.on_rough();
 
         // Where the axles are, and how hard the body is to turn.
         let base = spec.half_length * 1.24;
