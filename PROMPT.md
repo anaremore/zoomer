@@ -511,13 +511,28 @@ reflections, and a different sky. Every player gets the same weather.
 - Being found is not being trusted: results from unknown servers stay off the main boards
   until the owner approves the server or a replay confirms them. Limit how much and how
   often one server may send, and check every signature before storing anything.
-- The best results carry the inputs of the whole round, so any server can play it again
-  and check. That needs the car physics to give the same result on every machine, or a
-  tolerance: decide with measurements before promising it.
-- Players can't forge records: only the server that ran the round can sign its result, and
-  the player's game merely carries it. Solo rounds without a server don't count. A changed
-  game can still lie to an honest server, so impossible movement is rejected as today and
-  the best results are replayed before they are listed.
+- One global board, and rounds played alone on a player's own PC count too, offline ones
+  as well. Such a round is proven by its replay: the game keeps the seed and every input,
+  signs that with the player's key, and hands it to any server later. The server plays the
+  round again without graphics and works out the time and strokes itself. What the game
+  claims is never believed.
+- Any other server can check the same replay again, so a solo record needs no trust in
+  whoever passed it on. Records of matches rest on the signature of the server that ran
+  them, and say so.
+- First step, before anything else here: make the rules give exactly the same result on
+  every machine. The sine, tangent and similar functions differ between systems, so the
+  rules need their own version of them. Test it by comparing long rounds on Windows, macOS
+  and Linux, bit for bit. Without this there are no solo records.
+- Solo and group rounds have boards of their own, since others can help or be in the way.
+  Solo records use the layout of the week, the same traffic for everyone, so nobody tries
+  thousands of layouts for a lucky one. The weekly seed is signed by the starting server.
+- A replay proves that a round is possible, not that a person drove it in real time: a
+  program could drive, or the game could be slowed down. So anyone can watch the replay of
+  a top result, runs of the computer driver are marked, and owners can strike a record.
+- Replaying costs time, so it comes last: only for a result that would make the board, one
+  at a time, with a cap on its length and on how many each player may hand in.
+- A changed game can still lie to an honest server in a match, so impossible movement is
+  rejected as today.
 - Nothing here may slow down a match or bring a server down. Check the cheap things
   first: size, format, duplicates and known issuer, before any signature or replay. Fetch
   at our own pace instead of accepting floods. Limit by address, by server and in total,
