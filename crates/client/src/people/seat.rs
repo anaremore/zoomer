@@ -11,8 +11,9 @@ use super::{
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
+    plate::Plate,
     Game,
-    art::{Ink, Rgb, Shape},
+    art::{Rgb, Shape},
     garage,
     scene::{CHROME, DARK},
 };
@@ -293,14 +294,16 @@ fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
     m
 }
 
-/// Everything behind the windows of a car, driver included, as a child of the car.
+/// Everything behind the windows of a car, driver included, and its license plate, as a
+/// child of the car.
 /// Hide the entity this returns while the camera is inside.
-pub fn spawn_driver(
+pub fn spawn_driver<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    ink: &Handle<Ink>,
+    ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
+    plate: Plate,
     car: Entity,
     layer: usize,
 ) -> Entity {
@@ -314,6 +317,13 @@ pub fn spawn_driver(
             ChildOf(car),
         ))
         .id();
+    commands.spawn((
+        Mesh3d(meshes.add(plate.shape(kind).build())),
+        MeshMaterial3d(ink.clone()),
+        Transform::default(),
+        RenderLayers::layer(layer),
+        ChildOf(inside),
+    ));
     let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true);
     commands.entity(person).insert(seat.place);
     commands
@@ -324,12 +334,13 @@ pub fn spawn_driver(
 
 /// A car of this kind and color with this character at the wheel, on its own. Returns
 /// the car, and its driver to give something to do.
-pub fn spawn_car(
+pub fn spawn_car<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    ink: &Handle<Ink>,
+    ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
+    plate: Plate,
     layer: usize,
 ) -> (Entity, Entity) {
     let car = commands
@@ -340,17 +351,8 @@ pub fn spawn_car(
             RenderLayers::layer(layer),
         ))
         .id();
-    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, car, layer);
+    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, plate, car, layer);
     (car, driver)
-}
-
-/// The same as one mesh, for places that don't need the driver to move.
-pub fn still(kind: CarKind, paint: Rgb, who: &Character) -> Shape {
-    let seat = seat(kind, who);
-    let mut m = garage::with_front_wheels(kind, paint);
-    m.add(&interior(kind, paint, &seat), Transform::IDENTITY);
-    m.add(rig::figure(who, &seat.pose).brighten(), seat.place);
-    m
 }
 
 #[cfg(test)]

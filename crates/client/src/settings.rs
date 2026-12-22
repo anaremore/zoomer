@@ -14,7 +14,7 @@ use bevy::{app::AppExit, prelude::*};
 use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
-use crate::{Effects, people::Character};
+use crate::{Effects, people::Character, plate::Plate};
 
 /// Which screen is up. The world keeps rendering behind the menus.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -130,6 +130,7 @@ pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
     pub driver: Character,
+    pub plate: Plate,
     /// Captions with what people say.
     pub drivers_talk: bool,
     pub commentator: bool,
@@ -157,6 +158,10 @@ pub struct Settings {
     pub steering_help: bool,
     /// Address of the multiplayer server, e.g. `ws://127.0.0.1:8080/play`.
     pub server: String,
+    /// The last round set up for playing solo.
+    pub solo: MatchSetup,
+    /// Solo rounds repeat the traffic of the one before.
+    pub same_traffic: bool,
 }
 
 impl Default for Settings {
@@ -165,6 +170,7 @@ impl Default for Settings {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
             driver: Character::default(),
+            plate: Plate::default(),
             drivers_talk: true,
             commentator: true,
             master: 0.8,
@@ -182,7 +188,9 @@ impl Default for Settings {
             view: View::Chase,
             manual: false,
             steering_help: true,
-            server: "ws://127.0.0.1:8080/play".into(),
+            server: SERVER.into(),
+            solo: MatchSetup::default(),
+            same_traffic: false,
         }
     }
 }
@@ -191,6 +199,9 @@ pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
+const SERVER: &str = "wss://zoomer.naremore.com/play";
+/// The default before there was a public server. Every settings file has it.
+const OLD_SERVER: &str = "ws://127.0.0.1:8080/play";
 
 /// Everything needed to build the same course on every machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -254,13 +265,15 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nserver = {}\ncar = \"{}\"\n\
+             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
-             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n",
+             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
             quote(&self.player_name),
+            quote(&self.plate.text()),
             quote(&self.server),
             car_key(self.car),
             self.master,
@@ -281,6 +294,11 @@ impl Settings {
             self.driver.to_text(),
             self.drivers_talk,
             self.commentator,
+            if self.solo.mode == sim::Mode::Race { "race" } else { "golf" },
+            self.solo.road.index(),
+            self.solo.density,
+            self.solo.seed,
+            self.same_traffic,
         )
     }
 
@@ -301,7 +319,11 @@ impl Settings {
             let switch = plain.parse::<bool>().ok();
             match name.trim() {
                 "player_name" => set(&mut s.player_name, unquote(value)),
-                "server" => set(&mut s.server, unquote(value)),
+                "plate" => set(&mut s.plate, unquote(value).map(|v| Plate::new(&v))),
+                "server_address" => set(&mut s.server, unquote(value)),
+                "server" => {
+                    set(&mut s.server, unquote(value).filter(|v| v.trim() != OLD_SERVER));
+                }
                 "car" => set(
                     &mut s.car,
                     unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
@@ -339,6 +361,23 @@ impl Settings {
                 ),
                 "manual" => set(&mut s.manual, switch),
                 "steering_help" => set(&mut s.steering_help, switch),
+                "solo_mode" => set(
+                    &mut s.solo.mode,
+                    unquote(value).and_then(|v| match v.as_str() {
+                        "race" => Some(sim::Mode::Race),
+                        "golf" => Some(sim::Mode::Golf),
+                        _ => None,
+                    }),
+                ),
+                "solo_course" => {
+                    set(&mut s.solo.road, plain.parse().ok().map(sim::Road::from_index));
+                }
+                "solo_traffic" => set(
+                    &mut s.solo.density,
+                    plain.parse().ok().filter(|d| *d < crate::SPACINGS.len()),
+                ),
+                "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
+                "same_traffic" => set(&mut s.same_traffic, switch),
                 _ => {}
             }
         }
@@ -494,6 +533,7 @@ mod tests {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
             driver: Character::random(77),
+            plate: Plate::new("PUTT-88"),
             drivers_talk: false,
             commentator: false,
             master: 0.25,
@@ -511,7 +551,14 @@ mod tests {
             view: View::Cockpit,
             manual: true,
             steering_help: false,
-            server: "wss://zoomer.naremore.com/play".into(),
+            server: "wss://golf.example/play".into(),
+            solo: MatchSetup {
+                mode: sim::Mode::Race,
+                road: sim::Road::CoastBends,
+                seed: 4821,
+                density: 2,
+            },
+            same_traffic: true,
         }
     }
 
@@ -520,6 +567,15 @@ mod tests {
         for s in [Settings::default(), unusual()] {
             assert_eq!(Settings::from_text(&s.to_text()), s);
         }
+    }
+
+    #[test]
+    fn older_files_move_to_the_public_server() {
+        let server = |text: &str| Settings::from_text(text).server;
+        assert_eq!(server("server = \"ws://127.0.0.1:8080/play\""), SERVER);
+        // Somebody's own server stays, and so does a local one chosen since.
+        assert_eq!(server("server = \"wss://golf.example/play\""), "wss://golf.example/play");
+        assert_eq!(server("server_address = \"ws://127.0.0.1:8080/play\""), OLD_SERVER);
     }
 
     #[test]
@@ -553,7 +609,7 @@ mod tests {
     fn clamps_everything() {
         let s = Settings::from_text(
             "master = 9\nmusic = -1\nengine = NaN\nsfx = inf\nfov_offset = 500\n\
-             wheel_strength = 1.0\nwheel_range = 0\nserver = \"  \"\n\
+             wheel_strength = 1.0\nwheel_range = 0\nserver_address = \"  \"\n\
              player_name = \"  a name that is much too long to fit  \"",
         );
         assert_eq!((s.master, s.music), (1.0, 0.0));

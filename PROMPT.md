@@ -64,6 +64,9 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Keyboard: smoothed steering, with less steering angle at speed.
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
+- Tab changes the view, Y on an Xbox controller, circle on the wheel. The rest of the
+  gamepad: triggers for gas and brake, A handbrake, B boost, X lob, LB and RB gears,
+  left stick click horn, D-pad up siren, Menu pause.
 - Gamepad: analog steering and triggers, adjustable deadzone and response curve,
   and rumble.
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that
@@ -113,6 +116,21 @@ finishing a race in it. Tests keep every car within 8% of the average bot score 
 a silly car is never a wrong choice. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
+Every course has one legendary car that belongs to its theme and is found nowhere else:
+- Exactly one drives in the traffic of its course, not in every round, at a different
+  place each time. It has its own body, paint, engine, horn and a small light or shine
+  that gives it away from afar. The commentator hints when it is near.
+- Its driver does not give it up lightly: they flee, dodge and trash talk. Steal it and
+  finish the round in it, without wrecking it, to unlock it for good.
+- It stays within the same 8% balance as the rest. What makes it special is looks,
+  sound and one odd trait, never an advantage online.
+- The course menu shows it as a black outline on the turntable until it is unlocked.
+- Online the server places it, so everyone sees the same one and can fight over it.
+- Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
+  "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
+  rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
+  hydraulics. Every new course needs its own before it counts as finished.
+
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
 and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come later.
@@ -161,16 +179,30 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- Nine courses across two settings, a night city expressway and a sunset coastal
-  highway. Build three excellent ones first (a short par 3, a par 4, a long
-  par 5), then the rest.
+- About nine courses, each with a theme of its own: harbor town (Coast Bends), beach,
+  inner city, the rough side of town, open highway, country roads, and later desert,
+  mountains or an industrial port. Road shape and width follow the theme. Build three
+  excellent ones first (a short par 3, a par 4, a long par 5), then the rest.
 - Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.
+- One art style for the whole game (ink lines, printed shade, flat poster colors), but
+  every course is a place of its own, with its own setting, landmarks, buildings, people,
+  palette and time of day. The harbor town, Porto Bogey, belongs to Coast Bends only.
 - Give every course one memorable idea, such as a banked curve that feeds the
   ball, a tunnel to bank shots through, a ramp over a gap, a fork with a risky
   shortcut, crosswind on a bridge, or a steep downhill.
 - Holes fit the road: a toll booth lane, an off-ramp funnel, a drain in a plaza,
   the open back of a moving truck.
+- One city course runs through the rough side of town: modern-day Los Angeles at night,
+  never the 1920s. Wide boulevard under a freeway overpass, liquor store, pawn shop,
+  motel and taco truck neon, chain-link, barred windows, murals, palms, sodium lamps,
+  sneakers on the wires, a helicopter searchlight sweeping the road. A street crew owns
+  the block: lowriders that bounce on hydraulics and cruise slowly in packs, boomboxes
+  and phones out on the corner, lookouts, and a boss with a gold putter. They take it
+  personally when their cars get hit: they honk, trash talk and give chase. Play it for
+  laughs and swagger. The crew is invented and mixed, with its own colors and golf-themed
+  name, never a real gang or an ethnic joke. No drugs, no shootings.
+- The course menu shows a live flyover of the chosen course and a map of its bends.
 - Define each course as a spline plus data (width, banking, hazards, traffic, tee,
   hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
   cars, and balls a shared track coordinate system.
@@ -374,17 +406,55 @@ before spreading it to the rest.
 Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
 reflections, and a different sky. Every player gets the same weather.
 
+## Planned: finding a game
+- Lobbies are public by default: anyone can create one, and everyone on the server sees
+  it in a list with its name, course, mode, players, ping and whether a match is running.
+  Pick one to join. The room code stays as a quick way to bring in a friend.
+- A password is optional, set by whoever creates the lobby. Locked lobbies stay in the
+  list with a lock. The server never logs passwords and limits wrong guesses.
+- Whoever runs a server can configure lobbies that are always there, each with a name,
+  course, mode, traffic and maybe a password, and how many of them. They stay open when
+  empty, have no host, and start by themselves once everyone present is ready. The
+  owner can also turn off lobbies made by players.
+- Lobby names follow the same rules as player names: short, no control characters.
+
+## Planned: identity without accounts
+- On first start the game makes a key pair and keeps the secret half on the player's PC.
+  There is no sign up, email or password. A player's ID is a hash of the public key, and
+  names are only labels, shown with a short tag from the ID when two are alike.
+- Entering a server means signing a fresh random challenge that also contains the
+  server's address, so a server can't use the answer to pose as the player elsewhere.
+- Signatures use ML-DSA-65 (FIPS 204), which is made to resist quantum computers, from a
+  maintained library and never our own cryptography. The format carries an algorithm
+  number, so it can be replaced later.
+- Recovery and other PCs: an encrypted backup file and recovery words. Whoever loses both
+  loses the identity, as there is nobody to ask, so the game reminds players to back up.
+- Items across servers: the player keeps them, and each comes with a receipt signed by
+  the server that gave it, made out to the player's ID. Copying one to somebody else is
+  useless. A server decides which other servers' receipts it accepts, by default only the
+  official one, since anyone running a server could hand out everything. Items are
+  cosmetics, cars and legendary cars, and never make a player faster.
+- No trading for now: it would need one place that knows who owns what.
+- Friends: add by friend code or from a lobby, and both have to agree. The list is kept
+  by the players' games. A server only tells friends who are both connected to it that
+  the other is there, and lets them join each other. Seeing friends on other servers would
+  need one shared service, so that waits. Blocking and muting go by ID, not by name.
+- Being found is optional: players can appear offline.
+
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
   (the bus has room for everyone). Passengers can look around, honk, and mark a line
   for the shot. Finished players can ride with whoever is still playing, so nobody
   waits at a results screen.
-- Quick chat first: one-button phrases and emotes over the car, plus typed chat in the
-  lobby and results.
-- Proximity voice: friends get louder as they pull alongside, passengers hear each
-  other clearly, and the sound has the same doppler and panning as traffic. Opus audio
-  goes through the game server. Push to talk by default, with mute and volume for each
-  player. The microphone stays closed until the player turns voice on.
+- Chat first: typed chat in the lobby, at the results and during the match, plus
+  one-button phrases and emotes over the car.
+- Voice: in the lobby and at the results everyone hears everyone. For the match the host
+  picks everyone, proximity or off. With proximity, friends get louder as they pull
+  alongside, passengers hear each other clearly, and the sound has the same doppler and
+  panning as traffic.
+- Opus audio goes through the game server. Push to talk by default, open microphone as an
+  option, with mute and volume for each player and a sign of who is talking. The
+  microphone stays closed until the player turns voice on.
 
 ## Later
 - Golf meets open world: get out anywhere, swap cars, and play holes across a larger

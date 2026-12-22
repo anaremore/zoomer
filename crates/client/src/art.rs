@@ -23,6 +23,7 @@ use bevy::{
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/ink.wesl");
+    embedded_asset!(app, "shaders/ghost_prepass.wesl");
     embedded_asset!(app, "shaders/sky.wesl");
     embedded_asset!(app, "shaders/print.wesl");
     embedded_asset!(app, "fonts/Kanit-BoldItalic.ttf");

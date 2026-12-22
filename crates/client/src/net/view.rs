@@ -1,0 +1,446 @@
+//! Draws the other players: their cars, balls and names. They thin out into
+//! dots when they get close, so they never block the view.
+
+use bevy::{
+    light::NotShadowCaster,
+    material::AlphaMode,
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{MaterialPipeline, MaterialPipelineKey},
+    prelude::*,
+    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    shader::ShaderRef,
+    text::FontSize,
+};
+use sim::CarKind;
+
+use super::{MAX_PLAYERS, Session, Status};
+use crate::{
+    Game,
+    people::{Character, seat},
+    art::{Rgb, Shape},
+    garage,
+    plate::Plate,
+    scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
+    settings::Settings,
+    track::{at, facing},
+};
+
+/// `Player::color` is an index into this list.
+const COLORS: [Rgb; protocol::COLORS as usize] = {
+    let [a, b, c, d] = crate::settings::PLAYER_COLORS;
+    [a.1, b.1, c.1, d.1]
+};
+
+/// `Ink` with holes in it. 1 is solid, 0 is invisible.
+#[derive(Asset, TypePath, AsBindGroup, Clone, Default)]
+pub struct Ghost {
+    #[uniform(0)]
+    solid: Vec4,
+}
+
+impl Material for Ghost {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/ink.wesl".into()
+    }
+
+    fn prepass_fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/ghost_prepass.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Mask(0.5)
+    }
+
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("GHOST".into());
+        }
+        Ok(())
+    }
+}
+
+/// Which remote player this belongs to, as an index into `Session::remotes`.
+#[derive(Component)]
+struct Car(usize);
+/// A wheel of a remote car: which player, and which one of `garage::turning`.
+#[derive(Component)]
+struct Wheel(usize, usize);
+#[derive(Component)]
+struct Ball(usize);
+/// A police lamp of a remote car: which player, and left (-1) or right (1).
+#[derive(Component)]
+struct Lamp(usize, f32);
+#[derive(Component)]
+struct Tag(usize);
+#[derive(Component)]
+struct TagText(usize);
+
+#[derive(Resource)]
+struct Models {
+    /// By color and then kind of car, and the loose wheels of each kind.
+    cars: Vec<Vec<Handle<Mesh>>>,
+    wheels: Vec<Vec<(Vec3, Handle<Mesh>)>>,
+    balls: Vec<Handle<Mesh>>,
+    /// Ball, marker and trail for the local player.
+    own: Vec<[Handle<Mesh>; 3]>,
+}
+
+const OTHERS: usize = MAX_PLAYERS - 1;
+
+pub fn plugin(app: &mut App) {
+    app.add_plugins(MaterialPlugin::<Ghost>::default())
+        .add_systems(Startup, setup)
+        .add_systems(Update, (paint_own.before(Draw), (cars, drivers, wheels, lamps, balls, tags).after(Draw)));
+}
+
+fn color(rgb: Rgb) -> Color {
+    Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut ghosts: ResMut<Assets<Ghost>>,
+    assets: Res<AssetServer>,
+) {
+    let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
+        CarKind::ALL.iter().map(|&kind| meshes.add(garage::loaded(kind, paint).build())).collect()
+    };
+    let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
+    let wheels: Vec<_> = CarKind::ALL
+        .iter()
+        .map(|&kind| {
+            let wheels = garage::turning(kind).into_iter();
+            wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect::<Vec<_>>()
+        })
+        .collect();
+    let own = COLORS
+        .into_iter()
+        .chain([scene::PINK])
+        .map(|c| {
+            [
+                meshes.add(scene::ball_mesh(c, true)),
+                meshes.add(scene::arrow_mesh(c)),
+                meshes.add(scene::puff(c, true)),
+            ]
+        })
+        .collect();
+    let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
+
+    let lamps = [0xFF3B46, 0x4C8DFF].map(|c| {
+        let mut lamp = Shape::new();
+        lamp.glowing().cube(Vec3::ZERO, Vec3::new(0.6, 0.2, 0.3), c);
+        meshes.add(lamp.build())
+    });
+    let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
+    for i in 0..OTHERS {
+        // Shared, so that the lamps thin out with the car.
+        let skin = ghosts.add(Ghost::default());
+        commands.spawn((
+            Car(i),
+            Mesh3d(cars[0][0].clone()),
+            MeshMaterial3d(skin.clone()),
+            Transform::default(),
+            Visibility::Hidden,
+        )).with_children(|car| {
+            for (lamp, side) in lamps.iter().zip([-1.0, 1.0]) {
+                let (middle, apart) = garage::SIREN;
+                car.spawn((
+                    Lamp(i, side),
+                    Mesh3d(lamp.clone()),
+                    MeshMaterial3d(skin.clone()),
+                    Transform::from_translation(middle + Vec3::X * side * apart)
+                        .with_scale(Vec3::ZERO),
+                    NotShadowCaster,
+                ));
+            }
+            for which in 0..4 {
+                car.spawn((
+                    Wheel(i, which),
+                    Mesh3d(wheels[0][0].1.clone()),
+                    MeshMaterial3d(skin.clone()),
+                    Transform::from_scale(Vec3::ZERO),
+                ));
+            }
+        });
+        commands.spawn((
+            Ball(i),
+            Mesh3d(balls[0].clone()),
+            MeshMaterial3d(ghosts.add(Ghost::default())),
+            Transform::default(),
+            Visibility::Hidden,
+        ));
+        commands.spawn((
+            Tag(i),
+            Node {
+                position_type: PositionType::Absolute,
+                padding: UiRect::axes(px(8), px(0)),
+                border: UiRect::bottom(px(3)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.14, 0.11, 0.23, 0.8)),
+            BorderColor::all(Color::WHITE),
+            GlobalZIndex(-1),
+            Visibility::Hidden,
+            children![(
+                TagText(i),
+                Text::new(""),
+                TextFont { font: font.clone().into(), font_size: FontSize::Px(17.0), ..default() },
+                TextColor(Color::srgb(0.98, 0.92, 0.81)),
+            )],
+        ));
+    }
+    commands.insert_resource(Models { cars, wheels, balls, own });
+}
+
+fn in_match(session: &Session) -> bool {
+    session.status == Status::Playing
+}
+
+fn color_of(session: &Session, id: u8) -> usize {
+    let players = session.room.iter().flat_map(|r| &r.players);
+    let color = players.into_iter().find(|p| p.id == id).map_or(0, |p| p.color as usize);
+    color.min(COLORS.len() - 1)
+}
+
+/// In a match your car, ball, marker and trail take your own color.
+fn paint_own(
+    session: Res<Session>,
+    models: Res<Models>,
+    mut look: ResMut<Look>,
+    mut shown: Local<Option<usize>>,
+    mut parts: Query<(
+        &mut Mesh3d,
+        Has<BallMesh>,
+        Has<BallMarker>,
+        Has<TrailDot>,
+    )>,
+) {
+    let mine = session.room.as_ref().filter(|_| in_match(&session));
+    let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
+    if *shown == Some(paint) {
+        return;
+    }
+    *shown = Some(paint);
+    look.paint = COLORS.get(paint).copied();
+    look.ball = COLORS.get(paint).copied().unwrap_or(scene::PINK);
+    let [ball, marker, dot] = &models.own[paint];
+    for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
+        let new = match (is_ball, is_marker, is_dot) {
+            (true, ..) => ball,
+            (_, true, _) => marker,
+            (.., true) => dot,
+            _ => continue,
+        };
+        mesh.0 = new.clone();
+    }
+}
+
+fn smooth(from: f32, to: f32, v: f32) -> f32 {
+    let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn thin(ghosts: &mut Assets<Ghost>, material: &MeshMaterial3d<Ghost>, solid: f32) {
+    if ghosts.get(&material.0).is_some_and(|g| (g.solid.x - solid).abs() > 0.004)
+        && let Some(mut ghost) = ghosts.get_mut(&material.0)
+    {
+        ghost.solid.x = solid;
+    }
+}
+
+fn cars(
+    game: Res<Game>,
+    session: Res<Session>,
+    models: Res<Models>,
+    mut ghosts: ResMut<Assets<Ghost>>,
+    camera: Single<&Transform, (With<Eye>, Without<Car>)>,
+    mut cars: Query<
+        (&Car, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
+        Without<Eye>,
+    >,
+) {
+    for (car, mut mesh, material, mut t, mut visible) in &mut cars {
+        let remote = session.remotes.get(car.0).filter(|_| in_match(&session));
+        let Some(r) = remote else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let road = game.world.road;
+        let place = at(road, r.car.x, 0.0, r.car.s);
+        // Measured from the nearest end, since a bus is long.
+        let distance = camera.translation.distance(place) - r.kind.spec().half_length;
+        // Whole on the grid, where nobody has to see past them yet.
+        let grid = 1.0 - game.world.clock / 1.5;
+        let solid = smooth(2.0, 20.0, distance).max(grid) * if r.crashed { 0.7 } else { 1.0 };
+        visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
+        thin(&mut ghosts, material, solid);
+        let want = &models.cars[color_of(&session, r.id)][r.kind.index() as usize];
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
+        t.translation = place;
+        t.rotation = facing(road, r.car.s, r.yaw + r.drift);
+    }
+}
+
+/// Puts everyone's own character at the wheel of their car. On the grid they do the
+/// same as our own driver.
+fn drivers(
+    mut commands: Commands,
+    game: Res<Game>,
+    session: Res<Session>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
+    mut drivers: Query<&mut seat::Driver>,
+    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate))>; OTHERS]>,
+) {
+    let w = &game.world;
+    for (car, &Car(i), skin) in &cars {
+        let Some(r) = session.remotes.get(i).filter(|_| in_match(&session)) else { continue };
+        let players = session.room.iter().flat_map(|room| &room.players);
+        let Some(player) = players.into_iter().find(|p| p.id == r.id) else { continue };
+        let paint = COLORS[color_of(&session, r.id)];
+        let want = (r.kind, paint, player.driver, player.plate);
+        if let Some((driver, had)) = shown[i] {
+            if had == want {
+                if let Ok(mut driver) = drivers.get_mut(driver) {
+                    (driver.act, driver.since) =
+                        if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
+                }
+                continue;
+            }
+            commands.entity(driver).despawn();
+        }
+        let driver =
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, player.plate, car, 0);
+        shown[i] = Some((driver, want));
+    }
+}
+
+/// Wheels roll, and the front ones turn with each player's steering, also on the grid.
+fn wheels(
+    session: Res<Session>,
+    models: Res<Models>,
+    time: Res<Time>,
+    mut wheels: Query<(&Wheel, &mut Mesh3d, &mut Transform)>,
+    mut rolled: Local<[f32; OTHERS]>,
+) {
+    for (rolled, r) in rolled.iter_mut().zip(&session.remotes) {
+        *rolled = (*rolled + r.car_speed * time.delta_secs()) % 1000.0;
+    }
+    for (wheel, mut mesh, mut t) in &mut wheels {
+        let Some(r) = session.remotes.get(wheel.0) else { continue };
+        // Some cars have their rear wheels built in.
+        let Some((home, want)) = models.wheels[r.kind.index() as usize].get(wheel.1) else {
+            t.scale = Vec3::ZERO;
+            continue;
+        };
+        t.scale = Vec3::ONE;
+        t.translation = *home;
+        let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
+        t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
+    }
+}
+
+/// Two quick flashes on one side, then the other, like the player's own.
+fn lamps(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    session: Res<Session>,
+    mut lamps: Query<(&Lamp, &mut Transform)>,
+) {
+    let rate = if settings.effects.strength() < 1.0 { 0.6 } else { 1.4 };
+    let beat = (game.world.time * rate).fract() * 2.0;
+    for (lamp, mut t) in &mut lamps {
+        let siren = session.remotes.get(lamp.0).is_some_and(|r| r.siren);
+        let mine = (beat < 1.0) == (lamp.1 < 0.0);
+        let on = siren && mine && !(0.4..0.55).contains(&beat.fract());
+        t.scale = Vec3::splat(f32::from(on));
+    }
+}
+
+fn balls(
+    game: Res<Game>,
+    session: Res<Session>,
+    models: Res<Models>,
+    mut ghosts: ResMut<Assets<Ghost>>,
+    camera: Single<&Transform, (With<Eye>, Without<Ball>)>,
+    mut balls: Query<
+        (&Ball, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
+        Without<Eye>,
+    >,
+) {
+    let road = game.world.road;
+    let own = game.world.ball_shown();
+    let own = at(road, own.x, own.y, own.s);
+    for (ball, mut mesh, material, mut t, mut visible) in &mut balls {
+        // Gone once its owner is done.
+        let guest = game.world.guests.get(ball.0).filter(|_| in_match(&session));
+        let Some(guest) = guest else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        let spot = guest.shown();
+        let place = at(road, spot.x, spot.y, spot.s);
+        // Fainter near your own ball, so yours is always the one that stands out.
+        let solid = smooth(6.0, 40.0, camera.translation.distance(place))
+            * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
+        visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
+        thin(&mut ghosts, material, solid);
+        let want = &models.balls[color_of(&session, guest.id)];
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
+        // Rolls the way it moves.
+        let moved = place - t.translation;
+        let axis = Vec3::Y.cross(moved).normalize_or(Vec3::X);
+        let turn = (moved.length() / sim::BALL_RADIUS * 0.3).min(1.0);
+        t.rotation = (Quat::from_axis_angle(axis, turn) * t.rotation).normalize();
+        t.translation = place;
+    }
+}
+
+fn tags(
+    game: Res<Game>,
+    session: Res<Session>,
+    camera: Single<(&Camera, &Transform), With<Eye>>,
+    mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut BorderColor, &mut Visibility)>,
+    mut texts: Query<(&TagText, &mut Text)>,
+) {
+    let (camera, eye) = *camera;
+    let view = GlobalTransform::from(*eye);
+    for (tag, mut node, size, mut border, mut visible) in &mut tags {
+        let place = session.remotes.get(tag.0).filter(|_| in_match(&session)).and_then(|r| {
+            let top = at(game.world.road, r.car.x, r.kind.spec().height + 0.7, r.car.s);
+            // Not over cars beside or behind you, nor when too far to matter.
+            let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
+            let spot = camera.world_to_viewport(&view, top).ok()?;
+            (12.0..500.0).contains(&ahead).then_some((r, spot))
+        });
+        let Some((r, spot)) = place else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visible.set_if_neq(Visibility::Inherited);
+        let size = size.size() * size.inverse_scale_factor();
+        node.left = px(spot.x - size.x / 2.0);
+        node.top = px(spot.y - size.y);
+        border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
+        let players = session.room.iter().flat_map(|room| &room.players);
+        let name = players.into_iter().find(|p| p.id == r.id).map_or("", |p| &p.name);
+        for (_, mut text) in texts.iter_mut().filter(|t| t.0.0 == tag.0) {
+            if text.0 != name {
+                text.0 = name.into();
+            }
+        }
+    }
+}

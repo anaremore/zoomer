@@ -355,11 +355,12 @@ fn text(
             Label::Help => format!(
                 "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
                  Boost: {boost} or Shift      Lob: {lob} or Ctrl\n\
-                 Q shift down (stopped: reverse)    E shift up    C or circle: camera\n\
+                 Q shift down (stopped: reverse)    E shift up    Tab or circle: camera\n\
                  Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
                  F or cross: horn    G or triangle: police siren\n\
                  {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  Look around: drag with the right mouse button, or the wheel's arrow pad\n\
+                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears\n\
                  H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {

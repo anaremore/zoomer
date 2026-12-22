@@ -22,9 +22,10 @@ use wheel::limiter::MAX_FORCE;
 use crate::{
     Effects, Game, SPACINGS,
     audio::UiSound,
-    input::Controls,
+    input::{Controls, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
+    plate::{self, Plate},
     settings::{
         FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
@@ -43,7 +44,6 @@ pub enum Id {
     OpenSettings,
     Quit,
     Back,
-    Course(usize),
     Car,
     Mode,
     Density,
@@ -51,6 +51,7 @@ pub enum Id {
     Pattern,
     Start,
     Name,
+    Plate,
     Code,
     Create,
     Join,
@@ -231,13 +232,12 @@ pub struct Menu {
     /// Where to return to outside a room: creating or joining.
     came_in: Id,
     tab: Tab,
-    solo: MatchSetup,
-    keep_pattern: bool,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
-    course: usize,
     /// Room code being typed.
     code: String,
+    /// License plate as it is being typed, spaces at the end and all.
+    plate: String,
     /// Held with the mouse.
     pressed: Option<Id>,
     /// Items on the page in reading order, for up and down.
@@ -287,7 +287,6 @@ impl Menu {
 
 pub struct MenuPlugin {
     pub bot: bool,
-    pub mode: Mode,
     /// Walk through the menus and save pictures here.
     pub shots: Option<String>,
 }
@@ -303,11 +302,9 @@ impl Plugin for MenuPlugin {
             came_in: Id::Create,
             order: Vec::new(),
             tab: Tab::default(),
-            solo: MatchSetup { mode: self.mode, ..default() },
-            keep_pattern: false,
             outfit: None,
-            course: 0,
             code: String::new(),
+            plate: String::new(),
             pressed: None,
             drawn: None,
             last_status: Status::Offline,
@@ -328,6 +325,7 @@ fn setup(
     menu: Res<Menu>,
     settings: Res<Settings>,
     preview: Res<crate::preview::Preview>,
+    film: Res<crate::flyover::Film>,
     portrait: Res<Portrait>,
     mut game: ResMut<Game>,
 ) {
@@ -335,16 +333,17 @@ fn setup(
         bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
         medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
         car: preview.0.clone(),
+        film: film.0.clone(),
         driver: portrait.0.clone(),
     });
     if menu.open {
-        game.begin(backdrop(), settings.car, true);
+        game.begin(backdrop(settings.solo), settings.car, true);
     }
 }
 
-/// What the bot plays behind the menus: always Golf, with a fresh road each time.
-fn backdrop() -> MatchSetup {
-    MatchSetup { seed: random_seed(), ..default() }
+/// What the bot plays behind the menus: the chosen course, with fresh traffic each time.
+fn backdrop(chosen: MatchSetup) -> MatchSetup {
+    MatchSetup { seed: random_seed(), mode: chosen.mode, road: chosen.road, ..default() }
 }
 
 /// Short enough to read out to a friend.
@@ -367,8 +366,7 @@ enum Move {
     Back,
 }
 
-/// G29 buttons as SDL numbers them. The d-pad is a "hat" there, not buttons, and
-/// `Telemetry` has no hats, so the red dial and the shoulder buttons stand in.
+/// G29 buttons as SDL numbers them, and those of a gamepad.
 fn wheel_move(button: usize) -> Option<Move> {
     Some(match button {
         // L2, dial left.
@@ -383,10 +381,16 @@ fn wheel_move(button: usize) -> Option<Move> {
         0 | 23 => Move::Confirm,
         // Circle, options.
         2 | 9 => Move::Back,
+        pad::UP | pad::STICK_UP => Move::Up,
+        pad::DOWN | pad::STICK_DOWN => Move::Down,
+        pad::LEFT | pad::STICK_LEFT | pad::LB => Move::Left,
+        pad::RIGHT | pad::STICK_RIGHT | pad::RB => Move::Right,
+        pad::A => Move::Confirm,
+        pad::B | pad::MENU => Move::Back,
         _ => return None,
     })
 }
-/// The only wheel button that opens the menu while driving.
+/// The only wheel button that opens the menu while driving. On a gamepad it is Menu.
 const OPTIONS_BUTTON: usize = 9;
 
 #[derive(SystemParam)]
@@ -409,7 +413,14 @@ impl Ctx<'_> {
 
     fn backdrop(&mut self) {
         let car = self.settings.car;
-        self.game.begin(backdrop(), car, true);
+        let chosen = self.chosen();
+        self.game.begin(backdrop(chosen), car, true);
+    }
+
+    /// The round these menus are about: the room's, or the one set up for playing solo.
+    fn chosen(&self) -> MatchSetup {
+        let room = self.session.room.as_ref().filter(|_| self.page() == Some(Page::Room));
+        room.map_or(self.settings.solo, |r| r.setup)
     }
 
     fn go(&mut self, screen: Screen) {
@@ -475,7 +486,7 @@ impl Ctx<'_> {
                 self.requests.write(Request::SetSetup(setup));
             }
         } else {
-            edit(&mut self.menu.solo);
+            edit(&mut self.settings.solo);
         }
     }
 
@@ -510,7 +521,7 @@ impl Ctx<'_> {
             Id::Pattern if self.page() == Some(Page::Room) => {
                 self.edit_setup(|s| s.seed = random_seed());
             }
-            Id::Pattern => self.menu.keep_pattern = !self.menu.keep_pattern,
+            Id::Pattern => self.settings.same_traffic = !self.settings.same_traffic,
             Id::Color => {
                 let Some(room) = &self.session.room else { return true };
                 let taken = |c: u8| room.players.iter().any(|p| p.id != room.you && p.color == c);
@@ -594,15 +605,11 @@ impl Ctx<'_> {
             Id::Quit => {
                 self.exit.write(AppExit::Success);
             }
-            Id::Course(i) => {
-                self.menu.course = i;
-                self.menu.focus = Some(Id::Start);
-            }
             Id::Start => {
-                if !self.menu.keep_pattern {
-                    self.menu.solo.seed = random_seed();
+                if !self.settings.same_traffic {
+                    self.settings.solo.seed = random_seed();
                 }
-                let (setup, car, bot) = (self.menu.solo, self.settings.car, self.menu.bot);
+                let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
                 self.game.begin(setup, car, bot);
                 self.go(Screen::Playing);
             }
@@ -682,6 +689,7 @@ impl Ctx<'_> {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
             }),
             Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
+            Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
             }),
@@ -690,7 +698,7 @@ impl Ctx<'_> {
     }
 
     fn is_field(&self) -> bool {
-        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Server))
+        matches!(self.menu.focus, Some(Id::Code | Id::Name | Id::Plate | Id::Server))
     }
 }
 
@@ -752,7 +760,11 @@ pub fn drive(
     // Keep the show behind the menus going.
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
-    if *idle > 3.0 && *ctx.screen.get() != Screen::Playing {
+    // Choosing another course shows it at once.
+    let choosing = matches!(ctx.page(), Some(Page::Setup | Page::Room));
+    let chosen = ctx.chosen();
+    let other = choosing && (ctx.game.world.road, ctx.game.world.mode) != (chosen.road, chosen.mode);
+    if (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing {
         ctx.backdrop();
     }
 
@@ -777,7 +789,7 @@ pub fn drive(
     if page.is_none() {
         // Driving. Only one thing here belongs to the menus.
         let escape = keys.iter().any(|k| k.key_code == KeyCode::Escape && !k.repeat);
-        if escape || pressed.contains(&OPTIONS_BUTTON) {
+        if escape || pressed.contains(&OPTIONS_BUTTON) || pressed.contains(&pad::MENU) {
             ctx.back();
         }
     } else if page == ctx.menu.drawn {
@@ -816,6 +828,16 @@ pub fn drive(
             }
             press(&mut ctx, &items, &key, shortcut);
         }
+    }
+
+    // A plate shows on the car while it is being typed.
+    if ctx.menu.focus == Some(Id::Plate) {
+        let new = Plate::new(&ctx.menu.plate);
+        if ctx.settings.plate != new {
+            ctx.settings.plate = new;
+        }
+    } else if ctx.menu.plate != ctx.settings.plate.text() {
+        ctx.menu.plate = ctx.settings.plate.text();
     }
 
     // An emptied field goes back to its default once it is left.
@@ -965,6 +987,7 @@ pub fn draw(
             settings: &settings,
             session: &session,
             wheel: &controls.wheel,
+            pad: controls.pad.name.as_deref(),
         })
     };
     let mut el = build(&menu);

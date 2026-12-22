@@ -15,6 +15,7 @@ mod art;
 mod audio;
 mod bodywork;
 mod cargo;
+mod flyover;
 mod garage;
 mod hud;
 mod input;
@@ -24,6 +25,7 @@ mod mirror;
 mod net;
 mod people;
 mod place;
+mod plate;
 mod preview;
 mod scene;
 mod settings;
@@ -134,6 +136,12 @@ impl Game {
         }
     }
 
+    /// Takes a place on the grid of a match, before the introduction.
+    pub fn line_up(&mut self, slot: usize) {
+        (self.world.car.x, self.world.car.s) = sim::grid(slot);
+        self.world.show_intro();
+    }
+
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
         self.message = (text.into(), seconds);
     }
@@ -203,7 +211,8 @@ fn main() -> AppExit {
     let bot = screenshots.is_some() || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
-    let automated = screenshots.is_some() || menu_shots.is_some();
+    let auto = net::Auto::new(&args);
+    let automated = screenshots.is_some() || menu_shots.is_some() || auto.on;
     let size = value("--size")
         .and_then(|s| {
             let (w, h) = s.split_once('x')?;
@@ -211,6 +220,9 @@ fn main() -> AppExit {
         })
         .unwrap_or((1600_u32, 900_u32));
     let (store, mut settings) = settings::Store::open(!automated);
+    if flag("--race") {
+        settings.solo.mode = mode;
+    }
     if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
         settings.car = CarKind::from_index(car);
     }
@@ -272,6 +284,8 @@ fn main() -> AppExit {
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(Screenshots(screenshots))
         .insert_resource(scene::Still(still))
+        .insert_resource(auto)
+        .init_resource::<net::Online>()
         .add_plugins((
             art::plugin,
             audio::plugin,
@@ -281,6 +295,7 @@ fn main() -> AppExit {
             hud::plugin,
             people::plugin,
             preview::plugin,
+            flyover::plugin,
             settings::plugin,
             signals::plugin,
             threads::plugin,
@@ -292,11 +307,12 @@ fn main() -> AppExit {
         } else {
             net::plugin
         })
-        .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
+        .add_plugins(menu::MenuPlugin { bot, shots: menu_shots })
         .add_systems(
             Update,
             (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw)
                 .chain()
+                .after(net::Receive)
                 .before(scene::Draw),
         )
         .add_systems(Update, take_screenshots)
@@ -370,6 +386,7 @@ fn advance(
     time: Res<Time<Real>>,
     mut controls: ResMut<input::Controls>,
     settings: Res<settings::Settings>,
+    mut online: ResMut<net::Online>,
     mut game: ResMut<Game>,
     mut forward: MessageWriter<audio::GameEvent>,
 ) {
@@ -382,13 +399,29 @@ fn advance(
     if game.paused {
         return;
     }
-    game.leftover += dt;
+    // In a match the server's clock decides.
+    let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
+    let shared = online.due(frame, game.world.tick);
+    if shared.is_some() {
+        game.leftover = 0.0;
+        online.settle(&mut game.world);
+    }
+    let due = shared.unwrap_or_else(|| {
+        game.leftover += dt;
+        let steps = (game.leftover / sim::DT) as u32;
+        game.leftover -= steps as f32 * sim::DT;
+        net::Due { steps, steered: steps }
+    });
     let mut events = Vec::new();
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
-    while game.leftover >= sim::DT {
-        game.leftover -= sim::DT;
-        game.world.step(bot.unwrap_or(controls.drive), &mut events);
+    for i in 0..due.steps {
+        let before = events.len();
+        let drive = if i < due.steered { bot.unwrap_or(controls.drive) } else { default() };
+        game.world.step(drive, &mut events);
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
+        if shared.is_some() {
+            online.stepped(&mut game.world, &events[before..]);
+        }
     }
     for event in events {
         forward.write(audio::GameEvent(event));
@@ -397,6 +430,11 @@ fn advance(
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::BallHit(speed));
                 game.say(settings.units.speed(speed), 1.0);
+            }
+            Event::HitOther(speed) => {
+                game.jolt((speed / 75.0).clamp(0.2, 1.0));
+                game.bursts.push(Burst::Bump);
+                game.say("NOT YOUR BALL!", 1.0);
             }
             Event::Drift(seconds, points) if points > 60.0 => {
                 game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);

@@ -11,22 +11,11 @@ use super::{
 use crate::{
     SPACINGS,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
-    preview,
+    flyover, preview,
     net::{MAX_PLAYERS, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
-
-pub struct Course {
-    pub name: &'static str,
-    pub par: u32,
-    /// In meters.
-    pub length: f32,
-}
-
-/// Every course that can be played. Add new ones here.
-pub const COURSES: [Course; 1] =
-    [Course { name: "Sunset Coast", par: sim::PAR, length: sim::COURSE_LENGTH }];
 
 pub struct View<'a> {
     pub page: Page,
@@ -34,6 +23,8 @@ pub struct View<'a> {
     pub settings: &'a Settings,
     pub session: &'a Session,
     pub wheel: &'a Telemetry,
+    /// The gamepad, if there is one.
+    pub pad: Option<&'a str>,
 }
 
 pub fn build(v: &View) -> El {
@@ -51,6 +42,8 @@ pub fn build(v: &View) -> El {
     };
     let hint = if v.wheel.device.is_some() {
         "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back"
+    } else if v.pad.is_some() {
+        "Mouse, arrow keys or left stick to move      Enter or A to choose      Esc or B to go back"
     } else {
         "Mouse or arrow keys to move      Enter to choose      Esc to go back"
     };
@@ -124,88 +117,63 @@ fn density_name(setup: &MatchSetup) -> &'static str {
     }
 }
 
-/// A small print of the course, drawn from flat shapes.
-fn poster() -> El {
-    let band = |top: f32, height: f32, color: Color| {
-        El::new(Node {
-            position_type: PositionType::Absolute,
-            top: px(top),
-            width: percent(100),
-            height: px(height),
-            ..default()
-        })
-        .fill(color)
-    };
-    let disc = |size: f32, color: Color| {
-        let mut el = dot(size, color);
+/// The film of the course, with a map of it in the corner.
+fn course_picture(setup: &MatchSetup, height: f32) -> El {
+    let share = height / flyover::SIZE.1;
+    let size = Vec2::new(190.0, 62.0) * share.max(0.8);
+    let spot = |p: Vec2, wide: f32, color: Color| {
+        let mut el = dot(wide, color);
         el.node.position_type = PositionType::Absolute;
-        el.node.left = px(150.0 - size / 2.0);
-        el.node.top = px(92.0 - size / 2.0);
+        el.node.left = px(p.x + 14.0 - wide / 2.0);
+        el.node.top = px(p.y + 14.0 - wide / 2.0);
         el
     };
-    El::new(Node {
-        width: px(270),
-        height: px(160),
-        flex_shrink: 0.0,
-        overflow: Overflow::clip(),
+    let line = flyover::map(setup, size);
+    let ends = [(line[0], 11.0, CREAM), (line[line.len() - 1], 15.0, ACCENT)];
+    let map = El::new(Node {
+        position_type: PositionType::Absolute,
+        right: px(10),
+        bottom: px(10),
+        width: px(size.x + 28.0),
+        height: px(size.y + 28.0),
         ..default()
     })
-    .fill(Color::srgb_u8(0xF2, 0x8A, 0x55))
-    .kids([
-        band(56.0, 50.0, Color::srgb_u8(0xF7, 0xA9, 0x62)),
-        disc(150.0, Color::srgb_u8(0xF9, 0xBC, 0x72)),
-        disc(104.0, Color::srgb_u8(0xFF, 0xE3, 0xA0)),
-        band(100.0, 26.0, Color::srgb_u8(0x1F, 0x6A, 0x78)),
-        band(126.0, 34.0, Color::srgb_u8(0x4A, 0x41, 0x60)),
-        El::new(Node {
-            position_type: PositionType::Absolute,
-            top: px(141),
-            left: px(12),
-            column_gap: px(26),
-            ..default()
-        })
-        .kids((0..6).map(|_| {
-            El::new(Node { width: px(28), height: px(4), flex_shrink: 0.0, ..default() }).fill(CREAM)
-        })),
-    ])
+    .fill(PANEL)
+    .kids(line.iter().map(|p| spot(*p, 5.0, CREAM)))
+    .kids(ends.map(|(p, wide, color)| spot(p, wide, color)));
+    let mut el = El::new(Node {
+        width: px(flyover::SIZE.0 * share),
+        height: px(height),
+        flex_shrink: 0.0,
+        align_self: AlignSelf::Center,
+        ..default()
+    });
+    el.film = true;
+    el.kids([map])
+}
+
+/// What the course is like, in one line.
+fn course_facts(setup: &MatchSetup, units: Units) -> String {
+    let length = units.course(sim::COURSE_LENGTH);
+    let blurb = setup.road.blurb();
+    match setup.mode {
+        Mode::Golf => format!("{blurb}.  Par {}, {length}", sim::PAR),
+        Mode::Race => format!("{blurb}.  {length}"),
+    }
 }
 
 fn setup(v: &View, rows: Rows) -> Vec<El> {
-    let s = &v.menu.solo;
-    let cards = COURSES.iter().enumerate().map(|(i, c)| {
-        let id = Id::Course(i);
-        let length = v.settings.units.course(c.length);
-        let facts = match s.mode {
-            Mode::Golf => format!("Par {}   {length}", c.par),
-            Mode::Race => length,
-        };
-        let chosen = v.menu.course == i;
-        El::new(Node {
-            padding: UiRect::all(px(12)),
-            column_gap: px(22),
-            align_items: AlignItems::Center,
-            ..default()
-        })
-        .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.6) })
-        .spot(Spot::Item(id))
-        .kids([
-            poster(),
-            column(0.0).kids([
-                bold(c.name, 40.0, rows.ink(id, CREAM)),
-                medium(facts, 26.0, rows.ink(id, CREAM)),
-                medium(if chosen { "Selected" } else { "" }, 20.0, rows.ink(id, ACCENT)),
-            ]),
-        ])
-    });
+    let s = &v.settings.solo;
     let pattern =
-        if v.menu.keep_pattern { format!("Keep no. {}", s.seed) } else { "New every time".into() };
-    let round = panel(780.0).kids(cards).kids([
-        space(4.0),
+        if v.settings.same_traffic { "Same as last round" } else { "Different every round" };
+    let round = panel(780.0).kids([
+        course_picture(s, flyover::SIZE.1),
+        rows.choice(Id::Road, "Course", s.road.name()),
+        medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
         rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
-        rows.choice(Id::Road, "Course", s.road.name()),
         rows.choice(Id::Density, "Traffic", density_name(s)),
-        rows.choice(Id::Pattern, "Traffic pattern", &pattern),
+        rows.choice(Id::Pattern, "Where cars appear", pattern),
     ]);
     let car = panel(620.0).kids(car_picker(v.settings, rows, preview::SIZE.1, true)).kids([
         spring(),
@@ -493,9 +461,9 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.setting(
                 Id::Pattern,
-                "Traffic pattern",
+                "Where cars appear",
                 [
-                    bold(format!("No. {}", s.seed), 27.0, rows.ink(Id::Pattern, CREAM)),
+                    bold(format!("Layout {}", s.seed), 27.0, rows.ink(Id::Pattern, CREAM)),
                     bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
                 ],
             ),
@@ -503,8 +471,8 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     } else {
         options.kids([
             fact("Mode", mode_name(s.mode).into()),
+            fact("Course", s.road.name().into()),
             fact("Traffic", density_name(s).into()),
-            fact("Traffic pattern", format!("No. {}", s.seed)),
         ])
     };
     options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
@@ -709,6 +677,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Controls => controls(v, rows, knob),
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
+            rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
             rows.field(Id::Server, "Server address", &s.server, "", 560.0),
             rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
             rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
@@ -735,7 +704,13 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         (Some(name), None) => format!("{name}, without force feedback"),
         (Some(name), Some(e)) => format!("{name}. {e}"),
         (None, Some(e)) => format!("{e}. The keyboard works."),
-        (None, None) => "No wheel found. The keyboard works.".into(),
+        (None, None) if v.pad.is_some() => String::new(),
+        (None, None) => "No wheel or gamepad found. The keyboard works.".into(),
+    };
+    let wheel = match v.pad {
+        Some(pad) if wheel.is_empty() => pad.into(),
+        Some(pad) => format!("{wheel}. Also {pad}"),
+        None => wheel,
     };
     let bar = |width: f32, kids: Vec<El>| {
         El::new(Node { width: px(width), height: px(16), ..default() }).fill(EMPTY).kids(kids)
@@ -816,6 +791,8 @@ mod tests {
             name: format!("P{id}"),
             color: id,
             car: default(),
+            driver: default(),
+            plate: default(),
             ready: true,
             connected: true,
             result: result.map(|(time, score, holed)| PlayerResult {

@@ -1,0 +1,911 @@
+//! Whole matches: a real server on a real socket, and bots that play through
+//! the same code as the game, over connections made slow and unreliable.
+
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+    net::{Shutdown, SocketAddr, TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        mpsc,
+    },
+    thread::{sleep, spawn},
+    time::{Duration, Instant},
+};
+
+use sim::{CarKind, Mode, World};
+
+use super::*;
+use crate::{SPACINGS, people::Character};
+
+const FRAME: Duration = Duration::from_millis(8);
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+// ---------------------------------------------------------------- Server
+
+struct Server {
+    address: SocketAddr,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Server {
+    fn start(config: server::Config) -> Self {
+        let (tell, address) = mpsc::channel();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let thread = spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            runtime.unwrap().block_on(async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                tell.send(listener.local_addr().unwrap()).unwrap();
+                let stop = async { drop(stopped.await) };
+                server::run(listener, config, stop).await.unwrap();
+            });
+        });
+        Self { address: address.recv().unwrap(), stop: Some(stop), thread: Some(thread) }
+    }
+
+    /// Stops it like SIGTERM would.
+    fn stop(&mut self) {
+        drop(self.stop.take());
+        self.thread.take().map(|t| t.join().unwrap());
+    }
+
+    /// What the health check answers.
+    fn health(&self) -> String {
+        ask(self.address, "GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn ask(address: SocketAddr, request: &str) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream.set_read_timeout(Some(ms(8000))).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    answer
+}
+
+// ----------------------------------------------------------- Bad network
+
+/// Passes a connection on with 50 ms of delay each way, up to 25 ms of jitter
+/// and a stall now and then.
+struct Line {
+    address: SocketAddr,
+    bytes: Arc<[AtomicU64; 2]>,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+    /// While set, new connections are dropped.
+    down: Arc<AtomicBool>,
+}
+
+impl Line {
+    fn new(server: SocketAddr, seed: u64) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let line = Self {
+            address: listener.local_addr().unwrap(),
+            bytes: Arc::default(),
+            open: Arc::default(),
+            down: Arc::default(),
+        };
+        let (bytes, open, down) = (line.bytes.clone(), line.open.clone(), line.down.clone());
+        spawn(move || {
+            for near in listener.incoming().flatten() {
+                if down.load(Relaxed) {
+                    continue;
+                }
+                let Ok(far) = TcpStream::connect(server) else { continue };
+                for s in [&near, &far] {
+                    s.set_nodelay(true).unwrap();
+                    open.lock().unwrap().push(s.try_clone().unwrap());
+                }
+                let back = (far.try_clone().unwrap(), near.try_clone().unwrap());
+                pump(near, far, bytes.clone(), 0, seed);
+                pump(back.0, back.1, bytes.clone(), 1, seed + 50);
+            }
+        });
+        line
+    }
+
+    fn url(&self) -> String {
+        format!("ws://{}/play", self.address)
+    }
+
+    fn cut(&self) {
+        for s in self.open.lock().unwrap().drain(..) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn count(&self) -> [u64; 2] {
+        [self.bytes[0].load(Relaxed), self.bytes[1].load(Relaxed)]
+    }
+}
+
+fn pump(mut from: TcpStream, mut to: TcpStream, bytes: Arc<[AtomicU64; 2]>, way: usize, seed: u64) {
+    let (push, line) = mpsc::channel::<(Instant, Vec<u8>)>();
+    spawn(move || {
+        for (due, data) in line {
+            sleep(due.saturating_duration_since(Instant::now()));
+            if to.write_all(&data).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(Shutdown::Both);
+    });
+    spawn(move || {
+        let began = Instant::now();
+        let mut noise = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        let mut buffer = [0; 4096];
+        while let Ok(n) = from.read(&mut buffer) {
+            if n == 0 {
+                break;
+            }
+            bytes[way].fetch_add(n as u64, Relaxed);
+            noise ^= noise << 13;
+            noise ^= noise >> 7;
+            noise ^= noise << 17;
+            let mut due = Instant::now() + ms(50) + Duration::from_micros(noise % 25_000);
+            // 0.7 s of silence every 9 s, at a different time on every line.
+            let phase = (began.elapsed().as_millis() as u64 + seed * 1700) % 9000;
+            if phase < 700 {
+                due += ms(700 - phase);
+            }
+            if push.send((due, buffer[..n].to_vec())).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+// ------------------------------------------------------------------ Bots
+
+/// Where things were, or were shown to be, in one frame.
+#[derive(Clone, Copy)]
+struct Spot {
+    tick: f64,
+    who: u8,
+    x: f32,
+    s: f32,
+}
+
+/// Every vehicle's place at some step, and whether it was off the rails.
+type Road = Vec<Option<(f32, f32, bool)>>;
+
+struct Bot {
+    online: Online,
+    session: Session,
+    settings: Settings,
+    world: Option<World>,
+    matches: u32,
+    /// Coasts for this long at the start, so that no two bots play the same.
+    late: f32,
+    /// Goes after this player's ball instead of its own.
+    thief_of: Option<u8>,
+    /// Stops on the road, sideways, between these times.
+    parks: Option<(f32, f32)>,
+    /// The traffic at every whole second of the match.
+    traffic: HashMap<u32, Road>,
+    /// What this bot really did, and what it saw of the others.
+    car: Vec<Spot>,
+    ball: Vec<Spot>,
+    cars_seen: Vec<Spot>,
+    balls_seen: Vec<Spot>,
+    ages: Vec<f32>,
+    /// Milliseconds from one frame to the next. Long ones mean that this computer
+    /// is too busy for the other numbers to say much about the network.
+    took: Vec<f32>,
+    /// The step of each of our strokes.
+    strokes: Vec<u32>,
+    stolen: u32,
+    /// When step 0 was, by this bot's reckoning, compared to a shared clock.
+    zero: Vec<(f64, f64)>,
+    frames: [u32; 2],
+    slowest_catch_up: u32,
+}
+
+impl Bot {
+    fn new(name: &str, url: String, car: CarKind, late: f32) -> Self {
+        let settings =
+            Settings { player_name: name.into(), server: url, car, ..Settings::default() };
+        Self {
+            online: Online::default(),
+            session: Session::default(),
+            settings,
+            world: None,
+            matches: 0,
+            late,
+            thief_of: None,
+            parks: None,
+            traffic: HashMap::new(),
+            car: Vec::new(),
+            ball: Vec::new(),
+            cars_seen: Vec::new(),
+            balls_seen: Vec::new(),
+            ages: Vec::new(),
+            took: Vec::new(),
+            strokes: Vec::new(),
+            stolen: 0,
+            zero: Vec::new(),
+            frames: [0; 2],
+            slowest_catch_up: 0,
+        }
+    }
+
+    fn ask(&mut self, request: Request) {
+        self.online.0.request(&request, &self.settings, &mut self.session);
+    }
+
+    fn drive(&self, world: &mut World) -> sim::Input {
+        if world.clock < self.late {
+            return Default::default();
+        }
+        if self.parks.is_some_and(|(from, to)| (from..to).contains(&world.clock)) {
+            return sim::Input { brake: f32::from(world.car.speed > 1.0), handbrake: true, ..Default::default() };
+        }
+        let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
+        match theirs.map(|g| g.ball).filter(|b| !b.teed) {
+            Some(ball) => {
+                let own = std::mem::replace(&mut world.ball, ball);
+                let input = sim::bot::drive(world);
+                world.ball = own;
+                input
+            }
+            None => sim::bot::drive(world),
+        }
+    }
+
+    /// One frame, just like `receive` and `advance` in the game.
+    fn frame(&mut self, began: Instant) {
+        let now = Instant::now();
+        self.online.0.dress(&self.settings);
+        if let Some(setup) = self.online.0.update(now, &mut self.session) {
+            let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
+                .with_road(setup.road)
+                .with_car(self.online.0.car())
+                .with_slot(self.online.0.slot());
+            let world = self.world.insert(world);
+            world.show_intro();
+            self.matches += 1;
+            self.strokes.clear();
+            self.traffic.clear();
+        }
+        let Some(mut world) = self.world.take() else { return };
+        self.play(&mut world, now, began);
+        self.world = Some(world);
+    }
+
+    fn play(&mut self, world: &mut World, now: Instant, began: Instant) {
+        let Some(due) = self.online.due(now, world.tick) else { return };
+        let tick = self.online.0.tick(now).unwrap();
+        if tick > 0.0 {
+            let shared = (now - began).as_secs_f64();
+            self.zero.push((shared, shared - tick / sim::TICK_RATE as f64));
+        }
+        if due.steps == 0 {
+            return;
+        }
+        self.online.settle(world);
+        self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
+        let drive = self.drive(world);
+        let mut events = Vec::new();
+        for i in 0..due.steps {
+            let before = events.len();
+            world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
+            self.online.stepped(world, &events[before..]);
+            if world.tick.is_multiple_of(sim::TICK_RATE) {
+                let all = 0..world.traffic.vehicles.len();
+                let road = all.map(|i| world.vehicle(i).map(|b| (b.x, b.s, world.loose_at(i).is_some())));
+                self.traffic.insert(world.tick, road.collect());
+            }
+        }
+        self.strokes.resize(world.strokes as usize, world.tick);
+        self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;
+        let spot = |who, v: sim::Vec3| Spot { tick, who, x: v.x, s: v.s };
+        let exact = |who, x, s| Spot { tick: world.tick as f64, who, x, s };
+        self.car.push(exact(0, world.car.x, world.car.s));
+        self.ball.push(exact(0, world.ball.pos.x, world.ball.pos.s));
+        if self.session.status == Status::Playing && world.clock > 2.0 {
+            self.frames[0] += 1;
+            self.frames[1] += u32::from(self.session.remotes.len() == 3);
+            self.ages.push(self.session.remote_age_ms);
+            self.cars_seen.extend(self.session.remotes.iter().map(|r| spot(r.id, r.car)));
+            self.balls_seen.extend(world.guests.iter().map(|g| exact(g.id, g.shown().x, g.shown().s)));
+        }
+    }
+
+    fn room(&self) -> &Room {
+        self.session.room.as_ref().expect("in a room")
+    }
+
+    fn me(&self) -> &Player {
+        let room = self.room();
+        room.players.iter().find(|p| p.id == room.you).unwrap()
+    }
+}
+
+/// Runs frames until `done`, or fails after `limit` seconds.
+#[track_caller]
+fn run(bots: &mut [Bot], began: Instant, limit: u64, mut done: impl FnMut(&mut [Bot]) -> bool) {
+    let end = Instant::now() + Duration::from_secs(limit);
+    while !done(bots) {
+        if Instant::now() > end {
+            for b in bots.iter() {
+                eprintln!(
+                    "{}: {:?} {:?} {:?}",
+                    b.settings.player_name, b.session.status, b.session.error, b.session.room
+                );
+            }
+            panic!("took longer than {limit} s");
+        }
+        let start = Instant::now();
+        bots.iter_mut().for_each(|b| b.frame(began));
+        sleep((start + FRAME).saturating_duration_since(Instant::now()));
+        let took = start.elapsed().as_secs_f32() * 1000.0;
+        bots.iter_mut().for_each(|b| b.took.push(took));
+    }
+}
+
+/// Four players in one room, ready to start.
+fn gather(lines: &[Line], began: Instant, setup: MatchSetup) -> Vec<Bot> {
+    let cars = [CarKind::Bus, CarKind::Muscle, CarKind::Coupe, CarKind::Police];
+    let mut bots: Vec<Bot> = (0..4)
+        .map(|i| Bot::new(&format!("Bot {i}"), lines[i].url(), cars[i], i as f32 * 0.4))
+        .collect();
+    bots[0].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[0].session.status == Status::Lobby);
+    let code = bots[0].room().code.clone();
+    // One by one, so that everyone's place in the room is known.
+    for i in 1..4 {
+        bots[i].ask(Request::Join(code.to_lowercase()));
+        run(&mut bots, began, 5, |b| {
+            b[..=i].iter().all(|b| b.session.room.iter().any(|r| r.players.len() == i + 1))
+        });
+    }
+    bots[0].ask(Request::SetSetup(setup));
+    bots[2].ask(Request::SetCar(CarKind::IceCream));
+    for bot in &mut bots {
+        bot.ask(Request::SetReady(true));
+    }
+    run(&mut bots, began, 5, |b| {
+        b.iter().all(|b| b.room().setup == setup && b.room().players.iter().all(|p| p.ready))
+    });
+    let seen: Vec<CarKind> = bots[1].room().players.iter().map(|p| p.car).collect();
+    assert_eq!(seen, [cars[0], cars[1], CarKind::IceCream, cars[3]]);
+    // Everybody sees who drives, also after a change of clothes.
+    bots[1].settings.driver = Character::random(99);
+    let drivers: Vec<Character> = bots.iter().map(|b| b.settings.driver).collect();
+    run(&mut bots, began, 5, |b| {
+        b.iter().all(|b| b.room().players.iter().map(|p| p.driver).eq(drivers.iter().copied()))
+    });
+    bots
+}
+
+#[test]
+fn everyone_agrees_on_what_density_means() {
+    // The empty road is only for practice.
+    assert!(SPACINGS.iter().map(|s| s.0).zip(protocol::SPACINGS).all(|(a, b)| a == b));
+    assert_eq!(crate::NO_TRAFFIC, protocol::SPACINGS.len());
+}
+
+/// The value that this share of all values stays below.
+fn share(values: &mut [f32], q: f32) -> f32 {
+    values.sort_by(f32::total_cmp);
+    values.get((values.len() as f32 * q) as usize).copied().unwrap_or(0.0)
+}
+
+/// How far off things were shown, compared to where they really were at that moment.
+fn off(seen: &[Spot], truth: &[&[Spot]]) -> Vec<f32> {
+    let gap = |spot: &Spot| {
+        let path = truth[spot.who as usize];
+        let i = path.partition_point(|p| p.tick <= spot.tick);
+        let (a, b) = (path.get(i.checked_sub(1)?)?, path.get(i)?);
+        // Not across a hitch, nor the jump of a fresh start.
+        if b.tick - a.tick > 30.0 || (b.x - a.x).abs() > 1.5 {
+            return None;
+        }
+        let part = ((spot.tick - a.tick) / (b.tick - a.tick)) as f32;
+        let (x, s) = (a.x + (b.x - a.x) * part, a.s + (b.s - a.s) * part);
+        Some((spot.x - x).hypot(spot.s - s))
+    };
+    seen.iter().filter_map(gap).collect()
+}
+
+/// Checks what everyone saw of everyone else, and prints how good it was.
+fn compare(bots: &[Bot], golf: bool) {
+    let cars: Vec<&[Spot]> = bots.iter().map(|b| &b.car[..]).collect();
+    let balls: Vec<&[Spot]> = bots.iter().map(|b| &b.ball[..]).collect();
+    let mut wrong: Vec<f32> = bots.iter().flat_map(|b| off(&b.cars_seen, &cars)).collect();
+    let mut ages: Vec<f32> = bots.iter().flat_map(|b| b.ages.clone()).collect();
+    println!(
+        "other cars: news {:.0} ms old (95% {:.0}), drawn {:.2} m off (95% {:.2}, 99% {:.2})",
+        share(&mut ages, 0.5),
+        share(&mut ages, 0.95),
+        share(&mut wrong, 0.5),
+        share(&mut wrong, 0.95),
+        share(&mut wrong, 0.99),
+    );
+    let mut took = bots[0].took.clone();
+    let slow = share(&mut took, 0.99);
+    println!("test frames took {slow:.0} ms (99%), at most {:.0} ms", took[took.len() - 1]);
+    assert!(wrong.len() > 5000 && share(&mut wrong, 0.5) < 0.6 && share(&mut wrong, 0.9) < 5.0);
+    if golf {
+        let mut wrong: Vec<f32> = bots.iter().flat_map(|b| off(&b.balls_seen, &balls)).collect();
+        println!(
+            "other balls: drawn {:.2} m off (95% {:.2}, 99% {:.2})",
+            share(&mut wrong, 0.5),
+            share(&mut wrong, 0.95),
+            share(&mut wrong, 0.99),
+        );
+        assert!(share(&mut wrong, 0.5) < 0.5);
+    }
+    // Traffic at the same step. What is off the rails may be on its way to us.
+    let (mut rails, mut loose) = (Vec::new(), Vec::new());
+    for (tick, road) in &bots[0].traffic {
+        for other in bots[1..].iter().filter_map(|b| b.traffic.get(tick)) {
+            for (a, b) in road.iter().zip(other) {
+                let (Some(a), Some(b)) = (a, b) else { continue };
+                // Round the end of the loop.
+                let ds = (a.1 - b.1).abs();
+                let gap = (a.0 - b.0).hypot(ds.min((5400.0 - ds).abs()));
+                if a.2 || b.2 { loose.push(gap) } else { rails.push(gap) }
+            }
+        }
+    }
+    println!(
+        "traffic: {} on the rails, worst {:.2} m; {} off them, {:.2} m apart (95% {:.2}, 99% {:.2}, worst {:.2})",
+        rails.len(),
+        share(&mut rails, 0.99999),
+        loose.len(),
+        share(&mut loose, 0.5),
+        share(&mut loose, 0.95),
+        share(&mut loose, 0.99),
+        share(&mut loose, 0.99999),
+    );
+    assert!(rails.len() > 3 * 20 * 200 && share(&mut rails, 0.999) < 0.02);
+    assert!(share(&mut loose, 0.5) < 0.2 && share(&mut loose, 0.95) < 3.0);
+}
+
+fn rates(lines: &[Line], from: &[[u64; 2]], seconds: f64) -> Vec<[f64; 2]> {
+    let rate = |a: u64, b: u64| (b - a) as f64 / seconds / 1000.0;
+    lines
+        .iter()
+        .zip(from)
+        .map(|(l, f)| [rate(f[0], l.count()[0]), rate(f[1], l.count()[1])])
+        .collect()
+}
+
+fn clock(b: &Bot) -> f32 {
+    b.world.as_ref().unwrap().clock
+}
+
+fn start(bots: &mut [Bot], began: Instant) {
+    bots[0].ask(Request::Start);
+    run(bots, began, 5, |b| b.iter().all(|b| b.session.status == Status::Playing));
+}
+
+/// Everybody is on the grid, in a place of their own, and stays there until the go.
+fn check_grid(bots: &mut [Bot], began: Instant) {
+    run(bots, began, 6, |b| b.iter().all(|b| b.world.as_ref().unwrap().tick > 600));
+    for bot in bots.iter() {
+        let w = bot.world.as_ref().unwrap();
+        assert!(w.intro_left().is_some());
+        let mut places = vec![(bot.room().you, w.car.x, w.car.s)];
+        places.extend(bot.session.remotes.iter().map(|r| (r.id, r.car.x, r.car.s)));
+        places.sort_by_key(|p| p.0);
+        assert_eq!(places.len(), 4, "all visible in the introduction");
+        for (slot, p) in places.iter().enumerate() {
+            let (x, s) = sim::grid(slot);
+            assert!((p.1 - x).abs() < 0.02 && (p.2 - s).abs() < 0.02, "{places:?}");
+        }
+    }
+    run(bots, began, 8, |b| {
+        for b in b.iter() {
+            let w = b.world.as_ref().unwrap();
+            if w.clock > 0.0 {
+                continue;
+            }
+            assert!(w.car.speed == 0.0);
+            // No traffic in or near any of the places.
+            for i in 0..w.traffic.vehicles.len() {
+                let Some(v) = w.vehicle(i) else { continue };
+                for slot in 0..4 {
+                    let (x, s) = sim::grid(slot);
+                    assert!((v.x - x).abs() > 2.5 || (v.s - s).abs() > v.half_length + 5.0, "{v:?}");
+                }
+            }
+        }
+        b.iter().all(|b| clock(b) > 0.0)
+    });
+}
+
+/// Everyone sees the same results, which are what each player really did.
+fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
+    let results: Vec<_> = bots[0].room().players.iter().map(|p| p.result.unwrap()).collect();
+    for bot in bots {
+        let same: Vec<_> = bot.room().players.iter().map(|p| p.result.unwrap()).collect();
+        assert_eq!(same, results);
+        let (mine, w) = (bot.me().result.unwrap(), bot.world.as_ref().unwrap());
+        println!("{}: {mine:?}", bot.settings.player_name);
+        // A stroke in the last moments may reach the server after time is up.
+        let end = sim::GO_TICK + (mine.time * sim::TICK_RATE as f32) as u32;
+        let sure = bot.strokes.iter().filter(|&&s| s + sim::TICK_RATE < end).count() as u32;
+        let end = (end, &bot.strokes);
+        assert!((sure..=w.strokes).contains(&mine.strokes), "{} counted, but {end:?}", mine.strokes);
+        if mine.holed {
+            assert_eq!(mine.strokes, w.strokes);
+            assert_eq!((mine.time, mine.score), (w.clock, w.score()));
+            assert_eq!(mine.style_strokes, w.style_strokes());
+        }
+    }
+    results
+}
+
+#[test]
+fn four_players_finish_a_race() {
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 1)).collect();
+    let began = Instant::now();
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, seed: 2, density: 1 };
+    let mut bots = gather(&lines, began, setup);
+    start(&mut bots, began);
+    check_grid(&mut bots, began);
+    let counted: Vec<[u64; 2]> = lines.iter().map(Line::count).collect();
+    let from = Instant::now();
+
+    // Bot 2 loses its connection for two seconds.
+    run(&mut bots, began, 20, |b| clock(&b[0]) > 8.0);
+    lines[2].down.store(true, Relaxed);
+    lines[2].cut();
+    run(&mut bots, began, 5, |b| b[2].session.reconnecting && !b[0].room().players[2].connected);
+    let until = Instant::now() + ms(2000);
+    run(&mut bots, began, 5, |_| Instant::now() > until);
+    assert_eq!(bots[2].session.status, Status::Playing, "keeps driving meanwhile");
+    lines[2].down.store(false, Relaxed);
+    run(&mut bots, began, 8, |b| {
+        !b[2].session.reconnecting && b[0].room().players[2].connected && b[2].session.error.is_none()
+    });
+
+    // Behind the menus another world plays, which the match must leave alone.
+    assert!(bots[0].online.due(Instant::now(), 1).is_none());
+
+    // Bot 3's computer hangs for a second and a half.
+    let hang = Instant::now() + ms(1500);
+    run(&mut bots[..3], began, 5, |_| Instant::now() > hang);
+    run(&mut bots, began, 5, |b| b[3].world.as_ref().unwrap().tick + 12 > b[0].world.as_ref().unwrap().tick);
+    assert!(bots[3].slowest_catch_up >= 300);
+
+    // Somebody comes too late.
+    let mut late = Bot::new("Bot 0", format!("ws://{}/play", server.address), CarKind::Bus, 0.0);
+    late.ask(Request::Join(bots[0].room().code.clone()));
+    bots.push(late);
+    // The room is full, so they are told to wait outside.
+    run(&mut bots, began, 5, |b| b[4].session.error.is_some());
+    assert_eq!(bots[4].session.error.as_deref(), Some("That room is full."));
+    assert_eq!(bots[4].session.status, Status::Offline);
+    bots.pop();
+
+    run(&mut bots, began, 150, |b| b.iter().all(|b| b.session.status == Status::Results));
+    let seconds = from.elapsed().as_secs_f64();
+    for bot in &mut bots {
+        let tick = bot.world.as_ref().unwrap().tick;
+        assert!(bot.online.due(Instant::now(), tick).is_none(), "results end the match");
+        assert!(bot.session.remotes.is_empty());
+    }
+    let results = check_results(&bots);
+    assert!(results.iter().all(|r| r.holed && r.strokes == 0 && r.score == r.time));
+    compare(&bots, false);
+
+    // At the same moment, steps differ only by the error of the clocks.
+    let mut worst: f64 = 0.0;
+    for second in 3..seconds as u32 {
+        let at = (from - began).as_secs_f64() + second as f64;
+        let zeros: Vec<f64> = bots
+            .iter()
+            .filter_map(|b| b.zero.iter().rfind(|z| z.0 <= at).map(|z| z.1))
+            .collect();
+        let (low, high) =
+            zeros.iter().fold((f64::MAX, f64::MIN), |(l, h), &z| (l.min(z), h.max(z)));
+        worst = worst.max(high - low);
+    }
+    println!("{seconds:.0} s of play, clocks within {:.1} ms", worst * 1000.0);
+    assert!(worst < 0.03, "clocks {worst} s apart");
+    for (i, [up, down]) in rates(&lines, &counted, seconds).into_iter().enumerate() {
+        println!("Bot {i}: {up:.2} kB/s up, {down:.2} kB/s down");
+        assert!(up < 4.0 && down < 12.0);
+    }
+    for bot in &bots {
+        let shown = bot.frames[1] as f32 / bot.frames[0] as f32;
+        println!("{}: all others visible in {:.1}% of frames", bot.settings.player_name, shown * 100.0);
+        assert!(shown > 0.8);
+    }
+
+    // The host leaves, the next one takes over and starts again.
+    drop(bots.remove(0));
+    run(&mut bots, began, 5, |b| {
+        let first = b[0].room().you;
+        b.iter().all(|x| x.room().host == first)
+    });
+    bots[0].ask(Request::Rematch);
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.status == Status::Lobby));
+    assert!(bots[0].room().players.len() == 3 && bots[0].me().result.is_none());
+    for bot in &mut bots {
+        bot.ask(Request::SetReady(true));
+    }
+    run(&mut bots, began, 5, |b| b[0].room().players.iter().all(|p| p.ready));
+    bots[0].ask(Request::Start);
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.matches == 2));
+
+    // This time there is room for a late joiner, who waits for the next match.
+    let mut late = Bot::new("Bot 1", format!("ws://{}/play", server.address), CarKind::Bus, 0.0);
+    late.ask(Request::Join(bots[0].room().code.clone()));
+    bots.push(late);
+    run(&mut bots, began, 16, |b| clock(&b[0]) > 2.0 && b[3].session.waiting);
+    assert_eq!(bots[3].session.status, Status::Lobby);
+    assert_eq!((bots[3].matches, bots[3].me().name.as_str()), (0, "Bot 1 2"));
+
+    // When the last one is gone, so is the room.
+    assert!(server.health().contains("rooms 1\nplayers 4"), "{}", server.health());
+    bots.clear();
+    let end = Instant::now() + ms(4000);
+    while !server.health().contains("rooms 0\nplayers 0") {
+        assert!(Instant::now() < end, "{}", server.health());
+        sleep(ms(50));
+    }
+}
+
+/// One player goes after another's ball, all the way until time is up.
+#[test]
+fn balls_can_be_stolen_and_time_runs_out() {
+    let config = server::Config { match_limit: ms(35_000), ..Default::default() };
+    let server = Server::start(config);
+    let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
+    let began = Instant::now();
+    let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0 };
+    let mut bots = gather(&lines, began, setup);
+    bots[1].thief_of = Some(0);
+    bots[3].thief_of = Some(2);
+    start(&mut bots, began);
+    check_grid(&mut bots, began);
+    let counted: Vec<[u64; 2]> = lines.iter().map(Line::count).collect();
+    let from = Instant::now();
+    run(&mut bots, began, 50, |b| b.iter().all(|b| b.session.status == Status::Results));
+    let seconds = from.elapsed().as_secs_f64();
+    check_results(&bots);
+    let stolen: Vec<u32> = bots.iter().map(|b| b.stolen).collect();
+    println!("hits on others' balls: {stolen:?}");
+    assert!(stolen.iter().sum::<u32>() > 0);
+    compare(&bots, true);
+    for (i, [up, down]) in rates(&lines, &counted, seconds).into_iter().enumerate() {
+        println!("Bot {i}: {up:.2} kB/s up, {down:.2} kB/s down");
+        assert!(up < 5.0 && down < 14.0);
+    }
+}
+
+/// With a perfect connection, what is left is our own delay.
+#[test]
+fn little_is_added_to_the_delay_of_the_network() {
+    let server = Server::start(server::Config::default());
+    let began = Instant::now();
+    let mut bots: Vec<Bot> = (0..2)
+        .map(|_| Bot::new("Ann", format!("ws://{}/play", server.address), CarKind::Coupe, 0.0))
+        .collect();
+    bots[0].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[0].session.room.is_some());
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code));
+    run(&mut bots, began, 5, |b| b[0].room().players.len() == 2);
+    let setup = MatchSetup { mode: Mode::Race, ..MatchSetup::default() };
+    bots[0].ask(Request::SetSetup(setup));
+    bots[1].ask(Request::SetReady(true));
+    run(&mut bots, began, 5, |b| b[0].room().setup == setup && b[0].room().players[1].ready);
+    start(&mut bots, began);
+    run(&mut bots, began, 40, |b| clock(&b[0]) > 15.0);
+    let cars: Vec<&[Spot]> = bots.iter().map(|b| &b.car[..]).collect();
+    let mut wrong: Vec<f32> = bots.iter().flat_map(|b| off(&b.cars_seen, &cars)).collect();
+    let mut ages: Vec<f32> = bots.iter().flat_map(|b| b.ages.clone()).collect();
+    let (age, off) = (share(&mut ages, 0.5), share(&mut wrong, 0.95));
+    println!("on a perfect line: news {age:.0} ms old, cars drawn {off:.2} m off (95%)");
+    assert!(age < 40.0 && off < 0.5);
+}
+
+/// Everyone stops in the middle of heavy traffic.
+#[test]
+fn a_pile_up_looks_the_same_to_everyone() {
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 41)).collect();
+    let began = Instant::now();
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 2 };
+    let mut bots = gather(&lines, began, setup);
+    for (i, bot) in bots.iter_mut().enumerate() {
+        bot.parks = Some((8.0 + i as f32 * 0.5, 60.0));
+    }
+    start(&mut bots, began);
+    run(&mut bots, began, 30, |b| clock(&b[0]) > 7.0);
+    let counted: Vec<[u64; 2]> = lines.iter().map(Line::count).collect();
+    let (mut most, mut peak) = (0, [0.0_f64; 2]);
+    for _ in 0..18 {
+        let (second, before) = (Instant::now(), lines.iter().map(Line::count).collect::<Vec<_>>());
+        run(&mut bots, began, 5, |_| second.elapsed() > ms(1000));
+        for [up, down] in rates(&lines, &before, second.elapsed().as_secs_f64()) {
+            peak = [peak[0].max(up), peak[1].max(down)];
+        }
+        most = most.max(bots[0].world.as_ref().unwrap().loose.len());
+    }
+    println!("up to {most} vehicles off the rails, busiest second {peak:.1?} kB/s");
+    for (i, [up, down]) in rates(&lines, &counted, 18.0).into_iter().enumerate() {
+        println!("Bot {i}: {up:.2} kB/s up, {down:.2} kB/s down");
+        assert!(up < 5.0 && down < 20.0);
+    }
+    assert!(most > 20, "{most}");
+    compare(&bots, false);
+}
+
+/// The host drops out for good, and later the server stops.
+#[test]
+fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
+    let config = server::Config { reconnect: ms(1500), ..Default::default() };
+    let mut server = Server::start(config);
+    let lines: Vec<Line> = (0..2).map(|i| Line::new(server.address, i + 1)).collect();
+    let began = Instant::now();
+    let mut bots: Vec<Bot> =
+        lines.iter().map(|l| Bot::new("Ann", l.url(), CarKind::Coupe, 0.0)).collect();
+    bots[0].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[0].session.room.is_some());
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code));
+    run(&mut bots, began, 5, |b| b[1].session.room.is_some());
+    assert_eq!(bots[1].room().host, 0);
+    bots[1].ask(Request::Start);
+    run(&mut bots, began, 5, |b| b[1].session.error.is_some());
+    assert_eq!(bots[1].session.error.as_deref(), Some("Only the host can do that."));
+
+    lines[0].down.store(true, Relaxed);
+    lines[0].cut();
+    run(&mut bots, began, 6, |b| b[1].room().host == 1 && b[1].room().players.len() == 1);
+    lines[0].down.store(false, Relaxed);
+    run(&mut bots, began, 6, |b| b[0].session.status == Status::Offline);
+    let error = bots[0].session.error.clone().unwrap();
+    assert!(error.contains("away too long"), "{error}");
+
+    let stopping = Instant::now();
+    server.stop();
+    assert!(stopping.elapsed() < ms(4000));
+    run(&mut bots, began, 3, |b| b[1].session.status == Status::Offline);
+    let error = bots[1].session.error.clone().unwrap();
+    assert!(error.contains("restarting"), "{error}");
+    // And now there is nobody to talk to.
+    bots[1].ask(Request::Create);
+    assert_eq!(bots[1].session.status, Status::Connecting);
+    run(&mut bots, began, 10, |b| b[1].session.status == Status::Offline);
+    assert!(bots[1].session.error.as_ref().unwrap().contains("Can't reach the server"));
+}
+
+/// Speaks WebSocket without any of the game's manners.
+mod rude {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
+
+    pub type Socket = WebSocketStream<tokio::net::TcpStream>;
+
+    pub async fn connect(address: std::net::SocketAddr) -> Result<Socket, String> {
+        let stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let url = format!("ws://{address}/play");
+        client_async(url, stream).await.map(|c| c.0).map_err(|e| e.to_string())
+    }
+
+    pub async fn send(socket: &mut Socket, bytes: Vec<u8>) {
+        let _ = socket.send(Message::Binary(bytes.into())).await;
+    }
+
+    /// Everything until the connection closes.
+    pub async fn rest(socket: &mut Socket) -> Vec<Vec<u8>> {
+        let mut all = Vec::new();
+        while let Some(Ok(message)) = socket.next().await {
+            if let Message::Binary(bytes) = message {
+                all.push(bytes.to_vec());
+            }
+        }
+        all
+    }
+}
+
+#[test]
+fn bad_clients_are_turned_away_and_the_server_carries_on() {
+    use protocol::{Enter, Hello, Refusal, ToClient, ToServer};
+    let config = server::Config { silence: ms(1500), ..Default::default() };
+    let server = Server::start(config);
+    let at = server.address;
+    assert!(server.health().starts_with("HTTP/1.1 200 OK"));
+    assert!(ask(at, "GET /secret HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
+    assert!(ask(at, "GET /play HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 426"));
+    assert_eq!(ask(at, "\0\u{1}nonsense\r\n\r\n"), "");
+    assert_eq!(ask(at, &"x".repeat(20_000)), "");
+
+    let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), enter });
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        // Another version hears ours, and nothing else.
+        let mut s = rude::connect(at).await.unwrap();
+        let mut old = hello(Enter::Create);
+        old[3] = 77;
+        rude::send(&mut s, old).await;
+        assert_eq!(rude::rest(&mut s).await, [protocol::version_reply()]);
+
+        // Garbage, before and after the welcome, and messages that are too long.
+        let mut s = rude::connect(at).await.unwrap();
+        rude::send(&mut s, vec![1, 2, 3]).await;
+        assert!(rude::rest(&mut s).await.is_empty());
+        for bad in [vec![255; 40], vec![0; 100_000]] {
+            let mut s = rude::connect(at).await.unwrap();
+            rude::send(&mut s, hello(Enter::Create)).await;
+            let long = bad.len() > 1000;
+            rude::send(&mut s, bad).await;
+            let heard = rude::rest(&mut s).await;
+            // Hanging up on a message that is too long may lose the greeting.
+            assert!(!heard.is_empty() || long, "no greeting");
+            if let Some(first) = heard.first() {
+                let greeting = protocol::decode_greeting(first);
+                assert!(greeting.is_ok(), "{greeting:?} from {heard:?}");
+            }
+        }
+        // A flood.
+        let mut s = rude::connect(at).await.unwrap();
+        rude::send(&mut s, hello(Enter::Create)).await;
+        for _ in 0..3000 {
+            rude::send(&mut s, protocol::encode(&ToServer::Ping(0))).await;
+        }
+        let kicked = protocol::encode(&ToClient::Closed(Refusal::Kicked));
+        let heard = tokio::time::timeout(ms(5000), rude::rest(&mut s)).await.unwrap();
+        // The goodbye may be lost if the flood is still pouring in.
+        assert!(heard.last() == Some(&kicked) || heard.len() < 900);
+
+        // A connection that goes quiet is dropped.
+        let mut s = rude::connect(at).await.unwrap();
+        rude::send(&mut s, hello(Enter::Create)).await;
+        let quiet = Instant::now();
+        tokio::time::timeout(ms(5000), rude::rest(&mut s)).await.unwrap();
+        assert!(quiet.elapsed() > ms(1300));
+
+        // Too many at once from one address.
+        let mut open = Vec::new();
+        let refused = loop {
+            match rude::connect(at).await {
+                Ok(s) => open.push(s),
+                Err(error) => break error,
+            }
+        };
+        assert!(open.len() <= 8 && refused.contains("429"), "{} {refused}", open.len());
+    });
+    assert!(server.health().starts_with("HTTP/1.1 200 OK"));
+}
+
+/// A server from the future.
+#[test]
+fn a_newer_server_means_update_needed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    spawn(move || {
+        use tokio_tungstenite::tungstenite::{Message, accept};
+        let mut socket = accept(listener.accept().unwrap().0).unwrap();
+        let _ = socket.read();
+        let mut reply = protocol::version_reply();
+        reply[3] = 200;
+        reply.extend([1, 2, 3]);
+        let _ = socket.send(Message::Binary(reply.into()));
+        let _ = socket.read();
+    });
+    let mut bots = [Bot::new("A", format!("ws://{address}/play"), CarKind::Coupe, 0.0)];
+    bots[0].ask(Request::Create);
+    run(&mut bots, Instant::now(), 5, |b| b[0].session.status == Status::Offline);
+    assert!(bots[0].session.error.as_ref().unwrap().starts_with("Update needed"));
+}

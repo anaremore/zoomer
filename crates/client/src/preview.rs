@@ -64,7 +64,7 @@ fn show(
     mut inks: ResMut<Assets<Ink>>,
     mut booth: Single<(&mut Camera, &mut Transform), With<Booth>>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
-    mut shown: Local<Option<(CarKind, Character)>>,
+    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate)>>,
 ) {
     let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
     let (camera, eye) = &mut *booth;
@@ -75,8 +75,8 @@ fn show(
         return;
     }
     let car = settings.car;
-    if *shown != Some((car, settings.driver)) {
-        *shown = Some((car, settings.driver));
+    if *shown != Some((car, settings.driver, settings.plate)) {
+        *shown = Some((car, settings.driver, settings.plate));
         for (old, _) in &table {
             commands.entity(old).despawn();
         }
@@ -87,7 +87,7 @@ fn show(
         let ink = inks.add(Ink {});
         let colors = (car, garage::paint(car));
         let (body, driver) =
-            seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, LAYER);
+            seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &settings.driver, settings.plate, LAYER);
         commands.entity(driver).insert(seat::ShowOff);
         commands
             .spawn((

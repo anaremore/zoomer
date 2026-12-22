@@ -9,13 +9,22 @@ pub mod bot;
 mod car;
 mod garage;
 mod road;
+mod shared;
 
 pub use bodies::{Body, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
 pub use garage::{CarKind, CarSpec};
 pub use road::Road;
+pub use shared::{Guest, Role};
 
-pub const DT: f32 = 1.0 / 240.0;
+/// Fixed steps per second.
+pub const TICK_RATE: u32 = 240;
+pub const DT: f32 = 1.0 / TICK_RATE as f32;
+/// The same as `COUNTDOWN` and `INTRO`, in steps.
+pub const COUNTDOWN_TICKS: u32 = 3 * TICK_RATE;
+pub const INTRO_TICKS: u32 = 7 * TICK_RATE;
+/// A match always has both, so this is the step at which it gets going.
+pub const GO_TICK: u32 = INTRO_TICKS + COUNTDOWN_TICKS;
 
 /// The left half of the lanes comes towards you, the right half goes your way.
 pub const LANES: usize = 6;
@@ -144,10 +153,15 @@ pub struct Vehicle {
     /// Negative for oncoming traffic.
     pub speed: f32,
     pub color: u32,
-    start: f32,
+    /// Position at time zero, in `UNITS` from the start of the loop.
+    pub start: i64,
 }
 
-/// Traffic is a pure function of seed and time, which is what will let every
+/// Traffic positions are whole numbers of 1/61440 m, and time is rounded to
+/// 1/61440 s, so they are exact, never drift and match on every platform.
+const UNITS: i64 = TICK_RATE as i64 * 256;
+
+/// Traffic is a pure function of seed and time, which is what lets every
 /// player see the same road without sending vehicles over the network.
 #[derive(Clone, Debug)]
 pub struct Traffic {
@@ -197,7 +211,7 @@ impl Traffic {
                     x: lane_x(lane),
                     speed: LANE_SPEEDS[lane],
                     color: (rng.next() * 1000.0) as u32,
-                    start: i as f32 * slot + rng.next() * room,
+                    start: ((i as f32 * slot + rng.next() * room) as f64 * UNITS as f64) as i64,
                 });
             }
         }
@@ -206,7 +220,10 @@ impl Traffic {
 
     pub fn position(&self, index: usize, time: f32) -> f32 {
         let v = &self.vehicles[index];
-        LOOP_START + (v.start + v.speed * time).rem_euclid(LOOP_LENGTH)
+        let time = (time as f64 * UNITS as f64).round();
+        let moved = v.start + (v.speed as f64 * time).round() as i64;
+        let along = moved.rem_euclid(LOOP_LENGTH as i64 * UNITS);
+        LOOP_START + (along as f64 / UNITS as f64) as f32
     }
 }
 
@@ -485,6 +502,8 @@ pub fn wrap(angle: f32) -> f32 {
 pub enum Event {
     /// Ball struck, with the speed they met at.
     Hit(f32),
+    /// The same for another player's ball. Costs nobody a stroke.
+    HitOther(f32),
     BallTraffic(f32),
     BallBarrier,
     TooFast,
@@ -527,12 +546,20 @@ pub enum Mode {
 
 pub struct World {
     pub mode: Mode,
+    /// Who decides what traffic does.
+    pub role: Role,
     pub road: Road,
     pub traffic: Traffic,
+    /// Steps taken so far. In multiplayer this follows the server's clock.
+    pub tick: u32,
+    /// `tick` in seconds. Worked out from it rather than added up, so it can't drift.
     pub time: f32,
-    /// Time since the start of play.
+    /// Steps since the start of play, and the same in seconds.
+    pub played: u32,
     pub clock: f32,
     pub phase: Phase,
+    /// The step at which play starts.
+    go: u32,
     pub car: Car,
     pub ball: Ball,
     pub strokes: u32,
@@ -562,7 +589,26 @@ pub struct World {
     near: Vec<u32>,
     /// Vehicles close enough to run into each other, at least one of them loose.
     pairs: Vec<(u32, u32)>,
-    ticks: u32,
+    /// Cars that traffic watches out for, when this world has none of its own.
+    pub cars: Vec<Body>,
+    /// Balls of the other players.
+    pub guests: Vec<Guest>,
+    /// Vehicles and other players' balls that our own car touched. Whoever
+    /// passes them on empties these. Only kept while `Role::Guided`.
+    pub shoved: Vec<u32>,
+    pub struck: Vec<u8>,
+    /// Vehicles that went back on the rails at the last look.
+    pub railed: Vec<u32>,
+    /// While `Role::Guided`: whether the server has said that a vehicle is off the
+    /// rails, and otherwise the step at which we thought so.
+    confirmed: Vec<bool>,
+    woken: Vec<u32>,
+    /// Steps to wait for the server to agree. Longer on a slow connection.
+    pub patience: u32,
+    /// What is left to blend away after corrections. Only for drawing.
+    nudges: Vec<shared::Nudge>,
+    ball_nudge: Vec3,
+    guest_cooldown: f32,
     /// Which vehicles were ahead of the car last step.
     ahead: Vec<bool>,
 }
@@ -582,12 +628,26 @@ impl World {
             slots: vec![0; traffic.vehicles.len()],
             near: Vec::new(),
             pairs: Vec::new(),
-            ticks: 0,
+            role: Role::Solo,
+            cars: Vec::new(),
+            guests: Vec::new(),
+            shoved: Vec::new(),
+            struck: Vec::new(),
+            railed: Vec::new(),
+            nudges: Vec::new(),
+            ball_nudge: Vec3::default(),
+            guest_cooldown: 0.0,
+            confirmed: Vec::new(),
+            woken: vec![0; traffic.vehicles.len()],
+            patience: TICK_RATE,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,
+            tick: 0,
             time: 0.0,
+            played: 0,
             clock: 0.0,
             phase: Phase::Ready(COUNTDOWN),
+            go: COUNTDOWN_TICKS,
             car: Car::new(CarKind::default()),
             ball: Ball::resting_at(TEE_X, 0.0),
             strokes: 0,
@@ -619,6 +679,7 @@ impl World {
 
     /// Time to show off the cars before the countdown.
     pub fn show_intro(&mut self) {
+        self.go = GO_TICK;
         self.phase = Phase::Ready(COUNTDOWN + INTRO);
     }
 
@@ -632,6 +693,7 @@ impl World {
 
     pub fn skip_intro(&mut self) {
         if self.intro_left().is_some() {
+            self.go = self.tick + COUNTDOWN_TICKS;
             self.phase = Phase::Ready(COUNTDOWN);
         }
     }
@@ -733,10 +795,11 @@ impl World {
     }
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
-        self.time += DT;
+        self.tick += 1;
+        self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
-            Phase::Ready(left) if left > DT => {
-                self.phase = Phase::Ready(left - DT);
+            Phase::Ready(_) if self.tick < self.go => {
+                self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
                 self.car.launch_control(input, DT);
                 self.car.steered = input.steer.clamp(-1.0, 1.0) * LOCK;
                 self.refresh_ahead();
@@ -744,9 +807,16 @@ impl World {
             }
             Phase::Ready(_) => self.phase = Phase::Playing,
             Phase::Playing => {}
-            Phase::Done => return,
+            Phase::Done => {
+                if self.role == Role::Guided {
+                    // The match goes on for the others.
+                    self.move_the_rest(events);
+                }
+                return;
+            }
         }
-        self.clock += DT;
+        self.played += 1;
+        self.clock = self.played as f32 / TICK_RATE as f32;
         for t in [
             &mut self.hit_cooldown,
             &mut self.stroke_cooldown,
@@ -754,6 +824,7 @@ impl World {
             &mut self.invulnerable,
             &mut self.combo_left,
             &mut self.touched,
+            &mut self.guest_cooldown,
         ] {
             *t = (*t - DT).max(0.0);
         }
@@ -761,11 +832,7 @@ impl World {
             self.combo = 0;
         }
 
-        if self.ticks.is_multiple_of(24) {
-            self.watch_the_road();
-        }
-        self.ticks += 1;
-        self.move_vehicles(events);
+        self.move_the_rest(events);
         if self.crashed > 0.0 {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
@@ -800,6 +867,7 @@ impl World {
         }
         if self.crashed <= 0.0 {
             self.strike(input.lob, events);
+            self.strike_guests(input.lob, events);
         }
         self.move_ball(events);
     }
@@ -833,6 +901,9 @@ impl World {
             self.loose[slot].body = theirs;
             self.loose[slot].hurt(push / theirs.mass);
             self.car.take(&mine);
+            if self.role == Role::Guided && !self.shoved.contains(&(i as u32)) {
+                self.shoved.push(i as u32);
+            }
 
             let fresh = self.touched <= 0.0;
             self.end_combo();
@@ -919,20 +990,13 @@ impl World {
     }
 
     fn move_ball(&mut self, events: &mut Vec<Event>) {
-        // Traffic leaves the ball alone until the first shot.
-        let live = if self.ball.teed { 0 } else { self.near.len() };
-        for k in 0..live {
-            let i = self.near[k] as usize;
-            let Some(v) = self.vehicle(i) else { continue };
-            if (v.s - self.ball.pos.s).abs() < 10.0 {
-                let kind = self.traffic.vehicles[i].kind;
-                let force = self.ball.collide(v.x, v.s, v.vs, kind);
-                if force > 1.5 {
-                    events.push(Event::BallTraffic(force));
-                }
-            }
+        let mut ball = self.ball;
+        let (event, force) = self.roll(&mut ball, &self.near, 0);
+        self.ball = ball;
+        if force > 1.5 {
+            events.push(Event::BallTraffic(force));
         }
-        match self.ball.step(self.road, DT) {
+        match event {
             BallEvent::Holed => {
                 self.phase = Phase::Done;
                 events.push(Event::Holed);
@@ -950,6 +1014,42 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The expected value must be the same on Windows, Linux and macOS.
+    #[test]
+    fn traffic_is_identical_on_every_platform() {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for seed in [0, 1, 7, 9999, u64::MAX] {
+            for spacing in [50.0, 80.0, 130.0] {
+                let t = Traffic::new(seed, spacing);
+                for tick in [0u32, 1, 719, 14_401, 144_000, 1_000_003] {
+                    for i in 0..t.vehicles.len() {
+                        let s = t.position(i, tick as f32 / TICK_RATE as f32);
+                        for part in [s.to_bits(), t.vehicles[i].x.to_bits(), t.vehicles[i].color] {
+                            hash = (hash ^ part as u64).wrapping_mul(0x100_0000_01b3);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(hash, 0x381d_29c4_6d25_d9cf, "{hash:#x}");
+    }
+
+    #[test]
+    fn time_does_not_drift_over_a_long_match() {
+        let mut w = World::with_mode(3, 130.0, Mode::Race);
+        w.traffic.vehicles.truncate(1);
+        let_go(&mut w);
+        w.ahead.truncate(1);
+        let speed = w.traffic.vehicles[0].speed as f64;
+        let start = w.traffic.vehicles[0].start as f64 / UNITS as f64;
+        for _ in 0..TICK_RATE * 600 {
+            w.step(Input::default(), &mut Vec::new());
+        }
+        assert_eq!((w.time, w.clock), (600.0, 600.0 - 3.0 + DT));
+        let exact = LOOP_START as f64 + (start + speed * 600.0).rem_euclid(LOOP_LENGTH as f64);
+        assert!((w.traffic.position(0, w.time) as f64 - exact).abs() < 0.001);
+    }
 
     /// Puts whatever traffic is left on the move, instead of waiting at the start.
     fn let_go(w: &mut World) {
@@ -1380,7 +1480,7 @@ mod tests {
         w.traffic.vehicles[0].kind = Kind::Car;
         w.traffic.vehicles[0].x = 0.0;
         w.traffic.vehicles[0].speed = 25.0;
-        w.traffic.vehicles[0].start = 1500.0;
+        w.traffic.vehicles[0].start = 1500 * UNITS;
         w.car.x = dx;
         w.car.s = w.traffic.position(0, 0.0) - ds;
         w.car.speed = speed;
@@ -1442,7 +1542,7 @@ mod tests {
         w.invulnerable = 0.0;
         let_go(&mut w);
         for i in 0..3 {
-            w.traffic.vehicles[i] = Vehicle { kind, x: w.car.x, speed: 25.0, color: 0, start: 1500.0 + i as f32 * 400.0 };
+            w.traffic.vehicles[i] = Vehicle { kind, x: w.car.x, speed: 25.0, color: 0, start: (1500 + i as i64 * 400) * UNITS };
         }
         w.car.s = w.traffic.position(0, 0.0) - 20.0;
         w.car.speed = speed;
@@ -1490,7 +1590,7 @@ mod tests {
         w.phase = Phase::Playing;
         (w.car.x, w.car.s, w.car.speed) = (lane_x(3), 1000.0, 0.0);
         // Clear the lane right behind, so nobody is too close to stop.
-        w.traffic.vehicles.retain(|v| (v.x - lane_x(3)).abs() > 0.1 || !(1780.0..1960.0).contains(&v.start));
+        w.traffic.vehicles.retain(|v| (v.x - lane_x(3)).abs() > 0.1 || !(1780 * UNITS..1960 * UNITS).contains(&v.start));
         let_go(&mut w);
         let mut events = Vec::new();
         for _ in 0..(14.0 / DT) as usize {

@@ -7,7 +7,6 @@
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 
 use super::{Character, Slot, parts};
-use crate::art::{Ink, Shape};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
@@ -342,10 +341,10 @@ fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>)
 }
 
 /// Puts somebody together under `parent`, limb by limb.
-pub fn spawn(
+pub fn spawn<M: Material>(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
-    ink: &Handle<Ink>,
+    ink: &Handle<M>,
     it: &Character,
     parent: Entity,
     layer: usize,
@@ -383,22 +382,22 @@ pub fn spawn(
     person
 }
 
-/// Somebody who won't move, as one shape.
-pub fn figure(it: &Character, pose: &Pose) -> Shape {
-    let (frame, limbs) = parts::build(it);
-    let mut all = Shape::new();
-    for (limb, place) in limbs.iter().zip(pose.places(&frame)) {
-        all.add(limb, place);
-    }
-    all
-}
-
 /// How this one celebrates, `t` seconds in.
 pub fn celebrate(it: &Character, t: f32) -> Pose {
     match it.part(Slot::Celebration).make {
         parts::Make::Move(f) => f(t),
         _ => idle(t),
     }
+}
+
+/// Somebody who won't move, as one shape.
+pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
+    let (frame, limbs) = parts::build(it);
+    let mut all = crate::art::Shape::new();
+    for (limb, place) in limbs.iter().zip(pose.places(&frame)) {
+        all.add(limb, place);
+    }
+    all
 }
 
 #[cfg(test)]
