@@ -3,11 +3,11 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    sync::Arc,
+    sync::{Arc, mpsc::Sender},
 };
 
 use protocol::{
-    Act, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
+    Act, Bots, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Listen, NoWay, Setup, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
@@ -18,6 +18,7 @@ use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
 use identity::{Id, boards::{Card as NameCard, Shown}};
 
 use crate::{
+    bots::{self, Hired},
     Config, Preset,
     boards::{Played, Tray, is_possible},
     lives::{Life, Lives, is_deadly},
@@ -30,6 +31,8 @@ use crate::{
 const LEAD: u64 = 1_000_000;
 /// How long to wait for finishes sent just before the time limit.
 const GRACE_TICKS: u32 = 2 * TICK_RATE;
+/// Bots may go on for this long once all people are done, in a race and in golf.
+const BOTS_WAIT: [u32; 2] = [20 * TICK_RATE, 30 * TICK_RATE];
 /// How far ahead of the server's clock a player may be.
 const EARLY_TICKS: u32 = TICK_RATE / 2;
 /// Impossible positions in one match before the player is thrown out.
@@ -114,11 +117,17 @@ struct Seat {
     touched: u64,
     /// Where what others say to them goes, if they want to hear it.
     ears: Option<Arc<Voicebox>>,
+    /// The computer plays them, this well.
+    bot: Option<Skill>,
 }
 
 impl Drop for Seat {
     fn drop(&mut self) {
         self.ears.iter().for_each(|e| e.close());
+        if self.bot.is_some() {
+            // Whoever drives it can go home.
+            self.outbox.close(Refusal::Expired);
+        }
     }
 }
 
@@ -144,6 +153,8 @@ struct Party {
     hear: Hear,
     /// How many players fit in.
     capacity: u8,
+    /// Those it should have, if there is room.
+    bots: Bots,
     /// The last things said, for whoever joins. Never written anywhere else.
     chat: VecDeque<Line>,
     said: u32,
@@ -162,6 +173,17 @@ pub struct Rooms {
     connections: u64,
     tray: Option<Arc<Tray>>,
     passes: Vec<Pass>,
+    /// Where bots go to work. Without it there are none.
+    crew: Option<Sender<Hired>>,
+}
+
+/// Hands out bots, as long as there are some to be had.
+struct Agency<'a> {
+    /// How many more there can be, and in lobbies that players opened.
+    spare: usize,
+    spare_for_players: usize,
+    connections: &'a mut u64,
+    crew: Option<&'a Sender<Hired>>,
 }
 
 /// Lets one player into one lobby, once.
@@ -207,7 +229,7 @@ pub fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None, passes: Vec::new() };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None, passes: Vec::new(), crew: None };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
@@ -219,6 +241,12 @@ impl Rooms {
     pub fn with_boards(mut self, tray: Option<Arc<Tray>>) -> Self {
         self.rooms.values_mut().for_each(|p| p.tray = tray.clone());
         self.tray = tray;
+        self
+    }
+
+    /// Has somebody to drive the bots.
+    pub fn with_crew(mut self, crew: Sender<Hired>) -> Self {
+        self.crew = Some(crew);
         self
     }
 
@@ -248,7 +276,7 @@ impl Rooms {
             name: party.name.clone(),
             playing: matches!(party.phase, Phase::Playing { .. }),
             locked: !party.password.0.is_empty(),
-            players: party.seats.len() as u8,
+            players: party.people() as u8,
             seats: party.capacity,
         };
         Some((spot, seat.id == party.host))
@@ -258,7 +286,7 @@ impl Rooms {
     /// can let somebody in without the password, and has to be there still.
     pub fn way(&mut self, code: &str, inviter: &Token, who: Who, now: u64) -> Result<Way, NoWay> {
         let party = self.rooms.get(code).ok_or(NoWay::Over)?;
-        if party.seats.len() >= party.capacity as usize || self.is_full() {
+        if party.people() >= party.capacity as usize || self.is_full() {
             return Err(NoWay::Full);
         }
         let by_host = self.spot(code, inviter).is_some_and(|s| s.1);
@@ -287,6 +315,7 @@ impl Rooms {
             order: self.connections,
             host: if preset.is_some() { NOBODY } else { 0 },
             capacity: preset.as_ref().map_or(self.config.seats, |p| p.seats),
+            bots: preset.as_ref().map_or(Bots::default(), |p| p.bots),
             preset,
             setup: self.house.setup(new_seed()),
             phase: Phase::Lobby,
@@ -313,7 +342,7 @@ impl Rooms {
         let mut all: Vec<&Party> = self.rooms.values().collect();
         all.sort_by_key(|p| {
             let playing = matches!(p.phase, Phase::Playing { .. });
-            let few = (p.capacity as usize).saturating_sub(p.seats.len());
+            let few = (p.capacity as usize).saturating_sub(p.people());
             let rank = if p.preset.is_some() { (false, false, 0) } else { (few == 0, playing, few) };
             (p.preset.is_none(), rank, p.order)
         });
@@ -323,7 +352,8 @@ impl Rooms {
             name: p.name.clone(),
             mode: p.setup.mode,
             road: p.setup.road,
-            players: p.seats.len() as u8,
+            players: p.people() as u8,
+            bots: p.bots_here() as u8,
             seats: p.capacity,
             playing: matches!(p.phase, Phase::Playing { .. }),
             locked: !p.password.0.is_empty(),
@@ -377,9 +407,13 @@ impl Rooms {
         self.count().1 >= self.config.max_players
     }
 
-    /// Rooms and seated players.
+    /// Rooms and seated players, without the bots.
     pub fn count(&self) -> (usize, usize) {
-        (self.rooms.len(), self.rooms.values().map(|r| r.seats.len()).sum())
+        (self.rooms.len(), self.rooms.values().map(Party::people).sum())
+    }
+
+    pub fn bots(&self) -> usize {
+        self.rooms.values().map(Party::bots_here).sum()
     }
 
     /// Seats a player and queues their welcome. Without `may_guess`, passwords are
@@ -413,7 +447,7 @@ impl Rooms {
             Enter::Join { code, password } => {
                 let code = clean_code(&code).ok_or(Refusal::NoSuchRoom)?;
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
-                if party.seats.len() >= party.capacity as usize {
+                if party.people() >= party.capacity as usize {
                     return Err(Refusal::RoomFull);
                 } else if is_full {
                     return Err(Refusal::ServerFull);
@@ -427,17 +461,19 @@ impl Rooms {
                         return Err(Refusal::WrongPassword);
                     }
                 }
+                party.make_room();
                 (code, party.sit(&hello.name, car, hello.look, outbox, connection))
             }
             Enter::Invited { code, pass } => {
                 let found = self.passes.iter().position(|p| p.until > now && p.code == code && bool::from(p.token.ct_eq(&pass)));
                 let pass = self.passes.swap_remove(found.ok_or(Refusal::InvitationOver)?);
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
-                if party.seats.len() >= party.capacity as usize {
+                if party.people() >= party.capacity as usize {
                     return Err(Refusal::RoomFull);
                 } else if is_full {
                     return Err(Refusal::ServerFull);
                 }
+                party.make_room();
                 let id = party.sit(&hello.name, car, hello.look, outbox, connection);
                 party.seat(id).expect("just seated").friend = Some(pass.who);
                 (code, id)
@@ -479,6 +515,7 @@ impl Rooms {
             .iter_mut()
             .find(|s| s.id == key.player && s.connection == key.connection && !s.gone)
             .ok_or(Refusal::Expired)?;
+        let bot = seat.bot.is_some();
         if !matches!(message, ToServer::Ping(_)) {
             seat.touched = now;
         }
@@ -492,7 +529,9 @@ impl Rooms {
                 return party.play(key.player, play, now);
             }
             ToServer::Say(say) => {
-                party.touched = now;
+                if !bot {
+                    party.touched = now;
+                }
                 if house.chat {
                     party.say(key.player, say, now);
                 } else {
@@ -500,6 +539,7 @@ impl Rooms {
                 }
                 return Ok(());
             }
+            _ if bot => {}
             _ => party.touched = now,
         }
         let refused = match message {
@@ -515,11 +555,19 @@ impl Rooms {
                     Some(Notice::NotNow)
                 } else if color >= COLORS {
                     return Err(Refusal::Kicked);
-                } else if party.seats.iter().any(|s| s.color == color && s.id != key.player) {
-                    Some(Notice::ColorTaken)
                 } else {
-                    party.seat(key.player).expect("checked above").color = color;
-                    None
+                    let own = seat.color;
+                    match party.seats.iter_mut().find(|s| s.color == color && s.id != key.player) {
+                        Some(other) if other.bot.is_none() => Some(Notice::ColorTaken),
+                        other => {
+                            // Bots don't mind.
+                            if let Some(bot) = other {
+                                bot.color = own;
+                            }
+                            party.seat(key.player).expect("checked above").color = color;
+                            None
+                        }
+                    }
                 }
             }
             ToServer::Car(car) => {
@@ -547,6 +595,18 @@ impl Rooms {
                     Some(Notice::NotHere)
                 } else {
                     party.setup = setup;
+                    None
+                }
+            }
+            ToServer::Bots(bots) => {
+                if !is_host {
+                    Some(Notice::HostOnly)
+                } else if phase != Phase::Lobby {
+                    Some(Notice::NotNow)
+                } else if !house.bots || self.crew.is_none() {
+                    Some(Notice::NotHere)
+                } else {
+                    party.bots = Bots { count: bots.count.min(party.capacity - 1).min(MAX_BOTS), ..bots };
                     None
                 }
             }
@@ -603,6 +663,15 @@ impl Rooms {
         Ok(())
     }
 
+    /// A bot that can't go on gives up its seat.
+    pub fn dismiss(&mut self, now: u64, key: &Key) {
+        let Some(party) = self.rooms.get_mut(&key.code) else { return };
+        if party.seats.iter().any(|s| s.connection == key.connection && s.bot.is_some()) {
+            party.leave(key.player, now);
+            party.announce();
+        }
+    }
+
     /// Opens a player's ears. Whoever listened with the same token before is cut off.
     pub fn listen(&mut self, listen: &Listen) -> Option<(Key, Arc<Voicebox>)> {
         let party = self.rooms.get_mut(&listen.code).filter(|_| self.house.voice)?;
@@ -645,6 +714,18 @@ impl Rooms {
     /// any match is running.
     pub fn tick(&mut self, now: u64) -> bool {
         let config = self.config.clone();
+        let (mut all, mut of_players) = (0, 0);
+        for party in self.rooms.values() {
+            all += party.bots_here();
+            of_players += if party.preset.is_none() { party.bots_here() } else { 0 };
+        }
+        let most = if self.crew.is_some() { config.max_bots } else { 0 };
+        let mut agency = Agency {
+            spare: most.saturating_sub(all),
+            spare_for_players: most.div_ceil(2).saturating_sub(of_players),
+            connections: &mut self.connections,
+            crew: self.crew.as_ref(),
+        };
         for party in self.rooms.values_mut() {
             let expired: Vec<u8> = party
                 .seats
@@ -657,8 +738,9 @@ impl Rooms {
             }
             party.drive_traffic(now);
             let ended = party.check_time(now, &config);
-            let moved = party.preset.is_some() && party.run_itself(now, &config);
-            if !expired.is_empty() || ended || moved {
+            let moved = party.preset.is_some() && party.run_itself(now, &config, &mut agency);
+            let staffed = party.staff(&mut agency);
+            if !expired.is_empty() || ended || moved || staffed {
                 party.announce();
             }
             let idle = now.saturating_sub(party.touched) >= micros(config.idle);
@@ -674,7 +756,7 @@ impl Rooms {
 
     fn drop_empty(&mut self) {
         self.rooms.retain(|_, party| {
-            let empty = party.seats.iter().all(|s| s.gone);
+            let empty = party.seats.iter().all(|s| s.gone || s.bot.is_some());
             if empty && party.preset.is_some() {
                 party.reset();
             }
@@ -774,6 +856,7 @@ impl Party {
             chatted: 0,
             touched: 0,
             ears: None,
+            bot: None,
         });
         id
     }
@@ -789,9 +872,11 @@ impl Party {
                 color: s.color,
                 car: s.car.index(),
                 look: s.look.clone(),
-                ready: s.ready,
+                ready: s.is_ready(),
                 connected: s.lost.is_none() && !s.gone,
                 playing: s.playing,
+                slot: s.slot,
+                bot: s.bot.is_some(),
                 deaths: s.lives.deaths,
                 result: s.result,
             })
@@ -806,6 +891,7 @@ impl Party {
             players,
             hear: self.hear,
             seats: self.capacity,
+            bots: self.bots,
             starts: self.starts,
         }
     }
@@ -844,7 +930,7 @@ impl Party {
         if present().count() < 2 {
             return Some(Notice::NeedPlayers);
         }
-        if present().any(|s| !s.ready && s.id != self.host) {
+        if present().any(|s| !s.is_ready() && s.id != self.host) {
             return Some(Notice::NotReady);
         }
         self.begin(now);
@@ -891,13 +977,14 @@ impl Party {
         if let Some(p) = &self.preset {
             self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather };
             self.hear = p.hear;
+            self.bots = p.bots;
         }
     }
 
     /// Does what a host would do. Two players or more who are all ready start a match,
     /// from the lobby or from the results. Nobody starts alone: whoever comes next
     /// would have to wait for the whole match. Returns whether anything changed.
-    fn run_itself(&mut self, now: u64, config: &Config) -> bool {
+    fn run_itself(&mut self, now: u64, config: &Config, agency: &mut Agency) -> bool {
         let before = (self.starts, self.phase, self.seats.len());
         if matches!(self.phase, Phase::Playing { .. }) {
             self.results_end = None;
@@ -907,7 +994,7 @@ impl Party {
         let away: Vec<u8> = self
             .seats
             .iter()
-            .filter(|s| !s.gone && now.saturating_sub(s.touched) >= micros(config.away))
+            .filter(|s| !s.gone && s.bot.is_none() && now.saturating_sub(s.touched) >= micros(config.away))
             .map(|s| s.id)
             .collect();
         for id in away {
@@ -924,11 +1011,13 @@ impl Party {
             }
         }
         let mut present = self.seats.iter().filter(|s| !s.gone && s.lost.is_none());
-        let ready = present.clone().count() >= 2 && present.all(|s| s.ready);
+        let anyone = present.clone().any(|s| s.bot.is_none());
+        let ready = anyone && present.clone().count() >= 2 && present.all(Seat::is_ready);
         self.starts = ready.then(|| self.starts.unwrap_or(now + micros(config.countdown)));
         if self.starts.is_some_and(|at| now >= at) {
             self.results_end = None;
             self.lobby();
+            self.staff(agency);
             self.setup.seed = new_seed();
             self.begin(now);
             // Next time everyone has to say so again.
@@ -966,8 +1055,8 @@ impl Party {
         }
         if self.host == id {
             // The connected player who has been here longest, or else anyone.
-            let here = |s: &&Seat| !s.gone && s.lost.is_none();
-            let next = self.seats.iter().find(here).or(self.seats.iter().find(|s| !s.gone));
+            let here = |s: &&Seat| !s.gone && s.lost.is_none() && s.bot.is_none();
+            let next = self.seats.iter().find(here).or(self.seats.iter().find(|s| !s.gone && s.bot.is_none()));
             if let Some(next) = next {
                 self.host = next.id;
             }
@@ -1364,9 +1453,11 @@ impl Party {
         }
         // Only in a car we let them take from the road, and only while it still drives.
         let prize = traffic.and_then(|t| t.prize(seat.ride));
-        let won = prize.filter(|_| seat.sits() && !seat.last.damage.0.is_stuck()).map(CarKind::index);
+        let bot = seat.bot.is_some();
+        let won = prize.filter(|_| !bot && seat.sits() && !seat.last.damage.0.is_stuck()).map(CarKind::index);
         seat.result = Some(Score { finish: f, holed: true, won });
-        if deadline.is_none() {
+        // Bots let people play to the end.
+        if deadline.is_none() && !bot {
             let limit = (micros(config.finish_limit) * TICK_RATE as u64 / 1_000_000) as u32;
             let deadline = Some(finished_at.saturating_add(limit));
             self.phase = Phase::Playing { number, start, deadline };
@@ -1388,6 +1479,11 @@ impl Party {
     /// themselves, and have proven who they are.
     fn keep_results(&self) {
         let Some(tray) = &self.tray else { return };
+        let played = |bot: bool| self.seats.iter().filter(|s| s.playing && s.bot.is_some() == bot).count();
+        if played(true) > 0 && played(false) < 2 {
+            // Winning against the computer alone is no match.
+            return;
+        }
         let s = &self.setup;
         if usize::from(s.density) >= sim::SPACINGS.len() {
             return;
@@ -1424,7 +1520,7 @@ impl Party {
 
     /// Ends the match when time is up. Returns whether anything changed.
     fn check_time(&mut self, now: u64, config: &Config) -> bool {
-        let Phase::Playing { start, deadline, .. } = self.phase else { return false };
+        let Phase::Playing { start, .. } = self.phase else { return false };
         let tick = tick_at(start, now);
         // Out, and nothing more to see.
         let mut over = false;
@@ -1436,10 +1532,12 @@ impl Party {
             self.end_if_done();
             return true;
         }
+        let hurried = self.hurry(tick);
+        let Phase::Playing { deadline, .. } = self.phase else { return true };
         let longest = GO_TICK + (micros(config.match_limit) * TICK_RATE as u64 / 1_000_000) as u32;
         let end = deadline.unwrap_or(longest);
         if tick < end.saturating_add(GRACE_TICKS) {
-            return false;
+            return hurried;
         }
         for seat in self.seats.iter_mut().filter(|s| s.playing) {
             seat.give_up(end);
@@ -1447,9 +1545,94 @@ impl Party {
         self.end_if_done();
         true
     }
+
+    /// Everyone who isn't a bot, with those who left during the match.
+    fn people(&self) -> usize {
+        self.seats.len() - self.bots_here()
+    }
+
+    fn bots_here(&self) -> usize {
+        self.seats.iter().filter(|s| s.bot.is_some()).count()
+    }
+
+    /// Between matches: as many bots as the lobby wants, but only with people around,
+    /// and never in a seat that one of them needs. Returns whether anything changed.
+    fn staff(&mut self, agency: &mut Agency) -> bool {
+        if self.phase != Phase::Lobby {
+            return false;
+        }
+        let Bots { count, skill } = self.bots;
+        let wanted = if self.people() == 0 { 0 } else { (count as usize).min((self.capacity as usize).saturating_sub(self.people())) };
+        let before = self.seats.len();
+        let mut kept = 0;
+        self.seats.retain(|s| {
+            kept += usize::from(s.bot == Some(skill));
+            s.bot.is_none() || s.bot == Some(skill) && kept <= wanted
+        });
+        let mut changed = self.seats.len() != before;
+        while self.bots_here() < wanted {
+            let spare = if self.preset.is_some() { agency.spare } else { agency.spare.min(agency.spare_for_players) };
+            let Some(crew) = agency.crew.filter(|_| spare > 0) else { break };
+            agency.spare -= 1;
+            if self.preset.is_none() {
+                agency.spare_for_players -= 1;
+            }
+            *agency.connections += 1;
+            let connection = *agency.connections;
+            // Somebody else every time, and nobody twice.
+            let here = |who: usize| self.seats.iter().any(|s| s.bot.is_some() && s.name == bots::CAST[who].name);
+            let first = random::<1>()[0] as usize;
+            let who = (first..).map(|i| i % bots::CAST.len()).find(|&i| !here(i)).expect("more of them than seats");
+            let actor = &bots::CAST[who];
+            let outbox = Arc::new(Outbox::default());
+            let id = self.sit(actor.name, actor.car, actor.look(), outbox.clone(), connection);
+            self.seat(id).expect("just seated").bot = Some(skill);
+            let key = Key { code: self.code.clone(), player: id, connection };
+            if crew.send(Hired { key, outbox, who, skill }).is_err() {
+                self.seats.pop();
+                break;
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    /// A bot gives its seat to somebody who comes in, also during a match if it has to:
+    /// first one that isn't driving, then whoever is last.
+    fn make_room(&mut self) {
+        if self.seats.len() < self.capacity as usize {
+            return;
+        }
+        let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some());
+        let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), s.position())).map(|(i, _)| i);
+        if let Some(at) = least {
+            self.seats.remove(at);
+            self.end_if_done();
+        }
+    }
+
+    /// People who are done don't wait for bots for long, and nobody waits for bots that
+    /// have nobody left to race. Returns whether the end has moved.
+    fn hurry(&mut self, tick: u32) -> bool {
+        let Phase::Playing { number, start, deadline } = self.phase else { return false };
+        if self.bots_here() == 0 || self.seats.iter().any(|s| s.playing && s.bot.is_none() && s.result.is_none()) {
+            return false;
+        }
+        let anyone = self.seats.iter().any(|s| s.playing && s.bot.is_none() && !s.gone);
+        let last = if anyone { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
+        if deadline.is_some_and(|d| d <= last) {
+            return false;
+        }
+        self.phase = Phase::Playing { number, start, deadline: Some(last) };
+        true
+    }
 }
 
 impl Seat {
+    fn is_ready(&self) -> bool {
+        self.ready || self.bot.is_some()
+    }
+
     /// Along the road, in cm.
     fn position(&self) -> i64 {
         self.last.position() as i64
@@ -3046,5 +3229,108 @@ mod tests {
         }
         t.wait(16.0);
         assert_eq!(t.rooms.count(), (0, 0));
+    }
+
+    /// A lobby of the server's own with bots, and those who drive them.
+    fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
+        let (send, hired) = std::sync::mpsc::channel();
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, hear: Hear::Everyone, seats: 4, bots };
+        let mut t = Table::new(0);
+        t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
+        let code = t.rooms.list().lobbies[0].code.clone();
+        (t, crate::bots::Crew::default(), hired, code)
+    }
+
+    const THREE: Bots = Bots { count: 3, skill: Skill::Normal };
+
+    #[test]
+    fn bots_come_with_people_and_never_take_a_seat_from_one() {
+        let (mut t, _crew, _hired, code) = with_bots(Mode::Race, 0, THREE, Config::default());
+        t.wait(60.0);
+        assert_eq!(t.rooms.bots(), 0);
+        let here = |t: &Table| {
+            let l = &t.rooms.list().lobbies[0];
+            (l.players, l.bots)
+        };
+        let a = t.enter("A", join(&code, "")).unwrap();
+        t.wait(0.5);
+        assert_eq!(here(&t), (1, 3));
+        // One person and bots can start, but not bots alone.
+        t.wait(8.0);
+        assert_eq!(t.room().phase, Phase::Lobby);
+        t.say(a, ToServer::Ready(true)).unwrap();
+        t.wait(6.0);
+        assert!(matches!(t.room().phase, Phase::Playing { .. }));
+        // Everybody else gets in as well, also in the middle of a match.
+        for (i, name) in ["B", "C", "D"].into_iter().enumerate() {
+            t.enter(name, join(&code, "")).unwrap();
+            t.wait(0.5);
+            assert_eq!(here(&t), (2 + i as u8, 2 - i as u8));
+        }
+        assert_eq!(t.enter("E", join(&code, "")), Err(Refusal::RoomFull));
+        for i in 0..3 {
+            t.say(i, ToServer::Leave).unwrap();
+        }
+        // Nobody is left who plays. After the results there is room for bots again.
+        t.wait(40.0);
+        assert_eq!(here(&t), (1, 3));
+        t.say(3, ToServer::Leave).unwrap();
+        t.wait(0.5);
+        assert_eq!((here(&t), t.rooms.bots()), ((0, 0), 0));
+    }
+
+    #[test]
+    fn many_lobbies_do_not_make_more_bots_than_allowed() {
+        let (mut t, _crew, _hired, code) = with_bots(Mode::Race, 0, THREE, Config { max_bots: 5, ..Config::default() });
+        for i in 0..30 {
+            let host = t.enter(&format!("P{i}"), create("", "")).unwrap();
+            t.say(host, ToServer::Bots(THREE)).unwrap();
+        }
+        t.wait(2.0);
+        // Half of them, so that there are some left for the server's own lobbies.
+        assert_eq!(t.rooms.bots(), 3);
+        t.enter("A", join(&code, "")).unwrap();
+        t.wait(2.0);
+        assert_eq!((t.rooms.list().lobbies[0].bots, t.rooms.bots()), (2, 5));
+    }
+
+    /// Whole matches in no time, with one person who never moves. What the bots say has to
+    /// pass the same checks as anybody's, without a single doubt.
+    #[test]
+    fn bots_play_to_the_end_and_never_look_like_cheats() {
+        let play = |mode: Mode, road: u8, skill: Skill| {
+            let (mut t, mut crew, hired, code) = with_bots(mode, road, Bots { count: 3, skill }, Config::default());
+            t.enter("A", join(&code, "")).unwrap();
+            t.say(0, ToServer::Ready(true)).unwrap();
+            let mut done = Vec::new();
+            for _ in 0..60 * 620 {
+                t.now += SECOND / 60;
+                t.rooms.tick(t.now);
+                hired.try_iter().for_each(|h| crew.hire(h));
+                let rooms = std::cell::RefCell::new(&mut t.rooms);
+                let now = t.now;
+                crew.work(now, |key, message| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
+                let party = &t.rooms.rooms[&code];
+                let bots = || party.seats.iter().filter(|s| s.bot.is_some());
+                assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
+                if party.matches == 1 && bots().all(|s| s.result.is_some()) {
+                    done = bots().map(|s| s.result.unwrap()).collect();
+                    break;
+                }
+            }
+            assert_eq!(done.len(), 3, "{mode:?} on {road} never ended");
+            println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total() as u32)).collect::<Vec<_>>());
+            assert!(done.iter().any(|r| r.holed && r.won.is_none() && r.finish.helped), "{mode:?} on {road}: {done:?}");
+        };
+        let all = std::env::var("ALL").is_ok();
+        std::thread::scope(|scope| {
+            for road in 0..sim::Road::ALL.len() as u8 {
+                let skill = Skill::ALL[road as usize % 3];
+                scope.spawn(move || play(Mode::Race, road, skill));
+                if all || road == 0 {
+                    scope.spawn(move || play(Mode::Golf, road, skill));
+                }
+            }
+        });
     }
 }

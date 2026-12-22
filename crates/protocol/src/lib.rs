@@ -25,6 +25,7 @@ pub use friends::{
     decode_porch, decode_wish, decode_word, encode_porch, encode_wish, encode_word,
 };
 mod lobby;
+mod share;
 mod social;
 mod voice;
 pub use lobby::{
@@ -32,6 +33,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
+pub use share::Share;
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
@@ -39,7 +41,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 16;
+pub const VERSION: u16 = 17;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -177,6 +179,8 @@ pub enum ToServer {
     Say(Say),
     /// Host only: who hears whom during the match.
     Hear(Hear),
+    /// Host only: computer opponents.
+    Bots(Bots),
 }
 
 /// What a player did, many times per second. Everything in it replaces what was
@@ -319,6 +323,34 @@ pub struct Setup {
     pub weather: u8,
 }
 
+/// How well a computer opponent drives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Skill {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
+impl Skill {
+    pub const ALL: [Skill; 3] = [Skill::Easy, Skill::Normal, Skill::Hard];
+
+    pub fn name(self) -> &'static str {
+        ["easy", "normal", "hard"][self as usize]
+    }
+}
+
+/// The computer opponents that a lobby asks for. They make room for people, so there may
+/// be fewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bots {
+    pub count: u8,
+    pub skill: Skill,
+}
+
+/// One seat is always left for a person.
+pub const MAX_BOTS: u8 = MAX_PLAYERS as u8 - 1;
+
 /// The whole room, sent again whenever anything in it changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Room {
@@ -333,6 +365,7 @@ pub struct Room {
     pub hear: Hear,
     /// How many players fit in.
     pub seats: u8,
+    pub bots: Bots,
     /// Server time, in microseconds, at which the next match starts by itself.
     pub starts: Option<u64>,
 }
@@ -365,6 +398,10 @@ pub struct Player {
     pub connected: bool,
     /// Part of the current match, rather than waiting for the next one.
     pub playing: bool,
+    /// Their place on the grid in this match, which nobody else gets.
+    pub slot: u8,
+    /// The computer plays them.
+    pub bot: bool,
     /// In this match, as counted by the server. With `sim::LIVES` of them they are out.
     pub deaths: u8,
     pub result: Option<Score>,
@@ -784,6 +821,7 @@ pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
             Err(Error::Malformed)
         }
         ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
+        ToServer::Bots(bots) if bots.count > MAX_BOTS => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -803,7 +841,8 @@ impl Room {
         self.setup.is_valid()
             && self.seats as usize <= MAX_PLAYERS
             && self.players.len() <= MAX_PLAYERS
-            && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
+            && self.bots.count <= MAX_BOTS
+            && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
             && clean_lobby_name(&self.name).as_deref() == Some(&self.name)
     }
@@ -874,6 +913,8 @@ mod tests {
                     ready: true,
                     connected: true,
                     playing: true,
+                    slot: id,
+                    bot: true,
                     deaths: 255,
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
@@ -884,6 +925,7 @@ mod tests {
                 .collect(),
             hear: Hear::Nearby,
             seats: 4,
+            bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
         }
     }
@@ -1095,7 +1137,7 @@ mod tests {
             encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room(), house: house() }),
             encode_knock(&Password("abc".into())),
-            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
+            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0 })),
             encode(&ToClient::Room(room())),

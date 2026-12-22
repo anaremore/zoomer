@@ -555,6 +555,22 @@ ghost of them instead of sending them straight back to the start.
   owner can also turn off lobbies made by players.
 - Lobby names follow the same rules as player names: short, no control characters.
 
+## Computer opponents online
+- Asked for: some lobbies on the owner's server that are always open, where somebody who
+  comes alone finds opponents and can start right away.
+- Done: a bot is an ordinary player of the server's own (`server/src/bots`). It has a
+  `World` of its own, talks to the room through the same checks as everybody, and uses the
+  same code for its messages as the game (`protocol/src/share.rs`), so clients show it like
+  anybody else. `sim::bot` decides what to do, and `hands.rs` makes it human: it reacts
+  late, dares less, strays and dreams. Bots cheat with nothing, and only easy and normal ones
+  slow down a little when they are far ahead.
+- People come first, with seats as well as with the processor: one bot leaves for whoever
+  needs its seat, and all bots together think less often when the server gets busy.
+- Decided: a bot's finish doesn't start the last minute, and people who are done wait 20
+  seconds for bots at most, and 30 in golf. Winning against bots alone counts for no leaderboard. Bots never
+  type, only say the ready-made phrases, and rarely.
+- Still open: bots are poor golfers. Around bends they need many strokes, also the hard ones.
+
 ## Planned: identity without accounts
 - On first start the game makes a key pair and keeps the secret half on the player's PC.
   There is no sign up, email or password. A player's ID is a hash of the public key, and

@@ -512,6 +512,42 @@ fn four_players_play_a_match() {
 // ---------------------------------------------------------------- Voices
 
 /// The host drops out for good, and later the server stops.
+/// Two people against bots of the server, where the second comes in the middle of a match
+/// and takes the seat of one of them. For the first the match just goes on.
+#[test]
+fn bots_drive_and_make_room() {
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = (0..2).map(|i| Line::new(server.address, i + 51)).collect();
+    let mut bots = vec![Bot::new("Ann", lines[0].url(), CarKind::Coupe, 0.0), Bot::new("Bob", lines[1].url(), CarKind::Muscle, 0.0)];
+    bots[0].ask(Request::Create);
+    run(&mut bots, 5, |b| b[0].session.status == Status::Lobby);
+    let setup = MatchSetup { mode: Mode::Golf, seed: 3, density: 0, ..MatchSetup::default() };
+    bots[0].ask(Request::SetSetup(setup));
+    bots[0].ask(Request::SetBots(protocol::Bots { count: 3, skill: protocol::Skill::Normal }));
+    run(&mut bots, 5, |b| b[0].room().players.iter().filter(|p| p.bot && p.ready).count() == 3);
+    bots[0].ask(Request::Start);
+    run(&mut bots, 5, |b| b[0].session.status == Status::Playing);
+    // They set off like anybody else, without a jump.
+    let mut last: HashMap<u8, f32> = HashMap::new();
+    let mut first = HashMap::new();
+    run(&mut bots, 40, |b| {
+        for r in &b[0].session.remotes {
+            first.entry(r.id).or_insert(r.car.s);
+            let before = last.insert(r.id, r.car.s).unwrap_or(r.car.s);
+            assert!((r.car.s - before).abs() < 15.0, "{} went from {before} to {}", r.id, r.car.s);
+        }
+        clock(&b[0]) > 6.0
+    });
+    assert!(last.len() == 3 && last.iter().all(|(id, s)| s - first[id] > 20.0), "{first:?} {last:?}");
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code));
+    run(&mut bots, 5, |b| b[1].session.waiting && b[0].session.remotes.len() == 2);
+    let (tick, places) = (bots[0].world.as_ref().unwrap().tick, bots[0].room().players.len());
+    assert_eq!((places, bots[0].world.as_ref().unwrap().guests.len()), (4, 2));
+    run(&mut bots, 5, |b| b[0].world.as_ref().unwrap().tick > tick + 2 * sim::TICK_RATE);
+    assert!(bots[0].session.remotes.len() == 2 && bots[0].session.error.is_none());
+}
+
 #[test]
 fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
     let config = server::Config { reconnect: ms(1500), ..Default::default() };

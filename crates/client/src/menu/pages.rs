@@ -763,12 +763,12 @@ fn lobbies(v: &View, rows: Rows) -> El {
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         Some(rows.row(id, 52.0).kids([
             cell(22.0, lock),
-            cell(370.0, bold(&l.name, 25.0, ink)),
+            cell(352.0, bold(&l.name, 25.0, ink)),
             cell(140.0, medium(road.name(), 21.0, dim)),
             cell(58.0, medium(mode_name(l.mode.into()), 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
-            bold(format!("{}/{}", l.players, l.seats), 25.0, ink),
+            line(8.0).kids([medium(bots_name(l.bots), 18.0, dim), bold(format!("{}/{}", l.players, l.seats), 25.0, ink)]),
         ]))
     });
     let mut list = El::new(Node {
@@ -996,6 +996,21 @@ fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
 }
 
+fn wanted_bots(room: &Room) -> String {
+    match room.bots.count {
+        0 => "None".into(),
+        n => format!("{n}, {}", room.bots.skill.name()),
+    }
+}
+
+fn bots_name(count: u8) -> String {
+    match count {
+        0 => String::new(),
+        1 => "1 bot".into(),
+        n => format!("{n} bots"),
+    }
+}
+
 /// A word on a small label, next to a name.
 fn tag(text: &str, fill: Color, ink: Color) -> El {
     El::new(Node { padding: UiRect::axes(px(8), px(0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() })
@@ -1019,7 +1034,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     // The others' voices can be turned down right here. Choosing somebody leads to more.
     let id = Id::Person(p.id);
     let tuned = v.voice.tuned(p.id);
-    let slot = if p.id != room.you {
+    let slot = if p.id != room.you && !p.bot {
         let row = rows.row(id, 66.0);
         if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
     } else {
@@ -1039,6 +1054,9 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);
     if p.id == room.you {
         name = name.kids([tag("YOU", CREAM, INK)]);
+    }
+    if p.bot {
+        name = name.kids([tag("BOT", DIM, INK)]);
     }
     if p.id == room.host {
         // Its own color would vanish on a row that has focus.
@@ -1075,6 +1093,7 @@ pub fn can_start(room: &Room) -> bool {
 
 fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let host = room.you == room.host;
+    let bots = room.players.iter().filter(|p| p.bot).count();
     let alone = room.players.iter().filter(|p| p.connected).count() < 2;
     let me = room.players.iter().find(|p| p.id == room.you);
     let s = &room.setup;
@@ -1096,7 +1115,14 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         ]),
         column(6.0).kids((0..seats).map(|i| seat(v, room.players.get(i), room, rows))),
         line(16.0).kids([
-            medium(format!("{} of {seats} players   {:.0} ms", room.players.len(), v.session.ping_ms), 20.0, DIM),
+            medium(
+                format!("{}   {:.0} ms", match bots {
+                    0 => format!("{} of {seats} players", room.players.len()),
+                    n => format!("{} of {seats} players, {}", room.players.len() - n, bots_name(n as u8)),
+                }, v.session.ping_ms),
+                20.0,
+                DIM,
+            ),
             spring(),
             {
                 let mut button = friends_button(v, rows, 24.0);
@@ -1115,7 +1141,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, if host { 70.0 } else { 106.0 }, false));
+    .kids(car_picker(v, rows, if host || room.bots.count > 0 { 70.0 } else { 106.0 }, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -1140,6 +1166,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             ]),
             low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
+        .kids(house.bots.then(|| low(rows.choice(Id::Bots, "Bots", &wanted_bots(room)))))
     } else {
         options.kids([
             low(fact("Mode", mode_name(s.mode).into())),
@@ -1151,8 +1178,13 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             ]),
             low(hear()),
         ])
+        .kids((room.bots.count > 0).then(|| low(fact("Bots", wanted_bots(room)))))
     };
-    options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
+    // There is no room for both.
+    if !(host && house.bots) {
+        options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset()]);
+    }
+    options = options.kids([space(8.0)]);
     options = options.kids([if !host {
         let ready = me.is_some_and(|p| p.ready);
         rows.button(Id::Ready, if ready { "Not ready yet" } else { "I'm ready" }, 46.0)
@@ -1275,6 +1307,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, 30.0, cream)];
         if p.id == room.you {
             name.push(small("you"));
+        } else if p.bot {
+            name.push(tag("BOT", DIM, INK));
         } else if p.who.is_some_and(|c| v.friends.is_friend(c)) {
             name.push(medium("friend", 21.0, rows.ink(id, ACCENT)));
         }
@@ -1296,7 +1330,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             Some(r) => vec![cell(150.0, best(format!("{:.1}", r.time)))],
         };
         let row = strip(bold(place, 34.0, if first { rows.ink(id, ACCENT) } else { cream }), name, cells);
-        let row = if p.id == room.you { row } else { row.spot(Spot::Item(id)) };
+        let row = if p.id == room.you || p.bot { row } else { row.spot(Spot::Item(id)) };
         row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if first { 0.9 } else { 0.4 }) })
     });
     let title = match winner {
@@ -1374,8 +1408,8 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::QuitToMenu, if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
-    let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
-    if online && v.settings.voice && v.session.house.voice {
+    let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();
+    if online && v.settings.voice && v.session.house.voice && others.peek().is_some() {
         all.push(
             panel(860.0)
                 .kids(others.map(|p| {
@@ -2012,6 +2046,7 @@ mod tests {
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
+            bot: false,
             id,
             who: None,
             name: format!("P{id}"),
@@ -2086,6 +2121,7 @@ mod tests {
     #[test]
     fn host_waits_for_everyone_still_connected() {
         let mut room = Room {
+            bots: Default::default(),
             code: "ABCD".into(),
             you: 0,
             host: 0,
