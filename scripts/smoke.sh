@@ -23,7 +23,7 @@ fail() {
 
 # Only what the system itself needs to start a program.
 clean() {
-    env -i HOME="$work" PATH="$path" ${SYSTEMROOT:+SYSTEMROOT="$SYSTEMROOT"} "$@"
+    ${become:-} env -i HOME="$work" PATH="$path" ${SYSTEMROOT:+SYSTEMROOT="$SYSTEMROOT"} "$@"
 }
 
 path=/usr/bin:/bin
@@ -63,7 +63,10 @@ for file in "$root"/target/download/Zoomer-*; do
     echo "$said" > "$about/$name.txt"
     case $name in
     Zoomer-server-*)
-        clean PORT="$port" HOST=127.0.0.1 "$program" > "$work/server.log" 2>&1 &
+        # Or an old one would answer for it.
+        ! curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/health" || fail "something else is on port $port"
+        # With exec it is the server itself that is stopped below, and not a shell around it.
+        (become=exec; clean PORT="$port" HOST=127.0.0.1 "$program") > "$work/server.log" 2>&1 &
         server=$!
         tries=0
         until answer=$(curl -fsS --max-time 2 "http://127.0.0.1:$port/health" 2> /dev/null); do
