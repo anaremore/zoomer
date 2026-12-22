@@ -5,7 +5,6 @@ use std::collections::{HashMap, VecDeque};
 use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    diagnostic::FrameCount,
     light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
@@ -175,12 +174,6 @@ impl Look {
 
 /// The layer of the sky around the player's own camera.
 const SKY: usize = 6;
-
-/// The first moments, when cameras that wait for their turn draw anyway. That gets their
-/// shaders ready, which would otherwise leave their pictures empty when they first show.
-pub fn warming_up(frame: &FrameCount) -> bool {
-    frame.0 < 30
-}
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))

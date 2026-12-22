@@ -3,7 +3,6 @@
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    diagnostic::FrameCount,
     prelude::*,
     render::{
         render_resource::TextureFormat,
@@ -16,7 +15,6 @@ use crate::{
     art::{Ink, Shape},
     garage,
     people::{Character, seat},
-    scene::warming_up,
     settings::{Screen, Settings},
 };
 
@@ -63,7 +61,6 @@ fn setup(mut commands: Commands, preview: Res<Preview>) {
 fn show(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    frame: Res<FrameCount>,
     settings: Res<Settings>,
     screen: Res<State<Screen>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -72,7 +69,7 @@ fn show(
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
     mut shown: Local<Option<(CarKind, Character, crate::plate::Plate)>>,
 ) {
-    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby) || warming_up(&frame);
+    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
     let (camera, eye) = &mut *booth;
     if camera.is_active != on {
         camera.is_active = on;

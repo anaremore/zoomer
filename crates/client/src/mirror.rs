@@ -7,7 +7,6 @@ use bevy::{
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::{NotShadowCaster, cluster::ClusterConfig, ShadowFilteringMethod},
     mesh::{Indices, PrimitiveTopology},
-    diagnostic::FrameCount,
     prelude::*,
     render::render_resource::{AsBindGroup, TextureFormat},
     shader::ShaderRef,
@@ -120,7 +119,6 @@ fn hang(
 
 fn look(
     game: Res<Game>,
-    frame: Res<FrameCount>,
     settings: Res<Settings>,
     mut camera: Single<(&mut Camera, &mut Transform), With<Backwards>>,
     mut panes: Query<&mut Visibility, With<Glass>>,
@@ -130,9 +128,8 @@ fn look(
         && game.intro().is_none()
         && kind != CarKind::GolfCart;
     let (camera, place) = &mut *camera;
-    let draw = on || scene::warming_up(&frame);
-    if camera.is_active != draw {
-        camera.is_active = draw;
+    if camera.is_active != on {
+        camera.is_active = on;
     }
     for mut pane in &mut panes {
         pane.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
