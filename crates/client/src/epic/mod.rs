@@ -320,17 +320,24 @@ pub fn stand(kind: CarKind) -> Vec3 {
 
 /// On the dashboard, looking at the driver: for the driver, and for who looks in.
 pub fn dash(kind: CarKind, inside: bool) -> Transform {
-    let eye = garage::fit(kind).eye;
+    // Measuring a car takes far too long to do it for every frame.
+    static SPOTS: std::sync::Mutex<Vec<((CarKind, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
+    let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(spot) = spots.iter().find(|s| s.0 == (kind, inside)) {
+        return spot.1;
+    }
     let (at, size, turn) = if inside {
-        (eye + Vec3::new(0.40, -0.25, -0.80), 1.0, -0.42)
+        (garage::fit(kind).eye + Vec3::new(0.40, -0.25, -0.80), 1.0, -0.42)
     } else {
         // A golf cart has its dashboard much lower than its windscreen.
         let low = if kind == CarKind::GolfCart { Vec3::new(0.0, -0.24, 0.20) } else { Vec3::ZERO };
         (seat::dash(kind) + low, 1.35, -0.30)
     };
-    Transform::from_translation(at)
+    let place = Transform::from_translation(at)
         .with_rotation(Quat::from_rotation_y(std::f32::consts::PI + turn))
-        .with_scale(Vec3::splat(size))
+        .with_scale(Vec3::splat(size));
+    spots.push(((kind, inside), place));
+    place
 }
 
 /// The lean as somebody feels it who is turned to look the other way.

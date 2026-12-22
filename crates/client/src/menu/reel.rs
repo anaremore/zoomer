@@ -2,6 +2,7 @@
 //! a series of pictures of things from the shop, to see how they move. Then the game closes.
 //!
 //! Scenes: `shop`, `end` (golf), `line` (race), and `drive`, `hood` and `cockpit` among traffic.
+//! `--time` says how long frames take from the first of the pictures on.
 //! With `--car`, `--road`, `--rain`, `--driver` and `--size` as always.
 
 use std::collections::VecDeque;
@@ -58,6 +59,9 @@ fn run(world: &mut World) {
             return;
         }
         let Some(item) = reel.items.front() else {
+            if std::env::args().any(|a| a == "--time") {
+                crate::timing::report();
+            }
             world.write_message(AppExit::Success);
             return;
         };
@@ -76,6 +80,9 @@ fn run(world: &mut World) {
         match reel.moments.get(reel.taken) {
             Some(next) if *clock >= *next => {
                 reel.taken += 1;
+                if reel.taken == 1 {
+                    crate::timing::restart();
+                }
                 let path = format!("{}/{}-{}-{:02}.png", reel.folder, item, reel.scene, reel.taken);
                 let shot = world.resource::<crate::offscreen::Canvas>().shot();
                 world.spawn(shot).observe(save_to_disk(path));
