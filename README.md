@@ -1,106 +1,328 @@
-<p align="center">
-  <img src="docs/pictures/banner.jpg" width="100%" alt="Zoomer: a sports car at sunset, chasing a giant pink golf ball down a busy highway">
-</p>
+<img src="crates/client/icon/icon.png" width="128" alt="A hot pink ball with a Z on it">
 
-<p align="center">
-  <img src="crates/client/icon/icon.png" width="72" alt="A pink ball with a Z on it"><br><br>
-  <b>Online highway golf at 155 mph.</b><br>
-  Your car is the club, the road is the hole, and the traffic doesn't care.
-</p>
+# Zoomer
 
-<p align="center">
-  <a href="https://github.com/anaremore/zoomer/releases/latest/download/Zoomer-windows-x64.zip"><b>Download for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/anaremore/zoomer/releases/latest/download/Zoomer-mac-apple-silicon.zip"><b>Mac</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/anaremore/zoomer/releases/latest/download/Zoomer-linux-x64.tar.gz"><b>Linux</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/anaremore/zoomer/releases">all versions</a>
-</p>
+Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
 
-## Play
+    cargo run                       # play: starts at the main menu
+    cargo run -- --bot              # watch the computer play
+    cargo run -p wheel_test         # check a wheel and its force feedback
+    cargo run -- --fake-lobby       # try the lobby without a server
+    cargo run -- --menu-shots DIR   # test every menu and save pictures of them
+    cargo test --workspace          # everything that must never break, in under a minute
 
-1. Download it, unpack it, open Zoomer. No installer, no account. It is free.
-2. Your computer warns you once, because the game isn't signed. Windows: **More info**, then **Run anyway**.
-   Mac: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
-3. With friends: **Multiplayer**, **Open a lobby**. They see it in the list or type its code. Up to four can play,
-   and everyone needs the same version.
+Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
+on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
+next to it is who you are to servers: keep it to yourself, and keep a copy. Rounds that
+wait to be handed in are in `leaderboards`, and your friends in `friends.txt`. `--player DIR` uses
+another folder for all of these, and automated runs have none without it.
 
-It runs on Windows 10 and 11, on Macs with Apple silicon and on Linux, where it has hardly been played yet. `Read me first.txt` in the
-download has the rest, also what to do if something goes wrong.
+Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
+entry with its shape to the end of its table in `parts.rs`. What people say is in
+`lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
+picks one of those from the command line.
 
-## The idea
+**F12** saves a picture of the game in the folder `Zoomer` among your pictures. On most Mac keyboards
+that is fn and F12.
 
-<img src="docs/pictures/golf.webp" width="100%" alt="The car hits the giant ball, which flies off over the traffic">
+How much the game helps in a slide is in Settings, Controls: "Steering and stability" is
+Relaxed, Normal or Sim.
 
-There is a giant golf ball on the highway. Hit it with your car, chase it through traffic, and get it into the hole at
-the end of the road. Few strokes are good. So is being fast. Hitting a bus is neither.
+A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
+Controls.
 
-Or leave the ball at home and **race**.
+Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
+at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
+On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
+run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
+walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
+and with `--doom` as well it shows flying out of a crash, the replay and what comes after. Tires are
+repaired at the wheel, the engine and steering at the hood, the gears at the back.
+`--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
+`front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 
-## Five courses
+- `crates/sim`: game rules, with no rendering. Tuning values are at the top.
+  Rounds must go the same way on every computer, to the last bit, so use `exact.rs` instead
+  of the standard sine and the like. After changing the rules or a course, raise `RULES`
+  and run `BLESS=1 cargo test --release -p sim same_on_every_computer`. Without `BLESS`
+  this checks a computer against the others.
+  The numbers of every car are in `garage.rs`, and what all cars share is at the top of `car.rs`.
+  `cargo run --release -p sim --example handling` measures how they all drive, before and after
+  a change: turning, braking, lane changes, and whether a person who reacts as late as people do
+  can hold a drift on a wheel, a gamepad and a keyboard. `-- coupe wheel drift` picks from that.
+- `crates/identity`: the player's key, and signed records of rounds.
+- `crates/client`: the game window, input and wheel feel.
+- Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
+  To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
+  `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
+  The page, saving, and showing it to the other players
+  follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
+- What moves: `crates/client/src/epic` holds the hole shows (`blasts.rs`), the roof buddies
+  (`buddies.rs`) and the bobble heads (`bobbles.rs`). Each is a table of parts and a function that says
+  where they are at a moment. The place on the roof and on the dashboard is found by itself for every car.
+  `cargo run -- --reel DIR --items "blast_kraken buddy_rex+bobble_goat" --scene end --moments "0.5 1 2"`
+  takes pictures of them in motion. Scenes: `shop`, `end`, `line`, `drive`, `hood` and `cockpit`.
+  With `--time` it prints how long frames take.
+- Trying something from the shop starts a round of its own. Its points don't count, nothing is
+  recorded, and what was worn before comes back after it.
+- Other players get to see how many holes in one somebody has, and the looks of the last player they beat,
+  only if the bobble head that shows it is on. The game sends nothing of it otherwise.
+- Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
+  holds the bodies of three of them and all five drivers, `people/lines.txt` what they say.
+  After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot
+  drive every car on every course and prints how far each is from the average.
+- `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/long-drive.jpg" width="100%" alt="A straight highway along the coast at sunset"><br><b>Long Drive</b><br>Dead straight and flat out.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/coast-bends.jpg" width="100%" alt="A car drifting through a bend above the sea"><br><b>Coast Bends</b><br>Seven bends to drift through.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/rough-side.jpg" width="100%" alt="A police car on a street with neon signs at night"><br><b>Rough Side</b><br>City blocks by night, and steel plates to bounce the ball off.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/midnight-spiral.jpg" width="100%" alt="A muscle car slides under the ramps of the spiral at night"><br><b>Midnight Spiral</b><br>Up the spiral, sideways down the mountain.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A golf cart on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, grey sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
-  </tr>
-</table>
+Write a test only for what would really hurt and nothing else would notice: safety of the
+wheel, cheating, hostile messages, passwords, lost saves, wrong scores, computers that
+disagree. Not for looks, wording, sounds, how a car feels, or numbers that are there to be
+tuned, and not with real time to wait for. Look at those in the game instead.
 
-## What else is in it
+`cargo run --release -- --along --race --steady --road 1` has the bot drive a course in a hidden window
+and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
+Nothing else should be running, and a laptop without a fan has to be cool.
+On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts and near misses</b> earn style points. In golf they take strokes off as well.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/crash.webp" width="100%" alt="The replay of a crash that threw the driver out of the car"><br><b>Big crashes.</b> You fly out, and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A yellow sports car chasing the car of another player, with a name above it"><br><b>Matches for up to four,</b> with voice chat, friends, and bots for empty seats. Everybody may hit everybody's ball.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> if you save up for it. Fireworks are cheaper.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns and a hot dog that dances on your roof. None of it makes you faster.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver flies over the roof of a car on the beach road"><br><b>You can get out.</b> At any speed. Repair your car, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals and paddles. A gamepad or a keyboard does it too.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/finish.jpg" width="100%" alt="A battered pink car crosses the finish line. The commentator says: Home. With most of the car."><br><b>Leaderboards</b> for each course. The commentator is not impressed.</td>
-  </tr>
-</table>
+### An app for macOS
 
-The leaderboards are for this week's traffic and for good, and every round on them can be watched. A few
-legendary cars turn up in the traffic on some nights. Whoever steals one and finishes in it gets to keep it.
+    scripts/mac-app.sh              # makes target/Zoomer.app
+    ditto -c -k --keepParent target/Zoomer.app Zoomer-mac.zip
 
-## Controls
+- The app holds all it needs and runs from any folder. It is for the kind of Mac it was made on.
+  The version comes from `Cargo.toml`.
+  The first time takes a while: it builds in a folder of its own, `target/app`, so that the program
+  doesn't name the folders of whoever built it.
+- `MUSIC=music scripts/mac-app.sh` puts the tracks of that folder inside. Without them the game
+  also looks for a folder `music` next to the app.
+- It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
+  open it once, then allow it under System Settings, Privacy & Security.
+- `crates/client/icon/icon.py` draws all the icons.
 
-| | Keyboard | Gamepad | Wheel (G29) |
-| --- | --- | --- | --- |
-| Gas, brake, steer | W S, A D | triggers, left stick | pedals, wheel |
-| Handbrake | Space | A | clutch or square |
-| Boost | Shift | RB | right paddle |
-| Lob the ball | Ctrl | LB | left paddle |
-| Camera | Tab | Y | circle |
-| Get out, in, or steal | C | D-pad down | arrow pad up |
-| Horn | F | left stick click | cross |
-| All of them | H | Settings, Buttons | Settings, Buttons |
+## Multiplayer
 
-Everything can be changed in Settings, Buttons. **F12** saves a picture.
+    cargo run -p server             # a server on port 8080
+    cargo test -p protocol -p server
+    cargo test -p zoomer net::      # a whole match over a bad network, about 30 s
 
-## More
+- `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
+  the rules change; mismatched players are told to update.
+- `crates/server`: rooms, in memory only, and leaderboards in a file if you want them (see below). `PORT` sets the port (8080).
+  `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
+  the server can't be reached except through its proxy. Players connect to
+  `/play`, and `/health` is the health check.
+- Settings > Player holds the address of the server to play on. For a server on your own PC, use `ws://127.0.0.1:8080/play`.
+- `docker build -t zoomer-server .` builds only the server.
+- `/play` is the game, `/lobbies` the live list of lobbies, `/boards` the leaderboards, and
+  `/health` the health check.
+  Behind Cloudflare, the last address in `X-Forwarded-For` is Cloudflare's own, and then
+  (only then) `CF-Connecting-IP` says who the player is.
 
-- [Playing](docs/PLAYING.md): on foot, friends, voice chat, your own music, where things are saved
-- [Running a server](docs/SERVER.md): settings, lobbies that are always there, bots, leaderboards
-- [Building it](docs/BUILDING.md): what is where, tests, pictures, releases
-- [PROMPT.md](PROMPT.md): the full design
-- [Report a problem](https://github.com/anaremore/zoomer/issues)
+### Your own server
+
+Without any setting a server is public, everyone can open lobbies, and up to 1000 people
+can play. To change that, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file
+with it. Everything can be left out:
+
+    {
+      "name": "Coast club",
+      "welcome": "Races every Tuesday at eight",
+      "max_players": 40,
+      "modes": ["race"],
+      "lobbies": [
+        {"name": "Coast race", "course": "Coast Bends", "mode": "race", "count": 3},
+        {"name": "Club night", "course": "Long Drive", "traffic": "heavy", "password": "change me"}
+      ]
+    }
+
+| Key | Without it | What it does |
+| --- | --- | --- |
+| `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
+| `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
+| `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
+| `welcome` | none | A line below the name. Up to 100 characters. |
+| `password` | none | For the whole server. Without it nobody sees more than the name, and the number of lobbies and players in `/health`. 1 to 32 characters. |
+| `listed` | `true` | Public or private: whether others may be told about this server. There is no such list yet, so for now it only shows in `/health`. |
+| `max_players` | 1000 | People in lobbies at once, 2 to 10000. The next one is told that the server is full. |
+| `players_per_lobby` | 4 | 2 to 4. A lobby of your own can have its own number. |
+| `max_per_address` | 16 | Connections from one address, 3 to 10000. A player uses one, one more for voice, and one while looking for a lobby. Raise it for a LAN party. Friends don't count here: they have up to 8 from one address of their own. |
+| `players_may_create` | `true` | Whether players can open lobbies. |
+| `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
+| `player_passwords` | `true` | Whether those can have a password. |
+| `courses`, `modes`, `traffic`, `damage`, `weather` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`. |
+| `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
+| `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
+| `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
+| `match_minutes` | 10 | The longest match, 2 to 60. |
+| `results_seconds` | 30 | How long lobbies of your own show the results, 5 to 600. |
+| `lobbies` | none | Lobbies that are always there, up to 100. |
+| `max_bots` | 8 | Computer opponents on the whole server, 0 to 1000. 0 means none anywhere. |
+| `player_bots` | `true` | Whether players can have some in their own lobbies. |
+
+- Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
+  `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
+  brutal, `weather` clear (if left out), rain or surprise me, and `voice` everyone, nearby or
+  off (who hears whom during a match). `password` and `players_per_lobby` work as above, and
+  `count` makes several, with a number after the name. The lists of courses, modes,
+  traffic, damage and weather are only for the players' lobbies.
+- These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
+  ready, if there are at least two. At the results it goes on as soon as everyone wants to
+  play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
+  minutes between matches is let go. They never close, and start fresh when everyone has left.
+- `"bots": 2` puts computer opponents into a lobby, 0 to 3 of them, and `skill` says how good
+  they are: easy, normal (if left out) or hard.
+- Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
+  only try one a minute. The game remembers the server's password until it is closed.
+- With a mistake in it the server doesn't start, and says what to fix.
+
+### Leaderboards
+
+They are off until `ZOOMER_BOARDS` is the path of a file in a folder that lasts. The server
+makes the file, and next to it `identity.key`, the server's own key, which signs the traffic of the
+week. Both have to survive updates. One server at a time may use them.
+
+1. Make a volume. 1 GB is enough for good: the file never grows beyond 768 MB, and SQLite
+   needs a little room next to it while it writes.
+2. Mount it at `/zoomer-data` in the container. The server runs as user and group 65532, who must be able to
+   write there. A new Docker volume does that by itself. For a folder of the host:
+   `chown 65532:65532 FOLDER`. On Kubernetes: `fsGroup: 65532`.
+3. Set `ZOOMER_BOARDS=/zoomer-data/boards.db`.
+4. Set `"address"` in `ZOOMER_CONFIG` to what players connect to, without `/play`. They sign it when they
+   come in, so that no server in between can pose as them. Without it, or if it differs from
+   what is in the game's settings, matches go on as always but get on no board. Rounds played
+   alone don't need it.
+5. Start it. The log says `leaderboards in /zoomer-data/boards.db`, and `/health` says `boards on`. If the
+   file can't be used it says `boards broken`, the log says why, and matches go on without.
+
+With Docker:
+
+    docker volume create zoomer-boards
+    docker run -d --name zoomer -p 8080:8080 -v zoomer-boards:/zoomer-data \
+      -e ZOOMER_BOARDS=/zoomer-data/boards.db -e ZOOMER_CONFIG='{"address": "zoomer.example"}' zoomer-server
+
+A backup, also while the server is running. The folder must be new, and it holds the server's
+key, so keep it as safe as a password:
+
+    docker exec zoomer /zoomer-server --boards /zoomer-data/boards.db backup /zoomer-data/backup-1
+    docker cp zoomer:/zoomer-data/backup-1 .
+
+Don't copy `boards.db` itself while the server runs: it may be in the middle of writing. The
+image has no shell, so remove old backups from the volume with another one:
+`docker run --rm -v zoomer-boards:/zoomer-data alpine rm -r /zoomer-data/backup-1`.
+
+To go back to a backup, stop the server, and put both files of the backup in the place of the ones in the
+volume. Remove `boards.db-journal` if there is one, as it belongs to the old file:
+
+    docker stop zoomer
+    docker run --rm -v zoomer-boards:/zoomer-data -v "$PWD/backup-1:/from:ro" alpine sh -c \
+      'rm -f /zoomer-data/boards.db-journal && cp /from/* /zoomer-data/ && chown 65532:65532 /zoomer-data/*'
+    docker start zoomer
+
+The server never replaces a damaged file, since it might be the only copy. Move it away to begin anew,
+or go back to a backup.
+
+To look after the records, also while the server is running:
+
+    zoomer-server --boards FILE list                  # the top 10 of every board, with numbers
+    zoomer-server --boards FILE strike NUMBER         # takes one record away
+    zoomer-server --boards FILE strike-player NUMBER  # everything by that player, now and later
+
+What counts, and why it can't be forged, is in PROMPT.md under leaderboards.
+`cargo run --release -p server --example boards -- PORT play` hands in rounds to a server on your own PC,
+and `flood 20` in place of `play` measures a match while others hand in all they can.
+
+### Friends
+
+Friends is in the main menu, in the lobby, at the results and in the pause menu.
+
+- To add somebody, send them your friend code (Copy my code), or ask for theirs and paste it with
+  Ctrl+V or the Paste button. Or choose a player in a lobby or at the results. They are a friend
+  once they say yes, which can be days later.
+- The list shows who is here and where. Choose a friend to join them or to invite them to your lobby. A
+  lobby with a password asks for it, unless its host invited you. An invitation is for one player,
+  once, and for 5 minutes.
+- Whoever you turn down only sees that there is no answer yet. Whoever you block can't
+  see you, ask you or invite you, and you don't read or hear them. They aren't told, and the
+  list of those you blocked is where you undo it.
+- "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
+- Two people with the same name have a short number behind it. The word "friend" next to a player means
+  that it really is them, whatever anybody else calls themselves.
+
+For server owners: friends need `"address"` in `ZOOMER_CONFIG`, for the same reason as the leaderboards
+of matches. `/health` says `friends on` or `friends off`. With `ZOOMER_BOARDS` a question
+waits up to 30 days for somebody who isn't there. Without it both have to be there at some time. The
+server keeps no lists of friends. From this version on the file of the leaderboards has a new layout. It is changed
+by itself at the first start, and older servers can't open it after that, so make a backup before.
+
+### Voices
+
+Voice chat is off until a player turns it on under Settings > Voice, and the microphone
+stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
+the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
+everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
+the lobby or the pause menu turn them up and down, and choosing them has a way to mute them.
+
+Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
+waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on
+and keeps nothing. Headphones are best, as there is no echo cancellation.
+
+### How it stays in sync
+
+A match is a seed, a mode, a road and a start time on the
+server's clock. Every client counts 1/240 s steps from that start, and undisturbed
+traffic is integer math on the step number, so it matches to the last bit on every
+platform and is never sent.
+
+- Your car, your ball and your collisions run on your machine and never wait.
+- Other cars are drawn where they are now: the last of 60 updates a second is played
+  forward to the present (`Car::ahead`), and wrong guesses are blended away.
+- The server runs the traffic that was hit or had to brake (`server/src/traffic.rs`).
+  Clients report what they ran into, and hear only what they could not have guessed.
+- Anyone can hit any ball that has left its tee. The first hit to reach the server
+  counts, and costs the ball's owner nothing.
+- Every vehicle has a number, the players' own cars too (after the traffic), and a player
+  drives one of those numbers or walks. A car with nobody in it is one more disturbed
+  vehicle on the server. Opening a door is a request: the first to reach the server keeps
+  the car, and everyone hears the same. Walking itself never waits (`sim/src/foot.rs`).
+- A driver's look is a few bytes that only the game understands. It goes out on joining
+  and after a change of clothes, along with the rest of the room.
+- Nothing queues. Every message holds the latest of each thing, and something newer
+  replaces what has not been sent yet (`Play` and `News` in the protocol).
+
+### Bots
+
+A lobby with bots is never empty: whoever comes alone can start right away. For example:
+
+    {
+      "lobbies": [
+        {"name": "Sunday drive", "course": "Long Drive", "mode": "race", "traffic": "light", "bots": 2, "skill": "easy"},
+        {"name": "Coast sprint", "course": "Coast Bends", "mode": "race", "bots": 2},
+        {"name": "Spiral masters", "course": "Midnight Spiral", "mode": "race", "bots": 3, "skill": "hard"},
+        {"name": "Nineteenth hole", "course": "Long Drive", "traffic": "light", "bots": 2, "skill": "easy"}
+      ]
+    }
+
+- They come with the first person and go with the last. Without people none drive, and that
+  costs nothing. They are always ready, but never start a match among themselves.
+- People come first. Everyone who joins gets a seat as long as fewer than `players_per_lobby`
+  people are there. If bots have filled the lobby, one of them leaves, in the middle of a
+  match if need be. With one bot less than there is room for, that is rare.
+- A bot that finishes first doesn't start the last minute for the others. Once all people
+  are done, bots have 20 seconds left, and 30 in golf.
+- They play by the same rules as people, on the same road and with the same checks. `skill`
+  is how late they react, how fast they dare to go and how often they don't pay attention.
+- They are marked as bots everywhere. They are on no leaderboard and win no cars. A match of
+  one person against bots only doesn't count for the leaderboards of matches.
+- All of them share one thread that steps back behind the matches (`server/src/bots`). If it
+  gets too busy, they think less often. Lobbies of players get half of `max_bots`, so that
+  there are always some left for your own. `/health` says how many there are.
+- On a desktop core one bot costs about 0.4% in a race and 0.8% in golf, in heavy traffic
+  0.9% and 1.5%.
+
+Computer drivers never get on the leaderboards. Two windows, no hands: start a server, then
+`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
+`zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
+the wheel is left alone. `net/auto.rs` lists more switches,
+such as `--net-voice` to talk with a made up voice.
 
 ## Licence
 
