@@ -1193,7 +1193,8 @@ pub fn drive(
 ) {
     ctx.follow_session();
     if ctx.menu.ringing > 0.0 {
-        ctx.menu.ringing -= time.delta_secs();
+        // A slow frame still lets it be heard.
+        ctx.menu.ringing -= time.delta_secs().min(0.05);
     }
 
     // Keep the show behind the menus going.
