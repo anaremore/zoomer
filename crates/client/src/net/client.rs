@@ -18,6 +18,7 @@ use super::{
     track::Track,
 };
 use crate::{
+    epic::bobbles,
     people::{self, Character},
     plate::{self, Plate},
     settings::{MatchSetup, Settings},
@@ -107,9 +108,21 @@ fn part(look: &Look, from: usize, count: usize) -> &[u8] {
     &rest[..count.min(rest.len())]
 }
 
+/// Where the part of a look begins that only some of the bobble heads need.
+const EXTRA: usize = people::BYTES + plate::LENGTH + shop::BYTES;
+
 fn look(me: &Settings) -> Look {
     // First the driver and the license plate, always as long, and then what was bought.
-    Look([&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes()].concat())
+    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes()].concat();
+    // How many holes in one, and how the last one looked who was beaten. Nobody gets to know
+    // either of them from somebody who doesn't show it on the dashboard.
+    let bobble = me.wear.bobble();
+    let shows = |doll| bobble.is_some_and(|b| std::ptr::eq(b, doll));
+    look.push(if shows(&bobbles::FLAG) { me.aces.min(99) as u8 } else { 0 });
+    if let Some(rival) = me.rival.filter(|_| shows(&bobbles::RIVAL)) {
+        look.extend(rival.to_bytes());
+    }
+    Look(look)
 }
 
 impl Default for Client {
@@ -437,6 +450,8 @@ impl Client {
                     driver: Character::from_bytes(&p.look.0),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
                     wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
+                    aces: part(&p.look, EXTRA, 1).first().map_or(0, |n| (*n).min(99)),
+                    rival: Some(part(&p.look, EXTRA + 1, people::BYTES)).filter(|b| b.len() == people::BYTES).map(Character::from_bytes),
                     bot: p.bot,
                     ready: p.ready,
                     connected: p.connected,

@@ -707,6 +707,13 @@ fn script() -> Vec<Step> {
         Check("clothes go on the driver", |w| has_on(w, "hat_green")),
         Wait(1.0),
         Shot("shop-clothes"),
+        Click(Id::Shelf(Shelf::Glasses), 0.5),
+        Release,
+        Click(goods("eyes_hypno"), 0.5),
+        Release,
+        Check("glasses go on the driver as well", |w| tries(w, "eyes_hypno")),
+        Wait(1.0),
+        Shot("shop-glasses"),
         Click(Id::Shelf(Shelf::Moves), 0.5),
         Release,
         Click(goods("move_guitar"), 0.5),
@@ -719,6 +726,57 @@ fn script() -> Vec<Step> {
         Wait(1.0),
         Check("but not for long", |w| w.resource::<Menu>().tried_horn() == 0),
         Shot("shop-horn"),
+        RIGHT,
+        Check("the dashboard has something to look at", |w| tries(w, "bobble_dog")),
+        Wait(1.0),
+        Shot("shop-bobble"),
+        RIGHT,
+        Wait(1.0),
+        Shot("shop-buddy"),
+        RIGHT,
+        Wait(1.6),
+        Shot("shop-blast"),
+        // Trying things on.
+        Click(goods("blast_kraken"), 0.5),
+        Release,
+        Click(Id::TryOut, 0.2),
+        Release,
+        Check("a show can be seen for nothing", |w| {
+            page(w).is_none() && settings(w).trial == Some("blast_kraken") && !has_on(w, "blast_kraken")
+        }),
+        Wait(1.5),
+        Shot("trying"),
+        Wait(6.0),
+        Check("the ball drops by itself", |w| game(w).world.phase == Phase::Done && game(w).finale.is_some()),
+        Shot("trying-show"),
+        Wait(6.0),
+        Shot("trying-end"),
+        Do(press_a),
+        Wait(0.3),
+        Do(let_go),
+        Wait(0.2),
+        Check("and it goes back to where it was", |w| {
+            page(w) == Some(Page::Shop) && focus(w) == Some(goods("blast_kraken")) && settings(w).trial.is_none()
+        }),
+        Check("nothing was earned or bought", |w| settings(w).style_points == 1_230_567 && !has_on(w, "blast_kraken")),
+        RIGHT,
+        Click(Id::Shelf(Shelf::Horn), 0.5),
+        Release,
+        DOWN,
+        Pad(pad::X),
+        Wait(0.3),
+        Check("a gamepad can try a horn out in a round", |w| {
+            page(w).is_none() && settings(w).trial == Some("horn_duck") && game(w).world.phase != Phase::Done
+        }),
+        ESC,
+        Click(Id::QuitToMenu, 0.2),
+        Release,
+        Check("leaving it leads back to the shop too", |w| {
+            page(w) == Some(Page::Shop) && focus(w) == Some(goods("horn_duck")) && settings(w).trial.is_none()
+        }),
+        Click(Id::Shelf(Shelf::Blast), 0.5),
+        Release,
+        DOWN,
         RIGHT,
         Check("after the last shelf comes the first", |w| focus(w) == Some(goods("midnight"))),
         ESC,
@@ -1338,7 +1396,7 @@ fn script() -> Vec<Step> {
         Do(press_a),
         Check("A skips the slow motion", |w| {
             game(w).world.phase == Phase::Done
-                && game(w).finale.is_some_and(|f| f.age >= crate::finale::LENGTH)
+                && game(w).finale.is_some_and(|f| f.is_over())
         }),
         Do(let_go),
         Shot("finish"),
@@ -1405,7 +1463,7 @@ fn script() -> Vec<Step> {
         Wait(4.2),
         Shot("driver-shot-6"),
         // On a busy computer it may still be running, and A would only skip the rest.
-        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = crate::finale::LENGTH)),
+        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = f.length())),
         Wait(0.5),
         Do(press_a),
         Check("A plays again", |w| {

@@ -8,6 +8,8 @@
 
 pub mod barks;
 pub mod cast;
+pub mod glasses;
+pub mod moves;
 pub mod parts;
 pub mod rig;
 pub mod seat;

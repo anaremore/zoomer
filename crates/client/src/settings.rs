@@ -149,6 +149,12 @@ pub struct Settings {
     pub bought: Vec<String>,
     pub wear: Wear,
     pub driver: Character,
+    /// Holes in one so far.
+    pub aces: u32,
+    /// How the last player looked who was beaten in a match.
+    pub rival: Option<Character>,
+    /// Key of what is only tried on for one round. Never saved.
+    pub trial: Option<&'static str>,
     pub plate: Plate,
     /// Captions with what people say.
     pub drivers_talk: bool,
@@ -217,6 +223,9 @@ impl Default for Settings {
             bought: Vec::new(),
             wear: Wear::default(),
             driver: Character::default(),
+            aces: 0,
+            rival: None,
+            trial: None,
             plate: Plate::default(),
             drivers_talk: true,
             hidden: false,
@@ -348,6 +357,15 @@ impl Settings {
         Outfit { driver: self.driver, wear: self.wear }
     }
 
+    /// The same with what is being tried on: what the world shows, and nobody else sees.
+    pub fn worn(&self) -> Outfit {
+        let mut outfit = self.outfit();
+        if let Some(item) = self.trial.and_then(shop::find) {
+            outfit.put_on(item);
+        }
+        outfit
+    }
+
     pub fn set_outfit(&mut self, outfit: Outfit) {
         (self.driver, self.wear) = (outfit.driver, outfit.wear);
     }
@@ -391,7 +409,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -409,6 +427,8 @@ impl Settings {
             self.style_points,
             self.bought.join(" "),
             self.wear.to_text(),
+            self.aces,
+            self.rival.map(Character::to_text).unwrap_or_default(),
             self.master,
             self.music,
             self.engine,
@@ -489,6 +509,10 @@ impl Settings {
                 "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
+                "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
+                "rival" => {
+                    s.rival = unquote(value).filter(|v| !v.trim().is_empty()).map(|v| Character::from_text(&v));
+                }
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
                 "appear_offline" => set(&mut s.hidden, switch),
                 "friend_notices" => set(&mut s.friend_notices, switch),
@@ -738,6 +762,9 @@ mod tests {
             bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),
             wear: Wear::from_text("shark horn_goat"),
             driver: Character::random(77),
+            aces: 12,
+            rival: Some(Character::random(5)),
+            trial: None,
             plate: Plate::new("PUTT-88"),
             drivers_talk: false,
             hidden: true,

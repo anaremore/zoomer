@@ -842,6 +842,17 @@ below). Sharing between servers is still a plan.
   map. A long-term direction, so don't build for it now beyond the separation above.
 - Lifetime style points, saved on each player's PC, buy cosmetics: paint, wheels,
   balls, ball trails, and hit effects. Cosmetics never change how the game plays.
+- The expensive ones move, others notice them, and they go off at big moments:
+  - Hole shows: fireworks, a jackpot, an abduction and a kraken. In a race they stand beside the line,
+    never on the road. Whoever still has to get there sees through them. Whoever is done and
+    waits gets to watch those of the others.
+  - Roof buddies dance to the music, lean, panic at near misses, and fly off in a crash. They get
+    thinner to look through when the car is fast.
+  - Bobble heads swing by the real forces of the car. One counts holes in one, one is the
+    player, and one is the last player they beat.
+  - Glasses that spin or light up, and dances that bring their own dance floor.
+  - Everything can be tried for free in a round alone, and shows itself in motion in the shop.
+  - No advantage: they hide neither the road nor the ball. No real brands, people or dances.
 
 ## Out of scope
 Browser and mobile versions, VR, accounts, progression, currency, matchmaking,

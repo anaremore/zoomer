@@ -22,7 +22,7 @@ use crate::{
 /// Size in the menus. The picture is twice as fine.
 pub const SIZE: (f32, f32) = (400.0, 440.0);
 /// High above the road, because the hills would cast their shadows on it.
-const PLACE: Vec3 = Vec3::new(0.0, 200.0, 0.0);
+pub const PLACE: Vec3 = Vec3::new(0.0, 200.0, 0.0);
 
 /// What the menus put on screen.
 #[derive(Resource)]
@@ -92,14 +92,17 @@ fn show(
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut booth: Single<&mut Camera, With<Booth>>,
+    booth: Single<(&mut Camera, &mut Transform), (With<Booth>, Without<Floor>)>,
     mut floor: Single<(Entity, &mut Transform, &MeshMaterial3d<Ink>), With<Floor>>,
     mut people: Query<&mut Person>,
     mut shown: Local<Option<(Character, Entity)>>,
     mut since: Local<f32>,
+    groove: Res<crate::epic::Groove>,
+    mut dance: Local<Option<f32>>,
 ) {
-    let shopping = *screen.get() == Screen::Shop && matches!(menu.shelf(), Shelf::Clothes | Shelf::Moves);
+    let shopping = *screen.get() == Screen::Shop && menu.shelf().on_driver();
     let on = shopping || *screen.get() == Screen::Driver;
+    let (mut booth, mut eye) = booth.into_inner();
     if booth.is_active != on {
         booth.is_active = on;
         *since = 0.0;
@@ -108,10 +111,21 @@ fn show(
         return;
     }
     let dt = time.delta_secs().min(0.05);
+    // Up close for what is worn on the nose, whoever's nose it is.
+    let face = shopping && menu.shelf() == Shelf::Glasses;
+    let tall = shown.and_then(|(_, who)| people.get(who).ok()).map_or(1.38, |p| p.frame.thigh + p.frame.shin + p.frame.torso + rig::ANKLE);
+    let (from, to) = if face { (Vec3::new(0.0, tall + 0.32, 2.6), tall + 0.18) } else { (Vec3::new(0.0, 1.45, 7.0), 1.02) };
+    let want = Transform::from_translation(PLACE + from).looking_at(PLACE + Vec3::Y * to, Vec3::Y);
+    *eye = Transform {
+        translation: eye.translation.lerp(want.translation, (dt * 9.0).min(1.0)),
+        rotation: eye.rotation.slerp(want.rotation, (dt * 9.0).min(1.0)),
+        ..want
+    };
     *since += dt;
     let (floor, turned, ink) = &mut *floor;
     let who = menu.dressed(&settings).driver;
     if shown.is_none_or(|(old, _)| old != who) {
+        *dance = None;
         // Carries on with what they were doing in the new clothes.
         let old = shown.and_then(|(_, old)| people.get(old).ok()).map(|p| p.pose);
         if let Some((_, old)) = *shown {
@@ -125,6 +139,15 @@ fn show(
     turned.rotation = Quat::from_rotation_y(3.14 + (time.elapsed_secs() * 0.45).sin() * 0.8);
     let Some((_, person)) = *shown else { return };
     let Ok(mut person) = people.get_mut(person) else { return };
-    let want = if menu.celebrating() { rig::celebrate(&who, *since) } else { show_off(&who, *since) };
-    person.pose = person.pose.blend(&want, (dt * 14.0).min(1.0));
+    let want = if menu.celebrating() {
+        // In time with the music in the menus.
+        let start = *dance.get_or_insert(groove.beat.round());
+        rig::celebrate(&who, ((groove.beat - start) * 0.5).max(0.0))
+    } else {
+        *dance = None;
+        show_off(&who, *since)
+    };
+    person.pose = person.pose.blend(&want, (dt * 20.0).min(1.0));
+    // Something nearly happens now and then, for glasses that notice.
+    person.thrill = (time.elapsed_secs() * 0.9).sin().max(0.0).powi(6);
 }

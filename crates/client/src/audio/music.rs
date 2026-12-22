@@ -22,7 +22,7 @@ use symphonia::core::{
     io::MediaSourceStream,
 };
 
-use super::dsp::Noise;
+use super::{beat, dsp::Noise};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Folder {
@@ -74,23 +74,33 @@ fn default_roots() -> Vec<PathBuf> {
 }
 
 /// The music thread. Keeps the queue to the mixer full until the game ends.
-pub fn run(folders: Receiver<Folder>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>) {
+pub fn run(folders: Receiver<Folder>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     let mut jukebox = Jukebox::new(default_roots(), seed);
     let mut chunk = [[0.0; 2]; 512];
+    let mut listener = beat::Listener::new(beat);
+    let room = out.slots();
     loop {
         match folders.recv_timeout(Duration::from_millis(15)) {
-            Ok(folder) => jukebox.switch_to(folder),
+            Ok(folder) => {
+                jukebox.switch_to(folder);
+                // A sting begins at once, with a beat of its own.
+                if folder == Folder::Finish && jukebox.folder == Some(folder) {
+                    listener.forget();
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         while out.slots() >= chunk.len() {
-            if !jukebox.fill(&mut chunk, rate.load(Ordering::Relaxed) as f32) {
+            let hertz = rate.load(Ordering::Relaxed) as f32;
+            if !jukebox.fill(&mut chunk, hertz) {
                 break;
             }
             for frame in chunk {
                 let _ = out.push(frame);
             }
+            listener.hear(&chunk, hertz, (room - out.slots()) as f32 / hertz);
         }
     }
 }
