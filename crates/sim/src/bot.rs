@@ -286,9 +286,11 @@ fn nudge(meeting: f32) -> f32 {
 /// Seconds from the end of a plan to the end of the course, roughly.
 fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f32 {
     let Some(ball) = balls.get(step) else {
-        // Speed now is worth as much as the distance it takes to make up.
-        let across = if w.mode == Mode::Golf { (x + 2.0).abs() * 0.05 } else { (TEE_X - x).max(0.0) * 0.1 };
-        return across - (s + v * 2.0) / 60.0;
+        let across = if w.mode == Mode::Golf { (x + 2.0).abs() * 0.05 } else { (TEE_X - x).max(0.0) * 0.05 };
+        // Plans that ended early drive on as they are. Speed is worth as much as the
+        // distance it takes to make up.
+        let left = (STEPS - step) as f32 * TICK;
+        return across + left - (s + v * (left + 3.0)) / 35.0;
     };
     let gap = ball.pos.s - w.car.s - s;
     let past = if gap < 0.0 { (4.0 - gap * 0.2).min(OVERSHOT) } else { 0.0 };
