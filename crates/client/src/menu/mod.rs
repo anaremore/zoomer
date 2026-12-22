@@ -33,6 +33,7 @@ use crate::{
     friends::{Entry, Friends},
     input::{Controls, Device, pad},
     net::{Request, Session, Status},
+    update::{Step, Updates},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
     shop::{self, Outfit, Shelf},
@@ -171,6 +172,16 @@ pub enum Id {
     Resume,
     Restart,
     QuitToMenu,
+    /// Leads to the page about a newer version of the game.
+    OpenUpdate,
+    /// Gets it, or starts it if it is here.
+    TakeUpdate,
+    NotNow,
+    StopUpdate,
+    /// The page with the downloads, in the browser.
+    OpenPage,
+    /// Whether to look for newer versions.
+    Updates,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -316,6 +327,8 @@ pub enum Page {
     Person,
     AddFriend,
     Blocked,
+    /// A newer version of the game.
+    Update,
 }
 
 impl Page {
@@ -341,6 +354,7 @@ impl Page {
             // Whoever waits for an answer is at the top.
             Page::Friends => items.iter().copied().find(|i| matches!(i, Id::Pal(_))).unwrap_or(Id::AddFriend),
             Page::AddFriend => Id::FriendCode,
+            Page::Update => items.first().copied().unwrap_or(Id::Back),
             Page::Blocked => items.first().copied().unwrap_or(Id::Back),
             // Nothing that takes something away.
             Page::Person => match items.first() {
@@ -368,6 +382,7 @@ enum Layer {
     Person(Someone),
     Add,
     Blocked,
+    Update,
 }
 
 /// Where in the multiplayer pages, outside a room.
@@ -426,6 +441,10 @@ pub struct Menu {
     overlay: Option<Overlay>,
     /// Pages about friends, the last one in front, and what had focus before each.
     layers: Vec<(Layer, Option<Id>)>,
+    /// Seconds for which nothing is taken in, as the page came up by itself.
+    deaf: f32,
+    /// Seconds since anything was pressed.
+    still: f32,
     /// Chosen once there. The second time does it.
     sure: Option<Id>,
     /// Friend code being typed.
@@ -496,6 +515,8 @@ impl Menu {
             automated,
             overlay: None,
             layers: Vec::new(),
+            deaf: 0.0,
+            still: 0.0,
             sure: None,
             friend_code: String::new(),
             pocket: String::new(),
@@ -620,6 +641,11 @@ impl Menu {
         self.drawn == Some(Page::Settings) && matches!(self.tab, Tab::Voice | Tab::Audio)
     }
 
+    /// The player sees that the new version is ready.
+    pub fn shows_update(&self) -> bool {
+        self.drawn == Some(Page::Update)
+    }
+
     /// The field that takes what is typed.
     pub fn typing(&self) -> Option<Id> {
         self.board.map(|b| b.field).or(self.focus.filter(|f| is_field(*f)))
@@ -648,6 +674,7 @@ impl Menu {
                 Layer::Person(_) => Page::Person,
                 Layer::Add => Page::AddFriend,
                 Layer::Blocked => Page::Blocked,
+                Layer::Update => Page::Update,
             },
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
@@ -787,6 +814,7 @@ pub struct Ctx<'w> {
     session: Res<'w, Session>,
     boards: ResMut<'w, Boards>,
     friends: ResMut<'w, Friends>,
+    updates: ResMut<'w, Updates>,
     clipboard: Option<ResMut<'w, Clipboard>>,
     chat: ResMut<'w, Chat>,
     labels: Res<'w, Labels>,
@@ -1113,6 +1141,7 @@ impl Ctx<'_> {
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
             Id::Hidden => self.settings.hidden ^= true,
             Id::Notices => self.settings.friend_notices ^= true,
+            Id::Updates => self.settings.updates ^= true,
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
             Id::VoiceChat => self.settings.voice ^= true,
@@ -1243,6 +1272,15 @@ impl Ctx<'_> {
             Id::Ask | Id::TakeInvitation | Id::Follow | Id::Invite | Id::SayYes | Id::SayNo | Id::TakeBack | Id::Remove | Id::Block | Id::Unblock => {
                 self.about_someone(id);
             }
+            Id::OpenUpdate => {
+                self.updates.ask();
+                self.open_layer(Layer::Update);
+            }
+            Id::TakeUpdate => self.updates.take(),
+            Id::StopUpdate => self.updates.stop(),
+            Id::NotNow => self.back(),
+            // Not in automated runs, which leave the computer alone.
+            Id::OpenPage if !self.menu.automated => ::update::open_page(),
             Id::OpenDriver => self.go(Screen::Driver),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
@@ -1499,6 +1537,13 @@ impl Ctx<'_> {
             Page::Board => self.menu.focus = self.menu.board.take().map(|b| b.field),
             Page::Pause => self.overlay(None, None),
             Page::Friends | Page::Person | Page::AddFriend | Page::Blocked => self.close_layer(),
+            Page::Update => {
+                // Not asked again about this one. The main menu still has it.
+                if let Step::Out(offer) = &self.updates.step {
+                    self.settings.not_now = offer.version.to_string();
+                }
+                self.close_layer();
+            }
         }
     }
 
@@ -1631,6 +1676,12 @@ pub fn drive(
         }
         return;
     }
+    // Only here, never on the way to somewhere else, and not under somebody's finger.
+    let calm = ctx.page() == Some(Page::Main) && ctx.menu.still > 1.5 && !ctx.menu.automated && ctx.session.status == Status::Offline;
+    if calm && ctx.updates.asks(&ctx.settings) {
+        ctx.open_layer(Layer::Update);
+        ctx.menu.deaf = 0.8;
+    }
     if ctx.menu.ringing > 0.0 {
         // A slow frame still lets it be heard.
         ctx.menu.ringing -= time.delta_secs().min(0.05);
@@ -1676,6 +1727,9 @@ pub fn drive(
     let keys: Vec<KeyboardInput> =
         typed.read().filter(|k| k.state == ButtonState::Pressed).cloned().collect();
 
+    let busy = !keys.is_empty() || !pressed.is_empty() || mouse.get_pressed().len() > 0;
+    ctx.menu.still = if busy { 0.0 } else { ctx.menu.still + time.delta_secs() };
+    ctx.menu.deaf -= time.delta_secs();
     let page = ctx.page();
     if page != Some(Page::Settings) {
         // The page about buttons begins with those of whatever was used last.
@@ -1696,7 +1750,7 @@ pub fn drive(
         if escape || pressed.contains(&OPTIONS_BUTTON) || pressed.contains(&pad::MENU) {
             ctx.back();
         }
-    } else if page == ctx.menu.drawn {
+    } else if page == ctx.menu.drawn && ctx.menu.deaf <= 0.0 {
         // Until a new page has been laid out there is nothing to act on.
         let area = |node: &ComputedNode, at: &UiGlobalTransform| {
             Rect::from_center_size(at.translation, node.size)
@@ -1935,7 +1989,7 @@ pub fn draw(
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (chat, boards, friends, game): (Res<Chat>, Res<Boards>, Res<Friends>, Res<Game>),
+    (chat, boards, friends, updates, game): (Res<Chat>, Res<Boards>, Res<Friends>, Res<Updates>, Res<Game>),
     voice: Res<Voice>,
     (controls, labels): (Res<Controls>, Res<Labels>),
     screen: Res<State<Screen>>,
@@ -1963,6 +2017,7 @@ pub fn draw(
             session: &session,
             boards: &boards,
             friends: &friends,
+            updates: &updates,
             watching: game.is_watching(),
             draft: &chat.text,
             voice: &voice,

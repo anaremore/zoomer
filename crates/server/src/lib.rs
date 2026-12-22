@@ -4,6 +4,7 @@
 mod boards;
 mod bots;
 mod config;
+mod door;
 mod friends;
 mod http;
 mod limits;
@@ -15,4 +16,5 @@ mod voice;
 
 pub use boards::tend;
 pub use config::{Config, Preset};
+pub use door::Door;
 pub use http::run;

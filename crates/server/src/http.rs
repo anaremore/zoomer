@@ -159,7 +159,17 @@ pub async fn run(
             due = clock.tick() => {
                 let start = Instant::now();
                 let now = server.now();
-                let playing = server.rooms().tick(now);
+                let playing = {
+                    let mut rooms = server.rooms();
+                    let playing = rooms.tick(now);
+                    let boards = server.boards.as_ref().is_some_and(Boards::is_open);
+                    if server.config.door.as_ref().is_some_and(|d| d.may_close(rooms.count().1, boards)) {
+                        // Nobody gets in between the last look and this.
+                        rooms.close_all();
+                        break;
+                    }
+                    playing
+                };
                 if let Some(boards) = &server.boards {
                     boards.pulse.beat(start.saturating_duration_since(due.into_std()), start.elapsed(), playing);
                 }

@@ -23,6 +23,7 @@ use crate::{
     voice::{NO_MIC, Voice},
     finale::thousands,
     shop::{ITEMS, Item, Make, Shelf},
+    update::{Step, Updates},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
@@ -33,6 +34,7 @@ pub struct View<'a> {
     pub session: &'a Session,
     pub boards: &'a Boards,
     pub friends: &'a Friends,
+    pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
     pub voice: &'a Voice,
@@ -66,6 +68,7 @@ pub fn build(v: &View) -> El {
         Page::Person => person(v, rows),
         Page::AddFriend => add_friend(v, rows),
         Page::Blocked => blocked(v, rows),
+        Page::Update => update(v, rows),
     };
     let hint = if v.wheel.device.is_some() {
         "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back".into()
@@ -121,7 +124,8 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
             rows.button(Id::Shop, "Shop", 41.0),
             rows.button(Id::OpenSettings, "Settings", 41.0),
             rows.button(Id::Quit, "Quit", 41.0),
-        ]),
+        ])
+        .kids(v.updates.short().map(|text| rows.button(Id::OpenUpdate, &text, 25.0))),
     ]
 }
 
@@ -813,6 +817,16 @@ fn lobbies(v: &View, rows: Rows) -> El {
     let note = |t: &str| medium(t, 24.0, CREAM).wrap(780.0).inset();
     list = match &listing.find {
         Find::Looking => list.kids([space(12.0), note("Looking for lobbies...")]),
+        Find::Offline(why) if why == protocol::NEWER => list.kids([
+            space(12.0),
+            note(why),
+            space(8.0),
+            if v.updates.is_on() {
+                rows.button(Id::OpenUpdate, "Get the update", 36.0)
+            } else {
+                rows.button(Id::OpenPage, "Open the download page", 36.0)
+            },
+        ]),
         Find::Offline(why) => list.kids([
             space(12.0),
             note(why),
@@ -1727,6 +1741,77 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
 
 // --------------------------------------------------------------- Settings
 
+/// A newer version of the game: what it brings, how far along it is, and what went wrong.
+fn update(v: &View, rows: Rows) -> Vec<El> {
+    const WIDTH: f32 = 860.0;
+    let lead = |text: String| bold(text, 32.0, CREAM).inset();
+    let note = |text: &str| medium(text, 22.0, CREAM).wrap(WIDTH - 60.0).inset();
+    let have = || format!("You have {}.", v.updates.now());
+    let page = rows.button(Id::OpenPage, "Open the download page", 36.0);
+    let body = panel(WIDTH);
+    let body = match &v.updates.step {
+        Step::Nothing => body.kids([
+            lead("There is nothing newer yet".into()),
+            note(&format!("{} It is the newest that is out.", have())),
+            space(10.0),
+        ]),
+        Step::Looking => body.kids([lead("Looking for a newer version...".into()), note(&have()), space(10.0)]),
+        Step::Out(offer) => {
+            let mut body = body.kids([lead(format!("Zoomer {} is out", offer.version)), note(&have()), space(8.0)]);
+            if !offer.news.is_empty() {
+                let lines = offer.news.lines().map(|l| medium(l, 21.0, CREAM).wrap(WIDTH - 90.0).inset());
+                let mut news = column(2.0).kids([medium("What is new", 18.0, DIM).inset()]).kids(lines);
+                news.node.padding = UiRect::vertical(px(8));
+                body = body.kids([news.fill(EMPTY.with_alpha(0.45)), space(8.0)]);
+            }
+            match offer.by_hand {
+                None => body.kids([
+                    note(&format!("{} MB to download. Then the game starts again by itself. Everything of yours stays.", offer.size.div_ceil(1_000_000))),
+                    space(6.0),
+                    rows.button(Id::TakeUpdate, "Update now", 40.0),
+                ]),
+                Some(why) => body.kids([note(why), space(6.0), page]),
+            }
+            .kids([rows.button(Id::NotNow, "Not now", 30.0)])
+        }
+        Step::Getting(version, percent) => {
+            let bar = El::new(Node { height: px(16), margin: UiRect::axes(px(16), px(8)), ..default() }).fill(EMPTY).kids([
+                El::new(Node { width: percent_of(*percent), height: percent_of(100), ..default() }).fill(ACCENT),
+            ]);
+            let word = if *percent < 100 { format!("{percent}%") } else { "Unpacking and checking it".into() };
+            body.kids([
+                lead(format!("Getting Zoomer {version}")),
+                bar,
+                note(&word),
+                medium("You can go back and play. It goes on meanwhile.", 20.0, DIM).inset(),
+                space(6.0),
+                rows.button(Id::Back, "Back", 36.0),
+                rows.button(Id::StopUpdate, "Stop", 30.0),
+            ])
+        }
+        Step::Ready(version) => body.kids([
+            lead(format!("Zoomer {version} is ready")),
+            note("The game closes now and comes back as the new one."),
+            space(6.0),
+            rows.button(Id::TakeUpdate, "Start it now", 40.0),
+        ]),
+        Step::Failed(why) => body.kids([
+            lead("That didn't work".into()),
+            note(why),
+            note(&format!("Nothing has changed. {}", have())),
+            space(6.0),
+            rows.button(Id::OpenUpdate, "Try again", 36.0),
+            page,
+        ]),
+    };
+    let back = !matches!(v.updates.step, Step::Out(_) | Step::Getting(..));
+    vec![heading("UPDATE"), body.kids(back.then(|| rows.button(Id::Back, "Back", 30.0)))]
+}
+
+fn percent_of(share: u8) -> Val {
+    percent(f32::from(share))
+}
+
 fn on_off(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
 }
@@ -1792,6 +1877,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             medium(shown_note(s.shown), 20.0, DIM).inset(),
             rows.choice(Id::Hidden, "Appear offline to friends", on_off(s.hidden)),
             rows.choice(Id::Notices, "Notices about friends", on_off(s.friend_notices)),
+            rows.choice(Id::Updates, "Look for newer versions", on_off(s.updates)),
         ],
     };
     let mut body = column(4.0).kids(body);
@@ -2085,7 +2171,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

@@ -16,6 +16,7 @@
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
+//! `--trial-update`, in a copy built for it, looks for a pretend update, takes it and starts again.
 //! `--player <dir>` keeps a player's key and rounds for the leaderboards there, which
 //! automated runs otherwise do without.
 //! `--calm` reduces the effects, and `--wear "gold cow"` puts on things from the shop. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
@@ -75,6 +76,7 @@ mod threads;
 mod timing;
 mod track;
 mod trim;
+mod update;
 mod voice;
 mod wear;
 
@@ -441,7 +443,7 @@ fn main() -> AppExit {
     if flag("--version") {
         #[cfg(feature = "player")]
         log_file::start(None);
-        println!("{}", protocol::about("Zoomer"));
+        println!("{}", ::update::about("Zoomer"));
         return AppExit::Success;
     }
     let screenshots = value("--screenshots");
@@ -476,6 +478,15 @@ fn main() -> AppExit {
     let (store, mut settings) = settings::Store::open(!automated);
     #[cfg(feature = "player")]
     log_file::start(store.folder());
+    // An update that has just been made, or didn't work out.
+    #[cfg(feature = "trial")]
+    let trial = flag("--trial-update");
+    #[cfg(not(feature = "trial"))]
+    let trial = false;
+    let Some(updates) = update::Updates::begin(value("--player").map(Into::into).or(store.folder().map(Into::into)), !automated || trial) else {
+        return AppExit::Success;
+    };
+    let after = updates.after();
     // Who we are, made on the first start. The leaderboards need it.
     let own = value("--player").map(std::path::PathBuf::from);
     let folder = own.as_deref().or(store.folder());
@@ -573,6 +584,7 @@ fn main() -> AppExit {
         .insert_resource(records)
         .insert_resource(leaderboards)
         .insert_resource(friends)
+        .insert_resource(updates)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(binds::Labels::new())
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
@@ -593,7 +605,7 @@ fn main() -> AppExit {
             (foot::plugin, legends::plugin, epic::plugin),
             settings::plugin,
             signals::plugin,
-            threads::plugin,
+            (threads::plugin, update::plugin),
             timing::plugin,
             #[cfg(any(windows, target_os = "macos"))]
             icon::plugin,
@@ -630,7 +642,9 @@ fn main() -> AppExit {
     if let Some(list) = postcards {
         postcards::plugin(&mut app, &list, value("--into").unwrap_or("pictures".into()), &value("--only").unwrap_or_default());
     }
-    app.run()
+    let exit = app.run();
+    after.act(exit.is_success());
+    exit
 }
 
 /// Shortcuts while driving. The ones that change the round only work solo.

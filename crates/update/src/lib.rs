@@ -59,6 +59,15 @@ pub fn trusts(who: identity::Id) -> bool {
     keys().contains(&who.to_string())
 }
 
+/// Pretends that this version doesn't run on this computer.
+pub fn trial_break() {
+    #[cfg(feature = "trial")]
+    if std::env::var("ZOOMER_TRIAL_BROKEN").ok().as_deref() == protocol::RELEASE {
+        eprintln!("this one is broken, as asked for");
+        std::process::exit(3);
+    }
+}
+
 /// The version of this copy, if it is from a release and may be replaced.
 pub fn own() -> Option<Version> {
     Version::from_tag(protocol::RELEASE?)
@@ -115,6 +124,23 @@ impl Kind {
             Kind::Game => "Zoomer",
             Kind::Server => "Zoomer-server",
         }
+    }
+
+    /// What is replaced as a whole, in that folder.
+    pub fn thing(self) -> &'static str {
+        match self {
+            Kind::Game if cfg!(windows) => "Zoomer.exe",
+            Kind::Game if cfg!(target_os = "macos") => "Zoomer.app",
+            Kind::Game => "zoomer",
+            Kind::Server if cfg!(windows) => "zoomer-server.exe",
+            Kind::Server => "zoomer-server",
+        }
+    }
+
+    /// And the file in it that runs.
+    pub fn program(self, folder: &std::path::Path) -> std::path::PathBuf {
+        let thing = folder.join(self.thing());
+        if self == Kind::Game && cfg!(target_os = "macos") { thing.join("Contents/MacOS/Zoomer") } else { thing }
     }
 
     /// The download for the kind of computer this is, if there is one.

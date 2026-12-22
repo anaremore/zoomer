@@ -18,6 +18,8 @@ out=$root/target/download
 build=$root/target/app
 ZOOMER_COMMIT=${ZOOMER_COMMIT:-$(git rev-parse HEAD)$([ -z "$(git status --porcelain)" ] || echo -changed)}
 export ZOOMER_COMMIT
+# ZOOMER_TRIAL=1 makes copies that take updates from a pretend release: see docs/BUILDING.md.
+trial=${ZOOMER_TRIAL:+,trial}
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$out"
@@ -48,10 +50,10 @@ windows() {
     folder=$work/$start
     mkdir "$folder"
     if [ "$1" = game ]; then
-        set -- zoomer "$folder/Zoomer.exe" --features player
+        set -- zoomer "$folder/Zoomer.exe" --features "player$trial"
         kind=window
     else
-        set -- server "$folder/zoomer-server.exe"
+        set -- server "$folder/zoomer-server.exe" ${trial:+--features trial}
         kind=console
     fi
     package=$1 program=$2
@@ -93,7 +95,7 @@ linux() {
     export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/zoomer"
     if [ "$1" = game ]; then
         program=$folder/zoomer
-        cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
+        cargo build --profile player --features "player$trial" --locked -p zoomer --target-dir "$build"
         cp "$build/player/zoomer" "$program"
         cp crates/client/icon/icon.png "$folder/zoomer.png"
         # Part of every Linux with a desktop, or named in the read-me.
@@ -102,7 +104,7 @@ linux() {
         program=$folder/zoomer-server
         # With musl nothing of the system is needed at all, not even its C library.
         target=$(uname -m)-unknown-linux-musl
-        cargo build --profile player --locked -p server --target "$target" --target-dir "$build"
+        cargo build --profile player ${trial:+--features trial} --locked -p server --target "$target" --target-dir "$build"
         cp "$build/$target/player/zoomer-server" "$program"
         known=none
     fi

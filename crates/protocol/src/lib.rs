@@ -746,15 +746,17 @@ pub enum Error {
     Malformed,
 }
 
+/// What the player hears then. The game offers the update next to it.
+pub const NEWER: &str = "This server has a newer version than your game, so you need the update to play on it.";
+
 impl Error {
     /// For the player, when it is the server that didn't match.
     pub fn text(self) -> &'static str {
         match self {
-            Error::Version(v) if v > VERSION => {
-                "Update needed: the server has a newer version. Get the latest Zoomer at github.com/anaremore/zoomer/releases"
-            }
+            Error::Version(v) if v > VERSION => NEWER,
+            // Whether it does so by itself is not for us to know.
             Error::Version(_) => {
-                "Update needed: this server is older than your game. Its owner can get the latest at github.com/anaremore/zoomer/releases"
+                "This server still has an older version than your game. Most update by themselves while nobody plays, so try again soon. If it stays like this, only its owner can update it."
             }
             Error::Malformed => "That address doesn't belong to a Zoomer server.",
         }

@@ -1,0 +1,25 @@
+[package]
+name = "release"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "zoomer-release"
+path = "src/main.rs"
+
+[features]
+# See `crates/update`. Takes the passphrase from the environment.
+trial = ["update/trial"]
+
+[dependencies]
+# Locks the key with the passphrase. The game has it anyway.
+aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys", "alloc", "prebuilt-nasm"] }
+identity = { path = "../identity" }
+protocol = { path = "../protocol" }
+serde_json = "1.0.157"
+update = { path = "../update" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "termios"] }

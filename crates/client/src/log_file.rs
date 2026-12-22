@@ -18,12 +18,27 @@ pub fn start(folder: Option<&Path>) {
     let _ = fs::rename(&now, folder.join("zoomer-before.log"));
     let Ok(file) = File::create(&now) else { return };
     system::send_to(file);
-    println!("{}", protocol::about("Zoomer"));
+    println!("{}", ::update::about("Zoomer"));
+}
+
+/// Another copy started in here has none of our output, or it would take that for a place to
+/// write to and make no log of its own.
+pub fn apart<T>(what: impl FnOnce() -> T) -> T {
+    system::apart(what)
 }
 
 #[cfg(windows)]
 mod system {
-    use std::{ffi::c_void, fs::File, os::windows::io::IntoRawHandle};
+    use std::{
+        ffi::c_void,
+        fs::File,
+        os::windows::io::IntoRawHandle,
+        ptr::null_mut,
+        sync::atomic::{AtomicBool, Ordering::Relaxed},
+    };
+
+    /// They go into our file.
+    static OURS: AtomicBool = AtomicBool::new(false);
 
     type Handle = *mut c_void;
     const OUT: u32 = -11_i32 as u32;
@@ -50,7 +65,24 @@ mod system {
         unsafe { AttachConsole(PARENT) };
     }
 
+    pub fn apart<T>(what: impl FnOnce() -> T) -> T {
+        if !OURS.load(Relaxed) {
+            return what();
+        }
+        // SAFETY: only which handles count as ours, and the same ones again after it.
+        unsafe {
+            let (out, err) = (GetStdHandle(OUT), GetStdHandle(ERR));
+            SetStdHandle(OUT, null_mut());
+            SetStdHandle(ERR, null_mut());
+            let result = what();
+            SetStdHandle(OUT, out);
+            SetStdHandle(ERR, err);
+            result
+        }
+    }
+
     pub fn send_to(file: File) {
+        OURS.store(true, Relaxed);
         // Never closed, as it is in use until the end.
         let handle = file.into_raw_handle();
         // SAFETY: an open file, ours alone. Rust asks for these handles at every write.
@@ -75,6 +107,11 @@ mod system {
     }
 
     pub fn use_console() {}
+
+    /// Only a terminal counts here, and a file is none.
+    pub fn apart<T>(what: impl FnOnce() -> T) -> T {
+        what()
+    }
 
     pub fn send_to(file: File) {
         let from = file.into_raw_fd();

@@ -5013,6 +5013,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "release"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "identity",
+ "protocol",
+ "rustix 1.1.6",
+ "serde_json",
+ "update",
+]
+
+[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5329,6 +5341,7 @@ dependencies = [
  "subtle",
  "tokio",
  "tokio-tungstenite",
+ "update",
 ]
 
 [[package]]
@@ -7347,6 +7360,7 @@ dependencies = [
  "symphonia",
  "tokio",
  "tokio-tungstenite",
+ "update",
  "webpki-roots 1.0.12",
  "wheel",
  "winit",

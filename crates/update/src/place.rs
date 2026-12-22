@@ -170,14 +170,11 @@ impl Place {
         remove(&new)?;
         crate::unpack(name, bytes, self.kind.folder(), &new)?;
         let folder = new.join(self.kind.folder());
-        let thing = folder.join(self.name());
-        let program = thing.join(self.program.strip_prefix(&self.thing).unwrap_or(Path::new("")));
-        // `join` with nothing leaves a slash.
-        let program = if thing.is_file() { thing.clone() } else { program };
+        let program = self.kind.program(&folder);
         #[cfg(unix)]
         fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
         #[cfg(target_os = "macos")]
-        if !Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(&thing).status()?.success() {
+        if !Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(folder.join(self.kind.thing())).status()?.success() {
             return Err(broken("macOS doesn't accept the new version"));
         }
         let said = say(&program)?;
@@ -185,17 +182,6 @@ impl Place {
             return Err(broken(format!("it says it is {:?}", said.trim())));
         }
         Ok(Staged { version, folder })
-    }
-
-    /// Of what is replaced, in the download.
-    fn name(&self) -> &'static str {
-        match self.kind {
-            Kind::Game if cfg!(windows) => "Zoomer.exe",
-            Kind::Game if cfg!(target_os = "macos") => "Zoomer.app",
-            Kind::Game => "zoomer",
-            Kind::Server if cfg!(windows) => "zoomer-server.exe",
-            Kind::Server => "zoomer-server",
-        }
     }
 
     /// Lets the new version take the place. If that fails, all is as it was.
@@ -217,7 +203,7 @@ impl Place {
         step()?;
         self.write_state(state)?;
         step()?;
-        put(&new.folder.join(self.name()), &self.thing, &self.aside(state)?)
+        put(&new.folder.join(self.kind.thing()), &self.thing, &self.aside(state)?)
     }
 
     fn aside(&self, state: &State) -> io::Result<PathBuf> {
@@ -559,7 +545,7 @@ mod tests {
         fn staged(&self) -> Staged {
             let folder = self.place.work.join("new").join(self.place.kind.folder());
             fs::create_dir_all(&folder).unwrap();
-            fs::write(folder.join(self.place.name()), "new").unwrap();
+            fs::write(folder.join(self.place.kind.thing()), "new").unwrap();
             for paper in PAPERS {
                 fs::write(folder.join(paper), "new").unwrap();
             }
@@ -669,7 +655,7 @@ mod tests {
     fn works_without_links_too() {
         let home = Home::new("two");
         let aside = home.folder.join("aside");
-        let new = home.staged().folder.join(home.place.name());
+        let new = home.staged().folder.join(home.place.kind.thing());
         assert!(cut(0, || assert!(put_in_two(&new, &home.place.thing, &aside).is_err())));
         // The one bad moment: the old one waits in the folder, to be started by hand.
         assert!(!home.place.thing.exists() && fs::read(&aside).unwrap() == b"old");
@@ -690,7 +676,7 @@ mod tests {
         let new = home.staged();
         assert_eq!(home.place.begin(home.old), Start::Usual);
         assert!(new.folder.exists());
-        fs::remove_file(new.folder.join(home.place.name())).unwrap();
+        fs::remove_file(new.folder.join(home.place.kind.thing())).unwrap();
         assert!(home.place.swap(&lock, &new, home.old).is_err());
         assert_eq!((home.running(), home.place.state()), (home.old, None));
         drop(lock);

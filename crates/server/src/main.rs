@@ -9,21 +9,27 @@
 //! - `ZOOMER_BOARDS`: the file with the leaderboards, in a folder that lasts. Without it
 //!   there are none. The key of the server is next to it.
 //!
+//! - `ZOOMER_UPDATE=off`: stay with this version. Otherwise a server from the releases page puts
+//!   newer ones in its place by itself, while nobody plays. See `update.rs`.
+//!
 //! `zoomer-server --boards FILE list` shows the records, and `strike`, `strike-player` and
 //! `backup` do what they say, also while the server is running.
 //!
 //! `zoomer-server --version` says which build it is, with the version of the protocol.
 //! `zoomer-server --healthcheck` asks a running server whether it is well.
 
+mod update;
+
 use std::{
     io::{Read, Write},
     process::ExitCode,
+    sync::Arc,
     time::Duration,
 };
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("{}", protocol::about("zoomer-server"));
+        println!("{}", ::update::about("zoomer-server"));
         return ExitCode::SUCCESS;
     }
     let port = match std::env::var("PORT").ok().map(|p| p.parse::<u16>()) {
@@ -53,7 +59,13 @@ fn main() -> ExitCode {
     let trust_proxy = std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true");
     let host = std::env::var("HOST").unwrap_or("0.0.0.0".into());
     let boards = std::env::var_os("ZOOMER_BOARDS").filter(|b| !b.is_empty()).map(Into::into);
-    let config = server::Config { trust_proxy, boards, ..Default::default() };
+    // Whatever the last update left to do, before anything else is opened.
+    let updater = match update::Updater::begin(boards.clone()) {
+        update::Begin::Go(updater) => updater,
+        update::Begin::Leave(code) => return code,
+    };
+    let door = Arc::new(server::Door::default());
+    let config = server::Config { trust_proxy, boards, door: Some(door.clone()), ..Default::default() };
     let config = match config.load(&std::env::var("ZOOMER_CONFIG").unwrap_or_default()) {
         Ok(config) => config,
         Err(error) => {
@@ -61,17 +73,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match serve(&host, port, config) {
+    match serve(&host, port, config, &updater, &door) {
+        Ok(()) if door.is_closed() => updater.install(door.had_boards()),
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
-            ExitCode::FAILURE
+            updater.gave_up()
         }
     }
 }
 
 #[tokio::main]
-async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result<()> {
+async fn serve(host: &str, port: u16, config: server::Config, updater: &update::Updater, door: &Arc<server::Door>) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     println!(
         "listening on {}, protocol version {}{}",
@@ -98,7 +111,11 @@ async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result
             _ => "",
         }
     );
-    server::run(listener, config, stop()).await?;
+    updater.start(door);
+    let stop = async {
+        if updater.is_try() { updater.end_of_try().await } else { stop().await }
+    };
+    server::run(listener, config, stop).await?;
     println!("stopped");
     Ok(())
 }
@@ -120,15 +137,20 @@ async fn stop() {
 }
 
 fn healthy(port: u16) -> bool {
-    let ask = || -> std::io::Result<bool> {
+    health(port).is_some()
+}
+
+/// What a server on this computer says about itself, if it is well.
+fn health(port: u16) -> Option<String> {
+    let ask = || -> std::io::Result<String> {
         let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         let time = Duration::from_secs(3);
         let mut stream = std::net::TcpStream::connect_timeout(&address, time)?;
         stream.set_read_timeout(Some(time))?;
         stream.write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
-        let mut start = [0; 12];
-        stream.read_exact(&mut start)?;
-        Ok(&start == b"HTTP/1.1 200")
+        let mut said = String::new();
+        stream.take(4096).read_to_string(&mut said)?;
+        Ok(said)
     };
-    ask().unwrap_or(false)
+    ask().ok().filter(|said| said.starts_with("HTTP/1.1 200"))
 }

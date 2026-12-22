@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 # For the copies that players download: no console window on Windows, and a log file instead.
 player = []
+# See `crates/update`.
+trial = ["update/trial"]
 
 [dependencies]
 # The clipboard is for friend codes.
@@ -20,6 +22,7 @@ wheel = { path = "../wheel" }
 # Outlines of letters, for signs.
 ab_glyph = "0.2.33"
 protocol = { path = "../protocol" }
+update = { path = "../update" }
 
 # The multiplayer connection. Certificates are checked against Mozilla's list.
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }

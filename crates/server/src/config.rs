@@ -1,7 +1,7 @@
 //! What whoever runs the server can choose. The same JSON works as an
 //! environment variable and as a file, see docs/SERVER.md.
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use protocol::{
     Bots, Hear, House, LOBBY_NAME_LENGTH, MAX_BOTS, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
@@ -60,6 +60,8 @@ pub struct Config {
     /// Whoever does nothing for this long between their matches has to go, or they
     /// would keep the others waiting.
     pub away: Duration,
+    /// Lets an update stop the server, once nobody is there.
+    pub door: Option<Arc<crate::Door>>,
 }
 
 impl Default for Config {
@@ -89,6 +91,7 @@ impl Default for Config {
             countdown: Duration::from_secs(5),
             results: Duration::from_secs(30),
             away: Duration::from_secs(3 * 60),
+            door: None,
         }
     }
 }

@@ -12,6 +12,10 @@ name = "server"
 name = "zoomer-server"
 path = "src/main.rs"
 
+[features]
+# See `crates/update`.
+trial = ["update/trial"]
+
 [dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
@@ -27,6 +31,7 @@ sim = { path = "../sim" }
 subtle = "2.6.1"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+update = { path = "../update" }
 
 # Lets the leaderboards step back behind the matches.
 [target.'cfg(target_os = "linux")'.dependencies]

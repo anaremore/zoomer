@@ -31,6 +31,7 @@ use crate::{
         cast,
     },
     settings::{Screen, Settings},
+    update::{Offer, Step as Update, Updates},
     shop::{self, Shelf},
     voice::Voice,
 };
@@ -129,6 +130,20 @@ fn tries(w: &World, key: &str) -> bool {
     shop::find(key).is_some_and(|i| w.resource::<Menu>().dressed(settings(w)).has_on(i))
 }
 
+/// As if this had come of looking for a newer version.
+fn update(w: &mut World, step: Update) {
+    w.resource_mut::<Updates>().pretend(step);
+}
+fn version(text: &str) -> ::update::Version {
+    ::update::Version::read(text).expect("a version")
+}
+/// As long as it gets.
+fn offer(by_hand: Option<&'static str>) -> Update {
+    let line = "Something new that takes a whole long line to say what it is good for, and then a bit more";
+    let news = format!("Boats on the beach road\nThe bus has a horn\n{}", [line; 9].join("\n"));
+    Update::Out(Offer { version: version("10.20.30"), news: ::update::clean(&news), size: 64_123_456, by_hand })
+}
+
 fn friends(w: &World) -> &Friends {
     w.resource::<Friends>()
 }
@@ -220,6 +235,46 @@ fn script() -> Vec<Step> {
         UP,
         Check("focus wraps to the bottom", |w| focus(w) == Some(Id::Quit)),
         DOWN,
+        // A newer version of the game.
+        Do(|w| update(w, offer(None))),
+        Shot("main-update"),
+        UP,
+        UP,
+        Check("the main menu leads to it", |w| focus(w) == Some(Id::OpenUpdate)),
+        DOWN,
+        DOWN,
+        UP,
+        UP,
+        Pad(pad::A),
+        Check("and asks first", |w| page(w) == Some(Page::Update) && focus(w) == Some(Id::TakeUpdate)),
+        Shot("update"),
+        DOWN,
+        ENTER,
+        Check("not now is remembered, and the way stays", |w| {
+            let u = w.resource::<Updates>();
+            page(w) == Some(Page::Main) && settings(w).not_now == "10.20.30" && !u.asks(settings(w)) && u.short().is_some()
+        }),
+        Do(|w| update(w, Update::Getting(version("10.20.30"), 43))),
+        Wait(0.3),
+        Shot("main-update-getting"),
+        Click(Id::OpenUpdate, 0.5),
+        Release,
+        Shot("update-getting"),
+        Check("it can be left alone meanwhile", |w| focus(w) == Some(Id::Back)),
+        Do(|w| update(w, Update::Ready(version("10.20.30")))),
+        Wait(0.3),
+        Shot("update-ready"),
+        Do(|w| update(w, Update::Failed("The download didn't work: the file isn't the one that was signed.".into()))),
+        Wait(0.3),
+        Shot("update-failed"),
+        Do(|w| update(w, offer(Some("The game can't change anything in the folder it is in, so please put the new one there by hand.")))),
+        Wait(0.3),
+        Shot("update-by-hand"),
+        Do(|w| update(w, Update::Nothing)),
+        Wait(0.3),
+        Shot("update-nothing"),
+        ESC,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Solo)),
         // Solo.
         ENTER,
         Check("setup opens on Start", |w| {
@@ -1068,6 +1123,23 @@ fn script() -> Vec<Step> {
             };
         }),
         Shot("door-offline"),
+        Do(|w| {
+            let find = crate::net::Find::Offline(protocol::Error::Version(protocol::VERSION - 1).text().into());
+            w.resource_mut::<Session>().listing = crate::net::Listing { find, ..default() };
+        }),
+        Shot("door-older-server"),
+        Do(|w| {
+            let find = crate::net::Find::Offline(protocol::Error::Version(protocol::VERSION + 1).text().into());
+            w.resource_mut::<Session>().listing = crate::net::Listing { find, ..default() };
+            update(w, offer(None));
+        }),
+        Shot("door-newer-server"),
+        Click(Id::OpenUpdate, 0.5),
+        Release,
+        Check("a newer server leads to the update", |w| page(w) == Some(Page::Update) && focus(w) == Some(Id::TakeUpdate)),
+        ESC,
+        Check("and back to the lobbies", |w| page(w) == Some(Page::Door)),
+        Do(|w| update(w, Update::Nothing)),
         // A server that wants a password, first by gamepad and then by keyboard.
         Do(|w| {
             let mut session = w.resource_mut::<Session>();

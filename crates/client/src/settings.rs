@@ -214,6 +214,10 @@ pub struct Settings {
     pub same_traffic: bool,
     /// On the leaderboards.
     pub shown: Shown,
+    /// Look for a newer version of the game.
+    pub updates: bool,
+    /// The version that the player didn't want yet when asked.
+    pub not_now: String,
 }
 
 impl Default for Settings {
@@ -264,6 +268,8 @@ impl Default for Settings {
             weekly: true,
             same_traffic: false,
             shown: Shown::Name,
+            updates: true,
+            not_now: String::new(),
         }
     }
 }
@@ -422,7 +428,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -472,6 +478,8 @@ impl Settings {
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
+            self.updates,
+            quote(&self.not_now),
             self.binds.to_text(Device::Keyboard),
             self.binds.to_text(Device::Gamepad),
             self.binds.to_text(Device::Wheel),
@@ -591,6 +599,8 @@ impl Settings {
                 "leaderboards" => {
                     set(&mut s.shown, unquote(value).and_then(|v| Some(SHOWN.iter().find(|s| s.1 == v)?.0)));
                 }
+                "look_for_updates" => set(&mut s.updates, switch),
+                "update_not_now" => set(&mut s.not_now, unquote(value)),
                 "same_traffic" => set(&mut s.same_traffic, switch),
                 "keys_keyboard" => s.binds.read(Device::Keyboard, &unquote(value).unwrap_or_default()),
                 "keys_gamepad" => s.binds.read(Device::Gamepad, &unquote(value).unwrap_or_default()),
@@ -825,6 +835,8 @@ mod tests {
             weekly: false,
             same_traffic: true,
             shown: Shown::Hidden,
+            updates: false,
+            not_now: "0.7.0".into(),
         }
     }
 
