@@ -18,7 +18,7 @@ pub use car::{Car, LOCK, TOP_GEAR};
 pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
-pub use road::Road;
+pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
 
 /// Fixed steps per second.
@@ -55,7 +55,6 @@ const RESPAWN_SPEED: f32 = 48.0;
 
 /// Past the edge line. No traffic here, but it slows cars, and slow balls end up in it.
 pub const ROUGH: f32 = 11.3;
-const ROUGH_SPEED: f32 = 18.0;
 /// Where slow balls come to rest: beside the trucks in the right lane, on the line.
 const GUTTER: f32 = 11.4;
 
@@ -63,6 +62,8 @@ pub const BALL_RADIUS: f32 = 0.8;
 const GRAVITY: f32 = 14.0;
 const ROLL_SLOWDOWN: f32 = 7.0;
 const AIR_SLOWDOWN: f32 = 2.0;
+/// The same in sand, where it hardly bounces either.
+const SAND_SLOWDOWN: f32 = 17.0;
 
 pub const HOLE_HALF_SIZE: f32 = 3.5;
 pub const HOLE_DEPTH: f32 = 2.8;
@@ -145,6 +146,8 @@ pub enum Kind {
     Truck,
     /// One on every course. Whoever finishes in it may keep it.
     Taxi,
+    /// The same on the beach: a surf wagon with wooden sides. See `Road::legend`.
+    Woodie,
     /// A player's own car, which is only on the road once they have got out of it.
     Own(CarKind),
 }
@@ -155,6 +158,7 @@ impl Kind {
         match self {
             Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
+            Kind::Woodie => (0.95, 1.75, 2.5),
             Kind::Truck => (1.25, 3.8, 7.5),
             Kind::Own(car) => {
                 let spec = car.spec();
@@ -163,11 +167,17 @@ impl Kind {
         }
     }
 
+    /// Whether whoever finishes in it may keep it.
+    pub fn is_legend(self) -> bool {
+        matches!(self, Kind::Taxi | Kind::Woodie)
+    }
+
     /// Tonnes.
     pub fn mass(self) -> f32 {
         match self {
             Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
+            Kind::Woodie => 1.7,
             Kind::Truck => 14.0,
             Kind::Own(car) => car.spec().mass,
         }
@@ -180,6 +190,7 @@ impl Kind {
             Kind::Van => CarKind::Van,
             Kind::Truck => CarKind::Truck,
             Kind::Taxi => CarKind::Taxi,
+            Kind::Woodie => CarKind::Woodie,
             Kind::Own(car) => car,
         }
     }
@@ -315,9 +326,29 @@ impl Ball {
             return event;
         }
         let grounded = self.on_ground() && self.vel.y.abs() < 0.5;
-        let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
-        self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
-        if grounded {
+        let ground = road.ground(self.pos.x, self.pos.s);
+        let slowdown = match ground {
+            _ if !grounded => AIR_SLOWDOWN,
+            Ground::Sand => SAND_SLOWDOWN,
+            _ => ROLL_SLOWDOWN,
+        } * dt;
+        if grounded && self.pos.x > HALF_ROAD {
+            // Out on the beach it goes any way it likes, until it is slow. Then it rolls
+            // down the sand and back to the road.
+            let speed = self.vel.x.hypot(self.vel.s);
+            if speed < 3.0 || self.vel.x < 0.0 && self.vel.s.abs() < 3.0 {
+                let home = 4.0 + ((self.pos.x - HALF_ROAD) * 0.3).min(10.0);
+                self.vel.x -= (home + self.vel.x) * 2.0 * dt;
+                self.vel.s *= 1.0 - 2.0 * dt;
+            } else {
+                let keep = 1.0 - slowdown / speed.max(slowdown);
+                self.vel.x *= keep;
+                self.vel.s *= keep;
+            }
+        } else {
+            self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
+        }
+        if grounded && self.pos.x <= HALF_ROAD {
             self.vel.x *= (-0.9 * dt).exp();
             let to_hole = COURSE_LENGTH - self.pos.s;
             if to_hole < FUNNEL_LENGTH {
@@ -332,7 +363,8 @@ impl Ball {
                 let off = GUTTER - self.pos.x;
                 self.vel.x += ((off * 3.0).clamp(-4.0, 4.0) - self.vel.x * 0.8) * dt;
             }
-        } else {
+        }
+        if !grounded {
             self.vel.y -= GRAVITY * dt;
         }
         self.vel.x += self.curl * dt;
@@ -349,17 +381,24 @@ impl Ball {
 
         if self.pos.y < BALL_RADIUS {
             self.pos.y = BALL_RADIUS;
-            self.vel.y = if self.vel.y < -3.0 { -self.vel.y * 0.45 } else { 0.0 };
+            let spring = if ground == Ground::Sand { 0.12 } else { 0.45 };
+            self.vel.y = if self.vel.y < -3.0 { -self.vel.y * spring } else { 0.0 };
         }
-        let edge = HALF_ROAD - BALL_RADIUS;
+        let side = self.pos.x.signum();
+        let (edge, way) = road.wall(side, self.pos.s);
+        let (sin, cos) = way.sin_cos();
+        let edge = edge - BALL_RADIUS / cos;
         if self.pos.x.abs() > edge {
-            self.pos.x = self.pos.x.clamp(-edge, edge);
+            self.pos.x = edge * side;
             self.curl = 0.0;
-            if self.vel.x * self.pos.x > 0.0 {
-                if self.vel.x.abs() > 2.0 {
+            let n = (side * cos, -side * sin);
+            let meeting = self.vel.x * n.0 + self.vel.s * n.1;
+            if meeting > 0.0 {
+                if meeting > 2.0 {
                     event = BallEvent::Barrier;
                 }
-                self.vel.x *= -0.6;
+                self.vel.x -= n.0 * meeting * 1.6;
+                self.vel.s -= n.1 * meeting * 1.6;
             }
         }
         if self.pos.s < BALL_START {
@@ -818,6 +857,9 @@ impl World {
     /// Picks the road, before play starts.
     pub fn with_road(mut self, road: Road) -> Self {
         self.road = road;
+        if let Some(v) = self.traffic.vehicles.iter_mut().find(|v| v.kind.is_legend()) {
+            v.kind = road.legend();
+        }
         self
     }
 

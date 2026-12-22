@@ -137,7 +137,7 @@ fn robbed(
             }
         }
         (p.x, p.s) = (p.x + p.vx * dt, p.s + p.vs * dt);
-        p.x = p.x.clamp(0.4 - HALF_ROAD, HALF_ROAD - 0.4);
+        p.x = w.road.keep_in(p.x, p.s, 0.4);
     }
     all.0.retain(|v| v.since < GONE && (v.walker.s - w.car.s).abs() < 400.0);
 }
@@ -305,7 +305,7 @@ impl View {
             .filter(|(b, _)| (b.s - w.s).abs() < 16.0)
             .collect();
         let free = |p: sim::Vec3| {
-            p.x.abs() < HALF_ROAD - 0.35
+            world.road.keep_in(p.x, p.s, 0.35) == p.x
                 && p.y > 0.3
                 && !near.iter().any(|(b, height)| {
                     let ((sin, cos), dx, ds) = (b.yaw.sin_cos(), p.x - b.x, p.s - b.s);
@@ -381,6 +381,7 @@ fn name(kind: Kind, mine: bool) -> String {
         Kind::Van => "the van".into(),
         Kind::Truck => "the truck".into(),
         Kind::Taxi => "the taxi".into(),
+        Kind::Woodie => "the surf wagon".into(),
     }
 }
 

@@ -620,7 +620,7 @@ impl Car {
             let along = p.speed * p.yaw.cos() / (1.0 - bend * p.x);
             p.yaw += (turn - bend * along) * dt;
             p.heading += (spin - bend * along) * dt;
-            p.x = (p.x + p.speed * p.yaw.sin() * dt).clamp(-sim::HALF_ROAD, sim::HALF_ROAD);
+            p.x = road.keep_in(p.x + p.speed * p.yaw.sin() * dt, p.s, 0.0);
             p.s += along * dt;
         }
         (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));

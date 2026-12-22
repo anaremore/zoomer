@@ -74,9 +74,10 @@ pub fn drive(w: &World) -> Input {
     // Rolling along beside or behind the car it only takes some braking.
     let rolling = w.ball.vel.s > 8.0 && past < 50.0 && turned < 0.5 && car.speed > 5.0;
     let missed = golf && past > -run_up && !rolling;
+    let wall = w.road.wall(car.x, car.s);
     let at_wall = car.speed < 2.0
-        && car.heading().sin() * car.x.signum() > 0.15
-        && car.x.abs() + car.extent(&spec).0 > HALF_ROAD - 0.5;
+        && (car.heading() - wall.1).sin() * car.x.signum() > 0.15
+        && car.x.abs() + car.extent(&spec).0 > wall.0 - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
     if (missed || at_wall || touching || jammed || turned > 0.7) && !(back && car.speed > 6.0) {
@@ -87,7 +88,10 @@ pub fn drive(w: &World) -> Input {
     let (line, pedal) = plan(w, way, golf && !back);
     let rate = sideways(car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
-    let bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
+    let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
+    if car.x > HALF_ROAD {
+        bend *= w.road.gain(car.x, car.s);
+    }
     let steer = car.steer_for(way * rate + bend * car.speed);
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
@@ -196,9 +200,10 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     }
 
     let mut best = (f32::MAX, car.x, Pedal::Gas);
-    let edge = HALF_ROAD - spec.half_width - 0.25;
+    let side = spec.half_width + 0.25;
+    let edge = w.road.keep_in(f32::MAX, if playing { w.ball.pos.s } else { car.s }, side);
     let mut consider = |line: f32, wait: f32| {
-        let line = line.clamp(-edge, edge);
+        let line = line.clamp(side - HALF_ROAD, edge);
         for pedal in [Pedal::Gas, Pedal::Hold, Pedal::Brake, Pedal::Follow] {
             if pedal == Pedal::Follow && (!playing || wait > 0.0) {
                 continue;
@@ -253,14 +258,12 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 ((follow_speed(&spec, ball, car.s + s) - v) * 3.0).clamp(-spec.grip * 0.9, 6.0)
             }
         };
-        if x.abs() + spec.half_width * 0.5 > ROUGH {
-            pull -= (v - 18.0).max(0.0) * 1.2;
-        }
+        pull -= w.road.under(x, car.s + s, spec.half_width).drag(v);
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
         vx += sideways(v, vx, x, line) * TICK;
         x += vx * TICK;
-        s += v * TICK;
+        s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
 
         if let Some(ball) = balls.get(step + 1) {
             let was = balls[step].pos.s - car.s - before.1 - spec.half_length - BALL_RADIUS;
@@ -664,6 +667,60 @@ mod tests {
         }
     }
 
+    /// Where on a course the time goes: seconds per 200 m of the ball's way.
+    #[test]
+    #[ignore = "a survey, for working on roads and the bot"]
+    fn where_time_goes() {
+        let runs: Vec<_> = Road::ALL.into_iter().flat_map(|r| (0..seeds(24)).map(move |s| (r, s))).collect();
+        let all = in_parallel(&runs, |&(road, seed)| {
+            let mut w = World::new(seed, 80.0).with_car(CarKind::ALL[seed as usize % 7]).with_road(road);
+            let (mut input, mut spent) = (Input::default(), [0.0_f32; 16]);
+            for i in 0..(400.0 / DT) as usize {
+                if i % 8 == 0 {
+                    input = drive(&w);
+                }
+                w.step(input, &mut Vec::new());
+                if w.phase == Phase::Done {
+                    break;
+                }
+                spent[(w.ball.pos.s.max(0.0) / 200.0) as usize] += DT;
+            }
+            (spent, w.clock)
+        });
+        for (road, all) in Road::ALL.into_iter().zip(all.chunks(all.len() / Road::ALL.len())) {
+            let n = all.len() as f32;
+            let mean: Vec<i32> = (0..16).map(|i| (all.iter().map(|a| a.0[i]).sum::<f32>() / n) as i32).collect();
+            println!("{road:?}: {:.0} s, {mean:?}", all.iter().map(|a| a.1).sum::<f32>() / n);
+        }
+    }
+
+    /// Sand on both sides, and a cove that balls fly into.
+    #[test]
+    fn bot_finishes_the_beach_in_every_car_and_mode() {
+        let count = seeds(8);
+        let runs: Vec<_> = [Mode::Golf, Mode::Race]
+            .into_iter()
+            .flat_map(|m| CarKind::GARAGE.map(|k| (m, k)))
+            .flat_map(|(m, k)| (0..count).map(move |s| (m, k, s)))
+            .collect();
+        let worlds = in_parallel(&runs, |&(mode, kind, seed)| {
+            let spacing = [80.0, 50.0, 130.0][seed as usize % 3];
+            // In thick traffic it can take the bot a while to get around a parked ball.
+            finish_within(600.0, World::with_mode(seed, spacing, mode).with_car(kind).with_road(Road::BeachBoulevard))
+        });
+        for (runs, worlds) in runs.chunks(count as usize).zip(worlds.chunks(count as usize)) {
+            let mean = |f: fn(&World) -> f32| worlds.iter().map(f).sum::<f32>() / count as f32;
+            println!(
+                "{:?} {:?}: time {:.1} (at most {:.0}) strokes {:.1} crashes {:.1}", runs[0].0, runs[0].1,
+                mean(|w| w.clock), worlds.iter().map(|w| w.clock).fold(0.0, f32::max),
+                mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
+            );
+        }
+        for (run, w) in runs.iter().zip(&worlds) {
+            assert_eq!(w.phase, Phase::Done, "{run:?}: car {:.0} {:.0} ball {:?}", w.car.x, w.car.s, w.ball);
+        }
+    }
+
     /// No car may be a clear winner or a trap, in either mode.
     #[test]
     fn garage_is_balanced_in_golf() {
@@ -846,9 +903,13 @@ mod tests {
         finish(World::new(seed, density))
     }
 
-    fn finish(mut w: World) -> World {
+    fn finish(w: World) -> World {
+        finish_within(400.0, w)
+    }
+
+    fn finish_within(seconds: f32, mut w: World) -> World {
         let mut input = Input::default();
-        for i in 0..(400.0 / DT) as usize {
+        for i in 0..(seconds / DT) as usize {
             if i % 8 == 0 {
                 input = drive(&w);
             }

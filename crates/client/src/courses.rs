@@ -1,0 +1,135 @@
+//! What makes each course a place of its own. **This is where a new course plugs in.**
+//!
+//! `stage(road)` says everything the scene needs to know about a course:
+//!
+//! 1. `look`: the light, haze and sky. Start from `CourseLook::sunset()` or
+//!    `CourseLook::night()` and change what you like. Everything in the world, the sky and
+//!    the other players' cars follow it at once, and nothing else needs to know.
+//! 2. `own`: the part of the road the course builds itself. The ordinary road, verges and
+//!    trees are left out there. An empty range leaves it all to the ordinary scenery.
+//! 3. `build`: everything that stands still, as pieces of about 100 m in world space, so
+//!    what is out of sight can be skipped. Place things with `track::at` and
+//!    `track::facing`. It runs once, when the course is chosen.
+//! 4. `liven`: spawns what moves. Put the `Ground` it is given on every entity, and it goes
+//!    when the course does. Animate it in a system of your own, see `place::drift`.
+//! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
+//!    and banner. In golf the hole is cut through whatever `build` laid there.
+//! 6. `venue`: which folder of music it gets.
+//!
+//! `floor` says how high the ground beside the road is, so that whatever falls off a car
+//! lands on it. Add an arm there if yours differs from the ordinary verges.
+//!
+//! **Light at night.** Shapes made with `Shape::glowing` ignore light, haze and ink, so they
+//! read as lamps and neon. Ground made with `Surface::Wet` is lit by the `lamps` of its
+//! piece: each one throws a pool of light with a hard edge, and is mirrored in the wet as a
+//! streak that reaches for the camera. A piece may list up to `art::LAMPS` of them; those of
+//! the pieces next to it are added by themselves if there is room. Streaks need no extra
+//! shapes. `Palette::wet` sets how much sky the wet ground shows; leave its last number at 0
+//! and use `Surface::Lit` for a dry road.
+//!
+//! Hot pink belongs to the ball and pure red to tail lights, so neon uses other colors.
+
+use std::ops::Range;
+
+use bevy::prelude::*;
+use sim::{Mode, Road};
+
+use crate::{
+    art::{Ink, Lamp, Palette, Rgb, Shape},
+    audio::Venue,
+    beach, place, scene,
+    scene::Ground,
+};
+
+/// The light, haze and sky of a course.
+#[derive(Clone, Copy, PartialEq)]
+pub struct CourseLook {
+    pub palette: Palette,
+    /// Where the light that casts the shadows comes from. It need not be where the sun is
+    /// painted: long shadows across the road look best.
+    pub light_from: Vec3,
+    /// Whether there is water at 3.2 m below the start, and its color.
+    pub sea: bool,
+    pub water: Rgb,
+}
+
+impl CourseLook {
+    /// The coast in the evening.
+    pub fn sunset() -> Self {
+        Self { palette: Palette::sunset(), light_from: Vec3::new(-7.0, 5.5, 2.2), sea: true, water: scene::SEA }
+    }
+
+    /// A clear night in the city: moon, stars, a skyline with its lights on, and
+    /// headlights on whatever is ahead of the camera.
+    pub fn night() -> Self {
+        Self { palette: Palette::night(), light_from: Vec3::new(-5.0, 7.0, 3.0), sea: false, water: scene::SEA }
+    }
+}
+
+/// Part of a course that stands still, in world space.
+pub struct Piece {
+    pub shape: Shape,
+    /// What lights and is mirrored in its `Surface::Wet` ground.
+    pub lamps: Vec<Lamp>,
+}
+
+impl From<Shape> for Piece {
+    fn from(shape: Shape) -> Self {
+        Self { shape, lamps: Vec::new() }
+    }
+}
+
+/// See the top of this file.
+pub struct Stage {
+    pub look: CourseLook,
+    /// Distances along the road.
+    pub own: Range<f32>,
+    pub build: fn() -> Vec<Piece>,
+    pub liven: fn(&mut Commands, &mut Assets<Mesh>, &Handle<Ink>, Ground),
+    /// Built around the hole: z = 0 is the hole, -z further down the road.
+    pub finish: Option<fn(Mode) -> Shape>,
+    /// The music that goes with it.
+    pub venue: Venue,
+}
+
+impl Stage {
+    /// The ordinary road at sunset, with nothing added.
+    pub fn plain() -> Self {
+        Self {
+            look: CourseLook::sunset(),
+            own: 0.0..0.0,
+            build: Vec::new,
+            liven: |_, _, _, _| {},
+            finish: None,
+            venue: Venue::Coast,
+        }
+    }
+}
+
+pub fn stage(road: Road) -> Stage {
+    match road {
+        Road::LongDrive => Stage::plain(),
+        Road::CoastBends => Stage {
+            own: place::FROM..place::TO,
+            build: place::build,
+            liven: place::liven,
+            ..Stage::plain()
+        },
+        Road::BeachBoulevard => Stage {
+            look: beach::look(),
+            own: beach::FROM..beach::TO,
+            build: beach::build,
+            liven: beach::liven,
+            venue: Venue::Beach,
+            ..Stage::plain()
+        },
+    }
+}
+
+/// Height of whatever is underfoot, `x` across the road and `s` along it.
+pub fn floor(road: Road, x: f32, s: f32) -> f32 {
+    match road {
+        Road::LongDrive | Road::CoastBends => scene::floor_at(x),
+        Road::BeachBoulevard => beach::floor(x, s),
+    }
+}

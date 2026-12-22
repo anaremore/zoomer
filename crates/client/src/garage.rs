@@ -31,7 +31,7 @@ pub fn fit(kind: CarKind) -> Fit {
     let l = spec.half_length;
     let back = l + 4.2;
     match kind {
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::fit(kind),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::fit(kind),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -95,6 +95,7 @@ pub fn paint(kind: CarKind) -> Rgb {
         CarKind::Bus => ACCENT,
         CarKind::Police => 0x2B2647,
         CarKind::Taxi => ACCENT,
+        CarKind::Woodie => rides::CREAM,
         CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::CAR_PAINTS[0],
     }
 }
@@ -119,7 +120,7 @@ fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
         CarKind::IceCream => (0.93, 1.56, 0.36, 0.26),
         CarKind::Bus => (1.04, 2.75, 0.50, 0.42),
         // Theirs are part of the body.
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => (0.0, 0.0, 0.0, 0.0),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => (0.0, 0.0, 0.0, 0.0),
     }
 }
 
@@ -142,7 +143,7 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
                 CarKind::GolfCart => steel((PAINT, ACCENT)),
                 CarKind::IceCream => steel((0xFFF1D6, 0xC65A3A)),
                 CarKind::Bus => steel((PAINT, DARK)),
-                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => Shape::new(),
+                CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => Shape::new(),
             };
             wheels.push((v(side * x, radius, z), wheel));
         }
@@ -181,7 +182,7 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::IceCream => fleet::ice_cream(paint),
         CarKind::Bus => fleet::bus(paint),
         CarKind::Police => fleet::police(paint),
-        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::body(kind).unwrap_or_default(),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::body(kind).unwrap_or_default(),
     }
 }
 

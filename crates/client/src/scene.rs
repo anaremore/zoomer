@@ -17,12 +17,13 @@ use sim::{
 
 use crate::{
     Burst, Game,
+    audio::Venue,
     cup, rides,
-    art::{Ink, Print, Rgb, Shape, Sky, scatter},
+    art::{Ink, LAMPS, Print, Rgb, Shape, Sky, scatter},
+    courses::{self, Stage},
     garage,
     input::Controls,
     people::{Character, seat},
-    place as stretch,
     preview,
     settings::{Settings, View},
     signals::Signals,
@@ -39,7 +40,7 @@ const CONCRETE: Rgb = 0xE3C8B0;
 const GRASS: Rgb = 0x9A8A3C;
 const GRASS_DARK: Rgb = 0x7C7636;
 const SAND: Rgb = 0xEDB878;
-const SEA: Rgb = 0x1F6A78;
+pub const SEA: Rgb = 0x1F6A78;
 const PINE: Rgb = 0x2F5B4C;
 const PINE_LIGHT: Rgb = 0x41735A;
 const TRUNK: Rgb = 0x6B3F45;
@@ -121,7 +122,7 @@ struct SkyDome;
 struct TrafficBody(usize);
 /// Anything that belongs to the course and goes when it changes.
 #[derive(Component, Clone)]
-struct Ground;
+pub struct Ground;
 #[derive(Component)]
 struct Sea;
 
@@ -181,7 +182,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::beach::animate, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -564,7 +565,7 @@ fn setup(
     mut gizmos: ResMut<GizmoConfigStore>,
 ) {
     gizmos.config_mut::<DefaultGizmoConfigGroup>().0.line.width = 7.0;
-    let ink = inks.add(Ink {});
+    let ink = inks.add(Ink::default());
     let pink = meshes.add(puff(PINK, true));
     let cream = meshes.add(puff(PAINT, true));
     let smoke = meshes.add(puff(0xD9B7A6, false));
@@ -616,10 +617,8 @@ fn setup(
     }
 
     // The sea is one flat sheet that follows the camera.
-    let mut sea = Shape::new();
-    sea.sea().floor((-3000.0, 3000.0), (-3000.0, 3000.0), -3.2, SEA);
     commands.spawn((
-        Mesh3d(meshes.add(sea.build())),
+        Mesh3d(meshes.add(sea(SEA))),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         NotShadowCaster,
@@ -639,7 +638,7 @@ fn setup(
         .build(),
         Transform::from_xyz(-7.0, 5.5, 2.2).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky {}));
+    let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky::default()));
     commands.spawn((
         Mesh3d(sky.0.clone()),
         MeshMaterial3d(sky.1.clone()),
@@ -669,7 +668,9 @@ fn setup(
             bodies.insert((kind, style), meshes.add(rides::shape(kind, style).build()));
         }
     }
-    bodies.insert((Kind::Taxi, 0), meshes.add(rides::shape(Kind::Taxi, 0).build()));
+    for legend in [Kind::Taxi, Kind::Woodie] {
+        bodies.insert((legend, 0), meshes.add(rides::shape(legend, 0).build()));
+    }
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
@@ -696,12 +697,44 @@ fn setup(
     });
 }
 
+fn sea(color: Rgb) -> Mesh {
+    let mut sea = Shape::new();
+    sea.sea().floor((-3000.0, 3000.0), (-3000.0, 3000.0), -3.2, color);
+    sea.build()
+}
+
+/// Turns the light, the haze and the sky into those of the course.
+fn relight(
+    game: Res<Game>,
+    look: Res<Look>,
+    mut inks: ResMut<Assets<Ink>>,
+    mut skies: ResMut<Assets<Sky>>,
+    mut light: Single<&mut Transform, With<DirectionalLight>>,
+    mut water: Single<(&mut Visibility, &mut Mesh3d), With<Sea>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut venue: ResMut<Venue>,
+    mut shown: Local<Option<Road>>,
+) {
+    let road = game.world.road;
+    if shown.replace(road) == Some(road) {
+        return;
+    }
+    let Stage { look: course, venue: music, .. } = courses::stage(road);
+    *venue = music;
+    let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
+    let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
+    **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
+    *water.0 = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
+    water.1.0 = meshes.add(sea(course.water));
+}
+
 /// Lays out the road and everything beside it when the course changes.
 fn spawn_world(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
     old: Query<Entity, With<Ground>>,
     mut shown: Local<Option<(Road, Mode)>>,
 ) {
@@ -713,6 +746,7 @@ fn spawn_world(
     for e in &old {
         commands.entity(e).despawn();
     }
+    let Stage { look: course, own, build, liven, finish, .. } = courses::stage(road);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
@@ -722,7 +756,7 @@ fn spawn_world(
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
     for i in first..last {
         let start = i as f32 * CHUNK;
-        if road == Road::CoastBends && (stretch::FROM..stretch::TO).contains(&(start + 1.0)) {
+        if own.contains(&(start + 1.0)) {
             continue;
         }
         let variant = (scatter(i, 77) * 12.0) as usize % 12;
@@ -748,17 +782,41 @@ fn spawn_world(
             spawn(look.sign.clone(), place(start));
         }
     }
-    if road == Road::CoastBends {
-        for piece in stretch::build() {
-            spawn(meshes.add(piece), Transform::default());
+    let mut pieces = build();
+    if mode == Mode::Golf && own.contains(&COURSE_LENGTH) {
+        // The hole goes through whatever the course has laid there.
+        let hole = place(COURSE_LENGTH);
+        let back = Transform::from_matrix(Mat4::from(hole.compute_affine().inverse()));
+        for piece in &mut pieces {
+            if piece.shape.is_near(hole.translation, HOLE_HALF_SIZE * 2.0) {
+                let mut around = Shape::new();
+                around.add(&piece.shape, back).punch(Vec3::ZERO, HOLE_HALF_SIZE);
+                piece.shape = Shape::new();
+                piece.shape.add(&around, hole);
+            }
         }
-        stretch::liven(&mut commands, &mut meshes, &look.ink, Ground);
     }
+    for (i, piece) in pieces.iter().enumerate() {
+        let ink = if piece.lamps.is_empty() {
+            look.ink.clone()
+        } else {
+            // Its own lamps first, then those of its neighbors.
+            let around = [i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
+            let lamps: Vec<_> = [piece].into_iter().chain(around).flat_map(|p| p.lamps.iter().copied()).take(LAMPS).collect();
+            inks.add(Ink::new(course.palette, &lamps))
+        };
+        commands.spawn((Ground, Mesh3d(meshes.add(piece.shape.build())), MeshMaterial3d(ink), Transform::default()));
+    }
+    liven(&mut commands, &mut meshes, &look.ink, Ground);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
-    spawn(finish.clone(), place(COURSE_LENGTH));
+    let finish = match finish {
+        Some(finish) => meshes.add(finish(mode).build()),
+        None if mode == Mode::Race => look.race_finish.clone(),
+        None => look.finish.clone(),
+    };
+    spawn(finish, place(COURSE_LENGTH));
     let start = place(sim::GRID + START_GATE);
     spawn(look.start.clone(), start);
     for i in 0..3 {
@@ -849,7 +907,7 @@ fn spawn_player(
         Kind::Own(car) if taken => rides::own_paint(car, v.color),
         _ => look.paint.unwrap_or(garage::paint(kind)),
     };
-    let body = if rides::from_the_road(kind) && taken { rides::shape(v.kind, v.color) } else { garage::body(kind, paint) };
+    let body = if rides::from_the_road(kind) && taken && !v.kind.is_legend() { rides::shape(v.kind, v.color) } else { garage::body(kind, paint) };
     for e in &old {
         commands.entity(e).despawn();
     }

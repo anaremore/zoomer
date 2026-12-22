@@ -23,7 +23,7 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
         CarKind::Coupe => Some(&crate::bodywork::COUPE),
         CarKind::Muscle => Some(&MUSCLE),
         CarKind::Pickup => Some(&PICKUP),
-        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => None,
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => None,
         CarKind::IceCream => Some(&ICE_CREAM),
         CarKind::Bus => Some(&BUS),
         CarKind::Police => Some(&POLICE),
@@ -99,7 +99,7 @@ fn top(kind: CarKind) -> Option<Top> {
         CarKind::Pickup => ((1.12, 1.84), (0.91, -0.97, 0.76), (0.79, -0.40, 0.66), &[0.02]),
         CarKind::IceCream => ((1.10, 1.98), (0.93, -2.40, -1.0), (0.88, -1.98, -1.0), &[]),
         CarKind::Bus => ((1.45, 2.52), (1.11, -4.82, 4.84), (1.11, -4.70, 4.80), &[]),
-        CarKind::Coupe | CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => return None,
+        CarKind::Coupe | CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => return None,
     };
     Some(Top { y, low, high, posts, open: true })
 }

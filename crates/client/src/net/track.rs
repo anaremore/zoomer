@@ -62,7 +62,7 @@ impl Track {
         match self.state.body {
             Body::Driving(car) => car.ahead(road, self.late(now)),
             Body::OnFoot(foot) => {
-                let w = foot.ahead(self.late(now));
+                let w = foot.ahead(road, self.late(now));
                 Pose { x: w.x, s: w.s, yaw: w.yaw, heading: w.yaw, ..Pose::default() }
             }
         }
@@ -114,7 +114,7 @@ impl Track {
         let (flags, foot) = match self.state.body {
             Body::Driving(car) => (car.flags, None),
             Body::OnFoot(foot) => {
-                let w = foot.ahead(self.late(now));
+                let w = foot.ahead(road, self.late(now));
                 (0, Some(sim::Walker { x: p.x, s: p.s, yaw: p.heading, ..w }))
             }
         };

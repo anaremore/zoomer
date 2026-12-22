@@ -890,8 +890,9 @@ impl Party {
     }
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
+        let road = sim::Road::from_index(self.setup.road);
         let Some(seat) = self.seat(id) else { return Ok(()) };
-        if !seat.believes(&state, now) || !self.changes_places(id, &mut state) {
+        if !seat.believes(&state, now, road) || !self.changes_places(id, &mut state) {
             let seat = self.seat(id).expect("found above");
             return seat.strike();
         }
@@ -965,6 +966,7 @@ impl Party {
     /// A player says where their own ball is.
     fn ball(&mut self, id: u8, report: Report, now: u32) -> Result<(), Refusal> {
         let golf = self.setup.mode == Mode::Golf;
+        let road = sim::Road::from_index(self.setup.road);
         let Some(seat) = self.seat(id).filter(|s| s.result.is_none()) else { return Ok(()) };
         // They haven't heard yet that somebody hit it, or are a moment behind that.
         let old = report.number != seat.ball.number || report.tick <= seat.ball.tick;
@@ -976,7 +978,7 @@ impl Party {
         if !golf
             || report.tick > now.saturating_add(EARLY_TICKS)
             || report.strokes < seat.ball.strokes
-            || !ball_in_bounds(&report.ball)
+            || !ball_in_bounds(&report.ball, road)
             || moved > MAX_BALL_SPEED * steps / TICK_RATE as i64 + 20_00
         {
             return seat.strike();
@@ -993,6 +995,7 @@ impl Party {
     /// on a ball that had already been sent elsewhere is undone.
     fn hit(&mut self, id: u8, hit: &Hit, now: u32) {
         let golf = self.setup.mode == Mode::Golf;
+        let road = sim::Road::from_index(self.setup.road);
         let (ball, tick) = (&hit.report.ball, hit.report.tick);
         let on_time = tick <= now.saturating_add(EARLY_TICKS) && tick + TOO_LATE >= now && tick >= GO_TICK;
         let able = self.seats.iter().any(|s| {
@@ -1004,7 +1007,7 @@ impl Party {
         let known = hit.report.strokes == owner.ball.strokes
             && (hit.report.number == owner.ball.number || owner.hit_by == Some(id));
         let fair = golf && id != hit.owner && !owner.ball.ball.teed && !ball.teed;
-        if !(able && on_time && known && fair && ball_in_bounds(ball)) {
+        if !(able && on_time && known && fair && ball_in_bounds(ball, road)) {
             let truth = owner.ball;
             if let Some(seat) = self.seat(id) {
                 seat.outbox.ball(hit.owner, truth);
@@ -1105,11 +1108,11 @@ impl Seat {
     }
 
     /// Whether the game could have got them from their last position to this one.
-    fn believes(&mut self, new: &State, now: u32) -> bool {
+    fn believes(&mut self, new: &State, now: u32, road: sim::Road) -> bool {
         let Body::OnFoot(to) = new.body else {
             // What they get into may be faster than what they had.
             let top = if self.sits() { self.top_speed() } else { MAX_CAR_SPEED };
-            return plausible(&self.last, new, now, top);
+            return plausible(&self.last, new, now, top, road);
         };
         let before = match self.last.body {
             Body::Driving(car) => (car.speed as i64).abs(),
@@ -1119,11 +1122,12 @@ impl Seat {
         let steps = new.tick.saturating_sub(self.last.tick) as i64;
         let moved = (to.s as i64 - self.position()).abs();
         // Small steps too far add up, so running faster than possible doesn't work.
-        let lead = (self.lead + moved - limit.max(before) * steps / TICK_RATE as i64).max(0);
+        let limit_along = gained(limit.max(before), &self.last, new, road);
+        let lead = (self.lead + moved - limit_along * steps / TICK_RATE as i64).max(0);
         let fine = new.tick > self.last.tick
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && new.tick >= GO_TICK
-            && to.x.unsigned_abs() <= 13_00
+            && on_course(road, to.x, to.s)
             && (-3_00..=30_00).contains(&to.y)
             && (-265_00..=3500_00).contains(&to.s)
             && to.pace() <= limit
@@ -1168,7 +1172,7 @@ impl Seat {
         let late = tick.saturating_sub(self.last.tick) as f32 * sim::DT;
         let car = match self.last.body {
             Body::Driving(car) => car,
-            Body::OnFoot(foot) => return Some(foot.ahead(late).body()),
+            Body::OnFoot(foot) => return Some(foot.ahead(road, late).body()),
         };
         let p = car.ahead(road, late);
         let mut car = sim::Car::new(self.driving);
@@ -1185,8 +1189,28 @@ impl Seat {
     }
 }
 
-fn ball_in_bounds(b: &protocol::Ball) -> bool {
-    b.x.unsigned_abs() <= 13_00
+/// Between the barriers, wherever they are on this course.
+fn on_course(road: sim::Road, x: i16, s: i32) -> bool {
+    let (x, s) = (x as f32 / 100.0, s as f32 / 100.0);
+    // Both are rounded, and the barriers may run at an angle.
+    (x - road.keep_in(x, s, 0.0)).abs() < 0.03
+}
+
+/// How far along the road this speed gets anyone: further than they move on the inside
+/// of a bend.
+fn gained(speed: i64, last: &State, new: &State, road: sim::Road) -> i64 {
+    let gain = |state: &State| {
+        let x = match state.body {
+            Body::Driving(car) => car.x,
+            Body::OnFoot(foot) => foot.x,
+        };
+        road.gain(x as f32 / 100.0, state.position() as f32 / 100.0)
+    };
+    (speed as f32 * gain(last).max(gain(new)).max(1.0)) as i64
+}
+
+fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
+    on_course(road, b.x, b.s)
         && (0..=200_00).contains(&b.y)
         && (-195_00..=3035_00).contains(&b.s)
         && b.curl.unsigned_abs() <= 10_00
@@ -1194,7 +1218,7 @@ fn ball_in_bounds(b: &protocol::Ball) -> bool {
 }
 
 /// Whether the game could have got from one position to the other.
-fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
+fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Road) -> bool {
     if new.tick <= last.tick || new.tick > now.saturating_add(EARLY_TICKS) {
         return false;
     }
@@ -1202,11 +1226,12 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
     let Body::Driving(to) = new.body else { return false };
     let moved = (to.s as i64 - last.position() as i64).abs();
     // Nobody leaves the grid before the start.
-    let most = if new.tick < GO_TICK { 50 } else { top_speed * steps / TICK_RATE as i64 + 10_00 };
+    let along = gained(top_speed, last, new, road);
+    let most = if new.tick < GO_TICK { 50 } else { along * steps / TICK_RATE as i64 + 10_00 };
     // Out of the hole, and back a little to go round it.
     let from_end = |s: i64| (s - COURSE_LENGTH as i64 * 100).abs();
     let pulled_out = from_end(last.position() as i64) <= 4_00 && from_end(to.s as i64) <= 50_00;
-    to.x.unsigned_abs() <= 13_00
+    on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
         && (-265_00..=3500_00).contains(&to.s)
         && (moved <= most || pulled_out)
@@ -1399,7 +1424,7 @@ mod tests {
         assert_eq!(t.notice(0), Some(Notice::NotReady));
         t.setup(Mode::Race);
         assert_eq!(t.room().setup.mode, Mode::Race);
-        for (road, density) in [(0, 3), (2, 1)] {
+        for (road, density) in [(0, 3), (sim::Road::ALL.len() as u8, 1)] {
             let bad = Setup { mode: Mode::Golf, road, seed: 1, density };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }
@@ -1462,6 +1487,33 @@ mod tests {
         t.start();
         t.drive(0, 68).unwrap();
         assert_eq!(t.finish(0, 3), Err(Refusal::Kicked));
+    }
+
+    /// Straight across the cove there is less way to go than along the road.
+    #[test]
+    fn the_boardwalk_is_believed_and_the_sea_is_not() {
+        let road = sim::Road::BeachBoulevard;
+        let at = |tick: u32, x: f32, s: f32| State {
+            tick,
+            body: Body::Driving(Car { x: (x * 100.0) as i16, s: (s * 100.0) as i32, speed: 90_00, ..Car::default() }),
+            ..State::default()
+        };
+        let top = 95_00 + SPARE_SPEED;
+        let (mut s, mut tick) = (sim::COVE, GO_TICK + 100);
+        let mut last = at(tick, 10.0, s);
+        while s < sim::COVE_END - 1.0 {
+            for _ in 0..24 {
+                let (x, way) = road.boardwalk(s).unwrap_or((10.0, 0.0));
+                s += 90.0 * way.cos() * road.gain(x, s) / TICK_RATE as f32;
+            }
+            tick += 24;
+            let x = road.boardwalk(s).map_or(10.0, |b| b.0);
+            let new = at(tick, x, s);
+            assert!(plausible(&last, &new, tick, top, road), "at {s}");
+            assert!(!plausible(&last, &at(tick, x + 5.0, s), tick, top, road), "in the sea at {s}");
+            assert!(s > sim::COVE_END - 80.0 || x < 14.0 || !plausible(&last, &new, tick, top, sim::Road::LongDrive));
+            last = new;
+        }
     }
 
     #[test]

@@ -265,7 +265,7 @@ impl Car {
         let (forward, side) = self.split();
         let held = self.launch_control(input, dt);
         let (gas, brake) = self.gearbox(input, forward, spec.top_speed, dt);
-        let on_rough = self.x.abs() + spec.half_width * 0.5 > ROUGH;
+        let ground = road.under(self.x, self.s, spec.half_width);
 
         // Where the axles are, and how hard the body is to turn.
         let base = spec.half_length * 1.24;
@@ -273,7 +273,7 @@ impl Car {
         let inertia = (spec.half_length.powi(2) + spec.half_width.powi(2)) * 0.36;
         // Speed presses the car down a little, and hard braking or power moves
         // weight from one end to the other.
-        let grip = spec.grip * (1.0 + 0.25 * (forward / 80.0).powi(2)) * if on_rough { 0.8 } else { 1.0 };
+        let grip = spec.grip * (1.0 + 0.25 * (forward / 80.0).powi(2)) * ground.grip();
         let shift = (self.pull.0 * spec.height * 0.36 / (base * G)).clamp(-0.22, 0.22);
         let (load_front, load_rear) = (grip * (0.5 - shift), grip * (0.5 + shift));
 
@@ -358,9 +358,7 @@ impl Car {
         // ------------------------------------------------------------ Body
         let drag = power * 0.93 / top.powi(3) * forward * forward.abs() + toward(forward) * 0.15;
         let mut push = along_rear + along_front * cos - across_front * sin - drag;
-        if on_rough {
-            push -= toward(forward) * (forward.abs() - ROUGH_SPEED).max(0.0) * 1.2;
-        }
+        push -= toward(forward) * ground.drag(forward.abs());
         let sideways = across_rear + across_front * cos + along_front * sin;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.
@@ -417,11 +415,12 @@ impl Car {
         self.s += self.velocity_s() / (1.0 - bend * self.x) * dt;
         self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
         let mut body = self.body();
-        let lost = body.off_walls()?;
+        let lost = body.off_walls(road)?;
         self.take(&body);
         // Bodywork drags along a barrier, which also straightens the car out.
         let way = if self.heading().cos() < 0.0 { PI } else { 0.0 };
-        let off = wrap(self.heading() - way);
+        let wall = road.wall(self.x, self.s).1;
+        let off = wrap(self.heading() - wall - way);
         if self.speed > 6.0 && off.abs() < 0.5 && off * way.cos() * self.x > 0.0 {
             self.spin -= (off * 9.0 + self.spin * 4.0) * dt;
         }

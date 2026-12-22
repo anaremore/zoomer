@@ -252,7 +252,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
             continue;
         }
         let size = match v.kind {
-            Kind::Car | Kind::Taxi | Kind::Own(_) => 0.0,
+            Kind::Car | Kind::Taxi | Kind::Woodie | Kind::Own(_) => 0.0,
             Kind::Van => 0.4,
             Kind::Truck => 1.0,
         };

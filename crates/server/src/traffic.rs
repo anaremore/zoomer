@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use protocol::{Loose, Now, Setup, Shove};
-use sim::{Body, CarKind, DT, HALF_ROAD, TICK_RATE, Walker, World};
+use sim::{Body, CarKind, DT, TICK_RATE, Walker, World};
 
 /// Guesses further off than this are corrected.
 const OFF: f32 = 0.15;
@@ -190,7 +190,7 @@ impl Traffic {
         let near = self.world.vehicle(index).is_some_and(|v| {
             (v.s - v.vs * since - b.s).abs() < REACH && (v.x - v.vx * since - b.x).abs() < REACH / 2.0
         });
-        let sane = b.x.abs() <= HALF_ROAD
+        let sane = self.world.road.keep_in(b.x, b.s, 0.0) == b.x
             && (-sim::HOLE_DEPTH - 0.1..30.0).contains(&b.y)
             && b.vx.abs().max(b.vs.abs()) < MAX_SPEED
             && state.rise.abs() < 30.0

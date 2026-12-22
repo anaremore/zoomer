@@ -122,9 +122,9 @@ impl Walker {
                 self.fixing = false;
             }
         }
-        let edge = HALF_ROAD - GIRTH;
-        if self.x.abs() > edge {
-            self.x = self.x.clamp(-edge, edge);
+        let inside = road.keep_in(self.x, self.s, GIRTH);
+        if self.x != inside {
+            self.x = inside;
             self.vx *= -0.3;
         }
         self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
@@ -349,7 +349,10 @@ impl World {
         self.drop_drift();
         self.end_combo();
         // By the driver's door, unless there is a wall.
-        let fits = |side: f32| door(kind, &body, side).0.abs() < HALF_ROAD - GIRTH;
+        let fits = |side: f32| {
+            let (x, s) = door(kind, &body, side);
+            self.road.keep_in(x, s, GIRTH) == x
+        };
         let side = if fits(-1.0) { -1.0 } else { 1.0 };
         let (x, s) = door(kind, &body, side);
         let (sin, cos) = body.yaw.sin_cos();
@@ -522,12 +525,13 @@ impl World {
         };
         let kind = self.traffic.vehicles[index].kind;
         // Not by a door that is up against the wall: then it's over the bonnet.
-        let edge = HALF_ROAD - GIRTH;
+        let road = self.road;
+        let inside = |p: (f32, f32)| (road.keep_in(p.0, p.1, GIRTH), p.1);
         let far = |p: (f32, f32)| (p.0 - w.x).hypot(p.1 - w.s);
-        let cost = |p: (f32, f32)| far(p) + if p.0.abs() > edge { 20.0 } else { 0.0 };
+        let cost = |p: (f32, f32)| far(p) + if inside(p) != p { 20.0 } else { 0.0 };
         let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
         let to = if cost(left) < cost(right) { left } else { right };
-        let to = (to.0.clamp(-edge, edge), to.1);
+        let to = inside(to);
         // Runs along with it. A vehicle never drags anyone faster than they can run.
         let pull = (far(to) * 9.0).min(RUN);
         let size = far(to).max(0.01);
@@ -856,6 +860,7 @@ mod tests {
             (Kind::Van, CarKind::Van),
             (Kind::Truck, CarKind::Truck),
             (Kind::Taxi, CarKind::Taxi),
+            (Kind::Woodie, CarKind::Woodie),
         ] {
             let mut w = quiet(CarKind::Coupe);
             w.car.x = 11.5;
@@ -873,7 +878,7 @@ mod tests {
             let e = run(&mut w, 2.0, DOOR);
             assert!(e.contains(&Event::Evicted(i as u32)) && e.contains(&Event::GotIn), "{kind:?}: {e:?}");
             assert!(w.foot.is_none() && w.car.kind == car && w.ride == i as u32);
-            assert_eq!(w.earned(), (kind == Kind::Taxi).then_some(CarKind::Taxi));
+            assert_eq!(w.earned(), kind.is_legend().then_some(car));
             assert!(w.vehicle(i).is_none(), "it is no longer traffic");
             let own = w.own(0) as usize;
             assert!(w.vehicle(own).is_some(), "the old one stays behind");
@@ -923,6 +928,18 @@ mod tests {
         run(&mut w, 1.5, DOOR);
         run(&mut w, 2.0, Input { throttle: 1.0, ..go(0.0, 0.0) });
         assert!(w.car.speed > 15.0);
+    }
+
+    #[test]
+    fn every_course_has_a_legend_of_its_own() {
+        for road in Road::ALL {
+            let w = World::new(3, 80.0).with_road(Road::BeachBoulevard).with_road(road);
+            let legends: Vec<Kind> = w.traffic.vehicles.iter().map(|v| v.kind).filter(|k| k.is_legend()).collect();
+            assert_eq!(legends, [road.legend()]);
+            let spec = road.legend().car().spec();
+            assert!(spec.special);
+            assert_eq!(road.legend().size(), (spec.half_width, spec.height, spec.half_length));
+        }
     }
 
     #[test]

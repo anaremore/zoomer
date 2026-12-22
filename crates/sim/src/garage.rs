@@ -19,6 +19,8 @@ pub enum CarKind {
     Sedan,
     Van,
     Truck,
+    /// The special one from the beach. Also see `Kind::Woodie`.
+    Woodie,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -68,7 +70,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 8] = [
+    pub const GARAGE: [CarKind; 9] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -77,10 +79,11 @@ impl CarKind {
         CarKind::Bus,
         CarKind::Police,
         CarKind::Taxi,
+        CarKind::Woodie,
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 11] = [
+    pub const EVERY: [CarKind; 12] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -92,6 +95,7 @@ impl CarKind {
         CarKind::Sedan,
         CarKind::Van,
         CarKind::Truck,
+        CarKind::Woodie,
     ];
 
     /// Position in `EVERY`, for saving and sending.
@@ -209,6 +213,23 @@ impl CarKind {
                 boost_top_speed: 96.0,
                 grip: 15.5,
                 slide: 1.1,
+                special: true,
+                ..coupe
+            },
+            CarKind::Woodie => CarSpec {
+                name: "Sandpiper",
+                blurb: "A surf wagon. Corners like it is still catching waves",
+                half_width: 0.95,
+                height: 1.75,
+                half_length: 2.5,
+                top_speed: 70.0,
+                boost_top_speed: 95.0,
+                push: 16.5,
+                grip: 13.8,
+                slide: 1.35,
+                power: 1.06,
+                mass: 1.7,
+                crash_speed: 21.0,
                 special: true,
                 ..coupe
             },

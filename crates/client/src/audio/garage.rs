@@ -73,6 +73,21 @@ pub fn tune(kind: CarKind) -> Tune {
     };
     match kind {
         CarKind::Coupe => coupe,
+        // An air-cooled flat four at the back, all chuffing and no hurry.
+        CarKind::Woodie => Tune {
+            idle: 820.0,
+            redline: 5400.0,
+            gears: &[14.0, 26.0, 41.0, 61.0, 96.0],
+            shift: 0.13,
+            banks: &[0, 1, 0, 1],
+            uneven: 1.5,
+            pipes: [0.0043, 0.0047],
+            bright: 0.62,
+            knock: 0.2,
+            crackle: 0.8,
+            level: 0.95,
+            ..coupe
+        },
         // A tired diesel four that has done half a million.
         CarKind::Taxi => Tune {
             idle: 760.0,

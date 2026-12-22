@@ -9,9 +9,10 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface, scatter},
+    courses::Piece,
     lettering::letters,
     people::{Character, rig},
-    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TEAL, ground},
+    scene::{ACCENT, CHROME, DARK, GLASS, Ground, LAMP, PAINT, TEAL, ground},
     track::{at, facing},
 };
 
@@ -201,7 +202,7 @@ fn flowers(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
     m.surface(Surface::Lit);
 }
 
-fn palm(m: &mut Shape, size: f32, seed: i32) {
+pub fn palm(m: &mut Shape, size: f32, seed: i32) {
     let lean = (rand(seed, 0) - 0.5) * 1.4;
     let point = |t: f32| v(lean * t * t, 8.2 * t, 0.0) * size;
     m.surface(Surface::Lit);
@@ -628,7 +629,7 @@ fn boat(m: &mut Shape, color: Rgb, seed: i32) {
     m.blob(v(0.2, 0.55, 2.5), v(0.7, 0.34, 0.5), 0.4, seed, 0x4F7F62);
 }
 
-fn sailboat(m: &mut Shape, color: Rgb) {
+pub fn sailboat(m: &mut Shape, color: Rgb) {
     let mut hull = Shape::new();
     boat(&mut hull, color, 1);
     m.add(&hull, Transform::from_scale(v(1.0, 1.0, 1.4)));
@@ -642,7 +643,7 @@ fn sailboat(m: &mut Shape, color: Rgb) {
     }
 }
 
-fn lamp_post(m: &mut Shape) {
+pub fn lamp_post(m: &mut Shape) {
     m.lathe(Vec3::ZERO, &[(0.2, 0.0), (0.18, 0.4), (0.08, 0.6), (0.06, 3.9), (0.1, 4.0), (0.05, 4.1)], 8, |_| 0x2F4A4A);
     m.rod(v(-0.75, 3.95, 0.0), v(0.75, 3.95, 0.0), 0.04, 5, 0x2F4A4A);
     for x in [-0.72, 0.72] {
@@ -652,7 +653,7 @@ fn lamp_post(m: &mut Shape) {
 }
 
 /// A cafe table under a parasol, with two chairs.
-fn table(m: &mut Shape, color: Rgb) {
+pub fn table(m: &mut Shape, color: Rgb) {
     m.rod(Vec3::ZERO, v(0.0, 2.5, 0.0), 0.035, 5, PAINT);
     for i in 0..10 {
         let p = |i: i32, r: f32, y: f32| {
@@ -714,7 +715,7 @@ fn chevrons(m: &mut Shape) {
 }
 
 /// A wire hanging between two places, with something on it every so often.
-fn hang(m: &mut Shape, a: Vec3, b: Vec3, sag: f32, thick: f32, every: f32, mut each: impl FnMut(&mut Shape, Vec3, i32)) {
+pub fn hang(m: &mut Shape, a: Vec3, b: Vec3, sag: f32, thick: f32, every: f32, mut each: impl FnMut(&mut Shape, Vec3, i32)) {
     let point = |t: f32| a.lerp(b, t) - Vec3::Y * sag * 4.0 * t * (1.0 - t);
     for i in 0..10 {
         m.rod(point(i as f32 / 10.0), point((i + 1) as f32 / 10.0), thick, 3, DARK);
@@ -1187,7 +1188,7 @@ fn signs(plot: &mut Plot) {
 
 /// All of the stretch that stands still, in pieces of 100 m so what is out of sight can
 /// be skipped. In world space.
-pub fn build() -> Vec<Mesh> {
+pub fn build() -> Vec<Piece> {
     let mut plot = Plot { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize] };
     road(&mut plot);
     land(&mut plot);
@@ -1200,7 +1201,7 @@ pub fn build() -> Vec<Mesh> {
     let mut it = Shape::new();
     lighthouse(&mut it);
     plot.put_scaled(&it, -78.0, 0.0, 1860.0, 0.4, 1.25);
-    plot.pieces.iter().map(Shape::build).collect()
+    plot.pieces.into_iter().map(Piece::from).collect()
 }
 
 // --------------------------------------------------------------- What moves here
@@ -1212,8 +1213,22 @@ pub enum Drift {
     Glide { middle: Vec3, wide: f32, phase: f32 },
 }
 
+pub fn gull() -> Shape {
+    let mut gull = Shape::new();
+    gull.glowing();
+    for side in [-1.0, 1.0] {
+        let (a, b, c) = (v(0.0, 0.0, -0.12), v(side * 0.55, 0.24, -0.02), v(side * 1.25, 0.05, 0.25));
+        let back = Vec3::Z * 0.26;
+        for q in [[a, b, b + back, a + back], [b, c, c + back * 0.3, b + back]] {
+            gull.quad(q[0], q[1], q[2], q[3], PAINT).quad(q[3], q[2], q[1], q[0], 0xD8C4BE);
+        }
+    }
+    gull.block((-0.09, 0.09), (0.08, -0.4, 0.45), (0.03, -0.3, 0.4), PAINT);
+    gull
+}
+
 /// Boats and gulls. Everything here belongs to the course, so mark it with `tag`.
-pub fn liven<T: Component + Clone>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: T) {
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     let paints = [TEAL, 0xE0733C, 0x5C8FB8, ACCENT, 0x8C5F86];
     let hulls: Vec<Handle<Mesh>> = paints
         .iter()
@@ -1247,17 +1262,7 @@ pub fn liven<T: Component + Clone>(commands: &mut Commands, meshes: &mut Assets<
         let home = Transform::from_translation(at(ROAD, x, -3.1, s)).with_rotation(facing(ROAD, s, turn)).with_scale(Vec3::splat(1.6));
         commands.spawn((tag.clone(), Mesh3d(meshes.add(m.build())), MeshMaterial3d(ink.clone()), home, Drift::Bob { home, phase: i as f32 }));
     }
-    let mut gull = Shape::new();
-    gull.glowing();
-    for side in [-1.0, 1.0] {
-        let (a, b, c) = (v(0.0, 0.0, -0.12), v(side * 0.55, 0.24, -0.02), v(side * 1.25, 0.05, 0.25));
-        let back = Vec3::Z * 0.26;
-        for q in [[a, b, b + back, a + back], [b, c, c + back * 0.3, b + back]] {
-            gull.quad(q[0], q[1], q[2], q[3], PAINT).quad(q[3], q[2], q[1], q[0], 0xD8C4BE);
-        }
-    }
-    gull.block((-0.09, 0.09), (0.08, -0.4, 0.45), (0.03, -0.3, 0.4), PAINT);
-    let gull = meshes.add(gull.build());
+    let gull = meshes.add(gull().build());
     for i in 0..12 {
         let s = 1270.0 + rand(i, 61) * 330.0;
         let middle = at(ROAD, -34.0 - rand(i, 62) * 30.0, 9.0 + rand(i, 63) * 12.0, s);

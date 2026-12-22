@@ -5,11 +5,11 @@ use bevy::prelude::*;
 use sim::{CarKind, Kind};
 
 use crate::{
-    art::{Rgb, Shape},
-    bodywork,
+    art::{Rgb, Shape, Surface},
+    bodywork::{self, Hull, Top},
     garage::{self, Fit},
     lettering::letters,
-    scene::{ACCENT, DARK, PAINT},
+    scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL, TEAL},
     settings::PLAYER_COLORS,
 };
 
@@ -21,7 +21,7 @@ pub const CAR_PAINTS: [Rgb; 7] = crate::scene::CAR_PAINTS;
 /// Vehicles that look the same have the same number.
 pub fn style(kind: Kind, color: u32) -> u32 {
     match kind {
-        Kind::Taxi => 0,
+        Kind::Taxi | Kind::Woodie => 0,
         Kind::Own(_) => color,
         _ => color % STYLES,
     }
@@ -43,6 +43,11 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
         Kind::Van => bodywork::van(paint, color),
         Kind::Truck => bodywork::truck(paint, trailers[color as usize % trailers.len()], color),
         Kind::Taxi => taxi(),
+        Kind::Woodie => {
+            let mut m = woodie();
+            crate::cargo::load(&mut m, CarKind::Woodie);
+            m
+        }
         Kind::Own(car) => {
             let paint = own_paint(car, color);
             let mut m = garage::with_front_wheels(car, paint);
@@ -56,6 +61,7 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
 pub fn body(kind: CarKind) -> Option<Shape> {
     Some(match kind {
         CarKind::Taxi => taxi(),
+        CarKind::Woodie => woodie(),
         CarKind::Sedan => shape(Kind::Car, 0),
         CarKind::Van => shape(Kind::Van, 0),
         CarKind::Truck => shape(Kind::Truck, 0),
@@ -65,7 +71,7 @@ pub fn body(kind: CarKind) -> Option<Shape> {
 
 /// Whether a car is one of the closed ones in here, with wheels that are part of it.
 pub fn from_the_road(kind: CarKind) -> bool {
-    matches!(kind, CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck)
+    matches!(kind, CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie)
 }
 
 /// A yellow saloon with a sign on the roof and checks along the doors.
@@ -89,6 +95,97 @@ fn taxi() -> Shape {
         let place = Transform::from_xyz(0.0, 1.56, z).with_rotation(Quat::from_rotation_y(turn));
         m.add(&words, place);
     }
+    m
+}
+
+pub const CREAM: Rgb = 0xF4E6C6;
+const WOOD: Rgb = 0xB8743E;
+const WOOD_DARK: Rgb = 0x9C5E31;
+const ASH: Rgb = 0xEBC68C;
+
+const WAGON: Hull = Hull {
+    half: (0.93, 2.44),
+    sill: 0.27,
+    belt: &[(-2.44, 0.78), (-2.2, 0.93), (-1.0, 1.02), (0.0, 1.03), (2.44, 1.03)],
+    crown: 0.05,
+    corners: (0.34, 0.16),
+    arches: [(-1.5, 0.42), (1.5, 0.42)],
+    axle: 0.36,
+    flare: 0.035,
+    hole: Some((0.76, -0.62, 2.2)),
+    bed: None,
+};
+
+/// The legend of the beach: an old surf wagon in cream and turquoise, with real wood
+/// along its sides and little lights around the roof. The boards on top are cargo.
+fn woodie() -> Shape {
+    let hull = &WAGON;
+    let mut m = hull.build(CREAM);
+    // Turquoise below, wood from the doors back.
+    hull.panel(&mut m, (-2.05, -0.72), (0.06, 0.5), TEAL);
+    let top = Top {
+        y: (1.03, 1.70),
+        low: (0.84, -0.78, 2.36),
+        high: (0.74, -0.34, 2.26),
+        posts: &[0.02, 0.36, 0.68],
+        open: false,
+    };
+    top.sides(&mut m, ASH);
+    top.roof(&mut m, CREAM);
+    m.surface(Surface::Lit);
+    let on = |z: f32, t: f32| hull.on_side(z, t) + Vec3::X * 0.012;
+    // Around the back wheel, not across it.
+    for (from, to, low) in [(-0.62, 0.22, 0.10), (0.22, 1.02, 0.10), (1.02, 1.98, 0.74), (1.98, 2.24, 0.10)] {
+        let steps = 5;
+        for i in 0..steps {
+            let z = |i: i32| to + (from - to) * i as f32 / steps as f32;
+            let q = |i: i32, t: f32| on(z(i), t);
+            let color = if i % 2 == 0 { WOOD } else { WOOD_DARK };
+            for (a, b) in [(low, (low + 0.93) / 2.0), ((low + 0.93) / 2.0, 0.93)] {
+                m.quad(q(i, a), q(i + 1, a), q(i + 1, b), q(i, b), color);
+            }
+        }
+        for z in [from, to] {
+            m.rod(on(z, low), on(z, 0.94), 0.026, 5, ASH);
+        }
+        for t in [low, 0.94] {
+            m.rod(on(from, t), on(to, t), 0.026, 5, ASH);
+        }
+    }
+    m.cube(hull.on_side(0.08, 0.84) + Vec3::X * 0.03, Vec3::new(0.03, 0.03, 0.15), CHROME);
+    hull.band(&mut m, (0.33, 0.47), 0.08, |z| z.abs() > 2.12, CHROME);
+    bodywork::mirror(&mut m, Vec3::new(0.86, 1.10, -0.55), CREAM);
+    // Big round eyes, and small round lights at the back.
+    m.surface(Surface::Lit);
+    bodywork::lamp(&mut m, Vec3::new(0.62, 0.70, -2.43), 0.15, true, LAMP);
+    m.lit();
+    bodywork::lamp(&mut m, Vec3::new(0.76, 0.66, 2.45), 0.075, false, TAIL);
+    m.lit();
+    // A string of lights under the gutter. This is what gives it away from afar.
+    for i in 0..9 {
+        let z = -0.30 + i as f32 * 0.31;
+        m.glowing().sphere(Vec3::new(0.775, 1.63, z), Vec3::splat(0.042), (4, 6), |_, _| if i % 2 == 0 { ACCENT } else { 0x8FF5E6 }).lit();
+    }
+    // The rack.
+    for z in [-0.05, 1.0, 2.0] {
+        m.rod(Vec3::new(0.0, 1.80, z), Vec3::new(0.78, 1.80, z), 0.025, 5, CHROME);
+        m.rod(Vec3::new(0.72, 1.66, z), Vec3::new(0.72, 1.80, z), 0.022, 4, CHROME);
+    }
+    m.mirrored();
+    // The tailgate is wood as well.
+    m.cube(Vec3::new(0.0, 0.78, 2.45), Vec3::new(1.24, 0.40, 0.03), WOOD);
+    for y in [0.58, 0.98] {
+        m.cube(Vec3::new(0.0, y, 2.46), Vec3::new(1.30, 0.05, 0.04), ASH);
+    }
+    for i in 0..7 {
+        m.cube(Vec3::new(-0.42 + i as f32 * 0.14, 0.68, -2.445), Vec3::new(0.05, 0.22, 0.03), CHROME);
+    }
+    for z in [-1.5, 1.5] {
+        for side in [-1.0, 1.0] {
+            m.add(&bodywork::steel(Vec3::ZERO, 0.36, 0.24, side, (CREAM, CHROME)), Transform::from_xyz(side * 0.80, 0.36, z));
+        }
+    }
+    bodywork::grounded(&mut m, 0.9, 2.42);
     m
 }
 
@@ -120,6 +217,13 @@ pub fn fit(kind: CarKind) -> Fit {
             eye: Vec3::new(-0.42, 1.62, -1.35),
             hood: Vec3::new(0.0, 1.4, -2.75),
         },
+        CarKind::Woodie => Fit {
+            front: (0.8, -1.5, 0.36),
+            exhaust: Vec3::new(0.5, 0.28, l + 0.05),
+            camera: (2.8, back + 0.4),
+            eye: Vec3::new(-0.38, 1.38, 0.2),
+            hood: Vec3::new(0.0, 1.30, -1.05),
+        },
         _ => Fit {
             front: (0.8, -1.364, 0.33),
             exhaust: Vec3::new(0.5, 0.27, l + 0.1),
@@ -135,6 +239,7 @@ pub fn room(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
         CarKind::Truck => (1.1, 1.74, 2.95, 1.0),
         CarKind::Van => (0.5, 1.17, 2.2, 0.92),
+        CarKind::Woodie => (0.36, 1.03, 1.66, 0.86),
         _ => (0.3, 0.88, 1.38, 0.8),
     }
 }
@@ -145,6 +250,7 @@ pub fn plate(kind: CarKind) -> Vec3 {
     match kind {
         CarKind::Truck => Vec3::new(0.0, 1.28, l + 0.05),
         CarKind::Van => Vec3::new(0.0, 0.70, l - 0.015),
+        CarKind::Woodie => Vec3::new(0.0, 0.78, l + 0.0),
         _ => Vec3::new(0.0, 0.66, l + 0.005),
     }
 }
