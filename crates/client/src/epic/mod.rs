@@ -289,8 +289,10 @@ pub fn stand(kind: CarKind) -> Vec3 {
     let open = open && kind != CarKind::GolfCart;
     let l = kind.spec().half_length;
     let from = if open { eye.z + 0.55 } else { eye.z - 0.1 };
+    // At the back of something long, or its own driver would never see it.
+    let wish = if l > 4.0 && !open { l - 1.0 } else { from + 0.45 };
     let mut best = (f32::MAX, Vec3::new(0.0, kind.spec().height, from));
-    for i in 0..60 {
+    for i in 0..120 {
         for x in [0.52, 0.42, 0.30, 0.0, -0.30] {
             let z = from + i as f32 * 0.12;
             if z > l - 0.25 {
@@ -306,7 +308,7 @@ pub fn stand(kind: CarKind) -> Vec3 {
                 continue;
             }
             // Flat first, then close to the driver, and out of the way of the ball.
-            let bad = (high - low) * 7.0 + (z - from - 0.45).abs() * 0.35 + (0.52 - x) * 0.75 + (eye.y - low).max(0.0) * 2.0;
+            let bad = (high - low) * 7.0 + (z - wish).abs() * 0.35 + (0.52 - x) * 0.75 + (eye.y - low).max(0.0) * 2.0;
             if bad < best.0 {
                 best = (bad, Vec3::new(x, sole, z));
             }
@@ -353,14 +355,14 @@ fn same(made: &Made, want: Option<(&'static Doll, Cast)>) -> bool {
 }
 
 /// Swaps one doll for another when something else is worn.
-fn change<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<M>, made: &mut Made, want: Option<(&'static Doll, Cast)>) {
+fn change<M: Material>(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<M>, made: &mut Made, want: Option<(&'static Doll, Cast)>, small: bool) {
     if same(made, want) {
         return;
     }
     if let Some((.., old)) = made.take() {
         commands.entity(old).despawn();
     }
-    *made = want.map(|(doll, cast)| (doll, cast, doll::spawn(commands, meshes, ink, doll, &cast, false, 0)));
+    *made = want.map(|(doll, cast)| (doll, cast, doll::spawn(commands, meshes, ink, doll, &cast, small, 0)));
 }
 
 type Bodies<'w, 's> = Query<'w, 's, (&'static mut Puppet, &'static mut Transform, &'static mut Visibility), (Without<PlayerCar>, Without<Eye>, Without<view::Car>)>;
@@ -385,8 +387,8 @@ fn mine(
     let outfit = settings.worn();
     let cast = Cast { me: outfit.driver, rival: settings.rival, aces: settings.aces.min(255) as u8 };
     let ink: &Handle<Ink> = &look.ink;
-    change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())));
-    change(&mut commands, &mut meshes, ink, &mut made.1, outfit.wear.bobble().map(|d| (d, cast)));
+    change(&mut commands, &mut meshes, &skins.buddy, &mut made.0, outfit.wear.buddy().map(|d| (d, Cast::default())), false);
+    change(&mut commands, &mut meshes, ink, &mut made.1, outfit.wear.bobble().map(|d| (d, cast)), true);
     let mut m = Moment {
         speed: w.car.speed.abs(),
         pull: Vec2::new(w.car.pull.0, w.car.pull.1),
@@ -512,8 +514,8 @@ fn theirs(
         });
         // Nobody can keep us busy by changing all the time.
         if rest[i] <= 0.0 && !(same(&made[i].0, want.0) && same(&made[i].1, want.1)) {
-            change(&mut commands, &mut meshes, &skin.0, &mut made[i].0, want.0);
-            change(&mut commands, &mut meshes, &skin.0, &mut made[i].1, want.1);
+            change(&mut commands, &mut meshes, &skin.0, &mut made[i].0, want.0, false);
+            change(&mut commands, &mut meshes, &skin.0, &mut made[i].1, want.1, true);
             rest[i] = 1.0;
         }
         let dolls = [&made[i].0, &made[i].1].map(|m| m.as_ref().map(|m| m.2));
@@ -562,7 +564,9 @@ fn theirs(
         if let Some((mut puppet, mut t, mut v)) = dolls[1].and_then(|d| bodies.get_mut(d).ok()) {
             puppet.feel = turned(bobble.feel(&m, groove.beat, true, dt), std::f32::consts::PI);
             *t = *place * dash(r.kind, false);
-            v.set_if_neq(*shown);
+            // From further away it is not even a dot.
+            let near = (r.car.s - w.car.s).abs() < 60.0;
+            v.set_if_neq(if near { *shown } else { Visibility::Hidden });
         }
     }
 }

@@ -436,7 +436,7 @@ fn main() -> AppExit {
     let setup = MatchSetup { mode, road, density, weather, ..default() };
     let intro = flag("--intro");
     let along = flag("--along");
-    let bot = screenshots.is_some() || along || flag("--bot");
+    let bot = screenshots.is_some() || (along && !flag("--net-join")) || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);

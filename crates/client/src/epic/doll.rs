@@ -2,7 +2,7 @@
 //! dashboard. A doll is a table of parts that hang on each other, and one function that
 //! says how they are turned at a moment. Everything else follows from there.
 
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
 
 use crate::{art::Shape, people::Character};
 
@@ -140,7 +140,7 @@ pub fn spawn<M: Material>(
     ink: &Handle<M>,
     doll: &'static Doll,
     cast: &Cast,
-    indoors: bool,
+    small: bool,
     layer: usize,
 ) -> Entity {
     let feel = Feel::default();
@@ -149,21 +149,19 @@ pub fn spawn<M: Material>(
     for (bone, place) in doll.bones.iter().zip(doll.places(&feel)) {
         let mut shape = Shape::new();
         (bone.draw)(&mut shape, cast);
-        if indoors {
-            shape.brighten();
-        }
         let on = bone.on.map_or(body, |i| limbs[i]);
-        limbs.push(
-            commands
-                .spawn((
-                    Mesh3d(meshes.add(shape.build())),
-                    MeshMaterial3d(ink.clone()),
-                    place,
-                    RenderLayers::layer(layer),
-                    ChildOf(on),
-                ))
-                .id(),
-        );
+        let mut limb = commands.spawn((
+            Mesh3d(meshes.add(shape.build())),
+            MeshMaterial3d(ink.clone()),
+            place,
+            RenderLayers::layer(layer),
+            ChildOf(on),
+        ));
+        if small {
+            // Too small for a shadow that anybody would see.
+            limb.insert(NotShadowCaster);
+        }
+        limbs.push(limb.id());
     }
     commands.entity(body).insert(Puppet { doll, limbs, feel });
     body
