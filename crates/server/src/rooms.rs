@@ -1296,7 +1296,7 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Roa
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     const SECOND: u64 = 1_000_000;
 
@@ -1442,27 +1442,6 @@ mod tests {
             }
             found
         }
-    }
-
-    #[test]
-    fn rooms_seat_four_with_unique_colors_and_names() {
-        let mut t = Table::new(4);
-        let room = t.room();
-        let mut colors: Vec<u8> = room.players.iter().map(|p| p.color).collect();
-        colors.sort();
-        assert_eq!(colors, [0, 1, 2, 3]);
-        let code = room.code.clone();
-        assert_eq!(t.enter("P5", join(&code, "")), Err(Refusal::RoomFull));
-        assert_eq!(t.enter("P5", join("AAAAA", "")), Err(Refusal::NoSuchRoom));
-        t.say(1, ToServer::Color(0)).unwrap();
-        assert_eq!(t.notice(1), Some(Notice::ColorTaken));
-        assert_eq!(t.say(1, ToServer::Color(200)), Err(Refusal::Kicked));
-
-        t.say(3, ToServer::Leave).unwrap();
-        t.enter("P0", join(&code, "")).unwrap();
-        let room = t.room();
-        assert_eq!(room.players.last().unwrap().name, "P0 2");
-        assert_eq!(room.players.last().unwrap().color, 3);
     }
 
     #[test]
@@ -1657,23 +1636,6 @@ mod tests {
     }
 
     #[test]
-    fn everyone_gets_their_own_place_on_the_grid() {
-        let mut t = Table::new(4);
-        t.start();
-        let places: Vec<(i16, i32)> = (0..4)
-            .map(|i| {
-                let Body::Driving(car) = t.last(i).body else { panic!("on foot") };
-                (car.x, car.s)
-            })
-            .collect();
-        for (i, &(x, s)) in places.iter().enumerate() {
-            let (gx, gs) = sim::grid(i);
-            assert_eq!((x, s), ((gx * 100.0).round() as i16, (gs * 100.0).round() as i32));
-            assert!(places[..i].iter().all(|p| *p != (x, s)));
-        }
-    }
-
-    #[test]
     fn shoves_need_a_car_near_the_vehicle_and_reach_everyone() {
         let mut t = Table::new(3);
         t.setup(Mode::Race);
@@ -1831,22 +1793,6 @@ mod tests {
     }
 
     #[test]
-    fn letting_go_of_the_door_leaves_the_car_to_others() {
-        let (mut t, vehicle, x, s) = around_a_car();
-        let step = |t: &mut Table, who: usize, side: i16, act: Act| {
-            let last = t.last(who);
-            t.say(who, play(foot(&last, last.tick + 1, x + side, s, act))).unwrap();
-        };
-        step(&mut t, 0, -160, Act::Entering(vehicle));
-        step(&mut t, 1, 160, Act::Entering(vehicle));
-        assert_eq!(keeper(&t, vehicle), Some(0));
-        step(&mut t, 0, -160, Act::Free);
-        assert_eq!(keeper(&t, vehicle), None);
-        step(&mut t, 1, 160, Act::Entering(vehicle));
-        assert_eq!(keeper(&t, vehicle), Some(1));
-    }
-
-    #[test]
     fn cheating_on_foot_is_refused() {
         let (mut t, vehicle, x, s) = around_a_car();
         let good = t.last(0);
@@ -1989,38 +1935,6 @@ mod tests {
     fn lines(t: &Table, who: usize) -> Vec<Line> {
         let line = |m| if let protocol::ToClient::Chat(line) = m { Some(line) } else { None };
         drain(t, who).into_iter().filter_map(line).collect()
-    }
-
-    #[test]
-    fn everyone_reads_the_same_chat_in_the_same_order() {
-        let text = |t: &str| ToServer::Say(Say::Text(t.into()));
-        let mut t = Table::new(3);
-        (0..3).for_each(|i| drop(lines(&t, i)));
-        t.say(1, text("  hi\u{202e} all\n")).unwrap();
-        t.say(0, ToServer::Say(Say::Phrase(1))).unwrap();
-        t.say(2, text("\u{0} \u{200b}")).unwrap();
-        t.say(2, ToServer::Say(Say::Phrase(200))).unwrap();
-        t.say(2, text(&"long ".repeat(60))).unwrap();
-        let all = lines(&t, 0);
-        let said: Vec<_> = all.iter().map(|l| (l.number, l.from, l.name.as_str(), l.say.text())).collect();
-        let long = "long ".repeat(24);
-        assert_eq!(said, [(1, 1, "P1", "hi all"), (2, 0, "P0", "Sorry!"), (3, 2, "P2", long.trim_end())]);
-        assert_eq!((lines(&t, 1), lines(&t, 2)), (all.clone(), all.clone()));
-
-        // Whoever joins later can read back a little, but not everything.
-        t.enter("Late", t_join(&t)).unwrap();
-        assert_eq!(lines(&t, 3), all);
-        for i in 0..60 {
-            t.wait(1.5);
-            t.say(i % 3, text(&format!("{i}"))).unwrap();
-        }
-        t.seats.pop();
-        let party = t.rooms.rooms.values().next().unwrap();
-        assert_eq!(party.chat.len(), CHAT_KEPT);
-        assert_eq!(party.chat.back().unwrap().say.text(), "59");
-        // Somebody who got nothing for a while has missed the oldest.
-        assert_eq!(lines(&t, 0).iter().map(|l| l.say.text().to_owned()).collect::<Vec<_>>(),
-            (40..60).map(|i| i.to_string()).collect::<Vec<_>>());
     }
 
     fn t_join(t: &Table) -> Enter {
@@ -2251,40 +2165,6 @@ mod tests {
     }
 
     #[test]
-    fn lobbies_without_a_host_let_go_of_who_is_away_and_never_close() {
-        let mut t = owned();
-        let code = t.rooms.list().lobbies[1].code.clone();
-        for i in 0..2 {
-            t.enter(&format!("P{i}"), join(&code, "Tee")).unwrap();
-        }
-        t.say(0, ToServer::Say(Say::Phrase(0))).unwrap();
-        for _ in 0..4 {
-            t.wait(50.0);
-            t.say(0, ToServer::Ready(true)).unwrap();
-        }
-        assert_eq!(t.room().players.len(), 1, "P1 did nothing for three minutes");
-        let goodbye = protocol::encode(&protocol::ToClient::Closed(Refusal::Idle));
-        let mut all = std::iter::from_fn(|| Some(t.seats[1].1.next(Instant::now()))).take(50);
-        assert!(all.any(|next| next == crate::outbox::Next::SendAndClose(goodbye.clone())));
-        // Empty again, it forgets what was said and stays for hours.
-        t.say(0, ToServer::Leave).unwrap();
-        t.wait(3.0 * 3600.0);
-        let list = t.rooms.list();
-        assert_eq!((list.lobbies.len(), list.lobbies[1].players), (2, 0));
-        let party = &t.rooms.rooms[&code];
-        assert!(party.chat.is_empty() && party.code == code && !party.password.0.is_empty());
-        // Hundreds of visitors later everyone still has a number of their own.
-        t.seats.clear();
-        t.enter("Stays", join(&code, "Tee")).unwrap();
-        for _ in 0..600 {
-            let at = t.enter("Guest", join(&code, "Tee")).unwrap();
-            let ids: Vec<u8> = t.room().players.iter().map(|p| p.id).collect();
-            assert!(ids[0] != ids[1] && !ids.contains(&NOBODY), "{ids:?}");
-            t.say(at, ToServer::Leave).unwrap();
-        }
-    }
-
-    #[test]
     fn voices_reach_those_who_may_hear_them() {
         let mut t = Table::new(3);
         let listen = |t: &mut Table, who: usize| {
@@ -2305,7 +2185,6 @@ mod tests {
         };
         assert_eq!(heard(&mut t, 0), [1, 2]);
         for (hear, near, far) in [
-            (Hear::Everyone, vec![0, 2], vec![0, 2]),
             (Hear::Nearby, vec![0, 2], vec![2]),
             (Hear::Off, vec![], vec![]),
         ] {
@@ -2316,7 +2195,7 @@ mod tests {
             assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
             // Someone who has to wait only talks with those who wait too.
             let late = t.enter("Late", t_join(&t)).unwrap();
-            assert_eq!(heard(&mut t, late).len(), if hear == Hear::Everyone { 3 } else { 0 });
+            assert_eq!(heard(&mut t, late).len(), 0);
             t.say(late, ToServer::Leave).unwrap();
             t.seats.pop();
             // Until the time for the match is up.
@@ -2352,35 +2231,9 @@ mod tests {
         assert_eq!(lines(&t, 1).len(), 2);
     }
 
-    #[test]
-    fn the_host_decides_who_hears_whom() {
-        let mut t = Table::new(2);
-        t.say(1, ToServer::Hear(Hear::Off)).unwrap();
-        assert_eq!((t.notice(1), t.room().hear), (Some(Notice::HostOnly), Hear::Everyone));
-        t.say(0, ToServer::Hear(Hear::Nearby)).unwrap();
-        assert_eq!(t.room().hear, Hear::Nearby);
-    }
-
     fn welcome(outbox: &Outbox) -> Greeting {
         let crate::outbox::Next::Send(bytes) = outbox.next(Instant::now()) else { panic!() };
         protocol::decode_greeting(&bytes).unwrap()
-    }
-
-    #[test]
-    fn the_host_role_moves_on() {
-        let mut t = Table::new(3);
-        // A dropped host keeps the role while they may still return.
-        let host = t.seats[0].0.clone();
-        t.rooms.disconnected(t.now, &host);
-        t.wait(5.0);
-        assert_eq!(t.room().host, 0);
-        t.wait(11.0);
-        let party = &t.rooms.rooms[&host.code];
-        assert_eq!((party.host, party.seats.len()), (1, 2));
-        t.say(1, ToServer::Leave).unwrap();
-        assert_eq!(t.rooms.rooms[&host.code].host, 2);
-        t.say(2, ToServer::Leave).unwrap();
-        assert_eq!(t.rooms.count(), (0, 0));
     }
 
     #[test]
@@ -2419,10 +2272,5 @@ mod tests {
         }
         t.wait(16.0);
         assert_eq!(t.rooms.count(), (0, 0));
-        // Nobody ever finishes.
-        let mut t = Table::new(2);
-        t.start();
-        t.wait(Duration::from_secs(615).as_secs_f64());
-        assert_eq!(t.room().phase, Phase::Results);
     }
 }

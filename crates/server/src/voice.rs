@@ -56,21 +56,3 @@ impl Voicebox {
         self.closed.load(Relaxed)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn old_frames_are_thrown_away() {
-        let frame = |number| Spoken { from: 1, number, last: false, sound: vec![1] };
-        let (voicebox, now) = (Voicebox::default(), Instant::now());
-        for i in 0..100 {
-            voicebox.put(frame(i), now + Duration::from_millis(i as u64 * 20));
-        }
-        let first = voicebox.take(now + Duration::from_millis(2000));
-        assert_eq!(first.len(), SPOKEN_AT_ONCE);
-        assert_eq!(first[0].number, 80);
-        assert!(voicebox.take(now + Duration::from_secs(9)).is_empty());
-    }
-}

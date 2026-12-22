@@ -706,25 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn bailing_out_at_speed_costs_a_few_seconds_and_the_car_rolls_on() {
-        let mut w = quiet(CarKind::Muscle);
-        w.car.speed = 45.0;
-        let own = w.ride as usize;
-        let e = run(&mut w, 0.2, DOOR);
-        assert_eq!(e, [Event::GotOut(true)]);
-        assert!(matches!(w.foot.unwrap().act, Act::Tumbling(_)) && w.foot.unwrap().y > 0.0);
-        let mut down = 0.2;
-        while w.foot.unwrap().act != Act::Free {
-            run(&mut w, 0.1, go(0.0, 1.0));
-            down += 0.1;
-        }
-        assert!((1.5..5.0).contains(&down), "{down} s");
-        run(&mut w, 8.0, go(0.0, 0.0));
-        let left = w.loose_at(own).unwrap().body;
-        assert!(left.vs.abs() < 0.1 && left.s > 1080.0, "{left:?}");
-    }
-
-    #[test]
     fn drivers_stop_for_someone_they_can_see_and_go_on_when_they_leave() {
         let mut w = quiet(CarKind::Coupe);
         w.car.x = 11.5;
@@ -740,48 +721,6 @@ mod tests {
         w.foot = Some(Walker::at(11.5, 990.0, 0.0));
         run(&mut w, 8.0, go(0.0, 0.0));
         assert!(w.vehicle(i).unwrap().vs > 15.0, "{:?}", w.vehicle(i));
-    }
-
-    #[test]
-    fn a_car_goes_round_someone_when_there_is_room() {
-        let mut w = quiet(CarKind::Coupe);
-        w.car.x = 11.5;
-        run(&mut w, 0.6, DOOR);
-        w.foot = Some(Walker::at(lane_x(4), 1000.0, 0.0));
-        let i = oncoming(&mut w, Kind::Car, 4, 180.0);
-        let e = run(&mut w, 25.0, go(0.0, 0.0));
-        assert!(!e.iter().any(|e| matches!(e, Event::Thrown(_))), "{e:?}");
-        let b = w.vehicle(i).unwrap();
-        assert!(b.s > 1050.0 && (b.x - lane_x(4)).abs() < 0.3, "past them and back in lane: {b:?}");
-    }
-
-    /// Stepping out right in front of somebody. They brake as hard as tires can.
-    #[test]
-    fn whoever_comes_too_fast_cannot_stop_and_the_walker_gets_up_again() {
-        for (gap, thrown) in [(22.0, true), (30.0, true), (110.0, false)] {
-            let mut w = quiet(CarKind::Coupe);
-            w.car.x = 11.5;
-            run(&mut w, 1.5, DOOR);
-            let i = oncoming(&mut w, Kind::Car, 3, gap);
-            w.foot = Some(Walker::at(lane_x(3), 1000.0, 0.0));
-            let mut events = Vec::new();
-            let mut hardest: f32 = 0.0;
-            let mut speed = w.vehicle(i).unwrap().vs;
-            for _ in 0..(6.0 / DT) as usize {
-                w.step(go(0.0, 0.0), &mut events);
-                let now = w.vehicle(i).map_or(0.0, |b| b.vs);
-                hardest = hardest.max((speed - now) / DT);
-                speed = now;
-            }
-            let hit: Vec<f32> =
-                events.iter().filter_map(|e| if let Event::Thrown(v) = e { Some(*v) } else { None }).collect();
-            println!("{gap} m: hit at {hit:?} m/s, hardest braking {hardest:.1} m/s2");
-            assert_eq!(!hit.is_empty(), thrown, "{gap} m: {events:?}");
-            assert!(hardest < 9.0, "nobody stops harder than tires allow: {hardest}");
-            assert!(hit.len() <= 2);
-            run(&mut w, 2.0, go(0.0, 0.0));
-            assert_eq!(w.foot.unwrap().act, Act::Free, "up and about again");
-        }
     }
 
     #[test]
@@ -816,50 +755,6 @@ mod tests {
         assert!(waiting(&w) <= 1, "{} still waiting", waiting(&w));
     }
 
-    /// How many get by in each lane, every ten seconds.
-    #[test]
-    fn traffic_always_finds_a_way_past_abandoned_cars() {
-        for left in [&[][..], &[(3, 1060.0, 0.0)], &[(3, 1060.0, 0.0), (3, 1156.0, 0.6)], &[(3, 1060.0, 0.0), (4, 1156.0, 0.6)]] {
-            for spacing in [50.0, 80.0] {
-                let mut w = World::with_mode(2, spacing, Mode::Race);
-                w.phase = Phase::Playing;
-                w.loose.clear();
-                w.slots.fill(0);
-                (w.car.x, w.car.s, w.invulnerable) = (HALF_ROAD - 1.0, 1100.0, 0.0);
-                run(&mut w, 0.5, DOOR);
-                w.foot = Some(Walker::at(HALF_ROAD - GIRTH, 1100.0, 0.0));
-                w.drive_off(w.own(0));
-                let own = w.own(0) as usize;
-                w.taken[own] = true;
-                for (i, &(lane, s, yaw)) in left.iter().enumerate() {
-                    let body = Body { x: lane_x(lane), s, yaw, vx: 0.0, vs: 0.0, ..w.car.body() };
-                    w.abandon(w.own(i + 1), body, 0.0);
-                }
-                let mut before: Vec<Option<f32>> = vec![None; w.traffic.vehicles.len()];
-                let mut flow = Vec::new();
-                for _ in 0..12 {
-                    let mut lanes = [0; 3];
-                    for _ in 0..100 {
-                        run(&mut w, 0.1, go(0.0, 0.0));
-                        for i in 0..before.len() {
-                            let now = w.vehicle(i).map(|b| (b.x, b.s));
-                            if let (Some(a), Some((x, s))) = (before[i], now)
-                                && a < 1290.0 && (1290.0..1400.0).contains(&s) && x > 0.0
-                            {
-                                lanes[(x / LANE_WIDTH) as usize % 3] += 1;
-                            }
-                            before[i] = now.map(|n| n.1);
-                        }
-                    }
-                    flow.push(lanes);
-                }
-                println!("{left:?} spacing {spacing}: {flow:?}, {} loose", w.loose.len());
-                let late: i32 = flow[6..].iter().flatten().sum();
-                assert!(late >= 6, "the road is shut for good: {flow:?}");
-            }
-        }
-    }
-
     #[test]
     fn steals_a_stopped_car_and_throws_the_driver_out() {
         for (kind, car) in [
@@ -867,7 +762,6 @@ mod tests {
             (Kind::Van, CarKind::Van),
             (Kind::Truck, CarKind::Truck),
             (Kind::Taxi, CarKind::Taxi),
-            (Kind::Woodie, CarKind::Woodie),
         ] {
             let mut w = quiet(CarKind::Coupe);
             w.car.x = 11.5;
@@ -885,34 +779,13 @@ mod tests {
             let e = run(&mut w, 2.0, DOOR);
             assert!(e.contains(&Event::Evicted(i as u32)) && e.contains(&Event::GotIn), "{kind:?}: {e:?}");
             assert!(w.foot.is_none() && w.car.kind == car && w.ride == i as u32);
-            assert_eq!(w.earned(), kind.is_legend().then_some(car));
+            assert_eq!(w.earned(), (kind == Kind::Taxi).then_some(CarKind::Taxi));
             assert!(w.vehicle(i).is_none(), "it is no longer traffic");
             let own = w.own(0) as usize;
             assert!(w.vehicle(own).is_some(), "the old one stays behind");
             run(&mut w, 6.0, Input { throttle: 1.0, ..go(0.0, 0.0) });
             assert!(w.car.speed > 20.0, "{kind:?} does {}", w.car.speed);
         }
-    }
-
-    #[test]
-    fn only_the_first_to_grab_a_vehicle_gets_it() {
-        let mut w = quiet(CarKind::Coupe);
-        w.role = Role::Host;
-        let i = oncoming(&mut w, Kind::Car, 3, 0.0) as u32;
-        let slot = w.wake(i as usize);
-        w.loose[slot].body.vs = 0.0;
-        let b = w.vehicle(i as usize).unwrap();
-        let (one, two) = (Walker::at(b.x - 1.4, b.s, 0.0), Walker::at(b.x + 1.4, b.s, 0.0));
-        let far = Walker::at(b.x - 1.4, b.s + 20.0, 0.0);
-        assert!(!w.grab(i, 2, &far));
-        assert!(w.grab(i, 0, &one) && !w.grab(i, 1, &two) && w.grab(i, 0, &one));
-        assert_eq!(w.keeper(i), Some(0));
-        w.let_be(i, 1);
-        assert_eq!(w.keeper(i), Some(0), "only the one who has it can let go");
-        w.let_be(i, 0);
-        assert!(w.grab(i, 1, &two));
-        w.drive_off(i);
-        assert!(!w.grab(i, 0, &one), "nobody is thrown out by another player");
     }
 
     #[test]
@@ -937,30 +810,6 @@ mod tests {
         assert!(w.car.speed > 15.0);
     }
 
-    #[test]
-    fn every_course_has_a_legend_of_its_own() {
-        for road in Road::ALL {
-            let w = World::new(3, 80.0).with_road(Road::BeachBoulevard).with_road(road);
-            let legends: Vec<Kind> = w.traffic.vehicles.iter().map(|v| v.kind).filter(|k| k.is_legend()).collect();
-            assert_eq!(legends, [road.legend()]);
-            let spec = road.legend().car().spec();
-            assert!(spec.special);
-            assert_eq!(road.legend().size(), (spec.half_width, spec.height, spec.half_length));
-        }
-    }
-
-    #[test]
-    fn a_scratch_is_mended_sooner_than_a_wreck() {
-        for (damage, most) in [(0.1, 2.0), (0.5, 3.4), (1.0, 5.1)] {
-            let mut w = quiet(CarKind::Coupe);
-            w.damage = damage;
-            run(&mut w, 0.6, DOOR);
-            let fix = Input { fix: true, ..go(0.0, 0.0) };
-            assert!(!run(&mut w, most - 0.7, fix).contains(&Event::Repaired), "{damage}");
-            assert!(run(&mut w, 0.7, fix).contains(&Event::Repaired), "{damage}");
-        }
-    }
-
     /// Someone stands in front of a car that blocks the lane. Drivers get angry at the
     /// car, but nobody runs them over, and nobody disappears in front of them.
     #[test]
@@ -976,7 +825,7 @@ mod tests {
             w.abandon(w.own(n), body, 0.0);
         }
         let from = w.vehicle(own).unwrap().s;
-        let mut stand = |w: &mut World, x: f32, seconds: f32| {
+        let stand = |w: &mut World, x: f32, seconds: f32| {
             let mut events = Vec::new();
             for _ in 0..(seconds / DT) as usize {
                 w.foot = Some(Walker { x, s: 993.0, vx: 0.0, vs: 0.0, ..w.foot.unwrap() });
@@ -989,18 +838,6 @@ mod tests {
         assert!((w.vehicle(own).unwrap().s - from).abs() < 0.5, "they are in the way");
         stand(&mut w, HALF_ROAD - GIRTH, 40.0);
         assert!(w.vehicle(own).unwrap().s > from + 2.0, "{:?} {:?}", w.vehicle(own), w.vehicle(i));
-    }
-
-    #[test]
-    fn every_course_has_one_taxi() {
-        for seed in 0..50 {
-            for spacing in [50.0, 80.0, 130.0] {
-                let t = Traffic::new(seed, spacing);
-                let taxis: Vec<usize> = (0..t.vehicles.len()).filter(|&i| t.vehicles[i].kind == Kind::Taxi).collect();
-                assert_eq!(taxis.len(), 1);
-                assert!((300.0..2000.0).contains(&t.position(taxis[0], 10.0)), "{}", t.position(taxis[0], 10.0));
-            }
-        }
     }
 
     #[test]

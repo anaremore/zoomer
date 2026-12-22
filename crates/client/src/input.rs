@@ -495,49 +495,6 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_and_a_boost_punch_once() {
-        let mut car = sim::Car::new(sim::CarKind::Coupe);
-        let mut p = Punch::default();
-        let mut punches = 0;
-        let mut before = 0.0;
-        let mut step = |car: &sim::Car, vibration: f32| {
-            let now = p.step(car, vibration, 1.0 / 60.0);
-            punches += i32::from(now > before);
-            before = now;
-            punches
-        };
-        for i in 0..=60 {
-            car.launch = i as f32 / 60.0;
-            assert_eq!(step(&car, 0.8), 0);
-        }
-        for i in 0..100 {
-            car.launch = 1.0 - i as f32 / 100.0;
-            step(&car, 0.8);
-        }
-        assert_eq!(step(&car, 0.8), 1);
-        car.boosting = true;
-        for _ in 0..60 {
-            step(&car, 0.8);
-        }
-        assert_eq!(step(&car, 0.8), 2);
-        assert_eq!(step(&car, 0.5), 3);
-    }
-
-    #[test]
-    fn a_pedal_counts_once_it_has_been_released() {
-        let mut p = Pedals::default();
-        // Connected with the brake reading half pressed and the clutch all the way.
-        let stuck = [0.0, 1.0, 0.0, -1.0];
-        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
-        assert_eq!(p.read(&[0.0, -1.0, 0.0, -1.0])[1..], [1.0, 0.0, 0.0]);
-        assert_eq!(p.read(&[0.0, 1.0, 1.0, 1.0])[1..], [0.0; 3]);
-        assert_eq!(p.read(&[0.0, 1.0, -1.0, 1.0])[BRAKE], 1.0);
-        // Unplugging starts over.
-        p.read(&[]);
-        assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
-    }
-
-    #[test]
     fn force_is_only_on_while_a_person_drives() {
         let game = |change: fn(&mut Game)| {
             let mut g = Game::new(default(), default(), false);

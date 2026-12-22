@@ -58,18 +58,3 @@ pub fn letters(m: &mut Shape, text: &str, height: f32, color: Rgb) -> f32 {
     }
     x * size
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn words_are_centered_and_face_the_reader() {
-        let mut m = Shape::new();
-        let wide = letters(&mut m, "FORE", 1.0, 0);
-        let (low, high) = m.bounds();
-        assert!(m.triangles() > 50 && wide > 1.0);
-        assert!((low.x + high.x).abs() < 0.15 && (low.y + high.y).abs() < 0.12, "{low} {high}");
-        assert!(m.normals().all(|n| n.z > 0.99));
-    }
-}

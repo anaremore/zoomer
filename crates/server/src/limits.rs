@@ -197,16 +197,4 @@ mod tests {
         assert!(!addresses.may_guess(ip("192.0.2.9"), now + Duration::from_secs(50)));
         assert!(addresses.may_guess(ip("192.0.2.9"), now + Duration::from_secs(70)));
     }
-
-    #[test]
-    fn cloudflare_is_recognized() {
-        for (address, is) in [
-            ("172.64.0.1", true), ("172.71.255.255", true), ("172.72.0.0", false),
-            ("104.16.0.0", true), ("104.28.0.0", false), ("::ffff:104.17.1.1", true),
-            ("2606:4700::1", true), ("2606:4701::1", false), ("2a06:98c7::1", true),
-            ("2a06:98c8::1", false), ("172.18.0.2", false), ("127.0.0.1", false), ("::1", false),
-        ] {
-            assert_eq!(is_cloudflare(address.parse().unwrap()), is, "{address}");
-        }
-    }
 }

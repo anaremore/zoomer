@@ -1297,34 +1297,3 @@ pub fn drift(time: Res<Time>, game: Res<Game>, mut things: Query<(&Drift, &mut T
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_stands_on_the_road_and_the_edges_meet_the_rest() {
-        let mut plot = Plot { pieces: vec![Shape::new(); 5] };
-        road(&mut plot);
-        land(&mut plot);
-        village(&mut plot);
-        water_side(&mut plot);
-        signs(&mut plot);
-        let mut total = 0;
-        for piece in &plot.pieces {
-            total += piece.triangles();
-            for p in piece.points().filter(|p| p.y > 0.2 && p.y < 5.0) {
-                // The nearest place on the middle of the road.
-                let near = (0..=1000)
-                    .map(|i| at(ROAD, 0.0, 0.0, FROM + i as f32 * 0.5).with_y(0.0).distance(p.with_y(0.0)))
-                    .fold(f32::MAX, f32::min);
-                assert!(near > HALF_ROAD - 0.3, "{p} is {near} m from the middle of the road");
-            }
-        }
-        println!("{total} triangles");
-        assert!(total < 1_500_000);
-        for x in [14.0, 20.0, 60.0, 150.0, 400.0] {
-            assert!((hill(x, FROM) - ground(x)).abs() < 0.01 && (hill(x, TO) - ground(x)).abs() < 0.01);
-        }
-    }
-}

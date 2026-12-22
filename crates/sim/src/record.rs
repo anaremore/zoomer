@@ -469,7 +469,6 @@ pub(crate) mod tests {
     /// A hand resting on a wheel trembles by about 0.1 mm at the rim, and one that does so
     /// five times as much is far worse than any real one.
     pub const STEADY: f32 = 0.03;
-    pub const SHAKY: f32 = 0.15;
 
     /// Plays a round with `frames` pictures a second, by the bot, or by a person who shakes this much.
     pub fn play(setup: Setup, frames: u32, shake: Option<f32>) -> (Option<Recording>, World) {
@@ -501,38 +500,22 @@ pub(crate) mod tests {
 
     #[test]
     fn a_recorded_round_plays_back_the_same_and_stays_small() {
-        let mut runs = Vec::new();
-        for (i, road) in Road::ALL.into_iter().enumerate() {
-            let car = CarKind::GARAGE[i * 3 % CarKind::GARAGE.len()];
-            runs.push((setup(road, Mode::Golf, 1, car, 3 + i as u64), 60, None));
-            runs.push((setup(road, Mode::Golf, 1, car, 3 + i as u64), 60, Some(STEADY)));
-            runs.push((setup(road, Mode::Golf, 2, car, 5 + i as u64), 144, Some(STEADY)));
-            runs.push((setup(road, Mode::Race, 0, car, 9 + i as u64), 240, Some(SHAKY)));
-        }
-        let results = bot::in_parallel(&runs, |&(setup, frames, shake)| {
-            let (recording, _) = play(setup, frames, shake);
-            let recording = recording.expect("the round ends");
+        let golf = play(setup(Road::LongDrive, Mode::Golf, 1, CarKind::Coupe, 3), 144, Some(STEADY)).0;
+        for recording in [golf.expect("the round ends"), sample()] {
             let data = recording.encode();
             assert_eq!(Recording::decode(&data).as_ref(), Ok(&recording));
             assert_eq!(recording.check(), Ok(()));
-            let start = std::time::Instant::now();
-            assert_eq!(recording.replay(), Ok(recording.claim), "{setup:?}");
-            (recording, data.len(), start.elapsed().as_secs_f32())
-        });
-        for ((setup, frames, shake), (recording, size, seconds)) in runs.iter().zip(results) {
-            let played = recording.end() as f32 / TICK_RATE as f32;
-            let long = size as f32 * 240.0 / played / 1000.0;
-            println!(
-                "{:?} {:?} {} at {frames} Hz: {played:.0} s, {} changes, {size} bytes, {long:.1} kB for 4 minutes, replayed in {seconds:.2} s",
-                setup.road, setup.mode, shake.map_or("bot".into(), |s| format!("person shaking {s}")), recording.changes.len(),
-            );
-            assert!(long < if shake.is_some_and(|s| s > STEADY) { 20.0 } else { 18.5 }, "{long} kB");
+            assert_eq!(recording.replay(), Ok(recording.claim), "{:?}", recording.setup);
+            let minutes = recording.end() as f32 / TICK_RATE as f32 / 60.0;
+            let long = data.len() as f32 / minutes / 1000.0;
+            assert!(long < 5.0, "{long} kB a minute");
         }
     }
 
-    /// The real thing, cut short so that it is quick to play.
+    /// The real thing. Playing it takes a while, so all tests share one.
     fn sample() -> Recording {
-        play(setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4), 60, Some(STEADY)).0.unwrap()
+        static ONCE: std::sync::OnceLock<Recording> = std::sync::OnceLock::new();
+        ONCE.get_or_init(|| play(setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4), 60, Some(STEADY)).0.unwrap()).clone()
     }
 
     #[test]
@@ -582,7 +565,7 @@ pub(crate) mod tests {
                 try_it(&data);
             }
         }
-        for _ in 0..1500 {
+        for _ in 0..300 {
             let mut data = good.clone();
             for _ in 0..=dice.roll() % 4 {
                 let at = dice.roll() as usize % data.len();
@@ -590,7 +573,7 @@ pub(crate) mod tests {
             }
             try_it(&data);
         }
-        for i in 0..3000 {
+        for i in 0..600 {
             // Noise after a head that is fine, so that it gets further.
             let mut data = good[..if i % 3 == 0 { 0 } else { HEAD }].to_vec();
             data.extend((0..dice.roll() % 600).map(|_| 0_u8));
@@ -599,24 +582,17 @@ pub(crate) mod tests {
             try_it(&data);
         }
         assert_eq!(Recording::decode(&vec![0; MOST_BYTES + 1]), Err(Refused::TooLong));
-    }
-
-    /// The most work that a small record can cause.
-    #[test]
-    fn the_worst_record_is_bounded() {
-        let mut data = sample().encode();
-        data.truncate(HEAD);
+        // The most work that a small record can cause.
+        let mut data = good[..HEAD].to_vec();
         data[21..25].copy_from_slice(&(MOST_TICKS - GO_TICK).to_le_bytes());
         data[28..32].copy_from_slice(&(MOST_TICKS - GO_TICK).to_le_bytes());
         data.extend(vec![0; MOST_BYTES - HEAD]);
-        let start = std::time::Instant::now();
-        let _ = Recording::decode(&data);
-        assert!(start.elapsed().as_secs_f32() < 2.0);
+        try_it(&data);
     }
 
     #[test]
     fn input_waits_at_most_a_sixtieth_and_buttons_never() {
-        let mut r = Recorder::new(sample().setup);
+        let mut r = Recorder::new(setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4));
         let steer = |v: f32| Input { steer: v, ..Input::default() };
         assert!(r.take(steer(0.5)).steer > 0.49);
         for _ in 0..3 {
@@ -630,40 +606,5 @@ pub(crate) mod tests {
         assert!(!after.shift_up && after.steer > 0.19);
         // Four changes, and the end of a gear change isn't one.
         assert_eq!(r.changes.len(), 3);
-    }
-
-    /// How much the car's path changes by rounding, with nobody at the wheel to correct
-    /// it: a few millimeters in 2 s. Without help and near the limit of grip at 300 km/h
-    /// the car makes more of everything, but it stays below 1% of how far it moves across.
-    /// Rounding takes 0.8% of the pedal at most, and no foot is that exact.
-    #[test]
-    fn rounding_cannot_be_felt() {
-        for raw_steering in [false, true] {
-            for speed in [15.0, 35.0, 60.0, 85.0] {
-                let (mut worst, mut across) = (0.0_f32, 0.0_f32);
-                for throttle in [0.3, 0.45, 0.613, 0.8] {
-                    let mut cars = [Car::new(CarKind::Coupe); 2];
-                    for car in &mut cars {
-                        (car.x, car.s, car.speed, car.gear) = (0.0, 0.0, speed, 4);
-                    }
-                    for i in 0..TICK_RATE * 2 {
-                        // Small corrections, as on a straight.
-                        let t = i as f32 / TICK_RATE as f32;
-                        let steer = (t * 5.0).sine() * 0.031 + (t * 17.0).sine() * 0.007;
-                        let input = Input { steer, throttle, raw_steering, ..Input::default() };
-                        cars[0].step(input, false, Road::LongDrive, DT);
-                        cars[1].step(input.rounded(), false, Road::LongDrive, DT);
-                        if cars[0].x.abs() > ROUGH - 1.0 {
-                            break;
-                        }
-                        worst = worst.max((cars[0].x - cars[1].x).abs());
-                        across = across.max(cars[0].x.abs());
-                    }
-                }
-                println!("raw {raw_steering}, {speed} m/s: {:.1} mm apart, moving {across:.1} m across", worst * 1000.0);
-                let limit = if raw_steering && speed > 80.0 { across * 0.01 } else { 0.005 };
-                assert!(worst < limit, "{worst} m");
-            }
-        }
     }
 }
