@@ -89,7 +89,7 @@ fn show(
         let mut floor = Shape::new();
         let r = spec.half_length + 0.9;
         floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
-        let ink = inks.add(Ink {});
+        let ink = inks.add(Ink::default());
         let colors = (car, garage::paint(car));
         let body = if locked {
             let mut dark = garage::with_front_wheels(car, garage::paint(car));
@@ -135,7 +135,7 @@ impl Plugin for Showroom {
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
         let target = image.clone();
         let park = move |mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut inks: ResMut<Assets<Ink>>| {
-            let ink = inks.add(Ink {});
+            let ink = inks.add(Ink::default());
             let cars: Vec<CarKind> = only.map_or(CarKind::ALL.to_vec(), |c| vec![c]);
             let (w, h) = (2100 / 3, if only.is_some() { 700 } else { 2450 / cars.len() as u32 });
             for (row, &kind) in cars.iter().enumerate() {

@@ -17,7 +17,8 @@ use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
     people::{Character, seat},
-    art::{Rgb, Shape},
+    art::{Palette, Rgb, Shape},
+    courses,
     garage,
     hud::ACCENT,
     menu::INK,
@@ -40,6 +41,8 @@ const COLORS: [Rgb; protocol::COLORS as usize] = {
 pub struct Ghost {
     #[uniform(0)]
     solid: Vec4,
+    #[uniform(1)]
+    look: Palette,
 }
 
 impl Material for Ghost {
@@ -113,7 +116,7 @@ const OTHERS: usize = MAX_PLAYERS - 1;
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own.before(Draw), (cars, drivers, wheels, lamps, balls, tags).after(Draw)));
+        .add_systems(Update, (paint_own.before(Draw), relight, (cars, drivers, wheels, lamps, balls, tags).after(Draw)));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -252,6 +255,18 @@ fn setup(
     commands.insert_resource(Models { cars, wheels, balls, own });
 }
 
+/// Other players stand in the same light as everything else.
+fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<sim::Road>>) {
+    let road = game.world.road;
+    if shown.replace(road) == Some(road) {
+        return;
+    }
+    let look = courses::stage(road).look.palette;
+    for (_, ghost) in ghosts.iter_mut() {
+        ghost.look = look;
+    }
+}
+
 fn in_match(session: &Session) -> bool {
     session.status == Status::Playing
 }
@@ -313,6 +328,7 @@ fn cars(
     session: Res<Session>,
     models: Res<Models>,
     look: Res<Look>,
+    club: Res<crate::rough::crew::Club>,
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,
     mut cars: Query<
@@ -353,7 +369,10 @@ fn cars(
         thin(&mut ghosts, material, solid);
         // Out of the garage in their own color, or taken from the road as it was.
         let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
-        let taken = taken.and_then(|v| look.bodies.get(&(v.kind, rides::style(v.kind, v.color))));
+        let taken = taken.and_then(|v| {
+            let ordinary = || look.bodies.get(&(v.kind, rides::style(v.kind, v.color)));
+            club.taken(r.ride as usize, v.color).or_else(ordinary)
+        });
         // Somebody else's own car keeps that player's color.
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));

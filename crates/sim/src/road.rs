@@ -10,6 +10,7 @@ pub enum Road {
     #[default]
     LongDrive,
     CoastBends,
+    RoughSide,
 }
 
 /// Start, end (m) and radius (m, positive turns right).
@@ -24,11 +25,20 @@ const COAST: [Bend; 7] = [
     (1990.0, 2240.0, -260.0),
     (2340.0, 2520.0, 280.0),
 ];
+/// City blocks: long straights, and corners that come in pairs.
+const ROUGH: [Bend; 6] = [
+    (380.0, 520.0, 110.0),
+    (640.0, 780.0, -110.0),
+    (1240.0, 1420.0, -130.0),
+    (1760.0, 1890.0, 100.0),
+    (1960.0, 2090.0, -100.0),
+    (2300.0, 2480.0, 130.0),
+];
 /// Bends tighten and open out over this distance.
 const EASE: f32 = 45.0;
 
 impl Road {
-    pub const ALL: [Road; 2] = [Road::LongDrive, Road::CoastBends];
+    pub const ALL: [Road; 3] = [Road::LongDrive, Road::CoastBends, Road::RoughSide];
 
     /// Position in `ALL`, for saving and sending.
     pub fn index(self) -> u8 {
@@ -44,6 +54,7 @@ impl Road {
         match self {
             Road::LongDrive => "Long Drive",
             Road::CoastBends => "Coast Bends",
+            Road::RoughSide => "Rough Side",
         }
     }
 
@@ -51,6 +62,7 @@ impl Road {
         match self {
             Road::LongDrive => "Dead straight and flat out",
             Road::CoastBends => "Seven bends to drift through",
+            Road::RoughSide => "City blocks by night. Bounce it off the plates",
         }
     }
 
@@ -59,6 +71,7 @@ impl Road {
         match self {
             Road::LongDrive => 65.0,
             Road::CoastBends => 80.0,
+            Road::RoughSide => 85.0,
         }
     }
 
@@ -67,6 +80,7 @@ impl Road {
         let bends: &[Bend] = match self {
             Road::LongDrive => &[],
             Road::CoastBends => &COAST,
+            Road::RoughSide => &ROUGH,
         };
         for &(start, end, radius) in bends {
             if s > start && s < end {

@@ -1,13 +1,14 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-2>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
 //! `--time` measures how long a frame takes, running as fast as it can.
+//! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
@@ -15,8 +16,9 @@ mod art;
 mod audio;
 mod bodywork;
 mod cargo;
-mod cup;
 mod chat;
+mod courses;
+mod cup;
 mod finale;
 mod fleet;
 mod flyover;
@@ -28,11 +30,13 @@ mod lettering;
 mod menu;
 mod mirror;
 mod net;
+mod offscreen;
 mod people;
 mod place;
 mod plate;
 mod preview;
 mod rides;
+mod rough;
 mod scene;
 mod settings;
 mod signals;
@@ -286,6 +290,7 @@ fn main() -> AppExit {
         game.world.show_intro();
     }
     let resolution = WindowResolution::from(size);
+    let offscreen = automated && flag("--offscreen");
     let only = value("--car").and(Some(settings.car));
 
     let mut app = App::new();
@@ -353,6 +358,7 @@ fn main() -> AppExit {
         } else {
             net::plugin
         })
+        .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
         .add_plugins(menu::MenuPlugin { bot, shots: menu_shots })
         .add_systems(
             Update,
@@ -615,6 +621,7 @@ fn advance(
 fn take_screenshots(
     mut commands: Commands,
     shots: Res<Screenshots>,
+    canvas: Res<offscreen::Canvas>,
     game: Res<Game>,
     time: Res<Time<Real>>,
     mut taken: Local<usize>,
@@ -622,7 +629,7 @@ fn take_screenshots(
     mut late: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    use bevy::render::view::screenshot::save_to_disk;
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
     let now = time.elapsed_secs();
@@ -644,7 +651,7 @@ fn take_screenshots(
         if now - *last > if intro { 1.3 } else { 1.0 } && (ram || aligned || intro || now > 40.0) {
             *last = now;
             commands
-                .spawn(Screenshot::primary_window())
+                .spawn(canvas.shot())
                 .observe(save_to_disk(format!("{dir}/shot{}.png", *taken)));
             *taken += 1;
         }
