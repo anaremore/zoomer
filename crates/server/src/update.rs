@@ -13,7 +13,7 @@
 use std::{
     fs,
     path::PathBuf,
-    process::{Command, ExitCode, Stdio},
+    process::{ExitCode, Stdio},
     sync::{Arc, Mutex},
     thread::sleep,
     time::{Duration, Instant},
@@ -36,8 +36,10 @@ const PROVEN: Duration = Duration::from_secs(if update::TRIAL { 5 } else { 60 })
 
 /// Marks a server that is only being tried, and one that another waits for.
 const TRY: &str = "ZOOMER_UPDATE_TRY";
+#[cfg(windows)]
 const CHILD: &str = "ZOOMER_UPDATE_CHILD";
 /// "Start whatever is in my place now", to the one that waits.
+#[cfg(windows)]
 const AGAIN: u8 = 90;
 
 pub enum Begin {
@@ -436,7 +438,7 @@ mod wait {
 
     /// `unproven`: the new version hasn't run for long yet. It gets another start then, at which
     /// it counts its own tries and makes way for the old one.
-    pub fn for_child(mut command: Command, unproven: impl Fn() -> bool) -> ExitCode {
+    pub fn for_child(mut command: std::process::Command, unproven: impl Fn() -> bool) -> ExitCode {
         // SAFETY: a function that lives as long as we do.
         unsafe { SetConsoleCtrlHandler(Some(told), 1) };
         let mut crashes = 0;
