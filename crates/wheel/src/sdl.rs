@@ -21,6 +21,8 @@ impl Sdl {
             // The window belongs to Bevy, so SDL never has keyboard focus.
             SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, c"1".as_ptr());
             SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, c"1".as_ptr());
+            // Else SDL catches Ctrl+C and `kill`, and nobody here asks it about them.
+            SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, c"1".as_ptr());
             // On Windows use Logitech's DirectInput driver rather than SDL's own.
             #[cfg(windows)]
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
