@@ -410,7 +410,8 @@ impl World {
     /// Some player drives it.
     pub fn is_absent(&self, index: usize) -> bool {
         let own = |v: &Vehicle| matches!(v.kind, Kind::Own(_));
-        self.slots.get(index) == Some(&0) && self.traffic.vehicles.get(index).is_none_or(own)
+        index >= self.traffic.vehicles.len()
+            || self.slots.get(index) == Some(&0) && self.traffic.vehicles.get(index).is_none_or(own)
             || self.taken.get(index) == Some(&true)
     }
 

@@ -1,0 +1,132 @@
+//! Players out of their cars, as sent many times per second. See `sim::Walker`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{cm, mrad};
+
+/// Centimeters, cm/s and thousandths of a radian, like everything that moves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Foot {
+    pub x: i16,
+    pub y: i16,
+    pub s: i32,
+    pub yaw: i16,
+    pub vx: i16,
+    pub vy: i16,
+    pub vs: i16,
+    pub act: Act,
+    /// How long they have been doing that, in twentieths of a second.
+    pub since: u8,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Act {
+    #[default]
+    Free,
+    Fixing,
+    Tumbling,
+    Rising,
+    Leaving,
+    /// Wants to get into this vehicle. The server answers by making them its keeper.
+    Entering(u16),
+}
+
+impl Foot {
+    pub fn of(w: &sim::Walker) -> Self {
+        let (act, since) = match w.act {
+            sim::Act::Free if w.fixing => (Act::Fixing, 0.0),
+            sim::Act::Free => (Act::Free, 0.0),
+            sim::Act::Tumbling(t) => (Act::Tumbling, t),
+            sim::Act::Rising(t) => (Act::Rising, t),
+            sim::Act::Leaving(t) => (Act::Leaving, t),
+            sim::Act::Entering(vehicle, t) => (Act::Entering(vehicle as u16), t),
+        };
+        Self {
+            x: cm(w.x) as i16,
+            y: cm(w.y) as i16,
+            s: cm(w.s) as i32,
+            yaw: mrad(sim::wrap(w.yaw)),
+            vx: cm(w.vx) as i16,
+            vy: cm(w.vy) as i16,
+            vs: cm(w.vs) as i16,
+            act,
+            since: (since * 20.0).round() as u8,
+        }
+    }
+
+    pub fn walker(&self) -> sim::Walker {
+        let m = |cm: i16| cm as f32 / 100.0;
+        let since = self.since as f32 / 20.0;
+        sim::Walker {
+            y: m(self.y),
+            vx: m(self.vx),
+            vy: m(self.vy),
+            vs: m(self.vs),
+            act: match self.act {
+                Act::Free | Act::Fixing => sim::Act::Free,
+                Act::Tumbling => sim::Act::Tumbling(since),
+                Act::Rising => sim::Act::Rising(since),
+                Act::Leaving => sim::Act::Leaving(since),
+                Act::Entering(vehicle) => sim::Act::Entering(vehicle as u32, since),
+            },
+            fixing: self.act == Act::Fixing,
+            ..sim::Walker::at(m(self.x), self.s as f32 / 100.0, self.yaw as f32 / 1000.0)
+        }
+    }
+
+    /// Where they are some time later if they keep going.
+    pub fn ahead(&self, seconds: f32) -> sim::Walker {
+        let mut w = self.walker();
+        // People turn on the spot, so guess less far than for cars.
+        let t = seconds.clamp(0.0, 0.35);
+        let edge = sim::HALF_ROAD;
+        w.x = (w.x + w.vx * t).clamp(-edge, edge);
+        w.s += w.vs * t;
+        w.y = (w.y + w.vy * t - 7.0 * t * t).max(0.0);
+        let on = |a: f32| a + t;
+        w.act = match w.act {
+            sim::Act::Free => sim::Act::Free,
+            sim::Act::Tumbling(a) => sim::Act::Tumbling(on(a)),
+            sim::Act::Rising(a) => sim::Act::Rising(on(a)),
+            sim::Act::Leaving(a) => sim::Act::Leaving(on(a)),
+            sim::Act::Entering(v, a) => sim::Act::Entering(v, on(a)),
+        };
+        w
+    }
+
+    /// Fastest that anyone can move while doing this, in cm/s. `before` is how fast
+    /// they went when it began.
+    pub fn limit(&self, before: i64) -> i64 {
+        match self.act {
+            Act::Free | Act::Fixing | Act::Rising => 11_00,
+            Act::Leaving => 15_00,
+            Act::Entering(_) => 25_00,
+            Act::Tumbling => before.max(38_00) + 2_00,
+        }
+    }
+
+    pub fn pace(&self) -> i64 {
+        (self.vx as f32).hypot(self.vs as f32) as i64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_arrive_as_they_were_and_are_guessed_ahead() {
+        let mut w = sim::Walker::at(3.2, 1500.25, -2.5);
+        (w.vx, w.vs, w.y, w.vy) = (1.5, 7.5, 0.4, 2.0);
+        w.act = sim::Act::Entering(321, 0.5);
+        let wire = Foot::of(&w);
+        assert_eq!(Foot::of(&wire.walker()), wire);
+        let later = wire.ahead(0.1);
+        assert!((later.s - 1501.0).abs() < 0.01 && later.act == sim::Act::Entering(321, 0.6), "{later:?}");
+        let wild = Foot { x: i16::MAX, vs: i16::MIN, vy: i16::MIN, since: 255, ..Foot::default() };
+        let p = wild.ahead(f32::MAX);
+        assert!(p.x <= sim::HALF_ROAD && p.y == 0.0 && p.s.is_finite());
+        w.x = f32::NAN;
+        assert_eq!(Foot::of(&w).x, 0);
+    }
+}

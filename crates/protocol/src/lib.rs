@@ -6,11 +6,15 @@
 
 #![forbid(unsafe_code)]
 
+mod foot;
+
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+pub use foot::{Act, Foot};
+
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -23,10 +27,10 @@ pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
 
 /// Vehicles and balls that fit in one message, each way. More have to wait a moment.
 pub const SHOVES_AT_ONCE: usize = 8;
-pub const MOVES_AT_ONCE: usize = 24;
+pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
-pub const MAX_TO_SERVER: usize = 512;
+pub const MAX_TO_SERVER: usize = 640;
 pub const MAX_TO_CLIENT: usize = 1300;
 
 const MAGIC: &[u8; 3] = b"ZMR";
@@ -189,6 +193,8 @@ pub enum Now {
     Loose(Loose),
     /// Back on the rails, with this `sim::Vehicle::start`.
     Rails(u32),
+    /// Some player drives it, so it is wherever that player is.
+    Driven,
 }
 
 /// A request the server turned down.
@@ -321,13 +327,28 @@ impl Score {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct State {
     pub tick: u32,
+    /// The vehicle they drive, or drove last: its number in `sim::World`.
+    pub ride: u16,
+    /// Of that vehicle, in hundredths. At 100 it goes no further.
+    pub damage: u8,
     pub body: Body,
 }
 
-/// What the player is doing. Later versions can add other ways to get around.
+impl State {
+    /// Along the road, in cm.
+    pub fn position(&self) -> i32 {
+        match self.body {
+            Body::Driving(car) => car.s,
+            Body::OnFoot(foot) => foot.s,
+        }
+    }
+}
+
+/// What the player is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Body {
     Driving(Car),
+    OnFoot(Foot),
 }
 
 impl Default for Body {
@@ -399,6 +420,18 @@ pub struct Loose {
     /// Twentieths of a second.
     pub wrecked: Option<u8>,
     pub air: Option<Air>,
+    /// Where the driver wants to be across the road.
+    pub aim: i16,
+    pub empty: Option<Empty>,
+}
+
+/// Nobody sits in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Empty {
+    /// Hundredths.
+    pub damage: u8,
+    /// The place on the grid of whoever is getting in.
+    pub keeper: Option<u8>,
 }
 
 /// Off the ground, or not on its wheels.
@@ -413,6 +446,10 @@ pub struct Air {
 /// Float to integer casts in Rust saturate, and NaN becomes 0.
 fn cm(meters: f32) -> f32 {
     (meters * 100.0).round()
+}
+
+pub fn hundredths(share: f32) -> u8 {
+    (share * 100.0).round() as u8
 }
 
 fn mrad(angle: f32) -> i16 {
@@ -464,6 +501,8 @@ impl Loose {
             accel: (l.accel * 10.0).round() as i8,
             wrecked: l.wrecked.map(|t| (t * 20.0).ceil() as u8),
             air: (air != Air::default()).then_some(air),
+            aim: cm(l.aim) as i16,
+            empty: l.empty.map(|e| Empty { damage: hundredths(e.damage), keeper: e.keeper }),
         }
     }
 
@@ -492,6 +531,8 @@ impl Loose {
             roll_speed: rad(air.roll_speed),
             wrecked: self.wrecked.map(|t| t as f32 / 20.0),
             accel: self.accel as f32 / 10.0,
+            aim: m(self.aim),
+            empty: self.empty.map(|e| sim::Empty { damage: e.damage as f32 / 100.0, keeper: e.keeper }),
         })
     }
 }
@@ -685,7 +726,7 @@ impl Setup {
 }
 
 pub fn is_car(index: u8) -> bool {
-    (index as usize) < sim::CarKind::ALL.len()
+    (index as usize) < sim::CarKind::GARAGE.len()
 }
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.
@@ -747,7 +788,23 @@ mod tests {
         for _ in 0..5000 {
             w.step(sim::bot::drive(&w), &mut Vec::new());
         }
-        State { tick: w.tick, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+        State { tick: w.tick, ride: 400, damage: 80, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+    }
+
+    /// The largest there can be.
+    fn on_foot() -> State {
+        let foot = Foot {
+            x: i16::MIN,
+            y: i16::MIN,
+            s: i32::MIN,
+            yaw: i16::MIN,
+            vx: i16::MIN,
+            vy: i16::MIN,
+            vs: i16::MIN,
+            act: Act::Entering(u16::MAX),
+            since: 255,
+        };
+        State { tick: u32::MAX, ride: u16::MAX, damage: 255, body: Body::OnFoot(foot) }
     }
 
     fn report() -> Report {
@@ -768,6 +825,8 @@ mod tests {
             accel: -80,
             wrecked: Some(255),
             air: Some(air),
+            aim: i16::MIN,
+            empty: Some(Empty { damage: 255, keeper: Some(3) }),
         }
     }
 
@@ -787,7 +846,7 @@ mod tests {
         News {
             number: u16::MAX,
             heard: u16::MAX,
-            cars: (0..3).map(|i| (i, state())).collect(),
+            cars: (0..3).map(|i| (i, if i == 1 { on_foot() } else { state() })).collect(),
             balls: (0..4).map(|i| (i, report())).collect(),
             tick: u32::MAX,
             moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
@@ -839,12 +898,14 @@ mod tests {
             roll_speed: -4.0,
             wrecked: Some(0.5),
             accel: -7.9,
+            aim: 5.55,
+            empty: Some(sim::Empty { damage: 0.35, keeper: Some(2) }),
         };
         let wire = Loose::of(&sent);
         let got = wire.on(&traffic, 7).unwrap();
         assert_eq!(Loose::of(&got), wire);
         assert!((got.body.s - sent.body.s).abs() < 0.01 && got.body.mass == sent.body.mass);
-        assert_eq!((got.wrecked, got.accel), (sent.wrecked, sent.accel));
+        assert_eq!((got.wrecked, got.accel, got.aim, got.empty), (sent.wrecked, sent.accel, sent.aim, sent.empty));
         assert_eq!(wire.on(&traffic, 9999), None);
         assert_eq!(Ball::of(&report().ball.into()), report().ball);
     }
