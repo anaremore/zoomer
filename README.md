@@ -42,16 +42,16 @@ Or leave the ball at home and **race**.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/pictures/long-drive.jpg" width="100%" alt="A straight highway along the coast at sunset"><br><b>Long Drive</b><br>Dead straight and flat out.</td>
-    <td width="50%"><img src="docs/pictures/coast-bends.jpg" width="100%" alt="A car drifting through a bend above the sea"><br><b>Coast Bends</b><br>Seven bends to drift through.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/long-drive.jpg" width="100%" alt="A straight highway along the coast at sunset"><br><b>Long Drive</b><br>Dead straight and flat out.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/coast-bends.jpg" width="100%" alt="A car drifting through a bend above the sea"><br><b>Coast Bends</b><br>Seven bends to drift through.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/pictures/rough-side.jpg" width="100%" alt="A police car on a street with neon signs at night"><br><b>Rough Side</b><br>City blocks by night, and steel plates to bounce the ball off.</td>
-    <td width="50%"><img src="docs/pictures/midnight-spiral.jpg" width="100%" alt="A muscle car slides under the ramps of the spiral at night"><br><b>Midnight Spiral</b><br>Up the spiral, sideways down the mountain.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/rough-side.jpg" width="100%" alt="A police car on a street with neon signs at night"><br><b>Rough Side</b><br>City blocks by night, and steel plates to bounce the ball off.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/midnight-spiral.jpg" width="100%" alt="A muscle car slides under the ramps of the spiral at night"><br><b>Midnight Spiral</b><br>Up the spiral, sideways down the mountain.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A golf cart on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
-    <td width="50%"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, grey sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A golf cart on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, grey sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
   </tr>
 </table>
 
@@ -59,20 +59,20 @@ Or leave the ball at home and **race**.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts and near misses</b> earn style points. In golf they take strokes off as well.</td>
-    <td width="50%"><img src="docs/pictures/crash.webp" width="100%" alt="The replay of a crash that threw the driver out of the car"><br><b>Big crashes.</b> You fly out, and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts and near misses</b> earn style points. In golf they take strokes off as well.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/crash.webp" width="100%" alt="The replay of a crash that threw the driver out of the car"><br><b>Big crashes.</b> You fly out, and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/pictures/match.jpg" width="100%" alt="A yellow sports car chasing the car of another player, with a name above it"><br><b>Matches for up to four,</b> with voice chat, friends, and bots for empty seats. Everybody may hit everybody's ball.</td>
-    <td width="50%"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> if you save up for it. Fireworks are cheaper.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A yellow sports car chasing the car of another player, with a name above it"><br><b>Matches for up to four,</b> with voice chat, friends, and bots for empty seats. Everybody may hit everybody's ball.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> if you save up for it. Fireworks are cheaper.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns and a hot dog that dances on your roof. None of it makes you faster.</td>
-    <td width="50%"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver flies over the roof of a car on the beach road"><br><b>You can get out.</b> At any speed. Repair your car, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns and a hot dog that dances on your roof. None of it makes you faster.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver flies over the roof of a car on the beach road"><br><b>You can get out.</b> At any speed. Repair your car, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals and paddles. A gamepad or a keyboard does it too.</td>
-    <td width="50%"><img src="docs/pictures/finish.jpg" width="100%" alt="A battered pink car crosses the finish line. The commentator says: Home. With most of the car."><br><b>Leaderboards</b> for each course. The commentator is not impressed.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals and paddles. A gamepad or a keyboard does it too.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/finish.jpg" width="100%" alt="A battered pink car crosses the finish line. The commentator says: Home. With most of the car."><br><b>Leaderboards</b> for each course. The commentator is not impressed.</td>
   </tr>
 </table>
 
