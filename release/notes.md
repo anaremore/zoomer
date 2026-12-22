@@ -14,7 +14,8 @@ To play you only need the game. Unpack it and open Zoomer. It is not signed, so 
 
 - Windows says "Windows protected your PC". Choose "More info", then "Run anyway".
 - macOS says it could not check Zoomer. Choose "Done", then open System Settings, Privacy & Security,
-  scroll down and choose "Open Anyway".
+  scroll down and choose "Open Anyway". Or paste this into Terminal, which puts the game into Applications without
+  any warning: `curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh`
 - Linux doesn't ask. It needs glibc 2.35 or newer and a Vulkan driver, and has hardly been played there yet.
 
 Everyone in a match needs the same version. "Read me first" in each download has the rest.
