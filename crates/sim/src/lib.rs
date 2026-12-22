@@ -56,7 +56,6 @@ pub const LANE_WIDTH: f32 = 3.7;
 pub const HALF_ROAD: f32 = 13.0;
 
 pub const COURSE_LENGTH: f32 = 3000.0;
-pub const PAR: u32 = 5;
 pub const STROKE_SECONDS: f32 = 5.0;
 
 /// Style points that take one stroke off, and how many can come off a course.
