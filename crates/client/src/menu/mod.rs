@@ -654,7 +654,8 @@ impl Ctx<'_> {
             Id::Car => {
                 let count = CarKind::GARAGE.len() as i32;
                 let now = self.menu.car(&self.settings).0;
-                let car = CarKind::from_index((now.index() as i32 + by).rem_euclid(count) as u8);
+                let now = CarKind::GARAGE.iter().position(|&c| c == now).unwrap_or(0);
+                let car = CarKind::GARAGE[(now as i32 + by).rem_euclid(count) as usize];
                 // Special cars can be admired from the first day.
                 self.menu.locked = (!self.settings.owns(car)).then_some(car);
                 if self.menu.locked.is_some() {

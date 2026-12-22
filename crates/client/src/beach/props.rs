@@ -446,7 +446,6 @@ fn overhead(plot: &mut Plot) {
     plot.at(s).add(&m, Transform::from_translation(at(ROAD, 0.0, 0.0, s)).with_rotation(facing(ROAD, s, 0.0)));
     // Arrows on boards where the road bends away and where it comes back.
     for (s, x) in [(COVE + 235.0, -1.0), (COVE_END - 130.0, -1.0)] {
-        let mut m = Shape::new();
         for k in 0..3 {
             let mut it = Shape::new();
             it.cube(v(0.0, 1.5, 0.0), v(2.4, 1.0, 0.1), LEMON);
@@ -456,9 +455,8 @@ fn overhead(plot: &mut Plot) {
             for x in [-0.9, 0.9] {
                 it.rod(v(x, 0.0, -0.06), v(x, 1.2, -0.06), 0.05, 5, WHITE);
             }
-            m.add(&it, Transform::from_xyz(0.0, 0.0, -(k as f32) * 9.0));
+            plot.put(&it, Side::Town, 2.0, SIDEWALK, s + k as f32 * 9.0, -0.5);
         }
-        plot.put(&m, Side::Town, 1.6, SIDEWALK, s, -0.5);
     }
 }
 
