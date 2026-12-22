@@ -135,6 +135,8 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - A chase takes about 15 seconds: with somebody close behind, the driver loses their nerve,
   stops for 8 seconds and then drives on. They never flee near the finish. Traffic slows
   players down more than one would think, so the car has to start close to the grid.
+- Knocked off the road it stays where it stopped until somebody takes it, unlike other
+  wrecks: one careless bump must not take it away from everyone.
 - It stays within the same 8% balance as the rest. What makes it special is looks,
   sound and one odd trait, never an advantage online.
 - The course menu shows it as a black outline on the turntable until it is unlocked.
