@@ -1917,6 +1917,7 @@ fn buttons(manual: bool) -> Vec<El> {
         ["Talk (voice chat)", "V", "Right stick click", "R3 or L3"],
         ["Play again", "R", "A", "Cross"],
         ["Menu", "Esc", "Menu", "Options"],
+        ["Save a picture", "F12", "", ""],
     ];
     let cell = |text: &str, width: f32, color: Color| {
         let mut cell = line(0.0).kids([medium(text, 20.0, color)]);

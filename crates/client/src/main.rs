@@ -51,6 +51,7 @@ mod net;
 mod offscreen;
 mod parts;
 mod people;
+mod photo;
 mod place;
 mod plate;
 mod preview;
@@ -477,6 +478,7 @@ fn main() -> AppExit {
     }
     let resolution = WindowResolution::from(size);
     let offscreen = automated && flag("--offscreen");
+    let album = menu_shots.as_ref().map(|dir| std::path::Path::new(dir).join("pictures"));
     let only = value("--car").and(Some(settings.car));
 
     let wear = settings.wear;
@@ -550,7 +552,10 @@ fn main() -> AppExit {
                 app.add_plugins((net::plugin, boards::plugin, friends::plugin));
             }
         })
-        .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
+        .add_plugins(move |app: &mut App| {
+            offscreen::plugin(app, offscreen.then_some(size));
+            photo::plugin(app, automated, album.clone());
+        })
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
