@@ -206,6 +206,7 @@ impl Spring {
         let dt = dt.min(0.1) / steps;
         for _ in 0..steps as u32 {
             self.speed += ((rest - self.at) * w * w - self.speed * 2.0 * self.damp * w) * dt;
+            self.speed = self.speed.clamp_length_max(40.0);
             self.at += self.speed * dt;
             let far = self.at.length();
             if far > most {
@@ -235,7 +236,7 @@ mod tests {
         for i in 0..2000 {
             spring.kick(Vec2::new((i as f32).sin(), 1.0) * 400.0);
             spring.step(Vec2::splat(900.0), 0.8, [0.001, 0.5, 0.016][i % 3]);
-            assert!(spring.at.length() <= 0.8001 && spring.speed.length() < 300.0, "{spring:?}");
+            assert!(spring.at.length() <= 0.8001 && spring.speed.length() < 60.0, "{spring:?}");
         }
     }
 }

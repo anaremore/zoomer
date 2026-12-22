@@ -254,7 +254,7 @@ fn ride(t: f32, stage: Stage) -> Option<Vec3> {
     }
     let down = t - leaves - flies;
     let sway = (down * 2.1).sin();
-    let y = 8.9 + 1.1 * (down * 3.0).min(1.0) - down * 1.75 - 0.9 * ease(down);
+    let y = 8.9 + 1.1 * (down * 3.0).min(1.0) - down * 2.35 - 0.9 * ease(down);
     (y > -2.2).then(|| v(0.2 + sway * 1.1 * part(down, 0.2, 1.0) * part(y, -0.5, 3.0), y, -0.4))
 }
 
@@ -338,7 +338,7 @@ const fn hold(out: f32, lean: f32, bend: f32, curl: f32) -> Hold {
 }
 
 /// What it does in the hole, and when.
-const DEEDS: [(f32, Hold); 13] = [
+const DEEDS: [(f32, Hold); 14] = [
     (0.50, hold(0.00, 0.0, 0.0, 2.6)),
     // Out with a bang, and up over everybody.
     (0.88, hold(0.95, -0.22, 0.45, 2.3)),
@@ -358,6 +358,7 @@ const DEEDS: [(f32, Hold); 13] = [
     (3.35, hold(0.36, 0.05, 0.15, 0.8)),
     (5.00, hold(0.36, 0.00, 0.15, 0.8)),
     (5.60, hold(-0.10, 0.10, 0.30, 2.0)),
+    (6.20, hold(-0.70, 0.10, 0.30, 2.0)),
 ];
 
 /// The two beside the road.
@@ -532,7 +533,8 @@ const HULL: Rgb = 0xB9C4CE;
 
 /// It comes from far behind, looks down for a while, and is gone in no time.
 fn saucer(t: f32, stage: Stage) -> Option<(Vec3, Quat, Vec3)> {
-    let x = if stage == Hole { 0.0 } else { POST + 2.0 };
+    // On the side where the result doesn't cover it.
+    let x = if stage == Hole { 0.0 } else { -POST - 1.0 };
     let rest = v(x, HOVER + if stage == Hole { 0.0 } else { 3.0 }, -0.6);
     let come = pop(part(t, 0.0, 0.62));
     let go = part(t, 3.30, 3.62).powi(2);
@@ -680,7 +682,7 @@ pub static UFO: Blast = Blast {
             m.glowing();
             star(m, 4, 0.16, 0.0, CREAM);
         }, |_, t, s| {
-            let x = if s == Hole { 0.0 } else { POST };
+            let x = if s == Hole { 0.0 } else { -POST - 1.0 };
             let on = (part(t, 3.60, 4.0) * PI).sin();
             at(v(x + 13.0, HOVER + 13.0, -34.0), on * 3.2).map(|p| p.with_rotation(Quat::from_rotation_z(t * 3.0)))
         }),
@@ -750,6 +752,10 @@ fn coin(n: usize, t: f32, stage: Stage) -> Option<Transform> {
     }
     let flat = p.y <= 0.12 && age > rise && size < 1.0;
     let turn = if flat { Quat::from_rotation_x(PI / 2.0) } else { Quat::from_rotation_y(a + t * 7.0) * Quat::from_rotation_x(t * (5.0 + rnd(n, 4) * 6.0)) };
+    // At the line they fall beside the road.
+    if p.x * from.x < 0.0 {
+        p.x *= 0.12;
+    }
     at(from + p * big, size * big).map(|p| p.with_rotation(turn))
 }
 

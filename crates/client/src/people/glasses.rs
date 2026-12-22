@@ -59,21 +59,32 @@ fn plate(m: &mut Shape, outline: &[Vec2], place: Transform, thick: f32, color: R
 }
 
 /// On this side of the nose, turned a little to the side like a face is.
+/// How far down glasses move, and what is left of their size, so that they reach no higher
+/// than the peak of a cap. `top` is how high they would like to be.
+fn under_a_hat(kit: &Kit, top: f32) -> (f32, f32) {
+    let over = if kit.tucked { (top - 0.268).max(0.0) } else { 0.0 };
+    let down = over.min(0.018);
+    (down, 1.0 - (over - down) / (top - EYE.1))
+}
+
 fn before(side: f32, out: f32, turn: f32) -> Transform {
     Transform::from_xyz(side * out, EYE.1, FRONT).with_rotation(Quat::from_rotation_y(-side * turn))
 }
 
 /// A frame of one shape and a lens of the same shape in it, for both eyes.
 fn pair(kit: &mut Kit, outline: &[Vec2], (out, turn): (f32, f32), lens: f32, colors: [(Rgb, Rgb); 2]) {
+    let (down, size) = under_a_hat(kit, EYE.1 + outline.iter().fold(0.0, |top: f32, p| top.max(p.y)));
     for (side, (frame, glass)) in [-1.0, 1.0].into_iter().zip(colors) {
         // The left one is the right one in a mirror.
-        let mut outline: Outline = outline.iter().map(|p| Vec2::new(p.x * side, p.y)).collect();
+        let mut outline: Outline = outline.iter().map(|p| Vec2::new(p.x * side, p.y) * size).collect();
         if side < 0.0 {
             outline.reverse();
         }
         let m = kit.head();
-        plate(m, &outline, before(side, out, turn), 0.016, frame);
-        let mut ahead = before(side, out, turn).with_scale(Vec3::new(lens, lens, 1.0));
+        let mut place = before(side, out, turn);
+        place.translation.y -= down;
+        plate(m, &outline, place, 0.016, frame);
+        let mut ahead = place.with_scale(Vec3::new(lens, lens, 1.0));
         ahead.translation += ahead.rotation * Vec3::Z * -0.009;
         m.glowing();
         plate(m, &outline, ahead, 0.006, glass);
@@ -143,10 +154,10 @@ pub fn shield(kit: &mut Kit, frame: Rgb, lens: Rgb) {
     let rows = [row(0.176, 0.0, 0.034), row(0.202, 0.009, 0.014), row(0.232, 0.012, 0.0), row(0.262, 0.005, 0.0)];
     m.skin(&rows, |i, j| Some(if j == 4 || j == 5 && i > 0 { mix(lens, 0xFFF6E4, 0.55) } else { mix(lens, 0xF5B82E, [0.55, 0.28, 0.0][i.min(2)]) }));
     m.lit();
-    let rows = [row(0.258, 0.010, 0.0), row(0.264, 0.018, 0.0), row(0.279, 0.014, 0.0), row(0.281, 0.0, 0.0)];
+    let rows = [row(0.250, 0.010, 0.0), row(0.255, 0.018, 0.0), row(0.269, 0.014, 0.0), row(0.271, 0.0, 0.0)];
     m.skin(&rows, |_, _| Some(frame));
     for side in [-1.0, 1.0] {
-        m.cube(v(side * 0.139, 0.246, -0.035), v(0.014, 0.036, 0.13), frame);
+        m.cube(v(side * 0.139, 0.240, -0.035), v(0.014, 0.036, 0.13), frame);
     }
 }
 
@@ -206,7 +217,7 @@ pub fn disguise(kit: &mut Kit, frame: Rgb, hair: Rgb) {
         // Brows like two caterpillars.
         for i in 0..4 {
             let t = i as f32 / 3.0;
-            m.sphere(v(side * (0.022 + t * 0.072), 0.284 + (t * PI).sin() * 0.012, FRONT + 0.004), v(0.017, 0.013, 0.013), (4, 6), |_, _| hair);
+            m.sphere(v(side * (0.022 + t * 0.072), 0.268 + (t * PI).sin() * 0.012, FRONT + 0.004), v(0.017, 0.013, 0.013), (4, 6), |_, _| hair);
         }
         // And a moustache to go with them.
         for i in 0..4 {
@@ -220,10 +231,13 @@ pub fn disguise(kit: &mut Kit, frame: Rgb, hair: Rgb) {
     kit.temples(frame);
 }
 
+/// A little low, so that every hat fits over them.
+const HYPNO_EYE: f32 = 0.213;
+
 pub fn hypno_frame(kit: &mut Kit, frame: Rgb, _: Rgb) {
     for side in [-1.0, 1.0] {
         let m = kit.head();
-        m.ring(v(side * 0.071, EYE.1, FRONT - 0.004), 0.066, 0.010, frame);
+        m.ring(v(side * 0.068, HYPNO_EYE, FRONT - 0.004), 0.060, 0.010, frame);
     }
     kit.temples(frame);
 }
@@ -241,7 +255,7 @@ pub static HYPNO: Living = Living {
                     let far = r as f32 / RINGS as f32;
                     // Every ring is turned a bit further than the last.
                     let a = i as f32 / SIDES as f32 * TAU + far * 5.6;
-                    v(a.cos() * far * 0.062, a.sin() * far * 0.062, -(1.0 - far) * 0.006)
+                    v(a.cos() * far * 0.056, a.sin() * far * 0.056, -(1.0 - far) * 0.006)
                 };
                 let color = if (i / (SIDES / 4)) % 2 == 0 { light } else { dark };
                 if r > 0 {
@@ -256,7 +270,7 @@ pub static HYPNO: Living = Living {
         let side = if i == 0 { -1.0 } else { 1.0 };
         // Half a turn every beat, and it bulges when things get close.
         let pulse = 1.0 + 0.05 * (beat * PI).cos().abs() + thrill * 0.22 * (t * 21.0).sin().abs();
-        Transform::from_xyz(side * 0.071, EYE.1, FRONT - 0.008 - thrill * 0.010)
+        Transform::from_xyz(side * 0.068, HYPNO_EYE, FRONT - 0.008 - thrill * 0.010)
             .with_rotation(Quat::from_rotation_z(side * (beat * 0.42 + thrill * 0.8 * (t * 5.0).sin()) * PI))
             .with_scale(Vec3::new(pulse, pulse, 1.0 + thrill * 2.0))
     },
@@ -266,8 +280,8 @@ const BARS: usize = 8;
 
 pub fn loud_frame(kit: &mut Kit, frame: Rgb, _: Rgb) {
     let m = kit.head();
-    m.block((0.172, 0.284), (0.138, -0.190, -0.118), (0.138, -0.190, -0.118), frame);
-    m.cube(v(0.0, 0.227, -0.1905), v(0.256, 0.098, 0.004), 0x1D1830);
+    m.block((0.164, 0.271), (0.138, -0.190, -0.118), (0.138, -0.190, -0.118), frame);
+    m.cube(v(0.0, 0.2175, -0.1905), v(0.256, 0.092, 0.004), 0x1D1830);
     for side in [-1.0, 1.0] {
         m.cube(v(side * 0.137, 0.246, -0.055), v(0.014, 0.034, 0.15), frame);
     }
@@ -295,6 +309,6 @@ pub static LOUD: Living = Living {
         let high = (0.16 + hit * bass * 0.62 + hum * 0.34).min(1.0);
         let wild = 0.72 + 0.28 * (t * 31.0 + own * 5.0).sin();
         let high = high + (wild - high) * thrill;
-        Transform::from_xyz(x * 0.0305, 0.183, -0.1945).with_scale(Vec3::new(1.0, high * 0.088, 1.0))
+        Transform::from_xyz(x * 0.0305, 0.176, -0.1945).with_scale(Vec3::new(1.0, high * 0.083, 1.0))
     },
 };

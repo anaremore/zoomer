@@ -2028,6 +2028,8 @@ mod tests {
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
+            aces: 0,
+            rival: None,
             id,
             who: None,
             name: format!("P{id}"),

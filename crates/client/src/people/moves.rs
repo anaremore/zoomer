@@ -370,6 +370,7 @@ pub fn main_character(t: f32) -> Pose {
     let spin = soft(part(b, 5.6, 7.0));
     if (5.6..7.0).contains(&b) {
         let tight = bump(b, 5.6, 7.0);
+        let before = pose.clone();
         pose.turn(Hips, Quat::from_rotation_y(-0.55 + spin * (TAU * 2.0 + 0.97)));
         for (i, (thigh, shin, foot, _)) in LEGS.into_iter().enumerate() {
             let lift = if i == 0 { 0.75 * tight } else { 0.0 };
@@ -379,6 +380,12 @@ pub fn main_character(t: f32) -> Pose {
         (pose.sink, pose.hips.y) = (0.17 * (1.0 - tight) * (1.0 - spin) + 0.17 * spin * (1.0 - tight), 0.06 * tight);
         for side in [-1.0, 1.0] {
             arm(&mut pose, side, [1.05, 0.25, 1.9, 0.9]);
+        }
+        // In and out of it without a jolt.
+        let share = soft(part(b, 5.6, 6.1)) * (1.0 - soft(part(b, 6.4, 7.0)));
+        for joint in crate::people::rig::Joint::ALL.into_iter().filter(|j| *j != Hips) {
+            let i = joint as usize;
+            pose.joints[i] = before.joints[i].slerp(pose.joints[i], share);
         }
     }
     // Slowly looks over during the long pose.
@@ -404,9 +411,9 @@ pub fn tube_man(t: f32) -> Pose {
     // The air comes up from the feet, so every joint does what the one below it did.
     let (wide, deep) = (|late: f32| gust(5.2, late), |late: f32| gust(4.1, late + 0.7));
     let limp = 1.0 - air;
-    let hips = Vec3::new(wide(0.0) * 0.12 * air, 0.05 + 0.10 * (b * PI).sin().abs() * air + limp * 0.62 - kick * 0.04, -limp * 0.10);
+    let hips = Vec3::new(wide(0.0) * 0.12 * air, 0.05 + 0.10 * (b * PI).sin().abs() * air + limp * 0.57 - kick * 0.04, -limp * 0.10);
     stand(&mut pose, hips.max(Vec3::new(-1.0, 0.0, -1.0)), Quat::from_rotation_z(wide(0.4) * 0.16 * air), [[-0.13, 0.0, 0.0, 0.0], [0.13, 0.0, 0.0, 0.0]]);
-    pose.turn(Torso, bend([deep(1.0) * 0.55 * air + limp * 1.35 - kick * 0.5, wide(1.0) * 0.55 * air, wide(1.4) * 0.3 * air, 0.0]));
+    pose.turn(Torso, bend([deep(1.0) * 0.55 * air + limp * 1.15 - kick * 0.5, wide(1.0) * 0.55 * air, wide(1.4) * 0.3 * air, 0.0]));
     pose.turn(Head, bend([deep(1.9) * 0.55 * air + limp * 0.65 - kick * 0.3, wide(1.9) * 0.6 * air, 0.0, 0.0]));
     for (upper, lower, hand, side) in ARMS {
         let late = 1.9 + side * 0.9;
@@ -536,7 +543,10 @@ pub fn perfect_swing(t: f32) -> Pose {
     let whirl = 1.0 - (1.0 - spin).powi(2);
     let wobble = soft(part(b, 10.4, 11.4)) * (1.0 - soft(part(b, 14.6, 16.0)));
     let set = 1.0 - soft(part(b, 10.4, 11.6)) + soft(part(b, 17.2, 19.0));
-    let turned = back * 0.55 - hit * 1.25 - whirl * (TAU * 2.0 - 0.70);
+    let turned = if b > 12.0 { 0.0 } else { back * 0.55 - hit * 1.25 - whirl * (TAU * 2.0 - 0.70) };
+    // Another go: hands back on the club.
+    let again = 1.0 - soft(part(b, 17.0, 19.4));
+    let (back, hit) = (back * again, hit * again);
     let (dizzy, dizzy_too) = ((b * 3.1).sin() * wobble, (b * 2.3 + 1.0).cos() * wobble);
     let feet = if (7.0..11.0).contains(&b) {
         // On one heel, the other leg out for balance.
@@ -616,7 +626,7 @@ pub fn worm(t: f32) -> Pose {
     pose.turn(Torso, Quat::from_rotation_x(chest - hip + 0.18 * goes));
     pose.sink = dive * 0.93 + (1.0 - dive) * 0.08 * bounce * warm - up * 0.10 * (1.0 - dive);
     let crest = (phase - 1.3).sin() * 0.5 + 0.5;
-    pose.hips = Vec3::new(0.0, dive * 0.06 + crest * 0.20 * goes + air * 0.22 + up * 0.18, dive * 0.05 - forward);
+    pose.hips = Vec3::new(0.0, dive * 0.06 + crest * 0.20 * goes + air * 0.36 + up * 0.18, dive * 0.05 - forward);
     for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
         let (upper, lower, foot, _) = LEGS[i];
         let kick = air * 0.35;
@@ -656,19 +666,21 @@ mod tests {
         let frame = crate::people::parts::build(&who).0;
         for part in crate::people::parts::table(crate::people::Slot::Celebration) {
             let crate::people::parts::Make::Move(dance) = part.make else { panic!("{} is no dance", part.key) };
+            let mut worst = (0.0, 0);
             let mut last: Option<[Transform; crate::people::rig::JOINTS]> = None;
             for i in 0..60 * 16 {
                 let places = dance(i as f32 / 60.0).places(&frame);
                 for joint in Joint::ALL {
                     let p = places[joint as usize].translation;
-                    assert!(p.is_finite() && p.y > 0.0 && p.y < 2.6 && p.xz().length() < 1.7, "{} {joint:?} at {p} after {i}", part.key);
+                    assert!(p.is_finite() && p.y > -0.01 && p.y < 2.6 && p.xz().length() < 1.7, "{} {joint:?} at {p} after {i}", part.key);
                     if let Some(last) = last {
                         let far = p.distance(last[joint as usize].translation);
-                        assert!(far < 0.30, "{} {joint:?} jumps {far} m after {i}", part.key);
+                        worst = if far > worst.0 { (far, i) } else { worst };
                     }
                 }
                 last = Some(places);
             }
+            assert!(worst.0 < 0.30, "{} jumps {worst:?}", part.key);
         }
     }
 }

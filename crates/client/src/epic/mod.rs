@@ -291,20 +291,24 @@ pub fn stand(kind: CarKind) -> Vec3 {
     let from = if open { eye.z + 0.55 } else { eye.z - 0.1 };
     let mut best = (f32::MAX, Vec3::new(0.0, kind.spec().height, from));
     for i in 0..60 {
-        for x in [0.30, 0.0, -0.30] {
+        for x in [0.52, 0.42, 0.30, 0.0, -0.30] {
             let z = from + i as f32 * 0.12;
             if z > l - 0.25 {
                 break;
             }
             let feet = [(0.0, 0.0), (0.15, 0.0), (-0.15, 0.0), (0.0, 0.18), (0.0, -0.18)].map(|(dx, dz)| top(x + dx, z + dz));
             let (low, high) = feet.iter().fold((f32::MAX, 0.0_f32), |(l, h), y| (l.min(*y), h.max(*y)));
-            if !open && low < eye.y {
+            // On what most of the foot is on, and not on top of what pokes out of it.
+            let mut sorted = feet;
+            sorted.sort_by(f32::total_cmp);
+            let sole = sorted[2].max(high - if high - low > 0.12 { 1.0 } else { 0.03 });
+            if low < if open { kind.spec().height * 0.5 } else { eye.y } {
                 continue;
             }
             // Flat first, then close to the driver, and out of the way of the ball.
-            let bad = (high - low) * 12.0 + (z - from - 0.45).abs() * 0.35 + (x - 0.30).abs() * 0.35;
+            let bad = (high - low) * 7.0 + (z - from - 0.45).abs() * 0.35 + (0.52 - x) * 0.75 + (eye.y - low).max(0.0) * 2.0;
             if bad < best.0 {
-                best = (bad, Vec3::new(x, feet[0].max(high - 0.03), z));
+                best = (bad, Vec3::new(x, sole, z));
             }
         }
     }
@@ -318,7 +322,9 @@ pub fn dash(kind: CarKind, inside: bool) -> Transform {
     let (at, size, turn) = if inside {
         (eye + Vec3::new(0.40, -0.25, -0.80), 1.0, -0.42)
     } else {
-        (seat::dash(kind), 1.35, -0.30)
+        // A golf cart has its dashboard much lower than its windscreen.
+        let low = if kind == CarKind::GolfCart { Vec3::new(0.0, -0.24, 0.20) } else { Vec3::ZERO };
+        (seat::dash(kind) + low, 1.35, -0.30)
     };
     Transform::from_translation(at)
         .with_rotation(Quat::from_rotation_y(std::f32::consts::PI + turn))
@@ -420,7 +426,12 @@ fn mine(
         // The road is worth more than any hot dog.
         let busy = w.phase == Phase::Playing && game.intro().is_none() && !game.film.is_rolling() && w.foot.is_none();
         let quick = (m.speed / 12.0).clamp(0.0, 1.0);
-        let solid = if busy && moods.0.away.is_none() { 1.0 - quick * 0.52 } else { 1.0 };
+        let modest = busy && moods.0.away.is_none();
+        let solid = if modest { 1.0 - quick * 0.55 } else { 1.0 };
+        if modest {
+            // Ducks out of the wind, and out of the way.
+            t.scale *= 1.0 - quick * 0.18;
+        }
         view::thin(&mut ghosts, &MeshMaterial3d(skins.buddy.clone()), solid);
         // A car that blinks takes it along, but in the air it is on its own.
         let flies = moods.0.away.is_some() && w.foot.is_none();
@@ -606,7 +617,7 @@ mod tests {
 
     #[test]
     fn everybody_finds_a_place_on_every_car() {
-        for kind in CarKind::ALL {
+        for kind in (0..CarKind::EVERY.len() as u8).map(CarKind::from_index) {
             let (spot, spec) = (stand(kind), kind.spec());
             assert!(spot.y > spec.height * 0.45 && spot.y < spec.height + 1.3, "{kind:?}: {spot}");
             assert!(spot.x.abs() < spec.half_width && spot.z.abs() < spec.half_length, "{kind:?}: {spot}");

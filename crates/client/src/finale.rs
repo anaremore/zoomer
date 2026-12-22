@@ -192,9 +192,9 @@ impl Finale {
         }
         // Rolls along ahead of the car, looking back at it and at what it set off.
         let eye = at(w.road, w.car.x + side * (3.4 + 0.8 * t), 1.15 + 0.5 * t, w.car.s + 9.5 + 1.5 * t);
-        let line = at(w.road, 0.0, 6.0, COURSE_LENGTH);
+        let line = at(w.road, 0.0, 7.5, COURSE_LENGTH);
         let car = at(w.road, w.car.x, 1.6, w.car.s);
-        beside_the_result(eye, car.lerp(line, 0.62), 60.0)
+        beside_the_result(eye, car.lerp(line, 0.62), 64.0)
     }
 }
 
@@ -203,7 +203,7 @@ impl Finale {
 fn beside_the_result(eye: Vec3, aim: Vec3, fov: f32) -> (Vec3, Vec3, f32) {
     let way = aim - eye;
     let right = way.cross(Vec3::Y).normalize_or_zero();
-    (eye, aim + right * way.length() * (fov.to_radians() / 2.0).tan() * 0.50, fov)
+    (eye, aim + right * way.length() * (fov.to_radians() / 2.0).tan() * 0.40, fov)
 }
 
 /// What the car does by itself after the end: keeps to the road, and off the car ahead.
