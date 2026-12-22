@@ -328,6 +328,7 @@ impl Bot {
         if let Some(setup) = self.online.0.update(now, &mut self.session) {
             let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
                 .with_road(setup.road)
+                .with_harm(setup.harm)
                 .with_car(self.online.0.car())
                 .with_slot(self.online.0.slot());
             let world = self.world.insert(world);
@@ -615,7 +616,7 @@ fn four_players_finish_a_race() {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 1)).collect();
     let began = Instant::now();
-    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, seed: 2, density: 1 };
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::CoastBends, seed: 2, density: 1, ..MatchSetup::default() };
     let mut bots = gather(&lines, began, setup);
     start(&mut bots, began);
     check_grid(&mut bots, began);
@@ -731,7 +732,7 @@ fn balls_can_be_stolen_and_time_runs_out() {
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
     let began = Instant::now();
-    let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0 };
+    let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };
     let mut bots = gather(&lines, began, setup);
     bots[1].thief_of = Some(0);
     bots[3].thief_of = Some(2);
@@ -786,7 +787,7 @@ fn a_pile_up_looks_the_same_to_everyone() {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 41)).collect();
     let began = Instant::now();
-    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 2 };
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 2, ..MatchSetup::default() };
     let mut bots = gather(&lines, began, setup);
     for (i, bot) in bots.iter_mut().enumerate() {
         bot.parks = Some((8.0 + i as f32 * 0.5, 60.0));
@@ -819,7 +820,7 @@ fn only_one_of_two_thieves_gets_the_car_and_everyone_knows_who() {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 61)).collect();
     let began = Instant::now();
-    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 0 };
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 5, density: 0, ..MatchSetup::default() };
     let mut bots = gather(&lines, began, setup);
     (bots[0].wants, bots[1].wants) = (Some(0), Some(0));
     start(&mut bots, began);
@@ -962,7 +963,7 @@ fn voices_arrive_soon_and_do_not_hold_up_the_game() {
     let lines: Vec<Line> = (1..5).chain(1..5).map(new).collect();
     let voice_lines: Vec<Line> = (61..65).map(new).collect();
     let began = Instant::now();
-    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 4, density: 1 };
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 4, density: 1, ..MatchSetup::default() };
     let mut bots = gather(&lines[..4], began, setup);
     bots.extend(gather(&lines[4..], began, setup));
     let mut talks: Vec<Talk> = (0..4).map(|i| talk(&bots[i], voice_lines[i].url(), began)).collect();

@@ -206,6 +206,9 @@ fn script() -> Vec<Step> {
         Check("pattern can be kept", |w| settings(w).same_traffic),
         UP,
         RIGHT,
+        Check("damage is brutal", |w| settings(w).solo.harm == sim::Harm::Brutal),
+        UP,
+        RIGHT,
         Check("traffic is heavy", |w| settings(w).solo.density == 2),
         UP,
         RIGHT,
@@ -474,12 +477,12 @@ fn script() -> Vec<Step> {
         }),
         Wait(0.2),
         Shot("door-welcome"),
-        // Its rules: only races, no heavy traffic, no passwords, nothing to say or hear.
+        // Its rules: only races, no heavy traffic or damage, no passwords, nothing to say or hear.
         Do(|w| {
             let house = &mut w.resource_mut::<Session>().listing.house;
             house.name = "The Nineteenth Hole".into();
             (house.voice, house.chat, house.passwords) = (false, false, false);
-            (house.modes, house.traffic) = (0b10, 0b011);
+            (house.modes, house.traffic, house.damage) = (0b10, 0b011, 0b011);
         }),
         Click(Id::NewLobby, 0.5),
         Release,
@@ -492,8 +495,13 @@ fn script() -> Vec<Step> {
         Check("light traffic comes after medium where heavy is not allowed", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.density == 0)
         }),
+        Click(Id::Harm, 0.9),
+        Release,
+        Check("no damage comes after normal where brutal is not allowed", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.harm == sim::Harm::Off)
+        }),
         Key(KeyT),
-        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Density)),
+        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Harm)),
         Shot("room-rules"),
         // As full as this page gets.
         Do(|w| {

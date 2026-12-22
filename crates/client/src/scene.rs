@@ -12,7 +12,7 @@ use bevy::{
 use sim::{
     wrap,
     BACKSTOP, BALL_RADIUS, BallEvent, COURSE_LENGTH, CarKind, HALF_ROAD, HOLE_HALF_SIZE, Kind, LANE_WIDTH,
-    LANES, Mode, Phase, Road,
+    LANES, Mode, Part, Phase, Road,
 };
 
 use crate::{
@@ -29,6 +29,7 @@ use crate::{
     settings::{Settings, View},
     signals::Signals,
     track::{at, facing, heading},
+    wear,
 };
 
 // The whole palette. Red is only for tail lights and hot pink only for the ball.
@@ -85,6 +86,8 @@ pub struct Eye;
 pub struct PlayerCar;
 #[derive(Component)]
 struct RoadWheel {
+    /// Which one, in the order of `sim::Part::TIRES`.
+    which: usize,
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
@@ -121,7 +124,7 @@ pub struct TrailDot(usize);
 struct SkyDome;
 /// Index into the traffic list.
 #[derive(Component)]
-struct TrafficBody(usize);
+pub struct TrafficBody(pub usize);
 /// Anything that belongs to the course and goes when it changes.
 #[derive(Component, Clone)]
 pub struct Ground;
@@ -146,6 +149,8 @@ pub struct Look {
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
     smoke: Handle<Mesh>,
+    soot: Handle<Mesh>,
+    scrap: Handle<Mesh>,
     gold: Handle<Mesh>,
     /// The color of your own ball, and your car if it isn't its usual one.
     pub ball: Rgb,
@@ -183,10 +188,11 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
         .init_resource::<crew::Club>()
         .init_resource::<crew::Temper>()
+        .init_resource::<wear::Yard>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -573,6 +579,10 @@ fn setup(
     let pink = meshes.add(puff(PINK, true));
     let cream = meshes.add(puff(PAINT, true));
     let smoke = meshes.add(puff(0xD9B7A6, false));
+    let soot = meshes.add(puff(0x5B4F6B, false));
+    let mut scrap = Shape::new();
+    scrap.cube(Vec3::ZERO, Vec3::new(1.6, 0.12, 0.9), CHROME);
+    let scrap = meshes.add(scrap.build());
     let gold = meshes.add(puff(ACCENT, true));
 
     commands.spawn((
@@ -697,6 +707,8 @@ fn setup(
         pink,
         cream,
         smoke,
+        soot,
+        scrap,
         gold,
         ball: PINK,
         paint: None,
@@ -952,6 +964,7 @@ fn spawn_player(
         .spawn((
             PlayerCar,
             Mesh3d(meshes.add(body.build())),
+            wear::Whole(body),
             MeshMaterial3d(look.ink.clone()),
             Transform::default(),
         ))
@@ -984,7 +997,7 @@ fn spawn_player(
                     Mesh3d(meshes.add(wheel.build())),
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(home),
-                    RoadWheel { home, steers: i < 2 },
+                    RoadWheel { which: i, home, steers: i < 2 },
                 ));
             }
             let mut part = |shape: Shape, place: Vec3, part: Inside| {
@@ -1036,6 +1049,7 @@ pub fn dive(y: f32) -> Quat {
 fn lean(car: &sim::Car) -> Quat {
     Quat::from_rotation_z((car.pull.1 * 0.0045).clamp(-0.09, 0.09))
         * Quat::from_rotation_x((car.pull.0 * 0.003).clamp(-0.05, 0.05) + car.launch * 0.03)
+        * wear::sag(&car.damage)
 }
 
 /// Three amber lamps light up one by one, then all turn green.
@@ -1221,6 +1235,11 @@ fn place(
         t.rotation = level
             * Quat::from_rotation_y(steered)
             * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
+        t.scale = Vec3::ONE;
+        if let Some((down, size)) = wear::flat(&w.car.damage, wheel.which) {
+            t.translation -= level * Vec3::Y * wheel.home.y * down;
+            t.scale = size;
+        }
     }
     for mut flame in &mut flames {
         let flicker = 0.8 + 0.5 * (w.time * 90.0).sin().abs();
@@ -1320,6 +1339,7 @@ fn burst(
     time: Res<Time<Real>>,
     look: Res<Look>,
     mut game: ResMut<Game>,
+    session: Res<crate::net::Session>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
 ) {
@@ -1329,6 +1349,7 @@ fn burst(
     let car = at(w.road, w.car.x, 0.7, w.car.s);
     let way = facing(w.road, w.car.s, w.car.yaw);
     let mut jobs = Vec::new();
+    let body = pose(w);
     for b in &game.bursts {
         // Where, how many, mesh, size, spread, drift, seconds, gravity.
         let ahead = way * Vec3::new(0.0, 6.0, -w.car.speed * 1.05);
@@ -1337,6 +1358,14 @@ fn burst(
             Burst::BallTraffic => (ball, 12, &look.pink, 0.2, 10.0, way * Vec3::new(0.0, 5.0, -30.0), 0.5, 18.0),
             Burst::Crash => (car, 24, &look.smoke, 0.9, 8.0, way * Vec3::new(0.0, 5.0, -8.0), 0.9, 2.0),
             Burst::Thrown => (car, 14, &look.smoke, 0.5, 5.0, Vec3::Y * 2.0, 0.7, 3.0),
+            &Burst::Struck(right, forward, v) => {
+                let spec = w.car.kind.spec();
+                let at = Vec3::new(right * spec.half_width, 0.6, -forward * spec.half_length);
+                (body * at, 6 + (v / 2.0) as usize, &look.gold, 0.13, 8.0, ahead, 0.4, 20.0)
+            }
+            &Burst::LostPanel(part) => {
+                (body * wear::spot(w.car.kind, part), 5, &look.scrap, 0.62, 6.0, way * Vec3::new(0.0, 6.0, -w.car.speed * 0.8), 1.8, 16.0)
+            }
             Burst::Bump => (car, 8, &look.gold, 0.12, 9.0, ahead, 0.35, 20.0),
             &Burst::Pileup(x, s, v) => {
                 (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
@@ -1353,17 +1382,47 @@ fn burst(
         let size = 0.3 + w.car.wheelspin * 0.3 + w.car.drift.abs() * 0.4;
         jobs.push((wheel, 1, &look.smoke, size, 1.2, way * Vec3::new(0.0, 1.6, -w.car.speed * 0.25), 0.7, -1.0));
     }
-    // Steam from every car that has had too much.
-    if !game.paused && (w.time * 60.0) as i32 % 5 == 0 {
-        let mine = w.disabled() && w.foot.is_none();
-        let left = w.loose.iter().filter(|l| l.empty.is_some_and(|e| e.damage >= 1.0));
-        let left = left.map(|l| (l.body.x, l.body.s, l.body.yaw, l.body.half_length, l.vehicle));
-        let me = mine.then(|| (w.car.x, w.car.s, w.car.heading(), w.car.kind.spec().half_length, w.ride));
-        for (x, s, yaw, long, vehicle) in left.chain(me).filter(|p| (p.1 - w.car.s).abs() < 150.0) {
-            let tall = w.traffic.vehicles[vehicle as usize].kind.size().1;
-            let hood = Vec3::new(0.0, tall * 0.62, -long * 0.75);
-            let from = at(w.road, x, 0.0, s) + facing(w.road, s, yaw) * hood;
-            jobs.push((from, 1, &look.smoke, 0.75, 0.8, Vec3::Y * 2.6, 1.3, -1.2));
+    // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
+    if !game.paused {
+        let mine = (!w.car.damage.is_whole() && w.foot.is_none())
+            .then_some((w.car.damage, w.car.kind, body, w.car.speed, w.car.misfiring));
+        let left = w.loose.iter().filter_map(|l| {
+            let damage = l.empty?.damage;
+            let kind = w.traffic.vehicles[l.vehicle as usize].kind.car();
+            let place = Transform::from_translation(at(w.road, l.body.x, l.body.y, l.body.s));
+            (!damage.is_whole()).then(|| (damage, kind, place.with_rotation(facing(w.road, l.body.s, l.body.yaw)), 0.0, false))
+        });
+        let others = session.remotes.iter().filter(|r| r.foot.is_none() && !r.damage.is_whole()).map(|r| {
+            let place = Transform::from_translation(at(w.road, r.car.x, r.car.y, r.car.s));
+            (r.damage, r.kind, place.with_rotation(facing(w.road, r.car.s, r.yaw + r.drift)), r.car_speed, false)
+        });
+        let beat = (w.time * 60.0) as i32;
+        let near = |place: &Transform| place.translation.distance(car) < 150.0;
+        for (damage, kind, place, speed, misfires) in mine.into_iter().chain(left).chain(others).filter(|b| near(&b.2)) {
+            let on = place.rotation * Vec3::NEG_Z * speed;
+            // A whiff, then a trail, then a column of steam.
+            let (every, puff, size) = match damage.step(Part::Engine) {
+                _ if damage.level(Part::Engine) >= sim::WORST => (5, &look.smoke, 0.75),
+                0 => (0, &look.smoke, 0.0),
+                1 => (14, &look.smoke, 0.4),
+                _ => (5, &look.soot, 0.6),
+            };
+            if every > 0 && beat % every == 0 {
+                jobs.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, -1.2));
+            }
+            if misfires && beat % 3 == 0 {
+                let exhaust = garage::fit(kind).exhaust;
+                jobs.push((place * exhaust, 2, &look.gold, 0.2, 2.0, on * 0.8, 0.14, 0.0));
+            }
+            if speed.abs() < 8.0 || beat % 3 != 0 {
+                continue;
+            }
+            // Rims and loose bumpers on the road.
+            let dragging = |p: &Part| damage.step(*p) == 2 && (p.is_tire() || matches!(p, Part::Nose | Part::Tail));
+            for part in Part::ALL.into_iter().filter(dragging) {
+                let at = wear::spot(kind, part).with_y(0.1);
+                jobs.push((place * at, 1, &look.gold, 0.09, 2.5, on * 0.55 + Vec3::Y * 2.0, 0.28, 12.0));
+            }
         }
     }
     let mut free = shards.iter_mut().filter(|(s, ..)| s.life <= 0.0);

@@ -182,6 +182,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
         rows.choice(Id::Density, "Traffic", density_name(s)),
+        rows.choice(Id::Harm, "Damage", s.harm.name()),
         rows.choice(Id::Pattern, "Where cars appear", pattern),
     ]);
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
@@ -799,6 +800,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2),
             choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len()),
             choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
+            choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
             rows.setting(
                 Id::Pattern,
                 "Where cars appear",
@@ -814,6 +816,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             fact("Mode", mode_name(s.mode).into()),
             fact("Course", s.road.name().into()),
             fact("Traffic", density_name(s).into()),
+            fact("Damage", s.harm.name().into()),
             hear(),
         ])
     };

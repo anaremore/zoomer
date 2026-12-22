@@ -720,6 +720,10 @@ impl Shape {
 
     /// The same shape with every point moved, and its faces lit to match.
     pub fn warped(&self, f: impl Fn(Vec3) -> Vec3) -> Mesh {
+        self.moved(f).build()
+    }
+
+    pub fn moved(&self, f: impl Fn(Vec3) -> Vec3) -> Shape {
         let positions: Vec<Vec3> = self.positions.iter().map(|&p| f(p)).collect();
         let face = |p: &[Vec3]| (p[1] - p[0]).cross(p[2] - p[0]).normalize_or(Vec3::Y);
         let normals = positions
@@ -731,7 +735,43 @@ impl Shape {
                 [0, 1, 2].map(|i| (turn * n[i]).normalize_or(Vec3::Y))
             })
             .collect();
-        Self { positions, normals, colors: self.colors.clone(), alpha: None }.build()
+        Self { positions, normals, colors: self.colors.clone(), alpha: None }
+    }
+
+    /// The same shape with every edge longer than `most` cut in half until none is left,
+    /// so that `moved` has something to bend. Faces that shared an edge still do.
+    pub fn refined(&self, most: f32) -> Shape {
+        type Corner = (Vec3, Vec3, [f32; 4]);
+        let corner = |j: usize| (self.positions[j], self.normals[j], self.colors[j]);
+        let mut todo: Vec<[Corner; 3]> =
+            (0..self.positions.len()).step_by(3).map(|i| [corner(i), corner(i + 1), corner(i + 2)]).collect();
+        let mut fine = Shape::new();
+        while let Some(face) = todo.pop() {
+            let long = |i: usize| face[i].0.distance_squared(face[(i + 1) % 3].0);
+            let i = (0..3).max_by(|&a, &b| long(a).total_cmp(&long(b))).unwrap_or(0);
+            if long(i) <= most * most {
+                for (p, n, c) in face {
+                    fine.positions.push(p);
+                    fine.normals.push(n);
+                    fine.colors.push(c);
+                }
+                continue;
+            }
+            let (a, b, c) = (face[i], face[(i + 1) % 3], face[(i + 2) % 3]);
+            let middle = ((a.0 + b.0) / 2.0, ((a.1 + b.1) / 2.0).normalize_or(a.1), a.2);
+            todo.extend([[a, middle, c], [middle, b, c]]);
+        }
+        fine
+    }
+
+    /// Paints over shiny faces, wherever `f` of their middle has a color.
+    pub fn repaint(&mut self, f: impl Fn(Vec3) -> Option<Rgb>) -> &mut Self {
+        for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks_mut(3)) {
+            if colors[0][3] == 2.0 && let Some(color) = f((p[0] + p[1] + p[2]) / 3.0) {
+                colors.fill(linear(color, 1.0));
+            }
+        }
+        self
     }
 
     /// The same for a shape that is already out in the world: `place` is the middle of

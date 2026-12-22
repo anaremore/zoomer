@@ -23,7 +23,10 @@ Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
 On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
 run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
-walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it.
+walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it. Tires are
+repaired at the wheel, the engine and steering at the hood, the gears at the back.
+`--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
+`front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`).
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
 - `crates/client`: the game window, input and wheel feel.
@@ -76,7 +79,7 @@ with it. Everything can be left out:
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
 | `player_passwords` | `true` | Whether those can have a password. |
-| `courses`, `modes`, `traffic` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy"]`. |
+| `courses`, `modes`, `traffic`, `damage` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy"]`, `["off", "normal", "brutal"]`. |
 | `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
 | `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
@@ -85,10 +88,11 @@ with it. Everything can be left out:
 | `lobbies` | none | Lobbies that are always there, up to 100. |
 
 - Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
-  `traffic` light, medium (if left out) or heavy, and `voice` everyone, nearby or off (who
+  `traffic` light, medium (if left out) or heavy, `damage` off, normal (if left out) or
+  brutal, and `voice` everyone, nearby or off (who
   hears whom during a match). `password` and `players_per_lobby` work as above, and
-  `count` makes several, with a number after the name. The lists of courses, modes and
-  traffic are only for the players' lobbies.
+  `count` makes several, with a number after the name. The lists of courses, modes,
+  traffic and damage are only for the players' lobbies.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
   play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3

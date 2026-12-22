@@ -384,6 +384,15 @@ pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
     });
 }
 
+/// Degrees the wheel turns by itself for every m/s^2 that a broken car pulls sideways.
+const TUG: f32 = 5.0;
+
+/// How much a flat front tire shakes the wheel.
+fn flapping(w: &sim::World) -> f32 {
+    let flats = sim::Part::TIRES[..2].iter().filter(|p| w.car.damage.step(**p) == 2).count();
+    flats as f32 * 0.12 * (w.car.speed.abs() / 25.0).min(1.0)
+}
+
 fn effect(game: &Game) -> Effect {
     let w = &game.world;
     // A menu, a pause, the bot or another window in front always means no force.
@@ -399,8 +408,10 @@ fn effect(game: &Game) -> Effect {
         Effect::Drive {
             stiffness: weight * lightness,
             // In a slide the wheel turns itself towards the way the car is going.
-            center: (-w.car.drift * 75.0).clamp(-60.0, 60.0),
-            vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8,
+            // Flat tires and bent steering tug at it as well. This only moves where it wants
+            // to be: how hard it may pull is up to the limiter, as always.
+            center: (-w.car.drift * 75.0 + w.car.damage.tug(w.harm) * TUG).clamp(-60.0, 60.0),
+            vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8 + flapping(w),
         }
     }
 }
@@ -421,6 +432,36 @@ mod tests {
         // Unplugging starts over.
         p.read(&[]);
         assert_eq!(p.read(&stuck)[1..], [0.0; 3]);
+    }
+
+    #[test]
+    fn a_flat_tire_tugs_at_the_wheel_and_only_while_somebody_drives() {
+        let game = |part: sim::Part, change: fn(&mut Game)| {
+            let mut g = Game::new(default(), default(), false);
+            (g.hands_off, g.world.phase, g.world.car.speed) = (false, Phase::Playing, 40.0);
+            g.world.car.damage.set(part, 80);
+            change(&mut g);
+            effect(&g)
+        };
+        let center = |e: Effect| if let Effect::Drive { center, vibration, stiffness } = e {
+            assert!((0.0..=1.0).contains(&stiffness) && (0.0..=1.0).contains(&vibration));
+            center
+        } else {
+            panic!("{e:?}")
+        };
+        assert!(center(game(sim::Part::FrontLeft, |_| ())) < -5.0);
+        assert!(center(game(sim::Part::FrontRight, |_| ())) > 5.0);
+        assert!(center(game(sim::Part::Steering, |_| ())) > 5.0);
+        assert_eq!(center(game(sim::Part::Engine, |_| ())), 0.0);
+        // Everything at once still asks for no more than a slide does.
+        let all = |g: &mut Game| sim::Part::ALL.into_iter().step_by(2).for_each(|p| g.world.car.damage.set(p, 100));
+        assert!(center(game(sim::Part::FrontRight, all)).abs() <= 60.0);
+        assert_eq!(game(sim::Part::FrontLeft, |g| g.hands_off = true), Effect::Off);
+        assert_eq!(game(sim::Part::FrontLeft, |g| g.bot = true), Effect::Off);
+        assert_eq!(
+            game(sim::Part::FrontLeft, |g| g.world.crashed = 0.5),
+            Effect::Drive { stiffness: 0.0, vibration: 0.0, center: 0.0 }
+        );
     }
 
     #[test]

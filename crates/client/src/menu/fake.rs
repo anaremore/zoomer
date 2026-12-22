@@ -202,6 +202,7 @@ fn serve(
                     road: sim::Road::from_index(setup.road),
                     seed: setup.seed,
                     density: setup.density as usize,
+                    harm: sim::Harm::from_index(setup.damage),
                 },
                 players,
                 hear: default(),

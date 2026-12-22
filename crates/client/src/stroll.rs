@@ -6,7 +6,7 @@ use bevy::{
     prelude::*,
     render::view::screenshot::save_to_disk,
 };
-use sim::{Act, Input, Phase, World, bot, lane_x};
+use sim::{Act, Input, Part, Phase, World, bot, lane_x};
 
 use crate::Game;
 
@@ -73,7 +73,9 @@ impl Actor {
     pub fn drive(&mut self, w: &mut World) -> Input {
         if self.stage == Stage::Bail && w.foot.is_none() {
             // Something to repair afterwards.
-            w.damage = 1.0;
+            for (part, level) in [(Part::Engine, 100), (Part::FrontLeft, 85), (Part::Nose, 60), (Part::Right, 90)] {
+                w.car.damage.set(part, level);
+            }
         }
         self.act(w)
     }
@@ -223,13 +225,18 @@ impl Actor {
                 Input { walk: walk(b.x - me.x, b.s - me.s), run: true, ..idle }
             }
             Stage::Repair => {
-                if w.fixing > 0.4 {
+                if w.fixing > 0.4 && w.mending == Some(Part::Engine) {
                     self.picture("repair");
                 }
-                if (w.damage < 0.05 && t > 1.0) || t > 12.0 {
+                if w.fixing > 0.4 && w.mending == Some(Part::FrontLeft) {
+                    self.picture("tire");
+                }
+                let broken = Part::ALL.into_iter().any(|p| !p.is_panel() && w.car.damage.step(p) > 0);
+                if !broken && t > 1.0 || t > 25.0 {
                     self.next(w, Stage::Done);
                 }
-                Input { fix: true, ..idle }
+                // It knows its way round a car, and gets in when it is done.
+                Input { door: false, ..bot::drive(w) }
             }
             Stage::Done => {
                 if t > 0.5 {

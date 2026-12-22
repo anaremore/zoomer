@@ -214,6 +214,7 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         road: setup.road.index(),
         seed: setup.seed,
         density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
+        damage: setup.harm.index(),
     }
 }
 
@@ -516,6 +517,7 @@ impl Client {
             road: Road::from_index(room.setup.road),
             seed: room.setup.seed,
             density: room.setup.density as usize,
+            harm: sim::Harm::from_index(room.setup.damage),
         };
         session.room = Some(Room {
             code: room.code.clone(),
