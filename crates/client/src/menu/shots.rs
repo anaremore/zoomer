@@ -803,6 +803,16 @@ fn script() -> Vec<Step> {
         LEFT,
         LEFT,
         Check("left of the first group is the tab before", |w| w.resource::<Menu>().aisle == Aisle::Car),
+        // The turntable shows everything that is on.
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            let mut outfit = s.outfit();
+            for item in ["buddy_rex", "bobble_flag"].into_iter().filter_map(shop::find) {
+                s.bought.push(item.key.into());
+                outfit.put_on(item);
+            }
+            s.set_outfit(outfit);
+        }),
         Do(|w| scroll_to(w, "shark")),
         Click(goods("shark"), 0.5),
         Release,
@@ -1665,6 +1675,8 @@ fn script() -> Vec<Step> {
         Shot("finish-hole"),
         Wait(5.0),
         Check("style points are saved once", |w| settings(w).style_points == 5300),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
+        Wait(1.0),
         Shot("finish-golf"),
         Do(|w| show_driver(w, 1)),
         Wait(4.2),
