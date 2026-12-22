@@ -130,7 +130,7 @@ impl Palette {
         }
     }
 
-    /// The city on a clear night, wet from the rain. Things in the light stay bright
+    /// The city on a clear night. Things in the light stay bright
     /// enough to read at speed.
     pub fn night() -> Self {
         Self {
@@ -161,7 +161,8 @@ impl Palette {
             hills: [tone(0x2E2A66, 1.0), tone(0x231F54, 1.0), tone(0x191640, 1.0)],
             land: Vec4::new(-0.10, 0.55, 0.0, 1.0),
             windows: tone(0xFFCE7A, 0.34),
-            wet: tone(0x433C86, 0.34),
+            // Dry: reflections on the road take the eye off the ball.
+            wet: Vec4::ZERO,
             ..Self::sunset()
         }
         .with_sun(-0.32, 0.30, 0.8, 0.16)
