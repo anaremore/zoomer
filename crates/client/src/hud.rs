@@ -8,7 +8,7 @@ use sim::{
 
 use crate::{
     Game, SPACINGS,
-    input::Controls,
+    input::{Controls, Device},
     menu::Menu,
     net::{Session, Status},
     scene::Draw,
@@ -271,7 +271,12 @@ fn text(
     let units = settings.units;
     let w = &game.world;
     let online = session.status == Status::Playing;
-    let next = if online { "Waiting for the others" } else { "R to play again    Esc for the menu" };
+    let next = match controls.device {
+        _ if online => "Waiting for the others",
+        Device::Keyboard => "R to play again    Esc for the menu",
+        Device::Gamepad => "A to play again    Menu button for the menu",
+        Device::Wheel => "Cross to play again    Options for the menu",
+    };
     let race = w.mode == Mode::Race;
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     // A manual gearbox needs the paddles.
@@ -329,7 +334,12 @@ fn text(
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
                     let what = if race { "Race".into() } else { format!("Golf   par {PAR}") };
-                    let skip = if online { "" } else { "\nEnter to skip" };
+                    let skip = match controls.device {
+                        _ if online => "",
+                        Device::Keyboard => "\nEnter to skip",
+                        Device::Gamepad => "\nA to skip",
+                        Device::Wheel => "\nCross to skip",
+                    };
                     format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if race => "First to the end of the road".into(),
@@ -441,8 +451,7 @@ fn panels(
         *pinned = !*pinned;
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
-    // Help is up before play and when it is asked for, and out of the way otherwise.
-    let idle = game.paused || game.world.phase != Phase::Playing;
-    help.set_if_neq(show(*pinned || idle));
+    // Only when asked for. The settings list every button.
+    help.set_if_neq(show(*pinned));
     combo.set_if_neq(show(game.world.combo > 1));
 }
