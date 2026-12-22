@@ -18,7 +18,7 @@ pub use lobby::{
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
