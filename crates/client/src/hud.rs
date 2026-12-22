@@ -7,7 +7,9 @@ use sim::{
 };
 
 use crate::{
-    Game, SPACINGS, finale,
+    Game, SPACINGS,
+    binds::{Action, Group, Labels, Names},
+    finale,
     input::{Controls, Device},
     menu::Menu,
     net::{Session, Status},
@@ -293,44 +295,44 @@ fn text(
     game: Res<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
-    controls: Res<Controls>,
+    (controls, key_names): (Res<Controls>, Res<Labels>),
     boards: Option<Res<crate::boards::Boards>>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
     let units = settings.units;
     let w = &game.world;
     let online = session.status == Status::Playing;
+    let names = Names::new(&controls, &settings, &key_names);
+    let confirm = names.confirm();
     let next = match controls.device {
-        _ if online => "Waiting for the others",
-        Device::Keyboard if game.is_watching() => "Enter to go back to the leaderboards",
-        Device::Gamepad if game.is_watching() => "A to go back to the leaderboards",
-        Device::Wheel if game.is_watching() => "Cross to go back to the leaderboards",
-        Device::Keyboard => "R to play again    Esc for the menu",
-        Device::Gamepad => "A to play again    Menu button for the menu",
-        Device::Wheel => "Cross to play again    Options for the menu",
+        _ if online => "Waiting for the others".into(),
+        _ if game.is_watching() => format!("{confirm} to go back to the leaderboards"),
+        Device::Keyboard => match names.one(Action::Again) {
+            Some(key) => format!("{key} to play again    Esc for the menu"),
+            None => "Esc for the menu".into(),
+        },
+        _ => format!("{confirm} to play again    {} for the menu", names.menu()),
     };
     let race = w.mode == Mode::Race;
-    let advice = crate::foot::prompt(&game, &controls).filter(|_| !game.is_watching());
+    let advice = crate::foot::prompt(&game, names).filter(|_| !game.is_watching());
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let fate = boards.as_ref().map(|b| b.fate.text()).filter(|t| !t.is_empty() && !online);
     let fate = fate.map_or(String::new(), |t| format!("\n{t}"));
     // Lying in the road, and since when.
     let lying = if let Life::Dying(since) = w.life { Some(w.tick.saturating_sub(since)) } else { None };
     let replay = game.film.is_rolling();
+    // Enter opens the chat in a match.
     let skip = match controls.device {
-        Device::Keyboard => "Space to skip",
-        Device::Gamepad => "A to skip",
-        Device::Wheel => "Cross to skip",
+        Device::Keyboard => names.one(Action::Jump).unwrap_or(confirm.clone()),
+        _ => confirm.clone(),
     };
+    let skip = format!("{skip} to skip");
     let lives = LIVES.saturating_sub(w.deaths);
     let s = if lives == 1 { "life" } else { "lives" };
     let lives = if lives == 0 { "no lives left".into() } else { format!("{lives} {s} left") };
     let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
-    // A manual gearbox needs the paddles.
-    let (boost, lob) =
-        if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
     let prize = crate::legends::prize(&game, &settings);
     for (label, mut text) in &mut labels {
         let new = match label {
@@ -393,12 +395,7 @@ fn text(
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
                     let what = if race { "Race".into() } else { format!("Golf   par {PAR}") };
-                    let skip = match controls.device {
-                        _ if online => "",
-                        Device::Keyboard => "\nEnter to skip",
-                        Device::Gamepad => "\nA to skip",
-                        Device::Wheel => "\nCross to skip",
-                    };
+                    let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
                     let counts = match game.week {
                         _ if online => "",
                         Some(_) => "\nFor this week's leaderboards",
@@ -416,9 +413,9 @@ fn text(
                     w.net_strokes(),
                     w.score()
                 ),
-                Phase::Playing if replay => skip.into(),
+                Phase::Playing if replay => skip.clone(),
                 Phase::Playing if lying.is_some_and(|t| t > SKIP_AFTER) => {
-                    if online && !w.is_out() { format!("{lives}\n{skip}") } else { skip.into() }
+                    if online && !w.is_out() { format!("{lives}\n{skip}") } else { skip.clone() }
                 }
                 Phase::Playing if lying.is_some() && online && !w.is_out() => lives.clone(),
                 Phase::Playing if lying.is_some() => String::new(),
@@ -437,45 +434,44 @@ fn text(
             Label::Payout => payout[0].clone(),
             Label::PaidFor => payout[1].clone(),
             Label::Banked => payout[2].clone(),
-            Label::Next if w.phase == Phase::Done && !rolling => next.into(),
+            Label::Next if w.phase == Phase::Done && !rolling => next.clone(),
             Label::Next => String::new(),
-            Label::Help => format!(
-                "{}\nGas and brake: pedals or W S      Steer: wheel or A D\n\
-                 Boost: {boost} or Shift      Lob: {lob} or Ctrl\n\
-                 Q shift down (stopped: reverse)    E shift up    Tab or circle: camera\n\
-                 Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
-                 F or cross: horn    G or triangle: police siren\n\
-                 C or arrow pad up: get out, get in, steal a car\n\
-                 On foot: W A S D and mouse   Shift run   Space jump   hold E repair\n\
-                 {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
-                 Look around: drag with the right mouse button, or the wheel's arrow pad\n\
-                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears  D-pad down: get out\n\
-                 {}H show or hide this    Esc menu",
-                controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
-                if online {
-                    String::new()
-                } else {
-                    format!(
-                        "M mode: {}    X car    V course    R restart    N new traffic    T traffic: {}    B bot: {}\n",
-                        if race { "race" } else { "golf" },
-                        SPACINGS[game.density].1,
-                        if game.bot { "on" } else { "off" },
-                    )
-                },
-                settings.wheel_strength * 100.0,
-                if settings.swap_pedals { " (swapped)" } else { "" },
-                if online {
-                    "Enter or T: chat    1 to 6, or left, down and right on a gamepad: say something quick\n\
-                     Hold V, the right stick or R3 on the wheel: talk, with voice chat on in the settings\n"
-                } else {
-                    ""
-                },
-            ),
+            Label::Help => help(names, &game, online, controls.wheel.device.as_deref()),
         };
         if text.0 != new {
             text.0 = new;
         }
     }
+}
+
+/// Every button of whatever the player holds, and how things are set.
+fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String {
+    let (device, settings) = (names.device, names.settings);
+    let phrase = |a: &Action| matches!(a, Action::Phrase(_));
+    let shown = |a: &Action| match a.group() {
+        Group::Others => online,
+        Group::Alone => !online,
+        _ => true,
+    };
+    let all = Action::ALL.into_iter().filter(|a| a.is_on(device) && shown(a) && !phrase(a));
+    let mut items: Vec<String> =
+        all.filter_map(|a| Some(format!("{}: {}", a.name(device), names.all(device, a)?))).collect();
+    let phrases: Vec<_> = Action::ALL.into_iter().filter(|a| phrase(a) && online).filter_map(|a| names.one(a)).collect();
+    if !phrases.is_empty() {
+        items.push(format!("Quick phrases: {}", phrases.join(", ")));
+    }
+    items.push(match device {
+        Device::Keyboard => "Look around: right mouse button".into(),
+        Device::Gamepad => "Look around: the other stick".into(),
+        Device::Wheel => format!("{}: strength {:.0}%", wheel.unwrap_or("No wheel"), settings.wheel_strength * 100.0),
+    });
+    items.push(format!("Menu: {}", names.menu()));
+    let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
+    if !online {
+        let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
+        text += &format!("\n{mode}, traffic: {}{}", SPACINGS[game.density].1, if game.bot { ", the bot drives" } else { "" });
+    }
+    text
 }
 
 fn bars(
@@ -556,12 +552,12 @@ fn visibility(
 
 fn panels(
     game: Res<Game>,
-    keys: Res<ButtonInput<KeyCode>>,
+    controls: Res<Controls>,
     mut pinned: Local<bool>,
     mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>)>,
     mut combo: Single<&mut Visibility, With<ComboPanel>>,
 ) {
-    if keys.just_pressed(KeyCode::KeyH) && !game.hands_off {
+    if controls.newly(Action::Help) && !game.hands_off {
         *pinned = !*pinned;
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };

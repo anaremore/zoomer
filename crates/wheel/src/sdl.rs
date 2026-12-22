@@ -135,6 +135,14 @@ impl Gamepad<'_> {
         };
         crate::Pad {
             name: Some(self.name.clone()),
+            style: match unsafe { SDL_GetGamepadType(self.pad) } {
+                SDL_GAMEPAD_TYPE_PS3 | SDL_GAMEPAD_TYPE_PS4 | SDL_GAMEPAD_TYPE_PS5 => crate::Style::PlayStation,
+                SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
+                | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT
+                | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT
+                | SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR => crate::Style::Nintendo,
+                _ => crate::Style::Xbox,
+            },
             left: [axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)],
             right: [axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)],
             // A resting finger is not a foot on the gas.

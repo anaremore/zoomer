@@ -10,23 +10,15 @@ use std::f32::consts::PI;
 use sim::{Input, Phase, wrap};
 use wheel::{Command, Effect, Pad, Telemetry, Wheel, limiter::MAX_FORCE};
 
-use crate::{Game, chat::Chat, settings::Settings};
+use crate::{
+    Game,
+    binds::{AXES, Action, DEVICES, Press},
+    chat::Chat,
+    settings::{Settings, WHEEL_RANGE},
+};
 
-// Axis and button numbers for a G29.
-const THROTTLE: usize = 1;
-const BRAKE: usize = 2;
-const RIGHT_PADDLE: usize = 4;
-const LEFT_PADDLE: usize = 5;
-const CLUTCH: usize = 3;
+/// Goes on after a round, as it does in the menus. What the rest does is in `binds`.
 const CROSS: usize = 0;
-const SQUARE: usize = 1;
-const CIRCLE: usize = 2;
-const RIGHT_TRIGGER: usize = 6;
-const LEFT_TRIGGER: usize = 7;
-const PAD_UP: usize = wheel::D_PAD;
-const PAD_RIGHT: usize = wheel::D_PAD + 1;
-const PAD_DOWN: usize = wheel::D_PAD + 2;
-const PAD_LEFT: usize = wheel::D_PAD + 3;
 
 /// Gamepad buttons, in the same list as the wheel's. Named after an Xbox controller.
 pub mod pad {
@@ -36,6 +28,8 @@ pub mod pad {
     pub const B: usize = 201;
     pub const X: usize = 202;
     pub const Y: usize = 203;
+    pub const BACK: usize = 204;
+    pub const GUIDE: usize = 205;
     pub const MENU: usize = 206;
     pub const LEFT_STICK: usize = 207;
     pub const RIGHT_STICK: usize = 208;
@@ -56,6 +50,24 @@ pub mod pad {
 fn stick(v: f32) -> f32 {
     let far = ((v.abs() - 0.12) / 0.85).clamp(0.0, 1.0);
     far.powf(1.5) * v.signum()
+}
+
+/// An axis of a gamepad in one direction, 0..1. The sticks come first, then the triggers.
+pub fn pad_axis(p: &Pad, axis: u8, up: bool) -> f32 {
+    let v = match axis {
+        0 | 1 => p.left[usize::from(axis)],
+        2 | 3 => p.right[usize::from(axis) - 2],
+        4 | 5 => p.triggers[usize::from(axis) - 4],
+        _ => 0.0,
+    };
+    if up { v.max(0.0) } else { (-v).max(0.0) }
+}
+
+/// The stick that walks, and the one that looks around, which is whichever doesn't steer.
+fn sticks(p: &Pad, settings: &Settings) -> [[f32; 2]; 2] {
+    let steers = settings.bound(Device::Gamepad, Action::Right);
+    let right = steers.iter().flatten().any(|s| matches!(s, Press::Axis(2 | 3, _)));
+    if right { [p.right, p.left] } else { [p.left, p.right] }
 }
 
 /// Everything held on a gamepad, as numbers from `pad`.
@@ -105,6 +117,12 @@ pub struct Controls {
     pub device: Device,
     /// Buttons held in the last frame.
     before: Vec<usize>,
+    /// How far every action is pressed on each device, 0..1.
+    now: [[f32; Action::ALL.len()]; 3],
+    /// Pressed in this frame, on any of them.
+    new: [bool; Action::ALL.len()],
+    /// Where the steering wheel is, to the right, as the player set it up.
+    turn: f32,
     pedals: Pedals,
     /// Missing when taking pictures, so a second copy never grabs the wheel.
     link: Option<Wheel>,
@@ -126,45 +144,129 @@ impl Controls {
             confirm: false,
             device: Device::default(),
             before: Vec::new(),
+            now: [[0.0; Action::ALL.len()]; 3],
+            new: [false; Action::ALL.len()],
+            turn: 0.0,
             pedals: Pedals::default(),
             link: use_wheel.then(Wheel::start),
         }
     }
 
-    /// What the buttons are called on whatever the player holds.
-    pub fn names(&self) -> Names {
-        match self.device {
-            Device::Keyboard => Names { door: "C", fix: "E" },
-            Device::Gamepad => Names { door: "D-pad down", fix: "X" },
-            Device::Wheel => Names { door: "Arrow pad up", fix: "Cross" },
+    /// How far something is pressed on one device, 0..1.
+    pub fn on(&self, device: Device, action: Action) -> f32 {
+        self.now[device as usize][action.index()]
+    }
+
+    /// The same on whichever has it pressed the most.
+    pub fn amount(&self, action: Action) -> f32 {
+        DEVICES.map(|d| self.on(d, action)).into_iter().fold(0.0, f32::max)
+    }
+
+    pub fn holds(&self, action: Action) -> bool {
+        self.amount(action) > 0.5
+    }
+
+    /// It went down in this frame.
+    pub fn newly(&self, action: Action) -> bool {
+        self.new[action.index()]
+    }
+
+    /// Sorts what is pressed by what the player wants it to do.
+    fn sort(&mut self, keys: &ButtonInput<KeyCode>, settings: &Settings) {
+        // Whoever drives with the keyboard is not held back by a foot, or a book, resting
+        // on a pedal.
+        let mut pedals = self.pedals.read(&self.wheel.axes);
+        let walks = [Action::Gas, Action::Brake].map(|a| settings.bound(Device::Keyboard, a));
+        if walks.iter().flatten().flatten().any(|p| matches!(p, Press::Key(k) if keys.pressed(*k))) {
+            pedals = [[0.0; 2]; AXES];
         }
+        // Alt+Tab leaves the game, it does not change the view.
+        let leaves = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight, KeyCode::SuperLeft, KeyCode::SuperRight]);
+        let before = std::mem::replace(&mut self.now, [[0.0; Action::ALL.len()]; 3]);
+        self.new = [false; Action::ALL.len()];
+        for device in DEVICES {
+            for action in Action::ALL {
+                let (d, a) = (device as usize, action.index());
+                for press in settings.bound(device, action).into_iter().flatten() {
+                    if !settings.binds.counts(device, settings.behind(device, action), press, settings.manual) {
+                        continue;
+                    }
+                    let (much, new) = match press {
+                        Press::Key(KeyCode::Tab) if leaves => (0.0, false),
+                        Press::Key(k) => (f32::from(keys.pressed(k)), keys.just_pressed(k)),
+                        Press::Button(b) => {
+                            let held = self.wheel.buttons.contains(&b);
+                            (f32::from(held), held && !self.before.contains(&b))
+                        }
+                        Press::Axis(axis, up) => {
+                            let much = match device {
+                                // The sticks need a little room in the middle.
+                                Device::Gamepad if axis < 4 => ((pad_axis(&self.pad, axis, up) - 0.12) / 0.85).clamp(0.0, 1.0),
+                                Device::Gamepad => pad_axis(&self.pad, axis, up),
+                                // See `turn`.
+                                _ if action == Action::Right => 0.0,
+                                _ => pedals.get(usize::from(axis)).map_or(0.0, |p| p[usize::from(up)]),
+                            };
+                            (much, much > 0.5 && before[d][a] <= 0.5)
+                        }
+                    };
+                    self.now[d][a] = self.now[d][a].max(much);
+                    self.new[a] |= new;
+                }
+            }
+        }
+        let steers = settings.bound(Device::Wheel, Action::Right).into_iter().flatten().next();
+        self.turn = steers.map_or(0.0, |press| match press {
+            Press::Axis(0, up) => if up { self.wheel.steering_deg } else { -self.wheel.steering_deg },
+            Press::Axis(axis, up) => {
+                let at = self.wheel.axes.get(usize::from(axis)).copied().unwrap_or(0.0) * WHEEL_RANGE.1;
+                if up { at } else { -at }
+            }
+            _ => 0.0,
+        });
+    }
+
+    /// Steering with keys and buttons to either side, and with a stick.
+    fn steering(&self, settings: &Settings) -> (bool, bool, f32) {
+        let mut stick = 0.0;
+        let mut side = |action: Action, sign: f32| {
+            let mut pressed = self.on(Device::Keyboard, action) > 0.5;
+            for press in settings.bound(Device::Gamepad, action).into_iter().flatten() {
+                match press {
+                    Press::Axis(axis, up) => stick += sign * pad_axis(&self.pad, axis, up),
+                    Press::Button(b) => pressed |= self.wheel.buttons.contains(&b),
+                    Press::Key(_) => {}
+                }
+            }
+            pressed
+        };
+        let (left, right) = (side(Action::Left, -1.0), side(Action::Right, 1.0));
+        (left, right, stick)
     }
 }
 
-pub struct Names {
-    pub door: &'static str,
-    pub fix: &'static str,
-}
-
-/// The three pedals, by axis number. One that reads as pressed when it is not would
+/// The pedals, by axis number and direction. One that reads as pressed when it is not would
 /// hold the car on the brake, so each only counts once it has been seen released.
 #[derive(Default)]
 struct Pedals {
-    trusted: [bool; 4],
+    trusted: [[bool; 2]; AXES],
 }
 
 impl Pedals {
-    /// How far each axis is pressed, 0..1.
-    fn read(&mut self, axes: &[f32]) -> [f32; 4] {
+    /// How far each axis is pressed, 0..1, if that is down and if it is up.
+    fn read(&mut self, axes: &[f32]) -> [[f32; 2]; AXES] {
         std::array::from_fn(|i| {
             // They rest at +1 and read -1 when pressed. Ignore the first few percent.
             let Some(v) = axes.get(i) else {
-                self.trusted[i] = false;
-                return 0.0;
+                self.trusted[i] = [false; 2];
+                return [0.0; 2];
             };
-            let pressed = (((1.0 - v) / 2.0 - 0.04) / 0.9).clamp(0.0, 1.0);
-            self.trusted[i] |= pressed < 0.05;
-            if self.trusted[i] { pressed } else { 0.0 }
+            std::array::from_fn(|up| {
+                let v = if up == 1 { -v } else { *v };
+                let pressed = (((1.0 - v) / 2.0 - 0.04) / 0.9).clamp(0.0, 1.0);
+                self.trusted[i][up] |= pressed < 0.05;
+                if self.trusted[i][up] { pressed } else { 0.0 }
+            })
         })
     }
 }
@@ -183,38 +285,33 @@ pub fn read(
         c.pad = link.pad();
         c.wheel.buttons.extend(held_on(&c.pad));
     }
-    let button = |b: usize| c.wheel.buttons.contains(&b);
-    let pressed = |b: usize| button(b) && !c.before.contains(&b);
+    c.sort(&keys, &settings);
+    let pressed = |b: usize| c.wheel.buttons.contains(&b) && !c.before.contains(&b);
     if !game.hands_off {
-        if keys.just_pressed(KeyCode::BracketRight) {
+        if c.newly(Action::Stronger) {
             settings.wheel_strength = (settings.wheel_strength + 0.05).min(MAX_FORCE);
         }
-        if keys.just_pressed(KeyCode::BracketLeft) {
+        if c.newly(Action::Softer) {
             settings.wheel_strength = (settings.wheel_strength - 0.05).max(0.0);
         }
-        if keys.just_pressed(KeyCode::KeyP) {
+        if c.newly(Action::SwapPedals) {
             settings.swap_pedals = !settings.swap_pedals;
         }
-        // Alt+Tab leaves the game, it does not change the view.
-        let tab = keys.just_pressed(KeyCode::Tab)
-            && !keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-        if tab || pressed(CIRCLE) || pressed(pad::Y) {
+        if c.newly(Action::Camera) {
             settings.view = settings.view.step(1);
         }
     }
 
-    let held = |options: &[KeyCode]| keys.any_pressed(options.iter().copied());
-    let left = held(&[KeyCode::KeyA, KeyCode::ArrowLeft]);
-    let right = held(&[KeyCode::KeyD, KeyCode::ArrowRight]);
+    let (left, right, tilt) = c.steering(&settings);
     let has_wheel = c.wheel.device.is_some();
 
     // Whatever was used last steers.
-    let tilt = stick(c.pad.left[0]);
+    let tilt = stick(tilt);
     if left || right || c.pad.name.is_none() {
         c.pad_steers = None;
     } else if tilt != 0.0 && c.pad_steers.is_none() {
-        c.pad_steers = Some(c.wheel.steering_deg);
-    } else if c.pad_steers.is_some_and(|from| (from - c.wheel.steering_deg).abs() > 15.0) {
+        c.pad_steers = Some(c.turn);
+    } else if c.pad_steers.is_some_and(|from| (from - c.turn).abs() > 15.0) {
         c.pad_steers = None;
     }
     if c.pad_steers.is_some() {
@@ -228,33 +325,18 @@ pub fn read(
         let step = rate * time.delta_secs();
         c.raw.steer += (target - c.raw.steer).clamp(-step, step);
     } else {
-        c.raw.steer = (c.wheel.steering_deg / settings.wheel_range).clamp(-1.0, 1.0);
+        c.raw.steer = (c.turn / settings.wheel_range).clamp(-1.0, 1.0);
     }
 
-    // Whoever drives with the keyboard is not held back by a foot, or a book, resting
-    // on a pedal.
-    let mut pedals = c.pedals.read(&c.wheel.axes);
-    if held(&[KeyCode::KeyW, KeyCode::KeyS, KeyCode::ArrowUp, KeyCode::ArrowDown]) {
-        pedals = [0.0; 4];
-    }
-    let pedal = |axis: usize| pedals[axis];
-    let (gas, brake) = if settings.swap_pedals { (BRAKE, THROTTLE) } else { (THROTTLE, BRAKE) };
-    let key = |options: &[KeyCode]| f32::from(held(options));
-    let gas_key = key(&[KeyCode::KeyW, KeyCode::ArrowUp]).max(f32::from(chat.gas));
-    c.raw.throttle = pedal(gas).max(c.pad.triggers[1]).max(gas_key);
-    c.raw.brake = pedal(brake).max(c.pad.triggers[0]).max(key(&[KeyCode::KeyS, KeyCode::ArrowDown]));
-    // The paddles change gear with a manual gearbox, and the buttons behind them
-    // always boost and lob.
-    let manual = settings.manual;
-    c.raw.boost = held(&[KeyCode::ShiftLeft, KeyCode::ShiftRight])
-        || button(RIGHT_TRIGGER)
-        || button(pad::B)
-        || (!manual && button(RIGHT_PADDLE));
-    c.raw.lob = held(&[KeyCode::ControlLeft, KeyCode::ControlRight])
-        || button(LEFT_TRIGGER)
-        || button(pad::X)
-        || (!manual && button(LEFT_PADDLE));
-    c.raw.handbrake = held(&[KeyCode::Space]) || button(SQUARE) || button(pad::A) || pedal(CLUTCH) > 0.5;
+    c.raw.throttle = c.amount(Action::Gas).max(f32::from(chat.gas));
+    c.raw.brake = c.amount(Action::Brake);
+    c.raw.boost = c.holds(Action::Boost);
+    c.raw.lob = c.holds(Action::Lob);
+    c.raw.handbrake = c.holds(Action::Handbrake);
+    let on_a_pedal = Action::ALL.into_iter().any(|a| {
+        let axis = settings.bound(Device::Wheel, a).iter().flatten().any(|p| matches!(p, Press::Axis(..)));
+        axis && c.on(Device::Wheel, a) > 0.3
+    });
     c.confirm = pressed(CROSS) || pressed(pad::A);
     let new = |b: &&usize| !c.before.contains(b);
     if keys.get_just_pressed().next().is_some() {
@@ -263,14 +345,14 @@ pub fn read(
         c.device = if b >= pad::FIRST { Device::Gamepad } else { Device::Wheel };
     } else if tilt != 0.0 || c.pad.triggers.iter().chain(&c.pad.left).chain(&c.pad.right).any(|v| v.abs() > 0.3) {
         c.device = Device::Gamepad;
-    } else if pedals[THROTTLE..].iter().any(|p| *p > 0.3) {
+    } else if on_a_pedal {
         c.device = Device::Wheel;
     }
-    c.raw.manual = manual;
+    c.raw.manual = settings.manual;
     c.raw.raw_steering = !settings.steering_help;
-    c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || pressed(pad::RB) || (manual && pressed(RIGHT_PADDLE));
-    c.raw.shift_down = keys.just_pressed(KeyCode::KeyQ) || pressed(pad::LB) || (manual && pressed(LEFT_PADDLE));
-    c.raw.door = keys.just_pressed(KeyCode::KeyC) || pressed(PAD_UP) || pressed(pad::DOWN);
+    c.raw.shift_up = c.newly(Action::GearUp);
+    c.raw.shift_down = c.newly(Action::GearDown);
+    c.raw.door = c.newly(Action::Door);
     // One press is one gear, or one way through a door: it waits here until the rules
     // have taken a step.
     let waiting = (c.drive.shift_up, c.drive.shift_down);
@@ -279,17 +361,18 @@ pub fn read(
         Input::default()
     } else if game.world.foot.is_some() {
         // Forward is where the camera looks. Whoever sits at a wheel walks with the pedals.
-        let ahead = (c.raw.throttle.max(0.0) - c.raw.brake - c.pad.left[1] * (1.0 - c.pad.triggers[1])).clamp(-1.0, 1.0);
-        let aside = (f32::from(right) - f32::from(left) + c.pad.left[0]).clamp(-1.0, 1.0);
+        let [walk, _] = sticks(&c.pad, &settings);
+        let ahead = (c.raw.throttle.max(0.0) - c.raw.brake - walk[1] * (1.0 - c.pad.triggers[1])).clamp(-1.0, 1.0);
+        let aside = (f32::from(right) - f32::from(left) + walk[0]).clamp(-1.0, 1.0);
         let push = ahead.hypot(aside);
         let share = if push < 0.15 { 0.0 } else { 1.0 / push.max(1.0) };
         let (sin, cos) = c.orbit.x.sin_cos();
         Input {
             door: c.raw.door,
             walk: ((ahead * sin + aside * cos) * share, (ahead * cos - aside * sin) * share),
-            run: c.raw.boost,
-            jump: keys.just_pressed(KeyCode::Space) || pressed(SQUARE) || pressed(pad::A),
-            fix: held(&[KeyCode::KeyE]) || button(CROSS) || button(pad::X),
+            run: c.holds(Action::Run),
+            jump: c.newly(Action::Jump),
+            fix: c.holds(Action::Fix),
             ..Input::default()
         }
     } else {
@@ -304,7 +387,7 @@ pub fn read(
     let turned = if game.bot {
         game.world.car.steered * 3.0
     } else if has_wheel && !left && !right && c.pad_steers.is_none() {
-        c.wheel.steering_deg.to_radians()
+        c.turn.to_radians()
     } else {
         c.drive.steer * 1.9
     };
@@ -312,13 +395,14 @@ pub fn read(
     c.before.clone_from(&c.wheel.buttons);
 }
 
-/// Drag with the right mouse button to look around the car, tilt the right stick, or hold
-/// a direction on the wheel's pad to look left, right or back. The view returns by itself while driving.
+/// Drag with the right mouse button to look around the car, tilt the stick that doesn't steer, or hold
+/// a button to look left, right or back. The view returns by itself while driving.
 pub fn look_around(
     mouse: Res<ButtonInput<MouseButton>>,
     moved: Res<AccumulatedMouseMotion>,
     time: Res<Time<Real>>,
     game: Res<Game>,
+    settings: Res<Settings>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut c: ResMut<Controls>,
 ) {
@@ -337,10 +421,10 @@ pub fn look_around(
         cursor.grab_mode = grab;
         cursor.visible = !drag;
     }
-    let pad = |b: usize| !game.hands_off && c.wheel.buttons.contains(&b);
-    let side = f32::from(pad(PAD_RIGHT)) - f32::from(pad(PAD_LEFT));
-    let way = if pad(PAD_DOWN) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
-    let tilt = if game.hands_off { Vec2::ZERO } else { Vec2::from(c.pad.right.map(stick)) };
+    let looks = |a: Action| !game.hands_off && c.holds(a);
+    let side = f32::from(looks(Action::LookRight)) - f32::from(looks(Action::LookLeft));
+    let way = if looks(Action::LookBack) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
+    let tilt = if game.hands_off { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
     c.settled += dt;
     if on_foot.is_some() {
         c.glance = Vec2::ZERO;

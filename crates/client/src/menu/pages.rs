@@ -12,10 +12,12 @@ use super::{
 };
 use crate::{
     SPACINGS,
+    binds::{Action, Names},
     boards::Boards,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
+    input::Device,
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     voice::{NO_MIC, Voice},
@@ -39,6 +41,7 @@ pub struct View<'a> {
     pub wheel: &'a Telemetry,
     /// The gamepad, if there is one.
     pub pad: Option<&'a str>,
+    pub names: Names<'a>,
 }
 
 pub fn build(v: &View) -> El {
@@ -65,11 +68,13 @@ pub fn build(v: &View) -> El {
         Page::Blocked => blocked(v, rows),
     };
     let hint = if v.wheel.device.is_some() {
-        "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back"
+        "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back".into()
     } else if v.pad.is_some() {
-        "Mouse, arrow keys or left stick to move      Enter or A to choose      Esc or B to go back"
+        let names = Names { device: Device::Gamepad, ..v.names };
+        let (choose, back) = (names.confirm(), names.back());
+        format!("Mouse, arrow keys or left stick to move      Enter or {choose} to choose      Esc or {back} to go back")
     } else {
-        "Mouse or arrow keys to move      Enter to choose      Esc to go back"
+        String::from("Mouse or arrow keys to move      Enter to choose      Esc to go back")
     };
     El::new(Node {
         position_type: PositionType::Absolute,
@@ -313,7 +318,7 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
 
 impl El {
     /// Lines small print up with the labels in the rows around it.
-    fn inset(mut self) -> Self {
+    pub fn inset(mut self) -> Self {
         self.node.margin = UiRect::left(px(16));
         self
     }
@@ -1741,7 +1746,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             ),
         ],
         Tab::Controls => controls(v, rows, knob),
-        Tab::Buttons => buttons(s.manual),
+        Tab::Buttons => super::keys::page(v, rows),
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
@@ -1880,79 +1885,11 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         if s.open_mic {
             "Set the bar above so that only your voice gets past it.".into()
         } else {
-            "Hold V, the right stick of a gamepad, or R3 on the wheel to talk.".into()
+            format!("Hold {} to talk.", v.names.hint(Action::Talk))
         }
     });
     all.push(medium(help, 20.0, DIM).wrap(850.0).inset());
     all
-}
-
-/// What every button does, on each kind of controller.
-fn buttons(manual: bool) -> Vec<El> {
-    let (boost, lob) = if manual { ("R2", "L2") } else { ("Right paddle", "Left paddle") };
-    let gears = if manual { "Paddles" } else { "" };
-    let driving = [
-        ["Driving", "Keyboard", "Gamepad", "Wheel"],
-        ["Gas and brake", "W  S", "Triggers", "Pedals"],
-        ["Steer", "A  D", "Left stick", "Wheel"],
-        ["Handbrake", "Space", "A", "Clutch or square"],
-        ["Boost", "Shift", "B", boost],
-        ["Lob", "Ctrl", "X", lob],
-        ["Gear down, up", "Q  E", "LB  RB", gears],
-        ["Camera", "Tab", "Y", "Circle"],
-        ["Look around", "Right mouse drag", "Right stick", "Arrow pad"],
-        ["Horn", "F", "Left stick click", "Cross"],
-        ["Police siren", "G", "D-pad up", "Triangle"],
-    ];
-    let rest = [
-        ["On foot", "Keyboard", "Gamepad", "Wheel"],
-        ["Get out, in or steal", "C", "D-pad down", "Arrow pad up"],
-        ["Walk", "W A S D", "Left stick", "Pedals"],
-        ["Look", "Mouse", "Right stick", "Arrow pad"],
-        ["Run, jump", "Shift  Space", "B  A", "R2  Square"],
-        ["Repair", "Hold E", "Hold X", "Hold cross"],
-        ["", "", "", ""],
-        ["Chat", "Enter or T", "", ""],
-        ["Quick phrases", "1 to 6", "D-pad left, right", ""],
-        ["Talk (voice chat)", "V", "Right stick click", "R3 or L3"],
-        ["Play again", "R", "A", "Cross"],
-        ["Menu", "Esc", "Menu", "Options"],
-    ];
-    let cell = |text: &str, width: f32, color: Color| {
-        let mut cell = line(0.0).kids([medium(text, 20.0, color)]);
-        cell.node.width = px(width);
-        cell
-    };
-    let table = |rows: &[[&str; 4]]| {
-        let rows = rows.iter().enumerate().map(|(i, [what, keys, pad, wheel])| {
-            let (name, ink) = if i == 0 { (ACCENT, ACCENT) } else { (DIM, CREAM) };
-            let mut row = line(0.0).kids([
-                cell(what, 195.0, name),
-                cell(keys, 180.0, ink),
-                cell(pad, 175.0, ink),
-                cell(wheel, 170.0, ink),
-            ]);
-            row.node.min_height = px(29);
-            row
-        });
-        let mut table = El::new(Node { flex_direction: FlexDirection::Column, ..default() }).kids(rows);
-        table.node.width = px(720);
-        table
-    };
-    let mut list = vec![line(16.0).kids([table(&driving), table(&rest)]).inset()];
-    // Side by side, starting at the same height.
-    list[0].node.align_items = AlignItems::FlexStart;
-    list.push(space(6.0));
-    list.push(
-        medium(
-            "Playing alone: N new traffic   T amount of traffic   M mode   V course   X car   B bot",
-            20.0,
-            DIM,
-        )
-        .inset(),
-    );
-    list.push(medium("H shows the controls while driving", 20.0, DIM).inset());
-    list
 }
 
 fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
@@ -2102,8 +2039,10 @@ mod tests {
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
         let voice = Voice::default();
+        let labels = Default::default();
+        let names = Names { labels: &labels, settings: &settings, style: default(), known: true, device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None };
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

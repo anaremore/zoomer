@@ -4,6 +4,7 @@
 //! `draw` rebuilds the page when its description (see `pages`) changes.
 
 pub mod fake;
+mod keys;
 mod pages;
 mod shots;
 mod ui;
@@ -25,10 +26,11 @@ use wheel::limiter::MAX_FORCE;
 use crate::{
     Effects, Game, SPACINGS,
     audio::UiSound,
+    binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
     chat::Chat,
     friends::{Entry, Friends},
-    input::{Controls, pad},
+    input::{Controls, Device, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
@@ -111,6 +113,12 @@ pub enum Id {
     Motion,
     Units,
     SwapPedals,
+    /// Whose buttons are on the page.
+    BindDevice,
+    /// The first or second button for something.
+    Bind(Action, u8),
+    ResetBind(Action),
+    ResetBinds,
     View,
     Manual,
     SteeringHelp,
@@ -429,6 +437,11 @@ pub struct Menu {
     /// Where to return to outside a room: creating or joining.
     came_in: Id,
     tab: Tab,
+    /// Whose buttons can be changed, and the one that is waiting for a new one.
+    device: Device,
+    ask: Option<keys::Ask>,
+    /// What came of it.
+    news: String,
     /// The open shelf of the shop.
     shelf: Shelf,
     /// Chosen once in the shop. The second time buys it.
@@ -485,6 +498,9 @@ impl Menu {
             came_in: Id::NewLobby,
             order: Vec::new(),
             tab: Tab::default(),
+            device: Device::default(),
+            ask: None,
+            news: String::new(),
             shelf: Shelf::Paint,
             asking: None,
             ringing: 0.0,
@@ -597,6 +613,11 @@ impl Menu {
     /// The field that takes what is typed.
     pub fn typing(&self) -> Option<Id> {
         self.board.map(|b| b.field).or(self.focus.filter(|f| is_field(*f)))
+    }
+
+    /// The next button that is pressed belongs to the settings.
+    pub fn asks(&self) -> bool {
+        self.ask.is_some()
     }
 
     fn over_play(&self) -> bool {
@@ -738,8 +759,6 @@ fn wheel_move(button: usize) -> Option<Move> {
         _ => return None,
     })
 }
-/// The only wheel button that opens the menu while driving. On a gamepad it is Menu.
-const OPTIONS_BUTTON: usize = 9;
 
 #[derive(SystemParam)]
 pub struct Ctx<'w> {
@@ -751,6 +770,8 @@ pub struct Ctx<'w> {
     friends: ResMut<'w, Friends>,
     clipboard: Option<ResMut<'w, Clipboard>>,
     chat: ResMut<'w, Chat>,
+    labels: Res<'w, Labels>,
+    controls: Res<'w, Controls>,
     voice: ResMut<'w, Voice>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
@@ -806,6 +827,7 @@ impl Ctx<'_> {
             self.menu.focus = Some(id);
             self.menu.asking = None;
             self.menu.sure = None;
+            self.menu.news.clear();
             // Long enough to know what it is. Tunes play to their end anyway.
             self.menu.ringing = 0.7;
             self.sounds.write(UiSound::Move);
@@ -1090,6 +1112,10 @@ impl Ctx<'_> {
                     Units::Metric => Units::Standard,
                 };
             }
+            Id::BindDevice => {
+                self.menu.device = keys::step(self.menu.device, by);
+                self.menu.news.clear();
+            }
             Id::SwapPedals => self.settings.swap_pedals ^= true,
             Id::View => self.settings.view = self.settings.view.step(by),
             Id::Manual => self.settings.manual ^= true,
@@ -1285,6 +1311,9 @@ impl Ctx<'_> {
                 self.requests.write(Request::Leave);
             }
             Id::Tab(tab) => self.menu.tab = tab,
+            Id::Bind(action, slot) => keys::ask(self, action, slot),
+            Id::ResetBind(action) => keys::reset(self, action),
+            Id::ResetBinds => keys::reset_all(self),
             Id::Shelf(shelf) => self.menu.shelf = shelf,
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
@@ -1483,7 +1512,7 @@ struct Item {
 /// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
-    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done) && matches!(direction, Move::Up | Move::Down) {
+    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Bind(..) | Id::ResetBind(_)) && matches!(direction, Move::Up | Move::Down) {
         // From key to key by place: the nearest row, and there the nearest key.
         let here = items[at].area.center();
         let down = if direction == Move::Down { 1.0 } else { -1.0 };
@@ -1528,7 +1557,6 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
 /// Turns this frame's input into menu actions. Runs before anything that drives.
 pub fn drive(
     mut ctx: Ctx,
-    controls: Res<Controls>,
     time: Res<Time<Real>>,
     held: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -1574,7 +1602,8 @@ pub fn drive(
         ctx.backdrop();
     }
 
-    let pressed: Vec<usize> = controls
+    let pressed: Vec<usize> = ctx
+        .controls
         .wheel
         .buttons
         .iter()
@@ -1582,7 +1611,7 @@ pub fn drive(
         .filter(|b| !wheel_before.contains(b))
         .chain(ctx.menu.fake_button.take())
         .collect();
-    wheel_before.clone_from(&controls.wheel.buttons);
+    wheel_before.clone_from(&ctx.controls.wheel.buttons);
     let cursor = if ctx.menu.automated {
         ctx.menu.fake_cursor
     } else {
@@ -1597,6 +1626,15 @@ pub fn drive(
         typed.read().filter(|k| k.state == ButtonState::Pressed).cloned().collect();
 
     let page = ctx.page();
+    if page != Some(Page::Settings) {
+        // The page about buttons begins with those of whatever was used last.
+        ctx.menu.device = ctx.controls.device;
+        ctx.menu.news.clear();
+    }
+    if keys::listen(&mut ctx, &keys, &pressed, mouse.just_pressed(MouseButton::Left), time.delta_secs().min(0.05)) {
+        ctx.menu.open = true;
+        return;
+    }
     if page.is_none() {
         // Driving. Only one thing here belongs to the menus.
         if std::mem::take(&mut ctx.game.seen) {
@@ -1842,7 +1880,7 @@ pub fn draw(
     session: Res<Session>,
     (chat, boards, friends, game): (Res<Chat>, Res<Boards>, Res<Friends>, Res<Game>),
     voice: Res<Voice>,
-    controls: Res<Controls>,
+    (controls, labels): (Res<Controls>, Res<Labels>),
     screen: Res<State<Screen>>,
     fonts: Res<Fonts>,
     mut shown: Local<Option<(El, Entity)>>,
@@ -1873,6 +1911,7 @@ pub fn draw(
             voice: &voice,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),
+            names: Names::new(&controls, &settings, &labels),
         })
     };
     let mut el = build(&menu);
@@ -1899,6 +1938,7 @@ pub fn draw(
 /// Moves the live input display and blinks the text cursor.
 fn live(
     controls: Res<Controls>,
+    (settings, labels): (Res<Settings>, Res<Labels>),
     voice: Res<Voice>,
     time: Res<Time<Real>>,
     mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
@@ -1919,7 +1959,10 @@ fn live(
                 let mut all: Vec<String> = Vec::new();
                 all.extend(raw.boost.then(|| "boost".into()));
                 all.extend(raw.lob.then(|| "lob".into()));
-                all.extend(controls.wheel.buttons.iter().map(|b| format!("button {b}")));
+                let names = Names::new(&controls, &settings, &labels);
+                // The sticks also count as buttons, for the menus.
+                let buttons = controls.wheel.buttons.iter().filter(|b| **b < pad::STICK_UP);
+                all.extend(buttons.map(|b| names.press(controls.device, Press::Button(*b))));
                 let none = if all.is_empty() { "none" } else { "" };
                 let new = format!("Pressed: {none}{}", all.join(", "));
                 if let Some(mut text) = text.filter(|t| t.0 != new) {

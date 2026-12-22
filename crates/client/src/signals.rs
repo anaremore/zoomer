@@ -5,14 +5,13 @@ use sim::CarKind;
 
 use crate::{
     Game,
+    binds::Action,
     input::{self, Controls},
     menu::Menu,
     scene,
 };
 
 // Button numbers for a G29: cross and triangle.
-const HORN_BUTTON: usize = 0;
-const SIREN_BUTTON: usize = 3;
 
 /// What the player's car is sounding. Audio plays it and the scene flashes the lights.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -66,17 +65,14 @@ pub fn plugin(app: &mut App) {
 }
 
 pub fn read(
-    keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
     game: Res<Game>,
     menu: Res<Menu>,
     mut signals: ResMut<Signals>,
 ) {
-    let button = |b: usize| controls.wheel.buttons.contains(&b);
     let next = signals.next(Held {
-        horn: game.world.foot.is_none()
-            && (keys.pressed(KeyCode::KeyF) || button(HORN_BUTTON) || button(input::pad::LEFT_STICK)),
-        siren: keys.pressed(KeyCode::KeyG) || button(SIREN_BUTTON) || button(input::pad::UP),
+        horn: game.world.foot.is_none() && controls.holds(Action::Horn),
+        siren: controls.holds(Action::Siren),
         // The bot drives on in a background window.
         quiet: if game.bot { menu.open } else { game.hands_off },
         police: game.world.foot.is_none() && game.world.car.kind == CarKind::Police,

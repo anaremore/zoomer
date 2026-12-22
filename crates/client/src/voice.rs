@@ -16,7 +16,8 @@ use crate::{
     audio::Ears,
     chat::{Chat, player_color},
     hud::{ACCENT, CREAM, PANEL},
-    input::{Controls, pad},
+    binds::{Action, DEVICES},
+    input::{Controls, Device},
     menu::{Menu, microphone},
     net::{MAX_PLAYERS, Online, Player, Session, Status},
     settings::Settings,
@@ -25,9 +26,6 @@ use protocol::Hear;
 use line::{Heard, Line, Mouth, Place};
 use mic::{Mic, Shared, Source};
 
-const KEY: KeyCode = KeyCode::KeyV;
-/// The right stick of a gamepad pressed in, and R3 and L3 on the wheel.
-const BUTTONS: [usize; 3] = [pad::RIGHT_STICK, 10, 11];
 /// Somebody is shown as talking for this long after we heard them.
 const LINGERS: Duration = Duration::from_millis(250);
 /// In place of a microphone's id: only listen.
@@ -223,7 +221,6 @@ fn run(
     ears: Res<Ears>,
     menu: Res<Menu>,
     chat: Res<Chat>,
-    keys: Res<ButtonInput<KeyCode>>,
     controls: Res<Controls>,
 ) {
     let voice = &mut *voice;
@@ -256,8 +253,9 @@ fn run(
         }
     }
     let typing = chat.busy || (menu.open && menu.typing().is_some());
-    let button = BUTTONS.iter().any(|b| controls.wheel.buttons.contains(b));
-    voice.shared.talk.store((keys.pressed(KEY) && !typing) || button, Relaxed);
+    // Letters are only for the text then.
+    let talks = |d: &Device| controls.on(*d, Action::Talk) > 0.5 && !(typing && *d == Device::Keyboard);
+    voice.shared.talk.store(DEVICES.iter().any(talks) && !menu.asks(), Relaxed);
     voice.shared.open.store(settings.open_mic || voice.pretend, Relaxed);
     voice.shared.gate.set(settings.noise_gate);
     voice.shared.gain.set(settings.mic_volume);

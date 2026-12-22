@@ -29,6 +29,7 @@ mod awake;
 mod beach;
 mod badge;
 mod boards;
+mod binds;
 mod bodywork;
 mod cargo;
 mod chat;
@@ -81,6 +82,7 @@ use bevy::{
 };
 use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course};
 
+use binds::Action;
 use settings::{MatchSetup, Screen, Settings};
 
 pub const SPACINGS: [(f32, &str); 4] = [
@@ -532,6 +534,7 @@ fn main() -> AppExit {
         .insert_resource(leaderboards)
         .insert_resource(friends)
         .insert_resource(input::Controls::new(!automated))
+        .insert_resource(binds::Labels::new())
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
         .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
         .insert_resource(scene::Still(still))
@@ -573,6 +576,7 @@ fn main() -> AppExit {
                 .before(scene::Draw),
         )
         .add_systems(Last, film::put_back)
+        .add_systems(PreUpdate, binds::Labels::learn.after(bevy::input::InputSystems))
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only, wear, hurt));
@@ -601,8 +605,8 @@ fn menu_keys(
     let solo = session.status != net::Status::Playing;
     if game.is_watching() {
         // Nothing of it can be changed. Any of the usual buttons leads back at the end.
-        let restarts = [KeyCode::Enter, KeyCode::Space, KeyCode::KeyR];
-        if !menu.open && *finished > 0.4 && (again || keys.any_just_pressed(restarts)) || *finished > finale::LENGTH + 6.0 {
+        let restarts = [KeyCode::Enter, KeyCode::Space];
+        if !menu.open && *finished > 0.4 && (again || controls.newly(Action::Again) || keys.any_just_pressed(restarts)) || *finished > finale::LENGTH + 6.0 {
             game.seen = true;
         }
     } else if !menu.open && solo {
@@ -616,10 +620,10 @@ fn menu_keys(
             if let Some(f) = &mut game.finale {
                 f.age = finale::LENGTH;
             }
-        } else if keys.just_pressed(KeyCode::KeyR) || again {
+        } else if controls.newly(Action::Again) || again {
             game.restart(settings.car);
         }
-        if keys.just_pressed(KeyCode::KeyN) {
+        if controls.newly(Action::NewTraffic) {
             game.seed = game.seed.wrapping_add(1);
             if game.week.take().is_some() {
                 // The seed of the week is nobody's to try others next to.
@@ -628,28 +632,28 @@ fn menu_keys(
             game.best = None;
             game.restart(settings.car);
         }
-        if keys.just_pressed(KeyCode::KeyT) {
+        if controls.newly(Action::Traffic) {
             game.density = (game.density + 1) % SPACINGS.len();
             game.best = None;
             game.restart(settings.car);
         }
-        if keys.just_pressed(KeyCode::KeyM) {
+        if controls.newly(Action::Mode) {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.best = None;
             game.restart(settings.car);
         }
-        if keys.just_pressed(KeyCode::KeyV) {
+        if controls.newly(Action::Course) {
             game.road = Road::from_index((game.road.index() + 1) % Road::ALL.len() as u8);
             game.best = None;
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
         }
-        if keys.just_pressed(KeyCode::KeyY) && game.density == NO_TRAFFIC {
+        if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC {
             game.world.drop_ball(70.0);
             game.recorder = None;
         }
-        if keys.just_pressed(KeyCode::KeyX) {
+        if controls.newly(Action::Car) {
             let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
             let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
             settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
@@ -657,7 +661,7 @@ fn menu_keys(
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
         }
-        if keys.just_pressed(KeyCode::KeyB) {
+        if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
     }

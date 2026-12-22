@@ -17,6 +17,8 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects,
+    binds::Binds,
+    input::Device,
     people::Character,
     plate::Plate,
     shop::{self, Item, Outfit, Wear},
@@ -186,6 +188,8 @@ pub struct Settings {
     /// How far the real wheel turns for full steering, in degrees.
     pub wheel_range: f32,
     pub swap_pedals: bool,
+    /// Which key or button does what.
+    pub binds: Binds,
     /// How strongly a gamepad shakes, 0..1.
     pub vibration: f32,
     pub view: View,
@@ -243,6 +247,7 @@ impl Default for Settings {
             wheel_range: 110.0,
             vibration: 0.8,
             swap_pedals: false,
+            binds: Binds::default(),
             view: View::Chase,
             manual: false,
             steering_help: true,
@@ -398,7 +403,8 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n",
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n\
+             keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
             quote(&self.plate.text()),
@@ -445,6 +451,9 @@ impl Settings {
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
+            self.binds.to_text(Device::Keyboard),
+            self.binds.to_text(Device::Gamepad),
+            self.binds.to_text(Device::Wheel),
         )
     }
 
@@ -551,6 +560,9 @@ impl Settings {
                     set(&mut s.shown, unquote(value).and_then(|v| Some(SHOWN.iter().find(|s| s.1 == v)?.0)));
                 }
                 "same_traffic" => set(&mut s.same_traffic, switch),
+                "keys_keyboard" => s.binds.read(Device::Keyboard, &unquote(value).unwrap_or_default()),
+                "keys_gamepad" => s.binds.read(Device::Gamepad, &unquote(value).unwrap_or_default()),
+                "keys_wheel" => s.binds.read(Device::Wheel, &unquote(value).unwrap_or_default()),
                 _ => {}
             }
         }
@@ -742,6 +754,13 @@ mod tests {
             wheel_range: 270.0,
             vibration: 0.45,
             swap_pedals: true,
+            binds: {
+                let mut binds = Binds::default();
+                binds.read(Device::Keyboard, "horn=KeyK+none");
+                binds.read(Device::Gamepad, "gas=button203+axis1down");
+                binds.read(Device::Wheel, "brake=axis3up+none talk=none+none");
+                binds
+            },
             view: View::Cockpit,
             manual: true,
             steering_help: false,

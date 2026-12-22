@@ -56,10 +56,20 @@ pub struct Command {
     pub hum: [f32; 2],
 }
 
+/// What is written on the buttons of a gamepad.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    #[default]
+    Xbox,
+    PlayStation,
+    Nintendo,
+}
+
 /// A gamepad, laid out like an Xbox controller.
 #[derive(Clone, Debug, Default)]
 pub struct Pad {
     pub name: Option<String>,
+    pub style: Style,
     /// Right and down are positive, -1..1.
     pub left: [f32; 2],
     pub right: [f32; 2],

@@ -19,6 +19,7 @@ use sim::{CarKind, Mode, Phase};
 use super::{Id, Knob, Menu, Page, Spot, Tab, fake};
 use crate::{
     Game,
+    binds::{Action, Press},
     boards::Boards,
     chat::Chat,
     friends::{Friends, book::Bond},
@@ -102,6 +103,14 @@ fn game(w: &World) -> &Game {
     w.resource::<Game>()
 }
 
+fn bound(w: &World, device: Device, action: Action) -> [Option<Press>; 2] {
+    settings(w).bound(device, action)
+}
+/// Only this key, and no second one.
+fn key(key: KeyCode) -> [Option<Press>; 2] {
+    [Some(Press::Key(key)), None]
+}
+
 /// As if this player were saying something for a moment.
 fn talks(w: &mut World, id: u8) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -148,7 +157,7 @@ fn let_go(w: &mut World) {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyP, KeyS, KeyT, Tab as TabKey,
+        Escape, KeyB, KeyF, KeyP, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -816,7 +825,110 @@ fn script() -> Vec<Step> {
         Shot("settings-controls"),
         Click(Id::Tab(Tab::Buttons), 0.5),
         Release,
+        Do(|w| w.resource_mut::<Menu>().device = Device::Keyboard),
+        Wait(0.3),
         Shot("settings-buttons"),
+        Click(Id::Bind(Action::Horn, 0), 0.5),
+        Release,
+        Check("the horn waits for a key", |w| w.resource::<Menu>().asks()),
+        Shot("buttons-ask"),
+        Key(KeyB),
+        Check("a key in use changes places", |w| {
+            !w.resource::<Menu>().asks()
+                && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
+                && bound(w, Device::Keyboard, Action::Bot) == key(KeyF)
+                && page(w) == Some(Page::Settings)
+        }),
+        Shot("buttons-swapped"),
+        ENTER,
+        ENTER,
+        Check("the key that chooses in the menus can't be taken", |w| {
+            w.resource::<Menu>().asks() && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
+        }),
+        ESC,
+        Check("Escape leaves it as it is, and the page open", |w| {
+            !w.resource::<Menu>().asks() && page(w) == Some(Page::Settings)
+                && bound(w, Device::Keyboard, Action::Horn) == key(KeyB)
+        }),
+        ENTER,
+        Key(ArrowUp),
+        Check("an arrow key can drive and still finds the way in the menus", |w| {
+            bound(w, Device::Keyboard, Action::Horn) == key(ArrowUp)
+        }),
+        UP,
+        Check("which it does", |w| focus(w).is_some_and(|f| f != Id::Bind(Action::Horn, 0))),
+        Click(Id::ResetBind(Action::Horn), 0.5),
+        Release,
+        Check("one can go back to what it was", |w| bound(w, Device::Keyboard, Action::Horn) == key(KeyF)),
+        Click(Id::Bind(Action::Horn, 0), 0.5),
+        Release,
+        Wait(10.5),
+        Check("nobody has to press anything", |w| {
+            !w.resource::<Menu>().asks() && bound(w, Device::Keyboard, Action::Horn) == key(KeyF)
+        }),
+        Click(Id::ResetBinds, 0.5),
+        Release,
+        Check("all of them asks first", |w| settings(w).binds != Default::default()),
+        ENTER,
+        Check("the second time does it", |w| settings(w).binds == Default::default()),
+        // A gamepad, all by itself.
+        Click(Id::BindDevice, 0.95),
+        Release,
+        Check("each device has its own", |w| w.resource::<Menu>().device == Device::Gamepad),
+        Shot("buttons-gamepad"),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Pad(pad::DOWN),
+        Check("its own arrow pad goes down the list", |w| focus(w) == Some(Id::Bind(Action::Handbrake, 0))),
+        Pad(pad::A),
+        Pad(pad::DOWN),
+        Check("a button of the arrow pad can be taken", |w| {
+            bound(w, Device::Gamepad, Action::Handbrake) == [Some(Press::Button(pad::DOWN)), None]
+                && focus(w) == Some(Id::Bind(Action::Handbrake, 0))
+        }),
+        Pad(pad::DOWN),
+        Check("and goes on finding the way", |w| focus(w) == Some(Id::Bind(Action::Boost, 0))),
+        Pad(pad::A),
+        Pad(pad::A),
+        Check("and so does the one that chooses", |w| {
+            bound(w, Device::Gamepad, Action::Boost) == [Some(Press::Button(pad::A)), None]
+        }),
+        Pad(pad::A),
+        Pad(pad::MENU),
+        Check("the menu button can't be taken", |w| {
+            !w.resource::<Menu>().asks() && bound(w, Device::Gamepad, Action::Boost) == [Some(Press::Button(pad::A)), None]
+        }),
+        Shot("buttons-gamepad-changed"),
+        // A wheel, whose axes rest where they like.
+        Click(Id::BindDevice, 0.95),
+        Release,
+        Do(|w| w.resource_mut::<Controls>().wheel.axes = vec![0.1, 1.0, 1.0, 1.0]),
+        Click(Id::Bind(Action::Gas, 0), 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Controls>().wheel.axes = vec![-0.8, 0.6, 0.8, 1.0]),
+        Check("a nudge of the wheel or a pedal is not enough", |w| w.resource::<Menu>().asks()),
+        Shot("buttons-wheel"),
+        Do(|w| w.resource_mut::<Controls>().wheel.axes = vec![-0.8, 0.6, -0.9, 1.0]),
+        Wait(0.3),
+        Check("pedals can be swapped", |w| {
+            bound(w, Device::Wheel, Action::Gas)[0] == Some(Press::Axis(2, false))
+                && bound(w, Device::Wheel, Action::Brake)[0] == Some(Press::Axis(1, false))
+        }),
+        Do(|w| w.resource_mut::<Controls>().wheel.axes = vec![0.0, 1.0, 1.0, 1.0]),
+        Click(Id::Bind(Action::Right, 0), 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Controls>().wheel.axes = vec![-0.5, 1.0, 1.0, 1.0]),
+        Wait(0.3),
+        Check("and steering turned round", |w| {
+            bound(w, Device::Wheel, Action::Right)[0] == Some(Press::Axis(0, false))
+        }),
+        Shot("buttons-wheel-changed"),
+        Do(|w| {
+            w.resource_mut::<Controls>().wheel.axes.clear();
+            w.resource_mut::<Settings>().binds = Default::default();
+        }),
         Click(Id::Tab(Tab::Controls), 0.5),
         Release,
         Click(Id::Knob(Knob::WheelStrength), 1.0),

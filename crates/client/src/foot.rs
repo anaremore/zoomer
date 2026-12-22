@@ -10,7 +10,7 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 use crate::{
     Game,
     audio::GameEvent,
-    input::Controls,
+    binds::{Action, Names},
     legends,
     net::{Session, Status, view::Haze},
     people::{
@@ -406,12 +406,12 @@ impl View {
 
 /// What the player can do right now without being in a moving car, for the middle of
 /// the screen.
-pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
+pub fn prompt(game: &Game, names: Names) -> Option<String> {
     let w = &game.world;
     if w.phase != Phase::Playing {
         return None;
     }
-    let keys = controls.names();
+    let (door, fix) = (names.hint(Action::Door), names.hint(Action::Fix));
     match w.life {
         Life::Alive => {}
         Life::Dying(_) => return None,
@@ -423,10 +423,10 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
                 _ => format!("Back in your car at zero    {lives} lives left"),
             };
             let act = match (on, w.passing()) {
-                (Some(_), _) => format!("\n{}: hop off", keys.door),
+                (Some(_), _) => format!("\n{door}: hop off"),
                 (None, Some(v)) => {
                     let what = w.traffic.vehicles[v as usize].kind;
-                    format!("\n{}: hop on {}", keys.door, name(what, v == w.own(w.me as usize)))
+                    format!("\n{door}: hop on {}", name(what, v == w.own(w.me as usize)))
                 }
                 _ => String::new(),
             };
@@ -435,7 +435,7 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
     }
     let Some(walker) = &w.foot else {
         let stuck = w.disabled() && w.crashed <= 0.0;
-        return stuck.then(|| format!("Broken down.  {}: get out and repair it", keys.door));
+        return stuck.then(|| format!("Broken down.  {door}: get out and repair it"));
     };
     if walker.fixing {
         let part = w.mending.map_or("car", wear::name);
@@ -452,11 +452,11 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
         let verb = if w.has_driver(vehicle) { "steal" } else { "get into" };
-        lines.push(format!("{}: {verb} {}", keys.door, name(what, mine)));
+        lines.push(format!("{door}: {verb} {}", name(what, mine)));
     }
     if let Some(part) = w.work_at_hand() {
         let seconds = part.fix_seconds(w.car.damage.level(part));
-        lines.push(format!("Hold {}: repair the {}  ({seconds:.1} s)", keys.fix, wear::name(part)));
+        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(part)));
     } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
         // Somewhere else on the car, worst first.
         let damage = &w.car.damage;

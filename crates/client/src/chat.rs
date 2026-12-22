@@ -12,11 +12,12 @@ use protocol::{MAX_SAY, Say};
 use crate::{
     Game,
     audio::UiSound,
+    binds::{Action, Press},
     hud::{ACCENT, CREAM, DIM, PANEL},
-    input::{Controls, pad},
+    input::{Controls, Device},
     menu::Menu,
     net::{Request, Said, Session, Status},
-    settings::PLAYER_COLORS,
+    settings::{PLAYER_COLORS, Settings},
 };
 
 /// Lines on screen at once.
@@ -24,17 +25,6 @@ const LINES: usize = 6;
 /// Seconds a line stays, and how long it takes to go.
 const STAYS: f32 = 9.0;
 const FADES: f32 = 1.0;
-
-const PHRASE_KEYS: [KeyCode; 6] = [
-    KeyCode::Digit1,
-    KeyCode::Digit2,
-    KeyCode::Digit3,
-    KeyCode::Digit4,
-    KeyCode::Digit5,
-    KeyCode::Digit6,
-];
-/// The first two phrases are also on a gamepad.
-const PHRASE_BUTTONS: [usize; 2] = [pad::LEFT, pad::RIGHT];
 
 #[derive(Resource, Default)]
 pub struct Chat {
@@ -48,7 +38,6 @@ pub struct Chat {
     pub gas: bool,
     /// It still is.
     gas_held: Option<KeyCode>,
-    buttons: Vec<usize>,
 }
 
 /// Adds typed characters, as far as they fit.
@@ -78,6 +67,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (show, click).after(crate::scene::Draw));
 }
 
+/// The keys that the player chose for something.
+fn keys_for(settings: &Settings, action: Action) -> impl Iterator<Item = KeyCode> {
+    settings.bound(Device::Keyboard, action).into_iter().flatten().filter_map(|p| if let Press::Key(k) = p { Some(k) } else { None })
+}
+
 /// Takes the keyboard away from the car while somebody types.
 fn read(
     mut typed: MessageReader<KeyboardInput>,
@@ -86,13 +80,11 @@ fn read(
     menu: Res<Menu>,
     game: Res<Game>,
     controls: Res<Controls>,
+    settings: Res<Settings>,
     mut chat: ResMut<Chat>,
     mut requests: MessageWriter<Request>,
 ) {
     let chat = &mut *chat;
-    let pressed = |b: &usize| controls.wheel.buttons.contains(b) && !chat.buttons.contains(b);
-    let button = PHRASE_BUTTONS.iter().position(pressed);
-    chat.buttons.clone_from(&controls.wheel.buttons);
     chat.busy = chat.open;
     if session.status != Status::Playing || menu.open || !session.house.chat {
         chat.open = false;
@@ -107,14 +99,15 @@ fn read(
         KeyCode::SuperRight,
     ]);
     if !chat.open {
-        let opens = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::KeyT];
+        let mut opens = vec![KeyCode::Enter, KeyCode::NumpadEnter];
+        opens.extend(keys_for(&settings, Action::Chat));
         // Alt+Enter and the like are not for us.
-        let opened = !shortcut && keys.any_just_pressed(opens) && !game.hands_off;
+        let opened = !shortcut && keys.any_just_pressed(opens.iter().copied()) && !game.hands_off;
         if !opened {
             typed.clear();
-            let key = PHRASE_KEYS.iter().position(|k| keys.just_pressed(*k));
-            if let Some(phrase) = key.or(button).filter(|_| !game.hands_off) {
-                requests.write(Request::Say(Say::Phrase(phrase as u8)));
+            let phrase = (0..6).find(|i| controls.newly(Action::Phrase(*i)));
+            if let Some(phrase) = phrase.filter(|_| !game.hands_off) {
+                requests.write(Request::Say(Say::Phrase(phrase)));
             }
             return;
         }
@@ -124,7 +117,7 @@ fn read(
                 break;
             }
         }
-        chat.gas_held = [KeyCode::KeyW, KeyCode::ArrowUp].into_iter().find(|k| keys.pressed(*k));
+        chat.gas_held = keys_for(&settings, Action::Gas).find(|k| keys.pressed(*k));
         (chat.open, chat.busy, chat.gas) = (true, true, chat.gas_held.is_some());
     }
     for key in typed.read() {
