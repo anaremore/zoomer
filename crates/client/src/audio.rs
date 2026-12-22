@@ -16,9 +16,13 @@ mod shots;
 #[cfg(test)]
 mod tests;
 mod traffic;
+pub mod voices;
 mod wav;
 
+use std::sync::{Arc, Mutex};
+
 use bevy::{platform::cell::SyncCell, prelude::*};
+use rtrb::Producer;
 use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
@@ -26,6 +30,7 @@ use crate::{
     net::{Remote, Session, Status},
     settings::{Screen, Settings},
     signals::Signals,
+    voice::Voice,
 };
 use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
@@ -34,6 +39,8 @@ use output::{Link, Mode};
 use players::Other;
 use shots::Shot;
 use traffic::Near;
+pub use voices::Packet;
+use voices::{Place, Speaker};
 
 /// Every rule event, forwarded once per occurrence.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -58,6 +65,13 @@ pub enum Venue {
     Street,
     Beach,
 }
+
+/// Where voices from the network go. Only the thread that receives them uses it.
+pub type Ear = Arc<Mutex<Producer<Packet>>>;
+
+/// Missing when nothing plays any sound.
+#[derive(Resource, Clone, Default)]
+pub struct Ears(pub Option<Ear>);
 
 #[derive(Resource)]
 struct Sound {
@@ -88,11 +102,13 @@ pub fn plugin(app: &mut App) {
     } else {
         Some(Mode::Speakers)
     };
+    let (link, ear) = mode.and_then(output::start).unzip();
+    app.insert_resource(Ears(ear.map(|e| Arc::new(Mutex::new(e)))));
     app.add_message::<GameEvent>()
         .add_message::<UiSound>()
         .init_resource::<Venue>()
         .insert_resource(Sound {
-            link: mode.and_then(output::start).map(SyncCell::new),
+            link: link.map(SyncCell::new),
             rng: Noise::new(std::process::id()),
             folder: None,
             count: None,
@@ -115,11 +131,13 @@ fn describe(
     session: Res<Session>,
     signals: Res<Signals>,
     venue: Res<Venue>,
+    voice: Res<Voice>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
 ) {
     let sound = &mut *sound;
     let Some(link) = sound.link.as_mut().map(SyncCell::get) else { return };
+    link.play_on(&settings.speakers);
     let w = &game.world;
     let playing = *screen.get() == Screen::Playing;
     let done = w.phase == Phase::Done;
@@ -165,11 +183,13 @@ fn describe(
         drive,
         near: nearest(w),
         others: others(w, &session.remotes, sound.coasting),
+        speakers: speakers(w, &session, &voice, sound.coasting),
         volumes: Volumes {
             master: settings.master,
             music: settings.music,
             engine: settings.engine,
             sfx: settings.sfx,
+            voice: settings.voice_volume,
         },
         world: playing && !game.paused,
         sea: !game.paused,
@@ -193,6 +213,28 @@ fn others(w: &sim::World, remotes: &[Remote], speed: f32) -> [Option<Other>; pla
             ds: r.car.s - w.car.s,
             closing: speed - r.car_speed,
         })
+    })
+}
+
+/// Everyone else in the room, and where their voices come from.
+fn speakers(w: &sim::World, session: &Session, voice: &Voice, speed: f32) -> [Option<Speaker>; players::OTHERS] {
+    let Some(room) = &session.room else { return default() };
+    let nearby = session.status == Status::Playing && room.hear == protocol::Hear::Nearby;
+    let mut others = room.players.iter().filter(|p| p.id != room.you);
+    std::array::from_fn(|_| {
+        let id = others.next()?.id;
+        let gain = voice.gain(id);
+        if !nearby {
+            return Some(Speaker { id, gain, place: None });
+        }
+        let r = session.remotes.iter().find(|r| r.id == id);
+        let place = r.map(|r| Place {
+            dx: r.car.x - w.car.x,
+            ds: r.car.s - w.car.s,
+            closing: speed - r.car_speed,
+        });
+        // Whoever can't be seen for the moment is far away.
+        Some(Speaker { id, gain: if place.is_some() { gain } else { 0.0 }, place })
     })
 }
 

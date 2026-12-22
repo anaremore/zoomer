@@ -7,6 +7,8 @@
 //! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`
 //!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
+//! - `--net-talk`: chats, as people would.
+//! - `--net-voice`: talks too, with a made up voice. Never opens a microphone.
 
 use bevy::{
     app::AppExit,
@@ -37,6 +39,8 @@ pub struct Auto {
     race: bool,
     road: Road,
     shots: Option<String>,
+    talk: bool,
+    voice: bool,
 }
 
 impl Auto {
@@ -57,6 +61,8 @@ impl Auto {
             race: has("--race"),
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             shots: value("--net-shots"),
+            talk: has("--net-talk"),
+            voice: has("--net-voice"),
         }
     }
 }
@@ -64,7 +70,7 @@ impl Auto {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, talk, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -75,6 +81,7 @@ fn enter(auto: Res<Auto>, mut settings: ResMut<Settings>, mut requests: MessageW
     if let Some(name) = &auto.name {
         settings.player_name = name.clone();
     }
+    settings.voice = auto.voice;
     if let Some(car) = auto.car {
         settings.car = car;
     }
@@ -124,6 +131,42 @@ fn lobby(
         *stage = 2;
         requests.write(Request::Start);
     }
+}
+
+/// Says something every few seconds, typed or ready-made.
+fn talk(
+    auto: Res<Auto>,
+    session: Res<Session>,
+    time: Res<Time<Real>>,
+    mut chat: ResMut<crate::chat::Chat>,
+    mut requests: MessageWriter<Request>,
+    mut next: Local<(f32, u8)>,
+) {
+    const LINES: [&str; 4] = [
+        "Same rules as last time?",
+        "I brought the bus. It does not brake.",
+        "Whoever hits the ice cream van buys the ice cream, and I mean a big one",
+        "ok ok go",
+    ];
+    let now = time.elapsed_secs();
+    let every = if session.status == Status::Lobby { 1.6 } else { 3.1 };
+    if !auto.talk || session.room.is_none() || now < next.0 + every {
+        return;
+    }
+    let turn = next.1 as usize;
+    *next = (now, next.1.wrapping_add(1));
+    // What typing on the road looks like.
+    chat.open = session.status == Status::Playing && auto.create && turn % 4 == 3;
+    if chat.open {
+        chat.text = "nobody touch my bal".into();
+        return;
+    }
+    let say = if session.status == Status::Lobby || turn % 4 == 0 {
+        protocol::Say::Text(LINES[(turn + usize::from(auto.create)) % LINES.len()].into())
+    } else {
+        protocol::Say::Phrase(turn as u8 % protocol::PHRASES.len() as u8)
+    };
+    requests.write(Request::Say(say));
 }
 
 fn pictures(

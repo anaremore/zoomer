@@ -123,7 +123,7 @@ fn centroid(take: &Take) -> f32 {
 }
 
 fn full() -> Volumes {
-    Volumes { master: 1.0, music: 1.0, engine: 1.0, sfx: 1.0 }
+    Volumes { master: 1.0, music: 1.0, engine: 1.0, sfx: 1.0, voice: 1.0 }
 }
 
 fn driving(speed: f32) -> State {
@@ -873,7 +873,7 @@ fn real_music_decodes_and_leaves_room() {
     show("real_crossfades", &take);
 
     // How far the effects stand above the music, at the default volumes.
-    let volumes = Volumes { master: 0.8, music: 0.6, engine: 0.7, sfx: 0.9 };
+    let volumes = Volumes { master: 0.8, music: 0.6, engine: 0.7, sfx: 0.9, voice: 0.9 };
     let mix = |music: bool, shot: Option<Shot>, driving_on: bool| {
         let mut jukebox =
             Jukebox::new(vec![PathBuf::from(std::env::var_os("ZOOMER_MUSIC").unwrap())], 4);
@@ -940,7 +940,7 @@ fn real_music_decodes_and_leaves_room() {
 #[test]
 #[ignore = "needs a sound device"]
 fn speakers_open_and_pull_sound() {
-    let mut link = output::start(output::Mode::Speakers).unwrap();
+    let (mut link, _) = output::start(output::Mode::Speakers).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1500));
     for _ in 0..50 {
         link.send(Command::State(State::default()));

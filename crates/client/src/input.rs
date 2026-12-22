@@ -10,7 +10,7 @@ use std::f32::consts::PI;
 use sim::{Input, Phase, wrap};
 use wheel::{Command, Effect, Pad, Telemetry, Wheel, limiter::MAX_FORCE};
 
-use crate::{Game, settings::Settings};
+use crate::{Game, chat::Chat, settings::Settings};
 
 // Axis and button numbers for a G29.
 const THROTTLE: usize = 1;
@@ -38,6 +38,7 @@ pub mod pad {
     pub const Y: usize = 203;
     pub const MENU: usize = 206;
     pub const LEFT_STICK: usize = 207;
+    pub const RIGHT_STICK: usize = 208;
     pub const LB: usize = 209;
     pub const RB: usize = 210;
     pub const UP: usize = 211;
@@ -172,6 +173,7 @@ pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     game: Res<Game>,
+    chat: Res<Chat>,
     mut settings: ResMut<Settings>,
     mut c: ResMut<Controls>,
 ) {
@@ -238,7 +240,8 @@ pub fn read(
     let pedal = |axis: usize| pedals[axis];
     let (gas, brake) = if settings.swap_pedals { (BRAKE, THROTTLE) } else { (THROTTLE, BRAKE) };
     let key = |options: &[KeyCode]| f32::from(held(options));
-    c.raw.throttle = pedal(gas).max(c.pad.triggers[1]).max(key(&[KeyCode::KeyW, KeyCode::ArrowUp]));
+    let gas_key = key(&[KeyCode::KeyW, KeyCode::ArrowUp]).max(f32::from(chat.gas));
+    c.raw.throttle = pedal(gas).max(c.pad.triggers[1]).max(gas_key);
     c.raw.brake = pedal(brake).max(c.pad.triggers[0]).max(key(&[KeyCode::KeyS, KeyCode::ArrowDown]));
     // The paddles change gear with a manual gearbox, and the buttons behind them
     // always boost and lob.

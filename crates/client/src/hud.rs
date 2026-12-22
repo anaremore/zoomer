@@ -414,7 +414,7 @@ fn text(
                  {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  Look around: drag with the right mouse button, or the wheel's arrow pad\n\
                  Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears  D-pad down: get out\n\
-                 H show or hide this    Esc menu",
+                 {}H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {
                     String::new()
@@ -428,6 +428,12 @@ fn text(
                 },
                 settings.wheel_strength * 100.0,
                 if settings.swap_pedals { " (swapped)" } else { "" },
+                if online {
+                    "Enter or T: chat    1 to 6, or left, down and right on a gamepad: say something quick\n\
+                     Hold V, the right stick or R3 on the wheel: talk, with voice chat on in the settings\n"
+                } else {
+                    ""
+                },
             ),
         };
         if text.0 != new {

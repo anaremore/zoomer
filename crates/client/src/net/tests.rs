@@ -6,7 +6,7 @@ use std::{
     io::{Read, Write},
     net::{Shutdown, SocketAddr, TcpListener, TcpStream},
     sync::{
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         mpsc,
     },
@@ -23,6 +23,27 @@ const FRAME: Duration = Duration::from_millis(8);
 
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
+}
+
+/// Whole matches keep a computer busy, and one that is too busy fails them for no
+/// good reason. So only two are played at a time.
+struct Turn;
+
+static PLAYING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Turn {
+    fn wait() -> Self {
+        let playing = PLAYING.0.lock().unwrap();
+        *PLAYING.1.wait_while(playing, |n| *n >= 2).unwrap() += 1;
+        Self
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *PLAYING.0.lock().unwrap() -= 1;
+        PLAYING.1.notify_one();
+    }
 }
 
 // ---------------------------------------------------------------- Server
@@ -590,6 +611,7 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
 
 #[test]
 fn four_players_finish_a_race() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 1)).collect();
     let began = Instant::now();
@@ -704,6 +726,7 @@ fn four_players_finish_a_race() {
 /// One player goes after another's ball, all the way until time is up.
 #[test]
 fn balls_can_be_stolen_and_time_runs_out() {
+    let _turn = Turn::wait();
     let config = server::Config { match_limit: ms(35_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
@@ -759,6 +782,7 @@ fn little_is_added_to_the_delay_of_the_network() {
 /// Everyone stops in the middle of heavy traffic.
 #[test]
 fn a_pile_up_looks_the_same_to_everyone() {
+    let _turn = Turn::wait();
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 41)).collect();
     let began = Instant::now();
@@ -829,6 +853,184 @@ fn only_one_of_two_thieves_gets_the_car_and_everyone_knows_who() {
     }
 }
 
+// ---------------------------------------------------------------- Voices
+
+/// Somebody with a voice connection of their own and no real sound devices.
+struct Talk {
+    /// Milliseconds from a beep being made to it being heard, and when that was.
+    delays: Arc<Mutex<Vec<(Instant, f32)>>>,
+    stop: Arc<AtomicBool>,
+    line: Option<crate::voice::line::Line>,
+}
+
+impl Drop for Talk {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+    }
+}
+
+/// Every beep is this long after the one before, which is not a whole number of frames.
+const BEEPS: f64 = 1.033;
+
+/// Player 0 beeps, and everyone else talks without ever taking a breath.
+/// All listen to player 0 only.
+fn talk(bot: &Bot, voice_server: String, began: Instant) -> Talk {
+    use crate::{
+        audio::voices::{Speaker, Voices},
+        voice::{line, mic},
+    };
+    const RATE: f64 = protocol::VOICE_RATE as f64;
+    let me = bot.room().you;
+    let (push, mut pull) = rtrb::RingBuffer::new(256);
+    let mouth = Arc::new(line::Mouth::default());
+    let (code, token) = bot.online.place().unwrap();
+    let place = line::Place { server: voice_server, code, token };
+    let ear = Arc::new(Mutex::new(push));
+    let line = line::Line::open(place, mouth.clone(), Some(ear), Default::default());
+    let talk = Talk { delays: Arc::default(), stop: Arc::default(), line: Some(line) };
+
+    let stop = talk.stop.clone();
+    spawn(move || {
+        let mut talker = mic::Talker::new().unwrap();
+        let controls = mic::Shared::default();
+        controls.gain.set(1.0);
+        controls.talk.store(true, Relaxed);
+        let first = (began.elapsed().as_secs_f64() * 50.0) as u64;
+        for n in first.. {
+            // A frame is there once its last sample is.
+            sleep((began + ms(20) * (n as u32 + 1)).saturating_duration_since(Instant::now()));
+            if stop.load(Relaxed) {
+                return;
+            }
+            let mut frame = std::array::from_fn(|i| {
+                let t = n as f64 * 0.02 + i as f64 / RATE;
+                let wave = |f: f64| (t * f * std::f64::consts::TAU).sin() as f32;
+                match me {
+                    0 if t % BEEPS < 0.15 => 0.5 * wave(600.0),
+                    0 => 0.0,
+                    _ => (0.2 * wave(170.0) + 0.2 * wave(530.0) + 0.1 * wave(1490.0)) * (1.0 + 0.6 * wave(4.0)),
+                }
+            });
+            talker.hear(&mut frame, &controls, |s| mouth.say(s));
+        }
+    });
+
+    let (stop, delays) = (talk.stop.clone(), talk.delays.clone());
+    spawn(move || {
+        let mut voices = Voices::new(RATE as f32);
+        let speaker = |id| (id != me).then_some(Speaker { id, gain: f32::from(id == 0), place: None });
+        let mut others = (0..4).filter_map(speaker);
+        voices.follow(&std::array::from_fn(|_| others.next()));
+        let start = Instant::now();
+        let (mut played, mut quiet) = (0_u64, 0_u32);
+        while !stop.load(Relaxed) {
+            sleep(ms(4));
+            while let Ok(packet) = pull.pop() {
+                voices.hear(packet);
+            }
+            let now = Instant::now();
+            let due = ((now - start).as_secs_f64() * RATE) as u64;
+            while played < due {
+                if played.is_multiple_of(32) {
+                    voices.control();
+                }
+                played += 1;
+                if voices.tick()[0].abs() < 0.1 {
+                    quiet += 1;
+                    continue;
+                }
+                // After a quarter of a second of nothing, this is a new one.
+                if quiet > 12_000 {
+                    let late = (now - began).as_secs_f64() % BEEPS;
+                    delays.lock().unwrap().push((now, late as f32 * 1000.0));
+                }
+                quiet = 0;
+            }
+        }
+    });
+    talk
+}
+
+/// Two rooms at the same time, with lines that are equally bad. In one of them,
+/// everybody talks the whole time.
+#[test]
+fn voices_arrive_soon_and_do_not_hold_up_the_game() {
+    let _turn = Turn::wait();
+    let server = Server::start(server::Config::default());
+    let new = |i| Line::new(server.address, i);
+    let lines: Vec<Line> = (1..5).chain(1..5).map(new).collect();
+    let voice_lines: Vec<Line> = (61..65).map(new).collect();
+    let began = Instant::now();
+    let setup = MatchSetup { mode: Mode::Race, road: sim::Road::LongDrive, seed: 4, density: 1 };
+    let mut bots = gather(&lines[..4], began, setup);
+    bots.extend(gather(&lines[4..], began, setup));
+    let mut talks: Vec<Talk> = (0..4).map(|i| talk(&bots[i], voice_lines[i].url(), began)).collect();
+    start(&mut bots[..4], began);
+    start(&mut bots[4..], began);
+    run(&mut bots, began, 20, |b| clock(&b[0]) > 2.0 && clock(&b[4]) > 2.0);
+
+    let from = Instant::now();
+    let counted: Vec<_> = voice_lines.iter().map(Line::count).collect();
+    run(&mut bots, began, 40, |_| from.elapsed() > ms(27_000));
+    let seconds = from.elapsed().as_secs_f64();
+    for (i, [up, down]) in rates(&voice_lines, &counted, seconds).into_iter().enumerate() {
+        println!("Bot {i}'s voice, everybody talking: {up:.2} kB/s up, {down:.2} kB/s down");
+        assert!(up < 6.0 && down < 16.0);
+    }
+    let ages = |bots: &[Bot], q| share(&mut bots.iter().flat_map(|b| b.ages.clone()).collect::<Vec<_>>(), q);
+    let [(with, with_late), (without, without_late)] =
+        [&bots[..4], &bots[4..]].map(|b| (ages(b, 0.5), ages(b, 0.95)));
+    println!("news with voices {with:.0} ms old (95% {with_late:.0}), without {without:.0} ms (95% {without_late:.0})");
+    assert!(with < without + 25.0);
+
+    let since = |talk: &Talk, time| -> Vec<f32> {
+        talk.delays.lock().unwrap().iter().filter(|d| d.0 > time).map(|d| d.1).collect()
+    };
+    let beeps = seconds / BEEPS;
+    for (i, talk) in talks.iter().enumerate().skip(1) {
+        let mut heard = since(talk, from);
+        let share_heard = heard.len() as f64 / beeps;
+        let (half, most) = (share(&mut heard, 0.5), share(&mut heard, 0.9));
+        println!("Bot {i} heard {:.0}% of the beeps after {half:.0} ms (90% {most:.0})", share_heard * 100.0);
+        assert!(share_heard > 0.75 && half < 400.0, "{heard:?}");
+    }
+
+    // The voice connection breaks. The game doesn't notice, and it comes back.
+    voice_lines[1].cut();
+    let cut = Instant::now();
+    run(&mut bots, began, 12, |b| {
+        assert!(!b[1].session.reconnecting);
+        since(&talks[1], cut + ms(1000)).len() >= 2
+    });
+    // Whoever hangs up is not heard any more.
+    talks[0].line = None;
+    let gone = Instant::now();
+    run(&mut bots, began, 5, |_| gone.elapsed() > ms(3500));
+    assert!(since(&talks[2], gone + ms(1200)).is_empty());
+}
+
+/// What we add to the delay of the network ourselves.
+#[test]
+fn a_voice_is_heard_at_once_on_a_perfect_line() {
+    let server = Server::start(server::Config::default());
+    let url = format!("ws://{}/play", server.address);
+    let began = Instant::now();
+    let mut bots: Vec<Bot> = (0..2).map(|_| Bot::new("Ann", url.clone(), CarKind::Coupe, 0.0)).collect();
+    bots[0].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[0].session.room.is_some());
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code));
+    run(&mut bots, began, 5, |b| b[0].room().players.len() == 2);
+    let talks: Vec<Talk> = bots.iter().map(|b| talk(b, url.clone(), began)).collect();
+    run(&mut bots, began, 30, |_| talks[1].delays.lock().unwrap().len() > 14);
+    let mut delays: Vec<f32> = talks[1].delays.lock().unwrap().iter().skip(1).map(|d| d.1).collect();
+    let (half, most) = (share(&mut delays, 0.5), share(&mut delays, 0.9));
+    println!("on a perfect line: voices are heard after {half:.0} ms (90% {most:.0})");
+    assert!(half < 120.0, "{delays:?}");
+    // In a room without anybody, there is nobody to hear.
+    assert!(talks[0].delays.lock().unwrap().is_empty());
+}
+
 /// The host drops out for good, and later the server stops.
 #[test]
 fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
@@ -869,6 +1071,83 @@ fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
     assert!(bots[1].session.error.as_ref().unwrap().contains("Can't reach the server"));
 }
 
+/// Finds lobbies, opens one with a password, and plays in one that has no host.
+#[test]
+fn lobbies_are_found_and_joined() {
+    let config = server::Config { countdown: ms(500), ..Default::default() };
+    let config = config.load(
+        r#"{"lobbies": [{"name": "Coast race", "course": "Coast Bends", "mode": "race"}]}"#,
+    );
+    let mut server = Server::start(config.unwrap());
+    let url = format!("ws://{}/play", server.address);
+    let began = Instant::now();
+    let browser = Browser::open(&url);
+    let mut listing = Listing::default();
+    let mut look = |until: &dyn Fn(&Listing) -> bool| {
+        let end = Instant::now() + ms(5000);
+        while !until(&listing) {
+            assert!(Instant::now() < end, "{listing:?}");
+            sleep(ms(10));
+            browser.update(&mut listing);
+        }
+        listing.clone()
+    };
+    let list = look(&|l| l.find == Find::Online && l.ping_ms.is_some());
+    assert_eq!((list.lobbies.len(), list.may_create), (1, true));
+    let race = list.lobbies[0].clone();
+    assert!(race.permanent && race.name == "Coast race" && race.players == 0);
+
+    let mut bots: Vec<Bot> =
+        ["Ann", "Bob"].map(|name| Bot::new(name, url.clone(), CarKind::Coupe, 0.0)).into();
+    let password = |text: &str| protocol::Password(text.into());
+    bots[0].ask(Request::Open { name: String::new(), password: password("pässword") });
+    run(&mut bots, began, 5, |b| b[0].session.status == Status::Lobby);
+    assert!(bots[0].room().locked && bots[0].room().hosted());
+    let list = look(&|l| l.lobbies.len() == 2);
+    let own = list.lobbies[1].clone();
+    assert!(own.locked && own.name == "Ann's lobby" && own.code == bots[0].room().code);
+
+    // Without the password, with a wrong one, and with the right one.
+    let tries = [
+        (Request::Join(own.code.clone()), "needs a password"),
+        (Request::Unlock { code: own.code.clone(), password: password("password") }, "not the password"),
+    ];
+    for (request, error) in tries {
+        bots[1].ask(request);
+        run(&mut bots, began, 5, |b| b[1].session.status == Status::Offline);
+        assert_eq!(bots[1].session.locked.as_ref(), Some(&own.code));
+        assert!(bots[1].session.error.as_ref().unwrap().contains(error));
+    }
+    bots[1].ask(Request::Unlock { code: own.code.clone(), password: password("pässword") });
+    run(&mut bots, began, 5, |b| b[0].room().players.len() == 2);
+
+    // What one says, both read once and in the same order.
+    bots[0].ask(Request::Say(protocol::Say::Text("tea?".into())));
+    bots[1].ask(Request::Say(protocol::Say::Phrase(1)));
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.chat.len() == 2));
+    let said = |b: &Bot| b.session.chat.iter().map(|l| (l.from, l.text.clone())).collect::<Vec<_>>();
+    assert_eq!(said(&bots[0]), said(&bots[1]));
+    assert!(said(&bots[0]).contains(&(0, "tea?".into())));
+
+    // On to the one without a host. The empty lobby is gone from the list.
+    for bot in &mut bots {
+        bot.ask(Request::Join(race.code.clone()));
+    }
+    run(&mut bots, began, 5, |b| {
+        b.iter().all(|b| b.session.room.iter().any(|r| r.code == race.code && r.players.len() == 2))
+    });
+    assert!(!bots[0].room().hosted() && bots[0].session.chat.is_empty());
+    let list = look(&|l| l.lobbies.len() == 1 && l.lobbies[0].players == 2);
+    assert!(!list.lobbies[0].playing);
+    bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
+    run(&mut bots, began, 5, |b| b[0].session.starts_in.is_some_and(|left| left < 0.6));
+    run(&mut bots, began, 5, |b| b.iter().all(|b| b.session.status == Status::Playing && b.world.is_some()));
+    look(&|l| l.lobbies[0].playing);
+
+    server.stop();
+    look(&|l| matches!(&l.find, Find::Offline(why) if !why.is_empty()) && l.lobbies.is_empty());
+}
+
 /// Speaks WebSocket without any of the game's manners.
 mod rude {
     use futures_util::{SinkExt, StreamExt};
@@ -877,8 +1156,12 @@ mod rude {
     pub type Socket = WebSocketStream<tokio::net::TcpStream>;
 
     pub async fn connect(address: std::net::SocketAddr) -> Result<Socket, String> {
+        open(address, "play").await
+    }
+
+    pub async fn open(address: std::net::SocketAddr, door: &str) -> Result<Socket, String> {
         let stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let url = format!("ws://{address}/play");
+        let url = format!("ws://{address}/{door}");
         client_async(url, stream).await.map(|c| c.0).map_err(|e| e.to_string())
     }
 
@@ -911,11 +1194,12 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
     assert_eq!(ask(at, &"x".repeat(20_000)), "");
 
     let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), enter });
+    let create = || Enter::Create { name: String::new(), password: Default::default() };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         // Another version hears ours, and nothing else.
         let mut s = rude::connect(at).await.unwrap();
-        let mut old = hello(Enter::Create);
+        let mut old = hello(create());
         old[3] = 77;
         rude::send(&mut s, old).await;
         assert_eq!(rude::rest(&mut s).await, [protocol::version_reply()]);
@@ -926,7 +1210,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
         assert!(rude::rest(&mut s).await.is_empty());
         for bad in [vec![255; 40], vec![0; 100_000]] {
             let mut s = rude::connect(at).await.unwrap();
-            rude::send(&mut s, hello(Enter::Create)).await;
+            rude::send(&mut s, hello(create())).await;
             let long = bad.len() > 1000;
             rude::send(&mut s, bad).await;
             let heard = rude::rest(&mut s).await;
@@ -939,7 +1223,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
         }
         // A flood.
         let mut s = rude::connect(at).await.unwrap();
-        rude::send(&mut s, hello(Enter::Create)).await;
+        rude::send(&mut s, hello(create())).await;
         for _ in 0..3000 {
             rude::send(&mut s, protocol::encode(&ToServer::Ping(0))).await;
         }
@@ -950,10 +1234,16 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
 
         // A connection that goes quiet is dropped.
         let mut s = rude::connect(at).await.unwrap();
-        rude::send(&mut s, hello(Enter::Create)).await;
+        rude::send(&mut s, hello(create())).await;
         let quiet = Instant::now();
         tokio::time::timeout(ms(5000), rude::rest(&mut s)).await.unwrap();
         assert!(quiet.elapsed() > ms(1300));
+
+        // The list of lobbies isn't there to be talked to, and comes at once.
+        let mut s = rude::open(at, "lobbies").await.unwrap();
+        rude::send(&mut s, vec![1, 2, 3]).await;
+        let heard = tokio::time::timeout(ms(1000), rude::rest(&mut s)).await.unwrap();
+        assert!(heard.len() <= 1 && heard.iter().all(|b| protocol::decode_lobbies(b).is_ok()));
 
         // Too many at once from one address.
         let mut open = Vec::new();
@@ -963,7 +1253,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
                 Err(error) => break error,
             }
         };
-        assert!(open.len() <= 8 && refused.contains("429"), "{} {refused}", open.len());
+        assert!(open.len() <= 16 && refused.contains("429"), "{} {refused}", open.len());
     });
     assert!(server.health().starts_with("HTTP/1.1 200 OK"));
 }

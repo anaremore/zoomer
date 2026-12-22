@@ -16,6 +16,7 @@ mod audio;
 mod bodywork;
 mod cargo;
 mod cup;
+mod chat;
 mod finale;
 mod fleet;
 mod flyover;
@@ -37,6 +38,7 @@ mod settings;
 mod signals;
 mod stroll;
 mod track;
+mod voice;
 
 use bevy::{
     app::AppExit,
@@ -337,7 +339,7 @@ fn main() -> AppExit {
             scene::plugin,
             cargo::plugin,
             mirror::plugin,
-            hud::plugin,
+            (hud::plugin, chat::plugin, voice::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,

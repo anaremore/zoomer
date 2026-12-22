@@ -19,11 +19,14 @@ use crate::{
     people::{Character, seat},
     art::{Rgb, Shape},
     garage,
+    hud::ACCENT,
+    menu::INK,
     plate::Plate,
     rides,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
     track::{at, facing},
+    voice::Voice,
 };
 
 /// `Player::color` is an index into this list.
@@ -78,8 +81,22 @@ struct Ball(usize);
 struct Lamp(usize, f32);
 #[derive(Component)]
 struct Tag(usize);
+/// The box with the name in it, and the name itself.
+#[derive(Component)]
+struct NameBox(usize);
 #[derive(Component)]
 struct TagText(usize);
+/// Shown while that player talks.
+#[derive(Component)]
+struct TalkIcon(usize);
+/// A ready-made phrase over the car, and its words.
+#[derive(Component)]
+struct Bubble(usize);
+#[derive(Component)]
+struct BubbleText(usize);
+
+/// Seconds a phrase stays over the car.
+const BUBBLE: f32 = 4.0;
 
 #[derive(Resource)]
 struct Models {
@@ -139,6 +156,7 @@ fn setup(
         meshes.add(lamp.build())
     });
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
+    let bold: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
     for i in 0..OTHERS {
         // Shared, so that the lamps thin out with the car.
         let skin = ghosts.add(Ghost::default());
@@ -180,20 +198,55 @@ fn setup(
             Tag(i),
             Node {
                 position_type: PositionType::Absolute,
-                padding: UiRect::axes(px(8), px(0)),
-                border: UiRect::bottom(px(3)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(4),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.14, 0.11, 0.23, 0.8)),
-            BorderColor::all(Color::WHITE),
             GlobalZIndex(-1),
             Visibility::Hidden,
-            children![(
-                TagText(i),
-                Text::new(""),
-                TextFont { font: font.clone().into(), font_size: FontSize::Px(17.0), ..default() },
-                TextColor(Color::srgb(0.98, 0.92, 0.81)),
-            )],
+            children![
+                (
+                    Bubble(i),
+                    Node {
+                        padding: UiRect::axes(px(14), px(1)),
+                        border_radius: BorderRadius::all(px(12)),
+                        display: Display::None,
+                        ..default()
+                    },
+                    BackgroundColor(ACCENT),
+                    children![(
+                        BubbleText(i),
+                        Text::new(""),
+                        TextFont { font: bold.clone().into(), font_size: FontSize::Px(26.0), ..default() },
+                        TextColor(INK),
+                        TextLayout::no_wrap(),
+                    )],
+                ),
+                (
+                    NameBox(i),
+                    Node {
+                        padding: UiRect::axes(px(8), px(0)),
+                        border: UiRect::bottom(px(3)),
+                        align_items: AlignItems::Center,
+                        column_gap: px(8),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.14, 0.11, 0.23, 0.8)),
+                    BorderColor::all(Color::WHITE),
+                    children![(
+                        TalkIcon(i),
+                        Node { display: Display::None, ..default() },
+                        children![crate::voice::icon(ACCENT)],
+                    ), (
+                        TagText(i),
+                        Text::new(""),
+                        TextFont { font: font.clone().into(), font_size: FontSize::Px(17.0), ..default() },
+                        TextColor(Color::srgb(0.98, 0.92, 0.81)),
+                        TextLayout::no_wrap(),
+                    )],
+                ),
+            ],
         ));
     }
     commands.insert_resource(Models { cars, wheels, balls, own });
@@ -443,19 +496,34 @@ fn tags(
     game: Res<Game>,
     session: Res<Session>,
     camera: Single<(&Camera, &Transform), With<Eye>>,
-    mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut BorderColor, &mut Visibility)>,
+    mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut Visibility)>,
+    mut plates: Query<(&NameBox, &mut BorderColor)>,
+    voice: Res<Voice>,
+    mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
+    mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
+    mut words: Query<(&BubbleText, &mut Text), Without<TagText>>,
 ) {
     let (camera, eye) = *camera;
     let view = GlobalTransform::from(*eye);
-    for (tag, mut node, size, mut border, mut visible) in &mut tags {
+    for (tag, mut node, size, mut visible) in &mut tags {
+        let phrase = session.remotes.get(tag.0).and_then(|r| {
+            let last = session.chat.iter().rfind(|l| l.from == r.id && l.phrase)?;
+            (last.at.elapsed().as_secs_f32() < BUBBLE).then_some(last)
+        });
         let place = session.remotes.get(tag.0).filter(|_| in_match(&session)).and_then(|r| {
             let tall = if r.foot.is_some() { r.car.y + 1.9 } else { r.kind.spec().height };
             let top = at(game.world.road, r.car.x, tall + 0.7, r.car.s);
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
             let spot = camera.world_to_viewport(&view, top).ok()?;
-            let near = if r.foot.is_some() || game.world.foot.is_some() { 3.0 } else { 12.0 };
+            let near = if phrase.is_some() {
+                4.0
+            } else if r.foot.is_some() || game.world.foot.is_some() {
+                3.0
+            } else {
+                12.0
+            };
             (near..500.0).contains(&ahead).then_some((r, spot))
         });
         let Some((r, spot)) = place else {
@@ -466,7 +534,28 @@ fn tags(
         let size = size.size() * size.inverse_scale_factor();
         node.left = px(spot.x - size.x / 2.0);
         node.top = px(spot.y - size.y);
-        border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
+        for (_, mut border) in plates.iter_mut().filter(|p| p.0.0 == tag.0) {
+            border.set_if_neq(BorderColor::all(color(COLORS[color_of(&session, r.id)])));
+        }
+        for (_, mut node) in bubbles.iter_mut().filter(|b| b.0.0 == tag.0) {
+            let display = if phrase.is_some() { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+        for (_, mut node) in icons.iter_mut().filter(|i| i.0.0 == tag.0) {
+            let display = if voice.is_talking(r.id) && voice.gain(r.id) > 0.0 { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+        if let Some(line) = phrase {
+            for (_, mut text) in words.iter_mut().filter(|t| t.0.0 == tag.0) {
+                if text.0 != line.text {
+                    text.0.clone_from(&line.text);
+                }
+            }
+        }
         let players = session.room.iter().flat_map(|room| &room.players);
         let name = players.into_iter().find(|p| p.id == r.id).map_or("", |p| &p.name);
         for (_, mut text) in texts.iter_mut().filter(|t| t.0.0 == tag.0) {

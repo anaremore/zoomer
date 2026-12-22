@@ -143,6 +143,19 @@ pub struct Settings {
     pub music: f32,
     pub engine: f32,
     pub sfx: f32,
+    /// Id of the device that plays the game. Empty is the system's choice.
+    pub speakers: String,
+    /// Hear the others, and talk to them.
+    pub voice: bool,
+    /// Without having to hold a button.
+    pub open_mic: bool,
+    /// An open microphone sends nothing below this level, 0..1.
+    pub noise_gate: f32,
+    /// Id of the device, empty for the system's choice, or `voice::NO_MIC`.
+    pub microphone: String,
+    pub mic_volume: f32,
+    /// How loud the others are.
+    pub voice_volume: f32,
     pub effects: Effects,
     /// Added to the camera's field of view, in degrees.
     pub fov_offset: f32,
@@ -183,6 +196,13 @@ impl Default for Settings {
             music: 0.6,
             engine: 0.7,
             sfx: 0.9,
+            speakers: String::new(),
+            voice: false,
+            open_mic: false,
+            noise_gate: 0.35,
+            microphone: String::new(),
+            mic_volume: 1.0,
+            voice_volume: 0.9,
             effects: Effects::Full,
             fov_offset: 0.0,
             units: Units::Standard,
@@ -201,6 +221,8 @@ impl Default for Settings {
     }
 }
 
+/// Some microphones are very quiet.
+pub const MIC_VOLUME: f32 = 4.0;
 pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 pub const NAME_LENGTH: usize = 16;
@@ -272,6 +294,9 @@ impl Settings {
         fix(&mut self.music, (0.0, 1.0), d.music);
         fix(&mut self.engine, (0.0, 1.0), d.engine);
         fix(&mut self.sfx, (0.0, 1.0), d.sfx);
+        fix(&mut self.noise_gate, (0.0, 1.0), d.noise_gate);
+        fix(&mut self.mic_volume, (0.0, MIC_VOLUME), d.mic_volume);
+        fix(&mut self.voice_volume, (0.0, 1.0), d.voice_volume);
         fix(&mut self.fov_offset, FOV_OFFSET, d.fov_offset);
         fix(&mut self.wheel_strength, (0.0, MAX_FORCE), d.wheel_strength);
         fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
@@ -295,6 +320,8 @@ impl Settings {
             "# Zoomer settings. Delete this file to start over.\n\
              player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
+             speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
+             mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
@@ -310,6 +337,13 @@ impl Settings {
             self.music,
             self.engine,
             self.sfx,
+            quote(&self.speakers),
+            self.voice,
+            self.open_mic,
+            self.noise_gate,
+            quote(&self.microphone),
+            self.mic_volume,
+            self.voice_volume,
             self.effects.name(),
             self.fov_offset,
             self.units.key(),
@@ -373,6 +407,13 @@ impl Settings {
                 "music" => set(&mut s.music, number),
                 "engine" => set(&mut s.engine, number),
                 "sfx" => set(&mut s.sfx, number),
+                "speakers" => set(&mut s.speakers, unquote(value)),
+                "voice" => set(&mut s.voice, switch),
+                "open_mic" => set(&mut s.open_mic, switch),
+                "noise_gate" => set(&mut s.noise_gate, number),
+                "microphone" => set(&mut s.microphone, unquote(value)),
+                "mic_volume" => set(&mut s.mic_volume, number),
+                "voice_volume" => set(&mut s.voice_volume, number),
                 "effects" => set(
                     &mut s.effects,
                     unquote(value).and_then(|v| {
@@ -580,6 +621,13 @@ mod tests {
             music: 0.0,
             engine: 1.0,
             sfx: 0.5,
+            speakers: "wasapi:{0.0.0}.{a \\ \"b\"}".into(),
+            voice: true,
+            open_mic: true,
+            noise_gate: 0.5,
+            microphone: "none".into(),
+            mic_volume: 2.5,
+            voice_volume: 0.25,
             effects: Effects::Reduced,
             fov_offset: 12.0,
             units: Units::Metric,

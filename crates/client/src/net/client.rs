@@ -7,12 +7,12 @@ use std::{
 };
 
 use protocol::{
-    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Phase, Play, Report, Shove, ToClient, ToServer,
+    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Password, Phase, Play, Refusal, Report, Shove, ToClient, ToServer,
 };
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
-    Player, PlayerResult, Request, Room, Session, Status,
+    CHAT_KEPT, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
     track::{Motion, Track},
@@ -42,6 +42,9 @@ enum Touched {
 
 pub struct Client {
     link: Option<Link>,
+    /// Code of the room we want to join.
+    asked: Option<String>,
+    token: Option<protocol::Token>,
     base: Instant,
     clock: Clock,
     you: u8,
@@ -212,6 +215,8 @@ impl Default for Client {
         let base = Instant::now();
         Self {
             link: None,
+            asked: None,
+            token: None,
             look: Look::default(),
             base,
             clock: Clock::new(base),
@@ -235,9 +240,18 @@ impl Client {
     pub fn request(&mut self, request: &Request, me: &Settings, session: &mut Session) {
         session.error = None;
         let enter = match request {
-            Request::Create => Enter::Create,
-            Request::Join(code) => match protocol::clean_code(code) {
-                Some(code) => Enter::Join(code),
+            Request::Create => Enter::Create { name: String::new(), password: Password::default() },
+            Request::Open { name, password } => {
+                Enter::Create { name: name.clone(), password: password.clone() }
+            }
+            Request::Join(code) | Request::Unlock { code, .. } => match protocol::clean_code(code) {
+                Some(code) => {
+                    let password = match request {
+                        Request::Unlock { password, .. } => password.clone(),
+                        _ => Password::default(),
+                    };
+                    Enter::Join { code, password }
+                }
                 None => {
                     session.error = Some("A room code has 5 letters and numbers.".into());
                     return;
@@ -260,8 +274,11 @@ impl Client {
             }
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
+            Request::Say(say) => return self.send(ToServer::Say(say.clone())),
+            Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
         };
         self.reset(session);
+        self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
         let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), look: look(me), enter };
         self.link = Some(Link::open(&me.server, hello, self.base));
         session.status = Status::Connecting;
@@ -270,7 +287,11 @@ impl Client {
     fn reset(&mut self, session: &mut Session) {
         // Dropping the old link leaves its room.
         *self = Self::default();
-        *session = Session { error: session.error.take(), ..Session::default() };
+        *session = Session {
+            error: session.error.take(),
+            listing: std::mem::take(&mut session.listing),
+            ..Session::default()
+        };
     }
 
     /// For when the program is about to exit.
@@ -303,8 +324,9 @@ impl Client {
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
             match event {
-                Event::Welcome { you, room } => {
+                Event::Welcome { you, token, room } => {
                     self.you = you;
+                    self.token = Some(token);
                     // Changes made while we were away are sent again.
                     let me = room.players.iter().find(|p| p.id == you);
                     self.look = me.map(|p| p.look.clone()).unwrap_or_default();
@@ -346,6 +368,24 @@ impl Client {
                     }
                     ToClient::Notice(notice) => session.error = Some(notice.text().into()),
                     ToClient::Closed(_) => {}
+                    ToClient::Chat(line) => {
+                        // After a lost connection the server repeats the last lines.
+                        let last = session.chat.last().map(|l| l.number);
+                        if last.is_none_or(|n| line.number.wrapping_sub(n) as i32 > 0) {
+                            if session.chat.len() >= CHAT_KEPT {
+                                session.chat.remove(0);
+                            }
+                            session.chat.push(Said {
+                                number: line.number,
+                                from: line.from,
+                                text: line.say.text().into(),
+                                phrase: matches!(line.say, protocol::Say::Phrase(_)),
+                                name: line.name,
+                                color: line.color,
+                                at,
+                            });
+                        }
+                    }
                 },
                 Event::Lost => {
                     session.reconnecting = true;
@@ -356,12 +396,26 @@ impl Client {
                     self.reset(session);
                     return None;
                 }
+                Event::Refused(why) => {
+                    session.error = Some(why.text().into());
+                    let asked = self.asked.take();
+                    self.reset(session);
+                    if matches!(why, Refusal::NeedsPassword | Refusal::WrongPassword | Refusal::TooManyGuesses) {
+                        session.locked = asked;
+                    }
+                    return None;
+                }
             }
         }
 
         self.bodies.clear();
         session.remotes.clear();
         session.time_left = None;
+        // Never during a match, when the clock may only change gradually.
+        let starts = self.room.as_ref().and_then(|r| r.starts);
+        session.starts_in = starts.and_then(|at| {
+            Some((at as f64 / 1e6 - self.clock.server_time(now, false)?).max(0.0) as f32)
+        });
         if self.playing.as_ref().is_none_or(|m| m.over) {
             return begin;
         }
@@ -402,6 +456,11 @@ impl Client {
         begin
     }
 
+    /// Room code and secret token, which open the voice connection.
+    pub fn place(&self) -> Option<(String, protocol::Token)> {
+        Some((self.room.as_ref()?.code.clone(), self.token?))
+    }
+
     fn road(&self) -> Road {
         self.room.as_ref().map_or(Road::default(), |r| Road::from_index(r.setup.road))
     }
@@ -429,8 +488,11 @@ impl Client {
         };
         session.room = Some(Room {
             code: room.code.clone(),
+            name: room.name.clone(),
+            locked: room.locked,
             you: self.you,
             host: room.host,
+            hear: room.hear,
             setup,
             players: room
                 .players
