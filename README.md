@@ -43,6 +43,10 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs` or `audio/horn.rs`. The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
+- Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
+  holds the bodies of three of them and all five drivers, `people/lines.txt` what they say.
+  After changing any car, `cargo run --release -p sim --example balance -- 24` has the bot
+  drive every car on every course and prints how far each is from the average.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
 Write a test only for what would really hurt and nothing else would notice: safety of the

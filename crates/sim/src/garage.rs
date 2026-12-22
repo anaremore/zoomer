@@ -158,7 +158,7 @@ impl CarKind {
                 top_speed: 75.0,
                 boost_top_speed: 99.0,
                 push: 18.0,
-                grip: 13.0,
+                grip: 13.8,
                 slide: 1.5,
                 power: 1.08,
                 ..coupe

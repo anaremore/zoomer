@@ -132,6 +132,9 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - Its driver does not give it up lightly: they flee, dodge and trash talk. Steal it and
   finish the round in it to unlock it for good. Decided: dents and broken parts don't
   matter, as long as it still drives to the finish.
+- A chase takes about 15 seconds: with somebody close behind, the driver loses their nerve,
+  stops for 8 seconds and then drives on. They never flee near the finish. Traffic slows
+  players down more than one would think, so the car has to start close to the grid.
 - It stays within the same 8% balance as the rest. What makes it special is looks,
   sound and one odd trait, never an advantage online.
 - The course menu shows it as a black outline on the turntable until it is unlocked.
