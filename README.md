@@ -31,7 +31,7 @@ walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
-`front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`).
+`front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
   Rounds must go the same way on every computer, to the last bit, so use `exact.rs` instead
