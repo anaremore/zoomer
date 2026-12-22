@@ -37,7 +37,7 @@ const BOAT: Hull = Hull {
     arches: [(-1.36, 0.33), (1.30, 0.33)],
     axle: 0.28,
     flare: 0.0,
-    hole: None,
+    hole: Some((0.74, -0.6, 1.3)),
     bed: None,
 };
 
@@ -181,7 +181,15 @@ impl Club {
 pub fn ride(world: &World, vehicle: u32) -> Option<Shape> {
     let it = world.traffic.vehicles.get(vehicle as usize).filter(|v| world.road == ROAD && ours(v))?;
     let style = it.color % STYLES;
-    Some(lowrider(CANDY[style as usize], style))
+    Some(taken(style))
+}
+
+/// How much lower people sit in one of these than in an ordinary car.
+pub const LOWER: f32 = 0.17;
+
+/// With its windows open, to see who took it.
+fn taken(style: u32) -> Shape {
+    lowrider(CANDY[style as usize], style).opened(0.77, crate::rides::LINING)
 }
 
 fn ours(it: &Vehicle) -> bool {
@@ -191,7 +199,7 @@ fn ours(it: &Vehicle) -> bool {
 }
 
 pub fn whole(meshes: &mut Assets<Mesh>) -> Vec<Handle<Mesh>> {
-    (0..STYLES).map(|i| meshes.add(lowrider(CANDY[i as usize], i).build())).collect()
+    (0..STYLES).map(|i| meshes.add(taken(i).build())).collect()
 }
 
 /// The meshes of the lowriders in traffic: wheels, then bodies by style.

@@ -84,7 +84,7 @@ impl House {
         let mut all = modes.flat_map(|mode| {
             (0..sim::Road::ALL.len() as u8).flat_map(move |road| {
                 // The usual amount of traffic first.
-                [1, 0, 2].map(|density| Setup { mode, road, seed, density })
+                [1, 0, 2, 3].map(|density| Setup { mode, road, seed, density })
             })
         });
         all.find(|s| self.allows(s)).unwrap_or(usual)
@@ -96,7 +96,7 @@ impl House {
     }
 }
 
-const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 3);
+const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 4);
 
 /// Whether somebody who looks at the list may see it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
