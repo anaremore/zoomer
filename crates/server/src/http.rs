@@ -236,7 +236,16 @@ async fn serve(
         "/boards" => {
             let Some(boards) = &server.boards else { return Ok(()) };
             let know = |code: &str, token: &protocol::Token, id, card| server.rooms().know(code, token, id, card);
-            crate::boards::serve(boards, socket, from, know).await
+            let knock = |password: &protocol::Password| {
+                let now = Instant::now();
+                let right = server.addresses.may_guess(from, now) && is_password(&server.config.password, password);
+                if !right {
+                    server.addresses.wrong_guess(from, now);
+                }
+                right
+            };
+            let knock = (!server.config.password.0.is_empty()).then_some(knock);
+            crate::boards::serve(boards, socket, from, know, knock).await
         }
         _ => play(&server, socket, from).await,
     };

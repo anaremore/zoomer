@@ -78,6 +78,13 @@ impl Tray {
     }
 }
 
+#[cfg(test)]
+impl Tray {
+    pub fn take(&self) -> Vec<Played> {
+        self.words().drain(..).filter_map(|w| if let Word::Played(p) = w { Some(p) } else { None }).collect()
+    }
+}
+
 enum Job {
     Week(oneshot::Sender<Reply>),
     Board(Query, oneshot::Sender<Reply>),

@@ -1770,6 +1770,36 @@ mod tests {
     }
 
     #[test]
+    fn a_match_only_keeps_results_of_those_who_drove_and_proved_who_they_are() {
+        let mut t = Table::new(4);
+        let tray = Arc::new(Tray::default());
+        t.rooms.rooms.values_mut().for_each(|p| p.tray = Some(tray.clone()));
+        t.setup(Mode::Race);
+        for who in 0..3 {
+            let (code, token) = (t.seats[0].0.code.clone(), t.seat(who).token);
+            let shown = if who == 2 { Shown::Off } else { Shown::Name };
+            let card = NameCard { at: 1, shown, name: format!("P{who}") };
+            assert!(t.rooms.know(&code, &token, Id([who as u8; 32]), card.clone()));
+            assert!(!t.rooms.know(&code, &[7; 16], Id([9; 32]), card));
+        }
+        t.start();
+        t.drive(0, 68).unwrap();
+        for who in 1..4 {
+            let there = State { ride: t.last(who).ride, ..t.last(0) };
+            t.say(who, play(moved(State { tick: GO_TICK + 1000, ..there }, |c| c.s = 100_00))).unwrap();
+            t.say(who, play(there)).unwrap();
+        }
+        let ticks = t.last(0).tick - GO_TICK + 24;
+        for who in 0..4 {
+            let finish = Finish { ticks, strokes: 0, style_strokes: 0, helped: who == 1 };
+            t.say(who, ToServer::Finish(finish)).unwrap();
+        }
+        assert_eq!(t.room().phase, Phase::Results);
+        let kept = tray.take();
+        assert_eq!(kept.iter().map(|k| (k.player.0[0], k.claim.ticks, k.board.solo)).collect::<Vec<_>>(), [(0, ticks, false)]);
+    }
+
+    #[test]
     fn only_the_host_controls_the_match() {
         let mut t = Table::new(2);
         let before = t.room().setup;

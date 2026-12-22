@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Mode, SPACINGS, Token, after_header, clean_code, clean_name, decode, with_header};
+use crate::{Error, Mode, PASSWORD_LENGTH, Password, SPACINGS, Token, after_header, clean_code, clean_name, decode, with_header};
 
 /// Room for one signature with its public key.
 pub const MAX_PROOF: usize = 5300;
@@ -101,6 +101,8 @@ pub struct Desk {
     /// Whether it has leaderboards at all, and whether matches get on them.
     pub open: bool,
     pub matches: bool,
+    /// The whole server has a password, which `Ask::Knock` has to bring first.
+    pub locked: bool,
     /// To be signed for `Ask::Prove`. Good for one answer.
     pub challenge: [u8; 32],
     /// The number of this week.
@@ -110,6 +112,7 @@ pub struct Desk {
 /// Everything signed is as `identity` makes it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ask {
+    Knock(Password),
     /// For the signed layout of the week.
     Week,
     Board(Query),
@@ -124,6 +127,8 @@ pub enum Ask {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Reply {
+    /// Whether it was the right password.
+    Knocked(bool),
     Week(Vec<u8>),
     Board(Listing),
     /// `sim::Recording::encode`, without who signed it. None if it isn't kept any more.
@@ -210,6 +215,7 @@ pub fn decode_ask(bytes: &[u8]) -> Result<Ask, Error> {
             clean_code(code).as_ref() == Some(code) && proof.len() <= MAX_PROOF && card.len() <= MAX_PROOF + 200
         }
         Ask::Card(card) => card.len() <= MAX_PROOF + 200,
+        Ask::Knock(password) => password.0.chars().count() <= PASSWORD_LENGTH,
         Ask::Week | Ask::Watch(_) => true,
     };
     if sane { Ok(ask) } else { Err(Error::Malformed) }

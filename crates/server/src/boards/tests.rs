@@ -156,9 +156,13 @@ struct Table {
 
 impl Table {
     async fn open(folder: &Folder) -> Self {
+        Self::with(folder, crate::Config::default()).await
+    }
+
+    async fn with(folder: &Folder, config: crate::Config) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let config = crate::Config { boards: Some(folder.file()), address: Some("zoomer.example:443".into()), ..Default::default() };
+        let config = crate::Config { boards: Some(folder.file()), address: Some("zoomer.example:443".into()), ..config };
         let (stop, stopped) = oneshot::channel::<()>();
         let server = tokio::spawn(async move {
             crate::run(listener, config, async { drop(stopped.await) }).await.unwrap();
@@ -321,6 +325,20 @@ async fn strange_and_endless_visitors_are_shown_out() {
     }
     assert!(open.len() < 10);
     table.socket("play").await;
+    table.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_locked_server_shows_its_boards_only_with_the_password() {
+    let folder = Folder::new("locked");
+    let config = crate::Config { password: protocol::Password("hunter2".into()), ..Default::default() };
+    let table = Table::with(&folder, config).await;
+    let mut visit = table.visit().await;
+    assert!(visit.desk.locked && visit.ask(Ask::Week).await.is_none());
+    let mut visit = table.visit().await;
+    assert_eq!(visit.ask(Ask::Knock(protocol::Password("beer".into()))).await, Some(Reply::Knocked(false)));
+    assert_eq!(visit.ask(Ask::Knock(protocol::Password("hunter2".into()))).await, Some(Reply::Knocked(true)));
+    visit.week().await;
     table.close().await;
 }
 

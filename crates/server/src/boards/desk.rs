@@ -11,7 +11,7 @@ use identity::{
     Id,
     boards::{Card, entry, week_of},
 };
-use protocol::{Ask, Desk, Reply, Token, decode_ask, encode_desk, encode_reply};
+use protocol::{Ask, Desk, Password, Reply, Token, decode_ask, encode_desk, encode_reply};
 use tokio::{
     net::TcpStream,
     sync::{mpsc::unbounded_channel, oneshot},
@@ -33,22 +33,25 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// However busy it is, no connection stays longer.
 const LONGEST: Duration = Duration::from_secs(10 * 60);
 
-/// `know` is told who sits in a seat, once they have proven it.
+/// `know` is told who sits in a seat, once they have proven it. `knock` says whether a
+/// password is that of the server, if it has one.
 pub async fn serve(
     boards: &Boards,
     mut socket: WebSocketStream<TcpStream>,
     from: IpAddr,
     know: impl Fn(&str, &Token, Id, Card) -> bool,
+    knock: Option<impl Fn(&Password) -> bool>,
 ) -> Result<(), Error> {
     let mut challenge = [0; 32];
     let random = getrandom::fill(&mut challenge).is_ok();
     let address = boards.address.as_deref().filter(|_| random);
-    let desk = Desk { open: boards.is_open(), matches: address.is_some(), challenge, week: week_of(super::now()) };
+    let desk = Desk { open: boards.is_open(), matches: address.is_some(), locked: knock.is_some(), challenge, week: week_of(super::now()) };
     let send = async |socket: &mut WebSocketStream<TcpStream>, bytes: Vec<u8>| {
         timeout(PATIENCE, socket.send(Message::Binary(bytes.into()))).await.unwrap_or(Err(Error::ConnectionClosed))
     };
     send(&mut socket, encode_desk(&desk)).await?;
     let mut challenge = Some(challenge);
+    let mut inside = knock.is_none();
     let mut asks = Bucket::new(2.0, 20.0, Instant::now());
     let (tell, mut verdicts) = unbounded_channel();
     let (began, mut heard) = (Instant::now(), Instant::now());
@@ -74,6 +77,11 @@ pub async fn serve(
         drop(bytes);
         let (answer, answered) = oneshot::channel();
         let asked = match ask {
+            Ask::Knock(password) => {
+                inside = inside || knock.as_ref().is_some_and(|knock| knock(&password));
+                answer.send(Reply::Knocked(inside)).is_ok()
+            }
+            _ if !inside => break,
             Ask::Week => boards.ask(Job::Week(answer)),
             Ask::Board(query) => boards.ask(Job::Board(query, answer)),
             Ask::Watch(number) => boards.ask(Job::Watch(number, answer)),
