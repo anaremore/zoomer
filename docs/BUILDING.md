@@ -85,7 +85,8 @@ such as `--net-voice` to talk with a made up voice.
     scripts/pictures.sh             # all of them, in docs/pictures
     scripts/pictures.sh spiral      # one, or all whose names begin like that
 
-`crates/client/src/postcards.rs` says what is in each: the car, the place, the moment and where the camera is. After a
+`scripts/pictures.txt` says what is in each: the car, the place, the moment and where the camera is, in words that
+`crates/client/src/postcards.rs` explains. After a
 change to how the game looks, run it again and look at them before you commit. It needs ffmpeg, and Python with Pillow.
 
 ## Downloads for a release
