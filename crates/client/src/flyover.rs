@@ -1,0 +1,149 @@
+//! A film of the course for the menus: a camera flying over the very road that is
+//! about to be driven, cutting from one good spot to the next.
+
+use bevy::{
+    camera::{RenderTarget, visibility::RenderLayers},
+    core_pipeline::tonemapping::{DebandDither, Tonemapping},
+    light::ShadowFilteringMethod,
+    prelude::*,
+    render::render_resource::TextureFormat,
+};
+use sim::{COURSE_LENGTH, GRID, Road};
+
+use crate::{
+    Game,
+    scene::{self, Look},
+    settings::{MatchSetup, Screen},
+    track::at,
+};
+
+/// Size in the menus. The picture is twice as fine.
+pub const SIZE: (f32, f32) = (748.0, 210.0);
+/// The sky follows the camera it is drawn for, so this one brings its own.
+const SKY: usize = 7;
+/// Seconds until the next cut.
+const SHOT: f32 = 5.5;
+
+#[derive(Resource)]
+pub struct Film(pub Handle<Image>);
+
+#[derive(Component)]
+struct Drone;
+
+pub fn plugin(app: &mut App) {
+    let size = (SIZE.0 as u32 * 2, SIZE.1 as u32 * 2);
+    let image = Image::new_target_texture(size.0, size.1, TextureFormat::Rgba8UnormSrgb, None);
+    let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+    app.insert_resource(Film(image))
+        .add_systems(PostStartup, setup)
+        .add_systems(Update, fly.after(scene::Draw));
+}
+
+fn setup(mut commands: Commands, film: Res<Film>, look: Res<Look>) {
+    commands.spawn((
+        Drone,
+        Camera3d::default(),
+        Camera { order: -3, is_active: false, ..default() },
+        RenderTarget::Image(film.0.clone().into()),
+        Tonemapping::None,
+        DebandDither::Disabled,
+        ShadowFilteringMethod::Hardware2x2,
+        RenderLayers::from_layers(&[0, SKY]),
+        Projection::Perspective(PerspectiveProjection { fov: 0.62, far: 4000.0, ..default() }),
+        Transform::default(),
+        children![(look.sky(), RenderLayers::layer(SKY))],
+    ));
+}
+
+/// Across the road, up, and along it.
+type Spot = (f32, f32, f32);
+
+/// Where the camera is and what it looks at, at the start and at the end of a shot.
+fn shots(road: Road) -> Vec<[Spot; 4]> {
+    let hole = COURSE_LENGTH;
+    let middle: &[[Spot; 4]] = match road {
+        Road::LongDrive => &[
+            [(-30.0, 16.0, 700.0), (-34.0, 22.0, 760.0), (0.0, 2.0, 790.0), (0.0, 2.0, 850.0)],
+            [(11.0, 1.4, 1500.0), (11.0, 2.4, 1570.0), (-2.0, 3.0, 1600.0), (-2.0, 3.0, 1670.0)],
+        ],
+        Road::CoastBends => &[
+            [(-38.0, 34.0, 560.0), (-30.0, 30.0, 640.0), (0.0, 0.0, 730.0), (0.0, 0.0, 800.0)],
+            [(-46.0, 13.0, 1310.0), (-40.0, 17.0, 1370.0), (14.0, 9.0, 1440.0), (16.0, 10.0, 1490.0)],
+            [(-6.0, 5.0, 1490.0), (0.0, 7.0, 1560.0), (4.0, 9.0, 1600.0), (2.0, 7.0, 1690.0)],
+            [(-34.0, 30.0, 1960.0), (-30.0, 36.0, 2040.0), (0.0, 0.0, 2110.0), (0.0, 0.0, 2190.0)],
+        ],
+    };
+    let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
+    let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];
+    [&[start], middle, &[finish]].concat()
+}
+
+/// The camera `t` seconds into the film, which runs in a loop.
+fn frame(road: Road, t: f32) -> Transform {
+    let shots = shots(road);
+    let t = t / SHOT;
+    let [from, to, look, end] = shots[t as usize % shots.len()];
+    let k = t.fract();
+    let p = |a: Spot, b: Spot| at(road, a.0, a.1, a.2).lerp(at(road, b.0, b.1, b.2), k);
+    Transform::from_translation(p(from, to)).looking_at(p(look, end), Vec3::Y)
+}
+
+fn fly(
+    time: Res<Time<Real>>,
+    game: Res<Game>,
+    screen: Res<State<Screen>>,
+    mut drone: Single<(&mut Camera, &mut Transform), With<Drone>>,
+    mut film: Local<(Option<Road>, f32)>,
+) {
+    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
+    let (camera, place) = &mut *drone;
+    if camera.is_active != on {
+        camera.is_active = on;
+    }
+    let road = game.world.road;
+    // Every course starts its film from the top.
+    if !on || film.0 != Some(road) {
+        *film = (on.then_some(road), 0.0);
+    }
+    film.1 += time.delta_secs().min(0.1);
+    **place = frame(road, film.1);
+}
+
+/// The course from above, start on the left, as points within `size`. The bends are drawn
+/// up to four times too wide, or a course miles long would look straight.
+pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
+    const POINTS: usize = 64;
+    let line: Vec<Vec2> = (0..=POINTS)
+        .map(|i| at(setup.road, 0.0, 0.0, COURSE_LENGTH * i as f32 / POINTS as f32).xz())
+        .collect();
+    // Turned so the hole is level with the start.
+    let way = (line[POINTS] - line[0]).normalize_or(Vec2::X);
+    let line: Vec<Vec2> = line.iter().map(|p| Vec2::new(way.x, -way.y).rotate(p - line[0])).collect();
+    let low = line.iter().copied().reduce(Vec2::min).unwrap_or_default();
+    let high = line.iter().copied().reduce(Vec2::max).unwrap_or_default();
+    let across = (high - low).max(Vec2::splat(1.0));
+    let along = (size / across).min_element();
+    let scale = Vec2::new(along, (size.y / across.y).min(along * 4.0));
+    let edge = (size - across * scale) / 2.0;
+    let middle = |p: Vec2| (p - low + (across - (high - low)) / 2.0) * scale + edge;
+    line.into_iter().map(middle).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_film_never_goes_under_ground_and_the_map_fits() {
+        for road in Road::ALL {
+            for i in 0..400 {
+                let t = frame(road, i as f32 * 0.1);
+                assert!(t.translation.y > 1.0 && t.rotation.is_finite());
+            }
+            let size = Vec2::new(200.0, 60.0);
+            let map = map(&MatchSetup { road, ..default() }, size);
+            assert!(map.iter().all(|p| p.cmpge(Vec2::splat(-0.01)).all() && p.cmple(size + 0.01).all()));
+            assert!(map[0].x < 20.0 && map[64].x > 60.0, "{:?} {:?}", map[0], map[64]);
+        }
+    }
+}

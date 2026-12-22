@@ -157,6 +157,10 @@ pub struct Settings {
     pub steering_help: bool,
     /// Address of the multiplayer server, e.g. `ws://127.0.0.1:8080/play`.
     pub server: String,
+    /// The last round set up for playing solo.
+    pub solo: MatchSetup,
+    /// Solo rounds repeat the traffic of the one before.
+    pub same_traffic: bool,
 }
 
 impl Default for Settings {
@@ -183,6 +187,8 @@ impl Default for Settings {
             manual: false,
             steering_help: true,
             server: "ws://127.0.0.1:8080/play".into(),
+            solo: MatchSetup::default(),
+            same_traffic: false,
         }
     }
 }
@@ -259,7 +265,8 @@ impl Settings {
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
-             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n",
+             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
             quote(&self.player_name),
             quote(&self.server),
             car_key(self.car),
@@ -281,6 +288,11 @@ impl Settings {
             self.driver.to_text(),
             self.drivers_talk,
             self.commentator,
+            if self.solo.mode == sim::Mode::Race { "race" } else { "golf" },
+            self.solo.road.index(),
+            self.solo.density,
+            self.solo.seed,
+            self.same_traffic,
         )
     }
 
@@ -339,6 +351,23 @@ impl Settings {
                 ),
                 "manual" => set(&mut s.manual, switch),
                 "steering_help" => set(&mut s.steering_help, switch),
+                "solo_mode" => set(
+                    &mut s.solo.mode,
+                    unquote(value).and_then(|v| match v.as_str() {
+                        "race" => Some(sim::Mode::Race),
+                        "golf" => Some(sim::Mode::Golf),
+                        _ => None,
+                    }),
+                ),
+                "solo_course" => {
+                    set(&mut s.solo.road, plain.parse().ok().map(sim::Road::from_index));
+                }
+                "solo_traffic" => set(
+                    &mut s.solo.density,
+                    plain.parse().ok().filter(|d| *d < crate::SPACINGS.len()),
+                ),
+                "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
+                "same_traffic" => set(&mut s.same_traffic, switch),
                 _ => {}
             }
         }
@@ -512,6 +541,13 @@ mod tests {
             manual: true,
             steering_help: false,
             server: "wss://zoomer.naremore.com/play".into(),
+            solo: MatchSetup {
+                mode: sim::Mode::Race,
+                road: sim::Road::CoastBends,
+                seed: 4821,
+                density: 2,
+            },
+            same_traffic: true,
         }
     }
 

@@ -64,6 +64,9 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Keyboard: smoothed steering, with less steering angle at speed.
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
+- Tab changes the view, Y on an Xbox controller, circle on the wheel. The rest of the
+  gamepad: triggers for gas and brake, A handbrake, B boost, X lob, LB and RB gears,
+  left stick click horn, D-pad up siren, Menu pause.
 - Gamepad: analog steering and triggers, adjustable deadzone and response curve,
   and rumble.
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that
@@ -112,6 +115,21 @@ unlocked from the start. Special cars are unlocked by stealing one on the road a
 finishing a race in it. Tests keep every car within 8% of the average bot score in both modes, so
 a silly car is never a wrong choice. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
+
+Every course has one legendary car that belongs to its theme and is found nowhere else:
+- Exactly one drives in the traffic of its course, not in every round, at a different
+  place each time. It has its own body, paint, engine, horn and a small light or shine
+  that gives it away from afar. The commentator hints when it is near.
+- Its driver does not give it up lightly: they flee, dodge and trash talk. Steal it and
+  finish the round in it, without wrecking it, to unlock it for good.
+- It stays within the same 8% balance as the rest. What makes it special is looks,
+  sound and one odd trait, never an advantage online.
+- The course menu shows it as a black outline on the turntable until it is unlocked.
+- Online the server places it, so everyone sees the same one and can fight over it.
+- Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
+  "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
+  rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
+  hydraulics. Every new course needs its own before it counts as finished.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -171,6 +189,16 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   shortcut, crosswind on a bridge, or a steep downhill.
 - Holes fit the road: a toll booth lane, an off-ramp funnel, a drain in a plaza,
   the open back of a moving truck.
+- One city course runs through the rough side of town: modern-day Los Angeles at night,
+  never the 1920s. Wide boulevard under a freeway overpass, liquor store, pawn shop,
+  motel and taco truck neon, chain-link, barred windows, murals, palms, sodium lamps,
+  sneakers on the wires, a helicopter searchlight sweeping the road. A street crew owns
+  the block: lowriders that bounce on hydraulics and cruise slowly in packs, boomboxes
+  and phones out on the corner, lookouts, and a boss with a gold putter. They take it
+  personally when their cars get hit: they honk, trash talk and give chase. Play it for
+  laughs and swagger. The crew is invented and mixed, with its own colors and golf-themed
+  name, never a real gang or an ethnic joke. No drugs, no shootings.
+- The course menu shows a live flyover of the chosen course and a map of its bends.
 - Define each course as a spline plus data (width, banking, hazards, traffic, tee,
   hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
   cars, and balls a shared track coordinate system.

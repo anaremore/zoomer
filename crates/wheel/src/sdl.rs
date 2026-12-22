@@ -24,7 +24,7 @@ impl Sdl {
             // On Windows use Logitech's DirectInput driver rather than SDL's own.
             #[cfg(windows)]
             SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_LG4FF, c"0".as_ptr());
-            if !SDL_Init(SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) {
+            if !SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC) {
                 return Err(error("SDL failed to start"));
             }
         }
@@ -32,7 +32,35 @@ impl Sdl {
     }
 
     pub fn update(&self) {
-        unsafe { SDL_UpdateJoysticks() }
+        unsafe { SDL_UpdateGamepads() }
+    }
+
+    /// Opens the first gamepad there is.
+    pub fn open_gamepad(&self) -> Option<Gamepad<'_>> {
+        unsafe {
+            let mut count = 0;
+            let ids = SDL_GetGamepads(&mut count);
+            if ids.is_null() {
+                return None;
+            }
+            let id = std::slice::from_raw_parts(ids, count as usize)
+                .iter()
+                .copied()
+                // Some wheels can pass for a gamepad. The other code looks after those.
+                .find(|&id| !is_wheel(id));
+            SDL_free(ids.cast());
+            let pad = SDL_OpenGamepad(id?);
+            if pad.is_null() {
+                return None;
+            }
+            let name = SDL_GetGamepadName(pad);
+            let name = if name.is_null() {
+                "Gamepad".into()
+            } else {
+                CStr::from_ptr(name).to_string_lossy().into_owned()
+            };
+            Some(Gamepad { name, pad, _sdl: PhantomData })
+        }
     }
 
     /// Opens the first wheel, or `None` if there isn't one.
@@ -46,11 +74,7 @@ impl Sdl {
             let id = std::slice::from_raw_parts(ids, count as usize)
                 .iter()
                 .copied()
-                .find(|&id| {
-                    SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL
-                        || (SDL_GetJoystickVendorForID(id) == LOGITECH
-                            && SDL_GetJoystickProductForID(id) == 0xc24f)
-                });
+                .find(|&id| is_wheel(id));
             SDL_free(ids.cast());
             let Some(id) = id else { return Ok(None) };
 
@@ -81,6 +105,56 @@ impl Sdl {
 impl Drop for Sdl {
     fn drop(&mut self) {
         unsafe { SDL_Quit() }
+    }
+}
+
+fn is_wheel(id: SDL_JoystickID) -> bool {
+    unsafe {
+        SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL
+            || (SDL_GetJoystickVendorForID(id) == LOGITECH
+                && SDL_GetJoystickProductForID(id) == 0xc24f)
+    }
+}
+
+pub struct Gamepad<'a> {
+    name: String,
+    pad: *mut SDL_Gamepad,
+    _sdl: PhantomData<&'a Sdl>,
+}
+
+impl Gamepad<'_> {
+    pub fn connected(&self) -> bool {
+        unsafe { SDL_GamepadConnected(self.pad) }
+    }
+
+    pub fn read(&self) -> crate::Pad {
+        let axis = |axis: SDL_GamepadAxis| {
+            (unsafe { SDL_GetGamepadAxis(self.pad, axis) } as f32 / 32767.0).max(-1.0)
+        };
+        crate::Pad {
+            name: Some(self.name.clone()),
+            left: [axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)],
+            right: [axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)],
+            // A resting finger is not a foot on the gas.
+            triggers: [SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER]
+                .map(|a| ((axis(a) - 0.05) / 0.92).clamp(0.0, 1.0)),
+            buttons: (0..SDL_GAMEPAD_BUTTON_COUNT.0)
+                .filter(|&b| unsafe { SDL_GetGamepadButton(self.pad, SDL_GamepadButton(b)) })
+                .map(|b| b as usize)
+                .collect(),
+        }
+    }
+
+    /// One short shake, 0..1. It ends by itself.
+    pub fn rumble(&self, size: f32) {
+        let size = (size.clamp(0.0, 1.0) * 65535.0) as u16;
+        unsafe { SDL_RumbleGamepad(self.pad, size, size / 2, 220) };
+    }
+}
+
+impl Drop for Gamepad<'_> {
+    fn drop(&mut self) {
+        unsafe { SDL_CloseGamepad(self.pad) }
     }
 }
 
@@ -205,6 +279,43 @@ impl Drop for Device<'_> {
                 SDL_CloseHaptic(self.haptic);
             }
             SDL_CloseJoystick(self.joystick);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plugs in a made-up gamepad. Never opens a wheel.
+    #[test]
+    fn a_gamepad_is_found_and_read() {
+        let sdl = Sdl::init().unwrap();
+        unsafe {
+            let id = SDL_AttachVirtualJoystick(&SDL_VirtualJoystickDesc {
+                r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
+                naxes: 6,
+                nbuttons: 15,
+                name: c"Test pad".as_ptr(),
+                ..Default::default()
+            });
+            assert!(!is_wheel(id) && SDL_IsGamepad(id), "{}", error("not a gamepad"));
+            let name = CStr::from_ptr(SDL_GetGamepadNameForID(id)).to_string_lossy().into_owned();
+            let pad = Gamepad { name, pad: SDL_OpenGamepad(id), _sdl: PhantomData };
+            assert!(!pad.pad.is_null() && pad.connected());
+            assert!(sdl.open_gamepad().is_some());
+            let joystick = SDL_GetGamepadJoystick(pad.pad);
+            SDL_SetJoystickVirtualAxis(joystick, 0, -32768);
+            SDL_SetJoystickVirtualAxis(joystick, 4, -32768);
+            SDL_SetJoystickVirtualAxis(joystick, 5, 32767);
+            SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_NORTH.0, true);
+            sdl.update();
+            let read = pad.read();
+            assert_eq!((read.left, read.triggers), ([-1.0, 0.0], [0.0, 1.0]));
+            assert_eq!(read.buttons, [3], "Y on an Xbox controller");
+            SDL_DetachVirtualJoystick(id);
+            sdl.update();
+            assert!(!pad.connected());
         }
     }
 }

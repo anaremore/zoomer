@@ -10,6 +10,7 @@
 mod art;
 mod audio;
 mod cargo;
+mod flyover;
 mod garage;
 mod hud;
 mod input;
@@ -194,6 +195,9 @@ fn main() -> AppExit {
         })
         .unwrap_or((1600_u32, 900_u32));
     let (store, mut settings) = settings::Store::open(!automated);
+    if flag("--race") {
+        settings.solo.mode = mode;
+    }
     if let Some(car) = value("--car").and_then(|c| c.parse().ok()) {
         settings.car = CarKind::from_index(car);
     }
@@ -245,6 +249,7 @@ fn main() -> AppExit {
             hud::plugin,
             people::plugin,
             preview::plugin,
+            flyover::plugin,
             settings::plugin,
             signals::plugin,
         ))
@@ -254,7 +259,7 @@ fn main() -> AppExit {
         } else {
             net::plugin
         })
-        .add_plugins(menu::MenuPlugin { bot, mode, shots: menu_shots })
+        .add_plugins(menu::MenuPlugin { bot, shots: menu_shots })
         .add_systems(
             Update,
             (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw)

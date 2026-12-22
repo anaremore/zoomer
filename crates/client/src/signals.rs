@@ -74,8 +74,8 @@ fn read(
 ) {
     let button = |b: usize| controls.wheel.buttons.contains(&b);
     let next = signals.next(Held {
-        horn: keys.pressed(KeyCode::KeyF) || button(HORN_BUTTON),
-        siren: keys.pressed(KeyCode::KeyG) || button(SIREN_BUTTON),
+        horn: keys.pressed(KeyCode::KeyF) || button(HORN_BUTTON) || button(input::pad::LEFT_STICK),
+        siren: keys.pressed(KeyCode::KeyG) || button(SIREN_BUTTON) || button(input::pad::UP),
         // The bot drives on in a background window.
         quiet: if game.bot { menu.open } else { game.hands_off },
         police: game.world.car.kind == CarKind::Police,
