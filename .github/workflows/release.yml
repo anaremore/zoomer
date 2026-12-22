@@ -56,6 +56,8 @@ jobs:
     permissions:
       contents: read
     strategy:
+      # One run shows what is wrong on all of them.
+      fail-fast: false
       matrix:
         include:
           # Needs the Visual Studio of this image, so not simply the latest one.
@@ -99,7 +101,10 @@ jobs:
           if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
           echo "$SUM  about.tar.gz" | $sum -c -
           tar -xzf about.tar.gz
+          # The Mac there has its cargo from Homebrew, and so not this folder.
+          mkdir -p "$HOME/.cargo/bin"
           cp "$name"/cargo-about* "$HOME/.cargo/bin/"
+          if [ "$RUNNER_OS" = macOS ]; then echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; fi
       - run: sh scripts/download.sh
         env:
           # How a copy knows that it is from here, and which one it is.
