@@ -79,6 +79,9 @@ pub const ROAD_START: f32 = -260.0;
 const BALL_START: f32 = ROAD_START + 70.0;
 /// Balls faster than this skip over cars and vans.
 const SKIP_SPEED: f32 = 24.0;
+/// Traffic can't bat the ball back towards the tee faster than this, or than it
+/// drives itself: some 60 m of rolling, a setback rather than a new round.
+const KNOCK_BACK: f32 = 28.0;
 /// Pushing the ball along counts as another stroke this often.
 const STROKE_EVERY: f32 = 1.0;
 
@@ -379,6 +382,7 @@ impl Ball {
                 self.vel.x = side * (self.vel.x * side).max(7.0);
                 self.vel.s = speed * 0.35 - (before - speed) * 0.15;
             }
+            self.vel.s = self.vel.s.max(before.min(speed).min(-KNOCK_BACK));
         }
         -along.min(0.0)
     }
@@ -1443,6 +1447,24 @@ mod tests {
             ball.step(Road::CoastBends, DT);
         }
         assert!(ball.pos.x < -3.0 && (speed(&ball) - 26.0).abs() < 0.3, "{ball:?}");
+    }
+
+    #[test]
+    fn traffic_never_sends_the_ball_far_back() {
+        let mut rng = Rng(5);
+        for kind in [Kind::Car, Kind::Van, Kind::Truck] {
+            for _ in 0..20_000 {
+                let mut random = |low: f32, high: f32| low + rng.next() * (high - low);
+                let (hw, h, hl) = kind.size();
+                let mut ball = Ball::resting_at(random(-hw - 1.0, hw + 1.0), random(-hl - 1.0, hl + 1.0));
+                ball.pos.y = random(BALL_RADIUS, h + 1.0);
+                ball.vel = Vec3 { x: random(-60.0, 60.0), y: random(-20.0, 20.0), s: random(-20.0, 140.0) };
+                let speed = random(-40.0, 40.0);
+                ball.collide(0.0, 0.0, speed, kind);
+                let limit = speed.min(-KNOCK_BACK);
+                assert!(ball.vel.s >= limit, "{kind:?} at {speed}: {ball:?}");
+            }
+        }
     }
 
     #[test]
