@@ -84,6 +84,8 @@ jobs:
       - name: What Linux needs to build it
         if: runner.os == 'Linux'
         run: |
+          # This image has some of the headers of X11. SDL then wants all of them, and we need none.
+          sudo apt-get remove -qy libx11-dev
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends musl-tools libasound2-dev libudev-dev \
             libwayland-dev libxkbcommon-dev
