@@ -16,6 +16,7 @@ use crate::{
     menu::Menu,
     preview::LAYER,
     settings::{Screen, Settings},
+    shop::Shelf,
 };
 
 /// Size in the menus. The picture is twice as fine.
@@ -97,7 +98,8 @@ fn show(
     mut shown: Local<Option<(Character, Entity)>>,
     mut since: Local<f32>,
 ) {
-    let on = *screen.get() == Screen::Driver;
+    let shopping = *screen.get() == Screen::Shop && matches!(menu.shelf(), Shelf::Clothes | Shelf::Moves);
+    let on = shopping || *screen.get() == Screen::Driver;
     if booth.is_active != on {
         booth.is_active = on;
         *since = 0.0;
@@ -108,7 +110,7 @@ fn show(
     let dt = time.delta_secs().min(0.05);
     *since += dt;
     let (floor, turned, ink) = &mut *floor;
-    let who = settings.driver;
+    let who = menu.dressed(&settings).driver;
     if shown.is_none_or(|(old, _)| old != who) {
         // Carries on with what they were doing in the new clothes.
         let old = shown.and_then(|(_, old)| people.get(old).ok()).map(|p| p.pose);

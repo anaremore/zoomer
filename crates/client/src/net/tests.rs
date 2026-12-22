@@ -17,7 +17,7 @@ use std::{
 use sim::{CarKind, Mode, World};
 
 use super::*;
-use crate::{SPACINGS, people::Character};
+use crate::{SPACINGS, people::Character, shop::Wear};
 
 const FRAME: Duration = Duration::from_millis(8);
 
@@ -325,9 +325,11 @@ fn gather(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
     assert_eq!(seen, [cars[0], cars[1], CarKind::IceCream, cars[3]]);
     // Everybody sees who drives, also after a change of clothes.
     bots[1].settings.driver = Character::random(99);
-    let drivers: Vec<Character> = bots.iter().map(|b| b.settings.driver).collect();
+    bots[2].settings.wear = Wear::from_text("gold cow donut glow_disco plate_gold ball_eight trail_ducks horn_goat");
+    let outfits: Vec<_> = bots.iter().map(|b| (b.settings.driver, b.settings.wear)).collect();
+    assert!(outfits[2].1 != Wear::default());
     run(&mut bots, 5, |b| {
-        b.iter().all(|b| b.room().players.iter().map(|p| p.driver).eq(drivers.iter().copied()))
+        b.iter().all(|b| b.room().players.iter().map(|p| (p.driver, p.wear)).eq(outfits.iter().copied()))
     });
     bots
 }

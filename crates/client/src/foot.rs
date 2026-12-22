@@ -177,6 +177,8 @@ struct Ride {
     kind: CarKind,
     body: Body,
     place: usize,
+    /// Traffic has dark windows.
+    dark: bool,
 }
 
 /// Somebody who is drawn: where they stand, and their limbs.
@@ -186,7 +188,7 @@ struct Figure {
     who: Character,
     ghost: bool,
     /// Where they sit on what they ride, which takes a while to work out.
-    perch: Option<((CarKind, usize), (Transform, Pose))>,
+    perch: Option<((CarKind, usize, bool), (Transform, Pose))>,
     phase: f32,
     clock: f32,
     place: Transform,
@@ -212,7 +214,8 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let body = own.or_else(|| w.anywhere(vehicle))?;
         let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
         let place = riders.iter().filter(|(v, other)| *v == vehicle && *other < slot).count();
-        Some(Ride { kind, body, place })
+        let driven = own.is_some() || w.driven.iter().any(|d| d.vehicle == vehicle);
+        Some(Ride { kind, body, place, dark: !driven })
     };
     let mut all = Vec::new();
     if let Some(walker) = w.foot {
@@ -281,9 +284,9 @@ fn figures(
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
         let (mut want, mut place) = walk::pose(w, &person.frame, figure.phase, figure.clock, seen.robbing);
         if let Some(ride) = seen.ride {
-            let spot = (ride.kind, ride.place);
+            let spot = (ride.kind, ride.place, ride.dark);
             if figure.perch.is_none_or(|(at, _)| at != spot) {
-                figure.perch = Some((spot, seat::perch(ride.kind, &seen.who, ride.place)));
+                figure.perch = Some((spot, seat::perch(ride.kind, &seen.who, ride.place, ride.dark)));
             }
             if let Some((_, (there, sitting))) = figure.perch {
                 (place, want) = (there, sitting);

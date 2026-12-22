@@ -9,6 +9,7 @@ use crate::{
     Game,
     net::{Find, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
     settings::{MatchSetup, Settings},
+    shop::Wear,
 };
 
 pub fn plugin(app: &mut App) {
@@ -16,7 +17,13 @@ pub fn plugin(app: &mut App) {
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), ready, connected: true, deaths: 0, result: None }
+    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, deaths: 0, result: None }
+}
+
+/// The others have been to the shop.
+fn wear(id: u8) -> Wear {
+    let all = ["flames golden glow_amber plate_night", "lilac halftone donut ball_stars trail_confetti", "cow whitewall"];
+    all.get(id as usize).map_or(default(), |keys| Wear::from_text(keys))
 }
 
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
@@ -80,12 +87,13 @@ fn serve(
     mut requests: MessageReader<Request>,
     mut session: ResMut<Session>,
     settings: Res<Settings>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     menu: Res<Menu>,
     time: Res<Time<Real>>,
     mut plan: Local<Plan>,
 ) {
     let session = &mut *session;
+    let was = session.status;
     let say = |session: &mut Session, from: u8, text: &str| {
         let number = session.chat.last().map_or(1, |l| l.number + 1);
         let player = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == from);
@@ -159,6 +167,13 @@ fn serve(
         } else {
             (session.starts_in, session.status, plan.wait) = (None, Status::Playing, 3.0);
         }
+    }
+    if session.status == Status::Playing
+        && was != Status::Playing
+        && let Some(room) = &session.room
+    {
+        let me = room.players.iter().find(|p| p.id == room.you);
+        game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
     }
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {

@@ -16,6 +16,8 @@ use crate::{
     art::{Rgb, Shape},
     garage,
     scene::{CHROME, DARK},
+    shop::Wear,
+    trim,
 };
 
 const INSIDE: Rgb = 0x3B3156;
@@ -107,8 +109,9 @@ impl Seat {
 }
 
 /// A place for the `n`th ghost who rides along, in the car's own space: next to the driver,
-/// in the back, and then on the roof.
-pub fn perch(kind: CarKind, who: &Character, n: usize) -> (Transform, Pose) {
+/// in the back, and then on the roof. Nobody can look through `dark` windows, so there they
+/// sit in them.
+pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform, Pose) {
     let mut seat = seat(kind, who);
     let frame = super::parts::build(who).0;
     let s = seat.place.scale.x;
@@ -120,7 +123,12 @@ pub fn perch(kind: CarKind, who: &Character, n: usize) -> (Transform, Pose) {
             free.extend([Vec3::Z * 0.95, Vec3::new(-2.0 * hips.x, 0.0, 0.95)]);
         }
     }
-    let moved = free.get(n).copied().unwrap_or_else(|| {
+    let moved = free.get(n).map(|moved| {
+        let x = hips.x + moved.x;
+        let sill = Vec3::new(x.signum() * kind.spec().half_width, room(kind).belt + 0.12, hips.z + moved.z);
+        if dark { sill - hips } else { *moved }
+    });
+    let moved = moved.unwrap_or_else(|| {
         let up = n - free.len();
         for side in [-1.0, 1.0] {
             seat.pose.leg(side, 1.45, 0.2, 0.0);
@@ -284,10 +292,11 @@ fn act(
 
 /// Pillars, seats, dashboard and steering wheel: what the windows of a car show, apart
 /// from the driver.
-fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
+fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     let room = room(kind);
     let mut m = Shape::new();
-    garage::pillars(&mut m, kind, paint);
+    garage::pillars(&mut m, kind, trim::paint(wear, usual));
+    trim::finish(&mut m, kind, usual, wear);
     m.indoors();
     if let Some((w, front, back)) = garage::hollow(kind) {
         // Walls facing in, because the doors can only be seen from outside.
@@ -380,14 +389,14 @@ pub fn spawn_driver<M: Material>(
     ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
-    plate: Plate,
+    (plate, wear): (Plate, Wear),
     car: Entity,
     layer: usize,
 ) -> Entity {
     let seat = seat(kind, who);
     let inside = commands
         .spawn((
-            Mesh3d(meshes.add(interior(kind, paint, &seat).build())),
+            Mesh3d(meshes.add(interior(kind, paint, wear, &seat).build())),
             MeshMaterial3d(ink.clone()),
             Transform::default(),
             RenderLayers::layer(layer),
@@ -395,7 +404,7 @@ pub fn spawn_driver<M: Material>(
         ))
         .id();
     commands.spawn((
-        Mesh3d(meshes.add(plate.shape(kind).build())),
+        Mesh3d(meshes.add(plate.shape(kind, wear).build())),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         RenderLayers::layer(layer),
@@ -417,17 +426,17 @@ pub fn spawn_car<M: Material>(
     ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
-    plate: Plate,
+    (plate, wear): (Plate, Wear),
     layer: usize,
 ) -> (Entity, Entity) {
     let car = commands
         .spawn((
-            Mesh3d(meshes.add(garage::with_front_wheels(kind, paint).build())),
+            Mesh3d(meshes.add(trim::whole(kind, paint, wear).build())),
             MeshMaterial3d(ink.clone()),
             Transform::default(),
             RenderLayers::layer(layer),
         ))
         .id();
-    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, plate, car, layer);
+    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, (plate, wear), car, layer);
     (car, driver)
 }

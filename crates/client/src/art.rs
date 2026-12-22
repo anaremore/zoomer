@@ -309,7 +309,7 @@ impl FullscreenMaterial for Print {
 /// An sRGB color as printed on the palette, e.g. `0xE8503A`.
 pub type Rgb = u32;
 
-fn linear(color: Rgb, alpha: f32) -> [f32; 4] {
+pub fn linear(color: Rgb, alpha: f32) -> [f32; 4] {
     let c = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8).to_linear();
     [c.red, c.green, c.blue, alpha]
 }
@@ -336,7 +336,86 @@ pub struct Shape {
     alpha: Option<f32>,
 }
 
+/// One triangle on its own, to rework what has been drawn already. See `trim.rs`.
+#[derive(Clone, Copy)]
+pub struct Facet {
+    pub at: [Vec3; 3],
+    pub normals: [Vec3; 3],
+    /// Linear, with the surface in the last number.
+    pub colors: [[f32; 4]; 3],
+}
+
+impl Facet {
+    /// Which way it looks, however it is shaded.
+    pub fn way(&self) -> Vec3 {
+        let [a, b, c] = self.at;
+        (b - a).cross(c - a).normalize_or_zero()
+    }
+
+    /// Cuts it along a plane, given by its normal and how far out it lies: what is in
+    /// front of it, and what is behind.
+    pub fn cut(&self, normal: Vec3, out: f32, front: &mut Vec<Facet>, back: &mut Vec<Facet>) {
+        let away = self.at.map(|p| p.dot(normal) - out);
+        for (sign, to) in [(1.0, front), (-1.0, back)] {
+            if away.iter().all(|d| d * sign >= -1e-5) {
+                // All of it, unless it lies in the plane. Then it counts as in front.
+                if sign > 0.0 || away.iter().any(|d| *d < -1e-5) {
+                    to.push(*self);
+                }
+                continue;
+            }
+            let mut kept: Vec<(Vec3, Vec3, [f32; 4])> = Vec::with_capacity(4);
+            for i in 0..3 {
+                let j = (i + 1) % 3;
+                let (a, b) = (away[i] * sign, away[j] * sign);
+                if a >= 0.0 {
+                    kept.push((self.at[i], self.normals[i], self.colors[i]));
+                }
+                if (a > 1e-5 && b < -1e-5) || (a < -1e-5 && b > 1e-5) {
+                    let t = a / (a - b);
+                    let (from, to) = (self.colors[i], self.colors[j]);
+                    let color = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * t);
+                    kept.push((self.at[i].lerp(self.at[j], t), self.normals[i].lerp(self.normals[j], t), color));
+                }
+            }
+            for k in 1..kept.len().saturating_sub(1) {
+                let three = [kept[0], kept[k], kept[k + 1]];
+                to.push(Facet { at: three.map(|c| c.0), normals: three.map(|c| c.1), colors: three.map(|c| c.2) });
+            }
+        }
+    }
+}
+
+/// Paint without a shine: drawn as `Lit`, but still known as paint.
+pub const MATTE: f32 = 1.25;
+
+fn is_paint(color: [f32; 4]) -> bool {
+    color[3] == 2.0 || color[3] == MATTE
+}
+
 impl Shape {
+    /// Takes out every triangle that `pick` wants.
+    pub fn take(&mut self, pick: impl Fn(&Facet) -> bool) -> Vec<Facet> {
+        let old = std::mem::take(self);
+        self.alpha = old.alpha;
+        let mut taken = Vec::new();
+        for i in (0..old.positions.len()).step_by(3) {
+            let it = Facet {
+                at: [0, 1, 2].map(|k| old.positions[i + k]),
+                normals: [0, 1, 2].map(|k| old.normals[i + k]),
+                colors: [0, 1, 2].map(|k| old.colors[i + k]),
+            };
+            if pick(&it) { taken.push(it) } else { self.put(&it) }
+        }
+        taken
+    }
+
+    pub fn put(&mut self, it: &Facet) {
+        self.positions.extend(it.at);
+        self.normals.extend(it.normals);
+        self.colors.extend(it.colors);
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -487,6 +566,14 @@ impl Shape {
                 self.normals.push(flip(&self.normals[k]));
                 self.colors.push(self.colors[k]);
             }
+        }
+        self
+    }
+
+    /// Squeezes whatever is higher than `from` down to this share of its height above it.
+    pub fn lower(&mut self, from: f32, share: f32) -> &mut Self {
+        for p in self.positions.iter_mut().filter(|p| p.y > from) {
+            p.y = from + (p.y - from) * share;
         }
         self
     }
@@ -823,7 +910,7 @@ impl Shape {
     pub fn paint_at(&self, f: impl Fn(Vec3) -> bool) -> [f32; 4] {
         let mut found: Vec<([f32; 4], f32)> = Vec::new();
         for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks(3)) {
-            if colors[0][3] != 2.0 || !f((p[0] + p[1] + p[2]) / 3.0) {
+            if !is_paint(colors[0]) || !f((p[0] + p[1] + p[2]) / 3.0) {
                 continue;
             }
             let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
@@ -843,7 +930,7 @@ impl Shape {
     /// Paints over shiny faces, wherever `f` of their middle has a color.
     pub fn repaint(&mut self, f: impl Fn(Vec3) -> Option<Rgb>) -> &mut Self {
         for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks_mut(3)) {
-            if colors[0][3] == 2.0 && let Some(color) = f((p[0] + p[1] + p[2]) / 3.0) {
+            if is_paint(colors[0]) && let Some(color) = f((p[0] + p[1] + p[2]) / 3.0) {
                 colors.fill(linear(color, 1.0));
             }
         }

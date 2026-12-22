@@ -206,7 +206,7 @@ impl Stand {
         let from = victim(&crash.world);
         let to = victim(last);
         let way = if (to.s - from.s).abs() < 3.0 { crash.world.car.yaw.cos().signum() } else { (to.s - from.s).signum() };
-        let s = if way > 0.0 { from.s.max(to.s) } else { from.s.min(to.s) } + way * 9.0;
+        let s = if way > 0.0 { from.s.max(to.s) } else { from.s.min(to.s) } + way * 7.0;
         let side: f32 = if to.x > 0.0 { -1.0 } else { 1.0 };
         // Over the traffic if somebody would drive through the picture.
         let spots = [(side, 2.6), (-side, 2.6), (side, 5.0), (-side, 5.0)].map(|(side, y): (f32, f32)| {
@@ -227,12 +227,15 @@ impl Stand {
         if calm {
             // Stands still, and has all of it in one picture.
             let ways = self.ends.map(|end| (end - eye).normalize_or(Vec3::NEG_Z));
-            let wide = ways[0].angle_between(ways[1]).to_degrees() * 0.7 + 34.0;
-            return (eye, eye + (ways[0] + ways[1]) * 10.0, wide.min(75.0));
+            // It is measured from top to bottom, and most of this goes across.
+            let wide = ways[0].angle_between(ways[1]).to_degrees() * 0.56 + 19.0;
+            return (eye, eye + (ways[0] + ways[1]) * 10.0 + Vec3::Y, wide.min(75.0));
         }
         let p = victim(w);
         let aim = at(w.road, p.x, p.y, p.s);
-        let wide = 2.0 * (5.5 / eye.distance(aim).max(1.0)).atan().to_degrees();
+        // Closer once there is only a person to look at.
+        let high = if w.foot.is_some() { 3.8 } else { 5.0 };
+        let wide = 2.0 * (high / eye.distance(aim).max(1.0)).atan().to_degrees();
         (eye, aim, wide.clamp(16.0, 58.0))
     }
 }

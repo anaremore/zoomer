@@ -50,6 +50,8 @@ pub struct Player {
     pub car: sim::CarKind,
     pub driver: crate::people::Character,
     pub plate: crate::plate::Plate,
+    /// What they have on from the shop.
+    pub wear: crate::shop::Wear,
     pub ready: bool,
     pub connected: bool,
     /// In this match. With `sim::LIVES` of them they are out.
