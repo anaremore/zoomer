@@ -142,8 +142,8 @@ impl Car {
     }
 
     /// Steering input that settles into turning at `rate` rad/s.
-    pub(crate) fn steer_for(&self, rate: f32) -> f32 {
-        let spec = self.kind.spec();
+    pub(crate) fn steer_for(&self, rate: f32, weather: Weather) -> f32 {
+        let spec = weather.on(self.kind.spec());
         let speed = self.speed.max(3.0);
         let share = (rate * speed / spec.grip).clamp(-0.93, 0.93);
         let slip = (share.arcsine() / 1.45).tangent() / FRONT;
@@ -276,9 +276,9 @@ impl Car {
     }
 
     /// Returns how it hit a barrier while touching one.
-    pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, dt: f32) -> Option<Blow> {
+    pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         self.boosting = boosting;
-        let spec = self.kind.spec();
+        let spec = weather.on(self.kind.spec());
         let (forward, side) = self.split();
         let held = self.launch_control(input, dt);
         let limp = self.damage.limp(self.ailing, harm);

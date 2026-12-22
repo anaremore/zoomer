@@ -51,6 +51,7 @@ pub enum Id {
     Mode,
     Density,
     Harm,
+    Weather,
     Road,
     Pattern,
     Start,
@@ -512,7 +513,7 @@ fn setup(
 
 /// What the bot plays behind the menus: the chosen course, with fresh traffic each time.
 fn backdrop(chosen: MatchSetup) -> MatchSetup {
-    MatchSetup { seed: random_seed(), mode: chosen.mode, road: chosen.road, ..default() }
+    MatchSetup { seed: random_seed(), mode: chosen.mode, road: chosen.road, weather: chosen.weather, ..default() }
 }
 
 /// Short enough to read out to a friend.
@@ -741,6 +742,10 @@ impl Ctx<'_> {
             Id::Harm => self.step_setup(by, sim::Harm::ALL.len(), |s, by| {
                 let next = (s.harm.index() as i32 + by).rem_euclid(sim::Harm::ALL.len() as i32);
                 s.harm = sim::Harm::from_index(next as u8);
+            }),
+            Id::Weather => self.step_setup(by, sim::Forecast::ALL.len(), |s, by| {
+                let next = (s.weather.index() as i32 + by).rem_euclid(sim::Forecast::ALL.len() as i32);
+                s.weather = sim::Forecast::from_index(next as u8);
             }),
             Id::Pattern => self.settings.same_traffic = !self.settings.same_traffic,
             Id::Color => {

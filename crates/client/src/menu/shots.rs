@@ -206,6 +206,15 @@ fn script() -> Vec<Step> {
         }),
         UP,
         RIGHT,
+        Check("it rains behind the menu", |w| {
+            settings(w).solo.weather == sim::Forecast::Rain && game(w).world.weather == sim::Weather::Rain
+        }),
+        Shot("setup-rain"),
+        RIGHT,
+        RIGHT,
+        Check("and is clear again", |w| game(w).world.weather == sim::Weather::Clear),
+        UP,
+        RIGHT,
         Check("damage is brutal", |w| settings(w).solo.harm == sim::Harm::Brutal),
         UP,
         RIGHT,

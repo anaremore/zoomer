@@ -40,7 +40,8 @@ impl Traffic {
     pub fn new(setup: &Setup) -> Self {
         let spacing = protocol::SPACINGS[setup.density as usize];
         let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road), setup.mode.into())
-            .with_harm(sim::Harm::from_index(setup.damage));
+            .with_harm(sim::Harm::from_index(setup.damage))
+            .with_weather(sim::Forecast::from_index(setup.weather).decide(setup.seed));
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
@@ -250,7 +251,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1 }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0 }
     }
 
     /// Follows the news like a player who doesn't touch anything.

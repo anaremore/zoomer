@@ -460,9 +460,19 @@ Keep the poster style and raise the craft. More polygons alone would not do it. 
 Finish one 500-yard stretch to final quality first and approve it from screenshots
 before spreading it to the rest.
 
-## Planned: weather
-Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
-reflections, and a different sky. Every player gets the same weather.
+## Weather
+- A match option: clear (default), rain, or surprise me. A surprise is decided once a round
+  from its seed, so every player gets the same weather.
+- Rain takes a little grip from every car alike. It should be felt, and still be easy with a
+  wheel, a gamepad and a keyboard. The number is in `sim/src/weather.rs`.
+- Dark asphalt, drops in the air, spray behind wheels, a grayer sky in the colors of the
+  course, and the sound of rain and wet tires. It is dry in tunnels and under decks.
+  Decided: no mirrored lamps and no shiny road, they were too strong before. Cars, holes and
+  the ball must stay as easy to see as in clear weather. Reduced effects mean fewer drops.
+- A record holds the weather that it was, so a surprise that turned out to be rain counts as
+  a round in the rain. Best results in rain and in clear weather are apart.
+- To add another kind: `sim/src/weather.rs` for what it does, `client/src/rain.rs` for its look.
+- Planned: wipers in the cockpit.
 
 ## Planned: house rules
 Options for a solo round and for the host of a lobby, the same for everyone in a match and

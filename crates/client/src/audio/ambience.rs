@@ -1,4 +1,4 @@
-//! Sounds that are always there: wind, tires, scraping and the sea.
+//! Sounds that are always there: wind, tires, rain, scraping and the sea.
 
 use super::{
     dsp::{BLOCK, Noise, Ramp, Sine, Smooth, Svf, lerp, smoothstep},
@@ -17,6 +17,11 @@ struct Side {
     grain: Svf,
     surf: Svf,
     foam: Svf,
+    hiss: Svf,
+    patter: Svf,
+    drops: Noise,
+    drop: f32,
+    sizzle: Svf,
 }
 
 pub struct Ambience {
@@ -33,6 +38,10 @@ pub struct Ambience {
     knock_level: Smooth,
     knock_fade: f32,
     knock_tone: Sine,
+    rain: Smooth,
+    rain_level: Ramp,
+    sizzle_level: Ramp,
+    drop_fade: f32,
     scrape: Smooth,
     scrape_level: Ramp,
     metal: [Svf; 3],
@@ -62,6 +71,11 @@ impl Ambience {
             grain: Svf::new(780.0, 0.7, rate),
             surf: Svf::new(420.0, 0.5, rate),
             foam: Svf::new(2600.0, 0.5, rate),
+            hiss: Svf::new(4200.0, 0.5, rate),
+            patter: Svf::new(1500.0, 1.1, rate),
+            drops: Noise::new(seed + 40),
+            drop: 0.0,
+            sizzle: Svf::new(2400.0, 0.7, rate),
         };
         Self {
             rate,
@@ -77,6 +91,10 @@ impl Ambience {
             knock_level: Smooth::new(0.0, 0.002, rate),
             knock_fade: (-1.0 / (0.028 * rate)).exp(),
             knock_tone: Sine::default(),
+            rain: Smooth::new(0.0, 0.25, ticks),
+            rain_level: Ramp::default(),
+            sizzle_level: Ramp::default(),
+            drop_fade: (-1.0 / (0.004 * rate)).exp(),
             scrape: Smooth::new(0.0, 0.025, ticks),
             scrape_level: Ramp::default(),
             metal: [
@@ -106,7 +124,12 @@ impl Ambience {
         let gust = self.gust.tick(self.gust_target);
         self.wind_level.aim(fast.powf(1.8) * gust);
         self.road_level.aim(smoothstep(0.0, 1.0, speed / 80.0) * smoothstep(0.0, 4.0, speed));
+        let rain = self.rain.tick(d.rain.clamp(0.0, 1.0));
+        self.rain_level.aim(rain);
+        // Tires that tear water off the road, louder and brighter with speed.
+        self.sizzle_level.aim(self.rain.value.sqrt() * smoothstep(2.0, 55.0, speed));
         for side in &mut self.sides {
+            side.sizzle.set(1700.0 + 1700.0 * fast, 0.7, self.rate);
             side.wind.set((260.0 + 1500.0 * fast * fast) * gust, 0.6, self.rate);
             side.edge.set((900.0 + 1700.0 * fast) * gust, 1.1, self.rate);
             side.grain.set(420.0 + 640.0 * fast, 0.7, self.rate);
@@ -132,6 +155,7 @@ impl Ambience {
     pub fn tick(&mut self, speed: f32) -> Heard {
         let wind = self.wind_level.tick();
         let road = self.road_level.tick();
+        let (rain, sizzle) = (self.rain_level.tick(), self.sizzle_level.tick());
         let mut world = [0.0; 2];
         let mut sea = [0.0; 2];
         for i in 0..2 {
@@ -139,7 +163,15 @@ impl Ambience {
             let n = side.noise.tick();
             let air = side.wind.tick(n).low * 0.55 + side.edge.tick(n).band * 0.16;
             let tire = side.road.tick(n).band * 0.55 + side.grain.tick(n).band * 0.2;
-            world[i] = air * wind * 0.52 + tire * road * 0.36;
+            // A drop on the roof now and then, among all those on the road.
+            side.drop *= self.drop_fade;
+            if side.drops.tick() > 0.9965 {
+                side.drop = 1.0;
+            }
+            let patter = side.patter.tick(n * side.drop).band;
+            let falling = side.hiss.tick(n).band * 0.050 + patter * 0.16;
+            world[i] = air * wind * 0.52 + tire * road * 0.36
+                + falling * rain + side.sizzle.tick(n).band * sizzle * 0.085;
             let swell = self.sea_level[i].tick();
             let foam = side.foam.tick(n).band * swell * swell * 0.07;
             sea[i] = (side.surf.tick(n).low * swell * 0.62 + foam) * 0.55;

@@ -25,6 +25,7 @@ struct Palette {
     land: vec4<f32>,
     windows: vec4<f32>,
     wet: vec4<f32>,
+    rain: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> look: Palette;

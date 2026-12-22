@@ -203,6 +203,7 @@ fn serve(
                     seed: setup.seed,
                     density: setup.density as usize,
                     harm: sim::Harm::from_index(setup.damage),
+                    weather: sim::Forecast::from_index(setup.weather),
                 },
                 players,
                 hear: default(),

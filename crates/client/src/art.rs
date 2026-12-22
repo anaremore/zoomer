@@ -86,6 +86,9 @@ pub struct Palette {
     /// What wet ground shows of the sky, and how much it mirrors, lamps too. See
     /// `Surface::Wet`.
     pub wet: Vec4,
+    /// First: how much rain has darkened the ground, 0..1. Second: how clearly drops are seen
+    /// to land on it. See `rain.rs`.
+    pub rain: Vec4,
 }
 
 /// A color of the palette for a shader, with a number to go with it.
@@ -128,6 +131,7 @@ impl Palette {
             land: v(-0.10, 0.55, 0.35, 0.0),
             windows: Vec4::ZERO,
             wet: Vec4::ZERO,
+            rain: Vec4::ZERO,
         }
     }
 

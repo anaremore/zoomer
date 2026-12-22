@@ -51,7 +51,7 @@ pub fn drive(w: &World) -> Input {
         return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
     }
     let car = &w.car;
-    let spec = car.kind.spec();
+    let spec = w.weather.on(car.kind.spec());
     let golf = w.mode == Mode::Golf;
     // How far past the ball it is.
     let past = car.s + spec.half_length - w.ball.pos.s;
@@ -92,7 +92,7 @@ pub fn drive(w: &World) -> Input {
     if car.x > HALF_ROAD {
         bend *= w.road.gain(car.x, car.s);
     }
-    let steer = car.steer_for(way * rate + bend * car.speed);
+    let steer = car.steer_for(way * rate + bend * car.speed, w.weather);
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
     let mut most = if back {
@@ -316,7 +316,7 @@ fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
 /// Seconds a plan should cost.
 fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal, wait: f32) -> f32 {
     let car = &w.car;
-    let spec = car.kind.spec();
+    let spec = w.weather.on(car.kind.spec());
     let (mut x, mut s, mut v, mut vx) = (car.x, 0.0, car.speed.max(1.0), car.velocity_x());
     let top = if w.boost > 0.1 { spec.boost_top_speed } else { spec.top_speed };
     let power = spec.push * spec.top_speed * if w.boost > 0.1 { 0.38 } else { 0.27 };
@@ -595,7 +595,7 @@ impl Scene<'_> {
             let gain = (8.0 / -car.speed).clamp(0.6, 2.5);
             (car.spin * 0.1 - off * gain).clamp(-1.0, 1.0)
         } else {
-            car.steer_for(off * 3.0)
+            car.steer_for(off * 3.0, self.w.weather)
         };
         let easy = if car.speed > 8.0 && off.abs() > 1.0 { 0.2 } else { 1.0 };
         Input { steer, handbrake: false, throttle: first.throttle * easy, ..first }
@@ -614,7 +614,7 @@ impl Scene<'_> {
             let round = hold == ALL_THE_WAY && wrap(goal - car.heading()).abs() < 1.0;
             let input = if now < hold && !round { first } else { self.straighten(&car, first, goal) };
             now += dt;
-            if let Some(blow) = car.step(input, false, w.road, w.harm, dt) {
+            if let Some(blow) = car.step(input, false, w.road, w.harm, w.weather, dt) {
                 cost += blow.lost * 0.1 + 0.3 * dt;
             }
             if i % 4 > 0 {

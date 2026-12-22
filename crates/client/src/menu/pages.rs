@@ -201,6 +201,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
+            rows.choice(Id::Weather, "Weather", s.weather.name()),
         ]),
     ]);
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
@@ -838,6 +839,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
                 rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
                 choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
+                choice(Id::Weather, "Weather", s.weather.name(), house.weather, sim::Forecast::ALL.len()),
             ]),
             low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
@@ -845,7 +847,11 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         options.kids([
             low(fact("Mode", mode_name(s.mode).into())),
             low(fact("Course", s.road.name().into())),
-            house_rules([fact("Traffic", density_name(s).into()), fact("Damage", s.harm.name().into())]),
+            house_rules([
+                fact("Traffic", density_name(s).into()),
+                fact("Damage", s.harm.name().into()),
+                fact("Weather", s.weather.name().into()),
+            ]),
             low(hear()),
         ])
     };

@@ -779,7 +779,7 @@ impl Party {
         (self.starts, self.results_end) = (None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage };
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather };
             self.hear = p.hear;
         }
     }
@@ -1443,7 +1443,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1 })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0 })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -1520,7 +1520,7 @@ mod tests {
         let mut t = Table::new(2);
         let before = t.room().setup;
         for m in [
-            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1 }),
+            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1, weather: 0 }),
             ToServer::Start,
             ToServer::Rematch,
         ] {
@@ -1532,8 +1532,10 @@ mod tests {
         assert_eq!(t.notice(0), Some(Notice::NotReady));
         t.setup(Mode::Race);
         assert_eq!(t.room().setup.mode, Mode::Race);
-        for (road, density, damage) in [(0, protocol::SPACINGS.len() as u8, 1), (sim::Road::ALL.len() as u8, 1, 1), (0, 1, 3)] {
-            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage };
+        for (road, density, damage, weather) in
+            [(0, protocol::SPACINGS.len() as u8, 1, 0), (sim::Road::ALL.len() as u8, 1, 1, 0), (0, 1, 3, 0), (0, 1, 1, 3)]
+        {
+            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage, weather };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }
 
@@ -1963,7 +1965,7 @@ mod tests {
 
         // Where nothing breaks, nothing is broken, and a crash isn't suspicious.
         let mut t = Table::new(2);
-        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index() })).unwrap();
+        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index(), weather: 0 })).unwrap();
         t.start();
         while t.last(0).tick < GO_TICK + 500 {
             t.drive(0, 1).unwrap();
@@ -2229,7 +2231,7 @@ mod tests {
         let config = Config::default().read(
             r#"{"max_players": 4, "players_per_lobby": 3, "player_passwords": false, "voice": false,
                 "chat": false, "modes": ["race"], "courses": ["Coast Bends"], "traffic": ["light", "heavy"],
-                "damage": ["off", "brutal"],
+                "damage": ["off", "brutal"], "weather": ["rain", "surprise me"],
                 "lobbies": [{"name": "Golf for two", "course": "Long Drive", "players_per_lobby": 2}]}"#,
         );
         let rooms = Rooms::new(config.unwrap());
@@ -2239,7 +2241,7 @@ mod tests {
         let code = t.seats[0].0.code.clone();
         let Greeting::Welcome { token, .. } = welcome(&t.seats[0].1) else { panic!() };
         let setup = t.room().setup;
-        assert_eq!((setup.mode, setup.road, setup.density, setup.damage, t.room().seats), (Mode::Race, 1, 0, 0, 3));
+        assert_eq!((setup.mode, setup.road, setup.density, setup.damage, setup.weather, t.room().seats), (Mode::Race, 1, 0, 0, 1, 3));
         assert_eq!(t.room().hear, Hear::Off);
 
         // The host can't get round any of it.
@@ -2248,6 +2250,7 @@ mod tests {
             ToServer::Setup(Setup { road: 0, ..setup }),
             ToServer::Setup(Setup { density: 1, ..setup }),
             ToServer::Setup(Setup { damage: 1, ..setup }),
+            ToServer::Setup(Setup { weather: 0, ..setup }),
             ToServer::Hear(Hear::Everyone),
             ToServer::Say(Say::Text("hello".into())),
             ToServer::Say(Say::Phrase(1)),

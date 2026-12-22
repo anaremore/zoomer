@@ -31,6 +31,8 @@ pub struct Drive {
     pub siren: bool,
     /// Nobody is in the car, and it is somewhere else.
     pub away: bool,
+    /// How much of it there is to hear, 0..1.
+    pub rain: f32,
 }
 
 /// Volumes as set by the player, 0..1.

@@ -185,6 +185,7 @@ fn describe(
         horn: signals.horn,
         siren: signals.siren,
         away: w.foot.is_some(),
+        rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
     link.send(Command::State(State {
         drive,

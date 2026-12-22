@@ -231,6 +231,7 @@ impl Bot {
             let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
                 .with_road(setup.road)
                 .with_harm(setup.harm)
+                .with_weather(setup.weather.decide(setup.seed))
                 .with_car(self.online.0.car())
                 .with_slot(self.online.0.slot());
             let world = self.world.insert(world);

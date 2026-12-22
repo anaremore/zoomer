@@ -257,12 +257,12 @@ fn setup(
 }
 
 /// Other players stand in the same light as everything else.
-fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<sim::Road>>) {
-    let road = game.world.road;
-    if shown.replace(road) == Some(road) {
+fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<(sim::Road, sim::Weather)>>) {
+    let now @ (road, weather) = (game.world.road, game.world.weather);
+    if shown.replace(now) == Some(now) {
         return;
     }
-    let look = courses::stage(road).look.palette;
+    let look = courses::stage(road).look.under(weather).palette;
     for (_, ghost) in ghosts.iter_mut() {
         ghost.look = look;
     }
