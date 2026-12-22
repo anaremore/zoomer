@@ -1233,11 +1233,12 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
+            let before = self.car.body();
             if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
-                if self.is_deadly(lost, DEADLY) {
+                if self.throws_out((before.vx, before.vs), lost) {
                     self.fly_out(blow, events);
                 } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
@@ -1289,6 +1290,7 @@ impl World {
                 continue;
             }
             let mut mine = self.car.body();
+            let before = (mine.vx, mine.vs);
             let Some(contact) = mine.touches(&theirs) else { continue };
             let mut theirs = theirs;
             let push = mine.collide(&mut theirs, contact);
@@ -1310,7 +1312,7 @@ impl World {
             }
             let blow = Blow::on(&mine, lost, contact.at, contact.normal);
             self.wear(blow, events);
-            if self.is_deadly(lost, DEADLY) {
+            if self.throws_out(before, lost) {
                 self.fly_out(blow, events);
                 return;
             }
