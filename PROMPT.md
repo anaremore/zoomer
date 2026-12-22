@@ -557,8 +557,13 @@ ghost of them instead of sending them straight back to the start.
   `identity.key` beside the settings, readable only by its owner. On Windows that rests on
   the player's profile folder being private. A damaged file is never replaced. Signatures
   say what they are for, so one for a round is no use for entering a server. A public key
-  takes 1952 bytes and a signature 3309. Not used over the network yet. A server that
-  checks signatures needs a C compiler in its Docker build.
+  takes 1952 bytes and a signature 3309. The server's
+  Docker build needs a C compiler, which the Rust image has.
+- Done: proof on entering a server, for the leaderboards. It goes over a connection of its
+  own (`/boards`), so joining a match never waits for it. The player signs the challenge,
+  a token that only the seat they sit in was given, and the address their game dialled. An
+  owner has to write that address in the config (`address`), or nobody can prove anything there.
+  Who doesn't prove it plays as always and gets on no board.
 - Recovery and other PCs: an encrypted backup file and recovery words. Whoever loses both
   loses the identity, as there is nobody to ask, so the game reminds players to back up.
 - Items across servers: the player keeps them, and each comes with a receipt signed by
@@ -574,6 +579,9 @@ ghost of them instead of sending them straight back to the start.
 - Being found is optional: players can appear offline.
 
 ## Planned: leaderboards
+Solo boards, match boards and their page in the game are done, on one server ("What exists"
+below). Sharing between servers is still a plan.
+
 - Boards that last, for each course, mode and traffic level, with golf and race apart:
   all time and this week, everyone and friends, and per car. Decided: rounds with damage
   Off or Brutal have boards apart from Normal, as Off is easier.
@@ -673,6 +681,47 @@ ghost of them instead of sending them straight back to the start.
 - Players can hide their name, or take themselves off the boards.
 - This is the first thing the server has to keep on disk. Start with one file database on
   one server and backups. Sharing between servers comes after identity works.
+
+### What exists
+- The setup page says before a solo round whether it will count, and why not if it won't.
+  "This week's" traffic counts, "Different" and "The same" are for fun. The world is set to its
+  start when the introduction ends. This changed nothing in the rules.
+- The layout comes from one signed random number a week, hashed with course, mode and
+  traffic. Damage and weather have boards apart but share the layout. Weeks begin on Monday
+  at 00:00 UTC. The game keeps the last number it was given, and rounds are taken for 8 weeks after
+  their own. Whoever has never been online has no traffic of the week, so it can't count.
+- Finished rounds wait on the player's disk, apart for each server, until it has answered.
+- Players show their name, are "name hidden", or are off the boards (Settings, Player).
+  Name is the default. That choice is a card signed by the player, and the newest one
+  wins. Going off hides everything at once, and it is deleted after 7 days.
+- A board says a player's name, the short tag of the ID, car and result, and the number
+  of the record. Whoever watches a record gets the round without the key or signature.
+- The server signs only the number of the week for now. Its boards are its own word, over a
+  secure connection, and no longer a chain in which each record names the one before.
+  Solo rounds stay as the player signed them, so any server can check them again.
+- What a round has to pass, the cheapest first: size, limits of the address, version of the
+  rules, driver, week and layout, signature, limits of the player, the simple math, whether it is new and good
+  enough for the board, and only then a replay. One that drives almost like somebody else's is
+  a copy.
+- Limits: 8 rounds waiting for each address, 3 for each player, 100 and 4 MB in all; 20 at once and then
+  one every 20 s for each address. 3 false ones close the door for an hour. A board keeps 300
+  players a week, 1000 of all time, and 100 of older rules. The best 10 can be watched. 256 MB
+  of replays, and the file ends at 768 MB.
+- Two threads of their own at the lowest priority. A replay runs in slices of 2 ms with rests of
+  6 ms during matches, and not at all while the server's clock runs late.
+- Measured on a desktop PC in a release build, with the flood on the same machine: 60 senders,
+  each connection from another address, handed in 14,730 valid rounds with new keys in 20 s. The
+  server took 23 and used 19 MB. An echo in a match took 0.14 ms (median) as before, 99% stayed under
+  2.8 ms (0.31 without the flood), and the worst was 5.7 ms.
+- Still possible: an ID costs nothing, so one person can be on a board several times,
+  and a program can drive. The owner can strike records and players. A changed game can lie in a match
+  within what is possible at all.
+- SQLite holds it, with every write on the disk before the player hears that it counts. A full
+  disk makes results wait, a damaged file closes the boards and is never replaced, and matches
+  go on in both cases.
+- For sharing later: signed rounds, cards and the number of the week mean the same on any server, and
+  the server has a key of its own. Missing are records of matches signed by the server, notes, the
+  list of servers and swapping. "Friends" is one more choice in the page's row "From".
 
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats

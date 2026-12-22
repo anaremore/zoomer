@@ -13,7 +13,9 @@ Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
 
 Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
 on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
-next to it is who you are to servers: keep it to yourself, and keep a copy.
+next to it is who you are to servers: keep it to yourself, and keep a copy. Rounds that
+wait to be handed in are in `leaderboards`. `--player DIR` uses another folder for the key and
+those rounds, and automated runs have none without it.
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
 entry with its shape to the end of its table in `parts.rs`. What people say is in
@@ -63,13 +65,14 @@ tuned, and not with real time to wait for. Look at those in the game instead.
 
 - `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
   the rules change; mismatched players are told to update.
-- `crates/server`: rooms, in memory only. `PORT` sets the port (8080).
+- `crates/server`: rooms, in memory only, and leaderboards in a file if you want them (see below). `PORT` sets the port (8080).
   `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
   the server can't be reached except through its proxy. Players connect to
   `/play`, and `/health` is the health check.
 - Settings > Player holds the address of the server to play on. For a server on your own PC, use `ws://127.0.0.1:8080/play`.
 - `docker build -t zoomer-server .` builds only the server.
-- `/play` is the game, `/lobbies` the live list of lobbies, and `/health` the health check.
+- `/play` is the game, `/lobbies` the live list of lobbies, `/boards` the leaderboards, and
+  `/health` the health check.
   Behind Cloudflare, the last address in `X-Forwarded-For` is Cloudflare's own, and then
   (only then) `CF-Connecting-IP` says who the player is.
 
@@ -92,6 +95,8 @@ with it. Everything can be left out:
 
 | Key | Without it | What it does |
 | --- | --- | --- |
+| `address` | none | How players reach this server, such as `zoomer.example`. Only needed for the leaderboards of matches. |
+| `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
 | `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
 | `welcome` | none | A line below the name. Up to 100 characters. |
 | `password` | none | For the whole server. Without it nobody sees more than the name, and the number of lobbies and players in `/health`. 1 to 32 characters. |
@@ -123,6 +128,62 @@ with it. Everything can be left out:
 - Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
   only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
+
+### Leaderboards
+
+They are off until `ZOOMER_BOARDS` is the path of a file in a folder that lasts. The server
+makes the file, and next to it `identity.key`, the server's own key, which signs the traffic of the
+week. Both have to survive updates. One server at a time may use them.
+
+1. Make a volume. 1 GB is enough for good: the file never grows beyond 768 MB, and SQLite
+   needs a little room next to it while it writes.
+2. Mount it at `/data` in the container. The server runs as user and group 65532, who must be able to
+   write there. A new Docker volume does that by itself. For a folder of the host:
+   `chown 65532:65532 FOLDER`. On Kubernetes: `fsGroup: 65532`.
+3. Set `ZOOMER_BOARDS=/data/boards.db`.
+4. Set `"address"` in `ZOOMER_CONFIG` to what players connect to, without `/play`. They sign it when they
+   come in, so that no server in between can pose as them. Without it, or if it differs from
+   what is in the game's settings, matches go on as always but get on no board. Rounds played
+   alone don't need it.
+5. Start it. The log says `leaderboards in /data/boards.db`, and `/health` says `boards on`. If the
+   file can't be used it says `boards broken`, the log says why, and matches go on without.
+
+With Docker:
+
+    docker volume create zoomer-boards
+    docker run -d --name zoomer -p 8080:8080 -v zoomer-boards:/data \
+      -e ZOOMER_BOARDS=/data/boards.db -e ZOOMER_CONFIG='{"address": "zoomer.example"}' zoomer-server
+
+A backup, also while the server is running. The folder must be new, and it holds the server's
+key, so keep it as safe as a password:
+
+    docker exec zoomer /zoomer-server --boards /data/boards.db backup /data/backup-1
+    docker cp zoomer:/data/backup-1 .
+
+Don't copy `boards.db` itself while the server runs: it may be in the middle of writing. The
+image has no shell, so remove old backups from the volume with another one:
+`docker run --rm -v zoomer-boards:/data alpine rm -r /data/backup-1`.
+
+To go back to a backup, stop the server, and put both files of the backup in the place of the ones in the
+volume. Remove `boards.db-journal` if there is one, as it belongs to the old file:
+
+    docker stop zoomer
+    docker run --rm -v zoomer-boards:/data -v "$PWD/backup-1:/from:ro" alpine sh -c \
+      'rm -f /data/boards.db-journal && cp /from/* /data/ && chown 65532:65532 /data/*'
+    docker start zoomer
+
+The server never replaces a damaged file, since it might be the only copy. Move it away to begin anew,
+or go back to a backup.
+
+To look after the records, also while the server is running:
+
+    zoomer-server --boards FILE list                  # the top 10 of every board, with numbers
+    zoomer-server --boards FILE strike NUMBER         # takes one record away
+    zoomer-server --boards FILE strike-player NUMBER  # everything by that player, now and later
+
+What counts, and why it can't be forged, is in PROMPT.md under leaderboards.
+`cargo run --release -p server --example boards -- PORT play` hands in rounds to a server on your own PC,
+and `flood 20` in place of `play` measures a match while others hand in all they can.
 
 ### Voices
 
@@ -159,7 +220,7 @@ platform and is never sent.
 - Nothing queues. Every message holds the latest of each thing, and something newer
   replaces what has not been sent yet (`Play` and `News` in the protocol).
 
-Two windows, no hands: start a server, then
+Computer drivers never get on the leaderboards. Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
