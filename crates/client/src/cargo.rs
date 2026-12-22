@@ -492,8 +492,8 @@ mod tests {
                     turned += t.spin.length() * STEP;
                     assert!(t.place.is_finite() && t.velocity.length() < 60.0);
                 }
-                let (x, _) = on_road(road, t.place, t.s);
-                let floor = crate::courses::floor(road, x, t.s);
+                let (x, s) = on_road(road, t.place, t.s);
+                let floor = crate::courses::floor(road, x, s);
                 let height = t.place.y - floor;
                 assert!(turned > 3.0, "slid without tumbling: {turned}");
                 assert!(t.velocity.length() < 0.5, "still going at {:?}", t.velocity);

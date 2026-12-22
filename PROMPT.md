@@ -137,7 +137,8 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
   "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
   rough side of town: "The Shot Caller", a candy-paint lowrider that hops on its
-  hydraulics. Every new course needs its own before it counts as finished.
+  hydraulics. Beach Boulevard: the "Sandpiper", a wood-panelled surf wagon whose boards
+  fly off the roof. Every new course needs its own before it counts as finished.
 
 Collisions are real physics for everything on the road: position, angle, speed and
 weight decide who goes where, and wrecks can take others with them. A bus shoves cars
@@ -217,6 +218,11 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   phones lines the hairpins and jumps back. Its memorable idea is the spiral, which can
   carry a well-hit ball all the way round. Its legendary car is a drift car with
   underglow. The place, crews, signs and cars are invented, with nothing from the films.
+- The beach is Beach Boulevard: noon, white sand and turquoise water, hotels on one side
+  and the sea on the other. Its memorable idea is a shortcut: the road swings inland round
+  a cove, and a narrow boardwalk runs straight across, past the pier and its wheel. It is
+  up to four seconds faster, if you stay on the planks. Beside them is sand, which slows
+  cars and balls far more than gravel does.
 - The course menu shows a live flyover of the chosen course and a map of its bends.
 - Define each course as a spline plus data (width, banking, hazards, traffic, tee,
   hole, par). Generate road, barriers, and scenery from it. Give roads, traffic,
@@ -363,6 +369,26 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
   triggers them. A driver standing on the road is safe from traffic, ragdolls stay
   cartoonish with no blood, and force feedback is off outside the car.
 
+## Planned: damage you can feel
+
+Not a full soft-body simulation, but a light version of one: a hit breaks something in
+particular, the car drives like it, and the repair fits it.
+
+- Parts: each tire, the engine, the drivetrain, the steering, and the panels.
+- What breaks depends on where and how hard the hit was. A curb or a side hit takes a
+  tire, a nose hit the engine or the steering, a hit from behind the drivetrain.
+- What it feels like: a flat tire pulls to one side and drags (through the wheel too,
+  within the force limit). A hurt engine loses power, smokes and misfires. A bent
+  drivetrain slips or loses gears. Bent steering needs a correction to go straight.
+- Cars stay drivable with one or two of these. Only a pile of them, or a dead engine,
+  stops a car.
+- Panels dent, hang loose and come off, in steps rather than by simulating metal.
+- Repairs are per part: stand at the wheel to change it, at the hood for the engine.
+  How long one takes depends on the part and how bad it is. Until then: one damage
+  number, and 1.5 to 5 seconds.
+- The server only needs a small state per part, so it stays cheap to send, and every
+  player sees the same flat tire.
+
 ## Planned: on foot
 - Whenever someone is out of a car they control their character directly: walk, run,
   jump and look around in third person, on keyboard, controller, or wheel and pedals.
@@ -373,7 +399,7 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - Players can get out whenever they like and take any car on the road, throwing its
   driver out. The stolen car drives and hits like its closest match in the garage.
 - Done: getting out, walking, stealing, repairing, special cars that are won by finishing
-  in one (the taxi is the first). Still to come: seats for passengers.
+  in one (the taxi, and the surf wagon at the beach). Still to come: seats for passengers.
 
 ## Planned: traffic that reacts
 - Drivers brake for people on foot, stopped cars and anything else in their lane, and
@@ -491,13 +517,32 @@ reflections, and a different sky. Every player gets the same weather.
 - Being found is not being trusted: results from unknown servers stay off the main boards
   until the owner approves the server or a replay confirms them. Limit how much and how
   often one server may send, and check every signature before storing anything.
-- The best results carry the inputs of the whole round, so any server can play it again
-  and check. That needs the car physics to give the same result on every machine, or a
-  tolerance: decide with measurements before promising it.
-- Players can't forge records: only the server that ran the round can sign its result, and
-  the player's game merely carries it. Solo rounds without a server don't count. A changed
-  game can still lie to an honest server, so impossible movement is rejected as today and
-  the best results are replayed before they are listed.
+- One global board, and rounds played alone on a player's own PC count too, offline ones
+  as well. Such a round is proven by its replay: the game keeps the seed and every input,
+  signs that with the player's key, and hands it to any server later. The server plays the
+  round again without graphics and works out the time and strokes itself. What the game
+  claims is never believed.
+- Any other server can check the same replay again, so a solo record needs no trust in
+  whoever passed it on. Records of matches rest on the signature of the server that ran
+  them, and say so.
+- First step, before anything else here: make the rules give exactly the same result on
+  every machine. The sine, tangent and similar functions differ between systems, so the
+  rules need their own version of them. Test it by comparing long rounds on Windows, macOS
+  and Linux, bit for bit. Without this there are no solo records.
+- Solo and group rounds have boards of their own, since others can help or be in the way.
+  Solo records use the layout of the week, the same traffic for everyone, so nobody tries
+  thousands of layouts for a lucky one. The weekly seed is signed by the starting server.
+- A replay proves that a round is possible, not that a person drove it in real time: a
+  program could drive, or the game could be slowed down. So anyone can watch the replay of
+  a top result, runs of the computer driver are marked, and owners can strike a record.
+- Simple math comes first and throws out nearly everything: signature, version, seed,
+  length, and whether the time and strokes are possible at all and good enough for the
+  board. Only what is left is replayed: one at a time, at low priority, never while the
+  server is busy, with a cap on its length and on how many each player may hand in.
+- Measured on a busy desktop PC: a round of 2 to 5 minutes replays in 0.3 to 2.6 s on one
+  core, and the computer driver's inputs take 5 to 11 kB. Heavy traffic is the slow case.
+- A changed game can still lie to an honest server in a match, so impossible movement is
+  rejected as today.
 - Nothing here may slow down a match or bring a server down. Check the cheap things
   first: size, format, duplicates and known issuer, before any signature or replay. Fetch
   at our own pace instead of accepting floods. Limit by address, by server and in total,

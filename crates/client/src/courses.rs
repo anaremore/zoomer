@@ -13,8 +13,11 @@
 //! 4. `liven`: spawns what moves. Put the `Ground` it is given on every entity, and it goes
 //!    when the course does. Animate it in a system of your own, see `place::drift`.
 //! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
-//!    and banner. In golf the hole is cut through whatever `build` laid there.
-//! 6. `venue`: which folder of music it gets.
+//!    and banner.
+//! 6. `music`: which folder of songs is played there.
+//!
+//! A course that builds the road at the hole itself gets the hole cut out of its flat ground
+//! in golf; its `finish` still has to call `cup::inside`.
 //!
 //! `floor` says how high the ground beside the road is, so that whatever falls off a car
 //! lands on it. Add an arm there if yours differs from the ordinary verges.
@@ -37,7 +40,7 @@ use sim::{Mode, Road};
 use crate::{
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, place, scene,
+    beach, place, rough, scene,
     scene::Ground,
 };
 
@@ -71,25 +74,27 @@ pub struct Piece {
     pub shape: Shape,
     /// What lights and is mirrored in its `Surface::Wet` ground.
     pub lamps: Vec<Lamp>,
+    /// For a course with long views: from how far away a simpler version is drawn, in
+    /// meters, and the smallest face still in it, in square meters. Nearest first.
+    pub afar: &'static [(f32, f32)],
 }
 
 impl From<Shape> for Piece {
     fn from(shape: Shape) -> Self {
-        Self { shape, lamps: Vec::new() }
+        Self { shape, lamps: Vec::new(), afar: &[] }
     }
 }
 
 /// See the top of this file.
 pub struct Stage {
     pub look: CourseLook,
+    pub music: Venue,
     /// Distances along the road.
     pub own: Range<f32>,
     pub build: fn() -> Vec<Piece>,
     pub liven: fn(&mut Commands, &mut Assets<Mesh>, &Handle<Ink>, Ground),
     /// Built around the hole: z = 0 is the hole, -z further down the road.
     pub finish: Option<fn(Mode) -> Shape>,
-    /// The music that goes with it.
-    pub venue: Venue,
 }
 
 impl Stage {
@@ -97,11 +102,11 @@ impl Stage {
     pub fn plain() -> Self {
         Self {
             look: CourseLook::sunset(),
+            music: Venue::Coast,
             own: 0.0..0.0,
             build: Vec::new,
             liven: |_, _, _, _| {},
             finish: None,
-            venue: Venue::Coast,
         }
     }
 }
@@ -115,12 +120,20 @@ pub fn stage(road: Road) -> Stage {
             liven: place::liven,
             ..Stage::plain()
         },
+        Road::RoughSide => Stage {
+            look: CourseLook::night(),
+            music: Venue::Street,
+            own: rough::FROM..rough::TO,
+            build: rough::build,
+            liven: rough::crew::liven,
+            finish: Some(rough::finish),
+        },
         Road::BeachBoulevard => Stage {
             look: beach::look(),
+            music: Venue::Beach,
             own: beach::FROM..beach::TO,
             build: beach::build,
             liven: beach::liven,
-            venue: Venue::Beach,
             ..Stage::plain()
         },
     }
@@ -130,6 +143,7 @@ pub fn stage(road: Road) -> Stage {
 pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
+        Road::RoughSide => rough::floor(x),
         Road::BeachBoulevard => beach::floor(x, s),
     }
 }

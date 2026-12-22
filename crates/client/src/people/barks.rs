@@ -21,6 +21,8 @@ const COMMENTATOR: &str = "Desmond Hush, commentary";
 const HIS_SHARE: f32 = 0.62;
 /// Seconds of quiet after somebody has spoken.
 const QUIET: f32 = 9.0;
+/// The colors of the car club.
+const MINT: Color = Color::srgb(0.62, 0.85, 0.745);
 /// How many times more likely a normal line is than a rare one.
 const COMMON: usize = 6;
 
@@ -103,6 +105,8 @@ pub enum Who {
     Commentator,
     /// A place in the cast.
     Driver(u8),
+    /// The car club on Rough Side, when somebody touches their cars.
+    Crew,
     /// Whoever was driving the car that a player took.
     Stranger,
 }
@@ -123,6 +127,7 @@ fn read(text: &'static str) -> Vec<Line> {
             let driver = CAST.iter().position(|p| p.key == name);
             who = match name {
                 "commentator" => Some(Who::Commentator),
+                "crew" => Some(Who::Crew),
                 "stranger" => Some(Who::Stranger),
                 _ => driver.map(|i| Who::Driver(i as u8)),
             };
@@ -178,6 +183,11 @@ impl Barks {
                 return;
             }
         }
+    }
+
+    /// Speaks up unless somebody else is talking, or only just has been.
+    pub fn butt_in(&mut self, who: Who, moment: Moment) -> bool {
+        self.now.is_none() && self.quiet < QUIET * 0.6 && self.say(who, moment)
     }
 
     /// Somebody's words are on screen.
@@ -378,6 +388,7 @@ fn caption(
     let (who, paper, ink, tag_paper, tag_ink) = match line.who {
         Who::Commentator => (COMMENTATOR, PANEL, CREAM, ACCENT, INK),
         Who::Driver(i) => (CAST[i as usize].name, ACCENT, INK, INK, CREAM),
+        Who::Crew => ("The Back Nine Car Club", MINT, INK, INK, MINT),
         Who::Stranger => ("The owner of that car", CREAM, INK, INK, CREAM),
     };
     if words.0.0 != line.text {
@@ -464,6 +475,7 @@ mod tests {
                 match barks.now.map(|n| barks.lines[n.0].who) {
                     Some(Who::Commentator) => assert!(commentator),
                     Some(Who::Driver(i)) => assert_eq!(driver, Some(i)),
+                    Some(Who::Crew) => unreachable!(),
                     Some(Who::Stranger) => panic!("nobody was robbed"),
                     None => {}
                 }

@@ -1827,12 +1827,12 @@ mod tests {
             t.say(0, play(at)).unwrap();
             assert_eq!(keeper(&t, vehicle), None);
         }
-        // Nobody can shove traffic about while on foot, however near.
+        // Nobody can shove traffic about while on foot, however near. The car they left still rolls a little.
         let loose = protocol::Loose { x, s, vs: 40_00, ..Default::default() };
         let shove = protocol::Shove { mark: 1, tick: t.last(1).tick, vehicle, loose };
         t.say(1, ToServer::Play(Play { shoves: vec![shove], ..Play::default() })).unwrap();
         let about = heard(&t, vehicle);
-        assert!(!matches!(about[1], Some(protocol::Now::Loose(l)) if l.vs > 1_00), "{about:?}");
+        assert!(!matches!(about[1], Some(protocol::Now::Loose(l)) if l.vs > 5_00), "{about:?}");
     }
 
     #[test]

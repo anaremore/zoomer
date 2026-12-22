@@ -171,9 +171,12 @@ fn plot() -> Plot {
     plot
 }
 
+/// From how far away a simpler version of a piece will do, and the smallest face in it.
+const AFAR: [(f32, f32); 2] = [(220.0, 0.03), (600.0, 0.3)];
+
 /// Everything that stands still, in world space.
 pub fn build() -> Vec<Piece> {
-    plot().pieces.into_iter().map(Piece::from).collect()
+    plot().pieces.into_iter().map(|shape| Piece { afar: &AFAR, ..shape.into() }).collect()
 }
 
 /// How high the ground is beside the road, for whatever falls off a car.

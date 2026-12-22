@@ -4,7 +4,7 @@
 
 use bevy::{
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::save_to_disk,
 };
 use sim::{Act, Input, Phase, World, bot, lane_x};
 
@@ -249,6 +249,7 @@ pub struct Album(pub Option<String>);
 pub fn pictures(
     mut commands: Commands,
     album: Res<Album>,
+    canvas: Res<crate::offscreen::Canvas>,
     mut game: ResMut<Game>,
     mut controls: ResMut<crate::input::Controls>,
     mut exit: MessageWriter<AppExit>,
@@ -266,7 +267,7 @@ pub fn pictures(
     for name in std::mem::take(&mut actor.wanted) {
         let Some(dir) = &album.0 else { continue };
         println!("stroll: picture {name}");
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{dir}/{name}.png")));
+        commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{name}.png")));
     }
     if actor.done() && album.0.is_some() {
         exit.write(AppExit::Success);
