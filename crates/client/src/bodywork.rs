@@ -425,10 +425,11 @@ fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
 
 /// The soft dark patch where a car meets the road.
 pub fn grounded(m: &mut Shape, w: f32, l: f32) {
-    m.glowing();
-    let ring = |g: f32| Top::ring((w * g, -l * g, l * g), 0.013, 0.4);
-    let half = [ring(1.0), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
-    m.skin(&half, |_, _| Some(0x251C3C));
+    let mut patch = Shape::new();
+    let half = [Top::ring((w, -l, l), 0.013, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
+    patch.glowing().skin(&half, |_, _| Some(0x251C3C));
+    patch.mirrored();
+    m.add(&patch, Transform::IDENTITY);
     m.surface(Surface::Lit);
 }
 
