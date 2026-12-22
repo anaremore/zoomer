@@ -1,0 +1,401 @@
+//! Drivers in their cars: the seat, the steering wheel and the character holding it.
+//! Only seen from outside. The cockpit view draws its own, larger version of these.
+//!
+//! `spawn_car` makes a whole car of any kind with any character in it.
+
+use bevy::{camera::visibility::RenderLayers, prelude::*};
+use sim::CarKind;
+
+use super::{
+    Character,
+    rig::{self, ARMS, Joint, Person, Pose},
+};
+use crate::{
+    Game,
+    art::{Rgb, Shape},
+    garage,
+    scene::{CHROME, DARK},
+};
+
+const INSIDE: Rgb = 0x3B3156;
+const LEATHER: Rgb = 0xC98B5A;
+const WHEEL: f32 = 0.17;
+
+/// The room around the driver, in the car's own space.
+struct Room {
+    floor: f32,
+    /// Bottom of the windows.
+    belt: f32,
+    roof: f32,
+    /// Everybody shrinks a little in a small car, or no hat would ever fit.
+    scale: f32,
+}
+
+fn room(kind: CarKind) -> Room {
+    let h = kind.spec().height;
+    let (floor, belt, roof, scale) = match kind {
+        CarKind::Coupe | CarKind::Muscle | CarKind::Police => (0.3, h * 0.6, h - 0.07, 0.8),
+        CarKind::Pickup => (0.55, 1.12, h - 0.08, 0.86),
+        CarKind::GolfCart => (0.42, 0.85, h - 0.13, 0.82),
+        CarKind::IceCream => (0.4, 1.1, 1.85, 0.92),
+        CarKind::Bus => (0.55, 1.45, 2.4, 1.08),
+    };
+    Room { floor, belt, roof, scale }
+}
+
+/// Where one character sits in one car.
+#[derive(Clone, Copy)]
+struct Seat {
+    /// From the character's own space, feet at the origin, to the car's.
+    place: Transform,
+    /// The middle of the steering wheel, in the car.
+    wheel: Vec3,
+    /// How far left, up and forward hands may go, in the car.
+    reach: (Vec3, Vec3),
+    /// Holding the wheel.
+    pose: Pose,
+}
+
+fn seat(kind: CarKind, who: &Character) -> Seat {
+    let (room, eye) = (room(kind), garage::fit(kind).eye);
+    let frame = super::parts::build(who).0;
+    let s = room.scale;
+    // Everybody looks out at the same height, so long people sit lower.
+    let eyes = eye.y.min(room.roof - 0.25 * frame.head * s);
+    let shoulder = eyes - (0.225 * frame.head + 0.05) * s;
+    let hips = Vec3::new(eye.x, eyes - (0.225 * frame.head + frame.torso) * s, eye.z + 0.14);
+    let standing = frame.thigh + frame.shin + rig::ANKLE;
+    let place = Transform::from_translation(hips - Vec3::Y * standing * s).with_scale(Vec3::splat(s));
+
+    let hands = (shoulder - 0.07).max(room.belt + 0.07);
+    let wheel = Vec3::new(eye.x, hands - WHEEL * 0.35, hips.z - 0.44 * s.max(0.85) - frame.waist.1 * 0.2);
+
+    let mut pose = Pose::default();
+    pose.turn(Joint::Torso, Quat::from_rotation_x(0.05));
+    // In a low car the legs go forward instead of down.
+    let drop = ((hips.y - room.floor) / s - rig::ANKLE).clamp(0.02, frame.shin);
+    let shin = (drop / frame.shin).acos();
+    for side in [-1.0, 1.0] {
+        pose.leg(side, 1.5, 0.12, 1.5 - shin);
+    }
+    let half = kind.spec().half_width;
+    let reach = (
+        Vec3::new(-half - 0.24, hips.y, wheel.z - 0.05),
+        Vec3::new(eye.x + 0.45, room.roof - 0.07, hips.z + 0.1),
+    );
+    let mut seat = Seat { place, wheel, reach, pose };
+    for (.., side) in ARMS {
+        let at = seat.grip(side);
+        seat.hand(&frame, side, at);
+    }
+    seat
+}
+
+impl Seat {
+    /// Where a hand holds the wheel, in the car.
+    fn grip(&self, side: f32) -> Vec3 {
+        self.wheel + Vec3::new(side * WHEEL * 0.92, WHEEL * 0.4, 0.05)
+    }
+
+    /// Puts a hand somewhere in the car, or as near as the arm goes.
+    fn hand(&mut self, frame: &rig::Frame, side: f32, at: Vec3) {
+        let at = self.place.compute_affine().inverse().transform_point3(at);
+        self.pose.reach(frame, side, at);
+    }
+}
+
+// ----------------------------------------------------------------- Acting
+
+/// What a driver is up to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Act {
+    /// Eyes on the road.
+    Drive,
+    /// Waiting, looking around.
+    Idle,
+    /// A look over at whoever is on the left (-1) or the right (1).
+    #[allow(dead_code)] // For anyone who wants to stage a scene.
+    Glance(f32),
+    /// Out of the driver's window.
+    Wave,
+    /// Their own celebration, as far as the car leaves room for it.
+    Taunt,
+}
+
+/// What somebody does while the cars wait for the start, by seconds since the grid
+/// came up: a wave when the camera comes down the side, a taunt as the lights come on.
+pub fn on_grid(t: f32) -> (Act, f32) {
+    let t = t.rem_euclid(12.0);
+    match t {
+        ..0.5 => (Act::Idle, t),
+        ..2.2 => (Act::Glance(1.0), t - 0.5),
+        ..4.9 => (Act::Wave, t - 2.2),
+        ..7.2 => (Act::Idle, t),
+        ..9.8 => (Act::Taunt, t - 7.2),
+        _ => (Act::Idle, t),
+    }
+}
+
+/// The pose `t` seconds into an act.
+fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -> Pose {
+    let mut now = *seat;
+    let easy = rig::idle(t);
+    let head = Joint::Head as usize;
+    let settle = (t * 5.0).min(1.0);
+    match act {
+        Act::Drive => {}
+        Act::Idle => {
+            now.pose.joints[head] = easy.joints[head];
+            // Drums on the wheel with one hand.
+            let tap = (t * 13.0).sin().max(0.0) * 0.035;
+            now.hand(frame, 1.0, seat.grip(1.0) + Vec3::Y * tap);
+        }
+        Act::Glance(side) => {
+            now.pose.turn(
+                Joint::Head,
+                Quat::from_rotation_y(-side * 0.7 * settle) * Quat::from_rotation_x(-0.05),
+            );
+            now.pose.turn(Joint::Torso, Quat::from_rotation_y(-side * 0.18 * settle));
+        }
+        Act::Wave => {
+            let shake = (t * 10.0).sin();
+            now.pose.turn(Joint::Head, Quat::from_rotation_y(0.9 * settle));
+            now.pose.turn(Joint::Torso, Quat::from_rotation_z(0.10 * settle));
+            let window = seat.reach.0.x + 0.06;
+            let up = (seat.wheel.y + 0.30).min(seat.reach.1.y);
+            let out = Vec3::new(window, up, seat.wheel.z + 0.12 + shake * 0.07);
+            now.hand(frame, -1.0, seat.grip(-1.0).lerp(out, settle));
+            let wrist = Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(shake * 0.5);
+            now.pose.turn(Joint::HandL, wrist);
+        }
+        Act::Taunt => {
+            let show = rig::celebrate(who, t);
+            now.pose.joints[head] = show.joints[head];
+            let torso = Joint::Torso as usize;
+            now.pose.joints[torso] = seat.pose.joints[torso].slerp(show.joints[torso], 0.4);
+            // The hands follow the dance but stay out of the roof and the doors.
+            let mut sitting = now.pose;
+            for (arm, forearm, hand, _) in ARMS {
+                for joint in [arm, forearm, hand] {
+                    sitting.joints[joint as usize] = show.joints[joint as usize];
+                }
+            }
+            let places = sitting.places(frame);
+            let (low, high) = seat.reach;
+            for (_, _, hand, side) in ARMS {
+                let want = seat.place.transform_point(places[hand as usize].translation);
+                now.hand(frame, side, seat.grip(side).lerp(want.clamp(low, high), settle));
+            }
+        }
+    }
+    now.pose
+}
+
+/// Someone at the wheel. Set `act` and `since` to have them do something.
+#[derive(Component)]
+pub struct Driver {
+    who: Character,
+    seat: Seat,
+    person: Entity,
+    pub act: Act,
+    /// Seconds into it.
+    pub since: f32,
+}
+
+/// The driver of the player's own car, who follows what happens in the game.
+#[derive(Component)]
+pub struct Me;
+
+/// Drivers who go through what they do on the grid over and over, for the menus.
+#[derive(Component)]
+pub struct ShowOff;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, (follow_game, show_off, act).chain());
+}
+
+fn follow_game(game: Res<Game>, mut me: Query<&mut Driver, With<Me>>) {
+    let w = &game.world;
+    for mut driver in &mut me {
+        (driver.act, driver.since) =
+            if w.clock > 0.0 { (Act::Drive, w.clock) } else { on_grid(w.time) };
+    }
+}
+
+fn show_off(time: Res<Time<Real>>, mut drivers: Query<&mut Driver, With<ShowOff>>) {
+    for mut driver in &mut drivers {
+        (driver.act, driver.since) = on_grid(time.elapsed_secs());
+    }
+}
+
+fn act(
+    time: Res<Time<Real>>,
+    mut drivers: Query<(&mut Driver, Has<Me>, Has<ShowOff>)>,
+    mut people: Query<&mut Person>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    for (mut driver, me, show) in &mut drivers {
+        if !me && !show {
+            driver.since += dt;
+        }
+        let Ok(mut person) = people.get_mut(driver.person) else { continue };
+        let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since);
+        // Smooths over the change from one act to the next.
+        person.pose = person.pose.blend(&want, (dt * 14.0).min(1.0));
+    }
+}
+
+// --------------------------------------------------------------- Building
+
+/// Pillars, seats, dashboard and steering wheel: what the windows of a car show, apart
+/// from the driver.
+fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
+    let room = room(kind);
+    let mut m = Shape::new();
+    garage::pillars(&mut m, kind, paint);
+    m.indoors();
+    if let Some((w, front, back)) = garage::hollow(kind) {
+        // Walls facing in, because the doors can only be seen from outside.
+        let (low, high) = (room.floor.max(room.belt - 0.35), room.belt);
+        let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        m.floor((-w, w), (front, back), low, DARK);
+        m.quad(p(-w, low, back), p(-w, low, front), p(-w, high, front), p(-w, high, back), INSIDE);
+        m.quad(p(w, low, front), p(w, low, back), p(w, high, back), p(w, high, front), INSIDE);
+        m.quad(p(-w, low, front), p(w, low, front), p(w, high, front), p(-w, high, front), INSIDE);
+        m.quad(p(w, low, back), p(-w, low, back), p(-w, high, back), p(w, high, back), INSIDE);
+        // Dashboard, up to the steering column.
+        let dash = (seat.wheel.z - 0.1).min(front + 0.55);
+        m.block((high - 0.18, high + 0.03), (w, front, dash), (w, front, dash - 0.06), DARK);
+    }
+    // Seats up to the shoulders, so the driver's head stands out from behind too.
+    let s = room.scale;
+    let hips = seat.place.transform_point(Vec3::Y * 0.8);
+    let (x, z) = (hips.x, garage::fit(kind).eye.z + 0.14);
+    let shoulder = seat.wheel.y + 0.05;
+    let sit = shoulder - 0.44 * s;
+    if kind != CarKind::GolfCart {
+        let rows = if kind == CarKind::Bus { 7 } else { 1 };
+        for row in 0..rows {
+            let z = z + row as f32 * 1.15;
+            for x in [x, -x] {
+                m.block_at(x, (sit - 0.14, sit), (0.24 * s, z - 0.3 * s, z + 0.2 * s), (0.23 * s, z - 0.3 * s, z + 0.2 * s), LEATHER);
+                m.block_at(x, (sit, shoulder), (0.24 * s, z + 0.17 * s, z + 0.27 * s), (0.2 * s, z + 0.24 * s, z + 0.33 * s), LEATHER);
+            }
+        }
+    }
+    // The steering wheel, tilted towards the driver.
+    let mut wheel = Shape::new();
+    wheel.indoors();
+    wheel.ring(Vec3::ZERO, WHEEL, 0.017, 0x1D1830);
+    wheel.cube(Vec3::ZERO, Vec3::new(WHEEL * 2.0, 0.035, 0.015), CHROME);
+    wheel.cube(Vec3::Z * -0.12, Vec3::new(0.05, 0.05, 0.24), DARK);
+    m.add(&wheel, Transform::from_translation(seat.wheel).with_rotation(Quat::from_rotation_x(-0.35)));
+    m
+}
+
+/// Everything behind the windows of a car, driver included, as a child of the car.
+/// Hide the entity this returns while the camera is inside.
+pub fn spawn_driver<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    (kind, paint): (CarKind, Rgb),
+    who: &Character,
+    car: Entity,
+    layer: usize,
+) -> Entity {
+    let seat = seat(kind, who);
+    let inside = commands
+        .spawn((
+            Mesh3d(meshes.add(interior(kind, paint, &seat).build())),
+            MeshMaterial3d(ink.clone()),
+            Transform::default(),
+            RenderLayers::layer(layer),
+            ChildOf(car),
+        ))
+        .id();
+    let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true);
+    commands.entity(person).insert(seat.place);
+    commands
+        .entity(inside)
+        .insert(Driver { who: *who, seat, person, act: Act::Drive, since: 0.0 });
+    inside
+}
+
+/// A car of this kind and color with this character at the wheel, on its own. Returns
+/// the car, and its driver to give something to do.
+pub fn spawn_car<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    (kind, paint): (CarKind, Rgb),
+    who: &Character,
+    layer: usize,
+) -> (Entity, Entity) {
+    let car = commands
+        .spawn((
+            Mesh3d(meshes.add(garage::with_front_wheels(kind, paint).build())),
+            MeshMaterial3d(ink.clone()),
+            Transform::default(),
+            RenderLayers::layer(layer),
+        ))
+        .id();
+    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, car, layer);
+    (car, driver)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::people::{Slot, cast};
+
+    fn everybody() -> Vec<Character> {
+        let bodies = (0..Slot::Body.parts().len()).map(|i| {
+            let mut it = cast::look(0);
+            it.picks[Slot::Body as usize].part = i as u8;
+            it
+        });
+        bodies.chain((0..cast::CAST.len()).map(cast::look)).collect()
+    }
+
+    #[test]
+    fn everybody_fits_in_every_car_with_both_hands_on_the_wheel() {
+        for who in everybody() {
+            for kind in CarKind::ALL {
+                let (seat, room) = (seat(kind, &who), room(kind));
+                let frame = crate::people::parts::build(&who).0;
+                let at = |j: Joint| {
+                    seat.place.transform_point(seat.pose.places(&frame)[j as usize].translation)
+                };
+                let body = who.part(Slot::Body).key;
+                let top = at(Joint::Head).y + 0.39 * frame.head * room.scale;
+                assert!(top < room.roof + 0.01, "{kind:?} {body}: head at {top}");
+                for foot in [Joint::FootL, Joint::FootR] {
+                    assert!(at(foot).y > 0.24, "{kind:?} {body}: foot at {}", at(foot).y);
+                }
+                for (.., hand, side) in ARMS {
+                    let gap = at(hand).distance(seat.grip(side));
+                    assert!(gap < 0.13, "{kind:?} {body}: hand {gap} from the wheel");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nobody_puts_a_hand_through_the_roof() {
+        for who in everybody() {
+            for kind in CarKind::ALL {
+                let seat = seat(kind, &who);
+                let frame = crate::people::parts::build(&who).0;
+                for i in 0..240 {
+                    let (act, t) = on_grid(i as f32 * 0.05);
+                    let places = perform(&seat, &frame, &who, act, t).places(&frame);
+                    for (.., hand, _) in ARMS {
+                        let y = seat.place.transform_point(places[hand as usize].translation).y;
+                        assert!(y < room(kind).roof, "{kind:?} {act:?} {t}: hand at {y}");
+                    }
+                }
+            }
+        }
+    }
+}

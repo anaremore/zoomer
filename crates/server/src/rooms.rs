@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use protocol::{
     BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
-    Hello, Hit, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Score,
+    Hello, Hit, Look, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Score,
     Setup, State, ToServer, Token, clean_code, clean_name,
 };
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, TICK_RATE};
@@ -47,6 +47,7 @@ struct Seat {
     name: String,
     color: u8,
     car: CarKind,
+    look: Look,
     ready: bool,
     playing: bool,
     result: Option<Score>,
@@ -138,7 +139,7 @@ impl Rooms {
                     next_id: 0,
                     touched: now,
                 };
-                let player = party.sit(&hello.name, car, outbox, connection);
+                let player = party.sit(&hello.name, car, hello.look, outbox, connection);
                 self.rooms.insert(code.clone(), party);
                 (code, player)
             }
@@ -148,7 +149,7 @@ impl Rooms {
                 if party.seats.len() >= MAX_PLAYERS {
                     return Err(Refusal::RoomFull);
                 }
-                (code, party.sit(&hello.name, car, outbox, connection))
+                (code, party.sit(&hello.name, car, hello.look, outbox, connection))
             }
             Enter::Resume { code, token } => {
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::Expired)?;
@@ -224,6 +225,10 @@ impl Rooms {
                     seat.car = CarKind::from_index(car);
                     None
                 }
+            }
+            ToServer::Look(look) => {
+                seat.look = look;
+                None
             }
             ToServer::Setup(setup) => {
                 if !setup.is_valid() {
@@ -346,7 +351,7 @@ impl Party {
         self.seats.iter_mut().find(|s| s.id == id)
     }
 
-    fn sit(&mut self, name: &str, car: CarKind, outbox: Arc<Outbox>, connection: u64) -> u8 {
+    fn sit(&mut self, name: &str, car: CarKind, look: Look, outbox: Arc<Outbox>, connection: u64) -> u8 {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
         let color = (0..COLORS).find(|c| self.seats.iter().all(|s| s.color != *c)).unwrap_or(0);
@@ -364,6 +369,7 @@ impl Party {
             name,
             color,
             car,
+            look,
             ready: false,
             playing: false,
             result: None,
@@ -390,6 +396,7 @@ impl Party {
                 name: s.name.clone(),
                 color: s.color,
                 car: s.car.index(),
+                look: s.look.clone(),
                 ready: s.ready,
                 connected: s.lost.is_none() && !s.gone,
                 playing: s.playing,
@@ -810,7 +817,7 @@ mod tests {
 
         fn enter(&mut self, name: &str, enter: Enter) -> Result<usize, Refusal> {
             let outbox = Arc::new(Outbox::default());
-            let hello = Hello { name: name.into(), car: 0, enter };
+            let hello = Hello { name: name.into(), car: 0, look: Look::default(), enter };
             let key = self.rooms.enter(self.now, hello, outbox.clone())?;
             self.seats.push((key, outbox));
             Ok(self.seats.len() - 1)
@@ -1092,7 +1099,7 @@ mod tests {
             assert_eq!(t.last(who) == fast, who == 0);
         }
         // Unknown cars on the way in become the default.
-        let hello = Hello { name: "X".into(), car: 200, enter: Enter::Create };
+        let hello = Hello { name: "X".into(), car: 200, look: Look::default(), enter: Enter::Create };
         let key = t.rooms.enter(t.now, hello, Arc::default()).unwrap();
         assert_eq!(t.rooms.rooms[&key.code].seats[0].car, CarKind::default());
     }

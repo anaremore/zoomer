@@ -16,6 +16,7 @@ use sim::CarKind;
 use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
+    people::{Character, seat},
     art::{Rgb, Shape},
     garage,
     scene::{self, BallMarker, BallMesh, Draw, Look, TrailDot},
@@ -62,7 +63,7 @@ impl Material for Ghost {
     }
 }
 
-/// Which remote player this belongs to, as an index into the models below.
+/// Which remote player this belongs to, as an index into `Session::remotes`.
 #[derive(Component)]
 struct Car(usize);
 /// A front wheel of a remote car: which player, and left (-1) or right (1).
@@ -93,7 +94,7 @@ const OTHERS: usize = MAX_PLAYERS - 1;
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own.before(Draw), (cars, wheels, lamps, balls, tags).after(Draw)));
+        .add_systems(Update, (paint_own.before(Draw), (cars, drivers, wheels, lamps, balls, tags).after(Draw)));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -107,7 +108,7 @@ fn setup(
     assets: Res<AssetServer>,
 ) {
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
-        CarKind::ALL.iter().map(|&kind| meshes.add(garage::rolling_body(kind, paint))).collect()
+        CarKind::ALL.iter().map(|&kind| meshes.add(garage::loaded(kind, paint).build())).collect()
     };
     let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
     let wheels: Vec<_> = CarKind::ALL
@@ -281,6 +282,40 @@ fn cars(
         }
         t.translation = place;
         t.rotation = facing(road, r.car.s, r.yaw + r.drift);
+    }
+}
+
+/// Puts everyone's own character at the wheel of their car. On the grid they do the
+/// same as our own driver.
+fn drivers(
+    mut commands: Commands,
+    game: Res<Game>,
+    session: Res<Session>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
+    mut drivers: Query<&mut seat::Driver>,
+    mut shown: Local<[Option<(Entity, CarKind, Rgb, Character)>; OTHERS]>,
+) {
+    let w = &game.world;
+    for (car, &Car(i), skin) in &cars {
+        let Some(r) = session.remotes.get(i).filter(|_| in_match(&session)) else { continue };
+        let players = session.room.iter().flat_map(|room| &room.players);
+        let Some(player) = players.into_iter().find(|p| p.id == r.id) else { continue };
+        let paint = COLORS[color_of(&session, r.id)];
+        let want = (r.kind, paint, player.driver);
+        if let Some((driver, kind, color, who)) = shown[i] {
+            if (kind, color, who) == want {
+                if let Ok(mut driver) = drivers.get_mut(driver) {
+                    (driver.act, driver.since) =
+                        if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
+                }
+                continue;
+            }
+            commands.entity(driver).despawn();
+        }
+        let driver =
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, car, 0);
+        shown[i] = Some((driver, r.kind, paint, player.driver));
     }
 }
 

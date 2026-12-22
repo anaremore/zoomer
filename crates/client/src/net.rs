@@ -42,6 +42,7 @@ pub struct Player {
     /// Index into the player colors, unique within a room.
     pub color: u8,
     pub car: sim::CarKind,
+    pub driver: crate::people::Character,
     pub ready: bool,
     pub connected: bool,
     pub result: Option<PlayerResult>,
@@ -196,6 +197,7 @@ fn receive(
     for request in requests.read() {
         online.0.request(request, &settings, session);
     }
+    online.0.dress(&settings);
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
     if let Some(setup) = online.0.update(now, session) {

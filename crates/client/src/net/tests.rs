@@ -17,7 +17,7 @@ use std::{
 use sim::{CarKind, Mode, World};
 
 use super::*;
-use crate::SPACINGS;
+use crate::{SPACINGS, people::Character};
 
 const FRAME: Duration = Duration::from_millis(8);
 
@@ -260,6 +260,7 @@ impl Bot {
     /// One frame, just like `receive` and `advance` in the game.
     fn frame(&mut self, began: Instant) {
         let now = Instant::now();
+        self.online.0.dress(&self.settings);
         if let Some(setup) = self.online.0.update(now, &mut self.session) {
             let world = World::with_mode(setup.seed, SPACINGS[setup.density].0, setup.mode)
                 .with_road(setup.road)
@@ -369,6 +370,12 @@ fn gather(lines: &[Line], began: Instant, setup: MatchSetup) -> Vec<Bot> {
     });
     let seen: Vec<CarKind> = bots[1].room().players.iter().map(|p| p.car).collect();
     assert_eq!(seen, [cars[0], cars[1], CarKind::IceCream, cars[3]]);
+    // Everybody sees who drives, also after a change of clothes.
+    bots[1].settings.driver = Character::random(99);
+    let drivers: Vec<Character> = bots.iter().map(|b| b.settings.driver).collect();
+    run(&mut bots, began, 5, |b| {
+        b.iter().all(|b| b.room().players.iter().map(|p| p.driver).eq(drivers.iter().copied()))
+    });
     bots
 }
 
@@ -805,7 +812,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
     assert_eq!(ask(at, "\0\u{1}nonsense\r\n\r\n"), "");
     assert_eq!(ask(at, &"x".repeat(20_000)), "");
 
-    let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, enter });
+    let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), enter });
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         // Another version hears ours, and nothing else.

@@ -1,0 +1,439 @@
+//! The skeleton: fifteen rigid limbs that hang from named joints, and the poses that
+//! move them. A pose is a plain function of time, so walking can be added the same way.
+//!
+//! People stand at the origin with their feet on y = 0 and face -z, like the cars.
+//! Every limb is drawn hanging down from its own joint.
+
+use bevy::{camera::visibility::RenderLayers, prelude::*};
+
+use super::{Character, Slot, parts};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Joint {
+    Hips,
+    Torso,
+    Head,
+    ArmL,
+    ArmR,
+    ForearmL,
+    ForearmR,
+    HandL,
+    HandR,
+    ThighL,
+    ThighR,
+    ShinL,
+    ShinR,
+    FootL,
+    FootR,
+}
+use Joint::*;
+
+pub const JOINTS: usize = 15;
+/// Upper arm, forearm, hand and side, then the same for thigh, shin and foot.
+pub const ARMS: [(Joint, Joint, Joint, f32); 2] =
+    [(ArmL, ForearmL, HandL, -1.0), (ArmR, ForearmR, HandR, 1.0)];
+pub const LEGS: [(Joint, Joint, Joint, f32); 2] =
+    [(ThighL, ShinL, FootL, -1.0), (ThighR, ShinR, FootR, 1.0)];
+
+impl Joint {
+    /// Parents come before their children.
+    pub const ALL: [Joint; JOINTS] = [
+        Hips, Torso, Head, ArmL, ArmR, ForearmL, ForearmR, HandL, HandR, ThighL, ThighR, ShinL,
+        ShinR, FootL, FootR,
+    ];
+
+    fn parent(self) -> Option<Joint> {
+        Some(match self {
+            Hips => return None,
+            Torso | ThighL | ThighR => Hips,
+            Head | ArmL | ArmR => Torso,
+            ForearmL => ArmL,
+            ForearmR => ArmR,
+            HandL => ForearmL,
+            HandR => ForearmR,
+            ShinL => ThighL,
+            ShinR => ThighR,
+            FootL => ShinL,
+            FootR => ShinR,
+        })
+    }
+}
+
+/// How somebody is built, in meters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub thigh: f32,
+    pub shin: f32,
+    pub torso: f32,
+    /// Half the distance between the shoulders.
+    pub shoulders: f32,
+    /// Half width and half depth.
+    pub chest: (f32, f32),
+    pub waist: (f32, f32),
+    pub arm: f32,
+    pub forearm: f32,
+    /// How thick the limbs are.
+    pub arm_radius: f32,
+    pub leg_radius: f32,
+    /// Size of the head compared to a normal one.
+    pub head: f32,
+}
+
+/// From the ankle to the ground.
+pub const ANKLE: f32 = 0.08;
+
+impl Frame {
+    /// Where a joint sits, measured from its parent.
+    fn rest(&self, joint: Joint) -> Vec3 {
+        let v = Vec3::new;
+        let hip = self.waist.0 * 0.5;
+        match joint {
+            Hips => v(0.0, self.thigh + self.shin + ANKLE, 0.0),
+            Torso => Vec3::ZERO,
+            Head => v(0.0, self.torso, 0.0),
+            ArmL => v(-self.shoulders, self.torso - 0.05, 0.0),
+            ArmR => v(self.shoulders, self.torso - 0.05, 0.0),
+            ForearmL | ForearmR => v(0.0, -self.arm, 0.0),
+            HandL | HandR => v(0.0, -self.forearm, 0.0),
+            ThighL => v(-hip, 0.0, 0.0),
+            ThighR => v(hip, 0.0, 0.0),
+            ShinL | ShinR => v(0.0, -self.thigh, 0.0),
+            FootL | FootR => v(0.0, -self.shin, 0.0),
+        }
+    }
+}
+
+/// How far every joint is turned, and where the hips are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub joints: [Quat; JOINTS],
+    pub hips: Vec3,
+    /// Lowers the hips by this share of the legs.
+    pub sink: f32,
+}
+
+impl Default for Pose {
+    /// Standing easy.
+    fn default() -> Self {
+        let mut pose = Self { joints: [Quat::IDENTITY; JOINTS], hips: Vec3::ZERO, sink: 0.0 };
+        for side in [-1.0, 1.0] {
+            pose.arm(side, 0.06, 0.14, 0.18);
+            pose.leg(side, 0.0, 0.07, 0.0);
+        }
+        pose
+    }
+}
+
+fn pick(limbs: [(Joint, Joint, Joint, f32); 2], side: f32) -> (Joint, Joint, Joint) {
+    let (a, b, c, _) = limbs[usize::from(side > 0.0)];
+    (a, b, c)
+}
+
+impl Pose {
+    pub fn turn(&mut self, joint: Joint, by: Quat) -> &mut Self {
+        self.joints[joint as usize] = by;
+        self
+    }
+
+    /// Swings an arm forward and out from the side, with the elbow bent. In radians:
+    /// half a turn forward points it at the sky.
+    pub fn arm(&mut self, side: f32, forward: f32, out: f32, elbow: f32) -> &mut Self {
+        let (arm, forearm, _) = pick(ARMS, side);
+        self.turn(arm, Quat::from_rotation_z(side * out) * Quat::from_rotation_x(forward));
+        self.turn(forearm, Quat::from_rotation_x(elbow))
+    }
+
+    /// The same for a leg. The foot stays level with the ground.
+    pub fn leg(&mut self, side: f32, forward: f32, out: f32, knee: f32) -> &mut Self {
+        let (thigh, shin, foot) = pick(LEGS, side);
+        self.turn(thigh, Quat::from_rotation_z(side * out) * Quat::from_rotation_x(forward));
+        self.turn(shin, Quat::from_rotation_x(-knee));
+        self.turn(foot, Quat::from_rotation_x(knee - forward))
+    }
+
+    /// Bends an arm so that its hand is at a point measured from between the feet, or
+    /// as near as the arm goes. The elbow hangs down and out.
+    pub fn reach(&mut self, frame: &Frame, side: f32, to: Vec3) -> &mut Self {
+        let (arm, forearm, hand) = pick(ARMS, side);
+        let torso = self.places(frame)[Torso as usize].compute_affine().inverse();
+        let shoulder = frame.rest(arm);
+        // The palm is a little beyond the wrist.
+        let (a, b) = (frame.arm, frame.forearm + 0.05);
+        let way = torso.transform_point3(to) - shoulder;
+        let far = way.length().clamp((a - b).abs() + 0.02, (a + b) * 0.995);
+        let way = way.normalize_or(Vec3::NEG_Y);
+        let along = (a * a - b * b + far * far) / (2.0 * far);
+        let bend = (a * a - along * along).max(0.0).sqrt();
+        let down = Vec3::new(side * 0.5, -1.0, 0.15).reject_from(way).normalize_or(Vec3::Z);
+        let elbow = way * along + down * bend;
+        let first = Quat::from_rotation_arc(Vec3::NEG_Y, elbow.normalize());
+        let second = first.inverse() * (way * far - elbow).normalize();
+        self.turn(arm, first);
+        self.turn(forearm, Quat::from_rotation_arc(Vec3::NEG_Y, second));
+        self.turn(hand, Quat::IDENTITY)
+    }
+
+    /// Bends both knees with the feet staying where they are.
+    pub fn crouch(&mut self, angle: f32) -> &mut Self {
+        for side in [-1.0, 1.0] {
+            self.leg(side, angle, 0.08, angle * 2.0);
+        }
+        self.sink = 1.0 - angle.cos();
+        self
+    }
+
+    pub fn blend(&self, to: &Pose, share: f32) -> Pose {
+        Pose {
+            joints: std::array::from_fn(|i| self.joints[i].slerp(to.joints[i], share)),
+            hips: self.hips.lerp(to.hips, share),
+            sink: self.sink.lerp(to.sink, share),
+        }
+    }
+
+    /// A joint's place, measured from its parent.
+    pub fn place(&self, frame: &Frame, joint: Joint) -> Transform {
+        let mut at = frame.rest(joint);
+        if joint == Hips {
+            at += self.hips - Vec3::Y * self.sink * (frame.thigh + frame.shin);
+        }
+        let size = if joint == Head { frame.head } else { 1.0 };
+        Transform::from_translation(at)
+            .with_rotation(self.joints[joint as usize])
+            .with_scale(Vec3::splat(size))
+    }
+
+    /// Every joint's place, measured from the ground between the feet.
+    pub fn places(&self, frame: &Frame) -> [Transform; JOINTS] {
+        let mut all = [Transform::IDENTITY; JOINTS];
+        for joint in Joint::ALL {
+            let parent = joint.parent().map_or(Transform::IDENTITY, |p| all[p as usize]);
+            all[joint as usize] = parent * self.place(frame, joint);
+        }
+        all
+    }
+}
+
+// ------------------------------------------------------------------- Poses
+
+pub fn idle(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let breath = (t * 1.9).sin();
+    pose.hips.x = (t * 0.7).sin() * 0.012;
+    for side in [-1.0, 1.0] {
+        pose.arm(side, 0.06 + breath * 0.02, 0.16 + breath * 0.015, 0.22);
+    }
+    pose.turn(Torso, Quat::from_rotation_x(breath * 0.012));
+    // Looks around, holding each glance for a moment.
+    let glance = ((t * 0.6).sin() * 2.5).clamp(-1.0, 1.0) * 0.35;
+    pose.turn(Head, Quat::from_rotation_y(glance) * Quat::from_rotation_x(breath * 0.02));
+    pose
+}
+
+pub fn wave(t: f32) -> Pose {
+    let mut pose = idle(t);
+    pose.turn(ArmR, Quat::from_rotation_z(2.35));
+    pose.turn(ForearmR, Quat::from_rotation_z(0.35 + (t * 9.0).sin() * 0.4));
+    pose.turn(Head, Quat::from_rotation_z(-0.12));
+    pose
+}
+
+pub fn fist_pump(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    // Up slowly, then down hard.
+    let beat = (t * 1.6).fract();
+    let up = if beat < 0.6 { (beat / 0.6 * 3.14).sin().powf(0.6) } else { 0.0 };
+    pose.crouch(0.38 - up * 0.3);
+    pose.arm(1.0, 0.7 + up * 2.0, 0.25, 2.1 - up * 1.4);
+    pose.arm(-1.0, 0.2, 0.3, 1.9);
+    pose.turn(Torso, Quat::from_rotation_x(-0.22 + up * 0.3));
+    pose.turn(Head, Quat::from_rotation_x(0.1 + up * 0.25));
+    pose
+}
+
+/// Runs in a circle on the spot with both arms out.
+pub fn aeroplane(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let bank = (t * 2.2).sin() * 0.32;
+    for side in [-1.0, 1.0] {
+        pose.arm(side, 0.0, 1.5, 0.05);
+        let stride = (t * 11.0).sin() * side;
+        pose.leg(side, stride * 0.55 + 0.15, 0.04, 0.5 - stride * 0.45);
+    }
+    pose.turn(Torso, Quat::from_rotation_z(bank) * Quat::from_rotation_x(-0.2));
+    pose.turn(Head, Quat::from_rotation_z(-bank * 0.6) * Quat::from_rotation_x(0.15));
+    pose.turn(Hips, Quat::from_rotation_y(bank * 1.4));
+    pose.hips.y = (t * 22.0).sin().abs() * 0.05;
+    // Legs spread wide reach less far down.
+    pose.sink = (t * 11.0).sin().powi(2) * 0.17;
+    pose
+}
+
+/// Sweeps one arm across and bends down, then comes back up for more applause.
+pub fn bow(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let down = ((t * 1.7 - 1.5).sin() * 0.9 + 0.5).clamp(0.0, 1.0);
+    pose.turn(Torso, Quat::from_rotation_x(-1.05 * down));
+    pose.turn(Head, Quat::from_rotation_x(-0.25 * down));
+    pose.arm(1.0, 0.5 + down * 0.3, 1.5 - down * 1.4, 0.3 + down * 1.3);
+    pose.turn(
+        ForearmR,
+        Quat::from_rotation_y(1.1 * down) * Quat::from_rotation_x(0.3 + down * 1.3),
+    );
+    pose.arm(-1.0, -0.6 * down, 0.3 + 0.5 * down, 0.4);
+    pose.leg(1.0, 0.25 * down, 0.06, 0.0);
+    pose.leg(-1.0, -0.12 * down, 0.06, 0.12 * down);
+    pose
+}
+
+pub fn slow_clap(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    // Apart for most of it, then together all at once.
+    let apart = (t * 0.95).fract().mul_add(3.14, 0.0).sin().powf(0.5);
+    for (arm, forearm, _, side) in ARMS {
+        pose.turn(arm, Quat::from_rotation_z(side * 0.12) * Quat::from_rotation_x(0.45));
+        pose.turn(
+            forearm,
+            Quat::from_rotation_y(side * (0.72 - apart * 0.6)) * Quat::from_rotation_x(1.35),
+        );
+    }
+    pose.turn(Head, Quat::from_rotation_x((t * 2.98).sin() * 0.06 + 0.05));
+    pose.turn(Torso, Quat::from_rotation_x(0.05));
+    pose
+}
+
+/// One hand behind the head, the other watering the lawn in jerks.
+pub fn sprinkler(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let turn = (t * 0.45).fract();
+    // Five clicks one way, then a quick sweep back.
+    let sweep = if turn < 0.8 { (turn / 0.8 * 5.0).floor() / 5.0 } else { (1.0 - turn) * 4.0 };
+    let bounce = (t * 11.0).sin().abs();
+    pose.crouch(0.12 + bounce * 0.12);
+    pose.turn(Torso, Quat::from_rotation_y(0.8 - sweep * 1.6));
+    pose.arm(1.0, 1.5, 0.15, 0.05);
+    pose.arm(-1.0, 1.0, 1.5, 2.3);
+    pose.turn(Head, Quat::from_rotation_y(-0.2));
+    pose
+}
+
+// ------------------------------------------------------------------ People
+
+/// Someone in the world. Change `pose` and their limbs follow.
+#[derive(Component)]
+pub struct Person {
+    pub frame: Frame,
+    pub pose: Pose,
+}
+
+#[derive(Component)]
+struct Limb(Entity, Joint);
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(PostUpdate, move_limbs.before(TransformSystems::Propagate));
+}
+
+fn move_limbs(people: Query<&Person>, mut limbs: Query<(&Limb, &mut Transform)>) {
+    for (&Limb(who, joint), mut at) in &mut limbs {
+        if let Ok(person) = people.get(who) {
+            *at = person.pose.place(&person.frame, joint);
+        }
+    }
+}
+
+/// Puts somebody together under `parent`, limb by limb.
+pub fn spawn<M: Material>(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    ink: &Handle<M>,
+    it: &Character,
+    parent: Entity,
+    layer: usize,
+    pose: Option<Pose>,
+    indoors: bool,
+) -> Entity {
+    let (frame, mut limbs) = parts::build(it);
+    let pose = pose.unwrap_or_default();
+    let person = commands
+        .spawn((
+            Person { frame, pose },
+            Transform::default(),
+            Visibility::default(),
+            ChildOf(parent),
+        ))
+        .id();
+    if indoors {
+        for limb in &mut limbs {
+            limb.brighten();
+        }
+    }
+    let mut joints = [person; JOINTS];
+    for joint in Joint::ALL {
+        joints[joint as usize] = commands
+            .spawn((
+                Limb(person, joint),
+                Mesh3d(meshes.add(limbs[joint as usize].build())),
+                MeshMaterial3d(ink.clone()),
+                pose.place(&frame, joint),
+                RenderLayers::layer(layer),
+                ChildOf(joint.parent().map_or(person, |p| joints[p as usize])),
+            ))
+            .id();
+    }
+    person
+}
+
+/// How this one celebrates, `t` seconds in.
+pub fn celebrate(it: &Character, t: f32) -> Pose {
+    match it.part(Slot::Celebration).make {
+        parts::Make::Move(f) => f(t),
+        _ => idle(t),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn everyone() -> impl Iterator<Item = (Frame, fn(f32) -> Pose)> {
+        let moves = Slot::Celebration.parts().iter().filter_map(|p| match p.make {
+            parts::Make::Move(f) => Some(f),
+            _ => None,
+        });
+        let moves: Vec<fn(f32) -> Pose> = moves.chain([idle as fn(f32) -> Pose, wave]).collect();
+        Slot::Body.parts().iter().flat_map(move |p| {
+            let parts::Make::Build(frame) = p.make else { panic!("{} has no frame", p.key) };
+            moves.clone().into_iter().map(move |f| (frame, f))
+        })
+    }
+
+    #[test]
+    fn feet_stay_near_the_ground_in_every_pose() {
+        for (frame, f) in everyone() {
+            for i in 0..200 {
+                let places = f(i as f32 * 0.05).places(&frame);
+                let lowest = places[FootL as usize]
+                    .translation
+                    .y
+                    .min(places[FootR as usize].translation.y)
+                    - ANKLE;
+                assert!((-0.06..0.12).contains(&lowest), "foot at {lowest}");
+                assert!(places.iter().all(|p| p.is_finite()));
+            }
+        }
+    }
+
+    #[test]
+    fn hands_go_where_they_are_told() {
+        let frame = parts::build(&Character::default()).0;
+        let up = wave(0.0).places(&frame);
+        assert!(up[HandR as usize].translation.y > up[Head as usize].translation.y);
+        let mut pose = Pose::default();
+        for (.., hand, side) in ARMS {
+            let to = Vec3::new(side * 0.2, 1.2, -0.35);
+            pose.reach(&frame, side, to);
+            let at = pose.places(&frame)[hand as usize];
+            let palm = at.transform_point(Vec3::NEG_Y * 0.05);
+            assert!(palm.distance(to) < 0.01, "{palm} instead of {to}");
+        }
+    }
+}

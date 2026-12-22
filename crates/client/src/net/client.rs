@@ -7,7 +7,7 @@ use std::{
 };
 
 use protocol::{
-    Ball, Enter, Finish, Hello, Hit, Loose, News, Now, Phase, Play, Report, Shove, ToClient, ToServer,
+    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Phase, Play, Report, Shove, ToClient, ToServer,
 };
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
@@ -17,7 +17,10 @@ use super::{
     link::{Event, Link},
     track::{Motion, Track},
 };
-use crate::settings::{MatchSetup, Settings};
+use crate::{
+    people::Character,
+    settings::{MatchSetup, Settings},
+};
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
 const SEND_EVERY: u32 = TICK_RATE / 60;
@@ -42,6 +45,8 @@ pub struct Client {
     clock: Clock,
     you: u8,
     room: Option<protocol::Room>,
+    /// Our driver as the server knows them.
+    look: Look,
     tracks: HashMap<u8, Track>,
     playing: Option<Match>,
     /// Not yet in our world.
@@ -190,11 +195,16 @@ impl Match {
     }
 }
 
+fn look(me: &Settings) -> Look {
+    Look(me.driver.to_bytes().to_vec())
+}
+
 impl Default for Client {
     fn default() -> Self {
         let base = Instant::now();
         Self {
             link: None,
+            look: Look::default(),
             base,
             clock: Clock::new(base),
             you: 0,
@@ -242,7 +252,7 @@ impl Client {
             Request::Rematch => return self.send(ToServer::Rematch),
         };
         self.reset(session);
-        let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), enter };
+        let hello = Hello { name: protocol::clean_name(&me.player_name), car: me.car.index(), look: look(me), enter };
         self.link = Some(Link::open(&me.server, hello, self.base));
         session.status = Status::Connecting;
     }
@@ -257,6 +267,15 @@ impl Client {
     pub fn close(&mut self) {
         if let Some(link) = self.link.take() {
             link.close();
+        }
+    }
+
+    /// Tells the others when our driver has changed clothes.
+    pub fn dress(&mut self, me: &Settings) {
+        let look = look(me);
+        if self.room.is_some() && look != self.look {
+            self.look = look.clone();
+            self.send(ToServer::Look(look));
         }
     }
 
@@ -276,6 +295,9 @@ impl Client {
             match event {
                 Event::Welcome { you, room } => {
                     self.you = you;
+                    // Changes made while we were away are sent again.
+                    let me = room.players.iter().find(|p| p.id == you);
+                    self.look = me.map(|p| p.look.clone()).unwrap_or_default();
                     session.reconnecting = false;
                     session.error = None;
                     begin = self.enter(room, session).or(begin);
@@ -400,6 +422,7 @@ impl Client {
                     name: p.name.clone(),
                     color: p.color,
                     car: CarKind::from_index(p.car),
+                    driver: Character::from_bytes(&p.look.0),
                     ready: p.ready,
                     connected: p.connected,
                     result: p.result.map(|r| PlayerResult {

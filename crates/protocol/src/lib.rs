@@ -40,7 +40,21 @@ pub struct Hello {
     pub name: String,
     /// `sim::CarKind::index`.
     pub car: u8,
+    pub look: Look,
     pub enter: Enter,
+}
+
+/// What a player's driver looks like. Only the game knows what the bytes mean,
+/// and it accepts any. The server just passes them on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look(pub Vec<u8>);
+
+pub const MAX_LOOK: usize = 64;
+
+impl Look {
+    pub fn is_valid(&self) -> bool {
+        self.0.len() <= MAX_LOOK
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,6 +110,7 @@ pub enum ToServer {
     Ready(bool),
     Color(u8),
     Car(u8),
+    Look(Look),
     Setup(Setup),
     Start,
     Rematch,
@@ -262,6 +277,7 @@ pub struct Player {
     pub color: u8,
     /// `sim::CarKind::index`. Fixed during a match.
     pub car: u8,
+    pub look: Look,
     pub ready: bool,
     pub connected: bool,
     /// Part of the current match, rather than waiting for the next one.
@@ -609,7 +625,8 @@ pub fn encode_hello(hello: &Hello) -> Vec<u8> {
 }
 
 pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
-    decode(after_header(bytes)?, MAX_TO_SERVER)
+    let hello: Hello = decode(after_header(bytes)?, MAX_TO_SERVER)?;
+    if hello.look.is_valid() { Ok(hello) } else { Err(Error::Malformed) }
 }
 
 pub fn encode_greeting(greeting: &Greeting) -> Vec<u8> {
@@ -637,6 +654,7 @@ pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
         ToServer::Play(p) if p.shoves.len().max(p.hits.len()) > SHOVES_AT_ONCE => {
             Err(Error::Malformed)
         }
+        ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -654,7 +672,7 @@ impl Room {
     fn is_sane(&self) -> bool {
         self.setup.is_valid()
             && self.players.len() <= MAX_PLAYERS
-            && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.name == clean_name(&p.name))
+            && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
     }
 }
@@ -711,6 +729,7 @@ mod tests {
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
                     color: id,
                     car: id + 2,
+                    look: Look(vec![255; MAX_LOOK]),
                     ready: true,
                     connected: true,
                     playing: true,
@@ -780,6 +799,7 @@ mod tests {
         let hello = Hello {
             name: "Å".repeat(16),
             car: 5,
+            look: Look(vec![255; MAX_LOOK]),
             enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
         };
         let bytes = encode_hello(&hello);
@@ -791,9 +811,13 @@ mod tests {
         assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
-        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX)] {
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK]))] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
+        let much = Look(vec![9; MAX_LOOK + 1]);
+        assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
+        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Create };
+        assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
         let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
         let usual = Play { state: Some(state()), ..Play::default() };
@@ -851,7 +875,7 @@ mod tests {
 
     #[test]
     fn other_versions_are_told_to_update() {
-        let hello = Hello { name: "A".into(), car: 0, enter: Enter::Create };
+        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Create };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
         assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
@@ -873,7 +897,7 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, enter: Enter::Join("ACDE3".into()) }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join("ACDE3".into()) }),
             encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),

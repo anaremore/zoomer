@@ -13,6 +13,7 @@ use crate::{
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     preview,
     net::{MAX_PLAYERS, Player, Room, Session, Status},
+    people::{Slot, cast, stage},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
@@ -40,6 +41,7 @@ pub fn build(v: &View) -> El {
     let content = match v.page {
         Page::Main => main_menu(rows),
         Page::Setup => setup(v, rows),
+        Page::Driver => driver(v.settings, rows),
         Page::Door => door(v, rows),
         Page::Connecting => connecting(v, rows),
         Page::Room => v.session.room.as_ref().map_or(vec![], |r| room(v, r, rows)),
@@ -91,6 +93,7 @@ fn main_menu(rows: Rows) -> Vec<El> {
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 46.0),
             rows.button(Id::Multiplayer, "Multiplayer", 46.0),
+            rows.button(Id::OpenDriver, "Driver", 46.0),
             rows.button(Id::OpenSettings, "Settings", 46.0),
             rows.button(Id::Quit, "Quit", 46.0),
         ]),
@@ -290,6 +293,67 @@ impl El {
     }
 }
 
+/// Pick somebody ready-made, or change them piece by piece.
+fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
+    let who = &settings.driver;
+    let person = &cast::CAST[who.voice as usize];
+    let own = cast::ready_made(who).is_none();
+    let slots = Slot::ALL.map(|slot| {
+        let part = who.part(slot);
+        let mut row = rows.choice(Id::Part(slot), slot.name(), part.name);
+        row.node.height = px(41);
+        row.node.width = auto();
+        row.node.flex_grow = 1.0;
+        let swatches = (0..2).map(|i| {
+            let id = Id::Tint(slot, i);
+            let mut el = El::new(Node {
+                width: px(52),
+                height: px(41),
+                padding: UiRect::all(px(if rows.focused(id) { 5 } else { 8 })),
+                flex_shrink: 0.0,
+                ..default()
+            });
+            if i < part.color_count() {
+                let color = El::new(Node { width: percent(100), height: percent(100), ..default() })
+                    .fill(print(who.paint(slot, i)))
+                    .spot(Spot::Arrow(id, 1));
+                el = el
+                    .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
+                    .spot(Spot::Item(id))
+                    .kids([color]);
+            }
+            el
+        });
+        line(4.0).kids([row]).kids(swatches)
+    });
+    let name = if own { "Your own" } else { person.name };
+    let clothes = panel(800.0)
+        .kids([rows.choice(Id::Preset, "Driver", name)])
+        .kids(slots)
+        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()]);
+    let mut picture = El::new(Node {
+        width: px(stage::SIZE.0),
+        height: px(stage::SIZE.1),
+        flex_shrink: 0.0,
+        align_self: AlignSelf::Center,
+        ..default()
+    });
+    picture.driver = true;
+    let talks = if own { format!("Talks like {}", person.name) } else { person.name.into() };
+    let mut portrait = panel(480.0);
+    portrait = portrait.kids([
+        picture,
+        bold(talks, 28.0, CREAM).inset(),
+        medium(person.attitude, 20.0, DIM).wrap(420.0).inset(),
+        spring(),
+        rows.button(Id::Randomize, "Surprise me", 30.0),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([clothes, portrait]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("DRIVER"), both]
+}
+
 /// Bad news, in the server's own plain words.
 fn problem(session: &Session) -> Option<El> {
     let text = session.error.as_ref()?;
@@ -333,9 +397,12 @@ fn connecting(v: &View, rows: Rows) -> Vec<El> {
     ]
 }
 
-fn player_color(index: u8) -> Color {
-    let rgb = PLAYER_COLORS[index as usize % PLAYER_COLORS.len()].1;
+fn print(rgb: u32) -> Color {
     Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+fn player_color(index: u8) -> Color {
+    print(PLAYER_COLORS[index as usize % PLAYER_COLORS.len()].1)
 }
 
 fn seat(player: Option<&Player>, room: &Room) -> El {
@@ -643,6 +710,8 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Server, "Server address", &s.server, "", 560.0),
+            rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
+            rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
         ],
     };
     let mut body = column(4.0).kids(body);
@@ -747,6 +816,7 @@ mod tests {
             name: format!("P{id}"),
             color: id,
             car: default(),
+            driver: default(),
             ready: true,
             connected: true,
             result: result.map(|(time, score, holed)| PlayerResult {
