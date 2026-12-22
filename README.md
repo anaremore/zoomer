@@ -23,6 +23,11 @@
 1. Download it, unpack it, open Zoomer. No installer, no account. It is free.
 2. Your computer warns you once, because the game isn't signed. Windows: **More info**, then **Run anyway**.
    Mac: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
+   Or on a Mac paste this into Terminal, which puts the game into Applications without any warning
+   ([what it does](scripts/get-mac.sh)):
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh
+   ```
 3. With friends: **Multiplayer**, **Open a lobby**. They see it in the list or type its code. Up to four can play,
    and everyone needs the same version.
 

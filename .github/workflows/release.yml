@@ -63,13 +63,16 @@ jobs:
           # Needs the Visual Studio of this image, so not simply the latest one.
           - os: windows-2022
             about: x86_64-pc-windows-msvc
+            made: unsigned-windows
             sum: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
           - os: macos-15
             about: aarch64-apple-darwin
+            made: ready-mac
             sum: 45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
           # The oldest one there is, as the game runs on no older Linux than it was built on.
           - os: ubuntu-22.04
             about: x86_64-unknown-linux-musl
+            made: ready-linux
             sum: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
@@ -115,7 +118,103 @@ jobs:
       - run: sh scripts/smoke.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.os }}
+          name: ${{ matrix.made }}
+          path: |
+            target/download/*
+            target/about/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Puts the owner's name on the two programs for Windows, once somebody has said yes under Actions.
+  # Only this job can do that, so it runs nothing of ours: neither what was built nor our scripts.
+  sign:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-windows
+          path: made
+      - name: Unpack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in 'Zoomer', 'Zoomer-server') {
+            mkdir "open/$name-windows-x64" | Out-Null
+            & "$env:SystemRoot/System32/tar.exe" -x -f "made/download/$name-windows-x64.zip" -C "open/$name-windows-x64"
+            if ($LASTEXITCODE) { throw "$name can't be unpacked" }
+          }
+      # GitHub vouches for this run, so there is no password of Azure anywhere.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: chordsigning
+          certificate-profile-name: chord-public
+          files: |
+            ${{ github.workspace }}\open\Zoomer-windows-x64\Zoomer\Zoomer.exe
+            ${{ github.workspace }}\open\Zoomer-server-windows-x64\Zoomer-server\zoomer-server.exe
+          description: Zoomer
+          description-url: https://github.com/anaremore/zoomer
+      - name: Pack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir signed | Out-Null
+          foreach ($name in 'Zoomer', 'Zoomer-server') {
+            & "$env:SystemRoot/System32/tar.exe" -a -c -f "signed/$name-windows-x64.zip" -C "open/$name-windows-x64" $name
+            if ($LASTEXITCODE) { throw "$name can't be packed" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-windows
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # What was signed is what people get, so it is tried once more.
+  signed:
+    needs: sign
+    runs-on: windows-2022
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-windows
+          path: target/download
+      - name: Whose name is on them
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($program in 'Zoomer/Zoomer.exe', 'Zoomer-server/zoomer-server.exe') {
+            $name = $program.Split('/')[0]
+            mkdir "$env:RUNNER_TEMP/$name" | Out-Null
+            & "$env:SystemRoot/System32/tar.exe" -x -f "target/download/$name-windows-x64.zip" -C "$env:RUNNER_TEMP/$name"
+            $signature = Get-AuthenticodeSignature "$env:RUNNER_TEMP/$name/$program"
+            $signature | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+            $who = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)
+            if ($signature.Status -ne 'Valid' -or $who -ne 'Austin Naremore') { throw "$program isn't signed by its owner" }
+            # Without the time, it would only count for the few days that the certificate lasts.
+            if (-not $signature.TimeStamperCertificate) { throw "$program has no time in its signature" }
+          }
+      - run: sh scripts/smoke.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ready-windows
           path: |
             target/download/*
             target/about/*
@@ -123,7 +222,7 @@ jobs:
           retention-days: 7
 
   draft:
-    needs: [check, build]
+    needs: [check, build, signed]
     runs-on: ubuntu-24.04
     # Only this job may write, and it runs nothing that was downloaded or built.
     permissions:
@@ -135,6 +234,7 @@ jobs:
           sparse-checkout: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: ready-*
           path: made
           merge-multiple: true
       - name: All six, and all alike
