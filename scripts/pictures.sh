@@ -68,6 +68,6 @@ if wanted match; then
     sleep 4
     "$game" --net-join first $here --net-name Jo --net-car 4 > "$raw/match-2.log" || true
     wait $!
-    still "$raw/match/pick.png" match
+    still "$raw/match/end.png" match
 fi
 ls -l "$out"
