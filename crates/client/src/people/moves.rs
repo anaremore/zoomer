@@ -625,8 +625,9 @@ pub fn worm(t: f32) -> Pose {
     pose.turn(Hips, Quat::from_rotation_x(-flat + hip));
     pose.turn(Torso, Quat::from_rotation_x(chest - hip + 0.18 * goes));
     pose.sink = dive * 0.93 + (1.0 - dive) * 0.08 * bounce * warm - up * 0.10 * (1.0 - dive);
+    let catch = bump(b, 4.6, 5.9) * 0.07;
     let crest = (phase - 1.3).sin() * 0.5 + 0.5;
-    pose.hips = Vec3::new(0.0, dive * 0.06 + crest * 0.20 * goes + air * 0.36 + up * 0.18, dive * 0.05 - forward);
+    pose.hips = Vec3::new(0.0, dive * 0.06 + catch + crest * 0.20 * goes + air * 0.28 + up * 0.18, dive * 0.05 - forward);
     for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
         let (upper, lower, foot, _) = LEGS[i];
         let kick = air * 0.35;
@@ -641,7 +642,7 @@ pub fn worm(t: f32) -> Pose {
         // Loose on the way in, then planted next to the chest.
         let shake = (b * TAU + side).sin() * 0.35 * warm;
         let loose = [0.35 + shake, 0.35, 0.9 + shake, 0.2];
-        let press = [0.95 + chest * 0.75, 0.42, 1.35 - chest * 1.1, 0.0];
+        let press = [-0.3 + chest * 1.8, 0.42, 1.9 - chest * 1.2, 0.0];
         let hail = [2.7, 0.4, 0.3, 0.0];
         let end = soft(part(b, 21.4, 22.2)) * (1.0 - soft(part(b, 23.3, 24.0)));
         arm(&mut pose, side, std::array::from_fn(|n| {
