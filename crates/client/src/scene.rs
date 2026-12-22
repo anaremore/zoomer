@@ -17,7 +17,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    bodywork,
+    bodywork, cup,
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
@@ -443,7 +443,6 @@ fn finish() -> Mesh {
     m.floor((-HALF_ROAD, HALF_ROAD), (-30.0, 0.0), 0.02, 0x3E8F6B);
     let h = HOLE_HALF_SIZE;
     m.floor((-h - 0.5, h + 0.5), (-h - 0.5, h + 0.5), 0.03, PAINT);
-    m.glowing().floor((-h, h), (-h, h), 0.045, 0x120C22).lit();
     // Arrows leading in.
     for i in 1..5 {
         let z = i as f32 * 14.0;
@@ -467,6 +466,8 @@ fn finish() -> Mesh {
     for side in [-1.0, 1.0] {
         m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
     }
+    m.punch(Vec3::ZERO, h);
+    cup::inside(&mut m);
     // A flag big enough to see from the tee.
     let x = HALF_ROAD + 2.4;
     m.column(Vec3::new(x, 0.0, 0.0), 46.0, (0.45, 0.25), 6, PAINT);
@@ -737,6 +738,15 @@ fn spawn_world(
             continue;
         }
         let variant = (scatter(i, 77) * 12.0) as usize % 12;
+        // The road around the hole.
+        let to_hole = COURSE_LENGTH - start;
+        if mode == Mode::Golf && (to_hole == 0.0 || to_hole == CHUNK) {
+            let mut around = road_chunk();
+            around.punch(Vec3::Z * -to_hole, HOLE_HALF_SIZE);
+            spawn(meshes.add(bent(&around, road, start)), Transform::default());
+            spawn(look.scenery[variant].clone(), place(start));
+            continue;
+        }
         if (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0) {
             // Straights share a dozen meshes between them.
             spawn(look.road.clone(), place(start));

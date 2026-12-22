@@ -217,7 +217,7 @@ mod tests {
             assert!(w.car.s > s + 5.0);
             if mode == Mode::Golf {
                 let ball = w.ball.pos;
-                assert!(ball.y < -sim::BALL_RADIUS, "still in sight at {}", ball.y);
+                assert!(ball.y < -sim::BALL_RADIUS && ball.y > -sim::HOLE_DEPTH, "still in sight at {}", ball.y);
                 assert!((ball.s - COURSE_LENGTH).abs() < sim::HOLE_HALF_SIZE);
             }
         }

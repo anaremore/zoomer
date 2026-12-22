@@ -14,6 +14,7 @@ mod art;
 mod audio;
 mod bodywork;
 mod cargo;
+mod cup;
 mod finale;
 mod fleet;
 mod flyover;

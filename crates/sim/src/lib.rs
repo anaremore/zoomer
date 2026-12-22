@@ -61,6 +61,7 @@ const ROLL_SLOWDOWN: f32 = 7.0;
 const AIR_SLOWDOWN: f32 = 2.0;
 
 pub const HOLE_HALF_SIZE: f32 = 3.5;
+pub const HOLE_DEPTH: f32 = 3.2;
 /// The ball skips over the hole above this speed.
 pub const HOLE_MAX_SPEED: f32 = 34.0;
 pub const FUNNEL_LENGTH: f32 = 70.0;
@@ -814,7 +815,12 @@ impl World {
             // Over the edge and down, off the walls of the cup.
             let (ball, wall) = (&mut self.ball, HOLE_HALF_SIZE - BALL_RADIUS);
             ball.vel.y -= 25.0 * DT;
-            ball.pos.y = (ball.pos.y + ball.vel.y * DT).max(-3.0 * BALL_RADIUS);
+            ball.pos.y += ball.vel.y * DT;
+            let floor = BALL_RADIUS - HOLE_DEPTH;
+            if ball.pos.y < floor {
+                ball.pos.y = floor;
+                ball.vel.y = if ball.vel.y < -2.0 { ball.vel.y * -0.45 } else { 0.0 };
+            }
             let slide = |at: &mut f32, speed: &mut f32, middle: f32| {
                 *speed *= 1.0 - 2.0 * DT;
                 *at += *speed * DT;
