@@ -715,6 +715,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Controls => controls(v, rows, knob),
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
+            rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
             rows.field(Id::Server, "Server address", &s.server, "", 560.0),
             rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
             rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
@@ -829,6 +830,7 @@ mod tests {
             color: id,
             car: default(),
             driver: default(),
+            plate: default(),
             ready: true,
             connected: true,
             result: result.map(|(time, score, holed)| PlayerResult {

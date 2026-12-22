@@ -19,6 +19,7 @@ use sim::{CarKind, Mode};
 use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
     Game,
+    chat::Chat,
     input::Controls,
     net::{Session, Status},
     people::{
@@ -88,7 +89,7 @@ fn game(w: &World) -> &Game {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyP, KeyS, Tab as TabKey,
+        Escape, KeyB, KeyP, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -255,6 +256,9 @@ fn script() -> Vec<Step> {
         Check("typing goes into the field", |w| {
             settings(w).player_name == "Playerernbe" && settings(w).effects == crate::Effects::Full
         }),
+        DOWN,
+        Type("rn"),
+        Check("the plate takes what is typed", |w| settings(w).plate.text() == "FORE 1RN"),
         Shot("settings-player"),
         ESC,
         Check("back to the main menu", |w| {
@@ -285,8 +289,23 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
         Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
+        Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
         Shot("room-guest"),
+        Key(KeyT),
+        Check("T leads to the chat", |w| focus(w) == Some(Id::Say)),
+        Type("tea? or beer"),
+        Shot("room-typing"),
         ENTER,
+        Check("Enter sends it and stays there", |w| {
+            let last = w.resource::<Session>().chat.last();
+            last.is_some_and(|l| l.text == "tea? or beer" && l.from == 2) && focus(w) == Some(Id::Say)
+        }),
+        ENTER,
+        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 3),
+        DOWN,
+        UP,
+        Click(Id::Ready, 0.5),
+        Release,
         Check("ready", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players[2].ready)
         }),
@@ -320,8 +339,38 @@ fn script() -> Vec<Step> {
         }),
         Shot("pause-online"),
         ESC,
+        Key(KeyCode::Digit2),
+        Check("one key says something ready-made", |w| {
+            w.resource::<Session>().chat.last().is_some_and(|l| l.text == protocol::PHRASES[1])
+        }),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW)),
+        ENTER,
+        Check("Enter opens the chat on the road", |w| {
+            w.resource::<Chat>().open && w.resource::<Chat>().text.is_empty()
+        }),
+        Type("ben"),
+        Check("typing keeps the gas down and does nothing else", |w| {
+            let drive = w.resource::<Controls>().drive;
+            w.resource::<Chat>().text == "ben" && drive.throttle == 1.0 && !drive.shift_up && page(w).is_none()
+        }),
+        Shot("chat-online"),
+        ESC,
+        Check("Esc closes only the chat", |w| !w.resource::<Chat>().open && page(w).is_none()),
+        ENTER,
+        ENTER,
+        Check("what was typed is still there to send", |w| {
+            w.resource::<Session>().chat.last().is_some_and(|l| l.text == "ben")
+        }),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        ENTER,
+        Type("r"),
         Wait(5.0),
         Check("results", |w| page(w) == Some(Page::Results)),
+        Check("a sentence begun on the road goes on at the results", |w| {
+            focus(w) == Some(Id::Say) && w.resource::<Chat>().text == "r"
+        }),
+        Key(Backspace),
+        DOWN,
         Wait(3.0),
         Shot("results-golf"),
         ENTER,

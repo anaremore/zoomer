@@ -11,6 +11,7 @@ use super::{
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
+    plate::Plate,
     Game,
     art::{Rgb, Shape},
     garage,
@@ -293,7 +294,8 @@ fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
     m
 }
 
-/// Everything behind the windows of a car, driver included, as a child of the car.
+/// Everything behind the windows of a car, driver included, and its license plate, as a
+/// child of the car.
 /// Hide the entity this returns while the camera is inside.
 pub fn spawn_driver<M: Material>(
     commands: &mut Commands,
@@ -301,6 +303,7 @@ pub fn spawn_driver<M: Material>(
     ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
+    plate: Plate,
     car: Entity,
     layer: usize,
 ) -> Entity {
@@ -314,6 +317,13 @@ pub fn spawn_driver<M: Material>(
             ChildOf(car),
         ))
         .id();
+    commands.spawn((
+        Mesh3d(meshes.add(plate.shape(kind).build())),
+        MeshMaterial3d(ink.clone()),
+        Transform::default(),
+        RenderLayers::layer(layer),
+        ChildOf(inside),
+    ));
     let person = rig::spawn(commands, meshes, ink, who, inside, layer, Some(seat.pose), true);
     commands.entity(person).insert(seat.place);
     commands
@@ -330,6 +340,7 @@ pub fn spawn_car<M: Material>(
     ink: &Handle<M>,
     (kind, paint): (CarKind, Rgb),
     who: &Character,
+    plate: Plate,
     layer: usize,
 ) -> (Entity, Entity) {
     let car = commands
@@ -340,7 +351,7 @@ pub fn spawn_car<M: Material>(
             RenderLayers::layer(layer),
         ))
         .id();
-    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, car, layer);
+    let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, plate, car, layer);
     (car, driver)
 }
 

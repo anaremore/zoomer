@@ -871,13 +871,14 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character, Option<Rgb>)>>,
+    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, Option<Rgb>)>>,
 ) {
     let (kind, who) = (game.world.car.kind, settings.driver);
-    if *shown == Some((kind, who, look.paint)) {
+    let plate = settings.plate;
+    if *shown == Some((kind, who, plate, look.paint)) {
         return;
     }
-    *shown = Some((kind, who, look.paint));
+    *shown = Some((kind, who, plate, look.paint));
     let paint = look.paint.unwrap_or(garage::paint(kind));
     for e in &old {
         commands.entity(e).despawn();
@@ -949,7 +950,7 @@ fn spawn_player(
         })
         .id();
     let colors = (kind, paint);
-    let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, car, 0);
+    let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, plate, car, 0);
     commands.entity(driver).insert((Inside::Driver, seat::Me));
 }
 

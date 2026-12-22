@@ -25,6 +25,7 @@ mod mirror;
 mod net;
 mod people;
 mod place;
+mod plate;
 mod preview;
 mod scene;
 mod settings;

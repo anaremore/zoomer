@@ -406,6 +406,41 @@ before spreading it to the rest.
 Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
 reflections, and a different sky. Every player gets the same weather.
 
+## Planned: finding a game
+- Lobbies are public by default: anyone can create one, and everyone on the server sees
+  it in a list with its name, course, mode, players, ping and whether a match is running.
+  Pick one to join. The room code stays as a quick way to bring in a friend.
+- A password is optional, set by whoever creates the lobby. Locked lobbies stay in the
+  list with a lock. The server never logs passwords and limits wrong guesses.
+- Whoever runs a server can configure lobbies that are always there, each with a name,
+  course, mode, traffic and maybe a password, and how many of them. They stay open when
+  empty, have no host, and start by themselves once everyone present is ready. The
+  owner can also turn off lobbies made by players.
+- Lobby names follow the same rules as player names: short, no control characters.
+
+## Planned: identity without accounts
+- On first start the game makes a key pair and keeps the secret half on the player's PC.
+  There is no sign up, email or password. A player's ID is a hash of the public key, and
+  names are only labels, shown with a short tag from the ID when two are alike.
+- Entering a server means signing a fresh random challenge that also contains the
+  server's address, so a server can't use the answer to pose as the player elsewhere.
+- Signatures use ML-DSA-65 (FIPS 204), which is made to resist quantum computers, from a
+  maintained library and never our own cryptography. The format carries an algorithm
+  number, so it can be replaced later.
+- Recovery and other PCs: an encrypted backup file and recovery words. Whoever loses both
+  loses the identity, as there is nobody to ask, so the game reminds players to back up.
+- Items across servers: the player keeps them, and each comes with a receipt signed by
+  the server that gave it, made out to the player's ID. Copying one to somebody else is
+  useless. A server decides which other servers' receipts it accepts, by default only the
+  official one, since anyone running a server could hand out everything. Items are
+  cosmetics, cars and legendary cars, and never make a player faster.
+- No trading for now: it would need one place that knows who owns what.
+- Friends: add by friend code or from a lobby, and both have to agree. The list is kept
+  by the players' games. A server only tells friends who are both connected to it that
+  the other is there, and lets them join each other. Seeing friends on other servers would
+  need one shared service, so that waits. Blocking and muting go by ID, not by name.
+- Being found is optional: players can appear offline.
+
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
   (the bus has room for everyone). Passengers can look around, honk, and mark a line

@@ -43,6 +43,7 @@ pub struct Player {
     pub color: u8,
     pub car: sim::CarKind,
     pub driver: crate::people::Character,
+    pub plate: crate::plate::Plate,
     pub ready: bool,
     pub connected: bool,
     pub result: Option<PlayerResult>,

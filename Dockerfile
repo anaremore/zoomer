@@ -1,4 +1,4 @@
-# Build from the repository root: docker build -f crates/server/Dockerfile .
+# Build from the repository root: docker build -t zoomer-server .
 FROM rust:1.99-slim-trixie AS build
 WORKDIR /src
 COPY . .
