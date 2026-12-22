@@ -33,8 +33,11 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
   To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
   `people/parts.rs`, `people/glasses.rs`, `people/moves.rs`, `audio/horn.rs` or `epic`.
-  The page, saving, and showing it to the other players
+  `Shelf::aisle` says which tab of the page its kind is on. The page, saving, and showing it to the other players
   follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
+- What is earned and not sold: `FEATS` in `crates/client/src/feats.rs` has a line for each, with the name of its
+  counter in the settings file, the item, what to do, how often, and what counts. The item itself is an
+  `earned` one in `ITEMS`. Never change what a counter is called or means.
 - What moves: `crates/client/src/epic` holds the hole shows (`blasts.rs`), the roof buddies
   (`buddies.rs`) and the bobble heads (`bobbles.rs`). Each is a table of parts and a function that says
   where they are at a moment. The place on the roof and on the dashboard is found by itself for every car.
@@ -43,7 +46,7 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   With `--time` it prints how long frames take.
 - Trying something from the shop starts a round of its own. Its points don't count, nothing is
   recorded, and what was worn before comes back after it.
-- Other players get to see how many holes in one somebody has, and the looks of the last player they beat,
+- Other players get to see how often somebody cut up traffic (exact up to 99, then in hundreds), and the looks of the last player they beat,
   only if the bobble head that shows it is on. The game sends nothing of it otherwise.
 - Legendary cars: `Road::legend` says which belongs to a course, `crates/client/src/legends`
   holds the bodies of three of them and all five drivers, `people/lines.txt` what they say.

@@ -58,8 +58,8 @@ pub struct Player {
     pub plate: crate::plate::Plate,
     /// What they have on from the shop.
     pub wear: crate::shop::Wear,
-    /// What the bobble heads on their dashboard need: holes in one, and who they beat last.
-    pub aces: u8,
+    /// What the bobble heads on their dashboard need: how often they cut up traffic, and who they beat last.
+    pub cuts: u32,
     pub rival: Option<crate::people::Character>,
     /// The server plays them.
     pub bot: bool,

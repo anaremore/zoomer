@@ -7,7 +7,7 @@ use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
-    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
+    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, goods, lobby_id,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
@@ -21,8 +21,6 @@ use crate::{
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     voice::{NO_MIC, Voice},
-    finale::thousands,
-    shop::{ITEMS, Item, Make, Shelf},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
@@ -50,7 +48,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
-        Page::Shop => shop(v, rows),
+        Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
         Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
@@ -101,7 +99,7 @@ pub fn build(v: &View) -> El {
     .kids([medium(hint, 18.0, CREAM)])])
 }
 
-fn heading(text: &str) -> El {
+pub fn heading(text: &str) -> El {
     bold(text, 88.0, CREAM).shadow(5.0)
 }
 
@@ -118,11 +116,17 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
             friends_button(v, rows, 41.0),
             rows.button(Id::OpenBoards, "Leaderboards", 41.0),
             rows.button(Id::OpenDriver, "Driver", 41.0),
-            rows.button(Id::Shop, "Shop", 41.0),
+            shop_button(v, rows, 41.0),
             rows.button(Id::OpenSettings, "Settings", 41.0),
             rows.button(Id::Quit, "Quit", 41.0),
         ]),
     ]
+}
+
+/// Leads to the shop, and says if something was earned that nobody has looked at yet.
+fn shop_button(v: &View, rows: Rows, size: f32) -> El {
+    let button = rows.button(Id::Shop, "Shop", size);
+    if v.settings.fresh.is_empty() { button } else { button.kids([goods::new(rows.focused(Id::Shop))]) }
 }
 
 fn mode_name(mode: Mode) -> &'static str {
@@ -383,146 +387,6 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
     vec![heading("DRIVER"), both]
 }
 
-/// What style points buy: a row of shelves, what is on the open one, and how it looks.
-fn shop(v: &View, rows: Rows) -> Vec<El> {
-    let (s, open) = (v.settings, v.menu.shelf);
-    let shelves = Shelf::ALL.map(|shelf| {
-        let id = Id::Shelf(shelf);
-        El::new(Node {
-            padding: UiRect::axes(px(8), px(2)),
-            border: UiRect::bottom(px(5)),
-            ..default()
-        })
-        .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
-        .edge(if open == shelf { ACCENT } else { Color::NONE })
-        .spot(Spot::Item(id))
-        .kids([bold(shelf.name(), 25.0, rows.ink(id, if open == shelf { CREAM } else { DIM }))])
-    });
-    let mut tabs = panel(1442.0).kids([line(4.0).kids(shelves)]);
-    tabs.node.padding = UiRect::new(px(14), px(20), px(8), px(8));
-
-    let outfit = s.outfit();
-    // Closer together where there is a lot to choose from.
-    let many = ITEMS.iter().filter(|i| i.shelf() == open).count();
-    let (high, small) = if many > 8 { (440.0 / many as f32 - 2.0, 0.86) } else { (50.0, 1.0) };
-    let goods = ITEMS.iter().enumerate().filter(|(_, i)| i.shelf() == open).map(|(i, item)| {
-        let id = Id::Goods(i);
-        let ink = |normal| rows.ink(id, normal);
-        let state = if s.has(item) {
-            let on = outfit.has_on(item);
-            bold(if on { "On" } else { "Yours" }, 25.0 * small, ink(if on { ACCENT } else { CREAM }))
-        } else if v.menu.asking == Some(i) {
-            bold(format!("Buy for {}?", thousands(item.price)), 25.0 * small, ink(CREAM))
-        } else {
-            let enough = s.style_points >= item.price;
-            bold(thousands(item.price), 25.0 * small, ink(if enough { CREAM } else { DIM }))
-        };
-        rows.row(id, high).kids([medium(item.name, 27.0 * small, ink(CREAM)), spring()]).kids([swatch(item), state])
-    });
-    let mut goods = column(2.0).kids(goods);
-    // Every shelf is as tall as the fullest, so the page never jumps.
-    goods.node.min_height = px(362);
-    let list = panel(800.0).kids([
-        goods,
-        spring(),
-        medium("Only looks and sounds. Nothing in here makes you any faster.", 20.0, DIM).inset(),
-        if v.menu.tried().is_some() {
-            let key = if v.pad.is_some() { "X" } else { "T" };
-            rows.row(Id::TryOut, 45.0).kids([
-                bold("Try it for free", 30.0, rows.ink(Id::TryOut, CREAM)),
-                spring(),
-                medium(key, 25.0, rows.ink(Id::TryOut, DIM)),
-            ])
-        } else {
-            rows.waiting("Try it for free", 30.0)
-        },
-        rows.button(Id::Back, "Back", 30.0),
-    ]);
-
-    let on_driver = open.on_driver();
-    let (wide, high) = if on_driver { stage::SIZE } else { preview::SHOP_SIZE };
-    let mut picture = El::new(Node {
-        width: px(wide * preview::SHOP_SIZE.1 / high),
-        height: px(preview::SHOP_SIZE.1),
-        flex_shrink: 0.0,
-        align_self: AlignSelf::Center,
-        ..default()
-    });
-    (picture.driver, picture.goods) = (on_driver, !on_driver);
-    let (name, blurb, hint) = match v.menu.tried() {
-        Some(item) => (item.name, item.blurb, offer(s, v.menu.asking.is_some(), item)),
-        None => (open.name(), about(open), "Move down to try things on.".into()),
-    };
-    let hint = match s.car {
-        CarKind::Taxi if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
-        CarKind::Woodie if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
-        _ => hint,
-    };
-    let show = panel(620.0).kids([
-        picture,
-        bold(name, 28.0, CREAM).inset(),
-        medium(blurb, 20.0, DIM).inset(),
-        medium(hint, 20.0, ACCENT).inset(),
-    ]);
-    let mut both = line(22.0).kids([list, show]);
-    both.node.align_items = AlignItems::Stretch;
-
-    let points = format!("{} style points", thousands(s.style_points));
-    let mut title = line(34.0).kids([heading("SHOP"), bold(points, 44.0, ACCENT).shadow(3.0)]);
-    title.node.align_items = AlignItems::Center;
-    vec![title, tabs, both]
-}
-
-/// What choosing this does now.
-fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
-    let price = thousands(item.price);
-    if s.has(item) {
-        let on = s.outfit().has_on(item);
-        return if on { "You have it on. Choose it to take it off." } else { "Yours. Choose it to put it on." }.into();
-    }
-    match item.price.checked_sub(s.style_points) {
-        Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay.", thousands(short)),
-        _ if asked => format!("Choose it again to pay {price}."),
-        _ => format!("Choose it to buy it for {price}."),
-    }
-}
-
-/// What a shelf is about, for those who have not looked at anything yet.
-fn about(shelf: Shelf) -> &'static str {
-    match shelf {
-        Shelf::Paint => "Your car wears it in matches too",
-        Shelf::Finish => "How the paint is put on",
-        Shelf::Stripes => "Goes on over any paint",
-        Shelf::Wheels => "Four at a time",
-        Shelf::Glow => "Light under your car",
-        Shelf::Plate => "Your own letters stay on it",
-        Shelf::Ball => "It keeps its color. These are marks on it",
-        Shelf::Trail => "What your ball leaves behind",
-        Shelf::Glasses => "The first thing anybody sees of you",
-        Shelf::Clothes => "Dyed on the Driver page",
-        Shelf::Moves => "For the end of a good round",
-        Shelf::Horn => "They sound as you look at them",
-        Shelf::Bobble => "It lives on your dashboard and feels every bump",
-        Shelf::Buddy => "Company for the roof of any car you drive",
-        Shelf::Blast => "What happens when your ball drops, or at the line of a race",
-    }
-}
-
-/// The colors of a thing that is mostly a color.
-fn swatch(item: &Item) -> El {
-    let colors = match item.make {
-        Make::Paint(color) => vec![color],
-        Make::Glow(colors) => colors.to_vec(),
-        Make::Plate(look) => vec![look.base, look.ink],
-        _ => vec![],
-    };
-    let mut el = El::new(Node { height: px(26), flex_shrink: 0.0, ..default() });
-    // On ink, so that no color gets lost on the highlight.
-    el.node.padding = UiRect::all(px(if colors.is_empty() { 0 } else { 3 }));
-    let part = |c: crate::art::Rgb| El::new(Node { width: px(if colors.len() > 1 { 16 } else { 30 }), ..default() }).fill(print(c));
-    el.fill(if colors.is_empty() { Color::NONE } else { INK }).kids(colors.iter().map(|c| part(*c)))
-}
-
 /// The best rounds, and which of them to look at.
 fn records(v: &View, rows: Rows) -> Vec<El> {
     let (b, c) = (v.boards, v.boards.choice);
@@ -755,7 +619,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     all
 }
 
-fn padlock(color: Color) -> El {
+pub fn padlock(color: Color) -> El {
     let part = |left: f32, top: f32, width: f32, height: f32| Node {
         position_type: PositionType::Absolute,
         left: px(left),
@@ -991,7 +855,7 @@ fn connecting(v: &View, rows: Rows) -> Vec<El> {
     ]
 }
 
-fn print(rgb: u32) -> Color {
+pub fn print(rgb: u32) -> Color {
     Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
@@ -1044,7 +908,7 @@ fn bots_name(count: u8) -> String {
 }
 
 /// A word on a small label, next to a name.
-fn tag(text: &str, fill: Color, ink: Color) -> El {
+pub fn tag(text: &str, fill: Color, ink: Color) -> El {
     El::new(Node { padding: UiRect::axes(px(8), px(0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() })
         .fill(fill)
         .kids([bold(text, 15.0, ink)])
@@ -2024,7 +1888,7 @@ mod tests {
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
-            aces: 0,
+            cuts: 0,
             rival: None,
             bot: false,
             id,

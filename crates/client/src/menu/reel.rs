@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk};
 use sim::Mode;
 
-use super::{Id, Menu};
+use super::Menu;
 use crate::{
     Game, MatchSetup,
     settings::{Screen, Settings, View},
@@ -106,7 +106,8 @@ fn put_on(world: &mut World, items: &str, scene: &str, setup: MatchSetup) {
     }
     settings.set_outfit(outfit);
     settings.style_points = 48_250;
-    (settings.aces, settings.rival) = (3, Some(crate::people::cast::look(4)));
+    settings.counts = crate::feats::Counts::from_text("cuts=37");
+    settings.rival = Some(crate::people::cast::look(4));
     settings.view = match scene {
         "cockpit" => View::Cockpit,
         "hood" => View::Hood,
@@ -118,11 +119,8 @@ fn put_on(world: &mut World, items: &str, scene: &str, setup: MatchSetup) {
     let mut screen = Screen::Playing;
     if scene == "shop" {
         screen = Screen::Shop;
-        let at = found.first().and_then(|f| shop::ITEMS.iter().position(|i| i.key == f.key));
-        let mut menu = world.resource_mut::<Menu>();
-        menu.focus = at.map(Id::Goods);
-        menu.looked = at;
-        menu.shelf = found.first().map_or(menu.shelf, |i| i.shelf());
+        let item = found.first().copied().unwrap_or(&shop::ITEMS[0]);
+        world.resource_scope(|world, mut menu: Mut<Menu>| menu.look_at(item, world.resource::<Settings>()));
     }
     world.resource_mut::<NextState<Screen>>().set(screen);
     let mut game = world.resource_mut::<Game>();

@@ -4,6 +4,7 @@
 //! `draw` rebuilds the page when its description (see `pages`) changes.
 
 pub mod fake;
+mod goods;
 mod keys;
 pub mod pages;
 pub mod reel;
@@ -35,13 +36,14 @@ use crate::{
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
-    shop::{self, Outfit, Shelf},
+    shop::{self, Aisle, Outfit, Shelf},
     settings::{
         FOV_OFFSET, MIC_VOLUME, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
 use crate::voice::{NO_MIC, Voice};
+use goods::Filter;
 use pages::View;
 pub use ui::{INK, microphone};
 use ui::{El, Fonts, Live, Spot};
@@ -105,8 +107,9 @@ pub enum Id {
     /// Something to say to everyone in the room.
     Say,
     Tab(Tab),
-    /// A shelf of the shop, and a thing on it by its place in `shop::ITEMS`.
-    Shelf(Shelf),
+    /// A tab of the shop, which things it shows, and one of them by its place in `shop::ITEMS`.
+    Aisle(Aisle),
+    Filter(Filter),
     Goods(usize),
     /// A round with it on, for free.
     TryOut,
@@ -325,7 +328,7 @@ impl Page {
             Page::Setup => Id::Start,
             Page::Records => menu.record.unwrap_or(Id::Kind),
             Page::Driver => Id::Preset,
-            Page::Shop => Id::Shelf(menu.shelf),
+            Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
             Page::Door => menu.came_in,
             Page::NewLobby => Id::Create,
@@ -387,9 +390,10 @@ const BOARD_ROWS: usize = 10;
 const FRIEND_ROWS: usize = 8;
 
 /// What scrolls on this page, and how much of it fits.
-fn list(page: Option<Page>, session: &Session, boards: &Boards, friends: &Friends) -> (Vec<Option<Id>>, usize) {
+fn list(page: Option<Page>, menu: &Menu, session: &Session, boards: &Boards, friends: &Friends) -> (Vec<Option<Id>>, usize) {
     let people = |all: Vec<Entry>| (all.iter().map(|e| Some(Id::Pal(e.code.0))).collect(), FRIEND_ROWS);
     match page {
+        Some(Page::Shop) => (menu.stock.iter().map(|l| l.id()).collect(), goods::ROWS),
         Some(Page::Friends) => people(friends.entries(session)),
         Some(Page::Blocked) => people(friends.blocked()),
         Some(Page::Records) => ((0..boards.rows().len()).map(|i| Some(Id::Record(i as u8))).collect(), BOARD_ROWS),
@@ -447,7 +451,11 @@ pub struct Menu {
     asked: bool,
     /// What came of it.
     news: String,
-    /// The open shelf of the shop.
+    /// The open tab of the shop, and what is on it.
+    aisle: Aisle,
+    filter: Filter,
+    stock: Vec<goods::Line>,
+    /// The group that is looked at.
     shelf: Shelf,
     /// The last thing in the shop that had the focus.
     looked: Option<usize>,
@@ -509,6 +517,9 @@ impl Menu {
             ask: None,
             asked: false,
             news: String::new(),
+            aisle: Aisle::Car,
+            filter: Filter::All,
+            stock: Vec::new(),
             shelf: Shelf::Paint,
             looked: None,
             asking: None,
@@ -848,6 +859,13 @@ impl Ctx<'_> {
             self.menu.focus = Some(id);
             if let Id::Goods(which) = id {
                 self.menu.looked = Some(which);
+                if let Some(item) = shop::ITEMS.get(which) {
+                    self.menu.shelf = item.shelf();
+                    // Now they have seen it.
+                    if self.settings.fresh.iter().any(|f| f == item.key) {
+                        self.settings.fresh.retain(|f| f != item.key);
+                    }
+                }
             }
             self.menu.asking = None;
             self.menu.sure = None;
@@ -856,50 +874,6 @@ impl Ctx<'_> {
             self.menu.ringing = 0.7;
             self.sounds.write(UiSound::Move);
         }
-    }
-
-    /// Drives a round with it on. What only shows at the end starts right before it.
-    fn try_out(&mut self) {
-        let Some(item) = self.menu.tried() else { return };
-        self.sounds.write(UiSound::Confirm);
-        let (mut setup, car) = (self.settings.solo, self.settings.car);
-        setup.seed = random_seed();
-        match item.shelf() {
-            Shelf::Blast | Shelf::Moves => self.game.begin_encore(setup, car),
-            Shelf::Ball | Shelf::Trail => self.game.begin(MatchSetup { mode: sim::Mode::Golf, ..setup }, car, false),
-            _ => self.game.begin(setup, car, false),
-        }
-        self.go(Screen::Playing);
-        self.settings.trial = Some(item.key);
-    }
-
-    /// Back in front of what was tried on.
-    fn back_to_shop(&mut self) {
-        self.go(Screen::Shop);
-        self.menu.focus = self.menu.looked.map(Id::Goods);
-    }
-
-    /// Buys a thing, puts it on or takes it off, whichever comes next.
-    fn choose(&mut self, which: usize) {
-        let Some(item) = shop::ITEMS.get(which) else { return };
-        let mut outfit = self.settings.outfit();
-        if self.settings.has(item) && outfit.has_on(item) {
-            outfit.take_off(item);
-        } else if self.settings.has(item) {
-            outfit.put_on(item);
-        } else if self.settings.style_points < item.price {
-            self.sounds.write(UiSound::Back);
-            return;
-        } else if self.menu.asking != Some(which) {
-            self.menu.asking = Some(which);
-            self.sounds.write(UiSound::Move);
-            return;
-        } else if self.settings.buy(item) {
-            outfit.put_on(item);
-        }
-        self.menu.asking = None;
-        self.settings.set_outfit(outfit);
-        self.sounds.write(UiSound::Confirm);
     }
 
     /// The session decides when a match starts and ends; the screen follows.
@@ -1101,13 +1075,8 @@ impl Ctx<'_> {
                 let may = |part| shop::sells(slot, part).is_none_or(|i| bought.iter().any(|b| b == i.key));
                 s.driver.step_part(slot, by, may);
             }
-            // On to the next shelf, without the way back up.
             Id::Goods(_) => {
-                let count = Shelf::ALL.len() as i32;
-                let at = Shelf::ALL.iter().position(|s| *s == self.menu.shelf).unwrap_or(0) as i32;
-                self.menu.shelf = Shelf::ALL[(at + by).rem_euclid(count) as usize];
-                let first = shop::ITEMS.iter().position(|i| i.shelf() == self.menu.shelf);
-                self.focus(Id::Goods(first.unwrap_or(0)));
+                self.next_group(by);
                 return true;
             }
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
@@ -1253,7 +1222,7 @@ impl Ctx<'_> {
                 self.menu.record = Some(id);
                 self.boards.watch(at.into());
             }
-            Id::Shop => self.go(Screen::Shop),
+            Id::Shop => self.enter_shop(),
             Id::Meet => match self.menu.missing(&self.settings) {
                 Some(field) => self.menu.focus = Some(field),
                 None => {
@@ -1363,7 +1332,8 @@ impl Ctx<'_> {
             Id::Bind(action, slot) => keys::ask(self, action, slot),
             Id::ResetBind(action) => keys::reset(self, action),
             Id::ResetBinds => keys::reset_all(self),
-            Id::Shelf(shelf) => self.menu.shelf = shelf,
+            Id::Aisle(aisle) => self.open_aisle(aisle),
+            Id::Filter(filter) => self.set_filter(filter),
             Id::TryOut => self.try_out(),
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
@@ -1577,7 +1547,7 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
         let costs = items.iter().filter_map(|i| Some((cost(i)?, i.id)));
         return costs.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
     }
-    let is_tab = |id: Id| matches!(id, Id::Tab(_) | Id::Shelf(_));
+    let is_tab = |id: Id| matches!(id, Id::Tab(_) | Id::Aisle(_) | Id::Filter(_));
     let count = items.len();
     let step = match direction {
         Move::Down => 1,
@@ -1714,13 +1684,17 @@ pub fn drive(
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
         }
         let turned: f32 = wheeled.read().map(|w| w.y).sum();
-        if matches!(page, Some(Page::Door | Page::Records | Page::Friends | Page::Blocked)) && turned != 0.0 && !ctx.menu.automated {
+        if matches!(page, Some(Page::Door | Page::Shop | Page::Records | Page::Friends | Page::Blocked)) && turned != 0.0 && !ctx.menu.automated {
             scroll(&mut ctx, if turned > 0.0 { -1 } else { 1 });
         }
         for button in pressed {
             if button == pad::X && page == Some(Page::Shop) {
                 ctx.try_out();
                 break;
+            }
+            if let Some(by) = goods::turns(button).filter(|_| page == Some(Page::Shop)) {
+                ctx.turn(by);
+                continue;
             }
             let Some(m) = wheel_move(button) else { continue };
             let field = ctx.menu.focus.filter(|f| m == Move::Confirm && is_field(*f));
@@ -1857,6 +1831,8 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
             return ctx.focus(Id::Say);
         }
         KeyCode::KeyT if !key.repeat && !shortcut && ctx.page() == Some(Page::Shop) => return ctx.try_out(),
+        KeyCode::KeyQ if !shortcut && ctx.page() == Some(Page::Shop) => return ctx.turn(-1),
+        KeyCode::KeyE if !shortcut && ctx.page() == Some(Page::Shop) => return ctx.turn(1),
         KeyCode::ArrowUp | KeyCode::KeyW => Move::Up,
         KeyCode::ArrowDown | KeyCode::KeyS => Move::Down,
         KeyCode::ArrowLeft | KeyCode::KeyA => Move::Left,
@@ -1872,9 +1848,11 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
     let unlocks = focus == Id::Password && matches!(ctx.page(), Some(Page::Locked | Page::Door));
-    if let (Id::Lobby(_) | Id::Record(_) | Id::Pal(_), Move::Up | Move::Down) = (focus, m) {
+    if let (Id::Lobby(_) | Id::Record(_) | Id::Pal(_) | Id::Goods(_), Move::Up | Move::Down) = (focus, m) {
         // Also to those that are out of view. The page follows.
-        let (all, _) = list(ctx.page(), &ctx.session, &ctx.boards, &ctx.friends);
+        let (mut all, _) = list(ctx.page(), &ctx.menu, &ctx.session, &ctx.boards, &ctx.friends);
+        // Headings are only to be read.
+        all.retain(|id| id.is_some() || !matches!(focus, Id::Goods(_)));
         let to = all.iter().position(|id| *id == Some(focus)).and_then(|at| {
             let to = if m == Move::Up { at.checked_sub(1)? } else { at + 1 };
             *all.get(to)?
@@ -1902,12 +1880,12 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
                     to = Id::Tab(ctx.menu.tab);
                 }
             }
-            if let Id::Shelf(shelf) = to {
-                if matches!(focus, Id::Shelf(_)) {
-                    ctx.menu.shelf = shelf;
-                } else {
-                    to = Id::Shelf(ctx.menu.shelf);
-                }
+            match (focus, to) {
+                (Id::Aisle(_), Id::Aisle(aisle)) => ctx.open_aisle(aisle),
+                (Id::Filter(_), Id::Filter(filter)) => ctx.set_filter(filter),
+                (Id::Aisle(_), Id::Filter(_)) => to = Id::Filter(ctx.menu.filter),
+                (_, Id::Aisle(_) | Id::Filter(_)) => to = Id::Aisle(ctx.menu.aisle),
+                _ => {}
             }
             ctx.focus(to);
         }
@@ -1916,13 +1894,18 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
 
 /// The mouse wheel moves the list.
 fn scroll(ctx: &mut Ctx, by: isize) {
-    let (all, fit) = list(ctx.page(), &ctx.session, &ctx.boards, &ctx.friends);
+    let (all, fit) = list(ctx.page(), &ctx.menu, &ctx.session, &ctx.boards, &ctx.friends);
     let last = all.len().saturating_sub(fit);
     let first = ctx.menu.scroll.saturating_add_signed(by).min(last);
     // The focus stays in view, or the page would jump back to it.
-    let at = all.iter().position(|id| *id == ctx.menu.focus);
+    let at = all.iter().position(|id| id.is_some() && *id == ctx.menu.focus);
     if let Some(at) = at {
-        ctx.menu.focus = all[at.clamp(first, (first + fit).min(all.len()) - 1)];
+        // The nearest one, and never a heading.
+        let view = first..(first + fit).min(all.len());
+        let to = view.filter(|i| all[*i].is_some()).min_by_key(|i| i.abs_diff(at));
+        if let Some(id) = to.and_then(|i| all[i]) {
+            ctx.focus(id);
+        }
     }
     ctx.menu.scroll = first;
 }
@@ -1950,10 +1933,12 @@ pub fn draw(
         menu.drawn = None;
         return;
     };
-    let (all, fit) = list(Some(page), &session, &boards, &friends);
+    let (all, fit) = list(Some(page), &menu, &session, &boards, &friends);
     menu.scroll = menu.scroll.min(all.len().saturating_sub(fit));
     if let Some(at) = all.iter().position(|id| id.is_some() && *id == menu.focus) {
-        menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), at);
+        // With the heading right above it.
+        let top = if page == Page::Shop && at > 0 && all[at - 1].is_none() { at - 1 } else { at };
+        menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), top);
     }
     let build = |menu: &Menu| {
         pages::build(&View {

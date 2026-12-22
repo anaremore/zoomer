@@ -367,17 +367,20 @@ pub static GOAT: Doll = Doll {
 
 // -------------------------------------------------------------------- Flag
 
-/// Counts holes in one.
+/// Counts how often its owner cut up traffic.
 pub static FLAG: Doll = Doll {
     bones: &[
         root(0.0, 0.0, 0.0, |m, cast| {
             puck(m, 0.047, CREAM, GRASS);
             m.lathe(v(0.0, 0.011, 0.0), &[(0.042, 0.0), (0.036, 0.007), (0.022, 0.011), (0.0, 0.012)], 16, |i| [GRASS, 0x72BB76, 0x86CC83][i.min(2)]);
             m.lathe(v(0.0, 0.0235, 0.0), &[(0.0085, 0.0), (0.0, 0.0002)], 12, |_| DARK);
-            // A ball for each of them, as far as there is room.
-            for i in 0..cast.aces.min(6) {
-                let a = -PI / 2.0 + (i as f32 - 2.5) * 0.42;
-                lump(m, v(a.cos() * 0.032, 0.0225, a.sin() * 0.032), Vec3::splat(0.0050), CREAM);
+            // A small car for each of the first few.
+            for i in 0..cast.cuts.min(5) {
+                let a = -PI / 2.0 + (i as f32 - 2.0) * 0.55;
+                let at = v(a.cos() * 0.033, 0.0225, a.sin() * 0.033);
+                let color = [0xE0733C, 0x3FA7D6, 0xF2C14E, 0xB65FCF, 0xE8505B][i as usize];
+                m.cube(at, v(0.0085, 0.0042, 0.0130), color);
+                m.cube(at + v(0.0, 0.0036, 0.001), v(0.0070, 0.0036, 0.0065), CREAM);
             }
         }),
         bone(0, 0.0, 0.022, 0.0, |m, _| {
@@ -390,9 +393,11 @@ pub static FLAG: Doll = Doll {
         // 3, 4: the cloth, in two pieces so that it can wave.
         bone(2, 0.0, 0.055, 0.0, |m, cast| {
             cloth(m, 0.0, 0.040, 0.026, 0.0235, 0xE0733C);
-            let text = cast.aces.min(99).to_string();
+            let text = cast.cuts.min(99_999).to_string();
             let mut digits = Shape::new();
-            letters(&mut digits, &text, 0.030, CREAM);
+            // As large as it fits.
+            let wide = letters(&mut Shape::new(), &text, 0.030, CREAM);
+            letters(&mut digits, &text, 0.030 * (0.036 / wide.max(0.001)).min(1.0), CREAM);
             let (low, high) = digits.bounds();
             let middle = (low + high) / 2.0;
             for turn in [0.0, PI] {

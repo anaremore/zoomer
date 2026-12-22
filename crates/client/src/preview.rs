@@ -16,7 +16,7 @@ use sim::{CarKind, HOLE_HALF_SIZE};
 use crate::{
     art::{Ink, Shape},
     epic::{self, blasts::Stage, doll::{self, Cast, Puppet}, shows},
-    garage,
+    feats, garage,
     people::{Character, seat},
     scene::{DARK, PINK},
     settings::{Screen, Settings},
@@ -141,7 +141,7 @@ fn show(
     let shelf = shelf.map(|s| if s == Shelf::Horn { Shelf::Paint } else { s });
     let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf, cast: default() };
     let now = match shelf {
-        Some(Shelf::Bobble) => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, aces: settings.aces.min(255) as u8 }, ..now },
+        Some(_) if outfit.wear.bobble().is_some() => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, cuts: feats::cuts(&settings) }, ..now },
         _ => now,
     };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
@@ -242,10 +242,17 @@ fn show(
             body
         };
         commands.entity(root).add_child(body);
-        if let Some(buddy) = now.wear.buddy().filter(|_| shelf == Some(Shelf::Buddy)) {
+        // Everything that is on shows at once.
+        if let Some(bobble) = now.wear.bobble().filter(|_| shelf.is_some() && !locked) {
+            let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &now.cast, false, LAYER);
+            commands.entity(doll).insert((Rehearsing, epic::dash(car, false), ChildOf(root)));
+        }
+        let at = epic::stand(car);
+        if let Some(buddy) = now.wear.buddy().filter(|_| shelf.is_some() && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, buddy, &Cast::default(), false, LAYER);
-            let at = epic::stand(car);
             commands.entity(doll).insert((Rehearsing, Transform::from_translation(at), ChildOf(root)));
+        }
+        if shelf == Some(Shelf::Buddy) {
             let middle = Vec3::Y * (at.y + 0.12);
             *eye = Transform::from_translation(middle + Vec3::new(0.0, 1.5, 7.4)).looking_at(middle, Vec3::Y);
             return;
@@ -319,7 +326,7 @@ impl Plugin for Showroom {
                     let colors = (kind, garage::paint(kind));
                     let (body, _) =
                         seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, (default(), wear), SHOW_LAYER);
-                    let cast = Cast { me: who, aces: row as u8, rival: None };
+                    let cast = Cast { me: who, cuts: [0, 7, 42, 1200, 15600][row.min(4)], rival: None };
                     let dolls = [
                         wear.buddy().map(|d| (d, Transform::from_translation(epic::stand(kind)))),
                         wear.bobble().map(|d| (d, epic::dash(kind, false))),
