@@ -117,7 +117,7 @@ fn describe(
     let done = w.phase == Phase::Done;
 
     let folder = match screen.get() {
-        Screen::MainMenu | Screen::Setup | Screen::Lobby => Folder::Menu,
+        Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
         Screen::Playing if done || session.status == Status::Results => Folder::Results,

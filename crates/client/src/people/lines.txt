@@ -1,0 +1,203 @@
+# Everything anybody says. One line of text per line, no longer than 64 letters.
+#
+#   [who]            a key from cast.rs, or commentator
+#   moment: text     said when that happens
+#   moment*: text    the same, but rare
+#
+# Moments: start, whiff (drove past the ball), hit (a big one), streak (near misses),
+# crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race).
+#
+# Joke about the driving, never about who somebody is. No real people or brands.
+
+[commentator]
+start: A hush falls over the highway.
+start: Lovely conditions. Both directions are open.
+start: The greens are quick today. So are the trucks.
+start: Patrons are reminded to stay behind the crash barrier.
+start: The speed limit here is a much loved tradition.
+start*: I am told the first tee is also an on-ramp.
+whiff: And past it. Quite a long way past it.
+whiff: A practice swing, at full throttle.
+whiff: The ball, unmoved. The gallery, likewise.
+whiff: Excellent tempo. No contact whatsoever.
+whiff: The ball stays where it was. The player does not.
+whiff: Beautiful follow-through. Shame about the middle part.
+whiff: That is what we call leaving the ball in play.
+whiff: A bold read. The ball was elsewhere.
+whiff*: The ball has asked for a moment alone.
+hit: Oh, that is struck. Someone will need a new bumper.
+hit: Straight off the number plate. Textbook.
+hit: That's gone. Do let the next county know.
+hit: Superb club selection. Top gear.
+hit: Pure contact. Only light damage to the club.
+hit: Compressed beautifully between hood and ball.
+hit: That ball has left our jurisdiction.
+hit: One rarely hears a front grille sing like that.
+hit*: I felt that in my clipboard.
+streak: Paint was discussed there, but not exchanged.
+streak: Several other drivers are now fully awake.
+streak: The gaps are getting smaller. So is my voice.
+streak: A classical route, between the bumpers.
+streak: Breathtaking. Chiefly for the people in those cars.
+streak: That gap was largely ceremonial.
+streak: A marvelous touch. Nobody was touched.
+streak: Such quiet confidence. Such loud horns.
+streak*: I've stopped taking notes and started taking deep breaths.
+crash: And there's the hazard.
+crash: That will be played as it lies. In several places.
+crash: The car has found the rough. The rough had headlights.
+crash: A free drop, technically.
+crash: We'll pause while the hood finishes landing.
+crash: No penalty stroke. The dent is considered sufficient.
+crash: Officials are inspecting the divot. It is a car.
+crash: Let's give them a moment, and possibly a tow.
+crash: Head down through impact. Very disciplined.
+crash*: Nothing in the rule book about smoke. I have checked.
+pileup: A little congestion on the fairway.
+pileup: The gallery appears to have joined in.
+pileup: Two spectators there, swapping insurance details.
+pileup: Traffic will now be played as a water hazard.
+pileup: The marshals raise their quiet signs. It is not quiet.
+pileup: Somebody's commute has become our back nine.
+pileup: A ripple of applause. No, sorry. That was bodywork.
+pileup: Loose impediments. They may be moved without penalty.
+pileup*: Highly irregular. I say so every week.
+overshoot: Never up, never in. This was very much up.
+overshoot: Over the hole at a speed the hole found upsetting.
+overshoot: The cup has declined.
+overshoot: Perfect line. The pace was for another sport.
+overshoot: It considered the hole, and kept its options open.
+overshoot: This calls for soft hands. Or brakes.
+overshoot: A firm putt. With a car.
+overshoot*: The hole is only so brave.
+holed: In the hole. Engines may now be switched off.
+holed: It drops. Not a dry eye, nor an intact wing mirror.
+holed: A gentle tap, given the size of the putter.
+holed: Exquisite. Move the wreckage for the photograph, please.
+holed: And that is why one brings a car to the green.
+holed: I may raise my voice. No. I'm fine.
+holed: The card will be signed, then submitted as evidence.
+holed: Fetch the flag. It is under the car.
+holed*: The shot of the year. I was looking at my sandwich.
+finish: Home. With most of the car.
+finish: There was no ball today. Nobody seems to have noticed.
+finish: The flag is checkered. So is the paintwork.
+finish: Across the line, and I believe through the rope.
+finish: The quickest round I've seen without a club, or a ball.
+finish: The clubhouse asks that we keep the noise down.
+finish: Victory, or at the very least, arrival.
+finish*: A good walk, entirely avoided.
+
+[prescott]
+whiff: That ball was out of position. Make a note.
+whiff: I was testing you, ball. You failed.
+hit: One for the trophy cabinet. Extend the cabinet.
+hit: Fetch.
+hit*: I once sued a ball for less.
+streak: Members may overtake on either side.
+streak: I do not queue. I have never queued.
+crash: You have dented my handicap.
+crash: This will be raised at the committee. I am the committee.
+pileup: Clear my fairway. All of it.
+pileup: This is what happens without a dress code.
+overshoot: That hole is clearly not regulation size.
+overshoot: I shall be writing to the greenkeeper.
+holed: Was there a doubt? Engrave it.
+holed: I'd shake your hand, but I'm busy winning.
+finish: Put me down as first. I'll check it later.
+finish: I have already written my speech.
+
+[gus]
+whiff: Ha ha! I hate that ball so much!
+whiff: Never mind! It's everyone else's fault!
+hit: One scoop of GET LOST, coming right up!
+hit: Have a lovely day! Somewhere else!
+streak: Morning! Morning! Get out of my way! Morning!
+streak: So many customers! I can't stand any of them!
+streak*: The jingle is only on so I can't hear them!
+crash: Oh, lovely! You've ruined everything!
+crash: I'm fine! I'm smiling! Look how hard I'm smiling!
+pileup: Free sprinkles for whoever started it!
+pileup: Look at them, all together! Horrible!
+overshoot: The hole's closed! So is my heart!
+overshoot: Too fast? YOU'RE too fast! Ha ha!
+holed: Hooray! Nobody talk to me!
+holed: Best moment of my week! It's been an awful week!
+finish: All done! Don't follow me home!
+finish: What a treat! Never again!
+
+[inga]
+whiff: Ball secured. By not touching it.
+whiff: Near miss logged. The wrong kind.
+hit: That load was not strapped down. Good.
+hit: Projectile away. Everyone should be in a hat.
+streak: Clearance: none. Paperwork: also none.
+streak: I'd close this road. After this round.
+streak*: Hard hats save lives. Brakes, I'm less sure.
+crash: Zero days since the last incident.
+crash: There is a form for this. I carry spares.
+pileup: That's nine violations and a wagon.
+pileup: Nobody move. Except me. I'm late.
+overshoot: No warning sign. I'm citing the hole.
+overshoot: Excess speed near an open pit. Classic.
+holed: Hole filled. The site is now safe.
+holed: Signed off. Do not look at the car.
+finish: Arrived with all four wheels. That's a pass.
+finish: I will be reporting myself in the morning.
+
+[roxy]
+whiff: That was a feint. The ball bought it.
+whiff: We'll fix it in the edit.
+hit: And they told me to get a real job.
+hit: One take. Print it.
+streak: They never see me. That's the craft.
+streak: Tell the extras to hold their lanes!
+crash: Meant to do that.
+crash: Eleven out of ten for the landing.
+crash*: I've been set on fire for less than this.
+pileup: Those weren't in the budget. Keep rolling.
+pileup: Background action! Lovely work, everyone!
+overshoot: The hole missed its cue.
+overshoot: Bigger hole next time. I'm an artist.
+holed: That's a wrap. Somebody bring me a sandwich.
+holed: No doubles, no nets, no insurance.
+finish: And I walk away without looking back.
+finish: Roll credits. My name goes first.
+
+[doug]
+whiff: The royal we have missed.
+whiff: The ball did not bow. Noted.
+hit: Go forth, and be somebody else's problem!
+hit: You are banished! That way!
+streak: Make way! That's not a request, it's a horn!
+streak: The people adore me. That one waved. Sort of.
+streak*: It's a real crown. It came with a real meal.
+crash: Treason! In my own lane!
+crash: The crown is fine! Nobody panic! The crown is fine!
+pileup: My subjects are parking. All at once.
+pileup: A royal parade! Slightly compressed.
+overshoot: I decree the hole to be further along.
+overshoot: Too fast for the hole? I'm too fast for history.
+holed: I claim this hole, and the land around it.
+holed: Let there be a feast! Is the gas station open?
+finish: The king has arrived. Validate his parking.
+finish: Rename this road. You know what to call it.
+
+[skip]
+whiff: Was that it? I thought it was a landmark.
+whiff: Ooh, missed it. Next exit, then.
+hit: Sorry! Was that yours?
+hit: Wow! That's going in the scrapbook!
+streak: Everybody here drives so close! So friendly!
+streak: Which side are we on here? Never mind!
+streak*: My itinerary just says "road".
+crash: Is this the parking lot?
+crash: The rental people did say "drop it anywhere".
+pileup: There must be a festival on!
+pileup: They've all stopped for the view. Lovely.
+overshoot: That hole was on my list! Go back!
+overshoot: I didn't even get a photo.
+holed: Found it! The map said this was a lake.
+holed: Do they stamp your passport here?
+finish: Is this the hotel?
+finish: Best shortcut ever. Where are we?
