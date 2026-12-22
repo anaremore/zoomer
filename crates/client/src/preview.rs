@@ -213,14 +213,15 @@ fn show(
             // These are only on one side of the car, or best seen from there.
             Some(Shelf::Plate) => t.rotation = Quat::from_rotation_y(sway * 0.12),
             Some(Shelf::Wheels) => t.rotation = Quat::from_rotation_y(1.57 + sway * 0.6),
-            Some(Shelf::Ball) => {}
+            // So that a face on it is never turned away for long.
+            Some(Shelf::Ball) => t.rotation = Quat::from_rotation_y(sway * 0.9) * Quat::from_rotation_x(sway * 0.25),
             _ => t.rotate_y(time.delta_secs() * 0.6),
         }
     }
     for mut t in &mut balls {
-        let slow = Vec3::new(0.22, 1.0, 0.0).normalize();
-        let axis = if shelf == Some(Shelf::Ball) { slow } else { Vec3::X };
-        t.rotation = (Quat::from_axis_angle(axis, time.delta_secs() * 0.9) * t.rotation).normalize();
+        if shelf == Some(Shelf::Trail) {
+            t.rotation = (Quat::from_rotation_x(-time.delta_secs() * 0.9) * t.rotation).normalize();
+        }
     }
 }
 

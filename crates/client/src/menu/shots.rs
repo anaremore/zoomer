@@ -324,11 +324,11 @@ fn script() -> Vec<Step> {
         Check("but it can be tried on", |w| tries(w, "midnight")),
         Wait(1.0),
         Shot("shop-poor"),
-        Do(|w| w.resource_mut::<Settings>().style_points = 24_000),
+        Do(|w| w.resource_mut::<Settings>().style_points = 6_000),
         DOWN,
         ENTER,
         Check("it asks before it takes any points", |w| {
-            settings(w).bought.is_empty() && settings(w).style_points == 24_000
+            settings(w).bought.is_empty() && settings(w).style_points == 6_000
         }),
         Shot("shop-asking"),
         DOWN,
@@ -337,14 +337,14 @@ fn script() -> Vec<Step> {
         Check("and again after looking at something else", |w| settings(w).bought.is_empty()),
         ENTER,
         Check("the second Enter buys it and puts it on", |w| {
-            has_on(w, "mint") && settings(w).bought == ["mint"] && settings(w).style_points == 20_000
+            has_on(w, "mint") && settings(w).bought == ["mint"] && settings(w).style_points == 5_000
         }),
         Wait(1.0),
         Shot("shop-paint"),
         ENTER,
         Check("Enter takes it off", |w| !has_on(w, "mint") && settings(w).bought == ["mint"]),
         ENTER,
-        Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 20_000),
+        Check("and on again, for nothing", |w| has_on(w, "mint") && settings(w).style_points == 5_000),
         UP,
         UP,
         Check("up leads to the open shelf", |w| focus(w) == Some(Id::Shelf(Shelf::Paint))),
@@ -359,12 +359,12 @@ fn script() -> Vec<Step> {
         Pad(pad::DOWN),
         Pad(pad::A),
         Pad(pad::A),
-        Check("a gamepad can buy", |w| has_on(w, "number") && settings(w).style_points == 13_000),
+        Check("a gamepad can buy", |w| has_on(w, "number") && settings(w).style_points == 3_250),
         // The buttons of a wheel: plus, then cross.
         Pad(19),
         Pad(0),
         Pad(0),
-        Check("a wheel can buy", |w| has_on(w, "whitewall") && settings(w).style_points == 7_000),
+        Check("a wheel can buy", |w| has_on(w, "whitewall") && settings(w).style_points == 1_750),
         Wait(1.0),
         Shot("shop-wheels"),
         Click(Id::Shelf(Shelf::Glow), 0.5),
@@ -382,7 +382,7 @@ fn script() -> Vec<Step> {
         Release,
         Click(goods("plate_europe"), 0.5),
         Release,
-        Check("two clicks buy as well", |w| has_on(w, "plate_europe") && settings(w).style_points == 3_000),
+        Check("two clicks buy as well", |w| has_on(w, "plate_europe") && settings(w).style_points == 750),
         Wait(1.0),
         Shot("shop-plate"),
         Do(|w| w.resource_mut::<Settings>().style_points = 1_234_567),

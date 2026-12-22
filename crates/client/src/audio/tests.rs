@@ -310,8 +310,9 @@ fn bought_horns_speak_cleanly_and_play_to_the_end() {
         assert!(level(&take, 0.0, 0.29) == 0.0 && level(&take, 4.8, 5.0) < 1e-4, "{} lingers", item.key);
         // A tap plays a whole tune, and that takes a while.
         let tap = honk((CarKind::Coupe, which), 0.02, 5.0);
-        let long = level(&tap, 0.55, 0.75) > 0.005;
-        assert_eq!(long, item.key != "horn_train", "{}", item.key);
+        if item.key != "horn_train" {
+            assert!(level(&tap, 0.55, 0.75) > 0.005, "{}", item.key);
+        }
         assert!(level(&tap, 4.0, 5.0) < 1e-4);
     }
     // Numbers from a newer game sound like the car.

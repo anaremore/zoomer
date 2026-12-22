@@ -126,6 +126,7 @@ pub struct Painter {
     long: f32,
     wide: f32,
     paint: Rgb,
+    kind: CarKind,
 }
 
 impl Painter {
@@ -143,7 +144,7 @@ impl Painter {
             None if kind == CarKind::GolfCart => (0.27, 0.80),
             None => (0.25, 0.88),
         };
-        Self { facets, low, high, long: spec.half_length, wide: spec.half_width, paint }
+        Self { facets, low, high, long: spec.half_length, wide: spec.half_width, paint, kind }
     }
 
     /// A point on the side: from nose (0) to tail (1), and from the sill (0) to the
@@ -290,7 +291,7 @@ pub fn pearl(p: &mut Painter) {
 
 pub fn swoosh(p: &mut Painter) {
     let ink = p.ink();
-    for (up, thick, color) in [(0.38, 0.20, ink), (0.26, 0.07, ACCENT)] {
+    for (up, thick, color) in [(0.36, 0.30, ink), (0.20, 0.10, ACCENT)] {
         let (kink, end) = (0.60, 0.72);
         p.mark(Face::Sides, &[p.at(-0.02, up), p.at(kink, up), p.at(kink + 0.035, up + thick), p.at(-0.02, up + thick * 0.55)], color);
         // Up behind the door, then on to the tail.
@@ -301,17 +302,30 @@ pub fn swoosh(p: &mut Painter) {
 }
 
 pub fn number(p: &mut Painter) {
+    // No room on these doors, so it goes on the bonnet and the boot.
+    if matches!(p.kind, CarKind::Police | CarKind::Pickup | CarKind::GolfCart) {
+        for (z, r) in [(-0.62, 0.52), (0.80, 0.34)] {
+            let (middle, r) = (Vec2::new(0.0, p.long * z), p.wide * r);
+            one(p, Face::Top, middle, r, |x, y| Vec2::new(x, -y));
+        }
+        return;
+    }
     let middle = p.at(0.5, 0.52);
     let r = p.tall() * 0.44;
-    p.disc(Face::Sides, middle, r, 28, DARK);
-    p.disc(Face::Sides, middle, r * 0.88, 28, PAINT);
     for side in [-1, 1] {
         // The nose is on the right when seen from the right.
-        let to = |x: f32, y: f32| middle + Vec2::new(x * -f32::from(side), y) * r;
-        p.mark(Face::Side(side), &[to(-0.10, -0.42), to(0.16, -0.42), to(0.16, 0.56), to(-0.10, 0.56)], DARK);
-        p.mark(Face::Side(side), &[to(-0.10, 0.56), to(-0.40, 0.30), to(-0.40, 0.08), to(-0.10, 0.28)], DARK);
-        p.mark(Face::Side(side), &[to(-0.32, -0.56), to(0.38, -0.56), to(0.38, -0.36), to(-0.32, -0.36)], DARK);
+        one(p, Face::Side(side), middle, r, |x, y| Vec2::new(x * -f32::from(side), y));
     }
+}
+
+/// A 1 on a round plate. `way` turns right and up into the two directions of the face.
+fn one(p: &mut Painter, face: Face, middle: Vec2, r: f32, way: impl Fn(f32, f32) -> Vec2) {
+    p.disc(face, middle, r, 28, DARK);
+    p.disc(face, middle, r * 0.88, 28, PAINT);
+    let to = |x: f32, y: f32| middle + way(x, y) * r;
+    p.mark(face, &[to(-0.10, -0.42), to(0.16, -0.42), to(0.16, 0.56), to(-0.10, 0.56)], DARK);
+    p.mark(face, &[to(-0.10, 0.56), to(-0.40, 0.30), to(-0.40, 0.08), to(-0.10, 0.28)], DARK);
+    p.mark(face, &[to(-0.32, -0.56), to(0.38, -0.56), to(0.38, -0.36), to(-0.32, -0.36)], DARK);
 }
 
 pub fn argyle(p: &mut Painter) {
@@ -446,11 +460,15 @@ pub fn shark(p: &mut Painter) {
             p.mark(Face::Sides, &[to(m, bottom(m)), to(b, bottom(b) + deep * 0.8), to(b + b - m, bottom((b + b - m).min(long)))], PAINT);
         }
     }
-    // An eye that has seen a lot of traffic, and gills.
-    let eye = to(1.25, 0.84);
-    p.disc(Face::Sides, eye, t * 0.125, 16, PAINT);
-    p.disc(Face::Sides, eye + Vec2::new(-0.02, -0.01) * t, t * 0.06, 12, DARK);
-    p.mark(Face::Sides, &[eye + Vec2::new(-0.17, 0.05) * t, eye + Vec2::new(0.16, 0.13) * t, eye + Vec2::new(0.16, 0.19) * t, eye + Vec2::new(-0.17, 0.12) * t], DARK);
+    // Eyes on the bonnet, with a frown, and gills.
+    for side in [-1.0, 1.0] {
+        let eye = Vec2::new(side * p.wide * 0.60, -p.long + t * 1.15);
+        let r = p.wide * 0.21;
+        let to = |x: f32, z: f32| eye + Vec2::new(x * side, z) * r;
+        p.disc(Face::Top, eye, r, 18, PAINT);
+        p.disc(Face::Top, to(-0.15, -0.35), r * 0.45, 12, DARK);
+        p.mark(Face::Top, &[to(-1.2, -0.25), to(1.2, 0.75), to(1.2, 1.25), to(-1.2, 0.25)], DARK);
+    }
     let ink = p.ink();
     for i in 0..3 {
         let at = to(3.05 + i as f32 * 0.2, 0.36);

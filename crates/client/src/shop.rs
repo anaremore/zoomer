@@ -105,7 +105,8 @@ pub struct Item {
     pub key: &'static str,
     pub name: &'static str,
     pub blurb: &'static str,
-    /// In style points. A round pays about 5,000 to 15,000.
+    /// In style points. The bot makes about 2,000 in a round, from 600 to 6,000 depending on
+    /// the car and the road, and people who slide past traffic make more.
     pub price: u32,
     pub make: Make,
 }
@@ -141,73 +142,73 @@ const fn item(key: &'static str, name: &'static str, price: u32, make: Make, blu
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
 pub static ITEMS: [Item; 57] = [
-    item("midnight", "Midnight", 4_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
-    item("mint", "Peppermint", 4_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
-    item("lilac", "Lilac", 6_000, Make::Paint(0xB99AE0), "Not pink. We checked"),
-    item("lime", "Radioactive lime", 9_000, Make::Paint(0xB6E03A), "Can be seen from the next course"),
-    item("gold", "Trophy gold", 30_000, Make::Paint(0xE3A92B), "For those who have won, or would like to look it"),
+    item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
+    item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
+    item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
+    item("lime", "Radioactive lime", 2_250, Make::Paint(0xB6E03A), "Can be seen from the next course"),
+    item("gold", "Trophy gold", 10_000, Make::Paint(0xE3A92B), "For those who have won, or would like to look it"),
 
-    item("matte", "Matte", 5_000, Make::Finish(trim::matte), "No shine at all, like a chalkboard"),
-    item("two_tone", "Two-tone", 7_000, Make::Finish(trim::two_tone), "Two colors for the price of one"),
-    item("dusk", "Into the dusk", 12_000, Make::Finish(trim::dusk), "Darker and darker towards the back"),
-    item("halftone", "Hot off the press", 16_000, Make::Finish(trim::halftone), "Printed dots that get bigger towards the back"),
-    item("pearl", "Pearl", 24_000, Make::Finish(trim::pearl), "Another color from every side"),
+    item("matte", "Matte", 1_250, Make::Finish(trim::matte), "No shine at all, like a chalkboard"),
+    item("two_tone", "Two-tone", 1_750, Make::Finish(trim::two_tone), "Two colors for the price of one"),
+    item("dusk", "Into the dusk", 3_000, Make::Finish(trim::dusk), "Darker and darker towards the back"),
+    item("halftone", "Hot off the press", 4_000, Make::Finish(trim::halftone), "Printed dots that get bigger towards the back"),
+    item("pearl", "Pearl", 6_000, Make::Finish(trim::pearl), "Another color from every side"),
 
-    item("swoosh", "Go-faster stripe", 5_000, Make::Stripes(trim::swoosh), "Does not make you go faster"),
-    item("number", "Number one", 7_000, Make::Stripes(trim::number), "Everybody else is number two"),
-    item("argyle_car", "Argyle", 9_000, Make::Stripes(trim::argyle), "A golf sweater for your car"),
-    item("checks_car", "Finish line", 10_000, Make::Stripes(trim::checks), "A checkered tail. You are already there"),
-    item("flames", "Hot rod flames", 14_000, Make::Stripes(trim::flames), "Runs on barbecue sauce"),
-    item("cow", "Dairy cow", 14_000, Make::Stripes(trim::cow), "Moo"),
-    item("shark", "Land shark", 20_000, Make::Stripes(trim::shark), "Traffic is only krill"),
+    item("swoosh", "Go-faster stripe", 1_250, Make::Stripes(trim::swoosh), "Does not make you go faster"),
+    item("number", "Number one", 1_750, Make::Stripes(trim::number), "Everybody else is number two"),
+    item("argyle_car", "Argyle", 2_250, Make::Stripes(trim::argyle), "A golf sweater for your car"),
+    item("checks_car", "Finish line", 2_500, Make::Stripes(trim::checks), "A checkered tail. You are already there"),
+    item("flames", "Hot rod flames", 3_500, Make::Stripes(trim::flames), "Runs on barbecue sauce"),
+    item("cow", "Dairy cow", 3_500, Make::Stripes(trim::cow), "Moo"),
+    item("shark", "Land shark", 5_000, Make::Stripes(trim::shark), "Traffic is only krill"),
 
-    item("whitewall", "Whitewalls", 6_000, Make::Wheels(trim::whitewall), "For a slow drive to the club house"),
-    item("golden", "Gold spokes", 14_000, Make::Wheels(trim::golden), "Eight of them on every wheel"),
-    item("turbofan", "Turbofans", 14_000, Make::Wheels(trim::turbofan), "Flat covers from long races at night"),
-    item("citrus", "Orange slices", 10_000, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
-    item("donut", "Doughnuts", 18_000, Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
+    item("whitewall", "Whitewalls", 1_500, Make::Wheels(trim::whitewall), "For a slow drive to the club house"),
+    item("golden", "Gold spokes", 3_500, Make::Wheels(trim::golden), "Eight of them on every wheel"),
+    item("turbofan", "Turbofans", 3_500, Make::Wheels(trim::turbofan), "Flat covers from long races at night"),
+    item("citrus", "Orange slices", 2_500, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
+    item("donut", "Doughnuts", 4_500, Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
 
-    item("glow_teal", "Lagoon glow", 10_000, Make::Glow(&[0x25E0D0]), "The street lights up under you"),
-    item("glow_amber", "Lantern glow", 10_000, Make::Glow(&[0xFFB52E]), "Warm, like a street cafe"),
-    item("glow_lime", "Reactor glow", 10_000, Make::Glow(&[0xA8F03C]), "Perfectly safe"),
-    item("glow_violet", "Night club glow", 15_000, Make::Glow(&[0x8A62FF]), "Your name is on the list"),
-    item("glow_disco", "Disco floor", 28_000, Make::Glow(&[0x25E0D0, 0xFFB52E, 0x8A62FF, 0xA8F03C]), "All of them at once"),
+    item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),
+    item("glow_amber", "Lantern glow", 2_500, Make::Glow(&[0xFFB52E]), "Warm, like a street cafe"),
+    item("glow_lime", "Reactor glow", 2_500, Make::Glow(&[0xA8F03C]), "Perfectly safe"),
+    item("glow_violet", "Night club glow", 3_750, Make::Glow(&[0x8A62FF]), "Your name is on the list"),
+    item("glow_disco", "Disco floor", 8_000, Make::Glow(&[0x25E0D0, 0xFFB52E, 0x8A62FF, 0xA8F03C]), "All of them at once"),
 
-    item("plate_night", "Black and amber", 3_000, Make::Plate(PlateLook { base: 0x241D3A, ink: 0xF5B82E, margin: 0.0, extra: trim::frame }), "Like the old days"),
-    item("plate_green", "Fairway", 3_000, Make::Plate(PlateLook { base: 0x2F6B55, ink: 0xFBEBCF, margin: 0.09, extra: trim::flag }), "With a flag on the green"),
-    item("plate_europe", "Continental", 4_000, Make::Plate(PlateLook { base: 0xFBEBCF, ink: 0x241D3A, margin: 0.075, extra: trim::continental }), "Drives on the right, mostly"),
-    item("plate_sunset", "Sunset state", 5_000, Make::Plate(PlateLook { base: 0xF7C873, ink: 0x3A2A5E, margin: 0.0, extra: trim::sunset }), "Wish you were here"),
-    item("plate_gold", "Gold bar", 12_000, Make::Plate(PlateLook { base: 0xF0BE3C, ink: 0x5A3A12, margin: 0.0, extra: trim::bolts }), "999.9 fine"),
+    item("plate_night", "Black and amber", 750, Make::Plate(PlateLook { base: 0x241D3A, ink: 0xF5B82E, margin: 0.0, extra: trim::frame }), "Like the old days"),
+    item("plate_green", "Fairway", 750, Make::Plate(PlateLook { base: 0x2F6B55, ink: 0xFBEBCF, margin: 0.09, extra: trim::flag }), "With a flag on the green"),
+    item("plate_europe", "Continental", 1_000, Make::Plate(PlateLook { base: 0xFBEBCF, ink: 0x241D3A, margin: 0.075, extra: trim::continental }), "Drives on the right, mostly"),
+    item("plate_sunset", "Sunset state", 1_250, Make::Plate(PlateLook { base: 0xF7C873, ink: 0x3A2A5E, margin: 0.0, extra: trim::sunset }), "Wish you were here"),
+    item("plate_gold", "Gold bar", 3_000, Make::Plate(PlateLook { base: 0xF0BE3C, ink: 0x5A3A12, margin: 0.0, extra: trim::bolts }), "999.9 fine"),
 
-    item("ball_dimples", "Dimples", 4_000, Make::Ball(trim::dimples), "A proper golf ball at last"),
-    item("ball_stars", "Stars", 7_000, Make::Ball(trim::stars), "Cream stars all around"),
-    item("ball_swirl", "Lollipop", 9_000, Make::Ball(trim::swirl), "Watch it spin"),
-    item("ball_smile", "Smile", 12_000, Make::Ball(trim::smile), "Happy to be hit"),
-    item("ball_eight", "Eight ball", 12_000, Make::Ball(trim::eight), "Wrong table, right attitude"),
+    item("ball_dimples", "Dimples", 1_000, Make::Ball(trim::dimples), "A proper golf ball at last"),
+    item("ball_stars", "Stars", 1_750, Make::Ball(trim::stars), "Cream stars all around"),
+    item("ball_swirl", "Lollipop", 2_250, Make::Ball(trim::swirl), "Watch it spin"),
+    item("ball_smile", "Smile", 3_000, Make::Ball(trim::smile), "Happy to be hit"),
+    item("ball_eight", "Eight ball", 3_000, Make::Ball(trim::eight), "Wrong table, right attitude"),
 
-    item("trail_stars", "Falling stars", 8_000, Make::Trail(trim::trail_stars), "Make a wish and brake"),
-    item("trail_rings", "Smoke rings", 8_000, Make::Trail(trim::trail_rings), "Blown by a very fast ball"),
-    item("trail_confetti", "Confetti", 12_000, Make::Trail(trim::trail_confetti), "Every shot is a party"),
-    item("trail_ducks", "Ducklings", 22_000, Make::Trail(trim::trail_ducks), "They think it is their mother"),
+    item("trail_stars", "Falling stars", 2_000, Make::Trail(trim::trail_stars), "Make a wish and brake"),
+    item("trail_rings", "Smoke rings", 2_000, Make::Trail(trim::trail_rings), "Blown by a very fast ball"),
+    item("trail_confetti", "Confetti", 3_000, Make::Trail(trim::trail_confetti), "Every shot is a party"),
+    item("trail_ducks", "Ducklings", 5_500, Make::Trail(trim::trail_ducks), "They think it is their mother"),
 
-    item("horn_duck", "Duck", 5_000, Make::Horn(0), "Quack quack quack"),
-    item("horn_train", "Freight train", 9_000, Make::Horn(1), "Two miles long and not stopping"),
-    item("horn_cucaracha", "La Cucaracha", 12_000, Make::Horn(2), "Always plays to the end"),
-    item("horn_fanfare", "Royal fanfare", 12_000, Make::Horn(3), "Make way, make way"),
-    item("horn_goat", "Goat", 15_000, Make::Horn(4), "The greatest of all time"),
+    item("horn_duck", "Duck", 1_250, Make::Horn(0), "Quack quack quack"),
+    item("horn_train", "Freight train", 2_250, Make::Horn(1), "Two miles long and not stopping"),
+    item("horn_cucaracha", "La Cucaracha", 3_000, Make::Horn(2), "Always plays to the end"),
+    item("horn_fanfare", "Royal fanfare", 3_000, Make::Horn(3), "Make way, make way"),
+    item("horn_goat", "Goat", 3_750, Make::Horn(4), "The greatest of all time"),
 
-    item("hat_top", "Top hat", 5_000, Make::Part(Slot::Hat, "top_hat"), "For the opera, or the ninth hole"),
-    item("hat_propeller", "Propeller cap", 7_000, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
-    item("hat_cone", "Traffic cone", 9_000, Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
-    item("hat_green", "Hole in one", 16_000, Make::Part(Slot::Hat, "green"), "A whole green on your head, flag and all"),
-    item("top_racer", "Racing suit", 9_000, Make::Part(Slot::Top, "racer"), "The top half is the fast half"),
-    item("top_robe", "Bathrobe", 11_000, Make::Part(Slot::Top, "robe"), "Up early, dressed late"),
-    item("shoes_bunny", "Bunny slippers", 8_000, Make::Part(Slot::Shoes, "bunny"), "Good grip on every pedal"),
+    item("hat_top", "Top hat", 1_250, Make::Part(Slot::Hat, "top_hat"), "For the opera, or the ninth hole"),
+    item("hat_propeller", "Propeller cap", 1_750, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
+    item("hat_cone", "Traffic cone", 2_250, Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
+    item("hat_green", "Hole in one", 4_000, Make::Part(Slot::Hat, "green"), "A whole green on your head, flag and all"),
+    item("top_racer", "Racing suit", 2_250, Make::Part(Slot::Top, "racer"), "The top half is the fast half"),
+    item("top_robe", "Bathrobe", 2_750, Make::Part(Slot::Top, "robe"), "Up early, dressed late"),
+    item("shoes_bunny", "Bunny slippers", 2_000, Make::Part(Slot::Shoes, "bunny"), "Good grip on every pedal"),
 
-    item("move_robot", "The robot", 6_000, Make::Part(Slot::Celebration, "robot"), "Does. Not. Compute."),
-    item("move_chicken", "The chicken", 9_000, Make::Part(Slot::Celebration, "chicken"), "Weddings will never be the same"),
-    item("move_guitar", "Air guitar", 12_000, Make::Part(Slot::Celebration, "guitar"), "The solo has eleven minutes"),
-    item("move_moonwalk", "Backwards walk", 18_000, Make::Part(Slot::Celebration, "moonwalk"), "Looks forward, goes back"),
+    item("move_robot", "The robot", 1_500, Make::Part(Slot::Celebration, "robot"), "Does. Not. Compute."),
+    item("move_chicken", "The chicken", 2_250, Make::Part(Slot::Celebration, "chicken"), "Weddings will never be the same"),
+    item("move_guitar", "Air guitar", 3_000, Make::Part(Slot::Celebration, "guitar"), "The solo has eleven minutes"),
+    item("move_moonwalk", "Backwards walk", 4_500, Make::Part(Slot::Celebration, "moonwalk"), "Looks forward, goes back"),
 ];
 
 pub fn find(key: &str) -> Option<&'static Item> {
@@ -369,7 +370,7 @@ mod tests {
         for (i, item) in ITEMS.iter().enumerate() {
             assert!(ITEMS[..i].iter().all(|o| o.key != item.key && o.name != item.name), "{} is there twice", item.key);
             assert_eq!(read_bought(item.key), [item.key], "can't be saved");
-            assert!((1_000..=50_000).contains(&item.price), "{}", item.key);
+            assert!((500..=12_000).contains(&item.price), "{}", item.key);
             if let Make::Part(..) = item.make {
                 let (slot, part) = item.part().unwrap_or_else(|| panic!("{} has no part", item.key));
                 assert_eq!(sells(slot, part).unwrap().key, item.key);
