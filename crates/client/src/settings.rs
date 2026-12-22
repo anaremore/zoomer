@@ -169,6 +169,8 @@ pub struct Settings {
     /// How far the real wheel turns for full steering, in degrees.
     pub wheel_range: f32,
     pub swap_pedals: bool,
+    /// How strongly a gamepad shakes, 0..1.
+    pub vibration: f32,
     pub view: View,
     /// The driver changes gear.
     pub manual: bool,
@@ -213,6 +215,7 @@ impl Default for Settings {
             vsync: true,
             wheel_strength: 0.25,
             wheel_range: 110.0,
+            vibration: 0.8,
             swap_pedals: false,
             view: View::Chase,
             manual: false,
@@ -303,6 +306,7 @@ impl Settings {
         fix(&mut self.fov_offset, FOV_OFFSET, d.fov_offset);
         fix(&mut self.wheel_strength, (0.0, MAX_FORCE), d.wheel_strength);
         fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
+        fix(&mut self.vibration, (0.0, 1.0), d.vibration);
         let tidy = |text: &mut String, length: usize, default: String| {
             let clean: String = text.chars().filter(|c| !c.is_control()).collect();
             *text = clean.trim().chars().take(length).collect::<String>().trim_end().into();
@@ -326,7 +330,7 @@ impl Settings {
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
-             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
+             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
              driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_seed = {}\nsame_traffic = {}\n",
@@ -356,6 +360,7 @@ impl Settings {
             self.wheel_strength,
             self.wheel_range,
             self.swap_pedals,
+            self.vibration,
             self.view.key(),
             self.manual,
             self.steering_help,
@@ -438,6 +443,7 @@ impl Settings {
                 "vsync" => set(&mut s.vsync, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
+                "vibration" => set(&mut s.vibration, number),
                 "swap_pedals" => set(&mut s.swap_pedals, switch),
                 "view" => set(
                     &mut s.view,
@@ -646,6 +652,7 @@ mod tests {
             vsync: false,
             wheel_strength: 0.35,
             wheel_range: 270.0,
+            vibration: 0.45,
             swap_pedals: true,
             view: View::Cockpit,
             manual: true,

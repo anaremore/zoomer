@@ -442,6 +442,44 @@ before spreading it to the rest.
 Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
 reflections, and a different sky. Every player gets the same weather.
 
+## Planned: house rules
+Options for a solo round and for the host of a lobby, the same for everyone in a match and
+kept for next time. The defaults are what most people should play first.
+- Damage: off, normal (default) or brutal.
+- Traffic: light, medium (default), heavy or none.
+- Weather: clear (default), rain or surprise me.
+- Ideas, not decided: time of day, taking cars from traffic, hitting the balls of others,
+  boost, how bad a crash must be to send you back to the start, and several rounds in a
+  row with one total score.
+- Records only count with the usual rules, or get a board of their own.
+
+## Planned: ghosts
+Part of the big crashes. In a match, a crash that throws the driver out for good makes a
+ghost of them instead of sending them straight back to the start.
+- There is no health, and cars wear out but people don't. Proposed, not decided: no
+  health bar. One hit is deadly if it is hard enough: a catastrophic crash at the wheel, or
+  a fast vehicle on foot. Anything less knocks people over or breaks the car, as now. The
+  server decides, from the speed that was lost.
+- After the replay the ghost stands where they died and can run around. The door button
+  within reach of a passing car, of a player or not, makes them a passenger, and again
+  lets them off. Several ghosts can share a car: the free seats first, then the roof.
+- Ghosts look see-through, weigh nothing, touch nothing, and can look around and talk to
+  whoever they ride with. They can't finish, score or hit a ball.
+- Decided: a ghost sees the world in black and white with a 10 second countdown on the
+  screen. At zero the color comes back and they are in their own car.
+- Recommended, not decided: they come back where the ghost is. Only cars that were behind
+  can pick them up, so it is no shortcut, and in golf their ball stays where it was, so
+  riding far away costs them. Riding past the finish doesn't count: they come back before it.
+- They come back standing still and facing down the road, see-through and untouchable for
+  a moment, and never inside another vehicle: the nearest free spot behind it instead.
+- Suggested: the ball keeps its pink in the black and white. The switch is a fade, never a
+  flash, and works with motion reduced.
+- Decided: the third death in the same match is a DNF. The server counts. The screen says
+  how many are left after each one. Whoever is out stays a ghost without a countdown,
+  riding along until the match ends, and is listed as DNF below everyone who finished. The
+  match ends once everyone has finished or is out. Suggested: golf matches too, not solo.
+- Alone it works as before: replay, then back to the start.
+
 ## Planned: finding a game
 - Lobbies are public by default: anyone can create one, and everyone on the server sees
   it in a list with its name, course, mode, players, ping and whether a match is running.

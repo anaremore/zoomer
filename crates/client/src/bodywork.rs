@@ -578,7 +578,7 @@ const HAULERS: [(&str, &str); 6] = [
     ("THE ROUGH", "GARDEN SUPPLIES"),
 ];
 
-const SALOON: Hull = Hull {
+pub const SALOON: Hull = Hull {
     half: (0.88, 2.17),
     sill: 0.24,
     belt: &[(-2.17, 0.70), (-1.9, 0.80), (-0.8, 0.86), (1.4, 0.89), (2.0, 0.87), (2.17, 0.80)],
@@ -655,7 +655,7 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
     m
 }
 
-const VAN: Hull = Hull {
+pub const VAN: Hull = Hull {
     half: (0.98, 2.66),
     sill: 0.28,
     belt: &[(-2.66, 1.06), (-2.3, 1.16), (2.66, 1.18)],
@@ -664,7 +664,7 @@ const VAN: Hull = Hull {
     arches: [(-1.62, 0.44), (1.62, 0.44)],
     axle: 0.36,
     flare: 0.015,
-    hole: None,
+    hole: Some((0.82, -2.3, 2.4)),
     bed: None,
 };
 
@@ -713,7 +713,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     m
 }
 
-const CAB: Hull = Hull {
+pub const CAB: Hull = Hull {
     half: (1.2, 1.2),
     sill: 0.5,
     belt: &[(-1.2, 1.62), (-0.9, 1.72), (1.2, 1.74)],
@@ -722,7 +722,7 @@ const CAB: Hull = Hull {
     arches: [(0.0, 0.62), (0.0, 0.62)],
     axle: 0.5,
     flare: 0.03,
-    hole: None,
+    hole: Some((1.0, -0.95, 1.0)),
     bed: None,
 };
 
