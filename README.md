@@ -19,6 +19,9 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
+Controls.
+
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
 On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to

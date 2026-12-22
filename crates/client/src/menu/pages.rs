@@ -1321,6 +1321,7 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         )
         .inset(),
         knob(Knob::WheelRange, "Turn for full steering"),
+        knob(Knob::Vibration, "Controller vibration"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
         rows.choice(Id::Manual, "Gearbox", if v.settings.manual { "Manual" } else { "Automatic" }),
         rows.choice(Id::SteeringHelp, "Steering help in slides", on_off(v.settings.steering_help)),

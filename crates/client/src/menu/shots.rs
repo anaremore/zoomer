@@ -363,6 +363,9 @@ fn script() -> Vec<Step> {
         Check("wheel strength stops at the limit", |w| {
             settings(w).wheel_strength == wheel::limiter::MAX_FORCE
         }),
+        Click(Id::Knob(Knob::Vibration), 0.0),
+        Release,
+        Check("vibration can be turned off", |w| settings(w).vibration == 0.0),
         Key(BracketLeft),
         Key(KeyP),
         Check("driving shortcuts are off in menus", |w| {

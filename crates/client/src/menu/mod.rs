@@ -152,6 +152,7 @@ pub enum Knob {
     Fov,
     WheelStrength,
     WheelRange,
+    Vibration,
 }
 
 impl Knob {
@@ -167,6 +168,7 @@ impl Knob {
             Knob::Fov => &mut s.fov_offset,
             Knob::WheelStrength => &mut s.wheel_strength,
             Knob::WheelRange => &mut s.wheel_range,
+            Knob::Vibration => &mut s.vibration,
         }
     }
 
@@ -182,6 +184,7 @@ impl Knob {
             Knob::Fov => s.fov_offset,
             Knob::WheelStrength => s.wheel_strength,
             Knob::WheelRange => s.wheel_range,
+            Knob::Vibration => s.vibration,
         }
     }
 
@@ -206,6 +209,7 @@ impl Knob {
             Knob::Fov if value.abs() < 0.5 => "Normal".into(),
             Knob::Fov => format!("{value:+.0}°"),
             Knob::WheelRange => format!("{value:.0}°"),
+            Knob::Vibration if value == 0.0 => "Off".into(),
             _ => format!("{:.0}%", value * 100.0),
         }
     }
