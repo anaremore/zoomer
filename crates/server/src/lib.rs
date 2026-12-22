@@ -6,6 +6,7 @@ mod limits;
 mod outbox;
 mod rooms;
 mod traffic;
+mod voice;
 
 pub use config::{Config, Preset};
 pub use http::run;

@@ -8,7 +8,9 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Greeting, MAX_TO_SERVER, Refusal, ToServer};
+use protocol::{
+    Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer, VOICE_IDLE_SECONDS, VOICE_WINDOW, Voice,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -158,7 +160,7 @@ async fn serve(
             let body = format!("ok\nrooms {rooms}\nplayers {players}\n");
             return respond(&mut stream, "200 OK", &body).await;
         }
-        "/play" | "/lobbies" => {}
+        "/play" | "/lobbies" | "/voice" => {}
         _ => return respond(&mut stream, "404 Not Found", "not found\n").await,
     }
     let Ok(response) = create_response(&request) else {
@@ -173,16 +175,18 @@ async fn serve(
     write_response(&mut bytes, &response).map_err(Error::other)?;
     timeout(HANDSHAKE_TIME, stream.write_all(&bytes)).await??;
 
+    let largest = if path == "/voice" { MAX_VOICE } else { MAX_TO_SERVER };
     let limits = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
         .max_write_buffer_size(64 * 1024)
-        .max_message_size(Some(MAX_TO_SERVER))
-        .max_frame_size(Some(MAX_TO_SERVER));
+        .max_message_size(Some(largest))
+        .max_frame_size(Some(largest));
     let socket =
         WebSocketStream::from_partially_read(stream, rest, Role::Server, Some(limits)).await;
     let _ = match path {
         "/lobbies" => browse(&server, socket).await,
+        "/voice" => voice(&server, socket).await,
         _ => play(&server, socket, from).await,
     };
     Ok(())
@@ -215,6 +219,72 @@ async fn browse(server: &Server, socket: Socket) -> Result<(), tungstenite::Erro
     tokio::select! {
         r = send => r,
         r = receive => r,
+    }
+}
+
+/// One player's voice connection, next to that of the game.
+async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::Error> {
+    let first = timeout(HANDSHAKE_TIME, socket.next()).await;
+    let Ok(Some(Ok(Message::Binary(first)))) = first else { return Ok(()) };
+    let Ok(listen) = protocol::decode_listen(&first) else { return Ok(()) };
+    let Some((key, ears)) = server.rooms().listen(&listen) else { return Ok(()) };
+    let mut messages = Bucket::new(70.0, 150.0, Instant::now());
+    // Real time is 50 frames per second. More than that isn't somebody talking.
+    let mut frames = Bucket::new(55.0, 60.0, Instant::now());
+    // The number of our latest message, and how much of it all was confirmed.
+    let (mut sent, mut confirmed) = (0u16, 0u16);
+    // The latest message we got, and how many we haven't confirmed.
+    let (mut seen, mut unconfirmed) = (0u16, 0);
+    let mut heard = Instant::now();
+    let mut quiet = Instant::now();
+    loop {
+        if ears.is_closed() || heard.elapsed() > server.config.silence {
+            return socket.close(None).await;
+        }
+        let free = sent.wrapping_sub(confirmed) < VOICE_WINDOW;
+        let ready = if free { ears.take(Instant::now()) } else { Vec::new() };
+        let idle = quiet.elapsed().as_secs() >= VOICE_IDLE_SECONDS;
+        if !ready.is_empty() || unconfirmed >= 5 || idle {
+            sent = sent.wrapping_add(u16::from(!ready.is_empty()));
+            unconfirmed = 0;
+            quiet = Instant::now();
+            let bytes = protocol::encode_voice(&Voice { number: sent, seen, frames: ready });
+            match timeout(server.config.silence, socket.send(Message::Binary(bytes.into()))).await {
+                Ok(done) => done?,
+                Err(_) => return Ok(()),
+            }
+            continue;
+        }
+        tokio::select! {
+            _ = ears.changed.notified() => {}
+            _ = sleep(Duration::from_millis(500)) => {}
+            message = socket.next() => {
+                heard = Instant::now();
+                let bytes = match message {
+                    Some(Ok(Message::Binary(bytes))) => bytes,
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                    _ => return Ok(()),
+                };
+                let Ok(voice) = protocol::decode_voice(&bytes) else { return Ok(()) };
+                if !messages.take(heard) {
+                    return Ok(());
+                }
+                // Only ever forward, and never past what was sent.
+                if voice.seen.wrapping_sub(confirmed) <= sent.wrapping_sub(confirmed) {
+                    confirmed = voice.seen;
+                }
+                if !voice.frames.is_empty() {
+                    seen = voice.number;
+                    unconfirmed += 1;
+                }
+                let mut rooms = server.rooms();
+                for frame in voice.frames {
+                    if frames.take(heard) {
+                        rooms.speak(server.now(), &key, frame);
+                    }
+                }
+            }
+        }
     }
 }
 

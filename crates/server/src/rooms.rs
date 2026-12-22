@@ -10,13 +10,14 @@ use protocol::{
     BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, MAX_PLAYERS, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
-    Setup, State, ToServer, Token, clean_code, clean_name,
+    Listen, Setup, Spoken, State, ToServer, Token, clean_code, clean_name,
 };
 use subtle::ConstantTimeEq;
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, TICK_RATE};
 
 use crate::{
     Config, Preset,
+    voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
     traffic::{News, Traffic},
 };
@@ -77,6 +78,14 @@ struct Seat {
     chatted: u64,
     /// Last time they did something.
     touched: u64,
+    /// Where what others say to them goes, if they want to hear it.
+    ears: Option<Arc<Voicebox>>,
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.ears.iter().for_each(|e| e.close());
+    }
 }
 
 struct Party {
@@ -421,6 +430,34 @@ impl Rooms {
     }
 
     /// The connection ended. The seat is kept for a while.
+    /// Opens a player's ears. Whoever listened with the same token before is cut off.
+    pub fn listen(&mut self, listen: &Listen) -> Option<(Key, Arc<Voicebox>)> {
+        let party = self.rooms.get_mut(&listen.code)?;
+        let mut seats = party.seats.iter_mut();
+        let seat = seats.find(|s| !s.gone && bool::from(s.token.ct_eq(&listen.token)))?;
+        let voicebox = Arc::new(Voicebox::default());
+        if let Some(old) = seat.ears.replace(voicebox.clone()) {
+            old.close();
+        }
+        let key = Key { code: listen.code.clone(), player: seat.id, connection: seat.connection };
+        Some((key, voicebox))
+    }
+
+    /// Passes on what a player says to everyone who hears them now.
+    pub fn speak(&mut self, now: u64, key: &Key, frame: Spoken) {
+        let Some(party) = self.rooms.get_mut(&key.code) else { return };
+        party.touched = now;
+        let Some(speaker) = party.seat(key.player).filter(|s| !s.gone) else { return };
+        speaker.touched = now;
+        let Some(speaker) = party.seats.iter().find(|s| s.id == key.player) else { return };
+        let others = party.seats.iter().filter(|s| s.id != speaker.id && !s.gone);
+        for listener in others.filter(|l| party.hears(l, speaker)) {
+            if let Some(ears) = &listener.ears {
+                ears.put(Spoken { from: speaker.id, ..frame.clone() }, std::time::Instant::now());
+            }
+        }
+    }
+
     pub fn disconnected(&mut self, now: u64, key: &Key) {
         let Some(party) = self.rooms.get_mut(&key.code) else { return };
         let seat = party.seats.iter_mut().find(|s| s.id == key.player);
@@ -487,7 +524,26 @@ fn tick_at(start: u64, now: u64) -> u32 {
     (now.saturating_sub(start) as u128 * TICK_RATE as u128 / 1_000_000) as u32
 }
 
+/// A little more than the distance at which voices have faded away, since cars
+/// move while the sound travels.
+const EARSHOT: i64 = (protocol::EARSHOT * 100.0) as i64 + 50_00;
+
 impl Party {
+    /// Whether one player hears the other right now.
+    fn hears(&self, listener: &Seat, speaker: &Seat) -> bool {
+        if !matches!(self.phase, Phase::Playing { .. }) {
+            return true;
+        }
+        match self.hear {
+            Hear::Everyone => true,
+            // Those who wait for the next match are still in the lobby together.
+            _ if !listener.playing && !speaker.playing => true,
+            Hear::Nearby if listener.playing && speaker.playing => {
+                (listener.position() - speaker.position()).abs() <= EARSHOT
+            }
+            _ => false,
+        }
+    }
     fn seat(&mut self, id: u8) -> Option<&mut Seat> {
         self.seats.iter_mut().find(|s| s.id == id)
     }
@@ -530,6 +586,7 @@ impl Party {
             heard: 0,
             chatted: 0,
             touched: 0,
+            ears: None,
         });
         id
     }
@@ -694,6 +751,9 @@ impl Party {
         if (playing || self.phase == Phase::Results) && self.seats[at].playing {
             // Keep them on the scorecard.
             self.seats[at].gone = true;
+            if let Some(ears) = self.seats[at].ears.take() {
+                ears.close();
+            }
             if let Phase::Playing { start, .. } = self.phase {
                 self.seats[at].give_up(tick_at(start, now));
             }
@@ -1724,6 +1784,55 @@ mod tests {
             assert!(ids[0] != ids[1] && !ids.contains(&NOBODY), "{ids:?}");
             t.say(at, ToServer::Leave).unwrap();
         }
+    }
+
+    #[test]
+    fn voices_reach_those_who_may_hear_them() {
+        let mut t = Table::new(3);
+        let listen = |t: &mut Table, who: usize| {
+            let token = t.seat(who).token;
+            t.rooms.listen(&Listen { code: t.seats[who].0.code.clone(), token })
+        };
+        assert!(t.rooms.listen(&Listen { code: t.seats[0].0.code.clone(), token: [0; 16] }).is_none());
+        let ears: Vec<Arc<Voicebox>> = (0..3).map(|i| listen(&mut t, i).unwrap().1).collect();
+        // Who hears it when this one says something.
+        let heard = |t: &mut Table, who: usize| -> Vec<u8> {
+            // They say they are somebody else.
+            let frame = Spoken { from: 77, number: 1, last: false, sound: vec![1, 2] };
+            let key = t.seats[who].0.clone();
+            t.rooms.speak(t.now, &key, frame);
+            let heard: Vec<_> = ears.iter().map(|e| e.take(Instant::now())).collect();
+            assert!(heard.iter().flatten().all(|f| f.from == who as u8 && f.sound == [1, 2]));
+            (0..3).filter(|&i| !heard[i as usize].is_empty()).collect()
+        };
+        assert_eq!(heard(&mut t, 0), [1, 2]);
+        for (hear, near, far) in [
+            (Hear::Everyone, vec![0, 2], vec![0, 2]),
+            (Hear::Nearby, vec![0, 2], vec![2]),
+            (Hear::Off, vec![], vec![]),
+        ] {
+            t.say(0, ToServer::Hear(hear)).unwrap();
+            t.start();
+            assert_eq!(heard(&mut t, 1), near, "{hear:?} on the grid");
+            t.drive(0, 20).unwrap();
+            assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
+            // Someone who has to wait only talks with those who wait too.
+            let late = t.enter("Late", t_join(&t)).unwrap();
+            assert_eq!(heard(&mut t, late).len(), if hear == Hear::Everyone { 3 } else { 0 });
+            t.say(late, ToServer::Leave).unwrap();
+            t.seats.pop();
+            // Until the time for the match is up.
+            t.wait(620.0);
+            assert_eq!(heard(&mut t, 1), [0, 2], "everyone at the results");
+            t.say(0, ToServer::Rematch).unwrap();
+        }
+        // One pair of ears each, and none for those who left.
+        let again = listen(&mut t, 0).unwrap().1;
+        assert!(ears[0].is_closed() && !again.is_closed() && !ears[1].is_closed());
+        t.say(1, ToServer::Leave).unwrap();
+        assert!(ears[1].is_closed());
+        drop(t);
+        assert!(again.is_closed());
     }
 
     #[test]
