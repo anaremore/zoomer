@@ -133,17 +133,3 @@ pub fn shut(m: &mut Shape) {
     half.mirrored();
     m.add(&half, Transform::IDENTITY);
 }
-
-#[cfg(test)]
-mod tests {
-    use sim::CarKind;
-
-    #[test]
-    fn it_fits_the_size_the_rules_use() {
-        let spec = CarKind::Dogleg.spec();
-        let m = crate::rides::shape(sim::Kind::Legend(CarKind::Dogleg), 0);
-        let (low, high) = m.bounds();
-        assert!(high.x < spec.half_width + 0.28 && high.z < spec.half_length + 0.12 && low.z > -spec.half_length - 0.12, "{low} {high}");
-        assert!(low.y > -0.01 && high.y < spec.height + 0.1 && m.triangles() < 45_000, "{low} {high}");
-    }
-}

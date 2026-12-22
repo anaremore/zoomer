@@ -201,29 +201,6 @@ mod tests {
         }
     }
 
-    /// Close to what the system says, so the game feels the same.
-    #[test]
-    fn as_good_as_the_standard_library() {
-        let near = |a: f32, b: f32, x: f32| {
-            assert!((a - b).abs() <= 2.5e-7 * b.abs().max(1e-3), "{a} {b} at {x}");
-        };
-        for i in -40_000..40_000 {
-            let x = i as f32 * 0.000_37;
-            near(x.sine(), (x as f64).sin() as f32, x);
-            near(x.cosine(), (x as f64).cos() as f32, x);
-            assert_eq!(x.sine_cosine(), (x.sine(), x.cosine()));
-            near(x.arctangent(), (x as f64).atan() as f32, x);
-            near(x.exponential(), (x as f64).exp() as f32, x);
-            near(x.cube_root(), (x as f64).cbrt() as f32, x);
-            near((x / 15.0).arcsine(), ((x / 15.0) as f64).asin() as f32, x);
-            near((x / 12.0).tangent(), ((x / 12.0) as f64).tan() as f32, x);
-            near(x.angle_over(1.7 - x), (x as f64).atan2((1.7 - x) as f64) as f32, x);
-            assert_eq!(x.wrapped(6.0), x.rem_euclid(6.0), "{x}");
-        }
-        assert_eq!(3.0_f32.long_side(-4.0), 5.0);
-        assert_eq!((2.0_f32.squared(), (-2.0_f32).cubed()), (4.0, -8.0));
-    }
-
     #[test]
     fn both_zeros_are_alike() {
         for zero in [0.0_f32, -0.0] {

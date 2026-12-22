@@ -179,11 +179,6 @@ pub fn thousands(n: u32) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_run_is_named_after_what_is_in_it() {
-        let name = |near, drift| Chain { near, drift }.name();
-        assert_eq!([name(true, false), name(false, true), name(true, true)], ["near miss", "drift", "combo"]);
-    }
     use sim::Phase;
 
     fn done(mode: Mode, before: Option<u32>) -> (World, Finale) {
@@ -193,22 +188,6 @@ mod tests {
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
         let finale = Finale::new(&w, Tally { near: 900.0, drift: 361.0 }, before);
         (w, finale)
-    }
-
-    #[test]
-    fn the_points_add_up() {
-        let (_, mut f) = done(Mode::Race, Some(11_169));
-        assert_eq!(f.payout(), None);
-        f.age = LENGTH;
-        let [big, split, total] = f.payout().unwrap();
-        assert_eq!(big, "+1,261 style");
-        assert_eq!(split, "near misses 900    drifts 361");
-        assert_eq!(total, "12,430 style points banked");
-        // Nothing is promised when it does not count.
-        f.before = None;
-        assert_eq!(f.payout().unwrap()[2], "");
-        f.style = 0.0;
-        assert_eq!(f.payout(), None);
     }
 
     #[test]

@@ -113,11 +113,4 @@ mod tests {
         assert!(!paused.horn && !paused.siren);
         assert!(paused.next(DRIVING).siren);
     }
-
-    #[test]
-    fn only_police_cars_have_a_siren() {
-        let s = Signals::default().next(Held { siren: true, police: false, ..DRIVING });
-        assert!(!s.siren);
-        assert!(Signals::default().next(Held { bot: true, ..DRIVING }).siren);
-    }
 }

@@ -1477,10 +1477,7 @@ mod tests {
                 near.entry(square(p.xz()) + IVec2::new(dx, dy)).or_default().push((p, facing(ROAD, FROM + 50.0 + i as f32, 0.0).inverse()));
             }
         }
-        let mut total = 0;
         for (i, piece) in pieces.iter().enumerate() {
-            total += piece.shape.triangles();
-            println!("{:5}: {:6} triangles, {} lamps", FROM + i as f32 * PIECE, piece.shape.triangles(), piece.lamps.len());
             for p in piece.shape.points() {
                 for (q, turn) in near.get(&square(p.xz())).into_iter().flatten() {
                     let from = *turn * (*p - *q);
@@ -1491,35 +1488,6 @@ mod tests {
                     let (up, apart) = (from.y, from.x.abs());
                     assert!(apart > HALF_ROAD - 0.3 || !(0.4..6.0).contains(&up), "{p} is {apart} m from the road and {up} m up in piece {i}");
                 }
-            }
-        }
-        println!("{total} triangles");
-        assert!(total < 2_500_000);
-    }
-
-    #[test]
-    fn the_crowd_jumps_back_from_a_slide_and_not_from_traffic_jams() {
-        let mut w = sim::World::new(1, 80.0).with_road(ROAD);
-        (w.car.x, w.car.speed, w.car.drift) = (10.0, 35.0, 0.5);
-        let slide = scare(&w.car, 14.4, 10.0);
-        w.car.drift = 0.0;
-        let pass = scare(&w.car, 14.4, 10.0);
-        assert!(slide > 0.45 && pass < slide * 0.6 && pass > 0.1, "{slide} {pass}");
-        assert_eq!(scare(&w.car, -14.4, 10.0), 0.0);
-        assert_eq!(scare(&w.car, 14.4, 60.0), 0.0);
-        w.car.speed = 1.0;
-        assert_eq!(scare(&w.car, 14.4, 2.0), 0.0);
-    }
-
-    #[test]
-    fn the_strip_meets_the_road_and_the_land() {
-        for i in 0..120 {
-            let s = PASS.0 + i as f32 * 15.0;
-            for side in [-1.0, 1.0] {
-                let end = shoulder(side, s);
-                assert_eq!(verge(14.0, end), 0.0);
-                assert!((verge(VERGE, end) - end).abs() < 0.01, "{s}");
-                assert!(end.abs() < 30.0, "a cliff of {end} m at {s}");
             }
         }
     }

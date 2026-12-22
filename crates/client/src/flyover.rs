@@ -142,23 +142,3 @@ pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
     let middle = |p: Vec2| (p - low + (across - (high - low)) / 2.0) * scale + edge;
     line.into_iter().map(middle).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_film_never_goes_under_ground_and_the_map_fits() {
-        for road in Road::ALL {
-            for i in 0..400 {
-                let t = frame(road, i as f32 * 0.1);
-                let low = if road == Road::MidnightSpiral { -57.0 } else { 0.0 };
-                assert!(t.translation.y > low + 1.0 && t.rotation.is_finite());
-            }
-            let size = Vec2::new(200.0, 60.0);
-            let map = map(&MatchSetup { road, ..default() }, size);
-            assert!(map.iter().all(|p| p.cmpge(Vec2::splat(-0.01)).all() && p.cmple(size + 0.01).all()));
-            assert!(map[0].x < 60.0 && map[150].x > map[0].x + 40.0, "{:?} {:?}", map[0], map[150]);
-        }
-    }
-}

@@ -947,17 +947,3 @@ fn back_row(m: &mut Shape, w: f32, seed: i32) {
     m.lit();
 }
 
-#[cfg(test)]
-pub fn weigh() {
-    let count = |build: &dyn Fn(&mut Shape)| {
-        let mut m = Shape::new();
-        build(&mut m);
-        m.triangles()
-    };
-    println!("  shop {} tenement {} dingbat {} warehouse {} lot {} back {}",
-        count(&|m| shop(m, &SHOPS[0], 13.0, 1)), count(&|m| tenement(m, 15.0, 1)), count(&|m| dingbat(m, 15.0, 1)),
-        count(&|m| warehouse(m, 20.0, 1)), count(&|m| lot(m, 20.0, 1)), count(&|m| back_row(m, 14.0, 1)));
-    for (_, s, _, make) in PLACES {
-        println!("  place at {s}: {}", count(&|m| make(m)));
-    }
-}

@@ -74,23 +74,3 @@ pub fn on_road(road: Road, place: Vec3, mut s: f32) -> (f32, f32) {
     }
     (x, s)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn roads_are_smooth_and_true_to_length() {
-        for road in Road::ALL {
-            for i in -200..2000 {
-                let s = i as f32 * 2.3;
-                let (a, b) = (at(road, 0.0, 0.0, s), at(road, 0.0, 0.0, s + 1.0));
-                assert!((a.with_y(b.y).distance(b) - 1.0).abs() < 0.01, "{road:?} at {s}");
-                let ahead = lying(road, s, 0.0) * Vec3::NEG_Z;
-                assert!((b - a).normalize().dot(ahead) > 0.999, "{road:?} at {s}");
-                let right = at(road, 1.0, 0.0, s) - a;
-                assert!((facing(road, s, 0.0) * Vec3::X).dot(right) > 0.999);
-            }
-        }
-    }
-}

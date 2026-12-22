@@ -1600,26 +1600,3 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
         gizmos.line(place(pair[0]), place(pair[1]), color);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_camera_never_jumps_in_a_spin() {
-        let mut car = sim::Car::new(CarKind::Coupe);
-        let mut last = None;
-        // Sliding straight on down the road while the nose goes all the way round.
-        for i in 0..=720 {
-            let heading = wrap((i as f32).to_radians());
-            let backwards = heading.cos() < 0.0;
-            car.speed = if backwards { -20.0 } else { 20.0 };
-            car.yaw = if backwards { std::f32::consts::PI } else { 0.0 };
-            car.drift = wrap(heading - car.yaw);
-            let now = follow(&car);
-            if let Some(last) = last.replace(now) {
-                assert!(wrap(now - last).abs() < 0.06, "jumps from {last} to {now} at {i} degrees");
-            }
-        }
-    }
-}

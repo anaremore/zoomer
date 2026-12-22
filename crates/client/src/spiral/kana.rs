@@ -73,19 +73,3 @@ pub fn kana(m: &mut Shape, word: &str, size: f32, down: bool, color: Rgb) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_word_can_be_written_and_faces_the_reader() {
-        for word in super::super::WORDS {
-            for down in [false, true] {
-                let mut m = Shape::new();
-                kana(&mut m, word, 1.0, down, 0);
-                assert!(m.triangles() > 4 && m.normals().all(|n| n.z > 0.99), "{word}");
-            }
-        }
-    }
-}

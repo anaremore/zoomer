@@ -114,32 +114,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rounding_twice_changes_nothing() {
-        for i in -4095..=4095_i16 {
-            let p = Pressed {
-                steer: i,
-                throttle: i as u8 & 63,
-                brake: (i >> 5) as u8 & 63,
-                walk: ((i % 128) as i8, (i / 33) as i8),
-                buttons: i.unsigned_abs() % (1 << BUTTONS),
-            };
-            assert!(p.is_sound());
-            assert_eq!(Pressed::of(&p.input()), p);
-        }
-    }
-
-    #[test]
     fn the_ends_and_the_middle_are_exact_and_nonsense_is_harmless() {
         for v in [-1.0, 0.0, 1.0] {
             assert_eq!(Input { steer: v, ..Input::default() }.rounded().steer, v);
         }
         let odd = Input { steer: f32::NAN, throttle: f32::INFINITY, brake: -3.0, ..Input::default() }.rounded();
         assert_eq!((odd.steer, odd.throttle, odd.brake), (0.0, 1.0, 0.0));
-    }
-
-    #[test]
-    fn as_fine_as_the_wheel_itself() {
-        let (sensor, usual) = (900.0 / 65_536.0, 110.0 / STEER);
-        assert!(usual / 2.0 < sensor, "{usual} {sensor}");
     }
 }

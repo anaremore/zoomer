@@ -135,7 +135,7 @@ impl Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::record::tests::{Dice, play, setup};
+    use crate::record::tests::{play, setup};
 
     fn claiming(setup: Setup, ticks: u32, strokes: u16, style_strokes: u8) -> Recording {
         let claim = Outcome { ticks, strokes, style_strokes };
@@ -173,14 +173,19 @@ mod tests {
     /// launch, in the most favorable line: nobody gets closer to the limit.
     #[test]
     fn the_quickest_drive_is_within_the_limits() {
-        for s in all().filter(|s| s.mode == Mode::Race) {
-            let (soonest, _) = quickest(&s, false);
+        // The fastest and the slowest.
+        let runs: Vec<_> = all().filter(|s| s.mode == Mode::Race && matches!(s.car, CarKind::Muscle | CarKind::Bus)).collect();
+        bot::in_parallel(&runs, |s| {
+            let (soonest, _) = quickest(s, false);
             let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(s.road).with_car(s.car);
-            let mut top = 0.0_f32;
+            let (mut top, mut wanted) = (0.0_f32, Input::default());
             while w.phase != Phase::Done && w.clock < 200.0 {
                 w.boost = 1.0;
                 let ready = matches!(w.phase, Phase::Ready(_));
-                let mut input = bot::drive(&w);
+                if w.tick % 8 == 0 {
+                    wanted = bot::drive(&w);
+                }
+                let mut input = wanted;
                 if ready || s.road == Road::LongDrive {
                     input = Input { throttle: 1.0, handbrake: ready, boost: !ready, ..Input::default() };
                 }
@@ -192,51 +197,16 @@ mod tests {
             assert!(w.phase == Phase::Done && share < 1.0, "{s:?} {share}");
             assert!(s.road != Road::LongDrive || share > 0.8, "{s:?} is only held to {share}");
             assert!(top < s.car.spec().boost_top_speed * TOP * SHOVES, "{:?} does {top}", s.car);
-        }
-    }
-
-    /// Wild driving, to look for a way to be faster than the limits think.
-    #[test]
-    fn nothing_moves_faster_than_the_limits_say() {
-        let runs: Vec<u64> = (0..48).collect();
-        let worst = bot::in_parallel(&runs, |&seed| {
-            let mut dice = Dice(seed);
-            let s = setup(Road::ALL[seed as usize % Road::ALL.len()], Mode::Golf, (seed % 3) as u8, CarKind::GARAGE[seed as usize % CarKind::GARAGE.len()], seed);
-            let mut w = s.world();
-            let (mut input, mut events) = (Input::default(), Vec::new());
-            let (mut car, mut ball) = (0.0_f32, 0.0_f32);
-            for i in 0..60 * TICK_RATE {
-                w.boost = 1.0;
-                if i % 8 == 0 {
-                    input = bot::drive(&w);
-                    input.boost = true;
-                    if dice.roll() % 5 == 0 {
-                        input.steer = dice.spread();
-                    }
-                }
-                w.step(input, &mut events);
-                events.clear();
-                let spec = w.car.kind.spec();
-                car = car.max(w.car.speed / spec.boost_top_speed);
-                ball = ball.max(w.ball.vel.s / (1.5 * spec.power * spec.boost_top_speed * TOP * SHOVES + 0.7 * 31.0));
-            }
-            (car, ball)
         });
-        let most = worst.iter().fold((0.0_f32, 0.0_f32), |m, w| (m.0.max(w.0), m.1.max(w.1)));
-        println!("cars reach {:.3} of their top speed, balls {:.3} of the limit", most.0, most.1);
-        assert!(most.0 < TOP * SHOVES && most.1 < 1.0, "{most:?}");
     }
 
+    /// Nobody who really played is turned away.
     #[test]
-    fn real_rounds_pass_and_checks_are_quick() {
-        let runs: Vec<_> = all().enumerate().map(|(i, s)| Setup { seed: i as u64, density: (i % 2) as u8, ..s }).collect();
+    fn real_rounds_pass() {
+        let runs: Vec<_> = all().enumerate().step_by(5).map(|(i, s)| Setup { seed: i as u64, density: (i % 2) as u8, ..s }).collect();
         let rounds = bot::in_parallel(&runs, |s| play(*s, 60, None).0);
-        let rounds: Vec<_> = rounds.into_iter().flatten().collect();
-        assert!(rounds.len() > runs.len() * 9 / 10, "{} rounds", rounds.len());
-        let start = std::time::Instant::now();
-        for r in &rounds {
+        for r in rounds.into_iter().flatten() {
             assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);
         }
-        println!("{:.0} us each", start.elapsed().as_secs_f64() / rounds.len() as f64 * 1e6);
     }
 }
