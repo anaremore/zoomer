@@ -210,6 +210,19 @@ impl Place {
         Ok(self.work.join(&state.old).join(self.thing.file_name().ok_or_else(|| broken("no name"))?))
     }
 
+    /// If the power went out right after the two apps changed places, the old one is still where the
+    /// new one was, and `back` wouldn't find it.
+    #[cfg(target_os = "macos")]
+    fn finish_swap(&self, state: &State) {
+        let left = self.work.join("new").join(self.kind.folder()).join(self.kind.thing());
+        if let Ok(aside) = self.aside(state)
+            && !aside.exists()
+            && left.exists()
+        {
+            let _ = fs::rename(left, aside);
+        }
+    }
+
     /// Replaces the texts next to the program. The program matters more, so nothing here fails.
     fn papers(&self, state: &State) {
         let (home, old) = (self.thing.with_file_name(""), self.work.join(&state.old));
@@ -254,6 +267,8 @@ impl Place {
             return Start::Usual;
         };
         if state.to == me {
+            #[cfg(target_os = "macos")]
+            self.finish_swap(&state);
             state.starts += 1;
             if state.starts > MOST_STARTS {
                 return Start::Hopeless(state);
@@ -339,7 +354,13 @@ impl Place {
             // The way the Finder does it, or macOS would ask this copy instead of that one about
             // the microphone. It lasts as long as the game does.
             let mut open = Command::new("/usr/bin/open");
-            open.args(["-n", "-W"]).arg(&self.thing).arg("--args");
+            open.args(["-n", "-W"]);
+            // Not in front of whoever works on this Mac, if it is only being tried in a hidden window.
+            #[cfg(feature = "trial")]
+            if std::env::args().any(|a| a == "--trial-update") && !std::env::args().any(|a| a == "--show") {
+                open.arg("-g");
+            }
+            open.arg(&self.thing).arg("--args");
             open
         } else {
             Command::new(&self.program)
@@ -398,8 +419,11 @@ fn put(new: &Path, place: &Path, aside: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     if place.is_dir() && trade(new, place).is_ok() {
         settled(place);
+        step()?;
         // It is where the new one was.
-        return fs::rename(new, aside);
+        return fs::rename(new, aside).inspect_err(|_| {
+            let _ = trade(new, place);
+        });
     }
     // A second name for the old one, and then the new one takes the first in a single step.
     // Windows refuses that for a running program, unless it has another name to live on under.
@@ -646,6 +670,42 @@ mod tests {
             fs::remove_dir_all(&home.folder).unwrap();
             if !more {
                 assert!(steps > 3);
+                return;
+            }
+        }
+    }
+
+    /// The app of the Mac is a folder, which changes places with the new one.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_app_finds_its_way_back_after_any_power_cut() {
+        for steps in 0.. {
+            let folder = std::env::temp_dir().join(format!("zoomer-place-app-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&folder);
+            let make = |app: &Path, what: &str| {
+                fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+                fs::write(app.join("Contents/MacOS/Zoomer"), what).unwrap();
+            };
+            let place = Place::at(Kind::Game, folder.join("My game.app/Contents/MacOS/Zoomer")).unwrap();
+            let new = Staged { version: Version::read("0.2.0").unwrap(), folder: place.work.join("new/Zoomer") };
+            make(&place.thing, "old");
+            make(&new.folder.join("Zoomer.app"), "new");
+            let state = State { from: Version::read("0.1.0").unwrap(), to: new.version, starts: 0, old: "old-v0.1.0".into() };
+            let more = cut(steps, || drop(place.swap_in(&new, &state)));
+            if fs::read(&place.program).unwrap() == b"new" {
+                // It runs, but not well.
+                for _ in 0..MOST_STARTS {
+                    assert!(matches!(place.begin(state.to), Start::Fresh(_)), "{steps}");
+                }
+                let Start::Hopeless(state) = place.begin(state.to) else { panic!() };
+                place.back(&state, &Memory(folder.join("known"))).unwrap();
+            }
+            assert_eq!(fs::read(&place.program).unwrap(), b"old", "{steps}");
+            assert_eq!(place.begin(state.from), Start::Usual);
+            assert!(!place.work.exists(), "{steps}");
+            fs::remove_dir_all(&folder).unwrap();
+            if !more {
+                assert!(steps > 2);
                 return;
             }
         }

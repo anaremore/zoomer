@@ -42,6 +42,9 @@ for file in "$root"/target/download/Zoomer-*; do
     rm -rf "${work:?}/in"
     mkdir "$work/in"
     unpack "$file"
+    case $file in
+    *-mac-*) ! unzip -l "$file" | grep -E '/\._|__MACOSX' || fail "the updater can't use a zip with the files above" ;;
+    esac
     name=$(basename "$file" | sed 's/\.zip$//;s/\.tar\.gz$//')
     folder=$work/in/$(echo "$name" | sed -E 's/-(windows|mac|linux)-.*//')
     # So that a newer one can take the place of the whole folder.

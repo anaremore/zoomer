@@ -64,6 +64,8 @@ mod postcards;
 mod place;
 mod plate;
 mod preview;
+#[cfg(target_os = "macos")]
+mod quit;
 mod rain;
 mod rides;
 mod rough;
@@ -610,7 +612,11 @@ fn main() -> AppExit {
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),
-            timing::plugin,
+            (
+                timing::plugin,
+                #[cfg(target_os = "macos")]
+                quit::plugin,
+            ),
             #[cfg(any(windows, target_os = "macos"))]
             icon::plugin,
         ))

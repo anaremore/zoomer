@@ -159,13 +159,13 @@ another it puts that into the draft. It never publishes. `--folder FOLDER` signs
 
 To try it all without GitHub, `ZOOMER_TRIAL=1 ZOOMER_RELEASE=v0.2.0 scripts/download.sh` makes copies that take their
 updates from `ZOOMER_TRIAL_HOME` (`http://127.0.0.1:PORT/...`) if signed by `ZOOMER_TRIAL_KEY`. `ZOOMER_TRIAL_BROKEN=v0.2.0` makes
-that version fail at its start. `Zoomer --trial-update --player FOLDER` updates by itself in a hidden window. Such copies say TRIAL in their `--version`. The
+that version fail at its start. `Zoomer --trial-update --player FOLDER` updates by itself in a hidden window (with `--show` in one that you see). Such copies say TRIAL in their `--version`. The
 signing tool, `scripts/smoke.sh` and GitHub refuse them.
 
 ## An app for macOS
 
     scripts/mac-app.sh              # makes target/Zoomer.app
-    ditto -c -k --keepParent target/Zoomer.app Zoomer-mac.zip
+    ditto -c -k --norsrc --noextattr --keepParent target/Zoomer.app Zoomer-mac.zip
 
 - The app holds all it needs and runs from any folder. It is for the kind of Mac it was made on.
   The version comes from `Cargo.toml`.
