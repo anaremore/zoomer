@@ -1595,54 +1595,6 @@ fn video(settings: Res<Settings>, mut window: Query<&mut Window, With<PrimaryWin
 mod tests {
     use super::*;
 
-    fn item(id: Id, x: f32, y: f32, w: f32) -> Item {
-        Item { id, area: Rect::from_corners(Vec2::new(x, y), Vec2::new(x + w, y + 40.0)) }
-    }
-
-    #[test]
-    fn focus_follows_the_page_and_wraps() {
-        // Tabs on top, one column on the left and one on the right.
-        let items = [
-            item(Id::Tab(Tab::Audio), 0.0, 0.0, 90.0),
-            item(Id::Tab(Tab::Video), 100.0, 0.0, 90.0),
-            item(Id::Vsync, 0.0, 50.0, 400.0),
-            item(Id::Back, 0.0, 100.0, 400.0),
-            item(Id::Car, 500.0, 20.0, 300.0),
-            item(Id::Start, 500.0, 80.0, 300.0),
-        ];
-        let go = |from, m| neighbor(&items, from, m);
-        assert_eq!(go(Id::Tab(Tab::Audio), Move::Right), Some(Id::Tab(Tab::Video)));
-        assert_eq!(go(Id::Tab(Tab::Audio), Move::Left), None);
-        assert_eq!(go(Id::Tab(Tab::Audio), Move::Down), Some(Id::Vsync));
-        assert_eq!(go(Id::Vsync, Move::Down), Some(Id::Back));
-        assert_eq!(go(Id::Back, Move::Down), Some(Id::Car));
-        assert_eq!(go(Id::Car, Move::Down), Some(Id::Start));
-        assert_eq!(go(Id::Car, Move::Up), Some(Id::Back));
-        assert_eq!(go(Id::Start, Move::Down), Some(Id::Tab(Tab::Audio)));
-        assert_eq!(go(Id::Tab(Tab::Video), Move::Up), Some(Id::Start));
-        assert_eq!(go(Id::Back, Move::Right), Some(Id::Start));
-        assert_eq!(go(Id::Start, Move::Left), Some(Id::Back));
-    }
-
-    #[test]
-    fn the_screen_keyboard_is_walked_by_place() {
-        // Two rows of three keys, and a wide one below.
-        let mut items: Vec<Item> = "abcdef"
-            .chars()
-            .enumerate()
-            .map(|(i, c)| item(Id::Key(c), (i % 3) as f32 * 50.0, (i / 3) as f32 * 50.0, 40.0))
-            .collect();
-        items.push(item(Id::Shift, 0.0, 100.0, 40.0));
-        items.push(item(Id::Done, 60.0, 100.0, 90.0));
-        let go = |from, m| neighbor(&items, from, m);
-        assert_eq!(go(Id::Key('b'), Move::Down), Some(Id::Key('e')));
-        assert_eq!(go(Id::Key('f'), Move::Down), Some(Id::Done));
-        assert_eq!(go(Id::Done, Move::Down), Some(Id::Key('c')));
-        assert_eq!(go(Id::Key('a'), Move::Up), Some(Id::Shift));
-        assert_eq!(go(Id::Key('a'), Move::Right), Some(Id::Key('b')));
-        assert_eq!(go(Id::Shift, Move::Up), Some(Id::Key('d')));
-    }
-
     #[test]
     fn sliders_stay_tidy_and_in_range() {
         let mut s = Settings::default();

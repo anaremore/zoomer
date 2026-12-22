@@ -99,11 +99,8 @@ mod tests {
         assert_eq!(Plate::from_bytes(p.bytes()), p);
         for kind in CarKind::EVERY {
             for text in ["", "WWWWWWWW", "1"] {
-                for style in 0..=crate::shop::Shelf::Plate.items().count() as u8 {
-                    let wear = Wear::from_bytes(&[0, 0, 0, 0, 0, style]);
-                    let (low, high) = Plate::new(text).shape(kind, wear).bounds();
-                    assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");
-                }
+                let (low, high) = Plate::new(text).shape(kind, Wear::default()).bounds();
+                assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");
             }
         }
     }

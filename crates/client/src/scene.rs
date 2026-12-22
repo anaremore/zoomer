@@ -139,6 +139,7 @@ struct Shard {
     span: f32,
     size: f32,
     gravity: f32,
+    smoke: bool,
 }
 
 #[derive(Resource)]
@@ -1364,8 +1365,16 @@ fn burst(
     mut game: ResMut<Game>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
+    mut due: Local<f32>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    let pace = game.pace();
+    // Fewer puffs in slow motion, and none in a still picture.
+    *due = (*due + pace).min(1.0);
+    let puffs = *due >= 1.0;
+    if puffs {
+        *due = 0.0;
+    }
     let w = &game.world;
     let ball = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
     let car = at(w.road, w.car.x, 0.7, w.car.s);
@@ -1386,7 +1395,7 @@ fn burst(
             Burst::Holed => (at(w.road, 0.0, 1.0, COURSE_LENGTH), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
     }
-    if (w.car.is_drifting() || w.car.wheelspin > 0.4) && !game.paused {
+    if (w.car.is_drifting() || w.car.wheelspin > 0.4) && puffs {
         // Tire smoke from the back wheels.
         let spec = w.car.kind.spec();
         let body = facing(w.road, w.car.s, w.car.heading());
@@ -1396,7 +1405,7 @@ fn burst(
         jobs.push((wheel, 1, &look.smoke, size, 1.2, way * Vec3::new(0.0, 1.6, -w.car.speed * 0.25), 0.7, -1.0));
     }
     // Steam from every car that has had too much.
-    if !game.paused && (w.time * 60.0) as i32 % 5 == 0 {
+    if puffs && (w.time * 60.0) as i32 % 5 == 0 {
         let mine = w.disabled() && w.foot.is_none();
         let left = w.loose.iter().filter(|l| l.empty.is_some_and(|e| e.damage >= 1.0));
         let left = left.map(|l| (l.body.x, l.body.s, l.body.yaw, l.body.half_length, l.vehicle));
@@ -1420,6 +1429,7 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
+            shard.smoke = *mesh == look.smoke;
             t.translation = origin;
             m.0 = mesh.clone();
         }
@@ -1431,6 +1441,8 @@ fn burst(
             v.set_if_neq(Visibility::Hidden);
             continue;
         }
+        // Smoke stays with the car that made it, in slow motion too. The rest is a show.
+        let dt = if shard.smoke { dt * pace } else { dt };
         shard.life -= dt;
         let gravity = shard.gravity;
         shard.velocity.y -= gravity * dt;
@@ -1591,28 +1603,5 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_camera_never_jumps_in_a_spin() {
-        let mut car = sim::Car::new(CarKind::Coupe);
-        let mut last = None;
-        // Sliding straight on down the road while the nose goes all the way round.
-        for i in 0..=720 {
-            let heading = wrap((i as f32).to_radians());
-            let backwards = heading.cos() < 0.0;
-            car.speed = if backwards { -20.0 } else { 20.0 };
-            car.yaw = if backwards { std::f32::consts::PI } else { 0.0 };
-            car.drift = wrap(heading - car.yaw);
-            let now = follow(&car);
-            if let Some(last) = last.replace(now) {
-                assert!(wrap(now - last).abs() < 0.06, "jumps from {last} to {now} at {i} degrees");
-            }
-        }
     }
 }

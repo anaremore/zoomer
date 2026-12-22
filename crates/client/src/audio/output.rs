@@ -67,12 +67,6 @@ impl Link {
             let _ = self.wake.send(Stop::Moved);
         }
     }
-
-    /// Commands the mixer has not picked up yet.
-    #[cfg(test)]
-    pub fn waiting(&self) -> usize {
-        self.commands.buffer().capacity() - self.commands.slots()
-    }
 }
 
 /// Everything the audio callback touches.

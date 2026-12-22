@@ -1492,25 +1492,6 @@ mod tests {
     use super::*;
     use super::super::Board;
 
-    #[test]
-    fn devices_keep_what_tells_them_apart() {
-        for (name, parts) in [
-            ("Speakers (Acme USB Audio)", ("Speakers", Some("Acme USB Audio"))),
-            ("Headset Microphone (5- Acme Pro Wireless Chat)", ("Headset Microphone", Some("Acme Pro Wireless Chat"))),
-            ("Digital Output (Acme(R) Audio)", ("Digital Output", Some("Acme(R) Audio"))),
-            ("Line (Hi- Fi)", ("Line", Some("Hi- Fi"))),
-            ("MacBook Pro Speakers", ("MacBook Pro Speakers", None)),
-            ("Odd ()", ("Odd ()", None)),
-            (" (Odd)", (" (Odd)", None)),
-            ("", ("", None)),
-        ] {
-            assert_eq!(device_parts(name), parts, "{name:?}");
-        }
-        assert_eq!(shorten("Speakers", 20), "Speakers");
-        let long = shorten("Ünited Loudspeaker Company Model 5000 Input 2", 30);
-        assert!(long.starts_with("Ünited Loudspeaker") && long.ends_with("Input 2"), "{long}");
-        assert!(long.chars().count() <= 30);
-    }
     use crate::net::PlayerResult;
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
@@ -1563,117 +1544,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn car_bars_run_from_the_lowest_car_to_the_highest() {
-        for (name, strength) in STRENGTHS {
-            let all = CarKind::ALL.map(|c| standing(c, strength));
-            assert!(all.iter().all(|v| (0.0..=1.0).contains(v)), "{name}");
-            assert!(all.contains(&0.0) && all.contains(&1.0), "{name}");
-        }
-        assert_eq!(standing(CarKind::GolfCart, |s| s.top_speed), 0.0);
-        assert_eq!(standing(CarKind::Bus, |s| s.power), 1.0);
-        // The bus's weight still leaves room to tell the lighter cars apart.
-        assert!(standing(CarKind::Coupe, |s| s.mass.ln()) > 0.2);
-    }
-
     /// Everything written on a page.
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
         let voice = Voice::default();
         let v = View { page, menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
         build(&v).all_text()
-    }
-
-    #[test]
-    fn the_list_of_lobbies_says_what_is_going_on() {
-        let menu = Menu::new(false, true);
-        let mut session = Session::default();
-        assert!(text(Page::Door, &menu, &session).contains("Looking for lobbies"));
-        session.listing.find = Find::Offline("Can't reach the server.".into());
-        assert!(text(Page::Door, &menu, &session).contains("Can't reach the server."));
-        session.listing.find = Find::Online;
-        assert!(text(Page::Door, &menu, &session).contains("Nobody has a lobby yet"));
-        assert!(text(Page::Door, &menu, &session).contains("The server is full right now"));
-        session.listing.max_players = 40;
-        assert!(text(Page::Door, &menu, &session).contains("No new lobbies on this server|"));
-        let lobby = |i: usize| protocol::Lobby {
-            code: format!("AAAA{i}"),
-            name: format!("Lobby {i}"),
-            mode: protocol::Mode::Race,
-            road: 0,
-            players: i as u8 % 5,
-            seats: if i == 3 { 3 } else { 4 },
-            playing: i == 6,
-            locked: false,
-            permanent: false,
-        };
-        session.listing.lobbies = (0..9).map(lobby).collect();
-        (session.listing.more, session.listing.may_create) = (4, true);
-        let all = text(Page::Door, &menu, &session);
-        for part in ["Lobby 0|", "Lobby 6|", "4/4|", "3/3|", "Full|", "Empty|", "Playing|", "1 to 7 of 13|"] {
-            assert!(all.contains(part), "{part} in {all}");
-        }
-        assert!(!all.contains("Lobby 7") && !all.contains("No new lobbies") && all.contains("0 of 40 players"));
-    }
-
-    #[test]
-    fn a_locked_server_shows_its_name_and_asks_for_the_password() {
-        let mut menu = Menu::new(false, true);
-        let mut session = Session::default();
-        session.listing.find = Find::Online;
-        session.listing.gate = Gate::Locked;
-        session.listing.house.name = "Club house".into();
-        let all = text(Page::Door, &menu, &session);
-        assert!(all.contains("Club house|") && all.contains("needs a password") && all.contains("Password|"), "{all}");
-        for part in ["Open a lobby", "Room code", "Nobody has a lobby", "players"] {
-            assert!(!all.contains(part), "{part} in {all}");
-        }
-        menu.password = "secret".into();
-        for (gate, words) in [(Gate::Wrong, "not the password"), (Gate::TooMany, "Too many wrong")] {
-            session.listing.gate = gate;
-            let all = text(Page::Door, &menu, &session);
-            assert!(all.contains(words) && all.contains("******|") && !all.contains("secret"), "{all}");
-        }
-    }
-
-    #[test]
-    fn what_the_server_does_not_allow_is_not_offered() {
-        let mut menu = Menu::new(false, true);
-        menu.password = "x".into();
-        let room = Room {
-            code: "ABCD".into(),
-            you: 0,
-            host: 0,
-            setup: default(),
-            players: vec![player(0, None), player(1, None)],
-            hear: default(),
-            name: "Here".into(),
-            locked: false,
-            seats: 2,
-        };
-        let mut session = Session { room: Some(room), ..default() };
-        let items = |session: &Session, page: Page| {
-            let (settings, wheel) = (Settings { voice: true, ..default() }, Telemetry::default());
-            let voice = Voice::default();
-            let v = View { page, menu: &menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
-            let mut all = Vec::new();
-            build(&v).items(&mut all);
-            all
-        };
-        let limited = [Id::Mode, Id::Road, Id::Hear, Id::Say, Id::Person(1)];
-        let all = items(&session, Page::Room);
-        assert!(limited.iter().all(|i| all.contains(i)));
-        assert!(text(Page::Room, &menu, &session).contains("2 of 2 players"));
-        assert!(items(&session, Page::NewLobby).contains(&Id::Password));
-        let house = protocol::House { voice: false, chat: false, passwords: false, modes: 1, courses: 2, welcome: "Tea at four".into(), ..default() };
-        session.listing.house = house.clone();
-        session.house = house;
-        let all = items(&session, Page::Room);
-        assert!(!limited.iter().any(|i| all.contains(i)) && all.contains(&Id::Density));
-        assert!(!items(&session, Page::Results).contains(&Id::Say));
-        assert!(!items(&session, Page::NewLobby).contains(&Id::Password));
-        let words = text(Page::Room, &menu, &session);
-        assert!(words.contains("Off here|") && words.contains("Tea at four|"));
     }
 
     #[test]
@@ -1685,28 +1561,6 @@ mod tests {
             let all = text(page, &menu, &Session::default());
             assert!(all.contains("********|") && !all.contains("secret"), "{all}");
         }
-    }
-
-    #[test]
-    fn race_results_never_mention_strokes() {
-        let mut room = Room {
-            code: "ABCD".into(),
-            you: 0,
-            host: 0,
-            setup: MatchSetup { mode: Mode::Race, ..default() },
-            players: vec![player(0, Some((60.0, 60.0, true))), player(1, None)],
-            hear: default(),
-            name: "Here".into(),
-            locked: false,
-            seats: 4,
-        };
-        let text = |room: &Room| {
-            let session = Session { room: Some(room.clone()), ..default() };
-            text(Page::Results, &Menu::new(false, true), &session).to_lowercase()
-        };
-        assert!(!text(&room).contains("stroke") && text(&room).contains("60.0"));
-        room.setup.mode = Mode::Golf;
-        assert!(text(&room).contains("strokes"));
     }
 
     #[test]

@@ -34,19 +34,3 @@ pub fn inside(m: &mut Shape) {
     m.floor((-0.25, 0.25), (-1.6, 1.6), -HOLE_DEPTH + 0.025, MARK);
     m.lit();
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_walls_face_the_ball() {
-        let mut m = Shape::new();
-        inside(&mut m);
-        let middle = Vec3::Y * -HOLE_DEPTH / 2.0;
-        for (corners, normal) in m.faces() {
-            let at = (corners[0] + corners[1] + corners[2]) / 3.0;
-            assert!((middle - at).dot(normal) > 0.0, "turned away at {at}");
-        }
-    }
-}

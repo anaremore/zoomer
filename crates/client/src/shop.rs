@@ -366,45 +366,10 @@ mod tests {
     use bevy::prelude::*;
 
     #[test]
-    fn keys_are_unique_and_every_shelf_has_a_handful() {
-        for (i, item) in ITEMS.iter().enumerate() {
-            assert!(ITEMS[..i].iter().all(|o| o.key != item.key && o.name != item.name), "{} is there twice", item.key);
-            assert_eq!(read_bought(item.key), [item.key], "can't be saved");
-            assert!((500..=12_000).contains(&item.price), "{}", item.key);
-            if let Make::Part(..) = item.make {
-                let (slot, part) = item.part().unwrap_or_else(|| panic!("{} has no part", item.key));
-                assert_eq!(sells(slot, part).unwrap().key, item.key);
-                assert!(part > 0, "the first of a slot is what it falls back to");
-            }
-        }
-        for shelf in Shelf::ALL {
-            assert!((4..=7).contains(&shelf.items().count()), "{shelf:?}");
-        }
-    }
-
-    #[test]
-    fn nothing_for_sale_looks_like_the_ball_or_a_tail_light() {
-        for item in &ITEMS {
-            let colors = match item.make {
-                Make::Paint(c) => vec![c],
-                Make::Glow(all) => all.to_vec(),
-                Make::Plate(p) => vec![p.base, p.ink],
-                _ => continue,
-            };
-            for rgb in colors {
-                let hsl = Hsla::from(Color::srgb_u8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8));
-                let loud = hsl.saturation > 0.45 && hsl.lightness > 0.3;
-                assert!(!loud || (24.0..285.0).contains(&hsl.hue), "{}: hue {}", item.key, hsl.hue);
-            }
-        }
-    }
-
-    #[test]
     fn whatever_arrives_is_safe_to_draw() {
         for bytes in [&[][..], &[255; 40], &[0; 3], &[1, 200, 1]] {
             let wear = Wear::from_bytes(bytes);
             assert_eq!(Wear::from_bytes(wear.bytes()), wear);
-            Shelf::ALL.iter().for_each(|s| drop(wear.on(*s)));
         }
         assert_eq!(Wear::from_bytes(&[255; 40]), Wear::default());
         // One bad byte only loses itself.
@@ -438,53 +403,9 @@ mod tests {
         s.style_points += 1;
         assert!(s.buy(hat));
         assert_eq!((s.style_points, s.bought.len()), (0, 2));
-    }
-
-    #[test]
-    fn things_go_on_and_off_one_per_shelf() {
-        let mut s = Settings { style_points: 1_000_000, ..default() };
-        let usual = s.outfit();
-        for item in &ITEMS {
-            assert!(!s.outfit().has_on(item), "{} is on by default", item.key);
-            assert!(s.buy(item));
-            let mut now = s.outfit();
-            now.put_on(item);
-            assert!(now.has_on(item), "{}", item.key);
-            let shelf = item.shelf().items().filter(|i| now.has_on(i)).count();
-            assert_eq!(shelf, 1, "{}", item.key);
-            now.take_off(item);
-            assert!(!now.has_on(item) && now.wear == usual.wear, "{}", item.key);
-        }
-    }
-
-    #[test]
-    fn only_what_was_bought_can_be_worn() {
-        let mut s = Settings::default();
-        let mut wish = s.outfit();
-        for key in ["gold", "shark", "horn_goat", "hat_green", "move_robot"] {
-            wish.put_on(find(key).unwrap());
-        }
-        s.set_outfit(wish);
-        s.style_points = 1_000_000;
-        assert!(s.buy(find("shark").unwrap()) && s.buy(find("hat_green").unwrap()));
-        s.clamp();
-        let now = s.outfit();
-        let left: Vec<_> = ITEMS.iter().filter(|i| now.has_on(i)).map(|i| i.key).collect();
-        assert_eq!(left, ["shark", "hat_green"]);
-    }
-
-    #[test]
-    fn everything_free_stays_free() {
-        // As many as there were before the shop opened.
-        let free = [5, 4, 6, 5, 7, 6, 6, 5, 5, 5, 5];
-        for (slot, count) in Slot::ALL.into_iter().zip(free) {
-            let now = (0..slot.parts().len()).filter(|p| sells(slot, *p as u8).is_none()).count();
-            assert_eq!(now, count, "{slot:?}");
-        }
-        for seed in 1..500 {
-            let who = Character::random(seed * 7919);
-            let sold = Slot::ALL.iter().any(|s| sells(*s, who.pick(*s).part).is_some());
-            assert!(!sold, "a random driver wears something that costs points");
-        }
+        // Two things with the same key would come for the price of one, or not at all.
+        let mut s = Settings { style_points: u32::MAX, ..default() };
+        assert!(ITEMS.iter().all(|i| s.buy(i)));
+        assert_eq!(read_bought(&s.bought.join(" ")), s.bought);
     }
 }

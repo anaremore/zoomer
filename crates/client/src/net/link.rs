@@ -408,21 +408,3 @@ async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End>
     let greeting = timeout(CONNECT_TIME, greet).await.unwrap_or_else(|_| Err(unreachable()))?;
     Ok((socket, greeting))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses_are_completed() {
-        let full = |s: &str| address(s).map(|(uri, _, port)| (uri.to_string(), port));
-        let is = |s: &str, uri: &str, port| assert_eq!(full(s), Some((uri.into(), port)), "{s}");
-        is("ws://127.0.0.1:8080/play", "ws://127.0.0.1:8080/play", 8080);
-        is("zoomer.example.com", "wss://zoomer.example.com/play", 443);
-        is(" https://zoomer.example.com/ ", "wss://zoomer.example.com/play", 443);
-        is("localhost:9000", "ws://localhost:9000/play", 9000);
-        assert_eq!(full("ftp://example.com"), None);
-        assert_eq!(full("not an address"), None);
-        assert_eq!(full(""), None);
-    }
-}

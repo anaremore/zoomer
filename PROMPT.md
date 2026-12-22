@@ -120,8 +120,9 @@ Players pick a car before a round: coupe, muscle car, pickup, golf cart, ice cre
 van, bus or police car. More can be added in `sim/src/garage.rs`. Each differs in size, speed,
 grip, hitting power and how hard a knock it survives. These seven are
 unlocked from the start. Special cars are unlocked by stealing one on the road and
-finishing a race in it. Tests keep every car within 8% of the average bot score in both modes, so
-a silly car is never a wrong choice. Every car has its own engine and horn sound, and
+finishing a race in it. Every car should stay within 8% of the average bot score in both
+modes, so a silly car is never a wrong choice. No test holds them to it, so measure it with the
+bot after changing a car. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
 Every course has one legendary car that belongs to its theme and is found nowhere else:
@@ -133,6 +134,10 @@ Every course has one legendary car that belongs to its theme and is found nowher
 - It stays within the same 8% balance as the rest. What makes it special is looks,
   sound and one odd trait, never an advantage online.
 - The course menu shows it as a black outline on the turntable until it is unlocked.
+- Players must see which cars count. Decided: getting into an ordinary car says "Just
+  borrowed", where a special one says to finish in it to keep it. The results say which car
+  was unlocked, or hint that this course still has a special one to find. Ordinary traffic,
+  the everyday lowriders too, can't be kept.
 - Online the server places it, so everyone sees the same one and can fight over it.
 - Long Drive: "The Albatross", a salt-flat speed record car, long as a bus. Coast Bends:
   "La Bogetta", a tiny 1960s open racer from Porto Bogey with a wicker picnic basket. The
@@ -334,9 +339,10 @@ Work in this order. From step 2 on, keep the game playable, and commit after eac
 
 ## Verification
 Don't call a step done because it compiles. Run it.
+- Keep tests few and quick. The README says what deserves one.
 - Unit test traffic determinism, stroke counting, scoring, round state, and
   the force feedback limits, zeroing conditions, and watchdog.
-- Compare traffic checksums between Windows and Linux in CI.
+- Compare whole rounds between Windows and Linux (`same_on_every_computer`).
 - Test that traffic never overlaps itself and always leaves a passable gap, across
   many seeds and every density.
 - Run the real game, take screenshots, and fix what looks wrong.

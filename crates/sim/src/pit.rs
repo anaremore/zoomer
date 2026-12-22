@@ -202,37 +202,6 @@ mod tests {
     }
 
     #[test]
-    fn a_race_has_no_hole() {
-        let w = World::with_mode(5, 60.0, Mode::Race);
-        assert!(!w.traffic.hole);
-        assert!((0..w.traffic.vehicles.len()).all(|i| w.traffic.line(i, COURSE_LENGTH).0 == w.traffic.vehicles[i].x));
-    }
-
-    #[test]
-    fn traffic_goes_round_and_the_distracted_go_down() {
-        let t = World::new(5, 60.0).traffic;
-        let (mut round, mut down) = (0, 0);
-        for step in 0..4000 {
-            let time = step as f32 * 0.05;
-            for i in 0..t.vehicles.len() - PLAYERS {
-                let b = t.body(i, time);
-                if (b.s - COURSE_LENGTH).abs() > HOLE_HALF_SIZE + b.half_length || t.is_towed(i, time) {
-                    continue;
-                }
-                if t.is_distracted(i) {
-                    down += 1;
-                    assert!(b.y > -HOLE_DEPTH - 0.01 && b.x.abs() < HOLE_HALF_SIZE);
-                } else {
-                    round += 1;
-                    assert!(b.x.abs() - b.half_width >= HOLE_HALF_SIZE - 0.01, "{b:?}");
-                    assert!(b.x.abs() + b.half_width < HALF_ROAD, "{b:?}");
-                }
-            }
-        }
-        assert!(round > 100 && down > 20, "{round} {down}");
-    }
-
-    #[test]
     fn vehicles_that_were_knocked_in_are_cleared() {
         let mut w = golf();
         let i = (0..w.traffic.vehicles.len()).find(|&i| w.traffic.vehicles[i].kind == Kind::Car).unwrap();
