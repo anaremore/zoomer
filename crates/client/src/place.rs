@@ -9,7 +9,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface, scatter},
-    courses::Piece,
+    courses::{Less, Piece},
     lettering::letters,
     people::{Character, rig},
     scene::{ACCENT, CHROME, DARK, GLASS, Ground, LAMP, PAINT, TEAL, ground},
@@ -19,7 +19,7 @@ use crate::{
 /// The stretch replaces the ordinary road between these distances.
 pub const FROM: f32 = 1200.0;
 pub const TO: f32 = 1700.0;
-const PIECE: f32 = 100.0;
+const PIECE: f32 = 50.0;
 const ROAD: Road = Road::CoastBends;
 
 const ASPHALT: [Rgb; 3] = [0x4A4160, 0x463D5C, 0x4E4565];
@@ -1186,7 +1186,12 @@ fn signs(plot: &mut Plot) {
     }
 }
 
-/// All of the stretch that stands still, in pieces of 100 m so what is out of sight can
+/// The town is in sight from 400 m before it, all of it at once, and most of its 700,000
+/// faces are leaves and petals. So from afar there are less of them, always by so little that
+/// nothing moves by more than about a pixel.
+const AFAR: [(f32, Less); 3] = [(110.0, Less::Merged(0.08)), (220.0, Less::Merged(0.16)), (450.0, Less::Merged(0.32))];
+
+/// All of the stretch that stands still, in pieces of 50 m so what is out of sight can
 /// be skipped. In world space.
 pub fn build() -> Vec<Piece> {
     let mut plot = Plot { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize] };
@@ -1201,7 +1206,18 @@ pub fn build() -> Vec<Piece> {
     let mut it = Shape::new();
     lighthouse(&mut it);
     plot.put_scaled(&it, -78.0, 0.0, 1860.0, 0.4, 1.25);
-    plot.pieces.into_iter().map(Piece::from).collect()
+    let mut pieces = Vec::new();
+    for (i, shape) in plot.pieces.into_iter().enumerate() {
+        // How far away a piece is goes by its middle, so the road, the village on the hill and
+        // the land behind it each have their own.
+        let middle = at(ROAD, 0.0, 0.0, FROM + (i as f32 + 0.5) * PIECE);
+        let (road, rest) = shape.split(|p| p.distance(middle) < 50.0);
+        let (hill, land) = rest.split(|p| p.distance(middle) < 170.0);
+        pieces.extend([road, hill].map(|shape| Piece { afar: &AFAR, ..shape.into() }));
+        pieces.push(land.into());
+    }
+    pieces.retain(|piece| !piece.shape.is_empty());
+    pieces
 }
 
 // --------------------------------------------------------------- What moves here

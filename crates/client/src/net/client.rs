@@ -7,7 +7,7 @@ use std::{
 };
 
 use protocol::{
-    Ball, Enter, Finish, Hello, Hit, Look, Loose, News, Now, Password, Phase, Play, Refusal, Report, Shove, ToClient, ToServer,
+    Enter, Finish, Hello, Look, News, Password, Phase, Refusal, Share, ToClient, ToServer,
 };
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
@@ -15,7 +15,7 @@ use super::{
     CHAT_KEPT, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
-    track::{Motion, Track},
+    track::Track,
 };
 use crate::{
     people::{self, Character},
@@ -24,23 +24,8 @@ use crate::{
     shop::{self, Wear},
 };
 
-/// Steps between updates: 60 per second, and fewer while waiting on the grid.
-const SEND_EVERY: u32 = TICK_RATE / 60;
-const SEND_WAITING: u32 = TICK_RATE / 15;
-/// Our ball flies by itself, so others need to hear about it less often.
-const BALL_EVERY: u32 = TICK_RATE / 10;
 /// Keep sending for a moment after finishing, so others see where we ended up.
 const SEND_AFTER_END: u32 = TICK_RATE / 2;
-/// Give up on an answer after this long, on top of the round trip.
-const NO_ANSWER: u32 = 2 * TICK_RATE;
-
-/// Something of the server's that our own car touched.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Touched {
-    Vehicle(u16),
-    Ball(u8),
-}
-
 pub struct Client {
     link: Option<Link>,
     /// Code of the room we want to join.
@@ -85,25 +70,15 @@ struct Match {
     /// The last step our world has made.
     seen: u32,
     finish: Option<(u32, Finish)>,
-    last_sent: u32,
+    /// What our world and the server have to tell each other.
+    share: Share,
     /// Our place on the grid, and who else plays.
     slot: usize,
     others: Vec<u8>,
     /// Everyone's own car and color, by place on the grid.
-    cars: Vec<(CarKind, u8)>,
+    cars: Vec<(usize, CarKind, u8)>,
     /// Our world has been told that it isn't alone.
     guided: bool,
-    motion: Motion,
-    /// Our ball as last sent, and whether to mention it soon.
-    ball: Report,
-    ball_news: bool,
-    /// Hits by others on our ball that are in our world.
-    taken: u16,
-    /// Strokes and hits on the others' balls that are in our world.
-    known: HashMap<u8, (u16, u16)>,
-    /// What we touched and the server hasn't answered yet: mark and step. Until
-    /// then, what it says about these is out of date.
-    unanswered: HashMap<Touched, (u16, u32)>,
     /// The others' balls as they were in the last frame.
     shown: Vec<(u8, Vec3, f32)>,
 }
@@ -111,103 +86,6 @@ struct Match {
 impl Match {
     fn tick(&self, server_time: f64) -> f64 {
         (server_time - self.start) * TICK_RATE as f64
-    }
-
-    /// Whether to believe news about something we may have touched since.
-    fn believes(&self, about: Touched) -> bool {
-        !self.unanswered.contains_key(&about)
-    }
-
-    /// Changes our world to match. False if it is about a step we haven't reached.
-    fn settle(&mut self, news: &News, you: u8, world: &mut World) -> bool {
-        let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick);
-        if latest > world.tick && latest - world.tick < TICK_RATE {
-            return false;
-        }
-        let ago = |tick: u32| world.tick.saturating_sub(tick);
-        let (now, tick) = (ago(news.tick), world.tick);
-        self.unanswered.retain(|_, (mark, at)| {
-            (mark.wrapping_sub(news.heard) as i16) > 0 && tick - *at < NO_ANSWER + world.patience
-        });
-        for m in &news.moves {
-            if !self.believes(Touched::Vehicle(m.vehicle)) {
-                continue;
-            }
-            match m.now {
-                Now::Loose(loose) => {
-                    if let Some(state) = loose.on(&world.traffic, m.vehicle) {
-                        world.settle(state, now.saturating_add(m.ago));
-                    }
-                }
-                Now::Rails(start) => world.rail(m.vehicle as u32, start as i64),
-                Now::Driven => world.drive_off(m.vehicle as u32),
-            }
-        }
-        for &(owner, report) in &news.balls {
-            let steps = world.tick.saturating_sub(report.tick);
-            if owner == you {
-                if (report.number.wrapping_sub(self.taken) as i16) > 0 {
-                    self.taken = report.number;
-                    self.ball_news = true;
-                    world.settle_ball(report.ball.into(), steps);
-                }
-            } else if self.believes(Touched::Ball(owner)) {
-                self.known.insert(owner, (report.number, report.strokes));
-                world.settle_guest(owner, report.ball.into(), steps);
-            }
-        }
-        true
-    }
-
-    /// Our own news, if it is time for some.
-    fn play(&mut self, world: &mut World, mark: &mut u16, signals: u8, hit: bool) -> Option<Play> {
-        let every = if world.tick < sim::GO_TICK { SEND_WAITING } else { SEND_EVERY };
-        // The first touch goes out at once.
-        let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
-        let urgent = hit
-            || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(v as u16)))
-            || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
-        if world.tick - self.last_sent < every && !urgent {
-            return None;
-        }
-        self.last_sent = world.tick;
-        let tick = world.tick;
-        let mut touch = |about: Touched| {
-            *mark = mark.wrapping_add(1);
-            self.unanswered.insert(about, (*mark, tick));
-            *mark
-        };
-        let mut shoves = Vec::new();
-        for v in std::mem::take(&mut world.shoved) {
-            if let Some(l) = world.loose_at(v as usize) {
-                let vehicle = v as u16;
-                let mark = touch(Touched::Vehicle(vehicle));
-                shoves.push(Shove { mark, tick, vehicle, loose: Loose::of(l) });
-            }
-        }
-        let mut hits = Vec::new();
-        for owner in std::mem::take(&mut world.struck) {
-            if let Some(guest) = world.guests.iter().find(|g| g.id == owner) {
-                let (number, strokes) = self.known.get(&owner).copied().unwrap_or_default();
-                let report = Report { tick, number, strokes, ball: Ball::of(&guest.ball) };
-                hits.push(Hit { mark: touch(Touched::Ball(owner)), owner, report });
-            }
-        }
-        let report = Report {
-            tick,
-            number: self.taken,
-            strokes: world.strokes.min(u16::MAX as u32) as u16,
-            ball: Ball::of(&world.ball),
-        };
-        let due = self.ball_news || hit || tick - self.ball.tick >= BALL_EVERY;
-        let new = (report.ball, report.number, report.strokes)
-            != (self.ball.ball, self.ball.number, self.ball.strokes);
-        let ball = (world.mode == Mode::Golf && !report.ball.teed && due && new).then_some(report);
-        if let Some(ball) = ball {
-            (self.ball, self.ball_news) = (ball, false);
-        }
-        let state = Some(self.motion.state(world, signals));
-        Some(Play { seen: 0, state, ball, shoves, hits })
     }
 }
 
@@ -303,6 +181,7 @@ impl Client {
             Request::Rematch => return self.send(ToServer::Rematch),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
+            Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
         };
         self.reset(session);
         self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
@@ -380,8 +259,7 @@ impl Client {
                     // everything is.
                     self.link.iter().for_each(Link::forget);
                     if let Some(m) = &mut self.playing {
-                        m.unanswered.clear();
-                        m.ball_news = true;
+                        m.share.start_over();
                         self.doubt = true;
                     }
                     // The finish may have been lost with the old connection.
@@ -474,14 +352,12 @@ impl Client {
         let road = self.road();
         let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
-            // Their places on the grid count up like this too.
-            let playing = room.players.iter().filter(|p| p.playing).enumerate();
-            for (slot, p) in playing.filter(|(_, p)| p.id != self.you) {
+            for p in room.players.iter().filter(|p| p.playing && p.id != self.you) {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
                 let own = CarKind::from_index(p.car);
-                (remote.id, remote.slot) = (p.id, slot as u8);
+                (remote.id, remote.slot) = (p.id, p.slot);
                 remote.kind = self.kinds.get(&p.id).copied().unwrap_or(own);
                 let ball = self.playing.iter().flat_map(|m| &m.shown).find(|b| b.0 == p.id);
                 if let Some(&(_, place, speed)) = ball {
@@ -495,7 +371,7 @@ impl Client {
                     (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
                     (car.yaw, car.drift) = (remote.yaw, remote.drift);
                     self.bodies.push(car.body());
-                    self.driven.push(sim::Driven { vehicle: remote.ride, slot: slot as u8, body: car.body() });
+                    self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body() });
                 }
                 session.remotes.push(remote);
             }
@@ -547,6 +423,7 @@ impl Client {
             you: self.you,
             host: room.host,
             hear: room.hear,
+            bots: room.bots,
             setup,
             players: room
                 .players
@@ -560,6 +437,7 @@ impl Client {
                     driver: Character::from_bytes(&p.look.0),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
                     wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
+                    bot: p.bot,
                     ready: p.ready,
                     connected: p.connected,
                     deaths: p.deaths,
@@ -595,13 +473,13 @@ impl Client {
                 self.kinds.clear();
                 self.news.clear();
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
-                let players: Vec<(u8, CarKind)> =
-                    playing.map(|p| (p.id, CarKind::from_index(p.car))).collect();
-                for (slot, &(id, kind)) in players.iter().enumerate() {
+                let players: Vec<(u8, usize, CarKind)> =
+                    playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
+                for &(id, slot, kind) in &players {
                     self.tracks.insert(id, Track::waiting(kind, slot));
                 }
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
-                let cars = playing.map(|p| (CarKind::from_index(p.car), p.color)).collect();
+                let cars = playing.map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
                 self.playing = Some(Match {
                     cars,
                     number,
@@ -610,16 +488,10 @@ impl Client {
                     over: false,
                     seen: 0,
                     finish: None,
-                    last_sent: 0,
-                    slot: players.iter().position(|p| p.0 == self.you).unwrap_or(0),
+                    share: Share::default(),
+                    slot: players.iter().find(|p| p.0 == self.you).map_or(0, |p| p.1),
                     others: players.iter().map(|p| p.0).filter(|&id| id != self.you).collect(),
                     guided: false,
-                    motion: Motion::default(),
-                    ball: Report::default(),
-                    ball_news: false,
-                    taken: 0,
-                    known: HashMap::new(),
-                    unanswered: HashMap::new(),
                     shown: Vec::new(),
                 });
                 Some(setup)
@@ -665,8 +537,8 @@ impl Client {
             m.guided = true;
             let golf = world.mode == Mode::Golf;
             world.guide(if golf { &m.others } else { &[] });
-            for (slot, (car, color)) in m.cars.iter().enumerate().take(sim::PLAYERS) {
-                world.set_player(slot, *car, *color as u32 + 1);
+            for &(slot, car, color) in &m.cars {
+                world.set_player(slot, car, color as u32 + 1);
             }
         }
         world.cars.clone_from(&self.bodies);
@@ -680,7 +552,7 @@ impl Client {
         let players = self.room.as_ref().map_or(&[][..], |r| &r.players);
         world.guests.retain(|g| players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while let Some(news) = self.news.front() {
-            if !m.settle(news, self.you, world) {
+            if !m.share.settle(news, self.you, world) {
                 break;
             }
             self.news.pop_front();
@@ -700,17 +572,17 @@ impl Client {
         let counts = self.in_play(world.tick);
         if let Some(m) = &mut self.playing {
             m.seen = world.tick;
-            m.motion.step(&world.car, world.road);
+            m.share.motion.step(&world.car, world.road);
         }
         let (Some(link), Some(m)) = (&self.link, &mut self.playing) else { return };
         if !counts {
             return;
         }
         let hit = events.iter().any(|e| matches!(e, sim::Event::Hit(_)));
-        m.ball_news |= events.iter().any(|e| matches!(e, sim::Event::BallTraffic(_)));
+        m.share.ball_news |= events.iter().any(|e| matches!(e, sim::Event::BallTraffic(_)));
         let done = events.iter().any(|e| matches!(e, sim::Event::Holed | sim::Event::Finished));
         let ended = m.finish.is_some_and(|(tick, _)| world.tick > tick + SEND_AFTER_END);
-        if !ended && let Some(play) = m.play(world, &mut self.mark, self.signals, hit || done) {
+        if !ended && let Some(play) = m.share.play(world, &mut self.mark, self.signals, hit || done) {
             link.play(play);
         }
         if done {

@@ -1,5 +1,7 @@
 //! Shared look: the three custom shaders and a tiny low-poly mesh builder.
 
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
     core_pipeline::{
@@ -352,8 +354,19 @@ pub struct Facet {
 impl Facet {
     /// Which way it looks, however it is shaded.
     pub fn way(&self) -> Vec3 {
+        self.span().normalize_or_zero()
+    }
+
+    /// The same, and as long as twice its area.
+    fn span(&self) -> Vec3 {
         let [a, b, c] = self.at;
-        (b - a).cross(c - a).normalize_or_zero()
+        (b - a).cross(c - a)
+    }
+
+    /// Its size across its longest edge.
+    fn width(&self) -> f32 {
+        let [a, b, c] = self.at;
+        self.span().length() / a.distance(b).max(b.distance(c)).max(c.distance(a)).max(1e-6)
     }
 
     /// Cuts it along a plane, given by its normal and how far out it lies: what is in
@@ -390,6 +403,35 @@ impl Facet {
     }
 }
 
+fn bits(p: Vec3) -> [u32; 3] {
+    // The same for both kinds of zero.
+    p.to_array().map(|v| (v + 0.0).to_bits())
+}
+
+/// Makes one corner of all those of the same color that are within the same `step`, counted
+/// from `low`, and leaves out the faces that had their corners there.
+fn joined(faces: &[Facet], low: Vec3, step: f32) -> Vec<Facet> {
+    let mut stays: HashMap<([i32; 3], [u32; 4]), Vec3> = HashMap::new();
+    let mut seen: HashSet<[[u32; 3]; 3]> = HashSet::new();
+    let mut left = Vec::new();
+    for old in faces {
+        let color = old.colors[0].map(f32::to_bits);
+        let at = old.at.map(|p| {
+            let cell = ((p - low) / step).round().as_ivec3().to_array();
+            *stays.entry((cell, color)).or_insert(p)
+        });
+        let new = Facet { at, ..*old };
+        // The same face twice would flicker.
+        let mut ends = at.map(bits);
+        let first = (0..3).min_by_key(|&k| ends[k]).unwrap_or(0);
+        ends.rotate_left(first);
+        if new.span().dot(old.span()) > 0.0 && seen.insert(ends) {
+            left.push(new);
+        }
+    }
+    left
+}
+
 /// Paint without a shine: drawn as `Lit`, but still known as paint.
 pub const MATTE: f32 = 1.25;
 
@@ -403,15 +445,18 @@ impl Shape {
         let old = std::mem::take(self);
         self.alpha = old.alpha;
         let mut taken = Vec::new();
-        for i in (0..old.positions.len()).step_by(3) {
-            let it = Facet {
-                at: [0, 1, 2].map(|k| old.positions[i + k]),
-                normals: [0, 1, 2].map(|k| old.normals[i + k]),
-                colors: [0, 1, 2].map(|k| old.colors[i + k]),
-            };
+        for it in old.facets() {
             if pick(&it) { taken.push(it) } else { self.put(&it) }
         }
         taken
+    }
+
+    fn facets(&self) -> impl Iterator<Item = Facet> {
+        (0..self.positions.len()).step_by(3).map(|i| Facet {
+            at: [0, 1, 2].map(|k| self.positions[i + k]),
+            normals: [0, 1, 2].map(|k| self.normals[i + k]),
+            colors: [0, 1, 2].map(|k| self.colors[i + k]),
+        })
     }
 
     pub fn put(&mut self, it: &Facet) {
@@ -793,6 +838,100 @@ impl Shape {
     /// What is left of it from far away: only faces of at least this many square meters.
     pub fn from_afar(&self, least: f32) -> Shape {
         self.only(|p, _| (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least)
+    }
+
+    /// The same to the eye from far away, with far fewer faces: nothing ends up further than
+    /// about `apart` from where it was, and what is smaller than that altogether goes.
+    pub fn merged(&self, apart: f32) -> Shape {
+        let mut less = Shape::new();
+        for thing in self.things() {
+            let corners = || thing.iter().flat_map(|f| f.at);
+            let (low, high) = corners().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+            let size = high - low;
+            let color = thing[0].colors[0];
+            if size.max_element() < apart {
+                continue;
+            }
+            if thing.iter().all(|f| f.way().dot(thing[0].way()) > 0.99) {
+                // Letters and the like have nothing to give.
+                thing.iter().for_each(|f| less.put(f));
+            } else if thing.len() <= 12 {
+                // A box only loses its edges, if it is as thin as a shutter.
+                let thin = apart * 0.35;
+                let slab = thing.iter().any(|f| f.width() > thin);
+                thing.iter().filter(|f| !slab || f.width() > thin).for_each(|f| less.put(f));
+            } else if size.max_element() < apart * 2.0 && size.min_element() > size.max_element() * 0.5 {
+                // Small and round, such as a flower.
+                less.gem((low + high) / 2.0, size / 2.0, color);
+            } else {
+                // Corners may slide along something round, like a bush, without its shape
+                // changing much, so there they may be joined over longer steps.
+                let plain = size.max_element() < apart * 40.0 && thing.iter().all(|f| f.colors[0] == color);
+                let round = if plain { (size.max_element() * apart * 2.0).sqrt() } else { 0.0 };
+                let steps = [1.0, 0.85, 0.72, 0.6, 0.5, 0.42].map(|share| round * share);
+                let steps = steps.into_iter().filter(|step| *step > apart).chain([apart]);
+                let joined = steps.map(|step| joined(&thing, low, step)).find(|new| {
+                    // It has to be as large as before. Wires and posts would be gone.
+                    let area = |faces: &[Facet]| faces.iter().map(|f| f.span().length()).sum::<f32>();
+                    let ends = new.iter().flat_map(|f| f.at).fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+                    area(new) > area(&thing) * 0.8 && (ends.0 - low).max(high - ends.1).max_element() < apart
+                });
+                joined.as_ref().unwrap_or(&thing).iter().for_each(|f| less.put(f));
+            }
+        }
+        less
+    }
+
+    /// Its faces, sorted into those that hang together.
+    fn things(&self) -> Vec<Vec<Facet>> {
+        fn top(group: &mut [usize], mut i: usize) -> usize {
+            while group[i] != i {
+                group[i] = group[group[i]];
+                i = group[i];
+            }
+            i
+        }
+        let mut places: HashMap<[u32; 3], usize> = HashMap::with_capacity(self.positions.len() / 3);
+        let mut group: Vec<usize> = Vec::new();
+        let corners: Vec<usize> = self
+            .positions
+            .iter()
+            .map(|&p| match places.entry(bits(p)) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    group.push(group.len());
+                    *new.insert(group.len() - 1)
+                }
+            })
+            .collect();
+        for face in corners.chunks(3) {
+            let first = top(&mut group, face[0]);
+            for &corner in &face[1..] {
+                let other = top(&mut group, corner);
+                group[other] = first;
+            }
+        }
+        let mut things: Vec<Vec<Facet>> = Vec::new();
+        let mut known: HashMap<usize, usize> = HashMap::new();
+        for (it, face) in self.facets().zip(corners.chunks(3)) {
+            let i = *known.entry(top(&mut group, face[0])).or_insert_with(|| {
+                things.push(Vec::new());
+                things.len() - 1
+            });
+            things[i].push(it);
+        }
+        things
+    }
+
+    /// The roundest thing that eight faces can make.
+    fn gem(&mut self, middle: Vec3, half: Vec3, color: [f32; 4]) {
+        for k in 0..8 {
+            let side = |bit: i32| if k >> bit & 1 == 0 { 1.0 } else { -1.0 };
+            let (x, y, z) = (Vec3::X * side(0), Vec3::Y * side(1), Vec3::Z * side(2));
+            let ends = if side(0) * side(1) * side(2) < 0.0 { [x, z, y] } else { [x, y, z] };
+            let out = (x + y + z).normalize();
+            self.put(&Facet { at: ends.map(|end| middle + end * half), normals: [out; 3], colors: [color; 3] });
+        }
     }
 
     /// Everything but the wet ground, and the wet ground. Only the second needs to know

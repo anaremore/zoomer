@@ -1,10 +1,11 @@
-"""Draws the icon: python icon.py OUT_DIR. Needs Pillow."""
-import math, sys
+"""Draws the icon: python icon.py OUT_DIR. Needs Pillow. The one for macOS is only made
+there, as it takes Apple's `iconutil`."""
+import math, os, shutil, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter
 INK=(0x24,0x1D,0x3A); PINK=(0xFF,0x1E,0x8C); HOT=(0xFF,0x6F,0xB4); DEEP=(0xC4,0x0F,0x6E)
 CREAM=(0xFB,0xEB,0xCF); GOLD=(0xF5,0xB8,0x2E); ROAD=(0x3B,0x33,0x58)
 SKY=[(0xFF,0xD9,0x9A),(0xFF,0xA8,0x7E),(0xF0,0x7C,0x8E),(0x9A,0x5C,0x9E)]
-def draw(size, small):
+def draw(size, small, mac=False):
     S=1024; im=Image.new('RGBA',(S,S)); d=ImageDraw.Draw(im)
     # Bands of sky, like the posters.
     n=len(SKY)
@@ -51,13 +52,42 @@ def draw(size, small):
                 b.ellipse((x-w*max(z,.5),y-w*max(z,.5),x+w*max(z,.5),y+w*max(z,.5)),fill=DEEP)
     m=Image.new('L',(S,S)); ImageDraw.Draw(m).ellipse((bx-r,by-r,bx+r,by+r),fill=255)
     im.paste(ball,(0,0),m)
+    if mac:
+        return for_mac(im,size)
     # Rounded corners.
     m=Image.new('L',(S,S)); ImageDraw.Draw(m).rounded_rectangle((8,8,S-8,S-8),200,fill=255)
     out=Image.new('RGBA',(S,S)); out.paste(im,(0,0),m)
     return out.resize((size,size),Image.LANCZOS)
+def for_mac(im, size):
+    """The shape of every icon there: a square of 824 with soft corners in the middle of
+    1024, and a shadow under it."""
+    S,W,K=1024,824,4
+    # The corners are not parts of a circle but bend in slowly.
+    far,n=225*K,2.5
+    bend=[(far*(1-math.cos(i/90*math.pi/2)**(2/n)),far*(1-math.sin(i/90*math.pi/2)**(2/n))) for i in range(91)]
+    e=W*K-1
+    points=[*bend,*[(e-x,y) for x,y in reversed(bend)],*[(e-x,e-y) for x,y in bend],*[(x,e-y) for x,y in reversed(bend)]]
+    m=Image.new('L',(W*K,W*K)); ImageDraw.Draw(m).polygon(points,fill=255)
+    m=m.resize((W,W),Image.LANCZOS)
+    # Room for the corners: the picture gets smaller, and its bands of sky go on beside it.
+    w=int(S*0.9); im=im.resize((w,w),Image.LANCZOS)
+    wide=im.crop((0,0,1,w)).resize((S,w)); wide.paste(im,((S-w)//2,0))
+    im=Image.new('RGBA',(S,S)); im.paste(wide.crop((0,0,1,1)).resize((S,S//2)),(0,0)); im.paste(wide.crop((0,w-1,1,w)).resize((S,S//2)),(0,S//2)); im.paste(wide,(0,(S-w)//2))
+    at=(S-W)//2
+    shadow=Image.new('L',(S,S)); shadow.paste(m.point(lambda v:v*3//10),(at,at+10))
+    out=Image.new('RGBA',(S,S)); out.putalpha(shadow.filter(ImageFilter.GaussianBlur(10)))
+    top=Image.new('RGBA',(S,S)); top.paste(im.resize((W,W),Image.LANCZOS),(at,at),m)
+    return Image.alpha_composite(out,top).resize((size,size),Image.LANCZOS)
 if __name__=='__main__':
     out=sys.argv[1]
     sizes=[16,24,32,48,64,128,256]
     pics=[draw(s,s<=32) for s in sizes]
     pics[-1].save(f'{out}/icon.ico',sizes=[(s,s) for s in sizes],append_images=pics[:-1])
     draw(512,False).save(f'{out}/icon.png')
+    if shutil.which('iconutil'):
+        with tempfile.TemporaryDirectory() as folder:
+            icons=f'{folder}/icon.iconset'; os.mkdir(icons)
+            for s in (16,32,128,256,512):
+                draw(s,s<=32,True).save(f'{icons}/icon_{s}x{s}.png')
+                draw(s*2,s*2<=32,True).save(f'{icons}/icon_{s}x{s}@2x.png')
+            subprocess.run(['iconutil','-c','icns',icons,'-o',f'{out}/icon.icns'],check=True)

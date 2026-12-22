@@ -78,6 +78,12 @@ pub fn add(app: &mut App, folder: String) {
     .add_systems(First, run);
 }
 
+/// As if the server had said so of the round that just ended.
+fn ranks(w: &mut World, week: u32, always: u32) {
+    let verdict = protocol::Verdict::Counts { best: true, week: Some((week, 300)), always: Some((always, 1000)) };
+    w.resource_mut::<Boards>().fate = crate::boards::Fate::Said(verdict);
+}
+
 fn page(w: &World) -> Option<Page> {
     let screen = *w.resource::<State<Screen>>().get();
     w.resource::<Menu>().page(screen, w.resource::<Session>().status)
@@ -1041,6 +1047,10 @@ fn script() -> Vec<Step> {
         Check("nobody is the host here", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
+        Check("a bot sits here, and is ready", |w| {
+            let room = w.resource::<Session>().room.clone();
+            room.is_some_and(|r| r.players.iter().any(|p| p.bot && p.ready))
+        }),
         ENTER,
         Wait(0.5),
         Shot("room-permanent"),
@@ -1148,6 +1158,18 @@ fn script() -> Vec<Step> {
         Release,
         Check("the host picks who hears whom", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
+        }),
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Click(Id::Bots, 0.9),
+        Release,
+        Check("the host asks for a bot and says how good", |w| {
+            let normal = protocol::Bots { count: 1, skill: protocol::Skill::Normal };
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.bots == normal && r.players.iter().any(|p| p.bot))
         }),
         Click(Id::Density, 0.9),
         Release,
@@ -1297,6 +1319,24 @@ fn script() -> Vec<Step> {
         }),
         Do(let_go),
         Shot("finish"),
+        // Every kind of badge, the best one also as it lands.
+        Do(|w| ranks(w, 1, 1)),
+        Wait(0.6),
+        Shot("badge-1-lands"),
+        Wait(1.5),
+        Shot("badge-1"),
+        Do(|w| ranks(w, 2, 14)),
+        Wait(1.0),
+        Shot("badge-2"),
+        Do(|w| ranks(w, 3, 3)),
+        Wait(4.0),
+        Shot("badge-3"),
+        Do(|w| ranks(w, 7, 128)),
+        Wait(1.0),
+        Shot("badge-7"),
+        Do(|w| ranks(w, 123, 997)),
+        Wait(1.0),
+        Shot("badge-123"),
         // The ball drops into the hole, with the player at the wheel.
         Do(|w| {
             let mut g = w.resource_mut::<Game>();
