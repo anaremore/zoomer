@@ -1,7 +1,7 @@
 //! Golf prototype: one straight road, box vehicles, a ball and a hole.
 //!
 //! `--bot` lets the computer play. `--race` starts in race mode and
-//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-1>` the road, `--view <0-4>` the camera, and `--practice` starts
+//! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-2>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
 //! bot plays, then exits. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.

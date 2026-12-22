@@ -623,6 +623,38 @@ mod tests {
         }
     }
 
+    /// Every car gets to the end of every road, in both modes.
+    #[test]
+    #[ignore = "2 of 168 golf runs stay boxed in by stopped traffic until t3/on-foot's drivers steer round it"]
+    fn every_car_finishes_every_road() {
+        let mut runs = Vec::new();
+        for road in Road::ALL {
+            for mode in [Mode::Golf, Mode::Race] {
+                for kind in CarKind::ALL {
+                    runs.extend((0..seeds(4)).map(|seed| (road, mode, kind, seed)));
+                }
+            }
+        }
+        let worlds = in_parallel(&runs, |&(road, mode, kind, seed)| {
+            // It is a poor golfer round bends, and sometimes needs a good deal longer.
+            finish_within(World::with_mode(seed + 50, 80.0, mode).with_road(road).with_car(kind), 900.0)
+        });
+        let each = seeds(4) as usize;
+        for (run, worlds) in runs.chunks(each).zip(worlds.chunks(each)) {
+            let mean = |f: fn(&World) -> f32| worlds.iter().map(f).sum::<f32>() / each as f32;
+            println!(
+                "{:?} {:?} {:?}: time {:.1} strokes {:.1} crashes {:.1}",
+                run[0].0, run[0].1, run[0].2,
+                mean(|w| w.clock), mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
+            );
+        }
+        let stuck: Vec<_> = runs.iter().zip(&worlds).filter(|(_, w)| w.phase != Phase::Done).collect();
+        for (run, w) in &stuck {
+            println!("{run:?} is stuck: car {:.0} ball {:?}", w.car.s, w.ball.pos);
+        }
+        assert!(stuck.is_empty(), "{} runs got stuck", stuck.len());
+    }
+
     /// No car may be a clear winner or a trap, in either mode.
     #[test]
     fn garage_is_balanced_in_golf() {
@@ -706,7 +738,8 @@ mod tests {
         let mode = if std::env::var_os("RACE").is_some() { Mode::Race } else { Mode::Golf };
         let kind = CarKind::from_index(std::env::var("CAR").map_or(0, |c| c.parse().unwrap()));
         let spacing = std::env::var("SPACING").map_or(80.0, |s| s.parse().unwrap());
-        let mut w = World::with_mode(seed, spacing, mode).with_car(kind);
+        let road = Road::from_index(std::env::var("ROAD").map_or(0, |r| r.parse().unwrap()));
+        let mut w = World::with_mode(seed, spacing, mode).with_road(road).with_car(kind);
         let mut input = Input::default();
         for i in 0..(400.0 / DT) as usize {
             if i % 8 == 0 {
@@ -722,6 +755,12 @@ mod tests {
                     w.clock, w.car.s, w.car.x, w.car.speed, w.car.yaw, w.ball.pos.s, w.ball.pos.x,
                     w.ball.vel.s, input.steer, input.throttle, input.brake, w.strokes, w.crashed, w.car.gear, w.car.drift, w.car.spin, w.car.pull.0
                 );
+                // What is in the way, for a car that gets nowhere.
+                for i in (0..w.traffic.vehicles.len()).filter(|_| w.car.speed.abs() < 1.0) {
+                    let Some(b) = w.vehicle(i).filter(|b| (b.s - w.car.s).abs() < 12.0) else { continue };
+                    let loose = w.loose_at(i).map(|l| l.wrecked);
+                    println!("        {:?} s{:5.0} x{:5.1} yaw{:5.2} v{:5.1} {loose:?}", w.traffic.vehicles[i].kind, b.s, b.x, b.yaw, b.vs);
+                }
             }
         }
     }
@@ -758,9 +797,13 @@ mod tests {
         finish(World::new(seed, density))
     }
 
-    fn finish(mut w: World) -> World {
+    fn finish(w: World) -> World {
+        finish_within(w, 400.0)
+    }
+
+    fn finish_within(mut w: World, seconds: f32) -> World {
         let mut input = Input::default();
-        for i in 0..(400.0 / DT) as usize {
+        for i in 0..(seconds / DT) as usize {
             if i % 8 == 0 {
                 input = drive(&w);
             }
