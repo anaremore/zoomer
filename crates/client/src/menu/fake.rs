@@ -43,6 +43,7 @@ fn listing() -> Listing {
         mode: if players == 2 { protocol::Mode::Race } else { protocol::Mode::Golf },
         road: players % 2,
         players,
+        seats: 4,
         playing: players == 3,
         locked,
         permanent: name.contains("race"),
@@ -58,7 +59,21 @@ fn listing() -> Listing {
         lobby("KKKKK", "Holes and potholes", 4, false),
         lobby("LLLLL", "Last one", 4, true),
     ];
-    Listing { find: Find::Online, lobbies, more: 0, may_create: true, ping_ms: Some(38.0) }
+    Listing {
+        find: Find::Online,
+        lobbies,
+        players: 22,
+        max_players: 64,
+        may_create: true,
+        ping_ms: Some(38.0),
+        ..default()
+    }
+}
+
+/// Back to the list, of the same server.
+fn outside(session: &Session) -> Session {
+    let house = session.listing.house.clone();
+    Session { listing: Listing { house, ..listing() }, ..default() }
 }
 
 fn serve(
@@ -118,7 +133,14 @@ fn serve(
                     p.ready = p.id != you;
                 }
             }
-            Request::Leave => *session = Session { listing: listing(), ..default() },
+            Request::Leave => *session = outside(session),
+            Request::Knock(password) => {
+                if password.0 == "beer" {
+                    session.listing = outside(session).listing;
+                } else {
+                    session.listing.gate = protocol::Gate::Wrong;
+                }
+            }
             Request::Say(words) => say(session, you, words.text()),
             Request::SetHear(hear) => session.room.iter_mut().for_each(|r| r.hear = *hear),
         }
@@ -141,14 +163,14 @@ fn serve(
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {
             if plan.join.as_deref() == Some("FULL") {
-                *session = Session { listing: listing(), ..default() };
+                *session = outside(session);
                 session.error = Some("That room is full. Ask your friends for a new code.".into());
                 return;
             }
             let lobby = listing().lobbies.into_iter().find(|l| plan.join.as_ref() == Some(&l.code));
             let locked = lobby.as_ref().map_or(plan.join.is_none() && !plan.password.is_empty(), |l| l.locked);
             if locked && plan.join.is_some() && plan.password != "beer" {
-                *session = Session { listing: listing(), locked: plan.join.take(), ..default() };
+                *session = Session { locked: plan.join.take(), ..outside(session) };
                 session.error = Some(protocol::Refusal::WrongPassword.text().into());
                 return;
             }
@@ -166,12 +188,14 @@ fn serve(
             } else if !permanent {
                 players.push(Player { connected: false, ..player(3, "WWWWWWWWWWWWWWWW", false) });
             }
+            session.house = session.listing.house.clone();
             session.room = Some(Room {
                 code: plan.join.take().unwrap_or("KTRW".into()),
                 you,
                 host: if permanent { protocol::NOBODY } else { 0 },
                 name,
                 locked,
+                seats: 4,
                 setup: MatchSetup { seed: 4821, ..default() },
                 players,
                 hear: default(),

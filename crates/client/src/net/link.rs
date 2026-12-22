@@ -27,8 +27,6 @@ use tokio_tungstenite::{
     tungstenite::{self, Message, http::Uri, protocol::WebSocketConfig},
 };
 
-/// How long to keep trying to get back in. The server gives up after 15 s too.
-const RECONNECT: Duration = Duration::from_secs(15);
 const CONNECT_TIME: Duration = Duration::from_secs(6);
 /// A connection this quiet is dead: the server answers a ping every second.
 const SILENCE: Duration = Duration::from_secs(5);
@@ -36,7 +34,7 @@ const SILENCE: Duration = Duration::from_secs(5);
 const STUCK: Duration = Duration::from_millis(1300);
 
 pub enum Event {
-    Welcome { you: u8, token: protocol::Token, room: protocol::Room },
+    Welcome { you: u8, token: protocol::Token, room: protocol::Room, house: protocol::House },
     Message(ToClient, Instant),
     /// The connection dropped and we are trying to get it back.
     Lost,
@@ -185,6 +183,8 @@ impl Worker {
     async fn run(&mut self, mut hello: Hello) -> Option<Event> {
         let mut lost_at: Option<Instant> = None;
         let mut pause = Duration::ZERO;
+        // How long to keep trying to get back in. The server gives up then too.
+        let mut patience = Duration::ZERO;
         loop {
             let end = tokio::select! {
                 end = connect(&self.server, &hello) => end,
@@ -193,10 +193,11 @@ impl Worker {
             };
             let end = match end {
                 Err(end) => end,
-                Ok((socket, Greeting::Welcome { you, token, room })) => {
+                Ok((socket, Greeting::Welcome { you, token, room, house })) => {
                     self.place = Some((room.code.clone(), token));
                     (lost_at, pause) = (None, Duration::ZERO);
-                    let _ = self.tell.send(Event::Welcome { you, token, room });
+                    patience = Duration::from_secs(house.reconnect.into());
+                    let _ = self.tell.send(Event::Welcome { you, token, room, house });
                     self.converse(socket).await
                 }
                 Ok((_, Greeting::Refused(why))) => End::Refused(why),
@@ -213,7 +214,7 @@ impl Worker {
             if lost_at.is_none() {
                 let _ = self.tell.send(Event::Lost);
             }
-            if lost_at.get_or_insert_with(Instant::now).elapsed() > RECONNECT {
+            if lost_at.get_or_insert_with(Instant::now).elapsed() > patience {
                 return Some(Event::Ended("The connection to the server was lost.".into()));
             }
             tokio::select! {

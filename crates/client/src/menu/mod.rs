@@ -625,6 +625,20 @@ impl Ctx<'_> {
         }
     }
 
+    /// The next course, mode or traffic that players may choose here.
+    fn step_setup(&mut self, by: i32, count: usize, step: impl Fn(&mut MatchSetup, i32)) {
+        let online = self.page() == Some(Page::Room);
+        let house = if online { self.session.house.clone() } else { default() };
+        self.edit_setup(|setup| {
+            let next = (1..count as i32).find_map(|i| {
+                let mut next = *setup;
+                step(&mut next, by * i);
+                house.allows(&crate::net::to_wire(&next)).then_some(next)
+            });
+            *setup = next.unwrap_or(*setup);
+        });
+    }
+
     fn room_setup(&self) -> Option<MatchSetup> {
         let room = self.session.room.as_ref()?;
         (room.you == room.host).then_some(room.setup)
@@ -633,8 +647,10 @@ impl Ctx<'_> {
     /// Changes the options of the solo round or, for the host, of the room.
     fn edit_setup(&mut self, edit: impl FnOnce(&mut MatchSetup)) {
         if self.page() == Some(Page::Room) {
-            if let Some(mut setup) = self.room_setup() {
-                edit(&mut setup);
+            let Some(was) = self.room_setup() else { return };
+            let mut setup = was;
+            edit(&mut setup);
+            if setup != was {
                 self.requests.write(Request::SetSetup(setup));
             }
         } else {
@@ -665,17 +681,21 @@ impl Ctx<'_> {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
             }
-            Id::Mode => self.edit_setup(|s| {
+            Id::Mode => self.step_setup(by, 2, |s, _| {
                 s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             }),
-            Id::Road => self.edit_setup(|s| {
-                let count = sim::Road::ALL.len() as i32;
-                let next = (s.road.index() as i32 + by).rem_euclid(count);
+            Id::Road => self.step_setup(by, sim::Road::ALL.len(), |s, by| {
+                let next = (s.road.index() as i32 + by).rem_euclid(sim::Road::ALL.len() as i32);
                 s.road = sim::Road::from_index(next as u8);
             }),
-            Id::Density => self.edit_setup(|s| {
-                s.density = (s.density as i32 + by).rem_euclid(SPACINGS.len() as i32) as usize;
-            }),
+            Id::Density => {
+                // The empty road is only for practice.
+                let online = self.page() == Some(Page::Room);
+                let count = if online { protocol::SPACINGS.len() } else { SPACINGS.len() };
+                self.step_setup(by, count, |s, by| {
+                    s.density = (s.density as i32 + by).rem_euclid(count as i32) as usize;
+                });
+            }
             Id::Pattern if self.page() == Some(Page::Room) => {
                 self.edit_setup(|s| s.seed = random_seed());
             }
@@ -815,6 +835,13 @@ impl Ctx<'_> {
                     self.menu.focus = None;
                 } else {
                     self.requests.write(Request::Join(lobby.code));
+                }
+            }
+            // Of the whole server.
+            Id::Password | Id::Unlock if self.page() == Some(Page::Door) => {
+                if !self.menu.password.is_empty() && !self.session.listing.checking {
+                    let password = protocol::Password(std::mem::take(&mut self.menu.password));
+                    self.requests.write(Request::Knock(password));
                 }
             }
             Id::Password | Id::Unlock => {
@@ -1088,7 +1115,13 @@ pub fn drive(
             if let Some(field) = field {
                 // There are no letters on a gamepad.
                 let next = neighbor(&items, field, Move::Down).unwrap_or(field);
-                let next = if field == Id::Say { Id::Say } else { next };
+                // Buttons that need the text aren't there yet.
+                let next = match field {
+                    Id::Say => Id::Say,
+                    Id::Code => Id::Join,
+                    Id::Password if page != Some(Page::NewLobby) => Id::Unlock,
+                    _ => next,
+                };
                 ctx.menu.board = Some(Board { field, next, capitals: false });
                 ctx.menu.focus = None;
                 break;
@@ -1221,7 +1254,7 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
-    let unlocks = focus == Id::Password && ctx.page() == Some(Page::Locked);
+    let unlocks = focus == Id::Password && matches!(ctx.page(), Some(Page::Locked | Page::Door));
     if let (Id::Lobby(_), Move::Up | Move::Down) = (focus, m) {
         // Also to those that are out of view. The page follows.
         let all = &ctx.session.listing.lobbies;
