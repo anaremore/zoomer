@@ -281,7 +281,9 @@ impl Hands {
     fn press(&mut self, want: f32) -> f32 {
         if self.device == Device::Keys {
             if self.gas_left == 0 {
-                let on = want > if self.gas_key { 0.35 } else { 0.65 };
+                // Taps, to get something in between.
+                let off = want - self.gas;
+                let on = if want > 0.9 { true } else if off.abs() > 0.15 { off > 0.0 } else { self.gas_key };
                 if on != self.gas_key {
                     (self.gas_key, self.gas_left) = (on, 20);
                 }

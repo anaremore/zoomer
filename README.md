@@ -22,6 +22,9 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+How much the game helps in a slide is in Settings, Controls: "Steering and stability" is
+Relaxed, Normal or Sim.
+
 A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
 Controls.
 
@@ -40,6 +43,10 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
   of the standard sine and the like. After changing the rules or a course, raise `RULES`
   and run `BLESS=1 cargo test --release -p sim same_on_every_computer`. Without `BLESS`
   this checks a computer against the others.
+  The numbers of every car are in `garage.rs`, and what all cars share is at the top of `car.rs`.
+  `cargo run --release -p sim --example handling` measures how they all drive, before and after
+  a change: turning, braking, lane changes, and whether a person who reacts as late as people do
+  can hold a drift on a wheel, a gamepad and a keyboard. `-- coupe wheel drift` picks from that.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.

@@ -32,8 +32,20 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 
 ## Driving
 - It should feel like a real sim: weight shifts under the brakes, tires slip before
-  they grip, power slides the back out, and slides are caught on the wheel. Steering
-  help, on by default, keeps it playable on a keyboard and can be turned off.
+  they grip, power slides the back out, and slides are caught on the wheel.
+- The nose goes where it is pointed. At the limit the car runs a little wide, and the
+  driver changes that: lifting off or braking into a bend tucks the nose in, power widens
+  the line or brings the back round. At highway speed it stays calm with any steering.
+- A drift can be started with power, the handbrake, a gear change, a lift or a flick, held
+  with gas and countersteer, and lost by flooring it. A decent player can hold one all the
+  way up Midnight Spiral after some practice, on a wheel, a gamepad or a keyboard. No rails.
+- "Steering and stability" in Settings: Relaxed, Normal or Sim. Normal slows down how fast
+  a slide grows and countersteers in part, never all of it. Relaxed does more of both and
+  holds the gas back when the wheels spin. Sim does nothing for a steering wheel, and only
+  a little countersteering for thumbs and keys. None of them say how far a slide goes.
+- The tires (`car.rs`): grip falls gently past its best, and is shared between pulling,
+  braking and cornering. Weight moves on springs, and the same numbers lean the body and
+  the camera. What differs from car to car is in `garage.rs`, with what each number does.
 - The handbrake starts slides and whips the car round. Holding it with the gas at a
   standstill gives launch control. Turning round takes one move inside the road.
 - The gravel shoulder slows cars down, so it is never a fast lane.
@@ -69,7 +81,7 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 ## Input
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
-- Keyboard: smoothed steering, with less steering angle at speed.
+- Keyboard: smoothed steering and gas, with less steering angle at speed.
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
 - Tab changes the view, Y on an Xbox controller, circle on the wheel. The rest of the
@@ -80,7 +92,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that
   detects axes, inverted or combined pedals, and resting positions. Support pedals
   and shifters that appear as separate USB devices. Save per device.
-- Wheel steering is direct: no smoothing or speed-based steering reduction. Offer
+- Wheel steering is direct: no smoothing or speed-based steering reduction, except with
+  "Relaxed". It is finer around the middle than towards the end. Offer
   rotation range, linearity, and pedal deadzone settings.
 
 ## Force feedback

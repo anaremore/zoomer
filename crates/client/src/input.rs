@@ -482,7 +482,7 @@ const FURTHEST: f32 = 90.0;
 
 /// What the wheel does at the moment, so that nothing about it ever jumps.
 #[derive(Default)]
-struct Felt {
+pub struct Felt {
     stiffness: f32,
     center: f32,
 }

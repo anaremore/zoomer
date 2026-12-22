@@ -397,7 +397,7 @@ impl Settings {
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
-             view = \"{}\"\nmanual = {}\nhandling = "{}"\n\
+             view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n",
             self.introduced,

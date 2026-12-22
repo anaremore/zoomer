@@ -441,8 +441,10 @@ impl Car {
         let inertia = (spec.half_length.squared() + spec.half_width.squared()) * 0.33;
         // What each axle carries, as a share of the car: braking moves weight to the front,
         // power to the back, and leaning from the inner tires to the outer ones.
+        // The front and back trade no more than an eighth, or braking in a bend would leave
+        // short, tall cars nothing to hold the back with.
         let high = spec.height * MIDDLE;
-        let shift = (self.pull.0 * high / (base * G)).clamp(-0.25, 0.25);
+        let shift = (self.pull.0 * high / (base * G)).clamp(-0.13, 0.13);
         let leaning = (self.pull.1.abs() * high / (spec.half_width * 0.85 * G)).min(0.95);
         // Speed presses the car down a little, mostly at the back.
         let fast = (forward / 80.0).squared();
@@ -490,7 +492,9 @@ impl Car {
             let torque = (1.5 - 0.5 * revs).min(1.0 / revs.max(1.0)) * ((limit + 0.03 - revs) / 0.03).clamp(0.0, 1.0);
             let through = if limp.misfire { 0.0 } else if limp.slip { 0.3 } else { 1.0 };
             // In the low gears it could always spin the wheels. How badly is up to the car.
-            let most = spec.punch * self.kind.spec().grip * (1.0 - spec.front) * if boosting { 1.15 } else { 1.0 };
+            // Pulling away the clutch slips instead, or full gas would only burn rubber.
+            let punch = spec.punch.min(1.0 + forward.abs() * 0.05) * if boosting { 1.15 } else { 1.0 };
+            let most = punch * self.kind.spec().grip * (1.0 - spec.front);
             drive = way * gas * (full * limp.power / reach * torque).min(most) * through;
             // The engine holds the car back when you lift off.
             drive -= way * (1.0 - gas) * (0.5 + 1.8 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
