@@ -31,8 +31,8 @@ use crate::{
 const LEAD: u64 = 1_000_000;
 /// How long to wait for finishes sent just before the time limit.
 const GRACE_TICKS: u32 = 2 * TICK_RATE;
-/// Bots may drive on for this long once all people are done.
-const BOTS_WAIT: u32 = 20 * TICK_RATE;
+/// Bots may go on for this long once all people are done, in a race and in golf.
+const BOTS_WAIT: [u32; 2] = [20 * TICK_RATE, 30 * TICK_RATE];
 /// How far ahead of the server's clock a player may be.
 const EARLY_TICKS: u32 = TICK_RATE / 2;
 /// Impossible positions in one match before the player is thrown out.
@@ -1619,7 +1619,7 @@ impl Party {
             return false;
         }
         let anyone = self.seats.iter().any(|s| s.playing && s.bot.is_none() && !s.gone);
-        let last = if anyone { tick + BOTS_WAIT } else { tick.saturating_sub(GRACE_TICKS) };
+        let last = if anyone { tick + BOTS_WAIT[usize::from(self.setup.mode == Mode::Golf)] } else { tick.saturating_sub(GRACE_TICKS) };
         if deadline.is_some_and(|d| d <= last) {
             return false;
         }

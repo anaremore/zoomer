@@ -345,6 +345,7 @@ struct Mouth {
     chatty: f32,
     noisy: f32,
     dice: u32,
+    last: Option<u8>,
     /// Quiet until this step.
     quiet: u32,
     /// Honks until the first step, and not again before the second.
@@ -357,7 +358,7 @@ impl Mouth {
     fn new(who: usize, seed: u32) -> Self {
         let actor = &CAST[who];
         let dice = seed.rotate_left(9) | 1;
-        Self { chatty: actor.chatty, noisy: actor.noisy, dice, quiet: GO_TICK, horn: (0, 0), ahead: HashMap::new() }
+        Self { chatty: actor.chatty, noisy: actor.noisy, dice, last: None, quiet: GO_TICK, horn: (0, 0), ahead: HashMap::new() }
     }
 
     fn chance(&mut self, of: f32) -> bool {
@@ -407,8 +408,9 @@ impl Mouth {
             }
         }
         // Mostly it keeps its thoughts to itself, and then for a while.
-        let say = say.filter(|_| w.tick >= self.quiet);
+        let say = say.filter(|s| w.tick >= self.quiet && self.last != Some(*s));
         if say.is_some() {
+            self.last = say;
             let speaks = self.chance(self.chatty * 0.6);
             self.quiet = w.tick + if speaks { QUIET } else { QUIET / 3 };
             return (say.filter(|_| speaks), w.tick < self.horn.0);

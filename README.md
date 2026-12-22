@@ -266,7 +266,7 @@ A lobby with bots is never empty: whoever comes alone can start right away. For 
   people are there. If bots have filled the lobby, one of them leaves, in the middle of a
   match if need be. With one bot less than there is room for, that is rare.
 - A bot that finishes first doesn't start the last minute for the others. Once all people
-  are done, bots have 20 seconds left.
+  are done, bots have 20 seconds left, and 30 in golf.
 - They play by the same rules as people, on the same road and with the same checks. `skill`
   is how late they react, how fast they dare to go and how often they don't pay attention.
 - They are marked as bots everywhere. They are on no leaderboard and win no cars. A match of

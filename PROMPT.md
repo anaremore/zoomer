@@ -554,7 +554,7 @@ ghost of them instead of sending them straight back to the start.
 - People come first, with seats as well as with the processor: one bot leaves for whoever
   needs its seat, and all bots together think less often when the server gets busy.
 - Decided: a bot's finish doesn't start the last minute, and people who are done wait 20
-  seconds for bots at most. Winning against bots alone counts for no leaderboard. Bots never
+  seconds for bots at most, and 30 in golf. Winning against bots alone counts for no leaderboard. Bots never
   type, only say the ready-made phrases, and rarely.
 - Still open: bots are poor golfers. Around bends they need many strokes, also the hard ones.
 

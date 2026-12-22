@@ -2045,6 +2045,7 @@ mod tests {
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
+            bot: false,
             id,
             who: None,
             name: format!("P{id}"),
@@ -2119,6 +2120,7 @@ mod tests {
     #[test]
     fn host_waits_for_everyone_still_connected() {
         let mut room = Room {
+            bots: Default::default(),
             code: "ABCD".into(),
             you: 0,
             host: 0,
