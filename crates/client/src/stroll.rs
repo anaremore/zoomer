@@ -231,7 +231,7 @@ impl Actor {
                 if w.fixing > 0.4 && w.mending == Some(Part::FrontLeft) {
                     self.picture("tire");
                 }
-                let broken = Part::ALL.into_iter().any(|p| !p.is_panel() && w.car.damage.step(p) > 0);
+                let broken = w.car.damage.needs_mechanic();
                 if !broken && t > 1.0 || t > 25.0 {
                     self.next(w, Stage::Done);
                 }

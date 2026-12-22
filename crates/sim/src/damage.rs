@@ -251,6 +251,11 @@ impl Damage {
         Part::ALL.into_iter().any(|p| self.step(p) > 0)
     }
 
+    /// Whether anything is hurt that changes how the car drives.
+    pub fn needs_mechanic(&self) -> bool {
+        Part::ALL.into_iter().any(|p| !p.is_panel() && self.step(p) > 0)
+    }
+
     /// How many parts are broken, panels aside.
     pub fn broken(&self) -> usize {
         Part::ALL.into_iter().filter(|p| !p.is_panel() && self.step(*p) == 2).count()

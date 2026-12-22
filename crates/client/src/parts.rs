@@ -1,17 +1,18 @@
 //! The part diagram next to the speed: the car from above, with what is broken lit up.
-//! Only there while something is. See `sim::Damage`.
+//! Only there while something is that can be felt, or while standing outside. See `sim::Damage`.
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{Damage, Part};
 
 use crate::{
     Game,
-    hud::{ACCENT, CREAM, EMPTY, PANEL},
+    hud::{ACCENT, CREAM, PANEL},
     scene::Draw,
 };
 
 /// Broken. Not red, which is for tail lights.
 const BROKEN: Color = Color::srgb(0.88, 0.45, 0.24);
+const FINE: Color = Color::srgb(0.40, 0.34, 0.53);
 
 #[derive(Component)]
 struct Diagram;
@@ -48,8 +49,9 @@ pub fn spawn(commands: &mut Commands, parent: Entity, font: Handle<Font>) {
         align_items: AlignItems::Center,
         padding: UiRect::axes(px(14), px(12)),
         border: UiRect::left(px(6)),
-        right: px(28 + 330 + 16),
-        bottom: px(28),
+        // Above the speed.
+        right: px(28),
+        bottom: px(28 + 204 + 14),
         width: px(196),
         ..default()
     };
@@ -61,7 +63,7 @@ pub fn spawn(commands: &mut Commands, parent: Entity, font: Handle<Font>) {
                 for part in Part::ALL {
                     let [left, top, width, height] = outline(part).map(px);
                     let place = Node { position_type: PositionType::Absolute, left, top, width, height, ..default() };
-                    car.spawn((Light(part), place, BackgroundColor(EMPTY)));
+                    car.spawn((Light(part), place, BackgroundColor(FINE)));
                 }
             });
             let place = Node { margin: UiRect::top(px(8)), ..default() };
@@ -100,31 +102,32 @@ fn summary(damage: &Damage) -> String {
 
 fn show(
     game: Res<Game>,
-    mut shown: Local<(Damage, bool)>,
+    mut shown: Local<(Damage, bool, bool)>,
     mut diagram: Single<&mut Visibility, With<Diagram>>,
     mut words: Single<&mut Text, With<Trouble>>,
     mut lights: Query<(&Light, &mut BackgroundColor)>,
 ) {
     let damage = game.world.car.damage;
     let bright = (game.world.time * 5.0).sin() > -0.4;
-    if *shown == (damage, bright) {
+    // Dents alone don't matter to anyone who is driving.
+    let on = damage.needs_work() && (damage.needs_mechanic() || game.world.foot.is_some());
+    if *shown == (damage, bright, on) {
         return;
     }
     let same = shown.0 == damage;
-    *shown = (damage, bright);
-    let on = if damage.needs_work() { Visibility::Inherited } else { Visibility::Hidden };
-    diagram.set_if_neq(on);
+    *shown = (damage, bright, on);
+    diagram.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !damage.needs_work() {
         return;
     }
     for (light, mut color) in &mut lights {
         let part = light.0;
         let new = match damage.step(part) {
-            0 => EMPTY,
+            0 => FINE,
             1 => ACCENT,
             // What stops the car from driving well keeps asking for attention.
             _ if part.is_panel() || bright => BROKEN,
-            _ => BROKEN.mix(&EMPTY, 0.55),
+            _ => BROKEN.mix(&FINE, 0.6),
         };
         color.set_if_neq(BackgroundColor(new));
     }
