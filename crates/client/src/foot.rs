@@ -242,7 +242,8 @@ fn figures(
     session: Res<Session>,
     settings: Res<Settings>,
     robbed: Res<Robbed>,
-    (look, haze): (Res<Look>, Res<Haze>),
+    // Missing when only the menus are tried, without a network.
+    (look, haze): (Res<Look>, Option<Res<Haze>>),
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut people: Query<&mut Person>,
@@ -269,7 +270,7 @@ fn figures(
         };
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
-            let person = if seen.ghost {
+            let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
                 rig::spawn(&mut commands, &mut meshes, &haze.0, &seen.who, spot, 0, None, false)
             } else {
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
