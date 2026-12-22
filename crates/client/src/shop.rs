@@ -5,10 +5,13 @@
 //! shape in `trim`, `people::parts`, `epic` or `audio::horn`. The shop, saving, sending it to the
 //! other players and drawing it follow from there. What is `earned` also needs a line in
 //! `feats::FEATS` that says what for.
+//!
+//! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
+//! behind everything else, so versions of the game that don't know them never notice.
 
 use crate::{
-    art::Rgb,
-    epic::{blasts::{self, Blast}, bobbles, buddies, doll::Doll},
+    art::{Rgb, Surface},
+    epic::{blasts::{self, Blast}, bobbles, buddies, doll::Doll, entrance::{self, Entrance}, smoke::Smoke},
     people::{Character, Slot},
     trim::{self, Painter, PlateLook},
 };
@@ -57,6 +60,10 @@ pub enum Shelf {
     Buddy,
     /// On the dashboard.
     Bobble,
+    /// From tires that slide.
+    Smoke,
+    /// How a car gets to the grid.
+    Entrance,
     /// These two are parts of the driver.
     Clothes,
     Glasses,
@@ -72,14 +79,14 @@ impl Shelf {
     pub fn aisle(self) -> Aisle {
         match self {
             Shelf::Paint | Shelf::Finish | Shelf::Stripes | Shelf::Wheels | Shelf::Glow | Shelf::Plate => Aisle::Car,
-            Shelf::Horn | Shelf::Bobble | Shelf::Buddy => Aisle::Extras,
+            Shelf::Horn | Shelf::Bobble | Shelf::Buddy | Shelf::Smoke | Shelf::Entrance => Aisle::Extras,
             Shelf::Clothes | Shelf::Glasses | Shelf::Moves => Aisle::Driver,
             Shelf::Ball | Shelf::Trail | Shelf::Blast => Aisle::Ball,
         }
     }
 
     /// In the order of the shop.
-    pub const ALL: [Shelf; 15] = [
+    pub const ALL: [Shelf; 17] = [
         Shelf::Paint,
         Shelf::Finish,
         Shelf::Stripes,
@@ -89,6 +96,8 @@ impl Shelf {
         Shelf::Horn,
         Shelf::Bobble,
         Shelf::Buddy,
+        Shelf::Smoke,
+        Shelf::Entrance,
         Shelf::Clothes,
         Shelf::Glasses,
         Shelf::Moves,
@@ -111,6 +120,8 @@ impl Shelf {
         Shelf::Blast,
         Shelf::Buddy,
         Shelf::Bobble,
+        Shelf::Smoke,
+        Shelf::Entrance,
     ];
 
     pub fn name(self) -> &'static str {
@@ -130,6 +141,8 @@ impl Shelf {
             Shelf::Blast => "Hole show",
             Shelf::Buddy => "Roof",
             Shelf::Bobble => "Dash",
+            Shelf::Smoke => "Tire smoke",
+            Shelf::Entrance => "Entrance",
         }
     }
 
@@ -141,6 +154,8 @@ impl Shelf {
 #[derive(Clone, Copy)]
 pub enum Make {
     Paint(Rgb),
+    /// Paint that moves by itself, drawn by `ink.wesl`, and the plain color that comes closest to it.
+    Living(Rgb, Surface),
     /// Both of these work on the painted parts of a finished car.
     Finish(fn(&mut Painter)),
     Stripes(fn(&mut Painter)),
@@ -160,6 +175,8 @@ pub enum Make {
     Blast(&'static Blast),
     Buddy(&'static Doll),
     Bobble(&'static Doll),
+    Smoke(Smoke),
+    Entrance(&'static Entrance),
     /// The key of a part in `people::parts`.
     Part(Slot, &'static str),
 }
@@ -179,7 +196,7 @@ pub struct Item {
 impl Item {
     pub fn shelf(&self) -> Shelf {
         match self.make {
-            Make::Paint(_) => Shelf::Paint,
+            Make::Paint(_) | Make::Living(..) => Shelf::Paint,
             Make::Finish(_) => Shelf::Finish,
             Make::Stripes(_) => Shelf::Stripes,
             Make::Wheels(_) => Shelf::Wheels,
@@ -191,6 +208,8 @@ impl Item {
             Make::Blast(_) => Shelf::Blast,
             Make::Buddy(_) => Shelf::Buddy,
             Make::Bobble(_) => Shelf::Bobble,
+            Make::Smoke(_) => Shelf::Smoke,
+            Make::Entrance(_) => Shelf::Entrance,
             Make::Part(Slot::Glasses, _) => Shelf::Glasses,
             Make::Part(Slot::Celebration, _) => Shelf::Moves,
             Make::Part(..) => Shelf::Clothes,
@@ -215,12 +234,16 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 92] = [
+pub static ITEMS: [Item; 106] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
     item("lime", "Radioactive lime", 2_250, Make::Paint(0xB6E03A), "Can be seen from the next course"),
     earned("gold", "Trophy gold", Make::Paint(0xE3A92B), "For those who have won, or would like to look it"),
+    item("paint_galaxy", "Galaxy", 60_000, Make::Living(0x3B2F87, Surface::Galaxy), "Stars drift by. Some of them are older than your driving"),
+    item("paint_lava", "Lava", 70_000, Make::Living(0x55303B, Surface::Lava), "The cracks glow. Do not lean on it"),
+    item("paint_chrome", "Liquid chrome", 80_000, Make::Living(0xB4BFD3, Surface::Chrome), "Never quite sets, and never needs a wash"),
+    earned("paint_midas", "The Midas car", Make::Living(0xE9AE2F, Surface::Gold), "Solid gold. Whatever it nearly touches turns to gold too"),
 
     item("matte", "Matte", 1_250, Make::Finish(trim::matte), "No shine at all, like a chalkboard"),
     item("two_tone", "Two-tone", 1_750, Make::Finish(trim::two_tone), "Two colors for the price of one"),
@@ -259,6 +282,8 @@ pub static ITEMS: [Item; 92] = [
     item("ball_swirl", "Lollipop", 2_250, Make::Ball(trim::swirl), "Watch it spin"),
     item("ball_smile", "Smile", 3_000, Make::Ball(trim::smile), "Happy to be hit"),
     item("ball_eight", "Eight ball", 3_000, Make::Ball(trim::eight), "Wrong table, right attitude"),
+    item("ball_comet", "Comet", 40_000, Make::Ball(trim::comet), "Burns brighter and longer the harder you hit it"),
+    item("ball_disco", "Disco ball", 50_000, Make::Ball(trim::disco), "The whole road is a dance floor"),
 
     item("trail_stars", "Falling stars", 2_000, Make::Trail(trim::trail_stars), "Make a wish and brake"),
     item("trail_rings", "Smoke rings", 2_000, Make::Trail(trim::trail_rings), "Blown by a very fast ball"),
@@ -279,6 +304,16 @@ pub static ITEMS: [Item; 92] = [
     item("buddy_hotdog", "Frank the hot dog", 35_000, Make::Buddy(&buddies::HOT_DOG), "Dances with everything on it"),
     item("buddy_rex", "Party rex", 42_000, Make::Buddy(&buddies::T_REX), "Can't clap. Does it anyway"),
     item("buddy_penguin", "Penguin caddie", 50_000, Make::Buddy(&buddies::PENGUIN), "Goes down on its belly when you go fast"),
+
+    item("smoke_lagoon", "Lagoon smoke", 28_000, Make::Smoke(Smoke { color: Some(0x35C9BE), dragon: false }), "Sideways, in teal"),
+    item("smoke_grape", "Grape smoke", 28_000, Make::Smoke(Smoke { color: Some(0x9A72E8), dragon: false }), "Smells of soda"),
+    item("smoke_mustard", "Mustard smoke", 28_000, Make::Smoke(Smoke { color: Some(0xF2B63A), dragon: false }), "Goes well with a hot dog on the roof"),
+    item("smoke_paint", "House smoke", 34_000, Make::Smoke(Smoke { color: None, dragon: false }), "Always in the color of your car"),
+    item("smoke_dragon", "Dragon smoke", 75_000, Make::Smoke(Smoke { color: Some(0x4FBF8B), dragon: true }), "Hold the slide, and something wakes up in there"),
+
+    item("enter_heli", "Air delivery", 55_000, Make::Entrance(&entrance::HELICOPTER), "Lowered onto the grid. Sign here, please"),
+    item("enter_bats", "Out of the bats", 60_000, Make::Entrance(&entrance::BATS), "A cloud of them, and then a car"),
+    item("enter_lift", "Stage lift", 65_000, Make::Entrance(&entrance::LIFT), "Up through the road, with steam and lights"),
 
     item("bobble_dog", "Nodding dog", 8_000, Make::Bobble(&bobbles::DOG), "Agrees with every one of your shots"),
     item("bobble_hula", "Hula pineapple", 10_000, Make::Bobble(&bobbles::HULA), "Plays the ukulele through every bend"),
@@ -333,9 +368,11 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
     ITEMS.iter().find(|i| matches!(i.make, Make::Part(s, k) if s == slot && k == key))
 }
 
-const WORN: usize = 12;
-/// The size of a `Wear` on the network.
-pub const BYTES: usize = WORN;
+const WORN: usize = 14;
+/// The size of a `Wear` on the network: those shelves that every version of the game knows, and
+/// those that came later, which go behind everything else. See `net::client`.
+pub const BYTES: usize = 12;
+pub const LATER: usize = WORN - BYTES;
 
 /// What a car, a ball and a horn have on: for each shelf 0 for the usual, or the place of
 /// the item there plus one.
@@ -355,8 +392,9 @@ impl Wear {
         it
     }
 
-    pub fn bytes(&self) -> &[u8; BYTES] {
-        &self.0
+    /// The first `BYTES` of it, and the rest.
+    pub fn bytes(&self) -> (&[u8], &[u8]) {
+        self.0.split_at(BYTES)
     }
 
     pub fn on(&self, shelf: Shelf) -> Option<&'static Item> {
@@ -373,7 +411,7 @@ impl Wear {
 
     /// Only what changes how the car looks.
     pub fn of_car(mut self) -> Self {
-        for shelf in [Shelf::Ball, Shelf::Trail, Shelf::Horn, Shelf::Blast, Shelf::Buddy, Shelf::Bobble] {
+        for shelf in [Shelf::Ball, Shelf::Trail, Shelf::Horn, Shelf::Blast, Shelf::Buddy, Shelf::Bobble, Shelf::Smoke, Shelf::Entrance] {
             self.put(shelf, None);
         }
         self
@@ -421,6 +459,25 @@ impl Wear {
             Make::Bobble(it) => Some(it),
             _ => None,
         }
+    }
+
+    pub fn smoke(&self) -> Option<Smoke> {
+        match self.on(Shelf::Smoke)?.make {
+            Make::Smoke(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn entrance(&self) -> Option<&'static Entrance> {
+        match self.on(Shelf::Entrance)?.make {
+            Make::Entrance(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    /// Whether this is the thing of that name.
+    pub fn has(&self, key: &str) -> bool {
+        find(key).is_some_and(|item| self.on(item.shelf()).is_some_and(|i| i.key == item.key))
     }
 
     /// For the settings file.
@@ -503,11 +560,16 @@ mod tests {
     use crate::settings::Settings;
     use bevy::prelude::*;
 
+    fn all(wear: Wear) -> Vec<u8> {
+        let (first, later) = wear.bytes();
+        [first, later].concat()
+    }
+
     #[test]
     fn whatever_arrives_is_safe_to_draw() {
         for bytes in [&[][..], &[255; 40], &[0; 3], &[1, 200, 1]] {
             let wear = Wear::from_bytes(bytes);
-            assert_eq!(Wear::from_bytes(wear.bytes()), wear);
+            assert_eq!(Wear::from_bytes(&all(wear)), wear);
         }
         assert_eq!(Wear::from_bytes(&[255; 40]), Wear::default());
         // One bad byte only loses itself.
@@ -520,12 +582,14 @@ mod tests {
                 let mut wear = Wear::default();
                 wear.put(shelf, Some(item));
                 assert_eq!(wear.on(shelf).unwrap().key, item.key);
-                assert_eq!(Wear::from_bytes(wear.bytes()), wear);
+                assert_eq!(Wear::from_bytes(&all(wear)), wear);
                 assert_eq!(Wear::from_text(&wear.to_text()), wear);
-                assert_eq!(wear.bytes().iter().copied().max(), Some(i as u8 + 1));
+                assert_eq!(all(wear).into_iter().max(), Some(i as u8 + 1));
             }
         }
-        assert!(2 * crate::people::BYTES + crate::plate::LENGTH + BYTES < protocol::MAX_LOOK);
+        assert!(2 * crate::people::BYTES + crate::plate::LENGTH + 1 + WORN <= protocol::MAX_LOOK);
+        // Older versions take any more bytes than this for somebody's rival.
+        assert!(LATER < crate::people::BYTES);
     }
 
     #[test]

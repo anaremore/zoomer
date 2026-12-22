@@ -4,13 +4,23 @@
 //!
 //! A new one is an entry in `shop::ITEMS` and a table of parts: a `Doll` in `buddies` or
 //! `bobbles`, or a `Blast` in `blasts`.
+//!
+//! The things that go with a car or a ball while it drives work on `crowd::Crowd`, which knows
+//! who is there and what they have on: smoke, balls that shine, and gold. All that is in the
+//! air is a `puffs::Puff`.
 
+pub mod balls;
 pub mod blasts;
 pub mod bobbles;
 pub mod buddies;
+pub mod crowd;
 pub mod doll;
+pub mod entrance;
 pub mod floor;
+pub mod midas;
+pub mod puffs;
 pub mod shows;
+pub mod smoke;
 
 use std::collections::HashSet;
 
@@ -30,6 +40,7 @@ use crate::{
 };
 use doll::{Cast, Doll, Feel, Puppet, Spring};
 use view::Ghost;
+pub use view::smooth;
 
 const OTHERS: usize = MAX_PLAYERS - 1;
 
@@ -37,9 +48,18 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
         .init_resource::<Groove>()
         .add_systems(Startup, skins)
-        .add_systems(Update, (relight, remember_rival))
+        .init_resource::<entrance::Arrivals>()
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<smoke::Hatchery>()
+        .add_systems(Update, ((relight, settle_down).chain(), remember_rival, entrance::expect.before(Draw)))
+        .add_systems(
+            Update,
+            (entrance::arrive, crowd::gather, (smoke::tires, smoke::dragons, balls::shine, midas::touch)).chain()
+                .after(Draw).after(view::Remotes).before(puffs::Drawn),
+        )
         .add_systems(Update, keep_time.before(Draw))
-        .add_systems(Update, ((mine, theirs), doll::act).chain().after(Draw).after(view::Remotes));
+        .add_systems(Update, ((mine, theirs), doll::act).chain().after(entrance::arrive));
+    puffs::plugin(app);
     shows::plugin(app);
     floor::plugin(app);
 }
@@ -49,11 +69,15 @@ pub fn plugin(app: &mut App) {
 pub struct Skins {
     buddy: Handle<Ghost>,
     pub shows: [Handle<Ghost>; OTHERS],
+    /// One for everybody, the player first.
+    dragons: [Handle<Ghost>; OTHERS + 1],
 }
 
 fn skins(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>) {
     let buddy = ghosts.add(Ghost::default());
-    commands.insert_resource(Skins { buddy, shows: std::array::from_fn(|_| ghosts.add(Ghost::default())) });
+    let shows = std::array::from_fn(|_| ghosts.add(Ghost::default()));
+    let dragons = std::array::from_fn(|_| ghosts.add(Ghost::default()));
+    commands.insert_resource(Skins { buddy, shows, dragons });
 }
 
 /// Ghosts stand in the same light as everything else.
@@ -65,6 +89,23 @@ fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<
     let look = courses::stage(road).look.under(weather).palette;
     for (_, ghost) in ghosts.iter_mut() {
         ghost.look = look;
+    }
+}
+
+/// Paint that moves and spots of light that wander hardly do with effects turned down.
+fn settle_down(settings: Res<Settings>, mut inks: ResMut<Assets<Ink>>, mut ghosts: ResMut<Assets<Ghost>>) {
+    let still = (1.0 - settings.effects.strength()) * 0.85;
+    let off: Vec<_> = inks.iter().filter(|(_, ink)| ink.look.sun.w != still).map(|(id, _)| id).collect();
+    for id in off {
+        if let Some(mut ink) = inks.get_mut(id) {
+            ink.look.sun.w = still;
+        }
+    }
+    let off: Vec<_> = ghosts.iter().filter(|(_, ghost)| ghost.look.sun.w != still).map(|(id, _)| id).collect();
+    for id in off {
+        if let Some(mut ghost) = ghosts.get_mut(id) {
+            ghost.look.sun.w = still;
+        }
     }
 }
 

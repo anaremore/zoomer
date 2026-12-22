@@ -256,3 +256,77 @@ pub fn scream() -> Shot {
         noise(0.05, 3100.0, 2.8, 0.40).attack(0.06),
     ])
 }
+
+/// The dragon in the smoke. Not much larger than a dog, and it sounds like it wants to be.
+pub fn growl() -> Shot {
+    Shot::new([
+        warm(0.26, 96.0, 0.34).slide(148.0, 0.16).attack(0.06),
+        warm(0.15, 143.0, 0.30).slide(226.0, 0.16).attack(0.07),
+        noise(0.20, 420.0, 1.6, 0.30).slide(900.0, 0.2).attack(0.08),
+        noise(0.10, 2300.0, 1.2, 0.34).at(0.14).attack(0.10),
+    ])
+    .important(0.12)
+}
+
+/// One turn of a helicopter's blades, and its engine.
+pub fn chop() -> Shot {
+    Shot::new([
+        tone(0.26, 92.0, 0.035).slide(54.0, 0.03).attack(0.006),
+        noise(0.15, 520.0, 0.8, 0.030).slide(260.0, 0.03).attack(0.008),
+        tone(0.022, 640.0, 0.09).attack(0.03),
+    ])
+}
+
+/// Something heavy lands on its springs.
+pub fn thud() -> Shot {
+    Shot::new([
+        tone(0.55, 104.0, 0.12).slide(44.0, 0.05),
+        noise(0.26, 420.0, 0.7, 0.07),
+        warm(0.07, 330.0, 0.05).slide(250.0, 0.05).at(0.05),
+        warm(0.05, 290.0, 0.05).slide(360.0, 0.05).at(0.15),
+    ])
+    .important(0.15)
+}
+
+/// A whole cloud of wings.
+pub fn flutter() -> Shot {
+    let flap = |amp, freq, at| noise(amp, freq, 0.9, 0.024).at(at).attack(0.010);
+    let squeak = |amp, freq: f32, at| tone(amp, freq, 0.022).slide(freq * 1.25, 0.02).at(at).attack(0.006);
+    Shot::new([
+        flap(0.16, 900.0, 0.00), flap(0.13, 1200.0, 0.06), flap(0.17, 800.0, 0.11), flap(0.13, 1300.0, 0.17),
+        flap(0.16, 950.0, 0.23), flap(0.13, 1150.0, 0.30),
+        squeak(0.040, 4300.0, 0.04), squeak(0.036, 4900.0, 0.20),
+    ])
+}
+
+/// The lift on its way up.
+pub fn hydraulics() -> Shot {
+    Shot::new([
+        warm(0.17, 82.0, 0.9).slide(136.0, 1.1).attack(0.10),
+        tone(0.06, 246.0, 0.8).slide(408.0, 1.1).attack(0.14),
+        noise(0.14, 3400.0, 0.9, 0.30).attack(0.02),
+        noise(0.09, 2800.0, 0.9, 0.40).at(0.55).attack(0.05),
+    ])
+    .important(0.1)
+}
+
+/// Here they are.
+pub fn tada() -> Shot {
+    let note = |amp, freq, at, long| warm(amp, freq, long).at(at).attack(0.012);
+    Shot::new([
+        note(0.13, 392.0, 0.00, 0.06), note(0.11, 493.9, 0.00, 0.06), note(0.10, 587.3, 0.00, 0.06),
+        note(0.15, 523.3, 0.15, 0.42), note(0.12, 659.3, 0.15, 0.42), note(0.11, 784.0, 0.15, 0.42),
+        noise(0.08, 6200.0, 0.8, 0.30).at(0.15).attack(0.004),
+    ])
+    .important(0.1)
+}
+
+/// Something turns to gold.
+pub fn midas() -> Shot {
+    Shot::new([
+        tone(0.090, 1568.0, 0.16).attack(0.003),
+        tone(0.080, 2093.0, 0.18).at(0.05).attack(0.003),
+        tone(0.070, 2637.0, 0.26).at(0.10).attack(0.003),
+        tone(0.030, 5274.0, 0.24).at(0.10).attack(0.003),
+    ])
+}

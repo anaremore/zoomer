@@ -6,7 +6,7 @@ use sim::{BALL_RADIUS, CarKind};
 use std::f32::consts::{PI, TAU};
 
 use crate::{
-    art::{Facet, MATTE, Rgb, Shape, linear, scatter},
+    art::{Facet, MATTE, Rgb, Shape, Surface, is_living, linear, scatter},
     bodywork::RUBBER,
     cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
@@ -17,7 +17,7 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
-fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
+pub fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
     [16, 8, 0].into_iter().fold(0, |all, at| {
         let (a, b) = ((a >> at & 255) as f32, (b >> at & 255) as f32);
         all | ((a + (b - a) * share) as u32) << at
@@ -29,7 +29,7 @@ fn mix(a: Rgb, b: Rgb, share: f32) -> Rgb {
 /// The paint of a car: what was bought, or else `usual`.
 pub fn paint(wear: Wear, usual: Rgb) -> Rgb {
     match wear.on(Shelf::Paint).map(|i| i.make) {
-        Some(Make::Paint(color)) => color,
+        Some(Make::Paint(color) | Make::Living(color, _)) => color,
         _ => usual,
     }
 }
@@ -42,10 +42,17 @@ pub fn finish(m: &mut Shape, kind: CarKind, usual: Rgb, wear: Wear) {
     let color = paint(wear, only.unwrap_or(usual));
     let from = only.unwrap_or(color);
     let works = [Shelf::Finish, Shelf::Stripes].map(|s| wear.on(s).map(|i| i.make));
-    if works.iter().all(Option::is_none) && from == color {
+    let living = match wear.on(Shelf::Paint).map(|i| i.make) {
+        Some(Make::Living(_, surface)) => Some(surface),
+        _ => None,
+    };
+    if works.iter().all(Option::is_none) && from == color && living.is_none() {
         return;
     }
     let mut painter = Painter::new(m, kind, from, color);
+    if let Some(surface) = living {
+        painter.facets.iter_mut().for_each(|f| f.live(surface));
+    }
     for work in works {
         if let Some(Make::Finish(draw) | Make::Stripes(draw)) = work {
             draw(&mut painter);
@@ -228,7 +235,8 @@ impl Painter {
                 std::mem::swap(&mut inside, &mut next);
             }
             for mut piece in inside.drain(..) {
-                piece.colors = piece.colors.map(|c| [new[0], new[1], new[2], c[3]]);
+                // Marks on paint that moves stay where they are.
+                piece.colors = piece.colors.map(|c| [new[0], new[1], new[2], if is_living(c[3]) { 2.0 } else { c[3] }]);
                 done.push(piece);
             }
         }
@@ -242,9 +250,9 @@ impl Painter {
     }
 
     /// Changes the color corner by corner, from its place, which way it looks and what
-    /// it was.
+    /// it was. Paint that moves has a shine of its own.
     fn tone(&mut self, new: impl Fn(Vec3, Vec3, [f32; 4]) -> [f32; 4]) {
-        for f in &mut self.facets {
+        for f in self.facets.iter_mut().filter(|f| !is_living(f.colors[0][3])) {
             f.colors = std::array::from_fn(|i| new(f.at[i], f.normals[i], f.colors[i]));
         }
     }
@@ -721,7 +729,32 @@ pub fn ball(color: Rgb, glowing: bool, wear: Wear) -> Mesh {
     let Some(Make::Ball(mark)) = wear.on(Shelf::Ball).map(|i| i.make) else {
         return scene::ball_mesh(color, glowing);
     };
+    if wear.has("ball_disco") {
+        return mirrors(color).build();
+    }
     marked(color, glowing, mark).build()
+}
+
+/// Rows of flat mirrors, most of them in the color of the ball, on something darker.
+fn mirrors(color: Rgb) -> Shape {
+    const ROWS: usize = 11;
+    let mut m = Shape::new();
+    m.glowing().sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS * 0.955), (ROWS, 20), |_, _| mix(color, 0x1A1030, 0.62));
+    m.surface(Surface::Mirror);
+    for row in 0..ROWS {
+        let up = |k: f32| ((row as f32 + 0.5 + k) / ROWS as f32 - 0.5) * PI;
+        let count = ((up(0.0).cos() * 21.0).round() as usize).max(4);
+        for i in 0..count {
+            let p = |x: f32, y: f32| {
+                let (a, b) = ((i as f32 + 0.5 + x) / count as f32 * TAU, up(y));
+                v(a.cos() * b.cos(), b.sin(), a.sin() * b.cos()) * BALL_RADIUS * 1.02
+            };
+            let r = scatter(row as i32 * 40 + i as i32, 77);
+            let tint = if r > 0.86 { mix(color, PAINT, 0.55) } else if r < 0.2 { mix(color, 0x1A1030, 0.25) } else { color };
+            m.quad(p(0.44, -0.43), p(-0.44, -0.43), p(-0.44, 0.43), p(0.44, 0.43), tint);
+        }
+    }
+    m
 }
 
 const GRID: (usize, usize) = (30, 48);
@@ -751,6 +784,21 @@ pub fn dimples(way: Vec3, ball: Rgb) -> Option<Rgb> {
     const COUNT: usize = 70;
     let near = (0..COUNT).map(|i| spread(i, COUNT).dot(way)).fold(-1.0, f32::max);
     (near > 0.13_f32.cos()).then_some(mix(0, ball, 0.68))
+}
+
+/// Craters, with a bright rim.
+pub fn comet(way: Vec3, ball: Rgb) -> Option<Rgb> {
+    const COUNT: usize = 13;
+    (0..COUNT).find_map(|i| {
+        let r = 0.17 + 0.19 * scatter(i as i32, 31);
+        let far = spread(i, COUNT).dot(way).clamp(-1.0, 1.0).acos();
+        if far < r { Some(mix(0x3A0A2E, ball, 0.55)) } else { (far < r + 0.09).then_some(mix(ball, 0xFFF0C8, 0.55)) }
+    })
+}
+
+/// Its marks are mirrors. See `mirrors`.
+pub fn disco(_: Vec3, _: Rgb) -> Option<Rgb> {
+    None
 }
 
 pub fn stars(way: Vec3, _: Rgb) -> Option<Rgb> {

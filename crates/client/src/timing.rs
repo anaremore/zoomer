@@ -6,7 +6,7 @@
 //! window, as fast as it will go.
 //!
 //! `--along` does the same over a whole drive, and says how long frames take on each part of
-//! the road.
+//! the road. With `--intro` it begins with the introduction.
 
 use std::{
     collections::BTreeMap,
@@ -78,7 +78,7 @@ pub fn plugin(app: &mut App) {
     if flag("--along") {
         let args: Vec<String> = std::env::args().collect();
         let until = args.iter().position(|a| a == "--until").and_then(|i| args.get(i + 1)?.parse().ok());
-        app.insert_resource(Drive { until: until.unwrap_or(f32::MAX), ..default() }).add_systems(First, along.after(begin));
+        app.insert_resource(Drive { until: until.unwrap_or(f32::MAX), early: flag("--intro"), ..default() }).add_systems(First, along.after(begin));
     }
     if !app.is_plugin_added::<KeepUp>() {
         app.add_plugins(KeepUp);
@@ -175,6 +175,8 @@ struct Drive {
     frames: u32,
     /// Stops there, for a look at one place.
     until: f32,
+    /// From the introduction on.
+    early: bool,
     seen: Vec<(f32, f64)>,
 }
 
@@ -188,7 +190,7 @@ fn along(mut drive: ResMut<Drive>, game: Res<Game>, mut last: Local<Option<Insta
         run_free();
     }
     let over = game.world.phase == Phase::Done || game.world.car.s > drive.until;
-    if over || drive.frames < 90 || game.world.phase != Phase::Playing {
+    if over || drive.frames < 90 || !(game.world.phase == Phase::Playing || drive.early && game.intro().is_some()) {
         if over && !drive.seen.is_empty() {
             report_drive(&mut drive.seen);
             report();

@@ -180,6 +180,11 @@ impl Ctx<'_> {
         match item.shelf() {
             Shelf::Blast | Shelf::Moves => self.game.begin_encore(setup, car),
             Shelf::Ball | Shelf::Trail => self.game.begin(MatchSetup { mode: sim::Mode::Golf, ..setup }, car, false),
+            Shelf::Entrance => {
+                self.game.begin(setup, car, false);
+                // Also on an empty road, where nobody else waits for it.
+                self.game.world.show_intro();
+            }
             _ => self.game.begin(setup, car, false),
         }
         self.go(Screen::Playing);
@@ -358,6 +363,10 @@ fn picture(v: &View, open: Shelf) -> El {
     let hint = match (tried, s.car) {
         (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
         (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
+        // Paint that moves is all there is to see.
+        (Some(_), _) if open == Shelf::Finish && matches!(s.outfit().wear.on(Shelf::Paint), Some(Item { make: Make::Living(..), .. })) => {
+            "Your paint moves by itself, and takes no finish.".into()
+        }
         (Some(item), _) => offer(s, v.menu.asking.is_some(), item),
         _ if v.menu.stock.is_empty() => String::new(),
         _ => "Move down to try things on.".into(),
@@ -412,6 +421,8 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Horn => "They sound as you look at them",
         Shelf::Bobble => "It lives on your dashboard and feels every bump",
         Shelf::Buddy => "Company for the roof of any car you drive",
+        Shelf::Smoke => "From your back wheels in every slide",
+        Shelf::Entrance => "How you get to the grid, before every round",
         Shelf::Blast => "What happens when your ball drops, or at the line of a race",
     }
 }
@@ -419,7 +430,8 @@ fn about(shelf: Shelf) -> &'static str {
 /// The colors of a thing that is mostly a color.
 fn swatch(item: &Item) -> El {
     let colors = match item.make {
-        Make::Paint(color) => vec![color],
+        Make::Paint(color) | Make::Living(color, _) => vec![color],
+        Make::Smoke(crate::epic::smoke::Smoke { color: Some(color), .. }) => vec![color],
         Make::Glow(colors) => colors.to_vec(),
         Make::Plate(look) => vec![look.base, look.ink],
         _ => vec![],
