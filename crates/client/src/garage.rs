@@ -8,6 +8,7 @@ use crate::{
     cargo,
     art::{Rgb, Shape},
     people::Arms,
+    rides,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, open_car_mesh},
 };
 
@@ -33,6 +34,7 @@ pub fn fit(kind: CarKind) -> Fit {
     let (w, l) = (spec.half_width, spec.half_length);
     let back = l + 4.2;
     match kind {
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::fit(kind),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -95,6 +97,8 @@ pub fn paint(kind: CarKind) -> Rgb {
         CarKind::IceCream => MINT,
         CarKind::Bus => ACCENT,
         CarKind::Police => 0x2B2647,
+        CarKind::Taxi => ACCENT,
+        CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::CAR_PAINTS[0],
     }
 }
 
@@ -112,6 +116,9 @@ pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
     let (x, z, radius) = fit(kind).front;
     let mut wheels = Vec::new();
+    if rides::from_the_road(kind) {
+        return wheels;
+    }
     for side in [-1.0, 1.0] {
         let mut wheel = Shape::new();
         if kind == CarKind::Coupe {
@@ -151,7 +158,7 @@ pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
         CarKind::Pickup => Some((w * 0.86, -0.92, 0.7)),
         CarKind::IceCream => Some((w * 0.88, -l + 0.2, -l + 1.5)),
         CarKind::Bus => Some((w * 0.9, -l + 0.25, l - 0.2)),
-        CarKind::GolfCart => None,
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => None,
     }
 }
 
@@ -190,7 +197,7 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
         CarKind::Bus => {
             ((1.43, 2.42), (w * 0.92, -l + 0.12, l - 0.1), (w * 0.9, -l + 0.32, l - 0.12), paint)
         }
-        CarKind::GolfCart => return,
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => return,
     };
     let thick = if kind == CarKind::Bus { 0.075 } else { 0.045 };
     for side in [-1.0, 1.0] {
@@ -225,6 +232,7 @@ pub fn body(kind: CarKind, paint: Rgb) -> Shape {
         CarKind::IceCream => ice_cream(paint),
         CarKind::Bus => bus(paint),
         CarKind::Police => police(paint),
+        CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => rides::body(kind).unwrap_or_default(),
     }
 }
 
@@ -482,8 +490,8 @@ pub fn steering_wheel(kind: CarKind, hands: [Rgb; 2]) -> Shape {
 
 fn wheel_radius(kind: CarKind) -> f32 {
     match kind {
-        CarKind::Bus => 0.22,
-        CarKind::IceCream | CarKind::Pickup => 0.185,
+        CarKind::Bus | CarKind::Truck => 0.22,
+        CarKind::IceCream | CarKind::Pickup | CarKind::Van => 0.185,
         _ => 0.165,
     }
 }

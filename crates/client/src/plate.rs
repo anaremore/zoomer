@@ -56,6 +56,7 @@ impl Plate {
         // On top of the blank plate that is part of the body.
         let at = match kind {
             CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
+            CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => crate::rides::plate(kind),
             CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.035),
             CarKind::Pickup => Vec3::new(0.0, 0.74, l + 0.045),
             CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.075),

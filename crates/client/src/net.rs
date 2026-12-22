@@ -84,6 +84,12 @@ pub struct Remote {
     pub horn: bool,
     pub siren: bool,
     pub crashed: bool,
+    /// Out of the car. `car` is then where they are.
+    pub foot: Option<sim::Walker>,
+    /// The number of the vehicle they drive, or drove last.
+    pub ride: u32,
+    /// Their car won't go any further.
+    pub disabled: bool,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
 }

@@ -100,6 +100,9 @@ fn lobby(
     if session.status == Status::Playing {
         // Joined bots set off a little later, or everyone would drive the same line.
         game.bot = auto.create || game.world.clock > 0.5;
+        if let Some(actor) = &mut game.actor {
+            actor.late = u32::from(!auto.create) * 4;
+        }
     }
     let Some(room) = session.room.as_ref().filter(|_| session.status == Status::Lobby) else {
         return;
@@ -147,7 +150,7 @@ fn pictures(
     if ended && done.is_some_and(|t| now - t > 4.0) {
         exit.write(AppExit::Success);
     }
-    let Some(dir) = &auto.shots else { return };
+    let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };
     // Mostly when another car is right ahead or in view.
     let w = &game.world;
     let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);

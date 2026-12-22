@@ -230,6 +230,11 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::IceCream => "ice_cream",
         CarKind::Bus => "bus",
         CarKind::Police => "police",
+        CarKind::Taxi => "taxi",
+        // These can't be picked, only driven.
+        CarKind::Sedan => "sedan",
+        CarKind::Van => "van",
+        CarKind::Truck => "truck",
     }
 }
 

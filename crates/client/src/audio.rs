@@ -196,7 +196,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
             continue;
         }
         let size = match v.kind {
-            Kind::Car => 0.0,
+            Kind::Car | Kind::Taxi | Kind::Own(_) => 0.0,
             Kind::Van => 0.4,
             Kind::Truck => 1.0,
         };
@@ -281,7 +281,7 @@ fn one_shots(
                 let side = (at.x - w.car.x) / (3.0 + away * 0.3);
                 play(shots::rammed(force, 0.8).vary(rng, 0.08).placed(side, faint * 0.8));
                 if force > 11.0 {
-                    let big = w.traffic.vehicles[vehicle as usize].kind != Kind::Car;
+                    let big = w.traffic.vehicles[vehicle as usize].kind.size().1 > 2.0;
                     let size = if big { 0.7 } else { 0.0 };
                     play(shots::tumble(0.5, size).vary(rng, 0.12).placed(side, faint));
                 }
@@ -294,6 +294,15 @@ fn one_shots(
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
+            Event::GotOut(_)
+            | Event::GotIn
+            | Event::Refused
+            | Event::Evicted(_)
+            | Event::Thrown(_)
+            | Event::Jumped
+            | Event::Honk(_)
+            | Event::Disabled
+            | Event::Repaired => {}
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) | Event::Pileup(..) => {}
         }
     }

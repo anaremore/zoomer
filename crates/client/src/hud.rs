@@ -273,13 +273,16 @@ fn text(
     let online = session.status == Status::Playing;
     let next = if online { "Waiting for the others" } else { "R to play again    Esc for the menu" };
     let race = w.mode == Mode::Race;
+    let advice = crate::foot::prompt(&game, &controls);
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     // A manual gearbox needs the paddles.
     let (boost, lob) =
         if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
     for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Speed => units.speed(w.car.speed.abs()),
+            Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
+            Label::Gear if w.foot.is_some() => "on foot".into(),
+            Label::Gear if w.disabled() => "broken down".into(),
             Label::Gear => {
                 let gear = match w.car.gear {
                     ..0 => "reverse".into(),
@@ -341,6 +344,7 @@ fn text(
                     w.net_strokes(),
                     w.score()
                 ),
+                Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
@@ -358,9 +362,11 @@ fn text(
                  Q shift down (stopped: reverse)    E shift up    Tab or circle: camera\n\
                  Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
                  F or cross: horn    G or triangle: police siren\n\
+                 C or arrow pad up: get out, get in, steal a car\n\
+                 On foot: W A S D and mouse   Shift run   Space jump   hold E repair\n\
                  {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  Look around: drag with the right mouse button, or the wheel's arrow pad\n\
-                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears\n\
+                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears  D-pad down: get out\n\
                  H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {

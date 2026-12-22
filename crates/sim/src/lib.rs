@@ -812,9 +812,13 @@ impl World {
 
     /// Says what a player's own car is, before play starts.
     pub fn with_player(mut self, slot: usize, kind: CarKind, paint: u32) -> Self {
+        self.set_player(slot, kind, paint);
+        self
+    }
+
+    pub fn set_player(&mut self, slot: usize, kind: CarKind, paint: u32) {
         let own = self.own(slot) as usize;
         self.traffic.vehicles[own] = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
-        self
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.

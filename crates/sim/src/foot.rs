@@ -60,11 +60,25 @@ pub struct Walker {
     pub safe: f32,
     /// Busy with a repair.
     pub fixing: bool,
+    /// Somebody has to come out of the vehicle before they can get in.
+    pub robbing: bool,
 }
 
 impl Walker {
     pub fn at(x: f32, s: f32, yaw: f32) -> Self {
-        Self { x, y: 0.0, s, vx: 0.0, vy: 0.0, vs: 0.0, yaw, act: Act::Free, safe: 0.0, fixing: false }
+        Self {
+            x,
+            y: 0.0,
+            s,
+            vx: 0.0,
+            vy: 0.0,
+            vs: 0.0,
+            yaw,
+            act: Act::Free,
+            safe: 0.0,
+            fixing: false,
+            robbing: false,
+        }
     }
 
     /// As traffic sees them.
@@ -298,6 +312,12 @@ impl World {
         }
     }
 
+    /// Whether somebody would have to be thrown out of it first.
+    pub fn has_driver(&self, vehicle: u32) -> bool {
+        let index = vehicle as usize;
+        !self.is_absent(index) && self.loose_at(index).is_none_or(|l| l.empty.is_none())
+    }
+
     pub fn keeper(&self, vehicle: u32) -> Option<u8> {
         self.loose_at(vehicle as usize)?.empty?.keeper
     }
@@ -431,6 +451,7 @@ impl World {
                     events.push(Event::Jumped);
                 }
                 if input.door && let Some(vehicle) = self.at_hand() {
+                    w.robbing = self.has_driver(vehicle);
                     w.act = Act::Entering(vehicle, 0.0);
                     w.fixing = false;
                     if self.role == Role::Solo {
@@ -496,8 +517,7 @@ impl World {
         w.vs = b.vs + (to.1 - w.s) / size * pull;
         w.yaw = (b.x - w.x).atan2(b.s - w.s) * 0.3 + w.yaw * 0.7;
         w.safe = w.safe.max(0.1);
-        let robbed = self.traffic.vehicles[index].speed != 0.0 && self.ride != vehicle;
-        let needed = if robbed { THROW_OUT_SECONDS } else { ENTER_SECONDS };
+        let needed = if w.robbing { THROW_OUT_SECONDS } else { ENTER_SECONDS };
         (t >= needed && keeper == Some(self.me) && far(to) < 0.8).then_some(vehicle)
     }
 
