@@ -523,7 +523,7 @@ impl Scene<'_> {
                     continue;
                 }
                 car.speed = 0.0;
-                return cost + 0.8 + (closing * 0.25).min(4.0) + self.left_to_do(&car) + self.nowhere(&car);
+                return cost + 0.8 + (closing * 0.25).min(2.0) + self.left_to_do(&car) + self.nowhere(&car);
             }
             if self.missed && touch(&car, &w.ball, false).is_some_and(|(after, _)| after.vel.s < 8.0) {
                 cost += 0.4;
@@ -693,7 +693,9 @@ mod tests {
                         }
                     }
                 }
-                println!("{kind:?} turns to face {} in {:.1} s, in at most {:.1} s, from {} m/s at x {}", if back {"back"} else {"on"}, sum / 20.0, slowest.0, slowest.1, slowest.2);
+let (seconds, speed, x) = slowest;
+                println!("{kind:?} faces {} in {:.1} s, at most {seconds:.1} s", if back { "back" } else { "on" }, sum / 20.0);
+                assert!(seconds < 10.0, "{kind:?} takes {seconds} s to turn from {speed} m/s at x {x}");
             }
         }
     }
