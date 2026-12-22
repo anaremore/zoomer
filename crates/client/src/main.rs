@@ -146,7 +146,7 @@ impl Game {
 
     /// Takes a place on the grid of a match, before the introduction.
     pub fn line_up(&mut self, slot: usize) {
-        (self.world.car.x, self.world.car.s) = sim::grid(slot);
+        self.world.take_place(slot);
         self.world.show_intro();
     }
 

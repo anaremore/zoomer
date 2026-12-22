@@ -988,3 +988,15 @@ fn a_newer_server_means_update_needed() {
     run(&mut bots, Instant::now(), 5, |b| b[0].session.status == Status::Offline);
     assert!(bots[0].session.error.as_ref().unwrap().starts_with("Update needed"));
 }
+
+/// The server turns away whoever says they drive somebody else's car.
+#[test]
+fn the_game_drives_the_car_of_its_own_place() {
+    for slot in 0..4 {
+        let mut game = crate::Game::new(MatchSetup::default(), CarKind::Muscle, true);
+        game.line_up(slot);
+        let w = &game.world;
+        assert_eq!((w.ride, w.me as usize), (w.own(slot), slot));
+        assert_eq!((w.car.x, w.car.s), sim::grid(slot));
+    }
+}

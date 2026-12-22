@@ -768,11 +768,16 @@ impl World {
 
     /// Picks the place on the grid, before play starts.
     pub fn with_slot(mut self, slot: usize) -> Self {
+        self.take_place(slot);
+        self
+    }
+
+    /// Our place on the grid, which also says which car is ours.
+    pub fn take_place(&mut self, slot: usize) {
         (self.car.x, self.car.s) = grid(slot);
         self.ride = self.own(slot);
         self.me = slot as u8;
-        let kind = self.car.kind;
-        self.with_player(slot, kind, 0)
+        self.set_player(slot, self.car.kind, 0);
     }
 
     /// Time to show off the cars before the countdown.
