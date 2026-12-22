@@ -122,7 +122,7 @@ grip, hitting power and how hard a knock it survives. These seven are
 unlocked from the start. Special cars are unlocked by stealing one on the road and
 finishing a race in it. Every car should stay within 8% of the average bot score in both
 modes, so a silly car is never a wrong choice. No test holds them to it, so measure it with the
-bot after changing a car. Every car has its own engine and horn sound, and
+bot after changing a car. Decided: the bus may stay 5-6% slower since damage came. Every car has its own engine and horn sound, and
 the police car also has a siren with flashing lights. Other players hear them too.
 
 Every course has one legendary car that belongs to its theme and is found nowhere else:
@@ -130,7 +130,8 @@ Every course has one legendary car that belongs to its theme and is found nowher
   place each time. It has its own body, paint, engine, horn and a small light or shine
   that gives it away from afar. The commentator hints when it is near.
 - Its driver does not give it up lightly: they flee, dodge and trash talk. Steal it and
-  finish the round in it, without wrecking it, to unlock it for good.
+  finish the round in it to unlock it for good. Decided: dents and broken parts don't
+  matter, as long as it still drives to the finish.
 - It stays within the same 8% balance as the rest. What makes it special is looks,
   sound and one odd trait, never an advantage online.
 - The course menu shows it as a black outline on the turntable until it is unlocked.
@@ -558,7 +559,8 @@ ghost of them instead of sending them straight back to the start.
 
 ## Planned: leaderboards
 - Boards that last, for each course, mode and traffic level, with golf and race apart:
-  all time and this week, everyone and friends, and per car.
+  all time and this week, everyone and friends, and per car. Decided: rounds with damage
+  Off or Brutal have boards apart from Normal, as Off is easier.
 - The entry is a record of the finished round: course, rules version, seed, car, result,
   time and the players' IDs, signed by the server that ran it and by the player.
   Records are never changed, only added, and each names the one before it from the same
@@ -608,7 +610,7 @@ ghost of them instead of sending them straight back to the start.
 - `RULES` in `record.rs` is the version of the rules. A change to them or to a course fails
   that test until `RULES` goes up and the hashes are written anew, as `proof.rs` explains.
 - Solo and group rounds have boards of their own, since others can help or be in the way.
-  Solo records use the layout of the week, the same traffic for everyone, so nobody tries
+  Decided: solo records use the layout of the week, the same traffic for everyone, so nobody tries
   thousands of layouts for a lucky one. The weekly seed is signed by the starting server.
 - A replay proves that a round is possible, not that a person drove it in real time: a
   program could drive, or the game could be slowed down. So anyone can watch the replay of
