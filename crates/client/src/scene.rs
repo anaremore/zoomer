@@ -20,6 +20,7 @@ use crate::{
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
     courses::{self, Less, Stage},
     cup, rides,
+    epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     garage,
     input::Controls,
     legends::{self, tricks},
@@ -145,7 +146,6 @@ struct Shard {
     gravity: f32,
     /// Height of the ground where it was thrown.
     floor: f32,
-    smoke: bool,
 }
 
 #[derive(Resource)]
@@ -156,8 +156,6 @@ pub struct Look {
     pub bodies: HashMap<(Kind, u32), Handle<Mesh>>,
     pink: Handle<Mesh>,
     cream: Handle<Mesh>,
-    smoke: Handle<Mesh>,
-    soot: Handle<Mesh>,
     scrap: Handle<Mesh>,
     gold: Handle<Mesh>,
     /// The color of your own ball, and your car if it isn't its usual one.
@@ -597,8 +595,6 @@ fn setup(
     let ink = inks.add(Ink::default());
     let pink = meshes.add(puff(PINK, true));
     let cream = meshes.add(puff(PAINT, true));
-    let smoke = meshes.add(puff(0xD9B7A6, false));
-    let soot = meshes.add(puff(0x5B4F6B, false));
     let mut scrap = Shape::new();
     scrap.cube(Vec3::ZERO, Vec3::new(1.6, 0.12, 0.9), CHROME);
     let scrap = meshes.add(scrap.build());
@@ -727,8 +723,6 @@ fn setup(
         bodies,
         pink,
         cream,
-        smoke,
-        soot,
         scrap,
         gold,
         ball: PINK,
@@ -1168,7 +1162,7 @@ fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>)
 
 /// The camera on the way round the cars on the grid: where it is, what it looks at and
 /// how wide it sees. Ends exactly where `last` is, right behind the car.
-fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec3, Vec3, f32) {
+fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrivals: bool) -> (Vec3, Vec3, f32) {
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
@@ -1179,6 +1173,12 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
     let face = |x: f32, y: f32, ahead: f32| {
         at(road, car.x + seat.x + x, seat.y + y, car.s - seat.z + ahead)
     };
+    if arrivals && done < 0.50 {
+        // Somebody makes an entrance: all of the grid from the front, until everybody stands.
+        let t = part(0.0, 0.50);
+        let (eye, aim) = (spot(middle + 5.6 - 2.4 * t, 2.1 + 0.5 * t, 17.0 - 2.5 * t), spot(middle, 3.1 - 1.2 * ease(t), -6.0));
+        return (eye, aim, 52.0 - 6.0 * ease(t));
+    }
     if done < 0.36 {
         // Past the front bumpers and in on the driver, looking down over the steering wheel.
         let t = part(0.0, 0.36);
@@ -1189,7 +1189,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
         // Up the side of the cars to the driver's window. The outer column is seen from
         // the outside, because there is a car on its other side. No further out than the
         // center line, or oncoming traffic would drive through the camera.
-        let t = part(0.36, 0.68);
+        let t = part(if arrivals { 0.50 } else { 0.36 }, 0.68);
         let side = if car.x < middle { -1.0 } else { 1.0 };
         let out = side * (spec.half_width + 0.95) - seat.x;
         let eye = face(out, 0.25, -13.0).lerp(face(out, 0.15, 2.6), 1.0 - (1.0 - t).powi(2));
@@ -1457,6 +1457,7 @@ fn burst(
     look: Res<Look>,
     mut game: ResMut<Game>,
     session: Res<crate::net::Session>,
+    mut air: ResMut<Puffs>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
     mut due: Local<f32>,
@@ -1465,8 +1466,8 @@ fn burst(
     let pace = game.pace();
     // Fewer puffs in slow motion, and none in a still picture.
     *due = (*due + pace).min(1.0);
-    let puffs = *due >= 1.0;
-    if puffs {
+    let now = *due >= 1.0;
+    if now {
         *due = 0.0;
     }
     let w = &game.world;
@@ -1474,6 +1475,8 @@ fn burst(
     let car = at(w.road, w.car.x, 0.7, w.car.s);
     let way = facing(w.road, w.car.s, w.car.yaw);
     let mut jobs = Vec::new();
+    // Where, how many, color, size, spread, drift, seconds, and how it rises.
+    let mut clouds = Vec::new();
     let body = pose(w);
     for b in &game.bursts {
         // Where, how many, mesh, size, spread, drift, seconds, gravity.
@@ -1481,8 +1484,14 @@ fn burst(
         jobs.push(match b {
             Burst::BallHit(v) => (ball, 10 + (v / 5.0) as usize, &look.cream, 0.22, 13.0, ahead, 0.45, 18.0),
             Burst::BallTraffic => (ball, 12, &look.pink, 0.2, 10.0, way * Vec3::new(0.0, 5.0, -30.0), 0.5, 18.0),
-            Burst::Crash => (car, 24, &look.smoke, 0.9, 8.0, way * Vec3::new(0.0, 5.0, -8.0), 0.9, 2.0),
-            Burst::Thrown => (car, 14, &look.smoke, 0.5, 5.0, Vec3::Y * 2.0, 0.7, 3.0),
+            Burst::Crash => {
+                clouds.push((car, 20, puffs::SMOKE, 0.95, 8.0, way * Vec3::new(0.0, 5.0, -8.0), 0.9, -2.0));
+                continue;
+            }
+            Burst::Thrown => {
+                clouds.push((car, 12, puffs::SMOKE, 0.6, 5.0, Vec3::Y * 2.0, 0.7, -3.0));
+                continue;
+            }
             &Burst::Struck(right, forward, v) => {
                 let spec = w.car.kind.spec();
                 let at = Vec3::new(right * spec.half_width, 0.6, -forward * spec.half_length);
@@ -1498,17 +1507,8 @@ fn burst(
             Burst::Holed => (at(w.road, 0.0, 1.0, COURSE_LENGTH), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
     }
-    if (w.car.is_drifting() || w.car.wheelspin > 0.4) && puffs {
-        // Tire smoke from the back wheels.
-        let spec = w.car.kind.spec();
-        let body = facing(w.road, w.car.s, w.car.heading());
-        let side = if (w.time * 60.0) as i32 % 2 == 0 { 1.0 } else { -1.0 };
-        let wheel = car + body * Vec3::new(side * spec.half_width, -0.5, spec.half_length * 0.7);
-        let size = 0.3 + w.car.wheelspin * 0.3 + w.car.drift.abs() * 0.4;
-        jobs.push((wheel, 1, &look.smoke, size, 1.2, way * Vec3::new(0.0, 1.6, -w.car.speed * 0.25), 0.7, -1.0));
-    }
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
-    if puffs {
+    if now {
         let mine = (!w.car.damage.is_whole() && w.foot.is_none())
             .then_some((w.car.damage, w.car.kind, body, w.car.speed, w.car.misfiring));
         let left = w.loose.iter().filter_map(|l| {
@@ -1527,13 +1527,13 @@ fn burst(
             let on = place.rotation * Vec3::NEG_Z * speed;
             // A whiff, then a trail, then a column of steam.
             let (every, puff, size) = match damage.step(Part::Engine) {
-                _ if damage.level(Part::Engine) >= sim::WORST => (5, &look.smoke, 0.75),
-                0 => (0, &look.smoke, 0.0),
-                1 => (14, &look.smoke, 0.4),
-                _ => (5, &look.soot, 0.6),
+                _ if damage.level(Part::Engine) >= sim::WORST => (5, puffs::SMOKE, 0.75),
+                0 => (0, puffs::SMOKE, 0.0),
+                1 => (14, puffs::SMOKE, 0.4),
+                _ => (5, 0x5B4F6B, 0.6),
             };
             if every > 0 && beat % every == 0 {
-                jobs.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, -1.2));
+                clouds.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, 1.2));
             }
             if misfires && beat % 3 == 0 {
                 let exhaust = garage::fit(kind).exhaust;
@@ -1563,20 +1563,34 @@ fn burst(
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
             shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
-            shard.smoke = *mesh == look.smoke || *mesh == look.soot;
             t.translation = origin;
             m.0 = mesh.clone();
         }
     }
     drop(free);
+    for (at, n, color, size, spread, drift, span, rise) in clouds {
+        for _ in 0..n {
+            let (way, turn, grown) = (air.any_way(), air.chance() * std::f32::consts::PI, 0.9 + 0.3 * air.chance());
+            air.throw(Puff {
+                at,
+                speed: drift + way * spread,
+                rise,
+                drag: 0.8,
+                span: span * grown,
+                size: (size * 0.35, size * 1.25 * grown),
+                color,
+                solid: 0.72,
+                turn,
+                ..default()
+            });
+        }
+    }
     game.bursts.clear();
     for (mut shard, mut t, _, mut v) in &mut shards {
         if shard.life <= 0.0 {
             v.set_if_neq(Visibility::Hidden);
             continue;
         }
-        // Smoke stays with the car that made it, in slow motion too. The rest is a show.
-        let dt = if shard.smoke { dt * pace } else { dt };
         shard.life -= dt;
         let gravity = shard.gravity;
         shard.velocity.y -= gravity * dt;
@@ -1627,7 +1641,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    still: Res<Still>,
+    (still, arrivals): (Res<Still>, Res<Arrivals>),
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -1724,7 +1738,7 @@ fn camera(
     **transform = foot.settle(game.world.foot.is_some(), **transform, dt);
     let mut fov = *fov;
     if let Some(left) = game.intro() {
-        let (eye, aim, wide) = intro_shot(road, car, left, (eye, aim));
+        let (eye, aim, wide) = intro_shot(road, car, left, (eye, aim), arrivals.0);
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

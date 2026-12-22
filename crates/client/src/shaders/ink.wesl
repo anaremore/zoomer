@@ -1,13 +1,16 @@
 // Flat poster shading: a base color, one hard shadow tone and a bright top tone, with
 // ink lines around things and printed dots in the shade.
 // Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing,
-// 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground. See `art::Surface`.
+// 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground, 6 to 9 = paint that moves, 10 = a
+// piece of mirror. See `art::Surface`.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
+    mesh_functions,
     mesh_view_bindings as view_bindings,
     shadows::fetch_directional_shadow,
 };
 import bevy_pbr::prepass::utils::prepass_depth;
+import zoomer::shaders::living::{Living, from_balls, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
 
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
@@ -126,8 +129,21 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
     return color;
 }
 
+// How much of a vehicle has turned to gold, 0..64. See `epic::midas`.
+@if(!GHOST)
+fn golden(instance: u32) -> u32 {
+    return mesh_functions::get_tag(instance);
+}
+@if(GHOST)
+fn golden(instance: u32) -> u32 {
+    return 0u;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> FragmentOutput {
+    // Which way this looks in the space that the paint of a car that moves is in.
+@if(VERTEX_COLORS)
+    let way = normalize(cross(dpdx(in.color.rgb), dpdy(in.color.rgb)) + vec3<f32>(0.0, 1e-12, 0.0));
 @if(GHOST) {
     if is_gap(in.position.xy) {
         discard;
@@ -141,8 +157,32 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     var paint = in.color;
 @else
     var paint = vec4<f32>(1.0, 0.0, 1.0, 1.0);
-    var color = paint.rgb;
     let normal = normalize(in.world_normal);
+
+    var alive = Living(paint.rgb, vec3<f32>(0.0), 0.0);
+@if(VERTEX_COLORS) {
+    if paint.a > 5.5 && paint.a < 9.5 {
+        alive = living(paint.a, paint.rgb, way, normal, eye, distance);
+        paint = vec4<f32>(alive.base, 2.0);
+    } else if paint.a > 9.5 {
+        paint = vec4<f32>(mirror(paint.rgb, normal, eye), 0.0);
+    }
+}
+    let gold = golden(in.instance_index);
+    if gold > 0u {
+        // It spreads in dots, like everything that is printed.
+        if dots(in.position.xy, f32(gold) / 48.0) > 0.5 {
+            let place = mesh_functions::get_world_from_local(in.instance_index);
+            let out = world.xyz - place[3].xyz;
+            let turn = mat3x3<f32>(place[0].xyz, place[1].xyz, place[2].xyz);
+            let made = living(9.0, out * turn, normal * turn, normal, eye, distance);
+            // What was dark stays a little darker, or there would be no windows left.
+            let was = 0.55 + 0.45 * smoothstep(0.02, 0.25, dot(paint.rgb, vec3<f32>(0.21, 0.72, 0.07)));
+            alive = Living(made.base * was, made.glow * was, made.share);
+            paint = vec4<f32>(alive.base, 2.0);
+        }
+    }
+    var color = paint.rgb;
 
     if look.rain.x > 0.0 && normal.y > 0.7 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
         // Everything that the rain falls on is darker, asphalt more than the lines on it.
@@ -203,7 +243,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             let sky = mix(haze_color(bounce), look.gloss.rgb, smoothstep(0.18, 0.62, up));
             if is_paint {
                 let band = smoothstep(0.03, 0.05, up) * (1.0 - smoothstep(0.42, 0.44, up));
-                color = mix(color, sky, band * (0.10 + 0.55 * glancing));
+                color = mix(color, sky, band * (0.10 + 0.55 * glancing) * (1.0 - alive.share));
                 // One crisp highlight where the lamp of the sun would be.
                 let shine = max(dot(bounce, sun), 0.0);
                 color = mix(color, look.shine.rgb, smoothstep(0.955, 0.965, shine) * open * 0.85);
@@ -225,6 +265,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             color = wet_ground(color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
         }
 }
+        color = mix(color, alive.glow, alive.share);
+        color += from_balls(paint.rgb, world.xyz, normal, in.position.xy, view_z);
         if look.rain.y > 0.0 && distance < 34.0 && normal.y > 0.95 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
             // A drop lands: a ring that opens and is gone.
             let cell = world.xz * 1.35;

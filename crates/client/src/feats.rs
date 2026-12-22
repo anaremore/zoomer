@@ -66,7 +66,10 @@ const HEAVY: usize = 2;
 /// The counter with one bit for every course in golf, and then for every one as a race.
 const COURSES: &str = "courses";
 
-pub static FEATS: [Feat; 14] = [
+/// The legendary cars that they own, wherever each came from. See `Feat::done`.
+const LEGENDS: &str = "legends";
+
+pub static FEATS: [Feat; 15] = [
     Feat { key: "top_ten", item: "gold", goal: 1, text: "Be among the best ten on a leaderboard of the week", count: |n, d| n.max(u32::from(matches!(d, Deed::Placed(1..=10)))) },
     Feat { key: "wins", item: "number", goal: 1, text: "Win a match against at least one real person", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Won))) },
     Feat { key: CUTS, item: "shark", goal: 100, text: "Cut up traffic 100 times", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Cut))) },
@@ -97,6 +100,7 @@ pub static FEATS: [Feat; 14] = [
         };
         n.max(finish(d, fits))
     } },
+    Feat { key: LEGENDS, item: "paint_midas", goal: Road::ALL.len() as u32, text: "Own all five legendary cars", count: |n, _| n },
 ];
 
 /// What earns this item, if it isn't for sale.
@@ -107,6 +111,9 @@ pub fn behind(item: &Item) -> Option<&'static Feat> {
 impl Feat {
     /// How far the player is, up to the goal.
     pub fn done(&self, settings: &Settings) -> u32 {
+        if self.key == LEGENDS {
+            return Road::ALL.into_iter().filter(|r| settings.unlocked.contains(&r.legend())).count() as u32;
+        }
         let n = settings.counts.get(self.key);
         let n = if self.key == COURSES { (n & ((1 << (2 * Road::ALL.len())) - 1)).count_ones() } else { n };
         n.min(self.goal)
@@ -220,6 +227,13 @@ fn grant(settings: &mut Settings, feat: &Feat) -> Option<&'static Item> {
     Some(item)
 }
 
+/// A legendary car became theirs, which may have been the last one of them.
+pub fn collected(settings: &mut Settings) -> Option<&'static Item> {
+    let item = grant(settings, FEATS.iter().find(|f| f.key == LEGENDS)?)?;
+    settings.fresh.push(item.key.into());
+    Some(item)
+}
+
 /// After loading: whatever the counters say is earned is there, whatever happened to the file.
 pub fn settle(settings: &mut Settings) {
     for feat in &FEATS {
@@ -249,6 +263,7 @@ pub fn watch(
     mut events: MessageReader<GameEvent>,
     mut news: ResMut<News>,
     mut before: Local<(Status, bool)>,
+    mut garage: Local<usize>,
 ) {
     let mut new = Vec::new();
     let (w, theirs) = (&game.world, counts(&game, &settings));
@@ -269,6 +284,10 @@ pub fn watch(
     }
     if theirs && w.combo > 1 {
         new.extend(note(&mut settings, Deed::Combo(w.combo)));
+    }
+    // Won alone or in a match, it ends up in the garage.
+    if std::mem::replace(&mut *garage, settings.unlocked.len()) != settings.unlocked.len() {
+        new.extend(collected(&mut settings));
     }
     if let Some(boards) = &mut boards
         && let Some(place) = boards.bypass_change_detection().placed.take()
@@ -446,6 +465,24 @@ mod tests {
             }
         }
         assert!(s.has(kraken));
+    }
+
+    #[test]
+    fn midas_wants_every_legend_however_old() {
+        let midas = shop::find("paint_midas").unwrap();
+        let mut s = Settings::default();
+        // Special, but no legend.
+        s.unlock(sim::CarKind::Taxi);
+        for (i, road) in Road::ALL.into_iter().enumerate() {
+            assert_eq!(behind(midas).unwrap().done(&s), i as u32);
+            assert!(collected(&mut s).is_none());
+            s.unlock(road.legend());
+        }
+        // From before there was such a thing.
+        let mut old = s.clone();
+        settle(&mut old);
+        assert!(old.has(midas) && old.fresh.is_empty());
+        assert!(collected(&mut s).is_some() && s.has(midas) && collected(&mut s).is_none());
     }
 
     #[test]

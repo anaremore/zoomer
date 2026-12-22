@@ -89,8 +89,9 @@ pub struct Remotes;
 /// A wheel of a remote car: which player, and which one of `garage::turning`, or `GLOW`.
 #[derive(Component)]
 struct Wheel(usize, usize);
+/// The ball of another player, as an index into `World::guests`.
 #[derive(Component)]
-struct Ball(usize);
+pub struct Ball(pub usize);
 /// A piece of the trail that somebody bought: whose, and which one from the front.
 #[derive(Component)]
 struct Bit(usize, usize);
@@ -153,7 +154,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
         .add_systems(Update, (paint_own, dress).chain().before(Draw))
-        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls, trails, tags).after(Draw));
+        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls.in_set(Remotes), trails, tags).after(Draw));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -435,7 +436,7 @@ impl Dressed {
     }
 }
 
-fn smooth(from: f32, to: f32, v: f32) -> f32 {
+pub fn smooth(from: f32, to: f32, v: f32) -> f32 {
     let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }

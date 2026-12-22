@@ -25,7 +25,9 @@ use bevy::{
 
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "shaders/look.wesl");
+    load_shader_library!(app, "shaders/living.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
+    embedded_asset!(app, "shaders/puffs.wesl");
     embedded_asset!(app, "shaders/ghost_prepass.wesl");
     embedded_asset!(app, "shaders/sky.wesl");
     embedded_asset!(app, "shaders/print.wesl");
@@ -42,7 +44,8 @@ pub fn plugin(app: &mut App) {
 /// Colors are linear, see `tone`. The same as in `look.wesl`.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct Palette {
-    /// Towards the painted sun or moon. `with_sun` keeps it in step with `disc`.
+    /// Towards the painted sun or moon. `with_sun` keeps it in step with `disc`. Last: how much
+    /// of its motion paint that moves has lost, 0..1. See `epic::settle_down`.
     pub sun: Vec4,
     /// What distance fades into away from the sun, and how far off that is, in meters.
     pub haze: Vec4,
@@ -331,6 +334,37 @@ pub enum Surface {
     Leaves,
     /// Ground that mirrors the lamps around it. See `courses.rs`.
     Wet,
+    /// Paint that moves. These have no color: in its place is where on the car a corner is, so
+    /// that the pattern stays there whatever happens to the car. See `Facet::live`.
+    Galaxy,
+    Lava,
+    Chrome,
+    Gold,
+    /// A flat piece of mirror in this color, on a disco ball.
+    Mirror,
+}
+
+impl Surface {
+    /// As it is written in the last number of a color.
+    pub const fn number(self) -> f32 {
+        match self {
+            Surface::Lit => 1.0,
+            Surface::Paint => 2.0,
+            Surface::Glass => 3.0,
+            Surface::Leaves => 4.0,
+            Surface::Wet => 5.0,
+            Surface::Galaxy => 6.0,
+            Surface::Lava => 7.0,
+            Surface::Chrome => 8.0,
+            Surface::Gold => 9.0,
+            Surface::Mirror => 10.0,
+        }
+    }
+}
+
+/// Whether this is paint that moves.
+pub fn is_living(surface: f32) -> bool {
+    (5.5..9.5).contains(&surface)
 }
 
 /// Builds flat-shaded meshes. Forward is -z, up is y, right is x.
@@ -352,6 +386,11 @@ pub struct Facet {
 }
 
 impl Facet {
+    /// Paints it with something that moves.
+    pub fn live(&mut self, surface: Surface) {
+        self.colors = self.at.map(|p| [p.x, p.y, p.z, surface.number()]);
+    }
+
     /// Which way it looks, however it is shaded.
     pub fn way(&self) -> Vec3 {
         self.span().normalize_or_zero()
@@ -436,7 +475,7 @@ fn joined(faces: &[Facet], low: Vec3, step: f32) -> Vec<Facet> {
 pub const MATTE: f32 = 1.25;
 
 fn is_paint(color: [f32; 4]) -> bool {
-    color[3] == 2.0 || color[3] == MATTE
+    color[3] == 2.0 || color[3] == MATTE || is_living(color[3])
 }
 
 impl Shape {
@@ -493,13 +532,7 @@ impl Shape {
     }
 
     pub fn surface(&mut self, surface: Surface) -> &mut Self {
-        self.alpha = Some(match surface {
-            Surface::Lit => 1.0,
-            Surface::Paint => 2.0,
-            Surface::Glass => 3.0,
-            Surface::Leaves => 4.0,
-            Surface::Wet => 5.0,
-        });
+        self.alpha = Some(surface.number());
         self
     }
 
@@ -937,7 +970,7 @@ impl Shape {
     /// Everything but the wet ground, and the wet ground. Only the second needs to know
     /// the lamps around it, and the card is much quicker with things that share an `Ink`.
     pub fn parted(&self) -> [Shape; 2] {
-        [false, true].map(|wet| self.only(|_, surface| (surface > 4.5) == wet))
+        [false, true].map(|wet| self.only(|_, surface| (surface == 5.0) == wet))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -988,7 +1021,7 @@ impl Shape {
             open.positions.extend_from_slice(p);
             open.normals.extend_from_slice(&self.normals[corners.clone()]);
             open.colors.extend_from_slice(&self.colors[corners]);
-            if above && surface == 2.0 {
+            if above && (surface == 2.0 || is_living(surface)) {
                 inside.tri(p[0], p[2], p[1], lining);
             }
         }
@@ -1055,6 +1088,10 @@ impl Shape {
             if !is_paint(colors[0]) || !f((p[0] + p[1] + p[2]) / 3.0) {
                 continue;
             }
+            // It has another one at every corner.
+            if is_living(colors[0][3]) {
+                return colors[0];
+            }
             let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
             match found.iter_mut().find(|c| c.0 == colors[0]) {
                 Some(c) => c.1 += area,
@@ -1067,6 +1104,9 @@ impl Shape {
     /// Gives all of it one color, from `paint_at`.
     pub fn recolor(&mut self, color: [f32; 4]) {
         self.colors.fill(color);
+        if is_living(color[3]) {
+            self.colors.iter_mut().zip(&self.positions).for_each(|(c, p)| *c = [p.x, p.y, p.z, color[3]]);
+        }
     }
 
     /// Paints over shiny faces, wherever `f` of their middle has a color.

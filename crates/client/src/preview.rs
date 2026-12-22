@@ -1,6 +1,6 @@
 //! The car and its driver on a turntable that the menus show next to its name.
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
@@ -15,7 +15,7 @@ use sim::{CarKind, HOLE_HALF_SIZE};
 
 use crate::{
     art::{Ink, Shape},
-    epic::{self, blasts::Stage, doll::{self, Cast, Puppet}, shows},
+    epic::{self, balls, blasts::Stage, doll::{self, Cast, Puppet}, entrance, puffs, shows, smoke},
     feats, garage,
     people::{Character, seat},
     scene::{DARK, PINK},
@@ -48,6 +48,10 @@ struct Booth {
 #[derive(Component)]
 struct Rehearsing;
 
+/// The car on the turntable, for what makes it move there.
+#[derive(Component)]
+struct Parked;
+
 /// The ball on the turntable.
 #[derive(Component)]
 struct Rolling;
@@ -57,12 +61,15 @@ pub fn plugin(app: &mut App) {
     let [car, shop] = [SIZE, SHOP_SIZE].map(|(w, h)| {
         images.add(Image::new_target_texture(w as u32 * 2, h as u32 * 2, TextureFormat::Rgba8UnormSrgb, None))
     });
-    app.insert_resource(Preview(car, shop)).add_systems(Startup, setup).add_systems(Update, show);
+    app.insert_resource(Preview(car, shop))
+        .init_resource::<OnTable>()
+        .add_systems(Startup, setup)
+        .add_systems(Update, (show, perform).chain().before(puffs::Drawn));
 }
 
 fn setup(mut commands: Commands, preview: Res<Preview>) {
     for (image, shop) in [(&preview.0, false), (&preview.1, true)] {
-        commands.spawn((
+        let mut it = commands.spawn((
             Booth { shop },
             Camera3d::default(),
             Camera {
@@ -78,6 +85,9 @@ fn setup(mut commands: Commands, preview: Res<Preview>) {
             Projection::Perspective(PerspectiveProjection { fov: 0.36, ..default() }),
             Transform::default(),
         ));
+        if shop {
+            it.insert(puffs::ShopEye);
+        }
     }
 }
 
@@ -95,6 +105,10 @@ struct Shown {
     cast: Cast,
 }
 
+/// What is there now, for `perform`. Nothing on every other page.
+#[derive(Resource, Default)]
+struct OnTable(Option<Shown>);
+
 /// The circle that a ball with a trail rolls around.
 const RING: f32 = 3.0;
 
@@ -111,7 +125,7 @@ fn show(
     mut booths: Query<(&mut Camera, &mut Transform, &Booth)>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
     mut balls: Query<&mut Transform, (With<Rolling>, Without<Booth>, Without<Turntable>)>,
-    mut shown: Local<Option<Shown>>,
+    (mut shown, mut on_table): (Local<Option<Shown>>, ResMut<OnTable>),
 ) {
     let shelf = match screen.get() {
         Screen::Setup | Screen::Lobby => None,
@@ -121,6 +135,7 @@ fn show(
             for (mut camera, ..) in booths.iter_mut().filter(|(c, ..)| c.is_active) {
                 camera.is_active = false;
             }
+            on_table.0 = None;
             return;
         }
     };
@@ -131,7 +146,7 @@ fn show(
     let (car, locked) = menu.car(&settings);
     let mut outfit = menu.dressed(&settings);
     // These shelves are never seen empty.
-    if let Some(shelf @ (Shelf::Blast | Shelf::Buddy | Shelf::Bobble)) = shelf
+    if let Some(shelf @ (Shelf::Blast | Shelf::Buddy | Shelf::Bobble | Shelf::Smoke | Shelf::Entrance)) = shelf
         && outfit.wear.on(shelf).is_none()
         && let Some(first) = ITEMS.iter().find(|i| i.shelf() == shelf)
     {
@@ -145,6 +160,7 @@ fn show(
         _ => now,
     };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
+    on_table.0 = Some(now);
     if *shown != Some(now) {
         // The next thing on a shelf is seen from where the last one was.
         let same_place = shown.is_some_and(|s| s.shelf == shelf);
@@ -187,7 +203,22 @@ fn show(
                     ));
                 }
             });
-            let away = if alone { sim::BALL_RADIUS * 8.5 } else { 19.0 };
+            let lit = alone && now.wear.has("ball_disco");
+            if lit {
+                // A room for its spots.
+                let mut room = Shape::new();
+                room.lathe(Vec3::ZERO, &[(6.2, 5.0), (6.2, -1.9), (5.6, -2.3), (0.0, -2.3)], 48, |i| [0x5B4F75, 0x6A5D86, 0x4F4569][i.min(2)]);
+                commands.spawn((
+                    Turntable, Mesh3d(meshes.add(room.build())), MeshMaterial3d(ink.clone()), Transform::default(), layer.clone(),
+                ));
+            }
+            let away = match alone {
+                // With room for a tail, or for the light.
+                true if lit => 15.0,
+                true if now.wear.has("ball_comet") => 13.0,
+                true => sim::BALL_RADIUS * 8.5,
+                false => 19.0,
+            };
             *eye = Transform::from_xyz(0.0, away * if alone { 0.12 } else { 0.42 }, away).looking_at(Vec3::ZERO, Vec3::Y);
             return;
         }
@@ -219,7 +250,9 @@ fn show(
         let spec = car.spec();
         let mut floor = Shape::new();
         let r = spec.half_length + 0.9;
-        floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
+        // Deep enough for something to come out of it.
+        let deep = if shelf == Some(Shelf::Entrance) { 4.0 } else { 0.12 };
+        floor.column(Vec3::Y * -deep, deep, (r + 0.1, r), 40, 0x5B4F75);
         commands.entity(root).insert((Mesh3d(meshes.add(floor.build())), MeshMaterial3d(ink.clone())));
         let colors = (car, garage::paint(car));
         let ink_too = ink.clone();
@@ -242,6 +275,7 @@ fn show(
             body
         };
         commands.entity(root).add_child(body);
+        commands.entity(body).insert(Parked);
         // Everything that is on shows at once.
         if let Some(bobble) = now.wear.bobble().filter(|_| shelf.is_some() && !locked) {
             let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, bobble, &now.cast, false, LAYER);
@@ -264,9 +298,14 @@ fn show(
             return;
         }
         // Far enough back to fit it whichever way it is turned.
-        let wide = if shelf.is_some() { 3.6 } else { 2.75 };
+        let wide = match shelf {
+            Some(Shelf::Entrance) => 5.4,
+            Some(Shelf::Smoke) => 4.9,
+            Some(_) => 3.6,
+            None => 2.75,
+        };
         let away = f32::max(r * wide, spec.height * if shelf.is_some() { 4.2 } else { 6.0 });
-        let middle = Vec3::Y * spec.height * 0.45;
+        let middle = Vec3::Y * (spec.height * 0.45 + if shelf == Some(Shelf::Entrance) { 1.7 } else { 0.0 });
         *eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away)).looking_at(middle, Vec3::Y);
     }
     let sway = (time.elapsed_secs() * 0.7).sin();
@@ -280,6 +319,8 @@ fn show(
             Some(Shelf::Wheels) => t.rotation = Quat::from_rotation_y(1.57 + sway * 0.6),
             // So that a face on it is never turned away for long.
             Some(Shelf::Ball) => t.rotation = Quat::from_rotation_y(sway * 0.9) * Quat::from_rotation_x(sway * 0.25),
+            Some(Shelf::Entrance) => t.rotation = Quat::from_rotation_y(2.5 + sway * 0.25),
+            Some(Shelf::Smoke) => t.rotate_y(time.delta_secs() * SPIN),
             _ => t.rotate_y(time.delta_secs() * 0.6),
         }
     }
@@ -289,6 +330,127 @@ fn show(
     for mut t in &mut balls {
         if shelf == Some(Shelf::Trail) {
             t.rotation = (Quat::from_rotation_x(-time.delta_secs() * 0.9) * t.rotation).normalize();
+        }
+    }
+}
+
+/// How fast a car goes round that makes smoke, in radians a second.
+const SPIN: f32 = 1.5;
+
+/// What `perform` has on the stage besides the car or the ball.
+#[derive(Default)]
+struct Act {
+    of: Option<Shown>,
+    ink: Handle<Ink>,
+    dragon: Vec<Entity>,
+    entrance: Option<entrance::Set>,
+    hulls: Vec<Entity>,
+    light: Option<Entity>,
+    t: f32,
+    due: f32,
+}
+
+/// Lets things happen on the stage that only happen on the road: smoke, arrivals, and balls
+/// that burn or shine.
+fn perform(
+    mut commands: Commands,
+    (time, settings, table): (Res<Time<Real>>, Res<Settings>, Res<OnTable>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
+    mut puffs: ResMut<puffs::Puffs>,
+    mut eggs: ResMut<smoke::Hatchery>,
+    turntable: Query<&Transform, (With<Turntable>, With<Children>)>,
+    mut car: Query<&mut Transform, (With<Parked>, Without<Turntable>)>,
+    mut balls: Query<&mut Transform, (With<Rolling>, Without<Turntable>, Without<Parked>)>,
+    mut places: Query<(&mut Transform, &mut Visibility), (Without<Turntable>, Without<Parked>, Without<Rolling>)>,
+    mut act: Local<Act>,
+) {
+    let act = &mut *act;
+    if act.of != table.0 {
+        for old in act.dragon.drain(..).chain(act.hulls.drain(..)).chain(act.light.take()) {
+            commands.entity(old).despawn();
+        }
+        if let Some(set) = act.entrance.take() {
+            set.strike(&mut commands);
+        }
+        puffs.clear_shop();
+        let same = act.of.zip(table.0).is_some_and(|(a, b)| a.shelf == b.shelf && a.wear == b.wear);
+        (act.of, act.due) = (table.0, 0.0);
+        act.t = if same { act.t } else { 0.0 };
+        let Some(now) = act.of else { return };
+        if act.ink == Handle::default() {
+            act.ink = inks.add(Ink::default());
+        }
+        match now.shelf {
+            Some(Shelf::Smoke) if now.wear.smoke().is_some_and(|s| s.dragon) => {
+                act.dragon = smoke::hatch(&mut commands, &mut meshes, &mut eggs, &act.ink, LAYER);
+            }
+            Some(Shelf::Entrance) => {
+                let what = now.wear.entrance().map(|e| (*e, now.car, 0, PINK));
+                act.entrance = what.map(|what| entrance::Set::build(&mut commands, &mut meshes, &act.ink, what, LAYER));
+            }
+            Some(Shelf::Ball) => {
+                let disco = now.wear.has("ball_disco");
+                if now.wear.has("ball_comet") {
+                    act.hulls = balls::kindle(&mut commands, &mut meshes, &act.ink, PINK, LAYER);
+                }
+                if disco {
+                    let light = (balls::light(true, PINK, 0.75, 9.0), Transform::default(), RenderLayers::layer(LAYER));
+                    act.light = Some(commands.spawn(light).id());
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+    let Some(now) = act.of else { return };
+    let dt = time.delta_secs().min(0.05);
+    act.t += dt;
+    let t = act.t;
+    let calm = settings.effects.strength();
+    let base = turntable.iter().next().copied().unwrap_or_default();
+    let spec = now.car.spec();
+    if let Some(it) = now.wear.smoke().filter(|_| now.shelf == Some(Shelf::Smoke) && !now.locked) {
+        act.due = (act.due + dt * 20.0).min(3.0);
+        let color = it.tint(trim::paint(now.wear, garage::paint(now.car)));
+        while act.due >= 1.0 {
+            act.due -= 1.0;
+            for side in [-1.0, 1.0] {
+                let wheel = base * Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.66);
+                // The way that its tail goes.
+                smoke::puff(&mut puffs, wheel, Vec3::Y.cross(wheel) * SPIN * -1.2, 0.7, Some(color), true);
+            }
+        }
+        let turn = base.rotation.to_euler(EulerRot::YXZ).0;
+        let grown = epic::smooth(0.4, 2.8, t);
+        let path = smoke::round(turn, spec.half_length + 0.55, t);
+        let open = (epic::smooth(3.0, 3.3, t) * (t * 1.6).sin()).max(0.0);
+        for (n, part) in act.dragon.iter().enumerate() {
+            if let Ok((mut place, mut visible)) = places.get_mut(*part) {
+                *place = smoke::coil(n, &path, grown, open);
+                visible.set_if_neq(Visibility::Inherited);
+            }
+        }
+    }
+    if let Some((set, it)) = act.entrance.as_ref().zip(now.wear.entrance()) {
+        let t = t % (entrance::OVER + 1.6);
+        set.show(&mut places, base, t);
+        it.air(&mut puffs, base, t, dt * (0.4 + 0.6 * calm), now.car, true);
+        for mut car in &mut car {
+            *car = it.car(t, 0, spec.height);
+        }
+    }
+    for (which, hull) in act.hulls.iter().enumerate() {
+        // It flies past, faster and slower.
+        let long = 3.2 + 1.1 * (t * 1.1).sin();
+        if let Ok((mut place, _)) = places.get_mut(*hull) {
+            *place = balls::around(which, Vec3::new(-0.88, -0.22, 0.42).normalize(), long, t);
+        }
+    }
+    if let Some((mut place, _)) = act.light.and_then(|l| places.get_mut(l).ok()) {
+        place.translation = Vec3::Y * 0.4;
+        for mut ball in &mut balls {
+            ball.rotation = balls::slowly(t % (TAU * 100.0));
         }
     }
 }

@@ -112,9 +112,22 @@ fn part(look: &Look, from: usize, count: usize) -> &[u8] {
 /// Where the part of a look begins that only some of the bobble heads need.
 const EXTRA: usize = people::BYTES + plate::LENGTH + shop::BYTES;
 
+/// What was bought from the shelves that came later. It is behind everything else, where older
+/// versions of the game don't look: they only read a rival if there are enough bytes for one.
+fn later(look: &Look) -> &[u8] {
+    let rival = if look.0.len() > EXTRA + people::BYTES { people::BYTES } else { 0 };
+    part(look, EXTRA + 1 + rival, shop::LATER)
+}
+
+fn wear_in(look: &Look) -> Wear {
+    let first = part(look, people::BYTES + plate::LENGTH, shop::BYTES);
+    // Whoever sends less has nothing after it either.
+    Wear::from_bytes(&[first, later(look)].concat())
+}
+
 fn look(me: &Settings) -> Look {
     // First the driver and the license plate, always as long, and then what was bought.
-    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes()].concat();
+    let mut look = [&me.driver.to_bytes()[..], me.plate.bytes(), me.wear.bytes().0].concat();
     // How often they cut up traffic, and how the last one looked who was beaten. Nobody gets to know
     // either of them from somebody who doesn't show it on the dashboard.
     let bobble = me.wear.bobble();
@@ -123,6 +136,7 @@ fn look(me: &Settings) -> Look {
     if let Some(rival) = me.rival.filter(|_| shows(&bobbles::RIVAL)) {
         look.extend(rival.to_bytes());
     }
+    look.extend(me.wear.bytes().1);
     Look(look)
 }
 
@@ -243,7 +257,7 @@ impl Client {
         // The number on the dashboard goes up all the time in a match. Others see it after it.
         let playing = matches!(room.phase, Phase::Playing { .. });
         let same = |from: usize, to: usize| part(&look, from, to - from) == part(&self.look, from, to - from);
-        if look != self.look && !(playing && same(0, EXTRA) && look.0.len() == self.look.0.len()) {
+        if look != self.look && !(playing && same(0, EXTRA) && later(&look) == later(&self.look) && look.0.len() == self.look.0.len()) {
             self.look = look.clone();
             self.send(ToServer::Look(look));
         }
@@ -454,7 +468,7 @@ impl Client {
                     car: CarKind::from_index(p.car),
                     driver: Character::from_bytes(&p.look.0),
                     plate: Plate::from_bytes(part(&p.look, people::BYTES, plate::LENGTH)),
-                    wear: Wear::from_bytes(part(&p.look, people::BYTES + plate::LENGTH, shop::BYTES)),
+                    wear: wear_in(&p.look),
                     cuts: part(&p.look, EXTRA, 1).first().map_or(0, |n| feats::unsqueeze(*n)),
                     rival: Some(part(&p.look, EXTRA + 1, people::BYTES)).filter(|b| b.len() == people::BYTES).map(Character::from_bytes),
                     bot: p.bot,
