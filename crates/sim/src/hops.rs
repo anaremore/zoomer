@@ -1,7 +1,7 @@
 //! Things on a course that do something to the ball besides the road and its walls.
 //! Pure functions of where the ball is, so every player sees the same shot.
 
-use crate::{BALL_RADIUS, Ball, Road};
+use crate::{BALL_RADIUS, Ball, Road, exact::Exact};
 
 /// A steel plate laid over a hole in the road. A ball that rolls over one is thrown up
 /// and over the traffic, like a lowrider on its switches. Cars only rattle.
@@ -90,7 +90,7 @@ pub(crate) fn step(road: Road, ball: &mut Ball, before: (f32, f32)) {
             ball.pos.y = high;
             ball.vel.y = if ball.vel.y < -3.0 { -ball.vel.y * 0.45 } else { 0.0 };
             if ball.vel.s.abs() < DECK_SPEED {
-                ball.vel.s = DECK_SPEED.copysign(ball.vel.s);
+                ball.vel.s = DECK_SPEED.signed_like(ball.vel.s);
             }
         } else if before.0 <= low {
             ball.pos.y = low;

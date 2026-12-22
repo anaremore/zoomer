@@ -62,7 +62,7 @@ impl Body {
         {
             let off = *at - middle;
             if off.abs() > room {
-                *at = middle + room.copysign(off);
+                *at = middle + room.signed_like(off);
                 if off * *speed > 0.0 {
                     *speed *= -0.2;
                     self.spin *= 0.5;
@@ -86,9 +86,9 @@ impl Traffic {
             0 => 2.95,
             1 => 1.8,
             _ => 0.85,
-        } * v.x.signum();
+        } * v.x.sign();
         let t = ((start + APPROACH - from.abs()) / APPROACH).clamp(0.0, 1.0);
-        let slant = -6.0 * t * (1.0 - t) / APPROACH * from.signum();
+        let slant = -6.0 * t * (1.0 - t) / APPROACH * from.sign();
         (v.x + out * t * t * (3.0 - 2.0 * t), out * slant)
     }
 
@@ -104,7 +104,7 @@ impl Traffic {
             return None;
         }
         let speed = self.vehicles[index].speed;
-        let past = (s - COURSE_LENGTH) * speed.signum() + HOLE_HALF_SIZE;
+        let past = (s - COURSE_LENGTH) * speed.sign() + HOLE_HALF_SIZE;
         (past > 0.0).then(|| past / speed.abs())
     }
 
@@ -123,7 +123,7 @@ impl Traffic {
         let Some(t) = self.fell(index, body.s) else { return };
         body.y = (-0.5 * GRAVITY * t * t).max(-HOLE_DEPTH);
         let end = HOLE_HALF_SIZE - body.half_length;
-        let way = body.vs.signum();
+        let way = body.vs.sign();
         if (body.s - COURSE_LENGTH) * way > end {
             body.s = COURSE_LENGTH + end * way;
             body.vs = 0.0;
