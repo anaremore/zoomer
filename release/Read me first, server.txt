@@ -1,0 +1,48 @@
+ZOOMER SERVER
+For those who want a server of their own. To play you don't need it.
+
+START
+  Windows: open zoomer-server.exe. The window that opens shows what it does; close it to stop.
+  Mac:     in the Terminal, in this folder:
+             xattr -d com.apple.quarantine zoomer-server
+             ./zoomer-server
+  Linux:   ./zoomer-server
+           It runs on any Linux for x64 and needs no libraries.
+
+  It isn't signed. Windows says "Windows protected your PC": choose "More info", then "Run anyway".
+  The first line above is what allows it on a Mac. Only do that if you got it from
+  https://github.com/anaremore/zoomer/releases, which also has the SHA-256 sum of every file.
+
+PLAY ON IT
+  In the game, Settings, Player holds the address of the server:
+    on the same computer    ws://127.0.0.1:8080/play
+    in the same network     ws://ADDRESS-OF-THE-COMPUTER:8080/play
+  The firewall has to let port 8080 (TCP) in, and for friends from elsewhere the router too.
+  For a server on the internet put a proxy with a certificate in front, and use wss://.
+  The game and the server have to be the same version: ./zoomer-server --version
+
+SETTINGS
+  They come from the environment. Without any it is open to everybody who finds it.
+
+  PORT           8080 if you don't say.
+  HOST           The address to listen on. 0.0.0.0, which is all of them, if you don't say.
+  TRUST_PROXY    1 takes the players' addresses from X-Forwarded-For. Only behind a proxy.
+  ZOOMER_CONFIG  The path of a file with JSON, or the JSON itself. Everything can be left out:
+                   {"name": "Coast club", "password": "change me", "max_players": 20,
+                    "lobbies": [{"name": "Coast race", "course": "Coast Bends", "mode": "race"}]}
+  ZOOMER_BOARDS  The path of a file for the leaderboards, in a folder that lasts. None without it.
+                 The server's own key, identity.key, is made next to it. Never give that away.
+
+  Windows:       set PORT=9000
+                 set ZOOMER_CONFIG=config.json
+                 zoomer-server.exe
+  Mac and Linux: PORT=9000 ZOOMER_CONFIG=config.json ./zoomer-server
+
+  Everything else that can go into ZOOMER_CONFIG, and how to keep the leaderboards safe:
+  https://github.com/anaremore/zoomer
+
+IS IT WELL?
+  http://127.0.0.1:8080/health says "ok" and how many are playing. So does the exit code of
+  zoomer-server --healthcheck. Ctrl+C stops it.
+
+It is under the MIT License (LICENSE.txt). "Licences of libraries.txt" has the rest.

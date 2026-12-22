@@ -18,7 +18,7 @@ pub fn start(folder: Option<&Path>) {
     let _ = fs::rename(&now, folder.join("zoomer-before.log"));
     let Ok(file) = File::create(&now) else { return };
     system::send_to(file);
-    println!("Zoomer {}, protocol {}, rules {}", env!("CARGO_PKG_VERSION"), protocol::VERSION, sim::RULES);
+    println!("{}", protocol::about("Zoomer"));
 }
 
 #[cfg(windows)]

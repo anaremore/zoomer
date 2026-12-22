@@ -1,9 +1,9 @@
 """Stops if a Windows program is not fit to be given away.
 
-    python scripts/check_exe.py PROGRAM [FOLDER...]
+    python scripts/check_exe.py window|console PROGRAM [FOLDER...]
 
-It must only need libraries that every Windows 10 has, open no console window, and not name the
-folders it was built in.
+It must only need libraries that every Windows 10 has, not name the folders it was
+built in, and open a console window only if it is a console program.
 """
 
 import re
@@ -13,8 +13,8 @@ import sys
 # Part of every Windows 10 and later. The Visual C++ runtime (vcruntime140.dll) is not.
 WINDOWS = set(
     """advapi32 avrt bcrypt bcryptprimitives cfgmgr32 combase crypt32 cryptnet d3d12 d3dcompiler_47 dcomp dinput8
-    dwmapi dwrite dxgi gdi32 hid imm32 iphlpapi kernel32 mmdevapi ncrypt ntdll ole32 oleaut32 opengl32 powrprof
-    propsys psapi secur32 setupapi shcore shell32 shlwapi user32 userenv uxtheme version winmm ws2_32""".split()
+    dwmapi dwrite dxgi gdi32 hid imm32 iphlpapi kernel32 mmdevapi ncrypt ntdll ole32 oleaut32 opengl32 pdh powrprof
+    propsys psapi secur32 setupapi shcore shell32 shlwapi uiautomationcore user32 userenv uxtheme version winmm ws2_32""".split()
 )
 
 
@@ -50,22 +50,23 @@ def imports(data):
 
 
 def main():
-    data = open(sys.argv[1], "rb").read()
+    kind, path, *folders = sys.argv[1:]
+    data = open(path, "rb").read()
     subsystem, names = imports(data)
     problems = []
-    if subsystem != 2:
-        problems.append("it opens a console window")
+    if subsystem != {"window": 2, "console": 3}[kind]:
+        problems.append(f"it is not a {kind} program")
     for name in names:
         if name.startswith("api-ms-win-crt-"):
             problems.append(f"the C runtime is not linked in: {name}")
         elif name.removesuffix(".dll") not in WINDOWS and not name.startswith("api-ms-win-"):
             problems.append(f"it needs {name}")
     lower = data.lower()
-    for folder in sys.argv[2:]:
+    for folder in folders:
         folder = folder.lower()
         for text in {folder, folder.replace("\\", "/"), folder.replace("\\", "\\\\")}:
-            for kind in ("utf-8", "utf-16-le"):
-                for found in list(re.finditer(re.escape(text.encode(kind)), lower))[:5]:
+            for code in ("utf-8", "utf-16-le"):
+                for found in list(re.finditer(re.escape(text.encode(code)), lower))[:5]:
                     near = data[max(0, found.start() - 20) : found.end() + 120]
                     problems.append(f"it names a folder: {near!r}")
     print("needs", " ".join(sorted(names)))

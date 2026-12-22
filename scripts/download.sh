@@ -1,17 +1,22 @@
 #!/bin/sh
 # Makes what people download, for the kind of computer this runs on, in target/download:
 #
-#     scripts/download.sh
+#     scripts/download.sh [game|server]     # both, if you don't say which
 #
-# Windows (in Git Bash): a zip with Zoomer.exe. Mac: a zip with Zoomer.app.
-# Linux: the server. It stops if a program needs a library that a clean computer
-# doesn't have, or names the folders of whoever built it.
-# Needs what building the game needs, and cargo-about for the licences.
+# Windows (in Git Bash) and Mac: a zip each. Linux: a tar.gz each. It stops if a program needs
+# a library that a clean computer doesn't have, or names the folders of whoever built it.
+# Needs what building the game needs, and cargo-about for the licences. The server for Linux
+# also needs musl-gcc (musl-tools). scripts/smoke.sh then tries what came out.
 set -eu
 cd "$(dirname "$0")/.."
 root=$PWD
+which=${1:-game server}
 out=$root/target/download
+# In a folder of its own, as other flags would build everything anew each time.
+build=$root/target/app
 version=$(cargo pkgid -p zoomer | sed 's/.*[#@]//')
+ZOOMER_COMMIT=${ZOOMER_COMMIT:-$(git rev-parse HEAD)$([ -z "$(git status --porcelain)" ] || echo -changed)}
+export ZOOMER_COMMIT
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 mkdir -p "$out"
@@ -23,13 +28,11 @@ fail() {
 
 papers() {
     cp LICENSE "$1/LICENSE.txt"
+    cp "release/Read me first, $2.txt" "$1/Read me first.txt"
     sh scripts/licences.sh "$2" "$1/Licences of libraries.txt"
 }
 
-case $(uname -s) in
-MINGW* | MSYS*)
-    # In a folder of its own, as other flags would build everything anew each time.
-    build=$root/target/app
+windows() {
     home=$(cygpath -w "$HOME")
     here=$(cygpath -w "$root")
     cargo=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")
@@ -37,60 +40,118 @@ MINGW* | MSYS*)
     CARGO_ENCODED_RUSTFLAGS=$(printf '%s\037%s\037%s\037%s' '-Ctarget-feature=+crt-static' \
         "--remap-path-prefix=$home=home" "--remap-path-prefix=$cargo=cargo" "--remap-path-prefix=$here=zoomer")
     export CARGO_ENCODED_RUSTFLAGS
-    # The same for C and C++.
-    export CL="/d1trimfile:$here\\ /d1trimfile:$cargo\\ ${CL:-}"
+    # The same for C and C++. AWS-LC uses the short names of folders, such as CARGO~1.
+    export CL="/d1trimfile:$here\\ /d1trimfile:$cargo\\ /d1trimfile:$(cygpath -d "$cargo")\\ ${CL:-}"
     # With a target the flags are not used for what only runs while building.
     target=x86_64-pc-windows-msvc
-    cargo build --profile player --features player --locked -p zoomer --target $target \
-        --target-dir "$(cygpath -w "$build")"
-    program=$build/$target/player/zoomer.exe
-
+    folder=$work/$name
+    mkdir "$folder"
+    if [ "$1" = game ]; then
+        set -- zoomer "$folder/Zoomer.exe" --features player
+        kind=window
+    else
+        set -- server "$folder/zoomer-server.exe"
+        kind=console
+    fi
+    package=$1 program=$2
+    shift 2
+    cargo build --profile player "$@" --locked -p "$package" --target $target --target-dir "$(cygpath -w "$build")"
+    cp "$build/$target/player/$(basename "$program" | tr Z z)" "$program"
     python=$(command -v python || command -v python3) || fail "Python is needed to check the program."
-    "$python" -I scripts/check_exe.py "$(cygpath -w "$program")" "$home" "$here" "$cargo"
+    "$python" -I scripts/check_exe.py $kind "$(cygpath -w "$program")" "$home" "$(cygpath -d "$home")" "$here" "$cargo"
+}
 
-    folder=$work/Zoomer
-    mkdir "$folder"
-    cp "$program" "$folder/Zoomer.exe"
-    cp "release/Read me first.txt" "$folder/"
-    papers "$folder" client
-    name=Zoomer-$version-windows-x64.zip
-    rm -f "${out:?}/${name:?}"
-    # The tar of Windows, which can write zips. The one of Git can't.
-    (cd "$work" && "$(cygpath -S)/tar.exe" -a -c -f "$(cygpath -w "$out/$name")" Zoomer)
-    ;;
-Darwin)
+mac() {
     [ "$(uname -m)" = arm64 ] || fail "The download is for Apple silicon."
-    folder=$work/Zoomer
+    folder=$work/$name
     mkdir "$folder"
-    sh scripts/mac-app.sh "$folder"
+    if [ "$1" = game ]; then
+        CARGO_TARGET_DIR=$root/target sh scripts/mac-app.sh "$folder"
+        program=$folder/Zoomer.app/Contents/MacOS/Zoomer
+    else
+        hide="-ffile-prefix-map=$HOME=/home"
+        CFLAGS="${CFLAGS:-} $hide" RUSTFLAGS="--remap-path-prefix=$HOME=/home" \
+            cargo build --profile player --locked -p server --target-dir "$build"
+        program=$folder/zoomer-server
+        cp "$build/player/zoomer-server" "$program"
+        # Apple silicon runs nothing without a signature, even if it is nobody's.
+        codesign --force --sign - "$program"
+        if strings -a "$program" | grep -F "$HOME"; then fail "The program names the folders above."; fi
+    fi
     # Only what macOS itself has.
-    if otool -L "$folder/Zoomer.app/Contents/MacOS/Zoomer" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+    if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
         fail "The program needs the libraries above, which not every Mac has."
     fi
-    cp "release/Read me first.txt" "$folder/"
-    papers "$folder" client
-    name=Zoomer-$version-mac-apple-silicon.zip
-    rm -f "${out:?}/${name:?}"
-    ditto -c -k --keepParent "$folder" "$out/$name"
-    ;;
-Linux)
-    build=$root/target/app
-    hide="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$root=/zoomer"
-    CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide" \
-        RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/zoomer" \
-        cargo build --profile player --locked -p server --target-dir "$build"
-    program=$build/player/zoomer-server
-    if strings -a "$program" | grep -F -e "$HOME" -e "$root"; then
-        fail "The program names the folders above."
-    fi
-    folder=zoomer-server-$version-linux-$(uname -m)
-    mkdir "$work/$folder"
-    cp "$program" "$work/$folder/"
-    papers "$work/$folder" server
-    name=$folder.tar.gz
-    tar -C "$work" -czf "$out/$name" --owner=0 --group=0 "$folder"
-    ;;
-*) fail "No downloads for this system." ;;
-esac
+}
 
-ls -l "$out/$name"
+linux() {
+    folder=$work/$name
+    mkdir "$folder"
+    hide="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$root=/zoomer"
+    export CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide"
+    export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/zoomer"
+    if [ "$1" = game ]; then
+        program=$folder/zoomer
+        # SDL only looks after wheels and gamepads here. Without this it insists on windows of its own.
+        SDL_UNIX_CONSOLE_BUILD=ON cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
+        cp "$build/player/zoomer" "$program"
+        cp crates/client/icon/icon.png "$folder/zoomer.png"
+        # Part of every Linux with a desktop, or named in the read-me.
+        known='libasound.so.2|libudev.so.1'
+    else
+        program=$folder/zoomer-server
+        # With musl nothing of the system is needed at all, not even its C library.
+        target=$(uname -m)-unknown-linux-musl
+        cargo build --profile player --locked -p server --target "$target" --target-dir "$build"
+        cp "$build/$target/player/zoomer-server" "$program"
+        known=none
+    fi
+    chmod 755 "$program"
+    if strings -a "$program" | grep -F -e "$HOME" -e "$root"; then fail "The program names the folders above."; fi
+    needs=$(objdump -p "$program" | awk '$1 == "NEEDED" { print $2 }')
+    if [ "$1" = server ]; then
+        [ -z "$needs" ] || fail "The server should need no library, but needs $needs."
+    else
+        echo "needs $needs"
+        if echo "$needs" | grep -vxE "$known|lib(c|m|dl|rt|pthread|gcc_s).so.[0-9]|ld-linux-x86-64.so.2"; then
+            fail "The program needs the libraries above, which the read-me doesn't name."
+        fi
+        glibc=$(objdump -T "$program" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+        echo "newest glibc in use: $glibc"
+        printf 'GLIBC_2.35\n%s\n' "$glibc" | sort -CVr || fail "The read-me says glibc 2.35, but it needs $glibc."
+    fi
+}
+
+for one in $which; do
+    case $one in
+    game) start=Zoomer papers=client ;;
+    server) start=Zoomer-server papers=server ;;
+    *) fail "It is game or server, not $one." ;;
+    esac
+    case $(uname -s) in
+    MINGW* | MSYS*)
+        name=$start-$version-windows-x64
+        windows "$one"
+        papers "$folder" $papers
+        rm -f "${out:?}/${name:?}.zip"
+        # The tar of Windows, which can write zips. The one of Git can't.
+        (cd "$work" && "$(cygpath -S)/tar.exe" -a -c -f "$(cygpath -w "$out/$name.zip")" "$name")
+        ;;
+    Darwin)
+        name=$start-$version-mac-apple-silicon
+        mac "$one"
+        papers "$folder" $papers
+        rm -f "${out:?}/${name:?}.zip"
+        ditto -c -k --keepParent "$folder" "$out/$name.zip"
+        ;;
+    Linux)
+        name=$start-$version-linux-x64
+        [ "$(uname -m)" = x86_64 ] || fail "The download is for x64."
+        linux "$one"
+        papers "$folder" $papers
+        tar -C "$work" -czf "$out/$name.tar.gz" --owner=0 --group=0 "$name"
+        ;;
+    *) fail "No downloads for this system." ;;
+    esac
+done
+ls -l "$out"

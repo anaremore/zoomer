@@ -12,6 +12,7 @@
 //! `zoomer-server --boards FILE list` shows the records, and `strike`, `strike-player` and
 //! `backup` do what they say, also while the server is running.
 //!
+//! `zoomer-server --version` says which build it is, with the version of the protocol.
 //! `zoomer-server --healthcheck` asks a running server whether it is well.
 
 use std::{
@@ -21,6 +22,10 @@ use std::{
 };
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", protocol::about("zoomer-server"));
+        return ExitCode::SUCCESS;
+    }
     let port = match std::env::var("PORT").ok().map(|p| p.parse::<u16>()) {
         None => 8080,
         Some(Ok(port)) => port,

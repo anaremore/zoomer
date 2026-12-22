@@ -5,6 +5,7 @@ START
   Windows: unpack the whole zip first, then open Zoomer.exe.
   Mac:     open the zip, move Zoomer to Applications, then open it.
            It needs a Mac with Apple silicon (M1 or later).
+  Linux:   unpack it, then start ./zoomer. See LINUX below.
 
 THE WARNING THE FIRST TIME
   The game is not signed, because a certificate costs money every year. So your computer
@@ -16,14 +17,25 @@ THE WARNING THE FIRST TIME
   Mac:     It says that Apple could not check Zoomer. Choose "Done". Then open System Settings,
            Privacy & Security, scroll down to Zoomer and choose "Open Anyway".
 
+LINUX
+  Nobody has played it on Linux much yet, so please report what is odd.
+  It needs a 64 bit PC with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later),
+  a graphics card with Vulkan and its driver, and these libraries. A desktop mostly has them all:
+    sound     libasound.so.2       Debian, Ubuntu: libasound2 or libasound2t64   Fedora: alsa-lib
+    gamepads  libudev.so.1         libudev1                                      systemd-libs
+    Vulkan    libvulkan.so.1       libvulkan1 mesa-vulkan-drivers                vulkan-loader mesa-vulkan-drivers
+    windows   Wayland: libwayland-client.so.0, libxkbcommon.so.0
+              X11: libX11.so.6, libXcursor.so.1, libXi.so.6, libxkbcommon-x11.so.0
+  A steering wheel only works if your user may write to its /dev/input/event file.
+
 PLAY WITH FRIENDS
   Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
   Everyone needs the same version of the game. If it says "Update needed", get the newest
   one from the page above.
 
 CONTROLS
-  Keyboard, gamepad and steering wheel all work. Settings, Buttons shows every button.
-  H shows them while driving.
+  Keyboard, gamepad and steering wheel all work. Settings, Buttons shows and changes
+  what every button does. H shows them while driving.
 
 MUSIC
   There is none in the download. Make a folder "music" next to the game, with folders
@@ -34,8 +46,9 @@ IF SOMETHING GOES WRONG
   The game writes down what happens in zoomer.log. zoomer-before.log is from the time before.
   Windows: type %APPDATA%\Zoomer into the address bar of a folder
   Mac:     in the Finder, Go, Go to Folder: ~/Library/Application Support/Zoomer
+  Linux:   ~/.config/zoomer
   Your settings and your player's key (identity.key) are there too. Never send anybody that key.
-  Zoomer needs a graphics card with DirectX 12 or Vulkan, and its newest driver.
+  Zoomer needs a graphics card with DirectX 12, Metal or Vulkan, and its newest driver.
   Report problems at https://github.com/anaremore/zoomer/issues
 
 REMOVE

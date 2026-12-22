@@ -398,6 +398,13 @@ fn main() -> AppExit {
         args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
     };
     let flag = |name: &str| args.iter().any(|a| a == name);
+    // Before anything is opened, so that this works without a graphics card too.
+    if flag("--version") {
+        #[cfg(feature = "player")]
+        log_file::start(None);
+        println!("{}", protocol::about("Zoomer"));
+        return AppExit::Success;
+    }
     let screenshots = value("--screenshots");
     let menu_shots = value("--menu-shots");
     let mode = if flag("--race") { Mode::Race } else { Mode::Golf };

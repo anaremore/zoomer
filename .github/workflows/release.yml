@@ -65,7 +65,7 @@ jobs:
           - os: macos-15
             about: aarch64-apple-darwin
             sum: 45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
-          # The oldest one there is, as the server runs on no older Linux than it was built on.
+          # The oldest one there is, as the game runs on no older Linux than it was built on.
           - os: ubuntu-22.04
             about: x86_64-unknown-linux-musl
             sum: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
@@ -79,6 +79,13 @@ jobs:
         run: |
           rustup toolchain install 1.99.1 --profile minimal
           rustup default 1.99.1
+      - name: What Linux needs to build it
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends musl-tools libasound2-dev libudev-dev \
+            libwayland-dev libxkbcommon-dev
+          rustup target add x86_64-unknown-linux-musl
       - name: cargo-about, for the licences
         env:
           VERSION: 0.9.3
@@ -94,10 +101,14 @@ jobs:
           tar -xzf about.tar.gz
           cp "$name"/cargo-about* "$HOME/.cargo/bin/"
       - run: sh scripts/download.sh
+      # Unpacks both, asks for their versions, and starts the server.
+      - run: sh scripts/smoke.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
-          path: target/download/*
+          path: |
+            target/download/*
+            target/about/*
           if-no-files-found: error
           retention-days: 7
 
@@ -114,8 +125,21 @@ jobs:
           sparse-checkout: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: files
+          path: made
           merge-multiple: true
+      - name: All six, and all alike
+        run: |
+          mkdir files
+          mv made/download/* files/
+          tail -n +1 made/about/*
+          [ "$(ls files | wc -l)" = 6 ] || { echo "::error::There should be six downloads."; exit 1; }
+          [ "$(ls made/about | wc -l)" = 6 ] || { echo "::error::Not every download was tried."; exit 1; }
+          # The same version, protocol, rules and commit, whatever the program is called.
+          cat made/about/* | cut -d ' ' -f 2- | sort -u > alike.txt
+          if [ "$(wc -l < alike.txt)" != 1 ] || ! grep -q "commit $GITHUB_SHA\$" alike.txt; then
+            echo "::error::They were not all made from $GITHUB_SHA."
+            exit 1
+          fi
       - name: Draft
         env:
           GH_TOKEN: ${{ github.token }}

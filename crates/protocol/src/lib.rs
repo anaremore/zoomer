@@ -43,6 +43,12 @@ pub use voice::{
 /// Raise this whenever a message, the course or the rules change.
 pub const VERSION: u16 = 17;
 
+/// One line that tells builds apart, for `--version`. Whoever makes downloads sets ZOOMER_COMMIT.
+pub fn about(program: &str) -> String {
+    let commit = option_env!("ZOOMER_COMMIT").unwrap_or("unknown");
+    format!("{program} {}, protocol {VERSION}, rules {}, commit {commit}", env!("CARGO_PKG_VERSION"), sim::RULES)
+}
+
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
 /// Average distance between vehicles in a lane, for each `Setup::density`. The last
