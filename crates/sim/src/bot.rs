@@ -667,8 +667,7 @@ mod tests {
             .into_iter()
             .flat_map(|d| (0..seeds(24)).map(move |s| (s, d)))
             .collect();
-        // Rounding differs between computers, and with it the luck: an unlucky round needs
-        // more than the usual 400 seconds. One that is stuck never ends.
+        // An unlucky round needs more than the usual 400 seconds. One that is stuck never ends.
         let results = in_parallel(&runs, |&(seed, d)| (seed, d, finish_within(World::new(seed, d), 600.0)));
         for density in [50.0, 80.0, 130.0] {
             let set: Vec<_> = results.iter().filter(|r| r.1 == density).map(|r| &r.2).collect();
@@ -733,7 +732,8 @@ mod tests {
     }
 
     fn check_balance(mode: Mode) {
-        let count = seeds(32);
+        // Races are short, and luck in traffic counts for more in them.
+        let count = seeds(if mode == Mode::Race { 128 } else { 32 });
         let runs: Vec<_> =
             CarKind::ALL.into_iter().flat_map(|kind| (0..count).map(move |s| (kind, s))).collect();
         let worlds = in_parallel(&runs, |&(kind, s)| finish(World::with_mode(s, 80.0, mode).with_car(kind)));

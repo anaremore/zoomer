@@ -199,7 +199,7 @@ impl Recording {
     }
 
     /// Plays the round again, and gives how it ended if that is what the record claims.
-    /// Takes up to a second for a long round in heavy traffic, so do `check` first.
+    /// Heavy traffic takes 0.7 s for 4 minutes on one core, so do `check` first.
     pub fn replay(&self) -> Result<Outcome, Refused> {
         if self.rules != RULES {
             return Err(Refused::Rules);
@@ -345,8 +345,8 @@ fn signed(c: &mut impl Coder, way: &mut Guess, number: &mut Number, value: i16) 
 /// rules get to see.
 ///
 /// New input counts at once, unless the wheel or a pedal already moved less than 1/60 s
-/// ago: then it waits for the rest of that time, 12.5 ms at the very most. So a game that
-/// draws up to 60 pictures a second loses nothing. Buttons never wait. Matches don't use
+/// ago: then it waits for the rest of that time, 12.5 ms at the very most, and hardly ever
+/// in a game that draws up to 60 pictures a second. Buttons never wait. Matches don't use
 /// this at all, as their results rest on the word of the server that ran them.
 pub struct Recorder {
     setup: Setup,
