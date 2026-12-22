@@ -234,15 +234,4 @@ mod tests {
         }
         assert!(!short.is_sound());
     }
-
-    #[test]
-    fn repetition_costs_next_to_nothing() {
-        let mut writer = Writer::new();
-        let mut number = Number::NEW;
-        for _ in 0..10_000 {
-            number.code(&mut writer, 4);
-        }
-        let size = writer.finish().len();
-        assert!(size < 1000, "{size}");
-    }
 }

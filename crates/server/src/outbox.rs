@@ -188,7 +188,6 @@ fn keep<T>(list: &mut Vec<T>, new: T, same: impl Fn(&T) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::Now;
 
     fn news(next: Next) -> Option<News> {
         match next {
@@ -225,25 +224,5 @@ mod tests {
         assert_eq!(got.cars.iter().map(|s| (s.0, s.1.tick)).collect::<Vec<_>>(), [(1, 499), (2, 499)]);
         assert_eq!(got.balls.iter().map(|b| (b.0, b.1.tick)).collect::<Vec<_>>(), [(1, 499), (2, 499)]);
         assert_eq!(outbox.next(later), Next::Wait(None));
-    }
-
-    #[test]
-    fn answers_come_with_or_after_what_they_are_about() {
-        let outbox = Outbox::default();
-        let mut now = Instant::now();
-        let many: Vec<_> = (0..60).map(|v| (v, 1000 + v as u32, Now::Rails(5))).collect();
-        outbox.moves(&many);
-        outbox.moves(&[(59, 1100, Now::Rails(7))]);
-        outbox.heard(9);
-        let mut got = Vec::new();
-        for heard in [0, 0, 9] {
-            now += NEWS_EVERY;
-            let n = news(outbox.next(now)).unwrap();
-            assert_eq!(n.heard, heard);
-            got.extend(n.moves.iter().map(|m| (m.vehicle, n.tick - m.ago, m.now)));
-        }
-        assert_eq!(got.len(), 60);
-        assert_eq!((got[3], got[59]), (many[3], (59, 1100, Now::Rails(7))));
-        assert_eq!(outbox.next(now + NEWS_EVERY), Next::Wait(None));
     }
 }

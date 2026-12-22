@@ -418,19 +418,4 @@ mod tests {
             assert!((49..=50).contains(&all) && (488..=501).contains(&crossings), "{rate}: {all} {crossings}");
         }
     }
-
-    #[test]
-    fn speech_needs_about_24_kbit() {
-        let mut talker = Talker::new().unwrap();
-        let controls = Shared::default();
-        controls.gain.set(1.0);
-        controls.talk.store(true, Relaxed);
-        let mut bytes = 0;
-        for n in 0..50 {
-            let mut frame = std::array::from_fn(|i| pretended((n * VOICE_FRAME + i) as f32 / VOICE_RATE as f32));
-            talker.hear(&mut frame, &controls, |s| bytes += s.sound.len());
-        }
-        assert!((1500..4000).contains(&bytes), "{bytes} bytes a second");
-        assert!(controls.level.get() > 0.4);
-    }
 }

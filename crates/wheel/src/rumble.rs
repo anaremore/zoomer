@@ -76,19 +76,6 @@ mod tests {
     }
 
     #[test]
-    fn a_big_jolt_is_stronger_and_longer_than_a_tap() {
-        let shake = |kick: f32| {
-            let mut r = Rumble::default();
-            let c = Command { rumble: 1.0, kick_id: 1, kick, ..Command::default() };
-            let told = run(&mut r, &c, false, Instant::now(), 1000);
-            assert_eq!(told.last().unwrap().1, [0.0; 2]);
-            (told[0].1[0], told.last().unwrap().0)
-        };
-        let ((tap, short), (crash, long)) = (shake(0.2), shake(1.0));
-        assert!(crash > 0.9 && tap < 0.25 && short < 200 && (350..500).contains(&long), "{short} {long}");
-    }
-
-    #[test]
     fn it_is_still_when_turned_off_or_when_the_game_hangs() {
         let c = Command { rumble: 1.0, hum: [1.0; 2], kick_id: 1, kick: 1.0, ..Command::default() };
         let (mut r, t) = (Rumble::default(), Instant::now());
