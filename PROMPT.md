@@ -451,6 +451,17 @@ before spreading it to the rest.
 Rain as a match option: wet grip, spray behind trucks, wipers in the cockpit, simple
 reflections, and a different sky. Every player gets the same weather.
 
+## Planned: house rules
+Options for a solo round and for the host of a lobby, the same for everyone in a match and
+kept for next time. The defaults are what most people should play first.
+- Damage: off, normal (default) or brutal.
+- Traffic: light, medium (default), heavy or none.
+- Weather: clear (default), rain or surprise me.
+- Ideas, not decided: time of day, taking cars from traffic, hitting the balls of others,
+  boost, how bad a crash must be to send you back to the start, and several rounds in a
+  row with one total score.
+- Records only count with the usual rules, or get a board of their own.
+
 ## Planned: finding a game
 - Lobbies are public by default: anyone can create one, and everyone on the server sees
   it in a list with its name, course, mode, players, ping and whether a match is running.

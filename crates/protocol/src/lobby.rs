@@ -89,7 +89,7 @@ impl House {
         let mut all = modes.flat_map(|mode| {
             (0..sim::Road::ALL.len() as u8).flat_map(move |road| {
                 // The usual amounts first.
-                [1, 0, 2].into_iter().flat_map(move |density| {
+                [1, 0, 2, 3].into_iter().flat_map(move |density| {
                     [1, 0, 2].map(|damage| Setup { mode, road, seed, density, damage })
                 })
             })
@@ -103,7 +103,7 @@ impl House {
     }
 }
 
-const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 3 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

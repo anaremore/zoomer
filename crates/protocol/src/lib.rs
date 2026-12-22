@@ -33,8 +33,9 @@ pub const VERSION: u16 = 10;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
-/// Average distance between vehicles in a lane, for each `Setup::density`.
-pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
+/// Average distance between vehicles in a lane, for each `Setup::density`. The last
+/// is an empty road.
+pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
 pub const NAME_LENGTH: usize = 16;
 pub const LOBBY_NAME_LENGTH: usize = 24;
 pub const CODE_LENGTH: usize = 5;

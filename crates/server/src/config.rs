@@ -102,7 +102,7 @@ pub struct Preset {
     pub seats: u8,
 }
 
-const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy"];
+const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
 const MODES: [&str; 2] = ["golf", "race"];
 
 #[derive(Default, Deserialize)]
@@ -429,7 +429,7 @@ mod tests {
             (r#"{"lobbies": [{"name": "A"}]}"#.into(), "missing field `course`"),
             (r#"{"lobbies": [{"name": "A", "course": "Moon"}]}"#.into(), "\"Coast Bends\""),
             (lobby(r#", "mode": "polo""#), "\"golf\", \"race\""),
-            (lobby(r#", "traffic": "none""#), "\"heavy\""),
+            (lobby(r#", "traffic": "some""#), "\"heavy\""),
             (lobby(r#", "count": 0"#), "count must be"),
             (lobby(r#", "count": 500"#), "count must be"),
             (lobby(r#", "password": """#), "1 to 32 characters"),
@@ -454,7 +454,7 @@ mod tests {
             (r#"{"results_seconds": 1}"#.into(), "must be from 5"),
             (r#"{"courses": []}"#.into(), "\"courses\" is empty"),
             (r#"{"modes": ["polo"]}"#.into(), "\"golf\", \"race\""),
-            (r#"{"traffic": ["none"]}"#.into(), "\"heavy\""),
+            (r#"{"traffic": ["some"]}"#.into(), "\"heavy\""),
             (r#"{"damage": ["some"]}"#.into(), "\"Brutal\""),
             (lobby(r#", "damage": "some""#), "\"Brutal\""),
             (r#"{"voice": "nearby"}"#.into(), "expected a boolean"),

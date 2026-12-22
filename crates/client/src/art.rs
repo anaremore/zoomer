@@ -712,6 +712,31 @@ impl Shape {
         far
     }
 
+    /// A car with dark windows, made to be looked into: without the glass, and with a lining
+    /// inside the posts and the roof, which are all the paint above `belt`.
+    pub fn opened(&self, belt: f32, lining: Rgb) -> Shape {
+        let mut open = Shape::new();
+        let mut inside = Shape::new();
+        inside.indoors();
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            let corners = i * 3..i * 3 + 3;
+            // As `surface` writes them.
+            let surface = self.colors[i * 3][3];
+            let above = p.iter().all(|p| p.y > belt - 0.06);
+            if above && surface == 3.0 {
+                continue;
+            }
+            open.positions.extend_from_slice(p);
+            open.normals.extend_from_slice(&self.normals[corners.clone()]);
+            open.colors.extend_from_slice(&self.colors[corners]);
+            if above && surface == 2.0 {
+                inside.tri(p[0], p[2], p[1], lining);
+            }
+        }
+        open.add(&inside, Transform::IDENTITY);
+        open
+    }
+
     /// Moves faces that are already there indoors. See `indoors`.
     pub fn brighten(&mut self) -> &mut Self {
         self.colors.iter_mut().filter(|c| c[3] == 1.0).for_each(|c| c[3] = 0.85);
@@ -762,6 +787,27 @@ impl Shape {
             todo.extend([[a, middle, c], [middle, b, c]]);
         }
         fine
+    }
+
+    /// The color that covers most of the shiny part of it where `f` says to look.
+    pub fn paint_at(&self, f: impl Fn(Vec3) -> bool) -> [f32; 4] {
+        let mut found: Vec<([f32; 4], f32)> = Vec::new();
+        for (p, colors) in self.positions.chunks(3).zip(self.colors.chunks(3)) {
+            if colors[0][3] != 2.0 || !f((p[0] + p[1] + p[2]) / 3.0) {
+                continue;
+            }
+            let area = (p[1] - p[0]).cross(p[2] - p[0]).length();
+            match found.iter_mut().find(|c| c.0 == colors[0]) {
+                Some(c) => c.1 += area,
+                None => found.push((colors[0], area)),
+            }
+        }
+        found.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or([0.5, 0.5, 0.5, 2.0], |c| c.0)
+    }
+
+    /// Gives all of it one color, from `paint_at`.
+    pub fn recolor(&mut self, color: [f32; 4]) {
+        self.colors.fill(color);
     }
 
     /// Paints over shiny faces, wherever `f` of their middle has a color.

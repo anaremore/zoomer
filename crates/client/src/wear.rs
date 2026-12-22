@@ -49,21 +49,32 @@ fn belongs(panel: Part, at: Vec3) -> f32 {
     }
 }
 
+/// Noise without steps, -0.5..0.5 along each axis. What lies close together moves together,
+/// so that lamps and stripes stay on the metal they are on.
+fn crumple(p: Vec3) -> Vec3 {
+    let cell = p.floor();
+    let t = p - cell;
+    let corner = |x: i32, y: i32, z: i32| {
+        let c = cell.as_ivec3() + IVec3::new(x, y, z);
+        let r = |k: i32| scatter(c.x.wrapping_mul(31) ^ c.y.wrapping_mul(7), c.z.wrapping_mul(17) ^ k) - 0.5;
+        Vec3::new(r(1), r(2), r(3))
+    };
+    let along = |y, z| corner(0, y, z).lerp(corner(1, y, z), t.x);
+    along(0, 0).lerp(along(1, 0), t.y).lerp(along(0, 1).lerp(along(1, 1), t.y), t.z)
+}
+
 /// The same car after what it has been through. `(half width, height, half length)`.
 pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
     let (w, h, l) = size;
     let half = Vec3::new(w, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
-    let fine = whole.refined((l * 0.16).clamp(0.4, 1.2));
+    let fine = whole.refined((l * 0.1).clamp(0.22, 0.6));
     let bent: Vec<(Part, u8)> =
         Part::PANELS.into_iter().map(|p| (p, damage.step(p))).filter(|p| p.1 > 0).collect();
     let flat: Vec<Part> = Part::TIRES.into_iter().filter(|p| tires && damage.step(*p) == 2).collect();
     let mut m = fine.moved(|p| {
         let at = p / half;
         let mut to = p;
-        // Corners that meet move together.
-        let cell = (p * 40.0).round().as_ivec3();
-        let r = |k: i32| scatter(cell.x.wrapping_mul(31) ^ cell.y, cell.z.wrapping_mul(17) ^ k) - 0.5;
         for &(panel, step) in &bent {
             let much = belongs(panel, at);
             if much <= 0.0 {
@@ -74,7 +85,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
             } else {
                 w * 1.1
             };
-            let wild = Vec3::new(r(1), r(2) * 0.8, r(3)) * deep * 0.75;
+            let wild = crumple(p * 2.4) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
             to += wild + match panel {
                 Part::Nose => Vec3::Z * deep,
                 Part::Tail => Vec3::NEG_Z * deep,
@@ -90,20 +101,23 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
                 to.x += x * 0.05 * (1.0 - p.y / 0.62);
             }
         }
+        to.y = to.y.max(p.y.min(0.06));
         to
     });
     m.repaint(|p| {
-        let gone = |(panel, step): &(Part, u8)| *step == 3 && belongs(*panel, p / half) > 0.45;
+        // Nothing is behind a door that stands open, either.
+        let bare = |panel: Part, step: u8| step == 3 || step == 2 && matches!(panel, Part::Left | Part::Right);
+        let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half) > 0.45;
         bent.iter().any(gone).then_some(BARE)
     });
     for (panel, _) in bent.iter().filter(|p| p.1 == 2) {
-        hang(&mut m, *panel, size);
+        hang(&mut m, *panel, size, whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
     }
     m
 }
 
 /// A bumper with one end on the road, or a door that stands open.
-fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32)) {
+fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4]) {
     let mut piece = Shape::new();
     let place = match panel {
         Part::Nose | Part::Tail => {
@@ -119,6 +133,7 @@ fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32)) {
             let side = if panel == Part::Left { -1.0 } else { 1.0 };
             // Hinged at its front edge.
             piece.cube(Vec3::new(0.0, 0.0, long / 2.0), Vec3::new(0.05, tall, long), CHROME);
+            piece.recolor(paint);
             piece.cube(Vec3::new(-side * 0.03, 0.0, long / 2.0), Vec3::new(0.03, tall * 0.8, long * 0.85), DARK);
             Transform::from_xyz(side * w * 0.99, 0.32 + tall / 2.0, -long * 0.55)
                 .with_rotation(Quat::from_rotation_y(side * 0.34) * Quat::from_rotation_x(0.07))

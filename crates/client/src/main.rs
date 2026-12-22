@@ -62,7 +62,7 @@ use settings::{MatchSetup, Screen, Settings};
 
 pub const SPACINGS: [(f32, &str); 4] =
     [(130.0, "light"), (80.0, "medium"), (50.0, "heavy"), (100_000.0, "none")];
-/// Index of the empty road, for practice.
+/// Index of the empty road.
 pub const NO_TRAFFIC: usize = 3;
 
 #[derive(Resource)]

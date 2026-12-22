@@ -672,9 +672,26 @@ fn script() -> Vec<Step> {
         Check("the host picks who hears whom", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.hear == protocol::Hear::Nearby)
         }),
+        Click(Id::Density, 0.9),
+        Release,
+        Click(Id::Density, 0.9),
+        Release,
+        Check("a room can have an empty road", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.density == crate::NO_TRAFFIC)
+        }),
+        Click(Id::Density, 0.9),
+        Release,
+        Click(Id::Density, 0.9),
+        Release,
+        Click(Id::Pattern, 0.9),
+        Release,
+        Check("the host wants other traffic each time", |w| !settings(w).same_traffic),
         Shot("room-host"),
         Click(Id::StartMatch, 0.5),
         Release,
+        Check("so this match has its own", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.seed != 4821 && r.setup.density == 1)
+        }),
         Check("the match uses the car I picked", |w| {
             game(w).world.car.kind == CarKind::Bus
         }),
