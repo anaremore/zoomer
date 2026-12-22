@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Flow, Gate, Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
+use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -33,6 +33,7 @@ use tokio_tungstenite::{
 
 use crate::{
     Config,
+    boards::Boards,
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
     rooms::{Rooms, is_password},
@@ -52,6 +53,11 @@ const LIST_EVERY: Duration = Duration::from_secs(1);
 /// connections that are silent for a minute or two.
 const LIST_AGAIN: Duration = Duration::from_secs(20);
 
+/// Connections to the leaderboards, all together and from one address. They are apart from
+/// those for playing, so that a flood of them keeps nobody out of a match.
+const MOST_DESKS: usize = 48;
+const DESKS_EACH: usize = 6;
+
 /// How often the server moves the traffic of its matches along.
 const TRAFFIC_EVERY: Duration = Duration::from_millis(16);
 
@@ -62,6 +68,9 @@ struct Server {
     began: Instant,
     /// The list of lobbies as last sent, and when it was made.
     list: Mutex<Option<(Instant, Arc<Vec<u8>>)>>,
+    boards: Option<Boards>,
+    desks: Semaphore,
+    readers: Arc<Addresses>,
 }
 
 impl Server {
@@ -96,13 +105,18 @@ pub async fn run(
     config: Config,
     shutdown: impl Future<Output = ()>,
 ) -> std::io::Result<()> {
+    let boards = config.boards.as_deref().map(|path| Boards::open(path, config.address.clone(), config.strike.clone()));
+    let tray = boards.as_ref().map(|b| b.tray.clone());
     let slots = Arc::new(Semaphore::new(config.max_connections));
     let server = Arc::new(Server {
-        rooms: Mutex::new(Rooms::new(config.clone())),
+        rooms: Mutex::new(Rooms::new(config.clone()).with_boards(tray)),
         config,
         addresses: Arc::default(),
         began: Instant::now(),
         list: Mutex::default(),
+        boards,
+        desks: Semaphore::new(MOST_DESKS),
+        readers: Arc::default(),
     });
     let mut tasks = JoinSet::new();
     let mut clock = tokio::time::interval(TRAFFIC_EVERY);
@@ -111,9 +125,13 @@ pub async fn run(
     loop {
         tokio::select! {
             _ = &mut shutdown => break,
-            _ = clock.tick() => {
+            due = clock.tick() => {
+                let start = Instant::now();
                 let now = server.now();
-                server.rooms().tick(now);
+                let playing = server.rooms().tick(now);
+                if let Some(boards) = &server.boards {
+                    boards.pulse.beat(start.saturating_duration_since(due.into_std()), start.elapsed(), playing);
+                }
             }
             Some(_) = tasks.join_next() => {}
             accepted = listener.accept() => match accepted {
@@ -136,6 +154,9 @@ pub async fn run(
     server.rooms().close_all();
     let everyone = async { while tasks.join_next().await.is_some() {} };
     let _ = timeout(Duration::from_secs(3), everyone).await;
+    if let Some(boards) = &server.boards {
+        boards.close();
+    }
     Ok(())
 }
 
@@ -163,10 +184,16 @@ async fn serve(
         "/health" | "/healthz" => {
             let (rooms, players) = server.rooms().count();
             let listed = server.config.listed;
-            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\n");
+            let boards = match &server.boards {
+                None => "off",
+                Some(b) if b.is_open() => "on",
+                Some(_) => "broken",
+            };
+            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\nboards {boards}\n");
             return respond(&mut stream, "200 OK", &body).await;
         }
         "/play" | "/lobbies" | "/voice" => {}
+        "/boards" if server.boards.is_some() => {}
         _ => return respond(&mut stream, "404 Not Found", "not found\n").await,
     }
     let Ok(response) = create_response(&request) else {
@@ -174,14 +201,27 @@ async fn serve(
     };
     let from = client_address(&request, address.ip(), server.config.trust_proxy);
     let most = server.config.max_per_address;
-    let Some(_permit) = server.addresses.admit(from, most, Instant::now()) else {
+    let (counted, most) = if path == "/boards" { (&server.readers, DESKS_EACH) } else { (&server.addresses, most) };
+    let Some(_permit) = counted.admit(from, most, Instant::now()) else {
         return respond(&mut stream, "429 Too Many Requests", "too many connections\n").await;
+    };
+    let desk = if path == "/boards" {
+        let Ok(desk) = server.desks.try_acquire() else {
+            return respond(&mut stream, "503 Service Unavailable", "try again later\n").await;
+        };
+        Some(desk)
+    } else {
+        None
     };
     let mut bytes = Vec::new();
     write_response(&mut bytes, &response).map_err(Error::other)?;
     timeout(HANDSHAKE_TIME, stream.write_all(&bytes)).await??;
 
-    let largest = if path == "/voice" { MAX_VOICE } else { MAX_TO_SERVER };
+    let largest = match path {
+        "/voice" => MAX_VOICE,
+        "/boards" => MAX_ASK,
+        _ => MAX_TO_SERVER,
+    };
     let limits = WebSocketConfig::default()
         .read_buffer_size(4096)
         .write_buffer_size(0)
@@ -193,8 +233,14 @@ async fn serve(
     let _ = match path {
         "/lobbies" => browse(&server, socket, from).await,
         "/voice" => voice(&server, socket).await,
+        "/boards" => {
+            let Some(boards) = &server.boards else { return Ok(()) };
+            let know = |code: &str, token: &protocol::Token, id, card| server.rooms().know(code, token, id, card);
+            crate::boards::serve(boards, socket, from, know).await
+        }
         _ => play(&server, socket, from).await,
     };
+    drop(desk);
     Ok(())
 }
 

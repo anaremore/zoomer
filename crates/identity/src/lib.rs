@@ -8,6 +8,8 @@
 //! What gets signed always starts with what it is for, so that a signature for one
 //! purpose is worthless for any other.
 
+pub mod boards;
+
 use aws_lc_rs::{
     digest,
     signature::{KeyPair, ML_DSA_65, ML_DSA_65_SIGNING, PqdsaKeyPair, UnparsedPublicKey},
@@ -36,6 +38,12 @@ const KEY_FILE: usize = KEY_MAGIC.len() + 1 + SEED;
 pub enum Purpose {
     /// "I played this round."
     Recording,
+    /// "This is the traffic of the week", by a server.
+    Week,
+    /// "This is how I want to be on the leaderboards."
+    Card,
+    /// "This is me, in this seat of this server."
+    Enter,
 }
 
 impl Purpose {
@@ -44,6 +52,9 @@ impl Purpose {
     fn message(self, body: &[u8]) -> Vec<u8> {
         let label: &[u8] = match self {
             Purpose::Recording => b"zoomer recording 1\0",
+            Purpose::Week => b"zoomer week 1\0",
+            Purpose::Card => b"zoomer card 1\0",
+            Purpose::Enter => b"zoomer enter 1\0",
         };
         [label, body].concat()
     }
@@ -55,14 +66,22 @@ pub struct Id(pub [u8; 32]);
 
 impl Id {
     fn of(algorithm: u8, public: &[u8]) -> Self {
-        let mut hash = digest::Context::new(&digest::SHA256);
-        hash.update(b"zoomer player\0");
-        hash.update(&[algorithm]);
-        hash.update(public);
-        let mut id = [0; 32];
-        id.copy_from_slice(hash.finish().as_ref());
-        Self(id)
+        Self(digest_of(&[b"zoomer player\0", &[algorithm], public]))
     }
+
+    /// Enough of it to tell people with the same name apart.
+    pub fn tag(&self) -> [u8; 4] {
+        [self.0[0], self.0[1], self.0[2], self.0[3]]
+    }
+}
+
+/// SHA-256 of all parts, one after the other.
+pub fn digest_of(parts: &[&[u8]]) -> [u8; 32] {
+    let mut hash = digest::Context::new(&digest::SHA256);
+    parts.iter().for_each(|p| hash.update(p));
+    let mut out = [0; 32];
+    out.copy_from_slice(hash.finish().as_ref());
+    out
 }
 
 impl fmt::Display for Id {
@@ -178,8 +197,12 @@ impl Identity {
 
     /// The round with our signature in front, ready to be stored or sent.
     pub fn sign_recording(&self, recording: &Recording) -> io::Result<Vec<u8>> {
-        let body = recording.encode();
-        let mut out = self.sign(Purpose::Recording, &body)?;
+        self.sign_whole(Purpose::Recording, &recording.encode())
+    }
+
+    /// The signature with what it is about behind it, for `open`.
+    pub fn sign_whole(&self, purpose: Purpose, body: &[u8]) -> io::Result<Vec<u8>> {
+        let mut out = self.sign(purpose, body)?;
         out.extend(body);
         Ok(out)
     }
@@ -223,6 +246,12 @@ pub fn check(purpose: Purpose, proof: &[u8], body: &[u8]) -> Result<Id, Refused>
     Ok(Id::of(ML_DSA, public))
 }
 
+/// Takes in what `Identity::sign_whole` gave: who signed it, and what.
+pub fn open(purpose: Purpose, data: &[u8]) -> Result<(Id, &[u8]), Refused> {
+    let (proof, body) = data.split_at_checked(PROOF).ok_or(Refused::Garbage)?;
+    Ok((check(purpose, proof, body)?, body))
+}
+
 /// Takes in what `Identity::sign_recording` gave: who played, and the round. Says nothing
 /// yet about whether it is true: see `Recording::check` and `Recording::replay`.
 ///
@@ -232,8 +261,7 @@ pub fn open_recording(data: &[u8]) -> Result<(Id, Recording), Refused> {
     if data.len() > PROOF + sim::MOST_BYTES {
         return Err(Refused::Garbage);
     }
-    let (proof, body) = data.split_at_checked(PROOF).ok_or(Refused::Garbage)?;
-    let id = check(Purpose::Recording, proof, body)?;
+    let (id, body) = open(Purpose::Recording, data)?;
     Ok((id, Recording::decode(body).map_err(Refused::Recording)?))
 }
 

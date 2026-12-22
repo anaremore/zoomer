@@ -1,0 +1,472 @@
+//! What the leaderboards keep on disk: one SQLite file, which survives a crash or a power
+//! cut in the middle of writing. Everything in it has a limit, so it never outgrows its disk.
+//!
+//! Nothing here knows an address of anybody.
+
+use std::path::Path;
+
+use identity::{
+    Id,
+    boards::{Card, Shown, Week},
+};
+use protocol::{Board, Listing, MAX_ROWS, Mode, Place, Query, Row, When};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, params};
+use sim::Outcome;
+
+/// How the tables look. Raise it with a step in `open` that changes older files.
+const LAYOUT: i64 = 1;
+/// Rounds are taken for this many weeks after their own, and so long its board stays.
+pub const WEEKS: u32 = 8;
+/// Results kept of one board for a week, and of all older ones together.
+const KEEP: u32 = 300;
+const KEEP_OLD: u32 = 1000;
+/// The same for boards of older rules, which nothing is added to any more.
+const KEEP_PAST: u32 = 100;
+/// The best of this week, the last one and of all time can be watched.
+const WATCHED: usize = 10;
+/// Bytes of rounds for watching, all together.
+const REPLAYS: i64 = 256 << 20;
+/// Hard limit for the file, in pages of 4 kB: 768 MB. Then nothing new is taken.
+pub const PAGES: u32 = 768 << 8;
+/// Whoever leaves the boards can change their mind for this long, in seconds.
+const REGRET: u64 = 7 * 24 * 60 * 60;
+const YEAR: u64 = 365 * 24 * 60 * 60;
+
+const TABLES: &str = "
+CREATE TABLE players(
+    id BLOB PRIMARY KEY, name TEXT NOT NULL, shown INTEGER NOT NULL, at INTEGER NOT NULL,
+    struck INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE runs(
+    number INTEGER PRIMARY KEY AUTOINCREMENT, board INTEGER NOT NULL, week INTEGER NOT NULL,
+    car INTEGER NOT NULL, player BLOB NOT NULL REFERENCES players(id), score INTEGER NOT NULL,
+    ticks INTEGER NOT NULL, strokes INTEGER NOT NULL, style INTEGER NOT NULL, at INTEGER NOT NULL,
+    digest BLOB UNIQUE
+);
+CREATE INDEX by_board ON runs(board, week, score);
+CREATE INDEX by_player ON runs(player, board, car);
+CREATE TABLE replays(
+    run INTEGER PRIMARY KEY REFERENCES runs(number) ON DELETE CASCADE, signed BLOB NOT NULL
+);
+CREATE TABLE traces(
+    board INTEGER NOT NULL, week INTEGER NOT NULL, player BLOB NOT NULL, trace BLOB NOT NULL
+);
+CREATE INDEX by_week ON traces(board, week);
+CREATE TABLE weeks(number INTEGER PRIMARY KEY, root BLOB NOT NULL);
+CREATE TABLE struck(digest BLOB PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+";
+
+#[derive(Debug)]
+pub enum Trouble {
+    /// A full disk, or somebody else is writing. May pass.
+    Later(rusqlite::Error),
+    /// The file is damaged, or none of ours. Needs a person.
+    Broken(String),
+}
+
+impl From<rusqlite::Error> for Trouble {
+    fn from(e: rusqlite::Error) -> Self {
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Trouble::Broken(e.to_string()),
+            _ => Trouble::Later(e),
+        }
+    }
+}
+
+impl std::fmt::Display for Trouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Trouble::Later(e) => write!(f, "{e}"),
+            Trouble::Broken(what) => write!(f, "{what}"),
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, Trouble>;
+
+/// A result to be kept.
+pub struct Run {
+    pub board: Board,
+    pub week: u32,
+    pub car: u8,
+    pub claim: Outcome,
+    pub player: Id,
+    pub card: Card,
+    pub at: u64,
+    /// Of rounds that were played alone.
+    pub proof: Option<Proof>,
+}
+
+pub struct Proof {
+    /// Of the round without its signature. The same round never counts twice.
+    pub digest: [u8; 32],
+    pub signed: Vec<u8>,
+    /// Where the car was, second by second. See `is_copy`.
+    pub trace: Vec<u8>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Added {
+    /// Whether it is the player's best with this car this week.
+    Counts { best: bool, week: Place, always: Place },
+    Copy,
+    Struck,
+}
+
+pub struct Store {
+    db: Connection,
+}
+
+/// All that makes a board, in one number. Newer rules sort after older ones.
+fn pack(b: &Board) -> i64 {
+    let race = i64::from(b.mode == Mode::Race);
+    let small = [i64::from(b.solo), b.road.into(), race, b.density.into(), b.damage.into(), b.weather.into()];
+    small.iter().fold(i64::from(b.rules), |all, n| all << 4 | n)
+}
+
+fn unpack(n: i64) -> Board {
+    let at = |place: u32| (n >> (4 * place) & 15) as u8;
+    Board {
+        solo: at(5) == 1,
+        rules: rules(n),
+        road: at(4),
+        mode: if at(3) == 1 { Mode::Race } else { Mode::Golf },
+        density: at(2),
+        damage: at(1),
+        weather: at(0),
+    }
+}
+
+fn rules(board: i64) -> u16 {
+    (board >> 24) as u16
+}
+
+const THIS_RULES: i64 = (sim::RULES as i64) << 24;
+
+/// One step of a trace: across the road in cm, and along it in 10 cm.
+pub fn mark(car: &sim::Car) -> [u8; 4] {
+    let x = (car.x * 100.0) as i16;
+    let s = ((car.s + 400.0) * 10.0) as u16;
+    let (x, s) = (x.to_le_bytes(), s.to_le_bytes());
+    [x[0], x[1], s[0], s[1]]
+}
+
+/// Whether two rounds are really the same one. Everybody can get the round behind a top
+/// record, change something that makes no difference, and sign it as their own. Nobody
+/// drives like somebody else to within a hand's breadth for a whole round.
+fn is_copy(a: &[u8], b: &[u8]) -> bool {
+    let (a, b) = (a.chunks_exact(4), b.chunks_exact(4));
+    let longest = a.len().max(b.len());
+    let place = |m: &[u8]| (i32::from(i16::from_le_bytes([m[0], m[1]])), i32::from(u16::from_le_bytes([m[2], m[3]])));
+    let same = a.zip(b).filter(|(a, b)| {
+        let (a, b) = (place(a), place(b));
+        (a.0 - b.0).abs() <= 30 && (a.1 - b.1).abs() <= 15
+    });
+    longest > 0 && same.count() * 10 >= longest * 9
+}
+
+impl Store {
+    /// Opens the file or makes a new one. One that is damaged is left as it is, since it may
+    /// be the only copy.
+    pub fn open(path: &Path, pages: u32) -> Result<Self> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut db = Connection::open_with_flags(path, flags)?;
+        db.busy_timeout(std::time::Duration::from_secs(3))?;
+        // One file, also on disks that can't share memory, and safely written before
+        // anybody hears that it counts.
+        db.pragma_update(None, "journal_mode", "TRUNCATE")?;
+        db.pragma_update(None, "synchronous", "FULL")?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.pragma_update(None, "trusted_schema", false)?;
+        db.pragma_update(None, "cell_size_check", true)?;
+        db.pragma_update(None, "max_page_count", pages)?;
+        let health: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if health != "ok" {
+            return Err(Trouble::Broken(health));
+        }
+        let layout: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let tables: i64 = db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+        match layout {
+            LAYOUT => {}
+            0 if tables == 0 => {
+                let new = db.transaction()?;
+                new.execute_batch(TABLES)?;
+                new.pragma_update(None, "user_version", LAYOUT)?;
+                new.commit()?;
+            }
+            0 => return Err(Trouble::Broken("this file belongs to another program".into())),
+            _ => return Err(Trouble::Broken("this file was made by a newer server".into())),
+        }
+        Ok(Self { db })
+    }
+
+    /// The layout of this week, made up now if it has just begun.
+    pub fn week(&mut self, number: u32, fresh: [u8; 16]) -> Result<Week> {
+        self.db.execute("INSERT OR IGNORE INTO weeks(number, root) VALUES(?1, ?2)", params![number, fresh])?;
+        let root = self.db.query_row("SELECT root FROM weeks WHERE number = ?1", [number], |r| r.get(0))?;
+        Ok(Week { number, root })
+    }
+
+    /// Those that rounds are still taken for, the newest first.
+    pub fn open_weeks(&self, now: u32) -> Result<Vec<Week>> {
+        let mut find = self.db.prepare_cached("SELECT number, root FROM weeks WHERE number BETWEEN ?1 AND ?2 ORDER BY number DESC")?;
+        let weeks = find.query_map([now.saturating_sub(WEEKS), now], |r| Ok(Week { number: r.get(0)?, root: r.get(1)? }))?;
+        Ok(weeks.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Everyone on a board, the best first. Only the best of each player.
+    fn ranking(db: &Connection, board: i64, when: When, car: Option<u8>) -> Result<Vec<(Id, Row)>> {
+        let mut find = db.prepare_cached(
+            "SELECT r.number, r.player, r.car, min(r.score) AS best, r.ticks, r.strokes, r.style, p.name, p.shown,
+                    EXISTS(SELECT 1 FROM replays WHERE run = r.number)
+             FROM runs r JOIN players p ON p.id = r.player
+             WHERE r.board = ?1 AND r.week BETWEEN ?2 AND ?3 AND (?4 IS NULL OR r.car = ?4) AND p.shown < 2 AND p.struck = 0
+             GROUP BY r.player ORDER BY best, r.number",
+        )?;
+        let (from, to) = match when {
+            When::Always => (0, u32::MAX),
+            When::Week(week) => (week, week),
+        };
+        let mut rank = 0;
+        let rows = find.query_map(params![board, from, to, car], |r| {
+            rank += 1;
+            let id = Id(r.get(1)?);
+            let named = r.get::<_, u8>(8)? == Shown::Name as u8;
+            let row = Row {
+                rank,
+                number: r.get::<_, i64>(0)? as u64,
+                name: if named { r.get(7)? } else { String::new() },
+                tag: if named { id.tag() } else { [0; 4] },
+                car: r.get(2)?,
+                ticks: r.get(4)?,
+                strokes: r.get(5)?,
+                style_strokes: r.get(6)?,
+                replay: r.get(9)?,
+                you: false,
+            };
+            Ok((id, row))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn place(db: &Connection, board: i64, when: When, player: Id) -> Result<Place> {
+        let all = Self::ranking(db, board, when, None)?;
+        Ok(all.iter().find(|r| r.0 == player).map(|r| (r.1.rank, all.len() as u32)))
+    }
+
+    fn places(db: &Connection, board: i64, week: u32, player: Id, best: bool) -> Result<Added> {
+        let place = |when| Self::place(db, board, when, player);
+        Ok(Added::Counts { best, week: place(When::Week(week))?, always: place(When::Always)? })
+    }
+
+    pub fn listing(&self, query: &Query) -> Result<Listing> {
+        let mut all = Self::ranking(&self.db, pack(&query.board), query.when, query.car)?;
+        let me = all.iter_mut().find(|r| Some(r.0.0) == query.me);
+        let you = me.map(|(_, row)| {
+            row.you = true;
+            row.clone()
+        });
+        let total = all.len() as u32;
+        let mut find = self.db.prepare_cached("SELECT DISTINCT board >> 24 FROM runs ORDER BY 1 DESC LIMIT 20")?;
+        let rules = find.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        // The ID itself stays here.
+        let rows = all.into_iter().take(MAX_ROWS).map(|r| r.1).collect();
+        Ok(Listing { query: Query { me: None, ..*query }, rows, you, total, rules })
+    }
+
+    /// The signed round behind a record that anybody may see.
+    pub fn replay(&self, number: u64) -> Result<Option<Vec<u8>>> {
+        let mut find = self.db.prepare_cached(
+            "SELECT signed FROM replays JOIN runs ON number = run JOIN players ON id = player
+             WHERE run = ?1 AND shown < 2 AND struck = 0",
+        )?;
+        Ok(find.query_row([number as i64], |r| r.get(0)).optional()?)
+    }
+
+    /// Whether playing this round again could change anything. If not, how the player stands.
+    pub fn is_worth_it(&self, board: &Board, week: u32, car: u8, player: Id, score: u32, digest: &[u8; 32]) -> Result<Option<Added>> {
+        let board = pack(board);
+        let one = |sql: &str, values: &[&dyn rusqlite::ToSql]| self.db.prepare_cached(sql)?.query_row(values, |r| r.get::<_, i64>(0)).optional();
+        if one("SELECT 1 FROM struck WHERE digest = ?1", &[digest])?.is_some()
+            || one("SELECT 1 FROM players WHERE id = ?1 AND struck = 1", &[&player.0])?.is_some()
+        {
+            return Ok(Some(Added::Struck));
+        }
+        let own = one(
+            "SELECT min(score) FROM runs WHERE player = ?1 AND board = ?2 AND car = ?3 AND week = ?4 HAVING count(*) > 0",
+            &[&player.0, &board, &car, &week],
+        )?;
+        let last = one("SELECT score FROM runs WHERE board = ?1 AND week = ?2 ORDER BY score LIMIT 1 OFFSET ?3", &[&board, &week, &(KEEP - 1)])?;
+        if own.is_some_and(|own| own <= score.into()) {
+            return Self::places(&self.db, board, week, player, false).map(Some);
+        }
+        Ok(last.is_some_and(|last| last <= score.into()).then_some(Added::Counts { best: true, week: None, always: None }))
+    }
+
+    /// Keeps a result, all of it or nothing. Whatever it pushes off the board is deleted.
+    pub fn add(&mut self, run: &Run) -> Result<Added> {
+        let score = run.claim.score();
+        let digest = run.proof.as_ref().map_or([0; 32], |p| p.digest);
+        if let Some(known) = self.is_worth_it(&run.board, run.week, run.car, run.player, score, &digest)? {
+            return Ok(known);
+        }
+        let board = pack(&run.board);
+        let new = self.db.transaction()?;
+        if let Some(proof) = &run.proof {
+            let mut find = new.prepare_cached("SELECT trace FROM traces WHERE board = ?1 AND week = ?2 AND player != ?3")?;
+            let mut others = find.query(params![board, run.week, run.player.0])?;
+            while let Some(other) = others.next()? {
+                if is_copy(other.get_ref(0)?.as_blob().unwrap_or_default(), &proof.trace) {
+                    return Ok(Added::Copy);
+                }
+            }
+        }
+        introduce(&new, run.player, &run.card)?;
+        new.execute(
+            "DELETE FROM runs WHERE player = ?1 AND board = ?2 AND car = ?3 AND week = ?4",
+            params![run.player.0, board, run.car, run.week],
+        )?;
+        let Outcome { ticks, strokes, style_strokes } = run.claim;
+        new.execute(
+            "INSERT INTO runs(board, week, car, player, score, ticks, strokes, style, at, digest) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![board, run.week, run.car, run.player.0, score, ticks, strokes, style_strokes, run.at as i64, run.proof.as_ref().map(|p| p.digest)],
+        )?;
+        let number = new.last_insert_rowid();
+        new.execute(
+            "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week = ?2 ORDER BY score, number LIMIT -1 OFFSET ?3)",
+            params![board, run.week, KEEP],
+        )?;
+        if let Some(proof) = &run.proof {
+            let watched = watched(&new, board, &[When::Week(run.week), When::Always])?;
+            if watched.contains(&number) {
+                new.execute("INSERT INTO replays(run, signed) VALUES(?1, ?2)", params![number, proof.signed])?;
+                // It stays longer than the round, which others may have by then.
+                new.execute(
+                    "INSERT INTO traces(board, week, player, trace) VALUES(?1, ?2, ?3, ?4)",
+                    params![board, run.week, run.player.0, proof.trace],
+                )?;
+            }
+            forget_others(&new, board, Some(run.week), &watched)?;
+            // The oldest go first.
+            while new.query_row("SELECT coalesce(sum(length(signed)), 0) FROM replays", [], |r| r.get::<_, i64>(0))? > REPLAYS {
+                new.execute("DELETE FROM replays WHERE run IN (SELECT run FROM replays ORDER BY run LIMIT 50)", [])?;
+            }
+        }
+        let place = Self::places(&new, board, run.week, run.player, true)?;
+        new.commit()?;
+        Ok(place)
+    }
+
+    /// How a player wants to be shown from now on. Those we don't know stay unknown.
+    pub fn card(&mut self, player: Id, card: &Card) -> Result<()> {
+        self.db.execute(
+            "UPDATE players SET name = ?2, shown = ?3, at = ?4 WHERE id = ?1 AND at < ?4",
+            params![player.0, card.name, card.shown as u8, card.at as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Throws out what is over: old weeks, the rounds behind them, and those who left.
+    pub fn clean(&mut self, now: u64) -> Result<()> {
+        let week = identity::boards::week_of(now);
+        let old = self.db.transaction()?;
+        old.execute(
+            "DELETE FROM runs WHERE player IN (SELECT id FROM players WHERE shown = 2 AND at < ?1)",
+            [now.saturating_sub(REGRET) as i64],
+        )?;
+        // Of weeks that are over, only what is somebody's best of all time.
+        old.execute(
+            "DELETE FROM runs WHERE (week < ?1 OR board < ?2) AND EXISTS (
+                 SELECT 1 FROM runs b WHERE b.player = runs.player AND b.board = runs.board AND b.car = runs.car
+                     AND (b.score, b.number) < (runs.score, runs.number))",
+            params![week.saturating_sub(WEEKS), THIS_RULES],
+        )?;
+        let boards: Vec<i64> = old.prepare("SELECT DISTINCT board FROM runs")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for board in boards {
+            let (before, most) = if board < THIS_RULES { (u32::MAX, KEEP_PAST) } else { (week.saturating_sub(WEEKS), KEEP_OLD) };
+            old.execute(
+                "DELETE FROM runs WHERE number IN (SELECT number FROM runs WHERE board = ?1 AND week < ?2 ORDER BY score, number LIMIT -1 OFFSET ?3)",
+                params![board, before, most],
+            )?;
+            let last = week.saturating_sub(1);
+            let watched = watched(&old, board, &[When::Week(week), When::Week(last), When::Always])?;
+            forget_others(&old, board, None, &watched)?;
+        }
+        old.execute("DELETE FROM traces WHERE week < ?1", [week.saturating_sub(WEEKS)])?;
+        // Whoever has nothing here is forgotten, but not that somebody left or was struck.
+        old.execute(
+            "DELETE FROM players WHERE struck = 0 AND (shown < 2 OR at < ?1) AND NOT EXISTS (SELECT 1 FROM runs WHERE player = id)",
+            [now.saturating_sub(YEAR) as i64],
+        )?;
+        old.commit()?;
+        Ok(())
+    }
+
+    /// The owner takes down one record. The same round is never taken again.
+    pub fn strike(&mut self, number: u64, now: u64) -> Result<bool> {
+        let gone = self.db.transaction()?;
+        gone.execute(
+            "INSERT OR IGNORE INTO struck(digest, at) SELECT digest, ?2 FROM runs WHERE number = ?1 AND digest IS NOT NULL",
+            params![number as i64, now as i64],
+        )?;
+        let found = gone.execute("DELETE FROM runs WHERE number = ?1", [number as i64])?;
+        gone.commit()?;
+        Ok(found > 0)
+    }
+
+    /// And this everything of the player behind a record, now and later.
+    pub fn strike_player(&mut self, number: u64) -> Result<bool> {
+        let gone = self.db.transaction()?;
+        let found = gone.execute("UPDATE players SET struck = 1 WHERE id = (SELECT player FROM runs WHERE number = ?1)", [number as i64])?;
+        gone.execute("DELETE FROM runs WHERE player IN (SELECT id FROM players WHERE struck = 1)", [])?;
+        gone.commit()?;
+        Ok(found > 0)
+    }
+
+    /// A copy of everything, also while the server is running.
+    pub fn back_up(&self, to: &Path) -> Result<()> {
+        let to = to.to_str().ok_or_else(|| Trouble::Broken("a strange name for a file".into()))?;
+        self.db.execute("VACUUM INTO ?1", [to])?;
+        Ok(())
+    }
+
+    /// The best of every board, for the owner to look through.
+    pub fn overview(&self, each: usize) -> Result<Vec<(Board, Vec<Row>)>> {
+        let boards: Vec<i64> =
+            self.db.prepare("SELECT DISTINCT board FROM runs ORDER BY board DESC")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        boards
+            .into_iter()
+            .map(|b| Ok((unpack(b), Self::ranking(&self.db, b, When::Always, None)?.into_iter().take(each).map(|r| r.1).collect())))
+            .collect()
+    }
+}
+
+/// Remembers a player, or what they said about themselves last.
+fn introduce(db: &Transaction, player: Id, card: &Card) -> Result<()> {
+    db.execute(
+        "INSERT INTO players(id, name, shown, at) VALUES(?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, shown = excluded.shown, at = excluded.at WHERE excluded.at > at",
+        params![player.0, card.name, card.shown as u8, card.at as i64],
+    )?;
+    Ok(())
+}
+
+/// The records whose rounds are kept.
+fn watched(db: &Transaction, board: i64, when: &[When]) -> Result<Vec<i64>> {
+    let mut numbers = Vec::new();
+    for when in when {
+        let best = Store::ranking(db, board, *when, None)?;
+        numbers.extend(best.iter().take(WATCHED).map(|r| r.1.number as i64));
+    }
+    Ok(numbers)
+}
+
+/// Drops the rounds of one board, or one week of it, that nobody can watch any more.
+fn forget_others(db: &Transaction, board: i64, week: Option<u32>, keep: &[i64]) -> Result<()> {
+    let mut find = db.prepare_cached("SELECT run FROM replays JOIN runs ON number = run WHERE board = ?1 AND (?2 IS NULL OR week = ?2)")?;
+    let all: Vec<i64> = find.query_map(params![board, week], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    for run in all.iter().filter(|r| !keep.contains(r)) {
+        db.execute("DELETE FROM replays WHERE run = ?1", [run])?;
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! What whoever runs the server can choose. The same JSON works as an
 //! environment variable and as a file, see the README.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use protocol::{
     Hear, House, LOBBY_NAME_LENGTH, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
@@ -21,6 +21,13 @@ pub struct Config {
     pub password: Password,
     /// Other servers and players may be told about this one, once there is a way.
     pub listed: bool,
+    /// Where the leaderboards are kept. There are none without it.
+    pub boards: Option<PathBuf>,
+    /// How players reach this server, as `protocol::clean_address` writes it. Without it
+    /// they can't prove who they are, so matches get on no leaderboard.
+    pub address: Option<String>,
+    /// Records that whoever runs the server takes down, by number.
+    pub strike: Vec<u64>,
     /// Lobbies that are always there.
     pub lobbies: Vec<Preset>,
     /// Whether players may open their own lobbies, and how many there can be.
@@ -60,6 +67,9 @@ impl Default for Config {
             house: House::default(),
             password: Password::default(),
             listed: true,
+            boards: None,
+            address: None,
+            strike: Vec::new(),
             lobbies: Vec::new(),
             may_create: true,
             max_rooms: 200,
@@ -115,6 +125,8 @@ struct Written {
     #[serde(deserialize_with = "secret")]
     password: Option<String>,
     listed: Option<bool>,
+    address: Option<String>,
+    strike: Vec<u64>,
     max_players: Option<u64>,
     max_player_lobbies: Option<u64>,
     players_per_lobby: Option<u64>,
@@ -251,6 +263,19 @@ fn password(written: Option<String>) -> Result<Password, String> {
     Ok(password)
 }
 
+/// `zoomer.example`, `zoomer.example:8080` or a whole `wss://zoomer.example/play`.
+fn address(written: &str) -> Result<String, String> {
+    let (scheme, rest) = written.trim().split_once("://").unwrap_or(("wss", written.trim()));
+    let host = rest.split('/').next().unwrap_or_default();
+    let (name, port) = match host.rsplit_once(':') {
+        Some((name, port)) if !name.ends_with(':') && port.chars().all(|c| c.is_ascii_digit()) => (name, port.parse().ok()),
+        _ => (host, None),
+    };
+    let fine = !name.is_empty() && !name.contains(char::is_whitespace) && (port.is_some() || name == host);
+    fine.then(|| protocol::clean_address(name, port, scheme != "ws"))
+        .ok_or_else(|| format!("\"address\" is how players reach the server, such as \"zoomer.example\", not \"{written}\""))
+}
+
 impl WrittenLobby {
     fn read(&self, voice: bool, seats: usize) -> Result<Preset, String> {
         let courses = Road::ALL.map(Road::name);
@@ -299,6 +324,8 @@ impl Config {
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
         self.listed = written.listed.unwrap_or(true);
+        self.address = written.address.map(|a| address(&a)).transpose()?;
+        self.strike = written.strike;
         self.may_create = written.players_may_create.unwrap_or(true);
         number("max_players", written.max_players, 2, 10_000, &mut self.max_players)?;
         number("max_player_lobbies", written.max_player_lobbies, 0, 5_000, &mut self.max_rooms)?;

@@ -155,7 +155,7 @@ pub fn is_cloudflare(address: IpAddr) -> bool {
 }
 
 /// One household has a whole /64 of IPv6 addresses, so count it as one.
-fn network(address: IpAddr) -> IpAddr {
+pub fn network(address: IpAddr) -> IpAddr {
     match address.to_canonical() {
         IpAddr::V6(v6) => {
             let s = v6.segments();

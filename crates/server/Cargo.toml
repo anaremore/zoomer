@@ -14,7 +14,11 @@ path = "src/main.rs"
 [dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 getrandom = "0.4.4"
+# Checks who signed a round or sits in a seat. Needs a C compiler, like SQLite below.
+identity = { path = "../identity" }
 protocol = { path = "../protocol" }
+# The one file with the leaderboards. Brings its own SQLite, so the image needs nothing.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
 sim = { path = "../sim" }
@@ -22,3 +26,7 @@ sim = { path = "../sim" }
 subtle = "2.6.1"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+
+# Lets the leaderboards step back behind the matches.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["process", "std"] }

@@ -6,6 +6,12 @@
 //! - `ZOOMER_CONFIG`: name, passwords, limits, rules, and lobbies that are always
 //!   there. Either JSON or the path of a file with it. See the README.
 //!
+//! - `ZOOMER_BOARDS`: the file with the leaderboards, in a folder that lasts. Without it
+//!   there are none. The key of the server is next to it.
+//!
+//! `zoomer-server --boards FILE list` shows the records, and `strike`, `strike-player` and
+//! `backup` do what they say, also while the server is running.
+//!
 //! `zoomer-server --healthcheck` asks a running server whether it is well.
 
 use std::{
@@ -26,9 +32,23 @@ fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--healthcheck") {
         return if healthy(port) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--boards") {
+        return match server::tend(&args[1..]) {
+            Ok(said) => {
+                print!("{said}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let trust_proxy = std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1" || v == "true");
     let host = std::env::var("HOST").unwrap_or("0.0.0.0".into());
-    let config = server::Config { trust_proxy, ..Default::default() };
+    let boards = std::env::var_os("ZOOMER_BOARDS").filter(|b| !b.is_empty()).map(Into::into);
+    let config = server::Config { trust_proxy, boards, ..Default::default() };
     let config = match config.load(&std::env::var("ZOOMER_CONFIG").unwrap_or_default()) {
         Ok(config) => config,
         Err(error) => {
@@ -64,6 +84,14 @@ async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result
         on(config.house.voice),
         on(config.house.chat),
         if config.listed { "public" } else { "private" },
+    );
+    println!(
+        "leaderboards {}{}",
+        on(config.boards.is_some()),
+        match (&config.boards, &config.address) {
+            (Some(_), None) => ", but not for matches: that takes \"address\" in ZOOMER_CONFIG",
+            _ => "",
+        }
     );
     server::run(listener, config, stop()).await?;
     println!("stopped");

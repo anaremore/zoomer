@@ -15,8 +15,11 @@ use protocol::{
 use subtle::ConstantTimeEq;
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
 
+use identity::{Id, boards::{Card as NameCard, Shown}};
+
 use crate::{
     Config, Preset,
+    boards::{Played, Tray, is_possible},
     lives::{Life, Lives, is_deadly},
     voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
@@ -70,6 +73,9 @@ struct Seat {
     playing: bool,
     result: Option<Score>,
     token: Token,
+    /// Who they are and how they want to be shown, once they have proven it. Only for the
+    /// leaderboards: everyone can play without.
+    who: Option<(Id, NameCard)>,
     outbox: Arc<Outbox>,
     connection: u64,
     /// When the connection was lost.
@@ -142,6 +148,8 @@ struct Party {
     starts: Option<u64>,
     /// When a lobby without a host stops showing results.
     results_end: Option<u64>,
+    /// Where results go that are kept.
+    tray: Option<Arc<Tray>>,
 }
 
 pub struct Rooms {
@@ -149,6 +157,7 @@ pub struct Rooms {
     house: House,
     rooms: HashMap<String, Party>,
     connections: u64,
+    tray: Option<Arc<Tray>>,
 }
 
 fn random<const N: usize>() -> [u8; N] {
@@ -183,12 +192,26 @@ pub fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
         }
         rooms
+    }
+
+    /// Has the results of matches kept.
+    pub fn with_boards(mut self, tray: Option<Arc<Tray>>) -> Self {
+        self.rooms.values_mut().for_each(|p| p.tray = tray.clone());
+        self.tray = tray;
+        self
+    }
+
+    /// Somebody has proven who sits in this seat. False if nobody does.
+    pub fn know(&mut self, code: &str, token: &Token, id: Id, card: NameCard) -> bool {
+        let party = self.rooms.get_mut(code);
+        let seat = party.and_then(|p| p.seats.iter_mut().find(|s| !s.gone && bool::from(s.token.ct_eq(token))));
+        seat.map(|s| s.who = Some((id, card))).is_some()
     }
 
     /// Makes an empty room and returns its code.
@@ -220,6 +243,7 @@ impl Rooms {
             said: 0,
             starts: None,
             results_end: None,
+            tray: self.tray.clone(),
         };
         party.reset();
         self.rooms.insert(code.clone(), party);
@@ -547,8 +571,9 @@ impl Rooms {
         }
     }
 
-    /// Runs everything that depends on time. Call many times per second.
-    pub fn tick(&mut self, now: u64) {
+    /// Runs everything that depends on time. Call many times per second. Returns whether
+    /// any match is running.
+    pub fn tick(&mut self, now: u64) -> bool {
         let config = self.config.clone();
         for party in self.rooms.values_mut() {
             let expired: Vec<u8> = party
@@ -574,6 +599,7 @@ impl Rooms {
             }
         }
         self.drop_empty();
+        self.rooms.values().any(|p| matches!(p.phase, Phase::Playing { .. }))
     }
 
     fn drop_empty(&mut self) {
@@ -655,6 +681,7 @@ impl Party {
             playing: false,
             result: None,
             token: random(),
+            who: None,
             outbox,
             connection,
             lost: None,
@@ -1281,6 +1308,45 @@ impl Party {
         let playing = matches!(self.phase, Phase::Playing { .. });
         if playing && self.seats.iter().all(|s| !s.playing || s.result.is_some()) {
             self.phase = Phase::Results;
+            self.keep_results();
+        }
+    }
+
+    /// Leaves the results of a match for the leaderboards: of those who finished, drove
+    /// themselves, and have proven who they are.
+    fn keep_results(&self) {
+        let Some(tray) = &self.tray else { return };
+        let s = &self.setup;
+        if usize::from(s.density) >= sim::SPACINGS.len() {
+            return;
+        }
+        let weather = sim::Forecast::from_index(s.weather).decide(s.seed);
+        let cars = || self.seats.iter().filter(|s| s.playing).map(|s| s.car);
+        for seat in self.seats.iter().filter(|s| s.playing) {
+            let (Some(Score { finish, holed: true, .. }), Some((player, card))) = (seat.result, &seat.who) else { continue };
+            let claim = sim::Outcome { ticks: finish.ticks, strokes: finish.strokes, style_strokes: finish.style_strokes };
+            let setup = sim::Setup {
+                road: sim::Road::from_index(s.road),
+                mode: s.mode.into(),
+                density: s.density,
+                car: seat.car,
+                harm: Harm::from_index(s.damage),
+                weather,
+                seed: s.seed,
+            };
+            if finish.helped || card.shown == Shown::Off || !is_possible(setup, &claim, cars()) {
+                continue;
+            }
+            let board = protocol::Board {
+                solo: false,
+                rules: sim::RULES,
+                road: s.road,
+                mode: s.mode,
+                density: s.density,
+                damage: s.damage,
+                weather: weather.index(),
+            };
+            tray.put(Played { player: *player, card: card.clone(), board, car: seat.car.index(), claim });
         }
     }
 
@@ -1498,7 +1564,7 @@ impl Seat {
     /// Out of time, or left: scored on what they had, but not holed.
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(GO_TICK);
-        let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0 };
+        let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0, helped: false };
         self.result.get_or_insert(Score { finish, holed: false, won: None });
     }
 }
@@ -1689,7 +1755,7 @@ mod tests {
         /// Reports a finish `late` seconds after the player's last position.
         fn finish(&mut self, who: usize, strokes: u16) -> Result<(), Refusal> {
             let ticks = self.last(who).tick - GO_TICK + 24;
-            self.say(who, ToServer::Finish(Finish { ticks, strokes, style_strokes: 0 }))
+            self.say(who, ToServer::Finish(Finish { ticks, strokes, style_strokes: 0, helped: false }))
         }
 
         fn notice(&self, who: usize) -> Option<Notice> {
@@ -2255,7 +2321,7 @@ mod tests {
             assert_eq!(t.last(0), up);
             // Ghosts don't finish.
             let ticks = up.tick - GO_TICK + 24;
-            t.say(0, ToServer::Finish(Finish { ticks, strokes: 0, style_strokes: 0 })).unwrap();
+            t.say(0, ToServer::Finish(Finish { ticks, strokes: 0, style_strokes: 0, helped: false })).unwrap();
             let result = t.room().players[0].result;
             assert_eq!(result.map(|r| r.holed), (death == sim::LIVES).then_some(false));
             let again = back(&up, up.tick + sim::HAUNT, up.position());
@@ -2819,7 +2885,7 @@ mod tests {
         let late = t.enter("Late", join(&t.room().code, "")).unwrap();
         assert!(!t.room().players[2].playing);
         t.say(late, play(State { tick: 5, ..State::default() })).unwrap();
-        let finish = Finish { ticks: 9000, strokes: 1, style_strokes: 0 };
+        let finish = Finish { ticks: 9000, strokes: 1, style_strokes: 0, helped: false };
         t.say(late, ToServer::Finish(finish)).unwrap();
         assert_eq!(t.room().players[2].result, None);
         t.say(0, ToServer::Leave).unwrap();

@@ -6,12 +6,17 @@
 
 #![forbid(unsafe_code)]
 
+mod boards;
 mod damage;
 mod foot;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
 
+pub use boards::{
+    Ask, Board, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
+    clean_address, decode_ask, decode_desk, decode_reply, encode_ask, encode_desk, encode_reply,
+};
 pub use damage::Damage;
 pub use foot::{Act, Foot, Haunt, Wreck};
 mod lobby;
@@ -29,7 +34,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -266,7 +271,7 @@ impl Notice {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Mode {
     Golf,
     Race,
@@ -359,6 +364,8 @@ pub struct Finish {
     pub ticks: u32,
     pub strokes: u16,
     pub style_strokes: u8,
+    /// The computer drove for some of the time, so it is for no leaderboard.
+    pub helped: bool,
 }
 
 /// A final result, announced by the server.
@@ -855,7 +862,7 @@ mod tests {
                     playing: true,
                     deaths: 255,
                     result: Some(Score {
-                        finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3 },
+                        finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
                         won: None,
                     }),
@@ -1132,7 +1139,7 @@ mod tests {
         let mut w = sim::World::new(1, 80.0);
         (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);
         w.clock = w.played as f32 / TICK_RATE as f32;
-        let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1 };
+        let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1, helped: false };
         assert_eq!(Score { finish, holed: true, won: None }.total(), w.score());
     }
 }

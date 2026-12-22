@@ -116,23 +116,29 @@ impl Recording {
         if !self.is_sound() {
             return Err(Refused::Garbage);
         }
-        let Outcome { ticks, strokes, style_strokes } = self.claim;
-        let fine = match self.setup.mode {
-            Mode::Race => strokes == 0 && style_strokes == 0,
-            Mode::Golf => strokes > 0 && u32::from(style_strokes) <= MAX_STYLE_STROKES,
-        };
-        if !fine {
-            return Err(Refused::Strokes);
-        }
-        let (soonest, first_hit) = quickest(&self.setup, self.changes.iter().any(|c| c.to.door()));
-        if ticks < soonest {
-            return Err(Refused::TooFast);
-        }
-        if u32::from(strokes) > 1 + (ticks - first_hit.min(ticks)) / STROKE_TICKS {
-            return Err(Refused::Strokes);
-        }
-        Ok(())
+        possible(&self.setup, &self.claim, self.changes.iter().any(|c| c.to.door()))
     }
+}
+
+/// Whether a round can end like this at all. `changes_cars` if the player may have taken
+/// others from the road.
+pub fn possible(setup: &Setup, claim: &Outcome, changes_cars: bool) -> Result<(), Refused> {
+    let Outcome { ticks, strokes, style_strokes } = *claim;
+    let fine = match setup.mode {
+        Mode::Race => strokes == 0 && style_strokes == 0,
+        Mode::Golf => strokes > 0 && u32::from(style_strokes) <= MAX_STYLE_STROKES,
+    };
+    if !fine {
+        return Err(Refused::Strokes);
+    }
+    let (soonest, first_hit) = quickest(setup, changes_cars);
+    if ticks < soonest {
+        return Err(Refused::TooFast);
+    }
+    if u32::from(strokes) > 1 + (ticks - first_hit.min(ticks)) / STROKE_TICKS {
+        return Err(Refused::Strokes);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

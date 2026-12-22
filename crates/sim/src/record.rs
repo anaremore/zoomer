@@ -69,6 +69,12 @@ impl Outcome {
             style_strokes: world.style_strokes() as u8,
         }
     }
+
+    /// What ranks it, in steps: the lowest is best. The same formula as `World::score`.
+    pub fn score(&self) -> u32 {
+        let strokes = u32::from(self.strokes).saturating_sub(self.style_strokes.into());
+        self.ticks.saturating_add(strokes.saturating_mul(STROKE_SECONDS as u32 * TICK_RATE))
+    }
 }
 
 /// From this step on, the player did this.
@@ -160,7 +166,14 @@ impl Recording {
         out
     }
 
-    pub fn decode(data: &[u8]) -> Result<Self, Refused> {
+    /// What it says about itself, without looking at what the player did: the cheapest way
+    /// to find out whether the rest is worth the time.
+    pub fn peek(data: &[u8]) -> Result<Self, Refused> {
+        Self::head(data).map(|(recording, ..)| recording)
+    }
+
+    /// Everything before the inputs, how many of those there should be, and their bytes.
+    fn head(data: &[u8]) -> Result<(Self, u32, &[u8]), Refused> {
         if data.len() > MOST_BYTES {
             return Err(Refused::TooLong);
         }
@@ -190,12 +203,17 @@ impl Recording {
         let [harm, weather, _] = head.take()?;
         setup.harm = *Harm::ALL.get(usize::from(harm)).ok_or(Refused::Garbage)?;
         setup.weather = *Weather::ALL.get(usize::from(weather)).ok_or(Refused::Garbage)?;
-        let mut recording = Self { rules, setup, go, helped: helped != 0, claim, changes: Vec::new() };
+        let recording = Self { rules, setup, go, helped: helped != 0, claim, changes: Vec::new() };
+        Ok((recording, count, head.0))
+    }
+
+    pub fn decode(data: &[u8]) -> Result<Self, Refused> {
+        let (mut recording, count, inputs) = Self::head(data)?;
         // Before the inputs, as this also limits how many of those there can be.
         if !recording.is_sound() || count > recording.end() {
             return Err(Refused::Garbage);
         }
-        let (mut reader, mut model) = (Reader::new(head.0), Model::new());
+        let (mut reader, mut model) = (Reader::new(inputs), Model::new());
         for _ in 0..count {
             let change = model.code(&mut reader, Change { tick: 0, to: Pressed::default() });
             if !reader.is_sound() || change.tick > recording.end() {
@@ -214,6 +232,16 @@ impl Recording {
     /// Plays the round again, and gives how it ended if that is what the record claims.
     /// Heavy traffic takes 0.7 s for 4 minutes on one core, so do `check` first.
     pub fn replay(&self) -> Result<Outcome, Refused> {
+        let mut playback = self.playback()?;
+        loop {
+            if let Some(result) = playback.step() {
+                return result;
+            }
+        }
+    }
+
+    /// The same one step at a time, for whoever has other things to do in between.
+    pub fn playback(&self) -> Result<Playback, Refused> {
         if self.rules != RULES {
             return Err(Refused::Rules);
         }
@@ -222,21 +250,56 @@ impl Recording {
         }
         let mut world = self.setup.world();
         world.go = self.go;
-        let mut changes = self.changes.iter().peekable();
-        let (mut now, mut events) = (Pressed::default(), Vec::new());
-        for tick in 1..=self.end() {
-            now = now.held();
-            if let Some(change) = changes.next_if(|c| c.tick == tick) {
-                now = change.to;
-            }
-            world.step(now.input(), &mut events);
-            events.clear();
-            if world.phase == Phase::Done {
-                let outcome = Outcome::of(&world);
-                return if outcome == self.claim { Ok(outcome) } else { Err(Refused::Differs(Some(outcome))) };
-            }
+        Ok(Playback { world, inputs: self.inputs(), end: self.end(), claim: self.claim, events: Vec::new() })
+    }
+
+    /// Everything the player did, for a world of one's own.
+    pub fn inputs(&self) -> Inputs {
+        Inputs { changes: self.changes.clone().into_iter().peekable(), now: Pressed::default(), tick: 0 }
+    }
+}
+
+/// What the player did, one step after the other.
+#[derive(Clone, Debug)]
+pub struct Inputs {
+    changes: std::iter::Peekable<std::vec::IntoIter<Change>>,
+    now: Pressed,
+    tick: u32,
+}
+
+impl Inputs {
+    /// For the step that comes now, starting with the first. Hands off after the last.
+    pub fn take(&mut self) -> Input {
+        self.tick += 1;
+        self.now = self.now.held();
+        if let Some(change) = self.changes.next_if(|c| c.tick == self.tick) {
+            self.now = change.to;
         }
-        Err(Refused::Differs(None))
+        self.now.input()
+    }
+}
+
+/// A round that is being played again.
+pub struct Playback {
+    pub world: World,
+    inputs: Inputs,
+    end: u32,
+    claim: Outcome,
+    events: Vec<Event>,
+}
+
+impl Playback {
+    /// Gives how it ended once it has.
+    pub fn step(&mut self) -> Option<Result<Outcome, Refused>> {
+        if self.world.tick >= self.end {
+            return Some(Err(Refused::Differs(None)));
+        }
+        self.world.step(self.inputs.take(), &mut self.events);
+        self.events.clear();
+        (self.world.phase == Phase::Done).then(|| {
+            let outcome = Outcome::of(&self.world);
+            if outcome == self.claim { Ok(outcome) } else { Err(Refused::Differs(Some(outcome))) }
+        })
     }
 }
 
