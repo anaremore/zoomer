@@ -11,7 +11,7 @@ use sim::{Mode, Road};
 
 use crate::{
     art::{Lamp, Rgb, Shape, Surface, scatter},
-    courses::Piece,
+    courses::{Less, Piece},
     lettering::letters,
     track::{at, facing},
 };
@@ -164,7 +164,7 @@ fn plot() -> Plot {
 /// From how far away a simpler version of a piece will do, and the smallest face in it.
 /// The street runs dead straight for a kilometer, so most of it is always in sight, and
 /// most of that is smaller than a pixel.
-const AFAR: [(f32, f32); 2] = [(170.0, 0.03), (550.0, 0.3)];
+const AFAR: [(f32, Less); 2] = [(170.0, Less::Faces(0.03)), (550.0, Less::Faces(0.3))];
 
 /// Everything that stands still, in world space.
 pub fn build() -> Vec<Piece> {

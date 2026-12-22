@@ -18,6 +18,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Windows is the primary platform. Linux is supported. macOS is best effort, and
   force feedback is not required there.
 - Friends download a zip, run it, and enter a room code. No installer or account.
+- For the Mac `scripts/mac-app.sh` makes `Zoomer.app`. It is signed ad hoc: without a paid
+  certificate from Apple, friends have to allow it once in the system settings.
 - The game and server compare protocol versions and show a clear "update needed"
   message when they don't match.
 
@@ -291,6 +293,17 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   and high presets with auto-detection.
 - Include a toggleable overlay: fps, 1% lows, frame time, physics rate, force
   feedback rate, ping.
+- Done on a Mac (MacBook Air M3, 1600x900, a whole drive of Coast Bends by the bot): Porto Bogey, the
+  town from 1200 to 1700 m, was drawn with all its 709,000 triangles from any distance, for shadows
+  too. Now it has simpler versions from 110 m on, which look the same. Median 7.2 ms before and 6.4
+  after, 95% under 10.0 and 8.7, 99% under 10.3 and 9.1. In the town itself 10.2 and 9.0. In full
+  screen 14.3 and 12.3 there. Loading takes 0.2 s longer.
+- Any big piece of scenery made by hand needs simpler versions: `afar` in `courses.rs`. The other
+  four courses have no such spot.
+- The jump near 1240 m seen earlier, to twice the frame time, was most likely not the town: macOS slows down
+  hidden programs after half a minute, and hidden runs now ask it not to (`awake.rs`).
+- `--offscreen` took 4.4 GB on a Mac, as frames were asked for faster than they were drawn. Now it
+  waits for them and takes 1.4 GB.
 
 ## Look and sound
 - Show mph, yards and miles by default, with km/h and meters as a setting.

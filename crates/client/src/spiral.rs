@@ -16,7 +16,7 @@ use sim::{BACKSTOP, COURSE_LENGTH, Car, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road
 use crate::{
     Game,
     art::{Ink, Lamp, Rgb, Shape, Surface, scatter},
-    courses::Piece,
+    courses::{Less, Piece},
     lettering::letters,
     people::{Character, rig},
     scene::{self, CHROME, DARK, GLASS, Ground, PAINT},
@@ -1274,7 +1274,7 @@ pub fn finish(mode: Mode) -> Shape {
 
 /// The ramp and the mountain are in sight from nearly everywhere, but not their studs,
 /// leaves and window frames.
-const AFAR: [(f32, f32); 2] = [(200.0, 0.03), (550.0, 0.25)];
+const AFAR: [(f32, Less); 2] = [(200.0, Less::Faces(0.03)), (550.0, Less::Faces(0.25))];
 
 /// Everything that stands still.
 pub fn build() -> Vec<Piece> {

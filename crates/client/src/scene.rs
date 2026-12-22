@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::{
-    camera::visibility::{NoFrustumCulling, RenderLayers, VisibilityRange},
+    camera::{ShadowLodOrigin, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
@@ -18,7 +18,7 @@ use sim::{
 use crate::{
     Burst, Game,
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
-    courses::{self, Stage},
+    courses::{self, Less, Stage},
     cup, rides,
     garage,
     input::Controls,
@@ -193,6 +193,8 @@ impl Look {
 
 /// The layer of the sky around the player's own camera.
 pub const SKY: usize = 6;
+/// Only the light sees this one: what throws a shadow without being in the picture.
+const SHADE: usize = 8;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
@@ -662,7 +664,7 @@ fn setup(
 
     commands.spawn((
         // Also lights the car in the menus.
-        RenderLayers::from_layers(&[0, preview::LAYER]),
+        RenderLayers::from_layers(&[0, preview::LAYER, SHADE]),
         DirectionalLight { shadow_maps_enabled: true, ..default() },
         CascadeShadowConfigBuilder {
             first_cascade_far_bound: 25.0,
@@ -684,6 +686,9 @@ fn setup(
     ));
     commands.spawn((
         Eye,
+        // Which version of a piece throws a shadow goes by how far it is from this camera. If
+        // not told, the engine takes any, such as that of the mirrors.
+        ShadowLodOrigin,
         Camera3d::default(),
         RenderLayers::from_layers(&[0, SKY]),
         // The palette is already final, so nothing should remap it.
@@ -837,10 +842,13 @@ fn spawn_world(
         }
     }
     // The whole of each up close, then simpler ones for further away.
-    let versions = pieces.iter().flat_map(|piece| [0.0].into_iter().chain(piece.afar.iter().map(|a| a.1)).map(move |least| (piece, least)));
-    let mut built = build_all(versions.map(|(piece, least)| {
+    let versions = pieces.iter().flat_map(|piece| [None].into_iter().chain(piece.afar.iter().map(|a| Some(a.1))).map(move |less| (piece, less)));
+    let mut built = build_all(versions.map(|(piece, less)| {
         move || {
-            let far = (least > 0.0).then(|| piece.shape.from_afar(least));
+            let far = less.map(|less| match less {
+                Less::Faces(least) => piece.shape.from_afar(least),
+                Less::Merged(apart) => piece.shape.merged(apart),
+            });
             let shape = far.as_ref().unwrap_or(&piece.shape);
             // Without lamps it stays in one part.
             let parts = if piece.lamps.is_empty() { vec![] } else { shape.parted().to_vec() };
@@ -867,19 +875,30 @@ fn spawn_world(
             }
             inks.add(Ink::new(course.palette, &lamps))
         };
-        for (i, &(from, _)) in [(0.0, 0.0)].iter().chain(piece.afar).enumerate() {
+        let versions: Vec<Vec<_>> = (0..=piece.afar.len())
+            .map(|_| {
+                let parts = built.next().expect("one for each");
+                parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect()
+            })
+            .collect();
+        for (i, version) in versions.iter().enumerate() {
+            let from = if i == 0 { 0.0 } else { piece.afar[i - 1].0 };
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
-            let parts = built.next().expect("one for each");
-            for (mesh, ink) in parts.into_iter().zip([&look.ink, &ink]) {
-                let Some((mesh, height)) = mesh else { continue };
-                let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
-                let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
+            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+            let blunt = i > 0 && matches!(piece.afar[i - 1].1, Less::Merged(_));
+            for (k, ink) in [&look.ink, &ink].into_iter().enumerate() {
+                let Some(Some((mesh, height))) = version.get(k) else { continue };
+                let mut it = commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::default()));
                 if !piece.afar.is_empty() {
-                    it.insert(range);
+                    it.insert(range.clone());
                 }
                 // Flat ground has nothing under it to throw a shadow on.
-                if height < 1.0 {
+                if blunt || *height < 1.0 {
                     it.insert(NotShadowCaster);
+                }
+                let next = versions.get(i + 1).and_then(|v| v.get(k)?.as_ref());
+                if blunt && let Some((mesh, 1.0..)) = next {
+                    commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::default(), range.clone(), RenderLayers::layer(SHADE)));
                 }
             }
         }
