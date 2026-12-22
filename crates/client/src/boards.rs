@@ -31,6 +31,7 @@ use crate::{
 
 /// The server takes rounds for this many weeks after their own.
 const WEEKS: u32 = 8;
+const NOWHERE: &str = "The leaderboards are on a server, and you haven't chosen one yet. Multiplayer asks for its address.";
 /// Rounds waiting for a server, at most.
 const MOST_WAITING: usize = 300;
 /// Seconds between tries to hand in what is left.
@@ -196,6 +197,7 @@ impl Boards {
     pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         let closed = self.desk.is_some_and(|d| !d.open);
         match self.layout() {
+            _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
             _ if !settings.weekly => Err("Just for fun: only this week's traffic counts for the leaderboards"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
             _ if bot => Err("Just for fun: the computer drives"),
@@ -354,6 +356,10 @@ impl Boards {
 
     fn ask(&mut self, job: Job) {
         let Some(server) = &self.server else { return };
+        if server.is_empty() {
+            self.problem = Some(NOWHERE.into());
+            return;
+        }
         let open = || Office::open(server, self.player.clone(), self.password.clone());
         self.office.get_or_insert_with(open).ask(job);
     }

@@ -95,6 +95,10 @@ pub enum Id {
     Join,
     /// Join with the password.
     Unlock,
+    /// Another server: its address, going there, and the way to that page.
+    Host,
+    Visit,
+    Elsewhere,
     /// On the keyboard for those who hold a gamepad or a wheel.
     Key(char),
     Shift,
@@ -318,6 +322,8 @@ pub enum Page {
     NewLobby,
     /// Asks for the password of a lobby.
     Locked,
+    /// Which server to play on.
+    Host,
     Connecting,
     /// A keyboard on the screen, in front of any other page.
     Board,
@@ -344,6 +350,7 @@ impl Page {
             Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
             Page::Door => menu.came_in,
+            Page::Host => Id::Host,
             Page::NewLobby => Id::Create,
             Page::Locked => Id::Password,
             Page::Board => Id::Key('g'),
@@ -395,6 +402,8 @@ enum Door {
     List,
     New,
     Locked,
+    /// Choosing a server.
+    Host,
 }
 
 /// Lobbies that fit on the page at once.
@@ -496,6 +505,8 @@ pub struct Menu {
     /// Name and password being typed.
     lobby_name: String,
     password: String,
+    /// Address of a server being typed.
+    host: String,
     board: Option<Board>,
     /// Room code being typed.
     code: String,
@@ -553,6 +564,7 @@ impl Menu {
             wanted: String::new(),
             lobby_name: String::new(),
             password: String::new(),
+            host: String::new(),
             board: None,
             code: String::new(),
             plate: String::new(),
@@ -700,6 +712,7 @@ impl Menu {
                     Door::List => Page::Door,
                     Door::New => Page::NewLobby,
                     Door::Locked => Page::Locked,
+                    Door::Host => Page::Host,
                 },
                 Status::Connecting => Page::Connecting,
                 // `Playing` only lasts a frame here, until the screen changes.
@@ -873,7 +886,9 @@ impl Ctx<'_> {
     }
 
     fn door(&mut self, door: Door) {
-        self.menu.door = door;
+        // There is nothing to list without a server.
+        let nowhere = door == Door::List && self.settings.server.is_empty();
+        self.menu.door = if nowhere { Door::Host } else { door };
         self.menu.password.clear();
     }
 
@@ -1315,6 +1330,19 @@ impl Ctx<'_> {
                     self.requests.write(Request::Join(lobby.code));
                 }
             }
+            Id::Elsewhere => {
+                self.menu.host = self.settings.server.clone();
+                self.door(Door::Host);
+                self.menu.focus = None;
+            }
+            Id::Host | Id::Visit => {
+                if crate::net::known_as(&self.menu.host).is_some() {
+                    self.settings.server = self.menu.host.trim().into();
+                    self.menu.came_in = Id::NewLobby;
+                    self.door(Door::List);
+                    self.menu.focus = None;
+                }
+            }
             // Of the whole server.
             Id::Password | Id::Unlock if self.page() == Some(Page::Door) => {
                 if !self.menu.password.is_empty() && !self.session.listing.checking {
@@ -1500,6 +1528,11 @@ impl Ctx<'_> {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
             Page::Setup | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),
+            Page::Host => {
+                self.door(Door::List);
+                self.menu.focus = None;
+            }
             Page::NewLobby | Page::Locked => {
                 self.door(Door::List);
                 self.menu.focus = Some(self.menu.came_in);
@@ -1532,6 +1565,7 @@ impl Ctx<'_> {
             Id::LobbyName => (&mut self.menu.lobby_name, protocol::LOBBY_NAME_LENGTH, printable),
             Id::Password => (&mut self.menu.password, protocol::PASSWORD_LENGTH, printable),
             Id::Plate => (&mut self.menu.plate, plate::LENGTH, plate::fits),
+            Id::Host => (&mut self.menu.host, SERVER_LENGTH, |c| c.is_ascii_graphic().then_some(c)),
             Id::Server => (&mut self.settings.server, SERVER_LENGTH, |c| {
                 (c.is_ascii_graphic()).then_some(c)
             }),
@@ -1563,7 +1597,7 @@ fn another(devices: &[(String, String)], now: &str, or_none: bool, by: i32) -> S
 fn is_field(id: Id) -> bool {
     matches!(
         id,
-        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Say | Id::LobbyName | Id::Password | Id::FriendCode
+        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Host | Id::Say | Id::LobbyName | Id::Password | Id::FriendCode
     )
 }
 
@@ -1760,6 +1794,7 @@ pub fn drive(
                     Id::Say => Id::Say,
                     Id::Code => Id::Join,
                     Id::FriendCode => Id::AskCode,
+                    Id::Host => Id::Visit,
                     Id::Password if page != Some(Page::NewLobby) => Id::Unlock,
                     _ => next,
                 };
@@ -1799,7 +1834,7 @@ pub fn drive(
     }
 
     // An emptied field goes back to its default once it is left.
-    if ctx.menu.typing().is_none() && !ctx.menu.stranger && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
+    if ctx.menu.typing().is_none() && !ctx.menu.stranger && ctx.settings.player_name.trim().is_empty() {
         ctx.settings.clamp();
     }
     // A screen change only happens next frame, and it still counts as a menu.
@@ -1919,7 +1954,7 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
         Move::Back => ctx.back(),
         // Enter in a field moves on, except that a room code is ready to use.
         Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
-        Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say | Id::FriendCode) && !unlocks => {
+        Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say | Id::FriendCode | Id::Host) && !unlocks => {
             act(ctx, items, Move::Down);
         }
         Move::Confirm => ctx.confirm(focus),

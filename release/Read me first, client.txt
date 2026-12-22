@@ -29,7 +29,10 @@ LINUX
   A steering wheel only works if your user may write to its /dev/input/event file.
 
 PLAY WITH FRIENDS
-  Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
+  One of you runs a server (Zoomer-server, on the same page as the game, with a read-me).
+  Multiplayer asks for its address the first time. Settings, Player changes it.
+  Leaderboards and friends are on that server too.
+  Then: Multiplayer, Open a lobby. Your friends see it in the list, or type its code.
   Everyone needs the same version of the game. If the server has a newer one, the game offers it.
 
 CONTROLS

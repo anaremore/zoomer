@@ -1,5 +1,5 @@
 ZOOMER SERVER
-For those who want a server of their own. To play you don't need it.
+For those who want a server of their own. To play alone you don't need it, and with friends only one of you does.
 
 START
   Windows: open zoomer-server.exe. The window that opens shows what it does; close it to stop.
@@ -14,7 +14,8 @@ START
   https://github.com/anaremore/zoomer/releases, which also has the SHA-256 sum of every file.
 
 PLAY ON IT
-  In the game, Settings, Player holds the address of the server:
+  The game asks for the address of the server the first time you choose Multiplayer.
+  Later it is in Settings, Player:
     on the same computer    ws://127.0.0.1:8080/play
     in the same network     ws://ADDRESS-OF-THE-COMPUTER:8080/play
   The firewall has to let port 8080 (TCP) in, and for friends from elsewhere the router too.

@@ -39,6 +39,8 @@ pub struct Browser {
     /// Closes the connection when dropped.
     _stay: UnboundedSender<()>,
     knocks: UnboundedSender<Password>,
+    /// Whose lobbies these are.
+    pub server: String,
     /// There is a password that hasn't turned out to be wrong.
     known: bool,
     /// One that worked before is on its way, so there is no need to ask for it.
@@ -52,7 +54,7 @@ impl Browser {
         let (stay, left) = unbounded_channel();
         let (knocks, inbox) = unbounded_channel();
         let known = password.is_some();
-        let server = server.to_owned();
+        let (server, own) = (server.to_owned(), server.to_owned());
         std::thread::Builder::new()
             .name("lobbies".into())
             .spawn(move || {
@@ -62,7 +64,7 @@ impl Browser {
                 }
             })
             .expect("threads can be started");
-        Self { events: Mutex::new(events), _stay: stay, knocks, known, again: known }
+        Self { events: Mutex::new(events), _stay: stay, knocks, server: own, known, again: known }
     }
 
     /// Tries a password for the whole server.

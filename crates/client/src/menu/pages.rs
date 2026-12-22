@@ -54,6 +54,7 @@ pub fn build(v: &View) -> El {
         Page::Records => records(v, rows),
         Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
+        Page::Host => host(v, rows),
         Page::NewLobby => new_lobby(v, rows),
         Page::Locked => locked(v, rows),
         Page::Board => board(v, rows),
@@ -641,6 +642,27 @@ pub fn padlock(color: Color) -> El {
         .kids([El::new(shackle).edge(color), El::new(part(0.0, 11.0, 20.0, 13.0)).fill(color)])
 }
 
+/// Which server to play on. The game knows none by itself.
+fn host(v: &View, rows: Rows) -> Vec<El> {
+    let typed = &v.menu.host;
+    let fits = crate::net::known_as(typed).is_some();
+    let (word, ink) = match typed.is_empty() {
+        true => ("Ask the friend you want to play with. Anybody can run a server.", DIM),
+        false if fits => ("Lobbies, friends and leaderboards are all on this server.", DIM),
+        false => ("That doesn't look like an address.", PINK),
+    };
+    vec![
+        heading("WHICH SERVER?"),
+        panel(860.0).kids([
+            rows.field(Id::Host, "Address", typed, "golf.example.com", 600.0),
+            medium(word, 22.0, ink).wrap(790.0).inset(),
+            space(10.0),
+            if fits { rows.button(Id::Visit, "Go there", 46.0) } else { rows.waiting("Go there", 46.0) },
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ]
+}
+
 /// Every lobby on the server, as it is right now.
 fn lobbies(v: &View, rows: Rows) -> El {
     let listing = &v.session.listing;
@@ -695,6 +717,8 @@ fn lobbies(v: &View, rows: Rows) -> El {
             space(12.0),
             note(why),
             medium("Trying again every few seconds", 20.0, DIM).inset(),
+            space(8.0),
+            rows.button(Id::Elsewhere, "Another server", 36.0),
         ]),
         Find::Online if listing.gate != Gate::Open => {
             let password = &v.menu.password;
@@ -810,6 +834,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::Name => ("YOUR NAME", v.settings.player_name.clone()),
         Id::Plate => ("LICENSE PLATE", v.menu.plate.clone()),
         Id::Server => ("SERVER ADDRESS", v.settings.server.clone()),
+        Id::Host => ("SERVER ADDRESS", v.menu.host.clone()),
         Id::Code => ("ROOM CODE", v.menu.code.clone()),
         Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
@@ -1460,6 +1485,7 @@ fn own_code(v: &View, rows: Rows) -> Vec<El> {
 fn friends(v: &View, rows: Rows) -> Vec<El> {
     let all = v.friends.entries(v.session);
     let (state, ink) = match &v.friends.state {
+        _ if v.settings.server.is_empty() => ("Friends meet on a server. Multiplayer asks for its address.", DIM),
         Contact::Off | Contact::Looking => ("Looking for the server...", DIM),
         Contact::On if v.settings.hidden => ("You appear offline", ACCENT),
         Contact::On => ("Your friends can see you", DIM),
@@ -1726,7 +1752,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Player => vec![
             rows.field(Id::Name, "Name", &s.player_name, "Player", 340.0),
             rows.field(Id::Plate, "License plate", &v.menu.plate, "", 240.0),
-            rows.field(Id::Server, "Server address", &s.server, "", 560.0),
+            rows.field(Id::Server, "Server address", &s.server, "none yet", 560.0),
             rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
             rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
             rows.choice(

@@ -23,7 +23,7 @@
 1. Download it, unpack it, open Zoomer. No installer, no account. It is free.
 2. Your computer warns you once, because the game isn't signed. Windows: **More info**, then **Run anyway**.
    Mac: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
-3. With friends: **Multiplayer**, **Open a lobby**. They see it in the list or type its code. Up to four can play,
+3. With friends: one of you [runs a server](docs/SERVER.md), and everyone types its address in **Multiplayer**, once. Then **Open a lobby**. They see it in the list or type its code. Up to four can play,
    and everyone needs the same version.
 
 It runs on Windows 10 and 11, on Macs with Apple silicon and on Linux, where it has hardly been played yet. `Read me first.txt` in the

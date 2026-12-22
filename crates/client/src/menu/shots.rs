@@ -319,6 +319,9 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("damage is brutal", |w| settings(w).solo.harm == sim::Harm::Brutal),
+        Check("nothing counts without a server", |w| w.resource::<Boards>().verdict(settings(w), false).is_err()),
+        Do(|w| w.resource_mut::<Settings>().server = "golf.example.com".into()),
+        Wait(0.2),
         Check("this week's traffic is the usual one, and counts", |w| {
             settings(w).weekly && w.resource::<Boards>().verdict(settings(w), false).is_ok()
         }),
@@ -1245,8 +1248,28 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
+        Do(|w| w.resource_mut::<Settings>().server.clear()),
         ENTER,
-        Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
+        Check("without a server the game asks for one", |w| {
+            page(w) == Some(Page::Host) && focus(w) == Some(Id::Host) && settings(w).server.is_empty()
+        }),
+        Shot("host-empty"),
+        ENTER,
+        Check("and stays there until it has one", |w| page(w) == Some(Page::Host)),
+        ESC,
+        Check("or goes back", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Multiplayer)),
+        ENTER,
+        Type("golf:x"),
+        Check("a slip is no address", |w| settings(w).server.is_empty() && page(w) == Some(Page::Host)),
+        Shot("host-wrong"),
+        Key(Backspace),
+        Key(Backspace),
+        Type(".example.com"),
+        Shot("host"),
+        ENTER,
+        Check("the address is kept", |w| settings(w).server == "golf.example.com"),
+        Wait(0.3),
+        Check("lobby starts outside a room", |w| page(w) == Some(Page::Door) && focus(w) == Some(Id::NewLobby)),
         Shot("door"),
         LEFT,
         Check("left leads to the list", |w| matches!(focus(w), Some(Id::Lobby(_)))),
@@ -1285,6 +1308,11 @@ fn script() -> Vec<Step> {
             };
         }),
         Shot("door-offline"),
+        Click(Id::Elsewhere, 0.5),
+        Release,
+        Check("another server can be chosen when one is gone", |w| page(w) == Some(Page::Host) && w.resource::<Menu>().host == "golf.example.com"),
+        ESC,
+        Check("or the same one kept", |w| page(w) == Some(Page::Door) && settings(w).server == "golf.example.com"),
         Do(|w| {
             let find = crate::net::Find::Offline(protocol::Error::Version(protocol::VERSION - 1).text().into());
             w.resource_mut::<Session>().listing = crate::net::Listing { find, ..default() };

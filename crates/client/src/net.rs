@@ -347,7 +347,11 @@ fn receive(
         screen.set(Screen::Playing);
     }
     // The list only costs the server something while somebody looks at it.
-    if *shown.get() == Screen::Lobby && session.status == Status::Offline {
+    if *shown.get() == Screen::Lobby && session.status == Status::Offline && !settings.server.is_empty() {
+        // Not the one from before they chose another.
+        if browser.as_ref().is_some_and(|b| b.server != settings.server) {
+            (*browser, session.listing) = (None, Listing::default());
+        }
         let open = || Browser::open(&settings.server, online.0.password(&settings.server));
         browser.get_or_insert_with(open).update(&mut session.listing);
         if matches!(session.listing.gate, Gate::Wrong | Gate::TooMany) {

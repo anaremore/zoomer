@@ -273,7 +273,7 @@ impl Default for Settings {
             view: View::Chase,
             manual: false,
             handling: Help::Normal,
-            server: SERVER.into(),
+            server: String::new(),
             solo: MatchSetup::default(),
             weekly: true,
             same_traffic: false,
@@ -295,8 +295,7 @@ pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 const OLD_WHEEL_RANGE: f32 = 110.0;
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
-const SERVER: &str = "wss://zoomer.naremore.com/play";
-/// The default before there was a public server. Every settings file has it.
+/// A default that every old settings file has, without anybody having chosen it.
 const OLD_SERVER: &str = "ws://127.0.0.1:8080/play";
 
 /// Everything needed to build the same course on every machine.
@@ -873,9 +872,9 @@ mod tests {
     }
 
     #[test]
-    fn older_files_move_to_the_public_server() {
+    fn nobody_is_on_a_server_they_did_not_choose() {
         let server = |text: &str| Settings::from_text(text).server;
-        assert_eq!(server("server = \"ws://127.0.0.1:8080/play\""), SERVER);
+        assert_eq!(server("server = \"ws://127.0.0.1:8080/play\""), "");
         // Somebody's own server stays, and so does a local one chosen since.
         assert_eq!(server("server = \"wss://golf.example/play\""), "wss://golf.example/play");
         assert_eq!(server("server_address = \"ws://127.0.0.1:8080/play\""), OLD_SERVER);

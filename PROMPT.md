@@ -314,6 +314,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - The server owns room state, start times, strokes, scores, and rematches. It
   rejects malformed messages and impossible movement. This is for friends, so no
   further anti-cheat is needed.
+- Later: contact between player cars, as an option of the lobby. Only between two with a good connection, it changes
+  over only while they are apart, the server settles each hit once, and nobody can wreck another player.
 - Player cars pass through each other for now. Fade nearby cars and other players' balls so
   they never block the view.
 - Handle late join (spectate until the next course), a 15-second reconnect window,
@@ -584,6 +586,7 @@ ghost of them instead of sending them straight back to the start.
 - Alone there are no ghosts and no DNF: replay, then back to the start.
 
 ## Planned: finding a game
+- The game ships without any server. Multiplayer asks for an address the first time and keeps it.
 - Lobbies are public by default: anyone can create one, and everyone on the server sees
   it in a list with its name, course, mode, players, ping and whether a match is running.
   Pick one to join. The room code stays as a quick way to bring in a friend.
