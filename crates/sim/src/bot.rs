@@ -512,8 +512,8 @@ impl Scene<'_> {
                     continue;
                 }
                 let closing = (me.vx - there.vx).hypot(me.vs - there.vs);
-                if (there.s - me.s) * me.vs < 0.0 {
-                    // A push from behind does little harm.
+                if (there.s - me.s) * me.vs < 0.0 || me.mass >= 1.7 * b.mass && car.speed.abs() > 3.0 {
+                    // A push from behind does little harm, nor does ramming a lighter car.
                     if !pushed {
                         cost += 0.5 + closing * 0.08;
                     }
