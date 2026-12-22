@@ -22,6 +22,8 @@
 
 mod art;
 mod audio;
+#[cfg(target_os = "macos")]
+mod awake;
 mod beach;
 mod boards;
 mod bodywork;
@@ -408,6 +410,10 @@ fn main() -> AppExit {
     let showroom = value("--showroom");
     let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || along || auto.on;
     let hidden = automated && !flag("--show");
+    #[cfg(target_os = "macos")]
+    if hidden {
+        awake::stay();
+    }
     let size = value("--size")
         .and_then(|s| {
             let (w, h) = s.split_once('x')?;

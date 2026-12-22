@@ -60,6 +60,7 @@ tuned, and not with real time to wait for. Look at those in the game instead.
 `cargo run --release -- --along --race --steady --road 1` has the bot drive a course in a hidden window
 and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
 Nothing else should be running, and a laptop without a fan has to be cool.
+On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
 
 ### An app for macOS
 
@@ -68,6 +69,8 @@ Nothing else should be running, and a laptop without a fan has to be cool.
 
 - The app holds all it needs and runs from any folder. It is for the kind of Mac it was made on.
   The version comes from `Cargo.toml`.
+  The first time takes a while: it builds in a folder of its own, `target/app`, so that the program
+  doesn't name the folders of whoever built it.
 - `MUSIC=music scripts/mac-app.sh` puts the tracks of that folder inside. Without them the game
   also looks for a folder `music` next to the app.
 - It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:

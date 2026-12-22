@@ -12,8 +12,18 @@ out=$(mkdir -p "${1:-$(dirname "$0")/../target}" && cd "${1:-$(dirname "$0")/../
 [ -z "${MUSIC:-}" ] || MUSIC=$(cd "$MUSIC" && pwd)
 cd "$(dirname "$0")/.."
 
-cargo build --release --locked -p zoomer
-program=${CARGO_TARGET_DIR:-target}/release/zoomer
+# The program must not tell everybody the folders of whoever built it. In a folder of its own,
+# as other flags would build everything anew each time.
+build=${CARGO_TARGET_DIR:-target}/app
+hide="-ffile-prefix-map=$HOME=/home"
+CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide" OBJCFLAGS="${OBJCFLAGS:-} $hide" \
+    RUSTFLAGS="--remap-path-prefix=$HOME=/home" \
+    cargo build --release --locked -p zoomer --target-dir "$build" --config 'profile.release.strip=true'
+program=$build/release/zoomer
+if strings -a "$program" | grep -q "$HOME"; then
+    echo "The program has names of folders under $HOME in it." >&2
+    exit 1
+fi
 version=$(cargo pkgid -p zoomer | sed 's/.*[#@]//')
 oldest=$(otool -l "$program" | awk '$1 == "minos" { print $2; exit }')
 
