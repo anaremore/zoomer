@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 use crate::{
     Game,
-    art::{Ink, Rgb, Shape, Surface, scatter},
+    art::{Ink, Rgb, Shape, Surface, build_all, scatter},
     lettering::letters,
     people::{Character, rig},
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TEAL, ground},
@@ -1200,7 +1200,7 @@ pub fn build() -> Vec<Mesh> {
     let mut it = Shape::new();
     lighthouse(&mut it);
     plot.put_scaled(&it, -78.0, 0.0, 1860.0, 0.4, 1.25);
-    plot.pieces.iter().map(Shape::build).collect()
+    build_all(plot.pieces.iter().map(|piece| || piece.build()))
 }
 
 // --------------------------------------------------------------- What moves here

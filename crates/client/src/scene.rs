@@ -18,7 +18,7 @@ use sim::{
 use crate::{
     Burst, Game,
     bodywork,
-    art::{Ink, Print, Rgb, Shape, Sky, scatter},
+    art::{Ink, Print, Rgb, Shape, Sky, build_all, scatter},
     garage,
     input::Controls,
     people::{Character, seat},
@@ -739,12 +739,9 @@ fn setup(
         Transform::default(),
     ));
 
-    let mut bodies = HashMap::new();
-    for kind in [Kind::Car, Kind::Van, Kind::Truck] {
-        for style in 0..STYLES {
-            bodies.insert((kind, style), meshes.add(traffic_mesh(kind, style)));
-        }
-    }
+    let all = [Kind::Car, Kind::Van, Kind::Truck].into_iter().flat_map(|k| (0..STYLES).map(move |s| (k, s)));
+    let built = build_all(all.clone().map(|(kind, style)| move || traffic_mesh(kind, style)));
+    let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
