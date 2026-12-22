@@ -485,7 +485,7 @@ fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
         return if on { "You have it on. Choose it to take it off." } else { "Yours. Choose it to put it on." }.into();
     }
     match item.price.checked_sub(s.style_points) {
-        Some(short) if short > 0 => format!("{} points to go. Near misses and slides pay.", thousands(short)),
+        Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay.", thousands(short)),
         _ if asked => format!("Choose it again to pay {price}."),
         _ => format!("Choose it to buy it for {price}."),
     }

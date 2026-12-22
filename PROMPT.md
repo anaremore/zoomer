@@ -227,7 +227,8 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - Near misses and slipstreaming charge a boost meter, which means longer drives. A
   crash halves it. Weaving through traffic is how you earn power.
 - Near misses also earn style points: more for higher closing speed, a smaller gap,
-  and longer streaks. Clean drifts earn style too, once the handling supports real
+  and longer streaks. So does cutting up: changing lanes less than a second before running
+  into somebody and passing them cleanly. Later pays more, and so does a gap between two. Clean drifts earn style too, once the handling supports real
   slides. Contact ends a streak. Every 2,500 points takes one stroke off, up to 3
   per course.
 - Rubs, clips and gentle bumps move both cars and cost some speed, and can be caught.

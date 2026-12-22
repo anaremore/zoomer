@@ -419,6 +419,8 @@ fn one_shots(
             Event::FellIn => {}
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
+            // A near miss at the same moment is the louder of the two.
+            Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
             Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),

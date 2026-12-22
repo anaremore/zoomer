@@ -3,6 +3,7 @@
 [PROMPT.md](../PROMPT.md) is the full design. [TEAM.md](TEAM.md) is for working on several things at once.
 You need a current [Rust](https://rustup.rs) (GitHub builds with 1.99.1), a C compiler and CMake. On Linux also
 `pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev`, or what they are called there.
+If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev libxss-dev libxtst-dev libxrandr-dev`.
 
     cargo run                       # play: starts at the main menu
     cargo run -- --bot              # watch the computer play

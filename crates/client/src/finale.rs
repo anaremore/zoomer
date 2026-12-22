@@ -32,6 +32,7 @@ fn ease(t: f32) -> f32 {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Tally {
     pub near: f32,
+    pub cut: f32,
     pub drift: f32,
 }
 
@@ -39,14 +40,16 @@ pub struct Tally {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Chain {
     pub near: bool,
+    pub cut: bool,
     pub drift: bool,
 }
 
 impl Chain {
     pub fn name(self) -> &'static str {
-        match (self.near, self.drift) {
-            (true, false) => "near miss",
-            (false, true) => "drift",
+        match (self.near, self.cut, self.drift) {
+            (true, false, false) => "near miss",
+            (false, true, false) => "cut up",
+            (false, false, true) => "drift",
             _ => "combo",
         }
     }
@@ -118,8 +121,9 @@ impl Finale {
         let big = format!("+{} style", thousands((self.style * up) as u32));
         let kinds = [
             ("near misses", self.tally.near),
+            ("cutting up", self.tally.cut),
             ("drifts", self.tally.drift),
-            ("other", self.style - self.tally.near - self.tally.drift),
+            ("other", self.style - self.tally.near - self.tally.cut - self.tally.drift),
         ];
         let kinds = kinds.into_iter().filter(|(_, points)| *points >= 1.0);
         let split: Vec<String> =
@@ -257,7 +261,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, drift: 361.0 }, before, false);
+        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0 }, before, false);
         (w, finale)
     }
 
