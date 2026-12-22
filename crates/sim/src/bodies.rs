@@ -38,7 +38,7 @@ pub struct Contact {
 
 impl Body {
     fn axes(&self) -> [((f32, f32), f32); 2] {
-        let (sin, cos) = self.yaw.sin_cos();
+        let (sin, cos) = self.yaw.sine_cosine();
         [((cos, -sin), self.half_width), ((sin, cos), self.half_length)]
     }
 
@@ -57,6 +57,12 @@ impl Body {
     /// How far it reaches along a direction.
     pub(crate) fn reach(&self, n: (f32, f32)) -> f32 {
         self.axes().iter().map(|(a, half)| (a.0 * n.0 + a.1 * n.1).abs() * half).sum()
+    }
+
+    /// Its reach across and along the road.
+    fn span(&self) -> (f32, f32) {
+        let [(r, w), (f, l)] = self.axes();
+        (r.0.abs() * w + f.0.abs() * l, r.1.abs() * w + f.1.abs() * l)
     }
 
     pub fn touches(&self, other: &Body) -> Option<Contact> {
@@ -103,7 +109,7 @@ impl Body {
     }
 
     fn inertia(&self) -> f32 {
-        self.mass * (self.half_width.powi(2) + self.half_length.powi(2)) / 3.0
+        self.mass * (self.half_width.squared() + self.half_length.squared()) / 3.0
     }
 
     /// How easily a push along `n` at `p` moves that point.
@@ -142,16 +148,16 @@ impl Body {
         let j = (n.0 * j + t.0 * rub, n.1 * j + t.1 * rub);
         other.push(c.at, j);
         self.push(c.at, (-j.0, -j.1));
-        j.0.hypot(j.1)
+        j.0.long_side(j.1)
     }
 
     /// Bounces off the barriers, turning as real bodywork would. Returns how much
     /// speed it took, or `None` if it isn't touching one.
     pub(crate) fn off_walls(&mut self, road: Road) -> Option<f32> {
-        let side = self.x.signum();
+        let side = self.x.sign();
         let (edge, way) = road.wall(side, self.s);
         // Out through the barrier, and along it.
-        let (sin, cos) = way.sin_cos();
+        let (sin, cos) = way.sine_cosine();
         let (n, t) = ((side * cos, -side * sin), (sin, cos));
         let over = (self.x.abs() - edge) * cos + self.reach(n);
         if over <= 0.0 {
@@ -162,7 +168,7 @@ impl Body {
         let at = self
             .corners()
             .into_iter()
-            .max_by(|a, b| (a.0 * n.0 + a.1 * n.1).total_cmp(&(b.0 * n.0 + b.1 * n.1)))
+            .max_by(|a, b| (a.0 * n.0 + a.1 * n.1).order(&(b.0 * n.0 + b.1 * n.1)))
             .unwrap_or((self.x, self.s));
         let v = self.speed_at(at);
         let meeting = v.0 * n.0 + v.1 * n.1;
@@ -172,7 +178,7 @@ impl Body {
         let j = (1.0 + BOUNCE) * meeting / self.give(at, n);
         let rub = (-(v.0 * t.0 + v.1 * t.1) / self.give(at, t)).clamp(-RUB * j, RUB * j);
         self.push(at, (t.0 * rub - n.0 * j, t.1 * rub - n.1 * j));
-        Some(j.hypot(rub) / self.mass)
+        Some(j.long_side(rub) / self.mass)
     }
 }
 
@@ -228,7 +234,7 @@ const PERSON: f32 = 0.2;
 
 impl Obstacle {
     fn of(b: &Body, line: bool) -> Self {
-        let mut size = (b.reach((1.0, 0.0)), b.reach((0.0, 1.0)));
+        let mut size = b.span();
         let person = b.mass < PERSON;
         if person {
             // They may well take another step.
@@ -267,7 +273,7 @@ const FAST: f32 = 40.0;
 impl Seen {
     fn new(all: impl Iterator<Item = Obstacle>) -> Self {
         let (fast, mut slow): (Vec<_>, Vec<_>) = all.partition(|o| o.speed.abs() > FAST);
-        slow.sort_by(|a, b| a.s.total_cmp(&b.s));
+        slow.sort_by(|a, b| a.s.order(&b.s));
         Self { slow, fast }
     }
 
@@ -299,7 +305,10 @@ pub(crate) struct Room {
 impl Room {
     fn of(body: Option<Body>) -> Self {
         match body {
-            Some(b) => Self { x: b.x, s: b.s, wide: b.reach((1.0, 0.0)), long: b.reach((0.0, 1.0)) },
+            Some(b) => {
+                let (wide, long) = b.span();
+                Self { x: b.x, s: b.s, wide, long }
+            }
             None => Self { long: f32::NEG_INFINITY, ..Self::default() },
         }
     }
@@ -328,7 +337,7 @@ impl Loose {
             // Trucks hardly leave the ground.
             let light = (2.0 / self.body.mass).min(1.0);
             self.rise = change * 0.13 * light;
-            self.roll_speed = -(change * 0.16 * light) * self.body.spin.signum();
+            self.roll_speed = -(change * 0.16 * light) * self.body.spin.sign();
         }
     }
 
@@ -364,10 +373,10 @@ impl Loose {
             let rest = (self.roll / half).round() * half;
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
-            let (sin, cos) = b.yaw.sin_cos();
+            let (sin, cos) = b.yaw.sine_cosine();
             let mut forward = b.vx * sin + b.vs * cos;
             let mut side = b.vx * cos - b.vs * sin;
-            let on_roof = rest.rem_euclid(TAU) > 1.0;
+            let on_roof = rest.wrapped(TAU) > 1.0;
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
                 let drag = if on_roof {
@@ -384,7 +393,7 @@ impl Loose {
                 forward = (forward + self.accel * dt).clamp(0.0, vehicle.speed.abs());
                 // Hold the lane, and get back into it after a nudge.
                 let way = if vehicle.speed < 0.0 { PI } else { 0.0 };
-                let dir = vehicle.speed.signum();
+                let dir = vehicle.speed.sign();
                 // Slow cars turn as sharply as it takes to get round something.
                 let sharp = 0.12 + 0.43 * ((16.0 - forward) / 10.0).clamp(0.0, 1.0);
                 let want = way + ((self.aim - b.x) * sharp * dir).clamp(-sharp, sharp);
@@ -437,7 +446,7 @@ fn braking<'a>(
             need = need.max(closing * closing / (2.0 * room));
             if closing > 1.5 {
                 // Whoever is slowing down ahead may well stop dead.
-                let theirs = (ov * way).max(0.0).powi(2) / (2.0 * BRAKES);
+                let theirs = (ov * way).max(0.0).squared() / (2.0 * BRAKES);
                 need = need.max(0.9 * speed * speed / (2.0 * (room + theirs)));
             }
         } else if gap < speed.abs() * 0.6 {
@@ -463,7 +472,7 @@ impl Traffic {
             x,
             y: 0.0,
             s,
-            yaw: slant.atan() + if v.speed < 0.0 { PI } else { 0.0 },
+            yaw: slant.arctangent() + if v.speed < 0.0 { PI } else { 0.0 },
             vx: slant * v.speed,
             vs: v.speed,
             spin: 0.0,
@@ -486,7 +495,7 @@ impl World {
                 .map(|i| (self.traffic.position(i, self.time), i))
                 .filter(|v| v.0 < GRID + 30.0)
                 .collect();
-            waiting.sort_by(|a, b| b.0.total_cmp(&a.0));
+            waiting.sort_by(|a, b| b.0.order(&a.0));
             let mut line = GRID - ROW - 14.0;
             for (_, i) in waiting {
                 let slot = self.wake(i);
@@ -566,7 +575,7 @@ impl World {
             let v = self.traffic.vehicles[index];
             let b = l.body;
             let (x, slant) = self.traffic.line(index, b.s);
-            let way = slant.atan() + if v.speed < 0.0 { PI } else { 0.0 };
+            let way = slant.arctangent() + if v.speed < 0.0 { PI } else { 0.0 };
             let distant = away(b.s) > far;
             if matches!(v.kind, Kind::Own(_)) {
                 return true;
@@ -667,7 +676,7 @@ impl World {
             }
             let b = l.body;
             let top = self.traffic.vehicles[l.vehicle as usize].speed;
-            let speed = (b.vx * b.yaw.sin() + b.vs * b.yaw.cos()).max(0.0).copysign(top);
+            let speed = (b.vx * b.yaw.sine() + b.vs * b.yaw.cosine()).max(0.0).signed_like(top);
             // Leave itself out.
             others.clear();
             others.extend(seen(speed).near(b.s).filter(|o| (o.x, o.s) != (b.x, b.s)));
@@ -742,7 +751,7 @@ impl World {
                 Railed { s, x: self.traffic.line(i, s).0, size: (w, l), speed: v.speed }
             })
             .collect();
-        all.sort_by(|a, b| a.s.total_cmp(&b.s));
+        all.sort_by(|a, b| a.s.order(&b.s));
         all
     }
 
@@ -795,7 +804,7 @@ impl World {
             .filter(|x| x * way > size.0 + 0.2 && x.abs() < edge && !blocked(*x) && free(*x))
             .min_by(|a, c| {
                 let cost = |x: f32| (x - v.x).abs() + 0.5 * (x - now).abs();
-                cost(*a).total_cmp(&cost(*c))
+                cost(*a).order(&cost(*c))
             })
             // No room: wait, without cutting back into what we are passing.
             .unwrap_or(if now == v.x { v.x } else { b.x })
@@ -817,7 +826,7 @@ impl World {
         let mut all: Vec<(f32, u32)> = (0..self.traffic.vehicles.len())
             .filter_map(|i| Some((self.vehicle(i)?.s, i as u32)))
             .collect();
-        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        all.sort_by(|a, b| a.0.order(&b.0));
         self.near.clear();
         self.pairs.clear();
         for (k, &(s, i)) in all.iter().enumerate() {

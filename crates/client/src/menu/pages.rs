@@ -1069,7 +1069,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             knob(Knob::Music, "Music"),
             knob(Knob::Engine, "Engine"),
             knob(Knob::Effects, "Hits and effects"),
-            rows.choice(Id::Speakers, "Play sound on", &device_name(&v.voice.speakers, &s.speakers)),
+            device(rows, Id::Speakers, "Play sound on", device_name(&v.voice.speakers, &s.speakers)),
         ],
         Tab::Voice => voice(v, rows, knob),
         Tab::Video => vec![
@@ -1112,17 +1112,51 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
 }
 
 /// The name of a device, or what stands in for one.
-fn device_name(devices: &[(String, String)], id: &str) -> String {
+fn device_name<'a>(devices: &'a [(String, String)], id: &str) -> &'a str {
     if id.is_empty() {
-        return "System default".into();
+        return "System default";
     }
-    let name = devices.iter().find(|d| d.0 == id).map_or("Not plugged in", |d| &d.1);
-    // Some are as long as a sentence.
-    let mut short: String = name.chars().take(26).collect();
-    if short.len() < name.len() {
-        short = format!("{}...", short.trim_end());
+    devices.iter().find(|d| d.0 == id).map_or("Not plugged in", |d| &d.1)
+}
+
+/// Windows says "Speakers (2- Some USB Audio)": what it is, and then what it belongs to,
+/// numbered if it was once in another socket. Many only differ in the second half.
+fn device_parts(name: &str) -> (&str, Option<&str>) {
+    let halves = name.strip_suffix(')').and_then(|n| n.split_once(" ("));
+    let Some((what, of)) = halves.filter(|(what, of)| !what.trim().is_empty() && !of.trim().is_empty()) else {
+        return (name, None);
+    };
+    let plain = of.split_once("- ").filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    (what.trim(), Some(plain.map_or(of, |(_, rest)| rest).trim()))
+}
+
+/// Leaves out the middle of what doesn't fit: both ends tell devices apart.
+fn shorten(text: &str, most: usize) -> String {
+    let all: Vec<char> = text.chars().collect();
+    if all.len() <= most {
+        return text.into();
     }
-    short
+    let end = (most - 3) / 3;
+    let start: String = all[..most - 3 - end].iter().collect();
+    let rest: String = all[all.len() - end..].iter().collect();
+    format!("{}...{}", start.trim_end(), rest.trim_start())
+}
+
+/// A row to pick a device: its whole name, on two lines if it has two parts.
+fn device(rows: Rows, id: Id, label: &str, name: &str) -> El {
+    let (what, of) = device_parts(name);
+    // Smaller letters before leaving anything out.
+    let size = match what.chars().count() {
+        ..=30 if of.is_none() => 27.0,
+        ..=34 => 23.0,
+        _ => 20.0,
+    };
+    let mut value = column(0.0).kids([bold(shorten(what, 42), size, rows.ink(id, CREAM))]);
+    value.node.align_items = AlignItems::Center;
+    if let Some(of) = of {
+        value = value.kids([medium(shorten(of, 46), 18.0, rows.ink(id, CREAM))]);
+    }
+    rows.wide_stepper(id, label, 470.0, [value])
 }
 
 fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
@@ -1137,10 +1171,10 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
     }
     let listens = s.microphone == NO_MIC;
     let microphone =
-        if listens { "None, just listen".into() } else { device_name(&v.voice.microphones, &s.microphone) };
+        if listens { "None, just listen" } else { device_name(&v.voice.microphones, &s.microphone) };
     all.extend([
         knob(Knob::Voices, "The others"),
-        rows.choice(Id::Microphone, "Microphone", &microphone),
+        device(rows, Id::Microphone, "Microphone", microphone),
     ]);
     if listens {
         return all;
@@ -1334,6 +1368,26 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
 mod tests {
     use super::*;
     use super::super::Board;
+
+    #[test]
+    fn devices_keep_what_tells_them_apart() {
+        for (name, parts) in [
+            ("Speakers (Acme USB Audio)", ("Speakers", Some("Acme USB Audio"))),
+            ("Headset Microphone (5- Acme Pro Wireless Chat)", ("Headset Microphone", Some("Acme Pro Wireless Chat"))),
+            ("Digital Output (Acme(R) Audio)", ("Digital Output", Some("Acme(R) Audio"))),
+            ("Line (Hi- Fi)", ("Line", Some("Hi- Fi"))),
+            ("MacBook Pro Speakers", ("MacBook Pro Speakers", None)),
+            ("Odd ()", ("Odd ()", None)),
+            (" (Odd)", (" (Odd)", None)),
+            ("", ("", None)),
+        ] {
+            assert_eq!(device_parts(name), parts, "{name:?}");
+        }
+        assert_eq!(shorten("Speakers", 20), "Speakers");
+        let long = shorten("Ünited Loudspeaker Company Model 5000 Input 2", 30);
+        assert!(long.starts_with("Ünited Loudspeaker") && long.ends_with("Input 2"), "{long}");
+        assert!(long.chars().count() <= 30);
+    }
     use crate::net::PlayerResult;
 
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {

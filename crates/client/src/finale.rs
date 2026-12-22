@@ -33,6 +33,23 @@ pub struct Tally {
     pub drift: f32,
 }
 
+/// What the run of tricks in `World::combo` is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Chain {
+    pub near: bool,
+    pub drift: bool,
+}
+
+impl Chain {
+    pub fn name(self) -> &'static str {
+        match (self.near, self.drift) {
+            (true, false) => "near miss",
+            (false, true) => "drift",
+            _ => "combo",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finale {
     /// Real seconds since the end.
@@ -159,6 +176,12 @@ pub fn thousands(n: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_is_named_after_what_is_in_it() {
+        let name = |near, drift| Chain { near, drift }.name();
+        assert_eq!([name(true, false), name(false, true), name(true, true)], ["near miss", "drift", "combo"]);
+    }
     use sim::Phase;
 
     fn done(mode: Mode, before: Option<u32>) -> (World, Finale) {

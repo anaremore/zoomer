@@ -7,19 +7,28 @@
 mod bodies;
 pub mod bot;
 mod car;
+mod check;
+pub mod exact;
 mod foot;
 mod garage;
 mod hops;
+mod input;
 mod pit;
+#[cfg(test)]
+mod proof;
+mod record;
 mod road;
 mod shared;
+mod squeeze;
 
+use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
 pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
+pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
 
@@ -337,7 +346,7 @@ impl Ball {
         if grounded && self.pos.x > HALF_ROAD {
             // Out on the beach it goes any way it likes, until it is slow. Then it rolls
             // down the sand and back to the road.
-            let speed = self.vel.x.hypot(self.vel.s);
+            let speed = self.vel.x.long_side(self.vel.s);
             if speed < 3.0 || self.vel.x < 0.0 && self.vel.s.abs() < 3.0 {
                 let home = 4.0 + ((self.pos.x - HALF_ROAD) * 0.3).min(10.0);
                 self.vel.x -= (home + self.vel.x) * 2.0 * dt;
@@ -351,7 +360,7 @@ impl Ball {
             self.vel.s -= self.vel.s.clamp(-slowdown, slowdown);
         }
         if grounded && self.pos.x <= HALF_ROAD {
-            self.vel.x *= (-0.9 * dt).exp();
+            self.vel.x *= (-0.9 * dt).exponential();
             let to_hole = COURSE_LENGTH - self.pos.s;
             if to_hole < FUNNEL_LENGTH {
                 self.vel.x += (-self.pos.x * 3.0 - self.vel.x * 2.0) * dt;
@@ -388,9 +397,9 @@ impl Ball {
             self.vel.y = if self.vel.y < -3.0 { -self.vel.y * spring } else { 0.0 };
         }
         hops::step(road, self, before);
-        let side = self.pos.x.signum();
+        let side = self.pos.x.sign();
         let (edge, way) = road.wall(side, self.pos.s);
-        let (sin, cos) = way.sin_cos();
+        let (sin, cos) = way.sine_cosine();
         let edge = edge - BALL_RADIUS / cos;
         if self.pos.x.abs() > edge {
             self.pos.x = edge * side;
@@ -489,7 +498,7 @@ pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
     }
     let spec = car.kind.spec();
     // Work in the car's own frame: right, up, forward.
-    let (sin, cos) = car.heading().sin_cos();
+    let (sin, cos) = car.heading().sine_cosine();
     let local = |x: f32, s: f32| (x * cos - s * sin, x * sin + s * cos);
     let (right, forward) = local(ball.pos.x - car.x, ball.pos.s - car.s);
     let on_box = (
@@ -592,7 +601,7 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
 /// Brings an angle into -pi..pi.
 pub fn wrap(angle: f32) -> f32 {
     use std::f32::consts::{PI, TAU};
-    (angle + PI).rem_euclid(TAU) - PI
+    (angle + PI).wrapped(TAU) - PI
 }
 
 // ------------------------------------------------------------------ World
@@ -661,6 +670,7 @@ pub enum Mode {
     Race,
 }
 
+#[derive(Debug)]
 pub struct World {
     pub mode: Mode,
     /// Who decides what traffic does.
@@ -986,6 +996,7 @@ impl World {
         if self.phase != Phase::Done {
             return;
         }
+        let input = input.rounded();
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1011,7 +1022,7 @@ impl World {
                 let off = *at - middle;
                 if off.abs() > wall {
                     // Eased back, because it can touch the edge from further out.
-                    *at -= (off - wall.copysign(off)) * (14.0 * DT);
+                    *at -= (off - wall.signed_like(off)) * (14.0 * DT);
                     if off * *speed > 0.0 {
                         *speed *= -0.3;
                     }
@@ -1023,6 +1034,8 @@ impl World {
     }
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
+        // What is saved of a round has to be what it was played with.
+        let input = input.rounded();
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
@@ -1184,7 +1197,7 @@ impl World {
         let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         let lane = lanes
-            .max_by(|&a, &b| self.room_ahead(a, back).total_cmp(&self.room_ahead(b, back)))
+            .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
             .unwrap_or(0);
         // Leave room for a run-up when the ball is close.
         let away = (self.ball.pos.s - self.car.s).abs();
@@ -1220,7 +1233,7 @@ impl World {
 
     /// Practice only: puts the ball back in front of the car, at rest.
     pub fn drop_ball(&mut self, ahead: f32) {
-        let way = if self.car.yaw.cos() < 0.0 { -1.0 } else { 1.0 };
+        let way = if self.car.yaw.cosine() < 0.0 { -1.0 } else { 1.0 };
         let s = (self.car.s + way * ahead).clamp(ROAD_START + 5.0, COURSE_LENGTH - 80.0);
         self.ball = Ball::resting_at(self.car.x, s);
         self.phase = Phase::Playing;
@@ -1320,7 +1333,7 @@ mod tests {
                             .filter(|&i| t.vehicles[i].x == lane_x(lane))
                             .map(|i| (t.position(i, time), t.vehicles[i].kind.size().2))
                             .collect();
-                        cars.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        cars.sort_by(|a, b| a.0.order(&b.0));
                         for w in cars.windows(2) {
                             assert!(w[1].0 - w[1].1 > w[0].0 + w[0].1 + 3.0, "seed {seed}");
                         }
@@ -1590,14 +1603,14 @@ mod tests {
                 // Half way: let go when nearly round, and drive off the other way.
                 let mut w = open_road(kind, speed);
                 w.car.x = 4.0;
-                let round = go(&mut w, 6.0, |_| whip, |c| c.heading().cos() < -0.8);
+                let round = go(&mut w, 6.0, |_| whip, |c| c.heading().cosine() < -0.8);
                 let away = go(&mut w, 6.0, |_| gas, |c| c.velocity_s() < -6.0);
                 let off = wrap(w.car.heading() - std::f32::consts::PI).abs();
                 // All the way: keep holding.
                 let mut w = open_road(kind, speed);
                 w.car.x = 4.0;
-                let half = go(&mut w, 6.0, |_| whip, |c| c.heading().cos() < -0.8);
-                let full = half + go(&mut w, 6.0, |_| whip, |c| c.heading().cos() > 0.8);
+                let half = go(&mut w, 6.0, |_| whip, |c| c.heading().cosine() < -0.8);
+                let full = half + go(&mut w, 6.0, |_| whip, |c| c.heading().cosine() > 0.8);
                 println!("{kind:?} at {speed}: round {round:.2} s, away {away:.2} s, off by {off:.2}, full {full:.2} s");
                 assert!(round < 1.3 * slow, "{kind:?} at {speed} takes {round} s to come round");
                 assert!(away < 2.6 * slow && off < 0.9, "{kind:?} at {speed}: {away} s to get away, {off} off");
@@ -1690,7 +1703,7 @@ mod tests {
         assert!(w.car.x < -1.0, "without steering you run wide: {}", w.car.x);
         let mut ball = Ball { teed: false, ..Ball::resting_at(0.0, 260.0) };
         ball.vel.s = 40.0;
-        let speed = |b: &Ball| (b.vel.x.powi(2) + b.vel.s.powi(2)).sqrt();
+        let speed = |b: &Ball| (b.vel.x.squared() + b.vel.s.squared()).sqrt();
         for _ in 0..480 {
             ball.step(Road::CoastBends, DT);
         }

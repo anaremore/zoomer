@@ -10,7 +10,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{HALF_ROAD, Kind, ROUGH as SHOULDER};
+use crate::{HALF_ROAD, Kind, ROUGH as SHOULDER, exact::Exact};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -161,7 +161,7 @@ impl Road {
                     line.push((x as f32, way as f32));
                 }
                 let bend = self.curvature(COVE + (i as f64 * step) as f32) as f64;
-                x += way.tan() * (1.0 - bend * x) * step;
+                x += f64::from((way as f32).tangent()) * (1.0 - bend * x) * step;
                 way -= bend * step;
             }
             line
@@ -177,7 +177,7 @@ impl Road {
     pub fn wall(self, side: f32, s: f32) -> (f32, f32) {
         if side > 0.0 {
             if let Some((x, way)) = self.boardwalk(s) {
-                let edge = x + PLANKS.1 / way.cos();
+                let edge = x + PLANKS.1 / way.cosine();
                 if edge > HALF_ROAD {
                     return (edge, way);
                 }
@@ -202,7 +202,7 @@ impl Road {
         }
         if x > 0.0 {
             if let Some((line, way)) = self.boardwalk(s) {
-                if (x - line) * way.cos() > -PLANKS.0 {
+                if (x - line) * way.cosine() > -PLANKS.0 {
                     return Ground::Planks;
                 }
             }
@@ -282,13 +282,13 @@ mod tests {
         for i in 0..(COVE_END - COVE) as usize * 20 {
             let s = COVE + i as f32 / 20.0;
             let (line, way) = BEACH.boardwalk(s).unwrap();
-            let there = (x + heading.cos() * line as f64, heading + way as f64);
+            let there = (x + f64::from((heading as f32).cosine()) * line as f64, heading + way as f64);
             assert!((there.0 - 10.0).abs() < 0.3 && there.1.abs() < 0.01, "at {s}: {there:?}");
             assert!(BEACH.gain(line + PLANKS.1, s) < 2.6, "at {s}");
             widest = widest.max(line);
             heading += BEACH.curvature(s) as f64 / 20.0;
-            x += heading.sin() / 20.0;
-            z += heading.cos() / 20.0;
+            x += f64::from((heading as f32).sine()) / 20.0;
+            z += f64::from((heading as f32).cosine()) / 20.0;
         }
         assert!(widest > 60.0 && z < 530.0, "{widest} {z}");
         assert!(BEACH.boardwalk(COVE - 1.0).is_none() && BEACH.boardwalk(COVE_END).is_none());
@@ -333,7 +333,7 @@ mod tests {
                 Some((x, way)) => (x + off, way, 0.0),
                 None => (10.0 + off, 0.0, bend * car.speed),
             };
-            let to = way + ((x - car.x) * way.cos() * 0.04).clamp(-0.3, 0.3);
+            let to = way + ((x - car.x) * way.cosine() * 0.04).clamp(-0.3, 0.3);
             let steer = car.steer_for((to - car.yaw) * 4.0 + rate);
             let over = Input { steer, throttle: 1.0, ..Input::default() };
             let input = if boards { over } else { Input { boost: false, ..bot::drive(&w) } };
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn nothing_leaves_the_beach() {
         for i in 0..400 {
-            let r = |n: f32| ((i as f32 * 12.9898 + n * 78.233).sin() * 43758.547).fract().abs();
+            let r = |n: f32| ((i as f32 * 12.9898 + n * 78.233).sine() * 43758.547).fract().abs();
             let s = COVE - 100.0 + r(1.0) * 500.0;
             let vel = Vec3 { x: (r(2.0) - 0.3) * 60.0, y: r(3.0) * 12.0, s: (r(4.0) - 0.2) * 90.0 };
             let mut ball = Ball { vel, teed: false, ..Ball::resting_at(0.0, s) };
@@ -368,7 +368,7 @@ mod tests {
                 let edge = BEACH.wall(1.0, ball.pos.s).0;
                 assert!(ball.pos.x > -HALF_ROAD && ball.pos.x < edge && ball.pos.s.is_finite(), "{ball:?}");
             }
-            assert!(ball.pos.x < HALF_ROAD && ball.vel.x.hypot(ball.vel.s) < 5.0, "{ball:?}");
+            assert!(ball.pos.x < HALF_ROAD && ball.vel.x.long_side(ball.vel.s) < 5.0, "{ball:?}");
             let mut w = alone(BEACH, CarKind::Pickup, 5.0, s, 60.0);
             w.car.yaw = r(5.0) * 1.2;
             for _ in 0..1200 {
