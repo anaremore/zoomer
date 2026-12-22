@@ -139,10 +139,13 @@ async fn serve(
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
     let (request, rest) = timeout(HANDSHAKE_TIME, read_request(&mut stream)).await??;
+    // Nothing here belongs in a search engine. There is no robots.txt on purpose: it
+    // would keep crawlers from ever seeing this header.
     let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
         let text = format!(
             "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
-             Cache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+             Cache-Control: no-store\r\nX-Robots-Tag: noindex, nofollow\r\n\
+             Connection: close\r\n\r\n{body}",
             body.len()
         );
         timeout(HANDSHAKE_TIME, stream.write_all(text.as_bytes())).await??;

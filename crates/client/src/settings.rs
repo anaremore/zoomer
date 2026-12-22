@@ -188,7 +188,7 @@ impl Default for Settings {
             view: View::Chase,
             manual: false,
             steering_help: true,
-            server: "ws://127.0.0.1:8080/play".into(),
+            server: SERVER.into(),
             solo: MatchSetup::default(),
             same_traffic: false,
         }
@@ -199,6 +199,9 @@ pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
+const SERVER: &str = "wss://zoomer.naremore.com/play";
+/// The default before there was a public server. Every settings file has it.
+const OLD_SERVER: &str = "ws://127.0.0.1:8080/play";
 
 /// Everything needed to build the same course on every machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,7 +265,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nplate = {}\nserver = {}\ncar = \"{}\"\n\
+             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
@@ -317,7 +320,10 @@ impl Settings {
             match name.trim() {
                 "player_name" => set(&mut s.player_name, unquote(value)),
                 "plate" => set(&mut s.plate, unquote(value).map(|v| Plate::new(&v))),
-                "server" => set(&mut s.server, unquote(value)),
+                "server_address" => set(&mut s.server, unquote(value)),
+                "server" => {
+                    set(&mut s.server, unquote(value).filter(|v| v.trim() != OLD_SERVER));
+                }
                 "car" => set(
                     &mut s.car,
                     unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
@@ -545,7 +551,7 @@ mod tests {
             view: View::Cockpit,
             manual: true,
             steering_help: false,
-            server: "wss://zoomer.naremore.com/play".into(),
+            server: "wss://golf.example/play".into(),
             solo: MatchSetup {
                 mode: sim::Mode::Race,
                 road: sim::Road::CoastBends,
@@ -561,6 +567,15 @@ mod tests {
         for s in [Settings::default(), unusual()] {
             assert_eq!(Settings::from_text(&s.to_text()), s);
         }
+    }
+
+    #[test]
+    fn older_files_move_to_the_public_server() {
+        let server = |text: &str| Settings::from_text(text).server;
+        assert_eq!(server("server = \"ws://127.0.0.1:8080/play\""), SERVER);
+        // Somebody's own server stays, and so does a local one chosen since.
+        assert_eq!(server("server = \"wss://golf.example/play\""), "wss://golf.example/play");
+        assert_eq!(server("server_address = \"ws://127.0.0.1:8080/play\""), OLD_SERVER);
     }
 
     #[test]
@@ -594,7 +609,7 @@ mod tests {
     fn clamps_everything() {
         let s = Settings::from_text(
             "master = 9\nmusic = -1\nengine = NaN\nsfx = inf\nfov_offset = 500\n\
-             wheel_strength = 1.0\nwheel_range = 0\nserver = \"  \"\n\
+             wheel_strength = 1.0\nwheel_range = 0\nserver_address = \"  \"\n\
              player_name = \"  a name that is much too long to fit  \"",
         );
         assert_eq!((s.master, s.music), (1.0, 0.0));
