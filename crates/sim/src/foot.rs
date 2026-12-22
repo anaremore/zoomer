@@ -217,7 +217,7 @@ impl World {
         }
         let share = lost / self.car.kind.spec().crash_speed;
         let before = self.disabled();
-        self.damage = (self.damage + 0.2 * share.powf(1.5).min(1.7)).min(1.0);
+        self.damage = (self.damage + 0.13 * share.powf(1.5).min(1.7)).min(1.0);
         if self.damage > 0.97 {
             self.damage = 1.0;
         }
