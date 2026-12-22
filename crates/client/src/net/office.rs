@@ -16,7 +16,7 @@ use identity::{
     Identity, Purpose,
     boards::{Card, Week, entry},
 };
-use protocol::{Ask, Desk, Listing, MAX_REPLY, Password, Query, Reply, Token, Verdict, decode_desk, decode_reply, encode_ask};
+use protocol::{Ask, Desk, Listing, MAX_REPLY, Password, Query, Reply, Token, Verdict, Who, decode_desk, decode_reply, encode_ask};
 use sim::Recording;
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
@@ -37,7 +37,8 @@ const NUDGE: Duration = Duration::from_secs(15);
 
 pub enum Job {
     Week,
-    Board(Query),
+    /// With the friends whose rounds are wanted, if it is about those.
+    Board(Query, Vec<Who>),
     Watch(u64),
     /// How the player wants to be shown.
     Card(Card),
@@ -242,7 +243,7 @@ impl Clerk {
         let sign = |card: Card| card.sign(player?).ok();
         Some(match job {
             Job::Week => Ask::Week,
-            Job::Board(query) => Ask::Board(query),
+            Job::Board(query, friends) => Ask::Board(query, friends),
             Job::Watch(number) => Ask::Watch(number),
             Job::Card(card) => Ask::Card(sign(card)?),
             Job::HandIn { round, card, .. } => Ask::HandIn { round, card: sign(card)? },

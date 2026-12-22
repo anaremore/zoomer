@@ -13,6 +13,7 @@ mod office;
 pub mod tests;
 mod track;
 pub mod view;
+mod visit;
 
 use bevy::{app::AppExit, prelude::*, time::Real};
 
@@ -27,6 +28,7 @@ pub use auto::Auto;
 pub use client::to_wire;
 pub use link::{dial, known_as};
 pub use office::{Job, News, Office};
+pub use visit::{Errand, Tidings, Visit};
 use browse::Browser;
 use client::Client;
 
@@ -46,6 +48,8 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Player {
     pub id: u8,
+    /// Who they are, whatever they call themselves. None until they have proven it.
+    pub who: Option<identity::friends::Code>,
     pub name: String,
     /// Index into the player colors, unique within a room.
     pub color: u8,
@@ -210,6 +214,8 @@ pub enum Request {
     /// and no password.
     Open { name: String, password: Password },
     Unlock { code: String, password: Password },
+    /// By invitation of a friend, which is good for once and needs no password.
+    Invited { code: String, pass: protocol::Token },
     /// The password of the whole server. Remembered until the game closes, never saved.
     Knock(Password),
     SetReady(bool),

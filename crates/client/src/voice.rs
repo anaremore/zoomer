@@ -56,6 +56,8 @@ pub struct Voice {
     /// By room and player.
     tuned: HashMap<u8, Tuned>,
     room: String,
+    /// Those whom the player has blocked, by their number in the room.
+    pub silenced: Vec<u8>,
     /// Names of what is plugged in, once somebody wants to choose.
     pub microphones: Vec<(String, String)>,
     pub speakers: Vec<(String, String)>,
@@ -66,9 +68,10 @@ pub struct Voice {
 }
 
 impl Voice {
-    /// Whether this player is saying something, muted or not.
+    /// Whether this player is saying something, muted or not. Nothing is known of those
+    /// who are blocked.
     pub fn is_talking(&self, id: u8) -> bool {
-        self.heard.lock().unwrap().iter().any(|h| h.0 == id && h.1.elapsed() < LINGERS)
+        !self.silenced.contains(&id) && self.heard.lock().unwrap().iter().any(|h| h.0 == id && h.1.elapsed() < LINGERS)
     }
 
     /// Others hear us right now.
@@ -106,7 +109,7 @@ impl Voice {
     /// For what `Voices` in the mixer needs to know.
     pub fn gain(&self, id: u8) -> f32 {
         let t = self.tuned(id);
-        if t.muted { 0.0 } else { t.volume }
+        if t.muted || self.silenced.contains(&id) { 0.0 } else { t.volume }
     }
 
     /// As if this player were talking until then. For pictures.

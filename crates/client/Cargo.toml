@@ -6,8 +6,10 @@ default-run = "zoomer"
 publish.workspace = true
 
 [dependencies]
-bevy.workspace = true
+# The clipboard is for friend codes.
+bevy = { workspace = true, features = ["system_clipboard"] }
 identity = { path = "../identity" }
+getrandom = "0.4.4"
 sim = { path = "../sim" }
 wheel = { path = "../wheel" }
 # Outlines of letters, for signs.

@@ -2,23 +2,95 @@
 //! Joining with the code FULL shows an error. The password of locked lobbies is "beer".
 
 use bevy::prelude::*;
+use identity::{Identity, friends::Code};
+use protocol::{Invitation, Tie, Way, Who, Wish, Word};
 use sim::{CarKind, Mode, Phase};
 
 use super::Menu;
 use crate::{
     Game,
     boards::Boards,
+    friends::{Friends, book::{Bond, Person}},
     net::{Find, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
     settings::{MatchSetup, Screen, Settings},
     shop::Wear,
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Session>().add_message::<Request>().add_systems(PreUpdate, (serve, records));
+    app.init_resource::<Session>().add_message::<Request>().add_systems(PreUpdate, (serve, records, friends));
+}
+
+/// Who sits in this seat of every lobby here.
+pub fn code(id: u8) -> Code {
+    Code([0x40 + id; 16])
+}
+
+/// The friends of the pretend player. Bruno is in the lobbies too.
+pub const MIKA: Code = Code([0xa1; 16]);
+pub const WIDE: Code = Code([0xb2; 16]);
+pub const JO: Code = Code([0xc3; 16]);
+pub const OTHER_JO: Code = Code([0xc4; 16]);
+pub const SKIP: Code = Code([0xd5; 16]);
+const BRUNO: Code = Code([0x41; 16]);
+
+pub fn room(code: &str, name: &str, players: u8, playing: bool, locked: bool) -> protocol::Spot {
+    protocol::Spot::Room { code: code.into(), name: name.into(), playing, locked, players, seats: 4 }
+}
+
+/// As if this friend had come, or gone somewhere else.
+pub fn comes(w: &mut World, who: Code, name: &str, place: protocol::Spot) {
+    w.resource_scope(|w, mut friends: Mut<Friends>| {
+        let tie: Tie = friends.tie_of(who);
+        let who: Who = who.0;
+        friends.pretend_word(Word::Here { tie, who, name: name.into(), place }, w.resource::<Settings>());
+    });
+}
+
+/// As if this friend had sent an invitation.
+pub fn invites(w: &mut World, who: Code, lobby: &str) {
+    w.resource_scope(|w, mut friends: Mut<Friends>| {
+        let invitation = Invitation { number: 7, from: friends.tie_of(who), lobby: lobby.into(), locked: false };
+        friends.pretend_word(Word::Invited(invitation), w.resource::<Settings>());
+    });
+}
+
+/// The other side of everything about friends.
+fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Local<bool>) {
+    if !std::mem::replace(&mut *known, true) {
+        let Ok(player) = Identity::new() else { return };
+        friends.pretend(player.into(), |book| {
+            let friend = |n: u8| Bond::Friend { numbers: vec![[n; 16]], owe: None };
+            let mut add = |code, name: &str, bond| drop(book.people.insert(code, Person { name: name.into(), bond }));
+            for (n, code, name) in [(1, MIKA, "Mika"), (2, WIDE, "WWWWWWWWWWWWWWWW"), (3, JO, "Jo"), (4, BRUNO, "Bruno")] {
+                add(code, name, friend(n));
+            }
+            add(OTHER_JO, "Jo", Bond::Asked([5; 16]));
+            add(SKIP, "Skip", Bond::Wants([6; 16]));
+        });
+        let wide = "W".repeat(protocol::LOBBY_NAME_LENGTH);
+        for (who, name, place) in [
+            (MIKA, "Mika", room("FFFFF", "Tea and slices", 1, false, false)),
+            (WIDE, "WWWWWWWWWWWWWWWW", room("DDDDD", &wide, 1, true, true)),
+            (JO, "Jo", protocol::Spot::Alone),
+        ] {
+            let tie = friends.tie_of(who);
+            friends.pretend_word(Word::Here { tie, who: who.0, name: name.into(), place }, &settings);
+        }
+    }
+    for wish in friends.pretend_errands() {
+        match wish {
+            Wish::Invite(tie) => friends.pretend_word(Word::Asked { tie, sent: true }, &settings),
+            Wish::Accept(number) => {
+                let way = Ok(Way { code: "GGGGG".into(), pass: Some([1; 16]) });
+                friends.pretend_word(Word::Go { number, way }, &settings);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, deaths: 0, result: None }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, deaths: 0, result: None }
 }
 
 /// The others have been to the shop.
@@ -147,12 +219,14 @@ fn serve(
         let you = session.room.as_ref().map_or(0, |r| r.you);
         let me = session.room.as_mut().and_then(|r| r.players.iter_mut().find(|p| p.id == you));
         match request {
-            Request::Create | Request::Join(_) | Request::Open { .. } | Request::Unlock { .. } => {
+            Request::Create | Request::Join(_) | Request::Invited { .. } | Request::Open { .. } | Request::Unlock { .. } => {
                 session.status = Status::Connecting;
                 (session.error, session.locked) = (None, None);
                 plan.wait = 1.0;
                 (plan.join, plan.password) = match request {
                     Request::Join(code) => (Some(code.clone()), String::new()),
+                    // No need to know the password.
+                    Request::Invited { code, .. } => (Some(code.clone()), "beer".into()),
                     Request::Unlock { code, password } => (Some(code.clone()), password.0.clone()),
                     _ => (None, String::new()),
                 };

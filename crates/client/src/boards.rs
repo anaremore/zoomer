@@ -22,6 +22,7 @@ use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather}
 
 use crate::{
     Game, NO_TRAFFIC,
+    friends::Friends,
     menu::Menu,
     net::{Job, News, Office, Online, Session, Status, known_as},
     settings::{Screen, Settings},
@@ -36,10 +37,12 @@ const AGAIN: f32 = 180.0;
 /// Someone who steps through the choices sees the last one only.
 const SETTLE: f32 = 0.25;
 
-/// Which board is being looked at. "Friends" will be one more choice here.
+/// Which board is being looked at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub solo: bool,
+    /// Only the player and their friends.
+    pub friends: bool,
     /// This many weeks ago, or all time.
     pub ago: Option<u32>,
     pub road: Road,
@@ -55,6 +58,7 @@ impl Default for Choice {
     fn default() -> Self {
         Self {
             solo: true,
+            friends: false,
             ago: Some(0),
             road: default(),
             mode: Mode::Golf,
@@ -207,7 +211,7 @@ impl Boards {
             weather: c.weather.index(),
         };
         let when = c.ago.map_or(When::Always, |ago| When::Week(self.this_week().saturating_sub(ago)));
-        Query { board, when, car: c.car.map(CarKind::index), me: self.me() }
+        Query { board, when, car: c.car.map(CarKind::index), me: self.me(), friends: c.friends }
     }
 
     /// The page opens on what the player plays.
@@ -512,6 +516,7 @@ pub fn run(
     screen: Res<State<Screen>>,
     session: Res<Session>,
     online: Res<Online>,
+    friends: Res<Friends>,
     mut boards: ResMut<Boards>,
     mut game: ResMut<Game>,
     mut next: ResMut<NextState<Screen>>,
@@ -580,7 +585,7 @@ pub fn run(
         let query = b.query();
         if b.asked != Some(query) && b.settled > SETTLE {
             b.asked = Some(query);
-            b.ask(Job::Board(query));
+            b.ask(Job::Board(query, if query.friends { friends.codes() } else { vec![] }));
         }
     }
 
@@ -617,7 +622,7 @@ pub fn run(
             };
             b.ranked = Some((board, [None; 2]));
             for when in [When::Week(b.this_week()), When::Always] {
-                b.ask(Job::Board(Query { board, when, car: None, me: b.me() }));
+                b.ask(Job::Board(Query { board, when, car: None, me: b.me(), friends: false }, vec![]));
             }
         }
         None => b.ranked = None,
@@ -657,6 +662,7 @@ mod tests {
                 .init_resource::<Time<Real>>()
                 .init_resource::<Session>()
                 .init_resource::<Online>()
+                .init_resource::<Friends>()
                 .add_message::<crate::audio::GameEvent>()
                 .add_systems(Update, (crate::advance, run).chain());
             Self(app)

@@ -152,6 +152,10 @@ pub struct Settings {
     pub plate: Plate,
     /// Captions with what people say.
     pub drivers_talk: bool,
+    /// Friends don't see that this player is here.
+    pub hidden: bool,
+    /// Small notices in the menus about friends.
+    pub friend_notices: bool,
     pub commentator: bool,
     /// 0..1 each. `master` multiplies the others.
     pub master: f32,
@@ -216,6 +220,8 @@ impl Default for Settings {
             driver: Character::default(),
             plate: Plate::default(),
             drivers_talk: true,
+            hidden: false,
+            friend_notices: true,
             commentator: true,
             master: 0.8,
             music: 0.6,
@@ -391,7 +397,7 @@ impl Settings {
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
-             driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
+             driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -427,6 +433,8 @@ impl Settings {
             self.steering_help,
             self.driver.to_text(),
             self.drivers_talk,
+            self.hidden,
+            self.friend_notices,
             self.commentator,
             if self.solo.mode == sim::Mode::Race { "race" } else { "golf" },
             self.solo.road.index(),
@@ -479,6 +487,8 @@ impl Settings {
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
+                "appear_offline" => set(&mut s.hidden, switch),
+                "friend_notices" => set(&mut s.friend_notices, switch),
                 "commentator" => set(&mut s.commentator, switch),
                 "master" => set(&mut s.master, number),
                 "music" => set(&mut s.music, number),
@@ -709,6 +719,8 @@ mod tests {
             driver: Character::random(77),
             plate: Plate::new("PUTT-88"),
             drivers_talk: false,
+            hidden: true,
+            friend_notices: false,
             commentator: false,
             master: 0.25,
             music: 0.0,

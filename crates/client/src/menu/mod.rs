@@ -12,11 +12,12 @@ use bevy::{
     app::AppExit,
     ecs::system::SystemParam,
     input::{ButtonState, keyboard::KeyboardInput, mouse::MouseWheel},
+    clipboard::Clipboard,
     prelude::*,
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
-use identity::boards::Shown;
+use identity::{boards::Shown, friends::Code};
 use protocol::Hear;
 use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
@@ -26,6 +27,7 @@ use crate::{
     audio::UiSound,
     boards::Boards,
     chat::Chat,
+    friends::{Entry, Friends},
     input::{Controls, pad},
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
@@ -46,6 +48,7 @@ use ui::{El, Fonts, Live, Spot};
 pub enum Id {
     Solo,
     Multiplayer,
+    OpenFriends,
     OpenBoards,
     OpenDriver,
     Shop,
@@ -62,6 +65,8 @@ pub enum Id {
     /// On the leaderboards: rounds played alone, or matches.
     Kind,
     When,
+    /// Everyone, or only friends.
+    Crowd,
     /// Of older versions of the game.
     Rules,
     /// A row of the board.
@@ -124,8 +129,33 @@ pub enum Id {
     Speakers,
     /// Who hears whom during a match.
     Hear,
-    /// How loud another player is, by their number in the room.
+    /// Another player in the room by their number: how loud they are, and more about them.
     Person(u8),
+    /// Somebody on the pages about friends, by their code.
+    Pal([u8; 16]),
+    CopyCode,
+    AddFriend,
+    OpenBlocked,
+    FriendCode,
+    Paste,
+    /// Sends the question to whoever has the code that was typed.
+    AskCode,
+    /// The same to the person on the page.
+    Ask,
+    TakeInvitation,
+    /// Goes to the lobby of a friend.
+    Follow,
+    Invite,
+    SayYes,
+    SayNo,
+    TakeBack,
+    Remove,
+    Block,
+    Unblock,
+    /// Friends don't see that the player is here.
+    Hidden,
+    /// Small notices about friends.
+    Notices,
     Resume,
     Restart,
     QuitToMenu,
@@ -269,6 +299,11 @@ pub enum Page {
     Results,
     Settings,
     Pause,
+    Friends,
+    /// One friend, or somebody who may become one.
+    Person,
+    AddFriend,
+    Blocked,
 }
 
 impl Page {
@@ -291,8 +326,31 @@ impl Page {
             Page::Room => Id::Ready,
             Page::Settings => Id::Tab(menu.tab),
             Page::Pause => Id::Resume,
+            // Whoever waits for an answer is at the top.
+            Page::Friends => items.iter().copied().find(|i| matches!(i, Id::Pal(_))).unwrap_or(Id::AddFriend),
+            Page::AddFriend => Id::FriendCode,
+            Page::Person | Page::Blocked => items.first().copied().unwrap_or(Id::Back),
         }
     }
+}
+
+/// What the page about one person is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Someone {
+    /// Missing if they haven't proven who they are.
+    code: Option<Code>,
+    /// Their number in the room, if the player picked them there.
+    seat: Option<u8>,
+    name: String,
+}
+
+/// Pages about friends, in front of any other page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Layer {
+    Friends,
+    Person(Someone),
+    Add,
+    Blocked,
 }
 
 /// Where in the multiplayer pages, outside a room.
@@ -308,10 +366,15 @@ enum Door {
 const LIST_ROWS: usize = 7;
 /// And rows of a leaderboard.
 const BOARD_ROWS: usize = 10;
+/// And friends.
+const FRIEND_ROWS: usize = 8;
 
 /// What scrolls on this page, and how much of it fits.
-fn list(page: Option<Page>, session: &Session, boards: &Boards) -> (Vec<Option<Id>>, usize) {
+fn list(page: Option<Page>, session: &Session, boards: &Boards, friends: &Friends) -> (Vec<Option<Id>>, usize) {
+    let people = |all: Vec<Entry>| (all.iter().map(|e| Some(Id::Pal(e.code.0))).collect(), FRIEND_ROWS);
     match page {
+        Some(Page::Friends) => people(friends.entries(session)),
+        Some(Page::Blocked) => people(friends.blocked()),
         Some(Page::Records) => ((0..boards.rows().len()).map(|i| Some(Id::Record(i as u8))).collect(), BOARD_ROWS),
         _ => (session.listing.lobbies.iter().map(lobby_id).collect(), LIST_ROWS),
     }
@@ -344,6 +407,14 @@ pub struct Menu {
     /// Unattended run: ignore the real mouse and window focus.
     pub automated: bool,
     overlay: Option<Overlay>,
+    /// Pages about friends, the last one in front, and what had focus before each.
+    layers: Vec<(Layer, Option<Id>)>,
+    /// Chosen once there. The second time does it.
+    sure: Option<Id>,
+    /// Friend code being typed.
+    friend_code: String,
+    /// Stands in for the clipboard in automated runs, which must not touch the real one.
+    pocket: String,
     /// Nobody has said who they are yet.
     pub stranger: bool,
     focus: Option<Id>,
@@ -398,6 +469,10 @@ impl Menu {
             open: !bot,
             automated,
             overlay: None,
+            layers: Vec::new(),
+            sure: None,
+            friend_code: String::new(),
+            pocket: String::new(),
             stranger: false,
             focus: None,
             came_from: Id::Solo,
@@ -522,10 +597,21 @@ impl Menu {
         self.overlay.is_some()
     }
 
+    /// Whom the page is about.
+    fn someone(&self) -> Option<&Someone> {
+        self.layers.last().and_then(|l| if let Layer::Person(who) = &l.0 { Some(who) } else { None })
+    }
+
     fn page(&self, screen: Screen, status: Status) -> Option<Page> {
         Some(match (screen, self.overlay) {
             (Screen::Playing, None) => return None,
             _ if self.board.is_some() => Page::Board,
+            _ if let Some((layer, _)) = self.layers.last() => match layer {
+                Layer::Friends => Page::Friends,
+                Layer::Person(_) => Page::Person,
+                Layer::Add => Page::AddFriend,
+                Layer::Blocked => Page::Blocked,
+            },
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
@@ -656,6 +742,8 @@ pub struct Ctx<'w> {
     game: ResMut<'w, Game>,
     session: Res<'w, Session>,
     boards: ResMut<'w, Boards>,
+    friends: ResMut<'w, Friends>,
+    clipboard: Option<ResMut<'w, Clipboard>>,
     chat: ResMut<'w, Chat>,
     voice: ResMut<'w, Voice>,
     screen: Res<'w, State<Screen>>,
@@ -689,6 +777,7 @@ impl Ctx<'_> {
         self.menu.locked = None;
         self.menu.asking = None;
         self.menu.board = None;
+        self.menu.layers.clear();
         self.door(Door::List);
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
             self.backdrop();
@@ -710,6 +799,7 @@ impl Ctx<'_> {
         if self.menu.focus != Some(id) {
             self.menu.focus = Some(id);
             self.menu.asking = None;
+            self.menu.sure = None;
             // Long enough to know what it is. Tunes play to their end anyway.
             self.menu.ringing = 0.7;
             self.sounds.write(UiSound::Move);
@@ -824,6 +914,7 @@ impl Ctx<'_> {
         let c = &mut self.boards.choice;
         match id {
             Id::Kind => c.solo ^= true,
+            Id::Crowd => c.friends ^= true,
             Id::When => c.ago = next(&[Some(0), Some(1), None], c.ago, by),
             Id::Road => c.road = next(&sim::Road::ALL, c.road, by),
             Id::Mode => c.mode = next(&[Mode::Golf, Mode::Race], c.mode, by),
@@ -947,6 +1038,8 @@ impl Ctx<'_> {
                 return true;
             }
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
+            Id::Hidden => self.settings.hidden ^= true,
+            Id::Notices => self.settings.friend_notices ^= true,
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
             Id::VoiceChat => self.settings.voice ^= true,
@@ -964,6 +1057,8 @@ impl Ctx<'_> {
                 let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
                 self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
             }
+            // Without voices there is nothing to turn up.
+            Id::Person(_) if !self.settings.voice || !self.session.house.voice => return false,
             Id::Person(id) => {
                 let tuned = self.voice.tune(id);
                 tuned.volume = (tuned.volume + 0.25 * by as f32).clamp(0.0, 2.0);
@@ -1003,6 +1098,11 @@ impl Ctx<'_> {
             return self.choose(which);
         }
         if let Id::Person(id) = id {
+            if matches!(self.page(), Some(Page::Room | Page::Results)) {
+                let players = self.session.room.iter().flat_map(|r| &r.players);
+                let who = players.into_iter().find(|p| p.id == id).map(|p| Someone { code: p.who, seat: Some(id), name: p.name.clone() });
+                return who.into_iter().for_each(|who| self.open_layer(Layer::Person(who)));
+            }
             self.voice.tune(id).muted ^= true;
             self.sounds.write(UiSound::Move);
             return;
@@ -1020,6 +1120,36 @@ impl Ctx<'_> {
         match id {
             Id::Solo => self.go(Screen::Setup),
             Id::Multiplayer => self.go(Screen::Lobby),
+            Id::OpenFriends => self.open_layer(Layer::Friends),
+            Id::AddFriend => {
+                self.menu.friend_code.clear();
+                self.open_layer(Layer::Add);
+            }
+            Id::OpenBlocked => self.open_layer(Layer::Blocked),
+            Id::Pal(code) => {
+                let code = Code(code);
+                let all = self.friends.entries(&self.session).into_iter().chain(self.friends.blocked());
+                let name = all.into_iter().find(|e| e.code == code).map(|e| e.name);
+                self.open_layer(Layer::Person(Someone { code: Some(code), seat: None, name: name.unwrap_or_default() }));
+            }
+            Id::CopyCode => self.copy_code(),
+            Id::Paste => {
+                self.menu.focus = Some(Id::FriendCode);
+                self.paste();
+                self.menu.focus = Some(if Code::read(&self.menu.friend_code).is_some() { Id::AskCode } else { Id::FriendCode });
+            }
+            Id::FriendCode | Id::AskCode => match Code::read(&self.menu.friend_code) {
+                Some(code) => {
+                    if self.friends.ask(code, "") {
+                        self.menu.friend_code.clear();
+                    }
+                }
+                None if self.menu.friend_code.is_empty() => {}
+                None => self.friends.problem = Some("That is no friend code. It has 28 letters and numbers. Is one missing, or wrong?".into()),
+            },
+            Id::Ask | Id::TakeInvitation | Id::Follow | Id::Invite | Id::SayYes | Id::SayNo | Id::TakeBack | Id::Remove | Id::Block | Id::Unblock => {
+                self.about_someone(id);
+            }
             Id::OpenDriver => self.go(Screen::Driver),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
@@ -1154,6 +1284,93 @@ impl Ctx<'_> {
         }
     }
 
+    fn open_layer(&mut self, layer: Layer) {
+        self.friends.look();
+        let focus = self.menu.focus.take();
+        self.menu.layers.push((layer, focus));
+        (self.menu.scroll, self.menu.sure) = (0, None);
+        self.sounds.write(UiSound::Confirm);
+    }
+
+    fn close_layer(&mut self) {
+        self.friends.look();
+        self.menu.focus = self.menu.layers.pop().and_then(|l| l.1);
+        (self.menu.scroll, self.menu.sure) = (0, None);
+    }
+
+    /// One of the choices on the page about a person.
+    fn about_someone(&mut self, id: Id) {
+        let Some(Someone { code: Some(code), name, .. }) = self.menu.someone().cloned() else { return };
+        // These can't be undone, or not without the other one.
+        let leaves = id == Id::Follow && self.session.room.is_some();
+        if (leaves || matches!(id, Id::Remove | Id::Block)) && self.menu.sure != Some(id) {
+            self.menu.sure = Some(id);
+            return;
+        }
+        self.menu.sure = None;
+        match id {
+            Id::Ask => drop(self.friends.ask(code, &name)),
+            Id::SayYes => drop(self.friends.say_yes(code)),
+            Id::SayNo => self.friends.say_no(code),
+            Id::TakeBack | Id::Remove => self.friends.remove(code),
+            Id::Block => self.friends.block(code, &name),
+            Id::Unblock => self.friends.unblock(code),
+            Id::Invite => self.friends.invite(code),
+            Id::TakeInvitation => self.friends.accept(code),
+            Id::Follow => {
+                if let Some(protocol::Spot::Room { code, locked, .. }) = self.friends.spot(code).cloned() {
+                    self.join(code, locked);
+                }
+            }
+            _ => {}
+        }
+        // What was chosen is gone from the page now.
+        self.menu.focus = None;
+    }
+
+    /// Into a lobby from any page, by the way everyone takes.
+    fn join(&mut self, code: String, locked: bool) {
+        let ask = locked && self.session.room.is_none();
+        self.go(Screen::Lobby);
+        if ask {
+            self.menu.wanted = code;
+            self.door(Door::Locked);
+        } else {
+            // If it is locked, the server says so, and the page for that opens then.
+            self.requests.write(Request::Join(code));
+        }
+    }
+
+    fn copy_code(&mut self) {
+        let Some(code) = self.friends.code() else { return };
+        let copied = match &mut self.clipboard {
+            _ if self.menu.automated => {
+                self.menu.pocket = code.to_string();
+                true
+            }
+            Some(clipboard) => clipboard.set_text(code.to_string()).is_ok(),
+            None => false,
+        };
+        (self.friends.done, self.friends.problem) = match copied {
+            true => (Some("Copied. Send it to a friend.".into()), None),
+            false => (None, Some("The clipboard can't be used right now.".into())),
+        };
+    }
+
+    /// Puts what was copied elsewhere into the field.
+    fn paste(&mut self) {
+        let text = match &mut self.clipboard {
+            _ if self.menu.automated => self.menu.pocket.clone(),
+            // On the systems this game runs on, the answer is there at once.
+            Some(clipboard) => clipboard.fetch_text().poll_result().and_then(Result::ok).unwrap_or_default(),
+            None => return,
+        };
+        if self.menu.typing() == Some(Id::FriendCode) {
+            self.menu.friend_code.clear();
+        }
+        text.chars().take(300).for_each(|c| self.enter(c));
+    }
+
     fn back(&mut self) {
         let Some(page) = self.page() else {
             self.overlay(Some(Overlay::Pause), None);
@@ -1183,6 +1400,7 @@ impl Ctx<'_> {
             }
             Page::Board => self.menu.focus = self.menu.board.take().map(|b| b.field),
             Page::Pause => self.overlay(None, None),
+            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked => self.close_layer(),
         }
     }
 
@@ -1192,6 +1410,9 @@ impl Ctx<'_> {
         Some(match self.menu.typing()? {
             Id::Code => (&mut self.menu.code, 8, |c| {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
+            }),
+            Id::FriendCode => (&mut self.menu.friend_code, 40, |c| {
+                (c.is_ascii_alphanumeric() || c == '-').then(|| c.to_ascii_uppercase())
             }),
             Id::Name => (&mut self.settings.player_name, NAME_LENGTH, printable),
             Id::Say => (&mut self.chat.text, protocol::MAX_SAY, printable),
@@ -1229,7 +1450,7 @@ fn another(devices: &[(String, String)], now: &str, or_none: bool, by: i32) -> S
 fn is_field(id: Id) -> bool {
     matches!(
         id,
-        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Say | Id::LobbyName | Id::Password
+        Id::Code | Id::Name | Id::Plate | Id::Server | Id::Say | Id::LobbyName | Id::Password | Id::FriendCode
     )
 }
 
@@ -1302,6 +1523,17 @@ pub fn drive(
     mut idle: Local<f32>,
 ) {
     ctx.follow_session();
+    // A friend's invitation leads there from wherever the player is.
+    if let Some(way) = ctx.friends.way() {
+        match way.pass {
+            Some(pass) => {
+                ctx.go(Screen::Lobby);
+                ctx.requests.write(Request::Invited { code: way.code, pass });
+            }
+            None => ctx.join(way.code, false),
+        }
+        return;
+    }
     if ctx.menu.ringing > 0.0 {
         // A slow frame still lets it be heard.
         ctx.menu.ringing -= time.delta_secs().min(0.05);
@@ -1374,7 +1606,7 @@ pub fn drive(
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
         }
         let turned: f32 = wheeled.read().map(|w| w.y).sum();
-        if matches!(page, Some(Page::Door | Page::Records)) && turned != 0.0 && !ctx.menu.automated {
+        if matches!(page, Some(Page::Door | Page::Records | Page::Friends | Page::Blocked)) && turned != 0.0 && !ctx.menu.automated {
             scroll(&mut ctx, if turned > 0.0 { -1 } else { 1 });
         }
         for button in pressed {
@@ -1387,6 +1619,7 @@ pub fn drive(
                 let next = match field {
                     Id::Say => Id::Say,
                     Id::Code => Id::Join,
+                    Id::FriendCode => Id::AskCode,
                     Id::Password if page != Some(Page::NewLobby) => Id::Unlock,
                     _ => next,
                 };
@@ -1498,6 +1731,9 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
             }
             return;
         }
+        if shortcut && key.key_code == KeyCode::KeyV && !key.repeat {
+            return ctx.paste();
+        }
         let new = key.text.as_deref().filter(|t| !shortcut && !t.chars().any(char::is_control));
         if let Some(new) = new {
             new.chars().for_each(|c| ctx.enter(c));
@@ -1523,9 +1759,9 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
     let unlocks = focus == Id::Password && matches!(ctx.page(), Some(Page::Locked | Page::Door));
-    if let (Id::Lobby(_) | Id::Record(_), Move::Up | Move::Down) = (focus, m) {
+    if let (Id::Lobby(_) | Id::Record(_) | Id::Pal(_), Move::Up | Move::Down) = (focus, m) {
         // Also to those that are out of view. The page follows.
-        let (all, _) = list(ctx.page(), &ctx.session, &ctx.boards);
+        let (all, _) = list(ctx.page(), &ctx.session, &ctx.boards, &ctx.friends);
         let to = all.iter().position(|id| *id == Some(focus)).and_then(|at| {
             let to = if m == Move::Up { at.checked_sub(1)? } else { at + 1 };
             *all.get(to)?
@@ -1538,7 +1774,7 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
         Move::Back => ctx.back(),
         // Enter in a field moves on, except that a room code is ready to use.
         Move::Confirm if focus == Id::Say && protocol::clean_say(&ctx.chat.text).is_none() => {}
-        Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say) && !unlocks => {
+        Move::Confirm if is_field(focus) && !matches!(focus, Id::Code | Id::Say | Id::FriendCode) && !unlocks => {
             act(ctx, items, Move::Down);
         }
         Move::Confirm => ctx.confirm(focus),
@@ -1567,7 +1803,7 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
 
 /// The mouse wheel moves the list.
 fn scroll(ctx: &mut Ctx, by: isize) {
-    let (all, fit) = list(ctx.page(), &ctx.session, &ctx.boards);
+    let (all, fit) = list(ctx.page(), &ctx.session, &ctx.boards, &ctx.friends);
     let last = all.len().saturating_sub(fit);
     let first = ctx.menu.scroll.saturating_add_signed(by).min(last);
     // The focus stays in view, or the page would jump back to it.
@@ -1586,7 +1822,7 @@ pub fn draw(
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (chat, boards, game): (Res<Chat>, Res<Boards>, Res<Game>),
+    (chat, boards, friends, game): (Res<Chat>, Res<Boards>, Res<Friends>, Res<Game>),
     voice: Res<Voice>,
     controls: Res<Controls>,
     screen: Res<State<Screen>>,
@@ -1601,7 +1837,7 @@ pub fn draw(
         menu.drawn = None;
         return;
     };
-    let (all, fit) = list(Some(page), &session, &boards);
+    let (all, fit) = list(Some(page), &session, &boards, &friends);
     menu.scroll = menu.scroll.min(all.len().saturating_sub(fit));
     if let Some(at) = all.iter().position(|id| id.is_some() && *id == menu.focus) {
         menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), at);
@@ -1613,6 +1849,7 @@ pub fn draw(
             settings: &settings,
             session: &session,
             boards: &boards,
+            friends: &friends,
             watching: game.is_watching(),
             draft: &chat.text,
             voice: &voice,

@@ -11,6 +11,8 @@ use crate::{Error, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_PROOF, PASSWORD_LENGTH, P
 
 /// Friends that one player can have.
 pub const MAX_FRIENDS: usize = 100;
+/// Ties that a game can show. Two who asked each other at the same time have two.
+pub const MAX_TIES: usize = 2 * MAX_FRIENDS;
 /// Largest message, each way: a signed letter.
 pub const MAX_WISH: usize = MAX_PROOF + 200;
 pub const MAX_WORD: usize = MAX_PROOF + 200;
@@ -158,7 +160,7 @@ pub fn decode_wish(bytes: &[u8]) -> Result<Wish, Error> {
     let sane = match &wish {
         Wish::Knock(password) => password.0.chars().count() <= PASSWORD_LENGTH,
         Wish::Meet(proof) => proof.len() <= MAX_PROOF,
-        Wish::Ties { name, ties, .. } => ties.len() <= MAX_FRIENDS && clean_name(name) == *name,
+        Wish::Ties { name, ties, .. } => ties.len() <= MAX_TIES && clean_name(name) == *name,
         Wish::At(At::Seat { code, .. }) => clean_code(code).as_ref() == Some(code),
         _ => true,
     };

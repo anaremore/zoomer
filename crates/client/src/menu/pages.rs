@@ -1,18 +1,19 @@
 //! What each menu looks like. Pure: state in, description out.
 
 use bevy::prelude::*;
-use identity::boards::Shown;
+use identity::{boards::Shown, friends::Code};
 use protocol::{Gate, Row};
 use sim::{CarKind, CarSpec, Mode};
 use wheel::Telemetry;
 
 use super::{
-    BOARD_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
+    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
     NO_TRAFFIC, SPACINGS,
     boards::Boards,
+    friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
     net::{Find, Player, Room, Session, Status},
@@ -29,6 +30,7 @@ pub struct View<'a> {
     pub settings: &'a Settings,
     pub session: &'a Session,
     pub boards: &'a Boards,
+    pub friends: &'a Friends,
     /// Somebody else's round is on.
     pub watching: bool,
     pub voice: &'a Voice,
@@ -42,7 +44,7 @@ pub struct View<'a> {
 pub fn build(v: &View) -> El {
     let rows = Rows(v.menu.focus);
     let content = match v.page {
-        Page::Main => main_menu(rows),
+        Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
         Page::Shop => shop(v, rows),
@@ -57,6 +59,10 @@ pub fn build(v: &View) -> El {
         Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(v, r, rows)),
         Page::Settings => settings(v, rows),
         Page::Pause => pause(v, rows),
+        Page::Friends => friends(v, rows),
+        Page::Person => person(v, rows),
+        Page::AddFriend => add_friend(v, rows),
+        Page::Blocked => blocked(v, rows),
     };
     let hint = if v.wheel.device.is_some() {
         "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back"
@@ -94,7 +100,7 @@ fn heading(text: &str) -> El {
     bold(text, 88.0, CREAM).shadow(5.0)
 }
 
-fn main_menu(rows: Rows) -> Vec<El> {
+fn main_menu(v: &View, rows: Rows) -> Vec<El> {
     vec![
         // The full stop is the ball.
         El::new(Node { align_items: AlignItems::End, column_gap: px(14), ..default() }).kids([
@@ -102,13 +108,14 @@ fn main_menu(rows: Rows) -> Vec<El> {
             column(0.0).kids([dot(48.0, PINK), space(66.0)]),
         ]),
         panel(470.0).kids([
-            rows.button(Id::Solo, "Play solo", 46.0),
-            rows.button(Id::Multiplayer, "Multiplayer", 46.0),
-            rows.button(Id::OpenBoards, "Leaderboards", 46.0),
-            rows.button(Id::OpenDriver, "Driver", 46.0),
-            rows.button(Id::Shop, "Shop", 46.0),
-            rows.button(Id::OpenSettings, "Settings", 46.0),
-            rows.button(Id::Quit, "Quit", 46.0),
+            rows.button(Id::Solo, "Play solo", 41.0),
+            rows.button(Id::Multiplayer, "Multiplayer", 41.0),
+            friends_button(v, rows, 41.0),
+            rows.button(Id::OpenBoards, "Leaderboards", 41.0),
+            rows.button(Id::OpenDriver, "Driver", 41.0),
+            rows.button(Id::Shop, "Shop", 41.0),
+            rows.button(Id::OpenSettings, "Settings", 41.0),
+            rows.button(Id::Quit, "Quit", 41.0),
         ]),
     ]
 }
@@ -537,6 +544,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     list = match (&b.listing, &b.problem) {
         (_, Some(why)) if b.rows().is_empty() => list.kids(note(why)),
         (None, _) => list.kids(note("Looking...")),
+        (Some(l), _) if l.rows.is_empty() && c.friends => list.kids(note("None of your friends are on this board yet, or they hide their name.")),
         (Some(l), _) if l.rows.is_empty() && c.solo => list.kids(note("Nobody is on this board yet. Play solo with this week's traffic to be the first.")),
         (Some(l), _) if l.rows.is_empty() && !b.takes_matches() => list.kids(note("This server does not keep the results of matches.")),
         (Some(l), _) if l.rows.is_empty() => list.kids(note("Nobody has finished a match like this yet.")),
@@ -605,6 +613,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
     let mut choices = vec![
         choice(Id::Kind, "Rounds", if c.solo { "Solo" } else { "Matches" }),
+        choice(Id::Crowd, "Players", if c.friends { "Friends" } else { "Everyone" }),
         choice(Id::When, "From", when),
         choice(Id::Road, "Course", c.road.name()),
         choice(Id::Mode, "Mode", mode_name(c.mode)),
@@ -705,7 +714,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
             },
         ]);
     }
-    own = own.kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    own = own.kids([spring(), friends_button(v, rows, 30.0), rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([lobbies(v, rows), own]);
     both.node.align_items = AlignItems::Stretch;
     let mut all = vec![heading("MULTIPLAYER"), both];
@@ -891,6 +900,7 @@ fn board(v: &View, rows: Rows) -> Vec<El> {
         Id::Plate => ("LICENSE PLATE", v.menu.plate.clone()),
         Id::Server => ("SERVER ADDRESS", v.settings.server.clone()),
         Id::Code => ("ROOM CODE", v.menu.code.clone()),
+        Id::FriendCode => ("FRIEND CODE", v.menu.friend_code.clone()),
         Id::LobbyName => ("LOBBY NAME", v.menu.lobby_name.clone()),
         Id::Password => ("PASSWORD", hidden(&v.menu.password)),
         _ => ("SAY", v.draft.into()),
@@ -1005,25 +1015,26 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let Some(p) = player else {
         return slot.kids([dot(26.0, EMPTY), medium("Open seat", 24.0, DIM)]);
     };
-    // The others' voices can be turned down or off right here.
+    // The others' voices can be turned down right here. Choosing somebody leads to more.
     let id = Id::Person(p.id);
     let tuned = v.voice.tuned(p.id);
-    let slot = if v.settings.voice && v.session.house.voice && p.id != room.you {
+    let slot = if p.id != room.you {
         let row = rows.row(id, 66.0);
         if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
-    } else if p.id == room.you {
-        slot.fill(EMPTY)
     } else {
-        slot
+        slot.fill(EMPTY)
     };
     let volume = match tuned {
+        _ if p.who.is_some_and(|c| v.friends.is_blocked(c)) => "blocked".into(),
         t if t.muted => "muted".into(),
         t if t.volume != 1.0 => format!("voice {}", percents(t.volume)),
         _ => String::new(),
     };
     let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
+    let tag_text = name_tag(v, p);
     let mut notes = vec![p.car.spec().name];
-    notes.extend((!volume.is_empty()).then_some(&*volume));
+    notes.extend([&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()));
+    let friend = p.who.is_some_and(|c| v.friends.is_friend(c));
     let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);
     if p.id == room.you {
         name = name.kids([tag("YOU", CREAM, INK)]);
@@ -1046,7 +1057,9 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         dot(26.0, player_color(p.color)),
         column(-4.0).kids([
             name,
-            medium(notes.join("   "), 18.0, rows.ink(id, DIM)),
+            line(12.0)
+                .kids([medium(notes.join("   "), 18.0, rows.ink(id, DIM))])
+                .kids(friend.then(|| medium("Friend", 18.0, rows.ink(id, ACCENT)))),
         ]),
         spring(),
         if talks { talking(rows.ink(id, ACCENT)) } else { El::new(default()) },
@@ -1081,12 +1094,15 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(room.code.to_uppercase(), 100.0, ACCENT),
         ]),
         column(6.0).kids((0..seats).map(|i| seat(v, room.players.get(i), room, rows))),
-        space(4.0),
-        medium(
-            format!("{} of {seats} players   {:.0} ms", room.players.len(), v.session.ping_ms),
-            20.0,
-            DIM,
-        ),
+        line(16.0).kids([
+            medium(format!("{} of {seats} players   {:.0} ms", room.players.len(), v.session.ping_ms), 20.0, DIM),
+            spring(),
+            {
+                let mut button = friends_button(v, rows, 24.0);
+                button.node.width = Val::Auto;
+                button
+            },
+        ]),
     ]);
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
@@ -1252,15 +1268,21 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         // Only the winner's row stands out.
         let first = finished.is_some() && i == 0;
         let place = finished.map_or("-".into(), |_| (i + 1).to_string());
-        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, 30.0, CREAM)];
+        // Choosing one of the others leads to more about them.
+        let id = Id::Person(p.id);
+        let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
+        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, 30.0, cream)];
         if p.id == room.you {
             name.push(small("you"));
+        } else if p.who.is_some_and(|c| v.friends.is_friend(c)) {
+            name.push(medium("friend", 21.0, rows.ink(id, ACCENT)));
         }
-        let value = |t: String| medium(t, 28.0, CREAM);
-        let best = |t: String| bold(t, 36.0, if first { ACCENT } else { CREAM });
+        name.push(medium(name_tag(v, p), 18.0, dim));
+        let value = |t: String| medium(t, 28.0, cream);
+        let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
         let cells = match finished {
-            None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, DIM)],
-            None => vec![medium("Did not finish", 24.0, DIM)],
+            None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, dim)],
+            None => vec![medium("Did not finish", 24.0, dim)],
             Some(r) if golf => vec![
                 cell(120.0, value(format!("{:.1}", r.time))),
                 cell(120.0, value(r.strokes.to_string())),
@@ -1272,8 +1294,9 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             ],
             Some(r) => vec![cell(150.0, best(format!("{:.1}", r.time)))],
         };
-        strip(bold(place, 34.0, if first { ACCENT } else { CREAM }), name, cells)
-            .fill(EMPTY.with_alpha(if first { 0.9 } else { 0.4 }))
+        let row = strip(bold(place, 34.0, if first { rows.ink(id, ACCENT) } else { cream }), name, cells);
+        let row = if p.id == room.you { row } else { row.spot(Spot::Item(id)) };
+        row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if first { 0.9 } else { 0.4 }) })
     });
     let title = match winner {
         Some(p) if p.id == room.you => "YOU WIN!".into(),
@@ -1332,7 +1355,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
-            below = below.kids([actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)])]);
+            below = below.kids([actions.kids([friends_button(v, rows, 30.0), rows.button(Id::Leave, "Leave the room", 30.0)])]);
             if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
         },
     ]
@@ -1346,6 +1369,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     }
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
+        friends_button(v, rows, 46.0),
         rows.button(Id::QuitToMenu, if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
@@ -1365,6 +1389,273 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         all.push(panel(520.0).kids([medium("The match keeps going", 24.0, CREAM)]));
     }
     all
+}
+
+// ---------------------------------------------------------------- Friends
+
+/// Leads to the friends, and says if somebody there waits for an answer.
+fn friends_button(v: &View, rows: Rows, size: f32) -> El {
+    let id = Id::OpenFriends;
+    let (waiting, here) = (v.friends.count_waiting(), v.friends.count_here());
+    let mut button = rows.button(id, "Friends", size);
+    if waiting > 0 {
+        let (fill, ink) = if rows.focused(id) { (INK, ACCENT) } else { (ACCENT, INK) };
+        button = button.kids([tag(&waiting.to_string(), fill, ink)]);
+    } else if here > 0 {
+        button = button.kids([medium(format!("{here} here"), (size * 0.6).max(18.0), rows.ink(id, DIM))]);
+    }
+    button
+}
+
+/// A short number that is theirs, wherever two go by the same name.
+fn name_tag(v: &View, p: &Player) -> String {
+    p.who.filter(|c| v.friends.is_ambiguous(*c, &p.name, v.session)).map_or(String::new(), short)
+}
+
+fn short(code: Code) -> String {
+    let [a, b, ..] = code.tag();
+    format!("#{a:02x}{b:02x}")
+}
+
+fn called(name: &str) -> &str {
+    if name.is_empty() { "Somebody" } else { name }
+}
+
+/// Where a friend is, in a few words.
+fn place_of(v: &View, spot: &protocol::Spot) -> String {
+    match spot {
+        protocol::Spot::Menu => "In the menu".into(),
+        protocol::Spot::Alone => "Playing alone".into(),
+        protocol::Spot::Room { code, .. } if v.session.room.as_ref().is_some_and(|r| r.code == *code) => "Here with you".into(),
+        protocol::Spot::Room { name, playing: true, .. } => format!("Playing in {name}"),
+        protocol::Spot::Room { name, .. } => format!("In {name}"),
+    }
+}
+
+/// How asking, inviting and the rest went.
+fn answer(v: &View) -> El {
+    match (&v.friends.problem, &v.friends.done) {
+        (Some(why), _) => medium(why, 21.0, PINK),
+        (None, Some(done)) => medium(done, 21.0, ACCENT),
+        _ => medium("", 21.0, DIM),
+    }
+}
+
+/// A list of people with room for `FRIEND_ROWS`, and which of them are in view.
+fn people(v: &View, rows: Rows, all: &[Entry], empty: &str) -> [El; 2] {
+    let cell = |width: f32, el: El| {
+        El::new(Node { width: px(width), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).kids([el])
+    };
+    let shown = all.iter().skip(v.menu.scroll).take(FRIEND_ROWS).map(|e| {
+        let id = Id::Pal(e.code.0);
+        let (ink, dim, lit) = (rows.ink(id, CREAM), rows.ink(id, DIM), rows.ink(id, ACCENT));
+        let spot = v.friends.spot(e.code);
+        let mut end = El::new(default());
+        let (words, color) = match e.group {
+            _ if v.friends.is_blocked(e.code) => ("Blocked".into(), dim),
+            Group::Invites => {
+                let lobby = v.friends.invitation(e.code).map_or("", |i| &i.invitation.lobby);
+                (format!("Invites you to {lobby}"), lit)
+            }
+            Group::Wants => ("Wants to be friends".into(), lit),
+            Group::Nearby => ("In this lobby".into(), dim),
+            Group::Away => ("Not here".into(), dim),
+            Group::Asked => ("No answer yet".into(), dim),
+            Group::Here => (spot.map_or(String::new(), |s| place_of(v, s)), ink),
+        };
+        if let (Group::Here, Some(protocol::Spot::Room { players, seats, locked, .. })) = (e.group, spot) {
+            end = line(10.0).kids(locked.then(|| padlock(dim))).kids([bold(format!("{players}/{seats}"), 22.0, dim)]);
+        }
+        let tag = if e.name.is_empty() || e.group == Group::Wants || v.friends.is_ambiguous(e.code, &e.name, v.session) {
+            short(e.code)
+        } else {
+            String::new()
+        };
+        let away = matches!(e.group, Group::Away | Group::Asked);
+        let name = called(&e.name);
+        let size = if name.chars().count() > 12 { 21.0 } else { 25.0 };
+        rows.row(id, 52.0).kids([
+            dot(14.0, if spot.is_some() { lit } else { rows.ink(id, EMPTY) }),
+            cell(276.0, bold(name, size, if away { dim } else { ink })),
+            cell(62.0, medium(tag, 18.0, dim)),
+            cell(380.0, medium(words, 21.0, color)),
+            spring(),
+            end,
+        ])
+    });
+    let mut list = El::new(Node {
+        width: percent(100),
+        height: px(FRIEND_ROWS as f32 * 52.0),
+        flex_direction: FlexDirection::Column,
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.35));
+    list = if all.is_empty() { list.kids([space(12.0), medium(empty, 24.0, CREAM).wrap(780.0).inset()]) } else { list.kids(shown) };
+    let first = v.menu.scroll;
+    let count = match all.len() {
+        0 => String::new(),
+        n if n <= FRIEND_ROWS => "Choose somebody to see what you can do".into(),
+        n => format!("{} to {} of {n}", first + 1, (first + FRIEND_ROWS).min(n)),
+    };
+    [list, medium(count, 20.0, DIM).inset()]
+}
+
+/// The player's own code, to give away.
+fn own_code(v: &View, rows: Rows) -> Vec<El> {
+    let Some(code) = v.friends.code() else {
+        return vec![medium("The key that says who you are is missing, so there are no friends.", 21.0, PINK).wrap(430.0).inset()];
+    };
+    vec![
+        medium("Your friend code", 20.0, DIM).inset(),
+        bold(code.to_string(), 21.0, ACCENT).inset(),
+        rows.button(Id::CopyCode, "Copy my code", 30.0),
+    ]
+}
+
+fn friends(v: &View, rows: Rows) -> Vec<El> {
+    let all = v.friends.entries(v.session);
+    let (state, ink) = match &v.friends.state {
+        Contact::Off | Contact::Looking => ("Looking for the server...", DIM),
+        Contact::On if v.settings.hidden => ("You appear offline", ACCENT),
+        Contact::On => ("Your friends can see you", DIM),
+        Contact::Out(why) => (&**why, PINK),
+    };
+    let mut title = line(16.0).kids([bold("Your friends", 34.0, CREAM), spring(), medium(format!("{} here", v.friends.count_here()), 20.0, DIM)]);
+    title.node.padding = UiRect::axes(px(16), px(0));
+    let list = panel(930.0).kids([title]).kids(people(v, rows, &all, "Nobody yet. Give your code to a friend, or add them with theirs."));
+    let blocked = v.friends.blocked().len();
+    let side = panel(490.0)
+        .kids([rows.button(Id::AddFriend, "Add a friend", 40.0), space(6.0)])
+        .kids(own_code(v, rows))
+        .kids([space(6.0), rows.choice(Id::Hidden, "Appear offline", on_off(v.settings.hidden))])
+        .kids((blocked > 0).then(|| rows.button(Id::OpenBlocked, &format!("Blocked players ({blocked})"), 26.0)))
+        .kids([answer(v).wrap(430.0).inset(), spring(), medium(state, 20.0, ink).wrap(430.0).inset(), rows.button(Id::Back, "Back", 30.0)]);
+    let mut both = line(22.0).kids([list, side]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("FRIENDS"), both]
+}
+
+fn blocked(v: &View, rows: Rows) -> Vec<El> {
+    let all = v.friends.blocked();
+    vec![
+        heading("BLOCKED"),
+        panel(930.0).kids(people(v, rows, &all, "Nobody is blocked.")).kids([
+            medium("They don't know. To them it looks as if you were never here.", 20.0, DIM).inset(),
+            space(8.0),
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+    ]
+}
+
+fn add_friend(v: &View, rows: Rows) -> Vec<El> {
+    let note = "They get your question the next time they play, and are your friend once they say yes. \
+                You can also choose somebody in a lobby or on the results.";
+    let mut both = line(22.0).kids([
+        panel(930.0).kids([
+            rows.field(Id::FriendCode, "Their code", &v.menu.friend_code, "Type it, or press Ctrl+V", 620.0),
+            rows.button(Id::Paste, "Paste", 30.0),
+            answer(v).wrap(860.0).inset(),
+            space(4.0),
+            if v.menu.friend_code.is_empty() { rows.waiting("Ask", 46.0) } else { rows.button(Id::AskCode, "Ask", 46.0) },
+            medium(note, 20.0, DIM).wrap(860.0).inset(),
+            spring(),
+            rows.button(Id::Back, "Back", 30.0),
+        ]),
+        panel(490.0).kids(own_code(v, rows)).kids([medium("Whoever has it can ask you, and no more than that.", 20.0, DIM).wrap(430.0).inset()]),
+    ]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("ADD A FRIEND"), both]
+}
+
+/// What can be done with one person right now, and nothing else.
+fn person(v: &View, rows: Rows) -> Vec<El> {
+    let Some(who) = v.menu.someone() else { return vec![] };
+    let f = v.friends;
+    let name = called(&who.name);
+    let room = v.session.room.as_ref();
+    let bond = who.code.and_then(|c| f.bond(c));
+    let spot = who.code.and_then(|c| f.spot(c));
+    let friend = matches!(bond, Some(Bond::Friend { .. }));
+    let relation = match bond {
+        None if who.code.is_none() => "This player hasn't shown who they are, so you can't ask or block them.",
+        None | Some(Bond::Declined(_)) => "Not a friend of yours.",
+        Some(Bond::Friend { .. }) if spot.is_some() => "Your friend.",
+        Some(Bond::Friend { .. }) => "Your friend, but not here right now.",
+        Some(Bond::Asked(_)) => "You asked. There is no answer yet.",
+        Some(Bond::Wants(_)) => "Wants to be friends with you.",
+        Some(Bond::Blocked) => "Blocked. They can't see, ask or invite you, and you don't hear them.",
+    };
+    let mut lead = line(14.0).kids([medium(relation, 24.0, CREAM)]);
+    lead.node.padding = UiRect::axes(px(16), px(0));
+    let mut all = panel(800.0).kids([lead]);
+    let small = |text: String| medium(text, 20.0, DIM).inset();
+    if let Some(code) = who.code {
+        let label = if friend { spot.map_or(String::new(), |s| format!("{}   ", place_of(v, s))) } else { String::new() };
+        all = all.kids([small(format!("{label}{}", short(code)))]);
+    }
+    all = all.kids([space(8.0)]);
+    let sure = |id: Id, first: &str, then: &str, size: f32| rows.button(id, if v.menu.sure == Some(id) { then } else { first }, size);
+
+    let invitation = who.code.and_then(|c| f.invitation(c));
+    if let Some(i) = invitation {
+        all = all.kids([
+            if f.is_taking() { rows.waiting("On the way...", 46.0) } else { rows.button(Id::TakeInvitation, "Take the invitation", 46.0) },
+            small(format!("To {}{}", i.invitation.lobby, if i.invitation.locked { ". It asks for its password" } else { "" })),
+        ]);
+    }
+    if let (true, Some(protocol::Spot::Room { code, name: lobby, playing, locked, players, seats })) = (friend, spot)
+        && room.is_none_or(|r| r.code != *code)
+    {
+        let full = players >= seats;
+        let about = match (full, playing, locked) {
+            (true, ..) => "It is full right now",
+            (_, true, true) => "It asks for the password, and you join after this match",
+            (_, true, false) => "They are in a match. You join after it",
+            (_, _, true) => "It asks for the password",
+            _ => "",
+        };
+        all = all.kids([
+            if full { rows.waiting("Join them", 46.0) } else { sure(Id::Follow, "Join them", "Leave this lobby and join them?", 46.0) },
+            small(format!("{lobby}, {players} of {seats}.  {about}")),
+        ]);
+    }
+    if let (true, Some(spot), Some(r)) = (friend, spot, room) {
+        let together = matches!(spot, protocol::Spot::Room { code, .. } if *code == r.code);
+        if !together {
+            all = all.kids(if v.settings.hidden {
+                vec![rows.waiting("Invite to this lobby", 46.0), small("Not while you appear offline".into())]
+            } else if who.code.is_some_and(|c| f.is_invited(c)) {
+                vec![rows.waiting("Invited", 46.0), small("They have 5 minutes to come".into())]
+            } else {
+                let key = if r.locked && r.host == r.you { "They won't need the password" } else { "" };
+                vec![rows.button(Id::Invite, "Invite to this lobby", 46.0), small(key.into())]
+            });
+        }
+    }
+    all = match bond {
+        Some(Bond::Wants(_)) => all.kids([rows.button(Id::SayYes, "Yes, be friends", 46.0), rows.button(Id::SayNo, "No", 36.0)]),
+        None | Some(Bond::Declined(_)) if who.code.is_some() => all.kids([rows.button(Id::Ask, "Ask to be friends", 46.0)]),
+        _ => all,
+    };
+    let seat = who.seat.and_then(|s| room?.players.iter().find(|p| p.id == s && p.name == who.name));
+    if let Some(p) = seat.filter(|_| v.settings.voice && v.session.house.voice && bond != Some(&Bond::Blocked)) {
+        let tuned = v.voice.tuned(p.id);
+        let volume = if tuned.muted { "Muted".into() } else { percents(tuned.volume) };
+        all = all.kids([rows.choice(Id::Person(p.id), "Their voice, Enter to mute", &volume)]);
+    }
+    all = all.kids([answer(v).wrap(740.0).inset()]);
+    all = match bond {
+        Some(Bond::Friend { .. }) => all.kids([sure(Id::Remove, "Remove from my friends", "Really remove them?", 30.0)]),
+        Some(Bond::Asked(_)) => all.kids([rows.button(Id::TakeBack, "Take the question back", 30.0)]),
+        _ => all,
+    };
+    if bond == Some(&Bond::Blocked) {
+        all = all.kids([rows.button(Id::Unblock, "Undo the block", 46.0)]);
+    } else if who.code.is_some() {
+        all = all.kids([sure(Id::Block, "Block", "Really block them?", 30.0)]);
+    }
+    all = all.kids([rows.button(Id::Back, "Back", 30.0)]);
+    vec![bold(name, if name.chars().count() > 14 { 64.0 } else { 88.0 }, CREAM).shadow(5.0), all]
 }
 
 // --------------------------------------------------------------- Settings
@@ -1432,11 +1723,13 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
                 },
             ),
             medium(shown_note(s.shown), 20.0, DIM).inset(),
+            rows.choice(Id::Hidden, "Appear offline to friends", on_off(s.hidden)),
+            rows.choice(Id::Notices, "Notices about friends", on_off(s.friend_notices)),
         ],
     };
     let mut body = column(4.0).kids(body);
     // Every tab is as tall as the tallest, so the panel never jumps.
-    body.node.min_height = px(480);
+    body.node.min_height = px(500);
     vec![
         heading("SETTINGS"),
         panel(if v.menu.tab == Tab::Buttons { 1500.0 } else { 940.0 }).kids([
@@ -1719,6 +2012,7 @@ mod tests {
     fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
         Player {
             id,
+            who: None,
             name: format!("P{id}"),
             color: id,
             car: default(),
@@ -1772,8 +2066,8 @@ mod tests {
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
         let voice = Voice::default();
-        let boards = Boards::default();
-        let v = View { page, menu, settings: &settings, session, boards: &boards, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None };
+        let (boards, friends) = (Boards::default(), Friends::default());
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None };
         build(&v).all_text()
     }
 

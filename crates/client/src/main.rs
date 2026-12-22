@@ -31,6 +31,7 @@ mod finale;
 mod fleet;
 mod flyover;
 mod foot;
+mod friends;
 mod garage;
 mod hud;
 #[cfg(windows)]
@@ -418,6 +419,7 @@ fn main() -> AppExit {
     });
     let player = player.map(std::sync::Arc::new);
     let leaderboards = boards::Boards::new(folder, player.clone());
+    let friends = friends::Friends::new(folder, player.clone());
     let records = Records { file: value("--record").map(Into::into), player };
     if flag("--race") {
         settings.solo.mode = mode;
@@ -504,6 +506,7 @@ fn main() -> AppExit {
         .insert_resource(store)
         .insert_resource(records)
         .insert_resource(leaderboards)
+        .insert_resource(friends)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
         .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
@@ -516,7 +519,7 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, parts::plugin, chat::plugin, voice::plugin),
+            (hud::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
             people::plugin,
             preview::plugin,
             flyover::plugin,
@@ -533,7 +536,7 @@ fn main() -> AppExit {
             menu::fake::plugin as fn(&mut App)
         } else {
             |app: &mut App| {
-                app.add_plugins((net::plugin, boards::plugin));
+                app.add_plugins((net::plugin, boards::plugin, friends::plugin));
             }
         })
         .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))

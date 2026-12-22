@@ -7283,6 +7283,7 @@ dependencies = [
  "bevy",
  "cpal 0.18.2",
  "futures-util",
+ "getrandom 0.4.4",
  "identity",
  "opus",
  "protocol",

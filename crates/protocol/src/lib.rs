@@ -21,7 +21,7 @@ pub use boards::{
 pub use damage::Damage;
 pub use foot::{Act, Foot, Haunt, Wreck};
 pub use friends::{
-    At, INVITED_FOR, Invitation, MAX_FRIENDS, MAX_WISH, MAX_WORD, NoWay, Porch, Spot, Tie, Way, Who, Wish, Word,
+    At, INVITED_FOR, Invitation, MAX_FRIENDS, MAX_TIES, MAX_WISH, MAX_WORD, NoWay, Porch, Spot, Tie, Way, Who, Wish, Word,
     decode_porch, decode_wish, decode_word, encode_porch, encode_wish, encode_word,
 };
 mod lobby;
@@ -1031,13 +1031,13 @@ mod tests {
     #[test]
     fn everything_about_friends_fits_and_longer_lists_do_not() {
         for wish in [
-            Wish::Ties { name: "Å".repeat(NAME_LENGTH), hidden: true, ties: vec![[255; 16]; MAX_FRIENDS] },
+            Wish::Ties { name: "Å".repeat(NAME_LENGTH), hidden: true, ties: vec![[255; 16]; MAX_TIES] },
             Wish::Meet(vec![9; MAX_PROOF]),
             Wish::Post(vec![9; MAX_PROOF + 100]),
         ] {
             assert_eq!(decode_wish(&encode_wish(&wish)), Ok(wish));
         }
-        let many = Wish::Ties { name: "A".into(), hidden: true, ties: vec![[255; 16]; MAX_FRIENDS + 1] };
+        let many = Wish::Ties { name: "A".into(), hidden: true, ties: vec![[255; 16]; MAX_TIES + 1] };
         assert!(decode_wish(&encode_wish(&many)).is_err());
         let place = spot();
         for word in [Word::Letter(vec![9; MAX_PROOF + 100]), Word::Here { tie: [1; 16], who: [2; 16], name: "Å".repeat(NAME_LENGTH), place }] {

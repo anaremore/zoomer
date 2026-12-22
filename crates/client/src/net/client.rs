@@ -271,6 +271,7 @@ impl Client {
             Request::Open { name, password } => {
                 Enter::Create { name: name.clone(), password: password.clone() }
             }
+            Request::Invited { code, pass } => Enter::Invited { code: code.clone(), pass: *pass },
             Request::Join(code) | Request::Unlock { code, .. } => match protocol::clean_code(code) {
                 Some(code) => {
                     let password = match request {
@@ -552,6 +553,7 @@ impl Client {
                 .iter()
                 .map(|p| Player {
                     id: p.id,
+                    who: p.who.map(identity::friends::Code),
                     name: p.name.clone(),
                     color: p.color,
                     car: CarKind::from_index(p.car),
