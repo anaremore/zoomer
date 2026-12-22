@@ -5,7 +5,7 @@
 //! On foot `World::car` stands for where the player is, so everything that looks
 //! along the road from there works without knowing the difference.
 
-use crate::*;
+use crate::{ghost::DEADLY_ON_FOOT, *};
 
 /// How fast people go, in m/s.
 pub const JOG: f32 = 4.4;
@@ -23,7 +23,7 @@ const LEAVE_SECONDS: f32 = 0.45;
 const PATIENCE: f32 = 2.5;
 const RISE_SECONDS: f32 = 0.9;
 /// People as round posts: radius in meters, weight in tonnes.
-const GIRTH: f32 = 0.35;
+pub(crate) const GIRTH: f32 = 0.35;
 const WEIGHT: f32 = 0.08;
 /// Bodywork that comes at someone faster than this sends them flying.
 const KNOCK: f32 = 3.0;
@@ -100,7 +100,7 @@ impl Walker {
     }
 
     /// Moves for one step and lands on the road.
-    fn go(&mut self, road: Road, hole: bool) {
+    pub(crate) fn go(&mut self, road: Road, hole: bool) {
         self.vy -= GRAVITY * DT;
         self.x += self.vx * DT;
         self.y += self.vy * DT;
@@ -128,8 +128,30 @@ impl Walker {
         self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
     }
 
+    /// Walks, runs or stops the way the player wants to.
+    pub(crate) fn stride(&mut self, input: Input) {
+        let (mut x, mut s) = if self.fixing { (0.0, 0.0) } else { input.walk };
+        if !(x.is_finite() && s.is_finite()) {
+            (x, s) = (0.0, 0.0);
+        }
+        let long = x.long_side(s).max(1.0);
+        let pace = if input.run { RUN } else { JOG } / long;
+        let grip = if self.y > 0.0 { 5.0 } else { 32.0 } * DT;
+        let (dx, ds) = (x * pace - self.vx, s * pace - self.vs);
+        let change = dx.long_side(ds);
+        let share = if change > grip { grip / change } else { 1.0 };
+        (self.vx, self.vs) = (self.vx + dx * share, self.vs + ds * share);
+        if x.long_side(s) > 0.1 {
+            self.yaw = wrap(self.yaw + wrap(x.angle_over(s) - self.yaw) * (12.0 * DT).min(1.0));
+        }
+    }
+
+    pub(crate) fn jump(&mut self) {
+        self.vy = JUMP;
+    }
+
     /// Goes flying.
-    fn knock(&mut self, vx: f32, vs: f32, up: f32) {
+    pub(crate) fn knock(&mut self, vx: f32, vs: f32, up: f32) {
         (self.vx, self.vs, self.vy) = (vx, vs, up);
         self.act = Act::Tumbling(0.0);
         self.fixing = false;
@@ -322,8 +344,6 @@ impl World {
     pub(crate) fn get_out(&mut self, events: &mut Vec<Event>) {
         let kind = self.traffic.vehicles.get(self.ride as usize).map_or(Kind::Car, |v| v.kind);
         let body = self.car.body();
-        self.drop_drift();
-        self.end_combo();
         // By the driver's door, unless there is a wall.
         let fits = |side: f32| {
             let (x, s) = door(kind, &body, side);
@@ -342,22 +362,25 @@ impl World {
             walker.act = Act::Leaving(0.0);
         }
         walker.safe = 0.8;
+        self.step_out(walker);
+        events.push(Event::GotOut(fast));
+    }
+
+    /// Leaves the car where it is, and goes on as `walker`.
+    pub(crate) fn step_out(&mut self, walker: Walker) {
+        self.drop_drift();
+        self.end_combo();
         (self.fixing, self.mending) = (0.0, None);
-        let damage = self.car.damage;
-        self.boost_off();
+        let (body, damage) = (self.car.body(), self.car.damage);
+        self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
         self.near.push(self.ride);
         self.follow(&walker);
-        events.push(Event::GotOut(fast));
-    }
-
-    fn boost_off(&mut self) {
-        self.car = Car { damage: self.car.damage, ..Car::new(self.car.kind) };
     }
 
     /// `car` goes where the player goes.
-    fn follow(&mut self, w: &Walker) {
+    pub(crate) fn follow(&mut self, w: &Walker) {
         (self.car.x, self.car.s, self.car.yaw) = (w.x, w.s, w.yaw);
         (self.car.speed, self.car.drift, self.car.spin) = (0.0, 0.0, 0.0);
     }
@@ -403,24 +426,12 @@ impl World {
         let mut entered = None;
         match w.act {
             Act::Free => {
-                let (mut x, mut s) = if w.fixing { (0.0, 0.0) } else { input.walk };
-                if !(x.is_finite() && s.is_finite()) {
-                    (x, s) = (0.0, 0.0);
-                }
-                let long = x.long_side(s).max(1.0);
-                let pace = if input.run { RUN } else { JOG } / long;
-                let grip = if w.y > 0.0 { 5.0 } else { 32.0 } * DT;
-                let (dx, ds) = (x * pace - w.vx, s * pace - w.vs);
-                let change = dx.long_side(ds);
-                let share = if change > grip { grip / change } else { 1.0 };
-                (w.vx, w.vs) = (w.vx + dx * share, w.vs + ds * share);
-                if x.long_side(s) > 0.1 {
-                    w.yaw = wrap(w.yaw + wrap(x.angle_over(s) - w.yaw) * (12.0 * DT).min(1.0));
-                } else if w.fixing && let Some(b) = self.vehicle(self.ride as usize) {
+                w.stride(input);
+                if w.fixing && let Some(b) = self.vehicle(self.ride as usize) {
                     w.yaw = (b.x - w.x).angle_over(b.s - w.s);
                 }
                 if input.jump && w.y <= 0.0 && !w.fixing {
-                    w.vy = JUMP;
+                    w.jump();
                     events.push(Event::Jumped);
                 }
                 if input.door && let Some(vehicle) = self.at_hand() {
@@ -438,7 +449,7 @@ impl World {
                     let pace = w.pace();
                     let keep = (1.0 - (9.0 / pace.max(0.1) + 0.7) * DT).max(0.0);
                     (w.vx, w.vs) = (w.vx * keep, w.vs * keep);
-                    if pace < 1.5 && w.vy.abs() < 0.5 && t > 0.7 {
+                    if pace < 1.5 && w.vy.abs() < 0.5 && t > 0.7 && self.life == Life::Alive {
                         (w.vx, w.vs) = (0.0, 0.0);
                         if w.y < -LIP {
                             // Climbs out, on the side that is nearer.
@@ -530,6 +541,9 @@ impl World {
             if let Some(hit) = hit {
                 w.safe = 0.6;
                 events.push(Event::Thrown(hit));
+                if hit > DEADLY_ON_FOOT && self.life == Life::Alive {
+                    self.die(events);
+                }
             }
         }
     }
@@ -548,7 +562,7 @@ impl World {
                 continue;
             }
             let pace = b.vx.long_side(b.vs);
-            let near = self.foot.as_ref().is_some_and(|w| w.gap(b) < 14.0);
+            let near = self.foot.as_ref().is_some_and(|w| !self.is_ghost() && w.gap(b) < 14.0);
             let cross = (pace < 1.5 && l.accel <= 0.0) || l.accel < -5.0;
             let often = if near || l.accel < -5.0 { 14 } else { 45 };
             let mixed = (self.tick / 24).wrapping_mul(0x9e37_79b9) ^ l.vehicle.wrapping_mul(0x85eb_ca6b);
