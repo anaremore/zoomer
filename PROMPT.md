@@ -370,7 +370,7 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - Disabled (done, see below): the car stops working but the driver is fine. They get out and repair it
   on foot, with traffic still passing, then drive on.
 - Catastrophic: one hit that costs the car more than 50 m/s (180 km/h) throws the driver
-  out, whatever the setting for damage. That takes a head-on crash at speed. They tumble down
+  out, unless damage is off. That takes a head-on crash at speed. They tumble down
   the road, everybody watches that for two seconds, and a replay of the last moments
   follows. Any controller can skip it, it never pauses the world or anyone else, and with
   reduced effects its camera stands still.
@@ -405,7 +405,8 @@ particular, the car drives like it, and the repair fits it.
   the ball never breaks anything. Big cars take more than small ones.
 - Damage belongs to the car, not the driver: whoever takes it gets it as it is.
 - A small diagram next to the speed shows what is broken, only while something is.
-- The round's setup has it: Off (cars never break, crashes still spin and stop them),
+- The round's setup has it: Off (cars never break, crashes still spin and stop them,
+  and nobody dies),
   Normal, or Brutal (parts break much easier and are felt more). The same for everyone in
   a match, chosen by the host, and servers can restrict it like courses and traffic.
 - The numbers are in `sim/src/damage.rs`. All of this is built.

@@ -1217,7 +1217,7 @@ impl World {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
-                if lost > DEADLY {
+                if self.is_deadly(lost, DEADLY) {
                     self.fly_out(blow, events);
                 } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
@@ -1290,7 +1290,7 @@ impl World {
             }
             let blow = Blow::on(&mine, lost, contact.at, contact.normal);
             self.wear(blow, events);
-            if lost > DEADLY {
+            if self.is_deadly(lost, DEADLY) {
                 self.fly_out(blow, events);
                 return;
             }

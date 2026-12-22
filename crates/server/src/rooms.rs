@@ -968,13 +968,15 @@ impl Party {
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
         let road = sim::Road::from_index(self.setup.road);
+        // Where nothing breaks, nobody dies either.
+        let deadly = self.setup.damage != Harm::Off.index();
         let Some(seat) = self.seat(id) else { return Ok(()) };
         let before = seat.strikes;
         let done = seat.result.is_some() && !seat.lives.is_out();
         let Some((lives, back)) = seat.lives.after(seat.last.tick, &state).filter(|l| !done || l.0.is_alive()) else {
             return if seat.lives.is_unheard(&state) { Ok(()) } else { seat.strike() };
         };
-        if !done && is_deadly(&seat.last, &state) && seat.believes(&state, now, road) {
+        if !done && deadly && is_deadly(&seat.last, &state) && seat.believes(&state, now, road) {
             // They will hear of it with the room.
             seat.lives.die(state.tick);
             self.announce();

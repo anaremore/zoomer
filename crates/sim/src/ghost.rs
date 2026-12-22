@@ -64,6 +64,11 @@ impl World {
         }
     }
 
+    /// Where nothing breaks, nobody dies either.
+    pub(crate) fn is_deadly(&self, lost: f32, limit: f32) -> bool {
+        self.harm != Harm::Off && lost > limit
+    }
+
     pub(crate) fn die(&mut self, events: &mut Vec<Event>) {
         self.life = Life::Dying(self.tick);
         self.deaths = self.deaths.saturating_add(1);
