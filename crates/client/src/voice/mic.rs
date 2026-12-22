@@ -92,6 +92,9 @@ impl Mic {
                 Source::Pretend => pretend(&stopped, &mut hear),
                 Source::Device(id) => listen(&id, &stopped, &controls, &mut hear),
             }
+            // Here as well, in case it heard something just as it was closed.
+            controls.level.set(0.0);
+            controls.sending.store(false, Relaxed);
         });
         if let Err(error) = spawned {
             *shared.problem.lock().unwrap() = Some(format!("Voice can't start: {error}"));

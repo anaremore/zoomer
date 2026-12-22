@@ -507,7 +507,7 @@ fn tags(
             }
         }
         for (_, mut node) in icons.iter_mut().filter(|i| i.0.0 == tag.0) {
-            let display = if voice.is_talking(r.id) { Display::Flex } else { Display::None };
+            let display = if voice.is_talking(r.id) && voice.gain(r.id) > 0.0 { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }

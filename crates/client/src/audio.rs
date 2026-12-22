@@ -16,7 +16,7 @@ mod shots;
 #[cfg(test)]
 mod tests;
 mod traffic;
-mod voices;
+pub mod voices;
 mod wav;
 
 use std::sync::{Arc, Mutex};

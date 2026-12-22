@@ -1,8 +1,8 @@
 //! Talking to the others. The microphone is only open while voice is switched on
 //! and there is somebody to hear it, or its settings are being changed.
 
-mod line;
-mod mic;
+pub mod line;
+pub mod mic;
 
 use std::{
     collections::HashMap,
@@ -21,6 +21,7 @@ use crate::{
     net::{MAX_PLAYERS, Online, Player, Session, Status},
     settings::Settings,
 };
+use protocol::Hear;
 use line::{Heard, Line, Mouth, Place};
 use mic::{Mic, Shared, Source};
 
@@ -65,6 +66,7 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// Whether this player is saying something, muted or not.
     pub fn is_talking(&self, id: u8) -> bool {
         self.heard.lock().unwrap().iter().any(|h| h.0 == id && h.1.elapsed() < LINGERS)
     }
@@ -82,10 +84,6 @@ impl Voice {
     /// The microphone is loud enough for the noise gate, or the button is held.
     pub fn is_open(&self) -> bool {
         self.shared.sending.load(Relaxed)
-    }
-
-    pub fn has_mic(&self) -> bool {
-        self.mic.is_some()
     }
 
     pub fn problem(&self) -> Option<String> {
@@ -236,7 +234,9 @@ fn run(
         voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.0.clone(), voice.heard.clone()));
     }
 
-    let wanted = settings.voice && settings.microphone != NO_MIC && (session.room.is_some() || menu.shows_voice());
+    // Nobody would hear it in a match without voices.
+    let heard = session.room.as_ref().is_some_and(|r| session.status != Status::Playing || r.hear != Hear::Off);
+    let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
     let source = match voice.pretend {
         true => Source::Pretend,
         false => Source::Device(settings.microphone.clone()),
