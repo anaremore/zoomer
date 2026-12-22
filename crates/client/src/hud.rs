@@ -2,7 +2,7 @@
 
 use bevy::{prelude::*, text::FontSize};
 use sim::{
-    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, LIVES, Life, MAX_STYLE_STROKES, Mode, PAR, Phase, SKIP_AFTER,
+    COMBO_SECONDS, COURSE_LENGTH, HOLE_MAX_SPEED, LIVES, Life, MAX_STYLE_STROKES, Mode, Phase, SKIP_AFTER,
     STROKE_SECONDS, STYLE_PER_STROKE,
 };
 
@@ -73,6 +73,15 @@ struct Dials;
 struct HelpPanel;
 #[derive(Component)]
 struct ComboPanel;
+
+/// How a round went, such as "2 under par".
+fn against_par(strokes: u32, par: u32) -> String {
+    match strokes.abs_diff(par) {
+        0 => "par".into(),
+        n if strokes < par => format!("{n} under par"),
+        n => format!("{n} over par"),
+    }
+}
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, setup).add_systems(Update, (text, bars, panels, visibility).after(Draw));
@@ -370,10 +379,10 @@ fn text(
                 format!("{} stroke{s}{style}   {:.1}s", w.strokes, w.clock)
             }
             Label::Target => {
-                let target = w.road.par_time() + PAR as f32 * STROKE_SECONDS;
+                let target = w.road.par_time() + w.road.par() as f32 * STROKE_SECONDS;
                 let best = game.best.map_or(String::new(), |b| format!("   best {b:.1}"));
                 let best = if online { format!("   {lives}") } else { best };
-                format!("par {PAR}   target {target:.0}{best}")
+                format!("par {}   target {target:.0}{best}", w.road.par())
             }
             Label::Style => format!("{:.0} style", w.style),
             Label::Combo => format!("x{} {}", w.combo, game.chain.name()),
@@ -399,7 +408,7 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
-                    let what = if race { "Race".into() } else { format!("Golf   par {PAR}") };
+                    let what = if race { "Race".into() } else { format!("Golf   par {}", w.road.par()) };
                     let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
                     let counts = match game.week {
                         _ if online => "",
@@ -413,9 +422,10 @@ fn text(
                 Phase::Done if race => format!("{:.1} seconds{prize}{fate}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}{prize}{fate}",
+                    "{:.1}s  +  {} strokes ({})  =  {:.1}{prize}{fate}",
                     w.clock,
                     w.net_strokes(),
+                    against_par(w.net_strokes(), w.road.par()),
                     w.score()
                 ),
                 Phase::Playing if replay => skip.clone(),

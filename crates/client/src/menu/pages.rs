@@ -193,7 +193,7 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     let length = units.course(sim::COURSE_LENGTH);
     let blurb = setup.road.blurb();
     match setup.mode {
-        Mode::Golf => format!("{blurb}.  Par {}, {length}", sim::PAR),
+        Mode::Golf => format!("{blurb}.  Par {}, {length}", setup.road.par()),
         Mode::Race => format!("{blurb}.  {length}"),
     }
 }
