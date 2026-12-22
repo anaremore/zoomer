@@ -812,7 +812,11 @@ fn spawn_world(
             // Without lamps it stays in one part.
             let parts = if piece.lamps.is_empty() { vec![] } else { shape.parted().to_vec() };
             let whole = if parts.is_empty() { std::slice::from_ref(shape) } else { &parts[..] };
-            whole.iter().map(|part| (!part.is_empty()).then(|| part.build())).collect::<Vec<_>>()
+            let mesh = |part: &Shape| {
+                let (low, high) = part.bounds();
+                (part.build(), high.y - low.y)
+            };
+            whole.iter().map(|part| (!part.is_empty()).then(|| mesh(part))).collect::<Vec<_>>()
         }
     }))
     .into_iter();
@@ -834,11 +838,15 @@ fn spawn_world(
             let to = piece.afar.get(i).map_or(f32::MAX, |next| next.0);
             let parts = built.next().expect("one for each");
             for (mesh, ink) in parts.into_iter().zip([&look.ink, &ink]) {
-                let Some(mesh) = mesh else { continue };
+                let Some((mesh, height)) = mesh else { continue };
                 let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
                 let mut it = commands.spawn((Ground, Mesh3d(meshes.add(mesh)), MeshMaterial3d(ink.clone()), Transform::default()));
                 if !piece.afar.is_empty() {
                     it.insert(range);
+                }
+                // Flat ground has nothing under it to throw a shadow on.
+                if height < 1.0 {
+                    it.insert(NotShadowCaster);
                 }
             }
         }

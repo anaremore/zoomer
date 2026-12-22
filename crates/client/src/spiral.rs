@@ -44,6 +44,10 @@ const RAILWAY: f32 = 322.0;
 const WORDS: [&str; 10] = ["ラーメン", "コーヒー", "ゴルフ", "ホテル", "カラオケ", "ボール", "スシ", "山", "出口", "ゴール"];
 
 const ASPHALT: [Rgb; 3] = [0x35325A, 0x322F55, 0x38355F];
+/// Where the wheels of everybody run, where somebody dug, and the tar around that.
+const WORN: Rgb = 0x2B2849;
+const PATCH: Rgb = 0x413D6B;
+const TAR: Rgb = 0x211E3C;
 const DECK: [Rgb; 2] = [0x4B4A78, 0x474673];
 const CONCRETE: [Rgb; 3] = [0x7C7AA6, 0x74729E, 0x8482AE];
 const PAVING: [Rgb; 2] = [0x57527F, 0x4F4A76];
@@ -280,8 +284,25 @@ fn road(plot: &mut Plot) {
         let on_ramp = s >= RAMP.0 && s < RAMP.1 - 1.0;
         plot.at(s).surface(Surface::Wet);
         let color = if on_ramp { DECK[(n / 2) as usize % 2] } else { ASPHALT[(rand(n / 4, 1) * 3.0) as usize % 3] };
-        for x in [(-13.6, -11.2), (-11.2, 0.0), (0.0, 11.2), (11.2, 13.6)] {
+        for x in [(-13.6, -11.2), (11.2, 13.6)] {
             plot.strip(x, (0.0, 0.0), (s, to), color);
+        }
+        for lane in 0..LANES {
+            let left = (lane as f32 - LANES as f32 / 2.0) * LANE_WIDTH;
+            let dug = |n: i32| rand(n / 3, 40 + lane as i32) < 0.07;
+            let (base, worn) = match (on_ramp, dug(n)) {
+                (true, _) => (color, color),
+                (_, true) => (PATCH, PATCH),
+                _ => (color, WORN),
+            };
+            // Two tracks in every lane.
+            let across = [0.0, 0.62, 1.22, LANE_WIDTH - 1.22, LANE_WIDTH - 0.62, LANE_WIDTH].map(|x| left + x);
+            for (i, x) in across.windows(2).enumerate() {
+                plot.strip((x[0], x[1]), (0.0, 0.0), (s, to), if i % 2 == 1 { worn } else { base });
+            }
+            if !on_ramp && dug(n) != dug(n - 1) {
+                plot.strip((left + 0.1, left + LANE_WIDTH - 0.1), (0.01, 0.01), (s - 0.08, s + 0.08), TAR);
+            }
         }
         for side in [-1.0, 1.0] {
             plot.strip((side * 11.2 - 0.1, side * 11.2 + 0.1), (0.014, 0.014), (s, to), PAINT);

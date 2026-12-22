@@ -327,6 +327,20 @@ fn script() -> Vec<Step> {
         Release,
         Check("clicking a slider sets it", |w| (settings(w).music - 0.25).abs() < 0.02),
         Shot("settings-audio"),
+        // As long as they get.
+        Do(|w| {
+            let named = |name: &str| (name.to_owned(), name.to_owned());
+            let mut voice = w.resource_mut::<Voice>();
+            voice.speakers = vec![named("Mixing Desk Aux Input (Acme-Audio Mixing Desk AUX Virtual)")];
+            voice.microphones = vec![named("Acme Built-in Audio Analog Stereo Monitor Input Number 2")];
+        }),
+        Click(Id::Speakers, 0.96),
+        Release,
+        Check("another device plays the sound", |w| settings(w).speakers.starts_with("Mixing Desk")),
+        Shot("settings-speakers"),
+        Click(Id::Speakers, 0.96),
+        Release,
+        Check("and back to the usual one", |w| settings(w).speakers.is_empty()),
         Click(Id::Tab(Tab::Voice), 0.5),
         Release,
         Check("voice is off until it is wanted, and the microphone closed", |w| {
@@ -341,6 +355,13 @@ fn script() -> Vec<Step> {
             settings(w).voice && voice.has_mic() && voice.level() > 0.3
         }),
         Shot("settings-voice"),
+        Click(Id::Microphone, 0.96),
+        Release,
+        Shot("settings-microphone"),
+        Do(|w| {
+            w.resource_mut::<Settings>().microphone.clear();
+            w.resource_mut::<Voice>().microphones.clear();
+        }),
         Click(Id::OpenMic, 0.9),
         Release,
         Click(Id::Knob(Knob::Gate), 0.5),
@@ -383,6 +404,9 @@ fn script() -> Vec<Step> {
         Check("wheel strength stops at the limit", |w| {
             settings(w).wheel_strength == wheel::limiter::MAX_FORCE
         }),
+        Click(Id::Knob(Knob::Vibration), 0.0),
+        Release,
+        Check("vibration can be turned off", |w| settings(w).vibration == 0.0),
         Key(BracketLeft),
         Key(KeyP),
         Check("driving shortcuts are off in menus", |w| {

@@ -102,6 +102,9 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
                 color += (base * 2.2 + 0.03) * tint.rgb * pool;
             }
         }
+        if look.wet.a <= 0.0 {
+            continue;
+        }
         let to_lamp = place.xz - eye.xz;
         let far = length(to_lamp);
         let height = place.y - world.y;
@@ -121,7 +124,7 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
         let tail = 1.0 - smoothstep(1.0, 3.4, stretch);
         let head = smoothstep(0.45, 0.80, stretch);
         let on = step(abs(across), wide) * step(0.92 - 0.95 * head * tail, gap);
-        color = mix(color, tint.rgb, on * 0.62 * (1.0 - smoothstep(120.0, 230.0, far)));
+        color = mix(color, tint.rgb, on * 1.13 * look.wet.a * (1.0 - smoothstep(120.0, 230.0, far)));
     }
     return color;
 }

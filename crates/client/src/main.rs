@@ -59,8 +59,12 @@ use sim::{CarKind, Event, Mode, Phase, Road, World as Course};
 
 use settings::{MatchSetup, Screen, Settings};
 
-pub const SPACINGS: [(f32, &str); 4] =
-    [(130.0, "light"), (80.0, "medium"), (50.0, "heavy"), (100_000.0, "none")];
+pub const SPACINGS: [(f32, &str); 4] = [
+    (sim::SPACINGS[0], "light"),
+    (sim::SPACINGS[1], "medium"),
+    (sim::SPACINGS[2], "heavy"),
+    (100_000.0, "none"),
+];
 /// Index of the empty road.
 pub const NO_TRAFFIC: usize = 3;
 
@@ -95,11 +99,17 @@ pub struct Game {
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
     pub tally: finale::Tally,
+    pub chain: finale::Chain,
     /// The bot had the wheel for a while, so the points are not the player's.
     helped: bool,
     /// The bot drives around behind a menu.
     backdrop: bool,
     leftover: f32,
+    /// Writes down what the player does, while they play alone. A round that was tampered
+    /// with, such as for practice, has none.
+    recorder: Option<sim::Recorder>,
+    /// The round that just ended, until somebody takes it.
+    recording: Option<sim::Recording>,
     /// The same for slow motion.
     rolled: f32,
 }
@@ -128,9 +138,12 @@ impl Game {
             actor: None,
             finale: None,
             tally: default(),
+            chain: default(),
             helped: false,
             backdrop: false,
             leftover: 0.0,
+            recorder: None,
+            recording: None,
             rolled: 0.0,
         }
     }
@@ -156,6 +169,15 @@ impl Game {
         self.prize = None;
         self.leftover = 0.0;
         (self.finale, self.tally, self.helped) = (None, default(), false);
+        let setup = sim::Setup {
+            road: self.road,
+            mode: self.mode,
+            density: self.density as u8,
+            car,
+            seed: self.seed,
+        };
+        let counts = self.density != NO_TRAFFIC && self.at.is_none() && self.actor.is_none() && !self.backdrop;
+        self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
             self.world.car.s = s;
             self.world.drop_ball(70.0);
@@ -186,6 +208,8 @@ impl Game {
     pub fn line_up(&mut self, slot: usize) {
         self.world.take_place(slot);
         self.world.show_intro();
+        // The server says how a match went.
+        self.recorder = None;
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
@@ -270,6 +294,11 @@ fn main() -> AppExit {
         })
         .unwrap_or((1600_u32, 900_u32));
     let (store, mut settings) = settings::Store::open(!automated);
+    // Who we are, made on the first start. Nothing needs it yet except `--record`.
+    let player = store.folder().and_then(|folder| {
+        identity::Identity::open(folder).inspect_err(|e| eprintln!("Could not read or make the player's key: {e}")).ok()
+    });
+    let records = Records { file: value("--record").map(Into::into), player };
     if flag("--race") {
         settings.solo.mode = mode;
     }
@@ -289,7 +318,7 @@ fn main() -> AppExit {
     let mut game = Game::new(setup, settings.car, bot);
     game.actor = flag("--stroll").then(stroll::Actor::default);
     game.at = value("--at").and_then(|s| s.parse().ok());
-    if game.at.is_some() {
+    if game.at.is_some() || records.file.is_some() {
         game.restart(settings.car);
     }
     let still = value("--look").and_then(|v| {
@@ -338,6 +367,7 @@ fn main() -> AppExit {
         .insert_state(if bot || flag("--practice") { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
         .insert_resource(store)
+        .insert_resource(records)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
         .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
@@ -377,7 +407,7 @@ fn main() -> AppExit {
                 .after(net::Receive)
                 .before(scene::Draw),
         )
-        .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw)));
+        .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only));
     }
@@ -441,6 +471,7 @@ fn menu_keys(
         }
         if keys.just_pressed(KeyCode::KeyY) && game.density == NO_TRAFFIC {
             game.world.drop_ball(70.0);
+            game.recorder = None;
         }
         if keys.just_pressed(KeyCode::KeyX) {
             let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
@@ -523,6 +554,9 @@ fn advance(
         game.leftover -= steps as f32 * sim::DT;
         net::Due { steps, steered: steps }
     });
+    if game.world.combo == 0 {
+        game.chain = default();
+    }
     let bot = game.bot.then(|| sim::bot::drive(&game.world));
     for i in 0..due.steps {
         let before = events.len();
@@ -531,7 +565,12 @@ fn advance(
             Some(actor) => actor.drive(&mut game.world),
             None => bot.unwrap_or(controls.drive),
         };
+        let drive = game.recorder.as_mut().map_or(drive, |r| r.take(drive));
         game.world.step(drive, &mut events);
+        if game.world.phase == Phase::Done && let Some(mut recorder) = game.recorder.take() {
+            recorder.helped = game.helped;
+            game.recording = recorder.finish(&game.world);
+        }
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         (controls.drive.door, controls.drive.jump) = (false, false);
         if shared.is_some() {
@@ -553,6 +592,7 @@ fn advance(
             }
             Event::Drift(seconds, points) => {
                 game.tally.drift += points;
+                game.chain.drift = true;
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
@@ -591,7 +631,7 @@ fn advance(
             }
             Event::Scrape => game.scraping = 1.0,
             Event::GotOut(true) => {
-                game.shake = game.shake.max(0.6);
+                game.jolt(0.6);
                 game.say("BAIL OUT!", 1.0);
             }
             Event::GotIn => {
@@ -602,13 +642,16 @@ fn advance(
             }
             Event::Refused => game.say("TOO LATE", 0.9),
             Event::Thrown(speed) => {
-                game.shake = game.shake.max((speed / 25.0).clamp(0.3, 1.0));
+                game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
                 game.say("OOF!", 1.0);
             }
             Event::Disabled => game.say("BROKEN DOWN", 1.4),
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
-            Event::NearMiss(_, points) => game.tally.near += points,
+            Event::NearMiss(_, points) => {
+                game.tally.near += points;
+                game.chain.near = true;
+            }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
                 if !game.bot && let Some(car) = game.world.earned() && !settings.owns(car) {
@@ -629,6 +672,25 @@ fn advance(
     debug_assert!(
         game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
+}
+
+/// Where `--record` puts rounds played alone, and who signs them. Automated runs have
+/// nobody to sign.
+#[derive(Resource)]
+struct Records {
+    file: Option<std::path::PathBuf>,
+    player: Option<identity::Identity>,
+}
+
+fn keep_recording(records: Res<Records>, mut game: ResMut<Game>) {
+    if game.recording.is_none() {
+        return;
+    }
+    let Some((file, recording)) = records.file.as_ref().zip(game.recording.take()) else { return };
+    let signed = records.player.as_ref().map_or_else(|| Ok(recording.encode()), |p| p.sign_recording(&recording));
+    if let Err(e) = signed.and_then(|data| std::fs::write(file, data)) {
+        eprintln!("Could not save the round: {e}");
+    }
 }
 
 fn take_screenshots(
@@ -676,5 +738,61 @@ fn take_screenshots(
     } else if now > *last + 12.0 {
         timing::report();
         exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Plays through the game's own loop, with pictures that take longer or shorter.
+    #[test]
+    fn a_round_played_alone_can_be_played_again_from_its_record() {
+        let file = std::env::temp_dir().join(format!("zoomer-round-{}", std::process::id()));
+        let player = identity::Identity::new().unwrap();
+        let id = player.id();
+        let mut app = App::new();
+        app.insert_resource(Records { file: Some(file.clone()), player: Some(player) })
+            .add_message::<audio::GameEvent>()
+            .init_resource::<Time<Real>>()
+            .init_resource::<Settings>()
+            .init_resource::<net::Online>()
+            .insert_resource(input::Controls::new(false))
+            .insert_resource(Game::new(default(), default(), false))
+            .add_systems(Update, (advance, keep_recording).chain());
+        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1 };
+        app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
+        for i in 0..30_000 {
+            let mut game = app.world_mut().resource_mut::<Game>();
+            if game.world.phase == Phase::Done {
+                break;
+            }
+            // Somebody presses a key in the introduction, and later lets the bot drive.
+            if i == 100 {
+                game.world.skip_intro();
+            }
+            game.bot = i > 200;
+            app.world_mut().resource_mut::<Time<Real>>().update_with_duration(Duration::from_micros(3000 + i * 7919 % 21_000));
+            app.update();
+        }
+        let data = std::fs::read(&file).expect("the round ends and is saved");
+        std::fs::remove_file(file).unwrap();
+        let (who, recording) = identity::open_recording(&data).unwrap();
+        assert!(who == id && recording.helped);
+        assert_eq!(recording.check(), Ok(()));
+        assert_eq!(recording.replay(), Ok(recording.claim));
+
+        // What can't be played again isn't recorded.
+        let mut game = app.world_mut().resource_mut::<Game>();
+        assert!(game.recorder.is_none());
+        game.begin(MatchSetup { density: NO_TRAFFIC, ..setup }, CarKind::Pickup, false);
+        assert!(game.recorder.is_none(), "practice");
+        game.begin(setup, CarKind::Pickup, true);
+        assert!(game.recorder.is_none(), "behind a menu");
+        game.begin(setup, CarKind::Pickup, false);
+        assert!(game.recorder.is_some());
+        game.line_up(2);
+        assert!(game.recorder.is_none(), "a match");
     }
 }

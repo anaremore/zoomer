@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/client",
+    "crates/identity",
     "crates/protocol",
     "crates/server",
     "crates/sim",
@@ -10,6 +11,7 @@ members = [
 ]
 default-members = [
     "crates/client",
+    "crates/identity",
     "crates/protocol",
     "crates/server",
     "crates/sim",
