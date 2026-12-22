@@ -61,6 +61,9 @@ pub struct Client {
     updated: Option<Instant>,
     /// How old what we show of others is, in steps. Averaged.
     age: f64,
+    /// What the others drive at the moment, and where that is.
+    kinds: HashMap<u8, CarKind>,
+    bodies: Vec<sim::Body>,
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -77,6 +80,8 @@ struct Match {
     /// Our place on the grid, and who else plays.
     slot: usize,
     others: Vec<u8>,
+    /// Everyone's own car and color, by place on the grid.
+    cars: Vec<(CarKind, u8)>,
     /// Our world has been told that it isn't alone.
     guided: bool,
     motion: Motion,
@@ -126,6 +131,7 @@ impl Match {
                     }
                 }
                 Now::Rails(start) => world.rail(m.vehicle as u32, start as i64),
+                Now::Driven => world.drive_off(m.vehicle as u32),
             }
         }
         for &(owner, report) in &news.balls {
@@ -219,6 +225,8 @@ impl Default for Client {
             signals: 0,
             updated: None,
             age: 0.0,
+            kinds: HashMap::new(),
+            bodies: Vec::new(),
         }
     }
 }
@@ -351,6 +359,7 @@ impl Client {
             }
         }
 
+        self.bodies.clear();
         session.remotes.clear();
         session.time_left = None;
         if self.playing.as_ref().is_none_or(|m| m.over) {
@@ -368,13 +377,20 @@ impl Client {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
-                (remote.id, remote.kind) = (p.id, CarKind::from_index(p.car));
+                let own = CarKind::from_index(p.car);
+                (remote.id, remote.kind) = (p.id, self.kinds.get(&p.id).copied().unwrap_or(own));
                 let ball = self.playing.iter().flat_map(|m| &m.shown).find(|b| b.0 == p.id);
                 if let Some(&(_, place, speed)) = ball {
                     (remote.ball, remote.ball_speed) = (place, speed);
                 }
                 if !finished {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
+                }
+                if remote.foot.is_none() {
+                    let mut car = sim::Car::new(remote.kind);
+                    (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
+                    (car.yaw, car.drift) = (remote.yaw, remote.drift);
+                    self.bodies.push(car.body());
                 }
                 session.remotes.push(remote);
             }
@@ -456,6 +472,7 @@ impl Client {
                     return None;
                 }
                 self.tracks.clear();
+                self.kinds.clear();
                 self.news.clear();
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let players: Vec<(u8, CarKind)> =
@@ -463,7 +480,10 @@ impl Client {
                 for (slot, &(id, kind)) in players.iter().enumerate() {
                     self.tracks.insert(id, Track::waiting(kind, slot));
                 }
+                let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
+                let cars = playing.map(|p| (CarKind::from_index(p.car), p.color)).collect();
                 self.playing = Some(Match {
+                    cars,
                     number,
                     start: start as f64 / 1e6,
                     deadline,
@@ -523,7 +543,11 @@ impl Client {
             m.guided = true;
             let golf = world.mode == Mode::Golf;
             world.guide(if golf { &m.others } else { &[] });
+            for (slot, (car, color)) in m.cars.iter().enumerate().take(sim::PLAYERS) {
+                world.set_player(slot, *car, *color as u32 + 1);
+            }
         }
+        world.cars.clone_from(&self.bodies);
         if std::mem::take(&mut self.doubt) {
             world.doubt();
         }
@@ -536,6 +560,12 @@ impl Client {
                 break;
             }
             self.news.pop_front();
+        }
+        for (&id, track) in &self.tracks {
+            let vehicle = track.ride().and_then(|r| world.traffic.vehicles.get(r as usize));
+            if let Some(v) = vehicle {
+                self.kinds.insert(id, v.kind.car());
+            }
         }
         let speed = |v: Vec3| v.s.hypot(v.x).hypot(v.y);
         m.shown = world.guests.iter().map(|g| (g.id, g.shown(), speed(g.ball.vel))).collect();

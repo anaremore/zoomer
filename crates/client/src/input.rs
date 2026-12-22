@@ -23,6 +23,7 @@ const SQUARE: usize = 1;
 const CIRCLE: usize = 2;
 const RIGHT_TRIGGER: usize = 6;
 const LEFT_TRIGGER: usize = 7;
+const PAD_UP: usize = wheel::D_PAD;
 const PAD_RIGHT: usize = wheel::D_PAD + 1;
 const PAD_DOWN: usize = wheel::D_PAD + 2;
 const PAD_LEFT: usize = wheel::D_PAD + 3;
@@ -95,6 +96,9 @@ pub struct Controls {
     pub glance: Vec2,
     /// Seconds since the player last moved the view.
     settled: f32,
+    /// Where the camera looks while on foot: to the right of the road ahead, and up.
+    pub orbit: Vec2,
+    was_on_foot: bool,
     /// Cross on the wheel or A on a gamepad went down.
     pub confirm: bool,
     pub device: Device,
@@ -116,6 +120,8 @@ impl Controls {
             turned: 0.0,
             glance: Vec2::ZERO,
             settled: 0.0,
+            orbit: Vec2::ZERO,
+            was_on_foot: false,
             confirm: false,
             device: Device::default(),
             before: Vec::new(),
@@ -123,6 +129,20 @@ impl Controls {
             link: use_wheel.then(Wheel::start),
         }
     }
+
+    /// What the buttons are called on whatever the player holds.
+    pub fn names(&self) -> Names {
+        match self.device {
+            Device::Keyboard => Names { door: "C", fix: "E" },
+            Device::Gamepad => Names { door: "D-pad down", fix: "X" },
+            Device::Wheel => Names { door: "Arrow pad up", fix: "Cross" },
+        }
+    }
+}
+
+pub struct Names {
+    pub door: &'static str,
+    pub fix: &'static str,
 }
 
 /// The three pedals, by axis number. One that reads as pressed when it is not would
@@ -238,7 +258,7 @@ pub fn read(
         c.device = Device::Keyboard;
     } else if let Some(&b) = c.wheel.buttons.iter().find(new) {
         c.device = if b >= pad::FIRST { Device::Gamepad } else { Device::Wheel };
-    } else if tilt != 0.0 || c.pad.triggers.iter().any(|t| *t > 0.3) {
+    } else if tilt != 0.0 || c.pad.triggers.iter().chain(&c.pad.left).chain(&c.pad.right).any(|v| v.abs() > 0.3) {
         c.device = Device::Gamepad;
     } else if pedals[THROTTLE..].iter().any(|p| *p > 0.3) {
         c.device = Device::Wheel;
@@ -247,12 +267,36 @@ pub fn read(
     c.raw.raw_steering = !settings.steering_help;
     c.raw.shift_up = keys.just_pressed(KeyCode::KeyE) || pressed(pad::RB) || (manual && pressed(RIGHT_PADDLE));
     c.raw.shift_down = keys.just_pressed(KeyCode::KeyQ) || pressed(pad::LB) || (manual && pressed(LEFT_PADDLE));
-    // One press is one gear: it waits here until the rules have taken a step.
+    c.raw.door = keys.just_pressed(KeyCode::KeyC) || pressed(PAD_UP) || pressed(pad::DOWN);
+    // One press is one gear, or one way through a door: it waits here until the rules
+    // have taken a step.
     let waiting = (c.drive.shift_up, c.drive.shift_down);
-    c.drive = if game.hands_off { Input::default() } else { c.raw };
+    let pressed_before = (c.drive.door, c.drive.jump);
+    c.drive = if game.hands_off {
+        Input::default()
+    } else if game.world.foot.is_some() {
+        // Forward is where the camera looks. Whoever sits at a wheel walks with the pedals.
+        let ahead = (c.raw.throttle.max(0.0) - c.raw.brake - c.pad.left[1] * (1.0 - c.pad.triggers[1])).clamp(-1.0, 1.0);
+        let aside = (f32::from(right) - f32::from(left) + c.pad.left[0]).clamp(-1.0, 1.0);
+        let push = ahead.hypot(aside);
+        let share = if push < 0.15 { 0.0 } else { 1.0 / push.max(1.0) };
+        let (sin, cos) = c.orbit.x.sin_cos();
+        Input {
+            door: c.raw.door,
+            walk: ((ahead * sin + aside * cos) * share, (ahead * cos - aside * sin) * share),
+            run: c.raw.boost,
+            jump: keys.just_pressed(KeyCode::Space) || pressed(SQUARE) || pressed(pad::A),
+            fix: held(&[KeyCode::KeyE]) || button(CROSS) || button(pad::X),
+            ..Input::default()
+        }
+    } else {
+        c.raw
+    };
     if !game.hands_off {
         c.drive.shift_up |= waiting.0;
         c.drive.shift_down |= waiting.1;
+        c.drive.door |= pressed_before.0;
+        c.drive.jump |= pressed_before.1;
     }
     let turned = if game.bot {
         game.world.car.steered * 3.0
@@ -276,7 +320,14 @@ pub fn look_around(
     mut c: ResMut<Controls>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let drag = mouse.pressed(MouseButton::Right) && !game.hands_off;
+    let on_foot = game.world.foot.as_ref();
+    if let Some(walker) = on_foot.filter(|_| !c.was_on_foot) {
+        c.orbit = Vec2::new(walker.yaw, -0.15);
+    }
+    c.was_on_foot = on_foot.is_some();
+    // On foot the mouse always moves the view. Runs without anybody leave it alone.
+    let walks = on_foot.is_some() && !game.hands_off && !game.bot && c.link.is_some();
+    let drag = (mouse.pressed(MouseButton::Right) || walks) && !game.hands_off;
     // Held in place, so a long drag never runs into the edge of the screen.
     let grab = if drag { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != grab {
@@ -288,7 +339,14 @@ pub fn look_around(
     let way = if pad(PAD_DOWN) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
     let tilt = if game.hands_off { Vec2::ZERO } else { Vec2::from(c.pad.right.map(stick)) };
     c.settled += dt;
-    if drag {
+    if on_foot.is_some() {
+        c.glance = Vec2::ZERO;
+        let mut by = tilt * Vec2::new(2.9, -1.9) * dt + Vec2::new(side * 2.4 * dt, 0.0);
+        if drag {
+            by += moved.delta * Vec2::new(0.0028, -0.0022);
+        }
+        c.orbit = Vec2::new(wrap(c.orbit.x + by.x), (c.orbit.y + by.y).clamp(-1.1, 0.5));
+    } else if drag {
         let turned = c.glance + moved.delta * Vec2::new(0.005, 0.004);
         c.glance = Vec2::new(wrap(turned.x), turned.y.clamp(-0.5, 1.1));
         c.settled = 0.0;
@@ -326,7 +384,7 @@ pub fn feedback(game: Res<Game>, settings: Res<Settings>, c: Res<Controls>) {
 fn effect(game: &Game) -> Effect {
     let w = &game.world;
     // A menu, a pause, the bot or another window in front always means no force.
-    if game.paused || game.hands_off || game.bot || w.phase == Phase::Done {
+    if game.paused || game.hands_off || game.bot || w.phase == Phase::Done || w.foot.is_some() {
         Effect::Off
     } else if w.crashed > 0.0 {
         // Lets the crash jolt play out with no steering pull.
@@ -377,6 +435,7 @@ mod tests {
             game(|g| g.paused = true),
             game(|g| g.bot = true),
             game(|g| g.world.phase = Phase::Done),
+            game(|g| g.world.foot = Some(sim::Walker::at(0.0, 0.0, 0.0))),
             // A crash must not let any through either.
             game(|g| (g.world.crashed, g.hands_off) = (0.5, true)),
             game(|g| (g.world.crashed, g.paused) = (0.5, true)),

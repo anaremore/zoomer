@@ -4,7 +4,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use protocol::{
-    BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
+    Act, BOOSTING, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Greeting, HORN,
     Hello, Hit, Look, MAX_PLAYERS, Mode, Notice, Phase, Play, Player, Refusal, Report, Room, SIREN, Score,
     Setup, State, ToServer, Token, clean_code, clean_name,
 };
@@ -28,6 +28,9 @@ const MAX_STRIKES: u32 = 40;
 // Limits in cm and cm/s, a little above what the game can do.
 const SPARE_SPEED: i64 = 4_00;
 const MAX_BALL_SPEED: i64 = 230_00;
+/// Sent flying, or thrown out of the fastest car.
+const MAX_FOOT_SPEED: i64 = 45_00;
+const MAX_CAR_SPEED: i64 = 110_00;
 /// Hits on others' balls older than this are ignored.
 const TOO_LATE: u32 = 3 * TICK_RATE;
 /// Traffic no longer watches out for players we haven't heard from for this long.
@@ -65,6 +68,15 @@ struct Seat {
     strikes: u32,
     /// The last of their shoves and hits that we have dealt with.
     heard: u16,
+    /// Their place on the grid, by which traffic knows them.
+    slot: u8,
+    /// The vehicle they drive or drove last, and what it drives like.
+    ride: u16,
+    driving: CarKind,
+    /// The one they are trying to get into.
+    wants: Option<u16>,
+    /// How far they are ahead of what legs can do, in cm.
+    lead: i64,
 }
 
 struct Party {
@@ -383,6 +395,11 @@ impl Party {
             hit_by: None,
             strikes: 0,
             heard: 0,
+            slot: 0,
+            ride: 0,
+            driving: car,
+            wants: None,
+            lead: 0,
         });
         id
     }
@@ -428,18 +445,29 @@ impl Party {
             return Some(Notice::NotReady);
         }
         self.matches += 1;
-        self.traffic = Some(Traffic::new(&self.setup));
+        let mut traffic = Traffic::new(&self.setup);
         self.phase = Phase::Playing { number: self.matches, start: now + LEAD, deadline: None };
         for (slot, seat) in self.seats.iter_mut().enumerate() {
             seat.playing = true;
             seat.result = None;
             let car = sim::World::new(0, 1000.0).with_car(seat.car).with_slot(slot).car;
-            seat.last = State { tick: 0, body: Body::Driving(Car::of(&car, 0.0, 0.0)) };
+            if slot < sim::PLAYERS {
+                traffic = traffic.with_player(slot, seat.car, seat.color as u32);
+                (seat.slot, seat.ride) = (slot as u8, traffic.own(slot));
+            }
+            (seat.driving, seat.wants, seat.lead) = (seat.car, None, 0);
+            seat.last = State {
+                tick: 0,
+                ride: seat.ride,
+                damage: 0,
+                body: Body::Driving(Car::of(&car, 0.0, 0.0)),
+            };
             let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
             seat.ball = Report { ball, ..Report::default() };
             seat.hit_by = None;
             seat.strikes = 0;
         }
+        self.traffic = Some(traffic);
         None
     }
 
@@ -555,7 +583,7 @@ impl Party {
     fn shove(&mut self, id: u8, shove: &protocol::Shove) {
         let Some(seat) = self.seats.iter().find(|s| s.id == id) else { return };
         let Some(traffic) = &mut self.traffic else { return };
-        let able = seat.result.is_none() && seat.near(shove.loose.s, shove.tick);
+        let able = seat.result.is_none() && seat.sits() && seat.near(shove.loose.s, shove.tick);
         // A vehicle far from the car is pushed by nobody, so only say how it is.
         let far = protocol::Shove { tick: 0, ..*shove };
         let (taken, news) = traffic.shove(if able { shove } else { &far });
@@ -569,17 +597,75 @@ impl Party {
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
         let Some(seat) = self.seat(id) else { return Ok(()) };
-        if !plausible(&seat.last, &state, now, seat.top_speed()) {
+        if !seat.believes(&state, now) || !self.changes_places(id, &mut state) {
+            let seat = self.seat(id).expect("found above");
             return seat.strike();
         }
-        let Body::Driving(car) = &mut state.body;
-        car.flags &= BOOSTING | CRASHED | HORN | SIREN;
-        if seat.car != CarKind::Police {
-            car.flags &= !SIREN;
+        let seat = self.seat(id).expect("found above");
+        if let Body::Driving(car) = &mut state.body {
+            car.flags &= BOOSTING | CRASHED | HORN | SIREN;
+            if seat.driving != CarKind::Police {
+                car.flags &= !SIREN;
+            }
         }
         seat.last = state;
         self.players().filter(|s| s.id != id).for_each(|s| s.outbox.state(id, state));
         Ok(())
+    }
+
+    /// Works out what a player's getting out, wanting in and driving off means for the
+    /// vehicle. False if they can't have done that.
+    fn changes_places(&mut self, id: u8, state: &mut State) -> bool {
+        let Some(seat) = self.seats.iter_mut().find(|s| s.id == id) else { return false };
+        let Some(traffic) = &mut self.traffic else { return true };
+        let mut news = None;
+        let mut only = None;
+        match (seat.sits(), state.body) {
+            (true, Body::Driving(_)) if state.ride != seat.ride => return false,
+            (true, Body::Driving(_)) => {}
+            (false, Body::Driving(_)) => {
+                // Only in what we let them have, and nobody can take that from them.
+                let kind = traffic.kind(state.ride);
+                let Some(kind) = kind.filter(|_| traffic.keeper(state.ride) == Some(seat.slot)) else {
+                    return false;
+                };
+                (seat.ride, seat.driving, seat.wants, seat.lead) = (state.ride, kind, None, 0);
+                news = Some(traffic.drive_off(state.ride));
+            }
+            (sat, Body::OnFoot(foot)) => {
+                state.ride = seat.ride;
+                if sat {
+                    if let Some(body) = seat.body(traffic.road(), state.tick) {
+                        news = traffic.abandon(seat.ride, body, state.damage);
+                    }
+                } else if state.damage != seat.last.damage && seat.beside(traffic, foot) {
+                    traffic.mend(seat.ride, state.damage);
+                } else {
+                    state.damage = seat.last.damage;
+                }
+                let wants = if let Act::Entering(vehicle) = foot.act { Some(vehicle) } else { None };
+                if let Some(old) = seat.wants.filter(|_| seat.wants != wants) {
+                    traffic.let_be(old, seat.slot);
+                }
+                let asked = seat.wants == wants;
+                seat.wants = wants;
+                if let Some(vehicle) = wants.filter(|v| traffic.keeper(*v) != Some(seat.slot)) {
+                    let (got, now) = traffic.grab(vehicle, seat.slot, &foot.walker());
+                    if got {
+                        news = now;
+                    } else if !asked {
+                        only = now;
+                    }
+                }
+            }
+        }
+        if let Some(now) = only {
+            seat.outbox.moves(&[now]);
+        }
+        if let Some(news) = news {
+            self.tell(&[news]);
+        }
+        true
     }
 
     /// A player says where their own ball is.
@@ -616,7 +702,7 @@ impl Party {
         let (ball, tick) = (&hit.report.ball, hit.report.tick);
         let on_time = tick <= now.saturating_add(EARLY_TICKS) && tick + TOO_LATE >= now && tick >= GO_TICK;
         let able = self.seats.iter().any(|s| {
-            s.id == id && s.result.is_none() && s.near(ball.s, tick)
+            s.id == id && s.result.is_none() && s.sits() && s.near(ball.s, tick)
         });
         let Some(owner) = self.seat(hit.owner).filter(|s| s.playing && s.result.is_none()) else {
             return;
@@ -711,12 +797,54 @@ impl Party {
 impl Seat {
     /// Along the road, in cm.
     fn position(&self) -> i64 {
-        let Body::Driving(car) = self.last.body;
-        car.s as i64
+        self.last.position() as i64
+    }
+
+    fn sits(&self) -> bool {
+        matches!(self.last.body, Body::Driving(_))
+    }
+
+    /// On foot next to their own last car, which nobody else is getting into.
+    fn beside(&self, traffic: &Traffic, foot: protocol::Foot) -> bool {
+        traffic.gap(self.ride, &foot.walker()).is_some_and(|gap| gap < 2.0 * sim::REACH)
+            && traffic.keeper(self.ride).is_none()
+    }
+
+    /// Whether the game could have got them from their last position to this one.
+    fn believes(&mut self, new: &State, now: u32) -> bool {
+        let Body::OnFoot(to) = new.body else {
+            // What they get into may be faster than what they had.
+            let top = if self.sits() { self.top_speed() } else { MAX_CAR_SPEED };
+            return plausible(&self.last, new, now, top);
+        };
+        let before = match self.last.body {
+            Body::Driving(car) => (car.speed as i64).abs(),
+            Body::OnFoot(foot) => foot.pace(),
+        };
+        let limit = to.limit(before);
+        let steps = new.tick.saturating_sub(self.last.tick) as i64;
+        let moved = (to.s as i64 - self.position()).abs();
+        // Small steps too far add up, so running faster than possible doesn't work.
+        let lead = (self.lead + moved - limit.max(before) * steps / TICK_RATE as i64).max(0);
+        let fine = new.tick > self.last.tick
+            && new.tick <= now.saturating_add(EARLY_TICKS)
+            && new.tick >= GO_TICK
+            && to.x.unsigned_abs() <= 13_00
+            && (0..=30_00).contains(&to.y)
+            && (-265_00..=3500_00).contains(&to.s)
+            && to.pace() <= limit
+            && lead <= 12_00;
+        if fine {
+            self.lead = lead;
+        }
+        fine
     }
 
     fn top_speed(&self) -> i64 {
-        (self.car.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
+        if !self.sits() {
+            return MAX_FOOT_SPEED;
+        }
+        (self.driving.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
     }
 
     /// Whether they could have touched something there, at `tick`.
@@ -738,9 +866,18 @@ impl Seat {
         if !self.playing || self.gone || self.result.is_some() || (late > SILENT && tick > GO_TICK + SILENT) {
             return None;
         }
-        let Body::Driving(car) = self.last.body;
-        let p = car.ahead(road, late as f32 * sim::DT);
-        let mut car = sim::Car::new(self.car);
+        self.body(road, tick)
+    }
+
+    /// Their car, or they themselves, at a step not long after the last we heard.
+    fn body(&self, road: sim::Road, tick: u32) -> Option<sim::Body> {
+        let late = tick.saturating_sub(self.last.tick) as f32 * sim::DT;
+        let car = match self.last.body {
+            Body::Driving(car) => car,
+            Body::OnFoot(foot) => return Some(foot.ahead(late).body()),
+        };
+        let p = car.ahead(road, late);
+        let mut car = sim::Car::new(self.driving);
         (car.x, car.s, car.speed, car.yaw) = (p.x, p.s, p.speed, p.yaw);
         car.drift = sim::wrap(p.heading - p.yaw);
         Some(car.body())
@@ -768,8 +905,8 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
         return false;
     }
     let steps = (new.tick - last.tick) as i64;
-    let (Body::Driving(from), Body::Driving(to)) = (last.body, new.body);
-    let moved = (to.s as i64 - from.s as i64).abs();
+    let Body::Driving(to) = new.body else { return false };
+    let moved = (to.s as i64 - last.position() as i64).abs();
     // Nobody leaves the grid before the start.
     let most = if new.tick < GO_TICK { 50 } else { top_speed * steps / TICK_RATE as i64 + 10_00 };
     to.x.unsigned_abs() <= 13_00
@@ -790,7 +927,7 @@ mod tests {
     }
 
     fn moved(mut state: State, change: fn(&mut Car)) -> State {
-        let Body::Driving(car) = &mut state.body;
+        let Body::Driving(car) = &mut state.body else { panic!("on foot") };
         change(car);
         state
     }
@@ -860,11 +997,11 @@ mod tests {
                 let last = self.last(who);
                 let tick = tick_at(start, self.now);
                 let ds = 60_00 * (tick - last.tick.max(GO_TICK).min(tick)) as i32 / TICK_RATE as i32;
-                let Body::Driving(car) = last.body;
+                let Body::Driving(car) = last.body else { panic!("on foot") };
                 let s = (car.s + ds).min(2995_00);
                 let ball = protocol::Ball { y: 80, s: (s + 50_00).min(2990_00), ..Default::default() };
                 let report = Report { tick, ball, ..self.ball(who) };
-                let state = State { tick, body: Body::Driving(Car { s, speed: 60_00, ..car }) };
+                let state = State { tick, body: Body::Driving(Car { s, speed: 60_00, ..car }), ..last };
                 let ball = (!race && tick > GO_TICK).then_some(report);
                 self.say(who, ToServer::Play(Play { state: Some(state), ball, ..Play::default() }))?;
             }
@@ -1001,7 +1138,7 @@ mod tests {
         t.setup(Mode::Race);
         t.start();
         t.drive(0, 68).unwrap();
-        let mut early = t.last(0);
+        let mut early = State { ride: t.last(1).ride, ..t.last(0) };
         // Player 1 crossed first, but the message arrives last.
         early.tick -= 240;
         t.say(1, play(moved(State { tick: GO_TICK + 1000, ..early }, |c| c.s = 100_00))).unwrap();
@@ -1110,7 +1247,7 @@ mod tests {
         t.start();
         let places: Vec<(i16, i32)> = (0..4)
             .map(|i| {
-                let Body::Driving(car) = t.last(i).body;
+                let Body::Driving(car) = t.last(i).body else { panic!("on foot") };
                 (car.x, car.s)
             })
             .collect();
@@ -1129,7 +1266,7 @@ mod tests {
         t.drive(0, 31).unwrap();
         t.now += SECOND / 100;
         let last = t.last(0);
-        let Body::Driving(car) = last.body;
+        let Body::Driving(car) = last.body else { panic!("on foot") };
         let road = sim::Traffic::new(3, protocol::SPACINGS[2]);
         let time = last.tick as f32 / TICK_RATE as f32;
         let index = (0..road.vehicles.len())
@@ -1146,6 +1283,8 @@ mod tests {
             roll_speed: 0.0,
             wrecked: Some(0.0),
             accel: 0.0,
+            aim: 0.0,
+            empty: None,
         };
         let (vehicle, loose) = (index as u16, protocol::Loose::of(&hit));
         let good = protocol::Shove { mark: 0, tick: last.tick, vehicle, loose };
@@ -1178,6 +1317,167 @@ mod tests {
         assert_eq!((t.seat(0).heard, t.seat(1).heard), (2, 1));
     }
 
+    fn foot(last: &State, tick: u32, x: i16, s: i32, act: Act) -> State {
+        let foot = protocol::Foot { x, s, act, ..Default::default() };
+        State { tick, body: Body::OnFoot(foot), ..*last }
+    }
+
+    /// Three players on foot around a vehicle that stands still. Returns its number
+    /// and where it is, in cm.
+    fn around_a_car() -> (Table, u16, i16, i32) {
+        let mut t = Table::new(3);
+        t.setup(Mode::Race);
+        t.start();
+        for who in 0..3 {
+            t.drive(who, 1).unwrap();
+        }
+        while t.last(0).tick < GO_TICK + 2000 {
+            for who in 0..3 {
+                t.drive(who, 1).unwrap();
+            }
+        }
+        // The first two line up with player 2, whose car is the one to fight over.
+        let Body::Driving(car) = t.last(2).body else { panic!() };
+        t.now += SECOND;
+        for who in 0..2 {
+            let mut last = t.last(who);
+            while last.position() != car.s {
+                let step = (car.s - last.position()).clamp(-9_00, 9_00);
+                let Body::Driving(mine) = last.body else { panic!() };
+                let body = Body::Driving(Car { s: mine.s + step, speed: 0, ..mine });
+                last = State { tick: last.tick + 1, body, ..last };
+                t.say(who, play(last)).unwrap();
+                assert_eq!(t.last(who), last);
+            }
+        }
+        let last = t.last(2);
+        let still = State { tick: last.tick + 1, body: Body::Driving(Car { speed: 0, ..car }), ..last };
+        t.say(2, play(still)).unwrap();
+        for (who, side) in [(2, -150), (0, -160), (1, 160)] {
+            let last = t.last(who);
+            let out = foot(&last, last.tick + 1, car.x + side, car.s, Act::Free);
+            t.say(who, play(out)).unwrap();
+            assert_eq!(t.last(who), out);
+        }
+        let ride = t.last(2).ride;
+        (t, ride, car.x, car.s)
+    }
+
+    fn keeper(t: &Table, vehicle: u16) -> Option<u8> {
+        t.rooms.rooms.values().next().unwrap().traffic.as_ref().unwrap().keeper(vehicle)
+    }
+
+    /// What each player last heard about a vehicle.
+    fn heard(t: &Table, vehicle: u16) -> Vec<Option<protocol::Now>> {
+        let about = |n: &protocol::News| n.moves.iter().rfind(|m| m.vehicle == vehicle).map(|m| m.now);
+        (0..3).map(|i| t.news(i).iter().rev().find_map(about)).collect()
+    }
+
+    #[test]
+    fn two_who_grab_one_car_at_once_get_one_answer() {
+        let (mut t, vehicle, _, _) = around_a_car();
+        heard(&t, vehicle);
+        let ask = |t: &mut Table, who: usize| {
+            let last = t.last(who);
+            let Body::OnFoot(f) = last.body else { panic!() };
+            t.say(who, play(foot(&last, last.tick + 1, f.x, f.s, Act::Entering(vehicle)))).unwrap();
+        };
+        // Player 1 is there a moment before player 0.
+        ask(&mut t, 1);
+        ask(&mut t, 0);
+        assert_eq!(keeper(&t, vehicle), Some(1));
+        for now in heard(&t, vehicle) {
+            let Some(protocol::Now::Loose(l)) = now else { panic!("everyone hears the same: {now:?}") };
+            assert_eq!(l.empty.unwrap().keeper, Some(1));
+        }
+        // The loser drives off anyway, which counts for nothing.
+        let drive = |t: &Table, who: usize| {
+            let last = t.last(who);
+            let Body::OnFoot(f) = last.body else { panic!() };
+            let car = Car { x: f.x, s: f.s, ..Car::default() };
+            State { tick: last.tick + 1, ride: vehicle, body: Body::Driving(car), ..last }
+        };
+        let (before, strikes, cheat) = (t.last(0), t.seat(0).strikes, drive(&t, 0));
+        t.say(0, play(cheat)).unwrap();
+        assert_eq!((t.last(0), t.seat(0).strikes), (before, strikes + 1));
+        let fair = drive(&t, 1);
+        t.say(1, play(fair)).unwrap();
+        assert_eq!((t.last(1), t.seat(1).ride), (fair, vehicle));
+        assert!(heard(&t, vehicle).iter().all(|n| *n == Some(protocol::Now::Driven)));
+        // Nobody is thrown out of a car by another player.
+        ask(&mut t, 0);
+        assert_eq!(keeper(&t, vehicle), None);
+        assert_eq!(t.seat(1).ride, vehicle);
+        // Its old owner can no longer say how damaged it is, and drives nothing.
+        assert!(!t.seat(2).sits());
+        // Someone who comes back later hears of it too.
+        let news = t.rooms.rooms.values().next().unwrap().traffic.as_ref().unwrap().all();
+        assert!(news.iter().any(|n| n.0 == vehicle && n.2 == protocol::Now::Driven));
+    }
+
+    #[test]
+    fn letting_go_of_the_door_leaves_the_car_to_others() {
+        let (mut t, vehicle, x, s) = around_a_car();
+        let step = |t: &mut Table, who: usize, side: i16, act: Act| {
+            let last = t.last(who);
+            t.say(who, play(foot(&last, last.tick + 1, x + side, s, act))).unwrap();
+        };
+        step(&mut t, 0, -160, Act::Entering(vehicle));
+        step(&mut t, 1, 160, Act::Entering(vehicle));
+        assert_eq!(keeper(&t, vehicle), Some(0));
+        step(&mut t, 0, -160, Act::Free);
+        assert_eq!(keeper(&t, vehicle), None);
+        step(&mut t, 1, 160, Act::Entering(vehicle));
+        assert_eq!(keeper(&t, vehicle), Some(1));
+    }
+
+    #[test]
+    fn cheating_on_foot_is_refused() {
+        let (mut t, vehicle, x, s) = around_a_car();
+        let good = t.last(0);
+        let refused = |t: &mut Table, state: State| {
+            let before = (t.last(0), t.seat(0).strikes);
+            t.say(0, play(state)).unwrap();
+            assert_eq!((t.last(0), t.seat(0).strikes), (before.0, before.1 + 1), "{state:?}");
+        };
+        t.now += SECOND;
+        // Too far, too fast, through the wall, into the sky, and without getting in.
+        refused(&mut t, foot(&good, good.tick + 10, x, s + 40_00, Act::Free));
+        refused(&mut t, foot(&good, good.tick + 10, 14_00, s, Act::Free));
+        let mut fast = foot(&good, good.tick + 10, x, s, Act::Free);
+        let Body::OnFoot(f) = &mut fast.body else { panic!() };
+        f.vs = 30_00;
+        refused(&mut t, fast);
+        let Body::OnFoot(f) = &mut fast.body else { panic!() };
+        (f.vs, f.y) = (0, 90_00);
+        refused(&mut t, fast);
+        let car = Body::Driving(Car { x, s, ..Car::default() });
+        refused(&mut t, State { tick: good.tick + 10, ride: 5, body: car, ..good });
+        refused(&mut t, State { tick: good.tick + 10, ride: u16::MAX, body: car, ..good });
+        // A little too fast all the time doesn't work either.
+        let mut far = 0;
+        for i in 1..=120 {
+            let at = foot(&good, good.tick + 10 + i * 4, x - 150, s + i as i32 * 50, Act::Free);
+            // Trying this for long gets them thrown out, which is fine too.
+            let _ = t.say(0, play(at));
+            far = far.max(t.last(0).position() - s);
+        }
+        assert!(far < 20_00 + 22_00, "ran {far} cm in 2 s");
+        // Vehicles that are out of reach, or that don't exist.
+        for wrong in [vehicle, u16::MAX, 60_000] {
+            let last = t.last(0);
+            let at = foot(&last, last.tick + 1, x, last.position(), Act::Entering(wrong));
+            t.say(0, play(at)).unwrap();
+            assert_eq!(keeper(&t, vehicle), None);
+        }
+        // Nobody can shove traffic about while on foot, however near.
+        let loose = protocol::Loose { x, s, vs: 40_00, ..Default::default() };
+        let shove = protocol::Shove { mark: 1, tick: t.last(1).tick, vehicle, loose };
+        t.say(1, ToServer::Play(Play { shoves: vec![shove], ..Play::default() })).unwrap();
+        let about = heard(&t, vehicle);
+        assert!(!matches!(about[1], Some(protocol::Now::Loose(l)) if l.vs > 1_00), "{about:?}");
+    }
+
     #[test]
     fn whoever_hits_a_ball_first_decides_where_it_goes() {
         let mut t = Table::new(3);
@@ -1186,7 +1486,7 @@ mod tests {
         t.drive(1, 1).unwrap();
         t.drive(2, 1).unwrap();
         let hit = |t: &mut Table, who: usize, mark, owner: u8, known: Report, vs| {
-            let Body::Driving(car) = t.last(who).body;
+            let Body::Driving(car) = t.last(who).body else { panic!("on foot") };
             let ball = protocol::Ball { x: 0, y: 80, s: car.s + 3_00, vs, ..Default::default() };
             let report = Report { tick: t.last(who).tick, ball, ..known };
             let hits = vec![Hit { mark, owner, report }];

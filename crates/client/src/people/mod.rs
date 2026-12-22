@@ -11,6 +11,7 @@ pub mod parts;
 pub mod rig;
 pub mod seat;
 pub mod stage;
+pub mod walk;
 
 use bevy::prelude::*;
 

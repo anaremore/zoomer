@@ -301,6 +301,12 @@ impl Shape {
         self.normals.iter()
     }
 
+    /// Only its outline is left: everything in one color.
+    pub fn silhouette(&mut self, color: Rgb) -> &mut Self {
+        self.colors.fill(linear(color, 0.0));
+        self
+    }
+
     #[cfg(test)]
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3

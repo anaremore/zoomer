@@ -28,6 +28,8 @@ pub struct Drive {
     pub scrape: f32,
     pub horn: bool,
     pub siren: bool,
+    /// Nobody is in the car, and it is somewhere else.
+    pub away: bool,
 }
 
 /// Volumes as set by the player, 0..1.
@@ -76,6 +78,8 @@ pub struct Mixer {
     state: State,
     left_in_block: usize,
     speed: Smooth,
+    /// How much of the player's own car there is to hear.
+    aboard: Smooth,
     /// Wind takes longer to change than the engine does.
     air: Smooth,
     engine: Engine,
@@ -105,6 +109,7 @@ impl Mixer {
             state: State::default(),
             left_in_block: 0,
             speed: Smooth::new(0.0, 0.03, rate / BLOCK as f32),
+            aboard: Smooth::new(1.0, 0.12, rate),
             air: Smooth::new(0.0, 0.09, rate / BLOCK as f32),
             engine: Engine::new(rate),
             ambience: Ambience::new(rate),
@@ -179,7 +184,8 @@ impl Mixer {
         let room = 1.0 - self.duck.tick(self.duck_target);
         let muffle = self.muffle.tick(if self.state.muffled { 1.0 } else { 0.0 });
 
-        let engine = self.engine.tick();
+        let aboard = self.aboard.tick(if self.state.drive.away { 0.0 } else { 1.0 });
+        let engine = self.engine.tick().map(|x| x * aboard);
         let around = self.ambience.tick(self.air.value);
         let traffic = self.traffic.tick();
         let horn = self.horn.tick();

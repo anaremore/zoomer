@@ -305,15 +305,21 @@ fn text(
         Device::Wheel => "Cross to play again    Options for the menu",
     };
     let race = w.mode == Mode::Race;
+    let advice = crate::foot::prompt(&game, &controls);
     let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     // A manual gearbox needs the paddles.
     let (boost, lob) =
         if settings.manual { ("R2", "L2") } else { ("right paddle", "left paddle") };
+    let prize = game.prize.map_or(String::new(), |car| {
+        format!("\n{} unlocked! It is in your garage now", car.spec().name)
+    });
     for (label, mut text) in &mut labels {
         let new = match label {
-            Label::Speed => units.speed(w.car.speed.abs()),
+            Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
+            Label::Gear if w.foot.is_some() => "on foot".into(),
+            Label::Gear if w.disabled() => "broken down".into(),
             Label::Gear => {
                 let gear = match w.car.gear {
                     ..0 => "reverse".into(),
@@ -372,14 +378,15 @@ fn text(
                     format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds", w.clock),
+                Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}",
+                    "{:.1}s  +  {} strokes  =  {:.1}{prize}",
                     w.clock,
                     w.net_strokes(),
                     w.score()
                 ),
+                Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
@@ -402,9 +409,11 @@ fn text(
                  Q shift down (stopped: reverse)    E shift up    Tab or circle: camera\n\
                  Handbrake: clutch, square or Space   hold it with the gas for a launch\n\
                  F or cross: horn    G or triangle: police siren\n\
+                 C or arrow pad up: get out, get in, steal a car\n\
+                 On foot: W A S D and mouse   Shift run   Space jump   hold E repair\n\
                  {}[ ] wheel strength: {:.0}%    P swap pedals{}\n\
                  Look around: drag with the right mouse button, or the wheel's arrow pad\n\
-                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears\n\
+                 Gamepad: triggers, left stick    A handbrake  B boost  X lob  Y camera  LB RB gears  D-pad down: get out\n\
                  H show or hide this    Esc menu",
                 controls.wheel.device.as_deref().unwrap_or("No wheel found, using the keyboard"),
                 if online {

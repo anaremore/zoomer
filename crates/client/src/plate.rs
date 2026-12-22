@@ -56,6 +56,7 @@ impl Plate {
         // On top of the blank plate that is part of the body.
         let at = match kind {
             CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
+            CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck => crate::rides::plate(kind),
             CarKind::Muscle | CarKind::Police => Vec3::new(0.0, 0.62, l + 0.03),
             CarKind::Pickup => Vec3::new(0.0, 0.72, l + 0.03),
             CarKind::GolfCart => Vec3::new(0.0, 0.34, l + 0.04),
@@ -87,7 +88,7 @@ mod tests {
         assert_eq!(Plate::from_bytes(&[]).text(), "");
         let p = Plate::new("PUTT-88");
         assert_eq!(Plate::from_bytes(p.bytes()), p);
-        for kind in CarKind::ALL {
+        for kind in CarKind::EVERY {
             for text in ["", "WWWWWWWW", "1"] {
                 let (low, high) = Plate::new(text).shape(kind).bounds();
                 assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");

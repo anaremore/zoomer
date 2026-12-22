@@ -129,6 +129,8 @@ impl View {
 pub struct Settings {
     pub player_name: String,
     pub car: sim::CarKind,
+    /// Special cars that the player has won.
+    pub unlocked: Vec<CarKind>,
     /// Earned by finishing rounds, to spend on looks.
     pub style_points: u32,
     pub driver: Character,
@@ -171,6 +173,7 @@ impl Default for Settings {
         Self {
             player_name: "Player".into(),
             car: sim::CarKind::Coupe,
+            unlocked: Vec::new(),
             style_points: 0,
             driver: Character::default(),
             plate: Plate::default(),
@@ -236,10 +239,29 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::IceCream => "ice_cream",
         CarKind::Bus => "bus",
         CarKind::Police => "police",
+        CarKind::Taxi => "taxi",
+        // These can't be picked, only driven.
+        CarKind::Sedan => "sedan",
+        CarKind::Van => "van",
+        CarKind::Truck => "truck",
     }
 }
 
 impl Settings {
+    /// Whether this car can be picked: most always can, special ones have to be won.
+    pub fn owns(&self, car: CarKind) -> bool {
+        CarKind::GARAGE.contains(&car) && (!car.spec().special || self.unlocked.contains(&car))
+    }
+
+    /// Returns false if they had it already.
+    pub fn unlock(&mut self, car: CarKind) -> bool {
+        let new = car.spec().special && !self.owns(car);
+        if new {
+            self.unlocked.push(car);
+        }
+        new
+    }
+
     /// Forces every value into its allowed range.
     pub fn clamp(&mut self) {
         let d = Self::default();
@@ -260,6 +282,9 @@ impl Settings {
                 *text = default;
             }
         };
+        if !self.owns(self.car) {
+            self.car = d.car;
+        }
         tidy(&mut self.player_name, NAME_LENGTH, d.player_name);
         tidy(&mut self.server, SERVER_LENGTH, d.server);
     }
@@ -268,7 +293,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nstyle_points = {}\n\
+             player_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\n\
@@ -279,6 +304,7 @@ impl Settings {
             quote(&self.plate.text()),
             quote(&self.server),
             car_key(self.car),
+            self.unlocked.iter().map(|c| car_key(*c)).collect::<Vec<_>>().join(" "),
             self.style_points,
             self.master,
             self.music,
@@ -330,8 +356,15 @@ impl Settings {
                 }
                 "car" => set(
                     &mut s.car,
-                    unquote(value).and_then(|v| CarKind::ALL.into_iter().find(|c| car_key(*c) == v)),
+                    unquote(value).and_then(|v| CarKind::GARAGE.into_iter().find(|c| car_key(*c) == v)),
                 ),
+                "unlocked" => {
+                    for key in unquote(value).unwrap_or_default().split_whitespace() {
+                        if let Some(car) = CarKind::GARAGE.into_iter().find(|c| car_key(*c) == key) {
+                            s.unlock(car);
+                        }
+                    }
+                }
                 "style_points" => set(&mut s.style_points, plain.parse().ok()),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
@@ -537,6 +570,7 @@ mod tests {
         Settings {
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
+            unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
             driver: Character::random(77),
             plate: Plate::new("PUTT-88"),
@@ -609,6 +643,21 @@ mod tests {
         for text in ["car = \"hovercraft\"", "car = 3", "car = \"bus", "car ="] {
             assert_eq!(Settings::from_text(text).car, CarKind::Coupe);
         }
+    }
+
+    #[test]
+    fn special_cars_have_to_be_won_and_stay_won() {
+        let mut s = Settings::default();
+        assert!(s.owns(CarKind::Bus) && !s.owns(CarKind::Taxi) && !s.owns(CarKind::Truck));
+        // Nobody gets one by writing it into the file.
+        assert_eq!(Settings::from_text("car = \"taxi\"").car, CarKind::Coupe);
+        assert!(s.unlock(CarKind::Taxi) && !s.unlock(CarKind::Taxi) && !s.unlock(CarKind::Truck));
+        s.car = CarKind::Taxi;
+        let read = Settings::from_text(&s.to_text());
+        assert_eq!(read, s);
+        assert!(read.owns(CarKind::Taxi));
+        let odd = Settings::from_text("unlocked = \"spaceship taxi bus taxi\"");
+        assert_eq!(odd.unlocked, [CarKind::Taxi]);
     }
 
     #[test]

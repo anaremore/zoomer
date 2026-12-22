@@ -175,7 +175,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.choice(Id::Density, "Traffic", density_name(s)),
         rows.choice(Id::Pattern, "Where cars appear", pattern),
     ]);
-    let car = panel(620.0).kids(car_picker(v.settings, rows, preview::SIZE.1, true)).kids([
+    let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
         rows.button(Id::Start, "Start", 46.0),
         rows.button(Id::Back, "Back", 30.0),
@@ -200,7 +200,7 @@ fn standing(car: CarKind, strength: fn(&CarSpec) -> f32) -> f32 {
     let all = CarKind::ALL.map(|c| strength(&c.spec()));
     let low = all.iter().copied().fold(f32::MAX, f32::min);
     let high = all.iter().copied().fold(f32::MIN, f32::max);
-    if high > low { (strength(&car.spec()) - low) / (high - low) } else { 1.0 }
+    if high > low { ((strength(&car.spec()) - low) / (high - low)).clamp(0.0, 1.0) } else { 1.0 }
 }
 
 /// The car itself, turning slowly.
@@ -218,8 +218,9 @@ fn car_picture(height: f32) -> El {
 }
 
 /// The car's name to step through, what it is like, and how it compares.
-fn car_picker(settings: &Settings, rows: Rows, height: f32, compare: bool) -> Vec<El> {
-    let car = settings.car;
+fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
+    let settings = v.settings;
+    let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
     let bars = STRENGTHS.map(|(name, strength)| {
         // The lowest car still shows a stub, so the bar doesn't look broken.
@@ -244,8 +245,8 @@ fn car_picker(settings: &Settings, rows: Rows, height: f32, compare: bool) -> Ve
     bars.node.padding = UiRect::new(px(16), px(16), px(2), px(6));
     let mut all = vec![
         car_picture(height),
-        rows.choice(Id::Car, "Car", spec.name),
-        medium(spec.blurb, 20.0, DIM).inset(),
+        rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
+        medium(if locked { "Steal one from traffic and finish in it to keep it" } else { spec.blurb }, 20.0, if locked { ACCENT } else { DIM }).inset(),
     ];
     if compare {
         all.push(bars);
@@ -447,7 +448,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v.settings, rows, 130.0, false));
+    .kids(car_picker(v, rows, 130.0, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -714,6 +715,11 @@ fn buttons(manual: bool) -> Vec<El> {
         ["Look around", "Right mouse drag", "Right stick", "Arrow pad"],
         ["Horn", "F", "Left stick click", "Cross"],
         ["Police siren", "G", "D-pad up", "Triangle"],
+        ["Get out, in or steal", "C", "D-pad down", "Arrow pad up"],
+        ["On foot: walk", "W A S D", "Left stick", "Pedals"],
+        ["On foot: look", "Mouse", "Right stick", "Arrow pad"],
+        ["On foot: run, jump", "Shift  Space", "B  A", "R2  Square"],
+        ["On foot: repair", "Hold E", "Hold X", "Hold cross"],
         ["Play again", "R", "A", "Cross"],
         ["Menu", "Esc", "Menu", "Options"],
     ];

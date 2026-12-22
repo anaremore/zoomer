@@ -17,6 +17,12 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
+at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
+On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
+run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
+walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it.
+
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
 - `crates/client`: the game window, input and wheel feel.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
@@ -48,6 +54,10 @@ platform and is never sent.
   Clients report what they ran into, and hear only what they could not have guessed.
 - Anyone can hit any ball that has left its tee. The first hit to reach the server
   counts, and costs the ball's owner nothing.
+- Every vehicle has a number, the players' own cars too (after the traffic), and a player
+  drives one of those numbers or walks. A car with nobody in it is one more disturbed
+  vehicle on the server. Opening a door is a request: the first to reach the server keeps
+  the car, and everyone hears the same. Walking itself never waits (`sim/src/foot.rs`).
 - A driver's look is a few bytes that only the game understands. It goes out on joining
   and after a change of clothes, along with the rest of the room.
 - Nothing queues. Every message holds the latest of each thing, and something newer

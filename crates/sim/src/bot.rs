@@ -41,6 +41,13 @@ struct Other {
 }
 
 pub fn drive(w: &World) -> Input {
+    if let Some(walker) = &w.foot {
+        return walk(w, walker);
+    }
+    if w.disabled() && w.crashed <= 0.0 {
+        let stopped = w.car.speed.abs() < 1.0;
+        return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
+    }
     let car = &w.car;
     let spec = car.kind.spec();
     let golf = w.mode == Mode::Golf;
@@ -108,6 +115,20 @@ pub fn drive(w: &World) -> Input {
         boost: gas && !back && w.boost > 0.05,
         ..Input::default()
     }
+}
+
+/// Repairs the car and gets back in.
+fn walk(w: &World, me: &Walker) -> Input {
+    let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
+    if w.damage > 0.0 && w.can_fix() {
+        return Input { fix: true, ..Input::default() };
+    }
+    if w.damage <= 0.0 && w.at_hand() == Some(w.ride) {
+        return Input { door: true, ..Input::default() };
+    }
+    let (x, s) = (car.x - me.x, car.s - me.s);
+    let long = x.hypot(s).max(1.0);
+    Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
 }
 
 /// Sideways acceleration that brings the car onto a line and settles it there.
@@ -696,6 +717,53 @@ mod tests {
                 println!("{kind:?} faces {} in {mean:.1} s, at most {slowest:.1} s", if back { "back" } else { "on" });
                 assert!(mean < 10.0, "{kind:?} takes {mean} s to turn");
             }
+        }
+    }
+
+    #[test]
+    #[ignore = "prints how often cars break down, for working on the damage"]
+    fn breakdowns() {
+        let runs: Vec<_> = CarKind::ALL
+            .into_iter()
+            .flat_map(|kind| (0..seeds(32)).flat_map(move |s| [(kind, s, Mode::Golf), (kind, s, Mode::Race)]))
+            .collect();
+        let results = in_parallel(&runs, |&(kind, seed, mode)| {
+            let mut w = World::with_mode(seed, 80.0, mode).with_car(kind);
+            let (mut input, mut broken, mut on_foot, mut thrown) = (Input::default(), 0, 0, 0);
+            for i in 0..(400.0 / DT) as usize {
+                if i % 8 == 0 {
+                    input = drive(&w);
+                }
+                let mut events = Vec::new();
+                w.step(input, &mut events);
+                broken += events.iter().filter(|e| **e == Event::Disabled).count();
+                thrown += events.iter().filter(|e| matches!(e, Event::Thrown(_))).count();
+                on_foot += usize::from(w.foot.is_some());
+                if w.phase == Phase::Done {
+                    break;
+                }
+            }
+            (w, broken, on_foot as f32 * DT, thrown)
+        });
+        for mode in [Mode::Golf, Mode::Race] {
+            for kind in CarKind::ALL {
+                let set: Vec<_> =
+                    runs.iter().zip(&results).filter(|(r, _)| r.0 == kind && r.2 == mode).map(|(_, r)| r).collect();
+                let n = set.len() as f32;
+                println!(
+                    "{mode:?} {kind:?}: {:.2} breakdowns, {:.1} s on foot, {:.2} times knocked over, {:.0} s in all",
+                    set.iter().map(|r| r.1).sum::<usize>() as f32 / n,
+                    set.iter().map(|r| r.2).sum::<f32>() / n,
+                    set.iter().map(|r| r.3).sum::<usize>() as f32 / n,
+                    set.iter().map(|r| r.0.clock).sum::<f32>() / n,
+                );
+            }
+        }
+        for (run, (w, broken, on_foot, _)) in runs.iter().zip(&results).filter(|(_, r)| r.0.phase != Phase::Done) {
+            println!(
+                "stuck {run:?}: {broken} breakdowns, {on_foot:.0} s on foot, damage {:.2}, at {:.1} {:.0}, {:?}, car {:?}",
+                w.damage, w.car.x, w.car.s, w.foot, w.vehicle(w.ride as usize)
+            );
         }
     }
 

@@ -67,7 +67,10 @@ struct Sound {
     folder: Option<Folder>,
     count: Option<u32>,
     /// Seconds until each kind of contact may be heard again.
-    rest: [f32; 4],
+    rest: [f32; 5],
+    /// Meters walked since the last footstep, and seconds since the last turn of a spanner.
+    walked: f32,
+    turned: f32,
     /// Seconds until the ice cream van may chime again.
     chime: f32,
     boosting: bool,
@@ -93,7 +96,9 @@ pub fn plugin(app: &mut App) {
             rng: Noise::new(std::process::id()),
             folder: None,
             count: None,
-            rest: [0.0; 4],
+            rest: [0.0; 5],
+            walked: 0.0,
+            turned: 0.0,
             chime: 0.0,
             boosting: false,
             coasting: 0.0,
@@ -145,15 +150,16 @@ fn describe(
     let drive = Drive {
         car: w.car.kind,
         speed: sound.coasting,
-        throttle: if done { 0.0 } else { pedals.throttle },
+        throttle: if done || w.disabled() { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
         boosting: w.car.boosting && !done,
-        neutral: done || w.crashed > 0.0 || matches!(w.phase, Phase::Ready(_)),
+        neutral: done || w.crashed > 0.0 || w.disabled() || matches!(w.phase, Phase::Ready(_)),
         crashed: w.crashed > 0.0,
         grip_used: if done { 0.0 } else { w.car.grip_used },
         scrape: if done { 0.0 } else { game.scraping },
         horn: signals.horn,
         siren: signals.siren,
+        away: w.foot.is_some(),
     };
     link.send(Command::State(State {
         drive,
@@ -204,7 +210,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
             continue;
         }
         let size = match v.kind {
-            Kind::Car => 0.0,
+            Kind::Car | Kind::Taxi | Kind::Own(_) => 0.0,
             Kind::Van => 0.4,
             Kind::Truck => 1.0,
         };
@@ -234,7 +240,7 @@ fn one_shots(
     mut clicks: MessageReader<UiSound>,
     mut sound: ResMut<Sound>,
 ) {
-    let Sound { link, rng, count, rest, chime, boosting, .. } = &mut *sound;
+    let Sound { link, rng, count, rest, chime, boosting, walked, turned, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
@@ -268,6 +274,29 @@ fn one_shots(
     let side = (w.ball.pos.x - w.car.x) / (3.0 + away * 0.3);
     let faint = 1.0 / (1.0 + away / 45.0);
 
+    if let Some(foot) = w.foot.filter(|_| heard) {
+        let dt = time.delta_secs().min(0.05);
+        *walked += foot.pace() * dt;
+        if foot.act != sim::Act::Free || foot.y > 0.0 {
+            *walked = 0.0;
+        } else if *walked > crate::people::walk::step_length(foot.pace()) {
+            *walked = 0.0;
+            play(shots::step(foot.pace() > 6.0).vary(rng, 0.12));
+        }
+        *turned += dt;
+        if foot.fixing && *turned > 0.21 {
+            *turned = 0.0;
+            play(shots::spanner().vary(rng, 0.06));
+        }
+    }
+    // Where a vehicle is heard: to the side, and how loud.
+    let place = |vehicle: u32| {
+        w.vehicle(vehicle as usize).map(|b| {
+            let away = (b.s - w.car.s).abs();
+            ((b.x - w.car.x) / (3.0 + away * 0.3), 1.0 / (1.0 + away / 30.0))
+        })
+    };
+
     for &GameEvent(event) in events.read() {
         if !heard {
             continue;
@@ -289,7 +318,7 @@ fn one_shots(
                 let side = (at.x - w.car.x) / (3.0 + away * 0.3);
                 play(shots::rammed(force, 0.8).vary(rng, 0.08).placed(side, faint * 0.8));
                 if force > 11.0 {
-                    let big = w.traffic.vehicles[vehicle as usize].kind != Kind::Car;
+                    let big = w.traffic.vehicles[vehicle as usize].kind.size().1 > 2.0;
                     let size = if big { 0.7 } else { 0.0 };
                     play(shots::tumble(0.5, size).vary(rng, 0.12).placed(side, faint));
                 }
@@ -302,6 +331,28 @@ fn one_shots(
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
+            Event::GotOut(_) | Event::Refused => play(shots::door(false).vary(rng, 0.05)),
+            Event::GotIn => play(shots::door(true).vary(rng, 0.05)),
+            Event::Evicted(vehicle) => {
+                let Some((side, faint)) = place(vehicle) else { continue };
+                play(shots::door(false).vary(rng, 0.05).placed(side, faint));
+                play(shots::thrown(9.0).vary(rng, 0.15).placed(side, faint * 0.7));
+            }
+            Event::Thrown(speed) => play(shots::thrown(speed).vary(rng, 0.08)),
+            Event::Jumped => play(shots::hop().vary(rng, 0.08)),
+            Event::Honk(vehicle) if ready(4) => {
+                let Some((side, faint)) = place(vehicle) else { continue };
+                let size = match w.traffic.vehicles[vehicle as usize].kind {
+                    Kind::Truck => 1.0,
+                    Kind::Van => 0.5,
+                    // No two sound alike.
+                    _ => (vehicle % 5) as f32 * 0.09,
+                };
+                play(shots::honk(size, (vehicle ^ w.tick / 97) % 3 == 0).vary(rng, 0.02).placed(side, faint));
+            }
+            Event::Honk(_) => {}
+            Event::Disabled => play(shots::broken()),
+            Event::Repaired => play(shots::repaired()),
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) | Event::Pileup(..) => {}
         }
     }

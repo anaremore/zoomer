@@ -20,6 +20,7 @@ use crate::{
     art::{Rgb, Shape},
     garage,
     plate::Plate,
+    rides,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
     track::{at, facing},
@@ -109,10 +110,10 @@ fn setup(
     assets: Res<AssetServer>,
 ) {
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
-        CarKind::ALL.iter().map(|&kind| meshes.add(garage::loaded(kind, paint).build())).collect()
+        CarKind::GARAGE.iter().map(|&kind| meshes.add(garage::loaded(kind, paint).build())).collect()
     };
     let cars: Vec<_> = COLORS.into_iter().map(&mut models).collect();
-    let wheels: Vec<_> = CarKind::ALL
+    let wheels: Vec<_> = CarKind::GARAGE
         .iter()
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
@@ -258,6 +259,7 @@ fn cars(
     game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
+    look: Res<Look>,
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,
     mut cars: Query<
@@ -266,7 +268,8 @@ fn cars(
     >,
 ) {
     for (car, mut mesh, material, mut t, mut visible) in &mut cars {
-        let remote = session.remotes.get(car.0).filter(|_| in_match(&session));
+        // On foot they are drawn elsewhere, and so is the car they left.
+        let remote = session.remotes.get(car.0).filter(|r| in_match(&session) && r.foot.is_none());
         let Some(r) = remote else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
@@ -280,7 +283,14 @@ fn cars(
         let solid = smooth(2.0, 20.0, distance).max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
-        let want = &models.cars[color_of(&session, r.id)][r.kind.index() as usize];
+        // Out of the garage in their own color, or taken from the road as it was.
+        let taken = game.world.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+        let taken = taken.and_then(|v| look.bodies.get(&(v.kind, rides::style(v.kind, v.color))));
+        // Somebody else's own car keeps that player's color.
+        let paint = rides::paint_of(&game.world, r.ride, r.kind);
+        let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
+        let own = models.cars[color].get(r.kind.index() as usize);
+        let Some(want) = taken.or(own) else { continue };
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
@@ -305,8 +315,12 @@ fn drivers(
         let Some(r) = session.remotes.get(i).filter(|_| in_match(&session)) else { continue };
         let players = session.room.iter().flat_map(|room| &room.players);
         let Some(player) = players.into_iter().find(|p| p.id == r.id) else { continue };
-        let paint = COLORS[color_of(&session, r.id)];
-        let want = (r.kind, paint, player.driver, player.plate);
+        let mine = COLORS[color_of(&session, r.id)];
+        let paint = rides::paint_of(w, r.ride, r.kind).unwrap_or(mine);
+        // Their own plate stays on their own car.
+        let own = !rides::from_the_road(r.kind) && paint == mine;
+        let plate = if own { player.plate } else { crate::foot::some_plate(r.ride) };
+        let want = (r.kind, paint, player.driver, plate);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -318,7 +332,7 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver =
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, player.plate, car, 0);
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, plate, car, 0);
         shown[i] = Some((driver, want));
     }
 }
@@ -337,7 +351,8 @@ fn wheels(
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         // Some cars have their rear wheels built in.
-        let Some((home, want)) = models.wheels[r.kind.index() as usize].get(wheel.1) else {
+        let wheels = models.wheels.get(r.kind.index() as usize);
+        let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;
         };
@@ -420,11 +435,13 @@ fn tags(
     let view = GlobalTransform::from(*eye);
     for (tag, mut node, size, mut border, mut visible) in &mut tags {
         let place = session.remotes.get(tag.0).filter(|_| in_match(&session)).and_then(|r| {
-            let top = at(game.world.road, r.car.x, r.kind.spec().height + 0.7, r.car.s);
+            let tall = if r.foot.is_some() { r.car.y + 1.9 } else { r.kind.spec().height };
+            let top = at(game.world.road, r.car.x, tall + 0.7, r.car.s);
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
             let spot = camera.world_to_viewport(&view, top).ok()?;
-            (12.0..500.0).contains(&ahead).then_some((r, spot))
+            let near = if r.foot.is_some() || game.world.foot.is_some() { 3.0 } else { 12.0 };
+            (near..500.0).contains(&ahead).then_some((r, spot))
         });
         let Some((r, spot)) = place else {
             visible.set_if_neq(Visibility::Hidden);
