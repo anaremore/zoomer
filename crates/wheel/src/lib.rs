@@ -65,6 +65,28 @@ pub enum Style {
     Nintendo,
 }
 
+/// What is written on the buttons of a wheel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rim {
+    /// A G29, or a G923 for PlayStation.
+    #[default]
+    PlayStation,
+    /// A G920, or a G923 for Xbox. Their buttons have the numbers of what is in the same place, or
+    /// good for the same, on a G29: see `as_on_a_g29`.
+    Xbox,
+    /// Nobody can tell.
+    Other,
+}
+
+/// The Xbox wheels count their buttons in another order, and have no R2 and L2. So RSB and LSB,
+/// which are where the thumbs are, become those, Menu becomes Options and View becomes R3.
+fn as_on_a_g29(button: usize) -> usize {
+    // A, B, X, Y, the paddles, Menu, View, RSB, LSB, Xbox, the gears R and 1 to 6, plus, minus, dial.
+    const ORDER: [usize; 23] = [0, 2, 1, 3, 4, 5, 9, 10, 6, 7, 24, 18, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23];
+    // Whatever else there is stays out of the way of these.
+    ORDER.get(button).copied().unwrap_or(button + 10)
+}
+
 /// A gamepad, laid out like an Xbox controller.
 #[derive(Clone, Debug, Default)]
 pub struct Pad {
@@ -85,6 +107,7 @@ pub const D_PAD: usize = 100;
 #[derive(Clone, Debug, Default)]
 pub struct Telemetry {
     pub device: Option<String>,
+    pub rim: Rim,
     pub force_feedback: bool,
     pub error: Option<String>,
     pub steering_deg: f32,
@@ -302,6 +325,7 @@ fn drive(
             let mut t = lock(&shared.telemetry);
             t.steering_deg = deg;
             t.axes = device.axes();
+            t.rim = device.rim;
             t.buttons = device.buttons();
             t.force = force;
             t.watchdog_tripped = stale;

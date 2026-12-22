@@ -1,5 +1,5 @@
 //! What whoever runs the server can choose. The same JSON works as an
-//! environment variable and as a file, see the README.
+//! environment variable and as a file, see docs/SERVER.md.
 
 use std::{path::PathBuf, time::Duration};
 

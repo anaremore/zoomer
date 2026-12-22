@@ -51,6 +51,8 @@ pub enum Action {
     Softer,
     Stronger,
     SwapPedals,
+    /// Also works in the menus.
+    Picture,
 }
 use Action::*;
 
@@ -74,10 +76,11 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 39] = [
+    pub const ALL: [Action; 40] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger, SwapPedals,
+        Picture,
     ];
 
     pub fn index(self) -> usize {
@@ -91,7 +94,7 @@ impl Action {
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
-            Help | Softer | Stronger | SwapPedals => Group::Rest,
+            Help | Softer | Stronger | SwapPedals | Picture => Group::Rest,
         }
     }
 
@@ -133,6 +136,7 @@ impl Action {
             Softer => "Wheel strength down",
             Stronger => "Wheel strength up",
             SwapPedals => "Swap the pedals",
+            Picture => "Save a picture",
         }
     }
 
@@ -173,6 +177,7 @@ impl Action {
             Softer => "softer",
             Stronger => "stronger",
             SwapPedals => "swap_pedals",
+            Picture => "picture",
         }
     }
 
@@ -180,6 +185,7 @@ impl Action {
     pub fn is_on(self, device: Device) -> bool {
         match device {
             Device::Keyboard => true,
+            _ if self == Picture => true,
             // Without letters there is nothing to chat with.
             _ if matches!(self.group(), Group::Alone | Group::Rest) || self == Chat => false,
             Device::Gamepad => true,
@@ -197,7 +203,7 @@ impl Action {
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
-            Help | Softer | Stronger | SwapPedals => everywhere,
+            Help | Softer | Stronger | SwapPedals | Picture => everywhere,
         }
     }
 
@@ -235,7 +241,8 @@ impl Action {
                 GearDown => [key(KeyQ), None],
                 GearUp | Fix => [key(KeyE), None],
                 Camera => [key(Tab), None],
-                LookLeft | LookRight | LookBack => none,
+                LookLeft | LookRight => none,
+                LookBack => [key(KeyZ), None],
                 Horn => [key(KeyF), None],
                 Siren => [key(KeyG), None],
                 Door => [key(KeyC), None],
@@ -252,6 +259,7 @@ impl Action {
                 Softer => [key(BracketLeft), None],
                 Stronger => [key(BracketRight), None],
                 SwapPedals => [key(KeyP), None],
+                Picture => [key(F12), None],
             },
             Device::Gamepad => match self {
                 Gas => [axis(5, true), None],
@@ -259,10 +267,11 @@ impl Action {
                 Left => [axis(0, false), None],
                 Right => [axis(0, true), None],
                 Handbrake | Jump => [button(pad::A), None],
-                Boost | Run => [button(pad::B), None],
-                Lob | Fix => [button(pad::X), None],
-                GearDown => [button(pad::LB), None],
-                GearUp => [button(pad::RB), None],
+                // Fingers that have nothing else to do while the thumbs steer and pull the handbrake.
+                Boost => [button(pad::RB), None],
+                Lob => [button(pad::LB), None],
+                GearUp | Run => [button(pad::B), None],
+                GearDown | Fix => [button(pad::X), None],
                 Camera => [button(pad::Y), None],
                 Horn => [button(pad::LEFT_STICK), None],
                 Siren => [button(pad::UP), None],
@@ -272,7 +281,7 @@ impl Action {
                 Phrase(1) => [button(pad::RIGHT), None],
                 _ => none,
             },
-            // As a G29 has them.
+            // As a G29 has them. A G920 has all of these too, see `wheel::Rim`.
             Device::Wheel => match self {
                 Gas => [axis(1, false), None],
                 Brake => [axis(2, false), None],

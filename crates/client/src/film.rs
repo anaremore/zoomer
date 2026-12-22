@@ -1,5 +1,5 @@
 //! The replay of a crash that threw the driver out. The last seconds are always kept, and
-//! shown again while the driver lies in the road. The world goes on in the meantime: what
+//! shown again while the driver lies in the road, from another angle each time. The world goes on in the meantime: what
 //! the film shows takes its place only while a picture is drawn.
 
 use std::collections::VecDeque;
@@ -40,7 +40,7 @@ pub struct Film {
     /// The real world, while a picture of the film is drawn.
     live: Option<Frame>,
     shot: Option<Shot>,
-    /// Where the camera stands, for the crash at this step.
+    /// Where the camera is, for the crash at this step.
     stand: Option<(u32, Stand)>,
     /// How far the film was in the last picture.
     shown: f32,
@@ -169,9 +169,10 @@ pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<
     let Some(picture) = film.picture(since as f32 + now * TICK_RATE as f32) else { return };
     let calm = settings.effects.strength() < 1.0;
     if film.stand.as_ref().is_none_or(|(crash, _)| *crash != since) {
-        film.stand = Some((since, Stand::choose(&film.frames, since, calm)));
+        let last = film.stand.as_ref().map(|(_, stand)| stand.angle);
+        film.stand = Some((since, Stand::choose(&film.frames, since, calm, last)));
     }
-    film.shot = film.stand.as_ref().map(|(_, stand)| stand.shot(&picture.world));
+    film.shot = film.stand.as_ref().map(|(_, stand)| stand.shot(&picture.world, now));
     film.struck = film.shown < 0.0 && now >= 0.0;
     film.shown = now;
     if film.struck {
@@ -190,15 +191,64 @@ pub fn put_back(mut game: ResMut<Game>, mut session: ResMut<Session>) {
     }
 }
 
-/// Where somebody at the side of the road would have filmed it from.
+/// Where a crash can be filmed from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Angle {
+    /// By somebody at the side of the road.
+    Side,
+    /// From the asphalt, with the driver coming at it.
+    Low,
+    /// From a crane behind them.
+    High,
+    /// Right behind them, all the way.
+    Behind,
+    /// Going around them.
+    Around,
+}
+
+const ANGLES: [Angle; 5] = [Angle::Side, Angle::Low, Angle::High, Angle::Behind, Angle::Around];
+/// How often something may be in the way, of the about 30 looks that `hidden` takes.
+const GLIMPSES: usize = 3;
+
 struct Stand {
-    eye: Vec3,
+    angle: Angle,
+    /// Of the angles that stand still.
+    eye: sim::Vec3,
+    /// Which way they fly along the road, and the side of it with more room.
+    way: f32,
+    side: f32,
     /// With reduced effects it stands still, looks here and doesn't zoom.
     fixed: Option<Vec3>,
 }
 
 impl Stand {
-    fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool) -> Self {
+    /// Not the same as the `last` one if there is a choice, and only those that see it all.
+    fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool, last: Option<Angle>) -> Self {
+        let side = Self::beside(frames, since, calm);
+        if calm {
+            return side;
+        }
+        let end = &frames[frames.len() - 1].world;
+        let (from, to) = (victim(&frames.iter().find(|f| f.world.tick >= since).unwrap_or(&frames[0]).world), victim(end));
+        let road = end.road;
+        let stands = ANGLES.map(|angle| {
+            let (x, y, s) = match angle {
+                Angle::Low => (to.x + side.side * 1.3, 0.5, if side.way > 0.0 { from.s.max(to.s) } else { from.s.min(to.s) } + side.way * 5.0),
+                Angle::High => (from.x + side.side * 3.0, 9.0, from.s - side.way * 9.0),
+                _ => (side.eye.x, side.eye.y, side.eye.s),
+            };
+            let y = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
+            Self { angle, eye: sim::Vec3 { x: road.keep_in(x, s, 0.7), y, s }, ..side }
+        });
+        let clear: Vec<&Self> = stands.iter().filter(|s| Some(s.angle) != last && s.hidden(frames, since) <= GLIMPSES).collect();
+        // As good as rolling dice.
+        match clear.get(since as usize / 7 % clear.len().max(1)) {
+            Some(stand) => Self { ..**stand },
+            None => side,
+        }
+    }
+
+    fn beside(frames: &VecDeque<Frame>, since: u32, calm: bool) -> Self {
         let near = |f: &&Frame| f.world.tick >= since;
         let crash = frames.iter().find(near).unwrap_or(&frames[0]);
         let last = &frames[frames.len() - 1].world;
@@ -216,17 +266,41 @@ impl Stand {
             let y: f32 = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
             [side, -side].map(|side| sim::Vec3 { x: road.keep_in(side * (HALF_ROAD - 0.7), s, 0.7), y, s })
         });
-        let spots: Vec<_> = spots.collect();
-        let hidden = |eye: &sim::Vec3| {
-            let around = frames.iter().filter(|f| f.world.tick + TICK_RATE / 4 >= since).step_by(4);
-            around.filter(|f| is_hidden(&f.world, eye, &victim(&f.world))).count()
-        };
-        let eye = spots.iter().min_by_key(|eye| hidden(eye)).unwrap_or(&spots[0]);
-        Self { eye: at(road, eye.x, eye.y, eye.s), fixed: calm.then(|| at(road, from.x, 2.8, s)) }
+        let fixed = calm.then(|| at(road, from.x, 2.8, s));
+        let stands: Vec<_> = spots.map(|eye| Self { angle: Angle::Side, eye, way, side, fixed }).collect();
+        let best = (0..stands.len()).min_by_key(|&i| stands[i].hidden(frames, since)).unwrap_or(0);
+        Self { ..stands[best] }
     }
 
-    fn shot(&self, w: &World) -> Shot {
-        let eye = self.eye;
+    /// How often something is in the way, from just before the crash on.
+    fn hidden(&self, frames: &VecDeque<Frame>, since: u32) -> usize {
+        let around = frames.iter().filter(|f| f.world.tick + TICK_RATE / 4 >= since).step_by(4);
+        around.filter(|f| is_hidden(&f.world, &self.eye(&f.world, (f.world.tick as f32 - since as f32) / TICK_RATE as f32), &victim(&f.world))).count()
+    }
+
+    /// Where the camera is, `t` seconds after the crash.
+    fn eye(&self, w: &World, t: f32) -> sim::Vec3 {
+        let p = victim(w);
+        let (x, y, s) = match self.angle {
+            Angle::Side | Angle::Low => return self.eye,
+            // It comes down a little and after them.
+            Angle::High => {
+                let share = ((t - FROM) / (TO - FROM)).clamp(0.0, 1.0);
+                (self.eye.x, self.eye.y - 2.5 * share, self.eye.s + self.way * 4.0 * share)
+            }
+            Angle::Behind => (p.x + self.side * 0.8, p.y + 2.6, p.s - self.way * 6.5),
+            Angle::Around => {
+                let turn = 0.9 + 1.0 * (t - FROM) / (TO - FROM) * std::f32::consts::PI * 0.7;
+                (p.x + self.side * 6.5 * turn.sin(), p.y + 1.7, p.s - self.way * 6.5 * turn.cos())
+            }
+        };
+        let y = w.road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
+        sim::Vec3 { x: w.road.keep_in(x, s, 0.7), y, s }
+    }
+
+    fn shot(&self, w: &World, t: f32) -> Shot {
+        let eye = self.eye(w, t);
+        let eye = at(w.road, eye.x, eye.y, eye.s);
         if let Some(aim) = self.fixed {
             return (eye, aim, 46.0);
         }

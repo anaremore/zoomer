@@ -30,18 +30,22 @@ path=/usr/bin:/bin
 case $(uname -s) in
 MINGW* | MSYS*)
     path=$(cygpath -S):$(cygpath -W)
-    unpack() { "$(cygpath -S)/tar.exe" -x -f "$(cygpath -w "$1")" -C "$(cygpath -w "$work")"; }
+    unpack() { "$(cygpath -S)/tar.exe" -x -f "$(cygpath -w "$1")" -C "$(cygpath -w "$work/in")"; }
     ;;
-Darwin) unpack() { ditto -x -k "$1" "$work"; } ;;
-*) unpack() { tar -xzf "$1" -C "$work"; } ;;
+Darwin) unpack() { ditto -x -k "$1" "$work/in"; } ;;
+*) unpack() { tar -xzf "$1" -C "$work/in"; } ;;
 esac
 
 tried=0
 for file in "$root"/target/download/Zoomer-*; do
     [ -f "$file" ] || continue
+    rm -rf "${work:?}/in"
+    mkdir "$work/in"
     unpack "$file"
     name=$(basename "$file" | sed 's/\.zip$//;s/\.tar\.gz$//')
-    folder=$work/$name
+    folder=$work/in/$(echo "$name" | sed -E 's/-(windows|mac|linux)-.*//')
+    # So that a newer one can take the place of the whole folder.
+    [ "$work/in/$(ls -A "$work/in")" = "$folder" ] || fail "$name should have only $(basename "$folder") at its top"
     for paper in "Read me first.txt" LICENSE.txt "Licences of libraries.txt"; do
         [ -s "$folder/$paper" ] || fail "$name has no $paper"
     done
@@ -55,7 +59,7 @@ for file in "$root"/target/download/Zoomer-*; do
     [ -x "$program" ] || fail "$name has no program that can be started"
     said=$(clean "$program" --version | tr -d '\r')
     echo "$said"
-    echo "$said" | grep -Eq '^[A-Za-z-]+ [0-9.]+, protocol [0-9]+, rules [0-9]+, commit [0-9a-f]{40}(-changed)?$' || fail "$name doesn't say its version"
+    echo "$said" | grep -Eq '^[A-Za-z-]+ [0-9.]+, protocol [0-9]+, rules [0-9]+, commit [0-9a-f]{40}(-changed)?, release (none|v[0-9.]+)$' || fail "$name doesn't say its version"
     echo "$said" > "$about/$name.txt"
     case $name in
     Zoomer-server-*)

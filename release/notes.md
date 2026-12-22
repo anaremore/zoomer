@@ -1,8 +1,8 @@
 | | The game | A server of your own |
 | --- | --- | --- |
-| Windows 10 or 11 | **`Zoomer-VERSION-windows-x64.zip`** | `Zoomer-server-VERSION-windows-x64.zip` |
-| Mac with Apple silicon | **`Zoomer-VERSION-mac-apple-silicon.zip`** | `Zoomer-server-VERSION-mac-apple-silicon.zip` |
-| Linux, x64 | **`Zoomer-VERSION-linux-x64.tar.gz`** | `Zoomer-server-VERSION-linux-x64.tar.gz` |
+| Windows 10 or 11 | **`Zoomer-windows-x64.zip`** | `Zoomer-server-windows-x64.zip` |
+| Mac with Apple silicon | **`Zoomer-mac-apple-silicon.zip`** | `Zoomer-server-mac-apple-silicon.zip` |
+| Linux, x64 | **`Zoomer-linux-x64.tar.gz`** | `Zoomer-server-linux-x64.tar.gz` |
 
 To play you only need the game. Unpack it and open Zoomer. It is not signed, so your computer warns you the first time:
 

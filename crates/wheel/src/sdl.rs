@@ -5,6 +5,8 @@ use std::{ffi::CStr, marker::PhantomData, ptr};
 
 use sdl3_sys::everything::*;
 
+use crate::Rim;
+
 const LOGITECH: u16 = 0x046d;
 
 fn error(what: &str) -> String {
@@ -92,6 +94,11 @@ impl Sdl {
             };
             let mut device = Device {
                 name,
+                rim: match (SDL_GetJoystickVendor(joystick), SDL_GetJoystickProduct(joystick)) {
+                    (LOGITECH, 0xc24f | 0xc266 | 0xc267) => Rim::PlayStation,
+                    (LOGITECH, 0xc262 | 0xc26e) => Rim::Xbox,
+                    _ => Rim::Other,
+                },
                 joystick,
                 haptic: ptr::null_mut(),
                 effect: SDL_HapticEffectID(-1),
@@ -145,9 +152,9 @@ impl Gamepad<'_> {
             },
             left: [axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)],
             right: [axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)],
-            // A resting finger is not a foot on the gas.
+            // A resting finger is not a foot on the gas, and a worn trigger doesn't drag the brake.
             triggers: [SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER]
-                .map(|a| ((axis(a) - 0.05) / 0.92).clamp(0.0, 1.0)),
+                .map(|a| ((axis(a) - 0.08) / 0.89).clamp(0.0, 1.0)),
             buttons: (0..SDL_GAMEPAD_BUTTON_COUNT.0)
                 .filter(|&b| unsafe { SDL_GetGamepadButton(self.pad, SDL_GamepadButton(b)) })
                 .map(|b| b as usize)
@@ -173,6 +180,7 @@ impl Drop for Gamepad<'_> {
 
 pub struct Device<'a> {
     pub name: String,
+    pub rim: Rim,
     pub haptic_error: Option<String>,
     joystick: *mut SDL_Joystick,
     haptic: *mut SDL_Haptic,
@@ -264,7 +272,7 @@ impl Device<'_> {
         let n = unsafe { SDL_GetNumJoystickButtons(self.joystick) };
         (0..n)
             .filter(|&i| unsafe { SDL_GetJoystickButton(self.joystick, i) })
-            .map(|i| i as usize)
+            .map(|i| if self.rim == Rim::Xbox { crate::as_on_a_g29(i as usize) } else { i as usize })
             .chain(self.d_pad())
             .collect()
     }

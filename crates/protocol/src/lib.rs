@@ -43,10 +43,15 @@ pub use voice::{
 /// Raise this whenever a message, the course or the rules change.
 pub const VERSION: u16 = 17;
 
+/// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
+/// built from the source has none.
+pub const RELEASE: Option<&str> = option_env!("ZOOMER_RELEASE");
+
 /// One line that tells builds apart, for `--version`. Whoever makes downloads sets ZOOMER_COMMIT.
 pub fn about(program: &str) -> String {
     let commit = option_env!("ZOOMER_COMMIT").unwrap_or("unknown");
-    format!("{program} {}, protocol {VERSION}, rules {}, commit {commit}", env!("CARGO_PKG_VERSION"), sim::RULES)
+    let release = RELEASE.unwrap_or("none");
+    format!("{program} {}, protocol {VERSION}, rules {}, commit {commit}, release {release}", env!("CARGO_PKG_VERSION"), sim::RULES)
 }
 
 pub const MAX_PLAYERS: usize = 4;

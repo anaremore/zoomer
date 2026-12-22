@@ -56,6 +56,8 @@ mod net;
 mod offscreen;
 mod parts;
 mod people;
+mod photo;
+mod postcards;
 mod place;
 mod plate;
 mod preview;
@@ -417,12 +419,13 @@ fn main() -> AppExit {
     let setup = MatchSetup { mode, road, density, weather, ..default() };
     let intro = flag("--intro");
     let along = flag("--along");
-    let bot = screenshots.is_some() || along || flag("--bot");
+    let postcards = value("--postcards");
+    let bot = screenshots.is_some() || postcards.is_some() || along || flag("--bot");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
-    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || along || auto.on;
+    let automated = showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || along || auto.on;
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -492,6 +495,7 @@ fn main() -> AppExit {
     }
     let resolution = WindowResolution::from(size);
     let offscreen = automated && flag("--offscreen");
+    let album = menu_shots.as_ref().map(|dir| std::path::Path::new(dir).join("pictures"));
     let only = value("--car").and(Some(settings.car));
 
     let wear = settings.wear;
@@ -566,7 +570,10 @@ fn main() -> AppExit {
                 app.add_plugins((net::plugin, boards::plugin, friends::plugin));
             }
         })
-        .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
+        .add_plugins(move |app: &mut App| {
+            offscreen::plugin(app, offscreen.then_some(size));
+            photo::plugin(app, automated, album.clone());
+        })
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
@@ -580,6 +587,9 @@ fn main() -> AppExit {
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only, wear, hurt));
+    }
+    if let Some(list) = postcards {
+        postcards::plugin(&mut app, &list, value("--into").unwrap_or("pictures".into()), &value("--only").unwrap_or_default());
     }
     app.run()
 }

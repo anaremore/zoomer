@@ -599,7 +599,8 @@ fn unquote(value: &str) -> Option<String> {
     }
 }
 
-fn config_path() -> Option<PathBuf> {
+/// What a player keeps, away from the game itself, which can be replaced by a newer one as a whole.
+pub fn own_folder() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let folder = if cfg!(windows) {
         var("APPDATA")?.join("Zoomer")
@@ -608,7 +609,7 @@ fn config_path() -> Option<PathBuf> {
     } else {
         var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?.join("zoomer")
     };
-    Some(folder.join("settings.toml"))
+    Some(folder)
 }
 
 /// Writes a new file next to the old one and swaps them, so a crash or power cut
@@ -647,7 +648,7 @@ pub struct Store {
 
 impl Store {
     pub fn open(use_file: bool) -> (Self, Settings) {
-        let path = if use_file { config_path() } else { None };
+        let path = if use_file { own_folder().map(|f| f.join("settings.toml")) } else { None };
         let settings = path.as_deref().map(Settings::load).unwrap_or_default();
         let store = Self {
             path,

@@ -34,6 +34,7 @@ rtrb = "0.4.1"
 # Compresses voices. Builds its own copy of libopus with CMake, as SDL does.
 opus = "0.4.0"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+dirs = "6"
 
 # Only to put the icon on the window. Must be the version that Bevy uses.
 [target.'cfg(windows)'.dependencies]

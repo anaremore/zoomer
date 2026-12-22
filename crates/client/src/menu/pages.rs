@@ -2040,7 +2040,7 @@ mod tests {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
         let voice = Voice::default();
         let labels = Default::default();
-        let names = Names { labels: &labels, settings: &settings, style: default(), known: true, device: default() };
+        let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
         let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()

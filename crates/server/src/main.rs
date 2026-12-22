@@ -4,7 +4,7 @@
 //! - `TRUST_PROXY=1`: take player addresses from the `X-Forwarded-For` header.
 //!   Only for a server that can't be reached except through its proxy.
 //! - `ZOOMER_CONFIG`: name, passwords, limits, rules, and lobbies that are always
-//!   there. Either JSON or the path of a file with it. See the README.
+//!   there. Either JSON or the path of a file with it. See docs/SERVER.md.
 //!
 //! - `ZOOMER_BOARDS`: the file with the leaderboards, in a folder that lasts. Without it
 //!   there are none. The key of the server is next to it.

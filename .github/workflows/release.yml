@@ -101,6 +101,9 @@ jobs:
           tar -xzf about.tar.gz
           cp "$name"/cargo-about* "$HOME/.cargo/bin/"
       - run: sh scripts/download.sh
+        env:
+          # How a copy knows that it is from here, and which one it is.
+          ZOOMER_RELEASE: ${{ needs.check.outputs.tag }}
       # Unpacks both, asks for their versions, and starts the server.
       - run: sh scripts/smoke.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -128,6 +131,8 @@ jobs:
           path: made
           merge-multiple: true
       - name: All six, and all alike
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
           mkdir files
           mv made/download/* files/
@@ -136,8 +141,8 @@ jobs:
           [ "$(ls made/about | wc -l)" = 6 ] || { echo "::error::Not every download was tried."; exit 1; }
           # The same version, protocol, rules and commit, whatever the program is called.
           cat made/about/* | cut -d ' ' -f 2- | sort -u > alike.txt
-          if [ "$(wc -l < alike.txt)" != 1 ] || ! grep -q "commit $GITHUB_SHA\$" alike.txt; then
-            echo "::error::They were not all made from $GITHUB_SHA."
+          if [ "$(wc -l < alike.txt)" != 1 ] || ! grep -Fxq "${TAG#v}, protocol $(cut -d ' ' -f 3 alike.txt) rules $(cut -d ' ' -f 5 alike.txt) commit $GITHUB_SHA, release $TAG" alike.txt; then
+            echo "::error::They are not all $TAG, made from $GITHUB_SHA."
             exit 1
           fi
       - name: Draft
@@ -149,6 +154,5 @@ jobs:
           sha256sum -- * > ../SHA256SUMS.txt
           mv ../SHA256SUMS.txt .
           cat SHA256SUMS.txt
-          sed "s/VERSION/${TAG#v}/g" ../release/notes.md > ../notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-            --title "Zoomer ${TAG#v}" --notes-file ../notes.md -- *
+            --title "Zoomer ${TAG#v}" --notes-file ../release/notes.md -- *

@@ -440,6 +440,8 @@ pub struct Menu {
     /// Whose buttons can be changed, and the one that is waiting for a new one.
     device: Device,
     ask: Option<keys::Ask>,
+    /// It took what was pressed in this frame, which means nothing else.
+    asked: bool,
     /// What came of it.
     news: String,
     /// The open shelf of the shop.
@@ -500,6 +502,7 @@ impl Menu {
             tab: Tab::default(),
             device: Device::default(),
             ask: None,
+            asked: false,
             news: String::new(),
             shelf: Shelf::Paint,
             asking: None,
@@ -617,7 +620,7 @@ impl Menu {
 
     /// The next button that is pressed belongs to the settings.
     pub fn asks(&self) -> bool {
-        self.ask.is_some()
+        self.ask.is_some() || self.asked
     }
 
     fn over_play(&self) -> bool {
@@ -735,6 +738,10 @@ enum Move {
     Back,
 }
 
+const WHEEL_RIGHT: usize = wheel::D_PAD + 1;
+const WHEEL_DOWN: usize = wheel::D_PAD + 2;
+const WHEEL_LEFT: usize = wheel::D_PAD + 3;
+
 /// G29 buttons as SDL numbers them, and those of a gamepad.
 fn wheel_move(button: usize) -> Option<Move> {
     Some(match button {
@@ -750,6 +757,11 @@ fn wheel_move(button: usize) -> Option<Move> {
         0 | 23 => Move::Confirm,
         // Circle, options.
         2 | 9 => Move::Back,
+        // The arrow pad, which is all that a G920 has for this.
+        wheel::D_PAD => Move::Up,
+        WHEEL_RIGHT => Move::Right,
+        WHEEL_DOWN => Move::Down,
+        WHEEL_LEFT => Move::Left,
         pad::UP | pad::STICK_UP => Move::Up,
         pad::DOWN | pad::STICK_DOWN => Move::Down,
         pad::LEFT | pad::STICK_LEFT | pad::LB => Move::Left,
@@ -1631,7 +1643,8 @@ pub fn drive(
         ctx.menu.device = ctx.controls.device;
         ctx.menu.news.clear();
     }
-    if keys::listen(&mut ctx, &keys, &pressed, mouse.just_pressed(MouseButton::Left), time.delta_secs().min(0.05)) {
+    ctx.menu.asked = keys::listen(&mut ctx, &keys, &pressed, mouse.just_pressed(MouseButton::Left), time.delta_secs().min(0.05));
+    if ctx.menu.asked {
         ctx.menu.open = true;
         return;
     }

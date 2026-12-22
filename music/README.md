@@ -14,7 +14,7 @@ between them.
 
 - Formats: `.ogg` (Vorbis, not Opus), `.mp3`, `.wav` and `.flac`, at any sample rate.
 - An empty or missing folder is silent. Files that cannot be read are skipped.
-- The game looks for `music/` beside the program and in the folder it was
+- The game looks for `music/` in the folder of the settings, which is where players put it, beside the program and in the folder it was
   started from, so it works both in a release zip and with `cargo run`. On macOS that is
   beside `Zoomer.app`, or inside it: see `scripts/mac-app.sh`.
 - New files are picked up the next time a folder starts playing.

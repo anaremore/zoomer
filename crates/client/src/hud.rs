@@ -60,7 +60,7 @@ enum Pin {
 
 /// Holds everything here, so menus can hide it all at once.
 #[derive(Component)]
-struct Hud;
+pub struct Hud;
 /// Dark bars at the top and bottom of the introduction.
 #[derive(Component)]
 struct Letterbox;

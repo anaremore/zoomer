@@ -8,3 +8,7 @@ publish.workspace = true
 [dependencies]
 # The `sdl3` crate only wraps rumble, so we call the haptic API directly.
 sdl3-sys = { version = "0.7.4", features = ["build-from-source-static"] }
+
+# SDL only looks after wheels and gamepads here. Without this it wants to know how to open windows as well.
+[target.'cfg(target_os = "linux")'.dependencies]
+sdl3-sys = { version = "0.7.4", features = ["sdl-unix-console-build"] }

@@ -41,6 +41,9 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+**F12** saves a picture of the game in the folder `Zoomer` among your pictures, in the menus too. On most Mac
+keyboards that is fn and F12. Like everything else it can be changed in Settings, Buttons.
+
 A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
 Controls.
 
@@ -87,8 +90,14 @@ On a Mac hidden runs ask for full speed, as macOS slows down hidden programs aft
 2. Push a tag with the same number, `git tag v0.1.0 && git push origin v0.1.0`, or choose Actions, Release, Run
    workflow. GitHub then makes the game and the server for Windows, Mac and Linux, in about an hour. It unpacks and
    starts each of them, and checks that all six come from the same commit.
-3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Try them, then
-   publish it on the releases page.
+3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Try them. Whatever else
+   belongs to it, such as a signature, is added now: `gh release upload v0.1.0 FILE`. Then publish it on the releases page.
+   If you let it run again, delete the draft from before.
+
+- The version is in one place, `Cargo.toml`. GitHub stops if the tag or one of the programs says something else.
+- The files have the same names in every release. Each has one folder in it that can be replaced as a whole:
+  `Zoomer` or `Zoomer-server`, and for the Mac `Zoomer.app` in that. Nothing in it belongs to the player.
+- A copy from there knows its tag (`protocol::RELEASE`). One that was built from the source has none.
 
 - `scripts/download.sh` makes both for the computer it runs on, in `target/download`, and `scripts/smoke.sh` tries them.
   On Windows they run in Git Bash. They need cargo-about 0.9.3 (`cargo install cargo-about --locked`), and Python on Windows.

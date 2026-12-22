@@ -162,7 +162,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let names = v.names;
     let groups: &[&[Group]] = match device {
         Device::Keyboard => &[&[Group::Driving], &[Group::Walking, Group::Others], &[Group::Alone, Group::Rest]],
-        _ => &[&[Group::Driving], &[Group::Walking, Group::Others]],
+        _ => &[&[Group::Driving], &[Group::Walking, Group::Others, Group::Rest]],
     };
     let (label, cell, again) = if device == Device::Keyboard { (185.0, 112.0, 46.0) } else { (230.0, 185.0, 60.0) };
     let columns = groups.iter().map(|groups| {
@@ -208,7 +208,11 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     } else if !v.menu.news.is_empty() {
         (v.menu.news.clone(), CREAM)
     } else {
+        let shift = |p: &Press| matches!(p, Press::Key(KeyCode::ShiftLeft | KeyCode::ShiftRight));
         let look = match device {
+            Device::Keyboard if cfg!(windows) && v.settings.bound(device, Action::Boost).iter().flatten().any(shift) => {
+                "If five quick boosts make Windows ask about Sticky Keys, say no there, or give Boost another key."
+            }
             Device::Keyboard => "Look around with the right mouse button. Enter always opens the chat too.",
             Device::Gamepad => "The stick that doesn't steer looks around.",
             Device::Wheel if v.settings.manual => "Paddles that shift do only that with a manual gearbox.",

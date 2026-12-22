@@ -6,7 +6,9 @@
 # Windows (in Git Bash) and Mac: a zip each. Linux: a tar.gz each. It stops if a program needs
 # a library that a clean computer doesn't have, or names the folders of whoever built it.
 # Needs what building the game needs, and cargo-about for the licences. The server for Linux
-# also needs musl-gcc (musl-tools). scripts/smoke.sh then tries what came out.
+# also needs musl-gcc (musl-tools). The names are the same in every release, and each has one folder
+# inside, Zoomer or Zoomer-server, with nothing of the player's in it: a newer one can take its place.
+# scripts/smoke.sh then tries what came out.
 set -eu
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -14,7 +16,6 @@ which=${1:-game server}
 out=$root/target/download
 # In a folder of its own, as other flags would build everything anew each time.
 build=$root/target/app
-version=$(cargo pkgid -p zoomer | sed 's/.*[#@]//')
 ZOOMER_COMMIT=${ZOOMER_COMMIT:-$(git rev-parse HEAD)$([ -z "$(git status --porcelain)" ] || echo -changed)}
 export ZOOMER_COMMIT
 work=$(mktemp -d)
@@ -44,7 +45,7 @@ windows() {
     export CL="/d1trimfile:$here\\ /d1trimfile:$cargo\\ /d1trimfile:$(cygpath -d "$cargo")\\ ${CL:-}"
     # With a target the flags are not used for what only runs while building.
     target=x86_64-pc-windows-msvc
-    folder=$work/$name
+    folder=$work/$start
     mkdir "$folder"
     if [ "$1" = game ]; then
         set -- zoomer "$folder/Zoomer.exe" --features player
@@ -63,7 +64,7 @@ windows() {
 
 mac() {
     [ "$(uname -m)" = arm64 ] || fail "The download is for Apple silicon."
-    folder=$work/$name
+    folder=$work/$start
     mkdir "$folder"
     if [ "$1" = game ]; then
         CARGO_TARGET_DIR=$root/target sh scripts/mac-app.sh "$folder"
@@ -85,19 +86,18 @@ mac() {
 }
 
 linux() {
-    folder=$work/$name
+    folder=$work/$start
     mkdir "$folder"
     hide="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$root=/zoomer"
     export CFLAGS="${CFLAGS:-} $hide" CXXFLAGS="${CXXFLAGS:-} $hide"
     export RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/zoomer"
     if [ "$1" = game ]; then
         program=$folder/zoomer
-        # SDL only looks after wheels and gamepads here. Without this it insists on windows of its own.
-        SDL_UNIX_CONSOLE_BUILD=ON cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
+        cargo build --profile player --features player --locked -p zoomer --target-dir "$build"
         cp "$build/player/zoomer" "$program"
         cp crates/client/icon/icon.png "$folder/zoomer.png"
         # Part of every Linux with a desktop, or named in the read-me.
-        known='libasound.so.2|libudev.so.1'
+        known='libasound.so.2|libudev.so.1|libwayland-client.so.0'
     else
         program=$folder/zoomer-server
         # With musl nothing of the system is needed at all, not even its C library.
@@ -130,26 +130,26 @@ for one in $which; do
     esac
     case $(uname -s) in
     MINGW* | MSYS*)
-        name=$start-$version-windows-x64
+        name=$start-windows-x64
         windows "$one"
         papers "$folder" $papers
         rm -f "${out:?}/${name:?}.zip"
         # The tar of Windows, which can write zips. The one of Git can't.
-        (cd "$work" && "$(cygpath -S)/tar.exe" -a -c -f "$(cygpath -w "$out/$name.zip")" "$name")
+        (cd "$work" && "$(cygpath -S)/tar.exe" -a -c -f "$(cygpath -w "$out/$name.zip")" "$start")
         ;;
     Darwin)
-        name=$start-$version-mac-apple-silicon
+        name=$start-mac-apple-silicon
         mac "$one"
         papers "$folder" $papers
         rm -f "${out:?}/${name:?}.zip"
         ditto -c -k --keepParent "$folder" "$out/$name.zip"
         ;;
     Linux)
-        name=$start-$version-linux-x64
+        name=$start-linux-x64
         [ "$(uname -m)" = x86_64 ] || fail "The download is for x64."
         linux "$one"
         papers "$folder" $papers
-        tar -C "$work" -czf "$out/$name.tar.gz" --owner=0 --group=0 "$name"
+        tar -C "$work" -czf "$out/$name.tar.gz" --owner=0 --group=0 "$start"
         ;;
     *) fail "No downloads for this system." ;;
     esac

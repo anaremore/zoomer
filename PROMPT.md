@@ -73,6 +73,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - The front tires turn with the wheel, also while waiting on the grid.
 
 ## Input
+- F12, unless the player chose something else, saves a picture of the game as it is on screen, in the folder "Zoomer" among the player's own
+  pictures. They are numbered, and none is ever overwritten.
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
 - Settings, Buttons lists everything there is to do, each kind of device apart, with up to two
@@ -88,8 +90,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Looking around the car: drag with the right mouse button, the right stick on a
   gamepad, or the arrow pad on the wheel. The view returns by itself while driving.
 - Tab changes the view, Y on an Xbox controller, circle on the wheel. The rest of the
-  gamepad: triggers for gas and brake, A handbrake, B boost, X lob, LB and RB gears,
-  left stick click horn, D-pad up siren, Menu pause.
+  gamepad: triggers for gas and brake, A handbrake, RB boost, LB lob, B and X gears up and down,
+  so that nothing takes the thumb off the steering, left stick click horn, D-pad up siren, Menu pause.
 - Gamepad: analog steering and triggers, adjustable deadzone and response curve,
   and rumble.
 - Wheel: guided setup (turn left/right, press each pedal, pull each paddle) that
@@ -378,7 +380,7 @@ Work in this order. From step 2 on, keep the game playable, and commit after eac
 
 ## Verification
 Don't call a step done because it compiles. Run it.
-- Keep tests few and quick. The README says what deserves one.
+- Keep tests few and quick. docs/BUILDING.md says what deserves one.
 - Unit test traffic determinism, stroke counting, scoring, round state, and
   the force feedback limits, zeroing conditions, and watchdog.
 - Compare whole rounds between Windows and Linux (`same_on_every_computer`).
@@ -403,7 +405,8 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
 - Catastrophic: one hit that costs the car more than 50 m/s (180 km/h) throws the driver
   out, unless damage is off. That takes a head-on crash at speed. They tumble down
   the road, everybody watches that for two seconds, and a replay of the last moments
-  follows. Any controller can skip it, it never pauses the world or anyone else, and with
+  follows, from another angle each time: the roadside, low on the asphalt, a crane, right behind
+  or around them, and never one where something is in the way. Any controller can skip it, it never pauses the world or anyone else, and with
   reduced effects its camera stands still.
 - Alone they are then back at the start in their own car, with the clock still running and
   the ball where it was. In a match they are a ghost first, see below.
@@ -839,7 +842,7 @@ Browser and mobile versions, VR, accounts, progression, currency, matchmaking,
 a course editor, free roam, soft-body damage, and installers or auto-update.
 
 ## How to work
-Make reasonable decisions yourself and note the important ones in the README. Ask
+Make reasonable decisions yourself and note the important ones in docs/. Ask
 me only if something blocks you or would change the core design. Keep tuning
 values (handling, ball, force feedback, traffic, scoring) in one config file with a live
 debug panel so I can adjust the feel. Finish with instructions to run locally,

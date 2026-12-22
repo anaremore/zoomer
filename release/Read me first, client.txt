@@ -24,7 +24,7 @@ LINUX
     sound     libasound.so.2       Debian, Ubuntu: libasound2 or libasound2t64   Fedora: alsa-lib
     gamepads  libudev.so.1         libudev1                                      systemd-libs
     Vulkan    libvulkan.so.1       libvulkan1 mesa-vulkan-drivers                vulkan-loader mesa-vulkan-drivers
-    windows   Wayland: libwayland-client.so.0, libxkbcommon.so.0
+    windows   libwayland-client.so.0, libxkbcommon.so.0 (both on X11 too)
               X11: libX11.so.6, libXcursor.so.1, libXi.so.6, libxkbcommon-x11.so.0
   A steering wheel only works if your user may write to its /dev/input/event file.
 
@@ -37,10 +37,17 @@ CONTROLS
   Keyboard, gamepad and steering wheel all work. Settings, Buttons shows and changes
   what every button does. H shows them while driving.
 
+  If five quick taps of Shift make Windows ask about Sticky Keys: the question has a link to turn that
+  shortcut off. Or give Boost another key.
+
 MUSIC
-  There is none in the download. Make a folder "music" next to the game, with folders
-  "menu", "coast", "city", "drift", "street", "beach", "finish" and "results" in it, and put
-  your own tracks there (ogg, mp3, wav or flac). All of them are optional.
+  There is none in the download. Make a folder "music" in the folder of your settings (see below),
+  with folders "menu", "coast", "city", "drift", "street", "beach", "finish" and "results" in it,
+  and put your own tracks there (ogg, mp3, wav or flac). All of them are optional.
+
+A NEWER VERSION
+  Close the game and put the new folder, or on a Mac the new app, in the place of the old one.
+  Nothing of yours is in it: settings, music and pictures are somewhere else.
 
 IF SOMETHING GOES WRONG
   The game writes down what happens in zoomer.log. zoomer-before.log is from the time before.

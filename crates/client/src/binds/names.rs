@@ -6,7 +6,7 @@ use bevy::{
     input::keyboard::{Key, KeyCode, KeyboardInput},
     prelude::*,
 };
-use wheel::Style;
+use wheel::{Rim, Style};
 
 use super::{Action, Press};
 use crate::{
@@ -159,38 +159,40 @@ fn pad_axis(style: Style, axis: u8, up: bool) -> &'static str {
     }
 }
 
-/// `known` is a G29. What other wheels call their buttons nobody can tell.
-fn wheel_button(known: bool, button: usize) -> String {
-    match button.checked_sub(wheel::D_PAD) {
-        Some(way @ 0..4) => return format!("Arrow pad {}", ["up", "right", "down", "left"][way]),
-        _ if !known => return format!("Button {button}"),
-        _ => {}
+fn wheel_button(rim: Rim, button: usize) -> String {
+    if let Some(way @ 0..4) = button.checked_sub(wheel::D_PAD) {
+        return format!("Arrow pad {}", ["up", "right", "down", "left"][way]);
     }
-    match button {
-        0 => "Cross",
-        1 => "Square",
-        2 => "Circle",
-        3 => "Triangle",
-        4 => "Right paddle",
-        5 => "Left paddle",
-        6 => "R2",
-        7 => "L2",
-        8 => "Share",
-        9 => "Options",
-        10 => "R3",
-        11 => "L3",
-        19 => "Plus",
-        20 => "Minus",
-        21 => "Dial right",
-        22 => "Dial left",
-        23 => "Dial button",
-        24 => "PS button",
-        _ => return format!("Button {button}"),
+    let (sony, xbox) = match button {
+        0 => ("Cross", "A"),
+        1 => ("Square", "X"),
+        2 => ("Circle", "B"),
+        3 => ("Triangle", "Y"),
+        4 => ("Right paddle", "Right paddle"),
+        5 => ("Left paddle", "Left paddle"),
+        6 => ("R2", "RSB"),
+        7 => ("L2", "LSB"),
+        8 => ("Share", ""),
+        9 => ("Options", "Menu"),
+        10 => ("R3", "View"),
+        11 => ("L3", ""),
+        19 => ("Plus", "Plus"),
+        20 => ("Minus", "Minus"),
+        21 => ("Dial right", "Dial right"),
+        22 => ("Dial left", "Dial left"),
+        23 => ("Dial button", "Dial button"),
+        24 => ("PS button", "Xbox button"),
+        _ => ("", ""),
+    };
+    match rim {
+        Rim::PlayStation if !sony.is_empty() => sony.into(),
+        Rim::Xbox if !xbox.is_empty() => xbox.into(),
+        _ => format!("Button {button}"),
     }
-    .into()
 }
 
-fn wheel_axis(known: bool, axis: u8, up: bool) -> String {
+fn wheel_axis(rim: Rim, axis: u8, up: bool) -> String {
+    let known = rim != Rim::Other;
     let name = match axis {
         0 => "Wheel".into(),
         1 if known => "Gas pedal".into(),
@@ -208,8 +210,7 @@ pub struct Names<'a> {
     pub labels: &'a Labels,
     pub settings: &'a Settings,
     pub style: Style,
-    /// The wheel is a G29, or there is none.
-    pub known: bool,
+    pub rim: Rim,
     /// What the player last used.
     pub device: Device,
 }
@@ -220,7 +221,7 @@ impl<'a> Names<'a> {
             labels,
             settings,
             style: controls.pad.style,
-            known: controls.wheel.device.as_ref().is_none_or(|d| d.contains("G29")),
+            rim: controls.wheel.rim,
             device: controls.device,
         }
     }
@@ -229,9 +230,9 @@ impl<'a> Names<'a> {
         match press {
             Press::Key(k) => self.labels.key(k),
             Press::Button(b) if b >= pad::FIRST => pad_button(self.style, b),
-            Press::Button(b) => wheel_button(self.known, b),
+            Press::Button(b) => wheel_button(self.rim, b),
             Press::Axis(a, up) if device == Device::Gamepad => pad_axis(self.style, a, up).into(),
-            Press::Axis(a, up) => wheel_axis(self.known, a, up),
+            Press::Axis(a, up) => wheel_axis(self.rim, a, up),
         }
     }
 
@@ -264,7 +265,7 @@ impl<'a> Names<'a> {
         match self.device {
             Device::Keyboard => "Enter".into(),
             Device::Gamepad => face(self.style, 0).into(),
-            Device::Wheel => wheel_button(self.known, 0),
+            Device::Wheel => wheel_button(self.rim, 0),
         }
     }
 
@@ -273,7 +274,7 @@ impl<'a> Names<'a> {
         match self.device {
             Device::Keyboard => "Esc".into(),
             Device::Gamepad => face(self.style, 1).into(),
-            Device::Wheel => wheel_button(self.known, 2),
+            Device::Wheel => wheel_button(self.rim, 2),
         }
     }
 
@@ -282,7 +283,7 @@ impl<'a> Names<'a> {
         match self.device {
             Device::Keyboard => "Esc".into(),
             Device::Gamepad => pad_button(self.style, pad::MENU),
-            Device::Wheel => wheel_button(self.known, super::OPTIONS_BUTTON),
+            Device::Wheel => wheel_button(self.rim, super::OPTIONS_BUTTON),
         }
     }
 }

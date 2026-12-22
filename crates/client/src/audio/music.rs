@@ -64,8 +64,10 @@ fn default_roots() -> Vec<PathBuf> {
     let inside = app.map(|p| p.join("Resources/music"));
     let next_to = app.and_then(|p| Some(p.parent()?.parent()?.join("music")));
     let here = std::env::current_dir().ok().map(|p| p.join("music"));
+    // Survives an update of the game.
+    let own = crate::settings::own_folder().map(|p| p.join("music"));
     let mut roots: Vec<PathBuf> = Vec::new();
-    for root in [beside, inside, next_to, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
+    for root in [own, beside, inside, next_to, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
         if !roots.contains(&root) {
             roots.push(root);
         }
