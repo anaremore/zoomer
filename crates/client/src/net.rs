@@ -15,7 +15,7 @@ mod view;
 
 use bevy::{app::AppExit, prelude::*, time::Real};
 
-use protocol::Password;
+use protocol::{Gate, House, Password};
 
 use crate::{
     Game,
@@ -23,6 +23,7 @@ use crate::{
     signals::Signals,
 };
 pub use auto::Auto;
+pub use client::to_wire;
 pub use link::dial;
 use browse::Browser;
 use client::Client;
@@ -75,6 +76,8 @@ pub struct Room {
     pub name: String,
     /// Others need a password to get in.
     pub locked: bool,
+    /// How many players fit in.
+    pub seats: u8,
 }
 
 impl Room {
@@ -98,6 +101,15 @@ pub enum Find {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Listing {
     pub find: Find,
+    /// Whether the whole server wants a password first. `Wrong` and `TooMany` stay until
+    /// the next try.
+    pub gate: Gate,
+    /// The password is on its way.
+    pub checking: bool,
+    pub house: House,
+    /// Everyone in a lobby, and how many there can be.
+    pub players: u16,
+    pub max_players: u16,
     pub lobbies: Vec<protocol::Lobby>,
     /// This many more are not in the list.
     pub more: u16,
@@ -168,6 +180,8 @@ pub struct Session {
     pub time_left: Option<f32>,
     /// Oldest first.
     pub chat: Vec<Said>,
+    /// What the server we are on is called and allows.
+    pub house: House,
     /// Only while the player looks for a game.
     pub listing: Listing,
     /// Code of the lobby that wants a password, or didn't like the last one.
@@ -184,6 +198,8 @@ pub enum Request {
     /// and no password.
     Open { name: String, password: Password },
     Unlock { code: String, password: Password },
+    /// The password of the whole server. Remembered until the game closes, never saved.
+    Knock(Password),
     SetReady(bool),
     SetColor(u8),
     SetCar(sim::CarKind),
@@ -280,6 +296,9 @@ fn receive(
         flag(signals.horn, protocol::HORN) | flag(signals.siren, protocol::SIREN);
     for request in requests.read() {
         online.0.request(request, &settings, session);
+        if let (Request::Knock(password), Some(browser)) = (request, &mut *browser) {
+            browser.knock(password.clone(), &mut session.listing);
+        }
     }
     online.0.dress(&settings);
     let error = session.error.clone();
@@ -292,7 +311,11 @@ fn receive(
     }
     // The list only costs the server something while somebody looks at it.
     if *shown.get() == Screen::Lobby && session.status == Status::Offline {
-        browser.get_or_insert_with(|| Browser::open(&settings.server)).update(&mut session.listing);
+        let open = || Browser::open(&settings.server, online.0.password(&settings.server));
+        browser.get_or_insert_with(open).update(&mut session.listing);
+        if matches!(session.listing.gate, Gate::Wrong | Gate::TooMany) {
+            online.0.forget_password();
+        }
     } else if browser.take().is_some() {
         session.listing = Listing::default();
     }

@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, LOBBY_NAME_LENGTH, MAX_PLAYERS, Mode, after_header, clean_code, decode, tidy,
-    with_header,
+    Error, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_TO_SERVER, Mode, SPACINGS, Setup, after_header, clean_code,
+    decode, tidy, with_header,
 };
 
 /// Lobbies in one list. If there are more, the list only says how many.
@@ -32,6 +32,95 @@ impl Password {
     }
 }
 
+/// Longest greeting of a server, in characters.
+pub const WELCOME_LENGTH: usize = 100;
+
+/// What the server is called and what goes there, chosen by whoever runs it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct House {
+    /// Empty if it has none, like `welcome`.
+    pub name: String,
+    pub welcome: String,
+    /// Whether players can talk and write to each other at all.
+    pub voice: bool,
+    pub chat: bool,
+    /// For lobbies that players open: whether they can have a password, and what can
+    /// be played there. One bit for each mode, course and amount of traffic.
+    pub passwords: bool,
+    pub modes: u8,
+    pub courses: u8,
+    pub traffic: u8,
+    /// Seconds to come back after losing the connection.
+    pub reconnect: u8,
+}
+
+impl Default for House {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            welcome: String::new(),
+            voice: true,
+            chat: true,
+            passwords: true,
+            modes: u8::MAX,
+            courses: u8::MAX,
+            traffic: u8::MAX,
+            reconnect: 15,
+        }
+    }
+}
+
+impl House {
+    /// Whether a lobby that a player opened may be set up like this.
+    pub fn allows(&self, setup: &Setup) -> bool {
+        let has = |bits: u8, index: u8| bits.checked_shr(index.into()).is_some_and(|b| b & 1 == 1);
+        has(self.modes, setup.mode as u8) && has(self.courses, setup.road) && has(self.traffic, setup.density)
+    }
+
+    /// What such a lobby starts with: the usual, or the first that is allowed.
+    pub fn setup(&self, seed: u64) -> Setup {
+        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1 };
+        let modes = [Mode::Golf, Mode::Race].into_iter();
+        let mut all = modes.flat_map(|mode| {
+            (0..sim::Road::ALL.len() as u8).flat_map(move |road| {
+                // The usual amount of traffic first.
+                [1, 0, 2].map(|density| Setup { mode, road, seed, density })
+            })
+        });
+        all.find(|s| self.allows(s)).unwrap_or(usual)
+    }
+
+    pub(crate) fn is_sane(&self) -> bool {
+        let text = |t: &String, clean: Option<String>| t.is_empty() || clean.as_ref() == Some(t);
+        text(&self.name, clean_lobby_name(&self.name)) && text(&self.welcome, clean_welcome(&self.welcome))
+    }
+}
+
+const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 3);
+
+/// Whether somebody who looks at the list may see it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Gate {
+    #[default]
+    Open,
+    /// The whole server needs a password. Nothing but its name is told without it.
+    Locked,
+    /// Said once after each wrong password.
+    Wrong,
+    /// Said instead if there were too many of them from the same address.
+    TooMany,
+}
+
+/// The password of the server, from somebody who wants to see its lobbies.
+pub fn encode_knock(password: &Password) -> Vec<u8> {
+    with_header(password)
+}
+
+pub fn decode_knock(bytes: &[u8]) -> Result<Password, Error> {
+    let password: Password = decode(after_header(bytes)?, MAX_TO_SERVER)?;
+    if password.is_valid() { Ok(password) } else { Err(Error::Malformed) }
+}
+
 /// What everyone may know about a lobby without entering it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lobby {
@@ -41,6 +130,8 @@ pub struct Lobby {
     /// `sim::Road::index`.
     pub road: u8,
     pub players: u8,
+    /// How many fit in.
+    pub seats: u8,
     /// A match is running. Whoever joins waits for the next one.
     pub playing: bool,
     /// Needs a password.
@@ -52,6 +143,11 @@ pub struct Lobby {
 /// Sent to those who are looking for a game, at once and whenever it changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lobbies {
+    pub gate: Gate,
+    pub house: House,
+    /// Everyone who is in a lobby on this server, and how many there can be.
+    pub players: u16,
+    pub max_players: u16,
     pub lobbies: Vec<Lobby>,
     /// This many didn't fit.
     pub more: u16,
@@ -68,10 +164,11 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
     let sane = |l: &Lobby| {
         clean_code(&l.code).as_deref() == Some(&l.code)
             && (l.road as usize) < sim::Road::ALL.len()
-            && l.players as usize <= MAX_PLAYERS
+            && l.seats as usize <= MAX_PLAYERS
+            && l.players <= l.seats
             && clean_lobby_name(&l.name).as_deref() == Some(&l.name)
     };
-    if list.lobbies.len() <= MAX_LISTED && list.lobbies.iter().all(sane) {
+    if list.house.is_sane() && list.lobbies.len() <= MAX_LISTED && list.lobbies.iter().all(sane) {
         Ok(list)
     } else {
         Err(Error::Malformed)
@@ -81,6 +178,11 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
 /// The same rules as for players' names. None if nothing is left.
 pub fn clean_lobby_name(name: &str) -> Option<String> {
     tidy(name, LOBBY_NAME_LENGTH)
+}
+
+/// One line with the same characters as in names. None if nothing is left.
+pub fn clean_welcome(text: &str) -> Option<String> {
+    tidy(text, WELCOME_LENGTH)
 }
 
 /// For lobbies whose maker didn't think of a name.
@@ -99,6 +201,7 @@ mod tests {
             mode: Mode::Race,
             road: 1,
             players: 4,
+            seats: 4,
             playing: true,
             locked: true,
             permanent: true,
@@ -107,7 +210,16 @@ mod tests {
 
     #[test]
     fn a_full_list_fits_and_strange_ones_are_refused() {
-        let list = Lobbies { lobbies: vec![lobby(); MAX_LISTED], more: 9, may_create: true };
+        let house = House { name: "𠀀".repeat(LOBBY_NAME_LENGTH), welcome: "𠀀".repeat(WELCOME_LENGTH), ..House::default() };
+        let list = Lobbies {
+            house,
+            players: 9999,
+            max_players: 9999,
+            lobbies: vec![lobby(); MAX_LISTED],
+            more: 9,
+            may_create: true,
+            ..Default::default()
+        };
         let bytes = encode_lobbies(&list);
         assert!(bytes.len() < MAX_LIST, "{}", bytes.len());
         assert_eq!(decode_lobbies(&bytes), Ok(list));
@@ -116,13 +228,42 @@ mod tests {
             Lobby { name: "a\nb".into(), ..lobby() },
             Lobby { name: String::new(), ..lobby() },
             Lobby { road: 200, ..lobby() },
-            Lobby { players: 5, ..lobby() },
+            Lobby { players: 5, seats: 5, ..lobby() },
+            Lobby { players: 4, seats: 3, ..lobby() },
         ] {
             let list = Lobbies { lobbies: vec![bad], ..Default::default() };
             assert_eq!(decode_lobbies(&encode_lobbies(&list)), Err(Error::Malformed));
         }
+        for house in [
+            House { name: "a\nb".into(), ..House::default() },
+            House { welcome: "x".repeat(WELCOME_LENGTH + 1), ..House::default() },
+        ] {
+            let list = Lobbies { house, ..Default::default() };
+            assert_eq!(decode_lobbies(&encode_lobbies(&list)), Err(Error::Malformed));
+        }
         let many = Lobbies { lobbies: vec![lobby(); MAX_LISTED + 1], ..Default::default() };
         assert_eq!(decode_lobbies(&encode_lobbies(&many)), Err(Error::Malformed));
+    }
+
+    #[test]
+    fn servers_can_leave_things_out() {
+        let any = House::default();
+        assert_eq!(any.setup(7), Setup { mode: Mode::Golf, road: 0, seed: 7, density: 1 });
+        let house = House { modes: 0b10, courses: 0b10, traffic: 0b101, ..House::default() };
+        let setup = house.setup(7);
+        assert_eq!(setup, Setup { mode: Mode::Race, road: 1, seed: 7, density: 0 });
+        assert!(house.allows(&setup) && any.allows(&setup));
+        for no in [
+            Setup { mode: Mode::Golf, ..setup },
+            Setup { road: 0, ..setup },
+            Setup { density: 1, ..setup },
+            Setup { road: 250, ..setup },
+        ] {
+            assert!(!house.allows(&no), "{no:?}");
+        }
+        let password = Password("ü beer".into());
+        assert_eq!(decode_knock(&encode_knock(&password)), Ok(password));
+        assert!(decode_knock(&encode_knock(&Password("x".repeat(99)))).is_err() && decode_knock(b"ZOO").is_err());
     }
 
     #[test]

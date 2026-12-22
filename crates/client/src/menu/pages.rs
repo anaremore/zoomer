@@ -1,6 +1,7 @@
 //! What each menu looks like. Pure: state in, description out.
 
 use bevy::prelude::*;
+use protocol::Gate;
 use sim::{CarKind, CarSpec, Mode};
 use wheel::Telemetry;
 
@@ -12,7 +13,7 @@ use crate::{
     SPACINGS,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
-    net::{Find, MAX_PLAYERS, Player, Room, Session, Status},
+    net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     voice::{NO_MIC, Voice},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
@@ -37,6 +38,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(rows),
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
+        Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
         Page::NewLobby => new_lobby(v, rows),
         Page::Locked => locked(v, rows),
@@ -311,6 +313,47 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
         .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()]);
+    let mut portrait = portrait(settings);
+    portrait = portrait.kids([
+        spring(),
+        rows.button(Id::Randomize, "Surprise me", 30.0),
+        rows.button(Id::Back, "Back", 30.0),
+    ]);
+    let mut both = line(22.0).kids([clothes, portrait]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("DRIVER"), both]
+}
+
+/// Who is driving? Asked once, before the main menu.
+fn hello(v: &View, rows: Rows) -> Vec<El> {
+    let who = &v.settings.driver;
+    let name = cast::ready_made(who).map_or("Your own", |i| cast::CAST[i].name);
+    let note = match v.menu.missing(v.settings) {
+        Some(Id::Name) => "Everyone sees your name, on the course and on the scoreboard.",
+        Some(_) => "And something for the license plate. Up to 8 letters and numbers.",
+        None => "You can change all of this later, and dress your driver.",
+    };
+    let form = panel(800.0).kids([
+        rows.field(Id::Name, "Name", &v.settings.player_name, "Type your name", 380.0),
+        rows.field(Id::Plate, "License plate", &v.menu.plate, "Type anything", 380.0),
+        rows.choice(Id::Preset, "Driver", name),
+        rows.button(Id::Randomize, "Surprise me", 30.0),
+        space(8.0),
+        medium(note, 21.0, DIM).inset(),
+        spring(),
+        rows.button(Id::Meet, "Let's go", 46.0),
+        rows.button(Id::Quit, "Quit", 30.0),
+    ]);
+    let mut both = line(22.0).kids([form, portrait(v.settings)]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("WHO'S DRIVING?"), both]
+}
+
+/// The driver, and what they are like.
+fn portrait(settings: &Settings) -> El {
+    let who = &settings.driver;
+    let person = &cast::CAST[who.voice as usize];
+    let own = cast::ready_made(who).is_none();
     let mut picture = El::new(Node {
         width: px(stage::SIZE.0),
         height: px(stage::SIZE.1),
@@ -320,18 +363,11 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
     });
     picture.driver = true;
     let talks = if own { format!("Talks like {}", person.name) } else { person.name.into() };
-    let mut portrait = panel(480.0);
-    portrait = portrait.kids([
+    panel(480.0).kids([
         picture,
         bold(talks, 28.0, CREAM).inset(),
         medium(person.attitude, 20.0, DIM).wrap(420.0).inset(),
-        spring(),
-        rows.button(Id::Randomize, "Surprise me", 30.0),
-        rows.button(Id::Back, "Back", 30.0),
-    ]);
-    let mut both = line(22.0).kids([clothes, portrait]);
-    both.node.align_items = AlignItems::Stretch;
-    vec![heading("DRIVER"), both]
+    ])
 }
 
 /// Bad news, in the server's own plain words.
@@ -351,23 +387,25 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     ]);
     own = if listing.may_create || listing.find != Find::Online {
         own.kids([rows.button(Id::NewLobby, "Open a lobby", 40.0)])
+    } else if listing.gate != Gate::Open {
+        own
     } else {
-        own.kids([
-            rows.waiting("Open a lobby", 40.0),
-            medium("No room for new ones on this server", 20.0, DIM).inset(),
-        ])
+        let full = listing.players >= listing.max_players;
+        let why = if full { "The server is full right now" } else { "No new lobbies on this server" };
+        own.kids([rows.waiting("Open a lobby", 40.0), medium(why, 20.0, DIM).inset()])
     };
-    own = own.kids([
-        space(10.0),
-        rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 260.0),
-        if v.menu.code.is_empty() {
-            rows.waiting("Join", 40.0)
-        } else {
-            rows.button(Id::Join, "Join", 40.0)
-        },
-        spring(),
-        rows.button(Id::Back, "Back", 30.0),
-    ]);
+    if listing.gate == Gate::Open {
+        own = own.kids([
+            space(10.0),
+            rows.field(Id::Code, "Room code", &v.menu.code, "from a friend", 260.0),
+            if v.menu.code.is_empty() {
+                rows.waiting("Join", 40.0)
+            } else {
+                rows.button(Id::Join, "Join", 40.0)
+            },
+        ]);
+    }
+    own = own.kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([lobbies(v, rows), own]);
     both.node.align_items = AlignItems::Stretch;
     let mut all = vec![heading("MULTIPLAYER"), both];
@@ -402,7 +440,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
     };
     let shown = all.iter().skip(v.menu.scroll).take(LIST_ROWS).filter_map(|l| {
         let id = lobby_id(l)?;
-        let full = l.players as usize >= MAX_PLAYERS;
+        let full = l.players >= l.seats;
         let dim = rows.ink(id, DIM);
         let ink = rows.ink(id, if full { DIM } else { CREAM });
         let state = match l.players {
@@ -420,7 +458,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
             cell(58.0, medium(mode_name(l.mode.into()), 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
-            bold(format!("{}/{MAX_PLAYERS}", l.players), 25.0, ink),
+            bold(format!("{}/{}", l.players, l.seats), 25.0, ink),
         ]))
     });
     let mut list = El::new(Node {
@@ -438,6 +476,30 @@ fn lobbies(v: &View, rows: Rows) -> El {
             note(why),
             medium("Trying again every few seconds", 20.0, DIM).inset(),
         ]),
+        Find::Online if listing.gate != Gate::Open => {
+            let password = &v.menu.password;
+            let (word, ink) = match listing.gate {
+                _ if listing.checking => ("Checking...", DIM),
+                Gate::Wrong => (protocol::Refusal::WrongPassword.text(), PINK),
+                Gate::TooMany => (protocol::Refusal::TooManyGuesses.text(), PINK),
+                _ => ("Ask whoever runs it", DIM),
+            };
+            let mut lead = line(12.0).kids([padlock(CREAM), medium("This server needs a password", 24.0, CREAM)]);
+            lead.node.padding = UiRect::axes(px(16), px(0));
+            list.kids([
+                space(14.0),
+                lead,
+                space(8.0),
+                rows.field(Id::Password, "Password", &hidden(password), "", 480.0),
+                medium(word, 20.0, ink).inset(),
+                space(8.0),
+                if password.is_empty() || listing.checking {
+                    rows.waiting("Go in", 46.0)
+                } else {
+                    rows.button(Id::Unlock, "Go in", 46.0)
+                },
+            ])
+        }
         Find::Online if all.is_empty() => {
             list.kids([space(12.0), note("Nobody has a lobby yet. Open one, and others will find it here.")])
         }
@@ -452,20 +514,34 @@ fn lobbies(v: &View, rows: Rows) -> El {
             format!("{} to {last} of {}", first + 1, n + listing.more as usize)
         }
     };
-    let ping = listing.ping_ms.map_or(String::new(), |ms| format!("{ms:.0} ms"));
+    let mut facts = Vec::new();
+    if listing.max_players > 0 {
+        facts.push(format!("{} of {} players", listing.players, listing.max_players));
+    }
+    facts.extend(listing.ping_ms.map(|ms| format!("{ms:.0} ms")));
+    let house = &listing.house;
+    let name = if house.name.is_empty() { "Lobbies" } else { &house.name };
+    // Room for the widest letters.
+    let size = if name.chars().count() > 14 { 26.0 } else { 34.0 };
     let mut title =
-        line(16.0).kids([bold("Lobbies", 34.0, CREAM), spring(), medium(ping, 20.0, DIM)]);
+        line(16.0).kids([bold(name, size, CREAM), spring(), medium(facts.join("   "), 20.0, DIM)]);
     title.node.padding = UiRect::axes(px(16), px(0));
-    panel(930.0).kids([title, list, medium(count, 20.0, DIM).inset()])
+    let mut panel = panel(930.0).kids([title]);
+    if !house.welcome.is_empty() {
+        panel = panel.kids([medium(&house.welcome, 21.0, CREAM).wrap(890.0).inset()]);
+    }
+    panel.kids([list, medium(count, 20.0, DIM).inset()])
 }
 
 fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
     let usual = protocol::default_lobby_name(&v.settings.player_name);
+    let mut fields = vec![rows.field(Id::LobbyName, "Name", &v.menu.lobby_name, &usual, 480.0)];
+    if v.session.listing.house.passwords {
+        fields.push(rows.field(Id::Password, "Password", &hidden(&v.menu.password), "none, so anyone can join", 480.0));
+    }
     let mut all = vec![
         heading("NEW LOBBY"),
-        panel(760.0).kids([
-            rows.field(Id::LobbyName, "Name", &v.menu.lobby_name, &usual, 480.0),
-            rows.field(Id::Password, "Password", &hidden(&v.menu.password), "none, so anyone can join", 480.0),
+        panel(760.0).kids(fields).kids([
             medium("Everyone on the server sees the lobby in the list.", 20.0, DIM).inset(),
             space(10.0),
             rows.button(Id::Create, "Open the lobby", 46.0),
@@ -625,7 +701,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     // The others' voices can be turned down or off right here.
     let id = Id::Person(p.id);
     let tuned = v.voice.tuned(p.id);
-    let slot = if v.settings.voice && p.id != room.you {
+    let slot = if v.settings.voice && v.session.house.voice && p.id != room.you {
         let row = rows.row(id, 66.0);
         if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
     } else {
@@ -675,6 +751,8 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let alone = room.players.iter().filter(|p| p.connected).count() < 2;
     let me = room.players.iter().find(|p| p.id == room.you);
     let s = &room.setup;
+    let seats = (room.seats as usize).max(room.players.len());
+    let house = &v.session.house;
 
     let people = panel(660.0).kids([
         line(20.0).kids([
@@ -689,10 +767,10 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             spring(),
             bold(room.code.to_uppercase(), 100.0, ACCENT),
         ]),
-        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(v, room.players.get(i), room, rows))),
+        column(6.0).kids((0..seats).map(|i| seat(v, room.players.get(i), room, rows))),
         space(4.0),
         medium(
-            format!("{} of {MAX_PLAYERS} players   {:.0} ms", room.players.len(), v.session.ping_ms),
+            format!("{} of {seats} players   {:.0} ms", room.players.len(), v.session.ping_ms),
             20.0,
             DIM,
         ),
@@ -714,11 +792,17 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         el.node.height = px(54);
         el
     };
+    let hear = || fact("Voices in the match", if house.voice { hear_name(room.hear) } else { "Off here" }.into());
     options = if host {
+        // Where the server leaves no choice, there is nothing to step through.
+        let choice = |id: Id, label: &str, value: &str, bits: u8, count: usize| {
+            let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
+            if some { rows.choice(id, label, value) } else { fact(label, value.into()) }
+        };
         options.kids([
-            rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
-            rows.choice(Id::Road, "Course", s.road.name()),
-            rows.choice(Id::Density, "Traffic", density_name(s)),
+            choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2),
+            choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len()),
+            choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
             rows.setting(
                 Id::Pattern,
                 "Where cars appear",
@@ -727,14 +811,14 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                     bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
                 ],
             ),
-            rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)),
+            if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() },
         ])
     } else {
         options.kids([
             fact("Mode", mode_name(s.mode).into()),
             fact("Course", s.road.name().into()),
             fact("Traffic", density_name(s).into()),
-            fact("Voices in the match", hear_name(room.hear).into()),
+            hear(),
         ])
     };
     options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
@@ -759,8 +843,24 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 
     let mut side_by_side = line(22.0);
     side_by_side.node.align_items = AlignItems::Start;
-    let left = column(14.0).kids([people, chat_box(v, rows, 660.0, 124.0)]).kids(problem(v.session));
-    vec![bold(&room.name, 64.0, CREAM).shadow(5.0), side_by_side.kids([left, options])]
+    let mut left = column(14.0).kids([people]);
+    if house.chat {
+        // Bad news needs some of the room.
+        let height = if v.session.error.is_some() { 80.0 } else { 124.0 };
+        left = left.kids([chat_box(v, rows, 660.0, height)]);
+    }
+    let words: Vec<&str> = [&house.name, &house.welcome].into_iter().map(|t| &**t).filter(|t| !t.is_empty()).collect();
+    // Both together are as high as the name alone.
+    let mut all = vec![bold(&room.name, if words.is_empty() { 64.0 } else { 46.0 }, CREAM).shadow(5.0)];
+    if !words.is_empty() {
+        let mut strip = line(0.0).fill(PANEL).kids([medium(words.join("   "), 20.0, CREAM).wrap(1310.0)]);
+        strip.node.width = Val::Auto;
+        strip.node.align_self = AlignSelf::Start;
+        strip.node.padding = UiRect::axes(px(16), px(0));
+        all.push(strip);
+    }
+    all.push(side_by_side.kids([left.kids(problem(v.session)), options]));
+    all
 }
 
 fn hear_name(hear: protocol::Hear) -> &'static str {
@@ -901,10 +1001,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
-            below.kids([
-                actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)]),
-                chat_box(v, rows, 698.0, 124.0),
-            ])
+            below = below.kids([actions.kids([rows.button(Id::Leave, "Leave the room", 30.0)])]);
+            if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
         },
     ]
 }
@@ -921,7 +1019,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
-    if online && v.settings.voice {
+    if online && v.settings.voice && v.session.house.voice {
         all.push(
             panel(860.0)
                 .kids(others.map(|p| {
@@ -1312,13 +1410,16 @@ mod tests {
         assert!(text(Page::Door, &menu, &session).contains("Can't reach the server."));
         session.listing.find = Find::Online;
         assert!(text(Page::Door, &menu, &session).contains("Nobody has a lobby yet"));
-        assert!(text(Page::Door, &menu, &session).contains("No room for new ones"));
+        assert!(text(Page::Door, &menu, &session).contains("The server is full right now"));
+        session.listing.max_players = 40;
+        assert!(text(Page::Door, &menu, &session).contains("No new lobbies on this server|"));
         let lobby = |i: usize| protocol::Lobby {
             code: format!("AAAA{i}"),
             name: format!("Lobby {i}"),
             mode: protocol::Mode::Race,
             road: 0,
             players: i as u8 % 5,
+            seats: if i == 3 { 3 } else { 4 },
             playing: i == 6,
             locked: false,
             permanent: false,
@@ -1326,10 +1427,70 @@ mod tests {
         session.listing.lobbies = (0..9).map(lobby).collect();
         (session.listing.more, session.listing.may_create) = (4, true);
         let all = text(Page::Door, &menu, &session);
-        for part in ["Lobby 0|", "Lobby 6|", "4/4|", "Full|", "Empty|", "Playing|", "1 to 7 of 13|"] {
+        for part in ["Lobby 0|", "Lobby 6|", "4/4|", "3/3|", "Full|", "Empty|", "Playing|", "1 to 7 of 13|"] {
             assert!(all.contains(part), "{part} in {all}");
         }
-        assert!(!all.contains("Lobby 7") && !all.contains("No room for new ones"));
+        assert!(!all.contains("Lobby 7") && !all.contains("No new lobbies") && all.contains("0 of 40 players"));
+    }
+
+    #[test]
+    fn a_locked_server_shows_its_name_and_asks_for_the_password() {
+        let mut menu = Menu::new(false, true);
+        let mut session = Session::default();
+        session.listing.find = Find::Online;
+        session.listing.gate = Gate::Locked;
+        session.listing.house.name = "Club house".into();
+        let all = text(Page::Door, &menu, &session);
+        assert!(all.contains("Club house|") && all.contains("needs a password") && all.contains("Password|"), "{all}");
+        for part in ["Open a lobby", "Room code", "Nobody has a lobby", "players"] {
+            assert!(!all.contains(part), "{part} in {all}");
+        }
+        menu.password = "secret".into();
+        for (gate, words) in [(Gate::Wrong, "not the password"), (Gate::TooMany, "Too many wrong")] {
+            session.listing.gate = gate;
+            let all = text(Page::Door, &menu, &session);
+            assert!(all.contains(words) && all.contains("******|") && !all.contains("secret"), "{all}");
+        }
+    }
+
+    #[test]
+    fn what_the_server_does_not_allow_is_not_offered() {
+        let mut menu = Menu::new(false, true);
+        menu.password = "x".into();
+        let room = Room {
+            code: "ABCD".into(),
+            you: 0,
+            host: 0,
+            setup: default(),
+            players: vec![player(0, None), player(1, None)],
+            hear: default(),
+            name: "Here".into(),
+            locked: false,
+            seats: 2,
+        };
+        let mut session = Session { room: Some(room), ..default() };
+        let items = |session: &Session, page: Page| {
+            let (settings, wheel) = (Settings { voice: true, ..default() }, Telemetry::default());
+            let voice = Voice::default();
+            let v = View { page, menu: &menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
+            let mut all = Vec::new();
+            build(&v).items(&mut all);
+            all
+        };
+        let limited = [Id::Mode, Id::Road, Id::Hear, Id::Say, Id::Person(1)];
+        let all = items(&session, Page::Room);
+        assert!(limited.iter().all(|i| all.contains(i)));
+        assert!(text(Page::Room, &menu, &session).contains("2 of 2 players"));
+        assert!(items(&session, Page::NewLobby).contains(&Id::Password));
+        let house = protocol::House { voice: false, chat: false, passwords: false, modes: 1, courses: 2, welcome: "Tea at four".into(), ..default() };
+        session.listing.house = house.clone();
+        session.house = house;
+        let all = items(&session, Page::Room);
+        assert!(!limited.iter().any(|i| all.contains(i)) && all.contains(&Id::Density));
+        assert!(!items(&session, Page::Results).contains(&Id::Say));
+        assert!(!items(&session, Page::NewLobby).contains(&Id::Password));
+        let words = text(Page::Room, &menu, &session);
+        assert!(words.contains("Off here|") && words.contains("Tea at four|"));
     }
 
     #[test]
@@ -1354,6 +1515,7 @@ mod tests {
             hear: default(),
             name: "Here".into(),
             locked: false,
+            seats: 4,
         };
         let text = |room: &Room| {
             let session = Session { room: Some(room.clone()), ..default() };
@@ -1375,6 +1537,7 @@ mod tests {
             hear: default(),
             name: "Here".into(),
             locked: false,
+            seats: 4,
         };
         room.players[0].ready = false;
         assert!(can_start(&room));

@@ -31,6 +31,10 @@ use crate::{
     voice::Voice,
 };
 
+/// As long as they get.
+const WELCOME: &str =
+    "Tuesdays are for races. Be kind, wave at the bus, and mind the hole on the left after the last bend.";
+
 enum Step {
     Wait(f32),
     Key(KeyCode),
@@ -127,6 +131,54 @@ fn script() -> Vec<Step> {
         Check("starts at the main menu", |w| page(w) == Some(Page::Main) && game(w).bot),
         Check("no hands on the car", |w| game(w).hands_off),
         Shot("main"),
+        // The first time.
+        Do(|w| {
+            w.resource_scope(|w, mut menu: Mut<Menu>| menu.greet(&mut w.resource_mut::<Settings>()));
+            w.resource_mut::<Menu>().focus = None;
+            w.resource_mut::<NextState<Screen>>().set(Screen::Driver);
+        }),
+        Wait(1.0),
+        Check("a stranger is asked for a name", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Name) && settings(w).player_name.is_empty()
+        }),
+        Shot("hello-empty"),
+        Click(Id::Meet, 0.2),
+        Release,
+        Check("nobody gets past without one", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Name)
+        }),
+        Type("robin"),
+        ENTER,
+        Check("next is the plate", |w| focus(w) == Some(Id::Plate)),
+        Click(Id::Meet, 0.2),
+        Release,
+        Check("which has to be filled in too", |w| focus(w) == Some(Id::Plate)),
+        ESC,
+        Check("and Escape is no way round it", |w| {
+            page(w) == Some(Page::Hello) && focus(w) == Some(Id::Quit)
+        }),
+        Click(Id::Plate, 0.5),
+        Release,
+        Type("birdie"),
+        ENTER,
+        RIGHT,
+        Check("then who to be", |w| settings(w).driver == cast::look(1)),
+        Wait(1.0),
+        Shot("hello"),
+        DOWN,
+        DOWN,
+        ENTER,
+        Wait(0.5),
+        Check("and on to the main menu", |w| {
+            let s = settings(w);
+            page(w) == Some(Page::Main) && focus(w) == Some(Id::Solo) && s.introduced
+                && s.player_name.eq_ignore_ascii_case("robin") && s.plate.text() == "BIRDIE"
+        }),
+        Do(|w| {
+            let usual = Settings::default();
+            let mut s = w.resource_mut::<Settings>();
+            (s.player_name, s.plate, s.driver) = (usual.player_name, usual.plate, usual.driver);
+        }),
         UP,
         Check("focus wraps to the bottom", |w| focus(w) == Some(Id::Quit)),
         DOWN,
@@ -394,6 +446,89 @@ fn script() -> Vec<Step> {
             };
         }),
         Shot("door-offline"),
+        // A server that wants a password, first by gamepad and then by keyboard.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            let house = protocol::House {
+                name: "W".repeat(protocol::LOBBY_NAME_LENGTH),
+                ..default()
+            };
+            session.listing = crate::net::Listing {
+                find: crate::net::Find::Online,
+                gate: protocol::Gate::Locked,
+                house,
+                ping_ms: Some(38.0),
+                ..default()
+            };
+        }),
+        Click(Id::Password, 0.5),
+        Release,
+        Shot("door-locked"),
+        Pad(pad::A),
+        Check("the password of a server can be typed with a gamepad", |w| page(w) == Some(Page::Board)),
+        Pad(pad::A),
+        Click(Id::Done, 0.5),
+        Release,
+        Check("and then sent", |w| page(w) == Some(Page::Door) && focus(w) == Some(Id::Unlock)),
+        Pad(pad::A),
+        Wait(0.2),
+        Check("a wrong password keeps the server closed", |w| {
+            let session = w.resource::<Session>();
+            session.listing.gate == protocol::Gate::Wrong
+                && page(w) == Some(Page::Door)
+                && focus(w) == Some(Id::Password)
+                && w.resource::<Menu>().password.is_empty()
+        }),
+        Shot("door-wrong"),
+        Type("beer"),
+        ENTER,
+        Wait(0.2),
+        Check("the right one shows the lobbies", |w| {
+            let listing = &w.resource::<Session>().listing;
+            listing.gate == protocol::Gate::Open && !listing.lobbies.is_empty() && page(w) == Some(Page::Door)
+        }),
+        Do(|w| {
+            // Told by the server only now.
+            let house = &mut w.resource_mut::<Session>().listing.house;
+            house.welcome = WELCOME.into();
+        }),
+        Wait(0.2),
+        Shot("door-welcome"),
+        // Its rules: only races, no heavy traffic, no passwords, nothing to say or hear.
+        Do(|w| {
+            let house = &mut w.resource_mut::<Session>().listing.house;
+            house.name = "The Nineteenth Hole".into();
+            (house.voice, house.chat, house.passwords) = (false, false, false);
+            (house.modes, house.traffic) = (0b10, 0b011);
+        }),
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Shot("new-lobby-rules"),
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Click(Id::Density, 0.9),
+        Release,
+        Check("light traffic comes after medium where heavy is not allowed", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.density == 0)
+        }),
+        Key(KeyT),
+        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Density)),
+        Shot("room-rules"),
+        // As full as this page gets.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            (session.house.chat, session.house.voice) = (true, true);
+            session.house.name = "W".repeat(protocol::LOBBY_NAME_LENGTH);
+            session.error = Some(protocol::Notice::NotHere.text().into());
+        }),
+        Wait(0.2),
+        Shot("room-full"),
+        ESC,
+        ESC,
+        Do(|w| w.resource_mut::<Session>().listing.house = default()),
+        Click(Id::Name, 0.5),
+        Release,
         // A lobby of my own, with nothing but a gamepad.
         DOWN,
         Pad(pad::A),

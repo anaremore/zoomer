@@ -232,14 +232,14 @@ fn run(
         voice.heard.lock().unwrap().clear();
     }
 
-    let place = online.place().filter(|_| settings.voice);
+    let place = online.place().filter(|_| settings.voice && session.house.voice);
     let place = place.map(|(code, token)| Place { server: settings.server.clone(), code, token });
     if voice.line.as_ref().map(|l| &l.place) != place.as_ref() {
         voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.0.clone(), voice.heard.clone()));
     }
 
-    // Nobody would hear it in a match without voices.
-    let heard = session.room.as_ref().is_some_and(|r| session.status != Status::Playing || r.hear != Hear::Off);
+    // Nobody would hear it in a match or on a server without voices.
+    let heard = session.house.voice && session.room.as_ref().is_some_and(|r| session.status != Status::Playing || r.hear != Hear::Off);
     let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
     let source = match voice.pretend {
         true => Source::Pretend,

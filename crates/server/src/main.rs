@@ -3,8 +3,8 @@
 //! - `PORT`: default 8080.
 //! - `TRUST_PROXY=1`: take player addresses from the `X-Forwarded-For` header.
 //!   Only for a server that can't be reached except through its proxy.
-//! - `ZOOMER_CONFIG`: lobbies that are always there, and whether players may open
-//!   their own. Either JSON or the path of a file with it. See the README.
+//! - `ZOOMER_CONFIG`: name, passwords, limits, rules, and lobbies that are always
+//!   there. Either JSON or the path of a file with it. See the README.
 //!
 //! `zoomer-server --healthcheck` asks a running server whether it is well.
 
@@ -56,6 +56,15 @@ async fn serve(host: &str, port: u16, config: server::Config) -> std::io::Result
     );
     let most = if config.may_create { config.max_rooms } else { 0 };
     println!("{} lobbies of our own, up to {most} by players", config.lobbies.len());
+    let on = |on: bool| if on { "on" } else { "off" };
+    println!(
+        "up to {} players{}, voice {}, chat {}, {}",
+        config.max_players,
+        if config.password.0.is_empty() { "" } else { " who know the password" },
+        on(config.house.voice),
+        on(config.house.chat),
+        if config.listed { "public" } else { "private" },
+    );
     server::run(listener, config, stop()).await?;
     println!("stopped");
     Ok(())

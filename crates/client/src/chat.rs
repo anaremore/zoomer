@@ -94,7 +94,7 @@ fn read(
     let button = PHRASE_BUTTONS.iter().position(pressed);
     chat.buttons.clone_from(&controls.wheel.buttons);
     chat.busy = chat.open;
-    if session.status != Status::Playing || menu.open {
+    if session.status != Status::Playing || menu.open || !session.house.chat {
         chat.open = false;
         typed.clear();
         return;

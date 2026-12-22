@@ -1082,7 +1082,7 @@ fn lobbies_are_found_and_joined() {
     let mut server = Server::start(config.unwrap());
     let url = format!("ws://{}/play", server.address);
     let began = Instant::now();
-    let browser = Browser::open(&url);
+    let mut browser = Browser::open(&url, None);
     let mut listing = Listing::default();
     let mut look = |until: &dyn Fn(&Listing) -> bool| {
         let end = Instant::now() + ms(5000);
@@ -1149,6 +1149,103 @@ fn lobbies_are_found_and_joined() {
     look(&|l| matches!(&l.find, Find::Offline(why) if !why.is_empty()) && l.lobbies.is_empty());
 }
 
+/// A server for friends only, with rules of its own.
+#[test]
+fn a_locked_server_with_rules_lets_the_right_ones_in() {
+    let config = server::Config::default().load(
+        r#"{"name": "Club house", "welcome": "Tea at four", "password": "sésame", "max_players": 3,
+            "players_per_lobby": 2, "voice": false, "chat": false, "player_passwords": false,
+            "modes": ["race"], "reconnect_seconds": 5}"#,
+    );
+    let server = Server::start(config.unwrap());
+    let url = format!("ws://{}/play", server.address);
+    let password = |text: &str| protocol::Password(text.into());
+    let look = |browser: &mut Browser, listing: &mut Listing, until: &dyn Fn(&Listing) -> bool| {
+        let end = Instant::now() + ms(5000);
+        while !until(listing) {
+            assert!(Instant::now() < end, "{listing:?}");
+            sleep(ms(5));
+            browser.update(listing);
+        }
+    };
+    // Only the name can be seen from outside.
+    let (mut browser, mut list) = (Browser::open(&url, None), Listing::default());
+    look(&mut browser, &mut list, &|l| l.find == Find::Online);
+    assert_eq!((list.gate, list.house.name.as_str(), list.house.welcome.as_str()), (Gate::Locked, "Club house", ""));
+    assert!(!list.may_create && list.max_players == 0);
+
+    let began = Instant::now();
+    let line = Line::new(server.address, 3);
+    let mut bots: Vec<Bot> = ["Ann", "Bob", "Cat", "Dan"]
+        .map(|name| Bot::new(name, if name == "Bob" { line.url() } else { url.clone() }, CarKind::Coupe, 0.0))
+        .into();
+    let refused = |bots: &mut [Bot], who: usize, request: Request, why: &str| {
+        bots[who].ask(request);
+        run(bots, began, 5, |b| b[who].session.status == Status::Offline);
+        let error = bots[who].session.error.clone().unwrap();
+        assert!(error.contains(why), "{error}");
+    };
+    refused(&mut bots, 0, Request::Create, "This server needs a password");
+    bots[0].ask(Request::Knock(password("open")));
+    refused(&mut bots, 0, Request::Create, "This server needs a password");
+    assert_eq!(bots[0].online.0.password(&url), None, "a wrong password is not tried again");
+
+    browser.knock(password("simsalabim"), &mut list);
+    look(&mut browser, &mut list, &|l| !l.checking);
+    assert_eq!((list.gate, list.max_players), (Gate::Wrong, 0));
+    browser.knock(password("sésame"), &mut list);
+    assert_eq!(list.gate, Gate::Locked);
+    look(&mut browser, &mut list, &|l| !l.checking);
+    assert_eq!((list.gate, list.max_players, list.may_create), (Gate::Open, 3, true));
+    assert!(list.house.welcome == "Tea at four" && !list.house.passwords);
+    // The next time nobody is asked for it.
+    drop(browser);
+    let (mut browser, mut list) = (Browser::open(&url, Some(password("sésame"))), Listing::default());
+    look(&mut browser, &mut list, &|l| l.find == Find::Online);
+    assert_eq!(list.gate, Gate::Open);
+
+    for bot in &mut bots {
+        bot.ask(Request::Knock(password("sésame")));
+    }
+    let locked = Request::Open { name: String::new(), password: password("x") };
+    refused(&mut bots, 0, locked, "can't have a password");
+    bots[0].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[0].session.status == Status::Lobby);
+    let house = &bots[0].session.house;
+    assert!(!house.voice && !house.chat && house.name == "Club house" && house.reconnect == 5);
+    assert_eq!((bots[0].room().seats, bots[0].room().setup.mode), (2, Mode::Race));
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code.clone()));
+    run(&mut bots, began, 5, |b| b[0].room().players.len() == 2);
+    refused(&mut bots, 2, Request::Join(code), "full");
+    bots[2].ask(Request::Create);
+    run(&mut bots, began, 5, |b| b[2].session.status == Status::Lobby);
+    refused(&mut bots, 3, Request::Create, "full");
+    look(&mut browser, &mut list, &|l| l.players == 3);
+    assert!(!list.may_create);
+
+    // No chat, and no golf.
+    bots[0].ask(Request::Say(protocol::Say::Text("hello?".into())));
+    run(&mut bots, began, 5, |b| b[0].session.error.is_some());
+    assert_eq!(bots[0].session.error.as_deref(), Some("That is not possible on this server."));
+    bots[0].session.error = None;
+    let golf = MatchSetup { mode: Mode::Golf, ..bots[0].room().setup };
+    bots[0].ask(Request::SetSetup(golf));
+    run(&mut bots, began, 5, |b| b[0].session.error.is_some());
+    assert!(bots[0].room().setup.mode == Mode::Race && bots[1].session.chat.is_empty());
+
+    // Back after a moment, and given up when the server gives up.
+    line.cut();
+    run(&mut bots, began, 5, |b| b[1].session.reconnecting);
+    run(&mut bots, began, 5, |b| !b[1].session.reconnecting && b[1].session.room.is_some());
+    line.down.store(true, Relaxed);
+    line.cut();
+    let cut = Instant::now();
+    run(&mut bots, began, 14, |b| b[1].session.status == Status::Offline);
+    assert!(cut.elapsed() > ms(4500), "{:?}", cut.elapsed());
+    assert!(bots[1].session.error.as_ref().unwrap().contains("was lost"));
+}
+
 /// Speaks WebSocket without any of the game's manners.
 mod rude {
     use futures_util::{SinkExt, StreamExt};
@@ -1194,7 +1291,7 @@ fn bad_clients_are_turned_away_and_the_server_carries_on() {
     assert_eq!(ask(at, "\0\u{1}nonsense\r\n\r\n"), "");
     assert_eq!(ask(at, &"x".repeat(20_000)), "");
 
-    let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), enter });
+    let hello = |enter| protocol::encode_hello(&Hello { name: "R".into(), car: 0, look: Default::default(), password: Default::default(), enter });
     let create = || Enter::Create { name: String::new(), password: Default::default() };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
