@@ -31,7 +31,7 @@ pub const WIDE: Code = Code([0xb2; 16]);
 pub const JO: Code = Code([0xc3; 16]);
 pub const OTHER_JO: Code = Code([0xc4; 16]);
 pub const SKIP: Code = Code([0xd5; 16]);
-const BRUNO: Code = Code([0x41; 16]);
+pub const BRUNO: Code = Code([0x41; 16]);
 
 pub fn room(code: &str, name: &str, players: u8, playing: bool, locked: bool) -> protocol::Spot {
     protocol::Spot::Room { code: code.into(), name: name.into(), playing, locked, players, seats: 4 }

@@ -297,7 +297,7 @@ impl Friends {
     pub fn block(&mut self, code: Code, name: &str) {
         self.book.block(code, name);
         self.forget(code);
-        self.did(Ok(()), "Blocked. They can't see, ask or invite you, and you don't hear them.");
+        self.did(Ok(()), "They aren't told.");
     }
 
     pub fn unblock(&mut self, code: Code) {
@@ -508,16 +508,11 @@ impl Friends {
         }
     }
 
-    /// The next notice that is still true.
-    fn next_notice(&mut self) -> Option<String> {
-        while let Some(n) = self.notices.pop_front() {
-            let gone = n.here.is_some_and(|c| self.spot(c).is_none() || n.since.elapsed() > NEWS_FOR);
-            let over = n.invitation.is_some_and(|i| !self.invitations.iter().any(|x| x.invitation.number == i));
-            if !gone && !over {
-                return Some(n.text);
-            }
-        }
-        None
+    /// Whether a notice is still worth reading.
+    fn holds(&self, n: &Notice) -> bool {
+        let gone = n.here.is_some_and(|c| self.spot(c).is_none() || n.since.elapsed() > NEWS_FOR);
+        let over = n.invitation.is_some_and(|i| !self.invitations.iter().any(|x| x.invitation.number == i));
+        !gone && !over
     }
 
     /// Everything the server should know by now, as fast as it may come.
@@ -693,22 +688,30 @@ fn show(
     mut strip: Single<&mut Visibility, With<Strip>>,
     mut words: Single<&mut Text, With<Words>>,
     mut sounds: MessageWriter<UiSound>,
-    mut left: Local<f32>,
+    mut now: Local<Option<(Notice, f32)>>,
 ) {
     let friends = friends.bypass_change_detection();
     if !settings.friend_notices {
         friends.notices.clear();
-        *left = 0.0;
+        *now = None;
     }
-    *left -= time.delta_secs();
     let on = menu.open;
-    if on
-        && *left <= 0.0
-        && let Some(text) = friends.next_notice()
-    {
-        words.0 = text;
-        *left = SHOWN_FOR;
-        sounds.write(UiSound::Move);
+    if let Some((_, left)) = &mut *now {
+        *left -= time.delta_secs();
     }
-    strip.set_if_neq(if on && *left > 0.0 { Visibility::Inherited } else { Visibility::Hidden });
+    // An invitation that was taken needs no more words.
+    if now.as_ref().is_some_and(|(n, left)| !on || *left <= 0.0 || !friends.holds(n)) {
+        *now = None;
+    }
+    while on
+        && now.is_none()
+        && let Some(notice) = friends.notices.pop_front()
+    {
+        if friends.holds(&notice) {
+            words.0.clone_from(&notice.text);
+            *now = Some((notice, SHOWN_FOR));
+            sounds.write(UiSound::Move);
+        }
+    }
+    strip.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
 }

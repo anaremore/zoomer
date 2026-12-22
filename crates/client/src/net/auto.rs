@@ -8,6 +8,8 @@
 //!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-talk`: chats, as people would.
+//! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
+//!   what it knows of friends whenever that changes. See `obey`. With `--player DIR`.
 //! - `--net-voice`: talks too, with a made up voice. Never opens a microphone.
 
 use bevy::{
@@ -42,6 +44,20 @@ pub struct Auto {
     shots: Option<String>,
     talk: bool,
     voice: bool,
+    orders: Option<std::sync::Mutex<std::sync::mpsc::Receiver<String>>>,
+}
+
+/// Lines from standard input, without waiting for them.
+fn listen() -> std::sync::mpsc::Receiver<String> {
+    let (tell, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if tell.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
 }
 
 impl Auto {
@@ -52,7 +68,7 @@ impl Auto {
         };
         let (create, join) = (has("--net-create"), value("--net-join"));
         Self {
-            on: create || join.is_some(),
+            on: create || join.is_some() || has("--net-orders"),
             create,
             join,
             server: value("--net-server"),
@@ -65,6 +81,7 @@ impl Auto {
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
+            orders: has("--net-orders").then(|| listen().into()),
         }
     }
 }
@@ -72,7 +89,7 @@ impl Auto {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, talk, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, talk, obey, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -149,6 +166,72 @@ fn lobby(
     {
         *stage = 2;
         requests.write(Request::Start);
+    }
+}
+
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `again`, `leave`,
+/// `say WORDS`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
+/// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
+/// same lobby, `remove`, `block`, `unblock`, `invite`, `take` their invitation, `follow`.
+fn obey(
+    auto: Res<Auto>,
+    session: Res<Session>,
+    mut settings: ResMut<Settings>,
+    mut friends: ResMut<crate::friends::Friends>,
+    mut requests: MessageWriter<Request>,
+    mut exit: MessageWriter<AppExit>,
+    mut printed: Local<String>,
+) {
+    let Some(orders) = &auto.orders else { return };
+    let password = |p: Option<&str>| protocol::Password(p.unwrap_or("").into());
+    for line in orders.lock().unwrap().try_iter() {
+        let (order, rest) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+        let mut parts = rest.split(' ');
+        let (first, second) = (parts.next().unwrap_or(""), parts.next());
+        let all = friends.entries(&session).into_iter().chain(friends.blocked());
+        let who = all.into_iter().find(|e| e.name == rest).map(|e| e.code);
+        match (order, who) {
+            ("open", _) => drop(requests.write(Request::Open { name: first.into(), password: password(second) })),
+            ("enter", _) => drop(requests.write(match second {
+                Some(_) => Request::Unlock { code: first.into(), password: password(second) },
+                None => Request::Join(first.into()),
+            })),
+            ("ready", _) => drop(requests.write(Request::SetReady(true))),
+            ("start", _) => drop(requests.write(Request::Start)),
+            ("again", _) => drop(requests.write(Request::Rematch)),
+            ("leave", _) => drop(requests.write(Request::Leave)),
+            ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
+            ("hide", _) => settings.hidden = rest == "on",
+            ("look", _) => friends.look(),
+            ("quit", _) => drop(exit.write(AppExit::Success)),
+            ("code", _) => println!("friends: code {}", friends.code().map_or("none".into(), |c| c.to_string())),
+            ("ask", _) => match identity::friends::Code::read(rest) {
+                Some(code) => drop(friends.ask(code, "")),
+                None => println!("friends: no code {rest}"),
+            },
+            ("yes", Some(who)) => drop(friends.say_yes(who)),
+            ("no", Some(who)) => friends.say_no(who),
+            ("meet", Some(who)) => drop(friends.ask(who, rest)),
+            ("remove", Some(who)) => friends.remove(who),
+            ("block", Some(who)) => friends.block(who, rest),
+            ("unblock", Some(who)) => friends.unblock(who),
+            ("invite", Some(who)) => friends.invite(who),
+            ("take", Some(who)) => friends.accept(who),
+            ("follow", Some(who)) => match friends.spot(who) {
+                Some(protocol::Spot::Room { code, .. }) => drop(requests.write(Request::Join(code.clone()))),
+                _ => println!("friends: {rest} is nowhere"),
+            },
+            _ => println!("friends: can't {line}"),
+        }
+    }
+    let people: Vec<String> = friends.entries(&session).iter().map(|e| format!("[{} {:?} {:?}]", e.name, e.group, friends.spot(e.code))).collect();
+    let room = session.room.as_ref().map(|r| (&r.code, session.status, r.players.iter().map(|p| (&p.name, p.who.is_some())).collect::<Vec<_>>()));
+    let blocked: Vec<String> = friends.blocked().into_iter().map(|e| e.name).collect();
+    let chat: Vec<&str> = session.chat.iter().map(|l| &*l.text).collect();
+    let now = format!("{:?} {} blocked {blocked:?} room {room:?} chat {chat:?} said {:?} {:?}", friends.state, people.join(" "), friends.problem, friends.done);
+    if *printed != now {
+        println!("friends: {now}");
+        *printed = now;
     }
 }
 

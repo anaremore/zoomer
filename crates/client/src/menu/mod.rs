@@ -329,7 +329,12 @@ impl Page {
             // Whoever waits for an answer is at the top.
             Page::Friends => items.iter().copied().find(|i| matches!(i, Id::Pal(_))).unwrap_or(Id::AddFriend),
             Page::AddFriend => Id::FriendCode,
-            Page::Person | Page::Blocked => items.first().copied().unwrap_or(Id::Back),
+            Page::Blocked => items.first().copied().unwrap_or(Id::Back),
+            // Nothing that takes something away.
+            Page::Person => match items.first() {
+                Some(Id::Remove | Id::TakeBack | Id::Block) | None => Id::Back,
+                Some(first) => *first,
+            },
         }
     }
 }

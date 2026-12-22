@@ -16,11 +16,12 @@ use bevy::{
 };
 use sim::{CarKind, Mode, Phase};
 
-use super::{Id, Knob, Menu, Page, Spot, Tab};
+use super::{Id, Knob, Menu, Page, Spot, Tab, fake};
 use crate::{
     Game,
     boards::Boards,
     chat::Chat,
+    friends::{Friends, book::Bond},
     input::{Controls, Device, pad},
     net::{Session, Status},
     people::{
@@ -111,6 +112,14 @@ fn has_on(w: &World, key: &str) -> bool {
 /// It is on the turntable or the stage, bought or not.
 fn tries(w: &World, key: &str) -> bool {
     shop::find(key).is_some_and(|i| w.resource::<Menu>().dressed(settings(w)).has_on(i))
+}
+
+fn friends(w: &World) -> &Friends {
+    w.resource::<Friends>()
+}
+fn control(w: &mut World, down: bool) {
+    let mut keys = w.resource_mut::<ButtonInput<KeyCode>>();
+    if down { keys.press(KeyCode::ControlLeft) } else { keys.release(KeyCode::ControlLeft) }
 }
 
 fn press_a(w: &mut World) {
@@ -293,6 +302,7 @@ fn script() -> Vec<Step> {
         // Leaderboards.
         Key(KeyS),
         Key(KeyS),
+        Key(KeyS),
         ENTER,
         Check("the leaderboards open on what I play", |w| {
             let c = w.resource::<Boards>().choice;
@@ -303,6 +313,11 @@ fn script() -> Vec<Step> {
         Check("and those of matches are apart", |w| !w.resource::<Boards>().choice.solo),
         Shot("records-matches"),
         LEFT,
+        Click(Id::Crowd, 0.95),
+        Release,
+        Check("or only those of friends", |w| w.resource::<Boards>().choice.friends),
+        Click(Id::Crowd, 0.95),
+        Release,
         Click(Id::Mode, 0.95),
         Release,
         Pad(pad::LEFT),
@@ -344,6 +359,164 @@ fn script() -> Vec<Step> {
         }),
         ESC,
         Check("back from the leaderboards", |w| focus(w) == Some(Id::OpenBoards)),
+        // Friends.
+        UP,
+        ENTER,
+        Check("whoever waits for an answer is the first of the friends", |w| {
+            page(w) == Some(Page::Friends) && focus(w) == Some(Id::Pal(fake::SKIP.0))
+        }),
+        Shot("friends"),
+        ENTER,
+        Check("a request can be answered", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::SayYes)),
+        Shot("friend-asks"),
+        ENTER,
+        Check("a yes makes a friend, and nothing dangerous has focus", |w| {
+            friends(w).is_friend(fake::SKIP) && focus(w) == Some(Id::Back)
+        }),
+        Click(Id::Block, 0.2),
+        Release,
+        Check("blocking asks first", |w| !friends(w).is_blocked(fake::SKIP)),
+        Shot("friend-block"),
+        ENTER,
+        Check("the second time does it", |w| friends(w).is_blocked(fake::SKIP)),
+        Shot("friend-blocked"),
+        ESC,
+        Click(Id::OpenBlocked, 0.2),
+        Release,
+        Check("there is a list of those", |w| page(w) == Some(Page::Blocked) && focus(w) == Some(Id::Pal(fake::SKIP.0))),
+        Shot("friends-blocked"),
+        Pad(pad::A),
+        Pad(pad::A),
+        Check("a gamepad undoes it", |w| friends(w).bond(fake::SKIP).is_none()),
+        ESC,
+        ESC,
+        Click(Id::Pal(fake::JO.0), 0.5),
+        Release,
+        Shot("friend-here"),
+        // The dial of a wheel, once round.
+        Pad(22),
+        Pad(21),
+        ESC,
+        Check("back at the same friend", |w| page(w) == Some(Page::Friends) && focus(w) == Some(Id::Pal(fake::JO.0))),
+        Click(Id::Pal(fake::WIDE.0), 0.5),
+        Release,
+        Shot("friend-wide"),
+        ESC,
+        Click(Id::CopyCode, 0.2),
+        Release,
+        Check("my code can be copied", |w| {
+            Some(&w.resource::<Menu>().pocket) == friends(w).code().map(|c| c.to_string()).as_ref()
+        }),
+        Shot("friends-copied"),
+        Click(Id::AddFriend, 0.2),
+        Release,
+        Check("adding begins with the code", |w| page(w) == Some(Page::AddFriend) && focus(w) == Some(Id::FriendCode)),
+        Shot("friend-add"),
+        Type("ben"),
+        ENTER,
+        Check("half a code is not one", |w| friends(w).problem.is_some()),
+        Click(Id::Paste, 0.1),
+        Release,
+        Check("pasting leads on", |w| focus(w) == Some(Id::AskCode)),
+        ENTER,
+        Check("nobody can ask themselves", |w| friends(w).problem.is_some()),
+        Shot("friend-add-wrong"),
+        Click(Id::FriendCode, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().pocket = format!("  {}\n", fake::code(9))),
+        Do(|w| control(w, true)),
+        Key(KeyCode::KeyV),
+        Do(|w| control(w, false)),
+        Check("Ctrl and V paste too", |w| w.resource::<Menu>().friend_code == fake::code(9).to_string()),
+        ENTER,
+        Check("the question is asked", |w| {
+            matches!(friends(w).bond(fake::code(9)), Some(Bond::Asked(_))) && w.resource::<Menu>().friend_code.is_empty()
+        }),
+        Shot("friend-add-done"),
+        Pad(pad::A),
+        Check("a code can be typed with a gamepad", |w| page(w) == Some(Page::Board)),
+        ESC,
+        ESC,
+        Click(Id::Pal(fake::code(9).0), 0.5),
+        Release,
+        Click(Id::TakeBack, 0.2),
+        Release,
+        Check("and taken back", |w| friends(w).bond(fake::code(9)).is_none()),
+        ESC,
+        Click(Id::Hidden, 0.95),
+        Release,
+        Check("one can appear offline", |w| settings(w).hidden),
+        Shot("friends-hidden"),
+        Click(Id::Hidden, 0.95),
+        Release,
+        // As long as it gets.
+        Do(|w| fake::invites(w, fake::WIDE, &"W".repeat(protocol::LOBBY_NAME_LENGTH))),
+        Wait(0.3),
+        Shot("friends-invited"),
+        Click(Id::Pal(fake::WIDE.0), 0.5),
+        Release,
+        Check("an invitation comes first", |w| focus(w) == Some(Id::TakeInvitation)),
+        Shot("friend-invites"),
+        ENTER,
+        Wait(1.4),
+        Check("and leads into the lobby without its password", |w| {
+            page(w) == Some(Page::Room) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.code == "GGGGG" && r.locked)
+        }),
+        Click(Id::OpenFriends, 0.5),
+        Release,
+        Check("who is in the lobby can become a friend", |w| {
+            friends(w).entries(w.resource::<Session>()).iter().any(|e| e.code == fake::code(0))
+        }),
+        Shot("friends-lobby"),
+        Click(Id::Pal(fake::MIKA.0), 0.5),
+        Release,
+        Shot("friend-invite"),
+        Click(Id::Invite, 0.2),
+        Release,
+        Check("a friend can be invited", |w| friends(w).is_invited(fake::MIKA)),
+        Shot("friend-invited"),
+        ESC,
+        ESC,
+        Check("back in the lobby", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::OpenFriends)),
+        Click(Id::Person(0), 0.5),
+        Release,
+        Check("choosing a player leads to more about them", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Ask)),
+        Shot("person"),
+        Click(Id::Block, 0.2),
+        Release,
+        ENTER,
+        Wait(0.2),
+        Check("nothing is heard or read of who is blocked", |w| {
+            let quiet = w.resource::<Session>().chat.iter().all(|l| l.from != 0);
+            quiet && w.resource::<Voice>().gain(0) == 0.0
+        }),
+        ESC,
+        Shot("room-blocked"),
+        Click(Id::Person(0), 0.5),
+        Release,
+        ENTER,
+        Check("until that is undone", |w| w.resource::<Voice>().gain(0) == 1.0),
+        ESC,
+        Click(Id::OpenFriends, 0.5),
+        Release,
+        Click(Id::Pal(fake::MIKA.0), 0.5),
+        Release,
+        Click(Id::Follow, 0.2),
+        Release,
+        Check("leaving a lobby for a friend asks first", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.code == "GGGGG")
+        }),
+        Shot("friend-follow"),
+        ENTER,
+        Wait(1.4),
+        Check("and then goes there", |w| {
+            page(w) == Some(Page::Room) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.code == "FFFFF")
+        }),
+        ESC,
+        ESC,
+        ESC,
+        Check("back where the friends are", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::OpenFriends)),
+        DOWN,
         // Driver.
         DOWN,
         ENTER,
@@ -663,6 +836,7 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
+        UP,
         ENTER,
         Check("lobby starts outside a room", |w| page(w) == Some(Page::Door)),
         Shot("door"),
@@ -894,9 +1068,12 @@ fn script() -> Vec<Step> {
         Shot("room-guest"),
         Click(Id::Person(1), 0.5),
         Release,
-        Check("a click mutes a player", |w| w.resource::<Voice>().gain(1) == 0.0),
-        Click(Id::Person(0), 0.5),
+        Shot("person-voice"),
+        Click(Id::Person(1), 0.2),
         Release,
+        Check("a player can be muted", |w| w.resource::<Voice>().gain(1) == 0.0),
+        ESC,
+        UP,
         RIGHT,
         RIGHT,
         Check("left and right change how loud they are", |w| w.resource::<Voice>().gain(0) == 1.5),
@@ -1028,8 +1205,12 @@ fn script() -> Vec<Step> {
         Key(Backspace),
         DOWN,
         Wait(3.0),
+        UP,
+        UP,
+        UP,
         Shot("results-golf"),
-        ENTER,
+        Click(Id::Rematch, 0.2),
+        Release,
         Check("rematch returns to the room", |w| {
             page(w) == Some(Page::Room) && w.resource::<Session>().status == Status::Lobby
         }),
@@ -1058,6 +1239,8 @@ fn script() -> Vec<Step> {
         Wait(0.6),
         ENTER,
         Check("Enter skips the introduction", |w| game(w).intro().is_none()),
+        Do(|w| fake::comes(w, fake::BRUNO, "Bruno", protocol::Spot::Menu)),
+        Do(|w| fake::invites(w, fake::MIKA, "Tea and slices")),
         Wait(6.0),
         Shot("hud"),
         Do(|w| { w.resource_mut::<Barks>().say(Who::Commentator, Moment::Crash); }),

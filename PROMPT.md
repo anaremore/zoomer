@@ -572,11 +572,8 @@ ghost of them instead of sending them straight back to the start.
   official one, since anyone running a server could hand out everything. Items are
   cosmetics, cars and legendary cars, and never make a player faster.
 - No trading for now: it would need one place that knows who owns what.
-- Friends: add by friend code or from a lobby, and both have to agree. The list is kept
-  by the players' games. A server only tells friends who are both connected to it that
-  the other is there, and lets them join each other. Seeing friends on other servers would
-  need one shared service, so that waits. Blocking and muting go by ID, not by name.
-- Being found is optional: players can appear offline.
+- Friends are done, on one server ("Friends" below). Seeing friends on other servers would
+  need one shared service, so that waits.
 
 ## Planned: leaderboards
 Solo boards, match boards and their page in the game are done, on one server ("What exists"
@@ -721,7 +718,53 @@ below). Sharing between servers is still a plan.
   go on in both cases.
 - For sharing later: signed rounds, cards and the number of the week mean the same on any server, and
   the server has a key of its own. Missing are records of matches signed by the server, notes, the
-  list of servers and swapping. "Friends" is one more choice in the page's row "From".
+  list of servers and swapping.
+- "Players" on the page switches between everyone and friends. The game sends the codes of its
+  friends with that question, and the server forgets them after the answer. Friends who hide
+  their name are left out, or a list of one friend would say whose hidden result it is.
+
+## Friends (done)
+- Who is whose friend is up to the players' games, not the server. A friendship is two
+  signed letters: a question with a number made up for it, and a yes that repeats that number.
+  ML-DSA-65 as everywhere, with purposes of their own for letters and for coming in, so neither is
+  any use for the other or for the leaderboards. Forged letters don't open, a yes that nobody asked for counts
+  for nothing, and an old yes doesn't fit a new question.
+- The friend code is the first half of the ID, 128 bits, and 12 more to notice typos: 28 letters and
+  numbers in groups of four, without letters that look alike. A shorter one would have needed a list
+  on the server from codes to players, which anybody could search. Finding a second key with
+  somebody's code takes 2^128 tries, and every letter is checked against the code it should come from.
+- The code finds somebody, and is no secret: whoever has it can ask, and nothing else. It never tells whether
+  that player exists or is here. Everyone in a lobby can see the codes of the others, which is what
+  adding, blocking and muting by ID need.
+- The server gets no list of friends. For each friend a game shows it a tie: a hash of both codes
+  and the number of the question. It means something only when the other game brings the same one,
+  and only then each is told of the other. So the server learns of a friendship while both are there, and
+  of a letter while it passes it on. It writes down letters only.
+- If both ask at the same time, neither can know which question the other saw, so such friends have
+  two ties, and one that both know is enough.
+- Everything somebody hears of a friend comes from one function (`sight` in `friends/hub.rs`). Away,
+  appearing offline, removed and blocked all give nothing, so they can't be told apart. A no is never
+  sent: the other side keeps seeing "no answer yet". The game remembers a no for 30 days and
+  doesn't show new questions from that player until then.
+- Appearing offline goes one way: you see your friends, they don't see you. You can't invite then, as
+  that would say that you are here.
+- Joining a friend is joining a lobby like anybody else, password and all. An invitation is for one player,
+  who has to take it on their own proven connection. It works once, for 5 minutes, and gives a pass
+  that is good for 20 seconds. It spares the password only if it came from the host. The password itself is
+  never sent to anybody. The seat has to be free, as always.
+- A connection of its own (`/friends`) on its own thread, and a lock that no match waits for. The game opens it only
+  if there are friends or open questions, or once Friends or Multiplayer is opened. Whoever plays alone stays silent.
+- Letters to somebody who isn't there wait in the file of the leaderboards, for 30 days at most and until they are
+  picked up. Without that file the game sends them again now and then, so they arrive when both are there.
+- Limits: 4000 letters in all, 50 for a player and 30 by one. New ones: 30 at once and then one in 5
+  minutes for each player, 60 and one a minute for each address, 300 and one a second in all.
+  1000 connections, 8 from one address, 40 messages at once and then 2 a second. 100 friends, 20 open questions. Addresses are only
+  in memory, to count, and nobody is told them.
+- The list is `friends.txt` beside the settings, as text. It is written as a new file that then replaces the old. If it is
+  damaged, or by a newer version, a copy is put aside first and what can be read is used.
+- Notices only show in menus. What happens on the road waits until then, and is dropped if it isn't true any more.
+- Still possible: a key costs nothing, so somebody who is blocked can come back as somebody new. A server could keep note
+  of what passes through it. And whoever is in the same lobby sees each other there, blocked or not.
 
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats

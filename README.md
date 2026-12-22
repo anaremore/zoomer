@@ -14,8 +14,8 @@ Online highway golf at 155 mph. [PROMPT.md](PROMPT.md) is the full design.
 Settings are saved in `%APPDATA%\Zoomer\settings.toml` on Windows, `~/.config/zoomer`
 on Linux and `~/Library/Application Support/Zoomer` on macOS. The file `identity.key`
 next to it is who you are to servers: keep it to yourself, and keep a copy. Rounds that
-wait to be handed in are in `leaderboards`. `--player DIR` uses another folder for the key and
-those rounds, and automated runs have none without it.
+wait to be handed in are in `leaderboards`, and your friends in `friends.txt`. `--player DIR` uses
+another folder for all of these, and automated runs have none without it.
 
 Drivers are in `crates/client/src/people`. To add a hat, or any other part, add one
 entry with its shape to the end of its table in `parts.rs`. What people say is in
@@ -95,7 +95,7 @@ with it. Everything can be left out:
 
 | Key | Without it | What it does |
 | --- | --- | --- |
-| `address` | none | How players reach this server, such as `zoomer.example`. Only needed for the leaderboards of matches. |
+| `address` | none | How players reach this server, such as `zoomer.example`. Needed for friends and for the leaderboards of matches. |
 | `strike` | none | Numbers of records to take off the leaderboards, such as `[17, 42]`, at the next start. |
 | `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
 | `welcome` | none | A line below the name. Up to 100 characters. |
@@ -103,7 +103,7 @@ with it. Everything can be left out:
 | `listed` | `true` | Public or private: whether others may be told about this server. There is no such list yet, so for now it only shows in `/health`. |
 | `max_players` | 1000 | People in lobbies at once, 2 to 10000. The next one is told that the server is full. |
 | `players_per_lobby` | 4 | 2 to 4. A lobby of your own can have its own number. |
-| `max_per_address` | 16 | Connections from one address, 3 to 10000. A player uses one, one more for voice, and one while looking for a lobby. Raise it for a LAN party. |
+| `max_per_address` | 16 | Connections from one address, 3 to 10000. A player uses one, one more for voice, and one while looking for a lobby. Raise it for a LAN party. Friends don't count here: they have up to 8 from one address of their own. |
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
 | `player_passwords` | `true` | Whether those can have a password. |
@@ -185,13 +185,36 @@ What counts, and why it can't be forged, is in PROMPT.md under leaderboards.
 `cargo run --release -p server --example boards -- PORT play` hands in rounds to a server on your own PC,
 and `flood 20` in place of `play` measures a match while others hand in all they can.
 
+### Friends
+
+Friends is in the main menu, in the lobby, at the results and in the pause menu.
+
+- To add somebody, send them your friend code (Copy my code), or ask for theirs and paste it with
+  Ctrl+V or the Paste button. Or choose a player in a lobby or at the results. They are a friend
+  once they say yes, which can be days later.
+- The list shows who is here and where. Choose a friend to join them or to invite them to your lobby. A
+  lobby with a password asks for it, unless its host invited you. An invitation is for one player,
+  once, and for 5 minutes.
+- Whoever you turn down only sees that there is no answer yet. Whoever you block can't
+  see you, ask you or invite you, and you don't read or hear them. They aren't told, and the
+  list of those you blocked is where you undo it.
+- "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
+- Two people with the same name have a short number behind it. The word "friend" next to a player means
+  that it really is them, whatever anybody else calls themselves.
+
+For server owners: friends need `"address"` in `ZOOMER_CONFIG`, for the same reason as the leaderboards
+of matches. `/health` says `friends on` or `friends off`. With `ZOOMER_BOARDS` a question
+waits up to 30 days for somebody who isn't there. Without it both have to be there at some time. The
+server keeps no lists of friends. From this version on the file of the leaderboards has a new layout. It is changed
+by itself at the first start, and older servers can't open it after that, so make a backup before.
+
 ### Voices
 
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
 the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
-everyone. For the match the host picks everyone, nearby cars, or off. Choose a player in
-the lobby or the pause menu to turn them up, down or off.
+everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
+the lobby or the pause menu turn them up and down, and choosing them has a way to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
 waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on

@@ -1478,7 +1478,7 @@ fn people(v: &View, rows: Rows, all: &[Entry], empty: &str) -> [El; 2] {
             dot(14.0, if spot.is_some() { lit } else { rows.ink(id, EMPTY) }),
             cell(276.0, bold(name, size, if away { dim } else { ink })),
             cell(62.0, medium(tag, 18.0, dim)),
-            cell(380.0, medium(words, 21.0, color)),
+            cell(360.0, medium(words, 21.0, color)),
             spring(),
             end,
         ])
@@ -1507,7 +1507,7 @@ fn own_code(v: &View, rows: Rows) -> Vec<El> {
     };
     vec![
         medium("Your friend code", 20.0, DIM).inset(),
-        bold(code.to_string(), 21.0, ACCENT).inset(),
+        bold(code.to_string(), 20.0, ACCENT).inset(),
         rows.button(Id::CopyCode, "Copy my code", 30.0),
     ]
 }
@@ -1527,7 +1527,7 @@ fn friends(v: &View, rows: Rows) -> Vec<El> {
     let side = panel(490.0)
         .kids([rows.button(Id::AddFriend, "Add a friend", 40.0), space(6.0)])
         .kids(own_code(v, rows))
-        .kids([space(6.0), rows.choice(Id::Hidden, "Appear offline", on_off(v.settings.hidden))])
+        .kids([space(6.0), rows.wide_stepper(Id::Hidden, "Appear offline", 80.0, [bold(on_off(v.settings.hidden), 27.0, rows.ink(Id::Hidden, CREAM))])])
         .kids((blocked > 0).then(|| rows.button(Id::OpenBlocked, &format!("Blocked players ({blocked})"), 26.0)))
         .kids([answer(v).wrap(430.0).inset(), spring(), medium(state, 20.0, ink).wrap(430.0).inset(), rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([list, side]);
@@ -1603,22 +1603,6 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
             small(format!("To {}{}", i.invitation.lobby, if i.invitation.locked { ". It asks for its password" } else { "" })),
         ]);
     }
-    if let (true, Some(protocol::Spot::Room { code, name: lobby, playing, locked, players, seats })) = (friend, spot)
-        && room.is_none_or(|r| r.code != *code)
-    {
-        let full = players >= seats;
-        let about = match (full, playing, locked) {
-            (true, ..) => "It is full right now",
-            (_, true, true) => "It asks for the password, and you join after this match",
-            (_, true, false) => "They are in a match. You join after it",
-            (_, _, true) => "It asks for the password",
-            _ => "",
-        };
-        all = all.kids([
-            if full { rows.waiting("Join them", 46.0) } else { sure(Id::Follow, "Join them", "Leave this lobby and join them?", 46.0) },
-            small(format!("{lobby}, {players} of {seats}.  {about}")),
-        ]);
-    }
     if let (true, Some(spot), Some(r)) = (friend, spot, room) {
         let together = matches!(spot, protocol::Spot::Room { code, .. } if *code == r.code);
         if !together {
@@ -1631,6 +1615,22 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
                 vec![rows.button(Id::Invite, "Invite to this lobby", 46.0), small(key.into())]
             });
         }
+    }
+    if let (true, Some(protocol::Spot::Room { code, playing, locked, players, seats, .. })) = (friend, spot)
+        && room.is_none_or(|r| r.code != *code)
+    {
+        let full = players >= seats;
+        let about = match (full, playing, locked) {
+            (true, ..) => "It is full right now",
+            (_, true, true) => "It asks for the password, and you join after this match",
+            (_, true, false) => "They are in a match. You join after it",
+            (_, _, true) => "It asks for the password",
+            _ => "",
+        };
+        all = all.kids([
+            if full { rows.waiting("Join them", 46.0) } else { sure(Id::Follow, "Join them", "Leave this lobby and join them?", 46.0) },
+            small(format!("{players} of {seats} players.  {about}")),
+        ]);
     }
     all = match bond {
         Some(Bond::Wants(_)) => all.kids([rows.button(Id::SayYes, "Yes, be friends", 46.0), rows.button(Id::SayNo, "No", 36.0)]),
