@@ -155,7 +155,7 @@ impl Actor {
                     self.log.push(format!("stroll: {held} vehicles held up"));
                     self.next(w, Stage::Steal);
                 }
-                Input { walk: walk(lane_x(3) - me.x, 0.0), ..idle }
+                Input { walk: walk(lane_x(3 + usize::from(self.late > 0)) - me.x, 0.0), ..idle }
             }
             Stage::Steal => {
                 let Some(me) = &w.foot else {
@@ -172,7 +172,7 @@ impl Actor {
                     .filter(|(_, b)| b.vx.hypot(b.vs) < 5.0)
                     .min_by(|a, b| me.gap(&a.1).total_cmp(&me.gap(&b.1)));
                 let Some((which, b)) = nearest else {
-                    return Input { walk: walk(lane_x(3) - me.x, 0.0), ..idle };
+                    return Input { walk: walk(lane_x(3 + usize::from(self.late > 0)) - me.x, 0.0), ..idle };
                 };
                 self.orbit = Vec2::new((b.x - me.x).atan2(b.s - me.s), -0.2);
                 let (x, s) = sim::door(w.traffic.vehicles[which as usize].kind, &b, 1.0);

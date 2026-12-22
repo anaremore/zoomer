@@ -237,6 +237,10 @@ impl Obstacle {
 const BRAKES: f32 = 8.0;
 /// A driver on the rails notices trouble this far ahead.
 const SIGHT: f32 = 150.0;
+/// Whoever has stood between two lanes, or first in line behind something that nobody
+/// will move, for this many looks, ten a second, gives up and is cleared away like a wreck.
+/// Without that, one driver who can't get round something holds up every lane for good.
+const GIVES_UP: u32 = 150;
 
 impl Loose {
     /// Wrecks are cleared away after this long.
@@ -570,6 +574,18 @@ impl World {
             let home = self.traffic.vehicles[l.vehicle as usize].x;
             let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others);
             self.loose[i].aim = aim;
+            let first = others.iter().any(|o| {
+                let gap = (o.s - b.s) * speed_sign(top) - o.size.1 - size.1;
+                o.room == ROOM && (-1.0..12.0).contains(&gap) && (o.x - b.x).abs() < o.size.0 + size.0 + 0.25
+            });
+            let astride = (b.x - home).abs() > 0.8;
+            let stuck = &mut self.stuck[l.vehicle as usize];
+            *stuck = if speed.abs() < 0.3 && (first || astride) { *stuck + 1 } else { 0 };
+            if *stuck > GIVES_UP {
+                *stuck = 0;
+                self.loose[i].wrecked = Some(0.0);
+                continue;
+            }
             let need = braking(b.x, aim, b.s, speed, size, &others);
             // Creeping past something is done slowly.
             let need = if (aim - b.x).abs() > 0.8 && speed.abs() > 9.0 { need.max(3.0) } else { need };

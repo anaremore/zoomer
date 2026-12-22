@@ -667,6 +667,8 @@ pub struct World {
     /// rails, and otherwise the step at which we thought so.
     confirmed: Vec<bool>,
     woken: Vec<u32>,
+    /// For how many looks each driver has stood between two lanes.
+    stuck: Vec<u32>,
     /// Steps to wait for the server to agree. Longer on a slow connection.
     pub patience: u32,
     /// What is left to blend away after corrections. Only for drawing.
@@ -734,6 +736,7 @@ impl World {
             guest_cooldown: 0.0,
             confirmed: Vec::new(),
             woken: vec![0; traffic.vehicles.len()],
+            stuck: vec![0; traffic.vehicles.len()],
             patience: TICK_RATE,
             ahead: vec![false; traffic.vehicles.len()],
             traffic,

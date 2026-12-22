@@ -791,6 +791,50 @@ mod tests {
         assert!(waiting(&w) <= 1, "{} still waiting", waiting(&w));
     }
 
+    /// How many get by in each lane, every ten seconds.
+    #[test]
+    fn traffic_always_finds_a_way_past_abandoned_cars() {
+        for left in [&[][..], &[(3, 1060.0, 0.0)], &[(3, 1060.0, 0.0), (3, 1156.0, 0.6)], &[(3, 1060.0, 0.0), (4, 1156.0, 0.6)]] {
+            for spacing in [50.0, 80.0] {
+                let mut w = World::with_mode(2, spacing, Mode::Race);
+                w.phase = Phase::Playing;
+                w.loose.clear();
+                w.slots.fill(0);
+                (w.car.x, w.car.s, w.invulnerable) = (HALF_ROAD - 1.0, 1100.0, 0.0);
+                run(&mut w, 0.5, DOOR);
+                w.foot = Some(Walker::at(HALF_ROAD - GIRTH, 1100.0, 0.0));
+                w.drive_off(w.own(0));
+                let own = w.own(0) as usize;
+                w.taken[own] = true;
+                for (i, &(lane, s, yaw)) in left.iter().enumerate() {
+                    let body = Body { x: lane_x(lane), s, yaw, vx: 0.0, vs: 0.0, ..w.car.body() };
+                    w.abandon(w.own(i + 1), body, 0.0);
+                }
+                let mut before: Vec<Option<f32>> = vec![None; w.traffic.vehicles.len()];
+                let mut flow = Vec::new();
+                for _ in 0..12 {
+                    let mut lanes = [0; 3];
+                    for _ in 0..100 {
+                        run(&mut w, 0.1, go(0.0, 0.0));
+                        for i in 0..before.len() {
+                            let now = w.vehicle(i).map(|b| (b.x, b.s));
+                            if let (Some(a), Some((x, s))) = (before[i], now)
+                                && a < 1290.0 && (1290.0..1400.0).contains(&s) && x > 0.0
+                            {
+                                lanes[(x / LANE_WIDTH) as usize % 3] += 1;
+                            }
+                            before[i] = now.map(|n| n.1);
+                        }
+                    }
+                    flow.push(lanes);
+                }
+                println!("{left:?} spacing {spacing}: {flow:?}, {} loose", w.loose.len());
+                let late: i32 = flow[6..].iter().flatten().sum();
+                assert!(late >= 6, "the road is shut for good: {flow:?}");
+            }
+        }
+    }
+
     #[test]
     fn steals_a_stopped_car_and_throws_the_driver_out() {
         for (kind, car) in [
