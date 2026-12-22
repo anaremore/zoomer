@@ -558,6 +558,11 @@ impl Store {
         (store, settings)
     }
 
+    /// Where the settings are. Missing in automated runs.
+    pub fn folder(&self) -> Option<&Path> {
+        self.path.as_deref()?.parent()
+    }
+
     fn finish(&mut self) {
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
