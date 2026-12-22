@@ -341,7 +341,7 @@ impl Style {
             (&mut self.follow, 0.6, 1.1),
             (&mut self.lead, 0.0, 0.22),
             (&mut self.pull, 0.05, 0.6),
-            (&mut self.start, -10.0, 30.0),
+            (&mut self.start, -10.0, 60.0),
             (&mut self.turn, 0.05, 0.25),
             (&mut self.sense, 0.05, 0.25),
             (&mut self.place, 0.2, 2.0),
@@ -425,7 +425,7 @@ impl Drifter {
         let out = -old.x * way;
         let leaving = (out + -old.yaw * way * old.speed * 0.6) * style.place;
         let grip = w.weather.grip() * car.kind.spec().grip;
-        let fast = (grip / bend.abs().max(1.0 / 400.0)).sqrt() * style.pace;
+        let fast = (grip / bend.abs().max(1.0 / 85.0)).sqrt() * style.pace;
         let goal = (style.angle + (leaving * 0.02).clamp(-0.15, 0.2)).max(0.2);
         let off = goal - ahead;
         let front = (style.lead + off * style.steer * 0.35 - rate * style.calm * 0.35).clamp(-0.30, 0.17);
@@ -487,6 +487,9 @@ fn spiral(car: CarKind, device: Device, style: Style, seed: u64, from: f32, to: 
         let bend = bend_at(w.car.s);
         if bend.abs() > 0.004 {
             way = bend.signum();
+        } else if let Some(next) = (4..16).map(|i| road.curvature(w.car.s + i as f32 * 8.0)).find(|b| b.abs() > 0.004) {
+            // Out of one, and into the next.
+            way = next.signum();
         }
         let bend = if bend.abs() > 0.004 { bend } else { 0.004 * way };
         let input = d.drive(&w, bend);
@@ -540,37 +543,41 @@ fn spiral(car: CarKind, device: Device, style: Style, seed: u64, from: f32, to: 
     Run { share: slid / all, longest: longest / all, end, speed: speeds / slid.max(1.0), angle: (angles / slid.max(1.0)).to_degrees() }
 }
 
-/// From a drift on the spiral, does one thing for three seconds. Gives the largest slide
-/// and the one at the end.
-fn then(car: CarKind, style: Style, what: impl Fn(Input) -> Input) -> (f32, f32) {
+/// From a drift on the spiral, does one thing for up to four seconds. Says how it ends.
+fn then(car: CarKind, style: Style, what: impl Fn(Input) -> Input) -> String {
     let road = Road::MidnightSpiral;
     let mut w = field(car, (car.spec().grip / 0.0172).sqrt() * style.pace).with_road(road);
+    w.harm = sim::Harm::Off;
     (w.car.s, w.car.x) = (660.0, 4.0);
-    let mut d = Drifter::new(Device::Wheel, style, 3);
-    let mut most = 0.0_f32;
-    let (mut held, mut kept) = (0, None);
-    for _ in 0..240 * 30 {
-        let mut input = d.drive(&w, -1.0 / 58.0);
-        held = if w.car.drift < -0.25 && w.car.s > 780.0 { held + 1 } else { 0 };
-        if held > 240 && kept.is_none() {
-            kept = Some((input, 720));
+    let mut d = Drifter::new(Device::Wheel, style, 20);
+    let mut kept: Option<(Input, f32)> = None;
+    let mut events = Vec::new();
+    while w.car.s < 1400.0 && w.car.speed > 3.0 {
+        let bend = road.curvature(w.car.s + 12.0).min(-0.004);
+        let mut input = d.drive(&w, bend);
+        if w.car.drift < -0.25 && w.car.s > 800.0 && w.car.x.abs() < 6.0 && kept.is_none() {
+            kept = Some((input, 0.0));
+            events.clear();
         }
-        if let Some((then, left)) = &mut kept {
+        if let Some((then, t)) = &mut kept {
             input = what(*then);
-            most = most.max(w.car.drift.abs());
-            *left -= 1;
-            if *left == 0 {
-                break;
+            *t += DT;
+            if w.car.drift.abs() > 1.4 {
+                return format!("spun {t:3.1}s");
+            }
+            if events.iter().any(|e| matches!(e, Event::Bump(_) | Event::Scrape | Event::Crash)) {
+                return format!("wall {t:3.1}s");
+            }
+            if w.car.drift.abs() < 0.08 {
+                return format!("grip {t:3.1}s");
+            }
+            if *t > 4.0 {
+                return format!("{:3.0}° on", w.car.drift.abs().to_degrees());
             }
         }
-        w.step(input, &mut Vec::new());
-        // Without walls to stop it.
-        w.car.x = w.car.x.clamp(-10.0, 10.0);
-        if w.car.s > 1200.0 {
-            w.car.s -= 200.0;
-        }
+        w.step(input, &mut events);
     }
-    if kept.is_none() { (f32::NAN, f32::NAN) } else { (most.to_degrees(), w.car.drift.abs().to_degrees()) }
+    if kept.is_some() { "stops".into() } else { "-".into() }
 }
 
 /// Knocked round at speed: the hardest knock, in rad/s, that a person on this device catches.
@@ -653,8 +660,8 @@ fn practice(car: CarKind, device: Device, from: f32, to: f32) -> (Style, Vec<Run
         let n = (seeds.end - seeds.start) as f32;
         let one = |s| {
             let r = spiral(car, device, *style, s, from, to, false);
-            // Something to go by before the first real success.
-            r.longest + r.share * 0.3
+            // On the spiral it is one long slide that counts, on the whole course all of them.
+            if to > 1500.0 { r.share } else { r.longest + r.share * 0.3 }
         };
         seeds.map(one).sum::<f32>() / n
     };
@@ -719,18 +726,18 @@ fn basics(car: CarKind) -> String {
 fn drifts(car: CarKind, only: Option<Device>) -> String {
     let mut text = format!("{:<15}", car.spec().name);
     let mut best = None;
-    for d in DEVICES {
-        if only.is_some_and(|o| o != d) {
-            continue;
-        }
-        let (style, runs) = practice(car, d, 700.0, 1440.0);
+    let done: Vec<_> = std::thread::scope(|scope| {
+        let each = |d| scope.spawn(move || (d, practice(car, d, 700.0, 1440.0), practice(car, d, 700.0, 2780.0).1));
+        let threads: Vec<_> = DEVICES.into_iter().filter(|d| only.is_none_or(|o| o == *d)).map(each).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for (d, (style, runs), course) in done {
         let mean = |f: fn(&Run) -> f32| runs.iter().map(f).sum::<f32>() / runs.len() as f32 * 100.0;
         let ends = |e: &str| runs.iter().filter(|r| r.end == e).count();
         text += &format!(
             "| {:3.0}% {:2.0}m/s {:2.0}° {:2}/{:<2}",
             mean(|r| r.longest), mean(|r| r.speed) / 100.0, mean(|r| r.angle) / 100.0, ends("through"), runs.len()
         );
-        let (_, course) = practice(car, d, 700.0, 2780.0);
         text += &format!(" all {:3.0}% ", course.iter().map(|r| r.share).sum::<f32>() / course.len() as f32 * 100.0);
         text += &format!("c{:4.2} ", catch(car, d));
         if d == Device::Wheel {
@@ -739,8 +746,10 @@ fn drifts(car: CarKind, only: Option<Device>) -> String {
     }
     if let Some(style) = best {
         let floored = then(car, style, |i| Input { throttle: 1.0, ..i });
+        let hands_off = then(car, style, |i| Input { throttle: 1.0, steer: 0.0, ..i });
         let away = then(car, style, |i| Input { throttle: 0.0, steer: 0.0, ..i });
-        text += &format!("| floored {:3.0}° let go {:3.0}° > {:2.0}°", floored.0, away.0, away.1);
+        let lifted = then(car, style, |i| Input { throttle: 0.0, ..i });
+        text += &format!("| floored {floored:9}, hands off {hands_off:9}, all let go {away:9}, lifted {lifted:9}");
     }
     let round = [(false, true, 12.0), (true, true, 20.0), (false, false, 12.0), (true, false, 20.0), (true, false, 32.0)];
     for (handbrake, help, speed) in round {
@@ -753,23 +762,24 @@ fn drifts(car: CarKind, only: Option<Device>) -> String {
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).map(|w| w.to_lowercase()).collect();
     let word = |w: &str| words.iter().any(|x| x == w);
-    let only: String = words.iter().find(|w| !["drift", "basics", "trace", "wheel", "pad", "keys"].contains(&w.as_str())).cloned().unwrap_or_default();
+    let only: String = words.iter().find(|w| !["drift", "basics", "trace", "course", "wheel", "pad", "keys"].contains(&w.as_str())).cloned().unwrap_or_default();
     let cars: Vec<CarKind> = CarKind::EVERY.into_iter().filter(|c| c.spec().name.to_lowercase().contains(&only)).collect();
     let device = [("wheel", Device::Wheel), ("pad", Device::Pad), ("keys", Device::Keys)].into_iter().find(|d| word(d.0)).map(|d| d.1);
     if word("trace") {
         let d = device.unwrap_or(Device::Wheel);
-        let (style, runs) = practice(cars[0], d, 700.0, 1440.0);
+        let to = if word("course") { 2780.0 } else { 1440.0 };
+        let (style, runs) = practice(cars[0], d, 700.0, to);
         println!("{style:?}");
         for (i, r) in runs.iter().enumerate() {
-            println!("{i}: {:.0}% {} {:.0} m/s {:.0}°", r.longest * 100.0, r.end, r.speed, r.angle);
+            println!("{i}: {:.0}% all {:.0}% {} {:.0} m/s {:.0}°", r.longest * 100.0, r.share * 100.0, r.end, r.speed, r.angle);
         }
-        spiral(cars[0], d, style, 20, 700.0, 1440.0, true);
+        spiral(cars[0], d, style, 20, 700.0, to, true);
         return;
     }
     let table = |f: &(dyn Fn(CarKind) -> String + Sync)| {
         let next = AtomicUsize::new(0);
         let mut lines: Vec<(usize, String)> = std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..10)
+            let threads: Vec<_> = (0..if word("drift") { 4 } else { 10 })
                 .map(|_| {
                     scope.spawn(|| {
                         let mut mine = Vec::new();

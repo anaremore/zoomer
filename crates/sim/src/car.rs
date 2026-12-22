@@ -84,7 +84,7 @@ impl Help {
 
     /// How hard it slows down the swing of a slide, 1/s.
     fn calm(self) -> f32 {
-        [4.0, 8.0, 0.0][self as usize]
+        [3.0, 8.0, 0.0][self as usize]
     }
 
     /// The front wheels of a real car turn to where it is going by themselves, and the driver
@@ -92,7 +92,7 @@ impl Help {
     /// hold. This much of it happens here: with thumbs and keys, which feel nothing of it,
     /// and with a steering wheel, which can only pull a little.
     fn follow(self, wheel: bool) -> f32 {
-        if wheel { [0.55, 0.80, 0.0][self as usize] } else { [0.80, 0.92, 0.60][self as usize] }
+        if wheel { [0.35, 0.70, 0.0][self as usize] } else { [0.70, 0.92, 0.60][self as usize] }
     }
 }
 
