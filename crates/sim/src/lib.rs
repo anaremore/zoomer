@@ -13,6 +13,7 @@ mod damage;
 pub mod exact;
 mod foot;
 mod garage;
+mod ghost;
 mod hops;
 mod input;
 mod pit;
@@ -30,6 +31,7 @@ pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WOR
 pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
+pub use ghost::{AFTERMATH, DEADLY, Driven, HAUNT, HOP, LIVES, Life, SHORT_OF_FINISH, SKIP_AFTER};
 pub use pit::{Fall, LIP, over_hole};
 pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
@@ -698,6 +700,12 @@ pub enum Event {
     GotOut(bool),
     /// The player sits in a car again.
     GotIn,
+    /// The driver was thrown out for good, or someone on foot was hit too hard.
+    Died,
+    /// In their own car again after that.
+    CameBack,
+    /// A ghost got on something, or off it.
+    Hopped(bool),
     /// Somebody else was quicker, or it drove off.
     Refused,
     /// The driver of this vehicle was thrown out of it.
@@ -736,7 +744,7 @@ pub enum Mode {
     Race,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct World {
     pub mode: Mode,
     /// Who decides what traffic does.
@@ -819,6 +827,11 @@ pub struct World {
     ahead: Vec<bool>,
     /// The player, while out of the car. `car` then only says where they are.
     pub foot: Option<Walker>,
+    pub life: Life,
+    /// How many times the player has died this round.
+    pub deaths: u8,
+    /// What the other players drive, for ghosts to ride on.
+    pub driven: Vec<Driven>,
     /// The vehicle the player drives, or drove last. Everyone's own car has a number
     /// too, after all the traffic.
     pub ride: u32,
@@ -854,6 +867,9 @@ impl World {
         }; PLAYERS]);
         let mut world = Self {
             foot: None,
+            life: Life::Alive,
+            deaths: 0,
+            driven: Vec::new(),
             ride,
             me: 0,
             fixing: 0.0,
@@ -1175,7 +1191,11 @@ impl World {
 
         self.move_the_rest(events);
         if self.foot.is_some() {
-            self.on_foot(input, events);
+            match self.life {
+                Life::Alive => self.on_foot(input, events),
+                Life::Dying(since) => self.lie(since, input, events),
+                Life::Ghost { since, on } => self.haunt(since, on, input, events),
+            }
         } else if self.crashed > 0.0 {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
@@ -1207,18 +1227,24 @@ impl World {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
-                if lost > self.car.kind.spec().crash_speed {
+                if lost > DEADLY {
+                    self.fly_out(blow, events);
+                } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
                 } else {
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
             }
-            self.car_against_traffic(events);
-            self.fall_in(events);
-            self.score_drift(events);
+            if self.foot.is_none() {
+                self.car_against_traffic(events);
+            }
+            if self.foot.is_none() {
+                self.fall_in(events);
+                self.score_drift(events);
+            }
         }
         if self.mode == Mode::Race {
-            if self.car.s >= COURSE_LENGTH {
+            if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {
                 self.phase = Phase::Done;
                 events.push(Event::Finished);
             }
@@ -1272,7 +1298,12 @@ impl World {
             if self.crashed > 0.0 {
                 continue;
             }
-            self.wear(Blow::on(&mine, lost, contact.at, contact.normal), events);
+            let blow = Blow::on(&mine, lost, contact.at, contact.normal);
+            self.wear(blow, events);
+            if lost > DEADLY {
+                self.fly_out(blow, events);
+                return;
+            }
             if lost > spec.crash_speed {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
@@ -1359,6 +1390,10 @@ impl World {
     fn move_ball(&mut self, events: &mut Vec<Event>) {
         let mut ball = self.ball;
         let (event, force) = self.roll(&mut ball, &self.near, 0);
+        if event == BallEvent::Holed && self.role == Role::Guided && self.life != Life::Alive {
+            // It lies ready to drop until its owner is back to finish.
+            return;
+        }
         self.ball = ball;
         if force > 1.5 {
             events.push(Event::BallTraffic(force));

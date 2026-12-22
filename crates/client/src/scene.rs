@@ -1177,7 +1177,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
 
 /// During the introduction everyone looks at the cars from outside.
 fn view(game: &Game, settings: &Settings) -> View {
-    let chase = game.intro().is_some() || game.ending().is_some() || game.world.foot.is_some();
+    let chase = game.intro().is_some() || game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
 
@@ -1226,6 +1226,9 @@ fn marks(
     mut state: Local<(usize, Option<[Vec3; 2]>, f32)>,
 ) {
     let w = &game.world;
+    if game.film.is_rolling() {
+        return;
+    }
     let (next, last, time) = &mut *state;
     let fresh = w.time < *time;
     *time = w.time;
@@ -1332,15 +1335,13 @@ fn place(
     let shown = w.ball_shown();
     ball.translation = at(w.road, shown.x, shown.y, shown.s);
     ball.rotation = (spin * ball.rotation).normalize();
-    // The marker grows with distance so it stays readable, and hides up close.
-    let gap = (w.ball.pos.s - w.car.s).abs();
-    let size = if gap < 25.0 { 0.0 } else { 0.5 + gap * 0.014 };
+    let size = marker_size(w);
     let bob = (w.time * 5.0).sin() * 0.15 * size;
     marker.translation = ball.translation + Vec3::Y * (1.4 + size * 0.5 + bob);
     marker.scale = Vec3::splat(size);
     // Races have no ball.
     ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
-    if w.mode == Mode::Race {
+    if w.mode == Mode::Race || game.film.is_rolling() {
         marker.scale = Vec3::ZERO;
     }
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
@@ -1389,6 +1390,9 @@ fn trail(
     eye: Single<&Transform, (With<Eye>, Without<TrailDot>)>,
     mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
+    if game.film.is_rolling() {
+        return;
+    }
     let w = &game.world;
     let shown = w.ball_shown();
     let here = at(w.road, shown.x, shown.y, shown.s);
@@ -1569,6 +1573,28 @@ fn follow(car: &sim::Car) -> f32 {
     car.heading() + off * share
 }
 
+/// Where the ball and the marker over it are in the picture: across, from and to down it, and
+/// how wide.
+fn ball_on_screen(w: &sim::World, eye: &Transform, projection: &Projection) -> Vec4 {
+    let Projection::Perspective(p) = projection else { return Vec4::ZERO };
+    let shown = w.ball_shown();
+    let size = marker_size(w);
+    let ball = eye.compute_affine().inverse().transform_point3(at(w.road, shown.x, shown.y, shown.s));
+    if ball.z > -0.5 || w.mode == Mode::Race {
+        return Vec4::ZERO;
+    }
+    let share = 0.5 / (-ball.z * (p.fov / 2.0).tan());
+    let across = 0.5 + ball.x * share / p.aspect_ratio;
+    let down = |y: f32| 0.5 - y * share;
+    Vec4::new(across, down(ball.y + 1.4 + size * 1.5), down(ball.y), (BALL_RADIUS + 0.3 + size) * share)
+}
+
+/// The marker grows with distance so it stays readable, and hides up close.
+fn marker_size(w: &sim::World) -> f32 {
+    let gap = (w.ball.pos.s - w.car.s).abs();
+    if gap < 25.0 { 0.0 } else { 0.5 + gap * 0.014 }
+}
+
 fn camera(
     game: Res<Game>,
     settings: Res<Settings>,
@@ -1678,6 +1704,10 @@ fn camera(
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }
+    if let Some((eye, aim, wide)) = game.film.shot() {
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
     if let Some([x, y, s, to_x, to_y, to_s, wide]) = still.0 {
         **transform = Transform::from_translation(at(road, x, y, s))
             .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
@@ -1694,9 +1724,11 @@ fn camera(
     blur.samples = if effects > 0.0 { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
-    let rush = if game.ending().is_some() { 0.0 } else { rush };
+    let rush = if game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
+    print.grey = game.grey;
+    print.ball = if game.grey > 0.0 { ball_on_screen(&game.world, transform, projection) } else { Vec4::ZERO };
 }
 
 /// Shows where the ball will go if you hit it as you are driving now.

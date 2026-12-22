@@ -652,7 +652,8 @@ impl World {
         let players: Vec<Obstacle> = if self.role == Role::Host {
             self.cars.iter().filter(|c| !self.in_hole(c)).map(|c| Obstacle::of(c, false)).collect()
         } else if let (Some(walker), Phase::Playing) = (&self.foot, self.phase) {
-            vec![Obstacle::of(&walker.body(), false)]
+            // Nobody brakes for a ghost.
+            if self.is_ghost() { Vec::new() } else { vec![Obstacle::of(&walker.body(), false)] }
         } else if self.phase == Phase::Playing && !self.in_hole(&self.car.body()) {
             let size = self.car.extent(&self.car.kind.spec());
             vec![Obstacle { size, ..Obstacle::of(&self.car.body(), false) }]

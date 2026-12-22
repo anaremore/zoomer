@@ -44,7 +44,19 @@ struct Other {
 
 pub fn drive(w: &World) -> Input {
     if let Some(walker) = &w.foot {
-        return walk(w, walker);
+        return match w.life {
+            Life::Alive => walk(w, walker),
+            // It has seen its crashes before.
+            Life::Dying(_) => Input { jump: true, ..Input::default() },
+            Life::Ghost { on: Some(_), .. } => Input::default(),
+            // Rides along with whatever goes its way.
+            Life::Ghost { .. } => Input {
+                door: w.passing().and_then(|v| w.anywhere(v)).is_some_and(|b| b.vs > RUN),
+                walk: ((lane_x(3) - walker.x).clamp(-1.0, 1.0), 1.0),
+                run: true,
+                ..Input::default()
+            },
+        };
     }
     if wants_out(w) {
         let stopped = w.car.speed.abs() < 1.0;

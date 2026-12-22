@@ -110,7 +110,8 @@ fn show(
     let damage = game.world.car.damage;
     let bright = (game.world.time * 5.0).sin() > -0.4;
     // Dents alone don't matter to anyone who is driving.
-    let on = damage.needs_work() && (damage.needs_mechanic() || game.world.foot.is_some());
+    let alive = game.world.life == sim::Life::Alive;
+    let on = alive && damage.needs_work() && (damage.needs_mechanic() || game.world.foot.is_some());
     if *shown == (damage, bright, on) {
         return;
     }

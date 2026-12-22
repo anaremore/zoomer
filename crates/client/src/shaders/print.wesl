@@ -7,6 +7,10 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 struct Print {
     /// x = speed 0..1, y = time, z = white flash 0..1, w = effect strength
     settings: vec4<f32>,
+    /// The ball: x across, y and z from and to down the screen, w how wide, all but x in heights
+    ball: vec4<f32>,
+    /// How black and white everything else is, 0..1
+    grey: f32,
 }
 @group(0) @binding(2) var<uniform> print: Print;
 
@@ -24,6 +28,14 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let slip = (0.45 + 1.1 * length(in.uv - 0.5)) * size.y / 900.0 / size;
     color.r = textureSample(screen_texture, texture_sampler, in.uv + slip * vec2<f32>(1.0, 0.5)).r;
     color.b = textureSample(screen_texture, texture_sampler, in.uv - slip * vec2<f32>(1.0, 0.5)).b;
+    if print.grey > 0.0 {
+        let near = vec2<f32>((in.uv.x - print.ball.x) * size.x / size.y, in.uv.y - clamp(in.uv.y, print.ball.y, print.ball.z));
+        let around = 1.0 - smoothstep(0.85, 1.15, length(near) / max(print.ball.w, 0.0001));
+        // Only what is pink: red with some blue and hardly any green.
+        let pink = smoothstep(0.08, 0.2, (min(color.r, color.b) - color.g) / max(color.r, 0.001));
+        let light = dot(color, vec3<f32>(0.2126, 0.7152, 0.0722));
+        color = mix(color, vec3<f32>(light), print.grey * (1.0 - around * pink));
+    }
     let speed = print.settings.x * print.settings.w;
 
     // Streaks that point away from the vanishing point, only near the edges.

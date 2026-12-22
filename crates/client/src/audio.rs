@@ -414,7 +414,9 @@ fn one_shots(
                 play(shots::thrown(9.0).vary(rng, 0.15).placed(side, faint * 0.7));
             }
             Event::Thrown(speed) => play(shots::thrown(speed).vary(rng, 0.08)),
-            Event::Jumped => play(shots::hop().vary(rng, 0.08)),
+            Event::Died => play(shots::thrown(24.0).vary(rng, 0.05)),
+            Event::CameBack => play(shots::door(true).vary(rng, 0.05)),
+            Event::Jumped | Event::Hopped(_) => play(shots::hop().vary(rng, 0.08)),
             Event::Honk(vehicle) if ready(4) => {
                 let Some((side, faint)) = place(vehicle) else { continue };
                 let size = match w.traffic.vehicles[vehicle as usize].kind {
@@ -441,6 +443,10 @@ fn one_shots(
             Event::Repaired => play(shots::repaired()),
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) | Event::Pileup(..) => {}
         }
+    }
+
+    if heard && game.film.struck {
+        play(shots::crash().vary(rng, 0.05));
     }
 
     let now = match w.phase {

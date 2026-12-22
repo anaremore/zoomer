@@ -17,7 +17,7 @@ pub fn plugin(app: &mut App) {
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, result: None }
+    Player { id, name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), ready, connected: true, deaths: 0, result: None }
 }
 
 /// The others have been to the shop.
