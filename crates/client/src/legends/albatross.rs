@@ -108,7 +108,8 @@ fn body(paint: Rgb) -> Shape {
         let on = |(x, z): (f32, f32)| v(x, curve(HULL.high, z) - 0.02 - x * x * 0.35, z);
         m.rod(on(pair[0]), on(pair[1]), 0.026, 6, DARK);
     }
-    screen(&mut m, 0.36, (0.86, -0.52), 0.24, GLASS);
+    // Its frame has to stay well below the driver's eyes.
+    screen(&mut m, 0.36, (0.86, -0.52), 0.13, GLASS);
     mirror(&mut m, v(0.60, 1.03, -0.44), paint);
     m.rod(v(0.40, 0.84, -0.42), v(0.58, 1.03, -0.44), 0.012, 4, CHROME);
     spat(&mut m, AXLES.0, 0.38, paint, true);

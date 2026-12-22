@@ -102,6 +102,7 @@ fn enter(
     if auto.on {
         // Where people come from. The menus have a part in starting a match too.
         screen.set(Screen::Lobby);
+        settings.voice = auto.voice;
     }
     if let Some(server) = &auto.server {
         settings.server = server.clone();
@@ -109,7 +110,6 @@ fn enter(
     if let Some(name) = &auto.name {
         settings.player_name = name.clone();
     }
-    settings.voice = auto.voice;
     if let Some(car) = auto.car {
         settings.car = car;
     }
@@ -338,5 +338,20 @@ fn pictures(
         commands
             .spawn(canvas.shot())
             .observe(save_to_disk(format!("{dir}/{name}.png")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_normal_start_changes_no_setting() {
+        let kept = Settings { voice: true, ..default() };
+        let mut app = App::new();
+        app.add_plugins(bevy::state::app::StatesPlugin).init_state::<Screen>().add_message::<Request>();
+        app.insert_resource(Auto::new(&[])).insert_resource(kept.clone()).add_systems(Startup, enter);
+        app.update();
+        assert_eq!(*app.world().resource::<Settings>(), kept);
     }
 }
