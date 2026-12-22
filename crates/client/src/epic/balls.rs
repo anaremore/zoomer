@@ -20,14 +20,14 @@ use crate::{
     trim::mix,
 };
 
-/// Hulls of flame around a comet, one in the other.
+/// Hulls of flame around a comet, one in the other. The hottest is the shortest, and outside.
 pub const HULLS: usize = 3;
 
 /// Tongues that lie around the ball and point back, which is +z. One long and one around, and
 /// open behind, so that the ball can always be seen through the middle.
 pub fn hull(which: usize, color: Rgb) -> Shape {
     let tone = [mix(color, 0x5A0F3C, 0.45), color, mix(color, 0xFFF0C8, 0.62)][which];
-    let (r, long, count) = [(1.20, 1.0, 9), (1.13, 0.74, 8), (1.07, 0.46, 7)][which];
+    let (r, long, count) = [(1.03, 1.0, 9), (1.10, 0.66, 8), (1.17, 0.34, 7)][which];
     let mut m = Shape::new();
     m.glowing();
     for i in 0..count {

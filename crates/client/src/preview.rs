@@ -299,13 +299,14 @@ fn show(
         }
         // Far enough back to fit it whichever way it is turned.
         let wide = match shelf {
-            Some(Shelf::Entrance) => 5.4,
+            // Room for a helicopter.
+            Some(Shelf::Entrance) => 7.2,
             Some(Shelf::Smoke) => 4.9,
             Some(_) => 3.6,
             None => 2.75,
         };
         let away = f32::max(r * wide, spec.height * if shelf.is_some() { 4.2 } else { 6.0 });
-        let middle = Vec3::Y * (spec.height * 0.45 + if shelf == Some(Shelf::Entrance) { 1.7 } else { 0.0 });
+        let middle = Vec3::Y * (spec.height * 0.45 + if shelf == Some(Shelf::Entrance) { 2.9 } else { 0.0 });
         *eye = Transform::from_translation(middle + Vec3::new(0.0, away * 0.28, away)).looking_at(middle, Vec3::Y);
     }
     let sway = (time.elapsed_secs() * 0.7).sin();

@@ -129,12 +129,16 @@ impl Material for Paper {
         "embedded://zoomer/shaders/puffs.wesl".into()
     }
 
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
+    fn prepass_vertex_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/puffs_prepass.wesl".into()
     }
 
-    fn enable_prepass() -> bool {
-        false
+    fn prepass_fragment_shader() -> ShaderRef {
+        "embedded://zoomer/shaders/puffs_prepass.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Mask(0.5)
     }
 
     fn enable_shadows() -> bool {
@@ -156,7 +160,7 @@ impl Material for Paper {
 #[derive(Component)]
 struct Sheet(bool);
 
-/// The camera of the shop, which these have to be sorted for.
+/// The camera of the shop.
 #[derive(Component)]
 pub struct ShopEye;
 
@@ -165,7 +169,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut papers: R
         commands.spawn((
             Sheet(shop),
             // With something in it, so that everything is ready before the first real ones.
-            Mesh3d(meshes.add(sheet(&mut [(Puff { size: (0.0, 0.0), ..default() }, 0.0)], Vec3::ZERO))),
+            Mesh3d(meshes.add(sheet(&[(Puff { size: (0.0, 0.0), ..default() }, 0.0)], Vec3::ZERO))),
             MeshMaterial3d(papers.add(Paper::default())),
             Transform::default(),
             NotShadowCaster,
@@ -175,9 +179,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut papers: R
     }
 }
 
-/// The far ones first, as they are drawn over each other.
-fn sheet(puffs: &mut [(Puff, f32)], eye: Vec3) -> Mesh {
-    puffs.sort_by(|a, b| b.0.at.distance_squared(eye).total_cmp(&a.0.at.distance_squared(eye)));
+fn sheet(puffs: &[(Puff, f32)], eye: Vec3) -> Mesh {
     let count = puffs.len() * 4;
     let (mut places, mut numbers) = (Vec::with_capacity(count), Vec::with_capacity(count));
     let (mut uvs, mut colors) = (Vec::with_capacity(count), Vec::with_capacity(count));
@@ -192,13 +194,13 @@ fn sheet(puffs: &mut [(Puff, f32)], eye: Vec3) -> Mesh {
         }
         .max(1e-4);
         // Nobody drives through a wall of paper: it thins out before it gets to the camera.
-        let near = ((p.at.distance(eye) - 2.5) / 5.0).clamp(0.0, 1.0);
+        let near = ((p.at.distance(eye) - 1.4) / 2.2).clamp(0.0, 1.0);
         let solid = p.solid * if p.kind == Kind::Smoke && !p.shop { near } else { 1.0 };
         let color = linear(p.color, solid);
         let first = places.len() as u32;
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             places.push(p.at);
-            numbers.push(Vec3::new(p.kind as u8 as f32, t, p.turn));
+            numbers.push([p.kind as u8 as f32 * 2.0 + t.min(0.999), p.turn]);
             uvs.push([x * size, y * size]);
             colors.push(color);
         }
@@ -206,7 +208,7 @@ fn sheet(puffs: &mut [(Puff, f32)], eye: Vec3) -> Mesh {
     }
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, numbers)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, numbers)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
         .with_inserted_indices(Indices::U32(indices))
@@ -250,12 +252,12 @@ fn draw(
             (None, true) => Vec3::ZERO,
             _ => eye.translation,
         };
-        let mut mine: Vec<_> = puffs.list.iter().filter(|p| p.0.shop == sheet.0).copied().collect();
+        let mine: Vec<_> = puffs.list.iter().filter(|p| p.0.shop == sheet.0).copied().collect();
         if mine.is_empty() {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         }
         visible.set_if_neq(Visibility::Inherited);
-        let _ = meshes.insert(&mesh.0, self::sheet(&mut mine, from));
+        let _ = meshes.insert(&mesh.0, self::sheet(&mine, from));
     }
 }

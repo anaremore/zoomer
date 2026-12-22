@@ -27,7 +27,9 @@ pub fn plugin(app: &mut App) {
     load_shader_library!(app, "shaders/look.wesl");
     load_shader_library!(app, "shaders/living.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
+    load_shader_library!(app, "shaders/paper.wesl");
     embedded_asset!(app, "shaders/puffs.wesl");
+    embedded_asset!(app, "shaders/puffs_prepass.wesl");
     embedded_asset!(app, "shaders/ghost_prepass.wesl");
     embedded_asset!(app, "shaders/sky.wesl");
     embedded_asset!(app, "shaders/print.wesl");

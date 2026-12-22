@@ -70,10 +70,10 @@ fn galaxy(p: vec3<f32>, way: vec3<f32>, t: f32, pixel: f32) -> Living {
     let bent = lumps(q * 1.2 + vec3<f32>(0.0, 0.0, t * 0.05));
     let c = lumps(q * 1.4 + bent * 1.7 + vec3<f32>(0.0, t * 0.035, -t * 0.06)) * 0.68 + lumps(q * 3.4 - vec3<f32>(0.0, 0.0, t * 0.08)) * 0.32;
     var base = vec3<f32>(0.010, 0.007, 0.055);
-    base = mix(base, vec3<f32>(0.030, 0.020, 0.165), smoothstep(0.36, 0.38, c));
-    base = mix(base, vec3<f32>(0.105, 0.045, 0.420), smoothstep(0.50, 0.515, c));
-    base = mix(base, vec3<f32>(0.040, 0.300, 0.480), smoothstep(0.60, 0.612, c));
-    base = mix(base, vec3<f32>(0.330, 0.720, 0.780), smoothstep(0.69, 0.70, c));
+    base = mix(base, vec3<f32>(0.030, 0.020, 0.165), smoothstep(0.30, 0.32, c));
+    base = mix(base, vec3<f32>(0.105, 0.045, 0.420), smoothstep(0.43, 0.445, c));
+    base = mix(base, vec3<f32>(0.040, 0.300, 0.480), smoothstep(0.545, 0.557, c));
+    base = mix(base, vec3<f32>(0.330, 0.720, 0.780), smoothstep(0.64, 0.65, c));
     // It all drifts to the tail, the big ones faster.
     let uv = unrolled(p, way);
     let drift = select(vec2<f32>(t, 0.0), vec2<f32>(0.0), abs(way.z) > max(abs(way.x), abs(way.y)));
@@ -108,7 +108,7 @@ fn lava(p: vec3<f32>, t: f32, pixel: f32) -> Living {
     let gap = sqrt(second) - sqrt(first);
     // Heat runs through them from the nose to the tail.
     let heat = lumps(p * 1.3 - vec3<f32>(0.0, 0.0, t * 0.55));
-    let wide = 0.055 + 0.21 * smoothstep(0.32, 0.72, heat);
+    let wide = 0.050 + 0.15 * smoothstep(0.32, 0.72, heat);
     let blur = pixel * 2.5 + 0.004;
     let tone = hash3(id + 7.0).x;
     var base = mix(vec3<f32>(0.022, 0.011, 0.030), vec3<f32>(0.060, 0.026, 0.045), step(0.45, tone));
@@ -141,8 +141,8 @@ fn chrome(p: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, t: f32) -> Living {
         vec3<f32>(0.44, 0.40, 0.50), vec3<f32>(0.17, 0.14, 0.24), vec3<f32>(0.022, 0.016, 0.050),
         vec3<f32>(0.95, 0.96, 1.0), mix(vec3<f32>(0.40, 0.55, 0.80), sky, 0.15), mix(vec3<f32>(0.12, 0.21, 0.46), sky, 0.2),
     );
-    let color = metal(p, normal, eye, t, tones, 0.17);
-    return Living(color, color, 0.55);
+    let color = metal(p, normal, eye, t, tones, 0.34);
+    return Living(color, color, 0.80);
 }
 
 fn gold(p: vec3<f32>, way: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, t: f32, pixel: f32) -> Living {
@@ -150,7 +150,7 @@ fn gold(p: vec3<f32>, way: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, t: f32,
         vec3<f32>(0.62, 0.29, 0.030), vec3<f32>(0.36, 0.125, 0.012), vec3<f32>(0.115, 0.030, 0.010),
         vec3<f32>(1.0, 0.86, 0.42), vec3<f32>(0.90, 0.46, 0.045), vec3<f32>(0.60, 0.245, 0.020),
     );
-    let color = metal(p, normal, eye, t * 0.45, tones, 0.09);
+    let color = metal(p, normal, eye, t * 0.45, tones, 0.17);
     // A glint here and there, each for a moment.
     let uv = unrolled(p, way);
     let id = floor(uv / 0.40);
@@ -158,7 +158,7 @@ fn gold(p: vec3<f32>, way: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, t: f32,
     let life = fract(t * 0.23 + r.x + dot(eye, vec3<f32>(0.9, 0.5, 0.7)));
     let long = 0.19 * sin(min(life * 5.5, 1.0) * 3.1416) * step(r.z, 0.62);
     let glint = star(fract(uv / 0.40) * 0.40 - 0.20 - (r.xy - 0.5) * 0.10, long, pixel);
-    return Living(color, mix(color, vec3<f32>(1.0, 0.98, 0.86), glint), max(0.42, glint));
+    return Living(color, mix(color, vec3<f32>(1.0, 0.98, 0.86), glint), max(0.62, glint));
 }
 
 // What a surface of this number looks like. `p` is where on the car it is, and `way` where that

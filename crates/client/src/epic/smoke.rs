@@ -84,7 +84,7 @@ const JADE: Rgb = 0x3FAE7C;
 const BELLY: Rgb = 0xF2E3B0;
 /// Pieces of its body between the head and the tail, and how far apart they are.
 const RINGS: usize = 13;
-const APART: f32 = 0.42;
+const APART: f32 = 0.36;
 /// Its head, its jaw, the front legs, the body and the tail.
 pub const PARTS: usize = RINGS + 4;
 
@@ -94,7 +94,7 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
 
 fn head() -> Shape {
     let mut m = Shape::new();
-    m.surface(Surface::Paint);
+    m.surface(Surface::Lit);
     m.blob(v(0.0, 0.05, 0.02), v(0.27, 0.23, 0.33), 0.0, 0, JADE);
     // A long snout with two bumps for a nose.
     m.blob(v(0.0, -0.01, -0.38), v(0.19, 0.125, 0.34), 0.0, 0, JADE);
@@ -131,7 +131,7 @@ fn head() -> Shape {
 
 fn jaw() -> Shape {
     let mut m = Shape::new();
-    m.surface(Surface::Paint).blob(v(0.0, -0.03, -0.27), v(0.155, 0.06, 0.31), 0.0, 0, JADE);
+    m.surface(Surface::Lit).blob(v(0.0, -0.03, -0.27), v(0.155, 0.06, 0.31), 0.0, 0, JADE);
     m.lit().blob(v(0.0, 0.005, -0.27), v(0.115, 0.045, 0.24), 0.0, 0, 0x8A3B4C);
     for side in [-1.0, 1.0] {
         m.column(v(side * 0.10, 0.0, -0.48), 0.08, (0.026, 0.0), 5, PAINT);
@@ -144,7 +144,7 @@ fn jaw() -> Shape {
 
 fn ring() -> Shape {
     let mut m = Shape::new();
-    m.surface(Surface::Paint).blob(Vec3::ZERO, v(0.235, 0.235, 0.33), 0.0, 0, JADE);
+    m.surface(Surface::Lit).blob(Vec3::ZERO, v(0.235, 0.235, 0.33), 0.0, 0, JADE);
     m.lit().blob(v(0.0, -0.075, 0.0), v(0.175, 0.185, 0.29), 0.0, 0, BELLY);
     let (a, b, tip) = (v(0.0, 0.17, -0.17), v(0.0, 0.17, 0.17), v(0.0, 0.41, 0.20));
     for x in [-0.05, 0.05] {
@@ -158,7 +158,7 @@ fn legs() -> Shape {
     let mut m = ring();
     for side in [-1.0, 1.0] {
         let (hip, knee, foot) = (v(side * 0.19, -0.05, 0.0), v(side * 0.40, -0.10, 0.16), v(side * 0.42, -0.31, -0.03));
-        m.surface(Surface::Paint).rod(hip, knee, 0.075, 7, JADE).rod(knee, foot, 0.055, 7, JADE).lit();
+        m.surface(Surface::Lit).rod(hip, knee, 0.075, 7, JADE).rod(knee, foot, 0.055, 7, JADE).lit();
         m.blob(foot, v(0.085, 0.05, 0.10), 0.0, 0, JADE);
         for i in -1..=1 {
             m.rod(foot, foot + v(i as f32 * 0.07, -0.06, -0.17), 0.020, 5, PAINT);
@@ -291,7 +291,7 @@ pub fn dragons(
         }
         // Out of the way of whoever has it right in front of them.
         let far = eye.translation.distance(one.car.translation);
-        let solid = if one.other.is_some() { super::smooth(4.0, 22.0, far) } else { 1.0 } * (0.35 + 0.42 * grown);
+        let solid = if one.other.is_some() { super::smooth(4.0, 22.0, far) } else { 1.0 } * (0.40 + 0.55 * grown);
         view::thin(&mut ghosts, &MeshMaterial3d(skins.dragons[i].clone()), solid);
         let want = if one.drift > 0.0 { -1.0 } else { 1.0 };
         if slides {
@@ -339,7 +339,7 @@ fn beside(one: &One, side: f32, t: f32, wild: f32) -> impl Fn(f32) -> Vec3 {
     let right = on.cross(Vec3::Y).normalize_or(Vec3::X);
     // How far the tail of the car hangs out.
     let out = spec.half_width + spec.half_length * one.drift.abs().min(1.2).sin() * 0.8 + 0.75;
-    let head = one.car.translation + right * side * out - on * 0.2;
+    let head = one.car.translation + right * side * out + on * (spec.half_length + 0.9);
     move |u: f32| {
         let loose = (u / 1.6).clamp(0.0, 1.0);
         let wave = (u * 1.9 - t * 8.5).sin() * 0.30 * loose * wild;

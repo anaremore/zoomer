@@ -1176,8 +1176,8 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
     if arrivals && done < 0.50 {
         // Somebody makes an entrance: all of the grid from the front, until everybody stands.
         let t = part(0.0, 0.50);
-        let (eye, aim) = (spot(middle + 5.6 - 2.4 * t, 2.1 + 0.5 * t, 17.0 - 2.5 * t), spot(middle, 3.1 - 1.2 * ease(t), -6.0));
-        return (eye, aim, 52.0 - 6.0 * ease(t));
+        let (eye, aim) = (spot(middle + 4.4 - 1.4 * t, 1.5 + 0.7 * t, 12.5 - 1.5 * t), spot((middle + car.x) / 2.0, 3.2 - 1.9 * ease(t), -5.0));
+        return (eye, aim, 54.0 - 8.0 * ease(t));
     }
     if done < 0.36 {
         // Past the front bumpers and in on the driver, looking down over the steering wheel.
@@ -1435,11 +1435,14 @@ fn trail(
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
     let size = BALL_RADIUS * 0.62;
-    let bought = settings.worn().wear.on(Shelf::Trail).is_some();
+    let wear = settings.worn().wear;
+    let bought = wear.on(Shelf::Trail).is_some();
+    // A comet has a tail of its own.
+    let bare = !bought && wear.has("ball_comet");
     for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
-            Some(&p) if speed > 0.25 => {
+            Some(&p) if speed > 0.25 && !bare => {
                 *t = if bought {
                     trim::trail_place(p, history[dot.0 + 1], size * fade * speed, eye.translation)
                 } else {
