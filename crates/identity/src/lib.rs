@@ -9,6 +9,7 @@
 //! purpose is worthless for any other.
 
 pub mod boards;
+pub mod friends;
 
 use aws_lc_rs::{
     digest,
@@ -44,6 +45,10 @@ pub enum Purpose {
     Card,
     /// "This is me, in this seat of this server."
     Enter,
+    /// "I want to be friends with you", or "yes".
+    Friend,
+    /// "This is me, and I want to hear from my friends."
+    Meet,
 }
 
 impl Purpose {
@@ -55,13 +60,15 @@ impl Purpose {
             Purpose::Week => b"zoomer week 1\0",
             Purpose::Card => b"zoomer card 1\0",
             Purpose::Enter => b"zoomer enter 1\0",
+            Purpose::Friend => b"zoomer friend 1\0",
+            Purpose::Meet => b"zoomer meet 1\0",
         };
         [label, body].concat()
     }
 }
 
 /// A player, wherever they show up: a hash of their public key.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id(pub [u8; 32]);
 
 impl Id {

@@ -6,7 +6,7 @@ mod desk;
 mod judge;
 mod store;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use std::{
     collections::VecDeque,
@@ -26,10 +26,11 @@ use identity::{
     boards::{Card, Shown, week_of},
     digest_of,
 };
-use protocol::{Board, Query, Reply, Unfit, Verdict, clean_name};
+use protocol::{Board, Query, Reply, Unfit, Verdict, Who, clean_name};
 use sim::{COUNTDOWN_TICKS, CarKind, Outcome, RULES, Recording, Setup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
+use crate::friends::{Change, Kept};
 pub use desk::serve;
 use judge::{Case, Judge, Pulse};
 use store::{Added, PAGES, Proof, Run, Store, Trouble};
@@ -87,11 +88,12 @@ impl Tray {
 
 enum Job {
     Week(oneshot::Sender<Reply>),
-    Board(Query, oneshot::Sender<Reply>),
+    Board(Query, Vec<Who>, oneshot::Sender<Reply>),
     Watch(u64, oneshot::Sender<Reply>),
     Card(Vec<u8>, oneshot::Sender<Reply>),
     HandIn { from: IpAddr, round: Vec<u8>, card: Vec<u8>, tell: UnboundedSender<Verdict> },
     Prove { said: Vec<u8>, proof: Vec<u8>, card: Vec<u8>, tell: oneshot::Sender<Option<(Id, Card)>> },
+    Letters(Vec<Change>),
     /// There is something in the tray.
     Look,
     Close,
@@ -108,10 +110,12 @@ pub struct Boards {
     /// Ours, as players sign it. Without it nobody can prove who they are, as they might be
     /// talking to somebody in between.
     address: Option<String>,
+    /// Letters from the file, until somebody takes them.
+    letters: Arc<Mutex<Vec<Kept>>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
@@ -136,9 +140,10 @@ impl Boards {
             pulse: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
             address,
+            letters: Arc::default(),
             threads: Mutex::default(),
         };
-        let clerk = Clerk { jobs, tray: boards.tray.clone(), judge: boards.judge.clone(), open: boards.open.clone(), store: None, key: None, note: None, cleaned: 0, retry: None };
+        let clerk = Clerk { jobs, tray: boards.tray.clone(), judge: boards.judge.clone(), open: boards.open.clone(), letters: boards.letters.clone(), store: None, key: None, note: None, cleaned: 0, retry: None };
         let path = path.to_owned();
         let work = move || {
             step_back();
@@ -160,6 +165,18 @@ impl Boards {
 
     pub fn is_open(&self) -> bool {
         self.open.load(Relaxed)
+    }
+
+    /// The letters that were waiting when the server stopped. Only once.
+    pub fn old_letters(&self) -> Vec<Kept> {
+        std::mem::take(&mut *self.letters.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// If the clerk is too busy, a letter only lasts until the server stops.
+    pub fn change_letters(&self, changes: Vec<Change>) {
+        if !changes.is_empty() {
+            self.ask(Job::Letters(changes));
+        }
     }
 
     /// Whether there is room in the line.
@@ -188,6 +205,7 @@ struct Clerk {
     tray: Arc<Tray>,
     judge: Arc<Judge>,
     open: Arc<AtomicBool>,
+    letters: Arc<Mutex<Vec<Kept>>>,
     store: Option<Store>,
     /// The server's own, which signs the layout of the week.
     key: Option<Identity>,
@@ -216,6 +234,9 @@ impl Clerk {
                 eprintln!("no leaderboards, {}: {e}", path.display());
                 self.open.store(false, Relaxed);
             }
+        }
+        if let Some(kept) = self.with(|s| s.letters(now())) {
+            *self.letters.lock().unwrap_or_else(|p| p.into_inner()) = kept;
         }
         for number in strike {
             self.with(|s| s.strike(number, now()).map(drop));
@@ -314,7 +335,7 @@ impl Clerk {
     fn answer(&mut self, job: Job) {
         match job {
             Job::Week(tell) => drop(tell.send(self.note().map_or(Reply::Later, Reply::Week))),
-            Job::Board(query, tell) => drop(tell.send(self.with(|s| s.listing(&query)).map_or(Reply::Later, Reply::Board))),
+            Job::Board(query, friends, tell) => drop(tell.send(self.with(|s| s.listing(&query, &friends)).map_or(Reply::Later, Reply::Board))),
             Job::Watch(number, tell) => {
                 // Who signed it stays here: a public key says more than the boards do.
                 let round = self.with(|s| s.replay(number)).map(|r| r.map(|signed| signed[PROOF.min(signed.len())..].to_vec()));
@@ -333,6 +354,7 @@ impl Clerk {
                 let card = open_card(&card).filter(|c| Some(c.0) == who);
                 let _ = tell.send(card);
             }
+            Job::Letters(changes) => drop(self.with(|s| s.change_letters(&changes))),
             Job::Look | Job::Close => {}
         }
     }

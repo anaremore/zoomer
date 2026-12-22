@@ -9,12 +9,14 @@ use identity::{
     Id,
     boards::{Card, Shown, Week},
 };
-use protocol::{Board, Listing, MAX_ROWS, Mode, Place, Query, Row, When};
+use protocol::{Board, Listing, MAX_ROWS, Mode, Place, Query, Row, When, Who};
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, params};
 use sim::Outcome;
 
+use crate::friends::{Change, KEPT_FOR, Kept, MOST};
+
 /// How the tables look. Raise it with a step in `open` that changes older files.
-const LAYOUT: i64 = 1;
+const LAYOUT: i64 = 2;
 /// Rounds are taken for this many weeks after their own, and so long its board stays.
 pub const WEEKS: u32 = 8;
 /// Results kept of one board for a week, and of all older ones together.
@@ -54,6 +56,15 @@ CREATE TABLE traces(
 CREATE INDEX by_week ON traces(board, week);
 CREATE TABLE weeks(number INTEGER PRIMARY KEY, root BLOB NOT NULL);
 CREATE TABLE struck(digest BLOB PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+";
+
+/// New in layout 2: what players write to friends who aren't here. See `friends::letters`,
+/// which decides what is kept.
+const LETTERS: &str = "
+CREATE TABLE letters(
+    writer BLOB NOT NULL, reader BLOB NOT NULL, number BLOB NOT NULL, signed BLOB NOT NULL,
+    at INTEGER NOT NULL, PRIMARY KEY(writer, reader)
+);
 ";
 
 #[derive(Debug)]
@@ -191,8 +202,15 @@ impl Store {
             0 if tables == 0 => {
                 let new = db.transaction()?;
                 new.execute_batch(TABLES)?;
+                new.execute_batch(LETTERS)?;
                 new.pragma_update(None, "user_version", LAYOUT)?;
                 new.commit()?;
+            }
+            1 => {
+                let more = db.transaction()?;
+                more.execute_batch(LETTERS)?;
+                more.pragma_update(None, "user_version", LAYOUT)?;
+                more.commit()?;
             }
             0 => return Err(Trouble::Broken("this file belongs to another program".into())),
             _ => return Err(Trouble::Broken("this file was made by a newer server".into())),
@@ -259,8 +277,16 @@ impl Store {
         Ok(Added::Counts { best, week: place(When::Week(week))?, always: place(When::Always)? })
     }
 
-    pub fn listing(&self, query: &Query) -> Result<Listing> {
+    /// With `query.friends`, only of those and of whoever asks. Which row is that of a
+    /// friend who hides their name is not for us to say, so that one isn't there.
+    pub fn listing(&self, query: &Query, friends: &[Who]) -> Result<Listing> {
         let mut all = Self::ranking(&self.db, pack(&query.board), query.when, query.car)?;
+        if query.friends {
+            all.retain(|(id, row)| Some(id.0) == query.me || (!row.name.is_empty() && friends.contains(&id.code().0)));
+            for (rank, (_, row)) in (1..).zip(&mut all) {
+                row.rank = rank;
+            }
+        }
         let me = all.iter_mut().find(|r| Some(r.0.0) == query.me);
         let you = me.map(|(_, row)| {
             row.you = true;
@@ -398,7 +424,34 @@ impl Store {
             "DELETE FROM players WHERE struck = 0 AND (shown < 2 OR at < ?1) AND NOT EXISTS (SELECT 1 FROM runs WHERE player = id)",
             [now.saturating_sub(YEAR) as i64],
         )?;
+        old.execute("DELETE FROM letters WHERE at < ?1", [now.saturating_sub(KEPT_FOR) as i64])?;
         old.commit()?;
+        Ok(())
+    }
+
+    /// Everything that still waits for somebody.
+    pub fn letters(&self, now: u64) -> Result<Vec<Kept>> {
+        let mut find = self.db.prepare("SELECT writer, reader, number, signed, at FROM letters WHERE at >= ?1 ORDER BY at LIMIT ?2")?;
+        let kept = find.query_map(params![now.saturating_sub(KEPT_FOR) as i64, MOST as i64], |r| {
+            Ok(Kept { writer: r.get(0)?, reader: r.get(1)?, number: r.get(2)?, signed: r.get(3)?, at: r.get::<_, i64>(4)? as u64 })
+        })?;
+        Ok(kept.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn change_letters(&mut self, changes: &[Change]) -> Result<()> {
+        let new = self.db.transaction()?;
+        for change in changes {
+            match change {
+                Change::Keep(k) => new.execute(
+                    "INSERT OR REPLACE INTO letters(writer, reader, number, signed, at) VALUES(?1, ?2, ?3, ?4, ?5)",
+                    params![k.writer, k.reader, k.number, k.signed, k.at as i64],
+                )?,
+                Change::Drop { writer, reader } => {
+                    new.execute("DELETE FROM letters WHERE writer = ?1 AND reader = ?2", params![writer, reader])?
+                }
+            };
+        }
+        new.commit()?;
         Ok(())
     }
 

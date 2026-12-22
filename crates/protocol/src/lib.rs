@@ -9,6 +9,7 @@
 mod boards;
 mod damage;
 mod foot;
+mod friends;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sim::TICK_RATE;
@@ -19,6 +20,10 @@ pub use boards::{
 };
 pub use damage::Damage;
 pub use foot::{Act, Foot, Haunt, Wreck};
+pub use friends::{
+    At, INVITED_FOR, Invitation, MAX_FRIENDS, MAX_WISH, MAX_WORD, NoWay, Porch, Spot, Tie, Way, Who, Wish, Word,
+    decode_porch, decode_wish, decode_word, encode_porch, encode_wish, encode_word,
+};
 mod lobby;
 mod social;
 mod voice;
@@ -34,7 +39,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 15;
+pub const VERSION: u16 = 16;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;
@@ -92,6 +97,9 @@ pub enum Enter {
     Join { code: String, password: Password },
     /// Back into a room after losing the connection. Needs no password.
     Resume { code: String, token: Token },
+    /// With the pass from a `Way`, which is good for one player, once, for a moment. Needs
+    /// no password.
+    Invited { code: String, pass: Token },
 }
 
 pub type Token = [u8; 16];
@@ -127,6 +135,8 @@ pub enum Refusal {
     ServerLocked,
     /// Lobbies here can't have a password.
     NoPasswords,
+    /// An invitation that was used before, or too late.
+    InvitationOver,
 }
 
 impl Refusal {
@@ -145,6 +155,7 @@ impl Refusal {
             Refusal::NoCreating => "On this server you can only join the lobbies that are there.",
             Refusal::ServerLocked => "This server needs a password.",
             Refusal::NoPasswords => "Lobbies on this server can't have a password.",
+            Refusal::InvitationOver => "That invitation is over.",
         }
     }
 }
@@ -343,6 +354,8 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Player {
     pub id: u8,
+    /// Once they have proven it. For friends, and for muting somebody for good.
+    pub who: Option<Who>,
     pub name: String,
     pub color: u8,
     /// `sim::CarKind::index`. Fixed during a match.
@@ -740,7 +753,7 @@ pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
     let hello: Hello = decode(after_header(bytes)?, MAX_TO_SERVER)?;
     let password = match &hello.enter {
         Enter::Create { password, .. } | Enter::Join { password, .. } => password.is_valid(),
-        Enter::Resume { .. } => true,
+        Enter::Resume { .. } | Enter::Invited { .. } => true,
     };
     if hello.look.is_valid() && hello.password.is_valid() && password { Ok(hello) } else { Err(Error::Malformed) }
 }
@@ -853,6 +866,7 @@ mod tests {
             players: (0..4)
                 .map(|id| Player {
                     id,
+                    who: Some([255; 16]),
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
                     color: id,
                     car: id + 2,
@@ -876,6 +890,10 @@ mod tests {
 
     fn house() -> House {
         House { name: "𠀀".repeat(LOBBY_NAME_LENGTH), welcome: "𠀀".repeat(WELCOME_LENGTH), ..House::default() }
+    }
+
+    fn spot() -> Spot {
+        Spot::Room { code: "ACDE3".into(), name: "𠀀".repeat(LOBBY_NAME_LENGTH), playing: true, locked: true, players: 4, seats: 4 }
     }
 
     fn line() -> Line {
@@ -1009,6 +1027,24 @@ mod tests {
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
     }
 
+    /// The whole list of friends and the largest letter have to get through.
+    #[test]
+    fn everything_about_friends_fits_and_longer_lists_do_not() {
+        for wish in [
+            Wish::Ties { name: "Å".repeat(NAME_LENGTH), hidden: true, ties: vec![[255; 16]; MAX_FRIENDS] },
+            Wish::Meet(vec![9; MAX_PROOF]),
+            Wish::Post(vec![9; MAX_PROOF + 100]),
+        ] {
+            assert_eq!(decode_wish(&encode_wish(&wish)), Ok(wish));
+        }
+        let many = Wish::Ties { name: "A".into(), hidden: true, ties: vec![[255; 16]; MAX_FRIENDS + 1] };
+        assert!(decode_wish(&encode_wish(&many)).is_err());
+        let place = spot();
+        for word in [Word::Letter(vec![9; MAX_PROOF + 100]), Word::Here { tie: [1; 16], who: [2; 16], name: "Å".repeat(NAME_LENGTH), place }] {
+            assert_eq!(decode_word(&encode_word(&word)), Ok(word));
+        }
+    }
+
     #[test]
     fn vehicles_and_balls_arrive_as_they_were() {
         let traffic = sim::Traffic::new(1, 80.0);
@@ -1066,6 +1102,9 @@ mod tests {
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
             encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
+            encode_wish(&Wish::Ties { name: "Bob".into(), hidden: false, ties: vec![[7; 16]; 3] }),
+            encode_wish(&Wish::At(At::Seat { code: "ACDE3".into(), token: [1; 16] })),
+            encode_word(&Word::Here { tie: [7; 16], who: [8; 16], name: "Zoë".into(), place: spot() }),
         ];
         let mut accepted = 0;
         for round in 0..40_000 {
@@ -1089,6 +1128,10 @@ mod tests {
             }
             let _ = decode_hello(&bytes);
             let _ = decode_lobbies(&bytes);
+            let _ = decode_wish(&bytes);
+            if let Ok(Word::Here { name, place: Spot::Room { code, seats, .. }, .. }) = decode_word(&bytes) {
+                assert!(name == clean_name(&name) && clean_code(&code) == Some(code) && usize::from(seats) <= MAX_PLAYERS);
+            }
             let _ = decode_to_server(&bytes).map(|_| accepted += 1);
             for room in [
                 decode_to_client(&bytes).ok().and_then(|m| match m {

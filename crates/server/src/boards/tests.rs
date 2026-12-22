@@ -8,10 +8,10 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
 
 /// An empty folder that goes away again.
-struct Folder(PathBuf);
+pub struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("zoomer-boards-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
@@ -68,7 +68,7 @@ fn run(player: u8, seconds: u32, week: u32) -> Run {
 }
 
 fn all(store: &Store, when: When) -> Listing {
-    store.listing(&Query { board: board(false), when, car: None, me: Some([1; 32]) }).unwrap()
+    store.listing(&Query { board: board(false), when, car: None, me: Some([1; 32]), friends: false }, &[]).unwrap()
 }
 
 #[test]
@@ -112,6 +112,45 @@ fn records_last_and_only_the_best_of_each_player_count() {
     assert!(Store::open(&copy, PAGES).is_ok());
 }
 
+/// `layout-1.db` was written by the server as it was before there were friends. It has five
+/// players, one of whom hides and one of whom was struck, and a round to watch.
+#[test]
+fn a_file_from_before_friends_keeps_everything_and_takes_letters() {
+    let folder = Folder::new("layout-1");
+    std::fs::write(folder.file(), include_bytes!("layout-1.db")).unwrap();
+    let kept = |writer, at| Kept { writer: [writer; 16], reader: [9; 16], number: [1; 16], signed: vec![5; 5400], at };
+    for _ in 0..2 {
+        let mut store = Store::open(&folder.file(), PAGES).unwrap();
+        let rows = all(&store, When::Always).rows;
+        let seen: Vec<_> = rows.iter().map(|r| (r.tag[0], r.name.as_str(), r.ticks / sim::TICK_RATE)).collect();
+        assert_eq!(seen, [(1, "Robin", 70), (2, "Robin", 80), (0, "", 85)]);
+        assert_eq!(store.week(500, [4; 16]).unwrap().root, [3; 16]);
+        assert_eq!(store.add(&run(4, 50, 500)).unwrap(), Added::Struck);
+        let solo = store.listing(&Query { board: board(true), when: When::Always, car: None, me: None, friends: false }, &[]).unwrap();
+        assert_eq!(store.replay(solo.rows[0].number).unwrap(), Some(vec![8; 900]));
+        // Twice the same: one letter by each writer to each reader.
+        store.change_letters(&[Change::Keep(kept(1, 100)), Change::Keep(kept(2, 100)), Change::Drop { writer: [2; 16], reader: [9; 16] }]).unwrap();
+        assert_eq!(store.letters(200).unwrap(), [kept(1, 100)]);
+    }
+    let store = Store::open(&folder.file(), PAGES).unwrap();
+    assert!(store.letters(101 + crate::friends::KEPT_FOR).unwrap().is_empty(), "nothing waits forever");
+}
+
+/// The friends of somebody on a board, without telling who of those that hide is among them.
+#[test]
+fn a_board_of_friends_gives_nobody_away() {
+    let folder = Folder::new("friends");
+    let mut store = Store::open(&folder.file(), PAGES).unwrap();
+    for player in 1..6 {
+        store.add(&run(player, 100 - u32::from(player), 500)).unwrap();
+    }
+    store.card(Id([4; 32]), &card("Robin", Shown::Hidden, 5)).unwrap();
+    let query = Query { board: board(false), when: When::Always, car: None, me: Some([1; 32]), friends: true };
+    let listing = store.listing(&query, &[[2; 16], [4; 16], [77; 16]]).unwrap();
+    assert_eq!(listing.rows.iter().map(|r| (r.rank, r.tag[0])).collect::<Vec<_>>(), [(1, 2), (2, 1)]);
+    assert_eq!((listing.total, listing.you.unwrap().rank), (2, 2));
+}
+
 #[test]
 fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
     let folder = Folder::new("full");
@@ -148,18 +187,18 @@ fn a_full_disk_and_a_damaged_file_lose_nothing_else() {
 
 // ------------------------------------------------------------- Over the network
 
-struct Table {
+pub struct Table {
     address: SocketAddr,
     stop: Option<oneshot::Sender<()>>,
     server: tokio::task::JoinHandle<()>,
 }
 
 impl Table {
-    async fn open(folder: &Folder) -> Self {
+    pub async fn open(folder: &Folder) -> Self {
         Self::with(folder, crate::Config::default()).await
     }
 
-    async fn with(folder: &Folder, config: crate::Config) -> Self {
+    pub async fn with(folder: &Folder, config: crate::Config) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let config = crate::Config { boards: Some(folder.file()), address: Some("zoomer.example:443".into()), ..config };
@@ -170,12 +209,12 @@ impl Table {
         Self { address, stop: Some(stop), server }
     }
 
-    async fn close(mut self) {
+    pub async fn close(mut self) {
         let _ = self.stop.take().unwrap().send(());
         self.server.await.unwrap();
     }
 
-    async fn socket(&self, door: &str) -> WebSocketStream<TcpStream> {
+    pub async fn socket(&self, door: &str) -> WebSocketStream<TcpStream> {
         let stream = TcpStream::connect(self.address).await.unwrap();
         client_async(format!("ws://{}/{door}", self.address), stream).await.unwrap().0
     }
@@ -223,7 +262,7 @@ impl Visit {
     }
 
     async fn listing(&mut self, board: Board) -> Listing {
-        let Some(Reply::Board(l)) = self.ask(Ask::Board(Query { board, when: When::Always, car: None, me: None })).await else {
+        let Some(Reply::Board(l)) = self.ask(Ask::Board(Query { board, when: When::Always, car: None, me: None, friends: false }, vec![])).await else {
             panic!("no board")
         };
         l

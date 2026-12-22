@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Mode, PASSWORD_LENGTH, Password, SPACINGS, Token, after_header, clean_code, clean_name, decode, with_header};
+use crate::{Error, MAX_FRIENDS, Mode, PASSWORD_LENGTH, Password, SPACINGS, Token, Who, after_header, clean_code, clean_name, decode, with_header};
 
 /// Room for one signature with its public key.
 pub const MAX_PROOF: usize = 5300;
@@ -60,6 +60,8 @@ pub struct Query {
     pub car: Option<u8>,
     /// The whole ID of whoever asks, to find their own row. Never shown to anybody.
     pub me: Option<[u8; 32]>,
+    /// Only those in `Ask::Board`, and whoever asks.
+    pub friends: bool,
 }
 
 /// The best result of one player.
@@ -115,7 +117,8 @@ pub enum Ask {
     Knock(Password),
     /// For the signed layout of the week.
     Week,
-    Board(Query),
+    /// With friends if the query is about them. Those who hide their name are left out.
+    Board(Query, Vec<Who>),
     /// For the round behind a record, by its number.
     Watch(u64),
     HandIn { round: Vec<u8>, card: Vec<u8> },
@@ -209,7 +212,7 @@ pub fn encode_ask(ask: &Ask) -> Vec<u8> {
 pub fn decode_ask(bytes: &[u8]) -> Result<Ask, Error> {
     let ask = decode(after_header(bytes)?, MAX_ASK)?;
     let sane = match &ask {
-        Ask::Board(q) => q.board.is_valid() && q.car.is_none_or(crate::is_car),
+        Ask::Board(q, friends) => q.board.is_valid() && q.car.is_none_or(crate::is_car) && friends.len() <= MAX_FRIENDS,
         Ask::HandIn { round, card } => round.len() <= sim::MOST_BYTES + MAX_PROOF && card.len() <= MAX_PROOF + 200,
         Ask::Prove { code, proof, card, .. } => {
             clean_code(code).as_ref() == Some(code) && proof.len() <= MAX_PROOF && card.len() <= MAX_PROOF + 200

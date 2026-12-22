@@ -83,7 +83,7 @@ pub async fn serve(
             }
             _ if !inside => break,
             Ask::Week => boards.ask(Job::Week(answer)),
-            Ask::Board(query) => boards.ask(Job::Board(query, answer)),
+            Ask::Board(query, friends) => boards.ask(Job::Board(query, friends, answer)),
             Ask::Watch(number) => boards.ask(Job::Watch(number, answer)),
             Ask::Card(card) => boards.ask(Job::Card(card, answer)),
             Ask::HandIn { round, card } => {

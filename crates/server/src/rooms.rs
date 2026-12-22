@@ -10,7 +10,7 @@ use protocol::{
     Act, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
-    Listen, Setup, Spoken, State, ToServer, Token, clean_code, clean_name,
+    Listen, NoWay, Setup, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
 };
 use subtle::ConstantTimeEq;
 use sim::{COURSE_LENGTH, CarKind, GO_TICK, Harm, Part, TICK_RATE, WORST};
@@ -76,6 +76,9 @@ struct Seat {
     /// Who they are and how they want to be shown, once they have proven it. Only for the
     /// leaderboards: everyone can play without.
     who: Option<(Id, NameCard)>,
+    /// Who they are for their friends, and for whoever wants to hear no more of them. Proven
+    /// as well, and everyone in the room gets to know it.
+    friend: Option<Who>,
     outbox: Arc<Outbox>,
     connection: u64,
     /// When the connection was lost.
@@ -158,7 +161,19 @@ pub struct Rooms {
     rooms: HashMap<String, Party>,
     connections: u64,
     tray: Option<Arc<Tray>>,
+    passes: Vec<Pass>,
 }
+
+/// Lets one player into one lobby, once.
+struct Pass {
+    token: Token,
+    code: String,
+    who: Who,
+    until: u64,
+}
+
+/// How long a pass is good for. The game uses it at once.
+const PASS_TIME: u64 = 20_000_000;
 
 fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
@@ -192,7 +207,7 @@ pub fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None, passes: Vec::new() };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
@@ -212,6 +227,48 @@ impl Rooms {
         let party = self.rooms.get_mut(code);
         let seat = party.and_then(|p| p.seats.iter_mut().find(|s| !s.gone && bool::from(s.token.ct_eq(token))));
         seat.map(|s| s.who = Some((id, card))).is_some()
+    }
+
+    /// The same, for friends and for muting.
+    pub fn recognize(&mut self, code: &str, token: &Token, who: Who) {
+        let Some(party) = self.rooms.get_mut(code) else { return };
+        let seat = party.seats.iter_mut().find(|s| !s.gone && bool::from(s.token.ct_eq(token)));
+        if let Some(seat) = seat.filter(|s| s.friend != Some(who)) {
+            seat.friend = Some(who);
+            party.announce();
+        }
+    }
+
+    /// What friends see of whoever sits in this seat, and whether they are the host.
+    pub fn spot(&self, code: &str, token: &Token) -> Option<(Spot, bool)> {
+        let party = self.rooms.get(code)?;
+        let seat = party.seats.iter().find(|s| !s.gone && bool::from(s.token.ct_eq(token)))?;
+        let spot = Spot::Room {
+            code: party.code.clone(),
+            name: party.name.clone(),
+            playing: matches!(party.phase, Phase::Playing { .. }),
+            locked: !party.password.0.is_empty(),
+            players: party.seats.len() as u8,
+            seats: party.capacity,
+        };
+        Some((spot, seat.id == party.host))
+    }
+
+    /// The way in for somebody who was invited from the seat with this token. Only the host
+    /// can let somebody in without the password, and has to be there still.
+    pub fn way(&mut self, code: &str, inviter: &Token, who: Who, now: u64) -> Result<Way, NoWay> {
+        let party = self.rooms.get(code).ok_or(NoWay::Over)?;
+        if party.seats.len() >= party.capacity as usize || self.is_full() {
+            return Err(NoWay::Full);
+        }
+        let by_host = self.spot(code, inviter).is_some_and(|s| s.1);
+        let pass = by_host.then(|| {
+            let token = random();
+            self.passes.retain(|p| p.until > now && p.who != who);
+            self.passes.push(Pass { token, code: code.into(), who, until: now + PASS_TIME });
+            token
+        });
+        Ok(Way { code: code.into(), pass })
     }
 
     /// Makes an empty room and returns its code.
@@ -371,6 +428,19 @@ impl Rooms {
                     }
                 }
                 (code, party.sit(&hello.name, car, hello.look, outbox, connection))
+            }
+            Enter::Invited { code, pass } => {
+                let found = self.passes.iter().position(|p| p.until > now && p.code == code && bool::from(p.token.ct_eq(&pass)));
+                let pass = self.passes.swap_remove(found.ok_or(Refusal::InvitationOver)?);
+                let party = self.rooms.get_mut(&code).ok_or(Refusal::NoSuchRoom)?;
+                if party.seats.len() >= party.capacity as usize {
+                    return Err(Refusal::RoomFull);
+                } else if is_full {
+                    return Err(Refusal::ServerFull);
+                }
+                let id = party.sit(&hello.name, car, hello.look, outbox, connection);
+                party.seat(id).expect("just seated").friend = Some(pass.who);
+                (code, id)
             }
             Enter::Resume { code, token } => {
                 let party = self.rooms.get_mut(&code).ok_or(Refusal::Expired)?;
@@ -682,6 +752,7 @@ impl Party {
             result: None,
             token: random(),
             who: None,
+            friend: None,
             outbox,
             connection,
             lost: None,
@@ -713,6 +784,7 @@ impl Party {
             .iter()
             .map(|s| Player {
                 id: s.id,
+                who: s.friend,
                 name: s.name.clone(),
                 color: s.color,
                 car: s.car.index(),
@@ -2778,6 +2850,36 @@ mod tests {
         t.rooms.disconnected(t.now, &t.seats[1].0.clone());
         guess(&mut t, Enter::Resume { code: code.clone(), token }).unwrap();
         assert_eq!(t.enter("Eve", Enter::Resume { code, token: [0; 16] }), Err(Refusal::Expired));
+    }
+
+    #[test]
+    fn an_invitation_by_the_host_opens_a_locked_lobby_once() {
+        let mut t = Table::new(0);
+        t.enter("Host", create("Host", "sesame")).unwrap();
+        let code = t.seats[0].0.code.clone();
+        t.enter("Guest", join(&code, "sesame")).unwrap();
+        let token = |t: &Table, who: usize| t.rooms.rooms[&code].seats[who].token;
+        let (host, guest) = (token(&t, 0), token(&t, 1));
+        let enter = |t: &mut Table, pass| t.enter("Friend", Enter::Invited { code: code.clone(), pass });
+
+        // Guests can invite, but whoever they invite still needs the password.
+        assert_eq!(t.rooms.way(&code, &guest, [7; 16], t.now), Ok(Way { code: code.clone(), pass: None }));
+        // Whoever the pass was made for has that seat, whatever they call themselves.
+        let pass = t.rooms.way(&code, &host, [7; 16], t.now).unwrap().pass.unwrap();
+        assert_eq!(enter(&mut t, [0; 16]), Err(Refusal::InvitationOver));
+        enter(&mut t, pass).unwrap();
+        assert_eq!(t.rooms.rooms[&code].seats[2].friend, Some([7; 16]));
+        assert_eq!(enter(&mut t, pass), Err(Refusal::InvitationOver));
+        // Not for long, and not for another lobby.
+        let pass = t.rooms.way(&code, &host, [8; 16], t.now).unwrap().pass.unwrap();
+        t.enter("Other", create("Other", "secret")).unwrap();
+        let other = t.seats.last().unwrap().0.code.clone();
+        assert_eq!(t.enter("Friend", Enter::Invited { code: other, pass }), Err(Refusal::InvitationOver));
+        t.wait(21.0);
+        assert_eq!(enter(&mut t, pass), Err(Refusal::InvitationOver));
+        t.enter("Fourth", join(&code, "sesame")).unwrap();
+        assert_eq!(t.rooms.way(&code, &host, [8; 16], t.now), Err(NoWay::Full));
+        assert_eq!(t.rooms.way("AAAAA", &host, [8; 16], t.now), Err(NoWay::Over));
     }
 
     #[test]

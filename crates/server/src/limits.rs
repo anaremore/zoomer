@@ -34,6 +34,12 @@ impl Bucket {
         }
         ok
     }
+
+    /// As good as new, so there is no need to remember it.
+    pub fn is_full(&mut self, now: Instant) -> bool {
+        self.refill(now);
+        self.left >= self.burst
+    }
 }
 
 struct Usage {
@@ -55,11 +61,7 @@ impl Usage {
 
     /// Nothing to remember about this address.
     fn is_fresh(&mut self, now: Instant) -> bool {
-        self.attempts.refill(now);
-        self.guesses.refill(now);
-        self.open == 0
-            && self.attempts.left >= self.attempts.burst
-            && self.guesses.left >= self.guesses.burst
+        self.open == 0 && self.attempts.is_full(now) && self.guesses.is_full(now)
     }
 }
 

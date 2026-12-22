@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
+use protocol::{Flow, Gate, Greeting, MAX_ASK, MAX_TO_SERVER, MAX_VOICE, MAX_WISH, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -34,6 +34,7 @@ use tokio_tungstenite::{
 use crate::{
     Config,
     boards::Boards,
+    friends::{self, Friends},
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
     rooms::{Rooms, is_password},
@@ -58,6 +59,12 @@ const LIST_AGAIN: Duration = Duration::from_secs(20);
 const MOST_DESKS: usize = 48;
 const DESKS_EACH: usize = 6;
 
+/// The same for connections to friends, which every game has while it runs.
+const MOST_GUESTS: usize = 1000;
+const GUESTS_EACH: usize = 8;
+/// How often the server looks where everyone is, for their friends.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
+
 /// How often the server moves the traffic of its matches along.
 const TRAFFIC_EVERY: Duration = Duration::from_millis(16);
 
@@ -71,6 +78,9 @@ struct Server {
     boards: Option<Boards>,
     desks: Semaphore,
     readers: Arc<Addresses>,
+    friends: Friends,
+    porch: Semaphore,
+    guests: Arc<Addresses>,
 }
 
 impl Server {
@@ -107,9 +117,13 @@ pub async fn run(
 ) -> std::io::Result<()> {
     let boards = config.boards.as_deref().map(|path| Boards::open(path, config.address.clone(), config.strike.clone()));
     let tray = boards.as_ref().map(|b| b.tray.clone());
-    let slots = Arc::new(Semaphore::new(config.max_connections));
+    // Those of friends come on top, so that they take none away from playing.
+    let slots = Arc::new(Semaphore::new(config.max_connections.saturating_add(MOST_GUESTS)));
     let server = Arc::new(Server {
         rooms: Mutex::new(Rooms::new(config.clone()).with_boards(tray)),
+        friends: Friends::new(config.address.clone()),
+        porch: Semaphore::new(MOST_GUESTS),
+        guests: Arc::default(),
         config,
         addresses: Arc::default(),
         began: Instant::now(),
@@ -119,6 +133,15 @@ pub async fn run(
         readers: Arc::default(),
     });
     let mut tasks = JoinSet::new();
+    let looking = tokio::spawn({
+        let server = server.clone();
+        async move {
+            loop {
+                sleep(LOOK_EVERY).await;
+                server.friends.tick(&server.rooms, server.boards.as_ref());
+            }
+        }
+    });
     let mut clock = tokio::time::interval(TRAFFIC_EVERY);
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     tokio::pin!(shutdown);
@@ -151,6 +174,7 @@ pub async fn run(
         }
     }
     drop(listener);
+    looking.abort();
     server.rooms().close_all();
     let everyone = async { while tasks.join_next().await.is_some() {} };
     let _ = timeout(Duration::from_secs(3), everyone).await;
@@ -189,10 +213,11 @@ async fn serve(
                 Some(b) if b.is_open() => "on",
                 Some(_) => "broken",
             };
-            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\nboards {boards}\n");
+            let friends = if server.friends.is_open() { "on" } else { "off" };
+            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\nboards {boards}\nfriends {friends}\n");
             return respond(&mut stream, "200 OK", &body).await;
         }
-        "/play" | "/lobbies" | "/voice" => {}
+        "/play" | "/lobbies" | "/voice" | "/friends" => {}
         "/boards" if server.boards.is_some() => {}
         _ => return respond(&mut stream, "404 Not Found", "not found\n").await,
     }
@@ -201,17 +226,23 @@ async fn serve(
     };
     let from = client_address(&request, address.ip(), server.config.trust_proxy);
     let most = server.config.max_per_address;
-    let (counted, most) = if path == "/boards" { (&server.readers, DESKS_EACH) } else { (&server.addresses, most) };
+    let (counted, most) = match path {
+        "/boards" => (&server.readers, DESKS_EACH),
+        "/friends" => (&server.guests, GUESTS_EACH),
+        _ => (&server.addresses, most),
+    };
     let Some(_permit) = counted.admit(from, most, Instant::now()) else {
         return respond(&mut stream, "429 Too Many Requests", "too many connections\n").await;
     };
-    let desk = if path == "/boards" {
-        let Ok(desk) = server.desks.try_acquire() else {
-            return respond(&mut stream, "503 Service Unavailable", "try again later\n").await;
-        };
-        Some(desk)
-    } else {
-        None
+    let few = match path {
+        "/boards" => Some(&server.desks),
+        "/friends" => Some(&server.porch),
+        _ => None,
+    };
+    let desk = match few.map(Semaphore::try_acquire) {
+        Some(Err(_)) => return respond(&mut stream, "503 Service Unavailable", "try again later\n").await,
+        Some(Ok(desk)) => Some(desk),
+        None => None,
     };
     let mut bytes = Vec::new();
     write_response(&mut bytes, &response).map_err(Error::other)?;
@@ -220,6 +251,7 @@ async fn serve(
     let largest = match path {
         "/voice" => MAX_VOICE,
         "/boards" => MAX_ASK,
+        "/friends" => MAX_WISH,
         _ => MAX_TO_SERVER,
     };
     let limits = WebSocketConfig::default()
@@ -230,22 +262,32 @@ async fn serve(
         .max_frame_size(Some(largest));
     let socket =
         WebSocketStream::from_partially_read(stream, rest, Role::Server, Some(limits)).await;
+    let knock = |password: &protocol::Password| {
+        let now = Instant::now();
+        let right = server.addresses.may_guess(from, now) && is_password(&server.config.password, password);
+        if !right {
+            server.addresses.wrong_guess(from, now);
+        }
+        right
+    };
+    let knock = (!server.config.password.0.is_empty()).then_some(knock);
     let _ = match path {
         "/lobbies" => browse(&server, socket, from).await,
         "/voice" => voice(&server, socket).await,
         "/boards" => {
             let Some(boards) = &server.boards else { return Ok(()) };
             let know = |code: &str, token: &protocol::Token, id, card| server.rooms().know(code, token, id, card);
-            let knock = |password: &protocol::Password| {
-                let now = Instant::now();
-                let right = server.addresses.may_guess(from, now) && is_password(&server.config.password, password);
-                if !right {
-                    server.addresses.wrong_guess(from, now);
-                }
-                right
-            };
-            let knock = (!server.config.password.0.is_empty()).then_some(knock);
             crate::boards::serve(boards, socket, from, know, knock).await
+        }
+        "/friends" => {
+            let house = friends::House {
+                friends: &server.friends,
+                boards: server.boards.as_ref(),
+                rooms: &server.rooms,
+                clock: &|| server.now(),
+                knock,
+            };
+            friends::serve(house, socket, from).await
         }
         _ => play(&server, socket, from).await,
     };
