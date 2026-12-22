@@ -162,7 +162,7 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             let turned = if flying { Quat::from_rotation_x(-t * 8.0) } else { Quat::from_rotation_x(-FRAC_PI_2) };
             // Turns about the hips, which are lower for somebody lying down.
             let upright = (turned * Vec3::Y).y.abs();
-            let hips = Vec3::Y * mix(0.22, middle * 0.75, upright);
+            let hips = Vec3::Y * mix(0.36, middle * 0.98, upright);
             place = Transform::from_translation(hips)
                 * Transform::from_rotation(turned)
                 * Transform::from_translation(Vec3::NEG_Y * middle);

@@ -2,6 +2,7 @@
 name = "zoomer"
 version.workspace = true
 edition.workspace = true
+default-run = "zoomer"
 publish.workspace = true
 
 [dependencies]

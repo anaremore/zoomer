@@ -217,7 +217,7 @@ impl World {
         }
         let share = lost / self.car.kind.spec().crash_speed;
         let before = self.disabled();
-        self.damage = (self.damage + 0.3 * share.powf(1.5).min(1.7)).min(1.0);
+        self.damage = (self.damage + 0.2 * share.powf(1.5).min(1.7)).min(1.0);
         if self.damage > 0.97 {
             self.damage = 1.0;
         }
@@ -507,9 +507,13 @@ impl World {
             return None;
         };
         let kind = self.traffic.vehicles[index].kind;
-        let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
+        // Not by a door that is up against the wall: then it's over the bonnet.
+        let edge = HALF_ROAD - GIRTH;
         let far = |p: (f32, f32)| (p.0 - w.x).hypot(p.1 - w.s);
-        let to = if far(left) < far(right) { left } else { right };
+        let cost = |p: (f32, f32)| far(p) + if p.0.abs() > edge { 20.0 } else { 0.0 };
+        let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
+        let to = if cost(left) < cost(right) { left } else { right };
+        let to = (to.0.clamp(-edge, edge), to.1);
         // Runs along with it. A vehicle never drags anyone faster than they can run.
         let pull = (far(to) * 9.0).min(RUN);
         let size = far(to).max(0.01);
@@ -871,6 +875,34 @@ mod tests {
                 let taxis: Vec<usize> = (0..t.vehicles.len()).filter(|&i| t.vehicles[i].kind == Kind::Taxi).collect();
                 assert_eq!(taxis.len(), 1);
                 assert!((300.0..2000.0).contains(&t.position(taxis[0], 10.0)), "{}", t.position(taxis[0], 10.0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_car_against_the_wall_can_still_be_entered() {
+        use std::f32::consts::PI;
+        for (yaw, side) in [(0.0, 1.0), (PI, 1.0), (0.0, -1.0), (PI, -1.0), (0.4, 1.0)] {
+            for from in [-1.0, 1.0] {
+                let mut w = World::with_mode(1, 100_000.0, Mode::Race);
+                w.phase = Phase::Playing;
+                let mut events = Vec::new();
+                let mut b = Car::new(CarKind::Coupe).body();
+                (b.x, b.s, b.yaw) = (side * (HALF_ROAD - 1.0), 500.0, yaw);
+                w.abandon(w.ride, b, 0.0);
+                // Beside it, or squeezed in between it and the wall.
+                let x = (b.x + from * 1.4).clamp(GIRTH - HALF_ROAD, HALF_ROAD - GIRTH);
+                w.foot = Some(Walker::at(x, 500.5, 0.0));
+                w.car.s = 500.0;
+                w.step(Input::default(), &mut events);
+                for _ in 0..(3.0 / DT) as usize {
+                    let door = w.foot.is_some_and(|f| f.act == Act::Free);
+                    w.step(Input { door: door && w.foot.is_some(), ..Input::default() }, &mut events);
+                    if w.foot.is_none() {
+                        break;
+                    }
+                }
+                assert!(w.foot.is_none(), "yaw {yaw}, wall {side}, from {from}: {:?}", w.foot);
             }
         }
     }

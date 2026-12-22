@@ -14,7 +14,7 @@ use sim::TICK_RATE;
 pub use foot::{Act, Foot};
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 
 pub const MAX_PLAYERS: usize = 4;
 pub const COLORS: u8 = 4;

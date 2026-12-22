@@ -295,7 +295,8 @@ impl Bot {
         };
         let others = self.session.remotes.iter().filter_map(|r| r.foot);
         let both = others.filter(|w| w.gap(&b) < sim::REACH - 0.4).count() > 0;
-        let door = world.at_hand() == Some(car) && (both || world.clock > 20.0);
+        // Not before the test has looked at the car they left.
+        let door = world.at_hand() == Some(car) && world.clock > 5.0 && (both || world.clock > 20.0);
         sim::Input { walk, door, ..Default::default() }
     }
 
@@ -805,7 +806,9 @@ fn only_one_of_two_thieves_gets_the_car_and_everyone_knows_who() {
         let ids: Vec<u8> = bots[..2].iter().map(|b| b.room().you).filter(|id| *id != me).collect();
         assert_eq!(on_foot.collect::<Vec<_>>(), ids);
         for slot in 0..2 {
-            assert!(w.loose_at(w.own(slot) as usize).is_some_and(|l| l.empty.is_some()), "car {slot} is missing");
+            let left = w.loose_at(w.own(slot) as usize);
+            let name = &b.settings.player_name;
+            assert!(left.is_some_and(|l| l.empty.is_some()), "{name} (rides {}, on foot {}) misses car {slot}: {left:?}", w.ride, w.foot.is_some());
         }
         assert!(w.vehicle(w.own(2) as usize).is_none(), "somebody drives this one");
     }
