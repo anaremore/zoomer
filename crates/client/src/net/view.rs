@@ -1,6 +1,8 @@
 //! Draws the other players: their cars, balls and names. They thin out into
 //! dots when they get close, so they never block the view.
 
+use std::collections::VecDeque;
+
 use bevy::{
     light::NotShadowCaster,
     material::AlphaMode,
@@ -26,6 +28,8 @@ use crate::{
     rides,
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
+    shop::{Shelf, Wear},
+    trim,
     track::{at, facing},
     voice::Voice,
 };
@@ -79,6 +83,9 @@ struct Car(usize);
 struct Wheel(usize, usize);
 #[derive(Component)]
 struct Ball(usize);
+/// A piece of the trail that somebody bought: whose, and which one from the front.
+#[derive(Component)]
+struct Bit(usize, usize);
 /// A police lamp of a remote car: which player, and left (-1) or right (1).
 #[derive(Component)]
 struct Lamp(usize, f32);
@@ -107,16 +114,36 @@ struct Models {
     cars: Vec<Vec<Handle<Mesh>>>,
     wheels: Vec<Vec<(Vec3, Handle<Mesh>)>>,
     balls: Vec<Handle<Mesh>>,
-    /// Ball, marker and trail for the local player.
-    own: Vec<[Handle<Mesh>; 3]>,
 }
 
 const OTHERS: usize = MAX_PLAYERS - 1;
+/// Pieces of a trail behind the ball of somebody else.
+const BITS: usize = 9;
+
+/// The meshes of those who have on something from the shop.
+#[derive(Resource, Default)]
+struct Dressed([Dress; OTHERS]);
+
+#[derive(Default)]
+struct Dress {
+    /// The car they are in: what it is, its paint without a bought one, and what it has on.
+    car: Option<(CarKind, Rgb, Wear)>,
+    body: Handle<Mesh>,
+    wheels: Vec<(Vec3, Handle<Mesh>)>,
+    /// Their color, and what their ball has on.
+    ball: Option<(usize, Wear)>,
+    marked: Handle<Mesh>,
+    trail: Vec<Handle<Mesh>>,
+    /// Seconds until it may change again, so that nobody can keep us busy with it.
+    rest: f32,
+}
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Ghost>::default())
+        .init_resource::<Dressed>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own.before(Draw), relight, (cars, drivers, wheels, lamps, balls, tags).after(Draw)));
+        .add_systems(Update, ((paint_own, dress).chain().before(Draw), relight))
+        .add_systems(Update, (cars, drivers, wheels, lamps, balls, trails, tags).after(Draw));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -138,17 +165,6 @@ fn setup(
         .map(|&kind| {
             let wheels = garage::turning(kind).into_iter();
             wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect::<Vec<_>>()
-        })
-        .collect();
-    let own = COLORS
-        .into_iter()
-        .chain([scene::PINK])
-        .map(|c| {
-            [
-                meshes.add(scene::ball_mesh(c, true)),
-                meshes.add(scene::arrow_mesh(c)),
-                meshes.add(scene::puff(c, true)),
-            ]
         })
         .collect();
     let balls = COLORS.map(|c| meshes.add(scene::ball_mesh(c, false))).to_vec();
@@ -190,13 +206,25 @@ fn setup(
                 ));
             }
         });
+        // The trail thins out with the ball.
+        let skin = ghosts.add(Ghost::default());
         commands.spawn((
             Ball(i),
             Mesh3d(balls[0].clone()),
-            MeshMaterial3d(ghosts.add(Ghost::default())),
+            MeshMaterial3d(skin.clone()),
             Transform::default(),
             Visibility::Hidden,
         ));
+        for n in 0..BITS {
+            commands.spawn((
+                Bit(i, n),
+                Mesh3d(balls[0].clone()),
+                MeshMaterial3d(skin.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                NotShadowCaster,
+            ));
+        }
         commands.spawn((
             Tag(i),
             Node {
@@ -252,7 +280,7 @@ fn setup(
             ],
         ));
     }
-    commands.insert_resource(Models { cars, wheels, balls, own });
+    commands.insert_resource(Models { cars, wheels, balls });
 }
 
 /// Other players stand in the same light as everything else.
@@ -277,36 +305,123 @@ fn color_of(session: &Session, id: u8) -> usize {
     color.min(COLORS.len() - 1)
 }
 
-/// In a match your car, ball, marker and trail take your own color.
+fn wear_of(session: &Session, settings: &Settings, id: u8) -> Wear {
+    let Some(room) = &session.room else { return default() };
+    if room.you == id {
+        return settings.wear;
+    }
+    room.players.iter().find(|p| p.id == id).map_or(default(), |p| p.wear)
+}
+
+/// In a match your car, ball, marker and trail take your own color. What was bought for
+/// them shows everywhere.
 fn paint_own(
+    game: Res<Game>,
     session: Res<Session>,
-    models: Res<Models>,
+    settings: Res<Settings>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut look: ResMut<Look>,
-    mut shown: Local<Option<usize>>,
+    mut shown: Local<Option<(usize, [Option<&'static str>; 2])>>,
     mut parts: Query<(
         &mut Mesh3d,
         Has<BallMesh>,
         Has<BallMarker>,
-        Has<TrailDot>,
+        Option<&TrailDot>,
     )>,
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
-    if *shown == Some(paint) {
+    let wear = settings.wear;
+    // Whose own car stands where follows from its color.
+    let w = &game.world;
+    let wears = std::array::from_fn(|slot| {
+        let Some(room) = mine else {
+            return if slot == w.me as usize { wear } else { default() };
+        };
+        let color = w.traffic.vehicles.get(w.own(slot) as usize).map_or(0, |v| v.color);
+        let owner = room.players.iter().find(|p| p.color as u32 + 1 == color);
+        owner.map_or(default(), |p| wear_of(&session, &settings, p.id))
+    });
+    if look.wears != wears {
+        look.wears = wears;
+    }
+    let on = [Shelf::Ball, Shelf::Trail].map(|s| wear.on(s).map(|i| i.key));
+    if *shown == Some((paint, on)) {
         return;
     }
-    *shown = Some(paint);
+    *shown = Some((paint, on));
     look.paint = COLORS.get(paint).copied();
     look.ball = COLORS.get(paint).copied().unwrap_or(scene::PINK);
-    let [ball, marker, dot] = &models.own[paint];
+    let ball = meshes.add(trim::ball(look.ball, true, wear));
+    let marker = meshes.add(scene::arrow_mesh(look.ball));
+    let dots: Vec<_> = (0..trim::PIECES).map(|i| meshes.add(trim::piece(i, look.ball, wear))).collect();
     for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
         let new = match (is_ball, is_marker, is_dot) {
-            (true, ..) => ball,
-            (_, true, _) => marker,
-            (.., true) => dot,
+            (true, ..) => &ball,
+            (_, true, _) => &marker,
+            (.., Some(dot)) => &dots[dot.0 % dots.len()],
             _ => continue,
         };
         mesh.0 = new.clone();
+    }
+}
+
+/// Makes what the others have on, whenever that changes.
+fn dress(
+    game: Res<Game>,
+    session: Res<Session>,
+    settings: Res<Settings>,
+    look: Res<Look>,
+    time: Res<Time<Real>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut all: ResMut<Dressed>,
+) {
+    if !in_match(&session) {
+        return;
+    }
+    let w = &game.world;
+    for (r, it) in session.remotes.iter().zip(&mut all.0) {
+        it.rest -= time.delta_secs();
+        if it.rest > 0.0 {
+            continue;
+        }
+        // Anybody's own car, whoever drives it now.
+        let slot = r.ride.checked_sub(w.own(0)).and_then(|s| look.wears.get(s as usize));
+        let car = slot
+            .map(|wear| wear.of_car())
+            .filter(|wear| *wear != Wear::default())
+            .and_then(|wear| Some((r.kind, rides::paint_of(w, r.ride, r.kind)?, wear)));
+        if it.car != car {
+            it.car = car;
+            it.rest = 1.0;
+            if let Some((kind, paint, wear)) = car {
+                it.body = meshes.add(trim::loaded(kind, paint, wear).build());
+                let wheels = trim::turning(kind, wear).into_iter();
+                it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
+            }
+        }
+        let (color, wear) = (color_of(&session, r.id), wear_of(&session, &settings, r.id));
+        let ball = Some((color, wear.of_ball())).filter(|(_, wear)| *wear != Wear::default());
+        if it.ball != ball {
+            it.ball = ball;
+            it.rest = 1.0;
+            it.trail.clear();
+            if ball.is_some() {
+                it.marked = meshes.add(trim::ball(COLORS[color], false, wear));
+                if wear.on(Shelf::Trail).is_some() {
+                    it.trail = (0..trim::PIECES).map(|i| meshes.add(trim::piece(i, COLORS[color], wear))).collect();
+                }
+            }
+        }
+    }
+}
+
+impl Dressed {
+    /// What a remote car has on, if it is one from the garage and still the same.
+    fn car(&self, i: usize, world: &sim::World, r: &super::Remote) -> Option<&Dress> {
+        let it = self.0.get(i)?;
+        let (kind, paint, _) = it.car?;
+        (kind == r.kind && rides::paint_of(world, r.ride, r.kind) == Some(paint)).then_some(it)
     }
 }
 
@@ -327,7 +442,7 @@ fn cars(
     game: Res<Game>,
     session: Res<Session>,
     models: Res<Models>,
-    look: Res<Look>,
+    (look, dressed): (Res<Look>, Res<Dressed>),
     club: Res<crate::rough::crew::Club>,
     mut ghosts: ResMut<Assets<Ghost>>,
     camera: Single<&Transform, (With<Eye>, Without<Car>)>,
@@ -377,7 +492,8 @@ fn cars(
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
         let own = models.cars[color].get(r.kind.index() as usize);
-        let Some(want) = taken.or(own) else { continue };
+        let dressed = dressed.car(car.0, &game.world, r).map(|d| &d.body);
+        let Some(want) = dressed.or(taken).or(own) else { continue };
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
@@ -392,10 +508,11 @@ fn drivers(
     mut commands: Commands,
     game: Res<Game>,
     session: Res<Session>,
+    dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
     mut drivers: Query<&mut seat::Driver>,
-    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate))>; OTHERS]>,
+    mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
     let w = &game.world;
     for (car, &Car(i), skin) in &cars {
@@ -407,7 +524,8 @@ fn drivers(
         // Their own plate stays on their own car.
         let own = !rides::from_the_road(r.kind) && paint == mine;
         let plate = if own { player.plate } else { crate::foot::some_plate(r.ride) };
-        let want = (r.kind, paint, player.driver, plate);
+        let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
+        let want = (r.kind, paint, player.driver, plate, wear);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
@@ -419,13 +537,15 @@ fn drivers(
             commands.entity(driver).despawn();
         }
         let driver =
-            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, plate, car, 0);
+            seat::spawn_driver(&mut commands, &mut meshes, &skin.0, (r.kind, paint), &player.driver, (plate, wear), car, 0);
         shown[i] = Some((driver, want));
     }
 }
 
 /// Wheels roll, and the front ones turn with each player's steering, also on the grid.
 fn wheels(
+    game: Res<Game>,
+    dressed: Res<Dressed>,
     session: Res<Session>,
     models: Res<Models>,
     time: Res<Time>,
@@ -438,7 +558,8 @@ fn wheels(
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         // Some cars have their rear wheels built in.
-        let wheels = models.wheels.get(r.kind.index() as usize);
+        let usual = models.wheels.get(r.kind.index() as usize);
+        let wheels = dressed.car(wheel.0, &game.world, r).map(|d| &d.wheels).or(usual);
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;
@@ -475,6 +596,7 @@ fn lamps(
 
 fn balls(
     game: Res<Game>,
+    dressed: Res<Dressed>,
     session: Res<Session>,
     models: Res<Models>,
     mut ghosts: ResMut<Assets<Ghost>>,
@@ -501,7 +623,10 @@ fn balls(
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
-        let want = &models.balls[color_of(&session, guest.id)];
+        let color = color_of(&session, guest.id);
+        let place_of = session.remotes.iter().position(|r| r.id == guest.id);
+        let marked = place_of.and_then(|i| dressed.0.get(i)).filter(|d| d.ball.is_some_and(|b| b.0 == color));
+        let want = marked.map_or(&models.balls[color], |d| &d.marked);
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
@@ -511,6 +636,56 @@ fn balls(
         let turn = (moved.length() / sim::BALL_RADIUS * 0.3).min(1.0);
         t.rotation = (Quat::from_axis_angle(axis, turn) * t.rotation).normalize();
         t.translation = place;
+    }
+}
+
+/// Behind the balls of those who bought a trail.
+fn trails(
+    dressed: Res<Dressed>,
+    session: Res<Session>,
+    game: Res<Game>,
+    balls: Query<(&Ball, &Transform, &Visibility), Without<Bit>>,
+    mut bits: Query<(&Bit, &mut Mesh3d, &mut Transform, &mut Visibility)>,
+    mut past: Local<[VecDeque<Vec3>; OTHERS]>,
+    mut last: Local<f32>,
+) {
+    if dressed.0.iter().all(|d| d.trail.is_empty()) && past.iter().all(VecDeque::is_empty) {
+        return;
+    }
+    let now = game.world.time;
+    let step = !(0.0..0.045).contains(&(now - *last));
+    if step {
+        *last = now;
+    }
+    let whose = |i: usize| {
+        let guest = game.world.guests.get(i).filter(|_| in_match(&session))?;
+        let place = session.remotes.iter().position(|r| r.id == guest.id)?;
+        dressed.0.get(place).filter(|d| !d.trail.is_empty())
+    };
+    for (ball, t, visible) in &balls {
+        let past = &mut past[ball.0];
+        if whose(ball.0).is_none() || *visible == Visibility::Hidden || past.front().is_some_and(|p| p.distance(t.translation) > 60.0) {
+            past.clear();
+        } else if step {
+            past.push_front(t.translation);
+            past.truncate(BITS + 1);
+        }
+    }
+    for (&Bit(i, n), mut mesh, mut t, mut visible) in &mut bits {
+        let past = &past[i];
+        // Nothing behind a ball that lies still.
+        let spot = past.get(n + 1).filter(|p| past[0].distance(**p) > 0.6 * (n + 1) as f32);
+        let (Some(spot), Some(dress)) = (spot, whose(i)) else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visible.set_if_neq(Visibility::Inherited);
+        let want = &dress.trail[n % dress.trail.len()];
+        if mesh.0 != *want {
+            mesh.0 = want.clone();
+        }
+        t.translation = *spot;
+        t.scale = Vec3::splat(sim::BALL_RADIUS * 0.8 * (1.0 - n as f32 / BITS as f32));
     }
 }
 

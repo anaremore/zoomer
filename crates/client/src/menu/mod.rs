@@ -28,6 +28,7 @@ use crate::{
     net::{Request, Session, Status},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
+    shop::{self, Outfit, Shelf},
     settings::{
         FOV_OFFSET, MIC_VOLUME, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
@@ -44,6 +45,7 @@ pub enum Id {
     Solo,
     Multiplayer,
     OpenDriver,
+    Shop,
     OpenSettings,
     Quit,
     Back,
@@ -81,6 +83,9 @@ pub enum Id {
     /// Something to say to everyone in the room.
     Say,
     Tab(Tab),
+    /// A shelf of the shop, and a thing on it by its place in `shop::ITEMS`.
+    Shelf(Shelf),
+    Goods(usize),
     Knob(Knob),
     Fullscreen,
     Vsync,
@@ -229,6 +234,7 @@ pub enum Page {
     Main,
     Setup,
     Driver,
+    Shop,
     /// The first time the game opens: who is driving?
     Hello,
     /// Multiplayer, but not in a room.
@@ -251,6 +257,7 @@ impl Page {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
             Page::Driver => Id::Preset,
+            Page::Shop => Id::Shelf(menu.shelf),
             Page::Hello => Id::Name,
             Page::Door => menu.came_in,
             Page::NewLobby => Id::Create,
@@ -314,6 +321,12 @@ pub struct Menu {
     /// Where to return to outside a room: creating or joining.
     came_in: Id,
     tab: Tab,
+    /// The open shelf of the shop.
+    shelf: Shelf,
+    /// Chosen once in the shop. The second time buys it.
+    asking: Option<usize>,
+    /// Seconds for which the horn that is looked at still sounds.
+    ringing: f32,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
     /// A car that is looked at but can't be picked yet.
@@ -358,6 +371,9 @@ impl Menu {
             came_in: Id::NewLobby,
             order: Vec::new(),
             tab: Tab::default(),
+            shelf: Shelf::Paint,
+            asking: None,
+            ringing: 0.0,
             outfit: None,
             locked: None,
             door: Door::default(),
@@ -411,7 +427,37 @@ impl Menu {
 
     /// Choosing a celebration, so it should be shown.
     pub fn celebrating(&self) -> bool {
-        self.focus == Some(Id::Part(Slot::Celebration))
+        self.focus == Some(Id::Part(Slot::Celebration)) || self.shelf == Shelf::Moves && self.tried().is_some()
+    }
+
+    /// The thing in the shop that is being looked at.
+    fn tried(&self) -> Option<&'static shop::Item> {
+        match self.focus {
+            Some(Id::Goods(i)) => shop::ITEMS.get(i),
+            _ => None,
+        }
+    }
+
+    /// What the player has on, together with what they are looking at in the shop.
+    pub fn dressed(&self, settings: &Settings) -> Outfit {
+        let mut outfit = settings.outfit();
+        if let Some(item) = self.tried() {
+            outfit.put_on(item);
+        }
+        outfit
+    }
+
+    /// Which shelf is in the picture of the shop.
+    pub fn shelf(&self) -> Shelf {
+        self.shelf
+    }
+
+    /// The bought horn that is being tried plus one, or 0.
+    pub fn tried_horn(&self) -> u8 {
+        match self.tried().map(|i| i.make) {
+            Some(shop::Make::Horn(which)) if self.ringing > 0.0 => which as u8 + 1,
+            _ => 0,
+        }
     }
 
     /// The microphone is being set up, so it has to be heard.
@@ -443,6 +489,7 @@ impl Menu {
             (Screen::Setup, _) => Page::Setup,
             (Screen::Driver, _) if self.stranger => Page::Hello,
             (Screen::Driver, _) => Page::Driver,
+            (Screen::Shop, _) => Page::Shop,
             (Screen::Lobby, _) => match status {
                 Status::Offline => match self.door {
                     Door::List => Page::Door,
@@ -497,6 +544,7 @@ fn setup(
         bold: assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf"),
         medium: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf"),
         car: preview.0.clone(),
+        goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
     });
@@ -593,6 +641,7 @@ impl Ctx<'_> {
         self.menu.overlay = None;
         self.menu.focus = None;
         self.menu.locked = None;
+        self.menu.asking = None;
         self.menu.board = None;
         self.door(Door::List);
         if *self.screen.get() == Screen::Playing && screen != Screen::Playing {
@@ -614,8 +663,34 @@ impl Ctx<'_> {
     fn focus(&mut self, id: Id) {
         if self.menu.focus != Some(id) {
             self.menu.focus = Some(id);
+            self.menu.asking = None;
+            // Long enough to know what it is. Tunes play to their end anyway.
+            self.menu.ringing = 0.7;
             self.sounds.write(UiSound::Move);
         }
+    }
+
+    /// Buys a thing, puts it on or takes it off, whichever comes next.
+    fn choose(&mut self, which: usize) {
+        let Some(item) = shop::ITEMS.get(which) else { return };
+        let mut outfit = self.settings.outfit();
+        if self.settings.has(item) && outfit.has_on(item) {
+            outfit.take_off(item);
+        } else if self.settings.has(item) {
+            outfit.put_on(item);
+        } else if self.settings.style_points < item.price {
+            self.sounds.write(UiSound::Back);
+            return;
+        } else if self.menu.asking != Some(which) {
+            self.menu.asking = Some(which);
+            self.sounds.write(UiSound::Move);
+            return;
+        } else if self.settings.buy(item) {
+            outfit.put_on(item);
+        }
+        self.menu.asking = None;
+        self.settings.set_outfit(outfit);
+        self.sounds.write(UiSound::Confirm);
     }
 
     /// The session decides when a match starts and ends; the screen follows.
@@ -763,7 +838,21 @@ impl Ctx<'_> {
                 let own = self.menu.outfit.filter(|_| to == cast::CAST.len());
                 self.settings.driver = own.unwrap_or_else(|| cast::look(to));
             }
-            Id::Part(slot) => self.settings.driver.step_part(slot, by),
+            Id::Part(slot) => {
+                let s = &mut *self.settings;
+                let bought = &s.bought;
+                let may = |part| shop::sells(slot, part).is_none_or(|i| bought.iter().any(|b| b == i.key));
+                s.driver.step_part(slot, by, may);
+            }
+            // On to the next shelf, without the way back up.
+            Id::Goods(_) => {
+                let count = Shelf::ALL.len() as i32;
+                let at = Shelf::ALL.iter().position(|s| *s == self.menu.shelf).unwrap_or(0) as i32;
+                self.menu.shelf = Shelf::ALL[(at + by).rem_euclid(count) as usize];
+                let first = shop::ITEMS.iter().position(|i| i.shelf() == self.menu.shelf);
+                self.focus(Id::Goods(first.unwrap_or(0)));
+                return true;
+            }
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
@@ -817,6 +906,9 @@ impl Ctx<'_> {
             let more = next < self.settings.driver.part(slot).color_count();
             return self.focus(if more { Id::Tint(slot, next) } else { Id::Part(slot) });
         }
+        if let Id::Goods(which) = id {
+            return self.choose(which);
+        }
         if let Id::Person(id) = id {
             self.voice.tune(id).muted ^= true;
             self.sounds.write(UiSound::Move);
@@ -836,6 +928,7 @@ impl Ctx<'_> {
             Id::Solo => self.go(Screen::Setup),
             Id::Multiplayer => self.go(Screen::Lobby),
             Id::OpenDriver => self.go(Screen::Driver),
+            Id::Shop => self.go(Screen::Shop),
             Id::Meet => match self.menu.missing(&self.settings) {
                 Some(field) => self.menu.focus = Some(field),
                 None => {
@@ -935,6 +1028,7 @@ impl Ctx<'_> {
                 self.requests.write(Request::Leave);
             }
             Id::Tab(tab) => self.menu.tab = tab,
+            Id::Shelf(shelf) => self.menu.shelf = shelf,
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
                 let car = self.settings.car;
@@ -970,7 +1064,7 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Setup | Page::Driver | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Setup | Page::Driver | Page::Shop | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::NewLobby | Page::Locked => {
                 self.door(Door::List);
                 self.menu.focus = Some(self.menu.came_in);
@@ -1052,7 +1146,7 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
         let costs = items.iter().filter_map(|i| Some((cost(i)?, i.id)));
         return costs.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id);
     }
-    let is_tab = |id: Id| matches!(id, Id::Tab(_));
+    let is_tab = |id: Id| matches!(id, Id::Tab(_) | Id::Shelf(_));
     let count = items.len();
     let step = match direction {
         Move::Down => 1,
@@ -1096,6 +1190,9 @@ pub fn drive(
     mut idle: Local<f32>,
 ) {
     ctx.follow_session();
+    if ctx.menu.ringing > 0.0 {
+        ctx.menu.ringing -= time.delta_secs();
+    }
 
     // Keep the show behind the menus going.
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
@@ -1332,6 +1429,13 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
                     ctx.menu.tab = tab;
                 } else {
                     to = Id::Tab(ctx.menu.tab);
+                }
+            }
+            if let Id::Shelf(shelf) = to {
+                if matches!(focus, Id::Shelf(_)) {
+                    ctx.menu.shelf = shelf;
+                } else {
+                    to = Id::Shelf(ctx.menu.shelf);
                 }
             }
             ctx.focus(to);

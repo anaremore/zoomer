@@ -14,7 +14,12 @@ use bevy::{app::AppExit, prelude::*};
 use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
-use crate::{Effects, people::Character, plate::Plate};
+use crate::{
+    Effects,
+    people::Character,
+    plate::Plate,
+    shop::{self, Item, Outfit, Wear},
+};
 
 /// Which screen is up. The world keeps rendering behind the menus.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -25,6 +30,8 @@ pub enum Screen {
     Setup,
     /// Dressing the driver.
     Driver,
+    /// Spending style points on looks.
+    Shop,
     /// Multiplayer: create or join a room, then wait for players.
     Lobby,
     Settings,
@@ -135,6 +142,9 @@ pub struct Settings {
     pub unlocked: Vec<CarKind>,
     /// Earned by finishing rounds, to spend on looks.
     pub style_points: u32,
+    /// Keys of what has been bought, also of things this version doesn't know.
+    pub bought: Vec<String>,
+    pub wear: Wear,
     pub driver: Character,
     pub plate: Plate,
     /// Captions with what people say.
@@ -191,6 +201,8 @@ impl Default for Settings {
             car: sim::CarKind::Coupe,
             unlocked: Vec::new(),
             style_points: 0,
+            bought: Vec::new(),
+            wear: Wear::default(),
             driver: Character::default(),
             plate: Plate::default(),
             drivers_talk: true,
@@ -287,6 +299,29 @@ impl Settings {
         new
     }
 
+    /// Whether something from the shop is theirs.
+    pub fn has(&self, item: &Item) -> bool {
+        self.bought.iter().any(|b| b == item.key)
+    }
+
+    /// Returns false, and takes nothing, if they have it already or can't pay for it.
+    pub fn buy(&mut self, item: &Item) -> bool {
+        if self.has(item) || self.style_points < item.price {
+            return false;
+        }
+        self.style_points -= item.price;
+        self.bought.push(item.key.into());
+        true
+    }
+
+    pub fn outfit(&self) -> Outfit {
+        Outfit { driver: self.driver, wear: self.wear }
+    }
+
+    pub fn set_outfit(&mut self, outfit: Outfit) {
+        (self.driver, self.wear) = (outfit.driver, outfit.wear);
+    }
+
     /// Forces every value into its allowed range.
     pub fn clamp(&mut self) {
         let d = Self::default();
@@ -313,6 +348,9 @@ impl Settings {
         if !self.owns(self.car) {
             self.car = d.car;
         }
+        let mut outfit = self.outfit();
+        outfit.only(|item| self.has(item));
+        self.set_outfit(outfit);
         tidy(&mut self.player_name, NAME_LENGTH, d.player_name);
         tidy(&mut self.server, SERVER_LENGTH, d.server);
     }
@@ -322,6 +360,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
+             bought = \"{}\"\nwearing = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -337,6 +376,8 @@ impl Settings {
             car_key(self.car),
             self.unlocked.iter().map(|c| car_key(*c)).collect::<Vec<_>>().join(" "),
             self.style_points,
+            self.bought.join(" "),
+            self.wear.to_text(),
             self.master,
             self.music,
             self.engine,
@@ -405,6 +446,8 @@ impl Settings {
                     }
                 }
                 "style_points" => set(&mut s.style_points, plain.parse().ok()),
+                "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
+                "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "drivers_talk" => set(&mut s.drivers_talk, switch),
                 "commentator" => set(&mut s.commentator, switch),
@@ -619,6 +662,9 @@ mod tests {
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
+            // One of these is from the future.
+            bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),
+            wear: Wear::from_text("shark horn_goat"),
             driver: Character::random(77),
             plate: Plate::new("PUTT-88"),
             drivers_talk: false,
@@ -712,6 +758,26 @@ mod tests {
         assert!(read.owns(CarKind::Taxi));
         let odd = Settings::from_text("unlocked = \"spaceship taxi bus taxi\"");
         assert_eq!(odd.unlocked, [CarKind::Taxi]);
+    }
+
+    #[test]
+    fn what_was_bought_is_remembered_and_the_rest_comes_off() {
+        // A file from before the shop opened.
+        let old = Settings::from_text("style_points = 5300\ncar = \"bus\"");
+        assert_eq!((old.style_points, old.bought.len(), old.wear), (5300, 0, Wear::default()));
+        // Nobody gets anything by writing that they wear it.
+        let s = Settings::from_text(
+            "wearing = \"gold shark nonsense\"\ndriver = \"hat=cone; top=hawaiian\"\nbought = \"shark jetpack_9 shark\"",
+        );
+        assert_eq!(s.wear, Wear::from_text("shark"));
+        assert_eq!(s.bought, ["shark", "jetpack_9"]);
+        assert_eq!(s.driver.part(crate::people::Slot::Hat).key, "none");
+        assert_eq!(s.driver.part(crate::people::Slot::Top).key, "hawaiian");
+        // A newer version's things survive being saved by this one.
+        assert_eq!(Settings::from_text(&s.to_text()), s);
+        for odd in ["bought = 7", "bought = \"BAD/key \u{1F697}\"", "wearing = \"\"", "wearing = \"no end"] {
+            assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
+        }
     }
 
     #[test]

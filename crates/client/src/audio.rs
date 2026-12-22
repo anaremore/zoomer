@@ -27,7 +27,7 @@ use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
     Game, input,
-    net::{Remote, Session, Status},
+    net::{Session, Status},
     settings::{Screen, Settings},
     signals::Signals,
     voice::Voice,
@@ -130,6 +130,7 @@ fn describe(
     screen: Res<bevy::prelude::State<Screen>>,
     session: Res<Session>,
     signals: Res<Signals>,
+    menu: Res<crate::menu::Menu>,
     temper: Res<crate::rough::crew::Temper>,
     venue: Res<Venue>,
     voice: Res<Voice>,
@@ -144,7 +145,7 @@ fn describe(
     let done = w.phase == Phase::Done;
 
     let folder = match screen.get() {
-        Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Lobby => Folder::Menu,
+        Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Shop | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
         // Ends just before the track does, or it would start over.
@@ -168,6 +169,7 @@ fn describe(
         if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
+        bought: settings.wear.horn(),
         speed: sound.coasting,
         throttle: if done || w.disabled() { 0.0 } else { pedals.throttle },
         brake: pedals.brake,
@@ -183,7 +185,7 @@ fn describe(
     link.send(Command::State(State {
         drive,
         near: nearest(w),
-        others: others(w, &session.remotes, sound.coasting),
+        others: others(w, &session, sound.coasting),
         speakers: speakers(w, &session, &voice, sound.coasting),
         volumes: Volumes {
             master: settings.master,
@@ -195,17 +197,20 @@ fn describe(
         world: playing && !game.paused,
         sea: !game.paused,
         angry: temper.honking(),
+        tried: menu.tried_horn(),
         muffled: game.paused || (!playing && folder != Folder::Menu),
     }));
 }
 
 /// The other players, as heard from this car.
-fn others(w: &sim::World, remotes: &[Remote], speed: f32) -> [Option<Other>; players::OTHERS] {
+fn others(w: &sim::World, session: &Session, speed: f32) -> [Option<Other>; players::OTHERS] {
     std::array::from_fn(|i| {
-        let r = remotes.get(i)?;
+        let r = session.remotes.get(i)?;
+        let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
         Some(Other {
             id: r.id,
             car: r.kind,
+            bought: player.map_or(0, |p| p.wear.horn()),
             speed: r.car_speed,
             boosting: r.boosting,
             crashed: r.crashed,

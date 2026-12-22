@@ -9,7 +9,10 @@ use bevy::prelude::*;
 
 use super::{
     Character, Slot,
-    rig::{ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, fist_pump, slow_clap, sprinkler},
+    rig::{
+        ARMS, Frame, JOINTS, Joint, LEGS, Pose, aeroplane, bow, chicken, fist_pump, guitar, moonwalk, robot,
+        slow_clap, sprinkler,
+    },
 };
 use crate::art::{Rgb, Shape, scatter};
 
@@ -255,7 +258,7 @@ static FACES: [Part; 5] = [
     }),
 ];
 
-static HATS: [Part; 7] = [
+static HATS: [Part; 11] = [
     part("none", "None", ["", ""], |_, _, _| {}),
     part("visor", "Golf visor", ["cream", "teal"], |kit, color, trim| {
         let m = kit.head();
@@ -305,6 +308,48 @@ static HATS: [Part; 7] = [
         m.sphere(v(0.0, 0.376, 0.0), v(0.02, 0.012, 0.02), (4, 6), |_, _| button);
     })
     .covers(Cover::All),
+    // From the shop, like everything else that `shop::ITEMS` names.
+    part("top_hat", "Top hat", ["ink", "plum"], |kit, color, band| {
+        let m = kit.head();
+        loft(m, &[(0.283, 0.225, 0.24, 0.0), (0.298, 0.23, 0.245, 0.0)], 16, |_, _| color);
+        loft(m, &[(0.29, 0.138, 0.148, 0.0), (0.355, 0.137, 0.147, 0.0)], 14, |_, _| band);
+        loft(m, &[(0.355, 0.134, 0.144, 0.0), (0.60, 0.156, 0.166, 0.0)], 14, |_, _| color);
+    })
+    .covers(Cover::All),
+    part("propeller", "Propeller cap", ["teal", "amber"], |kit, a, b| {
+        let m = kit.head();
+        let dome = [(0.278, 0.146, 0.158, 0.0), (0.33, 0.141, 0.152, 0.0), (0.385, 0.105, 0.113, 0.0), (0.41, 0.045, 0.05, 0.0)];
+        loft(m, &dome, 14, |_, side| if side / 2 % 2 == 0 { a } else { b });
+        brim(m, 0.278, 0.245, a);
+        m.column(v(0.0, 0.405, 0.0), 0.045, (0.012, 0.012), 6, WHITE);
+        m.block_at(0.095, (0.447, 0.459), (0.085, -0.03, 0.012), (0.085, -0.022, 0.02), b);
+        m.block_at(-0.095, (0.447, 0.459), (0.085, -0.012, 0.03), (0.085, -0.02, 0.022), a);
+        m.sphere(v(0.0, 0.46, 0.0), Vec3::splat(0.02), (4, 6), |_, _| WHITE);
+    })
+    .covers(Cover::All),
+    part("cone", "Traffic cone", ["orange", "cream"], |kit, color, band| {
+        let m = kit.head();
+        m.block((0.285, 0.31), (0.19, -0.19, 0.19), (0.18, -0.18, 0.18), dim(color, 0.8));
+        let r = |y: f32| 0.15 - (y - 0.31) * 0.34;
+        for (low, high, stripe) in [(0.31, 0.41, false), (0.41, 0.50, true), (0.50, 0.57, false), (0.57, 0.63, true), (0.63, 0.69, false)] {
+            loft(m, &[(low, r(low), r(low), 0.0), (high, r(high), r(high), 0.0)], 14, |_, _| if stripe { band } else { color });
+        }
+    })
+    .covers(Cover::All),
+    part("green", "Hole in one", ["lime", "orange"], |kit, grass, flag| {
+        let m = kit.head();
+        loft(m, &[(0.29, 0.15, 0.16, 0.0), (0.35, 0.20, 0.21, 0.0), (0.385, 0.235, 0.25, 0.0)], 16, |row, _| if row == 0 { 0x6B4A3A } else { dim(grass, 0.75) });
+        loft(m, &[(0.385, 0.235, 0.25, 0.0), (0.40, 0.225, 0.24, 0.0)], 16, |_, _| grass);
+        loft(m, &[(0.399, 0.036, 0.036, 0.05), (0.404, 0.034, 0.034, 0.05)], 10, |_, _| 0x241D3A);
+        m.column(v(0.0, 0.40, 0.05), 0.33, (0.007, 0.007), 5, WHITE);
+        for (a, b) in [(0.0, 0.004), (0.004, 0.0)] {
+            // Both sides of the flag.
+            let p = [v(0.0, 0.725, 0.05 + a), v(0.0, 0.625, 0.05 + a), v(0.15, 0.675, 0.05 + a)];
+            if a > b { m.tri(p[0], p[1], p[2], flag) } else { m.tri(p[1], p[0], p[2], flag) };
+        }
+        m.sphere(v(0.10, 0.422, -0.09), Vec3::splat(0.024), (5, 7), |_, _| WHITE);
+    })
+    .covers(Cover::All),
 ];
 
 static GLASSES: [Part; 6] = [
@@ -348,7 +393,7 @@ static GLASSES: [Part; 6] = [
     }),
 ];
 
-static TOPS: [Part; 6] = [
+static TOPS: [Part; 8] = [
     part("polo", "Polo shirt", ["teal", "cream"], |kit, color, trim| {
         kit.shirt(|_, _| color);
         kit.sleeves(0.72, color);
@@ -452,6 +497,55 @@ static TOPS: [Part; 6] = [
             tube(kit.limb(arm), (y, y + 0.04), (r, r), stripe);
         }
     }),
+    part("racer", "Racing suit", ["amber", "navy"], |kit, color, stripe| {
+        // Dark sides, and a band across the chest.
+        kit.shirt(move |row, side| match (row, side) {
+            (_, 0 | 6 | 7 | 13) => stripe,
+            (5 | 6, _) => WHITE,
+            _ => color,
+        });
+        kit.sleeves(1.0, color);
+        kit.long_sleeves(color);
+        let (arm_long, long, r) = (kit.frame.arm, kit.frame.forearm, kit.frame.arm_radius);
+        for (arm, forearm, _, side) in ARMS {
+            kit.limb(arm).cube(v(side * (r + 0.012), -arm_long * 0.5, 0.0), v(0.02, arm_long, 0.045), stripe);
+            kit.limb(forearm).cube(v(side * (r + 0.003), -long * 0.45, 0.0), v(0.02, long * 0.85, 0.045), stripe);
+            tube(kit.limb(forearm), (-long * 0.95, -long * 0.84), (r + 0.006, r + 0.006), stripe);
+        }
+        kit.collar(stripe);
+        kit.badge(-0.09, 0.80, (0.07, 0.045), WHITE);
+        kit.badge(0.0, 0.5, (0.01, kit.frame.torso * 0.9), dim(color, 0.7));
+    })
+    .covers(Cover::All),
+    part("robe", "Bathrobe", ["lilac", "cream"], |kit, color, trim| {
+        kit.shirt(|_, _| color);
+        kit.sleeves(1.0, color);
+        kit.long_sleeves(color);
+        let (frame, skin) = (kit.frame, kit.skin);
+        for (_, forearm, ..) in ARMS {
+            // Wide cuffs.
+            let (len, r) = (frame.forearm, frame.arm_radius);
+            tube(kit.limb(forearm), (-len * 0.92, -len * 0.62), (r + 0.026, r + 0.02), trim);
+        }
+        for (t, w) in [(0.98, 0.085), (0.90, 0.06), (0.82, 0.04), (0.74, 0.02)] {
+            kit.badge(0.0, t, (w, 0.045), skin);
+        }
+        for side in [-1.0, 1.0] {
+            for (t, x) in [(0.97, 0.075), (0.88, 0.062), (0.79, 0.047), (0.70, 0.032), (0.61, 0.018)] {
+                kit.badge(side * x, t, (0.036, 0.055), trim);
+            }
+        }
+        kit.collar(trim);
+        // The skirt, and a belt with a bow.
+        let w = frame.waist;
+        let m = kit.limb(Joint::Hips);
+        let rings = [(-0.27, w.0 + 0.075, w.1 + 0.085, 0.0), (-0.1, w.0 + 0.045, w.1 + 0.05, 0.0), (0.05, w.0 + 0.024, w.1 + 0.024, 0.0)];
+        loft(m, &rings, 14, |_, _| color);
+        loft(m, &[(0.02, w.0 + 0.034, w.1 + 0.034, 0.0), (0.065, w.0 + 0.034, w.1 + 0.034, 0.0)], 14, |_, _| trim);
+        m.cube(v(0.03, -0.05, -w.1 - 0.062), v(0.03, 0.17, 0.02), trim);
+        m.cube(v(-0.03, -0.03, -w.1 - 0.058), v(0.03, 0.13, 0.02), trim);
+    })
+    .covers(Cover::All),
 ];
 
 static BOTTOMS: [Part; 5] = [
@@ -502,7 +596,7 @@ static BOTTOMS: [Part; 5] = [
     }),
 ];
 
-static SHOES: [Part; 5] = [
+static SHOES: [Part; 6] = [
     part("golf", "Golf shoes", ["cream", "brown"], |kit, color, saddle| {
         for (_, _, foot, _) in LEGS {
             shoe(kit.limb(foot), color, 0x5A4238);
@@ -550,6 +644,20 @@ static SHOES: [Part; 5] = [
             m.block((-0.03, 0.006), (0.054, -0.01, 0.03), (0.05, -0.01, 0.03), strap);
         }
     }),
+    part("bunny", "Bunny slippers", ["cream", "lilac"], |kit, fur, inside| {
+        for (_, _, foot, _) in LEGS {
+            let m = kit.limb(foot);
+            m.sphere(v(0.0, -0.035, -0.07), v(0.075, 0.05, 0.15), (6, 9), |_, _| fur);
+            for side in [-1.0, 1.0] {
+                // Ears lie back, eyes look ahead.
+                m.block_at(side * 0.032, (0.0, 0.10), (0.018, -0.13, -0.10), (0.012, -0.075, -0.055), fur);
+                m.block_at(side * 0.032, (0.015, 0.085), (0.010, -0.137, -0.11), (0.006, -0.09, -0.07), inside);
+                m.cube(v(side * 0.03, -0.012, -0.195), v(0.016, 0.018, 0.016), 0x241D3A);
+            }
+            m.cube(v(0.0, -0.032, -0.216), v(0.022, 0.016, 0.014), inside);
+            m.sphere(v(0.0, -0.025, 0.085), Vec3::splat(0.032), (4, 6), |_, _| fur);
+        }
+    }),
 ];
 
 static GLOVES: [Part; 5] = [
@@ -586,12 +694,16 @@ static GLOVES: [Part; 5] = [
     .covers(Cover::All),
 ];
 
-static CELEBRATIONS: [Part; 5] = [
+static CELEBRATIONS: [Part; 9] = [
     dance("fist_pump", "Fist pump", fist_pump),
     dance("aeroplane", "Aeroplane", aeroplane),
     dance("bow", "Grand bow", bow),
     dance("slow_clap", "Slow clap", slow_clap),
     dance("sprinkler", "The sprinkler", sprinkler),
+    dance("robot", "The robot", robot),
+    dance("chicken", "The chicken", chicken),
+    dance("guitar", "Air guitar", guitar),
+    dance("moonwalk", "Backwards walk", moonwalk),
 ];
 
 // ---------------------------------------------------------------- Building
@@ -917,7 +1029,7 @@ mod tests {
     #[test]
     fn every_part_has_a_shape_and_known_colors() {
         for slot in Slot::ALL {
-            assert!((3..=8).contains(&slot.parts().len()), "{slot:?}");
+            assert!((3..=12).contains(&slot.parts().len()), "{slot:?}");
             for part in slot.parts() {
                 for name in part.paints.iter().filter(|n| !n.is_empty()) {
                     assert!(slot.palette().iter().any(|c| c.0 == *name), "{}: {name}", part.key);
@@ -938,7 +1050,12 @@ mod tests {
     #[test]
     fn any_part_fits_any_body() {
         for seed in 1..300 {
-            let (_, limbs) = build(&Character::random(seed * 7919));
+            let mut who = Character::random(seed * 7919);
+            // Also what has to be bought.
+            for slot in Slot::ALL {
+                who.wear_part(slot, (seed as usize % slot.parts().len()) as u8);
+            }
+            let (_, limbs) = build(&who);
             assert!(limbs.iter().all(|m| m.build().count_vertices() > 0));
         }
     }

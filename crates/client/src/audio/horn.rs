@@ -1,7 +1,8 @@
-//! Horns and the police siren. Every car has a horn of its own.
+//! Horns and the police siren. Every car has a horn of its own, and the shop has more.
 
 use std::f32::consts::TAU;
 
+use bevy::prelude::default;
 use sim::CarKind;
 
 use super::dsp::{BLOCK, DcBlock, Noise, Ramp, Smooth, Svf, lerp, smoothstep};
@@ -19,6 +20,9 @@ enum Manner {
     Beeps(f32, f32),
     /// A rubber bulb. It honks while squeezed empty, and squeaks as it refills.
     Bulb,
+    /// Notes in a row, each as a share of the horn's own pitch (0 is a rest) and its
+    /// seconds. It plays to the end, and over again while it is held.
+    Tune(&'static [(f32, f32)]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -137,14 +141,69 @@ fn horn(kind: CarKind) -> Horn {
     }
 }
 
+const PLAIN: Horn = Horn {
+    manner: Manner::Held,
+    notes: [349.2, 440.0, 0.0],
+    bite: 3.2,
+    bright: 2800.0,
+    attack: 0.008,
+    release: 0.022,
+    sag: 0.02,
+    air: 0.02,
+    level: 1.0,
+};
+
+/// A quack: it opens high and closes low.
+const QUACK: &[(f32, f32)] =
+    &[(1.12, 0.03), (1.0, 0.05), (0.80, 0.06), (0.0, 0.11), (1.15, 0.03), (1.02, 0.05), (0.78, 0.07), (0.0, 0.16)];
+/// The first line of the old Spanish song.
+const CUCARACHA: &[(f32, f32)] = &[
+    (0.749, 0.12), (0.749, 0.12), (0.749, 0.12), (1.0, 0.30), (1.26, 0.20),
+    (0.749, 0.12), (0.749, 0.12), (0.749, 0.12), (1.0, 0.30), (1.26, 0.42), (0.0, 0.25),
+];
+const FANFARE: &[(f32, f32)] = &[
+    (1.0, 0.13), (1.0, 0.09), (1.0, 0.09), (1.26, 0.22), (1.0, 0.13), (1.26, 0.13), (1.498, 0.55), (0.0, 0.25),
+];
+const BLEAT: &[(f32, f32)] = &[
+    (1.10, 0.05), (0.98, 0.045), (1.09, 0.045), (0.97, 0.045), (1.08, 0.045), (0.95, 0.045), (1.05, 0.045),
+    (0.93, 0.045), (1.02, 0.045), (0.90, 0.045), (0.98, 0.05), (0.86, 0.05), (0.90, 0.06), (0.0, 0.30),
+];
+
+/// What the shop sells. Only add new ones at the end.
+const BOUGHT: [Horn; 5] = [
+    Horn { manner: Manner::Tune(QUACK), notes: [392.0, 0.0, 0.0], bite: 7.0, bright: 1500.0, air: 0.06, level: 1.25, ..PLAIN },
+    Horn {
+        notes: [155.6, 185.0, 247.0],
+        bite: 4.4,
+        bright: 2500.0,
+        attack: 0.09,
+        release: 0.30,
+        sag: 0.06,
+        air: 0.24,
+        level: 1.2,
+        ..PLAIN
+    },
+    Horn { manner: Manner::Tune(CUCARACHA), notes: [466.2, 587.3, 0.0], ..PLAIN },
+    Horn { manner: Manner::Tune(FANFARE), notes: [293.7, 294.9, 587.3], bite: 2.6, bright: 3600.0, ..PLAIN },
+    Horn { manner: Manner::Tune(BLEAT), notes: [466.0, 471.0, 0.0], bite: 5.0, bright: 2100.0, air: 0.12, level: 1.15, ..PLAIN },
+];
+
+/// `bought` is 0 for the car's own horn, or a place in `BOUGHT` plus one.
+fn pick(kind: CarKind, bought: u8) -> Horn {
+    let extra = (bought as usize).checked_sub(1).and_then(|i| BOUGHT.get(i));
+    extra.copied().unwrap_or_else(|| horn(kind))
+}
+
 /// A quick tap still sounds for this long.
 const SHORTEST: f32 = 0.09;
 
 pub struct Horns {
     rate: f32,
-    kind: CarKind,
+    kind: (CarKind, u8),
     horn: Horn,
     held: bool,
+    /// Where in its tune it is.
+    note: f32,
     /// Seconds since it was pressed, and since it was let go.
     since: f32,
     released: f32,
@@ -162,9 +221,10 @@ impl Horns {
     pub fn new(rate: f32) -> Self {
         Self {
             rate,
-            kind: CarKind::default(),
+            kind: default(),
             horn: horn(CarKind::default()),
             held: false,
+            note: 1.0,
             since: 100.0,
             released: 100.0,
             level: 0.0,
@@ -178,13 +238,14 @@ impl Horns {
         }
     }
 
-    /// Once per block. `bend` is the doppler shift.
-    pub fn control(&mut self, kind: CarKind, held: bool, bend: f32) {
+    /// Once per block. `kind` is the car, and the bought horn (see `pick`). `bend` is
+    /// the doppler shift.
+    pub fn control(&mut self, kind: (CarKind, u8), held: bool, bend: f32) {
         let dt = BLOCK as f32 / self.rate;
         if kind != self.kind && self.level < 0.0005 {
             // Only a silent horn can turn into another one.
             self.kind = kind;
-            self.horn = horn(kind);
+            self.horn = pick(kind.0, kind.1);
             self.tone.set(self.horn.bright, 0.8, self.rate);
             (self.held, self.since, self.released) = (false, 100.0, 100.0);
         }
@@ -206,6 +267,23 @@ impl Horns {
             Manner::Beeps(length, every) => {
                 (f32::from(sounding && self.since % every < length), 1.0)
             }
+            Manner::Tune(notes) => {
+                let all: f32 = notes.iter().map(|n| n.1).sum();
+                let until = ((self.since - self.released).max(0.0) / all).ceil().max(1.0) * all;
+                let mut left = if held || self.since < until { self.since % all } else { all };
+                let mut now = (0.0, self.note);
+                for &(note, seconds) in notes {
+                    if left < seconds {
+                        // A short breath between one note and the next, if it is a long one.
+                        let breath = if seconds > 0.08 { 0.03 } else { 0.0 };
+                        let on = note > 0.0 && left < seconds - breath;
+                        now = (f32::from(on), if note > 0.0 { note } else { self.note });
+                        break;
+                    }
+                    left -= seconds;
+                }
+                now
+            }
             Manner::Bulb => {
                 let t = self.since;
                 if sounding && t < 0.5 {
@@ -220,6 +298,7 @@ impl Horns {
                 }
             }
         };
+        self.note = note;
         let seconds = if on > self.level { h.attack } else { h.release };
         self.level += (on - self.level) * (1.0 - (-dt / seconds).exp());
         if self.level < 1e-5 {

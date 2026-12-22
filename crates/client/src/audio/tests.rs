@@ -282,7 +282,7 @@ fn every_car_has_its_own_clean_voice() {
 }
 
 /// One press from 0.3 s, held for `held` seconds.
-fn honk(car: CarKind, held: f32, seconds: f32) -> Take {
+fn honk(car: (CarKind, u8), held: f32, seconds: f32) -> Take {
     let mut horn = Horns::new(RATE);
     (0..(seconds * RATE) as usize)
         .map(|i| {
@@ -295,6 +295,29 @@ fn honk(car: CarKind, held: f32, seconds: f32) -> Take {
         .collect()
 }
 
+#[test]
+fn bought_horns_speak_cleanly_and_play_to_the_end() {
+    for item in crate::shop::Shelf::Horn.items() {
+        let mut outfit = crate::settings::Settings::default().outfit();
+        outfit.put_on(item);
+        let which = outfit.wear.horn();
+        assert!(which > 0, "{}", item.key);
+        let own = honk((CarKind::Coupe, 0), 0.6, 1.0);
+        let take = honk((CarKind::Coupe, which), 0.6, 5.0);
+        assert!(take[..own.len()] != own[..], "{} is the car's own horn", item.key);
+        let r = check(item.key, &take);
+        assert!((0.1..0.8).contains(&r.peak), "{} peaks at {}", item.key, r.peak);
+        assert!(level(&take, 0.0, 0.29) == 0.0 && level(&take, 4.8, 5.0) < 1e-4, "{} lingers", item.key);
+        // A tap plays a whole tune, and that takes a while.
+        let tap = honk((CarKind::Coupe, which), 0.02, 5.0);
+        let long = level(&tap, 0.55, 0.75) > 0.005;
+        assert_eq!(long, item.key != "horn_train", "{}", item.key);
+        assert!(level(&tap, 4.0, 5.0) < 1e-4);
+    }
+    // Numbers from a newer game sound like the car.
+    assert_eq!(honk((CarKind::Bus, 200), 0.5, 1.0), honk((CarKind::Bus, 0), 0.5, 1.0));
+}
+
 /// Level over a stretch of time, in seconds.
 fn level(take: &Take, from: f32, to: f32) -> f32 {
     let part = &take[(from * RATE) as usize..(to * RATE) as usize];
@@ -305,12 +328,12 @@ fn level(take: &Take, from: f32, to: f32) -> f32 {
 fn every_horn_speaks_cleanly_and_differs() {
     let mut colors: Vec<(CarKind, f32)> = Vec::new();
     for car in CarKind::ALL {
-        let take = honk(car, 0.6, 1.8);
+        let take = honk((car, 0), 0.6, 1.8);
         let r = check(&format!("horn_{car:?}"), &take);
         assert!((0.1..0.8).contains(&r.peak), "{car:?} peaks at {}", r.peak);
         assert!(level(&take, 0.0, 0.29) == 0.0 && level(&take, 1.7, 1.8) < 1e-4, "{car:?} lingers");
         // A quick tap is still heard.
-        let tap = check(&format!("horn_tap_{car:?}"), &honk(car, 0.02, 1.0));
+        let tap = check(&format!("horn_tap_{car:?}"), &honk((car, 0), 0.02, 1.0));
         assert!(tap.peak > 0.08, "{car:?} tap {}", tap.peak);
         colors.push((car, centroid(&take)));
     }
@@ -326,7 +349,7 @@ fn every_horn_speaks_cleanly_and_differs() {
         .map(|i| {
             let t = i as f32 / RATE;
             if i % BLOCK == 0 {
-                horn.control(CarKind::ALL[(t / 0.7) as usize % 7], (t * 5.3).fract() < 0.6, 1.0);
+                horn.control((CarKind::ALL[(t / 0.7) as usize % 7], (t / 1.1) as u8 % 7), (t * 5.3).fract() < 0.6, 1.0);
             }
             [horn.tick(); 2]
         })

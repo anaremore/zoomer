@@ -316,7 +316,94 @@ pub fn sprinkler(t: f32) -> Pose {
     pose
 }
 
+/// Every joint at right angles, and nothing moves until the next beat.
+pub fn robot(t: f32) -> Pose {
+    // For each beat: both arms forward, out and bent, then how far the body is turned.
+    const MOVES: [([f32; 3], [f32; 3], f32); 6] = [
+        ([1.57, 0.1, 0.0], [0.0, 0.1, 1.57], 0.0),
+        ([0.0, 0.1, 1.57], [1.57, 0.1, 0.0], 0.0),
+        ([0.0, 1.3, 1.57], [0.0, 1.3, 1.57], 0.6),
+        ([0.0, 1.3, 1.57], [0.0, 1.3, 1.57], -0.6),
+        ([1.57, 0.1, 1.57], [1.57, 0.1, 1.57], 0.0),
+        ([0.0, 0.1, 1.57], [0.0, 0.1, 1.57], 0.0),
+    ];
+    let beat = t / 0.5;
+    // A jerk at the start of each beat.
+    let share = (beat.fract() * 5.0).min(1.0);
+    let read = |i: usize| {
+        let (left, right, turn) = MOVES[i % MOVES.len()];
+        let mut pose = Pose::default();
+        pose.arm(-1.0, left[0], left[1], left[2]);
+        pose.arm(1.0, right[0], right[1], right[2]);
+        pose.turn(Torso, Quat::from_rotation_y(turn));
+        pose.turn(Head, Quat::from_rotation_y(-turn * 0.5));
+        pose
+    };
+    let now = beat as usize;
+    let mut pose = read(now + MOVES.len() - 1).blend(&read(now), share);
+    pose.hips.y = -0.012 * (share * 3.14).sin();
+    pose
+}
+
+/// Thumbs in the armpits, elbows up and down.
+pub fn chicken(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let flap = (t * 12.0).sin();
+    // Now and then it finds something on the ground.
+    let peck = (t * 1.4).sin().max(0.0).powi(3);
+    pose.crouch(0.32 + flap.abs() * 0.10 + peck * 0.15);
+    for side in [-1.0, 1.0] {
+        pose.arm(side, -0.25, 0.95 + flap * 0.35, 2.45);
+    }
+    pose.turn(Torso, Quat::from_rotation_y((t * 3.0).sin() * 0.35) * Quat::from_rotation_x(-0.25 - peck * 0.45));
+    pose.turn(Head, Quat::from_rotation_x(0.2 - (t * 12.0).cos() * 0.12));
+    pose
+}
+
+pub fn guitar(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let beat = t * 7.0;
+    // Leans back for the high notes.
+    let solo = (t * 0.9).sin() * 0.5 + 0.5;
+    pose.crouch(0.22 + beat.sin().abs() * 0.08);
+    pose.arm(-1.0, 0.95, 0.75, 1.0 + (t * 2.3).sin() * 0.25);
+    pose.turn(ArmR, Quat::from_rotation_z(0.35) * Quat::from_rotation_x(0.15));
+    let strum = (beat * 2.0).sin() * 0.35;
+    pose.turn(ForearmR, Quat::from_rotation_y(0.95) * Quat::from_rotation_x(1.35 + strum));
+    pose.turn(Torso, Quat::from_rotation_z(0.10) * Quat::from_rotation_x(-0.2 + solo * 0.5));
+    pose.turn(Head, Quat::from_rotation_x(beat.sin() * 0.28 * (1.0 - solo) + solo * 0.2));
+    pose
+}
+
+/// One foot slides back flat while the other waits on its toes.
+pub fn moonwalk(t: f32) -> Pose {
+    let mut pose = Pose::default();
+    let step = t * 1.3;
+    let slide = step.fract();
+    let side = if step as i32 % 2 == 0 { 1.0 } else { -1.0 };
+    let ease = slide * slide * (3.0 - 2.0 * slide);
+    // From in front to behind.
+    let flat = 0.26 - ease * 0.52;
+    pose.leg(side, flat, 0.05, 0.0);
+    let bent = 0.55;
+    pose.leg(-side, bent - flat * 0.8, 0.05, bent * 1.55);
+    let toes = Quat::from_rotation_x(-0.55);
+    let foot = LEGS[usize::from(side < 0.0)].2;
+    pose.joints[foot as usize] *= toes;
+    pose.sink = 0.035;
+    pose.hips.x = -side * 0.03 * (slide * 3.14).sin();
+    for arm in [-1.0, 1.0] {
+        pose.arm(arm, 0.1 + arm * side * (0.5 - ease) * 0.7, 0.18, 0.55);
+    }
+    pose.turn(Torso, Quat::from_rotation_y(side * (ease - 0.5) * 0.35) * Quat::from_rotation_x(-0.12));
+    pose.turn(Head, Quat::from_rotation_x(-0.22));
+    pose
+}
+
 // ------------------------------------------------------------------ People
+
+/// Under a car's roof there is this much room above the chin. Tall hats get squeezed.
+const HEADROOM: f32 = 0.48;
 
 /// Someone in the world. Change `pose` and their limbs follow.
 #[derive(Component)]
@@ -364,6 +451,11 @@ pub fn spawn<M: Material>(
     if indoors {
         for limb in &mut limbs {
             limb.brighten();
+        }
+        let head = &mut limbs[Head as usize];
+        let (top, skull) = (head.bounds().1.y, 0.37);
+        if top > HEADROOM {
+            head.lower(skull, (HEADROOM - skull) / (top - skull));
         }
     }
     let mut joints = [person; JOINTS];

@@ -685,9 +685,10 @@ mod tests {
         for (run, worlds) in runs.chunks(each).zip(worlds.chunks(each)) {
             let mean = |f: fn(&World) -> f32| worlds.iter().map(f).sum::<f32>() / each as f32;
             println!(
-                "{:?} {:?} {:?}: time {:.1} strokes {:.1} crashes {:.1}",
+                "{:?} {:?} {:?}: time {:.1} strokes {:.1} crashes {:.1} style {:.0}",
                 run[0].0, run[0].1, run[0].2,
                 mean(|w| w.clock), mean(|w| w.strokes as f32), mean(|w| w.crashes as f32),
+                mean(|w| w.style),
             );
         }
         let stuck: Vec<_> = runs.iter().zip(&worlds).filter(|(_, w)| w.phase != Phase::Done).collect();

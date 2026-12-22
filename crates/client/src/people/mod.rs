@@ -3,7 +3,8 @@
 //! and moves them, `seat` puts people in cars, `cast` lists the ready-made people and `barks` lets them talk.
 //!
 //! To add a part, such as a hat, add one entry with its shape to the end of its table
-//! in `parts`. The menu, saving, sending and the cockpit pick it up from there.
+//! in `parts`. The menu, saving, sending and the cockpit pick it up from there. It is
+//! free, unless `shop::ITEMS` names it.
 
 pub mod barks;
 pub mod cast;
@@ -194,10 +195,19 @@ impl Character {
         self
     }
 
-    pub fn step_part(&mut self, slot: Slot, by: i32) {
+    /// The next part that `may` be worn.
+    pub fn step_part(&mut self, slot: Slot, by: i32, may: impl Fn(u8) -> bool) {
         let count = slot.parts().len() as i32;
+        let now = self.pick(slot).part as i32;
+        let next = (1..count).map(|i| (now + by * i).rem_euclid(count) as u8).find(|p| may(*p));
+        if let Some(part) = next {
+            self.wear_part(slot, part);
+        }
+    }
+
+    pub fn wear_part(&mut self, slot: Slot, part: u8) {
         let pick = &mut self.picks[slot as usize];
-        pick.part = (pick.part as i32 + by).rem_euclid(count) as u8;
+        pick.part = part;
         // The first time a part is seen it should look the way it was drawn, but a
         // skin tone is a choice of its own.
         if slot != Slot::Skin {
@@ -211,12 +221,15 @@ impl Character {
         *color = (*color as i32 + by).rem_euclid(count) as u8;
     }
 
+    /// Somebody made up of what is free.
     pub fn random(seed: u32) -> Self {
         let mut dice = Dice(seed | 1);
         let mut it = Self::plain();
         it.voice = dice.below(cast::CAST.len()) as u8;
         for (slot, pick) in Slot::ALL.into_iter().zip(&mut it.picks) {
-            pick.part = dice.below(slot.parts().len()) as u8;
+            let free = (0..slot.parts().len() as u8).filter(|p| crate::shop::sells(slot, *p).is_none());
+            let free: Vec<u8> = free.collect();
+            pick.part = free[dice.below(free.len())];
             pick.colors = [(); 2].map(|_| dice.below(slot.palette().len()) as u8);
         }
         it

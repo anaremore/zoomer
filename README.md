@@ -27,6 +27,10 @@ walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it.
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
 - `crates/client`: the game window, input and wheel feel.
+- Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
+  To add something, add one entry after the last of its kind, with its shape in `trim.rs`,
+  `people/parts.rs` or `audio/horn.rs`. The page, saving, and showing it to the other players
+  follow from there. `cargo run -- --showroom FILE --car 0 --wear "gold flames donut"` takes a picture.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
 
 ## Multiplayer
