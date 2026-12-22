@@ -131,7 +131,7 @@ change to how the game looks, run it again and look at them before you commit. I
 ## Signing a release
 
 Games and servers only update to a release that its owner signed. The key for that is on the owner's own PC and
-nowhere else. Until there is one, and its public half is in `KEYS` in `crates/update/src/lib.rs`, nothing updates itself.
+nowhere else. Its public half is in `KEYS` in `crates/update/src/lib.rs`. Without one there, nothing updates itself.
 
 Once, in PowerShell or another real terminal (not Git Bash), as it doesn't show the passphrase:
 

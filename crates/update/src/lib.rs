@@ -23,7 +23,7 @@ use std::fmt;
 /// there are no updates at all. Only ever put a key here whose secret half is with the owner.
 ///
 /// To change to another key, have both here for one release, signed with the old one.
-pub const KEYS: &[&str] = &[];
+pub const KEYS: &[&str] = &["628018412ce3af249c81ab3b5661c13a338361fc1705057d9a45aa713e4543ee"];
 
 /// Where people get it by hand.
 pub const PAGE: &str = "https://github.com/anaremore/zoomer/releases/latest";
