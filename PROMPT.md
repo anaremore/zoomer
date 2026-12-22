@@ -529,8 +529,12 @@ reflections, and a different sky. Every player gets the same weather.
 - A replay proves that a round is possible, not that a person drove it in real time: a
   program could drive, or the game could be slowed down. So anyone can watch the replay of
   a top result, runs of the computer driver are marked, and owners can strike a record.
-- Replaying costs time, so it comes last: only for a result that would make the board, one
-  at a time, with a cap on its length and on how many each player may hand in.
+- Simple math comes first and throws out nearly everything: signature, version, seed,
+  length, and whether the time and strokes are possible at all and good enough for the
+  board. Only what is left is replayed: one at a time, at low priority, never while the
+  server is busy, with a cap on its length and on how many each player may hand in.
+- Measured on a busy desktop PC: a round of 2 to 5 minutes replays in 0.3 to 2.6 s on one
+  core, and the computer driver's inputs take 5 to 11 kB. Heavy traffic is the slow case.
 - A changed game can still lie to an honest server in a match, so impossible movement is
   rejected as today.
 - Nothing here may slow down a match or bring a server down. Check the cheap things
