@@ -1,0 +1,276 @@
+//! The traffic of one match. Undisturbed vehicles follow the clock, so players
+//! know where they are. This decides about the others, and works out what has to
+//! be said about them: only what players could not have guessed themselves.
+
+use std::collections::HashMap;
+
+use protocol::{Loose, Now, Setup, Shove};
+use sim::{Body, DT, HALF_ROAD, TICK_RATE, World};
+
+/// Guesses further off than this are corrected.
+const OFF: f32 = 0.15;
+const OFF_ANGLE: f32 = 0.06;
+const OFF_SPEED: f32 = 0.7;
+/// Steps after which a vehicle is mentioned again anyway, while it moves and once
+/// it has stopped. This puts right what players guessed wrong about their own crashes.
+const REPEAT: (u32, u32) = (2 * TICK_RATE, 5 * TICK_RATE);
+/// A shoved vehicle can be this far from where we have it, in meters.
+const REACH: f32 = 40.0;
+const MAX_SPEED: f32 = 140.0;
+/// Shoves older than this are ignored, in steps.
+const TOO_LATE: u32 = 3 * TICK_RATE;
+
+/// Vehicle, step and what it was doing then.
+pub type News = (u16, u32, Now);
+
+/// What players believe about a vehicle, played forward like they do.
+struct Told {
+    state: sim::Loose,
+    at: u32,
+}
+
+pub struct Traffic {
+    world: World,
+    told: HashMap<u16, Told>,
+    /// Where everyone would be on the rails if nothing had happened.
+    original: Vec<i64>,
+}
+
+impl Traffic {
+    pub fn new(setup: &Setup) -> Self {
+        let spacing = protocol::SPACINGS[setup.density as usize];
+        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road));
+        // Everyone's world starts with the same queue behind the grid.
+        let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
+        let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
+        Self { world, told, original }
+    }
+
+    pub fn road(&self) -> sim::Road {
+        self.world.road
+    }
+
+    fn tell(&mut self, state: &sim::Loose) -> News {
+        let (vehicle, tick) = (state.vehicle as u16, self.world.tick);
+        let wire = Loose::of(state);
+        if let Some(state) = wire.on(&self.world.traffic, vehicle) {
+            self.told.insert(vehicle, Told { state, at: tick });
+        }
+        (vehicle, tick, Now::Loose(wire))
+    }
+
+    fn rails(&self, vehicle: u16) -> News {
+        // Always within one loop of the road, which fits.
+        let start = self.world.traffic.vehicles[vehicle as usize].start as u32;
+        (vehicle, self.world.tick, Now::Rails(start))
+    }
+
+    /// Moves everything up to a step. `cars` are the players', who get braked for.
+    pub fn advance(&mut self, tick: u32, cars: Vec<Body>) -> Vec<News> {
+        self.world.cars = cars;
+        let mut news = Vec::new();
+        let mut events = Vec::new();
+        while self.world.tick < tick {
+            self.world.step_traffic(&mut events);
+            events.clear();
+            if self.world.tick >= sim::GO_TICK {
+                for (&vehicle, told) in &mut self.told {
+                    if !told.state.is_gone() {
+                        let v = self.world.traffic.vehicles[vehicle as usize];
+                        told.state.step(&v, self.world.road, DT);
+                    }
+                }
+            }
+            for vehicle in std::mem::take(&mut self.world.railed) {
+                self.told.remove(&(vehicle as u16));
+                news.push(self.rails(vehicle as u16));
+            }
+        }
+        let surprises: Vec<sim::Loose> =
+            self.world.loose.iter().filter(|l| self.is_news(l)).copied().collect();
+        news.extend(surprises.iter().map(|l| self.tell(l)));
+        news
+    }
+
+    fn is_news(&self, now: &sim::Loose) -> bool {
+        let Some(Told { state: old, at }) = self.told.get(&(now.vehicle as u16)) else { return true };
+        if now.is_gone() || old.is_gone() {
+            return now.is_gone() != old.is_gone() && now.wrecked.is_none();
+        }
+        let (a, b) = (&now.body, &old.body);
+        let off = (a.x - b.x).abs().max((a.s - b.s).abs()).max((a.y - b.y).abs() * 0.5);
+        let speed = (a.vx - b.vx).abs().max((a.vs - b.vs).abs());
+        let repeat = if self.world.tick < sim::GO_TICK {
+            u32::MAX
+        } else if a.vs.abs() + a.vx.abs() > 0.1 {
+            REPEAT.0
+        } else {
+            REPEAT.1
+        };
+        off > OFF
+            || speed > OFF_SPEED
+            || sim::wrap(a.yaw - b.yaw).abs() > OFF_ANGLE
+            || now.wrecked.is_some() != old.wrecked.is_some()
+            || self.world.tick - at > repeat
+    }
+
+    /// Takes in a player's collision, if it can be true. Either way returns what
+    /// the vehicle is doing now, for whoever needs to know.
+    pub fn shove(&mut self, shove: &Shove) -> (bool, Option<News>) {
+        let Some(state) = shove.loose.on(&self.world.traffic, shove.vehicle) else {
+            return (false, None);
+        };
+        let (index, tick) = (shove.vehicle as usize, self.world.tick);
+        // Players' clocks may be a little ahead of ours.
+        let ago = tick.saturating_sub(shove.tick);
+        let since = (tick as f32 - shove.tick as f32) * DT;
+        let b = &state.body;
+        let near = self.world.vehicle(index).is_some_and(|v| {
+            (v.s - v.vs * since - b.s).abs() < REACH && (v.x - v.vx * since - b.x).abs() < REACH / 2.0
+        });
+        let sane = b.x.abs() <= HALF_ROAD
+            && (0.0..30.0).contains(&b.y)
+            && b.vx.abs().max(b.vs.abs()) < MAX_SPEED
+            && state.rise.abs() < 30.0
+            && b.spin.abs().max(state.roll_speed.abs()) < 32.0;
+        if tick < sim::GO_TICK || ago > TOO_LATE || !near || !sane {
+            return (false, self.about(shove.vehicle));
+        }
+        let mut state = state;
+        if since < 0.0 {
+            state.body.s += b.vs * since;
+        }
+        self.world.settle(state, ago);
+        let now = self.world.loose_at(index).copied();
+        (true, now.map(|l| self.tell(&l)))
+    }
+
+    /// What one vehicle is doing.
+    fn about(&self, vehicle: u16) -> Option<News> {
+        Some(match self.world.loose_at(vehicle as usize) {
+            Some(l) => (vehicle, self.world.tick, Now::Loose(Loose::of(l))),
+            None => self.rails(vehicle),
+        })
+    }
+
+    /// Everything that is not where the clock alone would have it, for someone who
+    /// has missed a part.
+    pub fn all(&self) -> Vec<News> {
+        let moved = |&i: &usize| {
+            self.world.loose_at(i).is_some() || self.world.traffic.vehicles[i].start != self.original[i]
+        };
+        (0..self.original.len()).filter(moved).filter_map(|i| self.about(i as u16)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::Mode;
+
+    fn setup() -> Setup {
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2 }
+    }
+
+    /// Follows the news like a player who doesn't touch anything.
+    fn follow(world: &mut World, news: &[News]) {
+        for &(vehicle, tick, now) in news {
+            match now {
+                Now::Loose(l) => {
+                    let state = l.on(&world.traffic, vehicle).unwrap();
+                    world.settle(state, world.tick - tick);
+                }
+                Now::Rails(start) => world.rail(vehicle as u32, start as i64),
+            }
+        }
+    }
+
+    /// A stopped car makes a jam. Someone who only hears the news 25 steps late
+    /// must see nearly the same as the server, and someone who comes back later too.
+    #[test]
+    fn news_is_enough_to_see_the_same_pile_up() {
+        let mut server = Traffic::new(&setup());
+        let spacing = protocol::SPACINGS[2];
+        let guided = || {
+            let mut w = World::with_mode(4, spacing, sim::Mode::Race).with_road(server.road());
+            w.guide(&[]);
+            w.show_intro();
+            // Out of the way.
+            w.car.s = 4000.0;
+            w
+        };
+        let (mut player, mut late) = (guided(), guided());
+        let index = (0..server.original.len())
+            .find(|&i| {
+                let v = server.world.traffic.vehicles[i];
+                v.speed > 0.0 && (900.0..1100.0).contains(&server.world.traffic.position(i, 11.0))
+            })
+            .unwrap();
+        let mut line: Vec<(u32, Vec<News>)> = Vec::new();
+        let mut count = 0;
+        let mut worst: f32 = 0.0;
+        let mut busy = std::time::Duration::ZERO;
+        while server.world.tick < sim::GO_TICK + 30 * TICK_RATE {
+            // Someone parked next to the wreck.
+            let v = server.world.vehicle(index);
+            let car = v.map(|v| Body { x: 12.0, s: v.s - 30.0, vs: 0.0, vx: 0.0, ..v });
+            let began = std::time::Instant::now();
+            let mut news = server.advance(server.world.tick + 4, car.into_iter().collect());
+            busy += began.elapsed();
+            if server.world.tick == 11 * TICK_RATE {
+                let b = server.world.vehicle(index).unwrap();
+                let state = sim::Loose {
+                    vehicle: index as u32,
+                    body: Body { vx: 6.0, vs: -10.0, spin: 3.0, ..b },
+                    rise: 0.0,
+                    roll: 0.0,
+                    roll_speed: 0.0,
+                    wrecked: Some(0.0),
+                    accel: 0.0,
+                };
+                let tick = server.world.tick;
+                let (vehicle, loose) = (index as u16, Loose::of(&state));
+                let (taken, told) = server.shove(&Shove { mark: 1, tick, vehicle, loose });
+                assert!(taken);
+                news.extend(told);
+                let far = Loose { s: loose.s + 900_00, ..loose };
+                assert!(!server.shove(&Shove { mark: 1, tick, vehicle, loose: far }).0);
+                assert!(!server.shove(&Shove { mark: 1, tick: 0, vehicle, loose }).0);
+                assert_eq!(server.shove(&Shove { mark: 1, tick, vehicle: 9999, loose }), (false, None));
+            }
+            count += news.len();
+            line.push((server.world.tick + 25, news));
+            while player.tick < server.world.tick {
+                player.step(sim::Input::default(), &mut Vec::new());
+            }
+            while line.first().is_some_and(|l| l.0 <= player.tick) {
+                follow(&mut player, &line.remove(0).1);
+            }
+            if server.world.tick % 240 == 0 {
+                for i in 0..server.original.len() {
+                    let (Some(a), Some(b)) = (server.world.vehicle(i), player.vehicle(i)) else { continue };
+                    let d = (a.s - b.s).abs().min(5400.0 - (a.s - b.s).abs());
+                    worst = worst.max(d);
+                }
+            }
+        }
+        println!("{:.2}% of a processor core", busy.as_secs_f64() / 40.0 * 100.0);
+        println!("{count} pieces of news in 30 s, worst difference {worst:.2} m, {} loose", server.world.loose.len());
+        assert!(worst < 3.0, "{worst}");
+        while late.tick < server.world.tick {
+            late.step(sim::Input::default(), &mut Vec::new());
+        }
+        // Whoever the server doesn't mention is back on the rails.
+        let all = server.all();
+        for l in late.loose.clone() {
+            if !all.iter().any(|n| n.0 as u32 == l.vehicle) {
+                late.rail(l.vehicle, server.original[l.vehicle as usize]);
+            }
+        }
+        follow(&mut late, &all);
+        for i in 0..server.original.len() {
+            let (Some(a), Some(b)) = (server.world.vehicle(i), late.vehicle(i)) else { continue };
+            assert!((a.s - b.s).abs() < 0.02, "vehicle {i}: {} and {}", a.s, b.s);
+        }
+    }
+}

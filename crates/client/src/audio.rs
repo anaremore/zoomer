@@ -77,7 +77,7 @@ pub fn plugin(app: &mut App) {
     // `--audio-wav <file>` writes the sound to a file instead of playing it.
     let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
         args.get(i + 1).map(|path| Mode::Capture(path.into()))
-    } else if args.iter().any(|a| a == "--screenshots" || a == "--menu-shots") {
+    } else if args.iter().any(|a| ["--screenshots", "--menu-shots", "--net-create", "--net-join"].contains(&a.as_str())) {
         None
     } else {
         Some(Mode::Speakers)
@@ -265,7 +265,7 @@ fn one_shots(
             continue;
         }
         match event {
-            Event::Hit(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
+            Event::Hit(speed) | Event::HitOther(speed) => play(shots::ball_hit(speed, heft).vary(rng, 0.035)),
             Event::BallTraffic(force) if ready(0) => {
                 play(shots::ball_traffic(force).vary(rng, 0.10).placed(side, faint));
             }

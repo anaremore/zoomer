@@ -1,0 +1,234 @@
+//! What is waiting to be sent to one player. Nothing here can grow: there is
+//! one slot for the room, for each player, for each ball and for each vehicle on
+//! the road. Something newer replaces what has not been sent yet.
+
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use protocol::{
+    Greeting, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
+};
+use tokio::sync::Notify;
+
+use crate::traffic;
+
+/// News goes out at once, unless the last of it went out less than this ago. Then
+/// several players' updates share one packet.
+const NEWS_EVERY: Duration = Duration::from_millis(8);
+/// Messages on their way that the player hasn't confirmed yet. Past this, half a
+/// second's worth or more, the connection is stuck and we wait. Buffers in the
+/// network or the proxy would otherwise fill up with old positions.
+const MAX_IN_FLIGHT: u16 = 64;
+
+#[derive(Default)]
+pub struct Outbox {
+    waiting: Mutex<Waiting>,
+    changed: Notify,
+}
+
+#[derive(Default)]
+struct Waiting {
+    greeting: Option<Greeting>,
+    room: Option<Room>,
+    notice: Option<Notice>,
+    pong: Option<ToClient>,
+    states: Vec<(u8, State)>,
+    balls: Vec<(u8, Report)>,
+    moves: Vec<traffic::News>,
+    heard: u16,
+    /// `heard` is news too. The one before it was `told`.
+    answer: bool,
+    told: u16,
+    sent: u16,
+    confirmed: u16,
+    last_news: Option<Instant>,
+    closed: Option<Refusal>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Send(Vec<u8>),
+    /// The last message: send it and hang up.
+    SendAndClose(Vec<u8>),
+    Wait(Option<Duration>),
+}
+
+impl Outbox {
+    fn put(&self, change: impl FnOnce(&mut Waiting)) {
+        change(&mut self.waiting.lock().unwrap());
+        self.changed.notify_one();
+    }
+
+    pub fn greeting(&self, greeting: Greeting) {
+        self.put(|w| w.greeting = Some(greeting));
+    }
+
+    pub fn room(&self, room: Room) {
+        self.put(|w| w.room = Some(room));
+    }
+
+    pub fn notice(&self, notice: Notice) {
+        self.put(|w| w.notice = Some(notice));
+    }
+
+    pub fn pong(&self, sent: u64, server: u64) {
+        self.put(|w| w.pong = Some(ToClient::Pong { sent, server }));
+    }
+
+    pub fn state(&self, player: u8, state: State) {
+        self.put(|w| keep(&mut w.states, (player, state), |s| s.0 == player));
+    }
+
+    pub fn ball(&self, owner: u8, report: Report) {
+        self.put(|w| keep(&mut w.balls, (owner, report), |b| b.0 == owner));
+    }
+
+    pub fn moves(&self, news: &[traffic::News]) {
+        if !news.is_empty() {
+            self.put(|w| news.iter().for_each(|n| keep(&mut w.moves, *n, |m| m.0 == n.0)));
+        }
+    }
+
+    /// The player's shoves and hits up to this one have been dealt with. Say so
+    /// after what came of them.
+    pub fn heard(&self, mark: u16) {
+        self.put(|w| (w.heard, w.answer) = (mark, true));
+    }
+
+    pub fn close(&self, why: Refusal) {
+        self.put(|w| w.closed = Some(why));
+    }
+
+    pub fn confirm(&self, number: u16) {
+        self.put(|w| {
+            // Ignore numbers we never sent.
+            if w.sent.wrapping_sub(number) <= w.sent.wrapping_sub(w.confirmed) {
+                w.confirmed = number;
+            }
+        });
+    }
+
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
+    pub fn next(&self, now: Instant) -> Next {
+        let w = &mut *self.waiting.lock().unwrap();
+        if let Some(greeting) = w.greeting.take() {
+            return Next::Send(protocol::encode_greeting(&greeting));
+        }
+        if let Some(why) = w.closed {
+            return Next::SendAndClose(encode(&ToClient::Closed(why)));
+        }
+        let message = if let Some(room) = w.room.take() {
+            ToClient::Room(room)
+        } else if let Some(notice) = w.notice.take() {
+            ToClient::Notice(notice)
+        } else if let Some(pong) = w.pong.take() {
+            pong
+        } else if !w.answer && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
+            || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
+        {
+            return Next::Wait(None);
+        } else {
+            let since = w.last_news.map_or(NEWS_EVERY, |t| now.saturating_duration_since(t));
+            if since < NEWS_EVERY {
+                return Next::Wait(Some(NEWS_EVERY - since));
+            }
+            w.last_news = Some(now);
+            w.sent = w.sent.wrapping_add(1);
+            let some = w.moves.len().min(MOVES_AT_ONCE);
+            let moves: Vec<_> = w.moves.drain(..some).collect();
+            let tick = moves.iter().map(|m| m.1).max().unwrap_or(0);
+            // With more still to come, the answer waits for it.
+            w.answer &= !w.moves.is_empty();
+            ToClient::News(News {
+                number: w.sent,
+                heard: if w.answer { w.told } else { w.heard },
+                cars: std::mem::take(&mut w.states),
+                balls: std::mem::take(&mut w.balls),
+                tick,
+                moves: moves
+                    .iter()
+                    .map(|&(vehicle, at, now)| Move { vehicle, ago: tick - at, now })
+                    .collect(),
+            })
+        };
+        if !w.answer {
+            w.told = w.heard;
+        }
+        Next::Send(encode(&message))
+    }
+}
+
+fn keep<T>(list: &mut Vec<T>, new: T, same: impl Fn(&T) -> bool) {
+    match list.iter_mut().find(|t| same(t)) {
+        Some(old) => *old = new,
+        None => list.push(new),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::Now;
+
+    fn news(next: Next) -> Option<News> {
+        match next {
+            Next::Send(bytes) => match protocol::decode_to_client(&bytes) {
+                Ok(ToClient::News(news)) => Some(news),
+                other => panic!("{other:?}"),
+            },
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_stuck_player_gets_only_the_latest_positions() {
+        let outbox = Outbox::default();
+        let start = Instant::now();
+        let mut sent = 0;
+        // Two others send for 20 s while nothing is confirmed.
+        for tick in 0..500u32 {
+            for player in [1, 2] {
+                outbox.state(player, State { tick, ..State::default() });
+                outbox.ball(player, Report { tick, ..Report::default() });
+            }
+            if news(outbox.next(start + Duration::from_millis(40) * tick)).is_some() {
+                sent += 1;
+            }
+        }
+        assert_eq!(sent, MAX_IN_FLIGHT);
+        // Once it catches up it gets one message, with the newest of each.
+        outbox.confirm(9999);
+        let later = start + Duration::from_secs(30);
+        assert_eq!(outbox.next(later), Next::Wait(None), "made-up numbers don't count");
+        outbox.confirm(sent);
+        let got = news(outbox.next(later)).unwrap();
+        assert_eq!(got.cars.iter().map(|s| (s.0, s.1.tick)).collect::<Vec<_>>(), [(1, 499), (2, 499)]);
+        assert_eq!(got.balls.iter().map(|b| (b.0, b.1.tick)).collect::<Vec<_>>(), [(1, 499), (2, 499)]);
+        assert_eq!(outbox.next(later), Next::Wait(None));
+    }
+
+    #[test]
+    fn answers_come_with_or_after_what_they_are_about() {
+        let outbox = Outbox::default();
+        let mut now = Instant::now();
+        let many: Vec<_> = (0..60).map(|v| (v, 1000 + v as u32, Now::Rails(5))).collect();
+        outbox.moves(&many);
+        outbox.moves(&[(59, 1100, Now::Rails(7))]);
+        outbox.heard(9);
+        let mut got = Vec::new();
+        for heard in [0, 0, 9] {
+            now += NEWS_EVERY;
+            let n = news(outbox.next(now)).unwrap();
+            assert_eq!(n.heard, heard);
+            got.extend(n.moves.iter().map(|m| (m.vehicle, n.tick - m.ago, m.now)));
+        }
+        assert_eq!(got.len(), 60);
+        assert_eq!((got[3], got[59]), (many[3], (59, 1100, Now::Rails(7))));
+        assert_eq!(outbox.next(now + NEWS_EVERY), Next::Wait(None));
+    }
+}

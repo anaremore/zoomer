@@ -790,6 +790,7 @@ mod tests {
             name: format!("P{id}"),
             color: id,
             car: default(),
+            driver: default(),
             ready: true,
             connected: true,
             result: result.map(|(time, score, holed)| PlayerResult {

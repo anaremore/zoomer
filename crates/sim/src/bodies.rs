@@ -217,7 +217,7 @@ impl Loose {
         }
     }
 
-    pub(crate) fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
+    pub fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
         let b = &mut self.body;
         if let Some(t) = &mut self.wrecked {
             *t += dt;
@@ -376,6 +376,7 @@ impl World {
                 accel: 0.0,
             });
             self.slots[index] = self.loose.len() as u32;
+            self.woken[index] = self.tick;
         }
         self.slots[index] as usize - 1
     }
@@ -391,9 +392,13 @@ impl World {
 
     /// Lets go of everyone who needs no more looking after: drivers who are back in
     /// lane at full speed carry on from where they are, and wrecks that were cleared
-    /// away turn up again far from here.
-    fn back_on_the_rails(&mut self, far: f32) {
-        let (time, here) = (self.time, self.car.s);
+    /// away turn up again far from here. Whoever is `held` up would only have to
+    /// brake again at once.
+    fn back_on_the_rails(&mut self, far: f32, held: &[u32]) {
+        let time = self.time;
+        let here = self.places();
+        let away = |s: f32| here.iter().fold(f32::MAX, |m, h| m.min((s - h).abs()));
+        self.railed.clear();
         let before = self.loose.len();
         let mut loose = std::mem::take(&mut self.loose);
         loose.retain(|l| {
@@ -401,16 +406,17 @@ impl World {
             let v = self.traffic.vehicles[index];
             let b = l.body;
             let way = if v.speed < 0.0 { PI } else { 0.0 };
-            let distant = (b.s - here).abs() > far;
+            let distant = away(b.s) > far;
             let cruising = l.wrecked.is_none()
                 && l.accel >= 0.0
                 && (b.vs - v.speed).abs() < 0.4
                 && (b.x - v.x).abs() < 0.12
                 && wrap(b.yaw - way).abs() < 0.02;
             let flowing = b.vs / v.speed > 0.6;
-            if cruising || (distant && flowing && l.wrecked.is_none()) {
-                self.traffic.vehicles[index].start =
-                    (b.s - LOOP_START - v.speed * time).rem_euclid(LOOP_LENGTH);
+            let free = !held.contains(&l.vehicle);
+            if free && (cruising || (distant && flowing && l.wrecked.is_none())) {
+                self.traffic.vehicles[index].start = Traffic::start_for(v.speed, b.s, time);
+                self.railed.push(l.vehicle);
                 return false;
             }
             if l.is_gone() || (distant && l.wrecked.is_some()) {
@@ -420,28 +426,48 @@ impl World {
                         || self.traffic.vehicles[i].x != v.x
                         || (self.traffic.position(i, time) - s).abs() > 24.0
                 });
-                return !((s - here).abs() > far && free);
+                let back = away(s) > far && free;
+                if back {
+                    self.railed.push(l.vehicle);
+                }
+                return !back;
             }
             true
         });
         self.loose = loose;
         if self.loose.len() != before {
-            self.slots.fill(0);
-            for (i, l) in self.loose.iter().enumerate() {
-                self.slots[l.vehicle as usize] = i as u32 + 1;
-            }
+            self.renumber();
+        }
+    }
+
+    pub(crate) fn renumber(&mut self) {
+        self.slots.fill(0);
+        for (i, l) in self.loose.iter().enumerate() {
+            self.slots[l.vehicle as usize] = i as u32 + 1;
+        }
+    }
+
+    /// Where the players are, along the road.
+    fn places(&self) -> Vec<f32> {
+        match self.role {
+            Role::Host => self.cars.iter().map(|c| c.s).collect(),
+            _ => vec![self.car.s],
         }
     }
 
     /// Ten times a second: who is close enough to matter, who needs to brake, and
     /// who can go back on the rails.
     pub(crate) fn watch_the_road(&mut self) {
-        let car = self.car;
-        let spec = car.kind.spec();
-        let (time, far) = (self.time, 900.0);
-        self.back_on_the_rails(far);
+        // In a match the server decides what drivers do.
+        if self.role != Role::Guided {
+            self.mind_the_traffic();
+        }
+        self.look_around();
+    }
 
-        let mut obstacles: Vec<Obstacle> = self
+    fn mind_the_traffic(&mut self) {
+        let time = self.time;
+        let obstacles: Vec<Obstacle> = self
             .loose
             .iter()
             .filter(|l| !l.is_gone())
@@ -450,19 +476,25 @@ impl World {
                 (b.x, b.s, b.reach((1.0, 0.0)), b.reach((0.0, 1.0)), b.vs)
             })
             .collect();
-        if self.phase == Phase::Playing {
-            let (w, l) = car.extent(&spec);
-            obstacles.push((car.x, car.s, w, l, car.velocity_s()));
-        }
-        let player = obstacles.len() - 1;
+        let players: Vec<Obstacle> = if self.role == Role::Host {
+            let size = |c: &Body| (c.reach((1.0, 0.0)), c.reach((0.0, 1.0)));
+            self.cars.iter().map(|c| (c.x, c.s, size(c).0, size(c).1, c.vs)).collect()
+        } else if self.phase == Phase::Playing {
+            let (w, l) = self.car.extent(&self.car.kind.spec());
+            vec![(self.car.x, self.car.s, w, l, self.car.velocity_s())]
+        } else {
+            Vec::new()
+        };
         // Meeting someone who drives at you on the wrong side is a game of chicken:
         // nobody brakes unless that player has all but stopped.
-        let playing = self.phase == Phase::Playing;
-        let seen = |speed: f32| {
-            let chicken = playing && car.velocity_s() * speed_sign(speed) < -12.0;
-            &obstacles[..if chicken { player } else { obstacles.len() }]
+        let facing = |way: f32| -> Vec<Obstacle> {
+            let brave = players.iter().filter(|p| p.4 * way >= -12.0);
+            obstacles.iter().chain(brave).copied().collect()
         };
+        let (forward, back) = (facing(1.0), facing(-1.0));
+        let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
 
+        let mut held = Vec::new();
         for i in 0..self.loose.len() {
             let l = self.loose[i];
             if l.wrecked.is_some() {
@@ -474,7 +506,11 @@ impl World {
             // Leave itself out.
             let others: Vec<Obstacle> =
                 seen(speed).iter().filter(|o| (o.0, o.1) != (b.x, b.s)).copied().collect();
-            let need = braking(b.x, b.s, speed, (b.half_width, b.half_length), &others);
+            let size = (b.half_width, b.half_length);
+            let need = braking(b.x, b.s, speed, size, &others);
+            if braking(b.x, b.s, top, size, &others) > 1.0 {
+                held.push(l.vehicle);
+            }
             self.loose[i].accel = if need < 0.2 {
                 3.0
             } else if need < 1.5 {
@@ -483,6 +519,8 @@ impl World {
                 -(need * 1.15).min(BRAKES)
             };
         }
+
+        self.back_on_the_rails(900.0, &held);
 
         let mut waking = Vec::new();
         for i in 0..self.traffic.vehicles.len() {
@@ -499,7 +537,10 @@ impl World {
             let slot = self.wake(i);
             self.loose[slot].accel = -2.5;
         }
+    }
 
+    fn look_around(&mut self) {
+        let car = self.car;
         // Who could touch whom before the next look, in order along the road.
         let mut all: Vec<(f32, u32)> = (0..self.traffic.vehicles.len())
             .filter_map(|i| Some((self.vehicle(i)?.s, i as u32)))
@@ -508,7 +549,9 @@ impl World {
         self.near.clear();
         self.pairs.clear();
         for (k, &(s, i)) in all.iter().enumerate() {
-            if (s - car.s).abs() < 45.0 || (s - self.ball.pos.s).abs() < 30.0 {
+            if (s - car.s).abs() < 45.0 || (s - self.ball.pos.s).abs() < 30.0
+                || self.guests.iter().any(|g| (s - g.ball.pos.s).abs() < 30.0)
+            {
                 self.near.push(i);
             }
             if (s - car.s).abs() > 30.0 {
@@ -532,6 +575,12 @@ impl World {
         }
         for k in 0..self.pairs.len() {
             let (first, second) = (self.pairs[k].0 as usize, self.pairs[k].1 as usize);
+            let wrecked = |i| self.loose_at(i).is_some_and(|l| l.wrecked.is_some());
+            if self.role == Role::Guided && !wrecked(first) && !wrecked(second) {
+                // Drivers in a jam get close, and we see them a little off. Only
+                // the server knows whether they really touch.
+                continue;
+            }
             let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
                 continue;
             };

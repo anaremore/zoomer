@@ -7,7 +7,7 @@ use crate::{
     bodywork,
     cargo,
     art::{Rgb, Shape},
-    people::{Arms, Character, seat},
+    people::Arms,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, open_car_mesh},
 };
 
@@ -98,17 +98,9 @@ pub fn paint(kind: CarKind) -> Rgb {
     }
 }
 
-/// A whole car and a driver who don't move. See `people::seat::spawn_car` for one with
-/// a chosen character who does.
-#[allow(dead_code)] // For the multiplayer work.
-pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
-    seat::still(kind, paint, &Character::default()).build()
-}
-
 /// The car and its wheels, for ones that don't need to steer.
 pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
-    let mut m = body(kind, paint);
-    cargo::load(&mut m, kind);
+    let mut m = loaded(kind, paint);
     for (place, wheel) in turning(kind) {
         m.add(&wheel, Transform::from_translation(place));
     }
@@ -214,6 +206,13 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
             }
         }
     }
+}
+
+/// The car with everything tied on, but without its front wheels.
+pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
+    let mut m = body(kind, paint);
+    cargo::load(&mut m, kind);
+    m
 }
 
 /// The car without its front wheels and what is tied onto it.

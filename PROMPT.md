@@ -179,11 +179,15 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   in a ball's path without time to see it.
 
 ## Courses
-- Nine courses across two settings, a night city expressway and a sunset coastal
-  highway. Build three excellent ones first (a short par 3, a par 4, a long
-  par 5), then the rest.
+- About nine courses, each with a theme of its own: harbor town (Coast Bends), beach,
+  inner city, the rough side of town, open highway, country roads, and later desert,
+  mountains or an industrial port. Road shape and width follow the theme. Build three
+  excellent ones first (a short par 3, a par 4, a long par 5), then the rest.
 - Each course is 1.5-5 km and takes about 1-2.5 minutes. Traffic flows both ways, on
   three lanes each. Courses are fully enclosed, with clear edges.
+- One art style for the whole game (ink lines, printed shade, flat poster colors), but
+  every course is a place of its own, with its own setting, landmarks, buildings, people,
+  palette and time of day. The harbor town, Porto Bogey, belongs to Coast Bends only.
 - Give every course one memorable idea, such as a banked curve that feeds the
   ball, a tunnel to bank shots through, a ramp over a gap, a fork with a risky
   shortcut, crosswind on a bridge, or a steep downhill.
@@ -407,12 +411,15 @@ reflections, and a different sky. Every player gets the same weather.
   (the bus has room for everyone). Passengers can look around, honk, and mark a line
   for the shot. Finished players can ride with whoever is still playing, so nobody
   waits at a results screen.
-- Quick chat first: one-button phrases and emotes over the car, plus typed chat in the
-  lobby and results.
-- Proximity voice: friends get louder as they pull alongside, passengers hear each
-  other clearly, and the sound has the same doppler and panning as traffic. Opus audio
-  goes through the game server. Push to talk by default, with mute and volume for each
-  player. The microphone stays closed until the player turns voice on.
+- Chat first: typed chat in the lobby, at the results and during the match, plus
+  one-button phrases and emotes over the car.
+- Voice: in the lobby and at the results everyone hears everyone. For the match the host
+  picks everyone, proximity or off. With proximity, friends get louder as they pull
+  alongside, passengers hear each other clearly, and the sound has the same doppler and
+  panning as traffic.
+- Opus audio goes through the game server. Push to talk by default, open microphone as an
+  option, with mute and volume for each player and a sign of who is talking. The
+  microphone stays closed until the player turns voice on.
 
 ## Later
 - Golf meets open world: get out anywhere, swap cars, and play holes across a larger

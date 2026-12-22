@@ -447,6 +447,8 @@ pub fn coupe(paint: Rgb) -> Shape {
         });
         m.add(&pipe, Transform::from_xyz(x, 0.27, 2.12).with_rotation(Quat::from_rotation_x(PI / 2.0)));
     }
+    coupe_top().roof(&mut m, paint);
+    m.surface(Surface::Lit);
     m.mirrored();
 
     // The dark band across the tail, full of lamps.
@@ -488,8 +490,6 @@ pub fn coupe(paint: Rgb) -> Shape {
         m.rod(v(x, 0.815, -0.60), v(x + 0.36, 0.86, -0.47), 0.009, 4, RUBBER);
     }
     m.rod(v(0.74, 0.8, 1.88), v(0.78, 1.42, 2.06), 0.007, 4, CHROME);
-    coupe_top().roof(&mut m, paint);
-    m.surface(Surface::Lit);
     for x in [-0.17, 0.17] {
         m.block_at(x, (1.281, 1.293), (0.095, 0.16, 0.66), (0.095, 0.16, 0.66), PAINT);
     }
@@ -775,6 +775,12 @@ mod tests {
             assert!(high.z < l + 0.12 && low.z > -l - 0.12, "{name}: {low} to {high}");
             assert!(low.y > -0.01 && high.y < h + extra, "{name}: {low} to {high}");
             assert!(m.triangles() < 45_000, "{name}: {} triangles", m.triangles());
+            // Both halves of the roof are there.
+            let edge = |side: f32| {
+                let roof = m.points().filter(|p| (h - 0.12..h + 0.02).contains(&p.y));
+                roof.map(|p| p.x * side).fold(f32::MIN, f32::max)
+            };
+            assert!((edge(1.0) - edge(-1.0)).abs() < 0.02, "{name}: {} and {}", edge(1.0), edge(-1.0));
             println!("{name}: {} triangles", m.triangles());
         };
         check(coupe(0), (0.95, 1.28, 2.2), 0.2, "coupe");

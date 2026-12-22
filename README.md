@@ -20,3 +20,39 @@ picks one of those from the command line.
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
 - `crates/client`: the game window, input and wheel feel.
 - `crates/wheel`: SDL3 wheel input and force feedback, with a hard force limit.
+
+## Multiplayer
+
+    cargo run -p server             # a server on port 8080
+    cargo test -p protocol -p server
+    cargo test -p zoomer net::      # whole matches over a bad network, about 2 min
+
+- `crates/protocol`: the messages. Raise `VERSION` whenever they, the course or
+  the rules change; mismatched players are told to update.
+- `crates/server`: rooms, in memory only. `PORT` sets the port (8080).
+  `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
+  the server can't be reached except through its proxy. Players connect to
+  `/play`, and `/health` is the health check.
+- `docker build -f crates/server/Dockerfile .` builds only the server.
+
+How it stays in sync: a match is a seed, a mode, a road and a start time on the
+server's clock. Every client counts 1/240 s steps from that start, and undisturbed
+traffic is integer math on the step number, so it matches to the last bit on every
+platform and is never sent.
+
+- Your car, your ball and your collisions run on your machine and never wait.
+- Other cars are drawn where they are now: the last of 60 updates a second is played
+  forward to the present (`Car::ahead`), and wrong guesses are blended away.
+- The server runs the traffic that was hit or had to brake (`server/src/traffic.rs`).
+  Clients report what they ran into, and hear only what they could not have guessed.
+- Anyone can hit any ball that has left its tee. The first hit to reach the server
+  counts, and costs the ball's owner nothing.
+- A driver's look is a few bytes that only the game understands. It goes out on joining
+  and after a change of clothes, along with the rest of the room.
+- Nothing queues. Every message holds the latest of each thing, and something newer
+  replaces what has not been sent yet (`Play` and `News` in the protocol).
+
+Two windows, no hands: start a server, then
+`zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
+`zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
+the wheel is left alone. `net/auto.rs` lists more switches.

@@ -53,8 +53,7 @@ pub const TAIL: Rgb = 0xF0202A;
 pub const LAMP: Rgb = 0xFFF3CF;
 pub const TEAL: Rgb = 0x17A398;
 pub const ACCENT: Rgb = 0xF5B82E;
-const PINK: Rgb = 0xFF1E8C;
-const BALL: Color = Color::srgb(1.0, 0.12, 0.55);
+pub const PINK: Rgb = 0xFF1E8C;
 
 const CAR_PAINTS: [Rgb; 7] =
     [0xE0733C, 0xF3E3C8, 0x5C8FB8, 0x4F7F62, 0xEDB23F, 0x8C5F86, 0xA9C7C0];
@@ -75,6 +74,10 @@ pub struct Still(pub Option<[f32; 7]>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Draw;
 
+/// The camera of the game itself. The menus have 3D cameras of their own, and a
+/// `Single` that matches more than one skips its system without a word.
+#[derive(Component)]
+pub struct Eye;
 #[derive(Component)]
 pub struct PlayerCar;
 #[derive(Component)]
@@ -106,11 +109,11 @@ struct StartLamp(usize, bool);
 #[derive(Component)]
 struct Strobe(f32);
 #[derive(Component)]
-struct BallMesh;
+pub struct BallMesh;
 #[derive(Component)]
-struct BallMarker;
+pub struct BallMarker;
 #[derive(Component)]
-struct TrailDot(usize);
+pub struct TrailDot(usize);
 #[derive(Component)]
 struct SkyDome;
 /// Index into the traffic list.
@@ -140,6 +143,9 @@ pub struct Look {
     cream: Handle<Mesh>,
     smoke: Handle<Mesh>,
     gold: Handle<Mesh>,
+    /// The color of your own ball, and your car if it isn't its usual one.
+    pub ball: Rgb,
+    pub paint: Option<Rgb>,
     /// Pieces of straight road, shared along the course.
     road: Handle<Mesh>,
     scenery: Vec<Handle<Mesh>>,
@@ -588,18 +594,28 @@ fn race_finish() -> Mesh {
     m.build()
 }
 
-fn ball_mesh() -> Mesh {
+/// Bright panels with a cream band, so you can see it spin. Only your own ball glows.
+pub fn ball_mesh(color: Rgb, glowing: bool) -> Mesh {
     let mut m = Shape::new();
-    // Pink panels with a cream band, so you can see it spin.
-    m.glowing().sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), (10, 16), |r, s| match (r, s % 4) {
+    if glowing {
+        m.glowing();
+    }
+    let darker = |shift: u32| ((color >> shift & 0xFF) * 7 / 8) << shift;
+    m.sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), (10, 16), |r, s| match (r, s % 4) {
         (4 | 5, _) => PAINT,
-        (_, 0) => 0xE00F74,
-        _ => PINK,
+        (_, 0) => darker(16) | darker(8) | darker(0),
+        _ => color,
     });
     m.build()
 }
 
-fn puff(color: Rgb, glowing: bool) -> Mesh {
+pub fn arrow_mesh(color: Rgb) -> Mesh {
+    let mut m = Shape::new();
+    m.glowing().block((0.0, 1.0), (0.02, -0.02, 0.02), (0.6, -0.6, 0.6), color);
+    m.build()
+}
+
+pub fn puff(color: Rgb, glowing: bool) -> Mesh {
     let mut m = Shape::new();
     if glowing {
         m.glowing();
@@ -625,16 +641,14 @@ fn setup(
     let gold = meshes.add(puff(ACCENT, true));
 
     commands.spawn((
-        Mesh3d(meshes.add(ball_mesh())),
+        Mesh3d(meshes.add(ball_mesh(PINK, true))),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         BallMesh,
     ));
     // Hovers over the ball so it can be found behind traffic.
-    let mut arrow = Shape::new();
-    arrow.glowing().block((0.0, 1.0), (0.02, -0.02, 0.02), (0.6, -0.6, 0.6), PINK);
     commands.spawn((
-        Mesh3d(meshes.add(arrow.build())),
+        Mesh3d(meshes.add(arrow_mesh(PINK))),
         MeshMaterial3d(ink.clone()),
         Transform::default(),
         NotShadowCaster,
@@ -706,6 +720,7 @@ fn setup(
         RenderLayers::layer(SKY),
     ));
     commands.spawn((
+        Eye,
         Camera3d::default(),
         RenderLayers::from_layers(&[0, SKY]),
         // The palette is already final, so nothing should remap it.
@@ -743,6 +758,8 @@ fn setup(
         cream,
         smoke,
         gold,
+        ball: PINK,
+        paint: None,
         shown: None,
     });
 }
@@ -854,13 +871,14 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character)>>,
+    mut shown: Local<Option<(CarKind, Character, Option<Rgb>)>>,
 ) {
     let (kind, who) = (game.world.car.kind, settings.driver);
-    if *shown == Some((kind, who)) {
+    if *shown == Some((kind, who, look.paint)) {
         return;
     }
-    *shown = Some((kind, who));
+    *shown = Some((kind, who, look.paint));
+    let paint = look.paint.unwrap_or(garage::paint(kind));
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -872,7 +890,7 @@ fn spawn_player(
     let car = commands
         .spawn((
             PlayerCar,
-            Mesh3d(meshes.add(garage::body(kind, garage::paint(kind)).build())),
+            Mesh3d(meshes.add(garage::body(kind, paint).build())),
             MeshMaterial3d(look.ink.clone()),
             Transform::default(),
         ))
@@ -930,7 +948,7 @@ fn spawn_player(
             }
         })
         .id();
-    let colors = (kind, garage::paint(kind));
+    let colors = (kind, paint);
     let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, car, 0);
     commands.entity(driver).insert((Inside::Driver, seat::Me));
 }
@@ -1144,7 +1162,8 @@ fn place(
     let way = facing(w.road, w.ball.pos.s, w.ball.vel.x.atan2(w.ball.vel.s));
     let speed = w.ball.vel.x.hypot(w.ball.vel.s);
     let spin = Quat::from_axis_angle(way * Vec3::NEG_X, speed * 0.012);
-    ball.translation = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let shown = w.ball_shown();
+    ball.translation = at(w.road, shown.x, shown.y, shown.s);
     ball.rotation = (spin * ball.rotation).normalize();
     // The marker grows with distance so it stays readable, and hides up close.
     let gap = (w.ball.pos.s - w.car.s).abs();
@@ -1160,7 +1179,7 @@ fn place(
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
-        let near = w.vehicle(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
+        let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         t.translation = at(w.road, b.x, b.y, b.s);
@@ -1202,7 +1221,8 @@ fn trail(
     mut dots: Query<(&TrailDot, &mut Transform)>,
 ) {
     let w = &game.world;
-    let here = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    let shown = w.ball_shown();
+    let here = at(w.road, shown.x, shown.y, shown.s);
     // A restart or a dropped ball breaks the trail.
     if w.time < *last || history.front().is_some_and(|p| p.distance(here) > 60.0) {
         history.clear();
@@ -1313,10 +1333,10 @@ fn camera(
     still: Res<Still>,
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
-        (With<Camera3d>, Without<SkyDome>),
+        (With<Eye>, Without<SkyDome>),
     >,
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
-    mut sea: Single<&mut Transform, (With<Sea>, Without<Camera3d>)>,
+    mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
 ) {
     let car = &game.world.car;
@@ -1410,7 +1430,7 @@ fn camera(
 }
 
 /// Shows where the ball will go if you hit it as you are driving now.
-fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
+fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let w = &game.world;
     if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 {
         return;
@@ -1420,7 +1440,7 @@ fn aim_line(game: Res<Game>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let Some(after) = sim::upcoming_hit(&w.car, &w.ball, w.road, lob, 1.8) else { return };
     // Only the start of the flight: a hint, not an answer.
     let (path, end) = sim::predict(after, w.road, 1.6);
-    let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { BALL };
+    let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);
     }
