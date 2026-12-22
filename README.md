@@ -47,6 +47,8 @@ platform and is never sent.
   Clients report what they ran into, and hear only what they could not have guessed.
 - Anyone can hit any ball that has left its tee. The first hit to reach the server
   counts, and costs the ball's owner nothing.
+- A driver's look is a few bytes that only the game understands. It goes out on joining
+  and after a change of clothes, along with the rest of the room.
 - Nothing queues. Every message holds the latest of each thing, and something newer
   replaces what has not been sent yet (`Play` and `News` in the protocol).
 

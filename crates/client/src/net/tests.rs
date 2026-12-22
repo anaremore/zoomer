@@ -204,6 +204,8 @@ struct Bot {
     /// Milliseconds from one frame to the next. Long ones mean that this computer
     /// is too busy for the other numbers to say much about the network.
     took: Vec<f32>,
+    /// The step of each of our strokes.
+    strokes: Vec<u32>,
     stolen: u32,
     /// When step 0 was, by this bot's reckoning, compared to a shared clock.
     zero: Vec<(f64, f64)>,
@@ -231,6 +233,7 @@ impl Bot {
             balls_seen: Vec::new(),
             ages: Vec::new(),
             took: Vec::new(),
+            strokes: Vec::new(),
             stolen: 0,
             zero: Vec::new(),
             frames: [0; 2],
@@ -273,6 +276,7 @@ impl Bot {
             let world = self.world.insert(world);
             world.show_intro();
             self.matches += 1;
+            self.strokes.clear();
             self.traffic.clear();
         }
         let Some(mut world) = self.world.take() else { return };
@@ -304,6 +308,7 @@ impl Bot {
                 self.traffic.insert(world.tick, road.collect());
             }
         }
+        self.strokes.resize(world.strokes as usize, world.tick);
         self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;
         let spot = |who, v: sim::Vec3| Spot { tick, who, x: v.x, s: v.s };
         let exact = |who, x, s| Spot { tick: world.tick as f64, who, x, s };
@@ -531,8 +536,13 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
         assert_eq!(same, results);
         let (mine, w) = (bot.me().result.unwrap(), bot.world.as_ref().unwrap());
         println!("{}: {mine:?}", bot.settings.player_name);
-        assert_eq!(mine.strokes, w.strokes);
+        // A stroke in the last moments may reach the server after time is up.
+        let end = sim::GO_TICK + (mine.time * sim::TICK_RATE as f32) as u32;
+        let sure = bot.strokes.iter().filter(|&&s| s + sim::TICK_RATE < end).count() as u32;
+        let end = (end, &bot.strokes);
+        assert!((sure..=w.strokes).contains(&mine.strokes), "{} counted, but {end:?}", mine.strokes);
         if mine.holed {
+            assert_eq!(mine.strokes, w.strokes);
             assert_eq!((mine.time, mine.score), (w.clock, w.score()));
             assert_eq!(mine.style_strokes, w.style_strokes());
         }
