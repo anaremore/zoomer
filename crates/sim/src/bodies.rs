@@ -185,11 +185,53 @@ pub struct Loose {
     pub wrecked: Option<f32>,
     /// What the driver is doing, m/s^2.
     pub accel: f32,
+    /// Where across the road the driver wants to be: in their lane, or beside
+    /// whatever is in the way.
+    pub aim: f32,
+    /// Left behind, and free to take. It stays until then.
+    pub empty: Option<Empty>,
 }
 
-/// Something a driver has to stop for: across, along, half width, half length and
-/// speed along the road.
-pub(crate) type Obstacle = (f32, f32, f32, f32, f32);
+/// A vehicle without its driver.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Empty {
+    /// See `World::damage`.
+    pub damage: f32,
+    /// The player who is about to get in.
+    pub keeper: Option<u8>,
+}
+
+/// Something a driver has to stop for.
+#[derive(Clone, Copy, Debug)]
+struct Obstacle {
+    x: f32,
+    s: f32,
+    /// Half of its size, across and along.
+    size: (f32, f32),
+    /// Along the road.
+    speed: f32,
+    /// How much room to leave when it stands still.
+    room: f32,
+}
+
+/// A stopped vehicle that isn't simply waiting in line. This much room is enough to
+/// steer round it.
+const ROOM: f32 = 8.0;
+/// Anything lighter is a person, in tonnes.
+const PERSON: f32 = 0.2;
+
+impl Obstacle {
+    fn of(b: &Body, line: bool) -> Self {
+        let mut size = (b.reach((1.0, 0.0)), b.reach((0.0, 1.0)));
+        let person = b.mass < PERSON;
+        if person {
+            // They may well take another step.
+            size.0 += 0.5 + b.vx.abs().min(8.0) * 0.5;
+        }
+        let stuck = !line && b.vs.abs() < 1.5;
+        Self { x: b.x, s: b.s, size, speed: b.vs, room: if stuck && !person { ROOM } else { 4.0 } }
+    }
+}
 
 /// Hardest a driver brakes, m/s^2.
 const BRAKES: f32 = 8.0;
@@ -219,7 +261,7 @@ impl Loose {
 
     pub fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
         let b = &mut self.body;
-        if let Some(t) = &mut self.wrecked {
+        if let Some(t) = self.wrecked.as_mut().filter(|_| self.empty.is_none()) {
             *t += dt;
         }
         let bend = road.curvature(b.s);
@@ -239,7 +281,8 @@ impl Loose {
             self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
             self.roll_speed = 0.0;
             // Comes to rest on its wheels or its roof.
-            let rest = (self.roll / PI).round() * PI;
+            let half = if self.empty.is_some() { TAU } else { PI };
+            let rest = (self.roll / half).round() * half;
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
             let (sin, cos) = b.yaw.sin_cos();
@@ -256,9 +299,11 @@ impl Loose {
                 // Hold the lane, and get back into it after a nudge.
                 let way = if vehicle.speed < 0.0 { PI } else { 0.0 };
                 let dir = vehicle.speed.signum();
-                let want = way + ((vehicle.x - b.x) * 0.12 * dir).clamp(-0.12, 0.12);
+                // Slow cars turn as sharply as it takes to get round something.
+                let sharp = 0.12 + 0.43 * ((16.0 - forward) / 10.0).clamp(0.0, 1.0);
+                let want = way + ((self.aim - b.x) * sharp * dir).clamp(-sharp, sharp);
                 let off = wrap(want - b.yaw);
-                let most = (forward * 0.12).min(1.2);
+                let most = (forward * if forward < 16.0 { 0.25 } else { 0.12 }).min(1.2);
                 b.spin += ((off * 4.0).clamp(-most, most) - b.spin) * (8.0 * dt).min(1.0);
                 if off.abs() > 0.8 {
                     self.wrecked = Some(0.0);
@@ -276,19 +321,22 @@ impl Loose {
 
 /// How hard a driver at `(x, s)` moving at `speed` has to brake for what is ahead
 /// in the way. Negative means carry on.
-fn braking(x: f32, s: f32, speed: f32, size: (f32, f32), obstacles: &[Obstacle]) -> f32 {
+fn braking(x: f32, aim: f32, s: f32, speed: f32, size: (f32, f32), obstacles: &[Obstacle]) -> f32 {
     let way = speed_sign(speed);
     let mut need = -1.0_f32;
-    for &(ox, os, ow, ol, ov) in obstacles {
-        let gap = (os - s) * way - ol - size.1;
-        if gap < -1.0 || gap > SIGHT || (ox - x).abs() > ow + size.0 + 0.25 {
+    for o in obstacles {
+        let ov = o.speed;
+        let gap = (o.s - s) * way - o.size.1 - size.1;
+        // Where we will be by the time we get there.
+        let x = x + (aim - x) * (gap / 9.0).clamp(0.0, 1.0);
+        if gap < -1.0 || gap > SIGHT || (o.x - x).abs() > o.size.0 + size.0 + 0.25 {
             continue;
         }
         let closing = speed.abs() - ov * way;
-        if gap < 4.0 && closing > -2.0 {
+        if gap < o.room && closing > -2.0 {
             need = need.max(BRAKES);
         } else if closing > 0.0 {
-            let room = (gap - 3.0).max(0.5);
+            let room = (gap - o.room + 1.0).max(0.5);
             need = need.max(closing * closing / (2.0 * room));
             if closing > 1.5 {
                 // Whoever is slowing down ahead may well stop dead.
@@ -354,8 +402,16 @@ impl World {
         match self.loose_at(index) {
             Some(l) if l.is_gone() => None,
             Some(l) => Some(l.body),
+            None if self.is_absent(index) => None,
             None => Some(self.traffic.body(index, self.time)),
         }
+    }
+
+    /// Some player drives it.
+    pub fn is_absent(&self, index: usize) -> bool {
+        let own = |v: &Vehicle| matches!(v.kind, Kind::Own(_));
+        self.slots.get(index) == Some(&0) && self.traffic.vehicles.get(index).is_none_or(own)
+            || self.taken.get(index) == Some(&true)
     }
 
     pub fn loose_at(&self, index: usize) -> Option<&Loose> {
@@ -374,6 +430,8 @@ impl World {
                 roll_speed: 0.0,
                 wrecked: None,
                 accel: 0.0,
+                aim: self.traffic.vehicles[index].x,
+                empty: None,
             });
             self.slots[index] = self.loose.len() as u32;
             self.woken[index] = self.tick;
@@ -407,6 +465,9 @@ impl World {
             let b = l.body;
             let way = if v.speed < 0.0 { PI } else { 0.0 };
             let distant = away(b.s) > far;
+            if matches!(v.kind, Kind::Own(_)) {
+                return true;
+            }
             let cruising = l.wrecked.is_none()
                 && l.accel >= 0.0
                 && (b.vs - v.speed).abs() < 0.4
@@ -471,24 +532,22 @@ impl World {
             .loose
             .iter()
             .filter(|l| !l.is_gone())
-            .map(|l| {
-                let b = &l.body;
-                (b.x, b.s, b.reach((1.0, 0.0)), b.reach((0.0, 1.0)), b.vs)
-            })
+            .map(|l| Obstacle::of(&l.body, l.wrecked.is_none()))
             .collect();
         let players: Vec<Obstacle> = if self.role == Role::Host {
-            let size = |c: &Body| (c.reach((1.0, 0.0)), c.reach((0.0, 1.0)));
-            self.cars.iter().map(|c| (c.x, c.s, size(c).0, size(c).1, c.vs)).collect()
+            self.cars.iter().map(|c| Obstacle::of(c, false)).collect()
+        } else if let (Some(walker), Phase::Playing) = (&self.foot, self.phase) {
+            vec![Obstacle::of(&walker.body(), false)]
         } else if self.phase == Phase::Playing {
-            let (w, l) = self.car.extent(&self.car.kind.spec());
-            vec![(self.car.x, self.car.s, w, l, self.car.velocity_s())]
+            let size = self.car.extent(&self.car.kind.spec());
+            vec![Obstacle { size, ..Obstacle::of(&self.car.body(), false) }]
         } else {
             Vec::new()
         };
         // Meeting someone who drives at you on the wrong side is a game of chicken:
         // nobody brakes unless that player has all but stopped.
         let facing = |way: f32| -> Vec<Obstacle> {
-            let brave = players.iter().filter(|p| p.4 * way >= -12.0);
+            let brave = players.iter().filter(|p| p.speed * way >= -12.0);
             obstacles.iter().chain(brave).copied().collect()
         };
         let (forward, back) = (facing(1.0), facing(-1.0));
@@ -505,10 +564,15 @@ impl World {
             let speed = (b.vx * b.yaw.sin() + b.vs * b.yaw.cos()).max(0.0).copysign(top);
             // Leave itself out.
             let others: Vec<Obstacle> =
-                seen(speed).iter().filter(|o| (o.0, o.1) != (b.x, b.s)).copied().collect();
+                seen(speed).iter().filter(|o| (o.x, o.s) != (b.x, b.s)).copied().collect();
             let size = (b.half_width, b.half_length);
-            let need = braking(b.x, b.s, speed, size, &others);
-            if braking(b.x, b.s, top, size, &others) > 1.0 {
+            let home = self.traffic.vehicles[l.vehicle as usize].x;
+            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others);
+            self.loose[i].aim = aim;
+            let need = braking(b.x, aim, b.s, speed, size, &others);
+            // Creeping past something is done slowly.
+            let need = if (aim - b.x).abs() > 0.8 && speed.abs() > 9.0 { need.max(3.0) } else { need };
+            if braking(b.x, aim, b.s, top, size, &others) > 1.0 || aim != home {
                 held.push(l.vehicle);
             }
             self.loose[i].accel = if need < 0.2 {
@@ -526,9 +590,9 @@ impl World {
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
             let s = self.traffic.position(i, time);
-            if self.slots[i] == 0 {
+            if self.slots[i] == 0 && !self.is_absent(i) {
                 let (w, _, l) = v.kind.size();
-                if braking(v.x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
+                if braking(v.x, v.x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
                     waking.push(i);
                 }
             }
@@ -537,6 +601,55 @@ impl World {
             let slot = self.wake(i);
             self.loose[slot].accel = -2.5;
         }
+    }
+
+    /// Where across the road a driver should go to get past what is in the way. That
+    /// is their own lane, unless something stands in it and there is room beside it.
+    fn way_round(&self, index: usize, b: &Body, speed: f32, now: f32, others: &[Obstacle]) -> f32 {
+        let v = self.traffic.vehicles[index];
+        let way = speed_sign(v.speed);
+        let size = (b.half_width, b.half_length);
+        // Nobody swerves at speed, and trucks never do.
+        if v.kind == Kind::Truck || (now == v.x && speed.abs() > 15.0) {
+            return v.x;
+        }
+        let blocked = |x: f32| braking(x, x, b.s, 10.0 * way, size, others) > 0.35;
+        if now == v.x && !blocked(v.x) {
+            return now;
+        }
+        // Everything near enough to be hit on the way over, moving or not.
+        let mut close: Vec<(f32, f32, f32, f32, f32)> =
+            others.iter().map(|o| (o.x, o.s, o.size.0, o.size.1, o.speed)).collect();
+        for i in 0..self.traffic.vehicles.len() {
+            if self.slots[i] == 0 && !self.is_absent(i) {
+                let (t, s) = (self.traffic.vehicles[i], self.traffic.position(i, self.time));
+                if (s - b.s).abs() < 90.0 {
+                    let (w, _, l) = t.kind.size();
+                    close.push((t.x, s, w, l, t.speed));
+                }
+            }
+        }
+        let free = |x: f32| {
+            close.iter().all(|&(ox, os, w, l, v)| {
+                let (ahead, closing) = ((os - b.s) * way, v * way - speed.abs());
+                let long = l + size.1;
+                (ox - x).abs() > w + size.0 + 0.3
+                    || ahead < -(long + 2.0 + closing.max(0.0) * 2.5)
+                    || ahead > long + if v.abs() < 1.5 { 25.0 } else { 6.0 }
+            })
+        };
+        // The way back needs only be clear beside us and just ahead.
+        let edge = HALF_ROAD - size.0 - 0.3;
+        [0.0, 2.3, -2.3, LANE_WIDTH, -LANE_WIDTH]
+            .into_iter()
+            .map(|d| v.x + d)
+            .filter(|x| x * way > size.0 + 0.2 && x.abs() < edge && !blocked(*x) && free(*x))
+            .min_by(|a, c| {
+                let cost = |x: f32| (x - v.x).abs() + 0.5 * (x - now).abs();
+                cost(*a).total_cmp(&cost(*c))
+            })
+            // No room: wait, without cutting back into what we are passing.
+            .unwrap_or(if now == v.x { v.x } else { b.x })
     }
 
     fn look_around(&mut self) {

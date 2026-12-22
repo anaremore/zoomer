@@ -13,6 +13,12 @@ pub enum CarKind {
     IceCream,
     Bus,
     Police,
+    /// Only for those who stole one and finished in it. See `CarSpec::special`.
+    Taxi,
+    /// What ordinary traffic drives like once somebody has taken it.
+    Sedan,
+    Van,
+    Truck,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -37,6 +43,8 @@ pub struct CarSpec {
     pub mass: f32,
     /// Losing more speed than this in one hit is a crash.
     pub crash_speed: f32,
+    /// Has to be unlocked: take one from the road and finish a round in it.
+    pub special: bool,
 }
 
 impl CarSpec {
@@ -59,14 +67,41 @@ impl CarKind {
         CarKind::Police,
     ];
 
-    /// Position in `ALL`, for saving and sending.
+    /// Those that can stand in the garage: the ones above, and then the special ones.
+    pub const GARAGE: [CarKind; 8] = [
+        CarKind::Coupe,
+        CarKind::Muscle,
+        CarKind::Pickup,
+        CarKind::GolfCart,
+        CarKind::IceCream,
+        CarKind::Bus,
+        CarKind::Police,
+        CarKind::Taxi,
+    ];
+
+    /// Everything that can be driven, in the order of `index`. Only grows at the end.
+    pub const EVERY: [CarKind; 11] = [
+        CarKind::Coupe,
+        CarKind::Muscle,
+        CarKind::Pickup,
+        CarKind::GolfCart,
+        CarKind::IceCream,
+        CarKind::Bus,
+        CarKind::Police,
+        CarKind::Taxi,
+        CarKind::Sedan,
+        CarKind::Van,
+        CarKind::Truck,
+    ];
+
+    /// Position in `EVERY`, for saving and sending.
     pub fn index(self) -> u8 {
         self as u8
     }
 
     /// Unknown numbers become the default car.
     pub fn from_index(index: u8) -> Self {
-        Self::ALL.get(index as usize).copied().unwrap_or_default()
+        Self::EVERY.get(index as usize).copied().unwrap_or_default()
     }
 
     pub fn spec(self) -> CarSpec {
@@ -84,6 +119,7 @@ impl CarKind {
             power: 1.0,
             mass: 1.4,
             crash_speed: 20.0,
+            special: false,
         };
         match self {
             CarKind::Coupe => coupe,
@@ -114,6 +150,7 @@ impl CarKind {
                 power: 1.06,
                 mass: 2.6,
                 crash_speed: 24.0,
+                ..coupe
             },
             CarKind::GolfCart => CarSpec {
                 name: "Golf cart",
@@ -129,6 +166,7 @@ impl CarKind {
                 power: 1.08,
                 mass: 0.5,
                 crash_speed: 18.0,
+                ..coupe
             },
             CarKind::IceCream => CarSpec {
                 name: "Ice cream van",
@@ -144,6 +182,7 @@ impl CarKind {
                 power: 1.04,
                 mass: 2.2,
                 crash_speed: 22.0,
+                ..coupe
             },
             CarKind::Police => CarSpec {
                 name: "Police car",
@@ -157,6 +196,63 @@ impl CarKind {
                 grip: 14.5,
                 slide: 1.1,
                 crash_speed: 22.0,
+                ..coupe
+            },
+            // The sizes of these are those of the traffic they come from: see `Kind`.
+            CarKind::Taxi => CarSpec {
+                name: "Taxi",
+                blurb: "Knows every shortcut, and the meter is running",
+                half_width: 0.9,
+                height: 1.45,
+                top_speed: 71.0,
+                boost_top_speed: 96.0,
+                grip: 15.5,
+                slide: 1.1,
+                special: true,
+                ..coupe
+            },
+            CarKind::Sedan => CarSpec {
+                name: "Family car",
+                blurb: "It was somebody's this morning",
+                half_width: 0.9,
+                height: 1.45,
+                top_speed: 66.0,
+                boost_top_speed: 88.0,
+                push: 14.0,
+                grip: 13.0,
+                slide: 0.9,
+                ..coupe
+            },
+            CarKind::Van => CarSpec {
+                name: "Delivery van",
+                blurb: "The parcels will be late",
+                half_width: 1.0,
+                height: 2.3,
+                half_length: 2.7,
+                top_speed: 64.0,
+                boost_top_speed: 84.0,
+                push: 13.0,
+                grip: 12.0,
+                slide: 0.95,
+                power: 1.04,
+                mass: 2.4,
+                crash_speed: 22.0,
+                ..coupe
+            },
+            CarKind::Truck => CarSpec {
+                name: "Truck",
+                blurb: "Eighteen wheels and no hurry",
+                half_width: 1.25,
+                height: 3.8,
+                half_length: 7.5,
+                top_speed: 56.0,
+                boost_top_speed: 70.0,
+                push: 9.0,
+                grip: 9.5,
+                slide: 0.7,
+                power: 1.12,
+                mass: 14.0,
+                crash_speed: 27.0,
                 ..coupe
             },
             CarKind::Bus => CarSpec {
@@ -173,6 +269,7 @@ impl CarKind {
                 power: 1.1,
                 mass: 12.0,
                 crash_speed: 25.0,
+                ..coupe
             },
         }
     }

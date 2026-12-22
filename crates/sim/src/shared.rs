@@ -118,7 +118,7 @@ impl World {
             let i = l.vehicle as usize;
             !self.confirmed[i] && self.tick - self.woken[i] > self.patience
         };
-        for vehicle in self.loose.iter().filter(wrong).map(|l| l.vehicle).collect::<Vec<_>>() {
+        for vehicle in self.loose.iter().filter(|l| l.empty.is_none_or(|e| e.keeper.is_none())).filter(wrong).map(|l| l.vehicle).collect::<Vec<_>>() {
             self.rail(vehicle, self.traffic.vehicles[vehicle as usize].start);
         }
     }
@@ -130,8 +130,10 @@ impl World {
                 self.drop_guesses();
             }
             self.watch_the_road();
+            self.honk(events);
         }
         self.move_vehicles(events);
+        events.extend(self.evicted.drain(..).map(Event::Evicted));
         if self.role != Role::Guided {
             return;
         }
@@ -175,6 +177,14 @@ impl World {
     pub fn settle(&mut self, mut state: Loose, steps_ago: u32) {
         let index = state.vehicle as usize;
         let Some(vehicle) = self.traffic.vehicles.get(index).copied() else { return };
+        if self.drives(state.vehicle) {
+            // Nobody knows better where our own car is.
+            return;
+        }
+        if state.empty.is_some() && self.vehicle(index).is_some() && self.loose_at(index).is_none_or(|l| l.empty.is_none()) {
+            self.evicted.push(state.vehicle);
+        }
+        self.taken[index] = false;
         let before = self.shown(index);
         for _ in 0..steps_ago {
             if !state.is_gone() {
@@ -191,9 +201,10 @@ impl World {
     /// Puts a vehicle back on the rails, from `start`.
     pub fn rail(&mut self, vehicle: u32, start: i64) {
         let index = vehicle as usize;
-        if index >= self.traffic.vehicles.len() {
+        if index >= self.traffic.vehicles.len() || self.drives(vehicle) {
             return;
         }
+        self.taken[index] = false;
         let before = self.shown(index);
         self.traffic.vehicles[index].start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
         self.loose.retain(|l| l.vehicle != vehicle);
@@ -349,6 +360,8 @@ mod tests {
             roll_speed: 0.0,
             wrecked: None,
             accel: 0.0,
+            aim: b.x,
+            empty: None,
         };
         w.settle(hit, 24);
         let ball = Ball { vel: Vec3 { x: 0.0, y: 8.0, s: 40.0 }, ..w.guests[0].ball };

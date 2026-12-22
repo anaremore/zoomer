@@ -7,12 +7,14 @@
 mod bodies;
 pub mod bot;
 mod car;
+mod foot;
 mod garage;
 mod road;
 mod shared;
 
-pub use bodies::{Body, Loose};
+pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, LOCK, TOP_GEAR};
+pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use road::Road;
 pub use shared::{Guest, Role};
@@ -87,6 +89,9 @@ pub fn grid(slot: usize) -> (f32, f32) {
     (TEE_X + (slot % 2) as f32 * LANE_WIDTH, GRID - (slot / 2) as f32 * ROW)
 }
 
+/// Players in one match, each with a car of their own.
+pub const PLAYERS: usize = 4;
+
 pub fn lane_x(lane: usize) -> f32 {
     (lane as f32 - (LANES as f32 - 1.0) / 2.0) * LANE_WIDTH
 }
@@ -108,6 +113,14 @@ pub struct Input {
     pub manual: bool,
     /// The front wheels follow the steering exactly, with no help in slides.
     pub raw_steering: bool,
+    /// True for the one step in which the player wants to get out or in.
+    pub door: bool,
+    /// On foot: which way to go, across and along the road, at most 1 long.
+    pub walk: (f32, f32),
+    pub run: bool,
+    pub jump: bool,
+    /// Held to repair the car.
+    pub fix: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -124,24 +137,44 @@ pub enum Kind {
     Car,
     Van,
     Truck,
+    /// One on every course. Whoever finishes in it may keep it.
+    Taxi,
+    /// A player's own car, which is only on the road once they have got out of it.
+    Own(CarKind),
 }
 
 impl Kind {
     /// Half width, full height, half length.
     pub fn size(self) -> (f32, f32, f32) {
         match self {
-            Kind::Car => (0.9, 1.45, 2.2),
+            Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
             Kind::Truck => (1.25, 3.8, 7.5),
+            Kind::Own(car) => {
+                let spec = car.spec();
+                (spec.half_width, spec.height, spec.half_length)
+            }
         }
     }
 
     /// Tonnes.
     pub fn mass(self) -> f32 {
         match self {
-            Kind::Car => 1.4,
+            Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
             Kind::Truck => 14.0,
+            Kind::Own(car) => car.spec().mass,
+        }
+    }
+
+    /// What it drives like with a player in it.
+    pub fn car(self) -> CarKind {
+        match self {
+            Kind::Car => CarKind::Sedan,
+            Kind::Van => CarKind::Van,
+            Kind::Truck => CarKind::Truck,
+            Kind::Taxi => CarKind::Taxi,
+            Kind::Own(car) => car,
         }
     }
 }
@@ -152,6 +185,7 @@ pub struct Vehicle {
     pub x: f32,
     /// Negative for oncoming traffic.
     pub speed: f32,
+    /// For a player's own car this is the number of its paint.
     pub color: u32,
     /// Position at time zero, in `UNITS` from the start of the loop.
     pub start: i64,
@@ -214,6 +248,16 @@ impl Traffic {
                     start: ((i as f32 * slot + rng.next() * room) as f64 * UNITS as f64) as i64,
                 });
             }
+        }
+        // The one everybody is looking for: going your way, a little down the road.
+        let taxi = vehicles
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.kind == Kind::Car && v.speed > 0.0)
+            .min_by_key(|(_, v)| (v.start - ((700.0 - LOOP_START) as i64 + (seed % 7) as i64 * 60) * UNITS).abs())
+            .map(|(i, _)| i);
+        if let Some(i) = taxi {
+            vehicles[i].kind = Kind::Taxi;
         }
         Self { vehicles }
     }
@@ -524,6 +568,22 @@ pub enum Event {
     Drift(f32, f32),
     /// Style took a stroke off.
     StyleStroke,
+    /// The player got out, and whether that was at speed.
+    GotOut(bool),
+    /// The player sits in a car again.
+    GotIn,
+    /// Somebody else was quicker, or it drove off.
+    Refused,
+    /// The driver of this vehicle was thrown out of it.
+    Evicted(u32),
+    /// The player on foot was hit, with how fast that was.
+    Thrown(f32),
+    Jumped,
+    /// The driver of this vehicle is held up and says so.
+    Honk(u32),
+    /// The car has taken too much and won't go any further.
+    Disabled,
+    Repaired,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -611,6 +671,21 @@ pub struct World {
     guest_cooldown: f32,
     /// Which vehicles were ahead of the car last step.
     ahead: Vec<bool>,
+    /// The player, while out of the car. `car` then only says where they are.
+    pub foot: Option<Walker>,
+    /// The vehicle the player drives, or drove last. Everyone's own car has a number
+    /// too, after all the traffic.
+    pub ride: u32,
+    /// The player's place on the grid, by which vehicles are kept for them.
+    pub me: u8,
+    /// How badly damaged `ride` is. From 1 up it doesn't go any more.
+    pub damage: f32,
+    /// How far the repair is, 0..1.
+    pub fixing: f32,
+    /// Vehicles that some player drives, so they are nowhere among the traffic.
+    pub(crate) taken: Vec<bool>,
+    /// Vehicles whose drivers were just thrown out.
+    pub(crate) evicted: Vec<u32>,
 }
 
 impl World {
@@ -620,8 +695,24 @@ impl World {
     }
 
     pub fn with_mode(seed: u64, spacing: f32, mode: Mode) -> Self {
-        let traffic = Traffic::new(seed, spacing);
+        let mut traffic = Traffic::new(seed, spacing);
+        let ride = traffic.vehicles.len() as u32;
+        // Everyone's own cars. They are nowhere until somebody gets out of one.
+        traffic.vehicles.extend([Vehicle {
+            kind: Kind::Own(CarKind::default()),
+            x: 1000.0,
+            speed: 0.0,
+            color: 0,
+            start: 0,
+        }; PLAYERS]);
         let mut world = Self {
+            foot: None,
+            ride,
+            me: 0,
+            damage: 0.0,
+            fixing: 0.0,
+            taken: vec![false; traffic.vehicles.len()],
+            evicted: Vec::new(),
             mode,
             road: Road::default(),
             loose: Vec::new(),
@@ -674,7 +765,10 @@ impl World {
     /// Picks the place on the grid, before play starts.
     pub fn with_slot(mut self, slot: usize) -> Self {
         (self.car.x, self.car.s) = grid(slot);
-        self
+        self.ride = self.own(slot);
+        self.me = slot as u8;
+        let kind = self.car.kind;
+        self.with_player(slot, kind, 0)
     }
 
     /// Time to show off the cars before the countdown.
@@ -707,6 +801,19 @@ impl World {
     /// Picks the car, before play starts.
     pub fn with_car(mut self, kind: CarKind) -> Self {
         self.car.kind = kind;
+        let slot = self.me as usize;
+        self.with_player(slot, kind, 0)
+    }
+
+    /// The number of a player's own car.
+    pub fn own(&self, slot: usize) -> u32 {
+        (self.traffic.vehicles.len() - PLAYERS + slot) as u32
+    }
+
+    /// Says what a player's own car is, before play starts.
+    pub fn with_player(mut self, slot: usize, kind: CarKind, paint: u32) -> Self {
+        let own = self.own(slot) as usize;
+        self.traffic.vehicles[own] = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
         self
     }
 
@@ -833,22 +940,37 @@ impl World {
         }
 
         self.move_the_rest(events);
-        if self.crashed > 0.0 {
+        if self.foot.is_some() {
+            self.on_foot(input, events);
+        } else if self.crashed > 0.0 {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
             self.car.step(locked, false, self.road, DT);
             self.car_against_traffic(events);
             if self.crashed <= 0.0 {
-                self.respawn();
+                self.crashed = 0.0;
+                if self.disabled() {
+                    self.invulnerable = 2.0;
+                } else {
+                    self.respawn();
+                }
             }
+        } else if input.door {
+            self.get_out(events);
         } else {
+            let input = if self.disabled() {
+                Input { throttle: 0.0, boost: false, ..input }
+            } else {
+                input
+            };
             let boosting = input.boost && self.boost > 0.0 && input.throttle > 0.1;
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
             if let Some(lost) = self.car.step(input, boosting, self.road, DT) {
                 self.drop_drift();
+                self.wear(lost, events);
                 if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
                 } else {
@@ -865,7 +987,7 @@ impl World {
             }
             return;
         }
-        if self.crashed <= 0.0 {
+        if self.crashed <= 0.0 && self.foot.is_none() {
             self.strike(input.lob, events);
             self.strike_guests(input.lob, events);
         }
@@ -913,6 +1035,7 @@ impl World {
             if self.crashed > 0.0 {
                 continue;
             }
+            self.wear(lost, events);
             if lost > spec.crash_speed {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
@@ -1387,6 +1510,7 @@ mod tests {
                         assert!(me.touches(&b).is_none(), "seed {seed} slot {slot} at {:.1} s", w.time);
                     }
                 }
+                events.retain(|e| !matches!(e, Event::Honk(_)));
                 assert!(events.is_empty(), "seed {seed} slot {slot}: {events:?}");
             }
         }

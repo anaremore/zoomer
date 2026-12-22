@@ -3,6 +3,13 @@
 use crate::*;
 
 pub fn drive(w: &World) -> Input {
+    if let Some(walker) = &w.foot {
+        return walk(w, walker);
+    }
+    if w.disabled() && w.crashed <= 0.0 {
+        let stopped = w.car.speed.abs() < 1.0;
+        return Input { door: stopped, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
+    }
     let car = &w.car;
     let spec = car.kind.spec();
     let golf = w.mode == Mode::Golf;
@@ -150,6 +157,20 @@ pub fn drive(w: &World) -> Input {
         lob: false,
         ..Input::default()
     }
+}
+
+/// Repairs the car and gets back in.
+fn walk(w: &World, me: &Walker) -> Input {
+    let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
+    if w.damage > 0.0 && w.can_fix() {
+        return Input { fix: true, ..Input::default() };
+    }
+    if w.damage <= 0.0 && w.at_hand() == Some(w.ride) {
+        return Input { door: true, ..Input::default() };
+    }
+    let (x, s) = (car.x - me.x, car.s - me.s);
+    let long = x.hypot(s).max(1.0);
+    Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
 }
 
 /// A handbrake turn towards the open side of the road, or backing off a wall.
