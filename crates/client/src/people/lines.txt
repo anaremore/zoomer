@@ -1,6 +1,7 @@
 # Everything anybody says. One line of text per line, no longer than 64 letters.
 #
-#   [who]            a key from cast.rs, or commentator
+#   [who]            a key from cast.rs, commentator, or crew (the car club on Rough
+#                    Side: start as you near their corner, hit and crash for their cars)
 #   moment: text     said when that happens
 #   moment*: text    the same, but rare
 #
@@ -201,3 +202,28 @@ holed: Found it! The map said this was a lake.
 holed: Do they stamp your passport here?
 finish: Is this the hotel?
 finish: Best shortcut ever. Where are we?
+
+[crew]
+start: Mind the paint, tourist.
+start: That's our corner. That's our green. Eyes front.
+start: Big Birdie is putting. Nobody breathe.
+start: You're playing through? On THIS block?
+start: Smile. The lookouts got you at the overpass.
+start*: Dress code is argyle. You are not on the list.
+hit: That is eleven coats of candy. ELEVEN.
+hit: You scratched the argyle! WHO scratches argyle?
+hit: Hey! That dent was on the other side!
+hit: Oh, we are SO writing that on your scorecard.
+hit: Buy a man a taco first!
+hit: My aunt polished that. By hand. On a Sunday.
+hit: That's a two-stroke penalty and a new fender.
+hit: It bounces up and down. Not sideways!
+hit: You drive like Birdie putts!
+hit*: The hydraulics felt that. They have feelings.
+crash: Somebody get the good broom.
+crash: And that is why we stay parked.
+crash: You just totaled a trophy. An actual trophy.
+crash: Nice swing. Shame about your entire car.
+crash: We know a garage. It's ours. It's expensive.
+crash: Boombox still works! Party's still on!
+crash*: Birdie says you owe him one lowrider.

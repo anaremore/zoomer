@@ -6,7 +6,7 @@
 //! `crew` the club, its cars and whatever else moves. Everything is placed by distance
 //! along the road, in real meters. All names and signs are made up.
 
-use bevy::prelude::*;
+use bevy::{camera::visibility::VisibilityRange, prelude::*};
 use sim::Road;
 
 use crate::{
@@ -146,9 +146,22 @@ fn plot() -> Plot {
     plot
 }
 
-/// Everything that stands still, in world space.
-pub fn build() -> Vec<Mesh> {
-    plot().pieces.iter().map(Shape::build).collect()
+/// How far away the next version of a piece takes over, and the smallest face in it, in
+/// square meters. The street runs dead straight for a kilometer, so most of it is
+/// always in sight, and most of that is smaller than a pixel.
+const AFAR: [(f32, f32); 3] = [(0.0, 0.0), (170.0, 0.03), (550.0, 0.3)];
+
+/// Everything that stands still, in world space, and from how far away to show it.
+pub fn build() -> Vec<(Mesh, VisibilityRange)> {
+    let mut all = Vec::new();
+    for piece in &plot().pieces {
+        for (i, (from, least)) in AFAR.into_iter().enumerate() {
+            let to = AFAR.get(i + 1).map_or(f32::MAX, |next| next.0);
+            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(from, to) };
+            all.push((if i == 0 { piece.build() } else { piece.from_afar(least).build() }, range));
+        }
+    }
+    all
 }
 
 /// What the end of the course looks like, around the hole or under the checkered line.
@@ -175,6 +188,10 @@ mod tests {
             println!("  {name} {}", count(part));
         }
         shops::weigh();
+        for (from, least) in AFAR {
+            let left: usize = plot().pieces.iter().map(|p| p.from_afar(least).triangles()).sum();
+            println!("beyond {from} m: {left}");
+        }
         println!("lowrider {}", crew::lowrider(MINT, 1).triangles());
     }
 

@@ -494,6 +494,20 @@ impl Shape {
         self
     }
 
+    /// What is left of it from far away: only faces of at least this many square meters.
+    pub fn from_afar(&self, least: f32) -> Shape {
+        let mut far = Shape::new();
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            if (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least {
+                let corners = i * 3..i * 3 + 3;
+                far.positions.extend_from_slice(p);
+                far.normals.extend_from_slice(&self.normals[corners.clone()]);
+                far.colors.extend_from_slice(&self.colors[corners]);
+            }
+        }
+        far
+    }
+
     /// Moves faces that are already there indoors. See `indoors`.
     pub fn brighten(&mut self) -> &mut Self {
         self.colors.iter_mut().filter(|c| c[3] == 1.0).for_each(|c| c[3] = 0.85);

@@ -109,6 +109,7 @@ fn describe(
     screen: Res<bevy::prelude::State<Screen>>,
     session: Res<Session>,
     signals: Res<Signals>,
+    temper: Res<crate::rough::crew::Temper>,
     venue: Res<Venue>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
@@ -167,6 +168,7 @@ fn describe(
         },
         world: playing && !game.paused,
         sea: !game.paused,
+        angry: temper.honking(),
         muffled: game.paused || (!playing && folder != Folder::Menu),
     }));
 }

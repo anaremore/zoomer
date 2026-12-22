@@ -178,10 +178,11 @@ const SKY: usize = 6;
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
         .init_resource::<rough::crew::Club>()
+        .init_resource::<rough::crew::Temper>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, rough::crew::animate, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, (rough::crew::animate, rough::crew::take_offence), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -762,9 +763,11 @@ fn spawn_world(
         stretch::liven(&mut commands, &mut meshes, &look.ink, Ground);
     }
     if own {
-        for piece in rough::build().into_iter().chain([rough::finish(mode == Mode::Race).transformed_by(place(COURSE_LENGTH))]) {
-            commands.spawn((Ground, Mesh3d(meshes.add(piece)), MeshMaterial3d(look.ink.clone())));
+        for (piece, range) in rough::build() {
+            commands.spawn((Ground, Mesh3d(meshes.add(piece)), MeshMaterial3d(look.ink.clone()), range));
         }
+        let end = meshes.add(rough::finish(mode == Mode::Race));
+        commands.spawn((Ground, Mesh3d(end), MeshMaterial3d(look.ink.clone()), place(COURSE_LENGTH)));
         rough::crew::liven(&mut commands, &mut meshes, &mut glows, &look.ink, Ground);
     }
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {

@@ -221,7 +221,11 @@ fn side_streets(plot: &mut Plot) {
                     it.glowing().sphere(v(x + dx, 1.38, 0.0), Vec3::splat(0.11), (5, 8), |_, _| AMBER).lit();
                 }
             }
-            words(&mut it, "ROAD CLOSED", v(0.0, 1.62, 0.0), 0.5, 3.0, CREAM);
+            // The club has closed its own corner without asking anybody.
+            if (side, s) != (1.0, 2560.0) {
+                it.cube(v(0.0, 1.70, -0.05), v(3.2, 0.62, 0.05), DARK);
+                words(&mut it, "ROAD CLOSED", v(0.0, 1.70, -0.015), 0.46, 2.8, CREAM);
+            }
             plot.face(&it, side * 14.3, 0.0, s);
             signal(plot, side, s, n);
         }

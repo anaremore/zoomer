@@ -2,19 +2,23 @@
 //! block that moves. They are loud, vain and terrible at putting.
 
 use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster};
-use sim::{Kind, Vehicle, World};
+use sim::{Event, Kind, Phase, Vehicle, World};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use super::*;
 use crate::{
     Game,
     art::Ink,
+    audio::GameEvent,
     bodywork::{self, Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, plate},
     people::{
-        Character, parts,
+        Character,
+        barks::{Barks, Moment, Who},
+        parts,
         rig::{self, Joint, Person, Pose},
     },
     scene::{CHROME, DARK, Eye, LAMP, PAINT, TAIL},
+    settings::Settings,
 };
 
 /// Candy paint. None of it pink or red.
@@ -192,6 +196,66 @@ impl Fleet {
         ));
     }
 }
+
+/// How the club feels about its paint right now.
+#[derive(Resource, Default)]
+pub struct Temper {
+    /// Seconds of honking left.
+    left: f32,
+    last: f32,
+}
+
+impl Temper {
+    /// How loud somebody is leaning on their horn: twice short, then once long.
+    pub fn honking(&self) -> f32 {
+        let on = matches!(self.left, 1.75..1.9 | 1.4..1.6 | 0.05..1.25);
+        if on { 0.75 } else { 0.0 }
+    }
+}
+
+/// Hands out horns and insults when somebody touches a lowrider, and welcomes those
+/// who come up to their corner.
+pub fn take_offence(
+    time: Res<Time<Real>>,
+    game: Res<Game>,
+    settings: Res<Settings>,
+    club: Res<Club>,
+    mut events: MessageReader<GameEvent>,
+    mut barks: ResMut<Barks>,
+    mut temper: ResMut<Temper>,
+) {
+    let w = &game.world;
+    if game.paused || w.road != ROAD || w.phase != Phase::Playing {
+        temper.left = 0.0;
+        events.clear();
+        return;
+    }
+    temper.left = (temper.left - time.delta_secs()).max(0.0);
+    let before = std::mem::replace(&mut temper.last, w.car.s);
+    if settings.drivers_talk && before < CORNER && (CORNER..CORNER + 20.0).contains(&w.car.s) {
+        barks.butt_in(Who::Crew, Moment::Start);
+    }
+    for GameEvent(event) in events.read() {
+        let moment = match event {
+            Event::Crash => Moment::Crash,
+            Event::Bump(_) | Event::Rammed(_) => Moment::Hit,
+            _ => continue,
+        };
+        let close = |i: &usize| w.vehicle(*i).is_some_and(|b| (b.s - w.car.s).abs() < 6.5 && (b.x - w.car.x).abs() < 3.2);
+        let hurt = (0..w.traffic.vehicles.len()).filter(|&i| club.has(i) && w.loose_at(i).is_some()).any(|i| close(&i));
+        if hurt {
+            if temper.left <= 0.0 {
+                temper.left = 1.9;
+            }
+            if settings.drivers_talk {
+                barks.butt_in(Who::Crew, moment);
+            }
+        }
+    }
+}
+
+/// Where the lookouts call out whoever is coming.
+const CORNER: f32 = 2330.0;
 
 // ------------------------------------------------------------------- People
 

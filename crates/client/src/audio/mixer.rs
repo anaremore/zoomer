@@ -50,6 +50,8 @@ pub struct State {
     pub world: bool,
     /// The sea can be heard.
     pub sea: bool,
+    /// Somebody else leans on a horn, this loud.
+    pub angry: f32,
     /// Music sits quietly in the background.
     pub muffled: bool,
 }
@@ -82,6 +84,8 @@ pub struct Mixer {
     ambience: Ambience,
     traffic: Traffic,
     horn: Horns,
+    angry: Horns,
+    angry_level: Smooth,
     siren: Siren,
     players: Players,
     shots: Shots,
@@ -110,6 +114,8 @@ impl Mixer {
             ambience: Ambience::new(rate),
             traffic: Traffic::new(rate),
             horn: Horns::new(rate),
+            angry: Horns::new(rate),
+            angry_level: Smooth::new(0.0, 0.05, rate),
             siren: Siren::new(rate),
             players: Players::new(rate),
             shots: Shots::new(rate),
@@ -162,6 +168,11 @@ impl Mixer {
             let yelp = d.siren && d.horn;
             self.horn.control(d.car, d.horn && !yelp, 1.0);
             self.siren.control(d.siren, yelp, 1.0);
+            // A big old car with three trumpets, a bit lower than the muscle car's.
+            self.angry.control(sim::CarKind::Muscle, self.state.angry > 0.0, 0.84);
+            if self.state.angry > 0.0 {
+                self.angry_level.value = finite(self.state.angry).clamp(0.0, 1.0);
+            }
             self.players.control();
         }
         self.left_in_block -= 1;
@@ -182,7 +193,7 @@ impl Mixer {
         let engine = self.engine.tick();
         let around = self.ambience.tick(self.air.value);
         let traffic = self.traffic.tick();
-        let horn = self.horn.tick();
+        let horn = self.horn.tick() + self.angry.tick() * self.angry_level.value;
         let siren = self.siren.tick() * SIREN_INSIDE;
         let others = self.players.tick();
         let [shots, ui] = self.shots.tick();
