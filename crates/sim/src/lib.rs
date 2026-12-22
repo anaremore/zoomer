@@ -7,13 +7,19 @@
 mod bodies;
 pub mod bot;
 mod car;
+mod check;
 pub mod exact;
 mod foot;
 mod garage;
 mod hops;
+mod input;
 mod pit;
+#[cfg(test)]
+mod proof;
+mod record;
 mod road;
 mod shared;
+mod squeeze;
 
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
@@ -22,6 +28,7 @@ pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, FIX_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
 pub use garage::{CarKind, CarSpec};
 pub use pit::{Fall, LIP, over_hole};
+pub use record::{MOST_BYTES, MOST_TICKS, Outcome, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::Road;
 pub use shared::{Guest, Role};
 
@@ -624,6 +631,7 @@ pub enum Mode {
     Race,
 }
 
+#[derive(Debug)]
 pub struct World {
     pub mode: Mode,
     /// Who decides what traffic does.
@@ -946,6 +954,7 @@ impl World {
         if self.phase != Phase::Done {
             return;
         }
+        let input = input.rounded();
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -983,6 +992,8 @@ impl World {
     }
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
+        // What is saved of a round has to be what it was played with.
+        let input = input.rounded();
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
