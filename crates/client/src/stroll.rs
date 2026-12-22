@@ -125,7 +125,9 @@ impl Actor {
                     self.next(w, Stage::Done);
                 }
                 let ahead = w.passing().and_then(|v| w.anywhere(v)).is_some_and(|b| b.vs > 0.0);
-                Input { walk: (0.0, 1.0), run: true, door: on.is_none() && t > 2.0 && ahead, ..idle }
+                // Over to those who go the right way.
+                let aside = w.foot.map_or(0.0, |f| (lane_x(3) - f.x).clamp(-1.0, 1.0));
+                Input { walk: (aside, 0.3), run: true, door: on.is_none() && t > 2.0 && ahead, ..idle }
             }
         }
     }

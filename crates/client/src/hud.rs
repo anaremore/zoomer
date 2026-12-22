@@ -317,7 +317,7 @@ fn text(
     };
     let lives = LIVES.saturating_sub(w.deaths);
     let s = if lives == 1 { "life" } else { "lives" };
-    let lives = format!("{lives} {s} left");
+    let lives = if lives == 0 { "no lives left".into() } else { format!("{lives} {s} left") };
     let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
@@ -406,9 +406,9 @@ fn text(
                 ),
                 Phase::Playing if replay => skip.into(),
                 Phase::Playing if lying.is_some_and(|t| t > SKIP_AFTER) => {
-                    if online { format!("{lives}\n{skip}") } else { skip.into() }
+                    if online && !w.is_out() { format!("{lives}\n{skip}") } else { skip.into() }
                 }
-                Phase::Playing if lying.is_some() && online => lives.clone(),
+                Phase::Playing if lying.is_some() && online && !w.is_out() => lives.clone(),
                 Phase::Playing if lying.is_some() => String::new(),
                 Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
                 Phase::Playing if near_hole => {
@@ -525,6 +525,8 @@ fn visibility(
         padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
         top: percent(match ending {
             Some(_) => 24.0,
+            // Out of the middle, where it happens.
+            None if game.film.is_rolling() => 71.0,
             None if share > 0.0 => 63.0,
             None => 20.0,
         }),

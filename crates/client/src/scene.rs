@@ -1298,7 +1298,7 @@ fn place(
     marker.scale = Vec3::splat(size);
     // Races have no ball.
     ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
-    if w.mode == Mode::Race {
+    if w.mode == Mode::Race || game.film.is_rolling() {
         marker.scale = Vec3::ZERO;
     }
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);

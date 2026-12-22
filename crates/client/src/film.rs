@@ -60,15 +60,18 @@ impl Film {
 
     fn keep(&mut self, world: &World, remotes: &[Remote]) {
         let now = world.tick;
+        let steps = |seconds: f32| (seconds * TICK_RATE as f32) as u32;
+        // All there: the rest of the time it is only watched.
+        if matches!(world.life, Life::Dying(since) if now > since + steps(TO) + EVERY) {
+            return;
+        }
         if self.frames.back().is_some_and(|f| now < f.world.tick || now > f.world.tick + 2 * TICK_RATE) {
             self.frames.clear();
         }
         if self.frames.back().is_some_and(|f| now < f.world.tick + EVERY) {
             return;
         }
-        let steps = |seconds: f32| (seconds * TICK_RATE as f32) as u32;
         let from = match world.life {
-            Life::Dying(since) if now > since + steps(TO) + EVERY => return,
             Life::Dying(since) => since,
             _ => now,
         };

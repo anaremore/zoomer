@@ -12,7 +12,7 @@
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
-//! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
+//! `--calm` reduces the effects. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
@@ -344,6 +344,9 @@ fn main() -> AppExit {
     }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
+    }
+    if flag("--calm") {
+        settings.effects = Effects::Reduced;
     }
     if flag("--time") {
         // The menus keep the window as the settings say.
@@ -708,7 +711,9 @@ fn advance(
             Event::Thrown(speed) => {
                 game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
-                game.say("OOF!", 1.0);
+                if !matches!(game.world.life, sim::Life::Dying(_)) {
+                    game.say("OOF!", 1.0);
+                }
             }
             Event::Died => {
                 game.say(if game.world.is_out() { "OUT OF LIVES" } else { "THROWN OUT!" }, 2.0);
