@@ -54,6 +54,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - Use a custom vehicle model at a fixed timestep of at least 240 Hz with render
   interpolation, not a general physics engine. Model front tire slip angle,
   lateral force, load, and self-aligning torque, since force feedback needs them.
+- Everyone picks automatic or manual gears before every round, next to the car. The automatic is
+  the default, and the last choice stays.
 - Automatic gearbox, with an optional manual on Q and E, the paddles or an H-pattern
   shifter. Cars have reverse.
 - Five views: behind the car (default), further back, cockpit with the steering wheel
