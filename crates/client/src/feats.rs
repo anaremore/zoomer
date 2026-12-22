@@ -80,7 +80,7 @@ pub static FEATS: [Feat; 14] = [
         n | 1 << (w.road.index() as usize + if w.mode == Mode::Race { Road::ALL.len() } else { 0 })
     } },
     Feat { key: "birdie", item: "bobble_golfer", goal: 1, text: "Golf, with traffic: finish 3 under par after style", count: |n, d| {
-        n.max(finish(d, |w, density| w.mode == Mode::Golf && density != NO_TRAFFIC && w.net_strokes() + 3 <= sim::PAR))
+        n.max(finish(d, |w, density| w.mode == Mode::Golf && density != NO_TRAFFIC && w.net_strokes() + 3 <= w.road.par()))
     } },
     Feat { key: "same_rival", item: "bobble_rival", goal: 3, text: "Finish ahead of the same real player 3 times", count: |n, d| if let Deed::Beat(times) = d { n.max(*times) } else { n } },
     Feat { key: "thrown_out", item: "hat_cone", goal: 10, text: "Get thrown out of your car 10 times", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Thrown))) },
