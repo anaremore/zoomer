@@ -23,6 +23,7 @@ use crate::{
     input::Controls,
     people::{Character, seat},
     place as stretch,
+    rough,
     preview,
     settings::{Settings, View},
     signals::Signals,
@@ -155,7 +156,7 @@ pub struct Look {
     start: Handle<Mesh>,
     lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned.
-    shown: Option<(u64, usize)>,
+    shown: Option<(Road, u64, usize)>,
 }
 
 impl Look {
@@ -176,10 +177,11 @@ const SKY: usize = 6;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
+        .init_resource::<rough::crew::Club>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, stretch::drift, rough::crew::animate, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -713,6 +715,7 @@ fn spawn_world(
     game: Res<Game>,
     look: Res<Look>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut glows: ResMut<Assets<StandardMaterial>>,
     old: Query<Entity, With<Ground>>,
     mut shown: Local<Option<(Road, Mode)>>,
 ) {
@@ -730,8 +733,10 @@ fn spawn_world(
     let place = |s: f32| {
         Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
     };
+    // Rough Side brings its own road and everything beside it.
+    let own = road == Road::RoughSide;
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
-    for i in first..last {
+    for i in (first..last).filter(|_| !own) {
         let start = i as f32 * CHUNK;
         if road == Road::CoastBends && (stretch::FROM..stretch::TO).contains(&(start + 1.0)) {
             continue;
@@ -756,11 +761,19 @@ fn spawn_world(
         }
         stretch::liven(&mut commands, &mut meshes, &look.ink, Ground);
     }
+    if own {
+        for piece in rough::build().into_iter().chain([rough::finish(mode == Mode::Race).transformed_by(place(COURSE_LENGTH))]) {
+            commands.spawn((Ground, Mesh3d(meshes.add(piece)), MeshMaterial3d(look.ink.clone())));
+        }
+        rough::crew::liven(&mut commands, &mut meshes, &mut glows, &look.ink, Ground);
+    }
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
-    spawn(finish.clone(), place(COURSE_LENGTH));
+    if !own {
+        let finish = if mode == Mode::Race { &look.race_finish } else { &look.finish };
+        spawn(finish.clone(), place(COURSE_LENGTH));
+    }
     let start = place(sim::GRID + START_GATE);
     spawn(look.start.clone(), start);
     for i in 0..3 {
@@ -782,9 +795,11 @@ fn spawn_traffic(
     mut commands: Commands,
     game: Res<Game>,
     mut look: ResMut<Look>,
+    mut club: ResMut<rough::crew::Club>,
+    mut meshes: ResMut<Assets<Mesh>>,
     old: Query<Entity, With<TrafficBody>>,
 ) {
-    let key = (game.seed, game.density);
+    let key = (game.world.road, game.seed, game.density);
     if look.shown == Some(key) {
         return;
     }
@@ -792,14 +807,19 @@ fn spawn_traffic(
     for e in &old {
         commands.entity(e).despawn();
     }
+    club.gather(&game.world);
+    let fleet = (!club.is_empty()).then(|| rough::crew::Fleet::new(&mut meshes));
     for (i, v) in game.world.traffic.vehicles.iter().enumerate() {
-        commands.spawn((
+        let body = commands.spawn((
             TrafficBody(i),
             Mesh3d(look.bodies[&(v.kind, v.color % STYLES)].clone()),
             MeshMaterial3d(look.ink.clone()),
             Transform::default(),
             Visibility::Hidden,
-        ));
+        )).id();
+        if let Some(fleet) = fleet.as_ref().filter(|_| club.has(i)) {
+            fleet.dress(&mut commands, &look.ink, body, v.color, i as f32 * 0.31);
+        }
     }
 }
 

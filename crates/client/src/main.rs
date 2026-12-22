@@ -29,6 +29,7 @@ mod people;
 mod place;
 mod plate;
 mod preview;
+mod rough;
 mod scene;
 mod settings;
 mod signals;
