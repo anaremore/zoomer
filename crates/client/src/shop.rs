@@ -2,11 +2,12 @@
 //! a car faster or a ball fly further.
 //!
 //! To add something, add one entry to `ITEMS` after the last one of its shelf, with its
-//! shape in `trim`, `people::parts` or `audio::horn`. The shop, saving, sending it to the
+//! shape in `trim`, `people::parts`, `epic` or `audio::horn`. The shop, saving, sending it to the
 //! other players and drawing it follow from there.
 
 use crate::{
     art::Rgb,
+    epic::{blasts::{self, Blast}, bobbles, buddies, doll::Doll},
     people::{Character, Slot},
     trim::{self, Painter, PlateLook},
 };
@@ -23,6 +24,12 @@ pub enum Shelf {
     Ball,
     Trail,
     Horn,
+    /// What goes off when a ball drops in.
+    Blast,
+    /// On the roof.
+    Buddy,
+    /// On the dashboard.
+    Bobble,
     /// These two are parts of the driver.
     Clothes,
     Moves,
@@ -30,7 +37,7 @@ pub enum Shelf {
 
 impl Shelf {
     /// In the order of the shop.
-    pub const ALL: [Shelf; 11] = [
+    pub const ALL: [Shelf; 14] = [
         Shelf::Paint,
         Shelf::Finish,
         Shelf::Stripes,
@@ -42,6 +49,9 @@ impl Shelf {
         Shelf::Clothes,
         Shelf::Moves,
         Shelf::Horn,
+        Shelf::Bobble,
+        Shelf::Buddy,
+        Shelf::Blast,
     ];
 
     /// Those that a `Wear` has a place for, in the order they are sent in.
@@ -55,6 +65,9 @@ impl Shelf {
         Shelf::Ball,
         Shelf::Trail,
         Shelf::Horn,
+        Shelf::Blast,
+        Shelf::Buddy,
+        Shelf::Bobble,
     ];
 
     pub fn name(self) -> &'static str {
@@ -70,6 +83,9 @@ impl Shelf {
             Shelf::Clothes => "Clothes",
             Shelf::Moves => "Moves",
             Shelf::Horn => "Horn",
+            Shelf::Blast => "Hole show",
+            Shelf::Buddy => "Roof",
+            Shelf::Bobble => "Dash",
         }
     }
 
@@ -96,6 +112,10 @@ pub enum Make {
     Trail(fn(usize, Rgb) -> crate::art::Shape),
     /// A place in `audio::horn::BOUGHT`.
     Horn(usize),
+    /// All of these move. See `epic`.
+    Blast(&'static Blast),
+    Buddy(&'static Doll),
+    Bobble(&'static Doll),
     /// The key of a part in `people::parts`.
     Part(Slot, &'static str),
 }
@@ -123,6 +143,9 @@ impl Item {
             Make::Ball(_) => Shelf::Ball,
             Make::Trail(_) => Shelf::Trail,
             Make::Horn(_) => Shelf::Horn,
+            Make::Blast(_) => Shelf::Blast,
+            Make::Buddy(_) => Shelf::Buddy,
+            Make::Bobble(_) => Shelf::Bobble,
             Make::Part(Slot::Celebration, _) => Shelf::Moves,
             Make::Part(..) => Shelf::Clothes,
         }
@@ -141,7 +164,7 @@ const fn item(key: &'static str, name: &'static str, price: u32, make: Make, blu
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 57] = [
+pub static ITEMS: [Item; 71] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -197,6 +220,23 @@ pub static ITEMS: [Item; 57] = [
     item("horn_fanfare", "Royal fanfare", 3_000, Make::Horn(3), "Make way, make way"),
     item("horn_goat", "Goat", 3_750, Make::Horn(4), "The greatest of all time"),
 
+    item("blast_fireworks", "Fireworks", 25_000, Make::Blast(&blasts::FIREWORKS), "The ball rides the last rocket, and floats home"),
+    item("blast_coins", "Jackpot", 35_000, Make::Blast(&blasts::GEYSER), "The hole pays out, and pays out"),
+    item("blast_ufo", "Abduction", 45_000, Make::Blast(&blasts::UFO), "They come in peace, for your ball"),
+    item("blast_kraken", "The Kraken", 60_000, Make::Blast(&blasts::KRAKEN), "It lives down there, and it likes rubber"),
+
+    item("buddy_hotdog", "Frank the hot dog", 35_000, Make::Buddy(&buddies::HOT_DOG), "Dances with everything on it"),
+    item("buddy_rex", "Party rex", 42_000, Make::Buddy(&buddies::T_REX), "Can't clap. Does it anyway"),
+    item("buddy_penguin", "Penguin caddie", 50_000, Make::Buddy(&buddies::PENGUIN), "Goes down on its belly when you go fast"),
+
+    item("bobble_dog", "Nodding dog", 8_000, Make::Bobble(&bobbles::DOG), "Agrees with every one of your shots"),
+    item("bobble_hula", "Hula pineapple", 10_000, Make::Bobble(&bobbles::HULA), "Plays the ukulele through every bend"),
+    item("bobble_flag", "Ace counter", 12_000, Make::Bobble(&bobbles::FLAG), "The number is how many holes in one you have"),
+    item("bobble_golfer", "Tiny golfer", 16_000, Make::Bobble(&bobbles::GOLFER), "Swings when you do, and watches it go"),
+    item("bobble_goat", "Screaming goat", 20_000, Make::Bobble(&bobbles::GOAT), "Nods with the speed. Screams at close ones"),
+    item("bobble_me", "Mini you", 40_000, Make::Bobble(&bobbles::MINI_ME), "Wears whatever you wear"),
+    item("bobble_rival", "Sore loser", 40_000, Make::Bobble(&bobbles::RIVAL), "The last player you beat, and their weather"),
+
     item("hat_top", "Top hat", 1_250, Make::Part(Slot::Hat, "top_hat"), "For the opera, or the ninth hole"),
     item("hat_propeller", "Propeller cap", 1_750, Make::Part(Slot::Hat, "propeller"), "No, it does not fly"),
     item("hat_cone", "Traffic cone", 2_250, Make::Part(Slot::Hat, "cone"), "Souvenir of a good evening"),
@@ -221,7 +261,7 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
     ITEMS.iter().find(|i| matches!(i.make, Make::Part(s, k) if s == slot && k == key))
 }
 
-const WORN: usize = 9;
+const WORN: usize = 12;
 /// The size of a `Wear` on the network.
 pub const BYTES: usize = WORN;
 
@@ -261,7 +301,7 @@ impl Wear {
 
     /// Only what changes how the car looks.
     pub fn of_car(mut self) -> Self {
-        for shelf in [Shelf::Ball, Shelf::Trail, Shelf::Horn] {
+        for shelf in [Shelf::Ball, Shelf::Trail, Shelf::Horn, Shelf::Blast, Shelf::Buddy, Shelf::Bobble] {
             self.put(shelf, None);
         }
         self
@@ -287,6 +327,27 @@ impl Wear {
         match self.on(Shelf::Horn).map(|i| i.make) {
             Some(Make::Horn(which)) => which as u8 + 1,
             _ => 0,
+        }
+    }
+
+    pub fn blast(&self) -> Option<&'static Blast> {
+        match self.on(Shelf::Blast)?.make {
+            Make::Blast(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn buddy(&self) -> Option<&'static Doll> {
+        match self.on(Shelf::Buddy)?.make {
+            Make::Buddy(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn bobble(&self) -> Option<&'static Doll> {
+        match self.on(Shelf::Bobble)?.make {
+            Make::Bobble(it) => Some(it),
+            _ => None,
         }
     }
 
@@ -387,7 +448,7 @@ mod tests {
                 assert_eq!(wear.bytes().iter().copied().max(), Some(i as u8 + 1));
             }
         }
-        assert!(crate::people::BYTES + crate::plate::LENGTH + BYTES <= protocol::MAX_LOOK);
+        assert!(2 * crate::people::BYTES + crate::plate::LENGTH + BYTES < protocol::MAX_LOOK);
     }
 
     #[test]

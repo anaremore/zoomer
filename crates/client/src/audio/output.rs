@@ -21,6 +21,7 @@ use cpal::{
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::{
+    beat,
     mixer::{Command, Mixer},
     music::{self, Folder},
     voices::Packet,
@@ -105,7 +106,7 @@ impl Core {
 
 const DEFAULT_RATE: u32 = 48_000;
 
-pub fn start(mode: Mode) -> Option<(Link, Producer<Packet>)> {
+pub fn start(mode: Mode, beat: beat::Shared) -> Option<(Link, Producer<Packet>)> {
     let (commands, command_queue) = RingBuffer::new(256);
     let (song, song_queue) = RingBuffer::new(DEFAULT_RATE as usize / 4);
     let (folders, folder_queue) = mpsc::channel();
@@ -120,7 +121,7 @@ pub fn start(mode: Mode) -> Option<(Link, Producer<Packet>)> {
     let (chosen, lost) = (device.clone(), wake.clone());
     let spawned = thread::Builder::new()
         .name("music".into())
-        .spawn(move || music::run(folder_queue, song, music_rate))
+        .spawn(move || music::run(folder_queue, song, music_rate, beat))
         .and_then(|_| {
             thread::Builder::new().name("audio".into()).spawn(move || match mode {
                 Mode::Speakers => speakers(core, &rate, &chosen, &lost, &stops),

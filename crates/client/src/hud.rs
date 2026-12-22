@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    Game, SPACINGS, finale,
+    Game, SPACINGS,
     input::{Controls, Device},
     menu::Menu,
     net::{Session, Status},
@@ -302,6 +302,9 @@ fn text(
     let online = session.status == Status::Playing;
     let next = match controls.device {
         _ if online => "Waiting for the others",
+        Device::Keyboard if settings.trial.is_some() => "Enter to go back to the shop    R to see it again",
+        Device::Gamepad if settings.trial.is_some() => "A to go back to the shop",
+        Device::Wheel if settings.trial.is_some() => "Cross to go back to the shop",
         Device::Keyboard if game.is_watching() => "Enter to go back to the leaderboards",
         Device::Gamepad if game.is_watching() => "A to go back to the leaderboards",
         Device::Wheel if game.is_watching() => "Cross to go back to the leaderboards",
@@ -312,6 +315,7 @@ fn text(
     let race = w.mode == Mode::Race;
     let advice = crate::foot::prompt(&game, &controls).filter(|_| !game.is_watching());
     let whose = game.shows().map(|who| format!("{who}'s round"));
+    let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::find(settings.trial?)?.name)));
     let fate = boards.as_ref().map(|b| b.fate.text()).filter(|t| !t.is_empty() && !online);
     let fate = fate.map_or(String::new(), |t| format!("\n{t}"));
     // Lying in the road, and since when.
@@ -325,7 +329,7 @@ fn text(
     let lives = LIVES.saturating_sub(w.deaths);
     let s = if lives == 1 { "life" } else { "lives" };
     let lives = if lives == 0 { "no lives left".into() } else { format!("{lives} {s} left") };
-    let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
+    let rolling = game.finale.is_some_and(|f| !f.is_over());
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     // A manual gearbox needs the paddles.

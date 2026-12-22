@@ -1,5 +1,7 @@
 //! The car and its driver on a turntable that the menus show next to its name.
 
+use std::f32::consts::PI;
+
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
@@ -9,15 +11,16 @@ use bevy::{
         view::screenshot::{Screenshot, save_to_disk},
     },
 };
-use sim::CarKind;
+use sim::{CarKind, HOLE_HALF_SIZE};
 
 use crate::{
     art::{Ink, Shape},
+    epic::{self, blasts::Stage, doll::{self, Cast, Puppet}, shows},
     garage,
     people::{Character, seat},
     scene::{DARK, PINK},
     settings::{Screen, Settings},
-    shop::{Shelf, Wear},
+    shop::{ITEMS, Shelf, Wear},
     trim,
 };
 
@@ -40,6 +43,10 @@ struct Turntable;
 struct Booth {
     shop: bool,
 }
+
+/// A doll that goes through everything a drive can do to it.
+#[derive(Component)]
+struct Rehearsing;
 
 /// The ball on the turntable.
 #[derive(Component)]
@@ -84,6 +91,8 @@ struct Shown {
     wear: Wear,
     /// `None` outside the shop.
     shelf: Option<Shelf>,
+    /// For a figure of somebody.
+    cast: Cast,
 }
 
 /// The circle that a ball with a trail rolls around.
@@ -95,8 +104,10 @@ fn show(
     settings: Res<Settings>,
     menu: Res<crate::menu::Menu>,
     screen: Res<State<Screen>>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    (mut meshes, mut shapes): (ResMut<Assets<Mesh>>, ResMut<shows::Shapes>),
     mut inks: ResMut<Assets<Ink>>,
+    groove: Res<epic::Groove>,
+    mut dolls: Query<&mut Puppet, With<Rehearsing>>,
     mut booths: Query<(&mut Camera, &mut Transform, &Booth)>,
     mut table: Query<(Entity, &mut Transform), (With<Turntable>, Without<Booth>)>,
     mut balls: Query<&mut Transform, (With<Rolling>, Without<Booth>, Without<Turntable>)>,
@@ -118,10 +129,21 @@ fn show(
         camera.is_active = true;
     }
     let (car, locked) = menu.car(&settings);
-    let outfit = menu.dressed(&settings);
+    let mut outfit = menu.dressed(&settings);
+    // These shelves are never seen empty.
+    if let Some(shelf @ (Shelf::Blast | Shelf::Buddy | Shelf::Bobble)) = shelf
+        && outfit.wear.on(shelf).is_none()
+        && let Some(first) = ITEMS.iter().find(|i| i.shelf() == shelf)
+    {
+        outfit.put_on(first);
+    }
     // A horn changes nothing to look at.
     let shelf = shelf.map(|s| if s == Shelf::Horn { Shelf::Paint } else { s });
-    let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf };
+    let now = Shown { car, locked, who: outfit.driver, plate: settings.plate, wear: outfit.wear.silent(), shelf, cast: default() };
+    let now = match shelf {
+        Some(Shelf::Bobble) => Shown { cast: Cast { me: outfit.driver, rival: settings.rival, aces: settings.aces.min(255) as u8 }, ..now },
+        _ => now,
+    };
     let ball = matches!(shelf, Some(Shelf::Ball | Shelf::Trail));
     if *shown != Some(now) {
         // The next thing on a shelf is seen from where the last one was.
@@ -170,12 +192,37 @@ fn show(
             return;
         }
         let root = root.id();
+        if let Some(blast) = now.wear.blast().filter(|_| shelf == Some(Shelf::Blast)) {
+            let mut green = Shape::new();
+            let (r, edge) = (HOLE_HALF_SIZE, 15.0);
+            green.lathe(Vec3::ZERO, &[(edge - 0.6, -1.2), (edge, 0.0), (r + 0.5, 0.0), (r, -0.12), (r, -4.0), (0.0, -4.0)], 48, |i| {
+                [0x5B4F75, 0x86CC83, 0xF6EBD9, 0x4A3B5C, 0x2A2238][i.min(4)]
+            });
+            commands.entity(root).insert((Mesh3d(meshes.add(green.build())), MeshMaterial3d(ink.clone()), Transform::default()));
+            let what = (blast, Stage::Hole, shows::Owner::Shop);
+            let show = shows::spawn(&mut commands, &mut meshes, &mut shapes, &ink, what, PINK, Transform::default(), LAYER);
+            commands.entity(show).insert(Turntable);
+            *eye = Transform::from_xyz(0.0, 13.0, 74.0).looking_at(Vec3::Y * 7.6, Vec3::Y);
+            return;
+        }
+        if let Some(bobble) = now.wear.bobble().filter(|_| shelf == Some(Shelf::Bobble)) {
+            let mut dash = Shape::new();
+            dash.lathe(Vec3::ZERO, &[(0.0, -0.05), (0.150, -0.05), (0.165, -0.035), (0.165, -0.012), (0.150, 0.0), (0.0, 0.0)], 40, |i| {
+                [0x3A3048, 0x3A3048, 0x5B4F75, 0x5B4F75, 0x6A5D86][i.min(4)]
+            });
+            commands.entity(root).insert((Mesh3d(meshes.add(dash.build())), MeshMaterial3d(ink.clone())));
+            let doll = doll::spawn(&mut commands, &mut meshes, &ink, bobble, &now.cast, false, LAYER);
+            commands.entity(doll).insert((Rehearsing, ChildOf(root)));
+            *eye = Transform::from_xyz(0.0, 0.17, 0.92).looking_at(Vec3::Y * 0.088, Vec3::Y);
+            return;
+        }
         let spec = car.spec();
         let mut floor = Shape::new();
         let r = spec.half_length + 0.9;
         floor.column(Vec3::Y * -0.12, 0.12, (r + 0.1, r), 40, 0x5B4F75);
         commands.entity(root).insert((Mesh3d(meshes.add(floor.build())), MeshMaterial3d(ink.clone())));
         let colors = (car, garage::paint(car));
+        let ink_too = ink.clone();
         let body = if locked {
             let mut dark = garage::with_front_wheels(car, garage::paint(car));
             dark.silhouette(DARK);
@@ -195,6 +242,14 @@ fn show(
             body
         };
         commands.entity(root).add_child(body);
+        if let Some(buddy) = now.wear.buddy().filter(|_| shelf == Some(Shelf::Buddy)) {
+            let doll = doll::spawn(&mut commands, &mut meshes, &ink_too, buddy, &Cast::default(), false, LAYER);
+            let at = epic::stand(car);
+            commands.entity(doll).insert((Rehearsing, Transform::from_translation(at), ChildOf(root)));
+            let middle = Vec3::Y * (at.y + 0.12);
+            *eye = Transform::from_translation(middle + Vec3::new(0.0, 1.5, 7.4)).looking_at(middle, Vec3::Y);
+            return;
+        }
         if shelf == Some(Shelf::Plate) {
             // Right behind it.
             let at = crate::plate::place(car);
@@ -212,11 +267,17 @@ fn show(
         match shelf {
             // These are only on one side of the car, or best seen from there.
             Some(Shelf::Plate) => t.rotation = Quat::from_rotation_y(sway * 0.12),
+            Some(Shelf::Blast) => {}
+            Some(Shelf::Buddy) => t.rotation = Quat::from_rotation_y(PI + 0.25 + sway * 0.7),
+            Some(Shelf::Bobble) => t.rotation = Quat::from_rotation_y(PI + sway * 0.55),
             Some(Shelf::Wheels) => t.rotation = Quat::from_rotation_y(1.57 + sway * 0.6),
             // So that a face on it is never turned away for long.
             Some(Shelf::Ball) => t.rotation = Quat::from_rotation_y(sway * 0.9) * Quat::from_rotation_x(sway * 0.25),
             _ => t.rotate_y(time.delta_secs() * 0.6),
         }
+    }
+    for mut doll in &mut dolls {
+        doll.feel = epic::rehearsal(time.elapsed_secs(), groove.beat, shelf == Some(Shelf::Bobble));
     }
     for mut t in &mut balls {
         if shelf == Some(Shelf::Trail) {
@@ -258,6 +319,15 @@ impl Plugin for Showroom {
                     let colors = (kind, garage::paint(kind));
                     let (body, _) =
                         seat::spawn_car(&mut commands, &mut meshes, &ink, colors, &who, (default(), wear), SHOW_LAYER);
+                    let cast = Cast { me: who, aces: row as u8, rival: None };
+                    let dolls = [
+                        wear.buddy().map(|d| (d, Transform::from_translation(epic::stand(kind)))),
+                        wear.bobble().map(|d| (d, epic::dash(kind, false))),
+                    ];
+                    for (doll, place) in dolls.into_iter().flatten() {
+                        let doll = doll::spawn(&mut commands, &mut meshes, &ink, doll, &cast, false, SHOW_LAYER);
+                        commands.entity(doll).insert((place, ChildOf(body)));
+                    }
                     if !hurt.is_whole() {
                         let whole = trim::whole(kind, garage::paint(kind), wear);
                         let size = (spec.half_width, spec.height, spec.half_length);

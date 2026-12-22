@@ -20,7 +20,6 @@ use crate::{
     Game,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
-    courses,
     garage,
     hud::ACCENT,
     menu::INK,
@@ -36,7 +35,7 @@ use crate::{
 };
 
 /// `Player::color` is an index into this list.
-const COLORS: [Rgb; protocol::COLORS as usize] = {
+pub const COLORS: [Rgb; protocol::COLORS as usize] = {
     let [a, b, c, d] = crate::settings::PLAYER_COLORS;
     [a.1, b.1, c.1, d.1]
 };
@@ -47,7 +46,7 @@ pub struct Ghost {
     #[uniform(0)]
     solid: Vec4,
     #[uniform(1)]
-    look: Palette,
+    pub look: Palette,
 }
 
 impl Material for Ghost {
@@ -82,7 +81,11 @@ pub struct Haze(pub Handle<Ghost>);
 
 /// Which remote player this belongs to, as an index into `Session::remotes`.
 #[derive(Component)]
-struct Car(usize);
+pub struct Car(pub usize);
+
+/// Puts the others where they are.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Remotes;
 /// A wheel of a remote car: which player, and which one of `garage::turning`, or `GLOW`.
 #[derive(Component)]
 struct Wheel(usize, usize);
@@ -147,11 +150,10 @@ struct Dress {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(MaterialPlugin::<Ghost>::default())
-        .init_resource::<Dressed>()
+    app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
-        .add_systems(Update, ((paint_own, dress).chain().before(Draw), relight))
-        .add_systems(Update, (cars, drivers, wheels, lamps, balls, trails, tags).after(Draw));
+        .add_systems(Update, (paint_own, dress).chain().before(Draw))
+        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls, trails, tags).after(Draw));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -299,18 +301,6 @@ fn setup(
     commands.insert_resource(Haze(ghosts.add(Ghost { solid: Vec4::splat(0.5), ..default() })));
 }
 
-/// Other players stand in the same light as everything else.
-fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<(sim::Road, sim::Weather)>>) {
-    let now @ (road, weather) = (game.world.road, game.world.weather);
-    if shown.replace(now) == Some(now) {
-        return;
-    }
-    let look = courses::stage(road).look.under(weather).palette;
-    for (_, ghost) in ghosts.iter_mut() {
-        ghost.look = look;
-    }
-}
-
 fn in_match(session: &Session) -> bool {
     session.status == Status::Playing
 }
@@ -324,7 +314,7 @@ fn color_of(session: &Session, id: u8) -> usize {
 fn wear_of(session: &Session, settings: &Settings, id: u8) -> Wear {
     let Some(room) = &session.room else { return default() };
     if room.you == id {
-        return settings.wear;
+        return settings.worn().wear;
     }
     room.players.iter().find(|p| p.id == id).map_or(default(), |p| p.wear)
 }
@@ -347,7 +337,7 @@ fn paint_own(
 ) {
     let mine = session.room.as_ref().filter(|_| in_match(&session));
     let paint = mine.map_or(COLORS.len(), |room| color_of(&session, room.you));
-    let wear = settings.wear;
+    let wear = settings.worn().wear;
     // Whose own car stands where follows from its color.
     let w = &game.world;
     let wears = std::array::from_fn(|slot| {
@@ -450,7 +440,7 @@ fn smooth(from: f32, to: f32, v: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn thin(ghosts: &mut Assets<Ghost>, material: &MeshMaterial3d<Ghost>, solid: f32) {
+pub fn thin(ghosts: &mut Assets<Ghost>, material: &MeshMaterial3d<Ghost>, solid: f32) {
     if ghosts.get(&material.0).is_some_and(|g| (g.solid.x - solid).abs() > 0.004)
         && let Some(mut ghost) = ghosts.get_mut(&material.0)
     {

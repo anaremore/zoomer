@@ -374,14 +374,14 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
     let shelves = Shelf::ALL.map(|shelf| {
         let id = Id::Shelf(shelf);
         El::new(Node {
-            padding: UiRect::axes(px(13), px(2)),
+            padding: UiRect::axes(px(10), px(2)),
             border: UiRect::bottom(px(5)),
             ..default()
         })
         .fill(if rows.focused(id) { ACCENT } else { Color::NONE })
         .edge(if open == shelf { ACCENT } else { Color::NONE })
         .spot(Spot::Item(id))
-        .kids([bold(shelf.name(), 28.0, rows.ink(id, if open == shelf { CREAM } else { DIM }))])
+        .kids([bold(shelf.name(), 25.0, rows.ink(id, if open == shelf { CREAM } else { DIM }))])
     });
     let mut tabs = panel(1442.0).kids([line(4.0).kids(shelves)]);
     tabs.node.padding = UiRect::new(px(14), px(20), px(8), px(8));
@@ -408,6 +408,16 @@ fn shop(v: &View, rows: Rows) -> Vec<El> {
         goods,
         spring(),
         medium("Only looks and sounds. Nothing in here makes you any faster.", 20.0, DIM).inset(),
+        if v.menu.tried().is_some() {
+            let key = if v.pad.is_some() { "X" } else { "T" };
+            rows.row(Id::TryOut, 45.0).kids([
+                bold("Try it for free", 30.0, rows.ink(Id::TryOut, CREAM)),
+                spring(),
+                medium(key, 25.0, rows.ink(Id::TryOut, DIM)),
+            ])
+        } else {
+            rows.waiting("Try it for free", 30.0)
+        },
         rows.button(Id::Back, "Back", 30.0),
     ]);
 
@@ -473,6 +483,9 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Clothes => "Dyed on the Driver page",
         Shelf::Moves => "For the end of a good round",
         Shelf::Horn => "They sound as you look at them",
+        Shelf::Bobble => "It lives on your dashboard and feels every bump",
+        Shelf::Buddy => "Company for the roof of any car you drive",
+        Shelf::Blast => "What happens when your ball drops, or at the line of a race",
     }
 }
 

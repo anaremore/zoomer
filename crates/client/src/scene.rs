@@ -983,7 +983,7 @@ fn spawn_player(
     old: Query<Entity, With<PlayerCar>>,
     mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, Option<Rgb>, u32, Wear)>>,
 ) {
-    let (kind, who) = (game.world.car.kind, settings.driver);
+    let (kind, who) = (game.world.car.kind, settings.worn().driver);
     let w = &game.world;
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
@@ -995,7 +995,7 @@ fn spawn_player(
         let slot = w.ride.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
         look.wears.get(slot).copied().unwrap_or_default()
     } else {
-        settings.wear
+        settings.worn().wear
     };
     let wear = wear.of_car();
     if *shown == Some((kind, who, plate, look.paint, which, wear)) {
@@ -1182,7 +1182,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3)) -> (Vec
 }
 
 /// During the introduction everyone looks at the cars from outside.
-fn view(game: &Game, settings: &Settings) -> View {
+pub fn view(game: &Game, settings: &Settings) -> View {
     let chase = game.intro().is_some() || game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
@@ -1414,7 +1414,7 @@ fn trail(
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
     let size = BALL_RADIUS * 0.62;
-    let bought = settings.wear.on(Shelf::Trail).is_some();
+    let bought = settings.worn().wear.on(Shelf::Trail).is_some();
     for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {

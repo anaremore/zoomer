@@ -48,6 +48,14 @@ fn room(kind: CarKind) -> Room {
     Room { floor, belt, roof, scale }
 }
 
+/// A free place on top of the dashboard, next to the driver, as seen from outside.
+pub fn dash(kind: CarKind) -> Vec3 {
+    let eye = garage::fit(kind).eye;
+    let Some((w, front, _)) = garage::hollow(kind) else { return eye + Vec3::new(0.40, -0.25, -0.80) };
+    let edge = (seat(kind, &Character::default()).wheel.z - 0.1).min(front + 0.55);
+    Vec3::new((eye.x + 0.58).min(w - 0.16), room(kind).belt + 0.03, edge - 0.13)
+}
+
 /// Where one character sits in one car.
 #[derive(Clone, Copy)]
 struct Seat {

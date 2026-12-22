@@ -58,6 +58,9 @@ pub struct Player {
     pub plate: crate::plate::Plate,
     /// What they have on from the shop.
     pub wear: crate::shop::Wear,
+    /// What the bobble heads on their dashboard need: holes in one, and who they beat last.
+    pub aces: u8,
+    pub rival: Option<crate::people::Character>,
     pub ready: bool,
     pub connected: bool,
     /// In this match. With `sim::LIVES` of them they are out.

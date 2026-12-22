@@ -27,6 +27,7 @@ mod chat;
 mod courses;
 mod cup;
 mod film;
+mod epic;
 mod finale;
 mod fleet;
 mod flyover;
@@ -127,6 +128,8 @@ pub struct Game {
     helped: bool,
     /// The bot drives around behind a menu.
     backdrop: bool,
+    /// Only the last seconds of a good round, to try on what goes off then.
+    encore: bool,
     leftover: f32,
     /// Writes down what the player does, while they play alone. A round that was tampered
     /// with, such as for practice, has none.
@@ -183,6 +186,7 @@ impl Game {
             chain: default(),
             helped: false,
             backdrop: false,
+            encore: false,
             leftover: 0.0,
             recorder: None,
             recording: None,
@@ -199,7 +203,7 @@ impl Game {
     /// that the others can be watched after it.
     pub fn ending(&self) -> Option<&finale::Finale> {
         let solo = !self.world.is_guided();
-        self.finale.as_ref().filter(|f| solo || f.age < finale::LENGTH)
+        self.finale.as_ref().filter(|f| solo || !f.is_over())
     }
 
     /// The camera is showing off the cars before the countdown.
@@ -239,6 +243,33 @@ impl Game {
             self.world.drop_ball(70.0);
         }
         self.world.car.damage = self.hurt;
+        if self.encore {
+            self.nearly_there();
+        }
+    }
+
+    /// Fast along an empty road, with a ball in front that is sure to drop.
+    fn nearly_there(&mut self) {
+        let w = &mut self.world;
+        (w.car.s, w.car.speed) = (sim::COURSE_LENGTH - 135.0, 36.0);
+        w.drop_ball(72.0);
+        for quick in 0..120 {
+            let mut ball = w.ball;
+            (ball.teed, ball.vel.s) = (false, 12.0 + quick as f32 * 0.25);
+            if sim::predict(ball, w.road, 8.0).1 == sim::BallEvent::Holed {
+                w.ball = ball;
+                break;
+            }
+        }
+        // Nothing was earned here.
+        (self.helped, self.recorder) = (true, None);
+    }
+
+    /// A round on the way to the hole, for whoever tries something on.
+    pub fn begin_encore(&mut self, setup: MatchSetup, car: CarKind) {
+        self.begin(MatchSetup { mode: Mode::Golf, density: NO_TRAFFIC, ..setup }, car, false);
+        self.encore = true;
+        self.restart(car);
     }
 
     /// Starts a round, or the bot's drive behind the menus.
@@ -289,7 +320,7 @@ impl Game {
         self.seed = setup.seed;
         self.density = density;
         self.week = week;
-        self.seen = false;
+        (self.seen, self.encore) = (false, false);
         self.bot = bot;
         self.backdrop = bot;
         self.restart(car);
@@ -390,6 +421,7 @@ fn main() -> AppExit {
     let flag = |name: &str| args.iter().any(|a| a == name);
     let screenshots = value("--screenshots");
     let menu_shots = value("--menu-shots");
+    let reel = value("--reel");
     let mode = if flag("--race") { Mode::Race } else { Mode::Golf };
     let road = value("--road").and_then(|r| r.parse().ok()).map_or(Road::default(), Road::from_index);
     // An empty road and a key that brings the ball back.
@@ -402,7 +434,7 @@ fn main() -> AppExit {
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
-    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || auto.on;
+    let automated = showroom.is_some() || screenshots.is_some() || menu_shots.is_some() || reel.is_some() || auto.on;
     let hidden = automated && !flag("--show");
     let size = value("--size")
         .and_then(|s| {
@@ -523,7 +555,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin),
+            (foot::plugin, legends::plugin, epic::plugin),
             settings::plugin,
             signals::plugin,
             threads::plugin,
@@ -541,6 +573,11 @@ fn main() -> AppExit {
         })
         .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
+        .add_plugins(move |app: &mut App| {
+            if let Some(folder) = reel.clone() {
+                menu::reel::add(app, folder, setup);
+            }
+        })
         .add_systems(
             Update,
             (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show)
@@ -578,7 +615,7 @@ fn menu_keys(
     if game.is_watching() {
         // Nothing of it can be changed. Any of the usual buttons leads back at the end.
         let restarts = [KeyCode::Enter, KeyCode::Space, KeyCode::KeyR];
-        if !menu.open && *finished > 0.4 && (again || keys.any_just_pressed(restarts)) || *finished > finale::LENGTH + 6.0 {
+        if !menu.open && *finished > 0.4 && (again || keys.any_just_pressed(restarts)) || *finished > 10.8 {
             game.seen = true;
         }
     } else if !menu.open && solo {
@@ -587,10 +624,13 @@ fn menu_keys(
         if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.confirm) {
             game.world.skip_intro();
         }
-        let rolling = game.finale.is_some_and(|f| f.age < finale::LENGTH);
-        if rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter)) {
+        let rolling = game.finale.is_some_and(|f| !f.is_over());
+        let back = settings.trial.is_some() && !rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter));
+        if back {
+            game.seen = true;
+        } else if rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter)) {
             if let Some(f) = &mut game.finale {
-                f.age = finale::LENGTH;
+                f.age = f.length();
             }
         } else if keys.just_pressed(KeyCode::KeyR) || again {
             game.restart(settings.car);
@@ -684,6 +724,7 @@ fn advance(
                 &game.world,
                 game.tally,
                 counts.then_some(settings.style_points),
+                settings.worn().wear.blast().is_some() && !game.world.is_out(),
             ));
             // Saved at once, so skipping or quitting loses nothing.
             if counts && game.world.style >= 1.0 {
@@ -863,6 +904,10 @@ fn advance(
                 let record = game.best.is_none_or(|b| score < b);
                 if record && !game.bot && game.watching.is_none() {
                     game.best = Some(score);
+                }
+                let own = !game.helped && !game.bot && game.watching.is_none();
+                if own && matches!(event, Event::Holed) && game.world.strokes == 1 {
+                    settings.aces = settings.aces.saturating_add(1);
                 }
                 game.jolt(0.5);
                 game.bursts.push(Burst::Holed);

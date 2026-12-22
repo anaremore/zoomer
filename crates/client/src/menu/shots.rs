@@ -1293,7 +1293,7 @@ fn script() -> Vec<Step> {
         Do(press_a),
         Check("A skips the slow motion", |w| {
             game(w).world.phase == Phase::Done
-                && game(w).finale.is_some_and(|f| f.age >= crate::finale::LENGTH)
+                && game(w).finale.is_some_and(|f| f.is_over())
         }),
         Do(let_go),
         Shot("finish"),
@@ -1342,7 +1342,7 @@ fn script() -> Vec<Step> {
         Wait(4.2),
         Shot("driver-shot-6"),
         // On a busy computer it may still be running, and A would only skip the rest.
-        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = crate::finale::LENGTH)),
+        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = f.length())),
         Wait(0.5),
         Do(press_a),
         Check("A plays again", |w| {

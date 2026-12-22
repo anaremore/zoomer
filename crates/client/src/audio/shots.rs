@@ -11,7 +11,7 @@ const VOICES: usize = 64;
 const RESERVED: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Wave {
+pub(super) enum Wave {
     Sine,
     /// A sine with some gentle grit on top.
     Warm,
@@ -19,7 +19,7 @@ enum Wave {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct Layer {
+pub(super) struct Layer {
     wave: Wave,
     amp: f32,
     /// Slides from the first frequency to the second in about `slide` seconds.
@@ -33,7 +33,7 @@ struct Layer {
     q: f32,
 }
 
-fn tone(amp: f32, freq: f32, decay: f32) -> Layer {
+pub(super) fn tone(amp: f32, freq: f32, decay: f32) -> Layer {
     Layer {
         wave: Wave::Sine,
         amp,
@@ -47,24 +47,24 @@ fn tone(amp: f32, freq: f32, decay: f32) -> Layer {
     }
 }
 
-fn warm(amp: f32, freq: f32, decay: f32) -> Layer {
+pub(super) fn warm(amp: f32, freq: f32, decay: f32) -> Layer {
     Layer { wave: Wave::Warm, ..tone(amp, freq, decay) }
 }
 
-fn noise(amp: f32, freq: f32, q: f32, decay: f32) -> Layer {
+pub(super) fn noise(amp: f32, freq: f32, q: f32, decay: f32) -> Layer {
     Layer { wave: Wave::Noise, attack: 0.0008, q, ..tone(amp, freq, decay) }
 }
 
 impl Layer {
-    fn slide(self, to: f32, seconds: f32) -> Self {
+    pub(super) fn slide(self, to: f32, seconds: f32) -> Self {
         Self { to, slide: seconds, ..self }
     }
 
-    fn at(self, delay: f32) -> Self {
+    pub(super) fn at(self, delay: f32) -> Self {
         Self { delay, ..self }
     }
 
-    fn attack(self, attack: f32) -> Self {
+    pub(super) fn attack(self, attack: f32) -> Self {
         Self { attack, ..self }
     }
 }
@@ -83,7 +83,7 @@ pub struct Shot {
 }
 
 impl Shot {
-    fn new<const N: usize>(layers: [Layer; N]) -> Self {
+    pub(super) fn new<const N: usize>(layers: [Layer; N]) -> Self {
         const { assert!(N <= LAYERS) };
         Self {
             layers: std::array::from_fn(|i| layers.get(i).copied()),
@@ -105,7 +105,7 @@ impl Shot {
         self
     }
 
-    fn important(self, duck: f32) -> Self {
+    pub(super) fn important(self, duck: f32) -> Self {
         Self { important: true, duck, ..self }
     }
 
