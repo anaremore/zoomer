@@ -1124,7 +1124,7 @@ mod tests {
     }
 
     #[test]
-    fn other_versions_are_told_to_update() {
+    fn other_versions_hear_who_is_behind() {
         let hello = Hello { name: "A".into(), car: 0, look: Look::default(), password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
@@ -1132,8 +1132,8 @@ mod tests {
         let mut reply = version_reply();
         reply[3] = 99;
         let error = decode_greeting(&reply).unwrap_err();
-        assert!(error.text().starts_with("Update needed"));
-        assert!(Error::Version(0).text().starts_with("Update needed"));
+        assert_eq!(error.text(), NEWER);
+        assert!(Error::Version(0).text().contains("older version than your game"));
     }
 
     /// Random bytes, and valid messages with bytes changed, added and removed.

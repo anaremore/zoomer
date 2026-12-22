@@ -799,7 +799,7 @@ fn a_newer_server_means_update_needed() {
     let mut bots = [Bot::new("A", format!("ws://{address}/play"), CarKind::Coupe, 0.0)];
     bots[0].ask(Request::Create);
     run(&mut bots, 5, |b| b[0].session.status == Status::Offline);
-    assert!(bots[0].session.error.as_ref().unwrap().starts_with("Update needed"));
+    assert_eq!(bots[0].session.error.as_deref(), Some(protocol::NEWER));
 }
 
 /// The server turns away whoever says they drive somebody else's car.

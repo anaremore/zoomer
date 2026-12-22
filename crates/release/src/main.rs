@@ -104,7 +104,6 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
         return Err("The draft doesn't say yet what is new. Write it there first, below \"What is new\".".into());
     }
     let manifest = Manifest { version, protocol: protocol::VERSION, files: files(&folder)?, news: clean(&news) };
-    try_them(&folder, &manifest)?;
 
     println!("\nRelease   {tag}\nProtocol  {}", manifest.protocol);
     for file in &manifest.files {
@@ -125,6 +124,8 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
     if !yes("Sign them?")? {
         return Err("Nothing was signed.".into());
     }
+    // Only now, as this runs them. Whoever got hold of the account may have changed the draft.
+    try_them(&folder, &manifest)?;
     let owner = key::open(key)?;
     trusted(owner.id())?;
     let sealed = manifest.seal(&owner).map_err(|e| e.to_string())?;

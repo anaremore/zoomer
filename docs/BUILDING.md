@@ -138,8 +138,8 @@ For every release, from the commit it was made of:
     git checkout v0.2.0             # or the commit that the draft names
     cargo run --release -p release -- sign v0.2.0
 
-It gets the six downloads of the draft with [gh](https://cli.github.com), compares them with their sums, starts the two for this
-computer to ask for their version, and shows everything. After a yes it writes `zoomer-update.signed`, and after
+It gets the six downloads of the draft with [gh](https://cli.github.com), compares them with their sums, and shows everything.
+After a yes it starts the two for this computer to ask for their version, and writes `zoomer-update.signed`, and after
 another it puts that into the draft. It never publishes. `--folder FOLDER` signs files that are here already.
 
 - Your signature says "these files are mine", whoever made them. So look whether the run under Actions was yours
