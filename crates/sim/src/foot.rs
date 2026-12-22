@@ -22,8 +22,10 @@ const LEAVE_SECONDS: f32 = 0.45;
 /// How long to stand at the door waiting for the server's word.
 const PATIENCE: f32 = 2.5;
 const RISE_SECONDS: f32 = 0.9;
-/// Holding the key this long repairs a car.
-pub const FIX_SECONDS: f32 = 3.5;
+/// Holding the key this long repairs a car that won't go any more.
+pub const FIX_SECONDS: f32 = 5.0;
+/// The same for a car with hardly a scratch.
+const PATCH_SECONDS: f32 = 1.5;
 /// People as round posts: radius in meters, weight in tonnes.
 const GIRTH: f32 = 0.35;
 const WEIGHT: f32 = 0.08;
@@ -188,6 +190,11 @@ impl Walker {
             hit
         })
     }
+}
+
+/// How long a repair takes: the worse the damage, the longer.
+pub fn fix_seconds(damage: f32) -> f32 {
+    PATCH_SECONDS + (FIX_SECONDS - PATCH_SECONDS) * damage.clamp(0.0, 1.0)
 }
 
 /// Beside the driver's door: `side` is -1 for the left. Returns `(x, s)`.
@@ -431,7 +438,7 @@ impl World {
         let Some(mut w) = self.foot else { return };
         w.safe = (w.safe - DT).max(0.0);
         w.fixing = input.fix && self.can_fix();
-        self.fixing = if w.fixing { self.fixing + DT / FIX_SECONDS } else { (self.fixing - DT).max(0.0) };
+        self.fixing = if w.fixing { self.fixing + DT / fix_seconds(self.damage) } else { (self.fixing - DT).max(0.0) };
         if self.fixing >= 1.0 {
             (self.damage, self.fixing) = (0.0, 0.0);
             self.mend(self.ride, 0.0);
@@ -923,6 +930,48 @@ mod tests {
         run(&mut w, 1.5, DOOR);
         run(&mut w, 2.0, Input { throttle: 1.0, ..go(0.0, 0.0) });
         assert!(w.car.speed > 15.0);
+    }
+
+    #[test]
+    fn a_scratch_is_mended_sooner_than_a_wreck() {
+        for (damage, most) in [(0.1, 2.0), (0.5, 3.4), (1.0, 5.1)] {
+            let mut w = quiet(CarKind::Coupe);
+            w.damage = damage;
+            run(&mut w, 0.6, DOOR);
+            let fix = Input { fix: true, ..go(0.0, 0.0) };
+            assert!(!run(&mut w, most - 0.7, fix).contains(&Event::Repaired), "{damage}");
+            assert!(run(&mut w, 0.7, fix).contains(&Event::Repaired), "{damage}");
+        }
+    }
+
+    /// Someone stands in front of a car that blocks the lane. Drivers get angry at the
+    /// car, but nobody runs them over, and nobody disappears in front of them.
+    #[test]
+    fn angry_drivers_shove_cars_and_never_people() {
+        let mut w = quiet(CarKind::Coupe);
+        (w.car.x, w.car.s) = (lane_x(3), 1000.0);
+        run(&mut w, 0.6, DOOR);
+        let own = w.ride as usize;
+        let i = oncoming(&mut w, Kind::Car, 3, 90.0);
+        // No way round.
+        for (n, x) in [(1, lane_x(4)), (2, lane_x(5))] {
+            let body = Body { x, s: 1000.0, vx: 0.0, vs: 0.0, yaw: 0.0, ..w.vehicle(own).unwrap() };
+            w.abandon(w.own(n), body, 0.0);
+        }
+        let from = w.vehicle(own).unwrap().s;
+        let mut stand = |w: &mut World, x: f32, seconds: f32| {
+            let mut events = Vec::new();
+            for _ in 0..(seconds / DT) as usize {
+                w.foot = Some(Walker { x, s: 993.0, vx: 0.0, vs: 0.0, ..w.foot.unwrap() });
+                w.step(go(0.0, 0.0), &mut events);
+                assert!(w.vehicle(i).is_some());
+            }
+            assert!(!events.iter().any(|e| matches!(e, Event::Thrown(_))), "{events:?}");
+        };
+        stand(&mut w, lane_x(3), 40.0);
+        assert!((w.vehicle(own).unwrap().s - from).abs() < 0.5, "they are in the way");
+        stand(&mut w, HALF_ROAD - GIRTH, 40.0);
+        assert!(w.vehicle(own).unwrap().s > from + 2.0, "{:?} {:?}", w.vehicle(own), w.vehicle(i));
     }
 
     #[test]

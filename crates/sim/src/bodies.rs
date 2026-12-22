@@ -212,6 +212,7 @@ struct Obstacle {
     speed: f32,
     /// How much room to leave when it stands still.
     room: f32,
+    person: bool,
 }
 
 /// A stopped vehicle that isn't simply waiting in line. This much room is enough to
@@ -229,7 +230,7 @@ impl Obstacle {
             size.0 += 0.5 + b.vx.abs().min(8.0) * 0.5;
         }
         let stuck = !line && b.vs.abs() < 1.5;
-        Self { x: b.x, s: b.s, size, speed: b.vs, room: if stuck && !person { ROOM } else { 4.0 } }
+        Self { x: b.x, s: b.s, size, speed: b.vs, room: if stuck && !person { ROOM } else { 4.0 }, person }
     }
 }
 
@@ -241,6 +242,10 @@ const SIGHT: f32 = 150.0;
 /// will move, for this many looks, ten a second, gives up and is cleared away like a wreck.
 /// Without that, one driver who can't get round something holds up every lane for good.
 const GIVES_UP: u32 = 150;
+/// Nobody should see a car vanish, so with a player this close they lose their temper
+/// instead, and shove whatever it is out of the way for this many looks.
+const IN_VIEW: f32 = 300.0;
+const SHOVING: u32 = 60;
 
 impl Loose {
     /// Wrecks are cleared away after this long.
@@ -301,7 +306,14 @@ impl Loose {
             let on_roof = rest.rem_euclid(TAU) > 1.0;
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
-                let drag = if on_roof { 5.0 } else { 6.5 };
+                let drag = if on_roof {
+                    5.0
+                } else if self.empty.is_some() && forward.abs() < 3.0 {
+                    // Whole, and out of gear: it can be pushed.
+                    1.5
+                } else {
+                    6.5
+                };
                 forward -= forward.clamp(-drag * dt, drag * dt);
                 b.spin -= b.spin.clamp(-3.5 * dt, 3.5 * dt);
             } else {
@@ -573,6 +585,7 @@ impl World {
         let (forward, back) = (facing(1.0), facing(-1.0));
         let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
 
+        let here = self.places();
         let mut held = Vec::new();
         for i in 0..self.loose.len() {
             let l = self.loose[i];
@@ -595,10 +608,21 @@ impl World {
             });
             let astride = (b.x - home).abs() > 0.8;
             let stuck = &mut self.stuck[l.vehicle as usize];
-            *stuck = if speed.abs() < 0.3 && (first || astride) { *stuck + 1 } else { 0 };
-            if *stuck > GIVES_UP {
+            *stuck = if *stuck > GIVES_UP || speed.abs() < 0.3 && (first || astride) { *stuck + 1 } else { 0 };
+            if *stuck > GIVES_UP && here.iter().all(|h| (h - b.s).abs() > IN_VIEW) {
                 *stuck = 0;
                 self.loose[i].wrecked = Some(0.0);
+                continue;
+            }
+            if *stuck > GIVES_UP + SHOVING {
+                // A short breather.
+                *stuck = GIVES_UP - 30;
+            }
+            if *stuck > GIVES_UP {
+                held.push(l.vehicle);
+                let people: Vec<Obstacle> = others.iter().filter(|o| o.person).copied().collect();
+                let need = braking(b.x, aim, b.s, speed, size, &people);
+                self.loose[i].accel = if need > 0.2 { -BRAKES } else if speed.abs() < 3.0 { 5.0 } else { -1.0 };
                 continue;
             }
             let need = braking(b.x, aim, b.s, speed, size, &others);

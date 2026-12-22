@@ -363,6 +363,26 @@ Bumps and glancing hits stay forgiving. Above them are two rarer, bigger outcome
   triggers them. A driver standing on the road is safe from traffic, ragdolls stay
   cartoonish with no blood, and force feedback is off outside the car.
 
+## Planned: damage you can feel
+
+Not a full soft-body simulation, but a light version of one: a hit breaks something in
+particular, the car drives like it, and the repair fits it.
+
+- Parts: each tire, the engine, the drivetrain, the steering, and the panels.
+- What breaks depends on where and how hard the hit was. A curb or a side hit takes a
+  tire, a nose hit the engine or the steering, a hit from behind the drivetrain.
+- What it feels like: a flat tire pulls to one side and drags (through the wheel too,
+  within the force limit). A hurt engine loses power, smokes and misfires. A bent
+  drivetrain slips or loses gears. Bent steering needs a correction to go straight.
+- Cars stay drivable with one or two of these. Only a pile of them, or a dead engine,
+  stops a car.
+- Panels dent, hang loose and come off, in steps rather than by simulating metal.
+- Repairs are per part: stand at the wheel to change it, at the hood for the engine.
+  How long one takes depends on the part and how bad it is. Until then: one damage
+  number, and 1.5 to 5 seconds.
+- The server only needs a small state per part, so it stays cheap to send, and every
+  player sees the same flat tire.
+
 ## Planned: on foot
 - Whenever someone is out of a car they control their character directly: walk, run,
   jump and look around in third person, on keyboard, controller, or wheel and pedals.
