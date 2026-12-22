@@ -107,6 +107,8 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
   computed from the physics rather than from canned animations:
   - Self-aligning torque that builds with cornering load and goes light as the
     front tires lose grip, so I can feel the limit.
+    In a slide it pulls into the countersteer. Up to 5 degrees it only pulls to the
+    middle, or a wheel that is let go of at speed starts to swing by itself.
   - Damping and friction for stability at speed and when nearly stopped.
   - Subtle road texture, curbs, scrapes, short impact jolts, and a
     thump on ball hits that scales with power.

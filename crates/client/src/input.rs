@@ -480,6 +480,10 @@ const ALIGN: f32 = 1.5;
 /// Degrees from the middle to which the wheel crate pulls at most.
 const FURTHEST: f32 = 90.0;
 
+/// Up to this angle, in radians, it pulls to the middle and not to where the car goes. A
+/// wheel that answers to every little sway of the car swings by itself at speed.
+const STRAIGHT: f32 = 0.09;
+
 /// What the wheel does at the moment, so that nothing about it ever jumps.
 #[derive(Default)]
 pub struct Felt {
@@ -510,7 +514,8 @@ impl Felt {
 /// goes light, which is how one feels it coming.
 fn aligning(car: &sim::Car, input: &Input, weather: sim::Weather, range: f32) -> (f32, f32) {
     let at = |angle: f32| car.steer_to(angle, input, weather) * range;
-    let (rests, now) = (at(car.natural()), at(car.steered));
+    let goes = car.natural();
+    let (rests, now) = (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered));
     let off = (rests - now).abs();
     // Close to the middle the two cancel out, and it is as stiff as it gets.
     let stiffness = if off < 3.0 { 1.0 } else { (70.0 * ALIGN * car.align.abs() / off).min(1.0) };
@@ -598,6 +603,45 @@ mod tests {
             game(|g| (g.world.car.damage, g.paused) = (crate::wear::parse("front-left=80"), true)),
         ] {
             assert_eq!(off, Effect::Off);
+        }
+    }
+
+    /// Turns the wheel for a tenth of a second at speed, and lets go. It has to come to rest, and not swing up.
+    #[test]
+    fn a_wheel_let_go_of_calms_down() {
+        const RANGE: f32 = 180.0;
+        for (speed, from) in [(45.0, 40.0), (67.0, 40.0), (85.0, 20.0)] {
+            let mut g = Game::new(default(), default(), false);
+            g.world = sim::World::with_mode(1, 100_000.0, sim::Mode::Race);
+            (g.hands_off, g.world.phase) = (false, Phase::Playing);
+            (g.world.car.s, g.world.car.speed, g.world.car.gear) = (700.0, speed, 5);
+            let (mut felt, mut limiter) = (Felt::default(), wheel::limiter::Limiter::default());
+            // Degrees and degrees a second, of a wheel like a G29.
+            let (mut angle, mut rate, mut widest) = (from, 0.0_f32, 0.0_f32);
+            for frame in 0..360 {
+                g.world.car.x = 0.0;
+                if frame < 6 {
+                    (angle, rate) = (from, 0.0);
+                }
+                let input = Input { raw_steering: true, steer: (angle / RANGE).clamp(-1.0, 1.0), throttle: 0.4, ..default() };
+                for _ in 0..4 {
+                    g.world.step(input, &mut Vec::new());
+                }
+                let Effect::Drive { stiffness, center, .. } = felt.smooth(effect(&g, &input, RANGE), 1.0 / 60.0) else { panic!() };
+                for _ in 0..8 {
+                    let dt = 1.0 / 480.0;
+                    // As the wheel crate has it.
+                    let pull = ((center - angle) / 70.0 * stiffness).clamp(-1.0, 1.0) - (rate / 900.0).clamp(-0.5, 0.5);
+                    let force = limiter.step(Some(pull.clamp(-1.0, 1.0) * wheel::limiter::MAX_FORCE), rate, dt);
+                    let rubs = 0.12 * (rate / 5.0).clamp(-1.0, 1.0);
+                    rate += ((force * 2.1 - rubs) / 0.035).to_degrees() * dt;
+                    angle += rate * dt;
+                }
+                if frame > 240 {
+                    widest = widest.max(angle.abs());
+                }
+            }
+            assert!(widest < from * 0.5 && g.world.car.drift.abs() < 0.1, "at {speed} m/s it still swings {widest} degrees");
         }
     }
 }
