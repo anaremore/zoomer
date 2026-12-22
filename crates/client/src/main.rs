@@ -7,15 +7,19 @@
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
+//! `--time` measures how long a frame takes, running as fast as it can.
 //! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
+mod bodywork;
 mod cargo;
 mod garage;
 mod hud;
 mod input;
+mod lettering;
 mod menu;
+mod mirror;
 mod net;
 mod people;
 mod preview;
@@ -240,7 +244,11 @@ fn main() -> AppExit {
                         },
                         focused: !automated,
                         mode: menu::window_mode(&settings),
-                        present_mode: menu::present_mode(&settings),
+                        present_mode: if flag("--time") {
+                            bevy::window::PresentMode::AutoNoVsync
+                        } else {
+                            menu::present_mode(&settings)
+                        },
                         ..default()
                     }),
                     ..default()
@@ -248,6 +256,11 @@ fn main() -> AppExit {
                 // SDL must be the only library that opens the wheel.
                 .disable::<bevy::gilrs::GilrsPlugin>(),
         )
+        .insert_resource(if flag("--time") {
+            bevy::winit::WinitSettings::continuous()
+        } else {
+            bevy::winit::WinitSettings::default()
+        })
         .insert_resource(game)
         .insert_state(if bot || flag("--practice") { Screen::Playing } else { Screen::MainMenu })
         .insert_resource(settings)
@@ -260,6 +273,7 @@ fn main() -> AppExit {
             audio::plugin,
             scene::plugin,
             cargo::plugin,
+            mirror::plugin,
             hud::plugin,
             people::plugin,
             preview::plugin,

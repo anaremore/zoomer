@@ -1,0 +1,787 @@
+//! Car bodies with round corners, open wheel arches and proper glass.
+//!
+//! A body is a sheet that runs round the car from the middle of the tail to the middle
+//! of the nose, and a lid from shoulder to shoulder. Only the right half is described.
+
+use bevy::prelude::*;
+use std::f32::consts::{PI, TAU};
+
+use crate::{
+    art::{Rgb, Shape, Surface},
+    lettering::letters,
+    scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL},
+};
+
+const RUBBER: Rgb = 0x1A152B;
+const SEAL: Rgb = 0x2B2440;
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Reads a curve given as points, easing between them.
+fn curve(points: &[(f32, f32)], at: f32) -> f32 {
+    let last = points.len() - 1;
+    if at <= points[0].0 {
+        return points[0].1;
+    }
+    for w in points.windows(2) {
+        if at <= w[1].0 {
+            return w[0].1 + (w[1].1 - w[0].1) * smooth((at - w[0].0) / (w[1].0 - w[0].0));
+        }
+    }
+    points[last].1
+}
+
+/// The lower half of a car, up to the windows.
+pub struct Hull {
+    /// Half width and half length.
+    pub half: (f32, f32),
+    pub sill: f32,
+    /// Height of the shoulders at points along the car, from nose (-z) to tail.
+    pub belt: &'static [(f32, f32)],
+    /// How much higher the middle of the bonnet is.
+    pub crown: f32,
+    /// Radius of the corners seen from above, at the nose and at the tail.
+    pub corners: (f32, f32),
+    /// Middle (z) and radius of each wheel arch.
+    pub arches: [(f32, f32); 2],
+    pub axle: f32,
+    /// How far the arches stand out.
+    pub flare: f32,
+    /// Opening for the cabin: half width, front and back.
+    pub hole: Option<(f32, f32, f32)>,
+}
+
+impl Hull {
+    /// The outline seen from above, from the middle of the tail round to the nose.
+    fn outline(&self) -> Vec<(f32, f32)> {
+        let ((w, l), (nose, tail)) = (self.half, self.corners);
+        let mut path = Vec::new();
+        for i in 0..5 {
+            path.push(((w - tail) * i as f32 / 5.0, l));
+        }
+        for i in 0..=6 {
+            let a = i as f32 / 6.0 * PI / 2.0;
+            path.push((w - tail + a.sin() * tail, l - tail + a.cos() * tail));
+        }
+        let mut along: Vec<f32> = (1..30).map(|i| l - tail - (2.0 * l - tail - nose) * i as f32 / 30.0).collect();
+        for (z, r) in self.arches {
+            along.retain(|p| (p - z).abs() > r + 0.03);
+            along.extend((0..=14).map(|k| z + r * (k as f32 / 14.0 * PI).cos()));
+            along.extend([z + r * 1.12, z + r * 1.3, z - r * 1.12, z - r * 1.3]);
+        }
+        if let Some((_, from, to)) = self.hole {
+            along.retain(|p| (p - from).abs() > 0.02 && (p - to).abs() > 0.02);
+            along.extend([from, to]);
+        }
+        along.retain(|z| *z < l - tail - 0.01 && *z > -l + nose + 0.01);
+        along.sort_by(|a, b| b.total_cmp(a));
+        path.extend(along.into_iter().map(|z| (w, z)));
+        for i in 0..=6 {
+            let a = i as f32 / 6.0 * PI / 2.0;
+            path.push((w - nose + a.cos() * nose, -l + nose - a.sin() * nose));
+        }
+        for i in 1..=5 {
+            path.push(((w - nose) * (1.0 - i as f32 / 5.0), -l));
+        }
+        path
+    }
+
+    fn bottom(&self, x: f32, z: f32) -> f32 {
+        let mut y = self.sill;
+        if x > self.half.0 * 0.9 {
+            for (at, r) in self.arches {
+                let d = (z - at).abs();
+                if d < r + 1e-3 {
+                    y = y.max(self.axle + (r * r - d * d).max(0.0).sqrt());
+                }
+            }
+        }
+        y
+    }
+
+    /// A point on the side: `t` runs from the sill (0) to the shoulder (1).
+    fn side(&self, (x, z): (f32, f32), t: f32) -> Vec3 {
+        let (low, high) = (self.bottom(x, z), curve(self.belt, z));
+        let y = low + (high - low) * t;
+        // Widest a little below the windows, and tucked in under the doors.
+        let up = (y - self.sill) / (high - self.sill);
+        let bulge = if up > 0.62 {
+            1.0 - 0.075 * ((up - 0.62) / 0.38).powi(2)
+        } else {
+            1.0 - 0.055 * ((0.62 - up) / 0.62).powi(2)
+        };
+        let mut out = 0.0;
+        for (at, r) in self.arches {
+            let d = (z - at).hypot(y - self.axle) / r;
+            out += self.flare * smooth((1.42 - d) / 0.36);
+        }
+        let share = x / self.half.0;
+        let squeeze = (1.0 - bulge) * self.half.0;
+        v(x * bulge + out * share, y, z - z.signum() * squeeze * (1.0 - share))
+    }
+
+    pub fn build(&self, paint: Rgb) -> Shape {
+        const ROWS: [f32; 9] = [0.0, 0.1, 0.25, 0.42, 0.56, 0.66, 0.8, 0.92, 1.0];
+        let mut m = Shape::new();
+        m.surface(Surface::Paint);
+        let path = self.outline();
+        let rows: Vec<Vec<Vec3>> =
+            ROWS.iter().map(|t| path.iter().map(|&p| self.side(p, *t)).collect()).collect();
+        m.skin(&rows, |_, _| Some(paint));
+
+        // The lid, from the tail forward, with the cabin left out.
+        let edge: Vec<Vec3> = path
+            .iter()
+            .filter(|p| p.0 >= self.half.0 - self.corners.0.max(self.corners.1) - 1e-3)
+            .map(|&p| self.side(p, 1.0))
+            .collect();
+        let hole = self.hole.unwrap_or((self.half.0 * 0.8, 9.0, -9.0));
+        let lid: Vec<Vec<Vec3>> = edge
+            .iter()
+            .map(|e| {
+                let inner = hole.0.min(e.x * 0.94);
+                [0.0, inner * 0.5, inner, (inner + e.x) / 2.0, e.x]
+                    .map(|x| v(x, e.y + self.crown * (1.0 - (x / e.x).powi(2)), e.z))
+                    .to_vec()
+            })
+            .collect();
+        let open = |i: usize, j: usize| {
+            let z = (lid[i][0].z + lid[i + 1][0].z) / 2.0;
+            j < 2 && z > hole.1 && z < hole.2
+        };
+        m.skin(&lid, |i, j| (!open(i, j)).then_some(paint));
+
+        // Lips round the arches, and darkness inside them.
+        m.surface(Surface::Lit);
+        for (at, r) in self.arches {
+            let ring = |grow: f32, out: f32| -> Vec<Vec3> {
+                (0..=14)
+                    .map(|k| {
+                        let a = k as f32 / 14.0 * PI;
+                        let z = at + a.cos() * r;
+                        let p = self.side((self.half.0, z), 0.0);
+                        v(p.x + out, p.y.max(self.sill) + a.sin() * grow, z + a.cos() * grow)
+                    })
+                    .collect()
+            };
+            m.skin(&[ring(0.0, -0.02), ring(0.0, 0.022), ring(0.045, 0.018), ring(0.055, -0.03)], |_, _| Some(SEAL));
+            let w = self.half.0;
+            m.block_at(w * 0.66, (self.sill, self.axle + r * 0.98), (w * 0.24, at - r * 0.98, at + r * 0.98), (w * 0.24, at - r * 0.8, at + r * 0.8), RUBBER);
+        }
+        // The underside.
+        let (w, l) = self.half;
+        m.quad(v(0.0, self.sill + 0.02, -l * 0.97), v(w * 0.94, self.sill + 0.02, -l * 0.9), v(w * 0.94, self.sill + 0.02, l * 0.9), v(0.0, self.sill + 0.02, l * 0.97), RUBBER);
+        m.quad(v(0.0, self.sill, l * 0.97), v(w * 0.94, self.sill, l * 0.9), v(w * 0.94, self.sill, -l * 0.9), v(0.0, self.sill, -l * 0.97), RUBBER);
+        m
+    }
+
+    /// A strip that follows the outline, for bumpers and trim: heights, how far it
+    /// stands out, and which part of the outline by z.
+    pub fn band(&self, m: &mut Shape, y: (f32, f32), out: f32, keep: impl Fn(f32) -> bool, color: Rgb) {
+        let path: Vec<Vec3> = self
+            .outline()
+            .into_iter()
+            .filter(|p| keep(p.1))
+            .map(|p| {
+                let high = curve(self.belt, p.1);
+                let low = self.bottom(0.0, p.1);
+                self.side((p.0, p.1), (((y.0 + y.1) / 2.0 - low) / (high - low)).clamp(0.0, 1.0))
+            })
+            .collect();
+        if path.len() < 2 {
+            return;
+        }
+        let row = |height: f32, out: f32| -> Vec<Vec3> {
+            path.iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(path.len() - 1)]);
+                    let along = (b - a).with_y(0.0).normalize_or(Vec3::NEG_Z);
+                    (*p + along.cross(Vec3::Y) * out).with_y(height)
+                })
+                .collect()
+        };
+        let edge = ((y.1 - y.0) * 0.25).min(0.03);
+        m.skin(
+            &[row(y.0, -0.03), row(y.0, out * 0.7), row(y.0 + edge, out), row(y.1 - edge, out), row(y.1, out * 0.7), row(y.1, -0.03)],
+            |_, _| Some(color),
+        );
+    }
+
+    /// The gap around a door: a dark line from sill to shoulder at `z`.
+    fn seam(&self, m: &mut Shape, z: f32, t: (f32, f32)) {
+        for k in 0..6 {
+            let at = |i: usize| t.0 + (t.1 - t.0) * i as f32 / 6.0;
+            let p = |z: f32, i: usize| self.side((self.half.0, z), at(i)) + Vec3::X * 0.004;
+            m.quad(p(z + 0.009, k), p(z - 0.009, k), p(z - 0.009, k + 1), p(z + 0.009, k + 1), SEAL);
+        }
+    }
+
+    fn on_side(&self, z: f32, t: f32) -> Vec3 {
+        self.side((self.half.0, z), t)
+    }
+}
+
+/// The windows and the roof.
+pub struct Top {
+    /// Height of the shoulder and of the roof.
+    pub y: (f32, f32),
+    /// Half width, front and back, at the bottom and at the top.
+    pub low: (f32, f32, f32),
+    pub high: (f32, f32, f32),
+    /// Pillars between the windows, as shares of the way from back to front.
+    pub posts: &'static [f32],
+    /// Real openings instead of dark glass.
+    pub open: bool,
+}
+
+const SIDE_STEPS: usize = 24;
+
+impl Top {
+    /// A rectangle with round corners from above, starting in the middle of the back.
+    fn ring((w, front, back): (f32, f32, f32), y: f32, radius: f32) -> Vec<Vec3> {
+        let r = radius.min(w * 0.9).min((back - front) * 0.45);
+        let mut p = vec![v(0.0, y, back), v((w - r) * 0.5, y, back)];
+        let corner = |p: &mut Vec<Vec3>, c: Vec3, from: f32| {
+            for i in 0..=4 {
+                let a = from + i as f32 / 4.0 * PI / 2.0;
+                p.push(c + v(a.sin(), 0.0, a.cos()) * r);
+            }
+        };
+        corner(&mut p, v(w - r, y, back - r), 0.0);
+        for i in 1..SIDE_STEPS {
+            p.push(v(w, y, back - r + (front + r - (back - r)) * i as f32 / SIDE_STEPS as f32));
+        }
+        corner(&mut p, v(w - r, y, front + r), PI / 2.0);
+        p.push(v((w - r) * 0.5, y, front));
+        p.push(v(0.0, y, front));
+        p
+    }
+
+    /// Whether a strip of the ring is bodywork rather than glass.
+    fn solid(&self, j: usize) -> bool {
+        // Two steps across the back, four round the corner, then the side.
+        let side = j as i32 - 6;
+        (2..6).contains(&j)
+            || (0..SIDE_STEPS as i32).contains(&side)
+                && self.posts.iter().any(|p| ((side as f32 + 0.5) / SIDE_STEPS as f32 - p).abs() < 0.6 / SIDE_STEPS as f32)
+            || (0..4).contains(&(side - SIDE_STEPS as i32))
+    }
+
+    /// The posts and glass between body and roof.
+    pub fn sides(&self, m: &mut Shape, paint: Rgb) {
+        let mix = |t: f32, bow: f32| {
+            let l = |a: f32, b: f32| a + (b - a) * t;
+            let ring = (l(self.low.0, self.high.0) + bow, l(self.low.1, self.high.1) - bow, l(self.low.2, self.high.2) + bow);
+            Self::ring(ring, l(self.y.0 - 0.02, self.y.1 - 0.05), 0.13)
+        };
+        let rows = [mix(0.0, 0.0), mix(0.33, 0.012), mix(0.66, 0.012), mix(1.0, 0.0)];
+        m.surface(Surface::Paint).skin(&rows, |_, j| self.solid(j).then_some(paint));
+        if self.open {
+            // The inside of the posts.
+            let inner: Vec<Vec<Vec3>> = rows
+                .iter()
+                .rev()
+                .map(|r| r.iter().map(|p| v(p.x * 0.965, p.y, p.z * 0.975)).collect())
+                .collect();
+            m.surface(Surface::Lit).skin(&inner, |_, j| self.solid(j).then_some(SEAL));
+        } else {
+            m.surface(Surface::Glass).skin(&rows, |_, j| (!self.solid(j)).then_some(GLASS));
+        }
+        // A rubber line under the glass.
+        let seal = [mix(0.0, 0.012), mix(0.045, 0.012)];
+        m.surface(Surface::Lit).skin(&seal, |_, _| Some(SEAL));
+    }
+
+    pub fn roof(&self, m: &mut Shape, paint: Rgb) {
+        let (w, front, back) = self.high;
+        let grow = |by: f32, y: f32| Self::ring((w + by, front - by, back + by), y, 0.16);
+        let y = self.y.1;
+        let rows = [
+            grow(0.0, y - 0.055),
+            grow(0.03, y - 0.05),
+            grow(0.028, y - 0.035),
+            grow(-0.02, y - 0.015),
+            grow(-0.16, y - 0.002),
+            grow(-w * 0.6, y + 0.008),
+            Self::ring((0.01, (front + back) / 2.0 - 0.3, (front + back) / 2.0 + 0.3), y + 0.01, 0.01),
+        ];
+        m.surface(Surface::Paint).skin(&rows, |_, _| Some(paint));
+    }
+}
+
+/// A lamp set in a chrome ring, facing forward or back.
+fn lamp(m: &mut Shape, at: Vec3, radius: f32, front: bool, color: Rgb) {
+    let mut it = Shape::new();
+    it.lathe(Vec3::ZERO, &[(radius * 1.2, -0.04), (radius * 1.22, 0.02), (radius, 0.03)], 16, |_| CHROME);
+    it.glowing().lathe(Vec3::Y * 0.02, &[(radius, 0.0), (radius * 0.7, 0.014), (0.0, 0.02)], 16, |i| {
+        if i == 0 && color == LAMP { 0xFFDFA0 } else { color }
+    });
+    let turn = Quat::from_rotation_x(if front { -PI / 2.0 } else { PI / 2.0 });
+    m.add(&it, Transform::from_translation(at).with_rotation(turn));
+}
+
+/// A tire on an alloy wheel. The axle runs along x and the outside faces `side`.
+pub fn alloy(center: Vec3, radius: f32, width: f32, side: f32) -> Shape {
+    let mut it = Shape::new();
+    let (r, w) = (radius, width / 2.0);
+    it.lathe(
+        Vec3::ZERO,
+        &[(r * 0.6, -w), (r * 0.94, -w), (r, -w * 0.72), (r, w * 0.72), (r * 0.95, w * 0.98), (r * 0.72, w * 1.02), (r * 0.68, w * 0.96)],
+        24,
+        |i| if i == 5 { 0x2E2743 } else { RUBBER },
+    );
+    // A deep dark dish, with a bright rim and five spokes standing in it.
+    it.lathe(Vec3::ZERO, &[(r * 0.70, w * 0.95), (r * 0.67, w * 1.05), (r * 0.60, w * 1.02), (r * 0.57, w * 0.3)], 24, |_| CHROME);
+    it.lathe(Vec3::ZERO, &[(r * 0.58, w * 0.3), (0.0, w * 0.3)], 16, |_| RUBBER);
+    it.lathe(Vec3::ZERO, &[(r * 0.15, w * 0.3), (r * 0.15, w * 0.95), (r * 0.09, w * 1.05), (0.0, w * 1.05)], 10, |i| {
+        if i == 0 { CHROME } else { ACCENT }
+    });
+    for i in 0..5 {
+        let mut spoke = Shape::new();
+        spoke.block((w * 0.4, w * 0.92), (r * 0.085, -r * 0.60, -r * 0.08), (r * 0.06, -r * 0.60, -r * 0.08), CHROME);
+        it.add(&spoke, Transform::from_rotation(Quat::from_rotation_y(i as f32 / 5.0 * TAU)));
+    }
+    let mut m = Shape::new();
+    let turn = Quat::from_rotation_z(-side * PI / 2.0);
+    m.add(&it, Transform::from_translation(center).with_rotation(turn));
+    m
+}
+
+fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
+    for &z in zs {
+        for side in [-1.0, 1.0] {
+            m.add(&alloy(v(side * x, radius, z), radius, 0.24, side), Transform::IDENTITY);
+        }
+    }
+}
+
+/// The soft dark patch where a car meets the road.
+fn grounded(m: &mut Shape, w: f32, l: f32) {
+    m.glowing();
+    let ring = |g: f32| Top::ring((w * g, -l * g, l * g), 0.013, 0.4);
+    let half = [ring(1.0), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
+    m.skin(&half, |_, _| Some(0x251C3C));
+    m.surface(Surface::Lit);
+}
+
+fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
+    m.surface(Surface::Paint);
+    m.blob(at + v(0.10, 0.03, 0.0), v(0.10, 0.07, 0.06), 0.0, 1, paint);
+    m.surface(Surface::Lit);
+    m.rod(at - v(0.05, 0.02, 0.0), at + v(0.06, 0.02, 0.0), 0.016, 5, SEAL);
+    m.cube(at + v(0.10, 0.03, 0.05), v(0.15, 0.09, 0.02), 0x8FA7C4);
+}
+
+fn plate(m: &mut Shape, at: Vec3, text: &str) {
+    m.cube(at, v(0.5, 0.13, 0.02), PAINT);
+    let mut ink = Shape::new();
+    letters(&mut ink, text, 0.085, DARK);
+    m.add(&ink, Transform::from_translation(at + Vec3::Z * 0.012));
+}
+
+// ------------------------------------------------------------------ The coupe
+
+const COUPE: Hull = Hull {
+    half: (0.93, 2.16),
+    sill: 0.2,
+    belt: &[(-2.16, 0.63), (-1.7, 0.72), (-0.55, 0.768), (0.9, 0.79), (1.5, 0.84), (2.0, 0.86), (2.16, 0.84)],
+    crown: 0.045,
+    corners: (0.42, 0.34),
+    arches: [(-1.364, 0.42), (1.364, 0.43)],
+    axle: 0.34,
+    flare: 0.055,
+    hole: Some((0.8, -0.55, 1.75)),
+};
+
+fn coupe_top() -> Top {
+    Top {
+        y: (0.768, 1.28),
+        low: (0.84, -0.58, 1.86),
+        high: (0.62, 0.10, 0.72),
+        posts: &[0.36],
+        open: true,
+    }
+}
+
+/// Low fastback with a wide stance, two stripes and a ducktail.
+pub fn coupe(paint: Rgb) -> Shape {
+    let hull = &COUPE;
+    let mut m = hull.build(paint);
+    m.surface(Surface::Lit);
+    hull.seam(&mut m, -0.52, (0.05, 1.0));
+    hull.seam(&mut m, 0.66, (0.05, 1.0));
+    // A handle, a side vent and a chrome line under the doors.
+    m.cube(hull.on_side(0.5, 0.82) + Vec3::X * 0.01, v(0.03, 0.03, 0.15), CHROME);
+    for i in 0..3 {
+        m.cube(hull.on_side(-0.66 - i as f32 * 0.07, 0.62) + Vec3::X * 0.002, v(0.02, 0.13, 0.028), RUBBER);
+    }
+    hull.band(&mut m, (0.21, 0.28), 0.03, |z| z.abs() < 0.86, SEAL);
+    // Bumpers and lips, body-colored above and dark below.
+    m.surface(Surface::Paint);
+    hull.band(&mut m, (0.36, 0.56), 0.055, |z| z < -1.86, paint);
+    hull.band(&mut m, (0.40, 0.60), 0.055, |z| z > 1.86, paint);
+    m.surface(Surface::Lit);
+    hull.band(&mut m, (0.19, 0.30), 0.075, |z| z < -1.86, RUBBER);
+    hull.band(&mut m, (0.20, 0.33), 0.05, |z| z > 1.86, RUBBER);
+    hull.band(&mut m, (0.345, 0.375), 0.065, |z| z.abs() > 1.86, CHROME);
+    mirror(&mut m, v(0.88, 0.86, -0.34), paint);
+    // Lamps, and slim indicators at the corners.
+    lamp(&mut m, v(0.66, 0.60, -2.125), 0.085, true, LAMP);
+    lamp(&mut m, v(0.44, 0.60, -2.165), 0.085, true, LAMP);
+    m.glowing();
+    m.cube(v(0.60, 0.46, -2.21), v(0.24, 0.05, 0.03), 0xFFB040);
+    m.surface(Surface::Lit);
+    // Exhausts.
+    for x in [0.38, 0.5] {
+        let mut pipe = Shape::new();
+        pipe.lathe(Vec3::ZERO, &[(0.048, 0.0), (0.05, 0.16), (0.036, 0.16), (0.034, 0.02), (0.0, 0.02)], 10, |i| {
+            if i < 2 { CHROME } else { RUBBER }
+        });
+        m.add(&pipe, Transform::from_xyz(x, 0.27, 2.12).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+    }
+    m.mirrored();
+
+    // The dark band across the tail, full of lamps.
+    m.cube(v(0.0, 0.70, 2.15), v(1.42, 0.17, 0.05), RUBBER);
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        for i in 0..3 {
+            m.cube(v(side * (0.62 - i as f32 * 0.145), 0.70, 2.175), v(0.125, 0.115, 0.03), TAIL);
+        }
+    }
+    m.surface(Surface::Lit);
+    plate(&mut m, v(0.0, 0.50, 2.235), "FORE 1");
+    m.cube(v(0.0, 0.60, -2.15), v(0.62, 0.11, 0.05), RUBBER);
+    for y in [0.57, 0.60, 0.63] {
+        m.cube(v(0.0, y, -2.178), v(0.60, 0.008, 0.02), CHROME);
+    }
+    m.cube(v(0.0, 0.605, -2.19), v(0.10, 0.07, 0.02), ACCENT);
+    // Stripes up the bonnet and over the tail.
+    for x in [-0.17, 0.17] {
+        for (from, to) in [(-2.02, -0.62), (1.93, 2.08)] {
+            let steps = 14;
+            for i in 0..steps {
+                let z = |i: usize| from + (to - from) * i as f32 / steps as f32;
+                let y = |i: usize, x: f32| curve(COUPE.belt, z(i)) + COUPE.crown * (1.0 - (x / 0.86f32).powi(2)) + 0.004;
+                let (a, b) = (x - 0.095, x + 0.095);
+                m.quad(v(a, y(i + 1, a), z(i + 1)), v(b, y(i + 1, b), z(i + 1)), v(b, y(i, b), z(i)), v(a, y(i, a), z(i)), PAINT);
+            }
+        }
+    }
+    // Ducktail.
+    m.surface(Surface::Paint);
+    let tail = |y: f32, z: f32, w: f32| -> Vec<Vec3> {
+        (0..=10).map(|i| { let x = (i as f32 / 5.0 - 1.0) * w; v(x, y - x * x * 0.03, z - x * x * 0.07) }).collect()
+    };
+    m.skin(&[tail(0.80, 2.17, 0.80), tail(0.97, 2.25, 0.77), tail(0.975, 2.22, 0.77), tail(0.86, 1.94, 0.80)], |_, _| Some(paint));
+    // Wipers and an aerial.
+    m.surface(Surface::Lit);
+    for x in [-0.42, 0.12] {
+        m.rod(v(x, 0.815, -0.60), v(x + 0.36, 0.86, -0.47), 0.009, 4, RUBBER);
+    }
+    m.rod(v(0.74, 0.8, 1.88), v(0.78, 1.42, 2.06), 0.007, 4, CHROME);
+    coupe_top().roof(&mut m, paint);
+    m.surface(Surface::Lit);
+    for x in [-0.17, 0.17] {
+        m.block_at(x, (1.281, 1.293), (0.095, 0.16, 0.66), (0.095, 0.16, 0.66), PAINT);
+    }
+    grounded(&mut m, 0.9, 2.1);
+    m
+}
+
+pub fn coupe_pillars(m: &mut Shape, paint: Rgb) {
+    let mut half = Shape::new();
+    coupe_top().sides(&mut half, paint);
+    // Streaks of sky on glass that is otherwise clear.
+    half.glowing();
+    let (a, b) = (v(0.0, 0.80, -0.56), v(0.0, 1.21, 0.06));
+    for (x, wide) in [(0.30, 0.10), (0.47, 0.035)] {
+        let p = |t: f32, x: f32| a + (b - a) * t + v(x - t * 0.16, 0.006, -0.012);
+        half.quad(p(0.55, x), p(0.55, x + wide), p(1.0, x + wide), p(1.0, x), 0xFFD9A8);
+    }
+    half.mirrored();
+    m.add(&half, Transform::IDENTITY);
+}
+
+/// Where the back wheels go: half the distance between them, z and radius.
+pub const COUPE_REAR: (f32, f32, f32) = (0.86, 1.364, 0.36);
+
+// -------------------------------------------------------------------- Traffic
+
+/// Names on the vans and trucks. None of these companies exist.
+const HAULERS: [(&str, &str); 6] = [
+    ("DIVOT & SONS", "WE MOVE EARTH"),
+    ("19TH HOLE", "COLD DRINKS"),
+    ("SLOW & STEADY", "FREIGHT"),
+    ("BOGEY BROS", "REMOVALS"),
+    ("MULLIGAN", "SECOND HAND GOODS"),
+    ("THE ROUGH", "GARDEN SUPPLIES"),
+];
+
+const SALOON: Hull = Hull {
+    half: (0.88, 2.17),
+    sill: 0.24,
+    belt: &[(-2.17, 0.70), (-1.9, 0.80), (-0.8, 0.86), (1.4, 0.89), (2.0, 0.87), (2.17, 0.80)],
+    crown: 0.035,
+    corners: (0.26, 0.24),
+    arches: [(-1.364, 0.39), (1.364, 0.39)],
+    axle: 0.33,
+    flare: 0.02,
+    hole: None,
+};
+
+/// Saloon, hatchback or estate.
+pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
+    let hull = &SALOON;
+    let mut m = hull.build(paint);
+    let (low, high, posts): (_, _, &'static [f32]) = match body {
+        0 => ((0.80, -0.92, 1.42), (0.64, -0.22, 0.86), &[0.5]),
+        1 => ((0.80, -0.92, 2.02), (0.65, -0.22, 1.42), &[0.34, 0.62]),
+        _ => ((0.80, -0.92, 2.10), (0.67, -0.22, 1.92), &[0.32, 0.64]),
+    };
+    let top = Top { y: (0.875, 1.43), low, high, posts, open: false };
+    top.sides(&mut m, paint);
+    top.roof(&mut m, if style % 5 == 3 { PAINT } else { paint });
+    m.surface(Surface::Lit);
+    for z in [-0.72, 0.34, 1.02] {
+        hull.seam(&mut m, z, (0.05, 1.0));
+    }
+    for z in [0.18, 0.9] {
+        m.cube(hull.on_side(z, 0.84) + Vec3::X * 0.008, v(0.03, 0.028, 0.14), CHROME);
+    }
+    hull.band(&mut m, (0.53, 0.575), 0.012, |z| z.abs() < 0.92, if style % 2 == 0 { CHROME } else { SEAL });
+    let bumper = if style % 3 == 0 { CHROME } else { SEAL };
+    hull.band(&mut m, (0.34, 0.50), 0.07, |z| z.abs() > 1.86, bumper);
+    mirror(&mut m, v(0.84, 0.95, -0.66), paint);
+    // Lamps.
+    m.cube(v(0.62, 0.65, -2.13), v(0.40, 0.17, 0.08), SEAL);
+    m.glowing();
+    if style % 2 == 0 {
+        m.surface(Surface::Lit);
+        lamp(&mut m, v(0.64, 0.65, -2.16), 0.075, true, LAMP);
+        m.glowing();
+    } else {
+        m.cube(v(0.62, 0.65, -2.16), v(0.32, 0.12, 0.06), LAMP);
+    }
+    m.cube(v(0.655, 0.675, 2.15), v(0.33, 0.13, 0.08), TAIL);
+    m.cube(v(0.44, 0.675, 2.155), v(0.08, 0.13, 0.06), 0xFFB040);
+    m.surface(Surface::Lit);
+    m.mirrored();
+    m.cube(v(0.0, 0.65, -2.16), v(0.84, 0.13, 0.04), RUBBER);
+    for i in 0..9 {
+        m.cube(v(-0.36 + i as f32 * 0.09, 0.65, -2.185), v(0.012, 0.12, 0.015), CHROME);
+    }
+    plate(&mut m, v(0.0, 0.66, 2.185), ["GOLF 18", "TEE 4 2", "PUTT 88", "BOGEY 1"][style as usize % 4]);
+    if body == 2 {
+        // Roof rack, sometimes with something on it.
+        for x in [-0.5, 0.5] {
+            m.rod(v(x, 1.50, -0.05), v(x, 1.50, 1.75), 0.022, 5, CHROME);
+            for z in [0.0, 0.85, 1.7] {
+                m.rod(v(x, 1.42, z), v(x, 1.50, z), 0.018, 4, CHROME);
+            }
+        }
+        if style % 2 == 0 {
+            m.block((1.52, 1.76), (0.36, 0.1, 1.3), (0.33, 0.14, 1.26), 0xB9775A);
+            m.cube(v(0.0, 1.64, 0.4), v(0.74, 0.26, 0.05), DARK);
+            m.cube(v(0.0, 1.64, 1.0), v(0.74, 0.26, 0.05), DARK);
+        } else {
+            m.block((1.54, 1.60), (0.27, -0.7, 1.9), (0.2, -0.85, 1.85), 0x17A398);
+        }
+    }
+    wheels(&mut m, 0.80, &[-1.364, 1.364], 0.33);
+    grounded(&mut m, 0.86, 2.15);
+    m
+}
+
+const VAN: Hull = Hull {
+    half: (0.98, 2.66),
+    sill: 0.28,
+    belt: &[(-2.66, 1.06), (-2.3, 1.16), (2.66, 1.18)],
+    crown: 0.0,
+    corners: (0.36, 0.16),
+    arches: [(-1.62, 0.44), (1.62, 0.44)],
+    axle: 0.36,
+    flare: 0.015,
+    hole: None,
+};
+
+/// Two-tone camper with a rounded nose, curtains and a loaded roof.
+pub fn van(paint: Rgb, style: u32) -> Shape {
+    let hull = &VAN;
+    let mut m = hull.build(paint);
+    let top = Top {
+        y: (1.17, 2.26),
+        low: (0.94, -2.52, 2.62),
+        high: (0.84, -2.02, 2.52),
+        posts: &[0.03, 0.27, 0.51, 0.74],
+        open: false,
+    };
+    top.sides(&mut m, PAINT);
+    top.roof(&mut m, PAINT);
+    m.surface(Surface::Lit);
+    // The wall between the tops of the windows and the roof.
+    hull.band(&mut m, (1.10, 1.17), 0.02, |_| true, PAINT);
+    hull.seam(&mut m, -1.0, (0.05, 1.0));
+    hull.seam(&mut m, 0.2, (0.05, 1.0));
+    hull.band(&mut m, (0.38, 0.56), 0.07, |z| z.abs() > 2.3, CHROME);
+    mirror(&mut m, v(0.93, 1.36, -2.08), SEAL);
+    lamp(&mut m, v(0.62, 0.84, -2.65), 0.13, true, LAMP);
+    m.glowing();
+    m.cube(v(0.80, 0.90, 2.65), v(0.16, 0.36, 0.06), TAIL);
+    m.surface(Surface::Lit);
+    m.mirrored();
+    // A round badge on the nose, spare wheel on some.
+    let mut badge = Shape::new();
+    badge.lathe(Vec3::ZERO, &[(0.21, 0.0), (0.2, 0.03), (0.0, 0.03)], 18, |i| if i == 0 { CHROME } else { PAINT });
+    m.add(&badge, Transform::from_xyz(0.0, 0.86, -2.65).with_rotation(Quat::from_rotation_x(-PI / 2.0)));
+    plate(&mut m, v(0.0, 0.70, 2.665), ["VAN GOLF", "WIDE 4", "SLOW 1"][style as usize % 3]);
+    for x in [-0.55, 0.55] {
+        m.rod(v(x, 2.34, -1.4), v(x, 2.34, 2.2), 0.025, 5, CHROME);
+    }
+    if style % 2 == 0 {
+        m.block_at(-0.2, (2.38, 2.46), (0.27, -1.7, 1.2), (0.2, -1.95, 1.1), ACCENT);
+        m.block_at(0.32, (2.38, 2.45), (0.25, -1.2, 1.7), (0.18, -1.4, 1.6), 0x17A398);
+    } else {
+        m.block_at(-0.15, (2.36, 2.66), (0.42, 0.2, 1.4), (0.4, 0.22, 1.38), 0xC65A3A);
+        m.block_at(0.2, (2.36, 2.58), (0.36, -0.9, 0.0), (0.34, -0.88, -0.02), 0x5C8FB8);
+    }
+    wheels(&mut m, 0.90, &[-1.62, 1.62], 0.36);
+    grounded(&mut m, 0.96, 2.62);
+    m
+}
+
+const CAB: Hull = Hull {
+    half: (1.2, 1.2),
+    sill: 0.5,
+    belt: &[(-1.2, 1.62), (-0.9, 1.72), (1.2, 1.74)],
+    crown: 0.0,
+    corners: (0.32, 0.08),
+    arches: [(0.0, 0.62), (0.0, 0.62)],
+    axle: 0.5,
+    flare: 0.03,
+    hole: None,
+};
+
+/// A truck with a sleeper cab and a ribbed trailer that says who it works for.
+pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
+    let (w, h, l) = (1.25, 3.8, 7.5);
+    let mut cab = CAB.build(paint);
+    let top = Top { y: (1.73, 3.0), low: (1.14, -1.08, 1.16), high: (1.02, -0.66, 1.1), posts: &[0.05, 0.2, 0.35, 0.5], open: false };
+    top.sides(&mut cab, paint);
+    top.roof(&mut cab, paint);
+    cab.surface(Surface::Lit);
+    CAB.seam(&mut cab, -0.72, (0.1, 1.0));
+    CAB.band(&mut cab, (0.50, 0.84), 0.10, |z| z < -0.6, CHROME);
+    CAB.band(&mut cab, (1.26, 1.34), 0.014, |z| z.abs() < 0.85, stripe);
+    lamp(&mut cab, v(0.86, 0.98, -1.19), 0.12, true, LAMP);
+    cab.cube(v(1.36, 2.2, -0.86), v(0.12, 0.62, 0.18), SEAL);
+    cab.rod(v(1.1, 2.5, -0.8), v(1.36, 2.45, -0.86), 0.02, 4, SEAL);
+    cab.mirrored();
+    cab.cube(v(0.0, 1.22, -1.2), v(1.3, 0.62, 0.05), RUBBER);
+    for i in 0..6 {
+        cab.cube(v(0.0, 0.98 + i as f32 * 0.096, -1.235), v(1.26, 0.03, 0.03), CHROME);
+    }
+    // Lamps along the roof, and a deflector that carries the air over the trailer.
+    cab.glowing();
+    for i in 0..5 {
+        cab.cube(v(-0.6 + i as f32 * 0.3, 3.02, -0.55), v(0.13, 0.07, 0.08), 0xFFB040);
+    }
+    cab.surface(Surface::Paint);
+    cab.block((2.98, 3.62), (0.98, -0.5, 1.1), (0.92, 0.75, 1.1), paint);
+
+    let mut m = Shape::new();
+    m.add(&cab, Transform::from_xyz(0.0, 0.0, -l + 1.2));
+    m.surface(Surface::Lit);
+    let (front, back) = (-l + 2.75, l);
+    m.cube(v(0.0, 0.88, 0.7), v(w * 1.0, 0.3, l * 1.74), RUBBER);
+    m.block((1.08, h), (w, front, back), (w, front, back), body);
+    m.block((h, h + 0.03), (w * 0.97, front + 0.05, back - 0.05), (w * 0.95, front + 0.1, back - 0.1), PAINT);
+    let long = back - front;
+    for side in [-1.0, 1.0] {
+        // Ribs above and below a painted panel.
+        for i in 0..23 {
+            let z = front + 0.3 + i as f32 * (long - 0.6) / 22.0;
+            for (y, tall) in [(1.42, 0.52), (3.36, 0.62)] {
+                m.cube(v(side * (w + 0.008), y, z), v(0.03, tall, 0.06), body);
+            }
+        }
+        m.cube(v(side * (w + 0.005), 2.36, (front + back) / 2.0), v(0.03, 1.30, long - 0.24), stripe);
+        for y in [1.12, h - 0.04] {
+            m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long), CHROME);
+        }
+        let (name, line) = HAULERS[style as usize % HAULERS.len()];
+        let turn = Quat::from_rotation_y(side * PI / 2.0);
+        let mut words = Shape::new();
+        letters(&mut words, name, 0.72, body);
+        m.add(&words, Transform::from_xyz(side * (w + 0.024), 2.52, (front + back) / 2.0).with_rotation(turn));
+        let mut words = Shape::new();
+        letters(&mut words, line, 0.26, PAINT);
+        m.add(&words, Transform::from_xyz(side * (w + 0.024), 1.93, (front + back) / 2.0).with_rotation(turn));
+        // A guard rail, mud flaps and tank.
+        m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
+        m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
+        m.rod(v(side * 0.86, 0.72, -l + 3.0), v(side * 0.86, 0.72, -l + 4.2), 0.26, 12, CHROME);
+        m.rod(v(side * 1.02, 0.9, -l + 2.55), v(side * 1.02, 3.75, -l + 2.55), 0.07, 8, CHROME);
+    }
+    // The back doors, with bars, a warning and the name again.
+    m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
+    m.cube(v(0.0, 2.42, l + 0.03), v(0.03, 2.5, 0.02), SEAL);
+    m.cube(v(0.0, 2.72, l + 0.03), v(w * 1.8, 0.80, 0.02), stripe);
+    let mut words = Shape::new();
+    letters(&mut words, HAULERS[style as usize % HAULERS.len()].0, 0.40, body);
+    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.045));
+    let mut words = Shape::new();
+    letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
+    m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.03));
+    for x in [-0.72, -0.3, 0.3, 0.72] {
+        m.rod(v(x, 1.2, l + 0.06), v(x, 3.62, l + 0.06), 0.022, 5, CHROME);
+    }
+    m.cube(v(0.0, 0.66, l - 0.02), v(w * 1.92, 0.15, 0.12), CHROME);
+    for i in 0..8 {
+        m.cube(v(-1.05 + i as f32 * 0.3, 0.66, l + 0.045), v(0.15, 0.13, 0.01), if i % 2 == 0 { ACCENT } else { DARK });
+    }
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * 0.95, 0.92, l + 0.03), v(0.44, 0.16, 0.05), TAIL);
+        m.cube(v(side * 0.60, 0.92, l + 0.03), v(0.16, 0.16, 0.05), 0xFFB040);
+        for i in 0..5 {
+            m.cube(v(side * (w + 0.02), 1.02, front + 0.6 + i as f32 * 2.6), v(0.03, 0.08, 0.14), 0xFFB040);
+        }
+    }
+    m.surface(Surface::Lit);
+    wheels(&mut m, w - 0.14, &[-l + 1.2, -l + 3.4, l - 3.3, l - 2.2, l - 1.1], 0.5);
+    grounded(&mut m, 1.2, l * 0.98);
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bodies_stay_inside_the_size_the_rules_use() {
+        let check = |m: Shape, (w, h, l): (f32, f32, f32), extra: f32, name: &str| {
+            let (low, high) = m.bounds();
+            // Mirrors may stick out, and loads on the roof.
+            assert!(high.x < w + 0.22 && low.x > -w - 0.22, "{name}: {low} to {high}");
+            assert!(high.z < l + 0.12 && low.z > -l - 0.12, "{name}: {low} to {high}");
+            assert!(low.y > -0.01 && high.y < h + extra, "{name}: {low} to {high}");
+            assert!(m.triangles() < 45_000, "{name}: {} triangles", m.triangles());
+            println!("{name}: {} triangles", m.triangles());
+        };
+        check(coupe(0), (0.95, 1.28, 2.2), 0.2, "coupe");
+        for style in 0..6 {
+            check(saloon(0, style % 3, style), sim::Kind::Car.size(), 0.4, "saloon");
+            check(van(0, style), sim::Kind::Van.size(), 0.5, "van");
+            check(truck(0, (0, 0), style), sim::Kind::Truck.size(), 0.1, "truck");
+        }
+    }
+}

@@ -8,6 +8,8 @@ publish.workspace = true
 bevy.workspace = true
 sim = { path = "../sim" }
 wheel = { path = "../wheel" }
+# Outlines of letters, for signs.
+ab_glyph = "0.2.33"
 # Audio: raw device output, a lock-free ring buffer for streamed music, decoders.
 cpal = "0.18.2"
 rtrb = "0.4.1"

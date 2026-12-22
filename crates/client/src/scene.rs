@@ -17,6 +17,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
+    bodywork,
     art::{Ink, Print, Rgb, Shape, Sky, scatter},
     garage,
     input::Controls,
@@ -76,7 +77,11 @@ pub struct Draw;
 #[derive(Component)]
 pub struct PlayerCar;
 #[derive(Component)]
-struct FrontWheel;
+struct RoadWheel {
+    /// Where it goes when the car stands level.
+    home: Vec3,
+    steers: bool,
+}
 #[derive(Component)]
 struct Flame;
 /// The parts of the player's car that depend on where the camera is.
@@ -218,79 +223,13 @@ pub fn add_wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
 
 /// `style` is any number; it picks the paint and body shape.
 fn traffic_mesh(kind: Kind, style: u32) -> Mesh {
-    let (w, h, l) = kind.size();
     let paint = CAR_PAINTS[style as usize % CAR_PAINTS.len()];
     match kind {
-        Kind::Car => {
-            let (low, high) = match style % 3 {
-                // Sedan, hatchback, wagon.
-                0 => ((-0.75, 1.35), (-0.2, 0.85)),
-                1 => ((-0.75, 2.0), (-0.2, 1.35)),
-                _ => ((-0.75, 2.05), (-0.2, 1.9)),
-            };
-            let mut m = car_mesh((w, h, l), paint, low, high);
-            if style % 3 == 2 {
-                for x in [-0.45, 0.45] {
-                    m.cube(Vec3::new(x, h + 0.05, 0.85), Vec3::new(0.06, 0.06, 1.8), DARK);
-                }
-            }
-            add_wheels(&mut m, w, &[-l * 0.62, l * 0.62], 0.33);
-            m.build()
-        }
-        Kind::Van => {
-            let mut m = Shape::new();
-            m.block((0.3, 1.15), (w, -l, l), (w, -l + 0.1, l), paint);
-            m.block((1.15, 1.8), (w * 0.98, -l + 0.1, l - 0.02), (w * 0.93, -l + 0.55, l - 0.05), GLASS);
-            m.block((1.8, h), (w * 0.95, -l + 0.5, l), (w * 0.86, -l + 0.75, l - 0.12), PAINT);
-            for side in [-1.0, 1.0] {
-                for z in [-0.9, 0.5, 1.8] {
-                    m.block_at(side * w * 0.94, (1.15, 1.82), (0.07, z - 0.08, z + 0.08), (0.05, z - 0.07, z + 0.07), PAINT);
-                }
-                for z in [-l * 0.6, l * 0.6] {
-                    m.cube(Vec3::new(side * (w - 0.08), 0.45, z), Vec3::new(0.19, 0.56, 0.92), DARK);
-                }
-            }
-            m.cube(Vec3::new(0.0, 0.42, l), Vec3::new(w * 1.95, 0.18, 0.14), CHROME);
-            m.cube(Vec3::new(0.0, 0.42, -l), Vec3::new(w * 1.95, 0.18, 0.14), CHROME);
-            m.cube(Vec3::new(0.0, 0.72, l), Vec3::new(0.46, 0.14, 0.05), PAINT);
-            m.glowing();
-            for side in [-1.0, 1.0] {
-                m.cube(Vec3::new(side * w * 0.84, 0.86, l), Vec3::new(0.2, 0.42, 0.05), TAIL);
-                m.cube(Vec3::new(side * w * 0.7, 0.8, -l), Vec3::new(0.28, 0.28, 0.06), LAMP);
-            }
-            m.lit();
-            add_wheels(&mut m, w, &[-l * 0.6, l * 0.6], 0.36);
-            m.build()
-        }
-        Kind::Truck => {
-            let (body, stripe) = TRAILERS[style as usize % TRAILERS.len()];
-            let mut m = Shape::new();
-            // Cab.
-            let cab = -l + 2.3;
-            m.block((0.55, 1.75), (w * 0.96, -l, cab), (w * 0.96, -l + 0.08, cab), paint);
-            m.block((1.75, 2.6), (w * 0.94, -l + 0.1, cab - 0.5), (w * 0.88, -l + 0.45, cab - 0.5), GLASS);
-            m.block((2.6, 3.0), (w * 0.94, -l + 0.4, cab), (w * 0.85, -l + 0.9, cab), paint);
-            m.cube(Vec3::new(0.0, 0.6, -l), Vec3::new(w * 1.96, 0.4, 0.2), CHROME);
-            // Trailer, with a stripe along each side and across the doors.
-            m.cube(Vec3::new(0.0, 0.85, 0.9), Vec3::new(w * 1.1, 0.35, l * 1.62), DARK);
-            let (front, back) = (cab + 0.45, l);
-            m.block((1.05, h), (w, front, back), (w, front, back), body);
-            for side in [-1.0, 1.0] {
-                m.cube(Vec3::new(side * w, 1.75, (front + back) / 2.0), Vec3::new(0.04, 0.55, back - front - 0.3), stripe);
-                m.cube(Vec3::new(side * w * 0.5, h / 2.0 + 0.5, l + 0.01), Vec3::new(w * 0.92, h - 1.4, 0.04), body);
-            }
-            m.cube(Vec3::new(0.0, 1.75, l + 0.03), Vec3::new(w * 1.96, 0.55, 0.04), stripe);
-            m.cube(Vec3::new(0.0, 0.62, l - 0.05), Vec3::new(w * 1.9, 0.16, 0.14), CHROME);
-            m.glowing();
-            for side in [-1.0, 1.0] {
-                m.cube(Vec3::new(side * w * 0.8, 0.85, l + 0.03), Vec3::new(0.42, 0.2, 0.06), TAIL);
-                m.cube(Vec3::new(side * w * 0.72, 0.95, -l), Vec3::new(0.32, 0.26, 0.06), LAMP);
-            }
-            m.lit();
-            add_wheels(&mut m, w, &[-l + 1.2, -l + 3.4, l - 3.3, l - 2.2, l - 1.1], 0.5);
-            m.build()
-        }
+        Kind::Car => bodywork::saloon(paint, style % 3, style),
+        Kind::Van => bodywork::van(paint, style),
+        Kind::Truck => bodywork::truck(paint, TRAILERS[style as usize % TRAILERS.len()], style),
     }
+    .build()
 }
 
 // ---------------------------------------------------------------- Scenery
@@ -892,10 +831,6 @@ fn spawn_player(
         commands.entity(e).despawn();
     }
     let fit = garage::fit(kind);
-    let (x, z, radius) = fit.front;
-    let mut wheel = Shape::new();
-    wheel.wheel(Vec3::ZERO, radius, 0.26, CHROME);
-    let wheel = meshes.add(wheel.build());
     let mut flame = Shape::new();
     flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
     flame.block((-0.07, 0.07), (0.07, 0.4, 1.3), (0.07, 0.4, 1.3), ACCENT);
@@ -924,17 +859,19 @@ fn spawn_player(
                     ));
                 }
                 car.spawn((
-                    Mesh3d(wheel.clone()),
-                    MeshMaterial3d(look.ink.clone()),
-                    Transform::from_xyz(side * x, radius, z),
-                    FrontWheel,
-                ));
-                car.spawn((
                     Mesh3d(flame.clone()),
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(fit.exhaust * Vec3::new(side, 1.0, 1.0)),
                     NotShadowCaster,
                     Flame,
+                ));
+            }
+            for (i, (home, wheel)) in garage::turning(kind).into_iter().enumerate() {
+                car.spawn((
+                    Mesh3d(meshes.add(wheel.build())),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::from_translation(home),
+                    RoadWheel { home, steers: i < 2 },
                 ));
             }
             let mut part = |shape: Shape, place: Vec3, part: Inside| {
@@ -972,11 +909,14 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
-    Transform::from_translation(at(w.road, car.x, 0.0, car.s)).with_rotation(
-        facing(w.road, car.s, car.heading())
-            * Quat::from_rotation_z((car.pull.1 * 0.0045).clamp(-0.09, 0.09))
-            * Quat::from_rotation_x((car.pull.0 * 0.003).clamp(-0.05, 0.05) + car.launch * 0.03),
-    )
+    Transform::from_translation(at(w.road, car.x, 0.0, car.s))
+        .with_rotation(facing(w.road, car.s, car.heading()) * lean(car))
+}
+
+/// How the body sits on its springs.
+fn lean(car: &sim::Car) -> Quat {
+    Quat::from_rotation_z((car.pull.1 * 0.0045).clamp(-0.09, 0.09))
+        * Quat::from_rotation_x((car.pull.0 * 0.003).clamp(-0.05, 0.05) + car.launch * 0.03)
 }
 
 /// Three amber lamps light up one by one, then all turn green.
@@ -1121,16 +1061,19 @@ fn place(
     settings: Res<Settings>,
     mut car: Single<
         (&mut Transform, &mut Visibility),
-        (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<FrontWheel>, Without<Flame>),
+        (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<RoadWheel>, Without<Flame>),
     >,
     mut ball: Single<&mut Transform, (Only<BallMesh>, Without<BallMarker>)>,
     mut marker: Single<&mut Transform, (Only<BallMarker>, Without<BallMesh>)>,
     mut wheels: Query<
-        &mut Transform,
-        (Only<FrontWheel>, Without<BallMesh>, Without<BallMarker>, Without<Flame>),
+        (&mut Transform, &RoadWheel),
+        (Only<RoadWheel>, Without<BallMesh>, Without<BallMarker>, Without<Flame>),
     >,
     mut flames: Query<&mut Transform, (Only<Flame>, Without<BallMesh>, Without<BallMarker>)>,
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
+    controls: Res<Controls>,
+    // How far round the front and back wheels are, and when that was.
+    mut rolled: Local<([f32; 2], f32)>,
 ) {
     let w = &game.world;
     let (transform, visible) = &mut *car;
@@ -1142,8 +1085,21 @@ fn place(
     } else {
         Visibility::Inherited
     };
-    for mut wheel in &mut wheels {
-        wheel.rotation = Quat::from_rotation_y(-w.car.steered);
+    // The wheels stay on the road while the body moves on its springs. Locked ones
+    // don't roll, and spinning ones roll faster than the road goes by.
+    let level = lean(&w.car).inverse();
+    let passed = (w.time - rolled.1).clamp(0.0, 0.1);
+    rolled.1 = w.time;
+    let forward = w.car.speed * w.car.drift.cos();
+    rolled.0[0] = (rolled.0[0] + forward * passed / 0.35) % std::f32::consts::TAU;
+    let back = if controls.drive.handbrake { 0.0 } else { forward + w.car.wheelspin * controls.drive.throttle * 14.0 };
+    rolled.0[1] = (rolled.0[1] + back * passed / 0.35) % std::f32::consts::TAU;
+    for (mut t, wheel) in &mut wheels {
+        let steered = if wheel.steers { -w.car.steered } else { 0.0 };
+        t.translation = level * wheel.home;
+        t.rotation = level
+            * Quat::from_rotation_y(steered)
+            * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
     }
     for mut flame in &mut flames {
         let flicker = 0.8 + 0.5 * (w.time * 90.0).sin().abs();

@@ -271,14 +271,31 @@ impl Shape {
         self.skin(&rows, |_, _| Some(color))
     }
 
-    /// Everything in another shape, moved, turned or scaled.
-    pub fn add(&mut self, other: &Shape, place: Transform) -> &mut Self {
-        self.positions.extend(other.positions.iter().map(|&p| place.transform_point(p)));
-        self.normals.extend(other.normals.iter().map(|&n| place.rotation * n));
-        self.colors.extend(&other.colors);
+    /// Adds the same shape on the other side of x = 0.
+    pub fn mirrored(&mut self) -> &mut Self {
+        let flip = |p: &Vec3| Vec3::new(-p.x, p.y, p.z);
+        for i in (0..self.positions.len()).step_by(3) {
+            for k in [i, i + 2, i + 1] {
+                self.positions.push(flip(&self.positions[k]));
+                self.normals.push(flip(&self.normals[k]));
+                self.colors.push(self.colors[k]);
+            }
+        }
         self
     }
 
+    #[cfg(test)]
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let (low, high) = (Vec3::MAX, Vec3::MIN);
+        self.positions.iter().fold((low, high), |(low, high), p| (low.min(*p), high.max(*p)))
+    }
+
+    #[cfg(test)]
+    pub fn normals(&self) -> impl Iterator<Item = &Vec3> {
+        self.normals.iter()
+    }
+
+    #[cfg(test)]
     pub fn triangles(&self) -> usize {
         self.positions.len() / 3
     }
