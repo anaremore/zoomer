@@ -150,7 +150,7 @@ fn talk(
     ];
     let now = time.elapsed_secs();
     let every = if session.status == Status::Lobby { 1.6 } else { 3.1 };
-    if !auto.talk || session.room.is_none() || now < next.0 + every {
+    if !auto.talk || session.room.is_none() || !session.house.chat || now < next.0 + every {
         return;
     }
     let turn = next.1 as usize;

@@ -16,6 +16,7 @@ mod lobby;
 mod social;
 mod voice;
 pub use lobby::{
+    Gate, House, WELCOME_LENGTH, clean_welcome, decode_knock, encode_knock,
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
@@ -58,6 +59,8 @@ pub struct Hello {
     /// `sim::CarKind::index`.
     pub car: u8,
     pub look: Look,
+    /// Of the whole server. Not needed to come back.
+    pub password: Password,
     pub enter: Enter,
 }
 
@@ -88,7 +91,7 @@ pub type Token = [u8; 16];
 /// The server's first message.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Greeting {
-    Welcome { you: u8, token: Token, room: Room },
+    Welcome { you: u8, token: Token, room: Room, house: House },
     Refused(Refusal),
 }
 
@@ -112,6 +115,10 @@ pub enum Refusal {
     TooManyGuesses,
     /// This server only has its own lobbies.
     NoCreating,
+    /// The whole server needs a password, and this wasn't it.
+    ServerLocked,
+    /// Lobbies here can't have a password.
+    NoPasswords,
 }
 
 impl Refusal {
@@ -128,6 +135,8 @@ impl Refusal {
             Refusal::WrongPassword => "That is not the password.",
             Refusal::TooManyGuesses => "Too many wrong passwords. Wait a few minutes.",
             Refusal::NoCreating => "On this server you can only join the lobbies that are there.",
+            Refusal::ServerLocked => "This server needs a password.",
+            Refusal::NoPasswords => "Lobbies on this server can't have a password.",
         }
     }
 }
@@ -236,6 +245,8 @@ pub enum Notice {
     NotNow,
     /// Too many lines of chat in a short time.
     TooChatty,
+    /// Whoever runs the server doesn't want it.
+    NotHere,
 }
 
 impl Notice {
@@ -246,6 +257,7 @@ impl Notice {
             Notice::NeedPlayers => "You need at least two players.",
             Notice::ColorTaken => "Someone else has that color.",
             Notice::NotNow => "You can't do that right now.",
+            Notice::NotHere => "That is not possible on this server.",
             Notice::TooChatty => "That was a lot at once. Wait a moment.",
         }
     }
@@ -296,6 +308,8 @@ pub struct Room {
     pub phase: Phase,
     pub players: Vec<Player>,
     pub hear: Hear,
+    /// How many players fit in.
+    pub seats: u8,
     /// Server time, in microseconds, at which the next match starts by itself.
     pub starts: Option<u64>,
 }
@@ -709,7 +723,7 @@ pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
         Enter::Create { password, .. } | Enter::Join { password, .. } => password.is_valid(),
         Enter::Resume { .. } => true,
     };
-    if hello.look.is_valid() && password { Ok(hello) } else { Err(Error::Malformed) }
+    if hello.look.is_valid() && hello.password.is_valid() && password { Ok(hello) } else { Err(Error::Malformed) }
 }
 
 pub fn encode_greeting(greeting: &Greeting) -> Vec<u8> {
@@ -726,7 +740,7 @@ pub fn version_reply() -> Vec<u8> {
 pub fn decode_greeting(bytes: &[u8]) -> Result<Greeting, Error> {
     let greeting = decode(after_header(bytes)?, MAX_TO_CLIENT)?;
     match &greeting {
-        Greeting::Welcome { room, .. } if !room.is_sane() => Err(Error::Malformed),
+        Greeting::Welcome { room, house, .. } if !room.is_sane() || !house.is_sane() => Err(Error::Malformed),
         _ => Ok(greeting),
     }
 }
@@ -755,6 +769,7 @@ impl Room {
     /// Safe to use as indexes and to put on the screen.
     fn is_sane(&self) -> bool {
         self.setup.is_valid()
+            && self.seats as usize <= MAX_PLAYERS
             && self.players.len() <= MAX_PLAYERS
             && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -831,8 +846,13 @@ mod tests {
                 })
                 .collect(),
             hear: Hear::Nearby,
+            seats: 4,
             starts: Some(u64::MAX),
         }
+    }
+
+    fn house() -> House {
+        House { name: "𠀀".repeat(LOBBY_NAME_LENGTH), welcome: "𠀀".repeat(WELCOME_LENGTH), ..House::default() }
     }
 
     fn line() -> Line {
@@ -915,6 +935,7 @@ mod tests {
             name: "Å".repeat(16),
             car: 5,
             look: Look(vec![255; MAX_LOOK]),
+            password: Password("🙂".repeat(PASSWORD_LENGTH)),
             enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
         };
         let bytes = encode_hello(&hello);
@@ -926,9 +947,9 @@ mod tests {
         assert!(bytes.len() < MAX_TO_SERVER, "{}", bytes.len());
         assert_eq!(decode_hello(&bytes), Ok(hello));
 
-        let greeting = Greeting::Welcome { you: 3, token: [9; 16], room: room() };
+        let greeting = Greeting::Welcome { you: 3, token: [9; 16], room: room(), house: house() };
         let bytes = encode_greeting(&greeting);
-        assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
+        assert!(bytes.len() < MAX_TO_CLIENT - 100, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
         for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
@@ -936,7 +957,7 @@ mod tests {
         }
         let much = Look(vec![9; MAX_LOOK + 1]);
         assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
-        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Join { code: String::new(), password: Password::default() } };
+        let hello = Hello { name: "A".into(), car: 0, look: much, password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
         let m = ToClient::News(news());
         assert_eq!(decode_to_client(&encode(&m)), Ok(m));
@@ -1003,7 +1024,7 @@ mod tests {
 
     #[test]
     fn other_versions_are_told_to_update() {
-        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
+        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
         bytes[3] = 99;
         assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
@@ -1025,9 +1046,10 @@ mod tests {
             seed
         };
         let samples = [
-            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
-            encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
-            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, playing: false, locked: true, permanent: false }; 3], more: 0, may_create: true }),
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), password: Password("abc".into()), enter: Enter::Join { code: "ACDE3".into(), password: Password("abc".into()) } }),
+            encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room(), house: house() }),
+            encode_knock(&Password("abc".into())),
+            encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
             encode(&ToClient::Room(room())),

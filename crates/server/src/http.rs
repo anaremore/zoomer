@@ -3,12 +3,15 @@
 use std::{
     io::{Error, ErrorKind},
     net::{IpAddr, SocketAddr},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::{Duration, Instant},
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{Flow, Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
+use protocol::{Flow, Gate, Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -32,7 +35,7 @@ use crate::{
     Config,
     limits::{Addresses, Bucket, is_cloudflare},
     outbox::{Next, Outbox},
-    rooms::Rooms,
+    rooms::{Rooms, is_password},
 };
 
 const MAX_REQUEST: usize = 8 * 1024;
@@ -70,6 +73,10 @@ impl Server {
     fn rooms(&self) -> std::sync::MutexGuard<'_, Rooms> {
         // A bug in one room must not take the others down with it.
         self.rooms.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn outside(&self, gate: Gate) -> Arc<Vec<u8>> {
+        Arc::new(protocol::encode_lobbies(&self.rooms().outside(gate)))
     }
 
     fn list(&self) -> Arc<Vec<u8>> {
@@ -155,7 +162,8 @@ async fn serve(
     match path {
         "/health" | "/healthz" => {
             let (rooms, players) = server.rooms().count();
-            let body = format!("ok\nrooms {rooms}\nplayers {players}\n");
+            let listed = server.config.listed;
+            let body = format!("ok\nrooms {rooms}\nplayers {players}\nlisted {listed}\n");
             return respond(&mut stream, "200 OK", &body).await;
         }
         "/play" | "/lobbies" | "/voice" => {}
@@ -183,34 +191,61 @@ async fn serve(
     let socket =
         WebSocketStream::from_partially_read(stream, rest, Role::Server, Some(limits)).await;
     let _ = match path {
-        "/lobbies" => browse(&server, socket).await,
+        "/lobbies" => browse(&server, socket, from).await,
         "/voice" => voice(&server, socket).await,
         _ => play(&server, socket, from).await,
     };
     Ok(())
 }
 
-/// Shows the lobbies to somebody looking for a game, until they hang up.
-async fn browse(server: &Server, socket: Socket) -> Result<(), tungstenite::Error> {
+/// Shows the lobbies to somebody looking for a game, until they hang up. If the whole
+/// server has a password, they have to say it first.
+async fn browse(server: &Server, socket: Socket, from: IpAddr) -> Result<(), tungstenite::Error> {
     let (mut out, mut incoming) = socket.split();
+    let inside = AtomicBool::new(server.config.password.0.is_empty());
+    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
     let send = async {
         let mut last: Option<(Instant, Arc<Vec<u8>>)> = None;
         loop {
-            let list = server.list();
+            let list = if inside.load(Relaxed) { server.list() } else { server.outside(Gate::Locked) };
             if last.as_ref().is_none_or(|(at, old)| *old != list || at.elapsed() > LIST_AGAIN) {
                 out.send(Message::Binary(list.to_vec().into())).await?;
                 last = Some((Instant::now(), list));
             }
-            sleep(LIST_EVERY).await;
+            // The answer to a password comes at once.
+            if let Ok(Some(gate)) = timeout(LIST_EVERY, told.recv()).await
+                && gate != Gate::Open
+            {
+                out.send(Message::Binary(server.outside(gate).to_vec().into())).await?;
+            }
         }
     };
     let receive = async {
         let mut bucket = Bucket::new(2.0, 20.0, Instant::now());
-        // Their pings are answered by themselves. There is nothing else to say.
+        // Their pings are answered by themselves. Only the password is left to say.
         while let Ok(Some(message)) = timeout(server.config.silence, incoming.next()).await {
-            if !matches!(message?, Message::Ping(_) | Message::Pong(_)) || !bucket.take(Instant::now()) {
+            let now = Instant::now();
+            if !bucket.take(now) {
                 break;
             }
+            let password = match message? {
+                Message::Ping(_) | Message::Pong(_) => continue,
+                Message::Binary(bytes) => protocol::decode_knock(&bytes),
+                _ => break,
+            };
+            let Ok(password) = password else { break };
+            let gate = if inside.load(Relaxed) {
+                Gate::Open
+            } else if !server.addresses.may_guess(from, now) {
+                Gate::TooMany
+            } else if is_password(&server.config.password, &password) {
+                Gate::Open
+            } else {
+                server.addresses.wrong_guess(from, now);
+                Gate::Wrong
+            };
+            inside.store(gate == Gate::Open, Relaxed);
+            let _ = tell.send(gate);
         }
         Ok(())
     };
@@ -318,9 +353,10 @@ async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), t
         Err(protocol::Error::Malformed) => return Ok(()),
     };
     let outbox = Arc::new(Outbox::default());
+    let guessed = !hello.password.0.is_empty();
     let may_guess = server.addresses.may_guess(from, Instant::now());
     let entered = server.rooms().enter(server.now(), hello, may_guess, outbox.clone());
-    if matches!(entered, Err(Refusal::WrongPassword)) {
+    if matches!(entered, Err(Refusal::WrongPassword)) || (guessed && entered == Err(Refusal::ServerLocked)) {
         server.addresses.wrong_guess(from, Instant::now());
     }
     let key = match entered {

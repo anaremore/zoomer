@@ -45,28 +45,54 @@ walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it.
   Behind Cloudflare, the last address in `X-Forwarded-For` is Cloudflare's own, and then
   (only then) `CF-Connecting-IP` says who the player is.
 
-### Lobbies of your own
+### Your own server
 
-Players can open lobbies, with a password if they like. To have some that are always
-there, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file with it:
+Without any setting a server is public, everyone can open lobbies, and up to 1000 people
+can play. To change that, set `ZOOMER_CONFIG` to JSON like this, or to the path of a file
+with it. Everything can be left out:
 
     {
-      "players_may_create": true,
-      "max_player_lobbies": 200,
+      "name": "Coast club",
+      "welcome": "Races every Tuesday at eight",
+      "max_players": 40,
+      "modes": ["race"],
       "lobbies": [
         {"name": "Coast race", "course": "Coast Bends", "mode": "race", "count": 3},
-        {"name": "Club night", "course": "Long Drive", "mode": "golf", "traffic": "heavy",
-         "voice": "nearby", "password": "change me"}
+        {"name": "Club night", "course": "Long Drive", "traffic": "heavy", "password": "change me"}
       ]
     }
 
-- Only `name` and `course` are needed. `mode` is golf or race, `traffic` light, medium or
-  heavy, and `voice` everyone, nearby or off (who hears whom during a match). `count` makes
-  several, with a number after the name.
+| Key | Without it | What it does |
+| --- | --- | --- |
+| `name` | none | Shown above the list of lobbies and in every lobby. Up to 24 characters. |
+| `welcome` | none | A line below the name. Up to 100 characters. |
+| `password` | none | For the whole server. Without it nobody sees more than the name, and the number of lobbies and players in `/health`. 1 to 32 characters. |
+| `listed` | `true` | Public or private: whether others may be told about this server. There is no such list yet, so for now it only shows in `/health`. |
+| `max_players` | 1000 | People in lobbies at once, 2 to 10000. The next one is told that the server is full. |
+| `players_per_lobby` | 4 | 2 to 4. A lobby of your own can have its own number. |
+| `max_per_address` | 16 | Connections from one address, 3 to 10000. A player uses one, one more for voice, and one while looking for a lobby. Raise it for a LAN party. |
+| `players_may_create` | `true` | Whether players can open lobbies. |
+| `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
+| `player_passwords` | `true` | Whether those can have a password. |
+| `courses`, `modes`, `traffic` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy"]`. |
+| `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
+| `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
+| `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
+| `match_minutes` | 10 | The longest match, 2 to 60. |
+| `results_seconds` | 30 | How long lobbies of your own show the results, 5 to 600. |
+| `lobbies` | none | Lobbies that are always there, up to 100. |
+
+- Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
+  `traffic` light, medium (if left out) or heavy, and `voice` everyone, nearby or off (who
+  hears whom during a match). `password` and `players_per_lobby` work as above, and
+  `count` makes several, with a number after the name. The lists of courses, modes and
+  traffic are only for the players' lobbies.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
-  play again, or back to the lobby after 30 seconds. Whoever does nothing for 3 minutes
-  between matches is let go. They never close, and start fresh when everyone has left.
+  play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
+  minutes between matches is let go. They never close, and start fresh when everyone has left.
+- Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
+  only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
 
 ### Voices
