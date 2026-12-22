@@ -20,6 +20,10 @@ fn hash(p: vec2<f32>) -> f32 {
 fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(screen_texture));
     var color = textureSample(screen_texture, texture_sampler, in.uv).rgb;
+    // The warm ink sits a hair off from the cool one, a little more towards the edges.
+    let slip = (0.45 + 1.1 * length(in.uv - 0.5)) * size.y / 900.0 / size;
+    color.r = textureSample(screen_texture, texture_sampler, in.uv + slip * vec2<f32>(1.0, 0.5)).r;
+    color.b = textureSample(screen_texture, texture_sampler, in.uv - slip * vec2<f32>(1.0, 0.5)).b;
     let speed = print.settings.x * print.settings.w;
 
     // Streaks that point away from the vanishing point, only near the edges.
@@ -37,7 +41,10 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     color = mix(color, vec3<f32>(1.0, 0.93, 0.82), line * 0.75);
 
     let edge = length((in.uv - 0.5) * vec2<f32>(1.0, 0.9));
-    color *= 1.0 - smoothstep(0.42, 0.80, edge) * 0.28;
+    color *= mix(vec3<f32>(1.0), vec3<f32>(0.74, 0.64, 0.78), smoothstep(0.42, 0.80, edge));
+    // Paper: soft fibers that stay put, under the fine grain.
+    let fiber = hash(floor(in.position.xy * vec2<f32>(0.16, 0.55))) + hash(floor(in.position.xy * vec2<f32>(0.5, 0.13)));
+    color *= 0.985 + 0.015 * fiber;
     let grain = hash(floor(in.position.xy / 1.5) + floor(print.settings.y * 10.0));
     color *= 0.972 + 0.056 * grain;
     color = mix(color, vec3<f32>(1.0, 0.95, 0.85), print.settings.z * 0.35);

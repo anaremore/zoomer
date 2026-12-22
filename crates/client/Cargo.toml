@@ -8,7 +8,21 @@ publish.workspace = true
 bevy.workspace = true
 sim = { path = "../sim" }
 wheel = { path = "../wheel" }
+# Outlines of letters, for signs.
+ab_glyph = "0.2.33"
+protocol = { path = "../protocol" }
+
+# The multiplayer connection. Certificates are checked against Mozilla's list.
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["prefer-post-quantum", "std", "tls12"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+webpki-roots = "1.0.12"
+
 # Audio: raw device output, a lock-free ring buffer for streamed music, decoders.
 cpal = "0.18.2"
 rtrb = "0.4.1"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+
+[dev-dependencies]
+server = { path = "../server" }

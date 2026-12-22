@@ -78,7 +78,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, vec3<f32>(0.52, 0.22, 0.35), (1.0 - smoothstep(mid, mid + 0.0015, el)) * step(0.001, land));
     color = mix(color, vec3<f32>(0.30, 0.13, 0.30), (1.0 - smoothstep(near, near + 0.0015, el)) * step(0.02, land));
     // The very bottom matches the haze that distant ground fades into.
-    color = mix(color, vec3<f32>(1.0, 0.60, 0.33), 1.0 - smoothstep(-0.004, 0.006, el));
+    let near_sun = dot(normalize(dir.xz), vec2<f32>(-0.1987, -0.9801));
+    let haze = mix(vec3<f32>(0.86, 0.47, 0.36), vec3<f32>(1.0, 0.63, 0.34), smoothstep(0.2, 0.95, near_sun));
+    color = mix(color, haze, 1.0 - smoothstep(-0.004, 0.006, el));
 
     var out: FragmentOutput;
     out.color = vec4<f32>(color, 1.0);

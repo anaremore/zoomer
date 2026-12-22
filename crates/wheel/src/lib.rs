@@ -49,6 +49,21 @@ pub struct Command {
     /// Change `kick_id` to play one short jolt of size `kick` (0..1).
     pub kick_id: u32,
     pub kick: f32,
+    /// Lets a gamepad shake with the jolts.
+    pub rumble: bool,
+}
+
+/// A gamepad, laid out like an Xbox controller.
+#[derive(Clone, Debug, Default)]
+pub struct Pad {
+    pub name: Option<String>,
+    /// Right and down are positive, -1..1.
+    pub left: [f32; 2],
+    pub right: [f32; 2],
+    /// Left and right, 0..1.
+    pub triggers: [f32; 2],
+    /// Held buttons, by SDL's number.
+    pub buttons: Vec<usize>,
 }
 
 /// Up on the directional pad, then right, down and left.
@@ -74,6 +89,7 @@ pub struct Telemetry {
 struct Shared {
     command: Mutex<(Command, Option<Instant>)>,
     telemetry: Mutex<Telemetry>,
+    pad: Mutex<Pad>,
     quit: AtomicBool,
 }
 
@@ -91,6 +107,7 @@ impl Wheel {
         let shared = Arc::new(Shared {
             command: Mutex::new((Command::default(), None)),
             telemetry: Mutex::default(),
+            pad: Mutex::default(),
             quit: AtomicBool::new(false),
         });
         let s = shared.clone();
@@ -113,6 +130,10 @@ impl Wheel {
     pub fn telemetry(&self) -> Telemetry {
         lock(&self.shared.telemetry).clone()
     }
+
+    pub fn pad(&self) -> Pad {
+        lock(&self.shared.pad).clone()
+    }
 }
 
 impl Drop for Wheel {
@@ -124,8 +145,39 @@ impl Drop for Wheel {
     }
 }
 
+/// Keeps a gamepad open whenever one is plugged in.
+struct Pads<'a> {
+    sdl: &'a sdl::Sdl,
+    open: Option<sdl::Gamepad<'a>>,
+    looked: Option<Instant>,
+    kick_id: u32,
+}
+
+impl Pads<'_> {
+    /// Call after `Sdl::update`.
+    fn poll(&mut self, shared: &Shared) {
+        if self.open.as_ref().is_some_and(|p| !p.connected()) {
+            self.open = None;
+            *lock(&shared.pad) = Pad::default();
+        }
+        if self.open.is_none() && self.looked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.looked = Some(Instant::now());
+            self.open = self.sdl.open_gamepad();
+        }
+        let command = lock(&shared.command).0;
+        let kicked = command.kick_id != std::mem::replace(&mut self.kick_id, command.kick_id);
+        if let Some(pad) = &self.open {
+            *lock(&shared.pad) = pad.read();
+            if kicked && command.rumble {
+                pad.rumble(command.kick);
+            }
+        }
+    }
+}
+
 fn run(shared: &Shared) -> Result<(), String> {
     let sdl = sdl::Sdl::init()?;
+    let mut pads = Pads { sdl: &sdl, open: None, looked: None, kick_id: 0 };
     while !shared.quit.load(Ordering::Relaxed) {
         sdl.update();
         match sdl.open_wheel() {
@@ -136,21 +188,32 @@ fn run(shared: &Shared) -> Result<(), String> {
                     error: device.haptic_error.clone(),
                     ..Default::default()
                 };
-                let result = drive(shared, &sdl, &mut device);
+                let result = drive(shared, &sdl, &mut device, &mut pads);
                 *lock(&shared.telemetry) =
                     Telemetry { error: result.err(), ..Default::default() };
             }
             Ok(None) => {}
             Err(e) => lock(&shared.telemetry).error = Some(e),
         }
-        std::thread::sleep(Duration::from_millis(500));
+        // Look for a wheel twice a second, and read the gamepad all along.
+        let looked = Instant::now();
+        while looked.elapsed() < Duration::from_millis(500) && !shared.quit.load(Ordering::Relaxed) {
+            sdl.update();
+            pads.poll(shared);
+            std::thread::sleep(TICK);
+        }
     }
     Ok(())
 }
 
 /// Runs until the wheel is unplugged or the game quits. Dropping the device
 /// stops every effect, including when this returns early or panics.
-fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<(), String> {
+fn drive(
+    shared: &Shared,
+    sdl: &sdl::Sdl,
+    device: &mut sdl::Device,
+    pads: &mut Pads,
+) -> Result<(), String> {
     let mut limiter = Limiter::default();
     let mut last = Instant::now();
     let mut last_deg = device.axis(0) * HALF_ROTATION_DEG;
@@ -172,6 +235,7 @@ fn drive(shared: &Shared, sdl: &sdl::Sdl, device: &mut sdl::Device) -> Result<()
         if !device.connected() {
             return Err("Wheel disconnected".into());
         }
+        pads.poll(shared);
         let deg = device.axis(0) * HALF_ROTATION_DEG;
         speed += ((deg - last_deg) / dt - speed) * (dt / 0.02).min(1.0);
         last_deg = deg;

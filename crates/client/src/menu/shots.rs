@@ -88,7 +88,7 @@ fn game(w: &World) -> &Game {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyC, KeyP, KeyS,
+        Escape, KeyB, KeyP, KeyS, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -117,17 +117,25 @@ fn script() -> Vec<Step> {
         }),
         UP,
         RIGHT,
-        Check("pattern can be kept", |w| w.resource::<Menu>().keep_pattern),
+        Check("pattern can be kept", |w| settings(w).same_traffic),
         UP,
         RIGHT,
-        Check("traffic is heavy", |w| w.resource::<Menu>().solo.density == 2),
+        Check("traffic is heavy", |w| settings(w).solo.density == 2),
         UP,
         RIGHT,
-        Check("the road bends", |w| w.resource::<Menu>().solo.road == sim::Road::from_index(1)),
+        Check("mode is race", |w| settings(w).solo.mode == Mode::Race),
         UP,
         RIGHT,
-        Check("mode is race", |w| w.resource::<Menu>().solo.mode == Mode::Race),
+        Check("the road bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
+        Check("the course behind the menu is the chosen one", |w| {
+            game(w).world.road == sim::Road::from_index(1) && game(w).world.mode == Mode::Race
+        }),
+        Wait(2.0),
         Shot("setup-race"),
+        Wait(7.0),
+        Shot("setup-town"),
+        Wait(17.0),
+        Shot("setup-finish"),
         ESC,
         // Driver.
         Key(KeyS),
@@ -337,7 +345,7 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),
         Key(BracketRight),
-        Key(KeyC),
+        Key(TabKey),
         Check("driving shortcuts edit the settings", |w| {
             settings(w).view == crate::settings::View::Far
         }),

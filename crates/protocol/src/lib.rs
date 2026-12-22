@@ -1,0 +1,981 @@
+//! What the game and the server say to each other, as small binary messages.
+//!
+//! The first message in each direction starts with a fixed header holding the
+//! version, so even very different versions can tell each other apart. Numbers
+//! on the wire are integers, so NaN and infinity can't be sent at all.
+
+#![forbid(unsafe_code)]
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use sim::TICK_RATE;
+
+/// Raise this whenever a message, the course or the rules change.
+pub const VERSION: u16 = 2;
+
+pub const MAX_PLAYERS: usize = 4;
+pub const COLORS: u8 = 4;
+/// Average distance between vehicles in a lane, for each `Setup::density`.
+pub const SPACINGS: [f32; 3] = [130.0, 80.0, 50.0];
+pub const NAME_LENGTH: usize = 16;
+pub const CODE_LENGTH: usize = 5;
+/// No characters that look alike: 0 O, 1 I L, 2 Z, 5 S, 8 B.
+pub const CODE_ALPHABET: &[u8] = b"ACDEFGHJKMNPQRTUVWXY34679";
+
+/// Vehicles and balls that fit in one message, each way. More have to wait a moment.
+pub const SHOVES_AT_ONCE: usize = 8;
+pub const MOVES_AT_ONCE: usize = 24;
+
+/// Largest message either side accepts, in bytes.
+pub const MAX_TO_SERVER: usize = 512;
+pub const MAX_TO_CLIENT: usize = 1300;
+
+const MAGIC: &[u8; 3] = b"ZMR";
+const HEADER: usize = MAGIC.len() + 2;
+
+// --------------------------------------------------------------- Messages
+
+/// The first message from the game.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hello {
+    pub name: String,
+    /// `sim::CarKind::index`.
+    pub car: u8,
+    pub look: Look,
+    pub enter: Enter,
+}
+
+/// What a player's driver looks like. Only the game knows what the bytes mean,
+/// and it accepts any. The server just passes them on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look(pub Vec<u8>);
+
+pub const MAX_LOOK: usize = 64;
+
+impl Look {
+    pub fn is_valid(&self) -> bool {
+        self.0.len() <= MAX_LOOK
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Enter {
+    Create,
+    Join(String),
+    /// Back into a room after losing the connection.
+    Resume { code: String, token: Token },
+}
+
+pub type Token = [u8; 16];
+
+/// The server's first message.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Greeting {
+    Welcome { you: u8, token: Token, room: Room },
+    Refused(Refusal),
+}
+
+/// Why the server ended the conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Refusal {
+    NoSuchRoom,
+    RoomFull,
+    ServerFull,
+    /// Too late to come back, or the room is gone.
+    Expired,
+    /// Nobody did anything for a long time.
+    Idle,
+    /// Broke the rules of the protocol.
+    Kicked,
+    ShuttingDown,
+}
+
+impl Refusal {
+    pub fn text(self) -> &'static str {
+        match self {
+            Refusal::NoSuchRoom => "There is no room with that code.",
+            Refusal::RoomFull => "That room is full.",
+            Refusal::ServerFull => "The server is full. Try again later.",
+            Refusal::Expired => "You were away too long and lost your place in the room.",
+            Refusal::Idle => "The room was closed because nobody was playing.",
+            Refusal::Kicked => "The server closed the connection because of invalid data.",
+            Refusal::ShuttingDown => "The server is restarting. Try again in a minute.",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ToServer {
+    /// Carries the sender's clock, which comes back in `Pong`.
+    Ping(u64),
+    Ready(bool),
+    Color(u8),
+    Car(u8),
+    Look(Look),
+    Setup(Setup),
+    Start,
+    Rematch,
+    Leave,
+    Finish(Finish),
+    Play(Play),
+}
+
+/// What a player did, many times per second. Everything in it replaces what was
+/// said before, so nothing old ever waits in a queue.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Play {
+    /// Number of the latest `News` received.
+    pub seen: u16,
+    pub state: Option<State>,
+    pub ball: Option<Report>,
+    pub shoves: Vec<Shove>,
+    pub hits: Vec<Hit>,
+}
+
+/// A vehicle the player ran into, as it was right after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shove {
+    /// Counts up over all of a player's shoves and hits. See `News::heard`.
+    pub mark: u16,
+    pub tick: u32,
+    pub vehicle: u16,
+    pub loose: Loose,
+}
+
+/// The player struck somebody else's ball.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hit {
+    pub mark: u16,
+    pub owner: u8,
+    /// The ball right after. `number` and `strokes` are the latest the player had
+    /// heard of: the server only takes hits on a ball nobody else got to first.
+    pub report: Report,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ToClient {
+    Pong { sent: u64, server: u64 },
+    Room(Room),
+    News(News),
+    Notice(Notice),
+    Closed(Refusal),
+}
+
+/// What the others did and what traffic is up to. Like `Play`, the latest only.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct News {
+    pub number: u16,
+    /// The latest of the player's own shoves and hits that the server has dealt
+    /// with. What it says about something shoved after that is out of date.
+    pub heard: u16,
+    pub cars: Vec<(u8, State)>,
+    /// By owner. Includes the player's own ball when somebody else hit it.
+    pub balls: Vec<(u8, Report)>,
+    /// The newest step in `moves`.
+    pub tick: u32,
+    pub moves: Vec<Move>,
+}
+
+/// What the server decided about a vehicle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Move {
+    pub vehicle: u16,
+    /// This many steps before `News::tick`.
+    pub ago: u32,
+    pub now: Now,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Now {
+    Loose(Loose),
+    /// Back on the rails, with this `sim::Vehicle::start`.
+    Rails(u32),
+}
+
+/// A request the server turned down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Notice {
+    HostOnly,
+    NotReady,
+    NeedPlayers,
+    ColorTaken,
+    NotNow,
+}
+
+impl Notice {
+    pub fn text(self) -> &'static str {
+        match self {
+            Notice::HostOnly => "Only the host can do that.",
+            Notice::NotReady => "Not everyone is ready yet.",
+            Notice::NeedPlayers => "You need at least two players.",
+            Notice::ColorTaken => "Someone else has that color.",
+            Notice::NotNow => "You can't do that right now.",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    Golf,
+    Race,
+}
+
+impl From<sim::Mode> for Mode {
+    fn from(mode: sim::Mode) -> Self {
+        match mode {
+            sim::Mode::Golf => Mode::Golf,
+            sim::Mode::Race => Mode::Race,
+        }
+    }
+}
+
+impl From<Mode> for sim::Mode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Golf => sim::Mode::Golf,
+            Mode::Race => sim::Mode::Race,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    pub mode: Mode,
+    /// `sim::Road::index`.
+    pub road: u8,
+    pub seed: u64,
+    pub density: u8,
+}
+
+/// The whole room, sent again whenever anything in it changes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Room {
+    pub code: String,
+    pub host: u8,
+    pub setup: Setup,
+    pub phase: Phase,
+    pub players: Vec<Player>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Phase {
+    Lobby,
+    Playing {
+        /// Counts up with every match in the room.
+        number: u32,
+        /// Server time, in microseconds, of the world's step 0.
+        start: u64,
+        /// Step at which the match ends, once somebody has finished.
+        deadline: Option<u32>,
+    },
+    Results,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Player {
+    pub id: u8,
+    pub name: String,
+    pub color: u8,
+    /// `sim::CarKind::index`. Fixed during a match.
+    pub car: u8,
+    pub look: Look,
+    pub ready: bool,
+    pub connected: bool,
+    /// Part of the current match, rather than waiting for the next one.
+    pub playing: bool,
+    pub result: Option<Score>,
+}
+
+/// What a player reports on finishing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finish {
+    /// Steps since the start of play.
+    pub ticks: u32,
+    pub strokes: u16,
+    pub style_strokes: u8,
+}
+
+/// A final result, announced by the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Score {
+    pub finish: Finish,
+    /// False for players who ran out of time or left.
+    pub holed: bool,
+}
+
+impl Score {
+    pub fn seconds(&self) -> f32 {
+        self.finish.ticks as f32 / TICK_RATE as f32
+    }
+
+    /// Lowest wins. The same formula as `sim::World::score`.
+    pub fn total(&self) -> f32 {
+        let strokes = self.finish.strokes.saturating_sub(self.finish.style_strokes as u16);
+        self.seconds() + strokes as f32 * sim::STROKE_SECONDS
+    }
+}
+
+// ----------------------------------------------------------------- Motion
+
+/// Where a player is at one step of the match. Centimeters, cm/s and
+/// thousandths of a radian throughout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct State {
+    pub tick: u32,
+    pub body: Body,
+}
+
+/// What the player is doing. Later versions can add other ways to get around.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Body {
+    Driving(Car),
+}
+
+impl Default for Body {
+    fn default() -> Self {
+        Body::Driving(Car::default())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Car {
+    pub x: i16,
+    pub s: i32,
+    /// Negative when rolling backwards.
+    pub speed: i16,
+    pub yaw: i16,
+    pub drift: i16,
+    /// How fast the direction of travel turns, on the map rather than compared
+    /// to the road, per second.
+    pub turn: i16,
+    /// The same for the way the car points, which differs in a slide.
+    pub spin: i16,
+    /// Quarters of a m/s^2.
+    pub accel: i8,
+    /// Hundredths of a radian: the front wheels.
+    pub steered: i8,
+    /// `BOOSTING` and so on.
+    pub flags: u8,
+}
+
+pub const BOOSTING: u8 = 1;
+pub const CRASHED: u8 = 2;
+pub const HORN: u8 = 4;
+pub const SIREN: u8 = 8;
+
+/// A ball at one step of the match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub tick: u32,
+    /// How many times other players have hit it, as decided by the server.
+    pub number: u16,
+    /// Its owner's.
+    pub strokes: u16,
+    pub ball: Ball,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ball {
+    pub x: i16,
+    pub y: i16,
+    pub s: i32,
+    pub vx: i16,
+    pub vy: i16,
+    pub vs: i16,
+    pub curl: i16,
+    pub teed: bool,
+}
+
+/// `sim::Loose`. Its size and weight follow from what kind of vehicle it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Loose {
+    pub x: i16,
+    pub s: i32,
+    pub yaw: i16,
+    pub vx: i16,
+    pub vs: i16,
+    pub spin: i16,
+    /// Tenths of a m/s^2.
+    pub accel: i8,
+    /// Twentieths of a second.
+    pub wrecked: Option<u8>,
+    pub air: Option<Air>,
+}
+
+/// Off the ground, or not on its wheels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Air {
+    pub y: i16,
+    pub rise: i16,
+    pub roll: i16,
+    pub roll_speed: i16,
+}
+
+/// Float to integer casts in Rust saturate, and NaN becomes 0.
+fn cm(meters: f32) -> f32 {
+    (meters * 100.0).round()
+}
+
+fn mrad(angle: f32) -> i16 {
+    (angle * 1000.0).round() as i16
+}
+
+impl Ball {
+    pub fn of(ball: &sim::Ball) -> Self {
+        Self {
+            x: cm(ball.pos.x) as i16,
+            y: cm(ball.pos.y) as i16,
+            s: cm(ball.pos.s) as i32,
+            vx: cm(ball.vel.x) as i16,
+            vy: cm(ball.vel.y) as i16,
+            vs: cm(ball.vel.s) as i16,
+            curl: cm(ball.curl) as i16,
+            teed: ball.teed,
+        }
+    }
+}
+
+impl From<Ball> for sim::Ball {
+    fn from(b: Ball) -> Self {
+        let m = |cm: i16| cm as f32 / 100.0;
+        Self {
+            pos: sim::Vec3 { x: m(b.x), y: m(b.y), s: b.s as f32 / 100.0 },
+            vel: sim::Vec3 { x: m(b.vx), y: m(b.vy), s: m(b.vs) },
+            curl: m(b.curl),
+            teed: b.teed,
+        }
+    }
+}
+
+impl Loose {
+    pub fn of(l: &sim::Loose) -> Self {
+        let air = Air {
+            y: cm(l.body.y) as i16,
+            rise: cm(l.rise) as i16,
+            roll: mrad(l.roll),
+            roll_speed: mrad(l.roll_speed),
+        };
+        Self {
+            x: cm(l.body.x) as i16,
+            s: cm(l.body.s) as i32,
+            yaw: mrad(l.body.yaw),
+            vx: cm(l.body.vx) as i16,
+            vs: cm(l.body.vs) as i16,
+            spin: mrad(l.body.spin),
+            accel: (l.accel * 10.0).round() as i8,
+            wrecked: l.wrecked.map(|t| (t * 20.0).ceil() as u8),
+            air: (air != Air::default()).then_some(air),
+        }
+    }
+
+    /// None if there is no such vehicle.
+    pub fn on(&self, traffic: &sim::Traffic, vehicle: u16) -> Option<sim::Loose> {
+        let kind = traffic.vehicles.get(vehicle as usize)?.kind;
+        let (half_width, _, half_length) = kind.size();
+        let (m, rad) = (|cm: i16| cm as f32 / 100.0, |mrad: i16| mrad as f32 / 1000.0);
+        let air = self.air.unwrap_or_default();
+        Some(sim::Loose {
+            vehicle: vehicle as u32,
+            body: sim::Body {
+                x: m(self.x),
+                y: m(air.y),
+                s: self.s as f32 / 100.0,
+                yaw: rad(self.yaw),
+                vx: m(self.vx),
+                vs: m(self.vs),
+                spin: rad(self.spin),
+                half_width,
+                half_length,
+                mass: kind.mass(),
+            },
+            rise: m(air.rise),
+            roll: rad(air.roll),
+            roll_speed: rad(air.roll_speed),
+            wrecked: self.wrecked.map(|t| t as f32 / 20.0),
+            accel: self.accel as f32 / 10.0,
+        })
+    }
+}
+
+impl Car {
+    /// `turn` is in rad/s and `accel` in m/s^2: how it is moving right now.
+    pub fn of(car: &sim::Car, turn: f32, accel: f32) -> Self {
+        Self {
+            x: cm(car.x) as i16,
+            s: cm(car.s) as i32,
+            speed: cm(car.speed) as i16,
+            yaw: mrad(sim::wrap(car.yaw)),
+            drift: mrad(sim::wrap(car.drift)),
+            turn: mrad(turn),
+            spin: mrad(car.spin),
+            accel: (accel * 4.0).round() as i8,
+            steered: (car.steered * 100.0).round() as i8,
+            flags: if car.boosting { BOOSTING } else { 0 },
+        }
+    }
+
+    /// Where it is some time later if the driver keeps doing the same, more or less.
+    pub fn ahead(&self, road: sim::Road, seconds: f32) -> Pose {
+        let mut p = Pose {
+            x: self.x as f32 / 100.0,
+            s: self.s as f32 / 100.0,
+            speed: self.speed as f32 / 100.0,
+            yaw: self.yaw as f32 / 1000.0,
+            heading: (self.yaw as f32 + self.drift as f32) / 1000.0,
+            steered: self.steered as f32 / 100.0,
+        };
+        let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
+        let mut spin = self.spin as f32 / 1000.0;
+        let forward = p.speed > 0.0;
+        let mut left = seconds.clamp(0.0, MOST_AHEAD);
+        while left > 0.0 {
+            let dt = left.min(1.0 / 60.0);
+            left -= dt;
+            // Nobody turns or brakes for long, so count on it less and less.
+            let keep = 1.0 - 2.5 * dt;
+            (turn, spin, accel) = (turn * keep, spin * keep, accel * keep);
+            p.speed += accel * dt;
+            if forward != (p.speed > 0.0) {
+                (p.speed, accel) = (0.0, 0.0);
+            }
+            let bend = road.curvature(p.s);
+            let along = p.speed * p.yaw.cos() / (1.0 - bend * p.x);
+            p.yaw += (turn - bend * along) * dt;
+            p.heading += (spin - bend * along) * dt;
+            p.x = (p.x + p.speed * p.yaw.sin() * dt).clamp(-sim::HALF_ROAD, sim::HALF_ROAD);
+            p.s += along * dt;
+        }
+        (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));
+        p
+    }
+}
+
+/// Guesses further than this make no sense.
+const MOST_AHEAD: f32 = 1.5;
+
+/// A car's place and motion, in meters and radians. `heading` is the way it
+/// points, the others are as in `sim::Car`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pose {
+    pub x: f32,
+    pub s: f32,
+    pub speed: f32,
+    pub yaw: f32,
+    pub heading: f32,
+    pub steered: f32,
+}
+
+// --------------------------------------------------------------- Encoding
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The other side speaks this version instead of ours.
+    Version(u16),
+    Malformed,
+}
+
+impl Error {
+    /// For the player, when it is the server that didn't match.
+    pub fn text(self) -> &'static str {
+        match self {
+            Error::Version(v) if v > VERSION => {
+                "Update needed: the server has a newer version. Download the latest Zoomer."
+            }
+            Error::Version(_) => {
+                "Update needed: this server runs an older version than your game."
+            }
+            Error::Malformed => "That address doesn't belong to a Zoomer server.",
+        }
+    }
+}
+
+pub fn encode<T: Serialize>(message: &T) -> Vec<u8> {
+    postcard::to_stdvec(message).expect("messages always encode")
+}
+
+/// Never panics, whatever the bytes. Leftover bytes are an error too.
+fn decode<T: DeserializeOwned>(bytes: &[u8], limit: usize) -> Result<T, Error> {
+    if bytes.len() > limit {
+        return Err(Error::Malformed);
+    }
+    match postcard::take_from_bytes(bytes) {
+        Ok((message, [])) => Ok(message),
+        _ => Err(Error::Malformed),
+    }
+}
+
+fn with_header<T: Serialize>(message: &T) -> Vec<u8> {
+    let mut bytes = MAGIC.to_vec();
+    bytes.extend(VERSION.to_le_bytes());
+    bytes.extend(encode(message));
+    bytes
+}
+
+fn after_header(bytes: &[u8]) -> Result<&[u8], Error> {
+    if bytes.len() < HEADER || &bytes[..3] != MAGIC {
+        return Err(Error::Malformed);
+    }
+    match u16::from_le_bytes([bytes[3], bytes[4]]) {
+        VERSION => Ok(&bytes[HEADER..]),
+        other => Err(Error::Version(other)),
+    }
+}
+
+pub fn encode_hello(hello: &Hello) -> Vec<u8> {
+    with_header(hello)
+}
+
+pub fn decode_hello(bytes: &[u8]) -> Result<Hello, Error> {
+    let hello: Hello = decode(after_header(bytes)?, MAX_TO_SERVER)?;
+    if hello.look.is_valid() { Ok(hello) } else { Err(Error::Malformed) }
+}
+
+pub fn encode_greeting(greeting: &Greeting) -> Vec<u8> {
+    with_header(greeting)
+}
+
+/// A server that sees another version answers with just its own header.
+pub fn version_reply() -> Vec<u8> {
+    let mut bytes = MAGIC.to_vec();
+    bytes.extend(VERSION.to_le_bytes());
+    bytes
+}
+
+pub fn decode_greeting(bytes: &[u8]) -> Result<Greeting, Error> {
+    let greeting = decode(after_header(bytes)?, MAX_TO_CLIENT)?;
+    match &greeting {
+        Greeting::Welcome { room, .. } if !room.is_sane() => Err(Error::Malformed),
+        _ => Ok(greeting),
+    }
+}
+
+pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
+    let message = decode(bytes, MAX_TO_SERVER)?;
+    match &message {
+        ToServer::Play(p) if p.shoves.len().max(p.hits.len()) > SHOVES_AT_ONCE => {
+            Err(Error::Malformed)
+        }
+        ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
+        _ => Ok(message),
+    }
+}
+
+pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
+    let message = decode(bytes, MAX_TO_CLIENT)?;
+    match &message {
+        ToClient::Room(room) if !room.is_sane() => Err(Error::Malformed),
+        _ => Ok(message),
+    }
+}
+
+impl Room {
+    /// Safe to use as indexes and to put on the screen.
+    fn is_sane(&self) -> bool {
+        self.setup.is_valid()
+            && self.players.len() <= MAX_PLAYERS
+            && self.players.iter().all(|p| p.color < COLORS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
+            && clean_code(&self.code).as_deref() == Some(&self.code)
+    }
+}
+
+impl Setup {
+    pub fn is_valid(&self) -> bool {
+        (self.density as usize) < SPACINGS.len()
+            && (self.road as usize) < sim::Road::ALL.len()
+    }
+}
+
+pub fn is_car(index: u8) -> bool {
+    (index as usize) < sim::CarKind::ALL.len()
+}
+
+/// Keeps letters, digits, spaces and plain punctuation. Never empty.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .take(200)
+        .filter(|c| c.is_alphanumeric() || c.is_ascii_punctuation() || *c == ' ')
+        .collect();
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    let name: String = words.join(" ").chars().take(NAME_LENGTH).collect();
+    if name.is_empty() { "Player".into() } else { name.trim_end().into() }
+}
+
+/// Accepts lower case, spaces and dashes. None if it can't be a room code.
+pub fn clean_code(code: &str) -> Option<String> {
+    let mut clean = String::new();
+    for c in code.chars().take(40).filter(|c| !c.is_whitespace() && *c != '-') {
+        let c = c.to_ascii_uppercase();
+        if clean.len() == CODE_LENGTH || !c.is_ascii() || !CODE_ALPHABET.contains(&(c as u8)) {
+            return None;
+        }
+        clean.push(c);
+    }
+    (clean.len() == CODE_LENGTH).then_some(clean)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn room() -> Room {
+        Room {
+            code: "ACDE3".into(),
+            host: 0,
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2 },
+            phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
+            players: (0..4)
+                .map(|id| Player {
+                    id,
+                    name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
+                    color: id,
+                    car: id + 2,
+                    look: Look(vec![255; MAX_LOOK]),
+                    ready: true,
+                    connected: true,
+                    playing: true,
+                    result: Some(Score {
+                        finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3 },
+                        holed: true,
+                    }),
+                })
+                .collect(),
+        }
+    }
+
+    fn state() -> State {
+        let mut w = sim::World::new(1, 80.0);
+        for _ in 0..5000 {
+            w.step(sim::bot::drive(&w), &mut Vec::new());
+        }
+        State { tick: w.tick, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+    }
+
+    fn report() -> Report {
+        let ball = Ball { x: -900, y: 80, s: 2500_00, vx: 700, vy: -300, vs: 9000, curl: 300, teed: false };
+        Report { tick: 40_000, number: 3, strokes: 5, ball }
+    }
+
+    /// The largest there can be.
+    fn loose() -> Loose {
+        let air = Air { y: i16::MIN, rise: i16::MIN, roll: i16::MIN, roll_speed: i16::MIN };
+        Loose {
+            x: i16::MIN,
+            s: i32::MIN,
+            yaw: i16::MIN,
+            vx: i16::MIN,
+            vs: i16::MIN,
+            spin: i16::MIN,
+            accel: -80,
+            wrecked: Some(255),
+            air: Some(air),
+        }
+    }
+
+    fn play() -> Play {
+        let shove = Shove { mark: u16::MAX, tick: u32::MAX, vehicle: 400, loose: loose() };
+        let hit = Hit { mark: u16::MAX, owner: 3, report: report() };
+        Play {
+            seen: u16::MAX,
+            state: Some(state()),
+            ball: Some(report()),
+            shoves: vec![shove; SHOVES_AT_ONCE],
+            hits: vec![hit; 3],
+        }
+    }
+
+    fn news() -> News {
+        News {
+            number: u16::MAX,
+            heard: u16::MAX,
+            cars: (0..3).map(|i| (i, state())).collect(),
+            balls: (0..4).map(|i| (i, report())).collect(),
+            tick: u32::MAX,
+            moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
+        }
+    }
+
+    #[test]
+    fn messages_survive_the_trip_and_fit_the_limits() {
+        let hello = Hello {
+            name: "Å".repeat(16),
+            car: 5,
+            look: Look(vec![255; MAX_LOOK]),
+            enter: Enter::Resume { code: "ACDE3".into(), token: [255; 16] },
+        };
+        let bytes = encode_hello(&hello);
+        assert!(bytes.len() < MAX_TO_SERVER);
+        assert_eq!(decode_hello(&bytes), Ok(hello));
+
+        let greeting = Greeting::Welcome { you: 3, token: [9; 16], room: room() };
+        let bytes = encode_greeting(&greeting);
+        assert!(bytes.len() < MAX_TO_CLIENT / 2, "{}", bytes.len());
+        assert_eq!(decode_greeting(&bytes), Ok(greeting));
+
+        for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK]))] {
+            assert_eq!(decode_to_server(&encode(&m)), Ok(m));
+        }
+        let much = Look(vec![9; MAX_LOOK + 1]);
+        assert_eq!(decode_to_server(&encode(&ToServer::Look(much.clone()))), Err(Error::Malformed));
+        let hello = Hello { name: "A".into(), car: 0, look: much, enter: Enter::Create };
+        assert_eq!(decode_hello(&encode_hello(&hello)), Err(Error::Malformed));
+        let m = ToClient::News(news());
+        assert_eq!(decode_to_client(&encode(&m)), Ok(m));
+        let usual = Play { state: Some(state()), ..Play::default() };
+        let size = encode(&ToServer::Play(usual)).len();
+        println!("usual update {size} B, ball {} B", encode(&report()).len());
+        assert!(size < 32, "{size}");
+        let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
+        assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
+    }
+
+    #[test]
+    fn vehicles_and_balls_arrive_as_they_were() {
+        let traffic = sim::Traffic::new(1, 80.0);
+        let sent = sim::Loose {
+            vehicle: 7,
+            body: sim::Body { x: 3.21, y: 1.5, s: 2100.55, yaw: -3.0, vx: -7.7, vs: 31.25, spin: 2.5, ..traffic.body(7, 0.0) },
+            rise: 2.0,
+            roll: 1.234,
+            roll_speed: -4.0,
+            wrecked: Some(0.5),
+            accel: -7.9,
+        };
+        let wire = Loose::of(&sent);
+        let got = wire.on(&traffic, 7).unwrap();
+        assert_eq!(Loose::of(&got), wire);
+        assert!((got.body.s - sent.body.s).abs() < 0.01 && got.body.mass == sent.body.mass);
+        assert_eq!((got.wrecked, got.accel), (sent.wrecked, sent.accel));
+        assert_eq!(wire.on(&traffic, 9999), None);
+        assert_eq!(Ball::of(&report().ball.into()), report().ball);
+    }
+
+    /// Guessing ahead must follow bends, stop at a standstill and never blow up.
+    #[test]
+    fn cars_are_guessed_ahead() {
+        let road = sim::Road::CoastBends;
+        // Following a left bend with a radius of 400 m.
+        let car = Car { x: 200, s: 1300_00, speed: 60_00, turn: -150, ..Car::default() };
+        let p = car.ahead(road, 0.1);
+        assert!((p.s - 1306.0).abs() < 0.1 && (p.x - 2.0).abs() < 0.05 && p.yaw.abs() < 0.02, "{p:?}");
+        let braking = Car { speed: 1_00, accel: -80, ..Car::default() };
+        assert_eq!(braking.ahead(road, 1.0).speed, 0.0);
+        let wild = Car {
+            x: i16::MIN,
+            s: i32::MAX,
+            speed: i16::MIN,
+            yaw: i16::MIN,
+            turn: i16::MAX,
+            spin: i16::MIN,
+            accel: i8::MIN,
+            ..Car::default()
+        };
+        let p = wild.ahead(road, f32::MAX);
+        assert!(p.x.abs() <= sim::HALF_ROAD && p.s.is_finite() && p.yaw.abs() < 3.2 && p.heading.abs() < 3.2, "{p:?}");
+    }
+
+    #[test]
+    fn other_versions_are_told_to_update() {
+        let hello = Hello { name: "A".into(), car: 0, look: Look::default(), enter: Enter::Create };
+        let mut bytes = encode_hello(&hello);
+        bytes[3] = 99;
+        assert_eq!(decode_hello(&bytes), Err(Error::Version(99)));
+        let mut reply = version_reply();
+        reply[3] = 99;
+        let error = decode_greeting(&reply).unwrap_err();
+        assert!(error.text().starts_with("Update needed"));
+        assert!(Error::Version(0).text().starts_with("Update needed"));
+    }
+
+    /// Random bytes, and valid messages with bytes changed, added and removed.
+    #[test]
+    fn hostile_bytes_never_panic() {
+        let mut seed = 1u64;
+        let mut random = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let samples = [
+            encode_hello(&Hello { name: "Bob".into(), car: 1, look: Look(vec![7; 35]), enter: Enter::Join("ACDE3".into()) }),
+            encode_greeting(&Greeting::Welcome { you: 1, token: [1; 16], room: room() }),
+            encode(&ToServer::Play(play())),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1 })),
+            encode(&ToClient::Room(room())),
+            encode(&ToClient::News(news())),
+        ];
+        let mut accepted = 0;
+        for round in 0..400_000 {
+            let mut bytes: Vec<u8>;
+            if round % 3 == 0 {
+                bytes = (0..random() % 300).map(|_| random() as u8).collect();
+                if round % 2 == 0 {
+                    bytes.splice(0..0, version_reply());
+                }
+            } else {
+                bytes = samples[random() as usize % samples.len()].clone();
+                for _ in 0..1 + random() % 4 {
+                    let at = random() as usize % bytes.len();
+                    match random() % 4 {
+                        0 => bytes[at] = 255,
+                        1 => bytes.truncate(at.max(1)),
+                        2 => bytes.insert(at, random() as u8),
+                        _ => bytes[at] = random() as u8,
+                    }
+                }
+            }
+            let _ = decode_hello(&bytes);
+            let _ = decode_to_server(&bytes).map(|_| accepted += 1);
+            for room in [
+                decode_to_client(&bytes).ok().and_then(|m| match m {
+                    ToClient::Room(room) => Some(room),
+                    _ => None,
+                }),
+                decode_greeting(&bytes).ok().and_then(|g| match g {
+                    Greeting::Welcome { room, .. } => Some(room),
+                    _ => None,
+                }),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                assert!(room.players.len() <= MAX_PLAYERS && room.setup.is_valid());
+            }
+        }
+        assert!(accepted > 1000, "the fuzzer must also reach valid messages");
+    }
+
+    #[test]
+    fn names_and_codes_are_cleaned() {
+        assert_eq!(clean_name("  Ann \u{202e}\u{0}  Lee\n"), "Ann Lee");
+        assert_eq!(clean_name("\u{200b}\t"), "Player");
+        assert_eq!(clean_name(&"x".repeat(500)).len(), NAME_LENGTH);
+        let once = clean_name("aaaaaaaaaaaaaaa bbb");
+        assert_eq!(clean_name(&once), once);
+        assert_eq!(clean_code(" acd-e3 ").as_deref(), Some("ACDE3"));
+        for bad in ["", "ACDE", "ACDE33", "ACDE0", "ACDEÅ"] {
+            assert_eq!(clean_code(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn broken_numbers_become_harmless() {
+        let mut w = sim::World::new(1, 80.0);
+        w.car.x = f32::NAN;
+        w.car.s = f32::INFINITY;
+        w.ball.vel.s = f32::NEG_INFINITY;
+        let car = Car::of(&w.car, f32::NAN, f32::INFINITY);
+        assert_eq!((car.x, car.s, car.turn, car.accel), (0, i32::MAX, 0, i8::MAX));
+        assert!(car.ahead(w.road, 0.1).s.is_finite());
+        assert_eq!(Ball::of(&w.ball).vs, i16::MIN);
+    }
+
+    #[test]
+    fn the_score_matches_the_game() {
+        let mut w = sim::World::new(1, 80.0);
+        (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);
+        w.clock = w.played as f32 / TICK_RATE as f32;
+        let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1 };
+        assert_eq!(Score { finish, holed: true }.total(), w.score());
+    }
+}

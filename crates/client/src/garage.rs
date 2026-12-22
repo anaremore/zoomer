@@ -4,9 +4,10 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
+    bodywork,
     cargo,
     art::{Rgb, Shape},
-    people::{Arms, Character, seat},
+    people::Arms,
     scene::{ACCENT, CHROME, DARK, GLASS, LAMP, PAINT, TAIL, TEAL, add_wheels, open_car_mesh},
 };
 
@@ -33,7 +34,7 @@ pub fn fit(kind: CarKind) -> Fit {
     let back = l + 4.2;
     match kind {
         CarKind::Coupe => Fit {
-            front: (0.91, -l * 0.62, 0.35),
+            front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
             camera: (2.25, back),
             eye: Vec3::new(-0.38, 1.02, 0.45),
@@ -97,22 +98,36 @@ pub fn paint(kind: CarKind) -> Rgb {
     }
 }
 
-/// A whole car and a driver who don't move. See `people::seat::spawn_car` for one with
-/// a chosen character who does.
-#[allow(dead_code)] // For the multiplayer work.
-pub fn player_mesh(kind: CarKind, paint: Rgb) -> Mesh {
-    seat::still(kind, paint, &Character::default()).build()
-}
-
 /// The car and its wheels, for ones that don't need to steer.
 pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
-    let mut m = body(kind, paint);
-    cargo::load(&mut m, kind);
-    let (x, z, radius) = fit(kind).front;
-    for side in [-1.0, 1.0] {
-        m.wheel(Vec3::new(side * x, radius, z), radius, 0.26, CHROME);
+    let mut m = loaded(kind, paint);
+    for (place, wheel) in turning(kind) {
+        m.add(&wheel, Transform::from_translation(place));
     }
     m
+}
+
+/// The wheels that are not part of the body, each around its own middle: the front ones
+/// first, left before right.
+pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
+    let (x, z, radius) = fit(kind).front;
+    let mut wheels = Vec::new();
+    for side in [-1.0, 1.0] {
+        let mut wheel = Shape::new();
+        if kind == CarKind::Coupe {
+            wheel = bodywork::alloy(Vec3::ZERO, radius, 0.25, side);
+        } else {
+            wheel.wheel(Vec3::ZERO, radius, 0.26, CHROME);
+        }
+        wheels.push((v(side * x, radius, z), wheel));
+    }
+    if kind == CarKind::Coupe {
+        let (x, z, radius) = bodywork::COUPE_REAR;
+        for side in [-1.0, 1.0] {
+            wheels.push((v(side * x, radius, z), bodywork::alloy(Vec3::ZERO, radius, 0.30, side)));
+        }
+    }
+    wheels
 }
 
 /// The windows of the cars built on `open_car_mesh`: front and back, at the bottom and
@@ -154,6 +169,9 @@ fn hull(m: &mut Shape, kind: CarKind, y: (f32, f32), front: (f32, f32), back: f3
 
 /// The posts between the body and the roof, which only outside views need.
 pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
+    if kind == CarKind::Coupe {
+        return bodywork::coupe_pillars(m, paint);
+    }
     let (w, h, l) = size(kind);
     // Half width, front and back, below and above.
     let (y, low, high, color) = match kind {
@@ -190,10 +208,17 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
     }
 }
 
+/// The car with everything tied on, but without its front wheels.
+pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
+    let mut m = body(kind, paint);
+    cargo::load(&mut m, kind);
+    m
+}
+
 /// The car without its front wheels and what is tied onto it.
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     match kind {
-        CarKind::Coupe => coupe(paint),
+        CarKind::Coupe => bodywork::coupe(paint),
         CarKind::Muscle => muscle(paint),
         CarKind::Pickup => pickup(paint),
         CarKind::GolfCart => golf_cart(paint),
@@ -230,37 +255,6 @@ fn arches(m: &mut Shape, w: f32, zs: &[f32], radius: f32) {
             m.cube(v(side * (w - 0.08), radius * 1.3, z), v(0.19, radius * 1.6, radius * 2.6), DARK);
         }
     }
-}
-
-/// Low fastback with a cream stripe, flared arches and a ducktail.
-fn coupe(paint: Rgb) -> Shape {
-    let (w, h, l) = size(CarKind::Coupe);
-    let (low, high) = windows(CarKind::Coupe);
-    let mut m = open_car_mesh((w, h, l), paint, low, high);
-    let belt = h * 0.60;
-    for x in [-0.2, 0.2] {
-        m.cube(v(x, belt + 0.01, -1.38), v(0.22, 0.03, 1.4), PAINT);
-        m.cube(v(x, h + 0.01, 0.4), v(0.22, 0.03, 0.62), PAINT);
-    }
-    m.block((belt - 0.04, belt + 0.16), (w * 0.9, 1.72, 2.16), (w * 0.86, 2.02, 2.24), paint);
-    for side in [-1.0, 1.0] {
-        for end in [-1.0, 1.0] {
-            let z = end * l * 0.62;
-            m.block_at(side * w, (0.55, 0.80), (0.12, z - 0.5, z + 0.5), (0.06, z - 0.32, z + 0.32), paint);
-        }
-        m.cube(v(side * 0.42, 0.27, l + 0.04), v(0.16, 0.12, 0.16), DARK);
-    }
-    // Rear window slats, low enough to leave the driver's head in view.
-    for i in 2..4 {
-        let t = i as f32 / 4.0;
-        m.cube(
-            v(0.0, h - 0.06 - t * 0.38, 0.92 + t * 0.78),
-            v(w * (1.38 + t * 0.2), 0.04, 0.14),
-            DARK,
-        );
-    }
-    add_wheels(&mut m, w + 0.05, &[l * 0.62], 0.35);
-    m
 }
 
 /// Long bonnet with an air scoop, short cabin and a big flat wing.
@@ -434,6 +428,31 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         m.cube(v(middle, up, -0.503), v(0.21, 0.052, 0.004), 0x8C5F86);
     }
     m
+}
+
+/// The glass of each mirror, in the car's own space: its middle, its size, and which part
+/// of the view behind it shows, from left (0) to right (1).
+pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
+    if kind == CarKind::GolfCart {
+        return Vec::new();
+    }
+    let (w, h, l) = size(kind);
+    let eye = fit(kind).eye;
+    let mut all = vec![(v(0.0, h - 0.16, eye.z - 0.499), Vec2::new(0.21, 0.052), (0.0, 1.0))];
+    // The ones on the doors: their middle and size.
+    let door = match kind {
+        CarKind::Coupe => (v(0.98, 0.89, -0.278), Vec2::new(0.15, 0.09)),
+        CarKind::Muscle | CarKind::Police => {
+            (v(w + 0.07, h * 0.6 + 0.08, windows(kind).0.0 + 0.302), Vec2::new(0.15, 0.11))
+        }
+        CarKind::Pickup => (v(w + 0.08, 1.22, -0.688), Vec2::new(0.17, 0.19)),
+        CarKind::Bus => (v(w + 0.16, 1.95, -l + 0.172), Vec2::new(0.19, 0.48)),
+        _ => return all,
+    };
+    for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
+        all.push((door.0 * v(side, 1.0, 1.0), door.1, part));
+    }
+    all
 }
 
 /// Turns a gauge's needle: 0 is empty and 1 is full.

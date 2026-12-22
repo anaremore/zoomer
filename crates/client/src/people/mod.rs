@@ -237,7 +237,6 @@ impl Character {
         Arms { hands, forearm: if long { sleeve } else { skin }, sleeve }
     }
 
-    #[allow(dead_code)] // For the multiplayer work.
     pub fn to_bytes(self) -> [u8; BYTES] {
         let mut bytes = [0; BYTES];
         (bytes[0], bytes[1]) = (VERSION, self.voice);
@@ -248,7 +247,6 @@ impl Character {
     }
 
     /// Never fails: whatever is missing or unknown becomes a default.
-    #[allow(dead_code)] // For the multiplayer work.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut it = Self::plain();
         if let [VERSION, voice, rest @ ..] = bytes {
