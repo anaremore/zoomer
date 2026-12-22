@@ -318,12 +318,15 @@ async fn closed(inbox: &mut UnboundedReceiver<ToServer>) {
     while inbox.recv().await.is_some() {}
 }
 
-/// Fills in what people leave out: `example.com` becomes `wss://example.com/play`.
+/// Fills in what people leave out: `example.com` becomes `wss://example.com/play`. A server at home
+/// has no certificate, and the port that every server has if nobody says: `192.168.1.5` becomes
+/// `ws://192.168.1.5:8080/play`.
 fn address(server: &str) -> Option<(Uri, String, u16)> {
     let server = server.trim();
     let (scheme, rest) = server.split_once("://").unwrap_or(("", server));
     let host = rest.split(['/', ':']).next()?;
-    let local = host == "localhost" || host.starts_with("127.");
+    let at_home = |ip: std::net::Ipv4Addr| ip.is_private() || ip.is_loopback() || ip.is_link_local();
+    let local = host == "localhost" || host.parse().is_ok_and(at_home);
     let secure = match scheme.to_ascii_lowercase().as_str() {
         "wss" | "https" => true,
         "ws" | "http" => false,
@@ -332,8 +335,13 @@ fn address(server: &str) -> Option<(Uri, String, u16)> {
     };
     let rest = rest.trim_end_matches('/');
     let path = if rest.contains('/') { "" } else { "/play" };
+    let port = if scheme.is_empty() && rest == host && local { ":8080" } else { "" };
     let scheme = if secure { "wss" } else { "ws" };
-    let uri: Uri = format!("{scheme}://{rest}{path}").parse().ok()?;
+    let uri: Uri = format!("{scheme}://{rest}{port}{path}").parse().ok()?;
+    // A port that is none would quietly become the usual one.
+    if rest.split('/').next()?.rsplit(']').next()?.contains(':') && uri.port_u16().is_none() {
+        return None;
+    }
     let host = uri.host()?.trim_matches(['[', ']']).to_owned();
     let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
     Some((uri, host, port))
@@ -413,4 +421,26 @@ async fn connect(server: &str, hello: &Hello) -> Result<(Socket, Greeting), End>
     };
     let greeting = timeout(CONNECT_TIME, greet).await.unwrap_or_else(|_| Err(unreachable()))?;
     Ok((socket, greeting))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_needs_no_more_than_the_name() {
+        let full = |typed: &str| address(typed).map(|(uri, _, port)| (uri.to_string(), port));
+        let is = |uri: &str, port| Some((uri.to_owned(), port));
+        for typed in ["golf.example.com", " golf.example.com/ ", "https://golf.example.com", "wss://golf.example.com/play"] {
+            assert_eq!(full(typed), is("wss://golf.example.com/play", 443), "{typed}");
+        }
+        assert_eq!(full("golf.example.com:9000"), is("wss://golf.example.com:9000/play", 9000));
+        assert_eq!(full("192.168.1.5"), is("ws://192.168.1.5:8080/play", 8080));
+        assert_eq!(full("localhost:9000"), is("ws://localhost:9000/play", 9000));
+        // Nothing goes over the internet unencrypted unless somebody asks for it.
+        assert_eq!(full("8.8.8.8"), is("wss://8.8.8.8/play", 443));
+        for typed in ["", "golf:x", "golf:99999", "ftp://golf", "two words"] {
+            assert_eq!(full(typed), None, "{typed}");
+        }
+    }
 }

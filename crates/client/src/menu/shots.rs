@@ -1260,6 +1260,7 @@ fn script() -> Vec<Step> {
         Check("or goes back", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Multiplayer)),
         ENTER,
         Type("golf:x"),
+        ENTER,
         Check("a slip is no address", |w| settings(w).server.is_empty() && page(w) == Some(Page::Host)),
         Shot("host-wrong"),
         Key(Backspace),

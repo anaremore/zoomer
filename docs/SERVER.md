@@ -9,7 +9,7 @@ Or build it:
   `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
   the server can't be reached except through its proxy. Players connect to
   `/play`, and `/health` is the health check.
-- The game knows no server by itself. Multiplayer asks for an address the first time, and Settings > Player holds it. For a server on your own PC, use `ws://127.0.0.1:8080/play`.
+- The game knows no server by itself. Multiplayer asks for an address the first time, and Settings > Player holds it. The name is enough, such as `golf.example.com`: the game adds `wss://` and `/play`. For a server on your own PC type `localhost`, and in your network `192.168.1.5`, which mean port 8080 without encryption.
 - `docker build -t zoomer-server .` builds only the server.
 - `/play` is the game, `/lobbies` the live list of lobbies, `/boards` the leaderboards, and
   `/health` the health check.
