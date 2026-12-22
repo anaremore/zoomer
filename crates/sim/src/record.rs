@@ -611,7 +611,7 @@ pub(crate) mod tests {
         assert!(matches!(changed(|r| r.setup.seed += 1), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.setup.weather = Weather::Clear), Err(Refused::Differs(_))));
         assert!(matches!(changed(|r| r.go += 1), Err(Refused::Differs(_) | Refused::Garbage)));
-        assert!(matches!(changed(|r| r.changes[300].to.steer ^= 1), Err(Refused::Differs(_))));
+        assert!(matches!(changed(|r| r.changes[400].to.steer ^= 1), Err(Refused::Differs(_))));
         assert_eq!(changed(|r| r.rules += 1), Err(Refused::Rules));
         assert_eq!(changed(|r| r.claim.ticks = u32::MAX), Err(Refused::Garbage));
         assert_eq!(changed(|r| r.go = 0), Err(Refused::Garbage));
