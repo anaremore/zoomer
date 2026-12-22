@@ -97,6 +97,14 @@ impl Hub {
         self.visits
     }
 
+    /// The letters from the file, a moment after the server has started. Everyone who was
+    /// here before comes back at once, so some readers are quicker than the file.
+    pub fn load(&mut self, kept: Vec<Kept>) {
+        for letter in self.letters.load(kept) {
+            self.tell(letter.reader, Word::Letter(letter.signed));
+        }
+    }
+
     pub fn leave(&mut self, who: Who, visit: u64) {
         if self.guests.get(&who).is_none_or(|g| g.visit != visit) {
             return;
