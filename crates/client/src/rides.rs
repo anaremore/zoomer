@@ -57,14 +57,24 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
     }
 }
 
-/// The same for one that a player drives, when all we know is what it drives like.
+/// The same with a player in it: traffic has dark windows, but whoever took one of these
+/// wants to be seen at the wheel.
+pub fn driven(kind: Kind, color: u32) -> Shape {
+    let it = shape(kind, color);
+    if from_the_road(kind.car()) { it.opened(room(kind.car()).1, LINING) } else { it }
+}
+
+/// The inside of the posts and the roof.
+pub const LINING: Rgb = 0x3B3156;
+
+/// One that a player drives, when all we know is what it drives like.
 pub fn body(kind: CarKind) -> Option<Shape> {
     Some(match kind {
-        CarKind::Taxi => taxi(),
-        CarKind::Woodie => woodie(),
-        CarKind::Sedan => shape(Kind::Car, 0),
-        CarKind::Van => shape(Kind::Van, 0),
-        CarKind::Truck => shape(Kind::Truck, 0),
+        CarKind::Taxi => driven(Kind::Taxi, 0),
+        CarKind::Woodie => woodie().opened(room(kind).1, LINING),
+        CarKind::Sedan => driven(Kind::Car, 0),
+        CarKind::Van => driven(Kind::Van, 0),
+        CarKind::Truck => driven(Kind::Truck, 0),
         _ => return None,
     })
 }
@@ -104,7 +114,7 @@ const WOOD: Rgb = 0xB8743E;
 const WOOD_DARK: Rgb = 0x9C5E31;
 const ASH: Rgb = 0xEBC68C;
 
-const WAGON: Hull = Hull {
+pub const WAGON: Hull = Hull {
     half: (0.93, 2.44),
     sill: 0.27,
     belt: &[(-2.44, 0.78), (-2.2, 0.93), (-1.0, 1.02), (0.0, 1.03), (2.44, 1.03)],

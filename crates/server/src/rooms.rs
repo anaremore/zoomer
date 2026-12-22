@@ -1482,7 +1482,7 @@ mod tests {
         assert_eq!(t.notice(0), Some(Notice::NotReady));
         t.setup(Mode::Race);
         assert_eq!(t.room().setup.mode, Mode::Race);
-        for (road, density) in [(0, 3), (sim::Road::ALL.len() as u8, 1)] {
+        for (road, density) in [(0, protocol::SPACINGS.len() as u8), (sim::Road::ALL.len() as u8, 1)] {
             let bad = Setup { mode: Mode::Golf, road, seed: 1, density };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }

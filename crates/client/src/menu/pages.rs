@@ -121,7 +121,7 @@ fn density_name(setup: &MatchSetup) -> &'static str {
         Some("light") => "Light",
         Some("medium") => "Medium",
         Some("heavy") => "Heavy",
-        Some("none") => "None (practice)",
+        Some("none") => "None",
         _ => "Unknown",
     }
 }
@@ -171,10 +171,12 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     }
 }
 
+fn pattern(v: &View) -> &'static str {
+    if v.settings.same_traffic { "The same" } else { "Different" }
+}
+
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
-    let pattern =
-        if v.settings.same_traffic { "Same as last round" } else { "Different every round" };
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1),
         rows.choice(Id::Road, "Course", s.road.name()),
@@ -182,7 +184,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
         rows.choice(Id::Density, "Traffic", density_name(s)),
-        rows.choice(Id::Pattern, "Where cars appear", pattern),
+        rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
     ]);
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
@@ -681,6 +683,13 @@ fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
 }
 
+/// A word on a small label, next to a name.
+fn tag(text: &str, fill: Color, ink: Color) -> El {
+    El::new(Node { padding: UiRect::axes(px(8), px(0)), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() })
+        .fill(fill)
+        .kids([bold(text, 15.0, ink)])
+}
+
 fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let slot = El::new(Node {
         width: percent(100),
@@ -700,6 +709,8 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let slot = if v.settings.voice && v.session.house.voice && p.id != room.you {
         let row = rows.row(id, 66.0);
         if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
+    } else if p.id == room.you {
+        slot.fill(EMPTY)
     } else {
         slot
     };
@@ -709,12 +720,16 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         _ => String::new(),
     };
     let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
-    let mut notes = vec![p.car.spec().name, &volume];
-    if p.id == room.host {
-        notes.push("host");
-    }
+    let mut notes = vec![p.car.spec().name];
+    notes.extend((!volume.is_empty()).then_some(&*volume));
+    let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);
     if p.id == room.you {
-        notes.push("you");
+        name = name.kids([tag("YOU", CREAM, INK)]);
+    }
+    if p.id == room.host {
+        // Its own color would vanish on a row that has focus.
+        let (fill, ink) = if rows.focused(id) { (INK, ACCENT) } else { (ACCENT, INK) };
+        name = name.kids([tag("HOST", fill, ink)]);
     }
     let state = if !p.connected {
         medium("Offline", 22.0, rows.ink(id, DIM))
@@ -728,7 +743,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     slot.kids([
         dot(26.0, player_color(p.color)),
         column(-4.0).kids([
-            bold(&p.name, 27.0, rows.ink(id, CREAM)),
+            name,
             medium(notes.join("   "), 18.0, rows.ink(id, DIM)),
         ]),
         spring(),
@@ -799,14 +814,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2),
             choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len()),
             choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
-            rows.setting(
-                Id::Pattern,
-                "Where cars appear",
-                [
-                    bold(format!("Layout {}", s.seed), 27.0, rows.ink(Id::Pattern, CREAM)),
-                    bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
-                ],
-            ),
+            rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
             if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() },
         ])
     } else {
@@ -1313,6 +1321,7 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         )
         .inset(),
         knob(Knob::WheelRange, "Turn for full steering"),
+        knob(Knob::Vibration, "Controller vibration"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),
         rows.choice(Id::Manual, "Gearbox", if v.settings.manual { "Manual" } else { "Automatic" }),
         rows.choice(Id::SteeringHelp, "Steering help in slides", on_off(v.settings.steering_help)),

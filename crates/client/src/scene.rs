@@ -939,10 +939,11 @@ fn spawn_player(
         _ => look.paint.unwrap_or(garage::paint(kind)),
     };
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
+    let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
     let body = if let Some(lowrider) = lowrider {
         lowrider
     } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
-        rides::shape(v.kind, v.color)
+        rides::driven(v.kind, v.color)
     } else {
         garage::body(kind, paint)
     };
@@ -1017,7 +1018,7 @@ fn spawn_player(
         .id();
     let colors = (kind, paint);
     let driver = seat::spawn_driver(&mut commands, &mut meshes, &look.ink, colors, &who, plate, car, 0);
-    commands.entity(driver).insert((Inside::Driver, seat::Me));
+    commands.entity(driver).insert((Inside::Driver, seat::Me, Transform::from_xyz(0.0, -low, 0.0)));
 }
 
 // ---------------------------------------------------------------- Movement

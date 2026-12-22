@@ -145,16 +145,19 @@ impl Gamepad<'_> {
         }
     }
 
-    /// One short shake, 0..1. It ends by itself.
-    pub fn rumble(&self, size: f32) {
-        let size = (size.clamp(0.0, 1.0) * 65535.0) as u16;
-        unsafe { SDL_RumbleGamepad(self.pad, size, size / 2, 220) };
+    /// The heavy and the light motor, 0..1. They stop by themselves after a while.
+    pub fn rumble(&self, motors: [f32; 2], lasts: std::time::Duration) {
+        let [low, high] = motors.map(|m| (m.clamp(0.0, 1.0) * 65535.0) as u16);
+        unsafe { SDL_RumbleGamepad(self.pad, low, high, lasts.as_millis() as u32) };
     }
 }
 
 impl Drop for Gamepad<'_> {
     fn drop(&mut self) {
-        unsafe { SDL_CloseGamepad(self.pad) }
+        unsafe {
+            SDL_RumbleGamepad(self.pad, 0, 0, 0);
+            SDL_CloseGamepad(self.pad)
+        }
     }
 }
 

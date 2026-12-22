@@ -107,6 +107,11 @@ impl Car {
         self.yaw + self.drift
     }
 
+    /// Off the asphalt: gravel, sand, or the planks of the boardwalk.
+    pub fn on_rough(&self, road: Road) -> bool {
+        road.under(self.x, self.s, self.kind.spec().half_width) != Ground::Road
+    }
+
     /// Half the space it takes up across and along the road. A little less than
     /// the true corners when turned, in the player's favor.
     pub(crate) fn extent(&self, spec: &CarSpec) -> (f32, f32) {

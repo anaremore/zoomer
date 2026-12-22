@@ -4,6 +4,7 @@
 //! thread cuts the force by itself, so a frozen game can't leave the motor on.
 
 pub mod limiter;
+pub mod rumble;
 mod sdl;
 
 use std::{
@@ -49,8 +50,10 @@ pub struct Command {
     /// Change `kick_id` to play one short jolt of size `kick` (0..1).
     pub kick_id: u32,
     pub kick: f32,
-    /// Lets a gamepad shake with the jolts.
-    pub rumble: bool,
+    /// How strongly a gamepad shakes with the jolts and the hum, 0..1. 0 is not at all.
+    pub rumble: f32,
+    /// What a gamepad's heavy and light motor do between the jolts, 0..1.
+    pub hum: [f32; 2],
 }
 
 /// A gamepad, laid out like an Xbox controller.
@@ -150,7 +153,7 @@ struct Pads<'a> {
     sdl: &'a sdl::Sdl,
     open: Option<sdl::Gamepad<'a>>,
     looked: Option<Instant>,
-    kick_id: u32,
+    rumble: rumble::Rumble,
 }
 
 impl Pads<'_> {
@@ -164,12 +167,13 @@ impl Pads<'_> {
             self.looked = Some(Instant::now());
             self.open = self.sdl.open_gamepad();
         }
-        let command = lock(&shared.command).0;
-        let kicked = command.kick_id != std::mem::replace(&mut self.kick_id, command.kick_id);
+        let (command, heard) = *lock(&shared.command);
+        let quiet = heard.is_none_or(|t| t.elapsed() > WATCHDOG);
+        let motors = self.rumble.step(&command, quiet, Instant::now());
         if let Some(pad) = &self.open {
             *lock(&shared.pad) = pad.read();
-            if kicked && command.rumble {
-                pad.rumble(command.kick);
+            if let Some(motors) = motors {
+                pad.rumble(motors, rumble::LASTS);
             }
         }
     }
@@ -177,7 +181,7 @@ impl Pads<'_> {
 
 fn run(shared: &Shared) -> Result<(), String> {
     let sdl = sdl::Sdl::init()?;
-    let mut pads = Pads { sdl: &sdl, open: None, looked: None, kick_id: 0 };
+    let mut pads = Pads { sdl: &sdl, open: None, looked: None, rumble: rumble::Rumble::default() };
     while !shared.quit.load(Ordering::Relaxed) {
         sdl.update();
         match sdl.open_wheel() {

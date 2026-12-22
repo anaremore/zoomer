@@ -268,7 +268,9 @@ fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
         m.quad(p(-w, low, back), p(-w, low, front), p(-w, high, front), p(-w, high, back), INSIDE);
         m.quad(p(w, low, front), p(w, low, back), p(w, high, back), p(w, high, front), INSIDE);
         m.quad(p(-w, low, front), p(w, low, front), p(w, high, front), p(-w, high, front), INSIDE);
-        m.quad(p(w, low, back), p(-w, low, back), p(-w, high, back), p(w, high, back), INSIDE);
+        // A little higher at the back, where the lid behind the windows bulges.
+        let top = high + 0.045;
+        m.quad(p(w, low, back), p(-w, low, back), p(-w, top, back), p(w, top, back), INSIDE);
         // Dashboard, up to the steering column.
         let dash = (seat.wheel.z - 0.1).min(front + 0.55);
         m.block((high - 0.18, high + 0.03), (w, front, dash), (w, front, dash - 0.06), DARK);
@@ -289,6 +291,7 @@ fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
             }
         }
     }
+    furnish(&mut m, kind);
     // The steering wheel, tilted towards the driver.
     let mut wheel = Shape::new();
     wheel.indoors();
@@ -297,6 +300,46 @@ fn interior(kind: CarKind, paint: Rgb, seat: &Seat) -> Shape {
     wheel.cube(Vec3::Z * -0.12, Vec3::new(0.05, 0.05, 0.24), DARK);
     m.add(&wheel, Transform::from_translation(seat.wheel).with_rotation(Quat::from_rotation_x(-0.35)));
     m
+}
+
+/// What people keep in the back of a camper and in a sleeper cab.
+fn furnish(m: &mut Shape, kind: CarKind) {
+    let room = room(kind);
+    let v = Vec3::new;
+    match kind {
+        CarKind::Van => {
+            // A sofa across the back, a kitchen along one side, and the clubs.
+            m.block((room.floor, 1.12), (0.78, 1.55, 2.3), (0.76, 1.55, 2.3), LEATHER);
+            m.block((1.12, 1.58), (0.76, 2.08, 2.3), (0.72, 2.16, 2.3), LEATHER);
+            for (x, color) in [(-0.5, 0x17A398), (0.44, 0xF5B82E)] {
+                m.block_at(x, (1.13, 1.42), (0.17, 1.86, 2.04), (0.15, 1.96, 2.08), color);
+            }
+            m.block_at(0.56, (room.floor, 1.3), (0.22, -0.35, 1.0), (0.22, -0.35, 1.0), 0x2F8F83);
+            m.block_at(0.56, (1.3, 1.34), (0.24, -0.38, 1.03), (0.24, -0.38, 1.03), 0xFBEBCF);
+            m.cube(v(0.56, 1.42, 0.0), v(0.17, 0.16, 0.17), CHROME);
+            m.block_at(-0.6, (room.floor, 1.36), (0.13, 0.35, 0.6), (0.14, 0.34, 0.62), 0x5C8FB8);
+            for (i, x) in [-0.67, -0.6, -0.53].into_iter().enumerate() {
+                let top = v(x, 1.62 + i as f32 * 0.05, 0.48);
+                m.rod(v(x, 1.3, 0.48), top, 0.012, 4, CHROME);
+                m.cube(top, v(0.05, 0.05, 0.1), DARK);
+            }
+        }
+        CarKind::Truck => {
+            // The wall to the trailer, and a bunk under it.
+            let back = -kind.spec().half_length + 2.2;
+            let w = 1.08;
+            m.quad(v(w, room.floor, back), v(-w, room.floor, back), v(-w, room.roof, back), v(w, room.roof, back), INSIDE);
+            m.block((room.floor, 1.86), (1.0, back - 0.5, back), (1.0, back - 0.5, back), DARK);
+            m.block((1.86, 2.0), (0.98, back - 0.5, back), (0.96, back - 0.47, back), 0x5C8FB8);
+            m.block_at(-0.7, (2.0, 2.12), (0.22, back - 0.44, back - 0.06), (0.17, back - 0.38, back - 0.1), 0xFBEBCF);
+            // Somebody's trophy shelf.
+            m.cube(v(0.45, 2.5, back - 0.1), v(0.7, 0.03, 0.18), LEATHER);
+            for x in [0.25, 0.45, 0.65] {
+                m.cube(v(x, 2.58, back - 0.1), v(0.07, 0.13, 0.07), 0xF5B82E);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Everything behind the windows of a car, driver included, and its license plate, as a
