@@ -5,6 +5,7 @@ use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     light::ShadowFilteringMethod,
+    diagnostic::FrameCount,
     prelude::*,
     render::render_resource::TextureFormat,
 };
@@ -90,12 +91,13 @@ fn frame(road: Road, t: f32) -> Transform {
 
 fn fly(
     time: Res<Time<Real>>,
+    count: Res<FrameCount>,
     game: Res<Game>,
     screen: Res<State<Screen>>,
     mut drone: Single<(&mut Camera, &mut Transform), With<Drone>>,
     mut film: Local<(Option<Road>, f32)>,
 ) {
-    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
+    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby) || scene::warming_up(&count);
     let (camera, place) = &mut *drone;
     if camera.is_active != on {
         camera.is_active = on;
