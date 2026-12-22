@@ -159,7 +159,7 @@ pub struct Look {
     start: Handle<Mesh>,
     lamps: [Handle<Mesh>; 2],
     /// Which traffic is currently spawned, and what everyone's own cars look like.
-    shown: Option<(u64, usize)>,
+    shown: Option<(u64, usize, Road)>,
     own: [Option<(Kind, u32)>; sim::PLAYERS],
 }
 
@@ -184,7 +184,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::spiral::animate, trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, spawn_traffic, spawn_player, place, inside, start_lamps, marks, strobe, crate::place::drift, crate::spiral::animate, courses::rumor, trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -679,7 +679,9 @@ fn setup(
             bodies.insert((kind, style), meshes.add(rides::shape(kind, style).build()));
         }
     }
-    bodies.insert((Kind::Taxi, 0), meshes.add(rides::shape(Kind::Taxi, 0).build()));
+    for kind in Road::ALL.into_iter().filter_map(Road::legend).map(Kind::Legend).chain([Kind::Taxi]) {
+        bodies.insert((kind, 0), meshes.add(rides::shape(kind, 0).build()));
+    }
     commands.insert_resource(Look {
         sky,
         road: meshes.add(road_chunk().build()),
@@ -871,7 +873,7 @@ fn spawn_traffic(
             body.0 = mesh.clone();
         }
     }
-    let key = (game.seed, game.density);
+    let key = (game.seed, game.density, game.world.road);
     if look.shown == Some(key) {
         return;
     }

@@ -372,7 +372,7 @@ fn cars(
         // Somebody else's own car keeps that player's color.
         let paint = rides::paint_of(&game.world, r.ride, r.kind);
         let color = COLORS.iter().position(|c| Some(*c) == paint).unwrap_or(color_of(&session, r.id));
-        let own = models.cars[color].get(r.kind.index() as usize);
+        let own = r.kind.spot().and_then(|i| models.cars[color].get(i));
         let Some(want) = taken.or(own) else { continue };
         if mesh.0 != *want {
             mesh.0 = want.clone();
@@ -434,7 +434,7 @@ fn wheels(
     for (wheel, mut mesh, mut t) in &mut wheels {
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         // Some cars have their rear wheels built in.
-        let wheels = models.wheels.get(r.kind.index() as usize);
+        let wheels = r.kind.spot().and_then(|i| models.wheels.get(i));
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {
             t.scale = Vec3::ZERO;
             continue;

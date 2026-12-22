@@ -670,7 +670,7 @@ mod tests {
         let count = seeds(6);
         let runs: Vec<_> = [Mode::Golf, Mode::Race]
             .into_iter()
-            .flat_map(|m| CarKind::ALL.map(|k| (m, k)))
+            .flat_map(|m| CarKind::ALL.into_iter().chain([CarKind::Dogleg]).map(move |k| (m, k)))
             .flat_map(|(m, k)| (0..count).map(move |s| (m, k, s)))
             .collect();
         let worlds = in_parallel(&runs, |&(mode, kind, seed)| {
@@ -724,11 +724,13 @@ mod tests {
 
     fn check_balance(mode: Mode) {
         let count = seeds(32);
+        // Legendary cars have to fit in with the others.
+        let kinds: Vec<_> = CarKind::ALL.into_iter().chain([CarKind::Dogleg]).collect();
         let runs: Vec<_> =
-            CarKind::ALL.into_iter().flat_map(|kind| (0..count).map(move |s| (kind, s))).collect();
+            kinds.iter().flat_map(|kind| (0..count).map(move |s| (*kind, s))).collect();
         let worlds = in_parallel(&runs, |&(kind, s)| finish(World::with_mode(s, 80.0, mode).with_car(kind)));
         let mut scores = Vec::new();
-        for (kind, runs) in CarKind::ALL.into_iter().zip(worlds.chunks(count as usize)) {
+        for (kind, runs) in kinds.iter().zip(worlds.chunks(count as usize)) {
             let mean = |f: fn(&World) -> f32| runs.iter().map(f).sum::<f32>() / count as f32;
             println!(
                 "{mode:?} {kind:?}: score {:.1} time {:.1} strokes {:.1} crashes {:.1} finished {}/{count}",
@@ -739,8 +741,8 @@ mod tests {
             scores.push(mean(|w| w.score()));
         }
         assert!(worlds.iter().all(|w| w.phase == Phase::Done), "somebody got stuck");
-        let average = scores.iter().sum::<f32>() / scores.len() as f32;
-        for (kind, score) in CarKind::ALL.into_iter().zip(scores) {
+        let average = scores[..7].iter().sum::<f32>() / 7.0;
+        for (kind, score) in kinds.iter().zip(scores) {
             let off = score / average - 1.0;
             assert!(off.abs() < 0.08, "{mode:?} {kind:?} is {:.0}% off", off * 100.0);
         }

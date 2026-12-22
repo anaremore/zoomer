@@ -770,7 +770,7 @@ impl Setup {
 }
 
 pub fn is_car(index: u8) -> bool {
-    (index as usize) < sim::CarKind::GARAGE.len()
+    sim::CarKind::EVERY.get(index as usize).is_some_and(|car| car.spot().is_some())
 }
 
 /// Keeps letters, digits, spaces and plain punctuation. Never empty.

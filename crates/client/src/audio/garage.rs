@@ -89,6 +89,24 @@ pub fn tune(kind: CarKind) -> Tune {
             level: 0.95,
             ..coupe
         },
+        // A straight six that screams, with a whistle and a bang on every lift.
+        CarKind::Dogleg => Tune {
+            idle: 1050.0,
+            redline: 8600.0,
+            gears: &[17.0, 29.0, 43.0, 61.0, 96.0],
+            shift: 0.06,
+            banks: &[0, 0, 0, 0, 0, 0],
+            uneven: 0.5,
+            bite: 1.25,
+            pipes: [0.0029, 0.0031],
+            bright: 1.35,
+            chest: (150.0, 0.6),
+            throat: (640.0, 0.9),
+            crackle: 1.8,
+            turbo: 0.9,
+            level: 0.95,
+            ..coupe
+        },
         // A sensible four, revved harder than it ever was before.
         CarKind::Sedan => Tune {
             idle: 850.0,

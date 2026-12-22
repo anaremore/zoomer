@@ -140,12 +140,13 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("cars wrap around to a locked one, which can't be picked", |w| {
             let menu = w.resource::<Menu>();
-            menu.car(settings(w)) == (CarKind::Taxi, true) && settings(w).car == CarKind::Coupe
+            menu.car(settings(w)) == (CarKind::Dogleg, true) && settings(w).car == CarKind::Coupe
         }),
         Wait(0.5),
         Shot("setup-locked"),
         LEFT,
-        Check("past it comes the police car", |w| settings(w).car == CarKind::Police),
+        LEFT,
+        Check("past them comes the police car", |w| settings(w).car == CarKind::Police),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
@@ -529,9 +530,13 @@ fn script() -> Vec<Step> {
         Click(Id::Car, 0.3),
         Release,
         Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        // Past the other one.
+        Click(Id::Car, 0.3),
+        Release,
         Click(Id::Car, 0.3),
         Release,
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),

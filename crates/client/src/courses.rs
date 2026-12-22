@@ -32,9 +32,10 @@
 use std::ops::Range;
 
 use bevy::prelude::*;
-use sim::{Mode, Road};
+use sim::{Kind, Mode, Phase, Road};
 
 use crate::{
+    Game,
     audio::Venue,
     art::{Ink, Lamp, Palette, Shape},
     place, scene,
@@ -123,6 +124,24 @@ pub fn stage(road: Road) -> Stage {
             liven: spiral::liven,
             finish: Some(spiral::finish),
         },
+    }
+}
+
+/// Says so when the legendary car of the course comes into sight.
+pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
+    let w = &game.world;
+    if w.phase != Phase::Playing {
+        *told = false;
+        return;
+    }
+    let near = |i: usize| w.vehicle(i).is_some_and(|b| (0.0..150.0).contains(&(b.s - w.car.s)));
+    let seen = w.traffic.vehicles.iter().enumerate().find_map(|(i, v)| match v.kind {
+        Kind::Legend(car) if !*told && near(i) => Some(car),
+        _ => None,
+    });
+    if let Some(car) = seen {
+        *told = true;
+        game.say(format!("IS THAT {}?", car.spec().name.to_uppercase()), 1.8);
     }
 }
 

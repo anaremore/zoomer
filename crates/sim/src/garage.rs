@@ -19,6 +19,8 @@ pub enum CarKind {
     Sedan,
     Van,
     Truck,
+    /// The legendary car of Midnight Spiral.
+    Dogleg,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -68,7 +70,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 8] = [
+    pub const GARAGE: [CarKind; 9] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -77,10 +79,11 @@ impl CarKind {
         CarKind::Bus,
         CarKind::Police,
         CarKind::Taxi,
+        CarKind::Dogleg,
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 11] = [
+    pub const EVERY: [CarKind; 12] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -92,7 +95,13 @@ impl CarKind {
         CarKind::Sedan,
         CarKind::Van,
         CarKind::Truck,
+        CarKind::Dogleg,
     ];
+
+    /// Position in `GARAGE`, for those that can stand in it.
+    pub fn spot(self) -> Option<usize> {
+        Self::GARAGE.iter().position(|c| *c == self)
+    }
 
     /// Position in `EVERY`, for saving and sending.
     pub fn index(self) -> u8 {
@@ -209,6 +218,19 @@ impl CarKind {
                 boost_top_speed: 96.0,
                 grip: 15.5,
                 slide: 1.1,
+                special: true,
+                ..coupe
+            },
+            CarKind::Dogleg => CarSpec {
+                name: "The Dogleg",
+                blurb: "Goes round every corner sideways, straights too",
+                height: 1.27,
+                half_length: 2.3,
+                top_speed: 71.0,
+                boost_top_speed: 95.0,
+                grip: 14.5,
+                // Swings out further than anything else on the road.
+                slide: 1.65,
                 special: true,
                 ..coupe
             },

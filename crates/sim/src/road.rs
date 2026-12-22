@@ -9,7 +9,7 @@
 //! special case: heights are measured from the road's own surface, and only a
 //! `ceiling` tells the ball that there is another deck above it.
 
-use crate::COURSE_LENGTH;
+use crate::{COURSE_LENGTH, CarKind};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -65,6 +65,14 @@ impl Road {
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
         Self::ALL.get(index as usize).copied().unwrap_or_default()
+    }
+
+    /// The legendary car that turns up in the traffic here on some nights, and nowhere else.
+    pub fn legend(self) -> Option<CarKind> {
+        match self {
+            Road::MidnightSpiral => Some(CarKind::Dogleg),
+            Road::LongDrive | Road::CoastBends => None,
+        }
     }
 
     pub fn name(self) -> &'static str {

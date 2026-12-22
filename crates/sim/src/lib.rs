@@ -149,6 +149,8 @@ pub enum Kind {
     Truck,
     /// One on every course. Whoever finishes in it may keep it.
     Taxi,
+    /// The legendary car of a course: see `Road::legend`.
+    Legend(CarKind),
     /// A player's own car, which is only on the road once they have got out of it.
     Own(CarKind),
 }
@@ -160,7 +162,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
             Kind::Truck => (1.25, 3.8, 7.5),
-            Kind::Own(car) => {
+            Kind::Own(car) | Kind::Legend(car) => {
                 let spec = car.spec();
                 (spec.half_width, spec.height, spec.half_length)
             }
@@ -173,7 +175,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
             Kind::Truck => 14.0,
-            Kind::Own(car) => car.spec().mass,
+            Kind::Own(car) | Kind::Legend(car) => car.spec().mass,
         }
     }
 
@@ -184,7 +186,7 @@ impl Kind {
             Kind::Van => CarKind::Van,
             Kind::Truck => CarKind::Truck,
             Kind::Taxi => CarKind::Taxi,
-            Kind::Own(car) => car,
+            Kind::Own(car) | Kind::Legend(car) => car,
         }
     }
 }
@@ -272,6 +274,23 @@ impl Traffic {
             vehicles[i].kind = Kind::Taxi;
         }
         Self { vehicles, hole: false }
+    }
+
+    /// Lets the legendary car of a road take the place of an ordinary one, in about two
+    /// rounds out of three and somewhere else each time.
+    pub fn invite(&mut self, road: Road) {
+        let Some(car) = road.legend() else { return };
+        if self.vehicles.iter().any(|v| matches!(v.kind, Kind::Legend(_))) {
+            return;
+        }
+        // The starts are as random as the seed, and the same for everyone.
+        let mut rng = Rng(self.vehicles.iter().fold(7, |h, v| h.rotate_left(5) ^ v.start as u64));
+        let (comes, place) = (rng.next() < 0.67, 300.0 + rng.next() * 1500.0 - LOOP_START);
+        let near = |v: &Vehicle| (v.start - (place * UNITS as f32) as i64).abs();
+        let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0);
+        if let Some(v) = ordinary.min_by_key(|v| near(v)).filter(|_| comes) {
+            (v.kind, v.color) = (Kind::Legend(car), 0);
+        }
     }
 
     pub fn position(&self, index: usize, time: f32) -> f32 {
@@ -850,6 +869,7 @@ impl World {
     /// Picks the road, before play starts.
     pub fn with_road(mut self, road: Road) -> Self {
         self.road = road;
+        self.traffic.invite(road);
         self
     }
 

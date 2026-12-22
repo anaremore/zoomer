@@ -3,6 +3,7 @@
 //! The course is built here from end to end. Everything is placed by distance along the
 //! road, and stands on `ground_at`.
 
+pub mod dogleg;
 mod kana;
 
 use std::f32::consts::{PI, TAU};

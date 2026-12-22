@@ -856,6 +856,7 @@ mod tests {
             (Kind::Van, CarKind::Van),
             (Kind::Truck, CarKind::Truck),
             (Kind::Taxi, CarKind::Taxi),
+            (Kind::Legend(CarKind::Dogleg), CarKind::Dogleg),
         ] {
             let mut w = quiet(CarKind::Coupe);
             w.car.x = 11.5;
@@ -873,7 +874,7 @@ mod tests {
             let e = run(&mut w, 2.0, DOOR);
             assert!(e.contains(&Event::Evicted(i as u32)) && e.contains(&Event::GotIn), "{kind:?}: {e:?}");
             assert!(w.foot.is_none() && w.car.kind == car && w.ride == i as u32);
-            assert_eq!(w.earned(), (kind == Kind::Taxi).then_some(CarKind::Taxi));
+            assert_eq!(w.earned(), car.spec().special.then_some(car));
             assert!(w.vehicle(i).is_none(), "it is no longer traffic");
             let own = w.own(0) as usize;
             assert!(w.vehicle(own).is_some(), "the old one stays behind");
@@ -934,6 +935,31 @@ mod tests {
                 assert_eq!(taxis.len(), 1);
                 assert!((300.0..2000.0).contains(&t.position(taxis[0], 10.0)), "{}", t.position(taxis[0], 10.0));
             }
+        }
+    }
+
+    #[test]
+    fn legends_come_on_some_nights_and_stay_on_their_own_road() {
+        for road in Road::ALL {
+            let seen: Vec<f32> = (0..200)
+                .filter_map(|seed| {
+                    let w = World::new(seed, [50.0, 80.0, 130.0][seed as usize % 3]).with_road(road).with_road(road);
+                    let t = &w.traffic;
+                    let all: Vec<usize> = (0..t.vehicles.len()).filter(|&i| matches!(t.vehicles[i].kind, Kind::Legend(_))).collect();
+                    assert!(all.len() <= 1 && t.vehicles.iter().filter(|v| v.kind == Kind::Taxi).count() == 1);
+                    let i = *all.first()?;
+                    assert_eq!(Some(t.vehicles[i].kind.car()), road.legend());
+                    assert!(t.vehicles[i].speed > 0.0);
+                    Some(t.position(i, 0.0))
+                })
+                .collect();
+            if road.legend().is_none() {
+                assert!(seen.is_empty());
+                continue;
+            }
+            assert!((100..170).contains(&seen.len()), "{} of 200", seen.len());
+            let (low, high) = seen.iter().fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(*s), b.max(*s)));
+            assert!(low > 0.0 && high < COURSE_LENGTH - 600.0 && high - low > 1000.0, "{low} to {high}");
         }
     }
 
