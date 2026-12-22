@@ -247,6 +247,39 @@ const GIVES_UP: u32 = 150;
 const IN_VIEW: f32 = 300.0;
 const SHOVING: u32 = 60;
 
+/// Everything drivers going one way have to mind, in order along the road, so that each
+/// only looks at what is near.
+struct Seen {
+    slow: Vec<Obstacle>,
+    /// Too fast to leave out because it is still far away.
+    fast: Vec<Obstacle>,
+}
+
+/// Nothing slower than `FAST` matters from further off than this.
+const NEARBY: f32 = 175.0;
+const FAST: f32 = 40.0;
+
+impl Seen {
+    fn new(all: impl Iterator<Item = Obstacle>) -> Self {
+        let (fast, mut slow): (Vec<_>, Vec<_>) = all.partition(|o| o.speed.abs() > FAST);
+        slow.sort_by(|a, b| a.s.total_cmp(&b.s));
+        Self { slow, fast }
+    }
+
+    fn near(&self, s: f32) -> impl Iterator<Item = &Obstacle> {
+        let from = self.slow.partition_point(|o| o.s < s - NEARBY);
+        self.slow[from..].iter().take_while(move |o| o.s <= s + NEARBY).chain(&self.fast)
+    }
+}
+
+/// A vehicle on the rails, as others see it.
+struct Railed {
+    s: f32,
+    x: f32,
+    size: (f32, f32),
+    speed: f32,
+}
+
 impl Loose {
     /// Wrecks are cleared away after this long.
     pub const CLEARED: f32 = 9.0;
@@ -347,7 +380,14 @@ impl Loose {
 
 /// How hard a driver at `(x, s)` moving at `speed` has to brake for what is ahead
 /// in the way. Negative means carry on.
-fn braking(x: f32, aim: f32, s: f32, speed: f32, size: (f32, f32), obstacles: &[Obstacle]) -> f32 {
+fn braking<'a>(
+    x: f32,
+    aim: f32,
+    s: f32,
+    speed: f32,
+    size: (f32, f32),
+    obstacles: impl IntoIterator<Item = &'a Obstacle>,
+) -> f32 {
     let way = speed_sign(speed);
     let mut need = -1.0_f32;
     for o in obstacles {
@@ -578,14 +618,16 @@ impl World {
         };
         // Meeting someone who drives at you on the wrong side is a game of chicken:
         // nobody brakes unless that player has all but stopped.
-        let facing = |way: f32| -> Vec<Obstacle> {
+        let facing = |way: f32| {
             let brave = players.iter().filter(|p| p.speed * way >= -12.0);
-            obstacles.iter().chain(brave).copied().collect()
+            Seen::new(obstacles.iter().chain(brave).copied())
         };
         let (forward, back) = (facing(1.0), facing(-1.0));
         let seen = |speed: f32| if speed_sign(speed) < 0.0 { &back } else { &forward };
 
         let here = self.places();
+        let railed = if self.loose.is_empty() { Vec::new() } else { self.on_the_rails() };
+        let mut others: Vec<Obstacle> = Vec::new();
         let mut held = Vec::new();
         for i in 0..self.loose.len() {
             let l = self.loose[i];
@@ -596,11 +638,11 @@ impl World {
             let top = self.traffic.vehicles[l.vehicle as usize].speed;
             let speed = (b.vx * b.yaw.sin() + b.vs * b.yaw.cos()).max(0.0).copysign(top);
             // Leave itself out.
-            let others: Vec<Obstacle> =
-                seen(speed).iter().filter(|o| (o.x, o.s) != (b.x, b.s)).copied().collect();
+            others.clear();
+            others.extend(seen(speed).near(b.s).filter(|o| (o.x, o.s) != (b.x, b.s)));
             let size = (b.half_width, b.half_length);
             let home = self.home(l.vehicle as usize, &b);
-            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others);
+            let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others, &railed);
             self.loose[i].aim = aim;
             let first = others.iter().any(|o| {
                 let gap = (o.s - b.s) * speed_sign(top) - o.size.1 - size.1;
@@ -620,8 +662,7 @@ impl World {
             }
             if *stuck > GIVES_UP {
                 held.push(l.vehicle);
-                let people: Vec<Obstacle> = others.iter().filter(|o| o.person).copied().collect();
-                let need = braking(b.x, aim, b.s, speed, size, &people);
+                let need = braking(b.x, aim, b.s, speed, size, others.iter().filter(|o| o.person));
                 self.loose[i].accel = if need > 0.2 { -BRAKES } else if speed.abs() < 3.0 { 5.0 } else { -1.0 };
                 continue;
             }
@@ -645,11 +686,11 @@ impl World {
         let mut waking = Vec::new();
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
-            let s = self.traffic.position(i, time);
             if self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, time) {
+                let s = self.traffic.position(i, time);
                 let (w, _, l) = v.kind.size();
                 let x = self.traffic.line(i, s).0;
-                if braking(x, x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
+                if braking(x, x, s, v.speed, (w, l), seen(v.speed).near(s)) > 2.5 {
                     waking.push(i);
                 }
             }
@@ -660,9 +701,31 @@ impl World {
         }
     }
 
+    /// Everyone who is still on the rails, in order along the road.
+    fn on_the_rails(&self) -> Vec<Railed> {
+        let mut all: Vec<Railed> = (0..self.traffic.vehicles.len())
+            .filter(|&i| self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, self.time))
+            .map(|i| {
+                let (v, s) = (self.traffic.vehicles[i], self.traffic.position(i, self.time));
+                let (w, _, l) = v.kind.size();
+                Railed { s, x: self.traffic.line(i, s).0, size: (w, l), speed: v.speed }
+            })
+            .collect();
+        all.sort_by(|a, b| a.s.total_cmp(&b.s));
+        all
+    }
+
     /// Where across the road a driver should go to get past what is in the way. That
     /// is their own lane, unless something stands in it and there is room beside it.
-    fn way_round(&self, index: usize, b: &Body, speed: f32, now: f32, others: &[Obstacle]) -> f32 {
+    fn way_round(
+        &self,
+        index: usize,
+        b: &Body,
+        speed: f32,
+        now: f32,
+        others: &[Obstacle],
+        railed: &[Railed],
+    ) -> f32 {
         let v = self.traffic.vehicles[index];
         let v = Vehicle { x: self.home(index, b), ..v };
         let way = speed_sign(v.speed);
@@ -681,15 +744,9 @@ impl World {
         // Everything near enough to be hit on the way over, moving or not.
         let mut close: Vec<(f32, f32, f32, f32, f32)> =
             others.iter().map(|o| (o.x, o.s, o.size.0, o.size.1, o.speed)).collect();
-        for i in 0..self.traffic.vehicles.len() {
-            if self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, self.time) {
-                let (t, s) = (self.traffic.vehicles[i], self.traffic.position(i, self.time));
-                if (s - b.s).abs() < 90.0 {
-                    let (w, _, l) = t.kind.size();
-                    close.push((self.traffic.line(i, s).0, s, w, l, t.speed));
-                }
-            }
-        }
+        let from = railed.partition_point(|r| r.s <= b.s - 90.0);
+        let near = railed[from..].iter().take_while(|r| r.s < b.s + 90.0);
+        close.extend(near.map(|r| (r.x, r.s, r.size.0, r.size.1, r.speed)));
         let free = |x: f32| {
             close.iter().all(|&(ox, os, w, l, v)| {
                 let (ahead, closing) = ((os - b.s) * way, v * way - speed.abs());
@@ -749,6 +806,25 @@ impl World {
         }
     }
 
+    /// Whether two vehicles are certainly too far from each other to touch. Nearly all
+    /// pairs are, and this is much quicker than working out both bodies.
+    fn apart(&self, first: usize, second: usize) -> bool {
+        // Where it is, as far as that is easy to tell, and how far it can reach.
+        let rough = |i: usize| match self.loose_at(i) {
+            Some(l) => (l.body.s, Some(l.body.x), l.body.half_length + l.body.half_width),
+            None => {
+                let (w, _, l) = self.traffic.vehicles[i].kind.size();
+                (self.traffic.position(i, self.time), None, l + w)
+            }
+        };
+        let (a, b) = (rough(first), rough(second));
+        // A little more than `Body::touches` allows, whatever the rounding. In the hole
+        // a vehicle on the rails is not where the rails say.
+        let most = a.2 + b.2 + 0.01;
+        let odd = self.traffic.hole && (a.0 - COURSE_LENGTH).abs().min((b.0 - COURSE_LENGTH).abs()) < 400.0;
+        (!odd && (a.0 - b.0).abs() > most) || matches!((a.1, b.1), (Some(a), Some(b)) if (a - b).abs() > most)
+    }
+
     /// Moves everything that is off the rails, and lets it all hit each other.
     pub(crate) fn move_vehicles(&mut self, events: &mut Vec<Event>) {
         for i in 0..self.loose.len() {
@@ -759,6 +835,9 @@ impl World {
         }
         for k in 0..self.pairs.len() {
             let (first, second) = (self.pairs[k].0 as usize, self.pairs[k].1 as usize);
+            if self.apart(first, second) {
+                continue;
+            }
             let wrecked = |i| self.loose_at(i).is_some_and(|l| l.wrecked.is_some());
             if self.role == Role::Guided && !wrecked(first) && !wrecked(second) {
                 // Drivers in a jam get close, and we see them a little off. Only
