@@ -11,8 +11,9 @@
 //! `--time` measures how long a frame takes, running as fast as it can. `--steady` moves
 //! the world the same amount every frame, so two builds draw the same pictures.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
-//! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair.
-//! `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
+//! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
+//! and with `--doom` as well it has the worst of crashes.
+//! `--calm` reduces the effects, and `--wear "gold cow"` puts on things from the shop. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
@@ -22,6 +23,7 @@ mod cargo;
 mod chat;
 mod courses;
 mod cup;
+mod film;
 mod finale;
 mod fleet;
 mod flyover;
@@ -110,6 +112,10 @@ pub struct Game {
     pub actor: Option<stroll::Actor>,
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
+    /// The last seconds, to show a deadly crash again.
+    pub film: film::Film,
+    /// How black and white the world is, 0..1, as a ghost sees it.
+    pub grey: f32,
     pub tally: finale::Tally,
     pub chain: finale::Chain,
     /// The bot had the wheel for a while, so the points are not the player's.
@@ -156,6 +162,8 @@ impl Game {
             prize: None,
             actor: None,
             finale: None,
+            film: default(),
+            grey: 0.0,
             tally: default(),
             chain: default(),
             helped: false,
@@ -190,6 +198,7 @@ impl Game {
         self.prize = None;
         self.leftover = 0.0;
         (self.finale, self.tally, self.helped) = (None, default(), false);
+        (self.film, self.grey) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
             mode: self.mode,
@@ -243,6 +252,8 @@ impl Game {
     pub fn line_up(&mut self, slot: usize) {
         self.world.take_place(slot);
         self.world.show_intro();
+        // Also when the bot plays it, for a test.
+        self.backdrop = false;
         // The server says how a match went.
         self.recorder = None;
     }
@@ -354,8 +365,14 @@ fn main() -> AppExit {
     if let Some(who) = value("--driver").and_then(|d| d.parse().ok()) {
         settings.driver = people::cast::look(who);
     }
+    if let Some(wear) = value("--wear") {
+        settings.wear = shop::Wear::from_text(&wear);
+    }
     if let Some(view) = value("--view").and_then(|v| v.parse().ok()) {
         settings.view = settings::View::Chase.step(view);
+    }
+    if flag("--calm") {
+        settings.effects = Effects::Reduced;
     }
     if flag("--time") {
         // The menus keep the window as the settings say.
@@ -363,7 +380,7 @@ fn main() -> AppExit {
     }
     let hurt = value("--hurt").map_or(default(), |h| wear::parse(&h));
     let mut game = Game::new(setup, settings.car, bot);
-    game.actor = flag("--stroll").then(stroll::Actor::default);
+    game.actor = flag("--stroll").then(|| if flag("--doom") { stroll::Actor::doomed() } else { default() });
     game.at = value("--at").and_then(|s| s.parse().ok());
     game.hurt = hurt;
     if game.at.is_some() || records.file.is_some() || !hurt.is_whole() {
@@ -451,11 +468,12 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw)
+            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
         )
+        .add_systems(Last, film::put_back)
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
         app.add_plugins(preview::Showroom(file, only, wear, hurt));
@@ -469,7 +487,7 @@ fn menu_keys(
     window: Query<&Window, With<PrimaryWindow>>,
     menu: Res<menu::Menu>,
     session: Res<net::Session>,
-    controls: Res<input::Controls>,
+    mut controls: ResMut<input::Controls>,
     time: Res<Time<Real>>,
     mut finished: Local<f32>,
     mut settings: ResMut<Settings>,
@@ -534,6 +552,11 @@ fn menu_keys(
             game.bot = !game.bot;
         }
     }
+    // The rules know when this ends the replay. In a match Enter opens the chat.
+    let skips = controls.confirm || solo && keys.just_pressed(KeyCode::Enter);
+    if skips && matches!(game.world.life, sim::Life::Dying(_)) {
+        controls.drive.jump = true;
+    }
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
     game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
@@ -557,6 +580,9 @@ fn advance(
     if game.paused {
         return;
     }
+    // Slowly, so that it never flashes.
+    let grey = if game.world.is_ghost() { 1.0 } else { 0.0 };
+    game.grey += (grey - game.grey).clamp(-dt / 0.9, dt / 0.9);
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
     let shared = online.due(frame, game.world.tick);
@@ -595,7 +621,7 @@ fn advance(
     }
     if shared.is_some() {
         game.leftover = 0.0;
-        online.settle(&mut game.world);
+        online.settle(&mut game.world, &mut events);
     }
     let due = shared.unwrap_or_else(|| {
         game.leftover += dt;
@@ -712,8 +738,15 @@ fn advance(
             Event::Thrown(speed) => {
                 game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
-                game.say("OOF!", 1.0);
+                if !matches!(game.world.life, sim::Life::Dying(_)) {
+                    game.say("OOF!", 1.0);
+                }
             }
+            Event::Died => {
+                game.say(if game.world.is_out() { "OUT OF LIVES" } else { "THROWN OUT!" }, 2.0);
+            }
+            Event::CameBack if game.world.is_guided() => game.say("BACK ON THE ROAD", 1.6),
+            Event::CameBack => game.say("BACK TO THE START", 1.6),
             Event::Disabled => game.say("BROKEN DOWN", 1.4),
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
             Event::NearMiss(_, points) => {

@@ -5,22 +5,22 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use sim::{Act, CarKind, Event, HALF_ROAD, Kind, Part, Phase, Walker};
+use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, Walker};
 
 use crate::{
     Game,
     audio::GameEvent,
     input::Controls,
-    net::{Session, Status},
+    net::{Session, Status, view::Haze},
     people::{
         Character, Dice,
         barks::{Barks, Moment, Who},
         rig::{self, Person, Pose},
-        walk,
+        seat, walk,
     },
     scene::{Draw, Look},
     settings::Settings,
-    track::{at, facing},
+    track::{at, facing, lying},
     wear,
 };
 
@@ -61,6 +61,9 @@ fn robbed(
     mut all: ResMut<Robbed>,
     mut before: Local<f32>,
 ) {
+    if game.film.is_rolling() {
+        return;
+    }
     let w = &game.world;
     if w.time < *before {
         all.0.clear();
@@ -164,6 +167,18 @@ struct Seen {
     robbing: bool,
     /// Shaking a fist, for this long.
     angry: Option<f32>,
+    ghost: bool,
+    ride: Option<Ride>,
+}
+
+/// What a ghost rides on, and how many others got there first.
+#[derive(Clone, Copy)]
+struct Ride {
+    kind: CarKind,
+    body: Body,
+    place: usize,
+    /// Traffic has dark windows.
+    dark: bool,
 }
 
 /// Somebody who is drawn: where they stand, and their limbs.
@@ -171,6 +186,9 @@ struct Figure {
     ground: Entity,
     person: Entity,
     who: Character,
+    ghost: bool,
+    /// Where they sit on what they ride, which takes a while to work out.
+    perch: Option<((CarKind, usize, bool), (Transform, Pose))>,
     phase: f32,
     clock: f32,
     place: Transform,
@@ -184,22 +202,36 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         Act::Entering(vehicle, _) => robbed.0.iter().any(|v| v.vehicle == vehicle && v.since < 1.6),
         _ => false,
     };
+    let playing = session.status == Status::Playing;
+    // Ghosts on the same vehicle sit in the order of the grid, for everybody alike.
+    let mut riders: Vec<(u32, u8)> = Vec::new();
+    let on = |life: Life| if let Life::Ghost { on, .. } = life { on } else { None };
+    riders.extend(on(w.life).map(|v| (v, w.me)));
+    riders.extend(session.remotes.iter().filter(|_| playing).filter_map(|r| Some((on(r.life)?, r.slot))));
+    let ride = |life: Life, slot: u8| {
+        let vehicle = on(life)?;
+        let own = (vehicle == w.ride && w.foot.is_none()).then(|| w.car.body());
+        let body = own.or_else(|| w.anywhere(vehicle))?;
+        let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
+        let place = riders.iter().filter(|(v, other)| *v == vehicle && *other < slot).count();
+        let driven = own.is_some() || w.driven.iter().any(|d| d.vehicle == vehicle);
+        Some(Ride { kind, body, place, dark: !driven })
+    };
     let mut all = Vec::new();
     if let Some(walker) = w.foot {
         let robbing = walker.robbing || robbing(&walker);
-        all.push(Seen { key: Key::Me, who: settings.driver, walker, robbing, angry: None });
+        all.push(Seen { key: Key::Me, who: settings.driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
     }
-    let playing = session.status == Status::Playing;
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
         let players = session.room.iter().flat_map(|room| &room.players);
         let who = players.into_iter().find(|p| p.id == r.id).map_or(default(), |p| p.driver);
         let robbing = robbing(&walker);
-        all.push(Seen { key: Key::Player(r.id), who, walker, robbing, angry: None });
+        all.push(Seen { key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot) });
     }
     for v in robbed.0.iter().filter(|v| v.since >= OUT) {
         let angry = (ANGRY..LEAVES).contains(&v.since).then_some(v.since - ANGRY);
-        all.push(Seen { key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry });
+        all.push(Seen { key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None });
     }
     all
 }
@@ -210,7 +242,8 @@ fn figures(
     session: Res<Session>,
     settings: Res<Settings>,
     robbed: Res<Robbed>,
-    look: Res<Look>,
+    // Missing when only the menus are tried, without a network.
+    (look, haze): (Res<Look>, Option<Res<Haze>>),
     time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut people: Query<&mut Person>,
@@ -221,7 +254,7 @@ fn figures(
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
     let all = everybody(&game, &session, &settings, &robbed);
     drawn.retain(|key, figure| {
-        let stays = all.iter().any(|s| s.key == *key && s.who == figure.who);
+        let stays = all.iter().any(|s| s.key == *key && s.who == figure.who && s.ghost == figure.ghost);
         if !stays {
             commands.entity(figure.ground).despawn();
         }
@@ -229,19 +262,37 @@ fn figures(
     });
     for seen in all {
         let w = &seen.walker;
-        let ground = Transform::from_translation(at(road, w.x, w.y, w.s)).with_rotation(facing(road, w.s, w.yaw));
+        let ground = match seen.ride {
+            Some(Ride { body: b, .. }) => {
+                Transform::from_translation(at(road, b.x, b.y, b.s)).with_rotation(lying(road, b.s, b.yaw))
+            }
+            None => Transform::from_translation(at(road, w.x, w.y, w.s)).with_rotation(facing(road, w.s, w.yaw)),
+        };
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
-            let person = rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false);
+            let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
+                rig::spawn(&mut commands, &mut meshes, &haze.0, &seen.who, spot, 0, None, false)
+            } else {
+                rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
+            };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, phase: 0.0, clock: 0.0, place, fresh: true }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, place, fresh: true }
         });
         // They only exist from the next frame on.
         let Ok(mut person) = people.get_mut(figure.person) else { continue };
         let pace = w.pace();
         figure.clock += dt;
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
-        let (mut want, place) = walk::pose(w, &person.frame, figure.phase, figure.clock, seen.robbing);
+        let (mut want, mut place) = walk::pose(w, &person.frame, figure.phase, figure.clock, seen.robbing);
+        if let Some(ride) = seen.ride {
+            let spot = (ride.kind, ride.place, ride.dark);
+            if figure.perch.is_none_or(|(at, _)| at != spot) {
+                figure.perch = Some((spot, seat::perch(ride.kind, &seen.who, ride.place, ride.dark)));
+            }
+            if let Some((_, (there, sitting))) = figure.perch {
+                (place, want) = (there, sitting);
+            }
+        }
         if let Some(t) = seen.angry {
             want = walk::shake_fist(t);
         }
@@ -253,6 +304,7 @@ fn figures(
         person.pose = pose;
         figure.place.translation = figure.place.translation.lerp(place.translation, share);
         figure.place.rotation = figure.place.rotation.slerp(place.rotation, share);
+        figure.place.scale = figure.place.scale.lerp(place.scale, share);
         if let Ok(mut t) = places.get_mut(figure.ground) {
             *t = ground;
         }
@@ -300,10 +352,15 @@ impl View {
     /// Over the player's shoulder, looking `orbit.x` to the right of the road and
     /// `orbit.y` up. Comes closer rather than going through a wall or a truck.
     pub fn behind(&mut self, world: &sim::World, w: &Walker, orbit: Vec2, dt: f32) -> Transform {
+        let on = if let Life::Ghost { on, .. } = world.life { on } else { None };
+        let ridden = on.and_then(|v| world.anywhere(v));
+        let back = BACK + ridden.map_or(0.0, |b| b.half_length + 1.5);
         let near: Vec<(sim::Body, f32)> = (0..world.traffic.vehicles.len())
             .filter_map(|i| Some((world.vehicle(i)?, world.traffic.vehicles[i].kind.size().1)))
             .chain(world.cars.iter().map(|b| (*b, 1.5)))
             .filter(|(b, _)| (b.s - w.s).abs() < 16.0)
+            // Not what a ghost sits on, which it looks over from further back.
+            .filter(|(b, _)| ridden.is_none_or(|r| (b.s - r.s).abs() + (b.x - r.x).abs() > 1.0))
             .collect();
         let free = |p: sim::Vec3| {
             world.road.keep_in(p.x, p.s, 0.35) == p.x
@@ -317,7 +374,7 @@ impl View {
                 })
         };
         let ((sin, cos), (rise, flat)) = (orbit.x.sin_cos(), (-orbit.y).sin_cos());
-        let head = sim::Vec3 { x: w.x, y: w.y + 1.55, s: w.s };
+        let head = sim::Vec3 { x: w.x, y: w.y + 1.55 + if on.is_some() { 1.0 } else { 0.0 }, s: w.s };
         let spot = |far: f32| {
             // Off to the right, so they don't stand in front of what they look at.
             let aside = 0.55 * (far / BACK).min(1.0);
@@ -328,7 +385,7 @@ impl View {
             }
         };
         let steps = 28;
-        let clear = (1..=steps).map(|i| BACK * i as f32 / steps as f32).take_while(|&far| free(spot(far))).last();
+        let clear = (1..=steps).map(|i| back * i as f32 / steps as f32).take_while(|&far| free(spot(far))).last();
         let want = clear.unwrap_or(0.0).max(0.7);
         // In at once, and out again at leisure.
         self.reach = if want < self.reach || !self.on { want } else { self.reach + (want - self.reach) * (dt * 5.0).min(1.0) };
@@ -348,6 +405,27 @@ pub fn prompt(game: &Game, controls: &Controls) -> Option<String> {
         return None;
     }
     let keys = controls.names();
+    match w.life {
+        Life::Alive => {}
+        Life::Dying(_) => return None,
+        Life::Ghost { on, .. } => {
+            let lives = LIVES.saturating_sub(w.deaths);
+            let news = match lives {
+                0 => "You are out, but the others are not. Watch them".into(),
+                1 => "Back in your car at zero, for the last time".into(),
+                _ => format!("Back in your car at zero    {lives} lives left"),
+            };
+            let act = match (on, w.passing()) {
+                (Some(_), _) => format!("\n{}: hop off", keys.door),
+                (None, Some(v)) => {
+                    let what = w.traffic.vehicles[v as usize].kind;
+                    format!("\n{}: hop on {}", keys.door, name(what, v == w.own(w.me as usize)))
+                }
+                _ => String::new(),
+            };
+            return Some(news + &act);
+        }
+    }
     let Some(walker) = &w.foot else {
         let stuck = w.disabled() && w.crashed <= 0.0;
         return stuck.then(|| format!("Broken down.  {}: get out and repair it", keys.door));

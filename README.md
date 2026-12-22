@@ -27,7 +27,8 @@ Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets
 at any speed, back in, and into any vehicle slower than about 16 mph, whoever drives it.
 On foot: W A S D or the left stick, the mouse or the right stick to look, Shift or B to
 run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
-walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it. Tires are
+walk too. `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
+and with `--doom` as well it shows flying out of a crash, the replay and what comes after. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`).

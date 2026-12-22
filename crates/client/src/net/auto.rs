@@ -3,7 +3,7 @@
 //!
 //! - `--net-create`: makes a room, prints its code, and starts once
 //!   `--net-players N` (2) are there.
-//! - `--net-join CODE`: joins and gets ready.
+//! - `--net-join CODE`: joins and gets ready. `first` takes the first lobby of the list.
 //! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`
 //!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
@@ -98,7 +98,7 @@ fn enter(
     }
     if auto.create {
         requests.write(Request::Create);
-    } else if let Some(code) = &auto.join {
+    } else if let Some(code) = auto.join.as_ref().filter(|code| *code != "first") {
         requests.write(Request::Join(code.clone()));
     }
 }
@@ -122,10 +122,18 @@ fn lobby(
             actor.late = u32::from(!auto.create) * 4;
         }
     }
+    let listed = session.listing.lobbies.first().filter(|_| session.room.is_none() && *stage == 0);
+    if let Some(lobby) = listed.filter(|_| auto.join.as_ref().is_some_and(|code| code == "first")) {
+        println!("net: picks {}", lobby.code);
+        requests.write(Request::Join(lobby.code.clone()));
+        // Until we are in it.
+        *stage = 3;
+        return;
+    }
     let Some(room) = session.room.as_ref().filter(|_| session.status == Status::Lobby) else {
         return;
     };
-    if *stage == 0 {
+    if *stage == 0 || *stage == 3 {
         *stage = 1;
         println!("net: room {}", room.code);
         requests.write(Request::SetReady(true));

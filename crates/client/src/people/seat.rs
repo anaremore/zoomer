@@ -108,6 +108,41 @@ impl Seat {
     }
 }
 
+/// A place for the `n`th ghost who rides along, in the car's own space: next to the driver,
+/// in the back, and then on the roof. Nobody can look through `dark` windows, so there they
+/// sit in them.
+pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform, Pose) {
+    let mut seat = seat(kind, who);
+    let frame = super::parts::build(who).0;
+    let s = seat.place.scale.x;
+    let hips = seat.place.translation + Vec3::Y * (frame.thigh + frame.shin + rig::ANKLE) * s;
+    let mut free = Vec::new();
+    if hips.x.abs() > 0.2 {
+        free.push(Vec3::X * -2.0 * hips.x);
+        if matches!(kind, CarKind::Sedan | CarKind::Taxi | CarKind::Woodie | CarKind::Bus) {
+            free.extend([Vec3::Z * 0.95, Vec3::new(-2.0 * hips.x, 0.0, 0.95)]);
+        }
+    }
+    let moved = free.get(n).map(|moved| {
+        let x = hips.x + moved.x;
+        let sill = Vec3::new(x.signum() * kind.spec().half_width, room(kind).belt + 0.12, hips.z + moved.z);
+        if dark { sill - hips } else { *moved }
+    });
+    let moved = moved.unwrap_or_else(|| {
+        let up = n - free.len();
+        for side in [-1.0, 1.0] {
+            seat.pose.leg(side, 1.45, 0.2, 0.0);
+        }
+        let x = if up % 2 == 0 { -0.35 } else { 0.35 };
+        Vec3::new(x, kind.spec().height + 0.1, 0.3 + (up / 2) as f32 * 0.9) - hips
+    });
+    for side in [-1.0, 1.0] {
+        seat.hand(&frame, side, hips + Vec3::new(side * 0.16, 0.14, -0.3) * s);
+    }
+    seat.place.translation += moved;
+    (seat.place, seat.pose)
+}
+
 // ----------------------------------------------------------------- Acting
 
 /// What a driver is up to.

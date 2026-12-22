@@ -11,7 +11,7 @@ mod link;
 #[cfg(test)]
 mod tests;
 mod track;
-mod view;
+pub mod view;
 
 use bevy::{app::AppExit, prelude::*, time::Real};
 
@@ -54,6 +54,8 @@ pub struct Player {
     pub wear: crate::shop::Wear,
     pub ready: bool,
     pub connected: bool,
+    /// In this match. With `sim::LIVES` of them they are out.
+    pub deaths: u8,
     pub result: Option<PlayerResult>,
 }
 
@@ -140,6 +142,8 @@ const CHAT_KEPT: usize = 50;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Remote {
     pub id: u8,
+    /// Their place on the grid.
+    pub slot: u8,
     pub kind: sim::CarKind,
     pub car: sim::Vec3,
     pub car_speed: f32,
@@ -155,6 +159,8 @@ pub struct Remote {
     pub crashed: bool,
     /// Out of the car. `car` is then where they are.
     pub foot: Option<sim::Walker>,
+    /// Whether they are flying out of a crash, or a ghost and on what.
+    pub life: sim::Life,
     /// The number of the vehicle they drive, or drove last.
     pub ride: u32,
     /// What is broken on their car.
@@ -256,8 +262,8 @@ impl Online {
     }
 
     /// Brings the world up to date with what others did. Call before stepping it.
-    pub fn settle(&mut self, world: &mut sim::World) {
-        self.0.settle(world);
+    pub fn settle(&mut self, world: &mut sim::World, events: &mut Vec<sim::Event>) {
+        self.0.settle(world, events);
     }
 
     /// Call after every step of the world.

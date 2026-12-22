@@ -76,6 +76,10 @@ impl Material for Ghost {
     }
 }
 
+/// What people who are ghosts are made of.
+#[derive(Resource)]
+pub struct Haze(pub Handle<Ghost>);
+
 /// Which remote player this belongs to, as an index into `Session::remotes`.
 #[derive(Component)]
 struct Car(usize);
@@ -292,6 +296,7 @@ fn setup(
         ));
     }
     commands.insert_resource(Models { cars, wheels, balls });
+    commands.insert_resource(Haze(ghosts.add(Ghost { solid: Vec4::splat(0.5), ..default() })));
 }
 
 /// Other players stand in the same light as everything else.
@@ -332,7 +337,7 @@ fn paint_own(
     settings: Res<Settings>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut look: ResMut<Look>,
-    mut shown: Local<Option<(usize, [Option<&'static str>; 2])>>,
+    mut shown: Local<Option<(usize, bool, [Option<&'static str>; 2])>>,
     mut parts: Query<(
         &mut Mesh3d,
         Has<BallMesh>,
@@ -356,16 +361,19 @@ fn paint_own(
     if look.wears != wears {
         look.wears = wears;
     }
+    // A ghost sees no other color than this one.
+    let ghost = w.is_ghost();
     let on = [Shelf::Ball, Shelf::Trail].map(|s| wear.on(s).map(|i| i.key));
-    if *shown == Some((paint, on)) {
+    if *shown == Some((paint, ghost, on)) {
         return;
     }
-    *shown = Some((paint, on));
+    *shown = Some((paint, ghost, on));
     look.paint = COLORS.get(paint).copied();
     look.ball = COLORS.get(paint).copied().unwrap_or(scene::PINK);
-    let ball = meshes.add(trim::ball(look.ball, true, wear));
-    let marker = meshes.add(scene::arrow_mesh(look.ball));
-    let dots: Vec<_> = (0..trim::PIECES).map(|i| meshes.add(trim::piece(i, look.ball, wear))).collect();
+    let color = if ghost { scene::PINK } else { look.ball };
+    let ball = meshes.add(trim::ball(color, true, wear));
+    let marker = meshes.add(scene::arrow_mesh(color));
+    let dots: Vec<_> = (0..trim::PIECES).map(|i| meshes.add(trim::piece(i, color, wear))).collect();
     for (mut mesh, is_ball, is_marker, is_dot) in &mut parts {
         let new = match (is_ball, is_marker, is_dot) {
             (true, ..) => &ball,

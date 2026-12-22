@@ -83,6 +83,11 @@ impl Traffic {
         Some(self.world.traffic.vehicles.get(vehicle as usize)?.kind.car())
     }
 
+    /// Where a vehicle is that no player drives.
+    pub fn place(&self, vehicle: u16) -> Option<Body> {
+        self.world.vehicle(vehicle as usize)
+    }
+
     /// Whoever is getting into a vehicle.
     pub fn keeper(&self, vehicle: u16) -> Option<u8> {
         self.world.keeper(vehicle as u32)

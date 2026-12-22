@@ -250,10 +250,10 @@ impl Bot {
         if due.steps == 0 {
             return;
         }
-        self.online.settle(world);
+        let mut events = Vec::new();
+        self.online.settle(world, &mut events);
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
         let drive = self.drive(world);
-        let mut events = Vec::new();
         for i in 0..due.steps {
             let before = events.len();
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
