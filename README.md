@@ -274,6 +274,8 @@ A lobby with bots is never empty: whoever comes alone can start right away. For 
 - All of them share one thread that steps back behind the matches (`server/src/bots`). If it
   gets too busy, they think less often. Lobbies of players get half of `max_bots`, so that
   there are always some left for your own. `/health` says how many there are.
+- On a desktop core one bot costs about 0.4% in a race and 0.8% in golf, in heavy traffic
+  0.9% and 1.5%.
 
 Computer drivers never get on the leaderboards. Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for

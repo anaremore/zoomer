@@ -164,13 +164,14 @@ mod tests {
 
     /// How long bots take, and what they cost. Run it alone after changing one:
     /// `cargo test --release -p server --lib times_and_costs -- --ignored --nocapture`,
-    /// with `EVERY=48` for bots that think less often.
+    /// with `EVERY=48` for bots that think less often, `DENSITY` 0 to 3 for the traffic.
     #[test]
     #[ignore]
     fn times_and_costs() {
         let every = std::env::var("EVERY").map_or(24, |e| e.parse().unwrap());
         let density: usize = std::env::var("DENSITY").map_or(1, |e| e.parse().unwrap());
         let seeds = std::env::var("SEEDS").map_or(4, |e| e.parse().unwrap());
+        let threads = std::env::var("THREADS").map_or(8, |e| e.parse().unwrap());
         for mode in [Mode::Race, Mode::Golf] {
             for road in Road::ALL {
                 for skill in Skill::ALL {
@@ -178,7 +179,7 @@ mod tests {
                     let next = std::sync::atomic::AtomicUsize::new(0);
                     let done = std::sync::Mutex::new(Vec::new());
                     std::thread::scope(|scope| {
-                        for _ in 0..8 {
+                        for _ in 0..threads {
                             scope.spawn(|| {
                                 while let Some(&(seed, who)) = runs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
                                     let car = super::super::CAST[who].car;
