@@ -1311,6 +1311,16 @@ fn script() -> Vec<Step> {
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
         Wait(5.5),
         Shot("results-race"),
+        Key(crate::photo::KEY),
+        Wait(1.5),
+        Shot("picture-saved"),
+        Key(crate::photo::KEY),
+        Wait(1.5),
+        Check("F12 saves pictures, one after the other", |w| {
+            let folder = std::path::Path::new(&w.resource::<Script>().folder).join("pictures");
+            let size = |n: u32| std::fs::metadata(folder.join(format!("Zoomer {n}.png"))).map_or(0, |m| m.len());
+            size(1) > 100_000 && size(2) > 100_000
+        }),
         ESC,
         ESC,
         ESC,

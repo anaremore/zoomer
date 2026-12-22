@@ -85,14 +85,14 @@ impl Letters {
         changes
     }
 
-    /// From the file, when the server starts.
-    pub fn load(&mut self, kept: Vec<Kept>) {
-        for k in kept {
-            // What came in since then is newer.
-            if !self.waiting.get(&k.reader).is_some_and(|w| w.iter().any(|w| w.writer == k.writer)) {
-                self.keep(k);
-            }
-        }
+    /// From the file, when the server starts. Returns those that are new here.
+    pub fn load(&mut self, mut kept: Vec<Kept>) -> Vec<Kept> {
+        // What came in since then is newer.
+        kept.retain(|k| {
+            let newer = self.for_reader(k.reader).any(|w| w.writer == k.writer);
+            !newer && !self.keep(k.clone()).is_empty()
+        });
+        kept
     }
 
     pub fn for_reader(&self, reader: Who) -> impl Iterator<Item = &Kept> {

@@ -22,6 +22,9 @@ entry with its shape to the end of its table in `parts.rs`. What people say is i
 `lines.txt`, and the ready-made drivers are in `cast.rs`. `--driver 0` to `--driver 5`
 picks one of those from the command line.
 
+**F12** saves a picture of the game in the folder `Zoomer` among your pictures. On most Mac keyboards
+that is fn and F12.
+
 A gamepad shakes with slides, the shoulder, boosts and hits. How much is in Settings,
 Controls.
 

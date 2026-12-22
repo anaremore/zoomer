@@ -216,8 +216,7 @@ async fn letters_wait_through_a_restart_and_only_their_reader_gets_them() {
     table.close().await;
 
     let table = Table::open(&folder).await;
-    // The file is read in the background.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // The file is read in the background, and it doesn't matter who is first.
     let mut at_sam = Guest::meet(&table, &sam, &[]).await;
     assert_eq!(at_sam.hear().await, Some(Word::Letter(real)));
     at_sam.say(Wish::Had { from: who(&robin), number: [1; 16] }).await;
