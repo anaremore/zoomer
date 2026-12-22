@@ -22,6 +22,8 @@ webpki-roots = "1.0.12"
 # Audio: raw device output, a lock-free ring buffer for streamed music, decoders.
 cpal = "0.18.2"
 rtrb = "0.4.1"
+# Compresses voices. Builds its own copy of libopus with CMake, as SDL does.
+opus = "0.4.0"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 
 [dev-dependencies]

@@ -8,6 +8,7 @@
 //!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-talk`: chats, as people would.
+//! - `--net-voice`: talks too, with a made up voice. Never opens a microphone.
 
 use bevy::{
     app::AppExit,
@@ -39,6 +40,7 @@ pub struct Auto {
     road: Road,
     shots: Option<String>,
     talk: bool,
+    voice: bool,
 }
 
 impl Auto {
@@ -60,6 +62,7 @@ impl Auto {
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             shots: value("--net-shots"),
             talk: has("--net-talk"),
+            voice: has("--net-voice"),
         }
     }
 }
@@ -78,6 +81,7 @@ fn enter(auto: Res<Auto>, mut settings: ResMut<Settings>, mut requests: MessageW
     if let Some(name) = &auto.name {
         settings.player_name = name.clone();
     }
+    settings.voice = auto.voice;
     if let Some(car) = auto.car {
         settings.car = car;
     }

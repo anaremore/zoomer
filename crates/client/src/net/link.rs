@@ -36,7 +36,7 @@ const SILENCE: Duration = Duration::from_secs(5);
 const STUCK: Duration = Duration::from_millis(1300);
 
 pub enum Event {
-    Welcome { you: u8, room: protocol::Room },
+    Welcome { you: u8, token: protocol::Token, room: protocol::Room },
     Message(ToClient, Instant),
     /// The connection dropped and we are trying to get it back.
     Lost,
@@ -196,7 +196,7 @@ impl Worker {
                 Ok((socket, Greeting::Welcome { you, token, room })) => {
                     self.place = Some((room.code.clone(), token));
                     (lost_at, pause) = (None, Duration::ZERO);
-                    let _ = self.tell.send(Event::Welcome { you, room });
+                    let _ = self.tell.send(Event::Welcome { you, token, room });
                     self.converse(socket).await
                 }
                 Ok((_, Greeting::Refused(why))) => End::Refused(why),

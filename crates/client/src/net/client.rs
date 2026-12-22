@@ -44,6 +44,7 @@ pub struct Client {
     link: Option<Link>,
     /// Code of the room we want to join.
     asked: Option<String>,
+    token: Option<protocol::Token>,
     base: Instant,
     clock: Clock,
     you: u8,
@@ -209,6 +210,7 @@ impl Default for Client {
         Self {
             link: None,
             asked: None,
+            token: None,
             look: Look::default(),
             base,
             clock: Clock::new(base),
@@ -314,8 +316,9 @@ impl Client {
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
             match event {
-                Event::Welcome { you, room } => {
+                Event::Welcome { you, token, room } => {
                     self.you = you;
+                    self.token = Some(token);
                     // Changes made while we were away are sent again.
                     let me = room.players.iter().find(|p| p.id == you);
                     self.look = me.map(|p| p.look.clone()).unwrap_or_default();
@@ -435,6 +438,11 @@ impl Client {
         }
         session.remote_age_ms = (self.age * 1000.0 / TICK_RATE as f64) as f32;
         begin
+    }
+
+    /// Room code and secret token, which open the voice connection.
+    pub fn place(&self) -> Option<(String, protocol::Token)> {
+        Some((self.room.as_ref()?.code.clone(), self.token?))
     }
 
     fn road(&self) -> Road {

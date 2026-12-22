@@ -8,9 +8,7 @@ use std::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use protocol::{
-    Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer, VOICE_IDLE_SECONDS, VOICE_WINDOW, Voice,
-};
+use protocol::{Flow, Greeting, MAX_TO_SERVER, MAX_VOICE, Refusal, ToServer};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -231,24 +229,14 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
     let mut messages = Bucket::new(70.0, 150.0, Instant::now());
     // Real time is 50 frames per second. More than that isn't somebody talking.
     let mut frames = Bucket::new(55.0, 60.0, Instant::now());
-    // The number of our latest message, and how much of it all was confirmed.
-    let (mut sent, mut confirmed) = (0u16, 0u16);
-    // The latest message we got, and how many we haven't confirmed.
-    let (mut seen, mut unconfirmed) = (0u16, 0);
+    let mut flow = Flow::new(Instant::now());
     let mut heard = Instant::now();
-    let mut quiet = Instant::now();
     loop {
         if ears.is_closed() || heard.elapsed() > server.config.silence {
             return socket.close(None).await;
         }
-        let free = sent.wrapping_sub(confirmed) < VOICE_WINDOW;
-        let ready = if free { ears.take(Instant::now()) } else { Vec::new() };
-        let idle = quiet.elapsed().as_secs() >= VOICE_IDLE_SECONDS;
-        if !ready.is_empty() || unconfirmed >= 5 || idle {
-            sent = sent.wrapping_add(u16::from(!ready.is_empty()));
-            unconfirmed = 0;
-            quiet = Instant::now();
-            let bytes = protocol::encode_voice(&Voice { number: sent, seen, frames: ready });
+        let ready = if flow.is_free() { ears.take(Instant::now()) } else { Vec::new() };
+        if let Some(bytes) = flow.next(ready, Instant::now()) {
             match timeout(server.config.silence, socket.send(Message::Binary(bytes.into()))).await {
                 Ok(done) => done?,
                 Err(_) => return Ok(()),
@@ -269,14 +257,7 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
                 if !messages.take(heard) {
                     return Ok(());
                 }
-                // Only ever forward, and never past what was sent.
-                if voice.seen.wrapping_sub(confirmed) <= sent.wrapping_sub(confirmed) {
-                    confirmed = voice.seen;
-                }
-                if !voice.frames.is_empty() {
-                    seen = voice.number;
-                    unconfirmed += 1;
-                }
+                flow.heard(&voice);
                 let mut rooms = server.rooms();
                 for frame in voice.frames {
                     if frames.take(heard) {

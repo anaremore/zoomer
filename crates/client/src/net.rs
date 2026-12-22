@@ -23,6 +23,7 @@ use crate::{
     signals::Signals,
 };
 pub use auto::Auto;
+pub use link::dial;
 use browse::Browser;
 use client::Client;
 
@@ -212,6 +213,11 @@ const MAX_STEPS: u32 = 2 * sim::TICK_RATE;
 const MAX_STEERED: u32 = sim::TICK_RATE / 4;
 
 impl Online {
+    /// Room code and secret token, if we are in a room.
+    pub fn place(&self) -> Option<(String, protocol::Token)> {
+        self.0.place()
+    }
+
     /// None outside multiplayer matches, or when `tick` shows that the menus
     /// have put another world in place of the match's. Every step is still 1/240 s, however
     /// late the frame is, so nothing can pass through traffic.

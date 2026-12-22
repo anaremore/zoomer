@@ -16,6 +16,7 @@ use bevy::{
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
+use protocol::Hear;
 use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
@@ -28,12 +29,13 @@ use crate::{
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
     settings::{
-        FOV_OFFSET, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
+        FOV_OFFSET, MIC_VOLUME, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
+use crate::voice::{NO_MIC, Voice};
 use pages::View;
-pub use ui::INK;
+pub use ui::{INK, microphone};
 use ui::{El, Fonts, Live, Spot};
 
 /// Everything that can have focus.
@@ -95,6 +97,14 @@ pub enum Id {
     Randomize,
     DriversTalk,
     Commentator,
+    VoiceChat,
+    OpenMic,
+    Microphone,
+    Speakers,
+    /// Who hears whom during a match.
+    Hear,
+    /// How loud another player is, by their number in the room.
+    Person(u8),
     Resume,
     Restart,
     QuitToMenu,
@@ -104,17 +114,19 @@ pub enum Id {
 pub enum Tab {
     #[default]
     Audio,
+    Voice,
     Video,
     Controls,
     Player,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Audio, Tab::Video, Tab::Controls, Tab::Player];
+    const ALL: [Tab; 5] = [Tab::Audio, Tab::Voice, Tab::Video, Tab::Controls, Tab::Player];
 
     fn name(self) -> &'static str {
         match self {
             Tab::Audio => "Audio",
+            Tab::Voice => "Voice",
             Tab::Video => "Video",
             Tab::Controls => "Controls",
             Tab::Player => "Player",
@@ -129,6 +141,9 @@ pub enum Knob {
     Music,
     Engine,
     Effects,
+    Voices,
+    Microphone,
+    Gate,
     Fov,
     WheelStrength,
     WheelRange,
@@ -141,6 +156,9 @@ impl Knob {
             Knob::Music => &mut s.music,
             Knob::Engine => &mut s.engine,
             Knob::Effects => &mut s.sfx,
+            Knob::Voices => &mut s.voice_volume,
+            Knob::Microphone => &mut s.mic_volume,
+            Knob::Gate => &mut s.noise_gate,
             Knob::Fov => &mut s.fov_offset,
             Knob::WheelStrength => &mut s.wheel_strength,
             Knob::WheelRange => &mut s.wheel_range,
@@ -153,6 +171,9 @@ impl Knob {
             Knob::Music => s.music,
             Knob::Engine => s.engine,
             Knob::Effects => s.sfx,
+            Knob::Voices => s.voice_volume,
+            Knob::Microphone => s.mic_volume,
+            Knob::Gate => s.noise_gate,
             Knob::Fov => s.fov_offset,
             Knob::WheelStrength => s.wheel_strength,
             Knob::WheelRange => s.wheel_range,
@@ -163,6 +184,7 @@ impl Knob {
     fn range(self) -> (f32, f32, f32, f32) {
         match self {
             Knob::Fov => (FOV_OFFSET.0, FOV_OFFSET.1, 1.0, 1.0),
+            Knob::Microphone => (0.0, MIC_VOLUME, 0.1, 0.05),
             Knob::WheelStrength => (0.0, MAX_FORCE, 0.01, 0.01),
             Knob::WheelRange => (WHEEL_RANGE.0, WHEEL_RANGE.1, 5.0, 5.0),
             _ => (0.0, 1.0, 0.05, 0.01),
@@ -351,6 +373,21 @@ impl Menu {
         self.focus == Some(Id::Part(Slot::Celebration))
     }
 
+    /// The microphone is being set up, so it has to be heard.
+    pub fn shows_voice(&self) -> bool {
+        self.drawn == Some(Page::Settings) && self.tab == Tab::Voice
+    }
+
+    /// Somebody may choose where sound comes from or goes to.
+    pub fn shows_devices(&self) -> bool {
+        self.drawn == Some(Page::Settings) && matches!(self.tab, Tab::Voice | Tab::Audio)
+    }
+
+    /// The field that takes what is typed.
+    pub fn typing(&self) -> Option<Id> {
+        self.board.map(|b| b.field).or(self.focus.filter(|f| is_field(*f)))
+    }
+
     fn over_play(&self) -> bool {
         self.overlay.is_some()
     }
@@ -477,6 +514,7 @@ pub struct Ctx<'w> {
     game: ResMut<'w, Game>,
     session: Res<'w, Session>,
     chat: ResMut<'w, Chat>,
+    voice: ResMut<'w, Voice>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
     requests: MessageWriter<'w, Request>,
@@ -652,6 +690,26 @@ impl Ctx<'_> {
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
+            Id::VoiceChat => self.settings.voice ^= true,
+            Id::OpenMic => self.settings.open_mic ^= true,
+            Id::Microphone => {
+                let next = another(&self.voice.microphones, &self.settings.microphone, true, by);
+                self.settings.microphone = next;
+            }
+            Id::Speakers => {
+                self.settings.speakers = another(&self.voice.speakers, &self.settings.speakers, false, by);
+            }
+            Id::Hear => {
+                let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
+                let all = [Hear::Everyone, Hear::Nearby, Hear::Off];
+                let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
+                self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
+            }
+            Id::Person(id) => {
+                let tuned = self.voice.tune(id);
+                tuned.volume = (tuned.volume + 0.25 * by as f32).clamp(0.0, 2.0);
+                tuned.muted = false;
+            }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
             Id::Units => {
@@ -681,6 +739,11 @@ impl Ctx<'_> {
             let next = if let Id::Tint(_, i) = id { i + 1 } else { 0 };
             let more = next < self.settings.driver.part(slot).color_count();
             return self.focus(if more { Id::Tint(slot, next) } else { Id::Part(slot) });
+        }
+        if let Id::Person(id) = id {
+            self.voice.tune(id).muted ^= true;
+            self.sounds.write(UiSound::Move);
+            return;
         }
         if matches!(id, Id::Knob(_)) || self.step(id, 1) {
             return;
@@ -826,7 +889,7 @@ impl Ctx<'_> {
     /// The text being edited, how long it may get, and which characters fit.
     fn field(&mut self) -> Option<(&mut String, usize, fn(char) -> Option<char>)> {
         let printable: fn(char) -> Option<char> = |c| (!c.is_control()).then_some(c);
-        Some(match self.typing()? {
+        Some(match self.menu.typing()? {
             Id::Code => (&mut self.menu.code, 8, |c| {
                 c.is_ascii_alphanumeric().then(|| c.to_ascii_uppercase())
             }),
@@ -842,11 +905,6 @@ impl Ctx<'_> {
         })
     }
 
-    /// The field that takes what is typed.
-    fn typing(&self) -> Option<Id> {
-        self.menu.board.map(|b| b.field).or(self.menu.focus.filter(|f| is_field(*f)))
-    }
-
     /// Types one character, if it fits.
     fn enter(&mut self, c: char) {
         let c = if self.menu.board.is_some_and(|b| b.capitals) { c.to_ascii_uppercase() } else { c };
@@ -857,6 +915,15 @@ impl Ctx<'_> {
             text.push(c);
         }
     }
+}
+
+/// The device before or after this one. The first is the system's choice, and the
+/// last, for microphones, is to do without.
+fn another(devices: &[(String, String)], now: &str, or_none: bool, by: i32) -> String {
+    let ids = devices.iter().map(|d| d.0.as_str());
+    let all: Vec<&str> = std::iter::once("").chain(ids).chain(or_none.then_some(NO_MIC)).collect();
+    let at = all.iter().position(|id| *id == now).unwrap_or(0) as i32;
+    all[(at + by).rem_euclid(all.len() as i32) as usize].into()
 }
 
 fn is_field(id: Id) -> bool {
@@ -1030,7 +1097,7 @@ pub fn drive(
     }
 
     // A plate shows on the car while it is being typed.
-    if ctx.typing() == Some(Id::Plate) {
+    if ctx.menu.typing() == Some(Id::Plate) {
         let new = Plate::new(&ctx.menu.plate);
         if ctx.settings.plate != new {
             ctx.settings.plate = new;
@@ -1040,7 +1107,7 @@ pub fn drive(
     }
 
     // An emptied field goes back to its default once it is left.
-    if ctx.typing().is_none() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
+    if ctx.menu.typing().is_none() && (ctx.settings.player_name.trim().is_empty() || ctx.settings.server.is_empty()) {
         ctx.settings.clamp();
     }
     // A screen change only happens next frame, and it still counts as a menu.
@@ -1101,7 +1168,7 @@ fn point(
 }
 
 fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
-    if ctx.typing().is_some() {
+    if ctx.menu.typing().is_some() {
         if key.key_code == KeyCode::Backspace {
             if let Some((text, ..)) = ctx.field() {
                 if shortcut {
@@ -1194,6 +1261,7 @@ pub fn draw(
     settings: Res<Settings>,
     session: Res<Session>,
     chat: Res<Chat>,
+    voice: Res<Voice>,
     controls: Res<Controls>,
     screen: Res<State<Screen>>,
     fonts: Res<Fonts>,
@@ -1219,6 +1287,7 @@ pub fn draw(
             settings: &settings,
             session: &session,
             draft: &chat.text,
+            voice: &voice,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),
         })
@@ -1247,6 +1316,7 @@ pub fn draw(
 /// Moves the live input display and blinks the text cursor.
 fn live(
     controls: Res<Controls>,
+    voice: Res<Voice>,
     time: Res<Time<Real>>,
     mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
 ) {
@@ -1256,6 +1326,7 @@ fn live(
         match part {
             Live::Steer => node.left = percent(50.0 + raw.steer * 50.0),
             Live::Gas => node.width = percent(raw.throttle * 100.0),
+            Live::Voice => node.width = percent(voice.level() * 100.0),
             Live::Brake => node.width = percent(raw.brake * 100.0),
             Live::Caret => {
                 let on = time.elapsed_secs().fract() < 0.6;

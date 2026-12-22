@@ -6,7 +6,7 @@ use wheel::Telemetry;
 
 use super::{
     Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
-    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring},
+    ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
     SPACINGS,
@@ -14,6 +14,7 @@ use crate::{
     flyover, preview,
     net::{Find, MAX_PLAYERS, Player, Room, Session, Status},
     people::{Slot, cast, stage},
+    voice::{NO_MIC, Voice},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
 
@@ -22,6 +23,7 @@ pub struct View<'a> {
     pub menu: &'a Menu,
     pub settings: &'a Settings,
     pub session: &'a Session,
+    pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
     pub wheel: &'a Telemetry,
@@ -602,7 +604,7 @@ fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
     panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
 }
 
-fn seat(player: Option<&Player>, room: &Room) -> El {
+fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     let slot = El::new(Node {
         width: percent(100),
         height: px(66),
@@ -615,7 +617,22 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
     let Some(p) = player else {
         return slot.kids([dot(26.0, EMPTY), medium("Open seat", 24.0, DIM)]);
     };
-    let mut notes = vec![p.car.spec().name];
+    // The others' voices can be turned down or off right here.
+    let id = Id::Person(p.id);
+    let tuned = v.voice.tuned(p.id);
+    let slot = if v.settings.voice && p.id != room.you {
+        let row = rows.row(id, 66.0);
+        if rows.focused(id) { row } else { row.fill(EMPTY.with_alpha(0.55)) }
+    } else {
+        slot
+    };
+    let volume = match tuned {
+        t if t.muted => "muted".into(),
+        t if t.volume != 1.0 => format!("voice {}", percents(t.volume)),
+        _ => String::new(),
+    };
+    let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
+    let mut notes = vec![p.car.spec().name, &volume];
     if p.id == room.host {
         notes.push("host");
     }
@@ -623,18 +640,22 @@ fn seat(player: Option<&Player>, room: &Room) -> El {
         notes.push("you");
     }
     let state = if !p.connected {
-        medium("Offline", 22.0, DIM)
+        medium("Offline", 22.0, rows.ink(id, DIM))
     } else if p.ready {
-        bold("Ready", 24.0, ACCENT)
+        bold("Ready", 24.0, rows.ink(id, ACCENT))
     } else if p.id == room.host {
         medium("", 22.0, DIM)
     } else {
-        medium("Not ready", 22.0, DIM)
+        medium("Not ready", 22.0, rows.ink(id, DIM))
     };
     slot.kids([
         dot(26.0, player_color(p.color)),
-        column(-4.0).kids([bold(&p.name, 27.0, CREAM), medium(notes.join("   "), 18.0, DIM)]),
+        column(-4.0).kids([
+            bold(&p.name, 27.0, rows.ink(id, CREAM)),
+            medium(notes.join("   "), 18.0, rows.ink(id, DIM)),
+        ]),
         spring(),
+        if talks { talking(rows.ink(id, ACCENT)) } else { El::new(default()) },
         state,
     ])
 }
@@ -663,7 +684,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             spring(),
             bold(room.code.to_uppercase(), 100.0, ACCENT),
         ]),
-        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(room.players.get(i), room))),
+        column(6.0).kids((0..MAX_PLAYERS).map(|i| seat(v, room.players.get(i), room, rows))),
         space(4.0),
         medium(
             format!("{} of {MAX_PLAYERS} players   {:.0} ms", room.players.len(), v.session.ping_ms),
@@ -681,7 +702,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v.settings, rows, 130.0, false));
+    .kids(car_picker(v.settings, rows, if host { 84.0 } else { 130.0 }, false));
     let fact = |label: &str, value: String| {
         let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
         el.node.padding = UiRect::axes(px(16), px(0));
@@ -701,12 +722,14 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                     bold("Shuffle", 27.0, rows.ink(Id::Pattern, ACCENT)),
                 ],
             ),
+            rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)),
         ])
     } else {
         options.kids([
             fact("Mode", mode_name(s.mode).into()),
             fact("Course", s.road.name().into()),
             fact("Traffic", density_name(s).into()),
+            fact("Voices in the match", hear_name(room.hear).into()),
         ])
     };
     options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset(), space(8.0)]);
@@ -733,6 +756,18 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     side_by_side.node.align_items = AlignItems::Start;
     let left = column(14.0).kids([people, chat_box(v, rows, 660.0, 124.0)]).kids(problem(v.session));
     vec![bold(&room.name, 64.0, CREAM).shadow(5.0), side_by_side.kids([left, options])]
+}
+
+fn hear_name(hear: protocol::Hear) -> &'static str {
+    match hear {
+        protocol::Hear::Everyone => "Everyone",
+        protocol::Hear::Nearby => "Nearby cars",
+        protocol::Hear::Off => "Off",
+    }
+}
+
+fn percents(share: f32) -> String {
+    format!("{:.0}%", share * 100.0)
 }
 
 fn capital(word: &str) -> String {
@@ -880,6 +915,18 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::QuitToMenu, if online { "Leave the match" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
+    let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
+    if online && v.settings.voice {
+        all.push(
+            panel(700.0)
+                .kids(others.map(|p| {
+                    let (id, tuned) = (Id::Person(p.id), v.voice.tuned(p.id));
+                    let volume = if tuned.muted { "Muted".into() } else { percents(tuned.volume) };
+                    rows.choice(id, &p.name, &volume)
+                }))
+                .kids([medium("How loud their voices are. Enter to mute.", 20.0, DIM).inset()]),
+        );
+    }
     if online {
         all.push(panel(520.0).kids([medium("The match keeps going", 24.0, CREAM)]));
     }
@@ -915,7 +962,9 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             knob(Knob::Music, "Music"),
             knob(Knob::Engine, "Engine"),
             knob(Knob::Effects, "Hits and effects"),
+            rows.choice(Id::Speakers, "Play sound on", &device_name(&v.voice.speakers, &s.speakers)),
         ],
+        Tab::Voice => voice(v, rows, knob),
         Tab::Video => vec![
             rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
@@ -952,6 +1001,75 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.button(Id::Back, "Back", 30.0),
         ]),
     ]
+}
+
+/// The name of a device, or what stands in for one.
+fn device_name(devices: &[(String, String)], id: &str) -> String {
+    if id.is_empty() {
+        return "System default".into();
+    }
+    let name = devices.iter().find(|d| d.0 == id).map_or("Not plugged in", |d| &d.1);
+    // Some are as long as a sentence.
+    let mut short: String = name.chars().take(26).collect();
+    if short.len() < name.len() {
+        short = format!("{}...", short.trim_end());
+    }
+    short
+}
+
+fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
+    let s = v.settings;
+    let mut all = vec![rows.choice(Id::VoiceChat, "Voice chat", on_off(s.voice))];
+    if !s.voice {
+        all.push(
+            medium("Hear the other players, and talk to them. Until then the microphone stays off.", 20.0, DIM)
+                .inset(),
+        );
+        return all;
+    }
+    let listens = s.microphone == NO_MIC;
+    let microphone =
+        if listens { "None, just listen".into() } else { device_name(&v.voice.microphones, &s.microphone) };
+    all.extend([
+        knob(Knob::Voices, "The others"),
+        rows.choice(Id::Microphone, "Microphone", &microphone),
+    ]);
+    if listens {
+        return all;
+    }
+    all.extend([
+        knob(Knob::Microphone, "Your volume"),
+        rows.choice(Id::OpenMic, "Talk", if s.open_mic { "Just speak" } else { "Hold a button" }),
+    ]);
+    if s.open_mic {
+        all.push(knob(Knob::Gate, "Ignore quieter than"));
+    }
+    let open = v.voice.is_open();
+    let level = El::new(Node { width: px(300), height: px(16), ..default() }).fill(EMPTY).kids([
+        El::new(Node { width: percent(0), height: percent(100), ..default() })
+            .fill(if open { ACCENT } else { DIM })
+            .spot(Spot::Live(Live::Voice)),
+    ]);
+    let mut meter = line(16.0).kids([
+        medium("You sound like this", 27.0, CREAM),
+        spring(),
+        if open { talking(ACCENT) } else { El::new(default()) },
+        level,
+        space(0.0),
+    ]);
+    meter.node.height = px(54);
+    // In line with the sliders.
+    meter.node.padding = UiRect::new(px(16), px(146), px(0), px(0));
+    all.push(meter);
+    let help = v.voice.problem().unwrap_or_else(|| {
+        if s.open_mic {
+            "Set the bar above so that only your voice gets past it.".into()
+        } else {
+            "Hold V, the right stick of a gamepad, or R3 on the wheel to talk.".into()
+        }
+    });
+    all.push(medium(help, 20.0, DIM).wrap(850.0).inset());
+    all
 }
 
 fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
@@ -1108,7 +1226,8 @@ mod tests {
     /// Everything written on a page.
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
-        let v = View { page, menu, settings: &settings, session, draft: "", wheel: &wheel, pad: None };
+        let voice = Voice::default();
+        let v = View { page, menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
         build(&v).all_text()
     }
 

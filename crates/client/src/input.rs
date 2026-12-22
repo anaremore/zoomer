@@ -37,6 +37,7 @@ pub mod pad {
     pub const Y: usize = 203;
     pub const MENU: usize = 206;
     pub const LEFT_STICK: usize = 207;
+    pub const RIGHT_STICK: usize = 208;
     pub const LB: usize = 209;
     pub const RB: usize = 210;
     pub const UP: usize = 211;

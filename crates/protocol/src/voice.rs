@@ -1,6 +1,8 @@
 //! Talking. Voice has a connection of its own, so that it can never hold up the
 //! game. Nothing in it is kept: whatever is late is thrown away.
 
+use std::time::{Duration, Instant};
+
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, MAX_TO_SERVER, Token, after_header, decode, encode, with_header};
@@ -15,10 +17,12 @@ pub const MAX_SPOKEN: usize = 160;
 pub const SPOKEN_AT_ONCE: usize = 8;
 /// Messages that may be on their way unconfirmed. More would only wait in line
 /// somewhere, and be too old once they get there.
-pub const VOICE_WINDOW: u16 = 25;
+const WINDOW: u16 = 25;
 /// Between messages, both ways, when there is nothing to say. Also keeps proxies
 /// from cutting the line.
-pub const VOICE_IDLE_SECONDS: u64 = 2;
+const IDLE: Duration = Duration::from_secs(2);
+/// Confirm at least every so many messages.
+const CONFIRM: u16 = 5;
 /// Nearby players can't be heard from further away than this, in meters.
 pub const EARSHOT: f32 = 250.0;
 
@@ -60,6 +64,52 @@ pub struct Voice {
     pub frames: Vec<Spoken>,
 }
 
+/// Keeps count of what is on its way, the same on both sides.
+pub struct Flow {
+    /// The number of our latest message, and of the latest that arrived.
+    sent: u16,
+    confirmed: u16,
+    /// The latest message from them, and how many we haven't confirmed.
+    seen: u16,
+    unconfirmed: u16,
+    /// When we last said anything.
+    spoke: Instant,
+}
+
+impl Flow {
+    pub fn new(now: Instant) -> Self {
+        Self { sent: 0, confirmed: 0, seen: 0, unconfirmed: 0, spoke: now }
+    }
+
+    /// The line isn't stuck, so more would arrive soon.
+    pub fn is_free(&self) -> bool {
+        self.sent.wrapping_sub(self.confirmed) < WINDOW
+    }
+
+    /// The next message, if there is a reason for one. `frames` must be empty while
+    /// the line isn't free.
+    pub fn next(&mut self, frames: Vec<Spoken>, now: Instant) -> Option<Vec<u8>> {
+        let idle = now.saturating_duration_since(self.spoke) >= IDLE;
+        if frames.is_empty() && self.unconfirmed < CONFIRM && !idle {
+            return None;
+        }
+        self.sent = self.sent.wrapping_add(u16::from(!frames.is_empty()));
+        (self.unconfirmed, self.spoke) = (0, now);
+        Some(encode_voice(&Voice { number: self.sent, seen: self.seen, frames }))
+    }
+
+    pub fn heard(&mut self, voice: &Voice) {
+        // Only ever forward, and never past what was sent.
+        if voice.seen.wrapping_sub(self.confirmed) <= self.sent.wrapping_sub(self.confirmed) {
+            self.confirmed = voice.seen;
+        }
+        if !voice.frames.is_empty() {
+            self.seen = voice.number;
+            self.unconfirmed += 1;
+        }
+    }
+}
+
 pub fn encode_listen(listen: &Listen) -> Vec<u8> {
     with_header(listen)
 }
@@ -85,6 +135,32 @@ pub fn decode_voice(bytes: &[u8]) -> Result<Voice, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stuck_line_gets_no_more_and_silence_is_confirmed() {
+        let now = Instant::now();
+        let (mut near, mut far) = (Flow::new(now), Flow::new(now));
+        let frame = Spoken { from: 0, number: 0, last: false, sound: vec![1] };
+        assert_eq!(near.next(vec![], now), None);
+        let mut lost = Vec::new();
+        while near.is_free() {
+            lost.push(near.next(vec![frame.clone()], now).unwrap());
+        }
+        assert_eq!(lost.len(), WINDOW as usize);
+        let mut answers = 0;
+        for bytes in lost {
+            far.heard(&decode_voice(&bytes).unwrap());
+            if let Some(bytes) = far.next(vec![], now) {
+                near.heard(&decode_voice(&bytes).unwrap());
+                answers += 1;
+            }
+        }
+        assert!(near.is_free() && answers == WINDOW / CONFIRM);
+        // Nonsense from the other side doesn't count.
+        near.heard(&Voice { seen: 9000, ..Voice::default() });
+        assert_eq!(near.confirmed, WINDOW);
+        assert!(far.next(vec![], now).is_none() && far.next(vec![], now + IDLE).is_some());
+    }
 
     #[test]
     fn voice_fits_and_strange_bytes_are_refused() {

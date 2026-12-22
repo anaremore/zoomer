@@ -29,6 +29,8 @@ pub enum Live {
     Brake,
     Buttons,
     Caret,
+    /// How loud the microphone is.
+    Voice,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -209,6 +211,39 @@ pub fn dot(size: f32, color: Color) -> El {
         ..default()
     })
     .fill(color)
+}
+
+/// The parts of a small microphone, 18 wide and 26 high, and whether each is filled
+/// or only has a border.
+pub fn microphone() -> [(Node, bool); 3] {
+    let part = |left: f32, top: f32, width: f32, height: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(width),
+        height: px(height),
+        ..default()
+    };
+    let cup = Node {
+        border: UiRect::new(px(2.5), px(2.5), px(0), px(2.5)),
+        border_radius: BorderRadius::bottom(px(9)),
+        ..part(0.0, 9.0, 18.0, 12.0)
+    };
+    [
+        (Node { border_radius: BorderRadius::MAX, ..part(4.5, 0.0, 9.0, 16.0) }, true),
+        (cup, false),
+        (part(7.75, 21.0, 2.5, 5.0), true),
+    ]
+}
+
+/// Somebody is talking.
+pub fn talking(color: Color) -> El {
+    El::new(Node { width: px(18), height: px(26), flex_shrink: 0.0, ..default() }).kids(
+        microphone().map(|(node, full)| {
+            let part = El::new(node);
+            if full { part.fill(color) } else { part.edge(color) }
+        }),
+    )
 }
 
 /// The dark panel with an amber left edge used all over the game.

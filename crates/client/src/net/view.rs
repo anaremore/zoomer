@@ -25,6 +25,7 @@ use crate::{
     scene::{self, BallMarker, BallMesh, Draw, Eye, Look, TrailDot},
     settings::Settings,
     track::{at, facing},
+    voice::Voice,
 };
 
 /// `Player::color` is an index into this list.
@@ -84,6 +85,9 @@ struct Tag(usize);
 struct NameBox(usize);
 #[derive(Component)]
 struct TagText(usize);
+/// Shown while that player talks.
+#[derive(Component)]
+struct TalkIcon(usize);
 /// A ready-made phrase over the car, and its words.
 #[derive(Component)]
 struct Bubble(usize);
@@ -220,10 +224,20 @@ fn setup(
                 ),
                 (
                     NameBox(i),
-                    Node { padding: UiRect::axes(px(8), px(0)), border: UiRect::bottom(px(3)), ..default() },
+                    Node {
+                        padding: UiRect::axes(px(8), px(0)),
+                        border: UiRect::bottom(px(3)),
+                        align_items: AlignItems::Center,
+                        column_gap: px(8),
+                        ..default()
+                    },
                     BackgroundColor(Color::srgba(0.14, 0.11, 0.23, 0.8)),
                     BorderColor::all(Color::WHITE),
                     children![(
+                        TalkIcon(i),
+                        Node { display: Display::None, ..default() },
+                        children![crate::voice::icon(ACCENT)],
+                    ), (
                         TagText(i),
                         Text::new(""),
                         TextFont { font: font.clone().into(), font_size: FontSize::Px(17.0), ..default() },
@@ -454,6 +468,8 @@ fn tags(
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut Visibility)>,
     mut plates: Query<(&NameBox, &mut BorderColor)>,
+    voice: Res<Voice>,
+    mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
     mut words: Query<(&BubbleText, &mut Text), Without<TagText>>,
@@ -486,6 +502,12 @@ fn tags(
         }
         for (_, mut node) in bubbles.iter_mut().filter(|b| b.0.0 == tag.0) {
             let display = if phrase.is_some() { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+        for (_, mut node) in icons.iter_mut().filter(|i| i.0.0 == tag.0) {
+            let display = if voice.is_talking(r.id) { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }

@@ -18,8 +18,8 @@ pub use lobby::{
 };
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
-    EARSHOT, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_IDLE_SECONDS,
-    VOICE_RATE, VOICE_WINDOW, Voice, decode_listen, decode_voice, encode_listen, encode_voice,
+    EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
+    Voice, decode_listen, decode_voice, encode_listen, encode_voice,
 };
 
 /// Raise this whenever a message, the course or the rules change.
