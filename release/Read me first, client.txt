@@ -9,12 +9,12 @@ START
   Linux:   unpack it, then start ./zoomer. See LINUX below.
 
 THE WARNING THE FIRST TIME
-  The game is not signed, because a certificate costs money every year. So your computer
-  warns you once. Only go on if you got the game from
+  Your computer may warn you once. Only go on if you got the game from
   https://github.com/anaremore/zoomer/releases
   The page also has the SHA-256 sum of every file, to compare.
 
-  Windows: "Windows protected your PC". Choose "More info", then "Run anyway".
+  Windows: The game is signed by Austin Naremore. While it is still new, Windows may say "Windows
+           protected your PC" anyway. Choose "More info", look for that name, then "Run anyway".
   Mac:     "Zoomer" Not Opened: Apple could not verify that it is free of malware. Choose "Done",
            not "Move to Trash". Then open System Settings, Privacy & Security, scroll down to
            "Zoomer" was blocked, and choose "Open Anyway". The line is only there after you have

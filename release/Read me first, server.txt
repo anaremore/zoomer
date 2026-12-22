@@ -9,8 +9,9 @@ START
   Linux:   ./zoomer-server
            It runs on any Linux for x64 and needs no libraries.
 
-  It isn't signed. Windows says "Windows protected your PC": choose "More info", then "Run anyway".
-  The first line above is what allows it on a Mac. Only do that if you got it from
+  On Windows it is signed by Austin Naremore. If it says "Windows protected your PC" anyway, choose
+  "More info", look for that name, then "Run anyway".
+  The first line above is what allows it on a Mac, where Apple hasn't checked it. Only do that if you got it from
   https://github.com/anaremore/zoomer/releases, which also has the SHA-256 sum of every file.
 
 PLAY ON IT

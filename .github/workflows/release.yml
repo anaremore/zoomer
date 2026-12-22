@@ -50,14 +50,14 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "go=$go" >> "$GITHUB_OUTPUT"
 
-  build:
+  # By itself, so that signing doesn't wait for a Mac, of which GitHub sometimes has none to spare.
+  # Then "Re-run failed jobs" makes only what is missing, and nothing is signed twice.
+  windows:
     needs: check
     if: needs.check.outputs.go == 'true'
     permissions:
       contents: read
     strategy:
-      # One run shows what is wrong on all of them.
-      fail-fast: false
       matrix:
         include:
           # Needs the Visual Studio of this image, so not simply the latest one.
@@ -65,18 +65,9 @@ jobs:
             about: x86_64-pc-windows-msvc
             made: unsigned-windows
             sum: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
-          - os: macos-15
-            about: aarch64-apple-darwin
-            made: ready-mac
-            sum: 45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
-          # The oldest one there is, as the game runs on no older Linux than it was built on.
-          - os: ubuntu-22.04
-            about: x86_64-unknown-linux-musl
-            made: ready-linux
-            sum: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
-    steps:
+    steps: &build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -125,10 +116,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build:
+    needs: check
+    if: needs.check.outputs.go == 'true'
+    permissions:
+      contents: read
+    strategy:
+      # One run shows what is wrong on all of them.
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            about: aarch64-apple-darwin
+            made: ready-mac
+            sum: 45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349
+          # The oldest one there is, as the game runs on no older Linux than it was built on.
+          - os: ubuntu-22.04
+            about: x86_64-unknown-linux-musl
+            made: ready-linux
+            sum: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps: *build
+
   # Puts the owner's name on the two programs for Windows, once somebody has said yes under Actions.
   # Only this job can do that, so it runs nothing of ours: neither what was built nor our scripts.
   sign:
-    needs: build
+    needs: windows
     runs-on: windows-2022
     timeout-minutes: 30
     environment: release

@@ -105,6 +105,8 @@ change to how the game looks, run it again and look at them before you commit. I
 2. Push a tag with the same number, `git tag v0.1.0 && git push origin v0.1.0`, or choose Actions, Release, Run
    workflow. GitHub then makes the game and the server for Windows, Mac and Linux, in about an hour. It unpacks and
    starts each of them, and checks that all six come from the same commit.
+   When Windows is built, the run waits for a yes from the owner to sign it: Review deployments, release, Approve and
+   deploy. If GitHub had no Mac to spare, "Re-run failed jobs" makes only what is missing.
 3. They wait in a draft that only owners of the repository see, with their SHA-256 sums. Write what is new into its text,
    below "What is new". Players see up to 6 lines of it in the game, 90 letters each. Then try the downloads.
 4. Sign it, see below, and publish it on the releases page. If you let it run again, delete the draft from before.

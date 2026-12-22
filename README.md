@@ -21,8 +21,8 @@
 ## Play
 
 1. Download it, unpack it, open Zoomer. No installer, no account. It is free.
-2. Your computer warns you once, because the game isn't signed. Windows: **More info**, then **Run anyway**.
-   Mac: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
+2. Windows may warn you while the game is still new: **More info**, where it names Austin Naremore as the publisher,
+   then **Run anyway**. A Mac always stops it once, as Apple hasn't checked it: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
    Or on a Mac paste this into Terminal, which puts the game into Applications without any warning
    ([what it does](scripts/get-mac.sh)):
    ```sh
