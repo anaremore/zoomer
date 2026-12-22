@@ -110,6 +110,12 @@ impl Finale {
             let eye = at(w.road, x + out, 0.55, s + ahead);
             return (eye, at(w.road, car.x, fit.eye.y * 0.7, car.s), 50.0);
         }
+        if car.fall.caught() {
+            // Down there with the ball. Nobody sees the driver, but everyone sees that.
+            let t = ease(part(self.age, (CUT, LENGTH)));
+            let eye = at(w.road, 5.5 - 2.0 * t, 5.5, COURSE_LENGTH - 7.5 + 2.0 * t);
+            return (eye, at(w.road, 0.8, -1.2, COURSE_LENGTH), 46.0);
+        }
         // From the front, through the windshield, round to the driver's window.
         let round = 1.0 - (-(self.age - CUT) * 1.1).exp();
         let (spec, eye) = (car.kind.spec(), garage::fit(car.kind).eye);

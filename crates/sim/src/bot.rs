@@ -38,6 +38,8 @@ struct Other {
     half_length: f32,
     mass: f32,
     kind: Kind,
+    /// Not a vehicle, but the hole.
+    hole: bool,
 }
 
 pub fn drive(w: &World) -> Input {
@@ -142,7 +144,7 @@ fn sideways(speed: f32, vx: f32, x: f32, line: f32) -> f32 {
 fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     let car = &w.car;
     let spec = car.kind.spec();
-    let others: Vec<Other> = (0..w.traffic.vehicles.len())
+    let mut others: Vec<Other> = (0..w.traffic.vehicles.len())
         .filter(|&i| w.loose_at(i).is_some() || (w.traffic.position(i, w.time) - car.s).abs() < 380.0)
         .filter_map(|i| Some((w.vehicle(i)?, w.traffic.vehicles[i].kind)))
         .map(|(b, kind)| Other {
@@ -154,9 +156,23 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             half_width: b.half_width + (b.half_length - b.half_width) * b.yaw.sin().abs(),
             half_length: b.half_length,
             mass: b.mass,
+            hole: false,
         })
         .filter(|o| o.s > -40.0 && o.s < 380.0)
         .collect();
+    if w.traffic.hole && car.body().fits_hole() {
+        others.push(Other {
+            kind: Kind::Car,
+            x: 0.0,
+            s: (COURSE_LENGTH - car.s) * way,
+            vx: 0.0,
+            vs: 0.0,
+            half_width: HOLE_HALF_SIZE - spec.half_width,
+            half_length: HOLE_HALF_SIZE - spec.half_length,
+            mass: 100.0,
+            hole: true,
+        });
+    }
 
     let mut balls = Vec::new();
     if playing {
@@ -168,7 +184,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
                 if ball.teed {
                     break;
                 }
-                for o in &others {
+                for o in others.iter().filter(|o| !o.hole) {
                     let (x, s) = (o.x + o.vx * now, car.s + o.s + o.vs * now);
                     if (s - ball.pos.s).abs() < 10.0 {
                         ball.collide(x, s, o.vs, o.kind);
@@ -270,6 +286,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
         }
 
         for o in others {
+            if o.hole && v > 40.0 {
+                // Fast enough to jump it.
+                continue;
+            }
             let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s);
             let (long, wide) = (o.half_length + spec.half_length + 0.6, o.half_width + spec.half_width + 0.25);
             if ds.abs() < long && dx.abs() < wide {

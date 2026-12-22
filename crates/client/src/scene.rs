@@ -932,8 +932,14 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
-    Transform::from_translation(at(w.road, car.x, 0.0, car.s))
-        .with_rotation(facing(w.road, car.s, car.heading()) * lean(car))
+    Transform::from_translation(at(w.road, car.x, car.fall.y, car.s))
+        .with_rotation(facing(w.road, car.s, car.heading()) * lean(car) * dive(car.fall.y))
+}
+
+/// Nose first over the edge of the hole, and flat again at the bottom.
+pub fn dive(y: f32) -> Quat {
+    let down = (-y / sim::HOLE_DEPTH).clamp(0.0, 1.0);
+    Quat::from_rotation_x(-1.6 * down * (1.0 - down))
 }
 
 /// How the body sits on its springs.
@@ -1155,7 +1161,7 @@ fn place(
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         t.translation = at(w.road, b.x, b.y, b.s);
-        t.rotation = facing(w.road, b.s, b.yaw);
+        t.rotation = facing(w.road, b.s, b.yaw) * dive(b.y);
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
@@ -1364,6 +1370,11 @@ fn camera(
     let way = facing(road, car.s, *look);
     let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
+    if car.fall.caught() {
+        // From up on the edge.
+        eye += Vec3::Y * 2.5;
+        aim = at(road, car.x, car.fall.y, car.s);
+    }
     let glance_at = controls.glance;
     if glance_at != Vec2::ZERO {
         // Swings round the car, and looks at it instead of down the road.

@@ -85,7 +85,7 @@ impl Walker {
     pub fn body(&self) -> Body {
         Body {
             x: self.x,
-            y: 0.0,
+            y: self.y.min(0.0),
             s: self.s,
             yaw: 0.0,
             vx: self.vx,
@@ -102,15 +102,25 @@ impl Walker {
     }
 
     /// Moves for one step and lands on the road.
-    fn go(&mut self, road: Road) {
+    fn go(&mut self, road: Road, hole: bool) {
         self.vy -= GRAVITY * DT;
         self.x += self.vx * DT;
         self.y += self.vy * DT;
         self.s += self.vs / (1.0 - road.curvature(self.s) * self.x) * DT;
-        if self.y <= 0.0 {
-            self.y = 0.0;
+        let floor = if hole && (over_hole(self.x, self.s) || self.y < -LIP) { -HOLE_DEPTH } else { 0.0 };
+        if self.y <= floor {
+            self.y = floor;
             let bounces = matches!(self.act, Act::Tumbling(_)) && self.vy < -3.0;
             self.vy = if bounces { -self.vy * 0.4 } else { 0.0 };
+        }
+        if self.y < -LIP {
+            let mut b = self.body();
+            b.off_pit_walls();
+            (self.x, self.s, self.vx, self.vs) = (b.x, b.s, b.vx, b.vs);
+            if !matches!(self.act, Act::Tumbling(_) | Act::Rising(_)) {
+                self.act = Act::Tumbling(0.0);
+                self.fixing = false;
+            }
         }
         let edge = HALF_ROAD - GIRTH;
         if self.x.abs() > edge {
@@ -268,7 +278,7 @@ impl World {
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
         let upright = self.loose_at(index).is_none_or(|l| {
-            l.body.y < 0.3 && l.roll.rem_euclid(std::f32::consts::TAU).sin().abs() < 0.3 && l.roll.cos() > 0.0
+            l.body.y.abs() < 0.3 && l.roll.rem_euclid(std::f32::consts::TAU).sin().abs() < 0.3 && l.roll.cos() > 0.0
         });
         upright
             && self.vehicle(index).is_some_and(|b| b.vx.hypot(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
@@ -461,12 +471,16 @@ impl World {
             }
             Act::Tumbling(t) => {
                 w.act = Act::Tumbling(t + DT);
-                if w.y <= 0.0 {
+                if w.y <= 0.0 && (w.y > -LIP || w.y <= -HOLE_DEPTH) {
                     let pace = w.pace();
                     let keep = (1.0 - (9.0 / pace.max(0.1) + 0.7) * DT).max(0.0);
                     (w.vx, w.vs) = (w.vx * keep, w.vs * keep);
                     if pace < 1.5 && w.vy.abs() < 0.5 && t > 0.7 {
                         (w.vx, w.vs) = (0.0, 0.0);
+                        if w.y < -LIP {
+                            // Climbs out, on the side that is nearer.
+                            (w.x, w.y) = ((HOLE_HALF_SIZE + 1.0).copysign(w.x), 0.0);
+                        }
                         w.act = Act::Rising(0.0);
                     }
                 }
@@ -485,7 +499,7 @@ impl World {
                 entered = self.enter(vehicle, t, &mut w, events);
             }
         }
-        w.go(self.road);
+        w.go(self.road, self.traffic.hole);
         self.dodge(&mut w, events);
         self.foot = Some(w);
         self.follow(&w);

@@ -830,7 +830,7 @@ impl Seat {
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && new.tick >= GO_TICK
             && to.x.unsigned_abs() <= 13_00
-            && (0..=30_00).contains(&to.y)
+            && (-3_00..=30_00).contains(&to.y)
             && (-265_00..=3500_00).contains(&to.s)
             && to.pace() <= limit
             && lead <= 12_00;
@@ -909,10 +909,13 @@ fn plausible(last: &State, new: &State, now: u32, top_speed: i64) -> bool {
     let moved = (to.s as i64 - last.position() as i64).abs();
     // Nobody leaves the grid before the start.
     let most = if new.tick < GO_TICK { 50 } else { top_speed * steps / TICK_RATE as i64 + 10_00 };
+    // Out of the hole, and back a little to go round it.
+    let from_end = |s: i64| (s - COURSE_LENGTH as i64 * 100).abs();
+    let pulled_out = from_end(last.position() as i64) <= 4_00 && from_end(to.s as i64) <= 50_00;
     to.x.unsigned_abs() <= 13_00
         && (to.speed as i64).abs() <= top_speed
         && (-265_00..=3500_00).contains(&to.s)
-        && moved <= most
+        && (moved <= most || pulled_out)
 }
 
 #[cfg(test)]

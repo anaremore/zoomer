@@ -77,8 +77,8 @@ impl Traffic {
 
 impl World {
     /// The server's world: only traffic, watching out for `cars`.
-    pub fn host(seed: u64, spacing: f32, road: Road) -> Self {
-        let mut world = Self::with_mode(seed, spacing, Mode::Race).with_road(road);
+    pub fn host(seed: u64, spacing: f32, road: Road, mode: Mode) -> Self {
+        let mut world = Self::with_mode(seed, spacing, mode).with_road(road);
         world.role = Role::Host;
         world.show_intro();
         world
@@ -193,7 +193,7 @@ impl World {
         let before = self.shown(index);
         for _ in 0..steps_ago {
             if !state.is_gone() {
-                state.step(&vehicle, self.road, DT);
+                state.step(&vehicle, self.road, self.traffic.hole, DT);
             }
         }
         self.put(state);
@@ -236,7 +236,7 @@ impl World {
                 Some(l) => Body { x: l.body.x - l.body.vx * back, s: l.body.s - l.body.vs * back, ..l.body },
                 None => self.traffic.body(i, (self.tick - ago) as f32 / TICK_RATE as f32),
             };
-            if (v.s - ball.pos.s).abs() < 10.0 {
+            if (v.s - ball.pos.s).abs() < 10.0 && v.y > -LIP {
                 force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
             }
         }
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn four_players_wait_in_four_places_and_no_traffic_touches_them() {
-        let mut server = World::host(5, 50.0, Road::default());
+        let mut server = World::host(5, 50.0, Road::default(), Mode::Golf);
         let mut players: Vec<World> = (0..4).map(player).collect();
         for tick in 1..=GO_TICK {
             server.step_traffic(&mut Vec::new());

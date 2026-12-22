@@ -55,7 +55,7 @@ impl Body {
     }
 
     /// How far it reaches along a direction.
-    fn reach(&self, n: (f32, f32)) -> f32 {
+    pub(crate) fn reach(&self, n: (f32, f32)) -> f32 {
         self.axes().iter().map(|(a, half)| (a.0 * n.0 + a.1 * n.1).abs() * half).sum()
     }
 
@@ -263,8 +263,14 @@ impl Loose {
         }
     }
 
-    pub fn step(&mut self, vehicle: &Vehicle, road: Road, dt: f32) {
+    /// `hole` tells whether there is one to fall into.
+    pub fn step(&mut self, vehicle: &Vehicle, road: Road, hole: bool, dt: f32) {
         let b = &mut self.body;
+        let down = b.y < -LIP;
+        let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { 0.0 };
+        if down && self.wrecked.is_none() {
+            self.wrecked = Some(0.0);
+        }
         if let Some(t) = self.wrecked.as_mut().filter(|_| self.empty.is_none()) {
             *t += dt;
         }
@@ -280,8 +286,8 @@ impl Loose {
         b.y += self.rise * dt;
         self.rise -= GRAVITY * dt;
         self.roll += self.roll_speed * dt;
-        if b.y <= 0.0 {
-            b.y = 0.0;
+        if b.y <= floor {
+            b.y = floor;
             self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
             self.roll_speed = 0.0;
             // Comes to rest on its wheels or its roof.
@@ -319,7 +325,11 @@ impl Loose {
         b.yaw = wrap(b.yaw + b.spin * dt);
         b.x += b.vx * dt;
         b.s += b.vs / (1.0 - bend * b.x) * dt;
-        b.off_walls();
+        if down {
+            b.off_pit_walls();
+        } else {
+            b.off_walls();
+        }
     }
 }
 
@@ -364,18 +374,22 @@ impl Traffic {
     pub fn body(&self, index: usize, time: f32) -> Body {
         let v = &self.vehicles[index];
         let (half_width, _, half_length) = v.kind.size();
-        Body {
-            x: v.x,
+        let s = self.position(index, time);
+        let (x, slant) = self.line(index, s);
+        let mut body = Body {
+            x,
             y: 0.0,
-            s: self.position(index, time),
-            yaw: if v.speed < 0.0 { PI } else { 0.0 },
-            vx: 0.0,
+            s,
+            yaw: slant.atan() + if v.speed < 0.0 { PI } else { 0.0 },
+            vx: slant * v.speed,
             vs: v.speed,
             spin: 0.0,
             half_width,
             half_length,
             mass: v.kind.mass(),
-        }
+        };
+        self.drop_in(index, &mut body);
+        body
     }
 }
 
@@ -406,7 +420,7 @@ impl World {
         match self.loose_at(index) {
             Some(l) if l.is_gone() => None,
             Some(l) => Some(l.body),
-            None if self.is_absent(index) => None,
+            None if self.is_absent(index) || self.traffic.is_towed(index, self.time) => None,
             None => Some(self.traffic.body(index, self.time)),
         }
     }
@@ -435,7 +449,7 @@ impl World {
                 roll_speed: 0.0,
                 wrecked: None,
                 accel: 0.0,
-                aim: self.traffic.vehicles[index].x,
+                aim: self.traffic.line(index, self.traffic.position(index, self.time)).0,
                 empty: None,
             });
             self.slots[index] = self.loose.len() as u32;
@@ -468,7 +482,8 @@ impl World {
             let index = l.vehicle as usize;
             let v = self.traffic.vehicles[index];
             let b = l.body;
-            let way = if v.speed < 0.0 { PI } else { 0.0 };
+            let (x, slant) = self.traffic.line(index, b.s);
+            let way = slant.atan() + if v.speed < 0.0 { PI } else { 0.0 };
             let distant = away(b.s) > far;
             if matches!(v.kind, Kind::Own(_)) {
                 return true;
@@ -476,7 +491,7 @@ impl World {
             let cruising = l.wrecked.is_none()
                 && l.accel >= 0.0
                 && (b.vs - v.speed).abs() < 0.4
-                && (b.x - v.x).abs() < 0.12
+                && (b.x - x).abs() < 0.12
                 && wrap(b.yaw - way).abs() < 0.02;
             let flowing = b.vs / v.speed > 0.6;
             let free = !held.contains(&l.vehicle);
@@ -536,14 +551,14 @@ impl World {
         let obstacles: Vec<Obstacle> = self
             .loose
             .iter()
-            .filter(|l| !l.is_gone())
+            .filter(|l| !l.is_gone() && !self.in_hole(&l.body))
             .map(|l| Obstacle::of(&l.body, l.wrecked.is_none()))
             .collect();
         let players: Vec<Obstacle> = if self.role == Role::Host {
-            self.cars.iter().map(|c| Obstacle::of(c, false)).collect()
+            self.cars.iter().filter(|c| !self.in_hole(c)).map(|c| Obstacle::of(c, false)).collect()
         } else if let (Some(walker), Phase::Playing) = (&self.foot, self.phase) {
             vec![Obstacle::of(&walker.body(), false)]
-        } else if self.phase == Phase::Playing {
+        } else if self.phase == Phase::Playing && !self.in_hole(&self.car.body()) {
             let size = self.car.extent(&self.car.kind.spec());
             vec![Obstacle { size, ..Obstacle::of(&self.car.body(), false) }]
         } else {
@@ -561,7 +576,7 @@ impl World {
         let mut held = Vec::new();
         for i in 0..self.loose.len() {
             let l = self.loose[i];
-            if l.wrecked.is_some() {
+            if l.wrecked.is_some() || l.body.y < 0.0 {
                 continue;
             }
             let b = l.body;
@@ -571,7 +586,7 @@ impl World {
             let others: Vec<Obstacle> =
                 seen(speed).iter().filter(|o| (o.x, o.s) != (b.x, b.s)).copied().collect();
             let size = (b.half_width, b.half_length);
-            let home = self.traffic.vehicles[l.vehicle as usize].x;
+            let home = self.home(l.vehicle as usize, &b);
             let aim = self.way_round(l.vehicle as usize, &b, speed, l.aim, &others);
             self.loose[i].aim = aim;
             let first = others.iter().any(|o| {
@@ -607,9 +622,10 @@ impl World {
         for i in 0..self.traffic.vehicles.len() {
             let v = self.traffic.vehicles[i];
             let s = self.traffic.position(i, time);
-            if self.slots[i] == 0 && !self.is_absent(i) {
+            if self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, time) {
                 let (w, _, l) = v.kind.size();
-                if braking(v.x, v.x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
+                let x = self.traffic.line(i, s).0;
+                if braking(x, x, s, v.speed, (w, l), seen(v.speed)) > 2.5 {
                     waking.push(i);
                 }
             }
@@ -624,7 +640,11 @@ impl World {
     /// is their own lane, unless something stands in it and there is room beside it.
     fn way_round(&self, index: usize, b: &Body, speed: f32, now: f32, others: &[Obstacle]) -> f32 {
         let v = self.traffic.vehicles[index];
+        let v = Vehicle { x: self.home(index, b), ..v };
         let way = speed_sign(v.speed);
+        // The line round the hole moves on under us.
+        let near = self.traffic.hole && (b.s - COURSE_LENGTH).abs() < 90.0;
+        let now = if near && (now - v.x).abs() < 1.0 { v.x } else { now };
         let size = (b.half_width, b.half_length);
         // Nobody swerves at speed, and trucks never do.
         if v.kind == Kind::Truck || (now == v.x && speed.abs() > 15.0) {
@@ -638,11 +658,11 @@ impl World {
         let mut close: Vec<(f32, f32, f32, f32, f32)> =
             others.iter().map(|o| (o.x, o.s, o.size.0, o.size.1, o.speed)).collect();
         for i in 0..self.traffic.vehicles.len() {
-            if self.slots[i] == 0 && !self.is_absent(i) {
+            if self.slots[i] == 0 && !self.is_absent(i) && !self.traffic.is_down(i, self.time) {
                 let (t, s) = (self.traffic.vehicles[i], self.traffic.position(i, self.time));
                 if (s - b.s).abs() < 90.0 {
                     let (w, _, l) = t.kind.size();
-                    close.push((t.x, s, w, l, t.speed));
+                    close.push((self.traffic.line(i, s).0, s, w, l, t.speed));
                 }
             }
         }
@@ -667,6 +687,16 @@ impl World {
             })
             // No room: wait, without cutting back into what we are passing.
             .unwrap_or(if now == v.x { v.x } else { b.x })
+    }
+
+    /// Where a driver belongs across the road, a moment ahead of where they are.
+    fn home(&self, index: usize, b: &Body) -> f32 {
+        self.traffic.line(index, b.s + b.vs * 0.5).0
+    }
+
+    /// Out of everyone's way.
+    fn in_hole(&self, b: &Body) -> bool {
+        self.traffic.hole && over_hole(b.x, b.s)
     }
 
     fn look_around(&mut self) {
@@ -700,7 +730,7 @@ impl World {
         for i in 0..self.loose.len() {
             if !self.loose[i].is_gone() {
                 let vehicle = self.traffic.vehicles[self.loose[i].vehicle as usize];
-                self.loose[i].step(&vehicle, self.road, DT);
+                self.loose[i].step(&vehicle, self.road, self.traffic.hole, DT);
             }
         }
         for k in 0..self.pairs.len() {

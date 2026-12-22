@@ -39,7 +39,7 @@ pub struct Traffic {
 impl Traffic {
     pub fn new(setup: &Setup) -> Self {
         let spacing = protocol::SPACINGS[setup.density as usize];
-        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road));
+        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road), setup.mode.into());
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
@@ -137,7 +137,7 @@ impl Traffic {
                 for (&vehicle, told) in &mut self.told {
                     if !told.state.is_gone() {
                         let v = self.world.traffic.vehicles[vehicle as usize];
-                        told.state.step(&v, self.world.road, DT);
+                        told.state.step(&v, self.world.road, self.world.traffic.hole, DT);
                     }
                 }
             }
@@ -191,7 +191,7 @@ impl Traffic {
             (v.s - v.vs * since - b.s).abs() < REACH && (v.x - v.vx * since - b.x).abs() < REACH / 2.0
         });
         let sane = b.x.abs() <= HALF_ROAD
-            && (0.0..30.0).contains(&b.y)
+            && (-sim::HOLE_DEPTH - 0.1..30.0).contains(&b.y)
             && b.vx.abs().max(b.vs.abs()) < MAX_SPEED
             && state.rise.abs() < 30.0
             && b.spin.abs().max(state.roll_speed.abs()) < 32.0;
@@ -203,7 +203,7 @@ impl Traffic {
             // Who sits in it is not for them to say.
             (state.empty, state.aim) = (l.empty, l.aim);
         } else {
-            (state.empty, state.aim) = (None, self.world.traffic.vehicles[index].x);
+            (state.empty, state.aim) = (None, self.world.traffic.line(index, b.s).0);
         }
         if state.empty.is_some() {
             state.wrecked = Some(0.0);

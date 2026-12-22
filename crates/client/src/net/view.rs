@@ -266,6 +266,8 @@ fn cars(
         (&Car, &mut Mesh3d, &MeshMaterial3d<Ghost>, &mut Transform, &mut Visibility),
         Without<Eye>,
     >,
+    time: Res<Time>,
+    mut falls: Local<[sim::Fall; sim::PLAYERS]>,
 ) {
     for (car, mut mesh, material, mut t, mut visible) in &mut cars {
         // On foot they are drawn elsewhere, and so is the car they left.
@@ -275,7 +277,20 @@ fn cars(
             continue;
         };
         let road = game.world.road;
-        let place = at(road, r.car.x, 0.0, r.car.s);
+        // Nobody sends how deep they are: over the hole, that follows by itself.
+        let mut fall = sim::Fall::default();
+        if let Some(f) = falls.get_mut(car.0) {
+            let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
+            if !there {
+                *f = fall;
+            }
+            let fits = r.kind.spec().half_length < sim::HOLE_HALF_SIZE;
+            for _ in 0..(time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32 {
+                f.step(there && fits, sim::DT);
+            }
+            fall = *f;
+        }
+        let place = at(road, r.car.x, fall.y, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
         // Whole on the grid, where nobody has to see past them yet.
@@ -295,7 +310,7 @@ fn cars(
             mesh.0 = want.clone();
         }
         t.translation = place;
-        t.rotation = facing(road, r.car.s, r.yaw + r.drift);
+        t.rotation = facing(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y);
     }
 }
 

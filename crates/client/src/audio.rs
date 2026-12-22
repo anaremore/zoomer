@@ -323,6 +323,8 @@ fn one_shots(
                     play(shots::tumble(0.5, size).vary(rng, 0.12).placed(side, faint));
                 }
             }
+            // The crash that comes with it is loud enough.
+            Event::FellIn => {}
             Event::Crash => play(shots::crash().vary(rng, 0.05)),
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),

@@ -549,6 +549,11 @@ fn advance(
                 game.bursts.push(Burst::Crash);
                 game.say("CRASH", 0.9);
             }
+            Event::FellIn => {
+                const LINES: [&str; 4] =
+                    ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
+                game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+            }
             Event::Bump(speed) => {
                 game.jolt((speed / 40.0).clamp(0.15, 0.6));
                 game.scraping = 1.0;
