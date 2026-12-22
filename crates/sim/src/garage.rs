@@ -96,8 +96,9 @@ impl CarKind {
                 top_speed: 75.0,
                 boost_top_speed: 99.0,
                 push: 18.0,
-                grip: 12.0,
-                slide: 1.25,
+                grip: 13.0,
+                slide: 1.5,
+                power: 1.08,
                 ..coupe
             },
             CarKind::Pickup => CarSpec {
@@ -121,8 +122,8 @@ impl CarKind {
                 half_width: 0.65,
                 height: 1.85,
                 half_length: 1.3,
-                top_speed: 58.0,
-                boost_top_speed: 80.0,
+                top_speed: 60.0,
+                boost_top_speed: 82.0,
                 push: 20.0,
                 grip: 19.0,
                 slide: 0.9,
