@@ -185,6 +185,22 @@ fn bush(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
     m.surface(Surface::Lit);
 }
 
+/// A cushion of leaves with small flowers all over it.
+fn flowers(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
+    m.surface(Surface::Leaves);
+    for k in 0..3 {
+        let r = |i: i32| rand(seed * 3 + k, i);
+        let c = at + v(r(1) - 0.5, (r(2) - 0.6) * 0.7, r(3) * 2.0 - 1.0) * size;
+        m.blob(c, v(0.7, 0.5, 0.8) * size, 0.45, seed * 3 + k, if k == 1 { VINE } else { PINE_LIGHT });
+        for i in 0..7 {
+            // Only where the road can see them.
+            let way = v(r(10 + i) * 2.0 - 1.0, r(20 + i) * 1.4 - 0.3, r(30 + i) * 2.0 - 1.0).normalize_or(Vec3::Y);
+            m.sphere(c + way * v(0.7, 0.5, 0.8) * size * 0.95, Vec3::splat(size * 0.13), (3, 5), |_, _| color);
+        }
+    }
+    m.surface(Surface::Lit);
+}
+
 fn palm(m: &mut Shape, size: f32, seed: i32) {
     let lean = (rand(seed, 0) - 0.5) * 1.4;
     let point = |t: f32| v(lean * t * t, 8.2 * t, 0.0) * size;
@@ -418,7 +434,7 @@ fn aqueduct(m: &mut Shape, floor: impl Fn(f32) -> f32) {
     let small = |x: f32| {
         // A row of little arches along the top.
         let t = (x / 4.4).rem_euclid(1.0) - 0.5;
-        (t.abs() < 0.34).then(|| 21.2 + ((0.34f32.powi(2) - t * t).max(0.0)).sqrt() * 4.4)
+        (t.abs() < 0.34).then(|| 22.5 + ((0.34f32.powi(2) - t * t).max(0.0)).sqrt() * 4.4)
     };
     // Where the ruined end has fallen away.
     let top = |x: f32| {
@@ -475,7 +491,7 @@ fn aqueduct(m: &mut Shape, floor: impl Fn(f32) -> f32) {
             let (ya, yb) = (under(a).unwrap_or(u), under(b).unwrap_or(u));
             m.quad(v(a, ya, -DEPTH), v(b, yb, -DEPTH), v(b, yb, DEPTH), v(a, ya, DEPTH), STONE[1]);
         }
-        if small(mid).is_some() {
+        if small(mid).is_some() && top(a).min(top(b)) > 24.6 {
             m.quad(v(a, 21.2, DEPTH), v(b, 21.2, DEPTH), v(b, 21.2, -DEPTH), v(a, 21.2, -DEPTH), STONE[1]);
             let e = |x: f32| small(x).unwrap_or(21.2);
             m.quad(v(a, e(a), -DEPTH), v(b, e(b), -DEPTH), v(b, e(b), DEPTH), v(a, e(a), DEPTH), STONE[1]);
@@ -853,10 +869,10 @@ fn land(plot: &mut Plot) {
     for i in 0..230 {
         let r = |k: i32| rand(i + 900, k);
         let s = mix(FROM + 30.0, TO - 30.0, r(1));
-        let color = any(&[PINE_LIGHT, VINE, PINE_LIGHT, 0xF2A03C, PAINT, 0x9A6AA0], r(2));
+        let color = any(&[0xF2A03C, PAINT, 0x9A6AA0], r(2));
         let hangs = r(3) > 0.45;
         let (x, y) = if hangs { (15.2, hill(15.6, s) - r(4) * 0.9) } else { (mix(15.9, 18.0, r(4)), hill(16.0, s) + 0.2) };
-        bush(plot.at(s), at(ROAD, x, y, s), 0.45 + r(5) * 0.4, i, color);
+        flowers(plot.at(s), at(ROAD, x, y, s), 0.5 + r(5) * 0.45, i, color);
     }
     let mut s = FROM + 40.0;
     while s < TO - 45.0 {

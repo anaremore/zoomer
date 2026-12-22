@@ -142,10 +142,14 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         // Darker close by, more sky in it further out.
         color = mix(paint.rgb * vec3<f32>(0.62, 0.72, 0.92), paint.rgb * vec3<f32>(1.35, 1.25, 1.15), smoothstep(20.0, 420.0, distance));
         // Swell: long flat waves in two tones.
-        let row = floor(world.z * 0.42 + sin(world.x * 0.045 + t * 0.35) * 1.3);
+        let across = world.z * 0.42 + sin(world.x * 0.045 + t * 0.35) * 1.3;
+        let row = floor(across);
         let along = world.x * 0.060 + hash(vec2<f32>(row, 3.0)) * 40.0 + t * (0.10 + 0.12 * hash(vec2<f32>(row, 8.0)));
         let wave = hash(vec2<f32>(row, floor(along)));
-        let taper = step(abs(fract(along) - 0.5) * 2.0, 0.25 + 0.65 * hash(vec2<f32>(floor(along), row)));
+        // Each stroke is a lens, thin at both ends, so it holds up from close by.
+        let reach = abs(fract(along) - 0.5) * 2.0 / (0.35 + 0.65 * hash(vec2<f32>(floor(along), row)));
+        let thick = abs(fract(across) - 0.5) * 2.0;
+        let taper = step(thick, (1.0 - reach * reach) * 0.92);
         let fade = 1.0 - smoothstep(250.0, 700.0, distance);
         color = mix(color, color * vec3<f32>(0.62, 0.68, 0.82), step(0.66, wave) * taper * fade);
         color = mix(color, vec3<f32>(0.72, 0.42, 0.36), step(wave, 0.10) * taper * 0.55);
