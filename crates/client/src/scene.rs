@@ -133,6 +133,7 @@ struct Shard {
 
 #[derive(Resource)]
 pub struct Look {
+    sky: (Handle<Mesh>, Handle<Sky>),
     pub ink: Handle<Ink>,
     bodies: HashMap<(Kind, u32), Handle<Mesh>>,
     pink: Handle<Mesh>,
@@ -150,6 +151,22 @@ pub struct Look {
     /// Which traffic is currently spawned.
     shown: Option<(u64, usize)>,
 }
+
+impl Look {
+    /// A sky for another camera to carry around.
+    pub fn sky(&self) -> impl Bundle {
+        (
+            Mesh3d(self.sky.0.clone()),
+            MeshMaterial3d(self.sky.1.clone()),
+            Transform::default(),
+            NotShadowCaster,
+            NoFrustumCulling,
+        )
+    }
+}
+
+/// The layer of the sky around the player's own camera.
+const SKY: usize = 6;
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(1.0, 0.8, 0.6)))
@@ -678,16 +695,19 @@ fn setup(
         .build(),
         Transform::from_xyz(-7.0, 5.5, 2.2).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky {}));
     commands.spawn((
-        Mesh3d(meshes.add(Sphere::new(2800.0).mesh().uv(48, 24))),
-        MeshMaterial3d(skies.add(Sky {})),
+        Mesh3d(sky.0.clone()),
+        MeshMaterial3d(sky.1.clone()),
         Transform::default(),
         NotShadowCaster,
         NoFrustumCulling,
         SkyDome,
+        RenderLayers::layer(SKY),
     ));
     commands.spawn((
         Camera3d::default(),
+        RenderLayers::from_layers(&[0, SKY]),
         // The palette is already final, so nothing should remap it.
         Tonemapping::None,
         DebandDither::Disabled,
@@ -705,6 +725,7 @@ fn setup(
         }
     }
     commands.insert_resource(Look {
+        sky,
         road: meshes.add(road_chunk().build()),
         scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
         sign: meshes.add(gantry()),
