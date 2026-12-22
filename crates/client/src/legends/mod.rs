@@ -45,7 +45,9 @@ fn claim(session: Res<Session>, mut settings: ResMut<Settings>, mut game: ResMut
 pub fn prize(game: &Game, settings: &Settings) -> String {
     let w = &game.world;
     let here = w.road.legend();
-    if let Some(car) = game.prize {
+    if game.is_watching() {
+        String::new()
+    } else if let Some(car) = game.prize {
         format!("\n{} unlocked! It is in your garage now", car.spec().name)
     } else if w.foot.is_none() && w.disabled() && w.prize(w.ride).is_some() {
         "\nIt has to drive over the line to be yours".into()

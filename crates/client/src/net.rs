@@ -8,8 +8,9 @@ mod browse;
 mod client;
 mod clock;
 mod link;
+mod office;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 mod track;
 pub mod view;
 
@@ -24,7 +25,8 @@ use crate::{
 };
 pub use auto::Auto;
 pub use client::to_wire;
-pub use link::dial;
+pub use link::{dial, known_as};
+pub use office::{Job, News, Office};
 use browse::Browser;
 use client::Client;
 
@@ -248,6 +250,16 @@ impl Online {
     /// Room code and secret token, if we are in a room.
     pub fn place(&self) -> Option<(String, protocol::Token)> {
         self.0.place()
+    }
+
+    /// Of a whole server, if the player has said it.
+    pub fn password(&self, server: &str) -> Option<Password> {
+        self.0.password(server)
+    }
+
+    /// The computer drove for some of this match, so it is for no leaderboard.
+    pub fn helped(&mut self, yes: bool) {
+        self.0.helped = yes;
     }
 
     /// None outside multiplayer matches, or when `tick` shows that the menus

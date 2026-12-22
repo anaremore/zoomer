@@ -13,11 +13,14 @@
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
+//! `--player <dir>` keeps a player's key and rounds for the leaderboards there, which
+//! automated runs otherwise do without.
 //! `--calm` reduces the effects, and `--wear "gold cow"` puts on things from the shop. `--size 1280x720` sets the window size. `--fake-lobby` pretends to be a server.
 
 mod art;
 mod audio;
 mod beach;
+mod boards;
 mod bodywork;
 mod cargo;
 mod chat;
@@ -127,8 +130,18 @@ pub struct Game {
     /// Writes down what the player does, while they play alone. A round that was tampered
     /// with, such as for practice, has none.
     recorder: Option<sim::Recorder>,
-    /// The round that just ended, until somebody takes it.
-    recording: Option<sim::Recording>,
+    /// The round that just ended, until the leaderboards take it, and until `--record` does.
+    pub recording: Option<sim::Recording>,
+    filed: Option<sim::Recording>,
+    /// The traffic is that of this week's leaderboards.
+    pub week: Option<identity::boards::Week>,
+    /// Everyone on the leaderboards starts in the same world, however long they watched the
+    /// introduction. So it is made anew as soon as that is over.
+    fixed_start: bool,
+    /// Somebody's round from the leaderboards is on instead of our own.
+    watching: Option<Watching>,
+    /// Time to go back there.
+    pub seen: bool,
     /// The same for slow motion.
     rolled: f32,
 }
@@ -172,6 +185,11 @@ impl Game {
             leftover: 0.0,
             recorder: None,
             recording: None,
+            filed: None,
+            week: None,
+            fixed_start: false,
+            watching: None,
+            seen: false,
             rolled: 0.0,
         }
     }
@@ -190,6 +208,10 @@ impl Game {
 
     /// The car is only ever changed here, never in the middle of a round.
     fn restart(&mut self, car: CarKind) {
+        if let Some(week) = self.week.filter(|_| self.density != NO_TRAFFIC) {
+            self.seed = week.seed(self.road, self.mode, self.density as u8);
+        }
+        (self.watching, self.fixed_start) = (None, false);
         self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
             .with_road(self.road)
             .with_harm(self.harm)
@@ -220,6 +242,40 @@ impl Game {
 
     /// Starts a round, or the bot's drive behind the menus.
     pub fn begin(&mut self, setup: MatchSetup, car: CarKind, bot: bool) {
+        self.start(setup, None, car, bot);
+    }
+
+    /// With the traffic of a week, for its leaderboards.
+    pub fn begin_week(&mut self, setup: MatchSetup, week: identity::boards::Week, car: CarKind, bot: bool) {
+        let seed = week.seed(setup.road, setup.mode, setup.density as u8);
+        self.start(MatchSetup { seed, ..setup }, Some(week), car, bot);
+    }
+
+    /// Shows a round that somebody else drove.
+    pub fn watch(&mut self, round: &sim::Recording, who: String) {
+        let s = round.setup;
+        let weather = match s.weather {
+            sim::Weather::Clear => sim::Forecast::Clear,
+            sim::Weather::Rain => sim::Forecast::Rain,
+        };
+        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather };
+        self.start(setup, None, s.car, false);
+        // From the start of the countdown, like the round itself.
+        self.restart(s.car);
+        self.recorder = None;
+        self.watching = Some(Watching { who, inputs: round.inputs() });
+    }
+
+    pub fn is_watching(&self) -> bool {
+        self.watching.is_some()
+    }
+
+    /// Whose round this is, if it isn't our own.
+    pub fn shows(&self) -> Option<&str> {
+        self.watching.as_ref().map(|w| &*w.who)
+    }
+
+    fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
         if (self.mode, self.road, self.seed, self.density, self.harm, self.world.weather)
             != (setup.mode, setup.road, setup.seed, density, setup.harm, setup.weather.decide(setup.seed)) {
@@ -231,12 +287,15 @@ impl Game {
         self.weather = setup.weather;
         self.seed = setup.seed;
         self.density = density;
+        self.week = week;
+        self.seen = false;
         self.bot = bot;
         self.backdrop = bot;
         self.restart(car);
         // Only the first time: nobody wants to watch it again after a restart.
         if !bot && density != NO_TRAFFIC {
             self.world.show_intro();
+            self.fixed_start = self.week.is_some();
         }
     }
 
@@ -268,6 +327,11 @@ impl Game {
         self.kick = size;
         self.shake = self.shake.max(size);
     }
+}
+
+struct Watching {
+    who: String,
+    inputs: sim::Inputs,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -346,10 +410,14 @@ fn main() -> AppExit {
         })
         .unwrap_or((1600_u32, 900_u32));
     let (store, mut settings) = settings::Store::open(!automated);
-    // Who we are, made on the first start. Nothing needs it yet except `--record`.
-    let player = store.folder().and_then(|folder| {
+    // Who we are, made on the first start. The leaderboards need it.
+    let own = value("--player").map(std::path::PathBuf::from);
+    let folder = own.as_deref().or(store.folder());
+    let player = folder.and_then(|folder| {
         identity::Identity::open(folder).inspect_err(|e| eprintln!("Could not read or make the player's key: {e}")).ok()
     });
+    let player = player.map(std::sync::Arc::new);
+    let leaderboards = boards::Boards::new(folder, player.clone());
     let records = Records { file: value("--record").map(Into::into), player };
     if flag("--race") {
         settings.solo.mode = mode;
@@ -435,6 +503,7 @@ fn main() -> AppExit {
         .insert_resource(settings)
         .insert_resource(store)
         .insert_resource(records)
+        .insert_resource(leaderboards)
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
         .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
@@ -463,7 +532,9 @@ fn main() -> AppExit {
         .add_plugins(if flag("--fake-lobby") || menu_shots.is_some() {
             menu::fake::plugin as fn(&mut App)
         } else {
-            net::plugin
+            |app: &mut App| {
+                app.add_plugins((net::plugin, boards::plugin));
+            }
         })
         .add_plugins(move |app: &mut App| offscreen::plugin(app, offscreen.then_some(size)))
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
@@ -501,7 +572,13 @@ fn menu_keys(
     *finished = if done { *finished + time.delta_secs() } else { 0.0 };
     let again = focused && controls.confirm && *finished > 0.8;
     let solo = session.status != net::Status::Playing;
-    if !menu.open && solo {
+    if game.is_watching() {
+        // Nothing of it can be changed. Any of the usual buttons leads back at the end.
+        let restarts = [KeyCode::Enter, KeyCode::Space, KeyCode::KeyR];
+        if !menu.open && *finished > 0.4 && (again || keys.any_just_pressed(restarts)) || *finished > finale::LENGTH + 6.0 {
+            game.seen = true;
+        }
+    } else if !menu.open && solo {
         // The press that chose Start must not skip it as well.
         let settled = game.intro().is_some_and(|left| left < sim::INTRO - 0.4);
         if settled && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || controls.confirm) {
@@ -516,7 +593,11 @@ fn menu_keys(
             game.restart(settings.car);
         }
         if keys.just_pressed(KeyCode::KeyN) {
-            game.seed += 1;
+            game.seed = game.seed.wrapping_add(1);
+            if game.week.take().is_some() {
+                // The seed of the week is nobody's to try others next to.
+                game.seed = 1 + game.seed % 9999;
+            }
             game.best = None;
             game.restart(settings.car);
         }
@@ -554,14 +635,14 @@ fn menu_keys(
         }
     }
     // The rules know when this ends the replay. In a match Enter opens the chat.
-    let skips = controls.confirm || solo && keys.just_pressed(KeyCode::Enter);
+    let skips = !game.is_watching() && (controls.confirm || solo && keys.just_pressed(KeyCode::Enter));
     if skips && matches!(game.world.life, sim::Life::Dying(_)) {
         controls.drive.jump = true;
     }
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
     game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
-    game.hands_off = menu.open || game.paused || !focused;
+    game.hands_off = menu.open || game.paused || !focused || game.is_watching();
 }
 
 fn advance(
@@ -584,14 +665,18 @@ fn advance(
     // Slowly, so that it never flashes.
     let grey = if game.world.is_ghost() { 1.0 } else { 0.0 };
     game.grey += (grey - game.grey).clamp(-dt / 0.9, dt / 0.9);
+    if game.fixed_start && game.intro().is_none() {
+        game.restart(game.world.car.kind);
+    }
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
     let shared = online.due(frame, game.world.tick);
     game.helped |= game.bot;
+    online.helped(game.helped);
     let mut events = Vec::new();
     if game.world.phase == Phase::Done && !game.backdrop {
         if game.finale.is_none() {
-            let counts = !game.helped;
+            let counts = !game.helped && !game.is_watching();
             game.finale = Some(finale::Finale::new(
                 &game.world,
                 game.tally,
@@ -639,13 +724,17 @@ fn advance(
         let drive = match &mut game.actor {
             _ if i >= due.steered => default(),
             Some(actor) => actor.drive(&mut game.world),
-            None => bot.unwrap_or(controls.drive),
+            None => match &mut game.watching {
+                Some(w) => w.inputs.take(),
+                None => bot.unwrap_or(controls.drive),
+            },
         };
         let drive = game.recorder.as_mut().map_or(drive, |r| r.take(drive));
         game.world.step(drive, &mut events);
         if game.world.phase == Phase::Done && let Some(mut recorder) = game.recorder.take() {
             recorder.helped = game.helped;
             game.recording = recorder.finish(&game.world);
+            game.filed.clone_from(&game.recording);
         }
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         (controls.drive.door, controls.drive.jump) = (false, false);
@@ -763,13 +852,13 @@ fn advance(
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::Finished => {
                 // In a match the server says what is won: see `legends::claim`.
-                let alone = shared.is_none() && !game.bot;
+                let alone = shared.is_none() && !game.bot && game.watching.is_none();
                 if alone && let Some(car) = game.world.earned() && settings.unlock(car) {
                     game.prize = Some(car);
                 }
                 let score = game.world.score();
                 let record = game.best.is_none_or(|b| score < b);
-                if record && !game.bot {
+                if record && !game.bot && game.watching.is_none() {
                     game.best = Some(score);
                 }
                 game.jolt(0.5);
@@ -788,14 +877,14 @@ fn advance(
 #[derive(Resource)]
 struct Records {
     file: Option<std::path::PathBuf>,
-    player: Option<identity::Identity>,
+    player: Option<std::sync::Arc<identity::Identity>>,
 }
 
 fn keep_recording(records: Res<Records>, mut game: ResMut<Game>) {
-    if game.recording.is_none() {
+    if game.filed.is_none() {
         return;
     }
-    let Some((file, recording)) = records.file.as_ref().zip(game.recording.take()) else { return };
+    let Some((file, recording)) = records.file.as_ref().zip(game.filed.take()) else { return };
     let signed = records.player.as_ref().map_or_else(|| Ok(recording.encode()), |p| p.sign_recording(&recording));
     if let Err(e) = signed.and_then(|data| std::fs::write(file, data)) {
         eprintln!("Could not save the round: {e}");
@@ -862,7 +951,7 @@ mod tests {
         let player = identity::Identity::new().unwrap();
         let id = player.id();
         let mut app = App::new();
-        app.insert_resource(Records { file: Some(file.clone()), player: Some(player) })
+        app.insert_resource(Records { file: Some(file.clone()), player: Some(player.into()) })
             .add_message::<audio::GameEvent>()
             .init_resource::<Time<Real>>()
             .init_resource::<Settings>()

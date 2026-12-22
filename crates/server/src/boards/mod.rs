@@ -228,7 +228,11 @@ impl Clerk {
             self.empty_tray();
             match self.jobs.recv_timeout(Duration::from_secs(1)) {
                 Ok(Job::Close) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(job) => self.answer(job),
+                Ok(job) => {
+                    // Whoever just finished a match wants to see it on the board.
+                    self.empty_tray();
+                    self.answer(job);
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }

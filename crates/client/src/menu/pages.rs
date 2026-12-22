@@ -1,16 +1,18 @@
 //! What each menu looks like. Pure: state in, description out.
 
 use bevy::prelude::*;
-use protocol::Gate;
+use identity::boards::Shown;
+use protocol::{Gate, Row};
 use sim::{CarKind, CarSpec, Mode};
 use wheel::Telemetry;
 
 use super::{
-    Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
+    BOARD_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, lobby_id,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
-    SPACINGS,
+    NO_TRAFFIC, SPACINGS,
+    boards::Boards,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
     net::{Find, Player, Room, Session, Status},
@@ -26,6 +28,9 @@ pub struct View<'a> {
     pub menu: &'a Menu,
     pub settings: &'a Settings,
     pub session: &'a Session,
+    pub boards: &'a Boards,
+    /// Somebody else's round is on.
+    pub watching: bool,
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
@@ -41,6 +46,7 @@ pub fn build(v: &View) -> El {
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
         Page::Shop => shop(v, rows),
+        Page::Records => records(v, rows),
         Page::Hello => hello(v, rows),
         Page::Door => door(v, rows),
         Page::NewLobby => new_lobby(v, rows),
@@ -98,6 +104,7 @@ fn main_menu(rows: Rows) -> Vec<El> {
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 46.0),
             rows.button(Id::Multiplayer, "Multiplayer", 46.0),
+            rows.button(Id::OpenBoards, "Leaderboards", 46.0),
             rows.button(Id::OpenDriver, "Driver", 46.0),
             rows.button(Id::Shop, "Shop", 46.0),
             rows.button(Id::OpenSettings, "Settings", 46.0),
@@ -203,13 +210,19 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         medium(mode_rule(s.mode), 20.0, DIM).inset(),
         house_rules([
             rows.choice(Id::Density, "Traffic", density_name(s)),
-            rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
+            rows.choice(Id::Pattern, "Traffic each round", if s.density != NO_TRAFFIC && v.settings.weekly { "This week's" } else { pattern(v) }),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
         ]),
     ]);
+    // Before the start, so nobody drives their best round for nothing.
+    let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
+        Ok(yes) => (yes, ACCENT),
+        Err(no) => (no, CREAM),
+    };
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
+        medium(word, 20.0, ink).wrap(560.0).inset(),
         rows.button(Id::Start, "Start", 46.0),
         rows.button(Id::Back, "Back", 30.0),
     ]);
@@ -469,6 +482,146 @@ fn swatch(item: &Item) -> El {
     el.node.padding = UiRect::all(px(if colors.is_empty() { 0 } else { 3 }));
     let part = |c: crate::art::Rgb| El::new(Node { width: px(if colors.len() > 1 { 16 } else { 30 }), ..default() }).fill(print(c));
     el.fill(if colors.is_empty() { Color::NONE } else { INK }).kids(colors.iter().map(|c| part(*c)))
+}
+
+/// The best rounds, and which of them to look at.
+fn records(v: &View, rows: Rows) -> Vec<El> {
+    let (b, c) = (v.boards, v.boards.choice);
+    let golf = c.mode == Mode::Golf;
+    let cell = |width: f32, right: bool, el: El| {
+        El::new(Node {
+            width: px(width),
+            flex_shrink: 0.0,
+            overflow: Overflow::clip(),
+            justify_content: if right { JustifyContent::End } else { JustifyContent::Start },
+            ..default()
+        })
+        .kids([el])
+    };
+    let strip = |r: &Row, ink: Color, dim: Color| {
+        let name = match &*r.name {
+            "" if r.you => "You, name hidden",
+            "" => "Name hidden",
+            name => name,
+        };
+        let tag = if r.name.is_empty() { String::new() } else { format!("#{:02x}{:02x}", r.tag[0], r.tag[1]) };
+        let finish = protocol::Finish { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes, helped: false };
+        let score = protocol::Score { finish, holed: true, won: None };
+        let score = if golf { score.total() } else { score.seconds() };
+        let name = if r.name.is_empty() { medium(name, 25.0, dim) } else { bold(name, if name.chars().count() > 12 { 21.0 } else { 25.0 }, ink) };
+        let mut all = vec![
+            cell(54.0, true, bold(r.rank.to_string(), 25.0, ink)),
+            cell(300.0, false, name),
+            cell(62.0, false, medium(tag, 18.0, dim)),
+            cell(150.0, false, medium(CarKind::from_index(r.car).spec().name, 20.0, dim)),
+            spring(),
+        ];
+        if golf {
+            all.push(cell(44.0, true, medium(r.strokes.to_string(), 21.0, dim)));
+        }
+        all.push(cell(92.0, true, bold(format!("{score:.2}"), 25.0, ink)));
+        all
+    };
+    let shown = b.rows().iter().enumerate().skip(v.menu.scroll).take(BOARD_ROWS).map(|(i, r)| {
+        let id = Id::Record(i as u8);
+        rows.row(id, 41.0).kids(strip(r, rows.ink(id, if r.you { ACCENT } else { CREAM }), rows.ink(id, DIM)))
+    });
+    let mut list = El::new(Node {
+        width: percent(100),
+        height: px(BOARD_ROWS as f32 * 41.0),
+        flex_direction: FlexDirection::Column,
+        ..default()
+    })
+    .fill(EMPTY.with_alpha(0.35));
+    let note = |t: &str| [space(12.0), medium(t, 24.0, CREAM).wrap(800.0).inset()];
+    list = match (&b.listing, &b.problem) {
+        (_, Some(why)) if b.rows().is_empty() => list.kids(note(why)),
+        (None, _) => list.kids(note("Looking...")),
+        (Some(l), _) if l.rows.is_empty() && c.solo => list.kids(note("Nobody is on this board yet. Play solo with this week's traffic to be the first.")),
+        (Some(l), _) if l.rows.is_empty() && !b.takes_matches() => list.kids(note("This server does not keep the results of matches.")),
+        (Some(l), _) if l.rows.is_empty() => list.kids(note("Nobody has finished a match like this yet.")),
+        _ => list.kids(shown),
+    };
+    let total = b.listing.as_ref().map_or(0, |l| l.total);
+    let first = v.menu.scroll;
+    let count = match b.rows().len() {
+        0 => String::new(),
+        n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
+    };
+    let mut title = line(16.0).kids([
+        bold(format!("{}, {}", c.road.name(), mode_name(c.mode).to_lowercase()), 30.0, CREAM),
+        spring(),
+        medium(count, 20.0, DIM),
+    ]);
+    title.node.padding = UiRect::axes(px(16), px(0));
+
+    // The player's own place, wherever it is.
+    let own = b.listing.as_ref().and_then(|l| l.you.as_ref());
+    let mut you = El::new(Node {
+        width: percent(100),
+        height: px(41),
+        padding: UiRect::axes(px(16), px(0)),
+        align_items: AlignItems::Center,
+        column_gap: px(16),
+        ..default()
+    });
+    you = match own {
+        Some(r) => you.fill(EMPTY.with_alpha(0.6)).kids(strip(r, ACCENT, DIM)),
+        None if b.listing.is_none() => you,
+        None if v.settings.shown == Shown::Off => you.kids([medium("You left the leaderboards, in Settings, Player", 21.0, DIM)]),
+        None => you.kids([medium("You are not on this board", 21.0, DIM)]),
+    };
+    let focused = v.menu.focus.and_then(|f| if let Id::Record(i) = f { b.rows().get(usize::from(i)) } else { None });
+    let watch = match focused {
+        _ if b.is_fetching() => "Getting the round...",
+        Some(r) if b.can_watch(r) => "Enter to watch this round",
+        Some(_) if c.solo => "Only the best rounds are kept to be watched",
+        Some(_) => "Matches can't be watched",
+        None if c.solo && !b.rows().is_empty() => "Choose a round to watch it",
+        None => "",
+    };
+    let proof = if c.solo {
+        "Played alone. The server played every one of these rounds again and got the same result."
+    } else {
+        "From matches, on the word of the server that ran them. Others may have helped or been in the way."
+    };
+    let board = panel(890.0).kids([
+        title,
+        list,
+        you,
+        medium(watch, 20.0, ACCENT).inset(),
+        medium(proof, 19.0, DIM).wrap(840.0).inset(),
+    ]);
+    let when = match c.ago {
+        Some(0) => "This week",
+        Some(_) => "Last week",
+        None => "All time",
+    };
+    let choice = |id, label: &str, value: &str| {
+        let mut row = rows.choice(id, label, value);
+        row.node.height = px(47);
+        row
+    };
+    let weather = if c.weather == sim::Weather::Rain { "Rain" } else { "Clear" };
+    let mut choices = vec![
+        choice(Id::Kind, "Rounds", if c.solo { "Solo" } else { "Matches" }),
+        choice(Id::When, "From", when),
+        choice(Id::Road, "Course", c.road.name()),
+        choice(Id::Mode, "Mode", mode_name(c.mode)),
+        choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy"][c.density.min(2)]),
+        choice(Id::Harm, "Damage", c.harm.name()),
+        choice(Id::Weather, "Weather", weather),
+        choice(Id::Car, "Car", c.car.map_or("Any", |c| c.spec().name)),
+    ];
+    let older = b.listing.as_ref().is_some_and(|l| l.rules.iter().any(|r| *r != sim::RULES));
+    if older || c.rules != sim::RULES {
+        let version = if c.rules == sim::RULES { "Today's".into() } else { format!("Version {}", c.rules) };
+        choices.push(choice(Id::Rules, "Rules", &version));
+    }
+    let choices = panel(540.0).kids(choices).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    let mut both = line(22.0).kids([board, choices]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("LEADERBOARDS"), both]
 }
 
 /// Who is driving? Asked once, before the main menu.
@@ -1174,7 +1327,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             )
             .inset(),
         ])
-        .kids(prize),
+        .kids(prize)
+        .kids(v.boards.match_line().map(|text| medium(text, 24.0, ACCENT).inset())),
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
@@ -1187,12 +1341,12 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 fn pause(v: &View, rows: Rows) -> Vec<El> {
     let online = v.session.status == Status::Playing;
     let mut list = panel(520.0).kids([rows.button(Id::Resume, "Resume", 46.0)]);
-    if !online {
+    if !online && !v.watching {
         list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
     }
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
-        rows.button(Id::QuitToMenu, if online { "Leave the match" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you));
@@ -1268,6 +1422,16 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.field(Id::Server, "Server address", &s.server, "", 560.0),
             rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
             rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
+            rows.choice(
+                Id::Shown,
+                "You on the leaderboards",
+                match s.shown {
+                    Shown::Name => "With your name",
+                    Shown::Hidden => "Name hidden",
+                    Shown::Off => "Not at all",
+                },
+            ),
+            medium(shown_note(s.shown), 20.0, DIM).inset(),
         ],
     };
     let mut body = column(4.0).kids(body);
@@ -1282,6 +1446,14 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.button(Id::Back, "Back", 30.0),
         ]),
     ]
+}
+
+fn shown_note(shown: Shown) -> &'static str {
+    match shown {
+        Shown::Name => "Everyone can see your name, your results and a short number that is yours.",
+        Shown::Hidden => "Everyone can see your results, but not whose they are.",
+        Shown::Off => "Your results are taken down, and deleted after a week.",
+    }
 }
 
 /// The name of a device, or what stands in for one.
@@ -1600,7 +1772,8 @@ mod tests {
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
         let voice = Voice::default();
-        let v = View { page, menu, settings: &settings, session, voice: &voice, draft: "", wheel: &wheel, pad: None };
+        let boards = Boards::default();
+        let v = View { page, menu, settings: &settings, session, boards: &boards, watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None };
         build(&v).all_text()
     }
 

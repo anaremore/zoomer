@@ -151,7 +151,7 @@ fn describe(
     let done = w.phase == Phase::Done;
 
     let folder = match screen.get() {
-        Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Shop | Screen::Lobby => Folder::Menu,
+        Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Shop | Screen::Records | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
         // Ends just before the track does, or it would start over.

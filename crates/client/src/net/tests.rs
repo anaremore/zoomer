@@ -27,14 +27,14 @@ fn ms(n: u64) -> Duration {
 
 // ---------------------------------------------------------------- Server
 
-struct Server {
-    address: SocketAddr,
+pub struct Server {
+    pub address: SocketAddr,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Server {
-    fn start(config: server::Config) -> Self {
+    pub fn start(config: server::Config) -> Self {
         let (tell, address) = mpsc::channel();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let thread = spawn(move || {
@@ -80,15 +80,15 @@ fn ask(address: SocketAddr, request: &str) -> String {
 
 /// Passes a connection on with 50 ms of delay each way, up to 25 ms of jitter
 /// and a stall now and then.
-struct Line {
+pub struct Line {
     address: SocketAddr,
     open: Arc<Mutex<Vec<TcpStream>>>,
     /// While set, new connections are dropped.
-    down: Arc<AtomicBool>,
+    pub down: Arc<AtomicBool>,
 }
 
 impl Line {
-    fn new(server: SocketAddr, seed: u64) -> Self {
+    pub fn new(server: SocketAddr, seed: u64) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let line = Self {
             address: listener.local_addr().unwrap(),
@@ -114,11 +114,11 @@ impl Line {
         line
     }
 
-    fn url(&self) -> String {
+    pub fn url(&self) -> String {
         format!("ws://{}/play", self.address)
     }
 
-    fn cut(&self) {
+    pub fn cut(&self) {
         for s in self.open.lock().unwrap().drain(..) {
             let _ = s.shutdown(Shutdown::Both);
         }

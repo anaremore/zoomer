@@ -11,6 +11,7 @@ use std::{
 };
 
 use bevy::{app::AppExit, prelude::*};
+use identity::boards::Shown;
 use sim::CarKind;
 use wheel::limiter::MAX_FORCE;
 
@@ -34,6 +35,8 @@ pub enum Screen {
     Shop,
     /// Multiplayer: create or join a room, then wait for players.
     Lobby,
+    /// The leaderboards.
+    Records,
     Settings,
     Playing,
 }
@@ -191,8 +194,13 @@ pub struct Settings {
     pub server: String,
     /// The last round set up for playing solo.
     pub solo: MatchSetup,
-    /// Solo rounds repeat the traffic of the one before.
+    /// Solo rounds have the traffic of the week, which everybody meets, so they count for the
+    /// leaderboards. If not, they have traffic of their own.
+    pub weekly: bool,
+    /// Rounds repeat the traffic of the one before.
     pub same_traffic: bool,
+    /// On the leaderboards.
+    pub shown: Shown,
 }
 
 impl Default for Settings {
@@ -234,10 +242,15 @@ impl Default for Settings {
             steering_help: true,
             server: SERVER.into(),
             solo: MatchSetup::default(),
+            weekly: true,
             same_traffic: false,
+            shown: Shown::Name,
         }
     }
 }
+
+/// How this is written in the settings file.
+const SHOWN: [(Shown, &str); 3] = [(Shown::Name, "name"), (Shown::Hidden, "hidden"), (Shown::Off, "off")];
 
 /// Some microphones are very quiet.
 pub const MIC_VOLUME: f32 = 4.0;
@@ -379,7 +392,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nsteering_help = {}\n\
              driver = \"{}\"\ndrivers_talk = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsame_traffic = {}\n",
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
             quote(&self.plate.text()),
@@ -421,7 +434,9 @@ impl Settings {
             self.solo.harm.index(),
             self.solo.weather.index(),
             self.solo.seed,
+            self.weekly,
             self.same_traffic,
+            SHOWN[self.shown as usize].1,
         )
     }
 
@@ -521,6 +536,10 @@ impl Settings {
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
+                "weekly_traffic" => set(&mut s.weekly, switch),
+                "leaderboards" => {
+                    set(&mut s.shown, unquote(value).and_then(|v| Some(SHOWN.iter().find(|s| s.1 == v)?.0)));
+                }
                 "same_traffic" => set(&mut s.same_traffic, switch),
                 _ => {}
             }
@@ -723,7 +742,9 @@ mod tests {
                 harm: sim::Harm::Brutal,
                 weather: sim::Forecast::Surprise,
             },
+            weekly: false,
             same_traffic: true,
+            shown: Shown::Hidden,
         }
     }
 

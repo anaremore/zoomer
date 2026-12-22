@@ -19,6 +19,7 @@ use sim::{CarKind, Mode, Phase};
 use super::{Id, Knob, Menu, Page, Spot, Tab};
 use crate::{
     Game,
+    boards::Boards,
     chat::Chat,
     input::{Controls, Device, pad},
     net::{Session, Status},
@@ -233,7 +234,15 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("damage is brutal", |w| settings(w).solo.harm == sim::Harm::Brutal),
+        Check("this week's traffic is the usual one, and counts", |w| {
+            settings(w).weekly && w.resource::<Boards>().verdict(settings(w), false).is_ok()
+        }),
         UP,
+        RIGHT,
+        Check("traffic of one's own does not count", |w| {
+            !settings(w).weekly && w.resource::<Boards>().verdict(settings(w), false).is_err()
+        }),
+        Shot("setup-just-for-fun"),
         RIGHT,
         Check("pattern can be kept", |w| settings(w).same_traffic),
         UP,
@@ -281,9 +290,62 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
+        // Leaderboards.
+        Key(KeyS),
+        Key(KeyS),
+        ENTER,
+        Check("the leaderboards open on what I play", |w| {
+            let c = w.resource::<Boards>().choice;
+            page(w) == Some(Page::Records) && focus(w) == Some(Id::Kind) && c.mode == Mode::Race && c.density == 2
+        }),
+        Shot("records-race"),
+        RIGHT,
+        Check("and those of matches are apart", |w| !w.resource::<Boards>().choice.solo),
+        Shot("records-matches"),
+        LEFT,
+        Click(Id::Mode, 0.95),
+        Release,
+        Pad(pad::LEFT),
+        Pad(pad::RIGHT),
+        Check("a gamepad steps through the modes", |w| w.resource::<Boards>().choice.mode == Mode::Golf),
+        Click(Id::Record(2), 0.5),
+        DOWN,
+        DOWN,
+        DOWN,
+        DOWN,
+        DOWN,
+        DOWN,
+        DOWN,
+        Pad(pad::DOWN),
+        // The dial of a wheel.
+        Pad(21),
+        Check("the board goes on past what is in view", |w| {
+            focus(w) == Some(Id::Record(11)) && w.resource::<Menu>().scroll == 2
+        }),
+        Release,
+        Shot("records-golf"),
+        Click(Id::Record(3), 0.5),
+        Release,
+        Wait(4.5),
+        Check("a round from the board can be watched, with no hands on the wheel", |w| {
+            page(w).is_none() && game(w).is_watching() && game(w).hands_off && game(w).world.clock > 0.0
+        }),
+        Shot("records-watching"),
+        ESC,
+        Shot("records-pause"),
+        Check("it can be paused", |w| page(w) == Some(Page::Pause) && game(w).paused),
+        ESC,
+        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
+        Wait(0.8),
+        ENTER,
+        Wait(0.5),
+        Check("and leads back to the same row", |w| {
+            page(w) == Some(Page::Records) && focus(w) == Some(Id::Record(3)) && settings(w).style_points == 0
+        }),
+        ESC,
+        Check("back from the leaderboards", |w| focus(w) == Some(Id::OpenBoards)),
         // Driver.
-        Key(KeyS),
-        Key(KeyS),
+        DOWN,
         ENTER,
         Check("the driver page opens on who to be", |w| {
             page(w) == Some(Page::Driver) && focus(w) == Some(Id::Preset)
@@ -597,6 +659,7 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Main) && focus(w) == Some(Id::OpenSettings)
         }),
         // Multiplayer.
+        UP,
         UP,
         UP,
         UP,

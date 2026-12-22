@@ -64,6 +64,8 @@ pub struct Client {
     doubt: bool,
     /// Extra bits for `protocol::Car::flags`: horn and siren.
     pub signals: u8,
+    /// The computer drove for some of this match.
+    pub helped: bool,
     updated: Option<Instant>,
     /// How old what we show of others is, in steps. Averaged.
     age: f64,
@@ -251,6 +253,7 @@ impl Default for Client {
             mark: 0,
             doubt: false,
             signals: 0,
+            helped: false,
             updated: None,
             age: 0.0,
             kinds: HashMap::new(),
@@ -713,6 +716,7 @@ impl Client {
                 ticks: world.played,
                 strokes: world.strokes as u16,
                 style_strokes: world.style_strokes() as u8,
+                helped: self.helped,
             };
             m.finish = Some((world.tick, finish));
             link.send(ToServer::Finish(finish));

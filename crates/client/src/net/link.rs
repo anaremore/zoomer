@@ -339,6 +339,12 @@ fn address(server: &str) -> Option<(Uri, String, u16)> {
     Some((uri, host, port))
 }
 
+/// How a server is called when a player signs that they are there: as they dialled it.
+pub fn known_as(server: &str) -> Option<String> {
+    let (uri, host, port) = address(server)?;
+    Some(protocol::clean_address(&host, Some(port), uri.scheme_str() == Some("wss")))
+}
+
 fn tls() -> Connector {
     let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());

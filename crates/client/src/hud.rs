@@ -294,6 +294,7 @@ fn text(
     settings: Res<Settings>,
     session: Res<Session>,
     controls: Res<Controls>,
+    boards: Option<Res<crate::boards::Boards>>,
     mut labels: Query<(&Label, &mut Text)>,
 ) {
     let units = settings.units;
@@ -301,12 +302,18 @@ fn text(
     let online = session.status == Status::Playing;
     let next = match controls.device {
         _ if online => "Waiting for the others",
+        Device::Keyboard if game.is_watching() => "Enter to go back to the leaderboards",
+        Device::Gamepad if game.is_watching() => "A to go back to the leaderboards",
+        Device::Wheel if game.is_watching() => "Cross to go back to the leaderboards",
         Device::Keyboard => "R to play again    Esc for the menu",
         Device::Gamepad => "A to play again    Menu button for the menu",
         Device::Wheel => "Cross to play again    Options for the menu",
     };
     let race = w.mode == Mode::Race;
-    let advice = crate::foot::prompt(&game, &controls);
+    let advice = crate::foot::prompt(&game, &controls).filter(|_| !game.is_watching());
+    let whose = game.shows().map(|who| format!("{who}'s round"));
+    let fate = boards.as_ref().map(|b| b.fate.text()).filter(|t| !t.is_empty() && !online);
+    let fate = fate.map_or(String::new(), |t| format!("\n{t}"));
     // Lying in the road, and since when.
     let lying = if let Life::Dying(since) = w.life { Some(w.tick.saturating_sub(since)) } else { None };
     let replay = game.film.is_rolling();
@@ -343,6 +350,7 @@ fn text(
                 let s = if w.near_misses == 1 { "" } else { "es" };
                 format!("race   {} near miss{s}", w.near_misses)
             }
+            Label::Target if whose.is_some() => whose.clone().unwrap_or_default(),
             Label::Target if online && race => lives.clone(),
             Label::Target if race => game.best.map_or(String::new(), |b| format!("best {b:.1}")),
             Label::Ball if race => {
@@ -391,13 +399,19 @@ fn text(
                         Device::Gamepad => "\nA to skip",
                         Device::Wheel => "\nCross to skip",
                     };
-                    format!("{what}   {length}   {}{skip}", w.car.kind.spec().name)
+                    let counts = match game.week {
+                        _ if online => "",
+                        Some(_) if game.density != crate::NO_TRAFFIC => "\nFor this week's leaderboards",
+                        _ => "\nJust for fun, not for the leaderboards",
+                    };
+                    format!("{what}   {length}   {}{counts}{skip}", w.car.kind.spec().name)
                 }
+                Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
+                Phase::Done if race => format!("{:.1} seconds{prize}{fate}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes  =  {:.1}{prize}",
+                    "{:.1}s  +  {} strokes  =  {:.1}{prize}{fate}",
                     w.clock,
                     w.net_strokes(),
                     w.score()

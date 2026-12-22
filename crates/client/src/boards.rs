@@ -1,0 +1,745 @@
+//! The game's side of the leaderboards: the layout of the week, handing in rounds, also
+//! those from when there was no connection, and what the page and the results show.
+//!
+//! The rules of who may see what are the server's. Nothing here ever waits: `net::Office`
+//! does the talking on a thread of its own.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use bevy::prelude::*;
+use identity::{
+    Identity, PROOF,
+    boards::{Card, Shown, Week, week_of},
+    digest_of,
+};
+use protocol::{Board, Desk, Listing, Place, Query, Row, Token, Unfit, Verdict, When, clean_name};
+use sim::{COUNTDOWN_TICKS, CarKind, Harm, Mode, RULES, Recording, Road, Weather};
+
+use crate::{
+    Game, NO_TRAFFIC,
+    menu::Menu,
+    net::{Job, News, Office, Online, Session, Status, known_as},
+    settings::{Screen, Settings},
+};
+
+/// The server takes rounds for this many weeks after their own.
+const WEEKS: u32 = 8;
+/// Rounds waiting for a server, at most.
+const MOST_WAITING: usize = 300;
+/// Seconds between tries to hand in what is left.
+const AGAIN: f32 = 180.0;
+/// Someone who steps through the choices sees the last one only.
+const SETTLE: f32 = 0.25;
+
+/// Which board is being looked at. "Friends" will be one more choice here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub solo: bool,
+    /// This many weeks ago, or all time.
+    pub ago: Option<u32>,
+    pub road: Road,
+    pub mode: Mode,
+    pub density: usize,
+    pub harm: Harm,
+    pub weather: Weather,
+    pub car: Option<CarKind>,
+    pub rules: u16,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self {
+            solo: true,
+            ago: Some(0),
+            road: default(),
+            mode: Mode::Golf,
+            density: 1,
+            harm: default(),
+            weather: default(),
+            car: None,
+            rules: RULES,
+        }
+    }
+}
+
+/// How the round that was just played did on the boards.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Fate {
+    #[default]
+    None,
+    /// It was never meant for them, and why.
+    JustForFun(&'static str),
+    HandingIn,
+    /// On this PC, until the server can be reached.
+    Kept,
+    Said(Verdict),
+}
+
+impl Fate {
+    pub fn text(self) -> String {
+        match self {
+            Fate::None => String::new(),
+            Fate::JustForFun(why) => format!("Not for the leaderboards: {why}"),
+            Fate::HandingIn => "Handing it in for the leaderboards...".into(),
+            Fate::Kept | Fate::Said(Verdict::Later | Verdict::Refused(Unfit::TooMany)) => {
+                "Saved for the leaderboards. It is handed in as soon as the server takes it".into()
+            }
+            Fate::Said(Verdict::Waiting(0)) => "The server plays it again to check it...".into(),
+            Fate::Said(Verdict::Waiting(n)) => format!("The server checks {n} other rounds first..."),
+            Fate::Said(Verdict::Refused(why)) => format!("Not on the leaderboards: {}", why.text()),
+            Fate::Said(Verdict::Counts { best, week, always }) => {
+                let places = places(week, always);
+                match best {
+                    _ if places.is_empty() => "Not among the best of the week yet".into(),
+                    true => format!("Leaderboards: {places}"),
+                    false => format!("You have been better this week: {places}"),
+                }
+            }
+        }
+    }
+}
+
+/// "#3 of 41 this week, #12 of 230 of all time".
+fn places(week: Place, always: Place) -> String {
+    let one = |place: Place, when: &str| place.map(|(rank, of)| format!("#{rank} of {of} {when}"));
+    let all: Vec<String> = [one(week, "this week"), one(always, "of all time")].into_iter().flatten().collect();
+    all.join(",  ")
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+#[derive(Resource, Default)]
+pub struct Boards {
+    /// Missing in automated runs. Then nothing can be signed.
+    player: Option<Arc<Identity>>,
+    /// Where rounds wait. Every server has a folder of its own in it.
+    folder: Option<PathBuf>,
+    server: Option<String>,
+    office: Option<Office>,
+    password: Option<protocol::Password>,
+    desk: Option<Desk>,
+    /// The latest layout that this server has told us.
+    week: Option<Week>,
+    /// Seconds until these are worth another try.
+    week_again: f32,
+    rounds_again: f32,
+    seat_again: f32,
+    /// How long to wait after the next try that fails.
+    seat_pause: f32,
+    pub choice: Choice,
+    /// Since the choice changed.
+    settled: f32,
+    asked: Option<Query>,
+    /// The answer to the choice, once it is there.
+    pub listing: Option<Listing>,
+    /// Why there is none, in plain words.
+    pub problem: Option<String>,
+    /// The replay that was asked for: whose it is.
+    fetching: Option<String>,
+    pub fate: Fate,
+    /// The file that `fate` is about.
+    latest: Option<String>,
+    /// The scores of rounds that are being handed in, by the name of their file.
+    sent: HashMap<String, u32>,
+    /// The seat that we proved is ours, and whether the server agreed.
+    seat: Option<((String, Token), Option<bool>)>,
+    /// After a match: the board it was for, and our places there.
+    ranked: Option<(Board, [Option<Place>; 2])>,
+    /// How this server shows us, as far as it told us: when that was signed, and what.
+    card: Option<(u64, Shown, String)>,
+    /// A card on its way.
+    carding: Option<(u64, Shown, String)>,
+    /// So that two cards never have the same time.
+    last_at: u64,
+}
+
+impl Boards {
+    pub fn new(folder: Option<&Path>, player: Option<Arc<Identity>>) -> Self {
+        Self { folder: folder.map(|f| f.join("leaderboards")), player, ..default() }
+    }
+
+    fn me(&self) -> Option<[u8; 32]> {
+        self.player.as_ref().map(|p| p.id().0)
+    }
+
+    /// The traffic of the week, if rounds with it can still be handed in.
+    pub fn layout(&self) -> Option<Week> {
+        self.week.filter(|w| w.number + WEEKS >= week_of(now()))
+    }
+
+    /// Whether a solo round counts if it starts now, or why not.
+    pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
+        let closed = self.desk.is_some_and(|d| !d.open);
+        match self.layout() {
+            _ if settings.solo.density == NO_TRAFFIC => Err("Just for fun: an empty road is not for the leaderboards"),
+            _ if !settings.weekly => Err("Just for fun: only this week's traffic counts for the leaderboards"),
+            _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
+            _ if bot => Err("Just for fun: the computer drives"),
+            None if closed || self.problem.is_some() => Err("Just for fun: there is no word from the leaderboards, so no traffic of the week"),
+            None => Err("Looking for this week's traffic..."),
+            _ if self.player.is_none() => Err("Just for fun: the key that signs your rounds is missing"),
+            Some(w) if w.number < week_of(now()) => Ok("Counts for the leaderboards, with the last traffic we know"),
+            Some(_) => Ok("Counts for this week's leaderboards"),
+        }
+    }
+
+    /// The number of the week as the server counts.
+    fn this_week(&self) -> u32 {
+        self.desk.map_or_else(|| week_of(now()), |d| d.week)
+    }
+
+    pub fn query(&self) -> Query {
+        let c = self.choice;
+        let board = Board {
+            solo: c.solo,
+            rules: c.rules,
+            road: c.road.index(),
+            mode: c.mode.into(),
+            density: c.density as u8,
+            damage: c.harm.index(),
+            weather: c.weather.index(),
+        };
+        let when = c.ago.map_or(When::Always, |ago| When::Week(self.this_week().saturating_sub(ago)));
+        Query { board, when, car: c.car.map(CarKind::index), me: self.me() }
+    }
+
+    /// The page opens on what the player plays.
+    pub fn open(&mut self, settings: &Settings) {
+        let s = settings.solo;
+        self.choice = Choice {
+            solo: self.choice.solo,
+            road: s.road,
+            mode: s.mode,
+            density: if s.density == NO_TRAFFIC { 1 } else { s.density },
+            harm: s.harm,
+            weather: s.weather.decide(self.layout().map_or(0, |w| w.seed(s.road, s.mode, s.density as u8))),
+            ..default()
+        };
+        self.look();
+    }
+
+    /// Something else was chosen.
+    pub fn look(&mut self) {
+        (self.asked, self.listing, self.problem, self.settled) = (None, None, None, 0.0);
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        self.listing.as_ref().map_or(&[], |l| &l.rows)
+    }
+
+    /// Whether matches get on the boards of this server. True until we know better.
+    pub fn takes_matches(&self) -> bool {
+        self.desk.is_none_or(|d| d.matches)
+    }
+
+    /// Whether this game can play the round behind this row.
+    pub fn can_watch(&self, row: &Row) -> bool {
+        self.choice.solo && self.choice.rules == RULES && row.replay
+    }
+
+    pub fn is_fetching(&self) -> bool {
+        self.fetching.is_some()
+    }
+
+    pub fn watch(&mut self, at: usize) {
+        let Some(row) = self.rows().get(at).filter(|r| self.can_watch(r)).cloned() else { return };
+        if self.fetching.is_none() {
+            self.ask(Job::Watch(row.number));
+            self.fetching = Some(if row.name.is_empty() { "Somebody".into() } else { row.name });
+        }
+    }
+
+    /// Our places after a match, for the results.
+    pub fn match_line(&self) -> Option<String> {
+        let (_, [week, always]) = &self.ranked?;
+        let text = places(week.flatten(), always.flatten());
+        (!text.is_empty()).then(|| format!("Leaderboards for matches: {text}"))
+    }
+
+    /// For the pretend server: what is known of it, and whose round it should show.
+    pub fn pretend(&mut self, listing: Option<Listing>) -> Option<String> {
+        let desk = Desk { open: true, matches: true, locked: false, challenge: [0; 32], week: week_of(now()) };
+        (self.desk, self.week, self.listing) = (Some(desk), Some(Week { number: desk.week, root: [7; 16] }), listing);
+        // Nobody's key, and never kept.
+        self.player = self.player.take().or_else(|| Identity::new().ok().map(Arc::new));
+        self.fetching.take()
+    }
+
+    // ----------------------------------------------------------------- On disk
+
+    /// Of the server we have now.
+    fn drawer(&self) -> Option<PathBuf> {
+        let digest = digest_of(&[known_as(self.server.as_ref()?)?.as_bytes()]);
+        let name: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+        Some(self.folder.as_ref()?.join(name))
+    }
+
+    /// All of it or nothing, so a crash never leaves half a file.
+    fn write(&self, name: &str, data: &[u8]) {
+        let Some(folder) = self.drawer() else { return };
+        let fresh = folder.join(format!("{name}.{}.tmp", std::process::id()));
+        let done = std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&fresh, data))
+            .and_then(|()| std::fs::rename(&fresh, folder.join(name)));
+        if let Err(e) = done {
+            eprintln!("Could not save something for the leaderboards: {e}");
+            let _ = std::fs::remove_file(fresh);
+        }
+    }
+
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.drawer()?.join(name)).ok()
+    }
+
+    /// Rounds that wait, the newest week first.
+    fn waiting(&self) -> Vec<String> {
+        let files = self.drawer().and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten();
+        let names = files.filter_map(|f| f.file_name().into_string().ok());
+        let mut names: Vec<String> = names.filter(|n| n.ends_with(".round")).collect();
+        names.sort_by(|a, b| b.cmp(a));
+        names
+    }
+
+    fn throw_away(&self, name: &str) {
+        if let Some(folder) = self.drawer() {
+            let _ = std::fs::remove_file(folder.join(name));
+        }
+    }
+
+    fn score_of(&self, name: &str) -> Option<u32> {
+        Recording::peek(self.read(name)?.get(PROOF..)?).ok().map(|r| r.claim.score())
+    }
+
+    // ---------------------------------------------------------------- Talking
+
+    fn ask(&mut self, job: Job) {
+        let Some(server) = &self.server else { return };
+        let open = || Office::open(server, self.player.clone(), self.password.clone());
+        self.office.get_or_insert_with(open).ask(job);
+    }
+
+    /// Another server has other boards.
+    fn move_to(&mut self, server: &str) {
+        self.server = Some(server.to_owned());
+        (self.office, self.desk, self.seat, self.ranked, self.fetching) = (None, None, None, None, None);
+        (self.week_again, self.rounds_again) = (0.0, 5.0);
+        self.sent.clear();
+        self.look();
+        self.week = self.read("week.note").and_then(|n| Week::open(&n).ok()).map(|n| n.1);
+        self.carding = None;
+        self.card = self.read("card").and_then(|c| String::from_utf8(c).ok()).and_then(|c| {
+            let mut parts = c.splitn(3, ' ');
+            let at = parts.next()?.parse().ok()?;
+            let shown = *Shown::ALL.get(parts.next()?.parse::<usize>().ok()?)?;
+            Some((at, shown, parts.next()?.to_owned()))
+        });
+        self.last_at = self.card.as_ref().map_or(0, |c| c.0);
+    }
+
+    fn new_card(&mut self, settings: &Settings) -> Card {
+        self.last_at = now().max(self.last_at + 1);
+        // A hidden name stays at home.
+        let name = if settings.shown == Shown::Name { &*settings.player_name } else { "" };
+        let card = Card { at: self.last_at, shown: settings.shown, name: clean_name(name) };
+        self.carding = Some((card.at, card.shown, card.name.clone()));
+        card
+    }
+
+    /// The server has our latest card.
+    fn carded(&mut self) {
+        if let Some((at, shown, name)) = self.carding.take() {
+            self.write("card", format!("{at} {} {name}", shown as usize).as_bytes());
+            self.card = Some((at, shown, name));
+        }
+    }
+
+    /// The round that just ended.
+    fn finished(&mut self, game: &mut Game, settings: &Settings) {
+        let Some(recording) = game.recording.take() else { return };
+        let why = match game.week {
+            _ if recording.helped => Some("the computer drove"),
+            None => Some("it wasn't this week's traffic"),
+            _ if settings.shown == Shown::Off => Some(Unfit::Off.text()),
+            Some(_) => None,
+        };
+        self.latest = None;
+        if let Some(why) = why {
+            self.fate = Fate::JustForFun(why);
+            return;
+        }
+        let (Some(week), Some(player)) = (game.week, &self.player) else {
+            self.fate = Fate::JustForFun("the key that signs your rounds is missing");
+            return;
+        };
+        let signed = match player.sign_recording(&recording) {
+            Ok(signed) => signed,
+            Err(e) => {
+                eprintln!("Could not sign the round: {e}");
+                self.fate = Fate::JustForFun("it could not be signed");
+                return;
+            }
+        };
+        let s = recording.setup;
+        // One file for each result that the boards keep apart.
+        let name = format!(
+            "{:05}-{}{}{}{}{}-{:02}.round",
+            week.number,
+            s.road.index(),
+            u8::from(s.mode == Mode::Race),
+            s.density,
+            s.harm.index(),
+            s.weather.index(),
+            s.car.index()
+        );
+        let better = self.score_of(&name).is_none_or(|old| recording.claim.score() < old);
+        if better {
+            self.write(&name, &signed);
+        }
+        self.fate = Fate::HandingIn;
+        self.latest = Some(name);
+        self.hand_in(settings);
+    }
+
+    /// Gives the server a round that waits, the latest first. One at a time.
+    fn hand_in(&mut self, settings: &Settings) {
+        self.rounds_again = AGAIN;
+        if !self.sent.is_empty() || self.player.is_none() {
+            return;
+        }
+        let mut names = self.waiting();
+        for old in names.split_off(names.len().min(MOST_WAITING)) {
+            self.throw_away(&old);
+        }
+        if settings.shown == Shown::Off {
+            names.iter().for_each(|n| self.throw_away(n));
+            return;
+        }
+        let latest = names.iter().position(|n| Some(n) == self.latest.as_ref()).unwrap_or(0);
+        let Some(name) = names.get(latest).cloned() else { return };
+        let Some((round, score)) = self.read(&name).zip(self.score_of(&name)) else {
+            // Damaged. The next one has its turn later.
+            return self.throw_away(&name);
+        };
+        self.sent.insert(name.clone(), score);
+        let card = self.new_card(settings);
+        self.ask(Job::HandIn { name, round, card });
+    }
+
+    fn hear(&mut self, news: News, settings: &Settings) {
+        match news {
+            News::Desk(desk) => self.desk = Some(desk),
+            News::Week(note, week) => {
+                self.write("week.note", &note);
+                self.week = Some(week);
+                self.problem = None;
+            }
+            News::Board(listing) => {
+                let wanted = Query { me: None, ..self.query() };
+                if listing.query == wanted {
+                    self.listing = Some(listing);
+                } else if let Some((board, places)) = &mut self.ranked
+                    && listing.query.board == *board
+                {
+                    let at = usize::from(listing.query.when == When::Always);
+                    places[at] = Some(listing.you.map(|you| (you.rank, listing.total)));
+                }
+            }
+            // The game takes the round itself: see `run`.
+            News::Round(_) => {}
+            News::HandedIn(name, verdict) => {
+                if self.latest.as_ref() == Some(&name) {
+                    self.fate = Fate::Said(verdict);
+                }
+                let later = matches!(verdict, Verdict::Later | Verdict::Refused(Unfit::TooMany));
+                if matches!(verdict, Verdict::Waiting(_)) {
+                    return;
+                }
+                let sent = self.sent.remove(&name);
+                if !later {
+                    self.carded();
+                    // Unless a better one took its place in the meantime.
+                    if self.score_of(&name) == sent {
+                        self.throw_away(&name);
+                    }
+                    self.hand_in(settings);
+                }
+            }
+            News::Card(true) => self.carded(),
+            News::Card(false) => self.carding = None,
+            News::Proven(yes) => {
+                if let Some(seat) = &mut self.seat {
+                    seat.1 = Some(yes);
+                }
+                if yes {
+                    self.carded();
+                }
+            }
+            News::Busy => {
+                self.problem = Some("The leaderboards are busy. Try again in a moment.".into());
+                self.fetching = None;
+            }
+            News::Failed(why) => {
+                self.problem = Some(why);
+                (self.fetching, self.carding) = (None, None);
+                self.sent.clear();
+                if matches!(self.fate, Fate::HandingIn | Fate::Said(Verdict::Waiting(_))) {
+                    self.fate = Fate::Kept;
+                }
+                if let Some(seat) = self.seat.as_mut().filter(|s| s.1.is_none()) {
+                    // Any other seat than ours, so that it is asked again.
+                    seat.0.0.clear();
+                }
+            }
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, run.after(crate::net::Receive));
+}
+
+pub fn run(
+    time: Res<Time<Real>>,
+    settings: Res<Settings>,
+    menu: Res<Menu>,
+    screen: Res<State<Screen>>,
+    session: Res<Session>,
+    online: Res<Online>,
+    mut boards: ResMut<Boards>,
+    mut game: ResMut<Game>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    // Whoever only draws should not be woken up for nothing.
+    let b = boards.bypass_change_detection();
+    let dt = time.delta_secs();
+    // Somebody may be typing another address or name right now.
+    let editing = menu.shows_settings();
+    if !editing {
+        if b.server.as_ref() != Some(&settings.server) {
+            b.move_to(&settings.server);
+        }
+        let password = online.password(&settings.server);
+        if password.is_some() && password != b.password {
+            (b.password, b.office) = (password, None);
+            b.sent.clear();
+        }
+    }
+    for news in b.office.as_ref().map_or(vec![], Office::news) {
+        if let News::Round(round) = news {
+            let who = b.fetching.take();
+            let whole = round.filter(|r| r.rules == RULES && r.go == COUNTDOWN_TICKS && usize::from(r.setup.density) < NO_TRAFFIC);
+            match whole.zip(who) {
+                Some((round, who)) if *screen.get() == Screen::Records => {
+                    game.watch(&round, who);
+                    next.set(Screen::Playing);
+                }
+                None => b.problem = Some("That round isn't kept any more.".into()),
+                _ => {}
+            }
+            continue;
+        }
+        b.hear(news, &settings);
+    }
+
+    if game.recording.is_some() && !game.is_watching() {
+        b.finished(&mut game, &settings);
+    }
+    if game.world.phase != sim::Phase::Done {
+        b.fate = Fate::None;
+    }
+
+    // Only while somebody is about to play, so that a game that is just open says nothing.
+    b.week_again -= dt;
+    let stale = b.week.is_none_or(|w| w.number < week_of(now()));
+    if *screen.get() == Screen::Setup && stale && settings.weekly && b.week_again <= 0.0 {
+        b.week_again = 20.0;
+        b.ask(Job::Week);
+    }
+
+    let playing = session.status == Status::Playing;
+    b.rounds_again -= dt;
+    if b.rounds_again <= 0.0 && !playing {
+        b.hand_in(&settings);
+        // Only if this server knows us. Otherwise there is nothing to change there.
+        let told = b.card.as_ref().filter(|c| c.1 != settings.shown || c.1 == Shown::Name && c.2 != clean_name(&settings.player_name));
+        if told.is_some() && b.carding.is_none() && !editing && b.player.is_some() {
+            let card = b.new_card(&settings);
+            b.ask(Job::Card(card));
+        }
+    }
+
+    if *screen.get() == Screen::Records {
+        b.settled += dt;
+        let query = b.query();
+        if b.asked != Some(query) && b.settled > SETTLE {
+            b.asked = Some(query);
+            b.ask(Job::Board(query));
+        }
+    }
+
+    // Who we are, for the results of matches. Entering never waits for it.
+    b.seat_again -= dt;
+    let place = online.place();
+    if place.is_none() {
+        (b.seat, b.seat_again, b.seat_pause) = (None, 0.0, 15.0);
+    }
+    if let Some(place) = place
+        && b.player.is_some()
+        && settings.shown != Shown::Off
+        && b.seat.as_ref().is_none_or(|s| s.0 != place)
+        && b.seat_again <= 0.0
+    {
+        (b.seat_again, b.seat_pause) = (b.seat_pause, b.seat_pause * 4.0);
+        b.seat = Some((place.clone(), None));
+        let card = b.new_card(&settings);
+        b.ask(Job::Prove { code: place.0, token: place.1, card });
+    }
+    let proven = b.seat.as_ref().is_some_and(|s| s.1 == Some(true));
+    let room = session.room.as_ref().filter(|_| session.status == Status::Results && proven);
+    let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
+    match done.filter(|(s, r)| r.holed && s.density != NO_TRAFFIC) {
+        Some((s, _)) if b.ranked.is_none() => {
+            let board = Board {
+                solo: false,
+                rules: RULES,
+                road: s.road.index(),
+                mode: s.mode.into(),
+                density: s.density as u8,
+                damage: s.harm.index(),
+                weather: s.weather.decide(s.seed).index(),
+            };
+            b.ranked = Some((board, [None; 2]));
+            for when in [When::Week(b.this_week()), When::Always] {
+                b.ask(Job::Board(Query { board, when, car: None, me: b.me() }));
+            }
+        }
+        None => b.ranked = None,
+        _ => {}
+    }
+}
+
+/// After the settings: what changed there is told right away.
+pub fn left_settings(boards: &mut Boards) {
+    boards.rounds_again = boards.rounds_again.min(0.5);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        input::Controls,
+        net::tests::{Line, Server},
+    };
+    use sim::Phase;
+    use std::time::{Duration, Instant};
+
+    /// The game without its pictures, at any speed.
+    struct Player(App);
+
+    impl Player {
+        fn new(folder: &Path, server: String) -> Self {
+            let identity = Arc::new(Identity::open(folder).unwrap());
+            let mut app = App::new();
+            app.add_plugins(bevy::state::app::StatesPlugin)
+                .insert_state(Screen::Setup)
+                .insert_resource(Boards::new(Some(folder), Some(identity)))
+                .insert_resource(Settings { server, player_name: "Robin".into(), ..default() })
+                .insert_resource(Controls::new(false))
+                .insert_resource(Game::new(default(), default(), false))
+                .insert_resource(Menu::for_tests())
+                .init_resource::<Time<Real>>()
+                .init_resource::<Session>()
+                .init_resource::<Online>()
+                .add_message::<crate::audio::GameEvent>()
+                .add_systems(Update, (crate::advance, run).chain());
+            Self(app)
+        }
+
+        fn boards(&mut self) -> Mut<'_, Boards> {
+            self.0.world_mut().resource_mut()
+        }
+
+        fn game(&mut self) -> Mut<'_, Game> {
+            self.0.world_mut().resource_mut()
+        }
+
+        fn frame(&mut self) {
+            self.0.world_mut().resource_mut::<Time<Real>>().update_with_duration(Duration::from_millis(20));
+            self.0.update();
+        }
+
+        fn until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !done(self) {
+                assert!(Instant::now() < end, "never: {what}, {:?}", self.boards().problem);
+                self.frame();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        /// To the end, by somebody who drives like the bot.
+        fn play(&mut self) {
+            while self.game().world.phase != Phase::Done {
+                let drive = sim::bot::drive(&self.game().world);
+                self.0.world_mut().resource_mut::<Controls>().drive = drive;
+                self.frame();
+            }
+        }
+    }
+
+    #[test]
+    fn a_round_played_offline_is_handed_in_later_and_can_be_watched() {
+        let folder = std::env::temp_dir().join(format!("zoomer-offline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(folder.join("server")).unwrap();
+        let config = server::Config { boards: Some(folder.join("server/boards.db")), ..Default::default() };
+        let server = Server::start(config);
+        let line = Line::new(server.address, 1);
+        let mut p = Player::new(&folder, line.url());
+        p.until("the layout", |p| p.boards().layout().is_some());
+        let week = p.boards().layout().unwrap();
+
+        line.down.store(true, std::sync::atomic::Ordering::Relaxed);
+        line.cut();
+        let setup = crate::MatchSetup { mode: Mode::Race, density: 0, ..default() };
+        p.game().begin_week(setup, week, CarKind::Coupe, false);
+        p.play();
+        p.until("it is kept", |p| p.boards().fate == Fate::Kept);
+        assert_eq!(p.boards().waiting().len(), 1);
+        let (ticks, seed) = (p.game().world.played, p.game().seed);
+        assert_eq!(seed, week.seed(setup.road, setup.mode, 0));
+
+        // The next day, after starting the game again.
+        line.down.store(false, std::sync::atomic::Ordering::Relaxed);
+        let mut p = Player::new(&folder, line.url());
+        p.until("it is handed in", |p| p.boards().card.is_some());
+        assert!(p.boards().waiting().is_empty());
+        p.0.world_mut().resource_mut::<NextState<Screen>>().set(Screen::Records);
+        let mut settings = p.0.world().resource::<Settings>().clone();
+        settings.solo = setup;
+        p.boards().open(&settings);
+        p.until("it is on the board", |p| p.boards().listing.is_some());
+        let row = p.boards().rows()[0].clone();
+        assert_eq!((row.name.as_str(), row.you, row.ticks), ("Robin", true, ticks));
+
+        // Watching it changes nothing for whoever watches.
+        p.boards().watch(0);
+        p.until("it is shown", |p| p.game().is_watching());
+        while p.game().world.phase != Phase::Done {
+            p.frame();
+        }
+        p.frame();
+        assert_eq!(p.game().world.played, ticks);
+        assert!(p.boards().fate == Fate::None && p.boards().waiting().is_empty());
+        assert_eq!(p.0.world().resource::<Settings>().style_points, 0);
+        drop((p, server));
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}

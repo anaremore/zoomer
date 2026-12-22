@@ -16,13 +16,15 @@ use bevy::{
     ui::UiGlobalTransform,
     window::{MonitorSelection, PresentMode, PrimaryWindow, WindowMode},
 };
+use identity::boards::Shown;
 use protocol::Hear;
 use sim::{CarKind, Mode, Phase};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
-    Effects, Game, SPACINGS,
+    Effects, Game, NO_TRAFFIC, SPACINGS,
     audio::UiSound,
+    boards::Boards,
     chat::Chat,
     input::{Controls, pad},
     net::{Request, Session, Status},
@@ -44,6 +46,7 @@ use ui::{El, Fonts, Live, Spot};
 pub enum Id {
     Solo,
     Multiplayer,
+    OpenBoards,
     OpenDriver,
     Shop,
     OpenSettings,
@@ -56,6 +59,15 @@ pub enum Id {
     Weather,
     Road,
     Pattern,
+    /// On the leaderboards: rounds played alone, or matches.
+    Kind,
+    When,
+    /// Of older versions of the game.
+    Rules,
+    /// A row of the board.
+    Record(u8),
+    /// How the player is shown there.
+    Shown,
     Start,
     Name,
     Plate,
@@ -241,6 +253,8 @@ pub enum Page {
     Setup,
     Driver,
     Shop,
+    /// The leaderboards.
+    Records,
     /// The first time the game opens: who is driving?
     Hello,
     /// Multiplayer, but not in a room.
@@ -262,6 +276,7 @@ impl Page {
         match self {
             Page::Main => menu.came_from,
             Page::Setup => Id::Start,
+            Page::Records => menu.record.unwrap_or(Id::Kind),
             Page::Driver => Id::Preset,
             Page::Shop => Id::Shelf(menu.shelf),
             Page::Hello => Id::Name,
@@ -291,6 +306,16 @@ enum Door {
 
 /// Lobbies that fit on the page at once.
 const LIST_ROWS: usize = 7;
+/// And rows of a leaderboard.
+const BOARD_ROWS: usize = 10;
+
+/// What scrolls on this page, and how much of it fits.
+fn list(page: Option<Page>, session: &Session, boards: &Boards) -> (Vec<Option<Id>>, usize) {
+    match page {
+        Some(Page::Records) => ((0..boards.rows().len()).map(|i| Some(Id::Record(i as u8))).collect(), BOARD_ROWS),
+        _ => (session.listing.lobbies.iter().map(lobby_id).collect(), LIST_ROWS),
+    }
+}
 
 fn lobby_id(lobby: &protocol::Lobby) -> Option<Id> {
     lobby.code.as_bytes().try_into().ok().map(Id::Lobby)
@@ -338,8 +363,10 @@ pub struct Menu {
     /// A car that is looked at but can't be picked yet.
     locked: Option<CarKind>,
     door: Door,
-    /// The first lobby of the list that is in view.
+    /// The first lobby of the list that is in view, or the first row of the board.
     scroll: usize,
+    /// The row of the board that was watched, to come back to.
+    record: Option<Id>,
     /// Code of the lobby whose password is being typed.
     wanted: String,
     /// Name and password being typed.
@@ -384,6 +411,7 @@ impl Menu {
             locked: None,
             door: Door::default(),
             scroll: 0,
+            record: None,
             wanted: String::new(),
             lobby_name: String::new(),
             password: String::new(),
@@ -397,6 +425,11 @@ impl Menu {
             fake_cursor: None,
             fake_button: None,
         }
+    }
+
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        Self::new(false, true)
     }
 
     /// Asks who is driving, before anything else. Names nobody chose are not offered.
@@ -466,6 +499,10 @@ impl Menu {
         }
     }
 
+    pub fn shows_settings(&self) -> bool {
+        self.drawn == Some(Page::Settings) || self.board.is_some()
+    }
+
     /// The microphone is being set up, so it has to be heard.
     pub fn shows_voice(&self) -> bool {
         self.drawn == Some(Page::Settings) && self.tab == Tab::Voice
@@ -496,6 +533,7 @@ impl Menu {
             (Screen::Driver, _) if self.stranger => Page::Hello,
             (Screen::Driver, _) => Page::Driver,
             (Screen::Shop, _) => Page::Shop,
+            (Screen::Records, _) => Page::Records,
             (Screen::Lobby, _) => match status {
                 Status::Offline => match self.door {
                     Door::List => Page::Door,
@@ -617,6 +655,7 @@ pub struct Ctx<'w> {
     settings: ResMut<'w, Settings>,
     game: ResMut<'w, Game>,
     session: Res<'w, Session>,
+    boards: ResMut<'w, Boards>,
     chat: ResMut<'w, Chat>,
     voice: ResMut<'w, Voice>,
     screen: Res<'w, State<Screen>>,
@@ -646,6 +685,7 @@ impl Ctx<'_> {
     fn go(&mut self, screen: Screen) {
         self.menu.overlay = None;
         self.menu.focus = None;
+        self.menu.scroll = 0;
         self.menu.locked = None;
         self.menu.asking = None;
         self.menu.board = None;
@@ -774,8 +814,44 @@ impl Ctx<'_> {
         }
     }
 
+    /// The next board to look at.
+    fn step_board(&mut self, id: Id, by: i32) -> bool {
+        fn next<T: Copy + PartialEq>(all: &[T], now: T, by: i32) -> T {
+            let at = all.iter().position(|x| *x == now).unwrap_or(0) as i32;
+            all[(at + by).rem_euclid(all.len() as i32) as usize]
+        }
+        let rules = self.boards.listing.as_ref().map_or(vec![], |l| l.rules.clone());
+        let c = &mut self.boards.choice;
+        match id {
+            Id::Kind => c.solo ^= true,
+            Id::When => c.ago = next(&[Some(0), Some(1), None], c.ago, by),
+            Id::Road => c.road = next(&sim::Road::ALL, c.road, by),
+            Id::Mode => c.mode = next(&[Mode::Golf, Mode::Race], c.mode, by),
+            Id::Density => c.density = next(&[0, 1, 2], c.density, by),
+            Id::Harm => c.harm = next(&sim::Harm::ALL, c.harm, by),
+            Id::Weather => c.weather = next(&sim::Weather::ALL, c.weather, by),
+            Id::Car => {
+                let all: Vec<_> = std::iter::once(None).chain(CarKind::GARAGE.map(Some)).collect();
+                c.car = next(&all, c.car, by);
+            }
+            Id::Rules => {
+                let mut all = vec![sim::RULES];
+                all.extend(rules.into_iter().filter(|r| *r != sim::RULES));
+                c.rules = next(&all, c.rules, by);
+            }
+            _ => return false,
+        }
+        self.boards.look();
+        self.menu.scroll = 0;
+        self.sounds.write(UiSound::Move);
+        true
+    }
+
     /// Left and right. Returns false if this item has nothing to step.
     fn step(&mut self, id: Id, by: i32) -> bool {
+        if self.page() == Some(Page::Records) {
+            return self.step_board(id, by);
+        }
         match id {
             Id::Knob(knob) => {
                 let value = knob.get(&self.settings) + knob.range().2 * by as f32;
@@ -818,7 +894,19 @@ impl Ctx<'_> {
                 let next = (s.weather.index() as i32 + by).rem_euclid(sim::Forecast::ALL.len() as i32);
                 s.weather = sim::Forecast::from_index(next as u8);
             }),
+            // Alone there is also the traffic of the week, which comes first.
+            Id::Pattern if self.page() == Some(Page::Setup) => {
+                let s = &mut *self.settings;
+                let now = if s.weekly { 0 } else { 1 + i32::from(s.same_traffic) };
+                let to = (now + by).rem_euclid(3);
+                (s.weekly, s.same_traffic) = (to == 0, to == 2);
+            }
             Id::Pattern => self.settings.same_traffic = !self.settings.same_traffic,
+            Id::Shown => {
+                let all = Shown::ALL;
+                let to = (self.settings.shown as i32 + by).rem_euclid(all.len() as i32);
+                self.settings.shown = all[to as usize];
+            }
             Id::Color => {
                 let Some(room) = &self.session.room else { return true };
                 let taken = |c: u8| room.players.iter().any(|p| p.id != room.you && p.color == c);
@@ -933,6 +1021,15 @@ impl Ctx<'_> {
             Id::Solo => self.go(Screen::Setup),
             Id::Multiplayer => self.go(Screen::Lobby),
             Id::OpenDriver => self.go(Screen::Driver),
+            Id::OpenBoards => {
+                self.boards.open(&self.settings);
+                self.menu.record = None;
+                self.go(Screen::Records);
+            }
+            Id::Record(at) => {
+                self.menu.record = Some(id);
+                self.boards.watch(at.into());
+            }
             Id::Shop => self.go(Screen::Shop),
             Id::Meet => match self.menu.missing(&self.settings) {
                 Some(field) => self.menu.focus = Some(field),
@@ -956,11 +1053,15 @@ impl Ctx<'_> {
                 self.exit.write(AppExit::Success);
             }
             Id::Start => {
-                if !self.settings.same_traffic {
+                let week = self.boards.layout().filter(|_| self.settings.weekly && self.settings.solo.density != NO_TRAFFIC);
+                if week.is_none() && !self.settings.same_traffic {
                     self.settings.solo.seed = random_seed();
                 }
                 let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
-                self.game.begin(setup, car, bot);
+                match week {
+                    Some(week) => self.game.begin_week(setup, week, car, bot),
+                    None => self.game.begin(setup, car, bot),
+                }
                 self.go(Screen::Playing);
             }
             Id::NewLobby => {
@@ -1047,7 +1148,7 @@ impl Ctx<'_> {
                 if self.session.status != Status::Offline {
                     self.requests.write(Request::Leave);
                 }
-                self.go(Screen::MainMenu);
+                self.go(if self.game.is_watching() { Screen::Records } else { Screen::MainMenu });
             }
             _ => {}
         }
@@ -1060,6 +1161,9 @@ impl Ctx<'_> {
             return;
         };
         self.sounds.write(UiSound::Back);
+        if page == Page::Settings {
+            crate::boards::left_settings(&mut self.boards);
+        }
         match page {
             // Too easy to hit by accident, so the first press only points at it.
             Page::Main | Page::Hello => self.menu.focus = Some(Id::Quit),
@@ -1072,7 +1176,7 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
-            Page::Setup | Page::Driver | Page::Shop | Page::Door | Page::Settings => self.go(Screen::MainMenu),
+            Page::Setup | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::NewLobby | Page::Locked => {
                 self.door(Door::List);
                 self.menu.focus = Some(self.menu.came_in);
@@ -1245,6 +1349,9 @@ pub fn drive(
     let page = ctx.page();
     if page.is_none() {
         // Driving. Only one thing here belongs to the menus.
+        if std::mem::take(&mut ctx.game.seen) {
+            return ctx.go(Screen::Records);
+        }
         let escape = keys.iter().any(|k| k.key_code == KeyCode::Escape && !k.repeat);
         if escape || pressed.contains(&OPTIONS_BUTTON) || pressed.contains(&pad::MENU) {
             ctx.back();
@@ -1267,7 +1374,7 @@ pub fn drive(
             point(&mut ctx, &mouse, &items, &spots, at, cursor_moved, &area);
         }
         let turned: f32 = wheeled.read().map(|w| w.y).sum();
-        if page == Some(Page::Door) && turned != 0.0 && !ctx.menu.automated {
+        if matches!(page, Some(Page::Door | Page::Records)) && turned != 0.0 && !ctx.menu.automated {
             scroll(&mut ctx, if turned > 0.0 { -1 } else { 1 });
         }
         for button in pressed {
@@ -1416,12 +1523,12 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
     let unlocks = focus == Id::Password && matches!(ctx.page(), Some(Page::Locked | Page::Door));
-    if let (Id::Lobby(_), Move::Up | Move::Down) = (focus, m) {
+    if let (Id::Lobby(_) | Id::Record(_), Move::Up | Move::Down) = (focus, m) {
         // Also to those that are out of view. The page follows.
-        let all = &ctx.session.listing.lobbies;
-        let to = all.iter().position(|l| lobby_id(l) == Some(focus)).and_then(|at| {
+        let (all, _) = list(ctx.page(), &ctx.session, &ctx.boards);
+        let to = all.iter().position(|id| *id == Some(focus)).and_then(|at| {
             let to = if m == Move::Up { at.checked_sub(1)? } else { at + 1 };
-            all.get(to).and_then(lobby_id)
+            *all.get(to)?
         });
         if let Some(to) = to {
             return ctx.focus(to);
@@ -1458,15 +1565,15 @@ fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     }
 }
 
-/// The mouse wheel moves the list of lobbies.
+/// The mouse wheel moves the list.
 fn scroll(ctx: &mut Ctx, by: isize) {
-    let all = &ctx.session.listing.lobbies;
-    let last = all.len().saturating_sub(LIST_ROWS);
+    let (all, fit) = list(ctx.page(), &ctx.session, &ctx.boards);
+    let last = all.len().saturating_sub(fit);
     let first = ctx.menu.scroll.saturating_add_signed(by).min(last);
     // The focus stays in view, or the page would jump back to it.
-    let at = all.iter().position(|l| lobby_id(l) == ctx.menu.focus);
+    let at = all.iter().position(|id| *id == ctx.menu.focus);
     if let Some(at) = at {
-        ctx.menu.focus = lobby_id(&all[at.clamp(first, first + LIST_ROWS - 1)]);
+        ctx.menu.focus = all[at.clamp(first, (first + fit).min(all.len()) - 1)];
     }
     ctx.menu.scroll = first;
 }
@@ -1479,7 +1586,7 @@ pub fn draw(
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
     session: Res<Session>,
-    chat: Res<Chat>,
+    (chat, boards, game): (Res<Chat>, Res<Boards>, Res<Game>),
     voice: Res<Voice>,
     controls: Res<Controls>,
     screen: Res<State<Screen>>,
@@ -1494,10 +1601,10 @@ pub fn draw(
         menu.drawn = None;
         return;
     };
-    let lobbies = &session.listing.lobbies;
-    menu.scroll = menu.scroll.min(lobbies.len().saturating_sub(LIST_ROWS));
-    if let Some(at) = lobbies.iter().position(|l| lobby_id(l) == menu.focus) {
-        menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(LIST_ROWS), at);
+    let (all, fit) = list(Some(page), &session, &boards);
+    menu.scroll = menu.scroll.min(all.len().saturating_sub(fit));
+    if let Some(at) = all.iter().position(|id| id.is_some() && *id == menu.focus) {
+        menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), at);
     }
     let build = |menu: &Menu| {
         pages::build(&View {
@@ -1505,6 +1612,8 @@ pub fn draw(
             menu,
             settings: &settings,
             session: &session,
+            boards: &boards,
+            watching: game.is_watching(),
             draft: &chat.text,
             voice: &voice,
             wheel: &controls.wheel,

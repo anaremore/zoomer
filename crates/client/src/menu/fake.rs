@@ -7,13 +7,14 @@ use sim::{CarKind, Mode, Phase};
 use super::Menu;
 use crate::{
     Game,
+    boards::Boards,
     net::{Find, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
-    settings::{MatchSetup, Settings},
+    settings::{MatchSetup, Screen, Settings},
     shop::Wear,
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Session>().add_message::<Request>().add_systems(PreUpdate, serve);
+    app.init_resource::<Session>().add_message::<Request>().add_systems(PreUpdate, (serve, records));
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
@@ -41,6 +42,43 @@ struct Plan {
     /// For the next lobby that is opened.
     name: String,
     looked: bool,
+}
+
+/// Leaderboards with something on every board but those of matches in the rain.
+fn records(mut boards: ResMut<Boards>, mut game: ResMut<Game>, mut next: ResMut<NextState<Screen>>) {
+    let query = protocol::Query { me: None, ..boards.query() };
+    let row = |i: u32| {
+        let name = ["WWWWWWWWWWWWWWWW", "Mika", "", "Bruno", "Jo"][i as usize % 5];
+        protocol::Row {
+            rank: i + 1,
+            number: i.into(),
+            name: name.into(),
+            tag: if name.is_empty() { [0; 4] } else { [i as u8 * 7, 0xc4, 0, 0] },
+            car: (i % 5) as u8,
+            ticks: 14_000 + 311 * i,
+            strokes: if query.board.mode == protocol::Mode::Golf { 6 } else { 0 },
+            style_strokes: 0,
+            replay: query.board.solo && i < 10,
+            you: i == 7,
+        }
+    };
+    let empty = !query.board.solo && query.board.weather == 1;
+    let rows: Vec<_> = (0..if empty { 0 } else { 24 }).map(row).collect();
+    let total = rows.len() as u32;
+    let you = rows.get(7).cloned();
+    let whose = boards.pretend(Some(protocol::Listing { query, rows, you, total, rules: vec![sim::RULES] }));
+    if let Some(who) = whose {
+        let setup = sim::Setup { road: default(), mode: Mode::Race, density: 0, car: CarKind::Coupe, harm: default(), weather: default(), seed: 4 };
+        let (mut world, mut recorder) = (setup.world(), sim::Recorder::new(setup));
+        while world.phase != Phase::Done {
+            let input = recorder.take(sim::bot::drive(&world));
+            world.step(input, &mut Vec::new());
+        }
+        if let Some(round) = recorder.finish(&world) {
+            game.watch(&round, who);
+            next.set(Screen::Playing);
+        }
+    }
 }
 
 fn listing() -> Listing {
