@@ -10,6 +10,6 @@ rain            race road=1 seed=11 at=1500 after=4 car=0 driver=1 x=-1.8 rain f
 cockpit         race road=1 at=900 after=5 view=2 hud
 banner          road=0 at=600 after=1 car=0 driver=1 ball=14 from=-2.6,0.9,-6,0.1,1.6,8,50
 golf            road=0 seed=3 at=600 ball=60 after=0.3 clip=4
-drift           race road=1 at=900 after=1.5 clip=3 car=1 driver=2 slide=0.7 from=3.8,1.2,6,0,0.8,0,50 to=-3.8,1.2,6,0,0.8,0,50
+drift           race calm road=1 seed=3 traffic=0 at=1150 after=2 clip=2.4 car=1 driver=2 x=-1.8 slide=0.6 from=3.8,1.2,7,-0.3,0.8,0,50 to=-2.3,1.2,7,-0.3,0.8,0,50
 crash           race road=0 seed=6 traffic=2 brutal act=doom after=6.9 clip=7.3
 on-foot         race road=4 at=600 act=stroll after=17

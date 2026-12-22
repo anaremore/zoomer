@@ -59,7 +59,7 @@ Or leave the ball at home and **race**.
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts and near misses</b> earn style points. In golf they take strokes off as well.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts, near misses and cutting up traffic</b> earn style points. In golf they take strokes off as well.</td>
     <td width="50%" valign="top"><img src="docs/pictures/crash.webp" width="100%" alt="The replay of a crash that threw the driver out of the car"><br><b>Big crashes.</b> You fly out, and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
   </tr>
   <tr>
