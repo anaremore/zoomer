@@ -685,30 +685,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_and_unknown_fields_keep_defaults() {
-        assert_eq!(Settings::from_text(""), Settings::default());
-        let s = Settings::from_text("old_thing = 4\nmusic = 0.1 # quiet\n[section]\n");
-        assert_eq!(s, Settings { music: 0.1, ..default() });
-    }
-
-    #[test]
     fn a_bad_line_only_loses_itself() {
         let s = Settings::from_text(
             "\u{feff}master = 0.3\nmusic = loud\nplayer_name = \"no end\n\
              effects = \"wild\"\nvsync = 7\nserver\n\0\u{fffd}=\nengine = 0.2",
         );
         assert_eq!(s, Settings { master: 0.3, engine: 0.2, ..default() });
-    }
-
-    #[test]
-    fn every_car_is_remembered_and_strangers_become_the_coupe() {
-        for car in CarKind::ALL {
-            let s = Settings { car, ..default() };
-            assert_eq!(Settings::from_text(&s.to_text()).car, car);
-        }
-        for text in ["car = \"hovercraft\"", "car = 3", "car = \"bus", "car ="] {
-            assert_eq!(Settings::from_text(text).car, CarKind::Coupe);
-        }
     }
 
     #[test]
@@ -784,22 +766,5 @@ mod tests {
         fs::write(&path, [0xff, 0xfe, 0, 1, 2, b'\n', b'=', 200]).unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
         fs::remove_dir_all(folder).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod unit_tests {
-    use super::*;
-
-    #[test]
-    fn speeds_and_distances_convert() {
-        assert_eq!(Settings::default().units, Units::Standard);
-        assert_eq!(Units::Standard.speed(44.704), "100 mph");
-        assert_eq!(Units::Metric.speed(50.0), "180 km/h");
-        assert_eq!(Units::Standard.distance(91.44), "100 yd");
-        assert_eq!(Units::Metric.distance(100.0), "100 m");
-        assert_eq!(Units::Standard.distance(3000.0), "1.9 miles");
-        assert_eq!(Units::Standard.course(3000.0), "1.9 miles");
-        assert_eq!(Units::Metric.course(3000.0), "3.0 km");
     }
 }

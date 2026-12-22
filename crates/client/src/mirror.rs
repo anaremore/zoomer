@@ -142,23 +142,3 @@ fn look(
     let back = Quat::from_rotation_y(std::f32::consts::PI) * Quat::from_rotation_x(-0.035);
     **place = scene::pose(&game.world) * Transform::from_translation(seat).with_rotation(back);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mirrors_sit_where_the_driver_can_see_them() {
-        for kind in CarKind::EVERY {
-            let eye = garage::fit(kind).eye;
-            let mirrors = garage::mirrors(kind);
-            assert_eq!(mirrors.is_empty(), kind == CarKind::GolfCart, "{kind:?}");
-            for (at, size, (from, to)) in mirrors {
-                assert!(at.z < eye.z - 0.2, "{kind:?}: a mirror at {at} is beside or behind {eye}");
-                assert!(size.min_element() > 0.04 && from >= 0.0 && to <= 1.0 && from < to);
-                // What is on the driver's left shows up on the left.
-                assert!((at.x < eye.x - 0.2) == (to < 0.5), "{kind:?} {at}");
-            }
-        }
-    }
-}

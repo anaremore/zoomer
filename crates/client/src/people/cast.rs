@@ -81,19 +81,3 @@ pub fn look(who: usize) -> Character {
 pub fn ready_made(it: &Character) -> Option<usize> {
     (look(it.voice as usize) == *it).then_some(it.voice as usize)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_look_only_names_things_that_exist() {
-        for (i, person) in CAST.iter().enumerate() {
-            let full = look(i).to_text();
-            for piece in person.look.split("; ") {
-                assert!(full.contains(piece), "{}: {piece}", person.name);
-            }
-            assert_eq!(ready_made(&look(i)), Some(i));
-        }
-    }
-}

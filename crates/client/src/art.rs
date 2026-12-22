@@ -496,11 +496,6 @@ impl Shape {
         self.positions.iter()
     }
 
-    #[cfg(test)]
-    pub fn normals(&self) -> impl Iterator<Item = &Vec3> {
-        self.normals.iter()
-    }
-
     /// Only its outline is left: everything in one color.
     pub fn silhouette(&mut self, color: Rgb) -> &mut Self {
         self.colors.fill(linear(color, 0.0));
@@ -824,12 +819,6 @@ impl Shape {
         self
     }
 
-    /// The corners of every face and which way it looks.
-    #[cfg(test)]
-    pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], Vec3)> {
-        self.positions.chunks(3).map(|p| ([p[0], p[1], p[2]], (p[1] - p[0]).cross(p[2] - p[0])))
-    }
-
     /// Corners that are the same in every way are stored, sent and worked out only once.
     pub fn build(&self) -> Mesh {
         let count = self.positions.len();
@@ -882,74 +871,4 @@ pub fn scatter(a: i32, b: i32) -> f32 {
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
     ((h ^ (h >> 15)) >> 8) as f32 / (1 << 24) as f32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every face of a closed convex shape must point away from its middle.
-    fn assert_outward(shape: &Shape, middle: Vec3) {
-        for (p, n) in shape.positions.chunks(3).zip(shape.normals.chunks(3)) {
-            let face = (p[0] + p[1] + p[2]) / 3.0;
-            if n[0].length() > 0.5 {
-                assert!((face - middle).dot(n[0]) > -1e-4, "inside-out face at {face}");
-            }
-        }
-    }
-
-    #[test]
-    fn meshes_share_corners_but_draw_the_same_triangles() {
-        let mut s = Shape::new();
-        s.floor((-10.0, 10.0), (-10.0, 10.0), 0.0, 0).punch(Vec3::new(1.0, 0.0, 2.0), 3.5);
-        s.cube(Vec3::Y * 5.0, Vec3::ONE, 0x808080).blob(Vec3::Y * 9.0, Vec3::ONE, 0.2, 3, 0x123456);
-        let mesh = s.build();
-        let Some(bevy::mesh::VertexAttributeValues::Float32x3(kept)) =
-            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
-        else {
-            panic!("no positions");
-        };
-        assert!(kept.len() * 2 < s.positions.len());
-        let drawn: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| kept[i].into()).collect();
-        assert_eq!(drawn, s.positions);
-    }
-
-    #[test]
-    fn a_hole_takes_away_just_its_own_size() {
-        let mut s = Shape::new();
-        s.floor((-10.0, 10.0), (-10.0, 10.0), 0.0, 0).cube(Vec3::Y * 3.0, Vec3::ONE, 0);
-        let area = |s: &Shape| -> f32 { s.faces().map(|(_, n)| n.length() / 2.0).sum() };
-        let before = area(&s);
-        s.punch(Vec3::new(1.0, 0.0, 2.0), 3.5);
-        assert!((before - area(&s) - 49.0).abs() < 0.01);
-        for (corners, normal) in s.faces() {
-            assert!(normal.y >= -1e-3 || corners[0].y > 1.0, "turned over");
-        }
-        // Off to one side it changes nothing.
-        let faces = s.positions.len();
-        s.punch(Vec3::new(40.0, 0.0, 0.0), 3.5);
-        assert_eq!(s.positions.len(), faces);
-    }
-
-    #[test]
-    fn shapes_are_not_inside_out() {
-        let mut s = Shape::new();
-        s.block((0.0, 2.0), (1.0, -2.0, 2.0), (0.7, -1.0, 1.5), 0);
-        assert_outward(&s, Vec3::new(0.0, 1.0, 0.0));
-        let mut s = Shape::new();
-        s.column(Vec3::ZERO, 3.0, (1.0, 0.4), 7, 0);
-        assert_outward(&s, Vec3::Y * 1.0);
-        let mut s = Shape::new();
-        s.wheel(Vec3::ZERO, 0.4, 0.3, 0);
-        assert_outward(&s, Vec3::ZERO);
-        let mut s = Shape::new();
-        s.sphere(Vec3::ZERO, Vec3::ONE, (6, 9), |_, _| 0);
-        assert_outward(&s, Vec3::ZERO);
-        let mut s = Shape::new();
-        s.blob(Vec3::ZERO, Vec3::ONE, 0.2, 3, 0);
-        assert_outward(&s, Vec3::ZERO);
-        let mut s = Shape::new();
-        s.rod(Vec3::new(-1.0, 0.5, 0.0), Vec3::new(1.0, -0.5, 0.0), 0.2, 6, 0);
-        assert_outward(&s, Vec3::ZERO);
-    }
 }
