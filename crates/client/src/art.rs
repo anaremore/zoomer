@@ -712,6 +712,31 @@ impl Shape {
         far
     }
 
+    /// A car with dark windows, made to be looked into: without the glass, and with a lining
+    /// inside the posts and the roof, which are all the paint above `belt`.
+    pub fn opened(&self, belt: f32, lining: Rgb) -> Shape {
+        let mut open = Shape::new();
+        let mut inside = Shape::new();
+        inside.indoors();
+        for (i, p) in self.positions.chunks(3).enumerate() {
+            let corners = i * 3..i * 3 + 3;
+            // As `surface` writes them.
+            let surface = self.colors[i * 3][3];
+            let above = p.iter().all(|p| p.y > belt - 0.06);
+            if above && surface == 3.0 {
+                continue;
+            }
+            open.positions.extend_from_slice(p);
+            open.normals.extend_from_slice(&self.normals[corners.clone()]);
+            open.colors.extend_from_slice(&self.colors[corners]);
+            if above && surface == 2.0 {
+                inside.tri(p[0], p[2], p[1], lining);
+            }
+        }
+        open.add(&inside, Transform::IDENTITY);
+        open
+    }
+
     /// Moves faces that are already there indoors. See `indoors`.
     pub fn brighten(&mut self) -> &mut Self {
         self.colors.iter_mut().filter(|c| c[3] == 1.0).for_each(|c| c[3] = 0.85);

@@ -728,15 +728,10 @@ impl Ctx<'_> {
                 s.road = sim::Road::from_index(next as u8);
             }),
             Id::Density => {
-                // The empty road is only for practice.
-                let online = self.page() == Some(Page::Room);
-                let count = if online { protocol::SPACINGS.len() } else { SPACINGS.len() };
+                let count = SPACINGS.len();
                 self.step_setup(by, count, |s, by| {
                     s.density = (s.density as i32 + by).rem_euclid(count as i32) as usize;
                 });
-            }
-            Id::Pattern if self.page() == Some(Page::Room) => {
-                self.edit_setup(|s| s.seed = random_seed());
             }
             Id::Pattern => self.settings.same_traffic = !self.settings.same_traffic,
             Id::Color => {
@@ -924,6 +919,9 @@ impl Ctx<'_> {
                 self.requests.write(Request::SetReady(!ready));
             }
             Id::StartMatch => {
+                if !self.settings.same_traffic {
+                    self.edit_setup(|s| s.seed = random_seed());
+                }
                 // Pressing Start is how the host says they are ready.
                 self.requests.write(Request::SetReady(true));
                 self.requests.write(Request::Start);

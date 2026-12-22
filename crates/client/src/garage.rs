@@ -162,7 +162,17 @@ pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
 
 /// The hole for the people inside: half width, front and back.
 pub fn hollow(kind: CarKind) -> Option<(f32, f32, f32)> {
-    fleet::hull(kind)?.hole
+    match kind {
+        CarKind::Taxi | CarKind::Sedan => bodywork::SALOON.hole,
+        CarKind::Van => bodywork::VAN.hole,
+        // The cab is all the way at the front.
+        CarKind::Truck => {
+            let (w, front, back) = bodywork::CAB.hole?;
+            let ahead = kind.spec().half_length - 1.2;
+            Some((w, front - ahead, back - ahead))
+        }
+        _ => fleet::hull(kind)?.hole,
+    }
 }
 
 /// The posts between the body and the roof, which only outside views need.
