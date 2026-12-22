@@ -53,20 +53,28 @@ pub fn finish(m: &mut Shape, kind: CarKind, usual: Rgb, wear: Wear) {
     painter.facets.iter().for_each(|f| m.put(f));
 }
 
-/// `garage::body` with everything on it.
+/// The light under a car, for those that have it. It lies on the road.
+pub fn underglow(kind: CarKind, wear: Wear) -> Option<Shape> {
+    let Some(Make::Glow(colors)) = wear.on(Shelf::Glow).map(|i| i.make) else { return None };
+    let mut m = Shape::new();
+    glow(&mut m, kind, colors);
+    Some(m)
+}
+
+/// `garage::body` with everything on it, except the light under it.
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = garage::body(kind, paint(wear, usual));
     finish(&mut m, kind, usual, wear);
-    if let Some(Make::Glow(colors)) = wear.on(Shelf::Glow).map(|i| i.make) {
-        glow(&mut m, kind, colors);
-    }
     m
 }
 
-/// The same with what is tied onto the car.
+/// The same with that light, and with what is tied onto the car.
 pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = body(kind, usual, wear);
     cargo::load(&mut m, kind);
+    if let Some(light) = underglow(kind, wear) {
+        m.add(&light, Transform::IDENTITY);
+    }
     m
 }
 
@@ -778,9 +786,16 @@ pub fn piece(which: usize, ball: Rgb, wear: Wear) -> Mesh {
     }
 }
 
-/// Bought ones are drawn larger than the usual dots, or nobody could tell what they are.
-pub fn trail_size(wear: Wear) -> f32 {
-    if wear.on(Shelf::Trail).is_some() { 1.3 } else { 1.0 }
+/// Where a bought piece goes, `size` large, for a ball that was at `past` and moved on
+/// `ahead`. It stays down on the road, or it would hide the ball from those who follow it,
+/// and it is gone before it gets to the camera.
+pub fn trail_place(past: Vec3, ahead: Vec3, size: f32, camera: Vec3) -> Transform {
+    let near = ((camera.distance(past) - 11.0) / 9.0).clamp(0.0, 1.0);
+    let size = size * near;
+    let way = ahead - past;
+    Transform::from_translation(past - Vec3::Y * (BALL_RADIUS - size).max(0.0))
+        .with_rotation(Quat::from_rotation_y((-way.x).atan2(-way.z)))
+        .with_scale(Vec3::splat(size))
 }
 
 pub fn trail_stars(i: usize, _: Rgb) -> Shape {
@@ -840,6 +855,27 @@ pub fn trail_ducks(_: usize, _: Rgb) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bought_trail_hides_neither_the_ball_nor_the_road() {
+        // Seen from behind, over the roof of a car.
+        let camera = v(0.0, 2.6, 0.0);
+        let up = |p: Vec3| (p.y - camera.y) / -p.z;
+        for away in [15.0, 25.0, 60.0_f32] {
+            for behind in [2.0, 4.0, 8.0] {
+                let ball = v(0.0, BALL_RADIUS, -away);
+                let t = trail_place(ball + Vec3::Z * behind, ball, BALL_RADIUS * 0.6, camera);
+                assert!(t.translation.y - t.scale.y > -0.01, "in the road");
+                let top = up(t.translation + Vec3::Y * t.scale.y);
+                assert!(t.scale.y == 0.0 || top < up(ball) + 0.5 * BALL_RADIUS / away, "{away} {behind}");
+            }
+        }
+        let close = trail_place(v(0.0, 1.0, -5.0), v(0.0, 1.0, -9.0), 1.0, camera);
+        assert_eq!(close.scale, Vec3::ZERO);
+        // Ducks look where they go.
+        let nose = trail_place(Vec3::ZERO, Vec3::X * 3.0, 1.0, Vec3::Y * 90.0).rotation * Vec3::NEG_Z;
+        assert!(nose.abs_diff_eq(Vec3::X, 1e-4));
+    }
     use crate::shop::{ITEMS, Outfit};
     use crate::people::Character;
 

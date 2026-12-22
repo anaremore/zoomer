@@ -154,7 +154,7 @@ fn show(
                 for i in (0..14).filter(|_| !alone) {
                     let angle = -0.34 - i as f32 * 0.27;
                     let fade = 1.0 - i as f32 / 16.0;
-                    let scale = sim::BALL_RADIUS * 0.5 * trim::trail_size(now.wear) * fade;
+                    let scale = sim::BALL_RADIUS * 0.6 * fade;
                     root.spawn((
                         Mesh3d(meshes.add(trim::piece(i, PINK, now.wear))),
                         MeshMaterial3d(ink.clone()),

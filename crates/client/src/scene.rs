@@ -27,7 +27,7 @@ use crate::{
     audio::Venue,
     rough::crew,
     settings::{Settings, View},
-    shop::Wear,
+    shop::{Shelf, Wear},
     trim,
     signals::Signals,
     track::{at, facing, heading},
@@ -90,6 +90,8 @@ struct RoadWheel {
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
+    /// Turns as the car moves on.
+    rolls: bool,
 }
 #[derive(Component)]
 struct Flame;
@@ -1002,7 +1004,17 @@ fn spawn_player(
                     Mesh3d(meshes.add(wheel.build())),
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(home),
-                    RoadWheel { home, steers: i < 2 },
+                    RoadWheel { home, steers: i < 2, rolls: true },
+                ));
+            }
+            // Stays flat on the road like the wheels.
+            if let Some(light) = trim::underglow(kind, wear) {
+                car.spawn((
+                    Mesh3d(meshes.add(light.build())),
+                    MeshMaterial3d(look.ink.clone()),
+                    Transform::default(),
+                    NotShadowCaster,
+                    RoadWheel { home: Vec3::ZERO, steers: false, rolls: false },
                 ));
             }
             let mut part = |shape: Shape, place: Vec3, part: Inside| {
@@ -1236,6 +1248,10 @@ fn place(
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;
+        if !wheel.rolls {
+            t.rotation = level;
+            continue;
+        }
         t.rotation = level
             * Quat::from_rotation_y(steered)
             * Quat::from_rotation_x(-rolled.0[usize::from(!wheel.steers)]);
@@ -1306,6 +1322,7 @@ fn trail(
     settings: Res<Settings>,
     mut history: Local<VecDeque<Vec3>>,
     mut last: Local<f32>,
+    eye: Single<&Transform, (With<Eye>, Without<TrailDot>)>,
     mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
     let w = &game.world;
@@ -1322,13 +1339,17 @@ fn trail(
         history.truncate(TRAIL + 2);
     }
     let speed = (w.ball.vel.s.hypot(w.ball.vel.x) / 60.0).clamp(0.0, 1.0);
-    let size = BALL_RADIUS * 0.62 * trim::trail_size(settings.wear);
+    let size = BALL_RADIUS * 0.62;
+    let bought = settings.wear.on(Shelf::Trail).is_some();
     for (dot, mut t, mut v) in &mut dots {
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
             Some(&p) if speed > 0.25 => {
-                t.translation = p;
-                t.scale = Vec3::splat(size * fade * speed);
+                *t = if bought {
+                    trim::trail_place(p, history[dot.0 + 1], size * fade * speed, eye.translation)
+                } else {
+                    Transform::from_translation(p).with_scale(Vec3::splat(size * fade * speed))
+                };
                 v.set_if_neq(Visibility::Inherited);
             }
             _ => _ = v.set_if_neq(Visibility::Hidden),

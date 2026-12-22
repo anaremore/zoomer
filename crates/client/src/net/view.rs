@@ -644,6 +644,7 @@ fn trails(
     dressed: Res<Dressed>,
     session: Res<Session>,
     game: Res<Game>,
+    eye: Single<&Transform, (With<Eye>, Without<Bit>, Without<Ball>)>,
     balls: Query<(&Ball, &Transform, &Visibility), Without<Bit>>,
     mut bits: Query<(&Bit, &mut Mesh3d, &mut Transform, &mut Visibility)>,
     mut past: Local<[VecDeque<Vec3>; OTHERS]>,
@@ -684,8 +685,8 @@ fn trails(
         if mesh.0 != *want {
             mesh.0 = want.clone();
         }
-        t.translation = *spot;
-        t.scale = Vec3::splat(sim::BALL_RADIUS * 0.8 * (1.0 - n as f32 / BITS as f32));
+        let size = sim::BALL_RADIUS * 0.62 * (1.0 - n as f32 / BITS as f32);
+        *t = trim::trail_place(*spot, past[n], size, eye.translation);
     }
 }
 
