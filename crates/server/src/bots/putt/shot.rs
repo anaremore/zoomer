@@ -53,7 +53,7 @@ impl Shot {
         let (x, s) = self.stand(shape, 0.0);
         let least = self.run_up(shape);
         let far = free(lay, shape, self, least + 7.0);
-        Goal::Behind { x, s, heading: self.heading, near: least.min(far - 0.5).max(0.4), far: far.max(1.0) }
+        Goal { x, s, heading: self.heading, near: least.min(far - 0.5).max(0.4), far: far.max(1.0) }
     }
 
     /// Off by so much, for whoever does not hit it as they meant to.

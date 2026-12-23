@@ -114,41 +114,33 @@ impl Shape {
     }
 }
 
-/// Where a way should end.
+/// Where a way should end: on the line through this place with this heading, so far behind it or a bit more.
 #[derive(Clone, Copy, Debug)]
-pub enum Goal {
-    /// On the line through this place with this heading, so far behind it or a bit more.
-    Behind { x: f32, s: f32, heading: f32, near: f32, far: f32 },
-    /// Anywhere near, whichever way it points.
-    Near(Spot),
+pub struct Goal {
+    pub x: f32,
+    pub s: f32,
+    pub heading: f32,
+    pub near: f32,
+    pub far: f32,
 }
 
 impl Goal {
     /// Behind it, to the right of the line, and turned off it.
     fn off(&self, x: f32, s: f32, turned: f32) -> (f32, f32, f32) {
-        match *self {
-            Goal::Behind { x: gx, s: gs, heading, .. } => {
-                let ((sin, cos), (dx, ds)) = (heading.sin_cos(), (x - gx, s - gs));
-                (-(dx * sin + ds * cos), dx * cos - ds * sin, wrap(turned - heading))
-            }
-            Goal::Near(p) => (0.0, (x - p.0).hypot(s - p.1), 0.0),
-        }
+        let ((sin, cos), (dx, ds)) = (self.heading.sin_cos(), (x - self.x, s - self.s));
+        (-(dx * sin + ds * cos), dx * cos - ds * sin, wrap(turned - self.heading))
     }
 
     fn reached(&self, x: f32, s: f32, turned: f32) -> bool {
         let (behind, aside, off) = self.off(x, s, turned);
-        match *self {
-            Goal::Behind { near, far, .. } => (near..=far).contains(&behind) && aside.abs() < 0.2 && off.abs() < 0.1,
-            Goal::Near(_) => aside < 2.0,
-        }
+        (self.near..=self.far).contains(&behind) && aside.abs() < 0.2 && off.abs() < 0.1
     }
 
-    /// The way it should point there.
-    fn heading(&self) -> Option<f32> {
-        match self {
-            Goal::Behind { heading, .. } => Some(*heading),
-            Goal::Near(_) => None,
-        }
+    /// Whether this car stands right where it wants to be.
+    pub fn is_taken(&self, shape: &Shape, by: &Body) -> bool {
+        let (sin, cos) = self.heading.sin_cos();
+        let at = |b: f32| shape.from_car(self.x - sin * b, self.s - cos * b, self.heading, by) < 0.1;
+        at(self.near) && at((self.near + self.far) / 2.0)
     }
 }
 
@@ -213,13 +205,9 @@ impl Search {
             let spare = lay.room(x, s) - shape.half_width;
             (spare > -0.2).then_some(if spare < 0.5 || lay.under_roof(x, s) { 1.5 } else { 1.0 })
         };
-        let seeds = match goal {
-            Goal::Behind { x, s, heading, near, far } => {
-                let (sin, cos) = heading.sin_cos();
-                (0..=((far - near) / CELL) as usize).map(|i| near + i as f32 * CELL).map(|b| search.cell(x - sin * b, s - cos * b)).collect()
-            }
-            Goal::Near(p) => vec![search.cell(p.0, p.1)],
-        };
+        let (Goal { x, s, near, far, .. }, (sin, cos)) = (goal, goal.heading.sin_cos());
+        let seeds = (0..=((far - near) / CELL) as usize).map(|i| near + i as f32 * CELL).map(|b| search.cell(x - sin * b, s - cos * b));
+        let seeds: Vec<_> = seeds.collect();
         search.guess = flood(wide, long, CELL, &seeds, open);
         let (x, s, heading) = (car.x, car.s, car.heading());
         search.begin = search.gaps(x, s, heading);
@@ -255,7 +243,7 @@ impl Search {
 
     /// How far it still is, about.
     pub fn rest(&self, n: &Node) -> f32 {
-        let turn = self.goal.heading().map_or(0.0, |h| wrap(h - n.heading).abs() / self.shape.tight);
+        let turn = wrap(self.goal.heading - n.heading).abs() / self.shape.tight;
         self.guess[self.cell(n.x, n.s)].max(turn)
     }
 
@@ -311,7 +299,7 @@ impl Search {
     }
 
     fn join(&self, n: &Node, back: bool) -> Option<Vec<Mark>> {
-        let Goal::Behind { near, far, .. } = self.goal else { return None };
+        let Goal { near, far, .. } = self.goal;
         let (mut at, mut marks, way) = ((n.x, n.s, n.heading), Vec::new(), if back { -1.0 } else { 1.0 });
         for _ in 0..40 {
             if self.goal.reached(at.0, at.1, at.2) {

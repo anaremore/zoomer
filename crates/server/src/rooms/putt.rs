@@ -97,7 +97,8 @@ impl Party {
         let (x, s) = map(green.hole).places[usize::from(seat.slot) % sim::PLAYERS];
         let mut car = sim::Car::new(seat.playing_in);
         (car.x, car.s) = (x, s);
-        seat.last = State { tick: green.since, ride: own, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..seat.last };
+        // Their first word about the hole is of this step.
+        seat.last = State { tick: green.since - 1, ride: own, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..seat.last };
         (seat.ride, seat.driving, seat.wants, seat.lead) = (own, seat.playing_in, None, 0);
         (seat.claimed, seat.work) = (seat.last.damage, 0);
         // What others did to the ball on the last hole still counts as heard.
@@ -220,8 +221,8 @@ impl Seat {
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
-            // Nobody else can hit it on its tee.
-            && (new.ball.teed || new.strokes > total || self.is_watching())
+            // Nobody else can hit it on its tee. It rolls away without a stroke if a car leans on it.
+            && (new.ball.teed || new.strokes > total || self.is_watching() || speed(&new.ball) <= NUDGE)
             && (!more || sat)
             && speed(&new.ball) <= FASTEST
             && (free || speed(&new.ball) <= speed(&old.ball) + NUDGE)
