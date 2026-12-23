@@ -220,7 +220,7 @@ const SLICES: usize = 20;
 
 /// 100 m of road with verges and railings, centered on x = 0 and running from
 /// z = 0 to z = -100. The same mesh is reused along the straights.
-fn road_chunk() -> Shape {
+pub fn road_chunk() -> Shape {
     let mut m = Shape::new();
     for i in 0..SLICES {
         let size = CHUNK / SLICES as f32;
@@ -524,7 +524,7 @@ pub fn lamp_at(i: usize) -> Vec3 {
 
 /// The start: a beam with lamps over your side of the road, a line to wait behind and
 /// a box for each car.
-fn start_gate() -> Mesh {
+pub fn start_gate() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (0.0, HALF_ROAD + 0.8);
     m.cube(Vec3::new(right, 3.4, 0.0), Vec3::new(0.4, 6.8, 0.4), DARK);
@@ -551,11 +551,11 @@ fn start_gate() -> Mesh {
             m.floor((x + side, x + side + 0.1), (front, front + 1.6), 0.018, PAINT);
         }
     }
-    m.build()
+    m
 }
 
 /// The end of a race: a checkered line under a checkered banner.
-fn race_finish() -> Mesh {
+pub fn race_finish() -> Shape {
     let mut m = Shape::new();
     let size = HALF_ROAD / 10.0;
     for i in 0..20 {
@@ -572,7 +572,7 @@ fn race_finish() -> Mesh {
         m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 5.0, 0.0), Vec3::new(0.7, 10.0, 0.7), DARK);
         m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 10.2, 0.0), Vec3::new(1.0, 0.5, 1.0), ACCENT);
     }
-    m.build()
+    m
 }
 
 /// Bright panels with a cream band, so you can see it spin. Only your own ball glows.
@@ -755,8 +755,8 @@ fn setup(
         scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
         sign: meshes.add(gantry()),
         finish: meshes.add(finish()),
-        race_finish: meshes.add(race_finish()),
-        start: meshes.add(start_gate()),
+        race_finish: meshes.add(race_finish().build()),
+        start: meshes.add(start_gate().build()),
         lamps: [ACCENT, 0x4FE08A].map(|color| {
             let mut lamp = Shape::new();
             lamp.glowing().disc(Vec3::ZERO, 0.52, color);
@@ -1408,6 +1408,9 @@ fn inside(
     }
 }
 
+/// How high the marks of tires lie over a road.
+pub const MARK: f32 = 0.022;
+
 /// Sliding back tires leave black lines behind.
 fn marks(
     game: Res<Game>,
@@ -1429,7 +1432,7 @@ fn marks(
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
         let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
         let place = if w.road == Road::PuttPalace { place.with_y(palace::floor(place.x, -place.z)) } else { place };
-        place + Vec3::Y * 0.022
+        place + Vec3::Y * MARK
     });
     if fresh {
         *last = None;
@@ -1467,7 +1470,7 @@ fn marks(
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
         if putts {
             t.look_to(along, up);
-            t.translation += up * 0.022;
+            t.translation += up * MARK;
         }
         t.scale = Vec3::new(1.0, 1.0, along.length() + 0.08);
     }

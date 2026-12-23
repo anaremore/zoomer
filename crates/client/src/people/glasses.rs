@@ -131,7 +131,7 @@ pub fn shutters(kit: &mut Kit, frame: Rgb, _: Rgb) {
             m.add(&bar, at * Transform::from_xyz(x, y, 0.0));
         };
         for i in 0..5 {
-            put(m, 0.0, (i as f32 - 2.0) * 0.0195, 0.106, 0.0105);
+            put(m, 0.0, (i as f32 - 2.0) * 0.019, 0.106, 0.0105);
         }
         put(m, -0.051, 0.0, 0.010, 0.090);
         put(m, 0.051, 0.0, 0.010, 0.090);
@@ -177,7 +177,8 @@ pub fn pixels(kit: &mut Kit, frame: Rgb, shine: Rgb) {
             let at = v((7.5 - x as f32) * DOT, 0.262 - y as f32 * DOT, FRONT - 0.004);
             match c {
                 '#' => _ = m.cube(at, v(DOT + 0.0004, DOT + 0.0004, 0.022), frame),
-                'w' | 'W' => _ = m.cube(at, v(DOT + 0.0004, DOT + 0.0004, 0.022), if c == 'w' { shine } else { mix(shine, frame, 0.35) }),
+                // The shine is a little ahead, or it would share its front with the dots beside it.
+                'w' | 'W' => _ = m.cube(at - Vec3::Z * if c == 'w' { 0.0015 } else { 0.003 }, v(DOT, DOT, 0.022), if c == 'w' { shine } else { mix(shine, frame, 0.35) }),
                 _ => {}
             }
         }
@@ -246,8 +247,9 @@ pub fn hypno_frame(kit: &mut Kit, frame: Rgb, _: Rgb) {
 pub static HYPNO: Living = Living {
     count: 2,
     draw: |_, m, dark, light| {
-        const SIDES: usize = 40;
-        const RINGS: usize = 9;
+        // With fewer rings for all these turns the faces would be folded over each other.
+        const SIDES: usize = 24;
+        const RINGS: usize = 18;
         m.glowing();
         for r in 0..RINGS {
             for i in 0..SIDES {
@@ -259,9 +261,9 @@ pub static HYPNO: Living = Living {
                 };
                 let color = if (i / (SIDES / 4)) % 2 == 0 { light } else { dark };
                 if r > 0 {
-                    m.tri(p(r, i), p(r, i + 1), p(r + 1, i + 1), color);
+                    m.tri(p(r, i), p(r, i + 1), p(r + 1, i), color);
                 }
-                m.tri(p(r, i), p(r + 1, i + 1), p(r + 1, i), color);
+                m.tri(p(r, i + 1), p(r + 1, i + 1), p(r + 1, i), color);
             }
         }
         m.lit();

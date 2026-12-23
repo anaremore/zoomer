@@ -351,7 +351,8 @@ pub fn stand(kind: CarKind) -> Vec3 {
             // Flat first, then close to the driver, and out of the way of the ball.
             let bad = (high - low) * 7.0 + (z - wish).abs() * 0.35 + (0.52 - x) * 0.75 + (eye.y - low).max(0.0) * 2.0;
             if bad < best.0 {
-                best = (bad, Vec3::new(x, sole, z));
+                // Not quite down on it: a roof is no thicker than a sheet of paper, and shoes showed inside.
+                best = (bad, Vec3::new(x, sole + 0.010, z));
             }
         }
     }

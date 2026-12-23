@@ -267,7 +267,7 @@ pub fn police(paint: Rgb) -> Shape {
     m.cube(v(0.70, 0.655, -2.31), v(0.40, 0.17, 0.08), SEAL);
     m.glowing();
     m.cube(v(0.66, 0.655, -2.345), v(0.26, 0.13, 0.05), LAMP);
-    m.cube(v(0.86, 0.655, -2.325), v(0.08, 0.13, 0.05), AMBER);
+    m.cube(v(0.855, 0.655, -2.33), v(0.08, 0.13, 0.05), AMBER);
     m.cube(v(0.74, 0.70, 2.31), v(0.34, 0.15, 0.08), TAIL);
     m.cube(v(0.50, 0.70, 2.315), v(0.10, 0.15, 0.07), AMBER);
     m.surface(Surface::Lit);
@@ -286,7 +286,7 @@ pub fn police(paint: Rgb) -> Shape {
     }
     m.cube(v(0.0, 0.70, 2.30), v(0.86, 0.15, 0.06), SEAL);
     bracket(&mut m, 0.62, 2.42);
-    on_both_sides(&mut m, "POLICE", 0.20, (0.988, 0.585, 0.13), DARK);
+    on_both_sides(&mut m, "POLICE", 0.20, (0.993, 0.585, 0.13), DARK);
     on_both_sides(&mut m, "TO PUTT AND SERVE", 0.08, (0.985, 0.43, 0.13), DARK);
     on_both_sides(&mut m, "18", 0.13, (0.985, 0.70, 2.10), ACCENT);
     // Light bar, dark until the siren is on.
@@ -375,7 +375,7 @@ pub fn pickup(paint: Rgb) -> Shape {
     m.mirrored();
 
     // Grille.
-    m.cube(v(0.0, 0.86, -2.58), v(1.28, 0.24, 0.08), RUBBER);
+    m.cube(v(0.0, 0.86, -2.584), v(1.28, 0.24, 0.08), RUBBER);
     for y in [0.78, 0.86, 0.94] {
         m.cube(v(0.0, y, -2.63), v(1.26, 0.025, 0.02), CHROME);
     }
@@ -544,7 +544,7 @@ pub fn ice_cream(paint: Rgb) -> Shape {
         m.rod(v(x + 0.03, 1.62, z), v(x + 0.03, 1.74, z), 0.035, 6, VANILLA);
         m.sphere(v(x + 0.03, 1.77, z), Vec3::splat(0.05), (5, 7), |_, _| color);
     }
-    m.cube(v(x + 0.03, 1.60, 0.62), v(0.05, 0.03, 1.76), CHROME);
+    m.cube(v(x + 0.03, 1.60, 0.62), v(0.05, 0.03, 1.74), CHROME);
     m.cube(v(x + 0.09, 1.24, 0.62), v(0.20, 0.045, 1.92), CHROME);
     for i in 0..10 {
         let color = if i % 2 == 0 { paint } else { PAINT };
@@ -564,8 +564,8 @@ pub fn ice_cream(paint: Rgb) -> Shape {
         let (from, wide) = if i % 2 == 0 { (-0.98, 0.52) } else { (1.78, 0.56) };
         let z = from + (i / 2 % 2) as f32 * wide * 0.5 + scatter(i, 31) * wide * 0.45;
         let mut one = Shape::new();
-        one.cube(Vec3::ZERO, v(0.012, 0.038, 0.12), [CHERRY, 0xF2A7B5, TEAL, ACCENT, 0x5C8FB8][i as usize % 5]);
-        m.add(&one, Transform::from_xyz(0.988, y, z).with_rotation(Quat::from_rotation_x(scatter(i, 33) * PI)));
+        one.cube(Vec3::ZERO, v(0.012, 0.036 + (i % 7) as f32 * 0.0015, 0.12), [CHERRY, 0xF2A7B5, TEAL, ACCENT, 0x5C8FB8][i as usize % 5]);
+        m.add(&one, Transform::from_xyz(0.988 + (i % 8) as f32 * 0.0015, y, z).with_rotation(Quat::from_rotation_x(scatter(i, 33) * PI)));
     }
     m.glowing();
     m.cube(v(0.85, 0.80, 2.52), v(0.16, 0.32, 0.07), TAIL);
@@ -652,7 +652,7 @@ pub fn bus(paint: Rgb) -> Shape {
     let hull = &BUS;
     let mut m = hull.build(paint);
     m.surface(Surface::Lit);
-    for (y, tall) in [(0.70, 0.05), (0.99, 0.035), (1.40, 0.05)] {
+    for (y, tall) in [(0.70, 0.05), (0.985, 0.035), (1.40, 0.06)] {
         hull.band(&mut m, (y, y + tall), 0.03, |z| (-2.45..2.10).contains(&z) || z.abs() > 3.75, DARK);
     }
     hull.band(&mut m, (0.42, 0.66), 0.09, |z| z.abs() > 4.70, SEAL);
@@ -710,7 +710,7 @@ pub fn bus(paint: Rgb) -> Shape {
         m.cube(v(x, 1.06, 4.925), v(0.03, 0.76, 0.02), DARK);
         m.rod(v(x, 1.44, 4.86), v(x, 2.48, 4.83), 0.03, 6, SEAL);
     }
-    m.cube(v(0.0, 0.98, 4.93), v(0.20, 0.035, 0.04), CHROME);
+    m.cube(v(0.0, 0.98, 4.935), v(0.20, 0.035, 0.04), CHROME);
     on_the_end(&mut m, "EMERGENCY PUTT", 0.10, v(0.0, 1.28, 4.925), false, DARK);
     on_the_end(&mut m, "STAY BACK 200 YD", 0.13, v(0.0, 2.70, 4.915), false, DARK);
     bracket(&mut m, 0.76, 5.02);

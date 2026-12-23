@@ -77,12 +77,15 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
     let side = if doors > 0.1 && doors < w * 0.8 { doors } else { w };
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
-    let fine = whole.refined((l * 0.1).clamp(0.22, 0.6));
+    let size = (l * 0.1).clamp(0.22, 0.6);
+    let fine = whole.refined(size);
+    // Dents are larger than the pieces, or stripes would be pushed through the metal they are on.
+    let dents = (0.55 / size).min(2.4);
     let bent: Vec<(Part, u8)> =
         Part::PANELS.into_iter().map(|p| (p, damage.step(p))).filter(|p| p.1 > 0).collect();
     let flat: Vec<Part> = Part::TIRES.into_iter().filter(|p| tires && damage.step(*p) == 2).collect();
     // The light under a car and its shadow lie flat on the road, whatever happens above.
-    let on_the_road = |p: Vec3| p.y < 0.02;
+    let on_the_road = |p: Vec3| p.y < crate::bodywork::SHADE + 0.01;
     let mut m = fine.moved(|p| {
         if on_the_road(p) {
             return p;
@@ -99,7 +102,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
             } else {
                 side * 1.1
             };
-            let wild = crumple(p * 2.4) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
+            let wild = crumple(p * dents) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
             to += wild + match panel {
                 Part::Nose => Vec3::Z * deep,
                 Part::Tail => Vec3::NEG_Z * deep,

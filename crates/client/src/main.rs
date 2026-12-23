@@ -49,6 +49,8 @@ mod epic;
 mod feats;
 mod finale;
 mod fleet;
+#[cfg(test)]
+mod flicker;
 mod flyover;
 mod foot;
 mod friends;
