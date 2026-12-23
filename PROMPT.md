@@ -314,10 +314,13 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
 - The server owns room state, start times, strokes, scores, and rematches. It
   rejects malformed messages and impossible movement. This is for friends, so no
   further anti-cheat is needed.
-- Later: contact between player cars, as an option of the lobby. Only between two with a good connection, it changes
-  over only while they are apart, the server settles each hit once, and nobody can wreck another player.
-- Player cars pass through each other for now. Fade nearby cars and other players' balls so
-  they never block the view.
+- Contact between player cars is an option of the lobby, off unless the course wants it (`Road::contact`). Only
+  between two with a good connection, it changes over only while they are apart, and nobody can wreck another player.
+  A hit bounces both cars at once in both games. Whoever tells the server first decides how it was, and the other
+  one only gets what they haven't felt yet. Leaning needs no messages: each game pushes its own car out of what
+  overlaps, more gently the older the news. `sim/src/contact.rs` and `server/src/contact.rs` have the numbers.
+- Otherwise player cars pass through each other. Fade nearby ones and other players' balls so they never block the
+  view. Cars that are solid now don't fade, and have a filled box beside the name instead of an empty one.
 - Handle late join (spectate until the next course), a 15-second reconnect window,
   and host migration.
 
@@ -860,7 +863,7 @@ below). Sharing between servers is still a plan.
 
 ## Planned: contact, new courses and downhill
 In this order, after the first release:
-1. Contact between player cars, as said under Networking. The putting course and downhill need it.
+1. Contact between player cars, as said under Networking, is done. The putting course and downhill need it.
 2. Four or five new courses, each with one feature that no other has. To choose from:
    - The putting course: nine short, closed holes on felt with low walls, and no traffic. Real cars on a giant
      mini golf course: windmill, loop, ramp, tunnel, bank shots. Few strokes, played in turns or all at once, with
