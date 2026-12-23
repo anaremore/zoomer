@@ -584,3 +584,30 @@ impl World {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However hard it was hit, a car stops going round soon when its driver steers against it.
+    #[test]
+    fn a_spin_can_be_fought() {
+        for kind in CarKind::GARAGE.into_iter().filter(|k| !k.is_bike()) {
+            for raw_steering in [false, true] {
+                for speed in [12.0, 30.0, 50.0] {
+                    let mut car = Car { x: 0.0, s: 1265.0, speed, spin: 7.0, gear: 3, ..Car::new(kind) };
+                    let mut turned = 0.0;
+                    for _ in 0..6 * TICK_RATE {
+                        let steer = if car.spin.abs() > 0.5 { -car.spin.sign() } else { 0.0 };
+                        let before = car.heading();
+                        car.leap(Input { steer, raw_steering, ..Input::default() }, false, Harm::Off, Weather::Rain, DT);
+                        turned += wrap(car.heading() - before);
+                        (car.x, car.s) = (0.0, 1265.0);
+                    }
+                    assert!(turned.abs() < std::f32::consts::TAU, "{kind:?} at {speed} turned {turned}");
+                    assert!(car.spin.abs() < 0.5, "{kind:?} at {speed} still goes round");
+                }
+            }
+        }
+    }
+}
