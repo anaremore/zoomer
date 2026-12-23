@@ -29,8 +29,9 @@ mod shared;
 mod squeeze;
 mod weather;
 
+use bike::Solid;
 use exact::Exact;
-pub use bike::{Balance, Cycle, LYING, THROWS_OFF};
+pub use bike::{Balance, Cycle, LYING, THROWS_OFF, reach};
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
@@ -1425,9 +1426,14 @@ impl World {
             }
             let mut mine = self.car.body();
             let before = (mine.vx, mine.vs);
-            let Some(contact) = mine.touches(&theirs) else { continue };
+            let solid = Solid::of(self.car.kind, &mine, self.car.balance().lean, true);
+            let Some(contact) = solid.meets(&self.solid(i, &theirs)) else { continue };
             let mut theirs = theirs;
             let push = mine.collide(&mut theirs, contact);
+            let push = if self.car.kind.is_bike() { self.brush(&mut mine, &theirs, contact, before, push) } else { push };
+            if self.car.kind.is_bike() {
+                self.pull_clear(i, &mut mine, &theirs);
+            }
             let slot = self.wake(i);
             self.loose[slot].body = theirs;
             self.loose[slot].hurt(push / theirs.mass);

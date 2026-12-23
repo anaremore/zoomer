@@ -171,6 +171,21 @@ impl Walker {
 
     /// Keeps bodywork out of people. Returns how fast it came at them if that was
     /// enough to knock them over.
+    /// Somebody who was just thrown off lands against something instead of flying through it, and
+    /// isn't hurt any more by that.
+    fn stop_at(&mut self, b: &Body, height: f32) {
+        let mut out = *self;
+        out.meet(b, height);
+        let (x, s) = (out.x - self.x, out.s - self.s);
+        let far = x.long_side(s);
+        if far > 0.0 {
+            let n = (x / far, s / far);
+            let closing = ((b.vx - self.vx) * n.0 + (b.vs - self.vs) * n.1).max(0.0);
+            (self.x, self.s) = (out.x, out.s);
+            (self.vx, self.vs) = (self.vx + n.0 * closing, self.vs + n.1 * closing);
+        }
+    }
+
     pub(crate) fn meet(&mut self, b: &Body, height: f32) -> Option<f32> {
         if self.y > b.y + height || b.y > 1.6 {
             return None;
@@ -551,15 +566,18 @@ impl World {
         }
         let vehicles = self.near.iter().filter_map(|&i| {
             let height = self.traffic.vehicles[i as usize].kind.size().1;
-            Some((self.vehicle(i as usize)?, height))
+            Some((self.vehicle(i as usize)?, height, i == self.ride))
         });
         // Other players' cars, which are nowhere among the traffic.
-        let others = self.cars.iter().filter(|c| c.mass > 2.0 * WEIGHT).map(|c| (*c, 1.4));
-        let all: Vec<(Body, f32)> =
-            vehicles.chain(others).filter(|(b, _)| (b.s - w.s).abs() < b.half_length + b.half_width + 2.0).collect();
-        for (body, height) in all {
+        let others = self.cars.iter().filter(|c| c.mass > 2.0 * WEIGHT).map(|c| (*c, 1.4, false));
+        let all: Vec<(Body, f32, bool)> =
+            vehicles.chain(others).filter(|(b, ..)| (b.s - w.s).abs() < b.half_length + b.half_width + 2.0).collect();
+        for (body, height, own) in all {
             let down = matches!(w.act, Act::Tumbling(_) | Act::Rising(_));
             if down && w.safe > 0.0 {
+                if self.is_bike(self.ride) && !own {
+                    w.stop_at(&body, height);
+                }
                 continue;
             }
             let ground = self.ground(w.x, w.s);

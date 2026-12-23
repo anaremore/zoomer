@@ -73,6 +73,13 @@ impl Body {
     }
 
     pub fn touches(&self, other: &Body) -> Option<Contact> {
+        // Clipping a corner slides past instead of stopping dead.
+        self.touches_by(other, |long, _, depth| if !long && depth < GLANCE { depth - 10.0 } else { depth })
+    }
+
+    /// The way out is the one that costs the least: `cost` is asked whether it is along one of
+    /// the two, which way it is and how far.
+    pub(crate) fn touches_by(&self, other: &Body, cost: impl Fn(bool, (f32, f32), f32) -> f32) -> Option<Contact> {
         let d = (other.x - self.x, other.s - self.s);
         let most = self.half_length + self.half_width + other.half_length + other.half_width;
         if d.0.abs() > most || d.1.abs() > most || (self.y - other.y).abs() > 1.4 {
@@ -86,10 +93,9 @@ impl Body {
                 if depth <= 0.0 {
                     return None;
                 }
-                // Clipping a corner slides past instead of stopping dead.
-                let cost = if i == 0 && depth < GLANCE { depth - 10.0 } else { depth };
+                let side = if apart < 0.0 { -1.0 } else { 1.0 };
+                let cost = cost(i == 1, (axis.0 * side, axis.1 * side), depth);
                 if best.is_none_or(|b| cost < b.2) {
-                    let side = if apart < 0.0 { -1.0 } else { 1.0 };
                     best = Some(((axis.0 * side, axis.1 * side), depth, cost));
                 }
             }
@@ -553,6 +559,12 @@ impl World {
             || self.taken.get(index) == Some(&true)
     }
 
+    /// A vehicle as what other things run into.
+    pub(crate) fn solid(&self, index: usize, body: &Body) -> Solid {
+        let kind = self.traffic.vehicles[index].kind.car();
+        Solid::of(kind, body, self.loose_at(index).map_or(0.0, |l| l.roll), false)
+    }
+
     pub fn loose_at(&self, index: usize) -> Option<&Loose> {
         let slot = *self.slots.get(index)?;
         self.loose.get(slot.checked_sub(1)? as usize)
@@ -994,7 +1006,7 @@ impl World {
             let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
                 continue;
             };
-            let Some(contact) = one.touches(&two) else { continue };
+            let Some(contact) = self.solid(first, &one).meets(&self.solid(second, &two)) else { continue };
             let (a, b) = (self.wake(first), self.wake(second));
             let push = one.collide(&mut two, contact);
             (self.loose[a].body, self.loose[b].body) = (one, two);

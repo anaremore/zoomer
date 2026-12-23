@@ -8,7 +8,7 @@
 //!
 //! What differs from bike to bike is in `Cycle`, next to the rest of its `CarSpec`.
 
-use crate::{car::LOCK, exact::Exact, foot::Walker, *};
+use crate::{bodies::Contact, car::LOCK, exact::Exact, foot::Walker, *};
 
 /// What only bikes have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -295,6 +295,119 @@ impl Car {
     }
 }
 
+/// Anything on wheels as others run into it. A car is its box. A bike is a narrow one with a
+/// wider one for whoever sits on it, and both of them lean.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Solid {
+    body: Body,
+    bike: bool,
+    /// Whoever sits on it.
+    rider: Option<Body>,
+}
+
+/// How far a bike and its rider reach to the side they lean to and to the other one, as others run
+/// into them. In meters from the line on which its tires stand.
+pub fn reach(kind: CarKind, lean: f32) -> (f32, f32) {
+    let still = Body { x: 0.0, s: 0.0, yaw: 0.0, ..Car::new(kind).body() };
+    let it = Solid::of(kind, &still, lean.abs(), true);
+    let far = |way: f32| [Some(it.body), it.rider].into_iter().flatten().map(|b| b.half_width + b.x * way).fold(0.0, f32::max);
+    (far(1.0), far(-1.0))
+}
+
+/// Mirrors and elbows give way: overlapping no more than this only brushes past, in meters.
+const ELBOW: f32 = 0.14;
+/// Whoever brushes along something is pushed away from it this fast, m/s.
+const SHOOED: f32 = 1.1;
+
+impl Solid {
+    /// `lean` is to the right, or how far it has tipped over.
+    pub(crate) fn of(kind: CarKind, b: &Body, lean: f32, ridden: bool) -> Self {
+        if !kind.is_bike() {
+            return Self { body: *b, bike: false, rider: None };
+        }
+        let (sin, cos) = lean.clamp(-LYING, LYING).sine_cosine();
+        let (ahead, right) = (b.yaw.sine_cosine(), sin.sign());
+        // From the side that is up to the one it leans to.
+        let slab = |up: f32, down: f32, half_length: f32| {
+            let middle = (down - up) / 2.0 * right;
+            Body { x: b.x + middle * ahead.1, s: b.s - middle * ahead.0, half_width: (up + down) / 2.0, half_length, ..*b }
+        };
+        let (wide, high) = (b.half_width, sin.abs());
+        let handlebars = if ridden { 0.75 } else { 1.10 };
+        let body = slab(0.72 * wide * cos, 0.72 * wide * cos + handlebars * high, b.half_length);
+        let rider = ridden.then(|| slab(0.89 * wide * cos - 0.45 * high, 0.89 * wide * cos + 1.30 * high, 0.40));
+        Self { body, bike: true, rider }
+    }
+
+    /// Where and how these two touch. Next to a bike that can't be told from how deep they are
+    /// in each other, because it is hardly wider than a glancing blow: it is told from which side
+    /// they came.
+    pub(crate) fn meets(&self, other: &Self) -> Option<Contact> {
+        if !self.bike && !other.bike {
+            return self.body.touches(&other.body);
+        }
+        let mut deepest: Option<Contact> = None;
+        for one in [Some(self.body), self.rider].into_iter().flatten() {
+            for two in [Some(other.body), other.rider].into_iter().flatten() {
+                let coming = (one.vx - two.vx, one.vs - two.vs);
+                let contact = one.touches_by(&two, |long, n, depth| {
+                    let apart_before = depth <= (coming.0 * n.0 + coming.1 * n.1) * DT * 1.5;
+                    if !long && depth < ELBOW { depth - 20.0 } else if apart_before { depth - 10.0 } else { depth }
+                });
+                deepest = [deepest, contact].into_iter().flatten().reduce(|a, b| if b.depth > a.depth { b } else { a });
+            }
+        }
+        deepest
+    }
+}
+
+impl World {
+    /// When the front wheel is out of something the rider's shoulder may not be, or the other way
+    /// round.
+    pub(crate) fn pull_clear(&self, vehicle: usize, mine: &mut Body, theirs: &Body) {
+        let theirs = self.solid(vehicle, theirs);
+        for _ in 0..3 {
+            let Some(c) = Solid::of(self.car.kind, mine, self.car.balance().lean, true).meets(&theirs) else { return };
+            (mine.x, mine.s) = (mine.x - c.normal.0 * c.depth, mine.s - c.normal.1 * c.depth);
+        }
+    }
+
+    /// The bike brushes along something, as `mine` after a hit with this `push`: it scrapes and is
+    /// pushed away and upright, so that nobody sticks to a truck or slides into it bit by bit.
+    /// Returns how hard it was in all.
+    pub(crate) fn brush(&mut self, mine: &mut Body, theirs: &Body, c: Contact, before: (f32, f32), push: f32) -> f32 {
+        let (sin, cos) = mine.yaw.sine_cosine();
+        let n = c.normal;
+        let across = n.0 * cos - n.1 * sin;
+        if across.abs() < 0.7 {
+            // It stops, but doesn't whirl round: the rider has both ends of the handlebars.
+            mine.spin = mine.spin.clamp(self.car.spin - 1.0, self.car.spin + 1.0);
+            return push;
+        }
+        mine.spin = mine.spin.clamp(self.car.spin - 0.5, self.car.spin + 0.5);
+        let away = (theirs.vx - mine.vx) * n.0 + (theirs.vs - mine.vs) * n.1;
+        let more = (SHOOED - away).max(0.0);
+        (mine.vx, mine.vs) = (mine.vx - n.0 * more, mine.vs - n.1 * more);
+        if let Some(b) = &mut self.car.bike {
+            // Off the elbow, and out of the lean that brought it here.
+            let to = -across.sign();
+            b.tipping = b.tipping * 0.5 + to * 1.2;
+            if b.lean * to < 0.0 {
+                b.lean *= 0.97;
+            }
+        }
+        if self.touched > 0.0 {
+            return push;
+        }
+        // Metal on metal costs some speed.
+        let along = (before.0 - theirs.vx) * -n.1 + (before.1 - theirs.vs) * n.0;
+        let rubs = (0.8 + along.abs() * 0.035).min(3.5);
+        let lost = rubs.min(along.abs()) * along.sign();
+        (mine.vx, mine.vs) = (mine.vx + n.1 * lost, mine.vs - n.0 * lost);
+        push + rubs * mine.mass
+    }
+}
+
 impl Damage {
     /// A bike has one tire at each end. Whatever happened to the other one happened to it.
     pub fn on_two_wheels(self) -> Self {
@@ -360,6 +473,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f32::consts::PI;
 
     fn riding(speed: f32) -> World {
         let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_car(CarKind::Scooter);
@@ -424,5 +538,99 @@ mod tests {
         }
         assert!(w.foot.is_none() && w.life == Life::Alive && w.car.kind == CarKind::Scooter, "{:?}", w.foot);
         assert!(laid.abs() > 1.2 && w.car.damage.needs_work() && w.clock < 9.0, "{laid} {}", w.clock);
+    }
+
+    /// What the pictures show of the bike without its mirrors, and of whoever sits on it. The
+    /// game has a test that they do.
+    fn drawn(car: &Car) -> [Body; 2] {
+        let (lean, b) = (car.balance().lean, car.body());
+        let (sin, cos) = b.yaw.sine_cosine();
+        let (over, up) = (lean.sine(), lean.cosine());
+        [(0.75, 0.25, 0.93), (1.75, 0.27 + 0.43 * over.abs(), 0.40)].map(|(high, half, half_length)| {
+            let middle = over * high / 2.0;
+            Body { x: b.x + middle * cos, s: b.s - middle * sin, half_width: half * up + 0.1 * over.abs(), half_length, ..b }
+        })
+    }
+
+    /// What a ride at something comes to.
+    #[derive(Debug, Default)]
+    struct Pass {
+        /// How deep the bike was shown inside of it.
+        deepest: f32,
+        noticed: bool,
+        fell: bool,
+    }
+
+    /// Rides for so long next to or into a vehicle that is 100 m up the road and points along `yaw`.
+    fn pass(kind: Kind, (yaw, theirs): (f32, f32), (x, s, speed): (f32, f32, f32), lean: f32, steer: f32, seconds: f32) -> Pass {
+        let (half_width, _, half_length) = kind.size();
+        let mut w = riding(speed);
+        w.invulnerable = 0.0;
+        let (sin, cos) = yaw.sine_cosine();
+        (w.traffic.vehicles[0].kind, w.traffic.vehicles[0].speed) = (kind, theirs * cos);
+        let body = Body { x: 0.0, y: 0.0, s: 600.0, yaw, vx: theirs * sin, vs: theirs * cos, spin: 0.0, half_width, half_length, mass: kind.mass() };
+        // Nobody steers what comes from the side.
+        let wrecked = (cos.abs() < 0.5 || theirs == 0.0).then_some(1.0);
+        w.put(Loose { vehicle: 0, body, rise: 0.0, roll: 0.0, roll_speed: 0.0, wrecked, accel: 0.0, aim: 0.0, empty: None });
+        (w.car.x, w.car.s) = (x, 600.0 + s);
+        w.car.bike = Some(Balance { lean, ..Balance::default() });
+        let mut it = Pass::default();
+        let mut events = Vec::new();
+        for _ in 0..(seconds / DT) as usize {
+            if let Some(b) = w.car.bike.as_mut().filter(|_| lean != 0.0 && !it.noticed) {
+                (b.lean, b.tipping, w.car.yaw, w.car.spin) = (lean, 0.0, 0.0, 0.0);
+            }
+            w.step(Input { throttle: 0.5, steer, ..Input::default() }, &mut events);
+            it.noticed |= events.iter().any(|e| matches!(e, Event::Bump(_) | Event::Thrown(_)));
+            it.fell |= w.foot.is_some();
+            let Some(b) = w.vehicle(0).filter(|_| !it.fell) else { break };
+            for shown in drawn(&w.car) {
+                it.deepest = shown.touches_by(&b, |_, _, depth| depth).map_or(it.deepest, |c| it.deepest.max(c.depth));
+            }
+        }
+        it
+    }
+
+    /// Whatever the pictures show touching does touch. A bike is narrower than what is a glancing
+    /// blow for a car, so once it slid right through anything that it didn't hit in the middle.
+    #[test]
+    fn nobody_rides_through_anything_and_there_is_room_between_the_lanes() {
+        let mut kinds = vec![Kind::Car, Kind::Van, Kind::Truck, Kind::Taxi];
+        kinds.extend(CarKind::ALL.into_iter().map(Kind::Own));
+        let ways = [(0.0, 0.0), (0.0, 22.0), (PI, 0.0), (PI, 25.0), (1.57, 0.0), (1.57, 9.0), (0.6, 0.0)];
+        for kind in kinds {
+            let (wide, _, long) = kind.size();
+            for (way, speed, lean) in ways.into_iter().flat_map(|w| [9.0, 30.0, 58.0].map(|v| (w, v))).flat_map(|(w, v)| [0.0, 0.7, -0.7].map(|l| (w, v, l))) {
+                let (sin, cos) = way.0.sine_cosine();
+                let closing = speed - way.1 * cos;
+                if closing < 3.0 {
+                    continue;
+                }
+                let (across, along) = (wide * cos.abs() + long * sin.abs(), long * cos.abs() + wide * sin.abs());
+                for i in -30..=30 {
+                    // Where it is when they meet, and `off` is how far the bike is to the right of it.
+                    let off = i as f32 / 30.0 * (across + 1.7);
+                    let far = along + 1.2 + closing * 0.04;
+                    let when = (far - along - 0.95) / closing;
+                    let end = (far + along + 1.0) / closing;
+                    let it = pass(kind, way, (off + way.1 * sin * when, -far, speed), lean, 0.0, end.min(1.2));
+                    let what = format!("{kind:?} {way:?} at {speed} m/s, leaning {lean}, {off:.2} m aside: {it:?}");
+                    // The mirrors of two bikes may pass over each other.
+                    let mirrors = if kind.car().is_bike() { 0.08 } else { 0.0 };
+                    assert!(it.deepest < 0.12 && (it.noticed || it.deepest <= mirrors), "{what}");
+                    let past = off.abs() - across;
+                    if way.1 == 0.0 && lean == 0.0 {
+                        assert!(!it.noticed || past < 0.36, "no room: {what}");
+                        assert!(it.fell || closing < 12.0 || past > -0.2 || sin != 0.0, "too soft: {what}");
+                    }
+                }
+            }
+            for speed in [9.0, 30.0, 55.0] {
+                for (steer, side) in [(0.3, -1.0), (1.0, -1.0), (-1.0, 1.0)] {
+                    let it = pass(kind, (0.0, speed), (side * (wide + 1.0), -long * 0.3, speed), 0.0, steer, 2.0);
+                    assert!(it.deepest < 0.12 && (it.noticed || it.deepest == 0.0), "{kind:?} at {speed} m/s, {steer}: {it:?}");
+                }
+            }
+        }
     }
 }

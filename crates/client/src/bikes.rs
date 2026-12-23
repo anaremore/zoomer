@@ -430,3 +430,31 @@ fn scooter_bars(paint: Rgb) -> Shape {
     dial(&mut m, DIAL, 0.056);
     m
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::Kind;
+
+    /// The rules know how far a rider leans out, and have to agree with the pictures about it.
+    #[test]
+    fn what_is_drawn_of_a_rider_is_what_others_run_into() {
+        for kind in CarKind::EVERY.into_iter().filter(|k| k.is_bike()) {
+            let frame = crate::people::parts::build(&default()).0;
+            for (lean, tuck) in [(0.0, 0.0), (0.0, 1.0), (0.4, 0.0), (0.84, 0.0), (0.84, 1.0)] {
+                let stance = Stance { lean, tuck, ..default() };
+                let place = stance.place(kind) * sits(kind, &frame);
+                let out = rides(kind, &frame, &stance).places(&frame).map(|at| (place * at.translation).x);
+                let far = out.iter().fold(0.0, |far: f32, x| far.max(*x)) + frame.arm_radius * place.scale.x;
+                let body = shape_of(kind).points().map(|p| (stance.place(kind) * *p).x).fold(0.0, f32::max);
+                let hit = sim::reach(kind, lean).0;
+                assert!((far - hit).abs() < 0.08, "{kind:?} at {lean}: a rider {far} m out, hit at {hit}");
+                assert!(body < hit + 0.09, "{kind:?} at {lean}: {body} m out, hit at {hit}");
+            }
+        }
+    }
+
+    fn shape_of(kind: CarKind) -> Shape {
+        crate::rides::shape(Kind::Own(kind), 0)
+    }
+}
