@@ -2813,6 +2813,9 @@ fn party_night() -> Vec<Step> {
         Wait(0.8),
         Check("somebody else picks now, and nobody else can", |w| matches!(stage(w), Some(Stage::Picking { picker: 2, .. })) && focus(w) == Some(Id::Leave)),
         Shot("party-others-pick"),
+        Wait(0.6),
+        Key(Enter),
+        Check("one press does not end the evening", |w| page(w) == Some(Page::Between)),
         // As if time had run out.
         Do(|w| {
             let mut session = w.resource_mut::<Session>();

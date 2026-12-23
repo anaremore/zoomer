@@ -1129,7 +1129,7 @@ impl Ctx<'_> {
         let between = self.session.status == Status::Between;
         let night = self.session.room.as_ref().and_then(|r| r.night).filter(|_| between).map(|n| (n.event, std::mem::discriminant(&n.stage)));
         if std::mem::replace(&mut self.menu.night, night) != night && between {
-            (self.menu.focus, self.menu.deaf) = (None, 0.6);
+            (self.menu.focus, self.menu.sure, self.menu.deaf) = (None, None, 0.6);
         }
     }
 
@@ -1750,7 +1750,10 @@ impl Ctx<'_> {
                 self.requests.write(Request::Watch(false));
             }
             Id::ToLobby => drop(self.requests.write(Request::Back)),
+            // Often there is nothing else to choose there, and any press would end their evening.
+            Id::Leave if self.session.status == Status::Between && self.menu.sure != Some(id) => self.menu.sure = Some(id),
             Id::Leave => {
+                self.menu.sure = None;
                 self.requests.write(Request::Leave);
             }
             Id::Tab(tab) => self.menu.tab = tab,
@@ -1946,9 +1949,8 @@ impl Ctx<'_> {
                 self.go(Screen::Setup);
             }
             Page::Results => drop(self.requests.write(Request::Back)),
-            Page::Room | Page::Between if self.menu.focus != Some(Id::Leave) => {
-                self.menu.focus = Some(Id::Leave);
-            }
+            Page::Room if self.menu.focus != Some(Id::Leave) => self.menu.focus = Some(Id::Leave),
+            Page::Between if self.menu.sure != Some(Id::Leave) => (self.menu.focus, self.menu.sure) = (Some(Id::Leave), Some(Id::Leave)),
             Page::Room | Page::Between | Page::Connecting => {
                 self.requests.write(Request::Leave);
             }
