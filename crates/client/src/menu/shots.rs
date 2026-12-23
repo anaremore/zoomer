@@ -2303,9 +2303,15 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("and then the first, as it was before", |w| {
-            game(w).road == sim::Road::LongDrive && game(w).mode == Mode::Race && game(w).density == 1
+        Check("and then the quarry, as it was before", |w| {
+            game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
+        Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
         Click(Id::ThisBoard, 0.5),
@@ -2438,9 +2444,10 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the first course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -2460,7 +2467,7 @@ fn mini_golf() -> Vec<Step> {
         RIGHT,
         Wait(3.5),
         Check("and the next course has its own rules again", |w| {
-            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
+            game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
         ROAD,
         LEFT,
