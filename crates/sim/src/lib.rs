@@ -857,6 +857,8 @@ pub enum Twist {
     Mirror,
     /// Giant golf balls roll down the hill. Only where there are no engines.
     Fore,
+    /// Nobody sees far. It changes nothing but that.
+    Fog,
 }
 
 /// Share of the usual gravity for a ball on the moon.

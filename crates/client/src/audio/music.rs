@@ -61,6 +61,7 @@ pub enum Folder {
     PuttEvening,
     Quarry,
     Studio,
+    Hill,
     /// Whatever the course is.
     Getaway,
     /// Between the events of a Party Night.
@@ -89,6 +90,7 @@ impl Folder {
             Folder::PuttEvening => &["putt-evening"],
             Folder::Quarry => &["quarry"],
             Folder::Studio => &["studio"],
+            Folder::Hill => &["downhill"],
             Folder::Getaway => &["getaway"],
             Folder::Party => &["party"],
             Folder::PartyWinner => &["party-winner"],
@@ -102,7 +104,7 @@ impl Folder {
     fn instead(self, course: Folder) -> Option<Folder> {
         match self {
             Folder::PuttEvening => Some(Folder::Putt),
-            Folder::Putt | Folder::Quarry => Some(Folder::Beach),
+            Folder::Putt | Folder::Quarry | Folder::Hill => Some(Folder::Beach),
             Folder::Studio => Some(Folder::Coast),
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Getaway => Some(course),

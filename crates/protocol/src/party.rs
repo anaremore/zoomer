@@ -166,6 +166,7 @@ impl Silly {
             Rule::Fore => Some(Twist::Fore),
             Rule::Soda => Some(Twist::FullTank),
             Rule::Mixed => Some(Twist::Mirror),
+            Rule::Fog => Some(Twist::Fog),
             Rule::Mirror => (you == self.leader).then_some(Twist::Mirror),
             _ => None,
         }

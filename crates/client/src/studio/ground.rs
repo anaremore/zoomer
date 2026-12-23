@@ -185,7 +185,7 @@ fn ramps() -> Shape {
             let mid = (w[0] + w[1]) / 2.0;
             for c in across.windows(2) {
                 // Just above the sides of the road, which go on underneath.
-                let p = |x: f32, s: f32| at(ROAD, x, floor(x, s) + 0.02, s);
+                let p = |x: f32, s: f32| at(ROAD, x, floor(ROAD, x, s) + 0.02, s);
                 let x = (c[0] + c[1]) / 2.0;
                 let steep = x.abs() > SIDES.0;
                 let color = match i {
@@ -210,7 +210,7 @@ fn ramps() -> Shape {
                     for k in 0..2 {
                         let p = |x: f32, ds: f32| {
                             let s = s + ds + (2.2 - x) * 0.95;
-                            at(ROAD, side * x, floor(x, s) + 0.035, s)
+                            at(ROAD, side * x, floor(ROAD, x, s) + 0.035, s)
                         };
                         let (c, d) = (k as f32 * 0.8, (k + 1) as f32 * 0.8);
                         if side > 0.0 { m.quad(p(a, c), p(b, c), p(b, d), p(a, d), color) } else { m.quad(p(b, c), p(a, c), p(a, d), p(b, d), color) };
