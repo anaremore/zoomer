@@ -101,6 +101,10 @@ pub fn warn(
         let heft = crate::audio::garage::tune(w.car.kind).heft;
         play.write(Play(shots::landing(flew as f32 / TICK_RATE as f32, heft)));
     }
+    // One can land in the film studio too, but nothing is blasted there.
+    if w.road != Road::QuarryDrop {
+        return;
+    }
     let mut near = false;
     for (i, &(x, s)) in BLASTS.iter().enumerate() {
         let (away, since) = (s - w.car.s, since_blast(i, w.tick));

@@ -21,9 +21,10 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 15] = [
+const EVENTS: [Event; 17] = [
     Event::PARTY,
     event(Golf, Road::PuttPalace),
+    event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),
@@ -34,6 +35,7 @@ const EVENTS: [Event; 15] = [
     event(Race, Road::MidnightSpiral),
     event(Race, Road::BeachBoulevard),
     event(Race, Road::QuarryDrop),
+    event(Race, Road::MovieStudio),
     event(Race, Road::CutUp),
     event(Getaway, Road::LongDrive),
     event(Getaway, Road::RoughSide),
@@ -157,31 +159,39 @@ fn picture(event: Event, width: f32, height: f32) -> El {
 }
 
 /// Who would like to play it.
-fn wishers(room: Option<&Room>, event: Event) -> Vec<El> {
+fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
     let all = room.into_iter().flat_map(|r| &r.players).filter(|p| p.suggests == Some(event));
     all.map(|p| {
-        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(&p.name, 16.0, CREAM)]);
+        // The longest names don't fit on a narrow card.
+        let name = pages::shorten(&p.name, if wide < 250.0 { 12 } else { 16 });
+        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)]);
         el.node.padding = UiRect::axes(px(8), px(1));
         el.node.align_self = AlignSelf::Start;
         el
     }).collect()
 }
 
-const CARD: f32 = 278.0;
+/// All of them side by side, with the gaps.
+const WIDE: f32 = 1430.0;
 const GAP: f32 = 10.0;
 
-fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>) -> El {
+/// Three rows have to do, or they don't fit on the screen: how wide a card is, how high its picture and its letters.
+fn size(cards: usize) -> (f32, f32, f32) {
+    if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
+}
+
+fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, (wide, high, letters): (f32, f32, f32)) -> El {
     let id = Id::Event(event);
-    let mut names = column(3.0).kids(wishers(room, event));
+    let mut names = column(3.0).kids(wishers(room, event, wide));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
-    let mut label = line(8.0).kids([bold(event_name(event), 20.0, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
+    let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
     let mut el = column(0.0)
-        .kids([picture(event, CARD - 8.0, 122.0).kids([names]), label])
+        .kids([picture(event, wide - 8.0, high).kids([names]), label])
         .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.55) })
         .edge(if rows.focused(id) || chosen { ACCENT } else { Color::NONE })
         .spot(super::ui::Spot::Item(id));
-    (el.node.width, el.node.border, el.node.flex_shrink) = (px(CARD), UiRect::all(px(4)), 0.0);
+    (el.node.width, el.node.border, el.node.flex_shrink) = (px(wide), UiRect::all(px(4)), 0.0);
     el
 }
 
@@ -199,7 +209,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let mine = room.and_then(|r| r.players.iter().find(|p| p.id == r.you)).and_then(|p| p.suggests);
     let marked = if guest { mine } else { Some(to_wire(&now).event()) };
 
-    let wide = (5.0 * CARD + 4.0 * GAP - 2.0 * GAP) / 3.0;
+    let wide = (WIDE - 2.0 * GAP) / 3.0;
     let recent = v.settings.recent.iter().enumerate().filter(|(_, s)| house.allows(&to_wire(s))).map(|(i, s)| {
         let id = Id::Recent(i as u8);
         let mut words = column(0.0).kids([
@@ -216,13 +226,15 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         el
     });
     let recent: Vec<El> = recent.collect();
-    let mut all = panel(5.0 * CARD + 4.0 * GAP + 40.0);
+    let mut all = panel(WIDE + 40.0);
     if !recent.is_empty() {
         all = all.kids([medium("Played last", 18.0, DIM), line(GAP).kids(recent), space(6.0)]);
     }
-    let cards: Vec<El> = events(&house, room.is_none()).into_iter().map(|e| card(rows, e, marked == Some(e), room)).collect();
+    let events = events(&house, room.is_none());
+    let size = size(events.len());
+    let cards: Vec<El> = events.into_iter().map(|e| card(rows, e, marked == Some(e), room, size)).collect();
     let mut grid = El::new(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), ..default() }).kids(cards);
-    grid.node.width = px(5.0 * CARD + 4.0 * GAP);
+    grid.node.width = px(WIDE);
     let note = if guest {
         "The host decides, and sees what you suggest. Choose it again to take it back."
     } else if room.is_some() {
@@ -249,7 +261,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let Some(room) = v.room() else { return vec![] };
     let (s, house, host) = (&room.setup, &v.session.house, room.you == room.host);
     // Where the server leaves no choice, there is nothing to step through.
-    let choice = |id: Id, label: &str, value: &str, bits: u8, count: usize| {
+    let choice = |id: Id, label: &str, value: &str, bits: u16, count: usize| {
         let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
         if host && some { rows.choice(id, label, value) } else { fact(label, value.into()) }
     };
@@ -258,23 +270,23 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let mut rules = vec![if cut_up {
         fact("Time", pages::cut_up_time())
     } else if s.is_putt() {
-        choice(Id::Carts, "Cars", pages::carts_name(s), house.cars, 2)
+        choice(Id::Carts, "Cars", pages::carts_name(s), house.cars.into(), 2)
     } else {
-        choice(Id::Density, "Traffic", pages::density_name(s), house.traffic, protocol::SPACINGS.len())
+        choice(Id::Density, "Traffic", pages::density_name(s), house.traffic.into(), protocol::SPACINGS.len())
     }];
     rules.extend((host && !s.is_putt() && !cut_up).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
     let chase = s.is_getaway();
     if chase {
-        rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather, Forecast::ALL.len()));
+        rules.push(choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()));
     } else if !cut_up {
         rules.extend([
-            choice(Id::Harm, "Damage", s.harm.name(), house.damage, Harm::ALL.len()),
-            choice(Id::Weather, "Weather", s.weather.name(), house.weather, Forecast::ALL.len()),
+            choice(Id::Harm, "Damage", s.harm.name(), house.damage.into(), Harm::ALL.len()),
+            choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()),
         ]);
     }
     // Without contact nobody gets arrested.
-    rules.extend((!chase).then(|| choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact, 2)));
-    rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls, 2)));
+    rules.extend((!chase).then(|| choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact.into(), 2)));
+    rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls.into(), 2)));
     let hear = if house.voice { pages::hear_name(room.hear) } else { "Off here" };
     let bots = pages::wanted_bots(room);
     let all = panel(780.0)
@@ -282,7 +294,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
             pages::course_picture(s, 180.0, v.menu.laying_out),
             low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes, 5))))
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 5))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.voice.then(|| medium(pages::hear_note(room.hear), 20.0, DIM).inset()))

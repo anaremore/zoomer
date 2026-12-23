@@ -216,8 +216,8 @@ fn cliff(x: f32, y: f32, s: f32, reach: (f32, f32)) -> Option<((f32, f32), f32)>
 }
 
 /// How far a car gets that leaves the ground at this height above the far side, rising and going this fast.
-pub(crate) fn flight(y: f32, rise: f32, speed: f32) -> f32 {
-    speed * (rise + (rise * rise + 2.0 * GRAVITY * y.max(0.0)).sqrt()) / GRAVITY
+pub(crate) fn flight(y: f32, rise: f32, speed: f32, gravity: f32) -> f32 {
+    speed * (rise + (rise * rise + 2.0 * gravity * y.max(0.0)).sqrt()) / gravity
 }
 
 /// How many times as fast springs with a lot of travel go up from a lip.
@@ -226,15 +226,17 @@ pub fn hop(springy: f32) -> f32 {
 }
 
 /// How far a car flies that goes over a lip between these two places at this speed. For the bot's plans.
-pub(crate) fn leaps(x: f32, from: f32, to: f32, speed: f32) -> Option<f32> {
-    let j = over_lip(x, from, to)?;
-    Some(flight(floor(x, j.lip), j.ramp(x, j.lip).2 * speed, speed))
+pub(crate) fn leaps(road: Road, x: f32, from: f32, to: f32, speed: f32) -> Option<f32> {
+    let lip = road.over_lip(x, from, to)?;
+    // The haul road falls away anyway, so that only counts for bikes.
+    let steep = if road == Road::QuarryDrop { over_lip(x, from, to)?.ramp(x, lip).2 } else { road.slope(x, lip).1 };
+    Some(flight(road.floor(x, lip), steep * speed, speed, road.gravity(lip)))
 }
 
 /// The same for a bike, which counts on the road below falling away from it.
-pub(crate) fn rides_off(x: f32, from: f32, to: f32, speed: f32, springy: f32) -> Option<f32> {
-    let j = over_lip(x, from, to)?;
-    Some(flight(floor(x, j.lip), slope(x, j.lip).1 * speed * hop(springy), speed))
+pub(crate) fn rides_off(road: Road, x: f32, from: f32, to: f32, speed: f32, springy: f32) -> Option<f32> {
+    let lip = road.over_lip(x, from, to)?;
+    Some(flight(road.floor(x, lip), road.slope(x, lip).1 * speed * hop(springy), speed, road.gravity(lip)))
 }
 
 /// The jump that whatever went from one of these places to the other has just left.
@@ -263,11 +265,10 @@ pub(crate) fn dares(x: f32, s: f32, cycle: &bike::Cycle) -> f32 {
 
 impl Car {
     /// `Car::roll` on ground that goes up and down, and off its edges. `fall` is how high the car is.
-    pub(crate) fn leap(&mut self, input: Input, boosting: bool, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
-        let road = Road::QuarryDrop;
+    pub(crate) fn leap(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         let (was, before) = (self.body(), self.fall);
         let (balance, springy) = (self.bike, self.kind.spec().springy());
-        let flies = before.y > floor(was.x, was.s) + OFF;
+        let flies = before.y > road.floor(was.x, was.s) + OFF;
         let mut blow = self.roll(input, boosting, road, harm, weather, dt);
         if before.y < 0.0 {
             // In the hole, which has its own rules.
@@ -293,30 +294,31 @@ impl Car {
             }
         } else if self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake {
             // `roll` only knows how steep the haul road is.
-            let (across, along) = slope(b.x, b.s);
+            let (across, along) = road.slope(b.x, b.s);
             b.vx -= 9.81 * across * dt;
             b.vs -= 9.81 * along * dt;
         }
         b.y = before.y;
-        if let Some((n, over)) = cliff(b.x, b.y, b.s, (b.reach((1.0, 0.0)), b.reach((0.0, 1.0)))) {
+        let face = if road == Road::QuarryDrop { cliff(b.x, b.y, b.s, (b.reach((1.0, 0.0)), b.reach((0.0, 1.0)))) } else { None };
+        if let Some((n, over)) = face {
             let (lost, at) = b.off_plane((-n.0, -n.1), (n.1, n.0), over.min(AWAY));
             if blow.is_none_or(|b| b.lost < lost) {
                 blow = Some(Blow::on(&b, lost, at, (-n.0, -n.1)));
             }
         }
-        if floor(b.x, b.s) > b.y + 2.0 * STEP {
+        if road.floor(b.x, b.s) > b.y + 2.0 * STEP {
             // Into the rock faster than it was pushed out of it.
             (b.x, b.s) = (was.x, was.s);
         }
         let along = b.vs / (1.0 - bend * b.x);
         let mut fall = before;
-        if springy > 0.0 && !flies && fall.rise > 0.0 && over_lip(b.x, was.s, b.s).is_some() {
+        if springy > 0.0 && !flies && fall.rise > 0.0 && road.over_lip(b.x, was.s, b.s).is_some() {
             fall.rise *= hop(springy);
         }
-        fall.rise -= (GRAVITY + road.crest(b.s) * along * along) * dt;
+        fall.rise -= (road.gravity(b.s) + road.crest(b.s) * along * along) * dt;
         fall.y += fall.rise * dt;
-        let ground = floor(b.x, b.s);
-        let (dx, ds) = slope(b.x, b.s);
+        let ground = road.floor(b.x, b.s);
+        let (dx, ds) = road.slope(b.x, b.s);
         let climb = dx * b.vx + ds * along;
         let drop = fall.rise - climb;
         if fall.y <= ground {
@@ -346,7 +348,7 @@ pub(crate) fn roll(ball: &mut Ball, dt: f32) -> BallEvent {
     if ball.teed {
         return event;
     }
-    let gravity = ball.gravity();
+    let gravity = ball.gravity(Road::QuarryDrop);
     let (pos, vel) = (&mut ball.pos, &mut ball.vel);
     let bend = road.curvature(pos.s);
     let along = vel.s / (1.0 - bend * pos.x);
@@ -512,8 +514,9 @@ impl World {
     pub(crate) fn mind_flight(&mut self, before: Fall, events: &mut Vec<Event>) {
         let Some(mut flight) = self.quarry else { return };
         let b = self.car.body();
-        let ground = floor(b.x, b.s);
-        let blown = blown(b.x, b.s, self.tick);
+        let (road, quarry) = (self.road, self.road == Road::QuarryDrop);
+        let ground = road.floor(b.x, b.s);
+        let blown = if quarry { blown(b.x, b.s, self.tick) } else { 0.0 };
         if blown > 0.0 && b.y < ground + 1.5 && b.y >= 0.0 {
             self.car.fall.y = self.car.fall.y.max(ground + 2.0 * OFF);
             self.car.fall.rise = self.car.fall.rise.max(0.0) + 6.0 + 6.0 * blown;
@@ -523,10 +526,11 @@ impl World {
             flight.ticks += 1;
         } else if flight.ticks > 0 {
             let seconds = std::mem::take(&mut flight.ticks) as f32 / TICK_RATE as f32;
-            let (dx, ds) = slope(b.x, b.s);
+            let (dx, ds) = road.slope(b.x, b.s);
             let met = dx * b.vx + ds * b.vs - before.rise;
             // Rubble gives way.
-            let met = if in_gap(b.x, b.s) { met * 0.75 } else { met };
+            let gap = quarry && in_gap(b.x, b.s);
+            let met = if gap { met * 0.75 } else { met };
             let met = met * (1.0 - SPRINGS.2 * self.car.kind.spec().springy());
             let lands = self.car.kind.spec().cycle.map_or(f32::MAX, |c| c.lands());
             if met > lands && self.crashed <= 0.0 {
@@ -542,14 +546,15 @@ impl World {
                 self.wear(Blow { lost, at: (0.0, 1.0), from: (0.0, 1.0) }, events);
                 events.push(Event::Bump(lost + 2.0));
             }
-            let straight = self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !in_gap(b.x, b.s);
+            let straight = self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !gap;
             let clean = met < CLEAN;
             if straight && met <= HARD && seconds > SHOWY && self.car.speed > 8.0 && self.crashed <= 0.0 && self.phase == Phase::Playing {
                 flight.longest = flight.longest.max((seconds * TICK_RATE as f32) as u32);
                 flight.clean += clean as u32;
                 self.combo += 1;
                 self.combo_left = COMBO_SECONDS;
-                let points = if clean { 130.0 } else { 80.0 } * seconds * seconds * self.streak();
+                // It is easy to stay up where nothing weighs much.
+                let points = if clean { 130.0 } else { 80.0 } * seconds * seconds * self.streak() * (road.gravity(b.s) / GRAVITY);
                 self.boost = (self.boost + 0.12 * seconds).min(1.0);
                 events.push(Event::Flew(seconds, points, clean));
                 self.earn(points, events);
@@ -601,7 +606,8 @@ mod tests {
                     for _ in 0..6 * TICK_RATE {
                         let steer = if car.spin.abs() > 0.5 { -car.spin.sign() } else { 0.0 };
                         let before = car.heading();
-                        car.leap(Input { steer, raw_steering, ..Input::default() }, false, Harm::Off, Weather::Rain, DT);
+                        let input = Input { steer, raw_steering, ..Input::default() };
+                        car.leap(input, false, Road::QuarryDrop, Harm::Off, Weather::Rain, DT);
                         turned += wrap(car.heading() - before);
                         (car.x, car.s) = (0.0, 1265.0);
                     }

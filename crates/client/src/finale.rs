@@ -2,7 +2,7 @@
 //! the car and its driver while the style points of the round are paid out.
 
 use bevy::prelude::*;
-use sim::{COURSE_LENGTH, Mode, World};
+use sim::{COURSE_LENGTH, Mode, Road, World};
 
 use crate::{
     courses::by_hole,
@@ -17,6 +17,8 @@ const LENGTH: f32 = 4.8;
 const CUT: f32 = 1.8;
 /// This much later if something goes off first.
 const SHOW: f32 = 1.8;
+/// And this much for the credits.
+const CREDITS: f32 = 4.2;
 /// The points count up, then drop into the player's total.
 const COUNT: (f32, f32) = (2.0, 3.4);
 const PAY: (f32, f32) = (3.7, 4.6);
@@ -36,6 +38,7 @@ pub struct Tally {
     pub cut: f32,
     pub drift: f32,
     pub air: f32,
+    pub stunts: f32,
 }
 
 /// What the run of tricks in `World::combo` is made of.
@@ -44,14 +47,16 @@ pub struct Chain {
     pub near: bool,
     pub cut: bool,
     pub drift: bool,
+    pub stunt: bool,
 }
 
 impl Chain {
     pub fn name(self) -> &'static str {
-        match (self.near, self.cut, self.drift) {
-            (true, false, false) => "near miss",
-            (false, true, false) => "cut up",
-            (false, false, true) => "drift",
+        match (self.near, self.cut, self.drift, self.stunt) {
+            (true, false, false, false) => "near miss",
+            (false, true, false, false) => "cut up",
+            (false, false, true, false) => "drift",
+            (false, false, false, true) => "stunts",
             _ => "combo",
         }
     }
@@ -69,6 +74,8 @@ pub struct Finale {
     before: Option<u32>,
     /// There is a hole explosion to look at. See `epic`.
     show: bool,
+    /// The credits roll over the road before the driver is seen. See `studio::credits`.
+    credits: bool,
     /// Nobody sits in the car any more, so there is only the ball to look at.
     short: bool,
 }
@@ -76,11 +83,16 @@ pub struct Finale {
 impl Finale {
     pub fn new(w: &World, tally: Tally, before: Option<u32>, show: bool) -> Self {
         let from = (w.car.x, w.car.s, w.car.speed.abs());
-        Self { age: 0.0, from, style: w.style, tally, before, show, short: w.putt.is_some() && w.is_guided() }
+        Self { age: 0.0, from, style: w.style, tally, before, show, credits: w.road == Road::MovieStudio, short: w.putt.is_some() && w.is_guided() }
     }
 
     fn wait(&self) -> f32 {
-        if self.show { SHOW } else { 0.0 }
+        self.line() - CUT + if self.credits { CREDITS } else { 0.0 }
+    }
+
+    /// When there is nothing more to see at the line or the hole.
+    fn line(&self) -> f32 {
+        CUT + if self.show { SHOW } else { 0.0 }
     }
 
     /// When the picture changes from the line to the driver.
@@ -134,8 +146,8 @@ impl Finale {
 
     /// What earned them.
     pub fn parts(&self) -> Vec<(&'static str, u32)> {
-        let Tally { near, cut, drift, air } = self.tally;
-        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("air", air), ("other", self.style - near - cut - drift - air)];
+        let Tally { near, cut, drift, air, stunts } = self.tally;
+        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("air", air), ("stunts", stunts), ("other", self.style - near - cut - drift - air - stunts)];
         all.into_iter().filter(|(_, points)| *points >= 1.0).map(|(name, points)| (name, points as u32)).collect()
     }
 
@@ -159,6 +171,12 @@ impl Finale {
     /// Where the camera is, what it looks at and how wide it sees.
     pub fn shot(&self, w: &World) -> (Vec3, Vec3, f32) {
         let car = &w.car;
+        if self.credits && (self.line()..self.cut()).contains(&self.age) {
+            // From over the hole, above any car, up at the screen. It stays left of the result.
+            let t = part(self.age, (self.line(), self.cut()));
+            let eye = by_hole(w, 1.5, 5.4 + 0.6 * t, 3.0 * t + 3.0);
+            return beside_the_result(eye, by_hole(w, 0.0, 12.5, 44.0), 58.0);
+        }
         if self.age < self.cut() && self.show {
             return self.from_the_stands(w);
         }
@@ -205,7 +223,7 @@ impl Finale {
 impl Finale {
     /// Far enough away for something as tall as a house, with the car in front of it.
     fn from_the_stands(&self, w: &World) -> (Vec3, Vec3, f32) {
-        let t = part(self.age, (0.0, self.cut()));
+        let t = part(self.age, (0.0, self.line()));
         let (x, ..) = self.from;
         let side = if x > 0.0 { -1.0 } else { 1.0 };
         if w.mode == Mode::Golf {
@@ -282,7 +300,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0 }, before, false);
+        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0, stunts: 0.0 }, before, false);
         (w, finale)
     }
 

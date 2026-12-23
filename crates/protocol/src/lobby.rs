@@ -49,7 +49,7 @@ pub struct House {
     /// and `sim::Forecast`, and for contact off and on.
     pub passwords: bool,
     pub modes: u8,
-    pub courses: u8,
+    pub courses: u16,
     pub traffic: u8,
     pub damage: u8,
     pub weather: u8,
@@ -72,7 +72,7 @@ impl Default for House {
             chat: true,
             passwords: true,
             modes: u8::MAX,
-            courses: u8::MAX,
+            courses: u16::MAX,
             traffic: u8::MAX,
             damage: u8::MAX,
             weather: u8::MAX,
@@ -102,7 +102,7 @@ impl House {
                 && has(self.balls, setup.balls.into());
         }
         has(self.modes, place(setup.mode))
-            && has(self.courses, setup.road)
+            && self.plays(setup.road)
             && (putt || has(self.traffic, setup.density))
             && has(self.damage, setup.damage)
             && has(self.weather, setup.weather)
@@ -120,7 +120,11 @@ impl House {
             return self.modes >> CUT_UP & 1 == 1;
         }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
-        self.modes >> place(mode) & 1 == 1 && self.courses.checked_shr(event.road.into()).is_some_and(|b| b & 1 == 1)
+        self.modes >> place(mode) & 1 == 1 && self.plays(event.road)
+    }
+
+    fn plays(&self, road: u8) -> bool {
+        self.courses.checked_shr(road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// All there is to play, one after the other or as parts of Party Night.
@@ -174,7 +178,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::QuarryDrop as u8 <= 7 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::MovieStudio as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.

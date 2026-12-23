@@ -436,8 +436,8 @@ impl Car {
 
     /// Returns how it hit a barrier while touching one.
     pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
-        if road == Road::QuarryDrop {
-            return self.leap(input, boosting, harm, weather, dt);
+        if road.hilly() {
+            return self.leap(input, boosting, road, harm, weather, dt);
         }
         self.roll(input, boosting, road, harm, weather, dt)
     }

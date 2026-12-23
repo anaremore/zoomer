@@ -29,6 +29,7 @@ pub mod quarry;
 mod record;
 mod road;
 mod shared;
+pub mod studio;
 mod squeeze;
 mod weather;
 
@@ -410,8 +411,9 @@ impl Ball {
     }
 
     /// What pulls it down while it is in the air.
-    pub(crate) fn gravity(&self) -> f32 {
-        if self.moon { GRAVITY * MOON } else { GRAVITY }
+    pub(crate) fn gravity(&self, road: Road) -> f32 {
+        let usual = road.gravity(self.pos.s);
+        if self.moon { usual * MOON } else { usual }
     }
 
     fn step(&mut self, road: Road, dt: f32) -> BallEvent {
@@ -421,6 +423,9 @@ impl Ball {
         }
         if road == Road::QuarryDrop {
             return quarry::roll(self, dt);
+        }
+        if road == Road::MovieStudio && studio::is_by_ramp(self.pos.s) {
+            return studio::roll(self, dt);
         }
         let mut event = BallEvent::None;
         if self.teed {
@@ -474,7 +479,7 @@ impl Ball {
             }
         }
         if !grounded {
-            self.vel.y -= self.gravity() * dt;
+            self.vel.y -= self.gravity(road) * dt;
         }
         self.vel.x += self.curl * dt;
         self.curl *= 1.0 - 0.9 * dt;
@@ -678,7 +683,7 @@ fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
     if road == Road::PuttPalace {
         return felt::hit(car, ball, lob);
     }
-    if road == Road::QuarryDrop {
+    if road.hilly() {
         return quarry::hit(car, ball, lob);
     }
     if car.fall.caught() { None } else { touch(car, ball, lob) }
@@ -714,7 +719,7 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
         }
         let still = match road {
             Road::PuttPalace => ball.vel.x.long_side(ball.vel.s) < 0.1 && ball.vel.y.abs() < 0.1,
-            Road::QuarryDrop => quarry::is_down(&ball) && ball.vel.s.abs() < 0.1,
+            _ if road.hilly() => ball.pos.y <= road.floor(ball.pos.x, ball.pos.s) + BALL_RADIUS + 0.03 && ball.vel.s.abs() < 0.1,
             _ => ball.on_ground() && ball.vel.s.abs() < 0.1,
         };
         if still {
@@ -783,8 +788,10 @@ pub enum Event {
     /// Slid along a wall without touching it: how close (m) and style points.
     WallPass(f32, f32),
     /// Seconds in the air before a landing that broke nothing, the points earned, and whether it was clean. Only in the
-    /// quarry.
+    /// quarry and the film studio.
     Flew(f32, f32, bool),
+    /// Something daring on a film set, and the points earned.
+    Stunt(studio::Trick, f32),
     /// Style took a stroke off.
     StyleStroke,
     /// The player got out, and whether that was at speed.
@@ -965,7 +972,7 @@ pub struct World {
     pub cut: Option<cutup::Run>,
     /// What there is to know about the chase, in a round of Getaway.
     pub chase: Option<chase::Chase>,
-    /// The jumps in the quarry. Nothing else has one.
+    /// The jumps in the quarry or the film studio. Nothing else has one.
     pub quarry: Option<quarry::Flight>,
     /// What is different about this round. Nearly always nothing.
     pub twist: Option<Twist>,
@@ -1110,6 +1117,8 @@ impl World {
             self.open_cut();
         } else if road == Road::QuarryDrop {
             self.open_quarry();
+        } else if road == Road::MovieStudio {
+            self.open_studio();
         } else {
             self.traffic.invite(road);
         }
@@ -1496,6 +1505,7 @@ impl World {
                 self.lose_it(events);
             }
             if self.foot.is_none() {
+                self.play_part(before.s, events);
                 self.mind_flight(high, events);
             }
             if self.foot.is_none() {
@@ -1652,6 +1662,8 @@ impl World {
             None => self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0,
         };
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
+        // The middle of the studio belongs to the films.
+        let lanes = lanes.filter(|&i| self.road != Road::MovieStudio || lane_x(i).abs() > studio::FILM_LANE);
         let lane = lanes
             .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
             .unwrap_or(0);

@@ -460,7 +460,7 @@ fn one_shots(
             }
             Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),
             Event::StyleStroke => play(shots::style_stroke()),
-            Event::Drift(..) | Event::WallPass(..) | Event::Flew(..) => play(shots::style_stroke()),
+            Event::Drift(..) | Event::WallPass(..) | Event::Flew(..) | Event::Stunt(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}

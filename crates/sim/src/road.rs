@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt, quarry};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt, quarry, studio};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -30,6 +30,8 @@ pub enum Road {
     CutUp,
     /// Ledges and jumps down into a quarry: see `quarry.rs`.
     QuarryDrop,
+    /// From one film set into the next: see `studio.rs`.
+    MovieStudio,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -38,6 +40,8 @@ pub enum Ground {
     Road,
     /// The boardwalk.
     Planks,
+    /// What a film studio takes for snow.
+    Snow,
     /// Gravel beside the road.
     Gravel,
     Sand,
@@ -123,16 +127,17 @@ const EASE: f32 = 45.0;
 
 impl Road {
     /// Those to choose from.
-    pub const ALL: [Road; 6] = [
+    pub const ALL: [Road; 7] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::QuarryDrop,
+        Road::MovieStudio,
     ];
     /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
     pub const LEGENDARY: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
     /// Also the putting course, which nobody can choose until it is finished. The order is that of the menus.
-    pub const EVERY: [Road; 7] = [
+    pub const EVERY: [Road; 8] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
-        Road::QuarryDrop,
+        Road::QuarryDrop, Road::MovieStudio,
     ];
 
     /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
@@ -165,8 +170,8 @@ impl Road {
             Road::RoughSide => CarKind::ShotCaller,
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
-            // Nobody else drives here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop => CarKind::Coupe,
+            // None turns up here, so it is one that everybody has anyway.
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio => CarKind::Coupe,
         }
     }
 
@@ -180,6 +185,7 @@ impl Road {
             Road::PuttPalace => "Putt Palace",
             Road::CutUp => "Endless Highway",
             Road::QuarryDrop => "Quarry Drop",
+            Road::MovieStudio => "Movie Studio",
         }
     }
 
@@ -193,6 +199,7 @@ impl Road {
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
             Road::CutUp => "Coast, city and canyon, with ever more traffic",
             Road::QuarryDrop => "Seven jumps down to the pond. Land on your wheels",
+            Road::MovieStudio => "Six film sets in a row. Mind the falling scenery",
         }
     }
 
@@ -212,6 +219,7 @@ impl Road {
             Road::PuttPalace => putt::par(),
             Road::CutUp => 0,
             Road::QuarryDrop => 13,
+            Road::MovieStudio => 21,
         }
     }
 
@@ -224,6 +232,7 @@ impl Road {
             Road::BeachBoulevard => 220.0,
             Road::PuttPalace | Road::CutUp => 360.0,
             Road::QuarryDrop => 150.0,
+            Road::MovieStudio => 205.0,
         }
     }
 
@@ -237,6 +246,7 @@ impl Road {
             Road::BeachBoulevard => &BEACH,
             Road::CutUp => &HIGHWAY,
             Road::QuarryDrop => &quarry::BENDS,
+            Road::MovieStudio => &studio::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -250,7 +260,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
@@ -402,6 +412,9 @@ impl Road {
         if self == Road::QuarryDrop {
             return quarry::ground(x, s);
         }
+        if self == Road::MovieStudio {
+            return studio::ground(x, s);
+        }
         // Felt holds a tire as well as a road does.
         if x.abs() <= SHOULDER || self == Road::PuttPalace {
             return Ground::Road;
@@ -424,7 +437,39 @@ impl Road {
 
     /// How high the ground is there, above the surface that everything is measured from.
     pub fn floor(self, x: f32, s: f32) -> f32 {
-        if self == Road::QuarryDrop { quarry::floor(x, s) } else { 0.0 }
+        match self {
+            Road::QuarryDrop => quarry::floor(x, s),
+            Road::MovieStudio => studio::floor(x, s),
+            _ => 0.0,
+        }
+    }
+
+    /// How steep that is, across and along.
+    pub fn slope(self, x: f32, s: f32) -> (f32, f32) {
+        match self {
+            Road::QuarryDrop => quarry::slope(x, s),
+            Road::MovieStudio => studio::slope(x, s),
+            _ => (0.0, 0.0),
+        }
+    }
+
+    /// Whether cars and balls can leave the ground here, because it is not the same height everywhere.
+    pub fn hilly(self) -> bool {
+        matches!(self, Road::QuarryDrop | Road::MovieStudio)
+    }
+
+    /// The end of the ledge or ramp that whatever went from one of these places to the other has just left.
+    pub fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
+        match self {
+            Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
+            Road::MovieStudio => studio::over_lip(x, from, to),
+            _ => None,
+        }
+    }
+
+    /// What pulls down whatever is in the air there, m/s^2.
+    pub fn gravity(self, s: f32) -> f32 {
+        if self == Road::MovieStudio { studio::gravity(s) } else { GRAVITY }
     }
 
     /// How much faster something there gets along the road than it moves: on the inside of
@@ -440,6 +485,7 @@ impl Ground {
         match self {
             Ground::Road => 1.0,
             Ground::Planks => 0.92,
+            Ground::Snow => 0.84,
             Ground::Gravel => 0.8,
             Ground::Sand => 0.66,
         }
@@ -448,7 +494,7 @@ impl Ground {
     /// How hard it slows down a car at this speed, m/s^2.
     pub fn drag(self, speed: f32) -> f32 {
         match self {
-            Ground::Road => 0.0,
+            Ground::Road | Ground::Snow => 0.0,
             // They rattle and give.
             Ground::Planks => (speed - 45.0).max(0.0) * 0.12,
             Ground::Gravel => (speed - 18.0).max(0.0) * 1.2,

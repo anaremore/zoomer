@@ -882,7 +882,7 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {

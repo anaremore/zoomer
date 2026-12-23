@@ -21,7 +21,7 @@ use crate::{
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, Surface, build_all, calmly, scatter},
     courses::{self, Less, Stage},
-    cup, palace, quarry, rides,
+    cup, palace, quarry, rides, studio,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     garage,
     input::Controls,
@@ -221,13 +221,16 @@ pub fn plugin(app: &mut App) {
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
         .init_resource::<Ahead>()
+        .init_resource::<studio::shows::Torn>()
         .add_systems(Startup, setup)
         .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
-        );
+            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+        )
+        // Where the light changes along the way, it goes by where the camera is by now.
+        .add_systems(Update, relight.after(Draw).after(crate::flyover::fly));
 }
 
 // ---------------------------------------------------------------- Scenery
@@ -934,6 +937,7 @@ fn setup(
         .into_iter()
         .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
         .chain(Road::LEGENDARY.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
+        .chain([Kind::Car, Kind::Van, Kind::Truck].into_iter().flat_map(|kind| (0..rides::PROPS).map(move |n| (kind, sim::studio::PROP + n))))
         .chain([(Kind::Taxi, 0), (Kind::Dumper, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
     let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
@@ -1561,8 +1565,8 @@ pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     let (y, tilt) = if w.road == Road::PuttPalace {
         palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
-    } else if w.road == Road::QuarryDrop && car.fall.y >= 0.0 {
-        quarry::riding(car)
+    } else if w.road.hilly() && car.fall.y >= 0.0 {
+        quarry::riding(w.road, car)
     } else {
         (car.fall.y, dive(car.fall.y))
     };
@@ -1726,9 +1730,9 @@ fn marks(
         let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
         let place = match w.road {
             Road::PuttPalace => place.with_y(palace::floor(place.x, -place.z)),
-            Road::QuarryDrop => {
+            road if road.hilly() => {
                 let (x, s) = on_road(w.road, place, w.car.s);
-                at(w.road, x, sim::quarry::floor(x, s), s)
+                at(w.road, x, road.floor(x, s), s)
             }
             _ => place,
         };
@@ -1742,7 +1746,7 @@ fn marks(
     // Put back somewhere, in the air, or down in the cup.
     let moved = body.translation.distance(std::mem::replace(was, body.translation));
     let off = putts && (moved > w.car.speed.abs() * passed * 2.0 + 0.3 || (w.car.fall.y - palace::floor(w.car.x, w.car.s)).abs() > 0.15)
-        || w.road == Road::QuarryDrop && w.car.fall.y > sim::quarry::floor(w.car.x, w.car.s) + 0.1;
+        || w.road.hilly() && w.car.fall.y > w.road.floor(w.car.x, w.car.s) + 0.1;
     if off || w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
         *last = None;
         return;
@@ -1893,8 +1897,8 @@ fn place(
         let Some(b) = near else { continue };
         let (y, tilt) = if w.road == Road::PuttPalace {
             palace::riding(w.traffic.vehicles[body.0].kind.car(), sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw)
-        } else if w.road == Road::QuarryDrop && b.y >= 0.0 {
-            (b.y, quarry::tilt(sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw, 0.0))
+        } else if w.road.hilly() && b.y >= 0.0 {
+            (b.y, quarry::tilt(w.road, sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw, 0.0))
         } else {
             (b.y, dive(b.y))
         };
@@ -2254,7 +2258,7 @@ fn camera(
     let want = follow(car) + into_bend * car.yaw.cos().abs();
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * if game.film.cut { 1.0 } else { (dt * quick).min(1.0) });
-    let hills = road == Road::QuarryDrop && !car.fall.caught();
+    let hills = road.hilly() && !car.fall.caught();
     let (rise, way) = if hills { climber.follow(&game.world, *look, dt) } else { (0.0, lying(road, car.s, *look)) };
     // The car pulls away from the camera, and comes closer under the brakes, as its weight moves.
     let back = back + (car.pull.0 * 0.014).clamp(-0.25, 0.25) * effects;
@@ -2363,6 +2367,9 @@ fn camera(
     let x = if road == Road::PuttPalace { -palace::SHORE - SEA_HALF } else { transform.translation.x };
     sea.translation = Vec3::new(x, 0.0, transform.translation.z);
     sky.translation = transform.translation;
+    if road == Road::MovieStudio {
+        studio::seen_from(transform.translation);
+    }
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };
         p.fov = fov.to_radians().min(1.6);

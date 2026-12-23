@@ -916,6 +916,10 @@ In this order, after the first release:
    - Quarry Drop: ramps and jumps from ledge to ledge, down to a hole at the bottom. Made: `Road::QuarryDrop`. Air time
      with a landing that breaks nothing pays, and a clean one pays more. The haul road beside the ledges is the safe
      way round every jump, and no gap can hold anybody. It has dump trucks instead of traffic, so no legendary car.
+   - Movie Studio: from one film set into the next, and all of them visibly fake. Made: `Road::MovieStudio`. The two lanes
+     in the middle belong to the films: fronts that fall over, with a door to fit through, less weight on the moon, the feet
+     of a giant mole, a pool to jump and paper stars. The outer lanes are safe but have the traffic. Credits with the names
+     of the players at the end.
    - Avalanche Pass: a steep mountain road in snow, with something big coming down behind.
    - Drawbridge Bay: bridges that open, to jump or to wait for.
    - Aircraft Carrier: a short deck, a catapult, and a ball that must not go into the sea.

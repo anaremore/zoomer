@@ -120,7 +120,8 @@ fn decide(w: &World) -> Input {
     // Down on the haul road, with the ball up on the ledge beside it.
     // A bike goes all the way back to where it gets up with ease.
     let step = if car.kind.is_bike() { 0.1 } else { 0.6 };
-    let below = w.quarry.is_some() && car.x > quarry::SIDE && car.fall.y < quarry::floor(quarry::SIDE - 0.1, car.s) - step;
+    let quarry = w.road == Road::QuarryDrop;
+    let below = quarry && car.x > quarry::SIDE && car.fall.y < quarry::floor(quarry::SIDE - 0.1, car.s) - step;
     if golf && (past > 0.0 || below) && let Some(input) = climb_back(w) {
         return input;
     }
@@ -181,7 +182,7 @@ fn decide(w: &World) -> Input {
             most = most.min((share * spec.grip / bend + 2.0 * 11.0 * ahead).sqrt());
         }
     }
-    if let Some(cycle) = spec.cycle.as_ref().filter(|_| w.quarry.is_some() && !back) {
+    if let Some(cycle) = spec.cycle.as_ref().filter(|_| quarry && !back) {
         most = most.min(quarry::dares(car.x, car.s, cycle));
     }
     let pedal = if pedal == Pedal::Follow {
@@ -203,7 +204,9 @@ fn decide(w: &World) -> Input {
 /// In the quarry: up the haul road to a ball that lies above a ledge, which nobody gets up from its front.
 fn climb_back(w: &World) -> Option<Input> {
     let (car, ball) = (&w.car, &w.ball.pos);
-    w.quarry?;
+    if w.road != Road::QuarryDrop {
+        return None;
+    }
     // A ball in the air may well come down here yet.
     let above = |j: &quarry::Jump| ball.s < j.lip + 1.0 && car.s > j.from - 15.0 && (car.s > j.lip || car.x > quarry::SIDE);
     if !quarry::is_down(&w.ball) || !quarry::JUMPS.iter().any(above) {
@@ -320,8 +323,8 @@ fn walk(w: &World, me: &Walker) -> Input {
 fn beside(w: &World, bike: &Body, me: &Walker) -> (f32, f32) {
     let (sin, cos) = bike.yaw.sine_cosine();
     let side = |r: f32| (bike.x + r * cos, bike.s - r * sin);
-    let rock = |at: &(f32, f32)| w.quarry.is_some() && quarry::floor(at.0, at.1) > me.y + quarry::STEP;
-    let right = if w.quarry.is_some() { quarry::EDGE } else { HALF_ROAD };
+    let rock = |at: &(f32, f32)| w.road.hilly() && w.road.floor(at.0, at.1) > me.y + quarry::STEP;
+    let right = if w.road == Road::QuarryDrop { quarry::EDGE } else { HALF_ROAD };
     let on_road = |at: &(f32, f32)| at.0 > 0.36 - HALF_ROAD && at.0 < right - 0.36 && !rock(at);
     let far = |at: &(f32, f32)| (at.0 - me.x).long_side(at.1 - me.s);
     let near = [side(0.9), side(-0.9)].into_iter().filter(on_road).min_by(|a, b| far(a).order(&far(b)));
@@ -448,6 +451,21 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
             rival: false,
         });
     }
+    if w.road == Road::MovieStudio {
+        // They give way, so they only cost some speed.
+        others.extend(studio::in_way(car.s, car.speed, way, w.tick).map(|(x, s, half_width, half_length)| Other {
+            kind: Kind::Car,
+            x,
+            s: (s - car.s) * way,
+            vx: 0.0,
+            vs: 0.0,
+            half_width,
+            half_length,
+            mass: spec.mass * 0.4,
+            hole: false,
+            rival: true,
+        }));
+    }
 
     let mut balls = Vec::new();
     if playing {
@@ -472,7 +490,7 @@ fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pe
 
     let mut best = (f32::MAX, car.x, Pedal::Gas);
     let side = spec.half_width + 0.25;
-    let hills = w.quarry.is_some();
+    let hills = w.road == Road::QuarryDrop;
     let edge = w.road.keep_in(f32::MAX, if playing { w.ball.pos.s } else { car.s }, side);
     // A shot that is still to come always looks better than one that it can see to the end. So with the ball lying
     // there and nothing in the way, a bike doesn't get to put it off.
@@ -544,7 +562,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
     let hills = w.quarry.is_some();
     // Up to here it flies.
     let high = car.fall.y - w.road.floor(car.x, car.s);
-    let mut lands = if hills && high > 0.3 { quarry::flight(car.fall.y, car.fall.rise, v) } else { 0.0 };
+    let mut lands = if hills && high > 0.3 { quarry::flight(car.fall.y, car.fall.rise, v, w.road.gravity(car.s)) } else { 0.0 };
     for step in 0..STEPS {
         let (line, pedal) = if wait == 0.0 { (line, pedal) } else if now < wait { (car.x, pedal) } else { (line, Pedal::Gas) };
         now += TICK;
@@ -577,13 +595,13 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         if hills && s >= lands {
             let (from, to) = (car.s + before.1 * way, car.s + s * way);
             let far = match &spec.cycle {
-                Some(c) => quarry::rides_off(x, from, to, v, c.springy),
-                None => quarry::leaps(x, from, to, v),
+                Some(c) => quarry::rides_off(w.road, x, from, to, v, c.springy),
+                None => quarry::leaps(w.road, x, from, to, v),
             };
             if let Some(far) = far {
                 lands = s + far;
             } else {
-                let edge = quarry::floor(x, to) - quarry::floor(before.0, from);
+                let edge = w.road.floor(x, to) - w.road.floor(before.0, from);
                 if edge > 1.0 && before.0 >= quarry::SIDE && x < quarry::SIDE {
                     // The rock beside the haul road.
                     (x, vx) = (before.0, 0.0);

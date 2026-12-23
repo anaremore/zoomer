@@ -2380,6 +2380,13 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
+        Check("and then the film studio", |w| page(w).is_none() && game(w).road == sim::Road::MovieStudio),
+        Do(|w| ends_with(w, End { road: sim::Road::MovieStudio, ..default() })),
+        // The credits make this one longer too.
+        Wait(11.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
         Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
@@ -2418,6 +2425,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
     steps.extend(course!(QuarryDrop, "quarry-drop"));
+    steps.extend(course!(MovieStudio, "movie-studio"));
     steps
 }
 
@@ -2567,11 +2575,13 @@ fn mini_golf() -> Vec<Step> {
         Click(Id::Solo, 0.5),
         Release,
         ROAD,
+        // Past the film studio and the quarry.
+        LEFT,
         LEFT,
         LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the last course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last two courses are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),

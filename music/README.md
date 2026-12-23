@@ -13,6 +13,7 @@ same way: tracks in one of these folders play instead of the songs here.
 | `street/` | on Rough Side |
 | `beach/` | on Beach Boulevard |
 | `quarry/` | on Quarry Drop (empty: what `beach/` has) |
+| `studio/` | on Movie Studio (empty: what `coast/` has) |
 | `getaway/` | in Getaway, on every course (empty: the music of the course) |
 | `party/` | between the events of a Party Night (empty: what `menu/` has) |
 | `party-winner/` | once, at the podium of a Party Night, before `party/` goes on |

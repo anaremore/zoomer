@@ -2,7 +2,7 @@
 //! cars, vans and trucks that players can take from the road.
 
 use bevy::prelude::*;
-use sim::{CarKind, Kind};
+use sim::{CarKind, Kind, studio::PROP};
 
 use crate::{
     art::{Rgb, Shape, Surface},
@@ -15,6 +15,8 @@ use crate::{
 
 /// Every mix of 7 paints and 3 body shapes.
 pub const STYLES: u32 = 21;
+/// How many different ones there are of each in the film studio.
+pub const PROPS: u32 = 5;
 
 pub const CAR_PAINTS: [Rgb; 7] = crate::scene::CAR_PAINTS;
 
@@ -23,6 +25,8 @@ pub fn style(kind: Kind, color: u32) -> u32 {
     match kind {
         Kind::Taxi | Kind::Dumper | Kind::Legend(_) => 0,
         Kind::Own(_) => color,
+        // Those of the film studio say so.
+        _ if color >= PROP => PROP + (color - PROP) % PROPS,
         _ => color % STYLES,
     }
 }
@@ -40,6 +44,9 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
     let color = style(kind, color);
     let paint = CAR_PAINTS[color as usize % CAR_PAINTS.len()];
     let trailers = crate::scene::TRAILERS;
+    if color >= PROP && let Some(it) = prop(kind, color - PROP) {
+        return it;
+    }
     match kind {
         Kind::Car => bodywork::saloon(paint, color % 3, color),
         Kind::Van => bodywork::van(paint, color),
@@ -55,6 +62,91 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
             m
         }
     }
+}
+
+/// What drives around on the lot of a film studio, no bigger than what it stands for.
+fn prop(kind: Kind, which: u32) -> Option<Shape> {
+    const BLACK: Rgb = 0x2B2C3E;
+    let star = |m: &mut Shape, x: f32, y: f32, z: f32, size: f32| {
+        for side in [-1.0f32, 1.0] {
+            let mut it = Shape::new();
+            crate::studio::star(&mut it, Vec3::ZERO, size, 0xF0B93E);
+            m.add(&it, Transform::from_xyz(side * x, y, z).with_rotation(Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2)));
+        }
+    };
+    Some(match (kind, which) {
+        // Limousines of the stars, with little flags.
+        (Kind::Car, 0 | 1) => {
+            let mut m = bodywork::saloon(if which == 0 { PAINT } else { BLACK }, 1, 2);
+            m.lit();
+            star(&mut m, 0.905, 0.62, 0.65, 0.2);
+            for x in [-0.72f32, 0.72] {
+                m.rod(Vec3::new(x, 0.8, -1.9), Vec3::new(x, 1.16, -1.9), 0.014, 4, CHROME);
+                let (a, b, c) = (Vec3::new(x, 1.16, -1.9), Vec3::new(x, 0.98, -1.9), Vec3::new(x, 1.06, -1.6));
+                m.tri(a, b, c, ACCENT).tri(a, c, b, ACCENT);
+            }
+            m
+        }
+        // For stunts: a number, stripes and a cage of cardboard.
+        (Kind::Car, 2) => {
+            let mut m = bodywork::saloon(0xE8792F, 0, 1);
+            m.lit();
+            for x in [-0.22, 0.22] {
+                m.cube(Vec3::new(x, 1.44, 0.3), Vec3::new(0.16, 0.02, 1.0), PAINT);
+            }
+            for side in [-1.0f32, 1.0] {
+                let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
+                let mut round = Shape::new();
+                round.disc(Vec3::ZERO, 0.24, PAINT);
+                letters(&mut round, "7", 0.34, DARK);
+                m.add(&round, Transform::from_xyz(side * 0.90, 0.62, 0.55).with_rotation(turn));
+            }
+            m
+        }
+        // One of the crew, filming whoever is behind it.
+        (Kind::Car, 3) => {
+            let mut m = bodywork::saloon(0x2A8C92, 1, 1);
+            m.lit().rod(Vec3::new(0.0, 1.40, 0.7), Vec3::new(0.0, 1.72, 0.7), 0.07, 6, CHROME);
+            m.add(&crate::studio::film_camera(), Transform::from_xyz(0.0, 1.95, 0.8).with_scale(Vec3::splat(0.7)));
+            m
+        }
+        // A golf cart of the studio, a size up.
+        (Kind::Car, _) => {
+            let mut m = Shape::new();
+            let cart = garage::with_front_wheels(CarKind::GolfCart, 0xF0B93E);
+            m.add(&cart, Transform::from_scale(Vec3::splat(1.28)));
+            m
+        }
+        (Kind::Van, _) => {
+            let (paint, words, line) = [
+                (0xE8792F, "CATERING", "LUNCH IS A SCENE"),
+                (0x6B4AA8, "WIGS & BEARDS", "NOBODY WILL KNOW"),
+                (0x2A8C92, "STUDIO TOUR", "ON YOUR LEFT: PAINT"),
+                (0xC8553D, "LOST PROPS", "IF FOUND, ACT NATURAL"),
+                (0x4F9A5C, "FAKE PLANTS", "NEVER WATERED"),
+            ][which as usize % 5];
+            let mut m = bodywork::van(paint, which);
+            m.lit();
+            for side in [-1.0f32, 1.0] {
+                let turn = Quat::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
+                let mut sign = Shape::new();
+                sign.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(2.9, 0.42, 0.03), PAINT);
+                crate::studio::text(&mut sign, words, Vec3::Z * 0.004, 0.34, 2.7, paint);
+                m.add(&sign, Transform::from_xyz(side * 0.985, 0.86, 0.45).with_rotation(turn));
+            }
+            let mut back = Shape::new();
+            back.cube(Vec3::new(0.0, 0.0, -0.02), Vec3::new(1.5, 0.24, 0.03), PAINT);
+            crate::studio::text(&mut back, line, Vec3::Z * 0.004, 0.17, 1.4, paint);
+            m.add(&back, Transform::from_xyz(0.0, 1.03, 2.70));
+            m
+        }
+        (Kind::Truck, _) => bodywork::truck(
+            [0xE8792F, 0x2A8C92, 0x6B4AA8, 0xF0B93E, BLACK][which as usize % 5],
+            [(PAINT, 0xC8553D), (0xF0B93E, 0x2A3A5A), (PAINT, 0x6B4AA8), (0xE8D2B0, 0x2A8C92), (PAINT, 0x4F86C2)][which as usize % 5],
+            PROP + which,
+        ),
+        _ => return None,
+    })
 }
 
 /// The same with a player in it: traffic has dark windows, but whoever took one of these

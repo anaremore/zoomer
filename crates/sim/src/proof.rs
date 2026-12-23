@@ -25,7 +25,7 @@ const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
 /// Courses that no release has a leaderboard for yet, so that their rounds may still change.
-const NEW: [Road; 3] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop];
+const NEW: [Road; 4] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -115,7 +115,7 @@ fn rounds() -> Vec<Round> {
         all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
     }
     for car in BIKES {
-        for (i, road) in Road::ALL.into_iter().filter(|r| ![Road::PuttPalace, Road::CutUp, Road::QuarryDrop].contains(r)).enumerate() {
+        for (i, road) in Road::ALL.into_iter().filter(|r| !NEW.contains(r)).enumerate() {
             for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
                 let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
                 let setup = Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, (n % 3) as u8, car, seed) };
@@ -142,6 +142,20 @@ fn rounds() -> Vec<Round> {
         for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
             let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
             let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
+        }
+    }
+    // Through the film studio: falling fronts, less weight on the moon, stamping feet, a pool to jump, paper stars.
+    for n in 0..9 {
+        let car = CARS[(n * 4 + 3) % CARS.len()];
+        let mode = if n % 3 == 1 { Mode::Race } else { Mode::Golf };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::MovieStudio, mode, n as u8 / 3, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
+    }
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::MovieStudio, mode, (n % 3) as u8, car, seed) };
             all.push(Round { setup, wild, hole: 0 });
         }
     }

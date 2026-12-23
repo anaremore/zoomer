@@ -69,6 +69,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.
   Its look is in `crates/client/src/quarry` and follows from those tables: `ground.rs` is the rock and the roads,
   `props.rs` what stands about, `machines.rs` what works there, `shows.rs` what moves and is heard.
+- Movie Studio: which film is where, the falling fronts, the feet, the ramps and the paper stars are the tables at the top
+  of `crates/sim/src/studio.rs`. All that moves there depends on nothing but the tick. Traffic keeps to the outer lanes.
+  Its look is in `crates/client/src/studio`: `mod.rs` has the colors and the light of each film, which changes in the dark
+  of the hangars, `sets.rs` the sets, `props.rs` what a film crew has, `cast.rs` the people, `shows.rs` what moves and is
+  heard, and `credits.rs` what the screen behind the hole says.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.

@@ -2129,7 +2129,7 @@ fn device_parts(name: &str) -> (&str, Option<&str>) {
 }
 
 /// Leaves out the middle of what doesn't fit: both ends tell devices apart.
-fn shorten(text: &str, most: usize) -> String {
+pub(super) fn shorten(text: &str, most: usize) -> String {
     let all: Vec<char> = text.chars().collect();
     if all.len() <= most {
         return text.into();

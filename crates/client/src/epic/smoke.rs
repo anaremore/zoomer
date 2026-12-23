@@ -66,8 +66,9 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
         }
         if game.world.quarry.is_some() {
             // Not up in the air.
-            let (x, s) = crate::track::on_road(sim::Road::QuarryDrop, one.car.translation, one.s);
-            if one.car.translation.y > sim::Road::QuarryDrop.elevation(s) + sim::Road::QuarryDrop.floor(x, s) + 0.4 {
+            let road = game.world.road;
+            let (x, s) = crate::track::on_road(road, one.car.translation, one.s);
+            if one.car.translation.y > road.elevation(s) + road.floor(x, s) + 0.4 {
                 continue;
             }
         }
