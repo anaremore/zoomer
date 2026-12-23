@@ -544,7 +544,7 @@ fn main() -> AppExit {
     // An empty road and a key that brings the ball back.
     let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
     let weather = if flag("--rain") { sim::Forecast::Rain } else { default() };
-    let setup = MatchSetup { mode, road, density, weather, ..default() };
+    let setup = MatchSetup { mode, road, density, weather, ..default() }.tidy();
     let intro = flag("--intro");
     let along = flag("--along");
     let postcards = value("--postcards");

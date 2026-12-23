@@ -177,6 +177,11 @@ impl Ctx<'_> {
         self.sounds.write(UiSound::Confirm);
         let (mut setup, car) = (self.settings.solo, self.settings.car);
         setup.seed = random_seed();
+        // Cut Up has no ball, no end and no entrance to show them with.
+        let shows = matches!(item.shelf(), Shelf::Blast | Shelf::Moves | Shelf::Ball | Shelf::Trail | Shelf::Entrance);
+        if setup.is_cut_up() && shows {
+            setup = MatchSetup { road: default(), seed: setup.seed, ..default() };
+        }
         match item.shelf() {
             Shelf::Blast | Shelf::Moves => self.game.begin_encore(setup, car),
             Shelf::Ball | Shelf::Trail => self.game.begin(MatchSetup { mode: sim::Mode::Golf, ..setup }, car, false),
