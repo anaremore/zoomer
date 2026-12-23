@@ -270,6 +270,15 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         paint = vec4<f32>(paint.rgb * mix(1.0, mix(0.52, 0.90, smoothstep(0.08, 0.55, bright)), look.rain.x), paint.a);
     }
 
+    if look.rain.z > 0.0 && normal.y > 0.7 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
+        // Ice in patches, with thin frost between them. What is painted on the road shows through.
+        let p = world.xz * 0.21;
+        let patches = sin(p.x * 1.3 + 2.1 * sin(p.y * 0.61)) + sin(p.y * 0.83 + 1.7 * sin(p.x * 0.9 + 1.3));
+        let bright = dot(paint.rgb, vec3<f32>(0.21, 0.72, 0.07));
+        let share = mix(0.34, 0.86, smoothstep(-0.25, 0.15, patches)) * (1.0 - 0.7 * smoothstep(0.25, 0.6, bright));
+        paint = vec4<f32>(mix(paint.rgb, vec3<f32>(0.40, 0.55, 0.70), share * look.rain.z), paint.a);
+    }
+
     if paint.a > 0.75 {
         let view = view_bindings::view.view_from_world;
         let view_z = dot(vec4<f32>(view[0].z, view[1].z, view[2].z, view[3].z), world);

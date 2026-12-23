@@ -108,7 +108,7 @@ pub struct Palette {
     /// `Surface::Wet`.
     pub wet: Vec4,
     /// First: how much rain has darkened the ground, 0..1. Second: how clearly drops are seen
-    /// to land on it. See `rain.rs`.
+    /// to land on it. Third: how much ice is on it. See `rain.rs`.
     pub rain: Vec4,
 }
 

@@ -42,6 +42,8 @@ pub enum Status {
     Connecting,
     Lobby,
     Playing,
+    /// An event of Party Night is over and the next one comes: points, and a rule to pick.
+    Between,
     /// Everyone has holed out or run out of time, and we still look at how it went. The lobby
     /// goes on meanwhile.
     Results,
@@ -84,6 +86,8 @@ pub struct Player {
     pub card: protocol::Card,
     /// In Cut Up, the best run of this match that is over.
     pub best: u32,
+    /// Of Party Night, for each event so far.
+    pub points: [u8; protocol::EVENTS],
     pub result: Option<PlayerResult>,
 }
 
@@ -115,6 +119,8 @@ pub struct Room {
     pub setup: MatchSetup,
     /// The hole of mini golf that is on, or comes next.
     pub green: Option<protocol::Green>,
+    /// During Party Night, and on the card at its end.
+    pub night: Option<protocol::Night>,
     pub players: Vec<Player>,
     /// Who hears whom during a match.
     pub hear: protocol::Hear,
@@ -138,6 +144,24 @@ pub struct Left {
 }
 
 impl Room {
+    /// Best first: in the match that was played here, or in the whole of Party Night once that is over.
+    pub fn ranking(&self) -> Vec<&Player> {
+        if self.is_ceremony() {
+            return self.standings().into_iter().map(|s| s.1).collect();
+        }
+        crate::menu::pages::ranking(&self.players, self.setup.mode)
+    }
+
+    /// The final card of Party Night.
+    pub fn is_ceremony(&self) -> bool {
+        self.night.is_some_and(|n| n.stage == protocol::Stage::Over)
+    }
+
+    /// Everybody of Party Night with their place, from 0. Whoever is level shares one.
+    pub fn standings(&self) -> Vec<(usize, &Player)> {
+        protocol::standings(&self.players, |p| &p.points)
+    }
+
     /// False in the server's own lobbies, where matches start by themselves.
     pub fn hosted(&self) -> bool {
         self.host != protocol::NOBODY
@@ -292,6 +316,8 @@ pub struct Session {
     pub locked: Option<String>,
     /// Seconds until the next match starts, in a lobby without a host or after the host has said so.
     pub starts_in: Option<f32>,
+    /// Seconds until Party Night goes on by itself.
+    pub night_left: Option<f32>,
 }
 
 impl Session {
@@ -356,6 +382,8 @@ pub enum Request {
     SetBots(protocol::Bots),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
+    /// One of the rules on offer for the next event of Party Night, by its place.
+    PickRule(u8),
 }
 
 /// The connection, for the few places outside this module that need it.
@@ -478,6 +506,9 @@ fn receive(
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         online.0.line_up(&mut game.world);
+        // Balls are where they belong now, and some rules are about them.
+        let twist = setup.silly.and_then(|s| s.twist(online.0.you()));
+        game.world.set_twist(twist);
         game.onlooker = online.0.watches();
         screen.set(Screen::Playing);
     }

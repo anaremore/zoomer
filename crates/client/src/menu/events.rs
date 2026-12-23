@@ -5,7 +5,7 @@ use protocol::{Event, House, Mode::{Golf, Race}};
 use sim::{Forecast, Harm, Mode, Road};
 
 use super::{
-    Id,
+    Id, party,
     pages::{self, View, fact, house_rules, low},
     ui::{El, INK, Rows, bold, column, dot, line, medium, panel, space, spring},
 };
@@ -21,7 +21,8 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 12] = [
+const EVENTS: [Event; 13] = [
+    Event::PARTY,
     event(Golf, Road::PuttPalace),
     event(Golf, Road::QuarryDrop),
     event(Golf, Road::LongDrive),
@@ -36,9 +37,10 @@ const EVENTS: [Event; 12] = [
     event(Race, Road::CutUp),
 ];
 
-/// Those that can be played on this server. No course is left without a card.
-fn events(house: &House) -> Vec<Event> {
-    let mut all: Vec<Event> = EVENTS.into_iter().filter(|e| house.offers(*e)).collect();
+/// Those that can be played on this server. No course is left without a card. Nobody has a party alone, but
+/// in a lobby the others can be bots.
+fn events(house: &House, alone: bool) -> Vec<Event> {
+    let mut all: Vec<Event> = EVENTS.into_iter().filter(|e| house.offers(*e) && !(alone && *e == Event::PARTY)).collect();
     for road in Road::EVERY {
         if !all.iter().any(|e| e.road == road.index()) {
             all.extend([Golf, Race].map(|mode| event(mode, road)).into_iter().find(|e| house.offers(*e)));
@@ -50,6 +52,7 @@ fn events(house: &House) -> Vec<Event> {
 pub fn event_name(event: Event) -> String {
     let road = Road::from_index(event.road);
     match event.mode {
+        _ if event == Event::PARTY => "Party Night".into(),
         _ if road == Road::PuttPalace => road.name().into(),
         _ if road == Road::CutUp => pages::mode_name(road, Mode::Race).into(),
         Golf => format!("Golf on {}", road.name()),
@@ -110,16 +113,18 @@ fn fit(house: &House, wish: MatchSetup) -> Option<MatchSetup> {
 /// The setup for another event. What was changed by hand stays, and everything else is what suits
 /// the course. `before` is from before mini golf or Cut Up, where much of it has no meaning.
 pub fn pick(house: &House, was: MatchSetup, before: Option<MatchSetup>, event: Event) -> Option<MatchSetup> {
-    let road = Road::from_index(event.road);
+    let party = event == Event::PARTY;
+    let road = if party { Road::default() } else { Road::from_index(event.road) };
     let usual = before.unwrap_or_default();
     let was = match () {
         _ if was.is_cut_up() => MatchSetup { seed: was.seed, ..usual },
         _ if was.is_putt() => MatchSetup { density: usual.density, ..was },
         _ => was,
     };
-    let by_hand = was.contact != was.road.contact();
-    let contact = if by_hand { was.contact } else { road.contact() };
-    fit(house, MatchSetup { mode: event.mode.into(), road, contact, ..was })
+    let by_hand = was.contact != (was.road.contact() && !was.is_party());
+    let contact = if by_hand { was.contact } else { road.contact() && !party };
+    let evening = if party { protocol::Evening::Whole } else { default() };
+    fit(house, MatchSetup { mode: event.mode.into(), road, contact, evening, silly: None, ..was })
 }
 
 /// Puts what is played now on top of the last ones.
@@ -134,10 +139,15 @@ pub fn remember(recent: &mut Vec<MatchSetup>, setup: MatchSetup) {
 /// So many of them are kept.
 pub const KEPT: usize = 3;
 
-fn still(road: Road, width: f32, height: f32) -> El {
+pub fn still(road: Road, width: f32, height: f32) -> El {
     let mut el = El::new(Node { width: px(width), height: px(height), flex_shrink: 0.0, ..default() });
     el.course = Some(road);
     el
+}
+
+/// What stands for an event.
+fn picture(event: Event, width: f32, height: f32) -> El {
+    if event == Event::PARTY { party::collage(width, height) } else { still(Road::from_index(event.road), width, height) }
 }
 
 /// Who would like to play it.
@@ -161,7 +171,7 @@ fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>) -> El {
     let mut label = line(8.0).kids([bold(event_name(event), 20.0, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
     let mut el = column(0.0)
-        .kids([still(Road::from_index(event.road), CARD - 8.0, 122.0).kids([names]), label])
+        .kids([picture(event, CARD - 8.0, 122.0).kids([names]), label])
         .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.55) })
         .edge(if rows.focused(id) || chosen { ACCENT } else { Color::NONE })
         .spot(super::ui::Spot::Item(id));
@@ -192,7 +202,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         ]);
         words.node.justify_content = JustifyContent::Center;
         let mut el = line(10.0)
-            .kids([still(s.road, 150.0, 68.0), words])
+            .kids([picture(to_wire(s).event(), 150.0, 68.0), words])
             .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.55) })
             .edge(if rows.focused(id) { ACCENT } else { Color::NONE })
             .spot(super::ui::Spot::Item(id));
@@ -204,7 +214,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     if !recent.is_empty() {
         all = all.kids([medium("Played last", 18.0, DIM), line(GAP).kids(recent), space(6.0)]);
     }
-    let cards: Vec<El> = events(&house).into_iter().map(|e| card(rows, e, marked == Some(e), room)).collect();
+    let cards: Vec<El> = events(&house, room.is_none()).into_iter().map(|e| card(rows, e, marked == Some(e), room)).collect();
     let mut grid = El::new(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), ..default() }).kids(cards);
     grid.node.width = px(5.0 * CARD + 4.0 * GAP);
     let note = if guest {
@@ -221,6 +231,11 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     }
     all = all.kids([grid, space(4.0), last]);
     vec![pages::heading(if guest { "SUGGEST ONE" } else { "PICK AN EVENT" }), all]
+}
+
+/// What it is called in the rules.
+fn mode_of(s: &MatchSetup) -> &'static str {
+    if s.is_party() { "Party Night" } else { pages::mode_name(s.road, s.mode) }
 }
 
 /// Everything about the next match, to change or only to read.
@@ -255,9 +270,9 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.road, s.mode), house.modes, 3))))
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes, 4))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.bots.then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))
@@ -270,7 +285,11 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
 /// The next match in the lobby: what is played, and by which rules. Both lead to more.
 pub fn next_up(room: &Room, waits: bool, rows: Rows) -> Vec<El> {
     let s = &room.setup;
-    let what = event_name(to_wire(s).event());
+    let what = match &room.night {
+        // It is on already, without us.
+        Some(night) => format!("Party Night, event {} of {}", (night.event + 1).min(protocol::EVENTS as u8), protocol::EVENTS),
+        None => event_name(to_wire(s).event()),
+    };
     let more = |id: Id, el: El, word: &str, height: f32| {
         rows.row(id, height).kids([el, spring(), medium(word, 20.0, rows.ink(id, DIM)), bold("›", 32.0, rows.ink(id, ACCENT))])
     };
@@ -278,7 +297,7 @@ pub fn next_up(room: &Room, waits: bool, rows: Rows) -> Vec<El> {
     if room.bots.count > 0 {
         rules = format!("{rules}, bots: {}", pages::wanted_bots(room));
     }
-    let event = if room.hosted() {
+    let event = if room.hosted() && room.night.is_none() {
         let word = if room.you == room.host { "Change" } else { "Suggest" };
         more(Id::Events, bold(&what, 30.0, rows.ink(Id::Events, CREAM)), word, 56.0)
     } else {

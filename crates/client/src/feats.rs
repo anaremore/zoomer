@@ -17,7 +17,7 @@ use crate::{
     audio::GameEvent,
     boards::Boards,
     hud::{ACCENT, CREAM, DIM, PANEL},
-    menu::{INK, Menu, pages::ranking},
+    menu::{INK, Menu},
     net::{Room, Session, Status},
     scene::Draw,
     settings::Settings,
@@ -264,7 +264,8 @@ pub fn plugin(app: &mut App) {
 
 /// Whether the player drives this round, and it is a real one.
 pub fn counts(game: &Game, settings: &Settings) -> bool {
-    let theirs = !game.helped && !game.bot && !game.backdrop && !game.is_watching() && game.actor.is_none();
+    // Under a silly rule anybody could do anything.
+    let theirs = game.silly.is_none() && !game.helped && !game.bot && !game.backdrop && !game.is_watching() && game.actor.is_none();
     theirs && !game.encore && settings.trial.is_none() && game.at.is_none() && game.hurt.is_whole()
 }
 
@@ -324,7 +325,7 @@ pub fn watch(
 
 /// Bots are nobody, and neither is somebody who came too late to play.
 fn after_match(settings: &mut impl DerefMut<Target = Settings>, room: &Room) -> Vec<&'static Item> {
-    let order = ranking(&room.players, room.setup.mode);
+    let order = room.ranking();
     let Some(at) = order.iter().position(|p| p.id == room.you && p.result.is_some_and(|r| r.holed)) else { return vec![] };
     let behind: Vec<_> = order[at + 1..].iter().filter(|p| !p.bot && p.result.is_some()).collect();
     let mut new = Vec::new();

@@ -189,7 +189,7 @@ fn attend(
     sound.ear = Post { at, right: right.into(), speed };
     let cars: Vec<_> = session.remotes.iter().filter(|r| r.foot.is_none()).map(|r| (r.id, r.car)).collect();
     let won = session.played().filter(|_| session.status == Status::Results).map(|room| {
-        let first = crate::menu::pages::ranking(&room.players, room.setup.mode).first().map(|p| p.id);
+        let first = room.ranking().first().map(|p| p.id);
         first == Some(room.you)
     });
     let scene = caddie::Scene { world: w, cars: &cars, ear: at, right: right.into(), tide: crate::palace::tide(w), card: card.0, won, dt: time.delta_secs().min(0.05) };

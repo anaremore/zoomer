@@ -3812,7 +3812,7 @@ mod tests {
         // Level on points, whoever did better last is ahead. Both that are level at the end of it share a place.
         t.event(&[1, 0, 2]);
         assert_eq!(t.points(), [8, 8, 4]);
-        let order: Vec<u8> = protocol::standings(&t.room().players).iter().map(|p| p.1.id).collect();
+        let order: Vec<u8> = protocol::standings(&t.room().players, |p| &p.points).iter().map(|p| p.1.id).collect();
         assert_eq!(order, [1, 0, 2]);
         // Whoever takes too long has it picked for them, and never what was there before.
         assert_eq!(t.picking().0, 2);

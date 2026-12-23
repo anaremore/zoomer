@@ -1125,12 +1125,17 @@ impl World {
 
     /// Bends the rules of the round, before play starts.
     pub fn with_twist(mut self, twist: Option<Twist>) -> Self {
+        self.set_twist(twist);
+        self
+    }
+
+    /// The same for a world that is there already, once everybody is in their place.
+    pub fn set_twist(&mut self, twist: Option<Twist>) {
         self.twist = twist;
         self.ball.moon = twist == Some(Twist::Moon);
         for guest in &mut self.guests {
             guest.ball.moon = self.ball.moon;
         }
-        self
     }
 
     /// What a twist makes of the player's hands and feet.

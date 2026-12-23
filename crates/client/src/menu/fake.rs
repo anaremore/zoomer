@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use identity::{Identity, friends::Code};
-use protocol::{Invitation, Tie, Way, Who, Wish, Word};
+use protocol::{Evening, Invitation, Night, Rule, Silly, Stage, Tie, Way, Who, Wish, Word};
 use sim::{CarKind, Mode, Phase, putt};
 
 use super::Menu;
@@ -17,12 +17,17 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Session>().add_message::<Request>().add_systems(PreUpdate, (serve, records, friends));
+    app.init_resource::<Session>().init_resource::<Plan>().add_message::<Request>().add_systems(PreUpdate, (serve, records, friends));
 }
 
 /// Who sits in this seat of every lobby here.
 pub fn code(id: u8) -> Code {
     Code([0x40 + id; 16])
+}
+
+/// As if the time for what is on had run out.
+pub fn go_on(w: &mut World) {
+    w.resource_mut::<Plan>().wait = 0.0;
 }
 
 /// The friends of the pretend player. Bruno is in the lobbies too.
@@ -90,7 +95,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), best: 0, result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), best: 0, points: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -119,7 +124,7 @@ fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Optio
 }
 
 /// What happens next, and when.
-#[derive(Default)]
+#[derive(Resource, Default)]
 struct Plan {
     wait: f32,
     join: Option<String>,
@@ -220,6 +225,65 @@ fn over(session: &mut Session) {
     }
 }
 
+const fn event(mode: protocol::Mode, road: sim::Road) -> protocol::Event {
+    protocol::Event { mode, road: road as u8 }
+}
+
+/// What every Party Night here consists of, and the points of the players.
+const EVENING: [protocol::Event; protocol::EVENTS] = [
+    event(protocol::Mode::Race, sim::Road::CoastBends),
+    event(protocol::Mode::Golf, sim::Road::PuttPalace),
+    event(protocol::Mode::Golf, sim::Road::RoughSide),
+    event(protocol::Mode::Race, sim::Road::CutUp),
+    event(protocol::Mode::Race, sim::Road::QuarryDrop),
+];
+const POINTS: [[u8; 4]; protocol::EVENTS] = [[1, 5, 3, 2], [5, 2, 1, 3], [3, 1, 5, 2], [5, 3, 1, 2], [6, 10, 2, 4]];
+
+fn part(setup: MatchSetup, at: usize, silly: Option<Silly>) -> MatchSetup {
+    let event = EVENING[at];
+    MatchSetup { mode: event.mode.into(), road: sim::Road::from_index(event.road), evening: Evening::Part, silly, ..setup }
+}
+
+fn event_over(session: &mut Session, plan: &mut Plan, automated: bool) {
+    let Some(room) = &mut session.room else { return };
+    let Some(night) = &mut room.night else { return };
+    let at = usize::from(night.event);
+    for (p, n) in room.players.iter_mut().zip(POINTS[at]) {
+        (p.points[at], p.ready, p.playing) = (n, p.bot, false);
+        p.result = result(Mode::Race, 80.0, 0, 0, true);
+    }
+    night.event += 1;
+    plan.wait = if automated { f32::INFINITY } else { 9.0 };
+    if at + 1 == protocol::EVENTS {
+        night.stage = Stage::Over;
+        over(session);
+        if let Some(room) = &mut session.room {
+            (room.night, room.setup) = (None, MatchSetup { evening: Evening::Whole, silly: None, ..room.setup }.tidy());
+        }
+    } else {
+        (session.status, night.stage) = (Status::Between, Stage::Standings { until: 0 });
+    }
+}
+
+fn picks(session: &mut Session, plan: &mut Plan) {
+    let Some(room) = &mut session.room else { return };
+    let picker = room.standings().last().map_or(protocol::NOBODY, |s| s.1.id);
+    let Some(night) = &mut room.night else { return };
+    let offers = if night.event % 2 == 1 { [Rule::Carts, Rule::IceCream, Rule::MoonBall] } else { [Rule::Ice, Rule::NoBrakes, Rule::Mirror] };
+    night.stage = Stage::Picking { until: 0, picker, offers: offers.map(Some) };
+    plan.wait = 12.0;
+}
+
+fn reveals(session: &mut Session, which: Option<u8>, plan: &mut Plan) {
+    let Some(room) = &mut session.room else { return };
+    let leader = room.standings().first().map_or(protocol::NOBODY, |s| s.1.id);
+    let Some(night) = &mut room.night else { return };
+    let Stage::Picking { picker, offers, .. } = night.stage else { return };
+    let Some(rule) = offers.get(usize::from(which.unwrap_or(0))).copied().flatten() else { return };
+    night.stage = Stage::Reveal { until: 0, silly: Silly { rule, leader }, by: if which.is_some() { picker } else { protocol::NOBODY } };
+    plan.wait = 4.5;
+}
+
 fn serve(
     mut requests: MessageReader<Request>,
     mut session: ResMut<Session>,
@@ -227,7 +291,7 @@ fn serve(
     mut game: ResMut<Game>,
     menu: Res<Menu>,
     time: Res<Time<Real>>,
-    mut plan: Local<Plan>,
+    mut plan: ResMut<Plan>,
 ) {
     let session = &mut *session;
     let was = session.status;
@@ -263,6 +327,7 @@ fn serve(
                     plan.password = password.0.clone();
                 }
             }
+            Request::SetReady(true) if session.status == Status::Between => picks(session, &mut plan),
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
             Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
@@ -274,6 +339,11 @@ fn serve(
                 // The walk through the menus ends it itself, however long it takes.
                 plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
                 if let Some(room) = &mut session.room {
+                    if room.setup.is_party() {
+                        let night = Night { event: 0, plan: EVENING, stage: Stage::Playing };
+                        room.players.iter_mut().for_each(|p| p.points = default());
+                        (room.night, room.setup) = (Some(night), part(room.setup, 0, None));
+                    }
                     room.players.iter_mut().for_each(|p| (p.playing, p.card) = (true, default()));
                     if room.setup.is_putt() {
                         room.green = Some(protocol::Green { hole: 0, since: sim::GO_TICK, until: u32::MAX });
@@ -297,6 +367,7 @@ fn serve(
                 plan.wait = 60.0;
             }
             Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
+            Request::PickRule(which) => reveals(session, Some(*which), &mut plan),
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
             Request::Knock(password) => {
@@ -354,8 +425,26 @@ fn serve(
         let me = room.players.iter().find(|p| p.id == room.you);
         game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
         game.onlooker = session.watching;
+        game.world.set_twist(room.setup.silly.and_then(|s| s.twist(room.you)));
     }
+    session.night_left = (session.status == Status::Between).then(|| plan.wait.clamp(0.0, 12.0));
     match session.status {
+        Status::Between if plan.wait <= 0.0 => match session.room.as_ref().and_then(|r| r.night).map(|n| n.stage) {
+            Some(Stage::Standings { .. }) => picks(session, &mut plan),
+            Some(Stage::Picking { .. }) => reveals(session, None, &mut plan),
+            Some(Stage::Reveal { silly, .. }) => {
+                if let Some(room) = &mut session.room
+                    && let Some(night) = &mut room.night
+                {
+                    night.stage = Stage::Playing;
+                    room.setup = part(room.setup, night.event.into(), Some(silly));
+                    room.players.iter_mut().for_each(|p| (p.playing, p.card, p.result) = (true, default(), None));
+                }
+                session.status = Status::Playing;
+                plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
+            }
+            _ => {}
+        },
         Status::Connecting if plan.wait <= 0.0 => {
             if plan.join.as_deref() == Some("FULL") {
                 *session = outside(session);
@@ -405,9 +494,12 @@ fn serve(
                     contact: setup.contact,
                     balls: setup.balls,
                     carts: setup.carts,
+                    evening: default(),
+                    silly: None,
                 },
                 players,
                 green: None,
+                night: None,
                 hear: default(),
                 counts: false,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
@@ -418,6 +510,9 @@ fn serve(
             session.status = Status::Lobby;
         }
         Status::Playing if plan.wait <= 0.0 || game.world.phase == Phase::Done => {
+            if session.room.as_ref().is_some_and(|r| r.night.is_some()) {
+                return event_over(session, &mut plan, menu.automated);
+            }
             if let Some(room) = &mut session.room {
                 if !room.hosted() {
                     room.players.iter_mut().for_each(|p| p.ready = p.id != room.you);

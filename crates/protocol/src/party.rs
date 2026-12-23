@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use serde::{Deserialize, Serialize};
 use sim::{CarKind, Harm, Road, Twist};
 
-use crate::{Event, Mode, Player, Setup};
+use crate::{Event, Mode, Setup};
 
 /// How many events an evening has.
 pub const EVENTS: usize = 5;
@@ -204,10 +204,10 @@ pub fn total(points: &[u8; EVENTS]) -> u8 {
 }
 
 /// Everybody of the evening with their place, from 0. Whoever is level shares one.
-pub fn standings(players: &[Player]) -> Vec<(usize, &Player)> {
-    let mut all: Vec<&Player> = players.iter().collect();
-    all.sort_by(|a, b| standing(&a.points, &b.points));
-    let place = |p: &Player| all.iter().filter(|o| standing(&o.points, &p.points) == Ordering::Less).count();
+pub fn standings<P>(players: &[P], points: impl Fn(&P) -> &[u8; EVENTS]) -> Vec<(usize, &P)> {
+    let mut all: Vec<&P> = players.iter().collect();
+    all.sort_by(|a, b| standing(points(a), points(b)));
+    let place = |p: &P| all.iter().filter(|o| standing(points(o), points(p)) == Ordering::Less).count();
     all.iter().map(|p| (place(p), *p)).collect()
 }
 

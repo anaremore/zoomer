@@ -72,17 +72,21 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses" | "party")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses" | "party")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "party")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "party")) {
         steps.extend(cut_up());
+    }
+    // Also as a part of its own.
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up")) {
+        steps.extend(party_night());
     }
     app.insert_resource(Script {
         folder,
@@ -2643,6 +2647,144 @@ fn mini_golf() -> Vec<Step> {
         ESC,
         ESC,
         Check("and home again", |w| page(w) == Some(Page::Main)),
+        Wait(0.5),
+    ]
+}
+
+fn stage(w: &World) -> Option<protocol::Stage> {
+    w.resource::<Session>().played().and_then(|r| r.night).map(|n| n.stage)
+}
+
+/// An evening in a lobby: picked with the mode, five events, a rule picked by everything there is to pick
+/// with, and the podium.
+fn party_night() -> Vec<Step> {
+    use KeyCode::{ArrowRight, Enter};
+    use protocol::Stage;
+    const ESC: Step = Key(KeyCode::Escape);
+    vec![
+        Do(|w| w.resource_mut::<Settings>().server = "golf.example.com".into()),
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Click(Id::Events, 0.5),
+        Release,
+        Shot("party-events"),
+        Click(Id::Event(protocol::Event::PARTY), 0.5),
+        Release,
+        Check("a lobby can have a party", |w| page(w) == Some(Page::Room) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_party())),
+        Shot("party-room"),
+        Click(Id::OpenRules, 0.5),
+        Release,
+        Shot("party-rules"),
+        Click(Id::Mode, 0.95),
+        Release,
+        Check("the next mode after it is golf on a course", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| !r.setup.is_party() && r.setup.mode == Mode::Golf)),
+        Click(Id::Mode, 0.5),
+        Release,
+        Click(Id::Mode, 0.5),
+        Release,
+        Click(Id::Mode, 0.5),
+        Release,
+        Check("and it is back after all the others", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_party())),
+        ESC,
+        Click(Id::StartMatch, 0.5),
+        Release,
+        Wait(1.0),
+        Shot("party-intro"),
+        Do(over_and_out),
+        Wait(1.0),
+        Check("points after an event", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(Stage::Standings { .. })) && focus(w) == Some(Id::Ready)),
+        Shot("party-standings"),
+        ESC,
+        Check("leaving takes two presses", |w| focus(w) == Some(Id::Leave) && page(w) == Some(Page::Between)),
+        Key(KeyCode::ArrowUp),
+        Key(Enter),
+        Check("whoever is last picks", |w| matches!(stage(w), Some(Stage::Picking { picker: 0, .. })) && focus(w) == Some(Id::Rule(0))),
+        Key(Enter),
+        Check("but not with a press that was meant for the page before", |w| matches!(stage(w), Some(Stage::Picking { .. }))),
+        Wait(0.6),
+        Key(ArrowRight),
+        Check("a key goes from card to card", |w| focus(w) == Some(Id::Rule(1))),
+        Pad(pad::RIGHT),
+        Check("and so does a gamepad", |w| focus(w) == Some(Id::Rule(2))),
+        // The dial of a wheel.
+        Pad(22),
+        Check("and a wheel", |w| focus(w) == Some(Id::Rule(1))),
+        Shot("party-picking"),
+        Pad(pad::A),
+        Check("everybody sees what it is", |w| matches!(stage(w), Some(Stage::Reveal { by: 0, silly, .. }) if silly.rule == protocol::Rule::IceCream)),
+        Shot("party-reveal"),
+        Wait(5.0),
+        Check("and it goes on by itself", |w| page(w).is_none() && game(w).world.putt.is_some() && game(w).silly.is_some()),
+        Do(|w| w.resource_mut::<Game>().world.skip_intro()),
+        Wait(1.0),
+        Shot("party-get-ready"),
+        Wait(3.0),
+        Shot("party-putt"),
+        Do(over_and_out),
+        Wait(1.0),
+        Key(Enter),
+        Wait(0.8),
+        Check("somebody else picks now, and nobody else can", |w| matches!(stage(w), Some(Stage::Picking { picker: 2, .. })) && focus(w) == Some(Id::Leave)),
+        Shot("party-others-pick"),
+        // As if time had run out.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            if let Some(night) = session.room.as_mut().and_then(|r| r.night.as_mut()) {
+                let silly = protocol::Silly { rule: protocol::Rule::Mirror, leader: 1 };
+                night.stage = Stage::Reveal { until: 0, silly, by: protocol::NOBODY };
+            }
+        }),
+        Wait(0.5),
+        Shot("party-reveal-leader"),
+        Do(fake::go_on),
+        Wait(1.0),
+        Do(over_and_out),
+        Wait(1.0),
+        Shot("party-standings-later"),
+        Do(|w| {
+            // On to the last event.
+            let mut session = w.resource_mut::<Session>();
+            if let Some(night) = session.room.as_mut().and_then(|r| r.night.as_mut()) {
+                night.event = 4;
+                night.stage = Stage::Reveal { until: 0, silly: protocol::Silly { rule: protocol::Rule::Ice, leader: 1 }, by: 2 };
+            }
+        }),
+        Wait(0.2),
+        Do(|w| w.resource_mut::<Session>().room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.points[3] = 5)),
+        Shot("party-last-event"),
+    ]
+    .into_iter()
+    .chain(party_end())
+    .collect()
+}
+
+fn party_end() -> Vec<Step> {
+    const ESC: Step = Key(KeyCode::Escape);
+    vec![
+        Do(fake::go_on),
+        Wait(1.0),
+        Do(over_and_out),
+        Wait(2.5),
+        Check("the evening ends with a podium", |w| page(w) == Some(Page::Results) && stage(w) == Some(protocol::Stage::Over)),
+        Shot("party-podium"),
+        Click(Id::Cheer(1), 0.5),
+        Release,
+        Wait(0.7),
+        Check("one can wave from it", |w| w.resource::<crate::podium::Shows>().0.len() == 1),
+        Shot("party-podium-wave"),
+        Click(Id::Again, 0.5),
+        Release,
+        Check("and have another party", |w| page(w) == Some(Page::Room) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_party() && r.players[0].ready)),
+        ESC,
+        ESC,
+        ESC,
+        ESC,
+        Check("home from the party", |w| page(w) == Some(Page::Main)),
         Wait(0.5),
     ]
 }

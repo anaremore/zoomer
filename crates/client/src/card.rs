@@ -75,9 +75,9 @@ pub fn against_par(strokes: u32, par: u32) -> String {
     }
 }
 
-/// Par of as many holes as these are.
-fn par_of(holes: usize) -> u32 {
-    putt::holes()[..holes.min(HOLES)].iter().map(|h| h.par).sum()
+/// Par of these holes.
+fn par_of(holes: std::ops::Range<usize>) -> u32 {
+    putt::holes()[holes.start..holes.end.min(HOLES)].iter().map(|h| h.par).sum()
 }
 
 /// One of these for each time the card comes up.
@@ -104,7 +104,13 @@ const CELL: f32 = 66.0;
 const TOTAL: f32 = 92.0;
 const NOTE: f32 = 104.0;
 /// How wide a row is with everything in it.
-pub const WIDE: f32 = NAME + CELL * HOLES as f32 + TOTAL + NOTE + 32.0;
+pub const WIDE: f32 = wide(HOLES);
+/// All of them, as nearly always.
+pub const ALL: (usize, usize) = (0, HOLES);
+
+const fn wide(holes: usize) -> f32 {
+    NAME + CELL * holes as f32 + TOTAL + NOTE + 32.0
+}
 
 fn cell(width: f32, el: El) -> El {
     El::new(Node { width: px(width), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).kids([el])
@@ -148,8 +154,8 @@ fn mark(strokes: u32, par: u32, ink: Color) -> El {
     }
 }
 
-/// What stands over the players: the holes and their par. The one that is on is lit.
-pub fn head(now: Option<usize>, last: &str) -> Vec<El> {
+/// What stands over the players: these holes and their par. The one that is on is lit.
+pub fn head((first, end): (usize, usize), now: Option<usize>, last: &str) -> Vec<El> {
     let lit = |i: usize| if now == Some(i) { ACCENT } else { DIM };
     let name = |text: &str, el: El| {
         El::new(Node { width: px(NAME), flex_shrink: 0.0, ..default() }).kids([medium(text, 21.0, DIM), el])
@@ -157,17 +163,17 @@ pub fn head(now: Option<usize>, last: &str) -> Vec<El> {
     let nothing = || El::new(default());
     let holes = row(34.0)
         .kids([name("Hole", nothing())])
-        .kids((0..HOLES).map(|i| cell(CELL, bold((i + 1).to_string(), 24.0, lit(i)))))
+        .kids((first..end).map(|i| cell(CELL, bold((i + 1).to_string(), 24.0, lit(i)))))
         .kids([cell(TOTAL, medium("Total", 21.0, DIM)), cell(NOTE, medium(last, 21.0, DIM))]);
     let pars = row(32.0)
         .kids([name("Par", nothing())])
-        .kids(putt::holes().iter().enumerate().map(|(i, h)| cell(CELL, medium(h.par.to_string(), 22.0, lit(i)))))
-        .kids([cell(TOTAL, medium(putt::par().to_string(), 22.0, DIM)), cell(NOTE, nothing())]);
+        .kids(putt::holes().iter().enumerate().take(end).skip(first).map(|(i, h)| cell(CELL, medium(h.par.to_string(), 22.0, lit(i)))))
+        .kids([cell(TOTAL, medium(par_of(first..end).to_string(), 22.0, DIM)), cell(NOTE, nothing())]);
     vec![holes, pars]
 }
 
 /// One player. `ink` is for the name and the numbers.
-pub fn player(l: &Line, ink: Color) -> El {
+pub fn player((first, end): (usize, usize), l: &Line, ink: Color) -> El {
     let ink = if l.gone { DIM } else { ink };
     let color = l.color.map(|c| print(PLAYER_COLORS[usize::from(c) % PLAYER_COLORS.len()].1));
     let size = match l.name.chars().count() {
@@ -182,7 +188,7 @@ pub fn player(l: &Line, ink: Color) -> El {
     let pars = putt::holes().iter().map(|h| h.par);
     row(54.0)
         .kids([who])
-        .kids(l.strokes.iter().zip(pars).map(|(n, par)| cell(CELL, mark(*n, par, ink))))
+        .kids(l.strokes.iter().zip(pars).take(end).skip(first).map(|(n, par)| cell(CELL, mark(*n, par, ink))))
         .kids([cell(TOTAL, bold(l.total().to_string(), 33.0, if l.you { ACCENT } else { ink })), cell(NOTE, medium(&l.note, 21.0, if ink == INK { INK } else { DIM }))])
 }
 
@@ -197,10 +203,11 @@ pub fn legend() -> El {
 }
 
 /// A sheet of paper for the table.
-fn sheet() -> El {
+fn sheet(holes: usize) -> El {
     El::new(Node {
         flex_direction: FlexDirection::Column,
-        width: px(WIDE + 28.0),
+        // The words under it need this much.
+        width: px(wide(holes).max(800.0) + 28.0),
         padding: UiRect::axes(px(14), px(14)),
         border: UiRect::left(px(6)),
         row_gap: px(3),
@@ -284,20 +291,21 @@ fn card(game: &Game, session: &Session, settings: &Settings, brief: bool) -> El 
         None => (format!("Hole {}, {}", round.hole + 1, round.map().name), format!("Par {}", round.map().par)),
     };
     if brief {
-        let mut strip = sheet().kids([line(20.0).kids([bold(title, 26.0, CREAM), spring(), medium(more, 23.0, ACCENT)])]);
+        let mut strip = sheet(HOLES).kids([line(20.0).kids([bold(title, 26.0, CREAM), spring(), medium(more, 23.0, ACCENT)])]);
         (strip.node.width, strip.node.padding) = (px(620), UiRect::axes(px(16), px(6)));
         return strip;
     }
+    let some = game.holes();
     let me = all.iter().find(|l| l.you).map_or(0, |l| l.strokes[..holes].iter().sum());
-    let so_far = if holes == 0 || !all.iter().any(|l| l.you) { String::new() } else { format!("You are {}", against_par(me, par_of(holes)).replace("even par", "at par")) };
+    let so_far = if holes <= some.0 || !all.iter().any(|l| l.you) { String::new() } else { format!("You are {}", against_par(me, par_of(some.0..holes)).replace("even par", "at par")) };
     let mut under = line(20.0).kids([medium(so_far, 21.0, ACCENT), spring(), legend()]);
     under.node.padding = UiRect::axes(px(16), px(4));
     let mut top = line(20.0).kids([bold(title, 34.0, CREAM), spring(), medium(more, 26.0, ACCENT)]);
     top.node.padding = UiRect::axes(px(16), px(0));
-    sheet()
+    sheet(some.1 - some.0)
         .kids([top, space(2.0)])
-        .kids(head(Some(round.hole).filter(|_| !over), ""))
-        .kids(all.iter().map(|l| player(l, CREAM).fill(EMPTY.with_alpha(if l.you { 0.9 } else { 0.4 }))))
+        .kids(head(some, Some(round.hole).filter(|_| !over), ""))
+        .kids(all.iter().map(|l| player(some, l, CREAM).fill(EMPTY.with_alpha(if l.you { 0.9 } else { 0.4 }))))
         .kids([under])
         .kids(round.done.then(|| medium(joke(round.hole, game.seed), 20.0, DIM).inset()))
 }
