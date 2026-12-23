@@ -300,7 +300,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0 }, before, false);
+        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0, stunts: 0.0 }, before, false);
         (w, finale)
     }
 
