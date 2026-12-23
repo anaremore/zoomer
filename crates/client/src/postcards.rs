@@ -208,7 +208,7 @@ impl Card {
                 "with" => c.with = list(value)?,
                 "near" => c.near = value.split(';').map(near).collect::<Result<_, _>>()?,
                 "packed" => c.packed = number(value)?,
-                "laps" => c.laps = number(value)? as u32,
+                "laps" => c.laps = number(value)?,
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
