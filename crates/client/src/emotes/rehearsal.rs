@@ -2,7 +2,7 @@
 //! picture of each, or as many as `--moments` has ("0.6 1.4"), then closes.
 //!
 //! `--only "wave dance:robot"` names some instead of all gestures, `--on-foot` gets out first,
-//! `--behind` leaves the camera behind them, and `--open` takes the wheel instead. With
+//! `--behind` leaves the camera behind them, `--cup` is beside the first cup of Putt Palace, and `--open` takes the wheel instead. With
 //! `--road`, `--car`, `--driver`, `--view` and `--size` as always.
 
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk};
@@ -18,6 +18,7 @@ struct Rehearsal {
     moments: Vec<f32>,
     foot: bool,
     behind: bool,
+    cup: bool,
     open: bool,
     /// Which one is on, and how many pictures there are of it.
     now: usize,
@@ -41,6 +42,7 @@ pub fn plugin(app: &mut App) {
         moments: moments.unwrap_or_else(|| vec![1.1]),
         foot: has("--on-foot"),
         behind: has("--behind"),
+        cup: has("--cup"),
         open: has("--open"),
         now: 0,
         taken: 0,
@@ -74,10 +76,16 @@ fn run(
     if it.foot && game.world.foot.is_none() && it.since > -3.0 {
         let car = &game.world.car;
         // Beside the tail, where there is room.
-        let (x, s) = (car.x + 1.9, car.s - 4.5);
+        let (mut x, mut s, mut y) = (car.x + 1.9, car.s - 4.5, 0.0);
+        if it.cup {
+            let hole = &sim::putt::holes()[0];
+            (x, s) = (hole.cup.0 - 1.0, hole.cup.1 - 0.3);
+            y = hole.floor(x, s);
+            (game.world.car.x, game.world.car.s) = (hole.cup.0 + 2.2, hole.cup.1 - 5.0);
+        }
         game.bot = false;
         game.world.car.speed = 0.0;
-        game.world.foot = Some(Walker::at(x, s, 0.0));
+        game.world.foot = Some(Walker { y, ..Walker::at(x, s, 0.0) });
     }
     if it.foot {
         // From the front, unless it is about what the player sees.

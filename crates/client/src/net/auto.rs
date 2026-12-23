@@ -307,22 +307,28 @@ fn emote(
     }
 }
 
-/// Of the others while they wave or dance.
+/// Of the others while they wave or dance, best from close by.
 fn faces(
     mut commands: Commands,
     auto: Res<Auto>,
     canvas: Res<crate::offscreen::Canvas>,
-    (session, emotes, time): (Res<Session>, Res<Emotes>, Res<Time<Real>>),
+    (session, emotes, time, game): (Res<Session>, Res<Emotes>, Res<Time<Real>>, Res<Game>),
     mut last: Local<f32>,
     mut taken: Local<usize>,
 ) {
     let Some(dir) = &auto.shots else { return };
     let now = time.elapsed_secs();
-    let at_it = session.remotes.iter().find_map(|r| Some((r, emotes.other(r.id)?))).filter(|(_, shown)| shown.time() > 1.0);
-    let Some((r, shown)) = at_it.filter(|_| *taken < 30 && now > *last + 2.0) else { return };
+    let here = game.world.foot.map_or((game.world.car.x, game.world.car.s), |f| (f.x, f.s));
+    let far = |r: &super::Remote| {
+        let there = r.foot.map_or((r.car.x, r.car.s), |f| (f.x, f.s));
+        (there.0 - here.0).hypot(there.1 - here.1)
+    };
+    let at_it = session.remotes.iter().filter_map(|r| Some((r, emotes.other(r.id)?, far(r)))).filter(|(_, shown, _)| shown.time() > 1.0);
+    let nearest = at_it.min_by(|a, b| a.2.total_cmp(&b.2));
+    let Some((r, shown, far)) = nearest.filter(|n| *taken < 40 && now > *last + if n.2 < 14.0 { 1.5 } else { 8.0 }) else { return };
     let place = if r.foot.is_some() { "foot" } else { "wheel" };
-    println!("net: sees {:?} {place}", shown.emote);
-    commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/emote-{}-{place}.png", *taken)));
+    println!("net: sees {:?} {place} {far:.0} m away", shown.emote);
+    commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/emote-{:02}-{place}-{far:.0}m.png", *taken)));
     (*last, *taken) = (now, *taken + 1);
 }
 
