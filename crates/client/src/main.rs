@@ -1099,7 +1099,7 @@ fn advance(
         }
     }
     debug_assert!(
-        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
+        game.world.phase != Phase::Done || game.onlooker || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
 }
 
