@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use crate::art::{Rgb, Shape};
 
-static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
+pub static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
     FontRef::try_from_slice(include_bytes!("fonts/Kanit-BoldItalic.ttf")).expect("the font is built in")
 });
 
