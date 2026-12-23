@@ -11,6 +11,7 @@ use wheel::{Rim, Style};
 use super::{Action, Press};
 use crate::{
     input::{Controls, Device, pad},
+    prompts::{Look, Way, key, mark},
     settings::Settings,
 };
 
@@ -205,7 +206,56 @@ fn wheel_axis(rim: Rim, axis: u8, up: bool) -> String {
     if up == (axis == 0) { name } else { format!("{name}, reversed") }
 }
 
-/// Everything it takes to name a button.
+/// What the four round buttons look like, counted as in `face`.
+fn face_look(style: Style, at: usize) -> Look {
+    match style {
+        Style::Xbox => [Look::Green, Look::Red, Look::Blue, Look::Yellow][at],
+        Style::PlayStation => [Look::Cross, Look::Circle, Look::Square, Look::Triangle][at],
+        Style::Nintendo => Look::Button,
+    }
+}
+
+fn pad_look(style: Style, button: usize) -> Look {
+    match (button, style) {
+        (pad::A..=pad::Y, _) => face_look(style, button - pad::A),
+        (pad::BACK, Style::Xbox) => Look::View,
+        (pad::BACK, Style::Nintendo) => Look::Minus,
+        (pad::MENU, Style::Xbox) => Look::Lines,
+        (pad::MENU, Style::Nintendo) => Look::Plus,
+        (pad::LEFT_STICK | pad::RIGHT_STICK, _) => Look::Click,
+        (pad::LB, _) => Look::LeftShoulder,
+        (pad::RB, _) => Look::RightShoulder,
+        (pad::UP, _) => Look::DPad(Way::Up),
+        (pad::DOWN, _) => Look::DPad(Way::Down),
+        (pad::LEFT, _) => Look::DPad(Way::Left),
+        (pad::RIGHT, _) => Look::DPad(Way::Right),
+        _ => Look::Button,
+    }
+}
+
+fn wheel_look(rim: Rim, button: usize) -> Look {
+    match (button, rim) {
+        (wheel::D_PAD.., _) => [Look::DPad(Way::Up), Look::DPad(Way::Right), Look::DPad(Way::Down), Look::DPad(Way::Left)]
+            .get(button - wheel::D_PAD).copied().unwrap_or(Look::Button),
+        // Nobody knows what is written on it.
+        (_, Rim::Other) => Look::Button,
+        (0..4, Rim::PlayStation) => [Look::Cross, Look::Square, Look::Circle, Look::Triangle][button],
+        (0..4, Rim::Xbox) => [Look::Green, Look::Blue, Look::Red, Look::Yellow][button],
+        (4, _) => Look::RightPaddle,
+        (5, _) => Look::LeftPaddle,
+        (9, Rim::Xbox) => Look::Lines,
+        (10, Rim::Xbox) => Look::View,
+        (19, _) => Look::Plus,
+        (20, _) => Look::Minus,
+        (21, _) => Look::DialRight,
+        (22, _) => Look::DialLeft,
+        (23, _) => Look::DialPress,
+        _ => Look::Button,
+    }
+}
+
+/// Everything it takes to name a button. `press` has the plain name, and the rest a mark for `prompts`, which
+/// draws it.
 #[derive(Clone, Copy)]
 pub struct Names<'a> {
     pub labels: &'a Labels,
@@ -237,23 +287,48 @@ impl<'a> Names<'a> {
         }
     }
 
-    /// Everything that does this on a device, or nothing.
-    pub fn all(self, device: Device, action: Action) -> Option<String> {
+    fn look(self, device: Device, press: Press) -> Look {
+        use KeyCode::*;
+        match press {
+            Press::Key(ArrowUp) => Look::Arrow(Way::Up),
+            Press::Key(ArrowRight) => Look::Arrow(Way::Right),
+            Press::Key(ArrowDown) => Look::Arrow(Way::Down),
+            Press::Key(ArrowLeft) => Look::Arrow(Way::Left),
+            Press::Key(_) => Look::Key,
+            Press::Button(b) if b >= pad::FIRST => pad_look(self.style, b),
+            Press::Button(b) => wheel_look(self.rim, b),
+            Press::Axis(0 | 2, up) if device == Device::Gamepad => Look::Tilt(if up { Way::Right } else { Way::Left }),
+            Press::Axis(1 | 3, up) if device == Device::Gamepad => Look::Tilt(if up { Way::Down } else { Way::Up }),
+            Press::Axis(..) if device == Device::Gamepad => Look::Trigger,
+            Press::Axis(..) => Look::Button,
+        }
+    }
+
+    pub fn marked(self, device: Device, press: Press) -> String {
+        mark(self.look(device, press), &self.press(device, press))
+    }
+
+    /// Everything that does this on a device. Both keys of a pair count as one.
+    fn list(self, device: Device, action: Action) -> Vec<String> {
         let s = self.settings;
         let mine = |p: &Press| s.binds.counts(device, s.behind(device, action), *p, s.manual);
-        let names: Vec<_> = s.bound(device, action).into_iter().flatten().filter(mine).map(|p| self.press(device, p)).collect();
-        if let ["Left Shift" | "Left Ctrl", "Right Shift" | "Right Ctrl"] = names.iter().map(|n| &**n).collect::<Vec<_>>()[..] {
-            return Some(names[0].trim_start_matches("Left ").into());
+        let all: Vec<Press> = s.bound(device, action).into_iter().flatten().filter(mine).collect();
+        match all[..] {
+            [Press::Key(KeyCode::ShiftLeft), Press::Key(KeyCode::ShiftRight)] => vec![key("Shift")],
+            [Press::Key(KeyCode::ControlLeft), Press::Key(KeyCode::ControlRight)] => vec![key("Ctrl")],
+            _ => all.into_iter().map(|p| self.marked(device, p)).collect(),
         }
-        (!names.is_empty()).then(|| names.join(" or "))
+    }
+
+    /// Everything that does this on a device, or nothing.
+    pub fn all(self, device: Device, action: Action) -> Option<String> {
+        let all = self.list(device, action);
+        (!all.is_empty()).then(|| all.join(" "))
     }
 
     /// The first of them, on what the player holds.
     pub fn one(self, action: Action) -> Option<String> {
-        let s = self.settings;
-        let mine = |p: &Press| s.binds.counts(self.device, s.behind(self.device, action), *p, s.manual);
-        let first = s.bound(self.device, action).into_iter().flatten().find(mine);
-        first.map(|p| self.press(self.device, p))
+        self.list(self.device, action).into_iter().next()
     }
 
     /// The same for a hint, which has to say something.
@@ -264,27 +339,24 @@ impl<'a> Names<'a> {
     /// Chooses in menus and goes on after a round. It never changes.
     pub fn confirm(self) -> String {
         match self.device {
-            Device::Keyboard => "Enter".into(),
-            Device::Gamepad => face(self.style, 0).into(),
-            Device::Wheel => wheel_button(self.rim, 0),
+            Device::Keyboard => key("Enter"),
+            device => self.marked(device, Press::Button(if device == Device::Wheel { 0 } else { pad::A })),
         }
     }
 
     /// Back, in the menus.
     pub fn back(self) -> String {
         match self.device {
-            Device::Keyboard => "Esc".into(),
-            Device::Gamepad => face(self.style, 1).into(),
-            Device::Wheel => wheel_button(self.rim, 2),
+            Device::Keyboard => key("Esc"),
+            device => self.marked(device, Press::Button(if device == Device::Wheel { 2 } else { pad::B })),
         }
     }
 
     /// Opens the menu.
     pub fn menu(self) -> String {
         match self.device {
-            Device::Keyboard => "Esc".into(),
-            Device::Gamepad => pad_button(self.style, pad::MENU),
-            Device::Wheel => wheel_button(self.rim, super::OPTIONS_BUTTON),
+            Device::Keyboard => key("Esc"),
+            device => self.marked(device, Press::Button(if device == Device::Wheel { super::OPTIONS_BUTTON } else { pad::MENU })),
         }
     }
 }
