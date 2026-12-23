@@ -408,6 +408,15 @@ fn furnish(m: &mut Shape, kind: CarKind) {
     }
 }
 
+/// All of what `spawn_driver` makes but the plate, as one shape.
+#[cfg(test)]
+pub fn occupied(kind: CarKind, usual: Rgb, who: &Character, wear: Wear) -> Shape {
+    let seat = seat(kind, who);
+    let mut m = interior(kind, usual, wear, &seat);
+    m.add(rig::figure(who, &seat.pose).brighten(), seat.place);
+    m
+}
+
 /// Everything behind the windows of a car, driver included, and its license plate, as a
 /// child of the car.
 /// Hide the entity this returns while the camera is inside.
