@@ -483,7 +483,7 @@ fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, street: O
     for i in 0..(panes * 2) {
         let x = mix(-w / 2.0 + 0.9, w / 2.0 - 0.9, r(100 + i));
         let tall = 0.5 + r(140 + i) * 1.1;
-        m.cube(v(x, 0.5 + tall / 2.0, 0.1 + i as f32 * 0.006), v(0.45, tall, 0.06), any(&WALLS, r(180 + i)));
+        m.cube(v(x, 0.5 + tall / 2.0, 0.097 + i as f32 * 0.006), v(0.45, tall, 0.06), any(&WALLS, r(180 + i)));
     }
     m.cube(v(0.0, 3.7, 0.35), v(w - 0.4, 1.0, 0.7), DARK);
     let mut words = Shape::new();

@@ -945,12 +945,14 @@ fn village(plot: &mut Plot) {
             let m = plot.at(1478.0);
             let c = at(ROAD, x, y - 0.6, 1478.0);
             let mut step = Shape::new();
-            step.cube(Vec3::ZERO, v(1.4, 1.6, 3.4), if (y * 2.5) as i32 % 2 == 0 { COPING } else { STONE[2] });
+            // Every other step is a little narrower: their sides would lie in the same plane.
+            let (wide, color) = if (y * 2.5).round() as i32 % 2 == 0 { (3.4, COPING) } else { (3.36, STONE[2]) };
+            step.cube(Vec3::ZERO, v(1.4, 1.6, wide), color);
             m.add(&step, Transform::from_translation(c - Vec3::Y * 0.2).with_rotation(facing(ROAD, 1478.0, 0.0)));
             x += 0.42;
         }
         x += 1.0;
-        let c = at(ROAD, x, y - 0.8, 1478.0);
+        let c = at(ROAD, x, y - 0.79, 1478.0);
         let mut step = Shape::new();
         step.cube(Vec3::ZERO, v(2.2, 1.6, 3.4), COPING);
         plot.at(1478.0).add(&step, Transform::from_translation(c).with_rotation(facing(ROAD, 1478.0, 0.0)));
@@ -1017,7 +1019,7 @@ fn water_side(plot: &mut Plot) {
     rail.cube(v(0.0, 0.09, -2.5), v(0.40, 0.2, 5.02), STONE[2]);
     rail.cube(v(0.0, 0.71, -2.5), v(0.36, 0.14, 5.02), COPING);
     let mut pillar = Shape::new();
-    pillar.cube(v(0.0, 0.42, 0.0), v(0.46, 0.84, 0.46), COPING);
+    pillar.cube(v(0.0, 0.42, 0.0), v(0.52, 0.84, 0.52), COPING);
     pillar.lathe(v(0.0, 0.84, 0.0), &[(0.14, 0.0), (0.2, 0.14), (0.16, 0.3), (0.0, 0.36)], 9, |_| PAINT);
     // On the land side, a plain wall with a coping, and arrows for the bend.
     let mut wall = Shape::new();
@@ -1025,7 +1027,7 @@ fn water_side(plot: &mut Plot) {
     wall.cube(v(0.0, 0.74, -2.5), v(0.56, 0.12, 5.02), COPING);
     for i in 0..9 {
         let r = |k: i32| rand(i, k + 60);
-        wall.cube(v(-0.22, 0.15 + r(1) * 0.4, -r(2) * 4.8 - 0.1), v(0.05, 0.16, 0.42), any(&STONE, r(3)));
+        wall.cube(v(-0.22 - i as f32 * 0.003, 0.15 + r(1) * 0.4, -r(2) * 4.4 - 0.3), v(0.05, 0.16, 0.42), any(&STONE, r(3)));
     }
     for i in 0..steps {
         let s = FROM + i as f32 * 5.0;

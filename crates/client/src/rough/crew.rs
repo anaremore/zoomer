@@ -345,6 +345,8 @@ pub fn crowd() -> Vec<Vec<Seat>> {
         list.iter().enumerate().map(|(n, &(x, y, s, way, turn))| member(first + n, way, stand(x, y, s, turn))).collect()
     };
     let (left, right) = (-FRAC_PI_2, FRAC_PI_2);
+    let deck = &ROAD.decks()[0];
+    let under = (deck.from + deck.to) / 2.0;
     let mut all = vec![
         // On the sidewalk in front of the garage, and one on its roof.
         people(&[
@@ -365,6 +367,11 @@ pub fn crowd() -> Vec<Vec<Seat>> {
             (17.0, 0.14, 2142.0, Way::Nod, right + 0.3), (17.9, 0.14, 2143.2, Way::Call, right - 0.2), (-16.8, 0.14, 2118.5, Way::Film, left + 0.2),
         ], 5),
         people(&[(17.2, 0.14, 1212.0, Way::Nod, right + 0.4), (16.6, 0.14, 1213.4, Way::Film, right - 0.3)], 8),
+        // Out of the rain under the freeway, with their backs to the columns.
+        people(&[
+            (15.4, 0.14, under - 14.0, Way::Lean, right), (15.4, 0.14, under + 4.67, Way::Lean, right), (-15.4, 0.14, under - 4.67, Way::Lean, left),
+            (-15.4, 0.14, under + 14.0, Way::Lean, left), (-14.9, 0.14, under - 3.0, Way::Nod, left - 0.7),
+        ], 1),
     ];
     let rows = Rows { road: ROAD, x: 14.4, y: 0.14, deep: 0.95, apart: 1.4, ways: &WAYS };
     for (side, s, count, seed) in [(-1.0, sim::GRID - 14.0, 10, 3), (1.0, sim::GRID - 14.0, 10, 4), (-1.0, 2972.0, 9, 5), (1.0, 2972.0, 9, 6)] {

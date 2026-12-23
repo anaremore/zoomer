@@ -393,7 +393,16 @@ fn stands(hole: &Hole) -> Vec<Stands> {
             all.push(of(stand(hole.across.0 - 4.5, LAWN, hole.cup.1 - 4.0, FRAC_PI_2), 8.0, LILAC, 9));
             all.push(of(stand(hole.across.1 + 4.5, LAWN, hole.cup.1 - 4.0, -FRAC_PI_2), 8.0, AQUA, 11));
         }
-        _ => {}
+        (Theme::Plain, _) => {}
+        // A small one behind the cup, beside the path and whatever else is there.
+        (theme, _) => {
+            let x = match theme {
+                Theme::Volcano => 16.0,
+                Theme::Bath => 12.0,
+                _ => -6.0,
+            };
+            all.push(of(stand(hole.cup.0 + x, LAWN, hole.to + 3.2, 0.0), 3.6, style(hole).trim[0], 40 + theme as u32));
+        }
     }
     all
 }
