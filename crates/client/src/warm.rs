@@ -3,7 +3,7 @@
 //! second for the first smoke. So everything that is seen only now and then is drawn right
 //! at the start, too small or too thin to see, while nobody drives yet.
 
-use bevy::{camera::visibility::NoFrustumCulling, prelude::*};
+use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
 use crate::{
     art::Shape,
@@ -57,7 +57,8 @@ fn lay_out(
     let cone = meshes.add(Cone { radius: 1e-3, height: 1e-3 });
     for (mesh, alpha_mode) in [(&speck, AlphaMode::Add), (&speck, AlphaMode::Blend), (&cone, AlphaMode::Add)] {
         let thin = StandardMaterial { unlit: true, fog_enabled: alpha_mode == AlphaMode::Blend, alpha_mode, cull_mode: None, ..default() };
-        commands.spawn((Sample, Mesh3d(mesh.clone()), MeshMaterial3d(air.add(thin)), Transform::default(), NoFrustumCulling));
+        // Like the real ones, so no shadows are made ready for nothing.
+        commands.spawn((Sample, Mesh3d(mesh.clone()), MeshMaterial3d(air.add(thin)), Transform::default(), NoFrustumCulling, NotShadowCaster));
     }
 }
 
