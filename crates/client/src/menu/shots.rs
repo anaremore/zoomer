@@ -1273,6 +1273,8 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
+        UP,
+        UP,
         RIGHT,
         Check("right opens the next tab", |w| w.resource::<Menu>().tab == Tab::Controls),
         DOWN,
