@@ -3,10 +3,10 @@
 use bevy::prelude::*;
 use sim::{
     HALF_ROAD,
-    studio::{HANGARS, POOL, RAMPS, SIDES, film, floor, is_wet},
+    studio::{FEET, FOOT, HANGARS, POOL, RAMPS, SIDES, film, floor, is_wet},
 };
 
-use super::{BRASS, CREAM, DARK, ORANGE, PAINT, ROAD, TITLES, props::{self, text}, rand, there, v};
+use super::{BRASS, CREAM, DARK, ORANGE, PAINT, ROAD, TITLES, keys, props::{self, text}, rand, there, v};
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::{Less, Piece},
@@ -104,15 +104,14 @@ fn road(from: f32, to: f32) -> Shape {
 fn marks(m: &mut Shape, from: f32, to: f32) {
     let here = |s: f32| (from..to).contains(&s);
     // White keys and black ones, on the stage.
-    let mut s = 2560.0;
-    while s < 2925.0 {
+    for key in 0..keys::COUNT {
+        let s = keys::FIRST + keys::LONG * key as f32;
         if here(s) {
-            strip(m, (-3.55, 3.55), PAINT, (s, s + 0.16), DARK);
-            if ![2, 6].contains(&(((s - 2560.0) / 3.0).round() as i32 % 7)) {
-                strip(m, (-3.55, 0.6), PAINT, (s - 0.75 + 3.0, s + 0.85 + 3.0), DARK);
+            strip(m, (-keys::WIDE, keys::WIDE), PAINT, (s, s + 0.16), DARK);
+            if ![2, 6].contains(&(key % 7)) {
+                strip(m, (-keys::WIDE, 0.6), PAINT, (s - 0.75 + keys::LONG, s + 0.85 + keys::LONG), DARK);
             }
         }
-        s += 3.0;
     }
     // Crossings of a street in the big city.
     for s in [1200.0, 1262.0, 1380.0] {
@@ -124,15 +123,15 @@ fn marks(m: &mut Shape, from: f32, to: f32) {
         }
     }
     // Where the feet come down.
-    for s in sim::studio::FEET {
+    for (x, s) in FEET {
         if here(s) {
             let parts = 28;
             for k in (0..parts).step_by(2) {
                 let p = |k: i32, r: f32| {
                     let (sin, cos) = (k as f32 / parts as f32 * std::f32::consts::TAU).sin_cos();
-                    at(ROAD, cos * r, PAINT, s + sin * r)
+                    at(ROAD, x + cos * r, PAINT, s + sin * r)
                 };
-                m.quad(p(k, 2.95), p(k, 3.4), p(k + 1, 3.4), p(k + 1, 2.95), 0xF2C744);
+                m.quad(p(k, FOOT + 0.15), p(k, FOOT + 0.6), p(k + 1, FOOT + 0.6), p(k + 1, FOOT + 0.15), 0xF2C744);
             }
         }
     }

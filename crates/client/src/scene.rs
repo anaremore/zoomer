@@ -220,6 +220,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<wear::Yard>()
         .init_resource::<Ahead>()
         .init_resource::<studio::shows::Torn>()
+        .init_resource::<studio::shows::Lit>()
         .init_resource::<crate::hill::shows::Straw>()
         .add_systems(Startup, setup)
         .add_systems(Update, shadows)

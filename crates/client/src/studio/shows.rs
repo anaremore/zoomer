@@ -5,11 +5,12 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::{light::NotShadowCaster, prelude::*};
 use sim::{
     Event, Phase, Road, TICK_RATE,
-    studio::{DOOR, FEET, FRONT, FRONTS, STAR, STARS, Trick, fallen, film, foot_at, is_wet, since_stamp},
+    studio::{DOOR, FEET, FOOT, FRONT, FRONTS, STAR, STARS, Trick, fallen, film, foot_at, is_wet, since_stamp},
 };
 
 use super::{
     BRASS, CREAM, DARK, ORANGE, PAINT, ROAD, STEEL, WOOD,
+    keys,
     props::{self, fan, round, text},
     sets::{self, beside},
     there, v,
@@ -30,7 +31,10 @@ pub enum Show {
     Front(usize),
     Lamp(usize, f32),
     Foot(usize),
-    Leg(usize),
+    Thigh(usize),
+    Shin(usize),
+    /// A key that somebody is on, or was a moment ago.
+    Key(usize),
     /// A ring on the road that flashes where a foot is about to come down.
     Ring(usize),
     Mole,
@@ -53,6 +57,20 @@ const SLATE: f32 = 9.0;
 /// When each star was last torn, in seconds of the match.
 #[derive(Resource, Default)]
 pub struct Torn([Option<f32>; STARS.len()]);
+
+/// So many keys can glow at once, each for this many seconds.
+const LIT: usize = 12;
+const GLOWS: f32 = 0.45;
+
+/// The keys that were hit last, and when, in seconds of the match.
+#[derive(Resource)]
+pub struct Lit([(i32, f32); LIT]);
+
+impl Default for Lit {
+    fn default() -> Self {
+        Self([(0, f32::MIN); LIT])
+    }
+}
 
 // ------------------------------------------------------------------ Shapes
 
@@ -96,10 +114,12 @@ const FUR: Rgb = 0x6E5A78;
 const FUR_DARK: Rgb = 0x564463;
 const SKIN: Rgb = 0xF0B08C;
 
-/// A rubber foot with claws, as wide as the rules say, toes towards whoever comes.
+/// A rubber foot with claws, toes towards whoever comes. It is made this wide, and then as the rules say.
+const MADE: f32 = 2.8;
+
 fn foot() -> Shape {
     let mut m = Shape::new();
-    let r = sim::studio::FOOT;
+    let r = MADE;
     m.lathe(Vec3::ZERO, &[(r * 0.96, 0.0), (r, 0.35), (r * 0.94, 1.2), (r * 0.62, 2.1), (0.0, 2.5)], 18, |_| SKIN);
     m.disc(Vec3::ZERO, 0.0, SKIN);
     for i in -1..=1 {
@@ -121,6 +141,35 @@ fn foot() -> Shape {
     }
     m.add(&sole, Transform::from_xyz(0.0, 0.01, 0.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)));
     m
+}
+
+/// How long its thighs and its shins are, where its hips are from under its middle, and how high its ankles are over
+/// the soles.
+const LEG: f32 = 6.5;
+const HIP: Vec3 = Vec3::new(2.9, 12.2, 1.2);
+const ANKLE: f32 = 1.4;
+/// It stands between its feet.
+const MIDDLE: f32 = (FEET[0].1 + FEET[1].1) / 2.0;
+
+/// A thigh from the hip down, and a shin with the knee from there down.
+fn legs() -> [Shape; 2] {
+    let (mut thigh, mut shin) = (Shape::new(), Shape::new());
+    thigh.lathe(Vec3::ZERO, &[(2.5, 0.0), (2.45, 1.6), (2.0, 4.2), (1.6, LEG)], 14, |_| FUR_DARK);
+    shin.blob(Vec3::ZERO, Vec3::splat(1.72), 0.0, 9, FUR_DARK);
+    shin.lathe(Vec3::ZERO, &[(1.6, 0.0), (1.5, 2.2), (1.25, LEG - 1.0), (1.45, LEG)], 14, |_| FUR_DARK);
+    [thigh, shin]
+}
+
+/// Where its hip, its knee and its ankle are. The knee gives way to the front and a little to the outside.
+fn joints(foot: usize, body: Transform, tick: u32) -> [Vec3; 3] {
+    let (x, s) = FEET[foot];
+    let side = x.signum();
+    let ankle = at(ROAD, x, foot_at(foot, tick) + ANKLE, s);
+    let hip = body * (HIP * v(side, 1.0, (MIDDLE - s).signum()));
+    let down = ankle - hip;
+    let far = down.length().min(2.0 * LEG);
+    let out = (body.rotation * v(side * 0.6, 0.0, 1.0)).reject_from(down).normalize_or(Vec3::Z);
+    [hip, hip + down / 2.0 + out * (LEG * LEG - far * far / 4.0).max(0.0).sqrt(), ankle]
 }
 
 /// The mole from below: somebody in a very large suit, on ropes. Its middle is over the road, and it looks along +z.
@@ -217,7 +266,7 @@ fn ring() -> Shape {
             let (sin, cos) = (k as f32 / parts as f32 * TAU).sin_cos();
             v(cos * r, 0.0, -sin * r)
         };
-        m.quad(p(k, 3.0), p(k, 3.7), p(k + 1, 3.7), p(k + 1, 3.0), ORANGE);
+        m.quad(p(k, FOOT + 0.2), p(k, FOOT + 0.9), p(k + 1, FOOT + 0.9), p(k + 1, FOOT + 0.2), ORANGE);
     }
     m
 }
@@ -239,16 +288,23 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         }
     }
     let foot = meshes.add(foot().build());
-    let mut leg = Shape::new();
-    leg.lathe(Vec3::ZERO, &[(1.45, 0.0), (1.55, 0.3), (1.9, 0.7), (2.4, 1.0)], 12, |_| FUR_DARK);
-    let leg = meshes.add(leg.build());
+    let [thigh, shin] = legs().map(|m| meshes.add(m.build()));
     let mark = meshes.add(ring().build());
-    for (i, s) in FEET.into_iter().enumerate() {
-        spawn(foot.clone(), there(0.0, 0.0, s), Show::Foot(i), true);
-        spawn(leg.clone(), there(0.0, 0.0, s), Show::Leg(i), true);
-        spawn(mark.clone(), there(0.0, PAINT * 1.5, s).with_scale(Vec3::ZERO), Show::Ring(i), false);
+    for (i, (x, s)) in FEET.into_iter().enumerate() {
+        // Toes a little out, as people stand.
+        let turned = Transform::from_rotation(Quat::from_rotation_y(x.signum() * 0.22)).with_scale(Vec3::splat(FOOT / MADE));
+        spawn(foot.clone(), there(x, 0.0, s) * turned, Show::Foot(i), true);
+        spawn(thigh.clone(), there(x, 0.0, s), Show::Thigh(i), true);
+        spawn(shin.clone(), there(x, 0.0, s), Show::Shin(i), true);
+        spawn(mark.clone(), there(x, PAINT * 1.5, s).with_scale(Vec3::ZERO), Show::Ring(i), false);
     }
-    spawn(meshes.add(mole().build()), there(0.0, 0.0, (FEET[0] + FEET[1]) / 2.0), Show::Mole, true);
+    for i in 0..LIT {
+        let mut key = Shape::new();
+        let (x, z) = (keys::WIDE - 0.12, keys::LONG / 2.0 - 0.12);
+        key.glowing().quad(v(-x, 0.0, z), v(x, 0.0, z), v(x, 0.0, -z), v(-x, 0.0, -z), [0xFF4F9A, 0xF7CD66, 0x3FD0C9, 0xFF9A3C][i % 4]);
+        spawn(meshes.add(key.build()), there(0.0, 0.0, keys::FIRST).with_scale(Vec3::ZERO), Show::Key(i), false);
+    }
+    spawn(meshes.add(mole().build()), there(0.0, 0.0, MIDDLE), Show::Mole, true);
     let (paper, shreds) = (meshes.add(paper().build()), meshes.add(shreds().build()));
     for (i, s) in STARS.into_iter().enumerate() {
         spawn(paper.clone(), there(0.0, 3.5, s), Show::Paper(i), true);
@@ -288,7 +344,7 @@ fn is_about_to_fall(front: usize, tick: u32, steps: u32) -> bool {
     fallen(front, tick) < 0.1 && (1..=6).any(|k| fallen(front, tick + steps * k / 6) > 0.12)
 }
 
-pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, mut things: Query<(&Show, &mut Transform)>) {
+pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, lit: Res<Lit>, mut things: Query<(&Show, &mut Transform)>) {
     if game.world.road != Road::MovieStudio || game.paused {
         return;
     }
@@ -297,8 +353,10 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, mut things: Qu
     // Its middle sways to the foot it stands on.
     let highs = [0, 1].map(|i| foot_at(i, tick) / sim::studio::LIFT);
     let sway = (highs[0] - highs[1]) * 0.05;
-    let middle = there(0.0, 0.0, (FEET[0] + FEET[1]) / 2.0);
-    let body = middle * Transform::from_xyz(0.0, (now * 1.7).sin() * 0.15, 0.0) * Transform::from_rotation(Quat::from_rotation_x(sway));
+    let lean = highs[0] - highs[1];
+    let shift = Transform::from_xyz(lean * 0.7, (now * 1.7).sin() * 0.15, 0.0);
+    let body = there(0.0, 0.0, MIDDLE) * shift * Transform::from_rotation(Quat::from_rotation_x(sway) * Quat::from_rotation_z(-lean * 0.05));
+    let bone = |from: Vec3, to: Vec3| Transform::from_translation(from).with_rotation(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y)));
     for (show, mut t) in &mut things {
         match *show {
             Show::Front(i) => {
@@ -312,13 +370,24 @@ pub fn animate(time: Res<Time>, game: Res<Game>, torn: Res<Torn>, mut things: Qu
                     * Transform::from_rotation(Quat::from_rotation_x(fallen(i, tick)))
                     * Transform::from_xyz(side * (FRONT.1 - 0.4), FRONT.0 + 0.5, 0.0).with_scale(Vec3::splat(if on { 0.55 } else { 0.0 }));
             }
-            Show::Foot(i) => t.translation = at(ROAD, 0.0, foot_at(i, tick), FEET[i]),
-            Show::Leg(i) => {
-                let low = at(ROAD, 0.0, foot_at(i, tick) + 1.7, FEET[i]);
-                let hip = body * v(0.0, 13.5, if i == 0 { 3.6 } else { -3.6 });
-                t.translation = low;
-                t.rotation = Quat::from_rotation_arc(Vec3::Y, (hip - low).normalize_or(Vec3::Y));
-                t.scale = v(1.0, hip.distance(low), 1.0);
+            Show::Foot(i) => t.translation = at(ROAD, FEET[i].0, foot_at(i, tick), FEET[i].1),
+            Show::Thigh(i) => {
+                let [hip, knee, _] = joints(i, body, tick);
+                *t = bone(hip, knee);
+            }
+            Show::Shin(i) => {
+                let [_, knee, ankle] = joints(i, body, tick);
+                *t = bone(knee, ankle);
+            }
+            Show::Key(i) => {
+                let (key, at) = lit.0[i];
+                let left = 1.0 - (game.world.time - at) / GLOWS;
+                *t = if (0.0..=1.0).contains(&left) {
+                    let middle = keys::FIRST + keys::LONG * (key as f32 + 0.5);
+                    there(0.0, PAINT * 1.6, middle).with_scale(v(left.sqrt(), 1.0, 1.0))
+                } else {
+                    Transform::from_scale(Vec3::ZERO)
+                };
             }
             Show::Ring(i) => {
                 let soon = foot_at(i, tick + TICK_RATE) < 0.1 && foot_at(i, tick) > 3.0;
@@ -414,7 +483,7 @@ pub fn warn(
     mut events: MessageReader<GameEvent>,
     mut play: MessageWriter<Play>,
     mut air: ResMut<Puffs>,
-    mut torn: ResMut<Torn>,
+    (mut torn, mut lit): (ResMut<Torn>, ResMut<Lit>),
     time: Res<Time>,
     // Steps of the round so far, where everybody was, which calls were made, and what is due of the snow.
     mut last: Local<(u32, [f32; sim::PLAYERS + 1], u8, f32)>,
@@ -429,7 +498,7 @@ pub fn warn(
     let began = w.tick < *was;
     *was = w.tick;
     if began {
-        (*torn, *told) = (Torn::default(), 0);
+        (*torn, *lit, *told) = (Torn::default(), Lit::default(), 0);
     }
     if game.film.is_rolling() {
         events.clear();
@@ -440,8 +509,26 @@ pub fn warn(
     // Paper tears for whoever goes through it.
     let mine = std::iter::once((w.car.x, w.car.fall.y, w.car.s));
     let others = session.remotes.iter().map(|r| (r.car.x, 0.0, r.car.s));
-    for ((x, y, s), before) in mine.chain(others).zip(before.iter_mut()) {
+    for (who, ((x, y, s), before)) in mine.chain(others).zip(before.iter_mut()).enumerate() {
         let from = std::mem::replace(before, s);
+        if passed > 0 && y < 0.3 && x.abs() < keys::WIDE + 0.6 && (s - from).abs() < 12.0 {
+            let (old, new) = ((from - keys::FIRST) / keys::LONG, (s - keys::FIRST) / keys::LONG);
+            // Backwards works too.
+            let hit = if new > old { old.floor() as i32 + 1..new.floor() as i32 + 1 } else { new.floor() as i32..old.floor() as i32 };
+            for key in hit.filter(|k| (0..keys::COUNT).contains(k)) {
+                // Not at the next picture but always this long after it was hit, or the beat would stumble.
+                let edge = if new > old { key as f32 } else { key as f32 + 1.0 };
+                let ago = (new - edge) / (new - old) * passed as f32 / TICK_RATE as f32;
+                let sound = keys::sound(key, x, (0.03 - ago).max(0.0));
+                let far = heard(s);
+                if who == 0 {
+                    play.write(Play(sound));
+                } else if far.1 {
+                    play.write(Play(sound.placed((x - w.car.x) / 8.0, 0.55 * far.0).aside()));
+                }
+                lit.0[key as usize % LIT] = (key, w.time);
+            }
+        }
         for (i, star) in STARS.into_iter().enumerate() {
             let through = from < star && s >= star && s - from < 12.0 && x.abs() < STAR && y < 2.0 * STAR;
             if through && passed > 0 {
@@ -480,11 +567,11 @@ pub fn warn(
         }
     }
     let mut shake = 0.0_f32;
-    for (i, s) in FEET.into_iter().enumerate() {
+    for (i, (x, s)) in FEET.into_iter().enumerate() {
         let (faint, near) = heard(s);
         if near && since_stamp(i, w.tick) < passed {
             play.write(Play(shots::blast().placed(0.0, faint * 0.8)));
-            dust(&mut air, there(0.0, 0.0, s), Vec2::splat(2.8), 16, 0xD9D3E0);
+            dust(&mut air, there(x, 0.0, s), Vec2::splat(FOOT), 16, 0xD9D3E0);
             shake = shake.max(0.7 * (1.0 - (s - here).abs() / 90.0));
         }
     }

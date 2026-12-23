@@ -174,9 +174,10 @@ pub fn meets(front: usize, x: f32, y: f32, (from, to): (f32, f32), room: f32, ti
 
 // --------------------------------------------------------------------- Feet
 
-/// The feet of the mole, which it stamps one after the other.
-pub const FEET: [f32; 2] = [1292.0, 1314.0];
-pub const FOOT: f32 = 2.8;
+/// The feet of the mole, which it stamps one after the other: across, the left one and the right one as one drives,
+/// and along. Neither gets as far as the lanes with traffic.
+pub const FEET: [(f32, f32); 2] = [(-1.4, 1295.0), (1.4, 1311.0)];
+pub const FOOT: f32 = 2.3;
 /// How high it lifts them.
 pub const LIFT: f32 = 6.0;
 /// Steps from one stamp to the next, how long the foot stays down, and for how long it comes down.
@@ -217,7 +218,7 @@ pub fn foot_at(foot: usize, tick: u32) -> f32 {
 /// How hard the ground shakes at this very step: 0..1.
 fn quake(s: f32, tick: u32) -> f32 {
     let now = (0..FEET.len()).filter(|&i| since_stamp(i, tick) == 0);
-    now.map(|i| 1.0 - (s - FEET[i]).abs() / QUAKE).fold(0.0, f32::max)
+    now.map(|i| 1.0 - (s - FEET[i].1).abs() / QUAKE).fold(0.0, f32::max)
 }
 
 // -------------------------------------------------------------------- Stars
@@ -256,9 +257,9 @@ pub(crate) fn in_way(s: f32, speed: f32, way: f32, tick: u32) -> impl Iterator<I
         [-1.0, 1.0].map(|side| (side * (DOOR.1 + half), FRONTS[i] - 1.0, half, 1.0))
     });
     let feet = (0..FEET.len()).filter(move |&i| {
-        when(FEET[i]).is_some_and(|t| [t.saturating_sub(50), t, t + 50].iter().any(|t| foot_at(i, *t) < CLEARS + 0.5))
+        when(FEET[i].1).is_some_and(|t| [t.saturating_sub(50), t, t + 50].iter().any(|t| foot_at(i, *t) < CLEARS + 0.5))
     });
-    posts.chain(feet.map(|i| (0.0, FEET[i], FOOT, FOOT)))
+    posts.chain(feet.map(|i| (FEET[i].0, FEET[i].1, FOOT, FOOT)))
 }
 
 impl World {
@@ -316,19 +317,18 @@ impl World {
                 _ => {}
             }
         }
-        for i in 0..FEET.len() {
-            let high = foot_at(i, self.tick);
-            if step.0 < FEET[i] && step.1 >= FEET[i] && x.abs() < FOOT && high > CLEARS {
+        for (i, foot) in FEET.into_iter().enumerate() {
+            let (high, off) = (foot_at(i, self.tick), (x - foot.0, self.car.s - foot.1));
+            if step.0 < foot.1 && step.1 >= foot.1 && off.0.abs() < FOOT && high > CLEARS {
                 let left = STAMPS - since_stamp(i, self.tick);
                 if left < JUST {
                     self.perform(Trick::Foot, 200.0 + 300.0 * (1.0 - left as f32 / JUST as f32), events);
                 }
             }
-            let off = (x, self.car.s - FEET[i]);
             let inside = FOOT + half_width - off.0.long_side((off.1.abs() - half_length + half_width).max(0.0));
             if high < CLEARS && y < 2.5 && inside > 0.0 {
                 // Rubber gives way, and lets one out at the side.
-                let side = if x < 0.0 { -1.0 } else { 1.0 };
+                let side = if off.0 < 0.0 { -1.0 } else { 1.0 };
                 self.car.x += side * inside.min(0.1);
                 if self.touched <= 0.0 {
                     self.slow_down(0.3);
@@ -385,7 +385,7 @@ pub(crate) fn strike(ball: &mut Ball, before: Vec3, tick: u32) -> f32 {
         }
     }
     for i in 0..FEET.len() {
-        let (dx, ds) = (ball.pos.x, ball.pos.s - FEET[i]);
+        let (dx, ds) = (ball.pos.x - FEET[i].0, ball.pos.s - FEET[i].1);
         let far = dx.long_side(ds);
         let inside = FOOT + BALL_RADIUS - far;
         if inside > 0.0 && ball.pos.y - BALL_RADIUS < 2.5 && foot_at(i, tick) < 2.0 * BALL_RADIUS {

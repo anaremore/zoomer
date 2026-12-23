@@ -127,7 +127,7 @@ impl Shot {
     }
 
     /// It happens to somebody else, so nothing makes room for it.
-    pub(super) fn aside(self) -> Self {
+    pub fn aside(self) -> Self {
         Self { duck: 0.0, ..self }
     }
 
@@ -147,6 +147,26 @@ pub(super) fn scale(root: f32, step: u32) -> f32 {
     const STEPS: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0];
     let semitones = STEPS[step as usize % 5] + 12.0 * (step / 5) as f32;
     root * 2f32.powf(semitones / 12.0)
+}
+
+/// A key of the giant piano: a note of the tune, a low one and two of the chord, in semitones. The music makes
+/// room for it, as the two are hardly ever in the same key.
+pub fn keys(tune: Option<i32>, low: Option<i32>, chord: Option<[i32; 2]>, last: bool, wait: f32) -> Shot {
+    let long = if last { 3.0 } else { 1.0 };
+    let note = |amp: f32, step: i32, decay: f32| warm(amp, 523.25 * 2f32.powf(step as f32 / 12.0), decay * long).attack(0.003);
+    // A layer that isn't needed says nothing.
+    let or = |layer: Option<Layer>| layer.unwrap_or(tone(0.0, 440.0, 0.01));
+    let [a, b] = chord.map_or([None; 2], |c| c.map(Some));
+    let shot = Shot::new([
+        or(tune.map(|n| note(0.26, n, 0.26))),
+        or(tune.map(|n| tone(0.10, 1046.5 * 2f32.powf(n as f32 / 12.0), 0.12 * long).attack(0.002))),
+        // The hammer.
+        or(tune.map(|_| noise(0.05, 2600.0, 0.9, 0.006))),
+        or(low.map(|n| note(0.22, n, 0.24))),
+        or(a.map(|n| note(0.075, n, 0.10))),
+        or(b.map(|n| note(0.075, n, 0.10))),
+    ]);
+    shot.important(0.6).later(wait)
 }
 
 /// `speed` is the car's, in m/s. Faster is louder, deeper and longer, and so is
