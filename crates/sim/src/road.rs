@@ -135,12 +135,6 @@ impl Road {
         Road::QuarryDrop,
     ];
 
-    /// Whether steering against a spin helps to stop it. The first five courses do without: their
-    /// leaderboards hold rounds that would go differently.
-    pub(crate) fn lets_fight(self) -> bool {
-        !matches!(self, Self::LongDrive | Self::CoastBends | Self::RoughSide | Self::MidnightSpiral | Self::BeachBoulevard)
-    }
-
     /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
     pub fn index(self) -> u8 {
         self as u8

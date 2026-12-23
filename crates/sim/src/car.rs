@@ -356,7 +356,7 @@ impl Car {
     }
 
     /// Picks the gear, and says what the gas and brake pedals mean in it.
-    fn gearbox(&mut self, input: Input, road: Road, forward: f32, top: f32, limp: &Limp, dt: f32) -> (f32, f32) {
+    fn gearbox(&mut self, input: Input, forward: f32, top: f32, limp: &Limp, dt: f32) -> (f32, f32) {
         self.shifting = (self.shifting - dt).max(0.0);
         let before = self.gear;
         let (gas, brake) = (input.throttle.clamp(0.0, 1.0), input.brake.clamp(0.0, 1.0));
@@ -392,7 +392,7 @@ impl Car {
             } else if self.gear >= 0 {
                 self.gear = self.gear.max(1);
                 // Not while sliding backwards at speed, whichever way: then the brake is a brake.
-                let slides = road.lets_fight() && self.speed.abs() > 4.0;
+                let slides = self.speed.abs() > 4.0;
                 if !slides && brake > 0.1 && gas < 0.1 && (-4.0..0.3).contains(&forward) && !input.handbrake {
                     (self.gear, self.chosen) = (-1, false);
                     pedals = (brake, gas);
@@ -455,7 +455,7 @@ impl Car {
         self.ailing = if limp == Limp::NONE { 0.0 } else { (self.ailing + dt).wrapped(600.0) };
         (self.misfiring, self.slipping) = (limp.misfire, limp.slip);
         let was_shifting = self.shifting > 0.0;
-        let (gas, brake) = self.gearbox(input, road, forward, spec.top_speed, &limp, dt);
+        let (gas, brake) = self.gearbox(input, forward, spec.top_speed, &limp, dt);
         let ground = road.under(self.x, self.s, spec.half_width);
 
         // Where the axles are, and how hard the body is to turn.
@@ -608,7 +608,7 @@ impl Car {
             // Slow, or facing back the way it came: stops turning when the wheel is
             // let go, so the gas pulls it straight away. Or when it is turned against the
             // spin, or whoever fights one would go round for longer than whoever gives up.
-            let into = if road.lets_fight() { input.steer * self.spin.sign() } else { input.steer.abs() }.clamp(-1.0, 1.0);
+            let into = (input.steer * self.spin.sign()).clamp(-1.0, 1.0);
             let stops = match input.raw_steering {
                 false => 1.0 - into.max(0.0),
                 true if input.help != Help::Sim => (-into).max(0.0),
