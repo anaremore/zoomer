@@ -3616,7 +3616,11 @@ mod tests {
     fn putt_with_bots(skill: Skill, carts: bool, hurry: bool) -> Vec<protocol::Card> {
         let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 3, skill }, Config::default());
         t.enter("A", join(&code, "")).unwrap();
-        t.rooms.rooms.get_mut(&code).unwrap().setup.carts = carts;
+        let setup = &mut t.rooms.rooms.get_mut(&code).unwrap().setup;
+        setup.carts = carts;
+        if std::env::var("APART").is_ok() {
+            (setup.contact, setup.balls) = (false, false);
+        }
         t.say(0, ToServer::Ready(true)).unwrap();
         let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
         for _ in 0..60 * 1000 {
@@ -3660,7 +3664,8 @@ mod tests {
         assert!(cards.iter().any(|c| c.strokes.iter().any(|s| *s < 10)), "{cards:?}");
     }
 
-    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own:
+    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own,
+    /// `APART=1` where neither cars nor balls touch each other:
     /// `cargo test --release -p server --lib rounds_of_mini_golf -- --ignored --nocapture`.
     #[test]
     #[ignore]

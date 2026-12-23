@@ -176,12 +176,14 @@ impl Party {
             && p.tick <= now.saturating_add(EARLY_TICKS)
             && spent <= HOLE_TICKS + TICK_RATE / 10
             && p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick;
-        let counted = (1..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;
+        // Somebody else may have knocked it in before they ever hit it. That counts as one.
+        let least = u16::from(seat.ball.ball.teed || known > 0);
+        let counted = (least..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;
         if !on_time || p.sunk && !(counted && seat.can_sink(green, p.tick, p.strokes.into(), known)) {
             return Err(Refusal::Kicked);
         }
         // Giving up is always worth the same.
-        let strokes = if p.sunk { p.strokes } else { MOST_STROKES as u8 };
+        let strokes = if p.sunk { p.strokes.max(1) } else { MOST_STROKES as u8 };
         let round = &mut seat.round;
         round.card.write(strokes, p.sunk, spent.min(HOLE_TICKS));
         round.done = Some(p.tick);

@@ -556,7 +556,7 @@ impl Putter {
             if ticks as f32 >= plan.best.1 as f32 + late {
                 if swing.hits_anybody(w, people, shape, (plan.takes as f32 * DT).min(1.5), self.polite < POLITE) {
                     // They may be gone in a moment. If not, it plays round them.
-                    if w.tick > *self.blocked.get_or_insert(w.tick) + 3 * TICK_RATE {
+                    if w.tick > *self.blocked.get_or_insert(w.tick) + 7 * TICK_RATE {
                         self.polite += 1;
                         self.think_again(w);
                     }
@@ -652,7 +652,7 @@ impl Swing {
                 (0..=8).map(|i| i as f32 / 8.0).any(|part| {
                     let (time, far) = (seconds * part, (before * part * part + w.car.speed * seconds * part).min(before));
                     let there = Body { x: b.x + b.vx * time, s: b.s + b.vs * time, ..b };
-                    shape.from_car(w.car.x + sin * far, w.car.s + cos * far, self.shot.heading, &there) < 0.05
+                    shape.from_car(w.car.x + sin * far, w.car.s + cos * far, self.shot.heading, &there) < -0.05
                 })
             })
     }
