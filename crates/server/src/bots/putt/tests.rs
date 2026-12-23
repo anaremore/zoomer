@@ -17,6 +17,8 @@ struct Try {
     quiet: f32,
     sunk: bool,
     crashes: u32,
+    /// Times the car fell into the cup.
+    falls: u32,
     /// How often it ran into the person on foot, faster than at a walk.
     hurt: u32,
     losses: [u32; LOSSES.len()],
@@ -99,6 +101,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
             match e {
                 Event::Sunk(..) => r.sunk = true,
                 Event::Crash => r.crashes += 1,
+                Event::FellIn if map.holds(&w.car.body()) => r.falls += 1,
                 Event::BallLost => loss = 0,
                 Event::BallBarrier => {
                     let hits = |m: &sim::putt::Mover| {
@@ -193,9 +196,9 @@ fn nine_holes() {
         let (worst, tenth) = (longest(0), longest(9));
         let cost = tries().map(|d| d.1.cost).sum::<f64>() / tries().map(|d| d.1.steps as f64).sum::<f64>();
         println!(
-            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes, {} people hit",
+            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes, {} falls into the cup, {} people hit",
             totals.iter().sum::<u32>() as f32 / seeds as f32, totals[0], totals[seeds - 1], totals[seeds / 4], totals[seeds * 3 / 4],
-            tries().map(|d| d.1.crashes).sum::<u32>(), tries().map(|d| d.1.hurt).sum::<u32>()
+            tries().map(|d| d.1.crashes).sum::<u32>(), tries().map(|d| d.1.falls).sum::<u32>(), tries().map(|d| d.1.hurt).sum::<u32>()
         );
         println!(
             "{:.1} us per step ({:.2}% of a core), longest {:.2} ms {}, tenth longest of a hole {:.2} ms {}",

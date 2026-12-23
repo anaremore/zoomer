@@ -1272,6 +1272,10 @@ impl World {
                     // The match goes on for the others.
                     self.move_the_rest(events);
                 }
+                if self.putt.is_some() {
+                    // The last ball is still dropping.
+                    self.move_ball(&mut Vec::new());
+                }
                 return;
             }
         }
@@ -1513,7 +1517,7 @@ impl World {
     }
 
     fn strike(&mut self, lob: bool, events: &mut Vec<Event>) {
-        if self.putt.is_some_and(|round| round.done) {
+        if self.putt.is_some_and(|round| round.done || round.is_lost()) {
             return;
         }
         let Some((after, meeting)) = hit(&self.car, &self.ball, self.road, lob) else { return };
@@ -1532,11 +1536,12 @@ impl World {
     }
 
     fn move_ball(&mut self, events: &mut Vec<Event>) {
-        if self.putt.is_some_and(|round| round.sunk) {
-            return;
-        }
         let mut ball = self.ball;
         let (event, force) = self.roll(&mut ball, &self.near, 0);
+        if self.putt.is_some_and(|round| round.sunk) {
+            self.ball = ball;
+            return;
+        }
         if event == BallEvent::Holed && self.role == Role::Guided && self.life != Life::Alive {
             // It lies ready to drop until its owner is back to finish.
             return;

@@ -269,7 +269,7 @@ impl World {
             }
             let mut theirs = o.body(seconds);
             if self.putt.is_some() {
-                theirs.y = self.ground(theirs.x, theirs.s);
+                theirs.y = self.ground_of(&theirs);
             }
             let Some(contact) = mine.touches(&theirs) else {
                 o.met = true;
