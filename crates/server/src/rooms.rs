@@ -7,7 +7,7 @@ use std::{
 };
 
 use protocol::{
-    Act, Bots, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
+    Act, Bots, Bump, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Listen, NoWay, Setup, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
@@ -21,6 +21,7 @@ use crate::{
     bots::{self, Hired},
     Config, Preset,
     boards::{Played, Tray, is_possible},
+    contact::{Contact, Delay, Ruling},
     lives::{Life, Lives, is_deadly},
     voice::Voicebox,
     outbox::{CHAT_KEPT, Outbox},
@@ -35,6 +36,9 @@ const GRACE_TICKS: u32 = 2 * TICK_RATE;
 const BOTS_WAIT: [u32; 2] = [20 * TICK_RATE, 30 * TICK_RATE];
 /// How far ahead of the server's clock a player may be.
 const EARLY_TICKS: u32 = TICK_RATE / 2;
+/// Whoever was pushed by another player this many steps ago can survive anything: their game
+/// says so too, for a little less long. See `sim::SHELTER`.
+const PUSHED: u32 = (sim::SHELTER * TICK_RATE as f32) as u32 + TICK_RATE / 2;
 /// Impossible positions in one match before the player is thrown out.
 const MAX_STRIKES: u32 = 40;
 
@@ -96,6 +100,11 @@ struct Seat {
     lives: Lives,
     /// The step at which they were thrown out of their car. What it hit until then counts.
     fell: u32,
+    /// How long their news takes, the last step at which they weren't simply driving, and the one
+    /// until which another player's car may have pushed them into something.
+    delay: Delay,
+    idle: u32,
+    pushed: u32,
     /// The last of their shoves and hits that we have dealt with.
     heard: u16,
     /// Their place on the grid, by which traffic knows them.
@@ -147,6 +156,7 @@ struct Party {
     matches: u32,
     /// Of the current match.
     traffic: Option<Traffic>,
+    contact: Contact,
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
@@ -322,6 +332,7 @@ impl Rooms {
             seats: Vec::new(),
             matches: 0,
             traffic: None,
+            contact: Contact::default(),
             next_id: 0,
             touched: now,
             hear: if self.house.voice { Hear::default() } else { Hear::Off },
@@ -845,6 +856,9 @@ impl Party {
             strikes: 0,
             lives: Lives::default(),
             fell: 0,
+            delay: Delay::default(),
+            idle: 0,
+            pushed: 0,
             heard: 0,
             slot: 0,
             ride: 0,
@@ -964,7 +978,9 @@ impl Party {
             seat.hit_by = None;
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
+            (seat.idle, seat.pushed) = (0, 0);
         }
+        self.contact = Contact::default();
         self.traffic = Some(traffic);
     }
 
@@ -975,7 +991,7 @@ impl Party {
         (self.starts, self.results_end) = (None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather };
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact };
             self.hear = p.hear;
             self.bots = p.bots;
         }
@@ -1099,16 +1115,75 @@ impl Party {
         let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
         self.tell(&traffic.advance(tick, cars));
         self.traffic = Some(traffic);
+        if self.setup.contact {
+            self.who_is_solid(tick);
+        }
+    }
+
+    /// Tells everyone whose cars they can touch.
+    fn who_is_solid(&mut self, tick: u32) {
+        let road = sim::Road::from_index(self.setup.road);
+        let mut all: Vec<_> = self.seats.iter_mut().filter(|s| s.playing).map(|s| {
+            let there = s.lost.is_none() && !s.gone && s.result.is_none() && s.lives.is_alive() && s.sits();
+            crate::contact::Party {
+                id: s.id,
+                slot: s.slot,
+                body: s.body(road, tick).filter(|_| there),
+                last: s.last.tick,
+                whole: s.idle,
+                delay: &mut s.delay,
+            }
+        }).collect();
+        let Some(told) = self.contact.look(tick, &mut all) else { return };
+        for (id, solid, beside) in told {
+            let Some(seat) = self.seat(id) else { continue };
+            seat.outbox.solid(solid);
+            if beside {
+                seat.pushed = tick + PUSHED;
+            }
+        }
+    }
+
+    /// A player's car ran into another player's.
+    fn bump(&mut self, id: u8, bump: &Bump, now: u32) -> Result<(), Refusal> {
+        let road = sim::Road::from_index(self.setup.road);
+        let body = |id: u8| {
+            let seat = self.seats.iter().find(|s| s.id == id && s.playing && s.result.is_none() && s.sits())?;
+            // Not further ahead than we can guess.
+            (bump.tick.saturating_sub(seat.last.tick) < TICK_RATE).then(|| seat.body(road, bump.tick)).flatten()
+        };
+        let (Some(me), Some(them)) = (body(id), body(bump.with)) else { return Ok(()) };
+        if !self.setup.contact || id == bump.with {
+            return Ok(());
+        }
+        match self.contact.hit(id, bump, now, &me, &them) {
+            Ruling::Nothing => return Ok(()),
+            Ruling::Impossible => return self.seat(id).map_or(Ok(()), Seat::strike),
+            Ruling::Counts => {}
+        }
+        for seat in self.seats.iter_mut().filter(|s| s.id == id || s.id == bump.with) {
+            seat.pushed = bump.tick + PUSHED;
+            if seat.id == bump.with {
+                seat.outbox.bump(Bump { with: id, ..*bump });
+            }
+        }
+        Ok(())
     }
 
     fn play(&mut self, id: u8, play: Play, now: u64) -> Result<(), Refusal> {
         let Phase::Playing { start, .. } = self.phase else { return Ok(()) };
         let tick = tick_at(start, now);
         let Some(seat) = self.seat(id).filter(|s| s.playing) else { return Ok(()) };
-        let mut heard = seat.heard;
-        let fresh = |mark: u16| (mark.wrapping_sub(seat.heard) as i16) > 0;
+        let before = seat.heard;
+        let mut heard = before;
+        let fresh = |mark: u16| (mark.wrapping_sub(before) as i16) > 0;
         let shoves: Vec<_> = play.shoves.iter().filter(|s| fresh(s.mark)).collect();
         let hits: Vec<_> = play.hits.iter().filter(|h| fresh(h.mark)).collect();
+        // First, since then we still know how fast they were before it.
+        for (mark, bump) in play.bumps.iter().filter(|b| fresh(b.0)) {
+            heard = if (mark.wrapping_sub(heard) as i16) > 0 { *mark } else { heard };
+            self.bump(id, bump, tick)?;
+        }
         if let Some(state) = play.state {
             self.state(id, state, tick)?;
         }
@@ -1116,6 +1191,10 @@ impl Party {
             self.ball(id, ball, tick)?;
         }
         if shoves.is_empty() && hits.is_empty() {
+            if let Some(seat) = self.seat(id).filter(|s| s.heard != heard) {
+                seat.heard = heard;
+                seat.outbox.heard(heard);
+            }
             return Ok(());
         }
         let mut later = |mark: u16| {
@@ -1164,7 +1243,7 @@ impl Party {
         let Some((lives, back)) = seat.lives.after(seat.last.tick, &state).filter(|l| !done || l.0.is_alive()) else {
             return if seat.lives.is_unheard(&state) { Ok(()) } else { seat.strike() };
         };
-        if !done && deadly && is_deadly(&seat.last, &state) && seat.believes(&state, now, road) {
+        if !done && deadly && state.tick > seat.pushed && is_deadly(&seat.last, &state) && seat.believes(&state, now, road) {
             // They will hear of it with the room.
             seat.lives.die(state.tick);
             self.announce();
@@ -1190,6 +1269,10 @@ impl Party {
             }
         }
         seat.last = state;
+        seat.delay.hear(state.tick, now);
+        if !matches!(state.body, Body::Driving(car) if car.flags & CRASHED == 0) {
+            seat.idle = state.tick;
+        }
         let kicked = seat.strikes > MAX_STRIKES.max(before);
         let changed = seat.lives.deaths != lives.deaths;
         seat.lives = lives;
@@ -1952,7 +2035,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0 })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -2059,7 +2142,7 @@ mod tests {
         let mut t = Table::new(2);
         let before = t.room().setup;
         for m in [
-            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1, weather: 0 }),
+            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1, weather: 0, contact: false }),
             ToServer::Start,
             ToServer::Rematch,
         ] {
@@ -2074,7 +2157,7 @@ mod tests {
         for (road, density, damage, weather) in
             [(0, protocol::SPACINGS.len() as u8, 1, 0), (sim::Road::ALL.len() as u8, 1, 1, 0), (0, 1, 3, 0), (0, 1, 1, 3)]
         {
-            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage, weather };
+            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage, weather, contact: false };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }
 
@@ -2373,7 +2456,7 @@ mod tests {
             };
             // It isn't there every night.
             let there = (1..50).find_map(|seed| {
-                let setup = Setup { mode: Mode::Race, road: 2, seed, density: 2, damage: 1, weather: 0 };
+                let setup = Setup { mode: Mode::Race, road: 2, seed, density: 2, damage: 1, weather: 0, contact: false };
                 t.say(0, ToServer::Setup(setup)).unwrap();
                 t.start();
                 legend(&t).or_else(|| {
@@ -2693,7 +2776,7 @@ mod tests {
 
         // Where nothing breaks, nothing is broken, and a crash isn't suspicious.
         let mut t = Table::new(2);
-        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index(), weather: 0 })).unwrap();
+        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index(), weather: 0, contact: false })).unwrap();
         t.start();
         while t.last(0).tick < GO_TICK + 500 {
             t.drive(0, 1).unwrap();
@@ -2959,7 +3042,7 @@ mod tests {
         let config = Config::default().read(
             r#"{"max_players": 4, "players_per_lobby": 3, "player_passwords": false, "voice": false,
                 "chat": false, "modes": ["race"], "courses": ["Coast Bends"], "traffic": ["light", "heavy"],
-                "damage": ["off", "brutal"], "weather": ["rain", "surprise me"],
+                "damage": ["off", "brutal"], "weather": ["rain", "surprise me"], "contact": ["off"],
                 "lobbies": [{"name": "Golf for two", "course": "Long Drive", "players_per_lobby": 2}]}"#,
         );
         let rooms = Rooms::new(config.unwrap());
@@ -2979,6 +3062,7 @@ mod tests {
             ToServer::Setup(Setup { density: 1, ..setup }),
             ToServer::Setup(Setup { damage: 1, ..setup }),
             ToServer::Setup(Setup { weather: 0, ..setup }),
+            ToServer::Setup(Setup { contact: true, ..setup }),
             ToServer::Hear(Hear::Everyone),
             ToServer::Say(Say::Text("hello".into())),
             ToServer::Say(Say::Phrase(1)),
@@ -3234,7 +3318,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race, hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();

@@ -116,6 +116,7 @@ pub struct Preset {
     pub damage: u8,
     /// `sim::Forecast::index`.
     pub weather: u8,
+    pub contact: bool,
     pub hear: Hear,
     pub seats: u8,
     pub bots: Bots,
@@ -123,6 +124,7 @@ pub struct Preset {
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
 const MODES: [&str; 2] = ["golf", "race"];
+const CONTACT: [&str; 2] = ["off", "on"];
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -147,6 +149,7 @@ struct Written {
     traffic: Option<Vec<String>>,
     damage: Option<Vec<String>>,
     weather: Option<Vec<String>>,
+    contact: Option<Vec<String>>,
     voice: Option<bool>,
     chat: Option<bool>,
     idle_minutes: Option<u64>,
@@ -169,6 +172,8 @@ struct WrittenLobby {
     damage: String,
     #[serde(default = "clear")]
     weather: String,
+    /// Up to the course, unless it is said.
+    contact: Option<String>,
     voice: Option<String>,
     #[serde(default, deserialize_with = "secret")]
     password: Option<String>,
@@ -307,13 +312,16 @@ impl WrittenLobby {
         if self.count == 0 || self.count > MAX_LISTED {
             return Err(format!("count must be from 1 to {MAX_LISTED}"));
         }
+        let road = Road::ALL[choose("course", &self.course, &courses)?];
+        let contact = self.contact.as_ref().map(|c| choose("contact", c, &CONTACT)).transpose()?;
         Ok(Preset {
             name: String::new(),
-            road: Road::ALL[choose("course", &self.course, &courses)?].index(),
+            road: road.index(),
             mode: [Mode::Golf, Mode::Race][choose("mode", &self.mode, &MODES)?],
             density: choose("traffic", &self.traffic, &TRAFFIC)? as u8,
             damage: choose("damage", &self.damage, &Harm::ALL.map(Harm::name))? as u8,
             weather: choose("weather", &self.weather, &Forecast::ALL.map(Forecast::name))? as u8,
+            contact: contact.map_or(road.contact(), |c| c == 1),
             hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,
@@ -340,6 +348,7 @@ impl Config {
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
             damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
             weather: bits("weather", "weather", written.weather, &Forecast::ALL.map(Forecast::name))?,
+            contact: bits("contact", "contact", written.contact, &CONTACT)?,
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
@@ -428,9 +437,9 @@ mod tests {
             r#"{"name": "Bruno's garage", "welcome": "Be nice. Race on Fridays!", "password": "open sesame",
                 "listed": false, "max_players": 40, "max_player_lobbies": 5, "players_per_lobby": 3,
                 "max_per_address": 6, "player_passwords": false, "courses": ["coast bends"],
-                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "weather": ["clear", "surprise me"], "voice": false, "chat": false,
+                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "weather": ["clear", "surprise me"], "contact": ["off"], "voice": false, "chat": false,
                 "idle_minutes": 10, "reconnect_seconds": 60, "match_minutes": 5, "results_seconds": 20,
-                "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off"},
+                "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off", "contact": "on"},
                             {"name": "Three", "course": "Long Drive"}]}"#,
         )
         .unwrap();
@@ -445,6 +454,7 @@ mod tests {
             traffic: 0b101,
             damage: 0b011,
             weather: 0b101,
+            contact: 0b01,
             bots: true,
             reconnect: 60,
         };
@@ -455,6 +465,7 @@ mod tests {
         assert_eq!([c.idle, c.reconnect, c.match_limit, c.results].map(|d| d.as_secs()), [600, 60, 300, 20]);
         assert!(c.lobbies.iter().all(|l| l.hear == Hear::Off));
         assert_eq!([c.lobbies[0].seats, c.lobbies[1].seats], [2, 3]);
+        assert_eq!([c.lobbies[0].contact, c.lobbies[1].contact], [true, false]);
     }
 
     #[test]

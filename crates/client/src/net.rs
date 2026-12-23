@@ -182,6 +182,8 @@ pub struct Remote {
     pub damage: sim::Damage,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
+    /// Our car can run into theirs right now.
+    pub solid: bool,
 }
 
 #[derive(Resource, Default)]
@@ -345,6 +347,13 @@ fn receive(
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         screen.set(Screen::Playing);
+    }
+    for r in &mut session.remotes {
+        // Where our own shove has already put them.
+        let off = game.world.rival_offset(r.id);
+        r.solid = off.is_some();
+        let (x, s) = off.unwrap_or_default();
+        (r.car.x, r.car.s) = (r.car.x + x, r.car.s + s);
     }
     // The list only costs the server something while somebody looks at it.
     if *shown.get() == Screen::Lobby && session.status == Status::Offline && !settings.server.is_empty() {

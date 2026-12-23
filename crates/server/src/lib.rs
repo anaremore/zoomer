@@ -4,6 +4,7 @@
 mod boards;
 mod bots;
 mod config;
+mod contact;
 mod door;
 mod friends;
 mod http;

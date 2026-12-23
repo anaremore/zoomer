@@ -261,7 +261,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0 }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false }
     }
 
     /// Follows the news like a player who doesn't touch anything.

@@ -66,6 +66,7 @@ pub enum Id {
     Density,
     Harm,
     Weather,
+    Contact,
     Road,
     Pattern,
     /// On the leaderboards: rounds played alone, or matches.
@@ -969,6 +970,10 @@ impl Ctx<'_> {
             let next = (1..count as i32).find_map(|i| {
                 let mut next = *setup;
                 step(&mut next, by * i);
+                // What a course suggests is no reason to leave it out.
+                if !house.allows(&crate::net::to_wire(&next)) {
+                    next.contact ^= true;
+                }
                 house.allows(&crate::net::to_wire(&next)).then_some(next)
             });
             *setup = next.unwrap_or(*setup);
@@ -1060,6 +1065,7 @@ impl Ctx<'_> {
             Id::Road => self.step_setup(by, sim::Road::ALL.len(), |s, by| {
                 let next = (s.road.index() as i32 + by).rem_euclid(sim::Road::ALL.len() as i32);
                 s.road = sim::Road::from_index(next as u8);
+                s.contact = s.road.contact();
             }),
             Id::Density => {
                 let count = SPACINGS.len();
@@ -1075,6 +1081,7 @@ impl Ctx<'_> {
                 let next = (s.weather.index() as i32 + by).rem_euclid(sim::Forecast::ALL.len() as i32);
                 s.weather = sim::Forecast::from_index(next as u8);
             }),
+            Id::Contact => self.step_setup(by, 2, |s, _| s.contact ^= true),
             // Alone there is also the traffic of the week, which comes first.
             Id::Pattern if self.page() == Some(Page::Setup) => {
                 let s = &mut *self.settings;

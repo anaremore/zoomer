@@ -41,7 +41,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 19;
+pub const VERSION: u16 = 20;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -204,6 +204,8 @@ pub struct Play {
     pub ball: Option<Report>,
     pub shoves: Vec<Shove>,
     pub hits: Vec<Hit>,
+    /// Each with its mark, like the others.
+    pub bumps: Vec<(u16, Bump)>,
 }
 
 /// A vehicle the player ran into, as it was right after.
@@ -224,6 +226,28 @@ pub struct Hit {
     /// The ball right after. `number` and `strokes` are the latest the player had
     /// heard of: the server only takes hits on a ball nobody else got to first.
     pub report: Report,
+}
+
+/// Two players' cars ran into each other: what the one who tells it did to the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bump {
+    pub tick: u32,
+    /// The other player. In `News` the one who hit you.
+    pub with: u8,
+    /// To the right and down the road, in tens of kg m/s.
+    pub push: (i16, i16),
+}
+
+impl Bump {
+    pub fn of(knock: &sim::Knock) -> Self {
+        let small = |v: f32| (v * 100.0).round().clamp(-32_000.0, 32_000.0) as i16;
+        Self { tick: knock.tick, with: knock.on, push: (small(knock.push.0), small(knock.push.1)) }
+    }
+
+    /// In tonnes times m/s.
+    pub fn push(&self) -> (f32, f32) {
+        (self.push.0 as f32 / 100.0, self.push.1 as f32 / 100.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -249,6 +273,10 @@ pub struct News {
     /// The newest step in `moves`.
     pub tick: u32,
     pub moves: Vec<Move>,
+    /// Whose cars are solid for the player now: a bit for each `Player::slot`.
+    pub solid: u8,
+    /// Hits by others on the player's car.
+    pub bumps: Vec<Bump>,
 }
 
 /// What the server decided about a vehicle.
@@ -332,6 +360,8 @@ pub struct Setup {
     pub damage: u8,
     /// `sim::Forecast::index`.
     pub weather: u8,
+    /// Whether the cars of players push each other.
+    pub contact: bool,
 }
 
 /// How well a computer opponent drives.
@@ -830,7 +860,7 @@ pub fn decode_greeting(bytes: &[u8]) -> Result<Greeting, Error> {
 pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
     let message = decode(bytes, MAX_TO_SERVER)?;
     match &message {
-        ToServer::Play(p) if p.shoves.len().max(p.hits.len()) > SHOVES_AT_ONCE => {
+        ToServer::Play(p) if p.shoves.len().max(p.hits.len()).max(p.bumps.len()) > SHOVES_AT_ONCE => {
             Err(Error::Malformed)
         }
         ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
@@ -913,7 +943,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2 },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             players: (0..4)
                 .map(|id| Player {
@@ -1021,6 +1051,7 @@ mod tests {
             ball: Some(report()),
             shoves: vec![shove; SHOVES_AT_ONCE],
             hits: vec![hit; 3],
+            bumps: vec![(u16::MAX, bump()); 3],
         }
     }
 
@@ -1032,7 +1063,13 @@ mod tests {
             balls: (0..4).map(|i| (i, report())).collect(),
             tick: u32::MAX,
             moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
+            solid: u8::MAX,
+            bumps: vec![bump(); 6],
         }
+    }
+
+    fn bump() -> Bump {
+        Bump { tick: u32::MAX, with: 200, push: (i16::MIN, i16::MIN) }
     }
 
     #[test]
@@ -1152,7 +1189,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0 })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),

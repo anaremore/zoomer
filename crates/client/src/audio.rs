@@ -402,6 +402,7 @@ fn one_shots(
                 play(shots::ball_barrier().vary(rng, 0.10).placed(side, faint));
             }
             Event::Bump(strength) if ready(2) => play(shots::bump(strength, heft).vary(rng, 0.10)),
+            Event::Shoved(strength) if ready(2) => play(shots::bump(strength * 1.5, heft).vary(rng, 0.10)),
             Event::Rammed(speed) => play(shots::rammed(speed, heft).vary(rng, 0.08)),
             Event::Pileup(vehicle, force) if ready(3) => {
                 let Some(at) = w.vehicle(vehicle as usize) else { continue };
@@ -463,6 +464,7 @@ fn one_shots(
             Event::Mended(_) => play(shots::fitted()),
             Event::Disabled => play(shots::broken()),
             Event::Repaired => play(shots::repaired()),
+            Event::Shoved(_) | Event::Rub(_) => {}
             Event::Scrape | Event::BallTraffic(_) | Event::BallBarrier | Event::Bump(_) | Event::Pileup(..) => {}
         }
     }
