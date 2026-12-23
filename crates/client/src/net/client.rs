@@ -472,12 +472,10 @@ impl Client {
                 }
                 if remote.foot.is_none() {
                     let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
-                    let mut car = sim::Car::new(remote.kind);
-                    (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
-                    (car.yaw, car.drift) = (remote.yaw, remote.drift);
+                    let car = remote.sits_in();
                     self.bodies.push(car.body());
                     let solid = certain && self.playing.as_ref().is_some_and(|m| m.share.is_solid(p.slot));
-                    self.rivals.push(sim::Rival { id: p.id, body: car.body(), late: track.age(tick) as f32 * sim::DT, solid });
+                    self.rivals.push(sim::Rival { id: p.id, body: car.body(), kind: remote.kind, lean: remote.lean, late: track.age(tick) as f32 * sim::DT, solid });
                     self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body() });
                 }
                 session.remotes.push(remote);

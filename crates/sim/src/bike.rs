@@ -125,6 +125,12 @@ impl Car {
         self.bike.unwrap_or_default()
     }
 
+    /// A bike of somebody else, of which nothing more is known than how it stands.
+    pub fn leaning(mut self, lean: f32, pitch: f32) -> Self {
+        self.bike = self.kind.is_bike().then_some(Balance { lean, pitch, ..Balance::default() });
+        self
+    }
+
     /// The `steer` of keys or a thumb that settles into turning at `rate` rad/s.
     pub(crate) fn lean_for(&self, cycle: &Cycle, spec: &CarSpec, rate: f32) -> f32 {
         let speed = self.speed.max(3.0);

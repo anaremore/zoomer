@@ -317,8 +317,9 @@ impl Game {
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
             car.drift = sim::wrap(pose.heading - pose.yaw);
+            let car = car.leaning(pose.lean, pose.pitch);
             let solid = share.is_solid(p.slot) && data.flags & CRASHED == 0 && Share::is_certain(late.into());
-            rivals.push(sim::Rival { id: p.id, body: car.body(), late: late as f32 * sim::DT, solid });
+            rivals.push(sim::Rival { id: p.id, body: car.body(), kind, lean: pose.lean, late: late as f32 * sim::DT, solid });
             world.cars.push(car.body());
             world.driven.push(sim::Driven { vehicle: state.ride as u32, slot: p.slot, body: car.body() });
         }

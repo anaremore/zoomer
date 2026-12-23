@@ -34,6 +34,8 @@ fn less(a: Pose, b: Pose) -> Pose {
         yaw: 0.0,
         heading: sim::wrap(a.heading - b.heading),
         steered: a.steered - b.steered,
+        lean: a.lean - b.lean,
+        pitch: a.pitch - b.pitch,
     }
 }
 
@@ -77,6 +79,8 @@ impl Track {
             yaw: p.yaw,
             heading: p.heading + off.heading,
             steered: p.steered + off.steered,
+            lean: p.lean + off.lean,
+            pitch: p.pitch + off.pitch,
         }
     }
 
@@ -107,7 +111,7 @@ impl Track {
         }
         let keep = (-FADE * dt).exp();
         let o = &mut self.off;
-        for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered] {
+        for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered, &mut o.lean, &mut o.pitch] {
             *part *= keep;
         }
         let p = self.shown(now, road);
@@ -124,6 +128,8 @@ impl Track {
             yaw: p.yaw,
             drift: sim::wrap(p.heading - p.yaw),
             steered: p.steered,
+            lean: p.lean,
+            pitch: p.pitch,
             boosting: flags & BOOSTING != 0,
             horn: flags & HORN != 0,
             siren: flags & SIREN != 0,
