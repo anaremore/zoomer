@@ -278,7 +278,6 @@ pub struct Hood {
     pub bay: Shape,
     pub hinge: Vec3,
     /// Its front edge, where one lifts it, measured from the hinge.
-    #[allow(dead_code, reason = "for hands that open it")]
     pub lip: Vec3,
 }
 
@@ -289,7 +288,7 @@ impl Hood {
 }
 
 /// Its front and back edge, half its width, and what is all below it. None for those whose engine is elsewhere.
-fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
+pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
     Some(match kind {
         CarKind::Coupe => ((-1.95, -0.74), 0.66, 0.64),
         CarKind::Muscle => ((-2.10, -0.48), 0.68, 0.66),

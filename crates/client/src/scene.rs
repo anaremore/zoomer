@@ -1676,7 +1676,7 @@ fn burst(
     time: Res<Time<Real>>,
     look: Res<Look>,
     mut game: ResMut<Game>,
-    session: Res<crate::net::Session>,
+    (session, repairs): (Res<crate::net::Session>, Res<crate::mend::Repairs>),
     mut air: ResMut<Puffs>,
     mut shards: Query<(&mut Shard, &mut Transform, &mut Mesh3d, &mut Visibility)>,
     mut count: Local<i32>,
@@ -1732,20 +1732,20 @@ fn burst(
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
     if now {
         let mine = (!w.car.damage.is_whole() && w.foot.is_none())
-            .then_some((w.car.damage, w.car.kind, body, w.car.speed, w.car.misfiring));
+            .then_some((w.car.damage, w.car.kind, body, w.car.speed, w.car.misfiring, 1.0));
         let left = w.loose.iter().filter_map(|l| {
             let damage = l.empty?.damage;
             let kind = w.traffic.vehicles[l.vehicle as usize].kind.car();
             let place = Transform::from_translation(at(w.road, l.body.x, l.body.y, l.body.s));
-            (!damage.is_whole()).then(|| (damage, kind, place.with_rotation(facing(w.road, l.body.s, l.body.yaw)), 0.0, false))
+            (!damage.is_whole()).then(|| (damage, kind, place.with_rotation(facing(w.road, l.body.s, l.body.yaw)), 0.0, false, repairs.smoke(l.vehicle)))
         });
         let others = session.remotes.iter().filter(|r| r.foot.is_none() && !r.damage.is_whole()).map(|r| {
             let place = Transform::from_translation(at(w.road, r.car.x, r.car.y, r.car.s));
-            (r.damage, r.kind, place.with_rotation(facing(w.road, r.car.s, r.yaw + r.drift)), r.car_speed, false)
+            (r.damage, r.kind, place.with_rotation(facing(w.road, r.car.s, r.yaw + r.drift)), r.car_speed, false, 1.0)
         });
         let beat = (w.time * 60.0) as i32;
         let near = |place: &Transform| place.translation.distance(car) < 150.0;
-        for (damage, kind, place, speed, misfires) in mine.into_iter().chain(left).chain(others).filter(|b| near(&b.2)) {
+        for (damage, kind, place, speed, misfires, hot) in mine.into_iter().chain(left).chain(others).filter(|b| near(&b.2)) {
             let on = place.rotation * Vec3::NEG_Z * speed;
             // A whiff, then a trail, then a column of steam.
             let (every, puff, size) = match damage.step(Part::Engine) {
@@ -1754,6 +1754,8 @@ fn burst(
                 1 => (14, puffs::SMOKE, 0.4),
                 _ => (5, 0x5B4F6B, 0.6),
             };
+            // Less and less of it while somebody sees to that.
+            let every = (every as f32 / hot.max(0.05)) as i32;
             if every > 0 && beat % every == 0 {
                 clouds.push((place * wear::spot(kind, Part::Engine), 1, puff, size, 0.8, Vec3::Y * 2.6 + on * 0.35, 1.2, 1.2));
             }

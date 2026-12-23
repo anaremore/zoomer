@@ -757,12 +757,17 @@ pub struct Kit {
     pub tucked: bool,
 }
 
-/// How they are built, and a shape for every joint.
-pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
-    let frame = match it.part(Slot::Body).make {
+/// How they are built.
+pub fn frame(it: &Character) -> Frame {
+    match it.part(Slot::Body).make {
         Make::Build(frame) => frame,
         _ => REGULAR,
-    };
+    }
+}
+
+/// That, and a shape for every joint.
+pub fn build(it: &Character) -> (Frame, [Shape; JOINTS]) {
+    let frame = frame(it);
     let mut kit = Kit {
         frame,
         limbs: std::array::from_fn(|_| Shape::new()),
