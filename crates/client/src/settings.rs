@@ -228,6 +228,8 @@ pub struct Settings {
     pub server: String,
     /// The last round set up for playing solo.
     pub solo: MatchSetup,
+    /// Who else is in it when Getaway is played alone.
+    pub rivals: protocol::Bots,
     /// What was played last, alone or with others. The latest is first.
     pub recent: Vec<MatchSetup>,
     /// Those of whom the player wants to hear and read nothing, in any lobby.
@@ -299,6 +301,7 @@ impl Default for Settings {
             handling: Help::Normal,
             server: String::new(),
             solo: MatchSetup::default(),
+            rivals: protocol::Bots { count: protocol::MAX_BOTS, skill: protocol::Skill::Normal },
             recent: Vec::new(),
             muted: Vec::new(),
             weekly: true,
@@ -342,6 +345,8 @@ pub struct MatchSetup {
     pub balls: bool,
     /// Whether everybody is in a golf cart, which is for mini golf only.
     pub carts: bool,
+    /// Getaway: a race for one, with all the others after them. `mode` is that of a race.
+    pub chase: bool,
 }
 
 impl MatchSetup {
@@ -353,30 +358,48 @@ impl MatchSetup {
         self.road == sim::Road::CutUp
     }
 
+    pub fn is_getaway(&self) -> bool {
+        self.chase
+    }
+
+    /// As the menus know it, where Cut Up is a road for races.
+    pub fn kind(&self) -> protocol::Mode {
+        if self.chase { protocol::Mode::Getaway } else { self.mode.into() }
+    }
+
     /// Without what makes no sense where it is played.
     pub fn tidy(self) -> Self {
-        if self.is_cut_up() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
+        if self.is_cut_up() || self.chase { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
     }
 
     /// For the settings file: everything but the traffic, which is another one each time.
     fn to_text(self) -> String {
-        let race = if self.mode == sim::Mode::Race { "race" } else { "golf" };
+        let race = self.mode_key();
         let bits = [self.contact, self.balls, self.carts].map(u8::from);
         let all = [self.road.index(), self.density as u8, self.harm.index(), self.weather.index(), bits[0], bits[1], bits[2]];
         all.iter().fold(race.into(), |text, n| format!("{text}-{n}"))
     }
 
+    fn mode_key(&self) -> &'static str {
+        match self.mode {
+            _ if self.chase => "getaway",
+            sim::Mode::Race => "race",
+            sim::Mode::Golf => "golf",
+        }
+    }
+
     fn from_text(text: &str) -> Option<Self> {
         let (mode, rest) = text.split_once('-')?;
         let mode = match mode {
-            "race" => sim::Mode::Race,
-            "golf" => sim::Mode::Golf,
+            "race" => protocol::Mode::Race,
+            "golf" => protocol::Mode::Golf,
+            "getaway" => protocol::Mode::Getaway,
             _ => return None,
         };
         let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
         let [road, density, damage, weather, contact, balls, carts] = numbers[..] else { return None };
         let on = |n: u8| n != 0;
-        let setup = protocol::Setup { mode: mode.into(), road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts) };
+        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts) };
         setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
@@ -388,7 +411,7 @@ impl MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, chase: false }
     }
 }
 
@@ -525,7 +548,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -575,13 +598,15 @@ impl Settings {
             self.hidden,
             self.friend_notices,
             self.commentator,
-            if self.solo.mode == sim::Mode::Race { "race" } else { "golf" },
+            self.solo.mode_key(),
             self.solo.road.index(),
             self.solo.density,
             self.solo.harm.index(),
             self.solo.weather.index(),
             self.solo.seed,
             self.solo.carts,
+            self.rivals.count,
+            self.rivals.skill.name(),
             self.recent.iter().map(|s| s.to_text()).collect::<Vec<_>>().join(" "),
             self.muted.iter().map(Code::to_string).collect::<Vec<_>>().join(" "),
             self.weekly,
@@ -703,14 +728,17 @@ impl Settings {
                 }
                 // What it was before there were three to choose from.
                 "steering_help" => set(&mut s.handling, switch.map(|on| if on { Help::Normal } else { Help::Sim })),
-                "solo_mode" => set(
-                    &mut s.solo.mode,
-                    unquote(value).and_then(|v| match v.as_str() {
-                        "race" => Some(sim::Mode::Race),
-                        "golf" => Some(sim::Mode::Golf),
+                "solo_mode" => {
+                    let mode = unquote(value).and_then(|v| match v.as_str() {
+                        "race" => Some((sim::Mode::Race, false)),
+                        "getaway" => Some((sim::Mode::Race, true)),
+                        "golf" => Some((sim::Mode::Golf, false)),
                         _ => None,
-                    }),
-                ),
+                    });
+                    if let Some(mode) = mode {
+                        (s.solo.mode, s.solo.chase) = mode;
+                    }
+                }
                 "solo_course" => {
                     let road = plain.parse().ok().map(sim::Road::from_index);
                     set(&mut s.solo.road, road);
@@ -722,6 +750,8 @@ impl Settings {
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
                 "solo_golf_carts" => set(&mut s.solo.carts, switch),
+                "solo_rivals" => set(&mut s.rivals.count, plain.parse().ok().filter(|n| (1..=protocol::MAX_BOTS).contains(n))),
+                "solo_skill" => set(&mut s.rivals.skill, protocol::Skill::ALL.into_iter().find(|s| unquote(value).as_deref() == Some(s.name()))),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "weekly_traffic" => set(&mut s.weekly, switch),
                 "leaderboards" => {
@@ -979,7 +1009,9 @@ mod tests {
                 harm: sim::Harm::Brutal,
                 weather: sim::Forecast::Surprise,
                 contact: false,
+                chase: false,
             },
+            rivals: protocol::Bots { count: 2, skill: protocol::Skill::Hard },
             weekly: false,
             same_traffic: true,
             shown: Shown::Hidden,

@@ -46,6 +46,19 @@ run, Space or A to jump, and hold E or X beside a broken car to repair it. The p
 walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 
+## Getaway
+
+One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with
+computer players or in a lobby. A round takes two minutes at most.
+
+- **The robber** has five bags in the trunk and has to keep moving. After about a minute a van waits beside the road,
+  under a green light: pull up next to it, slowly. Staying free until time is up counts too, but pays less.
+- **The police** have to stop the robber and stay close until the bar at the top is full. Boxing them in or catching
+  them on foot does it as well. Hard hits, crashes and spikes cost the robber a bag.
+- The button for the lob (**Ctrl**, LB) puts spikes on the road in front of the robber, once a round for all of the police.
+- Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
+- Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
+
 ## Waving and dancing
 
 Hold **`** (left of the 1) or **J**, press in and hold the right stick of a gamepad, or hold the plus button of

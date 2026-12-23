@@ -4,6 +4,8 @@
 //! road and a way to use the pedals, and takes the one that should cost the least
 //! time. It remembers nothing between calls.
 
+mod pursuit;
+
 use crate::*;
 use std::f32::consts::PI;
 
@@ -84,6 +86,9 @@ pub fn drive(w: &World) -> Input {
 }
 
 fn decide(w: &World) -> Input {
+    if let Some(chase) = &w.chase {
+        return pursuit::decide(w, chase);
+    }
     if let Some(walker) = &w.foot {
         return match w.life {
             Life::Alive => walk(w, walker),
@@ -145,11 +150,11 @@ fn decide(w: &World) -> Input {
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
     if (missed || at_wall || touching || jammed || turned > 0.7) && !(back && car.speed > 6.0) {
-        return manoeuvre(w, missed);
+        return manoeuvre(w, if missed { Goal::Ball } else { Goal::Way(0.0) });
     }
     let way = if back { -1.0 } else { 1.0 };
 
-    let (line, pedal) = plan(w, way, golf && !back);
+    let (line, pedal) = plan(w, way, golf && !back, None);
     let rate = sideways(car.kind, car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
     let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
@@ -373,8 +378,9 @@ fn sideways(kind: CarKind, speed: f32, vx: f32, x: f32, line: f32) -> f32 {
     ((want - vx) * 3.5).clamp(-7.0, 7.0)
 }
 
-/// Picks the line and the pedal that should cost the least time.
-fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
+/// Picks the line and the pedal that should cost the least time. `aim` is a line to stay near, and what
+/// every meter off it costs.
+fn plan(w: &World, way: f32, playing: bool, aim: Option<(f32, f32)>) -> (f32, Pedal) {
     let car = &w.car;
     let spec = car.kind.spec();
     let mut others: Vec<Other> = (0..w.traffic.vehicles.len())
@@ -394,7 +400,13 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
         })
         .filter(|o| o.s > -40.0 && o.s < 380.0)
         .collect();
-    others.extend(w.solid_rivals().filter(|b| (b.s - car.s).abs() < 40.0).map(|b| Other {
+    // The robber has to think of those who come the other way. The police don't mind touching anybody.
+    let minds = match &w.chase {
+        Some(_) if w.is_robber() => 200.0,
+        Some(_) if aim.is_some() => 0.0,
+        _ => 40.0,
+    };
+    others.extend(w.solid_rivals().filter(|b| (b.s - car.s).abs() < minds).map(|b| Other {
         kind: Kind::Car,
         x: b.x,
         s: (b.s - car.s) * way,
@@ -406,6 +418,20 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
         hole: false,
         rival: true,
     }));
+    if let Some(spikes) = w.chase.and_then(|c| c.spikes).filter(|s| w.is_robber() && !s.used) {
+        others.push(Other {
+            kind: Kind::Car,
+            x: spikes.side * HALF_ROAD / 2.0,
+            s: (spikes.s - car.s) * way,
+            vx: 0.0,
+            vs: 0.0,
+            half_width: HALF_ROAD / 2.0,
+            half_length: 1.0,
+            mass: 100.0,
+            hole: false,
+            rival: true,
+        });
+    }
     if w.traffic.hole && car.body().fits_hole() {
         others.push(Other {
             kind: Kind::Car,
@@ -456,7 +482,8 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             if pedal == Pedal::Follow && (!playing || wait > 0.0) || goes && pedal != Pedal::Gas {
                 continue;
             }
-            let cost = imagine(w, &others, &balls, way, line, pedal, wait);
+            let off = aim.map_or(0.0, |(to, each)| (line - to).abs() * each);
+            let cost = imagine(w, &others, &balls, way, line, pedal, wait) + off;
             if cost < best.0 {
                 best = (cost, if wait > 0.0 { car.x } else { line }, pedal);
             }
@@ -561,7 +588,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                     cost += 0.8;
                 } else if edge > 1.0 && way < 0.0 {
                     // The front of a ledge, from below.
-                    return cost + now + 8.0 + the_rest(w, balls, step, s, 1.0, x);
+                    return cost + now + 8.0 + the_rest(w, balls, step, s, 1.0, x, way);
                 } else if edge < -2.0 && x >= quarry::SIDE {
                     cost += 0.8;
                 }
@@ -626,11 +653,11 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 // The further off, the more chance to think of something better.
                 cost += pain / (1.0 + now * 0.35);
                 v = (v - if was_beside { 2.0 } else { lost }).max(1.0);
-                return cost + now + the_rest(w, balls, step, s, v, x);
+                return cost + now + the_rest(w, balls, step, s, v, x, way);
             }
         }
     }
-    cost + now + the_rest(w, balls, STEPS, s, v, x)
+    cost + now + the_rest(w, balls, STEPS, s, v, x, way)
 }
 
 /// Seconds that a bike should lose right after a shot from this place at this speed, because of
@@ -661,9 +688,9 @@ fn nudge(meeting: f32) -> f32 {
 }
 
 /// Seconds from the end of a plan to the end of the course, roughly.
-fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32) -> f32 {
+fn the_rest(w: &World, balls: &[Ball], step: usize, s: f32, v: f32, x: f32, way: f32) -> f32 {
     let Some(ball) = balls.get(step) else {
-        let across = if w.mode == Mode::Golf { (x + 2.0).abs() * 0.05 } else { (TEE_X - x).max(0.0) * 0.05 };
+        let across = if w.mode == Mode::Golf { (x + 2.0).abs() * 0.05 } else { (TEE_X - x * way).max(0.0) * 0.05 };
         // Plans that ended early drive on as they are. Speed is worth as much as the
         // distance it takes to make up.
         let left = (STEPS - step) as f32 * TICK;
@@ -740,19 +767,27 @@ enum Feet {
 /// Long enough for a handbrake turn to come round.
 const ALL_THE_WAY: f32 = 1.6;
 
+/// What a `manoeuvre` is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Goal {
+    /// The ball, which is behind.
+    Ball,
+    /// Facing this way, 0 or pi.
+    Way(f32),
+}
+
 /// Everything a move is judged by.
 struct Scene<'a> {
     w: &'a World,
     around: Vec<Body>,
-    /// The ball is behind.
-    missed: bool,
+    goal: Goal,
     /// Where to reverse, if there is room.
     lane: Option<f32>,
 }
 
 /// Turning round, reversing and getting out of a jam. Tries a few moves on the real
 /// handling and takes the one that leaves the least to do.
-fn manoeuvre(w: &World, missed: bool) -> Input {
+fn manoeuvre(w: &World, goal: Goal) -> Input {
     let car = &w.car;
     let spec = car.kind.spec();
     let around: Vec<Body> = (0..w.traffic.vehicles.len())
@@ -777,7 +812,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     let lane = [shoulder, car.x]
         .into_iter()
         .find(|&x| !boxed_in && past_ball && free(x, ball.s - backing_up(car.kind, (ball.x - car.x).abs()).0 - 15.0, car.s));
-    let scene = Scene { w, around, missed, lane };
+    let scene = Scene { w, around, goal, lane };
     let mut best = (f32::MAX, Input::default());
     // Nearly standing still it fancies another move every two seconds, to get out of
     // any jam it misjudges.
@@ -816,7 +851,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
             extra += hold;
         }
         for goal in [0.0, PI] {
-            if goal > 0.0 && !missed {
+            if matches!(scene.goal, Goal::Way(way) if way != goal) {
                 continue;
             }
             let cost = extra + scene.try_out(first, hold, goal);
@@ -925,7 +960,7 @@ impl Scene<'_> {
                 car.speed = 0.0;
                 return cost + 0.8 + (closing * 0.25).min(2.0) + self.left_to_do(&car) + self.nowhere(&car);
             }
-            if self.missed && touch(&car, &w.ball, false).is_some_and(|(after, _)| after.vel.s < 8.0) {
+            if self.goal == Goal::Ball && touch(&car, &w.ball, false).is_some_and(|(after, _)| after.vel.s < 8.0) {
                 cost += 0.4;
             }
         }
@@ -969,8 +1004,9 @@ impl Scene<'_> {
             if b.vs * facing < 5.0 && (0.0..30.0).contains(&ahead) && side < 1.0 { 5.0 - ahead * 0.1 - side } else { 0.0 }
         });
         let stuck = stuck.fold(0.0, f32::max);
-        if !self.missed {
-            return turned * 2.0 + across(0.0) - (car.s - self.w.car.s + on * 1.5) / 25.0 + stuck;
+        if let Goal::Way(goal) = self.goal {
+            let (turned, way) = if goal > 0.0 { (PI - turned, -1.0) } else { (turned, 1.0) };
+            return turned * 2.0 + across(goal) - (car.s - self.w.car.s + on * 1.5) * way / 25.0 + stuck;
         }
         let past = car.s + car.kind.spec().half_length - self.w.ball.pos.s;
         let (run_up, backwards) = backing_up(car.kind, (self.w.ball.pos.x - car.x).abs());

@@ -341,6 +341,12 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   others or goes again beside the nearest friend, as often as they like, and the best single run wins. Everybody has
   a window of their own on that traffic, on the server too, as friends may end up kilometers apart. Points are the
   word of each game, but never more than the way it drove and passed others can have been worth.
+- Getaway (`Setup::chase` in the client, `Mode::Getaway` on the wire): one robber against police, on the courses for a drive.
+  A match has a round for everybody, bots too, in which they are the robber. The robber wins by pulling up beside their
+  van, which comes after about a minute, or by staying free for 130 seconds. Whoever is slow or on foot near the police,
+  or boxed in, is busted once the bar is full. Hard hits, crashes and spikes cost bags of loot. Another car hides the robber for some
+  seconds, if nobody saw them change. The server is the referee: nobody tells it that they got away, and a
+  robber who goes quiet counts as cornered. Alone it is the same server, inside the game.
 - Hitting others' balls is an option of the lobby, on unless somebody turns it off. In mini golf that only works
   between two with a good connection, as contact does. A hit costs nobody a stroke, and a ball that drops counts.
 - Handle late join (spectate until the next course), a 15-second reconnect window,

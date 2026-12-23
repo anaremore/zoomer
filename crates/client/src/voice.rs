@@ -127,7 +127,7 @@ pub fn pushes(settings: &Settings, session: &Session) -> bool {
 
 pub fn plugin(app: &mut App) {
     let automated = |a: String| {
-        ["--screenshots", "--along", "--menu-shots", "--net-create", "--net-join"].contains(&a.as_str())
+        ["--screenshots", "--along", "--menu-shots", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())
     };
     app.insert_resource(Voice { pretend: std::env::args().any(automated), ..default() })
         .add_systems(Startup, setup)

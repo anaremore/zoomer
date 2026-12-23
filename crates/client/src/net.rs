@@ -127,6 +127,8 @@ pub struct Room {
     pub bots: protocol::Bots,
     /// The next match starts in a moment. See `Session::starts_in`.
     pub counts: bool,
+    /// Who is the robber in this round of Getaway.
+    pub heist: Option<protocol::Heist>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
@@ -256,6 +258,8 @@ const IN_SIGHT: f32 = 1300.0;
 #[derive(Resource, Default)]
 pub struct Session {
     pub status: Status,
+    /// The server is in this very game, and nobody else can come.
+    pub alone: bool,
     pub room: Option<Room>,
     /// How the last match ended, while `status` is `Results`. `room` is already about the next one.
     pub card: Option<Room>,
@@ -318,6 +322,8 @@ impl Session {
 #[derive(Message, Clone, Debug, PartialEq)]
 pub enum Request {
     Create,
+    /// Against bots, without any server but our own.
+    Alone(MatchSetup, protocol::Bots),
     Join(String),
     /// The same with everything the player can choose. Empty means the usual name
     /// and no password.
@@ -400,6 +406,15 @@ impl Online {
         self.0.helped = yes;
     }
 
+    /// Only does something for whoever plays alone.
+    pub fn pause(&self, on: bool) {
+        self.0.pause(on);
+    }
+
+    pub fn spikes(&self) {
+        self.0.spikes();
+    }
+
     /// None outside multiplayer matches, or when `tick` shows that the menus
     /// have put another world in place of the match's. Every step is still 1/240 s, however
     /// late the frame is, so nothing can pass through traffic.
@@ -474,12 +489,15 @@ fn receive(
     let error = session.error.clone();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
     if let Some(setup) = online.0.update(now, session) {
+        game.robber = online.0.robber().unwrap_or(protocol::NOBODY);
         game.begin(setup, online.0.car(), auto.on);
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         online.0.line_up(&mut game.world);
         game.onlooker = online.0.watches();
-        screen.set(Screen::Playing);
+        if *shown.get() != Screen::Playing {
+            screen.set(Screen::Playing);
+        }
     }
     // They were heard counting from the very start of the road.
     session.base = 0;

@@ -837,6 +837,9 @@ fn tags(
             };
             (near..500.0).contains(&ahead).then_some((r, spot))
         });
+        // Nobody knows who that is.
+        let hidden = game.world.chase.is_some_and(|c| !c.in_sight);
+        let place = place.filter(|(r, _)| !(hidden && game.world.chase.is_some_and(|c| c.robber == r.id)));
         let Some((r, spot)) = place else {
             visible.set_if_neq(Visibility::Hidden);
             continue;
