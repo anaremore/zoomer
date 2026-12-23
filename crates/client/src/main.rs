@@ -107,6 +107,7 @@ mod threads;
 mod timing;
 mod track;
 mod trim;
+mod tumbling;
 mod update;
 mod voice;
 mod warm;
@@ -908,6 +909,9 @@ fn advance(
     game.shake = (game.shake - dt * 3.0).max(0.0);
     online.pause(game.paused);
     game.scraping = (game.scraping - dt * 6.0).max(0.0);
+    if game.world.car.is_overturned() {
+        game.scraping = game.scraping.max((game.world.car.speed.abs() / 20.0).min(0.7));
+    }
     if game.paused {
         return;
     }

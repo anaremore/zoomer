@@ -301,7 +301,8 @@ impl World {
             }
             let mut theirs = o.body(seconds);
             if self.putt.is_some() || self.quarry.is_some() {
-                theirs.y = self.ground_of(&theirs);
+                // Over their heads is no contact, now that it is known how high they are.
+                theirs.y = self.ground_of(&theirs).max(if self.quarry.is_some() { theirs.y } else { f32::MIN });
             }
             let solid = Solid::of(o.seen.kind, &theirs, o.seen.lean, true);
             let Some(contact) = Solid::of(kind, &mine, lean, true).meets(&solid) else {

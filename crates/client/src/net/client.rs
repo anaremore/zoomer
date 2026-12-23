@@ -67,6 +67,8 @@ pub struct Client {
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
     driven: Vec<sim::Driven>,
+    /// Those who repair or heave something.
+    busy: Vec<sim::Walker>,
     /// Those that can be run into, and the step at which they were there.
     rivals: Vec<sim::Rival>,
     seen_at: f64,
@@ -261,6 +263,7 @@ impl Default for Client {
             kinds: HashMap::new(),
             bodies: Vec::new(),
             driven: Vec::new(),
+            busy: Vec::new(),
             rivals: Vec::new(),
             seen_at: 0.0,
             shunned: Vec::new(),
@@ -540,6 +543,7 @@ impl Client {
 
         self.bodies.clear();
         self.driven.clear();
+        self.busy.clear();
         self.rivals.clear();
         self.seen_at = 0.0;
         session.remotes.clear();
@@ -596,6 +600,7 @@ impl Client {
                 if !finished {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
                 }
+                self.busy.extend(remote.foot.filter(|w| w.fixing));
                 if remote.foot.is_none() {
                     let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
                     let car = remote.sits_in();
@@ -853,6 +858,8 @@ impl Client {
         let base = world.base() as f32;
         world.cars.clone_from(&self.bodies);
         world.cars.iter_mut().for_each(|b| b.s -= base);
+        world.heavers.clear();
+        world.heavers.extend(self.busy.iter().map(|w| sim::Walker { s: w.s - base, ..*w }));
         world.driven.clone_from(&self.driven);
         world.driven.iter_mut().for_each(|d| d.body.s -= base);
         let mut rivals = self.rivals.clone();

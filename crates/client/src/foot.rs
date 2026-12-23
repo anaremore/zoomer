@@ -401,7 +401,11 @@ fn figures(
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
         // How high above the ground they are, which is not level everywhere.
         let above = Walker { y: w.y - game.world.ground(w.x, w.s), ..*w };
+        let above = crate::tumbling::crawls(&game.world, w).map_or(above, |act| Walker { act, ..above });
         let (mut want, mut place) = walk::pose(&above, &person.frame, figure.phase, figure.clock, seen.robbing);
+        if let Some(share) = crate::tumbling::heaves(&game.world, w) {
+            want = crate::tumbling::heave(share, figure.clock);
+        }
         if let Some(ride) = seen.ride {
             let spot = (ride.kind, ride.place, ride.dark);
             if figure.perch.is_none_or(|(at, _)| at != spot) {
@@ -619,6 +623,9 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
             };
             return Some(news + &act);
         }
+    }
+    if let Some(text) = crate::tumbling::prompt(w, &names).filter(|_| !w.road.coasts()) {
+        return Some(text);
     }
     let Some(walker) = &w.foot else {
         if w.road.coasts() {

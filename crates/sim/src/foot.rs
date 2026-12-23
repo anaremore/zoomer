@@ -430,12 +430,12 @@ impl World {
         self.end_combo();
         (self.fixing, self.mending) = (0.0, None);
         let (body, damage) = (self.car.body(), self.car.damage);
-        let (tumbling, rise) = (self.car.tumble, self.car.fall.rise);
+        let (tumbling, fall) = (self.car.tumble, self.car.fall);
         self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
         if let Some(t) = tumbling {
-            self.leave_tumbling(self.ride, t.tilt, rise);
+            self.leave_tumbling(self.ride, fall.y, fall.rise, t.tilt);
         }
         self.near.push(self.ride);
         self.follow(&walker);

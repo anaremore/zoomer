@@ -509,6 +509,14 @@ fn one_shots(
                 }
             }
             Event::Mended(_) => play(shots::fitted()),
+            Event::Heaved(vehicle, on_its_wheels) => {
+                let Some((side, faint)) = place(vehicle) else { continue };
+                let mass = w.traffic.vehicles[vehicle as usize].kind.mass();
+                play(shots::landing(if on_its_wheels { 0.9 } else { 0.5 }, mass / 1.4).vary(rng, 0.06).placed(side, faint));
+                if !on_its_wheels {
+                    play(shots::clatter(false).vary(rng, 0.06).placed(side, faint));
+                }
+            }
             Event::Disabled => play(shots::broken()),
             Event::Repaired => play(shots::repaired()),
             Event::Shoved(_) | Event::Rub(_) => {}

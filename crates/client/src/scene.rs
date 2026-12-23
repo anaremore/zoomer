@@ -1536,6 +1536,9 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
+    if let Some(t) = &car.tumble {
+        return crate::tumbling::place(w.road, car.kind, (car.x, car.fall.y, car.s), car.heading(), &t.tilt) * Transform::from_rotation(lean(car));
+    }
     let (y, tilt) = if w.road == Road::PuttPalace {
         palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
     } else if w.road.hilly() && car.fall.y >= 0.0 {
@@ -1874,6 +1877,9 @@ fn place(
                 sin.abs() * b.half_width + (-cos).max(0.0) * height
             };
             t.rotation *= Quat::from_rotation_z(-roll);
+            if !bike && w.road.hilly() && b.y >= 0.0 {
+                *t = crate::tumbling::empty(w.road, &b, l.roll, w.traffic.vehicles[body.0].kind.car());
+            }
             // Shrinks away when the wreck is cleared.
             let left = l.wrecked.map_or(1.0, |s| (sim::Loose::CLEARED - s) / 0.3);
             t.scale = Vec3::splat(left.clamp(0.0, 1.0));

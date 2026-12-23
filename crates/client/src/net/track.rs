@@ -39,8 +39,10 @@ fn less(a: Pose, b: Pose) -> Pose {
         yaw: 0.0,
         heading: sim::wrap(a.heading - b.heading),
         steered: a.steered - b.steered,
-        lean: a.lean - b.lean,
+        lean: sim::wrap(a.lean - b.lean),
         pitch: a.pitch - b.pitch,
+        y: a.y - b.y,
+        lies: false,
     }
 }
 
@@ -110,6 +112,8 @@ impl Track {
             steered: p.steered + off.steered,
             lean: p.lean + off.lean,
             pitch: p.pitch + off.pitch,
+            y: p.y + off.y,
+            lies: p.lies,
         }
     }
 
@@ -131,6 +135,10 @@ impl Track {
             };
         }
         self.off = less(before, self.guess(now, road));
+        if (self.off.heading.abs() > 1.6 || self.off.lean.abs() > 1.6) && matches!(state.body, Body::Driving(car) if car.tilt.is_some()) {
+            // Over its nose, from where on the same is told the other way round.
+            (self.off.heading, self.off.lean, self.off.pitch) = (0.0, 0.0, 0.0);
+        }
         if !same || self.off.x.abs() > JUMP.0 || self.off.s.abs() > JUMP.1 {
             self.off = Pose::default();
         }
@@ -148,7 +156,7 @@ impl Track {
         }
         let keep = (-FADE * dt).exp();
         let o = &mut self.off;
-        for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered, &mut o.lean, &mut o.pitch] {
+        for part in [&mut o.x, &mut o.s, &mut o.heading, &mut o.steered, &mut o.lean, &mut o.pitch, &mut o.y] {
             *part *= keep;
         }
         let p = self.shown(now, road);
@@ -169,6 +177,8 @@ impl Track {
             steered: p.steered,
             lean: p.lean,
             pitch: p.pitch,
+            up: p.y,
+            lies: p.lies,
             boosting: flags & BOOSTING != 0,
             horn: flags & HORN != 0,
             siren: flags & SIREN != 0,

@@ -31,6 +31,7 @@ mod party;
 mod putt;
 mod share;
 mod social;
+mod tilt;
 mod voice;
 pub use lobby::{
     Gate, House, WELCOME_LENGTH, clean_welcome, decode_knock, encode_knock,
@@ -40,6 +41,7 @@ pub use lobby::{
 pub use party::{EVENTS, HILL_ROUNDS, Night, hill_points, OFFERS, PARTY_CUT_UP, PARTY_HOLES, Rule, Silly, Stage, points, standing, standings, total};
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
+pub use tilt::Tilt;
 pub use social::{DANCES, Emote, GESTURES, Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
@@ -47,7 +49,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 33;
+pub const VERSION: u16 = 34;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -699,6 +701,8 @@ pub struct Car {
     pub flags: u8,
     /// Only on a bike, which otherwise nobody could tell from how it moves.
     pub stands: Option<Stands>,
+    /// Only on a car that is not flat on level ground.
+    pub tilt: Option<Tilt>,
 }
 
 /// How a bike stands, in hundredths of a radian.
@@ -895,6 +899,7 @@ impl Car {
                 let (b, small) = (car.balance(), |v: f32| (v * 100.0).round() as i8);
                 Stands { lean: small(b.lean), pitch: small(b.pitch) }
             }),
+            tilt: Tilt::of(car),
         }
     }
 
@@ -909,6 +914,8 @@ impl Car {
             steered: self.steered as f32 / 100.0,
             lean: self.stands.map_or(0.0, |s| s.lean as f32 / 100.0),
             pitch: self.stands.map_or(0.0, |s| s.pitch as f32 / 100.0),
+            y: 0.0,
+            lies: false,
         };
         let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
         let mut spin = self.spin as f32 / 1000.0;
@@ -932,6 +939,14 @@ impl Car {
             p.s += along * dt;
         }
         (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));
+        if road.hilly() && self.stands.is_none() {
+            let floor = road.floor(p.x, p.s);
+            let (y, tilt) = match self.tilt {
+                Some(t) => t.ahead(floor, seconds.clamp(0.0, MOST_AHEAD)),
+                None => (floor, sim::Tilt::on(road, p.x, p.s, p.heading)),
+            };
+            (p.y, p.lean, p.pitch, p.lies) = (y, tilt.roll, tilt.pitch, self.tilt.is_some() && tilt.up() < 0.5);
+        }
         p
     }
 }
@@ -949,8 +964,13 @@ pub struct Pose {
     pub yaw: f32,
     pub heading: f32,
     pub steered: f32,
+    /// To the right, and with the nose or front wheel up.
     pub lean: f32,
     pub pitch: f32,
+    /// How high a car is on a hilly road.
+    pub y: f32,
+    /// On its side or roof, or about to be.
+    pub lies: bool,
 }
 
 // --------------------------------------------------------------- Encoding

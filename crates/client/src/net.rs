@@ -234,9 +234,12 @@ pub struct Remote {
     pub drift: f32,
     /// Angle of the front wheels.
     pub steered: f32,
-    /// How a bike stands: to the right, and with its front wheel up.
+    /// How a bike stands: to the right, and with its front wheel up. On a hilly road the same of a car.
     pub lean: f32,
     pub pitch: f32,
+    /// How high a car is there, and whether it lies on its side or roof.
+    pub up: f32,
+    pub lies: bool,
     pub boosting: bool,
     pub horn: bool,
     pub siren: bool,
@@ -258,9 +261,17 @@ pub struct Remote {
 }
 
 impl Remote {
+    /// How their car lies on a hilly road.
+    pub fn tilt(&self) -> sim::Tilt {
+        sim::Tilt { roll: self.lean, pitch: self.pitch, ..Default::default() }
+    }
+
     /// Their car as we know it.
     pub fn sits_in(&self) -> sim::Car {
         let mut car = sim::Car::new(self.kind).leaning(self.lean, self.pitch);
+        if self.up != 0.0 || self.lies {
+            car = car.tilted(self.up, self.tilt());
+        }
         (car.x, car.s, car.speed) = (self.car.x, self.car.s, self.car_speed);
         (car.yaw, car.drift) = (self.yaw, self.drift);
         car

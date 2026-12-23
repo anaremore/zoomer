@@ -35,8 +35,8 @@ impl Tilt {
     }
 
     /// As the ground lies there.
-    fn on(road: Road, b: &Body) -> Self {
-        let ((dx, ds), (sin, cos)) = (road.slope(b.x, b.s), b.yaw.sine_cosine());
+    pub fn on(road: Road, x: f32, s: f32, yaw: f32) -> Self {
+        let ((dx, ds), (sin, cos)) = (road.slope(x, s), yaw.sine_cosine());
         Self { roll: -(dx * cos - ds * sin).arctangent(), pitch: (dx * sin + ds * cos).arctangent(), ..Self::default() }
     }
 
@@ -95,6 +95,8 @@ const QUICK: f32 = 5.0;
 /// The wind lifts or lowers the nose towards where the car is going, as it turns it sideways: how hard, how soon that is
 /// over, how far it gets (radians), and the speed from which it is this strong. It does nothing about rolling over.
 const WIND: (f32, f32, f32, f32) = (5.0, 2.6, 0.14, 20.0);
+/// How fast a slow car slides off a ledge that part of it still hangs over, m/s.
+const SLIDES: f32 = 7.0;
 /// Below this share of the usual weight a crest lets go of the car.
 const FLOATS: f32 = 0.15;
 /// Hitting the ground any slower than this (m/s) breaks nothing.
@@ -138,7 +140,7 @@ impl Hull {
 }
 
 /// How high the middle of a car's weight is on its wheels. What is heavy in a tall one is down at its floor.
-fn middle(spec: &CarSpec) -> f32 {
+pub fn middle(spec: &CarSpec) -> f32 {
     (spec.height * car::MIDDLE).min(spec.half_width * 0.55)
 }
 
@@ -206,6 +208,14 @@ impl Motion {
 }
 
 impl Car {
+    /// Somebody else's, of which only its height and tilt are known.
+    pub fn tilted(mut self, y: f32, tilt: Tilt) -> Self {
+        self.fall.y = y;
+        let high = y + rests(&self.kind.spec(), tilt.up());
+        self.tumble = Some(Tumble { tilt, high, scrapes: tilt.up() < 0.5, ..Tumble::default() });
+        self
+    }
+
     /// Whether it lies on its side or roof, so that no wheel does anything.
     pub fn is_overturned(&self) -> bool {
         self.tumble.is_some_and(|t| t.scrapes && t.tilt.up() < 0.5)
@@ -282,7 +292,7 @@ impl Car {
                 return self.roll(input, boosting, road, harm, weather, dt);
             }
             None => {
-                let tilt = if before.y > road.floor(was.x, was.s) + 0.06 { Tilt::default() } else { Tilt::on(road, &was) };
+                let tilt = if before.y > road.floor(was.x, was.s) + 0.06 { Tilt::default() } else { Tilt::on(road, was.x, was.s, was.yaw) };
                 let tilt = Tilt { rolling: under.0, pitching: under.1, ..tilt };
                 Tumble { tilt, high: before.y + rests(&spec, tilt.up()), load: 1.0, scrapes: false, held: (0.0, 1.0), hit: None }
             }
@@ -324,14 +334,14 @@ impl Car {
         if road == Road::QuarryDrop
             && let Some((n, over)) = quarry::cliff(b.x, before.y, b.s, (b.reach((1.0, 0.0)), b.reach((0.0, 1.0))))
         {
-            let (lost, at) = b.off_plane((-n.0, -n.1), (n.1, n.0), over.min(quarry::AWAY));
+            let (lost, at) = b.off_plane((-n.0, -n.1), (n.1, n.0), over.min(if was.vs.long_side(was.vx) < 8.0 { SLIDES * dt } else { quarry::AWAY }));
             if blow.is_none_or(|b| b.lost < lost) {
                 blow = Some(Blow::on(&b, lost, at, (-n.0, -n.1)));
             }
         }
         if t.load < 1.0 && road == Road::QuarryDrop && let Some(n) = quarry::edge(b.x, before.y, b.s, was.half_length) {
             // Its middle is still over the ledge, but most of it hangs over the edge, and it slides off.
-            (b.x, b.s) = (b.x + n.0 * quarry::AWAY, b.s + n.1 * quarry::AWAY);
+            (b.x, b.s) = (b.x + n.0 * SLIDES * dt, b.s + n.1 * SLIDES * dt);
             (b.vx, b.vs) = (if n.0 > 0.0 { b.vx.max(1.0) } else { b.vx }, if n.1 > 0.0 { b.vs.max(1.0) } else { b.vs });
         } else if road.floor(b.x, b.s) > before.y + 2.0 * quarry::STEP {
             // Into the rock faster than it was pushed out of it.
@@ -611,12 +621,21 @@ impl World {
         let who = |w: &Self, i: usize| if i == 0 { mine } else { Some(w.heavers[i - 1]) }.and_then(|h| w.to_heave(&h));
         for i in 0..=self.heavers.len() {
             let Some(vehicle) = who(self, i) else { continue };
-            let all = (0..=self.heavers.len()).filter(|&k| who(self, k) == Some(vehicle)).count();
+            // How many, and on which side of it.
+            let (mut all, mut right) = (0_u32, 0.0);
+            let Some(b) = self.loose_at(vehicle as usize).map(|l| l.body) else { continue };
+            let (sin, cos) = b.yaw.sine_cosine();
+            for k in (0..=self.heavers.len()).filter(|&k| who(self, k) == Some(vehicle)) {
+                let Some(w) = (if k == 0 { mine } else { Some(self.heavers[k - 1]) }) else { continue };
+                (all, right) = (all + 1, right + ((w.x - b.x) * cos - (w.s - b.s) * sin).sign());
+            }
             let slot = self.wake(vehicle as usize);
             let l = &mut self.loose[slot];
             let strong = (HEAVE.0 * (1.4 / l.body.mass).sqrt()).clamp(HEAVE.1, HEAVE.0 * 1.3) * all.min(4) as f32;
             // A little of it is lost to the weight of the car in every step.
-            let way = -wrap(l.roll).sign();
+            let rolled = wrap(l.roll);
+            // From its roof away from whoever pushes, and from a side always back onto the wheels.
+            let way = if rolled.abs() > PI - 0.1 { -right.sign() } else { -rolled.sign() };
             l.roll_speed = way * (l.roll_speed * way).max(strong);
         }
     }
@@ -638,11 +657,12 @@ impl World {
     }
 
     /// How a car goes on lying there without its driver.
-    pub fn leave_tumbling(&mut self, vehicle: u32, tilt: Tilt, rise: f32) {
+    pub fn leave_tumbling(&mut self, vehicle: u32, y: f32, rise: f32, tilt: Tilt) {
         let slot = self.slots.get(vehicle as usize).copied().unwrap_or(0) as usize;
         if let Some(l) = slot.checked_sub(1).and_then(|s| self.loose.get_mut(s)) {
+            l.body.y = y.max(self.road.floor(l.body.x, l.body.s));
             // Without what the ground does to it.
-            let on = if l.body.y < self.road.floor(l.body.x, l.body.s) + 0.3 { Tilt::on(self.road, &l.body).roll } else { 0.0 };
+            let on = if l.body.y < self.road.floor(l.body.x, l.body.s) + 0.3 { Tilt::on(self.road, l.body.x, l.body.s, l.body.yaw).roll } else { 0.0 };
             (l.roll, l.roll_speed, l.rise) = (wrap(tilt.roll - on), tilt.rolling, rise);
         }
     }
@@ -717,7 +737,7 @@ mod tests {
                 let body = Body { x: 0.0, s: 1350.0, yaw: 0.4, ..w.car.body() };
                 w.foot = Some(Walker::at(0.0, 1350.0 - body.half_length - 0.9, 0.0));
                 w.abandon(w.ride, body, Damage::default());
-                w.leave_tumbling(w.ride, Tilt { roll: PI, ..Tilt::default() }, 0.0);
+                w.leave_tumbling(w.ride, 0.0, 0.0, Tilt { roll: PI, ..Tilt::default() });
                 assert!(w.at_hand() != Some(w.ride) && w.is_overturned(w.ride));
                 w.heavers = vec![Walker { fixing: true, ..w.foot.unwrap() }; friends];
                 let done = (0..20 * TICK_RATE).find(|_| {

@@ -50,6 +50,8 @@ pub struct Wreck {
     pub vx: i16,
     pub vs: i16,
     pub spin: i16,
+    /// On a hilly road, if it isn't flat on the ground.
+    pub air: Option<crate::Air>,
 }
 
 impl Wreck {
@@ -61,6 +63,7 @@ impl Wreck {
             vx: cm(b.vx) as i16,
             vs: cm(b.vs) as i16,
             spin: mrad(b.spin),
+            air: None,
         }
     }
 

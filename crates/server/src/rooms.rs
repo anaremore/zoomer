@@ -1568,6 +1568,7 @@ impl Party {
         } else {
             let Some(mut traffic) = self.traffic.take() else { return };
             let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
+            traffic.busy(self.seats.iter().filter(|s| s.playing && !s.gone).filter_map(Seat::busy));
             self.tell(&traffic.advance(tick, cars));
             self.traffic = Some(traffic);
             self.referee(tick);
@@ -1843,6 +1844,14 @@ impl Party {
                     });
                     if let Some(body) = told.or(last) {
                         news.extend(traffic.abandon(seat.ride, body, state.damage.0));
+                        let lies = seat.tumbles(traffic.road(), state.tick);
+                        let lies = match (told, state.body) {
+                            (Some(_), Body::Dying(_, wreck)) => wreck.air.filter(|_| traffic.road().hilly()).and_then(|a| seat.flies(a)),
+                            _ => lies,
+                        };
+                        if let Some((y, rise, tilt)) = lies {
+                            news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
+                        }
                     }
                 }
                 if let Some(old) = seat.wants.take() {
@@ -1878,6 +1887,9 @@ impl Party {
                     seat.work = 0;
                     if !seat.is_watching() && let Some(body) = seat.body(traffic.road(), state.tick) {
                         news.extend(traffic.abandon(seat.ride, body, state.damage.0));
+                        if let Some((y, rise, tilt)) = seat.tumbles(traffic.road(), state.tick) {
+                            news.extend(traffic.leave_tumbling(seat.ride, y, rise, tilt));
+                        }
                     }
                 } else {
                     news.extend(seat.repair(traffic, state, foot));
@@ -2371,7 +2383,7 @@ impl Seat {
         };
         // Updates get lost, so the time in between counts if it can.
         self.work += match (before.act, foot.act) {
-            _ if !Part::ALL.into_iter().any(beside) => 0,
+            _ if !Part::ALL.into_iter().any(beside) || traffic.is_overturned(self.ride) => 0,
             (Act::Fixing, _) => steps.min(2 * TICK_RATE),
             (_, Act::Fixing) => steps.min(TICK_RATE / 4),
             _ => 0,
@@ -2489,12 +2501,38 @@ impl Seat {
         Some(car.body())
     }
 
+    /// How high their car is, how fast it goes up and how it is tilted, on a hilly road and if it isn't just standing there.
+    fn tumbles(&self, road: sim::Road, tick: u32) -> Option<(f32, f32, sim::Tilt)> {
+        let Body::Driving(car) = self.last.body else { return None };
+        let p = car.ahead(road, tick.saturating_sub(self.last.tick) as f32 * sim::DT);
+        let t = car.tilt.filter(|_| road.hilly() && !self.driving.is_bike())?;
+        Some((p.y, f32::from(t.rise) / 100.0, sim::Tilt { roll: p.lean, pitch: p.pitch, ..t.tilt() })).filter(can_be)
+    }
+
+    /// The same for one that they were thrown out of, as they tell it.
+    fn flies(&self, air: protocol::Air) -> Option<(f32, f32, sim::Tilt)> {
+        let v = |v: i16| f32::from(v);
+        let tilt = sim::Tilt { roll: v(air.roll) / 1000.0, rolling: v(air.roll_speed) / 1000.0, ..Default::default() };
+        Some((v(air.y) / 100.0, v(air.rise) / 100.0, tilt)).filter(|f| !self.driving.is_bike() && can_be(f))
+    }
+
+    /// Somebody on foot who repairs or heaves something, as far as we know.
+    fn busy(&self) -> Option<sim::Walker> {
+        let Body::OnFoot(foot) = self.last.body else { return None };
+        Some(foot.walker()).filter(|w| w.fixing)
+    }
+
     /// Out of time, or left: scored on what they had, but not holed. In Cut Up that is how it always ends.
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(GO_TICK);
         let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0, helped: false };
         self.result.get_or_insert(Score { finish, holed: !self.gone && self.run.best() + self.loot > 0, won: None, points: self.run.best() + self.loot });
     }
+}
+
+/// Whether a car can fly like that at all.
+fn can_be(&(y, rise, tilt): &(f32, f32, sim::Tilt)) -> bool {
+    (-0.1..30.0).contains(&y) && rise.abs() < 30.0 && tilt.rolling.abs() < 32.0
 }
 
 /// Between the barriers, wherever they are on this course.

@@ -301,6 +301,8 @@ impl Motion {
                 Life::Alive => Body::OnFoot(foot),
                 Life::Dying(_) => {
                     let wreck = w.vehicle(w.ride as usize).map_or(Wreck::default(), |b| Wreck::of(&b));
+                    let loose = w.loose_at(w.ride as usize).filter(|_| w.road.hilly());
+                    let wreck = Wreck { air: loose.and_then(|l| Loose::of(l).air), ..wreck };
                     Body::Dying(foot, wreck)
                 }
                 Life::Ghost { since, on } => Body::Ghost(Haunt { foot, since, on: on.map(|v| v as u16) }),

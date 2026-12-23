@@ -53,6 +53,18 @@ run, Space or A to jump, and hold E or X beside a broken car to repair it. The p
 walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 
+## On your roof
+
+On the roads with ramps and ledges (Quarry Drop, Movie Studio and Downhill) a car keeps turning in the air the way it left
+the ground. Drive off a ramp straight and you land on your wheels. Drive off its banked side and the car rolls: a little,
+and it falls back onto its wheels, but too much, and it ends up on its side or roof. Tall ones like the bus and the vans go
+over sooner than low and wide ones. Hits from the side can tip you over as well.
+
+- In the air, steering and the pedals turn the car a little. That can save a landing that is nearly right.
+- On its side or roof the wheels do nothing. Get out with **C**, stand beside it and hold **E** (X on a gamepad) until it
+  is back on its wheels. From the roof it goes onto its side first. Friends who hold it beside you make it quicker.
+- On Downhill nobody gets out. There C has somebody put you back on your wheels, as it does when you are stuck.
+
 ## Getaway
 
 One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with
