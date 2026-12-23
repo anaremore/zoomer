@@ -148,6 +148,10 @@ fn mode_rule(mode: Mode) -> &'static str {
     }
 }
 
+fn contact_name(setup: &MatchSetup) -> &'static str {
+    if setup.contact { "On" } else { "Off" }
+}
+
 fn density_name(setup: &MatchSetup) -> &'static str {
     match SPACINGS.get(setup.density).map(|s| s.1) {
         Some("light") => "Light",
@@ -1098,6 +1102,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
                 choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
                 choice(Id::Weather, "Weather", s.weather.name(), house.weather, sim::Forecast::ALL.len()),
+                choice(Id::Contact, "Contact", contact_name(s), house.contact, 2),
             ]),
             low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
@@ -1110,6 +1115,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 fact("Traffic", density_name(s).into()),
                 fact("Damage", s.harm.name().into()),
                 fact("Weather", s.weather.name().into()),
+                fact("Contact", contact_name(s).into()),
             ]),
             low(hear()),
         ])
