@@ -1,6 +1,6 @@
 //! Quarry Drop: ledges and jumps down into an old stone quarry, with a teal pond at the bottom.
 //!
-//! `ground` makes the rock, the ledges and the roads out of `sim::quarry`, `machines` is what works here, `props`
+//! `ground` makes the rock, the ledges and the roads out of `sim::quarry`, `machines` and `digger` are what works here, `props`
 //! is everything else that stands about, and `shows` is what moves. Heights and places of ledges are never
 //! written down here.
 
@@ -16,9 +16,10 @@ use crate::{
     track::{at, facing, on_road},
 };
 
+pub mod digger;
 mod ground;
 pub mod machines;
-mod props;
+pub mod props;
 pub mod shows;
 
 pub use props::{crowd, finish};

@@ -15,6 +15,7 @@ use crate::{
     people::Character,
     place::{bush, cypress, umbrella_pine},
     scene,
+    steel::{hazard, lattice},
     track::at,
 };
 
@@ -138,15 +139,31 @@ fn blasts() -> Shape {
 }
 
 /// The way in, over all of the road.
-fn gate() -> Shape {
+pub fn gate() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (-HALF_ROAD - 2.0, EDGE + 2.0);
     let middle = (left + right) / 2.0;
     for x in [left, right] {
-        m.block_at(x, (-2.0, 11.5), (1.5, -1.5, 1.5), (1.15, -1.1, 1.1), 0xEFCF98);
+        // Blocks from their own quarry, no two the same.
+        for k in 0..6 {
+            let (from, to) = (-2.0 + k as f32 * 2.25, -2.0 + (k + 1) as f32 * 2.25);
+            let half = |y: f32| 1.4 - (y + 2.0) / 13.5 * 0.35 + rand(k, x as i32) * 0.10;
+            let (a, b) = (half(from), half(to - 0.12));
+            m.block_at(x, (from, to - 0.12), (a, -a, a), (b, -b, b), [0xF3D7A4, 0xE6C084][(k as usize + usize::from(x > 0.0)) % 2]);
+            m.block_at(x, (to - 0.12, to), (b - 0.14, -b + 0.14, b - 0.14), (b - 0.14, -b + 0.14, b - 0.14), 0xA67B4C);
+        }
         m.cube(v(x, 11.9, 0.0), v(3.0, 0.8, 3.0), CREAM);
+        m.cube(v(x, 12.4, 0.0), v(2.2, 1.7, 2.2), DARK);
+        // A lamp on each, for the early shift.
+        let inward = (middle - x).signum();
+        m.rod(v(x + inward * 1.1, 10.2, 1.0), v(x + inward * 2.4, 10.7, 1.0), 0.09, 5, DARK);
+        m.lathe(v(x + inward * 2.4, 9.9, 1.0), &[(0.62, 0.0), (0.24, 0.55), (0.10, 0.85)], 10, |_| ORANGE);
+        m.glowing().blob(v(x + inward * 2.4, 9.88, 1.0), Vec3::splat(0.3), 0.0, 1, 0xFFF6DC).lit();
     }
-    m.cube(v(middle, 12.4, 0.0), v(right - left + 2.0, 1.2, 1.4), ORANGE);
+    lattice(&mut m, (left, right), Vec2::new(12.4, 0.0), (1.3, 1.3), ORANGE);
+    m.cube(v(middle, 12.4, 0.80), v(13.4, 1.5, 0.12), CREAM);
+    m.cube(v(middle, 12.4, 0.84), v(13.0, 1.2, 0.12), ORANGE);
+    text(&mut m, "NO DIVING", v(middle, 12.4, 0.92), 1.0, 12.0, CREAM);
     let mut name = Shape::new();
     blocks(&mut name, "QUARRY DROP", 5.2, v(0.0, 0.0, -0.8), (CREAM, DARK));
     m.add(&name, Transform::from_xyz(middle, 16.0, 0.5));
@@ -157,14 +174,28 @@ fn gate() -> Shape {
 }
 
 /// The end of the last straight, where the haul road leaves through the rock.
-fn portal() -> Shape {
+pub fn portal() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (-HALF_ROAD - 1.0, EDGE + 1.0);
     let middle = (left + right) / 2.0;
     m.cube(v(middle, 5.0, -3.0), v(right - left, 10.4, 0.6), 0x2B2438);
     for x in [left, right] {
         m.cube(v(x, 5.0, 0.0), v(2.4, 12.0, 7.0), CREAM);
+        // Joints between the stones, and stripes for those who cut it fine.
+        for k in 0..5 {
+            m.cube(v(x, 0.9 + k as f32 * 1.95, 0.0), v(2.5, 0.12, 7.1), STONES[1]);
+        }
+        hazard(&mut m, v(x, 3.0, 3.60), 0.0, (1.5, 3.4));
     }
+    // It goes on for longer than it does: lamps that get smaller towards the middle.
+    m.glowing();
+    for k in 0..7 {
+        let near = 1.0 / (1.0 + k as f32 * 0.65);
+        for side in [-1.0, 1.0] {
+            m.cube(v(middle + side * near * 13.5, 1.6 + near * 7.2, -2.66), v(near * 1.5, near * 0.36, 0.05), 0xFFD98A);
+        }
+    }
+    m.lit();
     m.cube(v(middle, 12.2, 0.0), v(right - left + 4.4, 3.4, 7.4), CREAM);
     m.cube(v(middle, 10.3, 3.5), v(right - left - 2.4, 0.4, 0.5), ORANGE);
     text(&mut m, "THANK YOU FOR DROPPING BY", v(middle, 12.2, 3.72), 2.0, 32.0, DARK);
@@ -216,7 +247,7 @@ fn growth(from: f32, to: f32) -> Shape {
 }
 
 /// Machines at rest, and the works on the rim.
-fn heavy() -> Shape {
+pub fn heavy() -> Shape {
     let mut m = Shape::new();
     // Its heap lies away from the road.
     m.add(&machines::works(), Transform::from_translation(at(ROAD, -64.0, 12.0, 325.0)).with_rotation(Quat::from_rotation_y(-2.3)).with_scale(Vec3::splat(1.5)));
@@ -227,7 +258,21 @@ fn heavy() -> Shape {
                 let r = rand(s as i32 + k, y);
                 let c = there(x + (r - 0.5) * 0.5, y as f32 * 2.4 + 1.2, s + (k as f32 + y as f32 * 0.5) * 3.6);
                 let mut it = Shape::new();
-                it.cube(Vec3::ZERO, v(4.2, 2.36, 3.3), if (k + y) % 2 == 0 { 0xFBF0D6 } else { 0xEFD5A2 });
+                let (a, b) = if (k + y) % 2 == 0 { (0xFBF0D6, 0xDCC293) } else { (0xEFD5A2, 0xCFAA6E) };
+                it.cube(v(0.0, 0.06, 0.0), v(4.2, 2.24, 3.3), a);
+                // Half of each hole that was drilled to split it off, on the two sides that one sees.
+                for i in 0..6 {
+                    let t = i as f32 / 5.0 - 0.5;
+                    it.cube(v(t * 3.5, 0.45, 1.65), v(0.17, 1.3, 0.05), b);
+                    it.cube(v(2.1, 0.45, t * 2.7), v(0.05, 1.3, 0.17), b);
+                }
+                // Wood under it, or nobody would ever get it up again.
+                for z in [-1.0, 1.0] {
+                    it.cube(v(0.0, -1.12, z), v(4.3, 0.13, 0.3), 0x8A5A3C);
+                }
+                if (k + y) % 3 == 0 {
+                    text(&mut it, ["A1", "B7", "C3"][(y % 3) as usize], v(-1.1, -0.55, 1.67), 0.7, 2.0, RED);
+                }
                 m.add(&it, c);
             }
         }

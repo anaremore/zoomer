@@ -67,7 +67,26 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
     let bays = (wide / 4.2) as i32;
     for i in 0..bays {
         let x = -half + (i as f32 + 0.5) * wide / bays as f32;
-        m.cube(v(x, 1.6, -0.76), v(wide / bays as f32 - 0.84, 2.5, 0.1), 0x3D7F94);
+        let glass = wide / bays as f32 - 0.84;
+        m.cube(v(x, 1.6, -0.76), v(glass, 2.5, 0.1), 0x3D7F94);
+        // Frames, and in one of them the way in. In the others is what they sell.
+        for side in [-1.0, 1.0] {
+            m.cube(v(x + side * glass / 2.0, 1.6, -0.70), v(0.16, 2.66, 0.2), WHITE);
+        }
+        m.cube(v(x, 0.42, -0.70), v(glass - 0.16, 0.3, 0.16), trim);
+        if i == bays / 2 {
+            for side in [-1.0, 1.0] {
+                m.cube(v(x + side * 0.52, 1.72, -0.68), v(0.96, 2.2, 0.14), WHITE);
+                m.cube(v(x + side * 0.52, 1.76, -0.64), v(0.70, 1.8, 0.14), 0xBFE3E6);
+                m.cube(v(x + side * 0.12, 1.5, -0.55), v(0.05, 0.6, 0.06), trim);
+            }
+        } else {
+            m.cube(v(x, 1.7, -0.665), v(0.1, 2.3, 0.1), WHITE);
+            for k in 0..3 {
+                let tall = 0.5 + r(50 + i * 3 + k) * 0.8;
+                m.cube(v(x + (k as f32 - 0.8) * glass * 0.29, 0.57 + tall / 2.0, -0.71), v(0.5, tall, 0.08), any(&BRIGHT, r(80 + i * 3 + k)));
+            }
+        }
         for k in 0..4 {
             let w = (wide / bays as f32 - 0.5) / 4.0;
             let x = x + (k as f32 - 1.5) * w;
@@ -89,16 +108,36 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
             }
             m.cube(v((a + b) / 2.0, y + 1.75, -0.58), v(b - a, 1.5, 0.12), 0x4E93A8);
             for k in 1..((b - a) / 2.6) as i32 {
-                m.cube(v(a + k as f32 * 2.6, y + 1.75, -0.52), v(0.16, 1.5, 0.12), WHITE);
+                m.cube(v(a + k as f32 * 2.6, y + 1.75, -0.52), v(0.16, 1.46, 0.12), WHITE);
             }
             // A ledge that keeps the sun out, or a balcony.
             if r(5) > 0.45 {
                 m.cube(v((a + b) / 2.0, y + 2.75, -0.2), v(b - a + 0.6, 0.16, 0.9), WHITE);
             } else {
                 m.cube(v((a + b) / 2.0, y + 0.55, 0.0), v(b - a, 0.8, 0.12), trim);
-                m.cube(v((a + b) / 2.0, y + 0.1, -0.3), v(b - a, 0.14, 0.8), WHITE);
+                m.cube(v((a + b) / 2.0, y + 0.1, -0.3), v(b - a + 0.04, 0.14, 0.8), WHITE);
             }
         }
+    }
+    // Whoever comes along the road looks at this side for longer than at the front.
+    let (x, middle) = (-half, (-deep - 0.6) / 2.0);
+    for f in 0..floors {
+        let y = ground + f as f32 * 3.3;
+        m.cube(v(x - 0.10, y + 0.38, middle), v(0.3, 0.18, deep - 0.8), WHITE);
+        for k in [-1.0, 1.0] {
+            let z = middle + k * deep * 0.24;
+            m.cube(v(x - 0.03, y + 1.75, z), v(0.14, 1.64, 2.7), WHITE);
+            m.cube(v(x - 0.08, y + 1.75, z), v(0.14, 1.4, 2.4), 0x4E93A8);
+            m.cube(v(x - 0.13, y + 1.75, z), v(0.10, 1.36, 0.12), WHITE);
+            m.cube(v(x - 0.30, y + 2.72, z), v(0.62, 0.12, 3.0), trim);
+        }
+    }
+    m.cube(v(x - 0.10, (ground + high) / 2.0 + 0.2, middle), v(0.4, high - ground - 0.4, 1.1), trim);
+    m.cube(v(-half + 0.34, 2.0, middle), v(0.16, 2.5, 5.0), trim);
+    // What every roof has.
+    for (k, z) in [(0.55, -5.0), (-0.45, -8.5)] {
+        m.cube(v(half * k, high + 1.3, z), v(2.6, 1.2, 1.8), 0xD6DCE0);
+        m.cube(v(half * k, high + 1.3, z + 0.93), v(1.9, 0.7, 0.08), DARK);
     }
     // The tower, with fins that run up past the roof.
     m.cube(v(tower, (ground + high) / 2.0 + 1.4, -1.0), v(2.9, high - ground + 2.8, 1.6), WHITE);
@@ -175,6 +214,31 @@ pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
         let drop = Vec3::Y * 0.3;
         m.quad(low + Vec3::X * a - drop, low + Vec3::X * b - drop, low + Vec3::X * b, low + Vec3::X * a, c);
     }
+    // Planks on the walls, and what is on the menu painted on both sides.
+    for x in [-1.0, 1.0] {
+        for y in [0.45, 0.85, 2.3] {
+            m.cube(v(x * 1.70, y, -0.1), v(0.05, 0.10, 1.7), TIMBER);
+        }
+        m.cube(v(x * 1.71, 1.58, -0.1), v(0.06, 1.1, 1.46), WHITE);
+        m.cube(v(x * 1.73, 1.58, -0.1), v(0.06, 0.96, 1.32), color);
+        let mut sign = Shape::new();
+        words(&mut sign, name, v(0.0, 0.16, 0.0), 0.44, 1.18, WHITE);
+        sign.cube(v(0.0, -0.18, 0.0), v(0.9, 0.05, 0.02), LEMON);
+        sign.cube(v(0.0, -0.31, 0.0), v(0.6, 0.05, 0.02), LEMON);
+        m.add(&sign, Transform::from_xyz(x * 1.775, 1.58, -0.1).with_rotation(Quat::from_rotation_y(x * PI / 2.0)));
+    }
+    for i in 0..5 {
+        let c = if i % 2 == 0 { color } else { WHITE };
+        m.cube(v(-1.34 + i as f32 * 0.67, 1.45, -1.03), v(0.67, 2.6, 0.08), c);
+    }
+    m.cube(v(-0.95, 0.42, -1.38), v(0.8, 0.84, 0.6), TIMBER);
+    m.cube(v(-0.95, 0.42, -1.38), v(0.9, 0.12, 0.7), WHITE);
+    // Bulbs along the edge of the roof.
+    m.glowing();
+    for i in 0..7 {
+        m.sphere(v(-1.8 + i as f32 * 0.6, 2.10, 1.79), Vec3::splat(0.075), (4, 6), |_, _| LEMON);
+    }
+    m.lit();
     m.cube(v(0.0, 3.45, 0.2), v(3.5, 0.85, 0.12), INK_BLUE);
     words(m, name, v(0.0, 3.45, 0.28), 0.62, 3.1, LEMON);
     // Whatever they sell.
