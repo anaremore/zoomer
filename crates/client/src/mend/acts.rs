@@ -6,8 +6,9 @@ use std::f32::consts::{PI, TAU};
 use bevy::prelude::*;
 use sim::Part;
 
-use super::tools::{ARM, CUP, HAMMER, LEVER, Thing, WRENCH};
+use super::tools::{ARM, CUP, HAMMER, LEVER, STAND, Thing, WRENCH};
 use crate::{
+    bikes,
     doors::entry::{along, ease, number, step, touch},
     people::rig::{ANKLE, Frame, Joint, Pose, idle},
 };
@@ -53,6 +54,24 @@ impl Bay {
     }
 }
 
+/// What is different about a bike.
+#[derive(Clone, Copy, Debug)]
+pub struct Bike {
+    pub bench: bikes::Bench,
+    /// The right one.
+    pub grip: Vec3,
+    pub seat: f32,
+    /// Where the wheels are, front and back.
+    pub axles: [f32; 2],
+}
+
+impl Bike {
+    pub fn new(kind: sim::CarKind) -> Option<Self> {
+        let m = bikes::make(kind)?;
+        Some(Self { bench: m.bench, grip: m.grip, seat: m.seat.y, axles: [m.fit.front.1, m.rear.0] })
+    }
+}
+
 /// All there is to know about one repair before it begins.
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
@@ -64,6 +83,7 @@ pub struct Plan {
     /// The middle of the wheel, its radius and its width.
     pub hub: (Vec3, f32, f32),
     pub bay: Option<Bay>,
+    pub bike: Option<Bike>,
     /// Where a loose panel is, and where it belongs.
     pub piece: (Transform, Transform),
     /// There is a hole behind that panel, so it has to stay.
@@ -225,6 +245,17 @@ impl Plan {
     /// Where the hands are busy.
     pub fn focus(&self) -> Vec3 {
         let (w, h, l) = (self.size.x, self.size.y, self.size.z);
+        if let Some(b) = self.bike.filter(|_| !self.part.is_tire()) {
+            let side = Vec3::new(if self.side() == 0.0 { self.site.at.x.signum() } else { self.side() }, 1.0, 1.0);
+            return match self.part {
+                Part::Engine => b.bench.engine * side,
+                Part::Drivetrain => b.bench.chain * side,
+                Part::Steering => b.grip.with_x(0.0),
+                Part::Nose => b.bench.nose,
+                Part::Tail => b.bench.tail,
+                _ => b.bench.side * side,
+            };
+        }
         match self.part {
             Part::Engine | Part::Steering => self.bolt(),
             Part::Drivetrain => Vec3::new(0.0, 0.3, l - 0.35),
@@ -234,8 +265,9 @@ impl Plan {
         }
     }
 
+    /// To which side of it they are. The wheel of a bike can be reached from both.
     fn side(&self) -> f32 {
-        self.part.place().0
+        if self.bike.is_some() && self.part.is_tire() { self.site.at.x.signum() } else { self.part.place().0 }
     }
 
     fn end(&self) -> f32 {
@@ -263,6 +295,12 @@ impl Plan {
 
     /// The way the car is tipped by a jack at this part, `high` meters.
     fn raised(&self, high: f32) -> Transform {
+        if let Some(b) = self.bike {
+            let [front, back] = b.axles;
+            let pivot = Vec3::Z * if self.end() < 0.0 { back } else { front };
+            let pitch = Quat::from_rotation_x(-self.end() * high / (back - front));
+            return Transform::from_translation(pivot) * Transform::from_rotation(pitch) * Transform::from_translation(-pivot);
+        }
         if self.part.is_tire() {
             let (x, front) = (self.side(), self.end());
             let pivot = Vec3::X * -x * self.size.x * 0.85;
@@ -286,18 +324,22 @@ impl Plan {
                     add(&[0.05], Cue::Open, at);
                     add(&[0.93], Cue::Slam, at);
                 }
-                add(&[0.12], Cue::Steam, at);
+                if self.bike.is_none() || self.part == Part::Engine {
+                    add(&[0.12], Cue::Steam, at);
+                }
                 if self.part == Part::Engine { add(&BANGS, Cue::Hit, at) } else { add(&HEAVES, Cue::Clonk, at) }
             }
             Part::Drivetrain => {
-                add(&[0.16, 0.86], Cue::Roll, at.with_y(0.05));
+                if self.bike.is_none() {
+                    add(&[0.16, 0.86], Cue::Roll, at.with_y(0.05));
+                }
                 add(&BONKS, Cue::Hit, at);
             }
             _ if self.part.is_panel() => {
                 if self.step >= 2 {
                     add(&KICKS, Cue::Clonk, at);
                 }
-                add(&pops(self.step), if self.side() == 0.0 { Cue::Hit } else { Cue::Pop }, at);
+                add(&pops(self.step), if self.side() == 0.0 || self.bike.is_some() { Cue::Hit } else { Cue::Pop }, at);
             }
             _ => {
                 add(&PUMPS, Cue::Pump, at.with_y(0.1));
@@ -326,6 +368,8 @@ impl Plan {
     pub fn show(&self, frame: &Frame, q: f32, t: f32) -> Show {
         let man = Man { frame, site: self.site };
         let mut show = match self.part {
+            Part::Steering if self.bike.is_some() => self.handlebars(&man, q, t),
+            Part::Engine | Part::Drivetrain if self.bike.is_some() => self.on_one_knee(&man, q, t),
             Part::Engine | Part::Steering => self.under_the_hood(&man, q, t),
             Part::Drivetrain => self.from_below(&man, q, t),
             Part::Nose | Part::Tail | Part::Left | Part::Right => self.panel(&man, q, t),
@@ -413,6 +457,74 @@ impl Plan {
         Show { body, things, lid: if has_hood { lid } else { 0.0 }, tilt: default(), stage: 0 }
     }
 
+    /// Down beside a bike, where its engine and its chain are in plain sight.
+    fn on_one_knee(&self, man: &Man, q: f32, t: f32) -> Show {
+        let s = &self.site;
+        let up = man.standing();
+        let hot = self.part == Part::Engine;
+        let (from, to) = if hot { (0.17, 0.25) } else { (0.03, 0.12) };
+        let down = ease(from, to, q) * (1.0 - ease(0.87, 0.945, q));
+        let bolt = self.focus();
+        let hits = if hot { BANGS } else { BONKS };
+        let far = hits.iter().map(|at| blow(q, *at, 0.09)).fold(0.0, f32::max);
+        let swing = (t * 10.0).sin();
+        let handle = (s.right() * (0.45 + swing * 0.65) + Vec3::Y * 0.55 - s.to * 0.65).normalize();
+        let high = bolt + Vec3::Y * 0.46 - s.to * 0.26 + s.right() * 0.16;
+        let hand = (bolt + handle * WRENCH).lerp(high, far);
+        let head = bolt.lerp(high + Vec3::Y * 0.2 - s.to * 0.12, far);
+        let holds = bolt - s.right() * 0.27 + Vec3::Y * 0.10 - s.to * 0.02;
+        // One foot is ahead, and the other knee on the road.
+        let feet = [Vec3::new(-0.17, ANKLE, 0.10), Vec3::new(0.15, ANKLE + 0.05, -0.42)];
+        let kneels = man.body(Vec3::new(0.0, 0.45, -0.14), (0.32 - 0.22 * far, swing * 0.06 * (1.0 - far)), feet, [Some(holds), Some(hand)]);
+        let stands = if hot && q < 0.5 {
+            // What comes out of there gets a wave of the hand.
+            let wave = Vec3::new(0.10 + 0.2 * (t * 15.0).sin(), up + 0.56, 0.36);
+            let cough = (t * 21.0).sin().max(0.0) * 0.12;
+            man.body(Vec3::new(0.0, up - 0.05, -0.10), (-0.16 + cough, 0.12), man.feet(0.15), [Some(s.v(-0.05, up + 0.50, 0.17)), Some(s.v(wave.x, wave.y, wave.z))])
+        } else {
+            man.body(Vec3::new(0.0, up - 0.03, 0.0), (0.1, 0.0), man.feet(0.13), [None, None])
+        };
+        let shown = Vec3::splat(ease(0.6, 1.0, down).max(1e-3));
+        let things = vec![(Thing::Wrench, pointing(hand, head).with_scale(shown))];
+        Show { body: mix(&stands, &kneels, down), things, lid: 0.0, tilt: default(), stage: 0 }
+    }
+
+    /// Bent handlebars: the wheel between their knees, both hands on the grips, and then they pull this way
+    /// and that until it points ahead.
+    fn handlebars(&self, man: &Man, q: f32, t: f32) -> Show {
+        let Some(b) = self.bike else { return self.under_the_hood(man, q, t) };
+        let up = man.standing();
+        let mut twist = 0.0;
+        for (i, at) in HEAVES.iter().enumerate() {
+            let begins = if i == 0 { 0.20 } else { HEAVES[i - 1] + 0.05 };
+            let way = if i % 2 == 0 { 1.0 } else { -1.0 };
+            twist += way * ease(begins, at - 0.01, q) * (1.0 - ease(at - 0.01, at + 0.025, q));
+        }
+        let strain = twist.abs() * (t * 38.0).sin() * 0.006;
+        // The whole bike comes with it, around its back wheel.
+        let pivot = Vec3::Z * b.axles[1];
+        let turn = Quat::from_rotation_y(twist * 0.085 + strain) * Quat::from_rotation_z(twist * -0.07);
+        let tilt = Transform::from_translation(pivot) * Transform::from_rotation(turn) * Transform::from_translation(-pivot);
+        let grabs = ease(0.04, 0.16, q) * (1.0 - ease(0.88, 0.94, q));
+        // They look at the bike, so its right is their left.
+        let grips = [1.0, -1.0].map(|side| tilt.transform_point(b.grip * Vec3::new(side, 1.0, 1.0)));
+        let feet = [Vec3::new(-0.24, ANKLE, 0.10), Vec3::new(0.24, ANKLE, 0.10)];
+        let pulls = man.body(Vec3::new(-twist * 0.12, up - 0.10 - 0.06 * twist.abs(), -0.02), (0.30, twist * 0.22), feet, grips.map(Some));
+        let stands = man.body(Vec3::new(0.0, up - 0.03, 0.0), (0.05, 0.0), man.feet(0.18), [None, None]);
+        Show { body: mix(&stands, &pulls, grabs), things: Vec::new(), lid: 0.0, tilt, stage: 0 }
+    }
+
+    /// Where a stand is that holds up the end with this axle, and its bar. `share` is how far it is down.
+    fn stand(&self, axle: Vec3, high: f32, share: f32) -> (Thing, Transform, Vec3) {
+        let (pin, bar) = STAND;
+        let size = (self.hub.0.y + high) / pin.y;
+        let faces = if self.end() < 0.0 { PI } else { 0.0 };
+        let turn = Quat::from_rotation_y(faces) * Quat::from_rotation_x(-0.31 * (1.0 - share));
+        let near = self.side() * self.end();
+        let place = Transform { translation: axle.with_x(0.0) - turn * (pin * size), rotation: turn, scale: Vec3::splat(size) };
+        (Thing::Stand(near < 0.0), place, place.transform_point(bar + Vec3::X * near * 0.12))
+    }
+
     /// On their back, with the head under the car and the legs in the open.
     fn from_below(&self, man: &Man, q: f32, t: f32) -> Show {
         let s = &self.site;
@@ -465,6 +577,9 @@ impl Plan {
         let (hub, r, width) = self.hub;
         let out = Vec3::X * self.side();
         let high = number([(0.10, 0.0), (PUMPS[0], 0.05), (0.145, 0.05), (PUMPS[1], 0.10), (0.19, 0.10), (PUMPS[2], 0.15), (0.80, 0.15), (0.845, 0.0), (0.87, 0.022), (0.89, 0.0)], q);
+        // A bike is off the road sooner.
+        let most = if self.bike.is_some() { 0.11 } else { 0.15 };
+        let high = high * most / 0.15;
         let tilt = self.raised(high);
         let hub = tilt.transform_point(hub);
         let face = hub + out * (width * 0.5 + 0.02);
@@ -478,13 +593,20 @@ impl Plan {
         let way = -hub.z.signum();
         let shown = ease(0.0, 0.05, q) * (1.0 - ease(0.93, 0.98, q));
         let foot = Vec3::new(hub.x - self.side() * 0.17, 0.0, hub.z + way * (r + 0.24));
-        things.push((Thing::Jack, self.jack(foot, out, shown)));
-        things.push((Thing::Post, self.post(foot, high, shown)));
         let beat = PUMPS.iter().map(|at| blow(q, *at, 0.045)).fold(0.0, f32::max);
         let pivot = foot + out * 0.42 + Vec3::Y * 0.13;
         let angle = 0.55 + 0.75 * beat;
-        let bar = pivot + (out * angle.cos() + Vec3::Y * angle.sin()) * LEVER;
-        things.push((Thing::Lever, pointing(pivot, bar).with_scale(Vec3::splat(shown))));
+        let mut bar = pivot + (out * angle.cos() + Vec3::Y * angle.sin()) * LEVER;
+        if self.bike.is_some() {
+            let (stand, mut place, grip) = self.stand(hub, most, high / most);
+            place.scale *= shown;
+            things.push((stand, place));
+            bar = grip;
+        } else {
+            things.push((Thing::Jack, self.jack(foot, out, shown)));
+            things.push((Thing::Post, self.post(foot, high, shown)));
+            things.push((Thing::Lever, pointing(pivot, bar).with_scale(Vec3::splat(shown))));
+        }
 
         // The old one: off, over the shoulder, and away.
         let turned = |a: f32| Quat::from_axis_angle(s.right(), a);
@@ -510,14 +632,16 @@ impl Plan {
         let gone = 1.0 - ease(0.90, 0.95, q);
         let flat = Vec3::new(1.25, 0.8, 0.8);
         {
-            let at = if q < 0.365 { hub - Vec3::Y * r * 0.2 * (1.0 - high / 0.15) } else { worn };
+            let at = if q < 0.365 { hub - Vec3::Y * r * 0.2 * (1.0 - high / most) } else { worn };
             let lean = if q < 0.365 { tilt.rotation } else { falls * turned(spin) };
             let size = if self.step >= 2 { flat } else { Vec3::ONE };
             things.push((Thing::Worn, Transform { translation: at, rotation: lean, scale: size * gone.max(1e-3) }));
         }
 
         // The new one waits beside them.
-        let waits = Vec3::new(s.at.x - self.side() * 0.02, r, s.at.z - way * (r + 0.42));
+        // The stand of a bike is where the jack of a car is not.
+        let beyond = if self.bike.is_some() { way } else { -way };
+        let waits = Vec3::new(s.at.x - self.side() * 0.02, r, s.at.z + beyond * (r + 0.42));
         let spare = along([(0.47, waits), (0.52, chest + Vec3::Y * (r - 0.36).max(0.0)), (0.575, hub + out * 0.16), (0.60, hub)], q);
         let there = ease(0.0, 0.05, q);
         let lean = tilt.rotation.slerp(Quat::from_rotation_z(self.side() * -0.10), 1.0 - ease(0.47, 0.55, q));
@@ -623,7 +747,7 @@ impl Plan {
             let i = pops.iter().filter(|at| q >= **at).count();
             // Not three times on the same spot.
             let aside = [0.02, -0.17, 0.15, 0.0][i];
-            if across {
+            if across && self.bike.is_none() {
                 let spot = wall + s.right() * aside + Vec3::Y * [0.0, 0.10, -0.06, 0.0][i];
                 let (set, pull) = next.map_or((0.0, 0.0), |at| {
                     let long = at - last;
@@ -648,7 +772,13 @@ impl Plan {
                 man.body(Vec3::new(aside * 0.7, up - 0.12 - 0.16 * pull, -back), (0.30 - 0.52 * pull - 0.25 * flies, 0.0), feet, hands)
             } else {
                 // Taps, looks, and then a real one.
-                let spot = wall + s.right() * (aside * 2.0) + Vec3::Y * 0.06 - s.to * 0.02;
+                // There is not much to hit on a bike.
+                let (spread, apart) = match (self.bike, across) {
+                    (None, _) => (2.0, 0.34),
+                    (_, true) => (0.8, 0.26),
+                    _ => (0.25, 0.13),
+                };
+                let spot = wall + s.right() * (aside * spread) + Vec3::Y * 0.06 - s.to * 0.02;
                 let big = next.map_or(0.0, |at| blow(q, at, 0.09));
                 let far = if big > 0.0 { big } else { 0.22 * (t * 17.0).sin().abs() * f32::from(next.is_some()) };
                 let hand = spot - s.to * (0.10 + 0.30 * far) + Vec3::Y * (HAMMER * 0.8 + 0.34 * far) + s.right() * 0.05;
@@ -662,7 +792,7 @@ impl Plan {
                 if next.is_some() || q < pops[2] + 0.02 {
                     things.push((Thing::Hammer, Transform::from_translation(hand).with_rotation(head)));
                 }
-                let holds = spot - s.right() * 0.34 + Vec3::Y * 0.02;
+                let holds = spot - s.right() * apart + Vec3::Y * 0.02;
                 let low = (up - wall.y - 0.02).clamp(0.05, 0.42);
                 man.body(Vec3::new(aside, up - low, -0.05 - 0.05 * far), (0.45 - 0.2 * far, 0.10 * far), man.feet(0.19), [Some(holds), Some(hand)])
             }
@@ -676,7 +806,15 @@ impl Plan {
         let up = man.standing();
         let near = (self.focus() - self.site.at).dot(self.site.to).clamp(0.2, 0.6);
         let tap = [PATS[0], PATS[1]].iter().map(|at| blow(t, *at, 0.16)).fold(0.0, f32::max);
+        // The bike gets it on the saddle, or where it is in reach.
+        let slim = self.bike.map(|b| match self.site.at.z {
+            z if self.site.at.x.abs() < 0.3 => (self.focus().y + 0.08, (self.focus().z - z).abs()),
+            z if z < -0.3 => (b.grip.y, self.site.at.x.abs() - b.grip.x),
+            _ => (b.seat + 0.08, self.site.at.x.abs()),
+        });
+        let near = slim.map_or(near, |s| s.1);
         let high = match self.bay {
+            _ if slim.is_some() => slim.map_or(0.0, |s| s.0),
             Some(b) => b.hinge.y + b.lip.y + 0.03,
             None => (self.size.y * 0.8).min(up + 0.25),
         };

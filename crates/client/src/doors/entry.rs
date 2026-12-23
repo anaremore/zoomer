@@ -156,6 +156,11 @@ impl Path {
         }
     }
 
+    /// The same for whoever only wants it on its wheels, to repair it.
+    pub fn raises(&self, t: f32) -> (Pose, Transform) {
+        self.picks_up(t, self.grips.unwrap_or_default())
+    }
+
     /// Bends down to a bike on its side and pulls it up. A pose from beside it, `t` seconds into getting on.
     fn picks_up(&self, t: f32, grips: [Vec3; 2]) -> (Pose, Transform) {
         let s = self.side;

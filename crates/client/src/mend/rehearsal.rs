@@ -6,6 +6,7 @@
 //! - `near`, `side`, `far`, `under` or `player`: where the camera is
 //! - `from=X,Z`: where they stand at first, in meters to the right and behind the middle of the car
 //! - `who=3`: one of the cast
+//! - `lies`: the bike lies on its side at first
 //! - `leaves=0.5`: they have had enough when it is that far
 //! - `hit=0.5`: a car sends them flying when it is that far
 //! - `rival`: another player does it, and we look on
@@ -162,6 +163,9 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
         let damage = if it.frame < 10 { default() } else { damage };
         w.abandon(own, b, damage);
         w.car.damage = damage;
+        if has(&take, "lies") {
+            w.loose.iter_mut().filter(|l| l.vehicle == own).for_each(|l| l.roll = -sim::LYING);
+        }
         let place = wear::spot(w.car.kind, part);
         let mut at = Vec3::new(place.x + part.place().0 * 0.55, 0.0, place.z * 0.98 - if part.place().0 == 0.0 { part.place().1.signum() * 0.6 } else { 0.55 });
         if let Some((x, z)) = take.split(':').find_map(|w| w.strip_prefix("from=")?.split_once(',')) {

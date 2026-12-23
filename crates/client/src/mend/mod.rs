@@ -17,9 +17,10 @@ use sim::{Act, Body, CarKind, Damage, Life, Part, Phase, Walker, World};
 
 use crate::{
     Game,
-    art::Shape,
+    art::{Facet, Shape},
     audio::{Noise, Play, shots},
-    doors::{self, entry::ease, swing::{Doors, Stand, Swung}},
+    bikes,
+    doors::{self, entry::{Path, ease, picked_up}, swing::{self, Doors, Stand, Swung}},
     epic::puffs::{self, Kind as Puffed, Puff, Puffs},
     foot::Key,
     garage,
@@ -28,7 +29,7 @@ use crate::{
     scene::{Draw, Look, TrafficBody},
     wear,
 };
-use acts::{Bay, Cue, LASTS, PATS, Plan, Site};
+use acts::{Bay, Bike, Cue, LASTS, PATS, Plan, Site};
 use tools::Thing;
 
 pub fn plugin(app: &mut App) {
@@ -39,6 +40,9 @@ pub fn plugin(app: &mut App) {
 
 /// Seconds in which everything is back where it was when somebody just walks off.
 const DROPS: f32 = 0.22;
+/// Seconds that it takes to stand a bike on its wheels, and until it lies on the road again when they leave.
+const LIFTS: f32 = 0.75;
+const FALLS: f32 = 0.35;
 /// Nobody sees more than that from further away.
 const FAR: f32 = 120.0;
 /// Finished cars in pieces that are kept, for the next time.
@@ -52,6 +56,8 @@ struct Job {
     /// Where they were when they began, and since when they are at it.
     from: Transform,
     since: f32,
+    /// The bike lay on its side, and has to be picked up first: how, from where, and how long that takes.
+    lift: Option<(Path, Transform, f32)>,
     /// How long the way there takes.
     walks: f32,
     /// How long the whole thing takes, by the rules.
@@ -119,6 +125,8 @@ pub struct Repairs {
     tools: HashMap<Thing, Handle<Mesh>>,
     /// Where the cars are drawn that somebody is busy with, as they stand on their wheels.
     cars: HashMap<u32, Transform>,
+    /// Bikes that lay on the road, and how far they have been picked up.
+    held: HashMap<u32, f32>,
     dt: f32,
     noise: Option<Noise>,
 }
@@ -142,7 +150,8 @@ fn hub(kind: CarKind, part: Part) -> (Vec3, f32, f32) {
     let (x, front) = part.place();
     let spec = kind.spec();
     let turning = garage::turning(kind);
-    let own = turning.iter().find(|(at, _)| at.x * x > 0.0 && at.z * front < 0.0);
+    // Those of a bike are in the middle.
+    let own = turning.iter().find(|(at, _)| (at.x * x > 0.0 || kind.is_bike()) && at.z * front < 0.0);
     if let Some((at, wheel)) = own {
         let (low, high) = wheel.bounds();
         return (*at, at.y, high.x - low.x);
@@ -194,7 +203,18 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
     });
     let hub = hub(kind, part);
     let (x, end) = (part.place().0, -part.place().1.signum());
+    let bike = Bike::new(kind);
+    // The nearer side first, but there may be a wall.
+    let both = |out: f32, z: f32| vec![Site::new(Vec3::new(out, 0.0, z), -Vec3::X), Site::new(Vec3::new(-out, 0.0, z), Vec3::X)];
     let sites = match part {
+        _ if let Some(b) = &bike => match part {
+            Part::Engine => both(b.bench.engine.x + 0.40, b.bench.engine.z),
+            Part::Drivetrain => both(b.bench.chain.x + 0.40, b.bench.chain.z),
+            Part::Steering => vec![Site::new(Vec3::Z * b.bench.ahead, Vec3::Z)],
+            Part::Left | Part::Right => vec![Site::new(Vec3::new(x * (b.bench.side.x + 0.46), 0.0, b.bench.side.z), Vec3::X * -x)],
+            Part::Nose | Part::Tail => vec![Site::new(Vec3::Z * end * (half_length + 0.40), Vec3::Z * -end)],
+            _ => both(hub.2 * 0.5 + 0.46, hub.0.z + end * 0.10),
+        },
         _ if part.is_tire() => vec![Site::new(Vec3::new(x * (hub.0.x.abs() + hub.2 * 0.5 + 0.44), 0.0, hub.0.z), Vec3::X * -x)],
         Part::Left | Part::Right => vec![Site::new(Vec3::new(x * (half_width + 0.46), 0.0, 0.0), Vec3::X * -x)],
         Part::Engine | Part::Steering => {
@@ -219,10 +239,11 @@ fn plan(w: &World, vehicle: u32, b: &Body, damage: &Damage, part: Part, here: Ve
         Site::new(here, Vec3::new(px * half_width, 0.0, -pz * half_length) * 0.9 - here)
     });
     let behind = (1..=6).map(|i| i as f32 / 6.0).take_while(|far| free(site.at - site.to * 3.0 * *far)).last();
-    let step = damage.step(part);
+    // Nothing hangs off a bike, so it only gets the hammer.
+    let step = if bike.is_some() && part.is_panel() { damage.step(part).min(1) } else { damage.step(part) };
     // Close enough, like the hood.
     let piece = if part.is_panel() { places(wear::hanging(stand.kind.size(), part), stand.kind.size(), part, step) } else { default() };
-    Plan { part, step, site, size, hub, bay, piece, hole, room: behind.unwrap_or(0.05) }
+    Plan { part, step, site, size, hub, bay, bike, piece, hole, room: behind.unwrap_or(0.05) }
 }
 
 impl Order {
@@ -235,9 +256,12 @@ impl Order {
         if part.is_tire() {
             let (at, r, width) = hub(kind, part);
             let side = at.x.signum();
+            // The fork is so close to the wheel of a bike that only its own faces will do.
+            let own: Vec<Facet> = garage::turning(kind).iter().filter(|(hub, _)| kind.is_bike() && *hub == at).flat_map(|(_, wheel)| wheel.faces().collect::<Vec<_>>()).collect();
+            let is_own = |f: &Facet| own.iter().any(|g| (0..3).all(|k| (g.at[k] + at).distance_squared(f.at[k]) < 1e-7));
             let within = |p: &Vec3| (p.y - at.y).hypot(p.z - at.z) < r * 1.02 && (p.x - at.x) * side > -width * 0.62 && (p.x - at.x) * side < width * 0.75;
             let mut wheel = Shape::new();
-            whole.take(|f| f.at.iter().all(within)).iter().for_each(|f| wheel.put(f));
+            whole.take(|f| f.at.iter().all(within) && (own.is_empty() || is_own(f))).iter().for_each(|f| wheel.put(f));
             let mut from_the_middle = Shape::new();
             from_the_middle.add(&wheel, Transform::from_translation(-at));
             things.push((Thing::Worn, from_the_middle.clone()));
@@ -248,7 +272,8 @@ impl Order {
             Some((door, side)) => doors::cut(&m, &door, side).rest,
             None => m,
         };
-        let stages = acts::stages(part, damage.step(part)).into_iter().map(|left| {
+        let loose = !kind.is_bike() && self.damage.step(part) >= 2;
+        let stages = acts::stages(part, if loose { 2 } else { damage.step(part).min(1) }).into_iter().map(|left| {
             let mut damage = damage;
             if left.is_some() {
                 damage.set(part, 30);
@@ -265,7 +290,7 @@ impl Order {
         });
         let mut stages: Vec<Shape> = stages.collect();
         let mut piece = None;
-        if part.is_panel() && self.damage.step(part) >= 2 {
+        if part.is_panel() && loose {
             let (shape, hangs) = wear::loose(&whole, size, part);
             things.push((Thing::Piece, shape));
             piece = Some(places(hangs, size, part, self.damage.step(part)));
@@ -323,6 +348,10 @@ fn order(kits: &mut Vec<(Order, Work)>, it: Order) {
     kits.push((it, Work::Busy(work)));
 }
 
+fn walk_time(plan: &Plan, from: &Transform) -> f32 {
+    (plan.site.at.xz().distance(from.translation.xz()) / 4.6).clamp(0.10, 0.40)
+}
+
 /// On the way to where the work is: around the car, not through it.
 fn way(job: &Job, size: Vec3, t: f32) -> (Pose, Transform) {
     let to = &job.plan.site;
@@ -361,6 +390,14 @@ fn follow(
     *before = w.time;
     let dt = if game.paused { 0.0 } else { (if filmed { since } else { time.delta_secs() }).min(0.05) };
     repairs.dt = dt;
+    let jobs = &repairs.jobs;
+    repairs.held.retain(|vehicle, share| {
+        // Not without somebody's hands on it.
+        if !jobs.values().any(|j| j.vehicle == *vehicle) {
+            *share -= dt / FALLS;
+        }
+        *share > 0.0
+    });
     if w.phase != Phase::Playing {
         return;
     }
@@ -451,7 +488,9 @@ fn follow(
             });
             let hole = doors.cut(ride).is_some_and(|(side, lost)| lost && side == part.place().0);
             let plan = plan(w, ride, &b, &damage, part, from.translation, &stand, hole);
-            let far = plan.site.at.xz().distance(from.translation.xz());
+            let takes = part.fix_seconds(damage.level(part));
+            let side = if plan.site.at.x.abs() > 0.1 { plan.site.at.x } else { from.translation.x }.signum();
+            let lift = swing::path(w, ride, &who, side, None).filter(|p| p.lies != 0.0).map(|p| (p, from, LIFTS.min(takes * 0.35)));
             let done = if me { w.fixing } else { 0.0 };
             let job = Job {
                 vehicle: ride,
@@ -459,8 +498,9 @@ fn follow(
                 frame,
                 from,
                 since: 0.0,
-                walks: (far / 4.6).clamp(0.10, 0.40),
-                takes: part.fix_seconds(damage.level(part)),
+                lift,
+                walks: walk_time(&plan, &from),
+                takes,
                 done,
                 began: done,
                 shown: 0.0,
@@ -475,15 +515,35 @@ fn follow(
         let Some(job) = repairs.jobs.get_mut(&key) else { continue };
         job.since += dt;
         job.done = if me { w.fixing } else { (job.since / job.takes).min(0.97) };
+        let late = job.lift.as_ref().map_or(0.0, |l| l.2);
+        let since = job.since - late;
+        if let Some((path, from, long)) = job.lift.as_ref().filter(|_| since < 0.0) {
+            let t = job.since / long * 0.36;
+            let (pose, place) = path.raises(t);
+            let near = ease(0.0, 0.08, t);
+            let mut now = (Pose::default().blend(&pose, near), place);
+            now.1.translation = from.translation.lerp(place.translation, near);
+            now.1.rotation = from.rotation.slerp(place.rotation, near);
+            job.now = now;
+            // From there on to the work.
+            let hips = place.transform_point(Vec3::Y * (job.frame.thigh + job.frame.shin));
+            job.from = Transform::from_translation(hips.with_y(0.0)).with_rotation(place.rotation);
+            job.walks = walk_time(&job.plan, &job.from);
+        }
+        if job.lift.is_some() {
+            let share = if since < 0.0 { picked_up(job.since / late * 0.36) } else { 1.0 };
+            let held = repairs.held.entry(ride).or_default();
+            *held = held.max(share);
+        }
         // The first moment goes by on the way there, unless they carry on with something.
-        let gone = job.walks * 0.8 / job.takes;
+        let gone = (late + job.walks * 0.8) / job.takes;
         let q = if job.began > gone { job.done } else { ((job.done - gone) / (1.0 - gone)).max(0.0) };
         job.shown = q;
         let show = job.plan.show(&job.frame, q, job.since);
-        let at_it = ease(job.walks * 0.55, job.walks + 0.06, job.since);
-        let mut body = show.body;
-        if at_it < 1.0 {
-            let (pose, place) = way(job, job.plan.size, job.since);
+        let at_it = ease(job.walks * 0.55, job.walks + 0.06, since);
+        let mut body = if since < 0.0 { job.now } else { show.body };
+        if at_it < 1.0 && since >= 0.0 {
+            let (pose, place) = way(job, job.plan.size, since);
             body = (pose.blend(&body.0, at_it), Transform {
                 translation: place.translation.lerp(body.1.translation, at_it),
                 rotation: place.rotation.slerp(body.1.rotation, at_it),
@@ -523,7 +583,7 @@ fn dress(
     mut heard: Local<HashMap<Key, (f32, f32)>>,
 ) {
     let repairs = &mut *repairs;
-    if repairs.jobs.is_empty() && repairs.benches.is_empty() {
+    if repairs.jobs.is_empty() && repairs.benches.is_empty() && repairs.held.is_empty() {
         if !repairs.cars.is_empty() {
             repairs.cars.clear();
         }
@@ -531,7 +591,7 @@ fn dress(
         return;
     }
     let (w, dt) = (&game.world, repairs.dt);
-    let Repairs { jobs, benches, kits, tools, cars, noise, .. } = repairs;
+    let Repairs { jobs, benches, kits, tools, cars, held, noise, .. } = repairs;
     for (_, work) in kits.iter_mut() {
         if let Work::Busy(task) = work && let Some(kit) = block_on(poll_once(task)) {
             let mut add = |mesh: Mesh| meshes.add(mesh);
@@ -544,13 +604,25 @@ fn dress(
             });
         }
     }
-    let wanted = |v: u32| jobs.values().any(|j| j.vehicle == v) || benches.contains_key(&v);
+    let wanted = |v: u32| jobs.values().any(|j| j.vehicle == v) || benches.contains_key(&v) || held.contains_key(&v);
     cars.clear();
     let mut on: HashMap<u32, Entity> = HashMap::new();
-    for (entity, body, place) in &hosts {
+    for (entity, body, mut place) in &mut hosts {
         let vehicle = body.0 as u32;
         if wanted(vehicle) && !w.is_absent(body.0) {
-            cars.insert(vehicle, *place);
+            let lies = w.loose_at(body.0).filter(|l| w.is_bike(vehicle) && l.roll != 0.0).map(|l| l.roll);
+            let car = if let Some(roll) = lies {
+                let kind = w.traffic.vehicles[body.0].kind.car();
+                let stands = swing::upright(kind, *place);
+                let up = held.get(&vehicle).copied().unwrap_or(0.0).max(doors.picked_up(vehicle));
+                let roll = roll * (1.0 - up);
+                let size = place.scale;
+                *place = stands * Transform::from_xyz(0.0, bikes::lifted(kind, roll), 0.0).with_rotation(Quat::from_rotation_z(-roll)).with_scale(size);
+                stands
+            } else {
+                *place
+            };
+            cars.insert(vehicle, car);
             on.insert(vehicle, entity);
         }
     }

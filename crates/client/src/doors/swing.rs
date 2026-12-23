@@ -178,7 +178,7 @@ impl Doors {
 }
 
 /// A bike as if it stood on its wheels where it is.
-fn upright(kind: CarKind, bike: Transform) -> Transform {
+pub fn upright(kind: CarKind, bike: Transform) -> Transform {
     // It lies on the road at some height, and its wheels are down there.
     let ahead = bike.forward();
     let up = Vec3::Y.reject_from_normalized(*ahead).normalize_or(Vec3::Y);
