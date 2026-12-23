@@ -223,11 +223,16 @@ fn rand(a: i32, b: i32) -> f32 {
     scatter(a * 13 + 7, b * 5 + 43)
 }
 
-fn gather(mut commands: Commands, mut all: ResMut<Assets<Lively>>) {
+/// Nobody in particular, standing still.
+pub fn calm() -> Lively {
     let guests = [Guest::default(); MOST];
     let [mood, here, spot, ball, drift, eyes, car, pace, near] = [Vec4::ZERO; 9];
     let all_calm = Moods { clock: Vec4::NEG_Y, mood, here, spot, ball, drift, eyes, car, pace, near, guests };
-    commands.insert_resource(Audience(all.add(Lively { base: Ink::default(), extension: Crowd { all: all_calm } })));
+    Lively { base: Ink::default(), extension: Crowd { all: all_calm } }
+}
+
+fn gather(mut commands: Commands, mut all: ResMut<Assets<Lively>>) {
+    commands.insert_resource(Audience(all.add(calm())));
 }
 
 /// The hand hangs down from the wrist, and what is in it stands upright once the elbow is bent.
