@@ -32,16 +32,18 @@ pub enum Sheet {
 /// Seconds until the slate is clapped, and until the credits take its place.
 const CLAP: f32 = 0.45;
 pub const ROLL: f32 = 1.7;
-/// Meters a second, and between two lines.
-const SPEED: f32 = 2.6;
-const APART: f32 = 2.5;
+/// So long the names stand still, to be read. Then it rolls, in meters a second.
+const HOLD: f32 = 2.2;
+const SPEED: f32 = 3.0;
+/// From the first line to where the list begins again.
+const LONG: f32 = 52.0;
 const SLATE: f32 = 15.0;
 
 /// What is written, as big as said, for these players and what they drive.
 fn lines(players: &[(String, &str)]) -> Vec<(String, f32, Rgb)> {
-    let small = |text: &str| (text.to_string(), 1.3, 0xC8A6F2);
-    let big = |text: &str| (text.to_string(), 2.1, CREAM);
-    let mut all = vec![("THE END".to_string(), 3.0, BRASS), small("STARRING")];
+    let small = |text: &str| (text.to_string(), 1.5, 0xC8A6F2);
+    let big = |text: &str| (text.to_string(), 2.4, CREAM);
+    let mut all = vec![("THE END".to_string(), 3.8, BRASS), small("STARRING")];
     all.extend(players.iter().map(|(name, car)| big(&format!("{} IN {}", name.to_uppercase(), car.to_uppercase()))));
     for (what, who) in [
         ("THE MOLE", "AS ITSELF"),
@@ -107,9 +109,10 @@ pub fn bill(
     for (line, size, color) in lines(&players) {
         let mut m = Shape::new();
         m.glowing();
-        props::text(&mut m, &line, Vec3::ZERO, size, SCREEN.0 - 3.0, color);
+        props::text(&mut m, &line, Vec3::ZERO, size, SCREEN.0 - 2.0, color);
         spawn(m, Sheet::Line(down));
-        down += APART * if size > 2.5 { 1.3 } else if size > 2.0 { 1.0 } else { 0.8 };
+        // Four players and the title fit on the screen.
+        down += if size > 3.0 { 3.2 } else if size > 2.0 { 2.4 } else { 2.0 };
     }
     *shown = players;
 }
@@ -176,10 +179,9 @@ pub fn run(
                 }
             }
             (Some(now), Sheet::Line(down)) if now >= ROLL => {
+                let y = high - 2.2 - down + (now - ROLL - HOLD).max(0.0) * SPEED;
                 // The list begins again when it is over.
-                let long = 46.0;
-                let y = (high - 1.9 - down + (now - ROLL) * SPEED + (long - (high - low))).rem_euclid(long) - (long - (high - low));
-                let y = if y > high { y - long } else { y };
+                let y = high - (high - y).rem_euclid(LONG);
                 // It comes up from behind the frame.
                 let edge = ((y - low - 0.2).min(high - 0.2 - y) / 0.9).clamp(0.0, 1.0);
                 place(y, 0.1, v(edge.sqrt(), edge, 1.0));

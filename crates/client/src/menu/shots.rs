@@ -2362,6 +2362,13 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
+        Check("and then the film studio", |w| page(w).is_none() && game(w).road == sim::Road::MovieStudio),
+        Do(|w| ends_with(w, End { road: sim::Road::MovieStudio, ..default() })),
+        // The credits make this one longer too.
+        Wait(11.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
         Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
@@ -2400,6 +2407,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
     steps.extend(course!(QuarryDrop, "quarry-drop"));
+    steps.extend(course!(MovieStudio, "movie-studio"));
     steps
 }
 

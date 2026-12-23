@@ -18,7 +18,7 @@ const CUT: f32 = 1.8;
 /// This much later if something goes off first.
 const SHOW: f32 = 1.8;
 /// And this much for the credits.
-const CREDITS: f32 = 3.4;
+const CREDITS: f32 = 4.2;
 /// The points count up, then drop into the player's total.
 const COUNT: (f32, f32) = (2.0, 3.4);
 const PAY: (f32, f32) = (3.7, 4.6);
@@ -172,10 +172,10 @@ impl Finale {
     pub fn shot(&self, w: &World) -> (Vec3, Vec3, f32) {
         let car = &w.car;
         if self.credits && (self.line()..self.cut()).contains(&self.age) {
-            // From behind the hole's near edge, up at the screen. It stays left of the result.
+            // From over the hole, above any car, up at the screen. It stays left of the result.
             let t = part(self.age, (self.line(), self.cut()));
-            let eye = by_hole(w, 1.5, 2.6 + 0.8 * t, 3.0 * t - 11.0);
-            return beside_the_result(eye, by_hole(w, 0.0, 11.0, 44.0), 58.0);
+            let eye = by_hole(w, 1.5, 5.4 + 0.6 * t, 3.0 * t + 3.0);
+            return beside_the_result(eye, by_hole(w, 0.0, 12.5, 44.0), 58.0);
         }
         if self.age < self.cut() && self.show {
             return self.from_the_stands(w);
