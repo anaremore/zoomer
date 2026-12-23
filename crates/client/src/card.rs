@@ -25,8 +25,8 @@ use crate::{
     track::at,
 };
 
-/// Seconds after the last ball dropped until the card covers it.
-const SEE_IT_DROP: f32 = 1.2;
+/// Seconds after the last ball dropped until the card covers it, the sparkle and the audience.
+const SEE_IT_DROP: f32 = 2.5;
 /// The time on a hole is on the screen once there is no more of it than this, in seconds.
 const HURRY: f32 = 30.0;
 
@@ -133,13 +133,15 @@ fn mark(strokes: u32, par: u32, ink: Color) -> El {
     };
     let number = |color: Color| bold(strokes.to_string(), 27.0, color);
     let (circle, corner) = (BorderRadius::MAX, BorderRadius::all(px(5)));
+    // On a row that is chosen everything is dark.
+    let (gold, dim) = if ink == INK { (INK, INK) } else { (ACCENT, DIM) };
     match strokes as i32 - par as i32 {
-        _ if strokes == 1 => round(42.0, circle, ACCENT, number(INK)).fill(ACCENT),
-        ..=-2 => round(46.0, circle, ACCENT, round(37.0, circle, ACCENT, number(ink))),
-        -1 => round(42.0, circle, ACCENT, number(ink)),
+        _ if strokes == 1 => round(42.0, circle, gold, number(INK)).fill(ACCENT),
+        ..=-2 => round(46.0, circle, gold, round(37.0, circle, gold, number(ink))),
+        -1 => round(42.0, circle, gold, number(ink)),
         0 => number(ink),
-        1 => round(38.0, corner, DIM, number(ink)),
-        _ => round(44.0, corner, DIM, round(35.0, corner, DIM, number(ink))),
+        1 => round(38.0, corner, dim, number(ink)),
+        _ => round(44.0, corner, dim, round(35.0, corner, dim, number(ink))),
     }
 }
 
@@ -178,7 +180,7 @@ pub fn player(l: &Line, ink: Color) -> El {
     row(54.0)
         .kids([who])
         .kids(l.strokes.iter().zip(pars).map(|(n, par)| cell(CELL, mark(*n, par, ink))))
-        .kids([cell(TOTAL, bold(l.total().to_string(), 33.0, if l.you { ACCENT } else { ink })), cell(NOTE, medium(&l.note, 21.0, DIM))])
+        .kids([cell(TOTAL, bold(l.total().to_string(), 33.0, if l.you { ACCENT } else { ink })), cell(NOTE, medium(&l.note, 21.0, if ink == INK { INK } else { DIM }))])
 }
 
 fn print(c: u32) -> Color {
@@ -251,11 +253,13 @@ pub struct Up(pub bool);
 #[derive(Default)]
 struct Since(Option<(usize, f32)>);
 
-fn is_up(game: &Game, held: bool, waited: f32) -> bool {
+fn is_up(game: &Game, alone: bool, held: bool, waited: f32) -> bool {
     let Some(round) = &game.world.putt else { return false };
     let quiet = !game.film.is_rolling() && game.intro().is_none();
     let over = game.world.phase == Phase::Done && !game.world.is_guided() && game.finale.is_some_and(|f| f.is_over());
-    quiet && (held || over || round.done && round.next.is_some() && waited > SEE_IT_DROP)
+    // Alone the card comes up under the slot machine, but with more players on it there is no room for both.
+    let encore = if alone { 0.0 } else { putt::encore(round.hole) as f32 / TICK_RATE as f32 };
+    quiet && (held || over || round.done && round.next.is_some() && waited > SEE_IT_DROP + encore)
 }
 
 /// The card with what is said over and under it.
@@ -396,7 +400,7 @@ fn draw(
     since.0 = coming.map(|hole| (hole, since.0.filter(|s| s.0 == hole).map_or(0.0, |s| s.1 + time.delta_secs())));
     let visible = game.world.putt.is_some() && !menu.open;
     let held = controls.holds(Action::Card) && !game.hands_off;
-    let now = visible && is_up(&game, held, since.0.map_or(0.0, |s| s.1));
+    let now = visible && is_up(&game, in_match(&session).is_none(), held, since.0.map_or(0.0, |s| s.1));
     if up.0 != now {
         up.0 = now;
     }

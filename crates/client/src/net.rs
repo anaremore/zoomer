@@ -355,6 +355,7 @@ fn receive(
         game.begin(setup, online.0.car(), auto.on);
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
+        online.0.line_up(&mut game.world);
         screen.set(Screen::Playing);
     }
     for r in &mut session.remotes {

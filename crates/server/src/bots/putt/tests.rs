@@ -17,6 +17,8 @@ struct Try {
     quiet: f32,
     sunk: bool,
     crashes: u32,
+    /// How far to the right of the middle the ball lay on the tee.
+    from: f32,
     /// Times the car fell into the cup.
     falls: u32,
     /// How often it ran into the person on foot, faster than at a walk.
@@ -32,6 +34,12 @@ struct Try {
 
 fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (Try, Vec<String>) {
     let mut w = World::with_mode(seed as u64, 100.0, sim::Mode::Golf).with_road(Road::PuttPalace).with_harm(Harm::Normal).with_car(kind).with_slot(seed % 4);
+    // From everywhere on the tee, in a match of so many.
+    if let Some(players) = std::env::var("PLAYERS").ok().and_then(|n| n.parse().ok()) {
+        w = w.with_slot(seed % players);
+        let row = sim::putt::Row::new(seed as u64, players, kind == CarKind::GolfCart);
+        w.line_up(row, &[]);
+    }
     let mut bot = Putter::new(Skill::ALL[skill], kind, (seed * 77 + hole * 1009) as u32);
     let mut r = Try { skill, hole, ..Try::default() };
     let (mut events, mut log, mut last) = (Vec::new(), Vec::new(), 0);
@@ -52,6 +60,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
         let left = Body { x: x + 1.5, s, y: map.floor(x, s), yaw: 0.7, ..sim::Car::new(CarKind::GolfCart).body() };
         w.abandon(w.own((seed + 1) % 4), left, sim::Damage::default());
     }
+    r.from = w.ball.pos.x - map.tee.0;
     let mut touches = false;
     loop {
         let round = w.putt.unwrap();
@@ -132,7 +141,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
 /// `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`,
 /// with `SEEDS` for more rounds than 24, `HOLE` for only one, `SKILL` 0 to 2 for one, `ANY=1` for all
 /// sorts of cars and not only golf carts, `KIND` for one of `CarKind::EVERY`, `BUSY=1` with an empty car and somebody on foot in the way, and
-/// `LOG=1` to see what they do.
+/// `PLAYERS` for the places on the tee in a match of so many, `LOG=1` to see what they do.
 ///
 /// Every stroke that didn't end in the cup counts for the first of these that happened to it: into a pit,
 /// against something that moves, against a wall (which may have been the idea), past the cup, or none of them.
@@ -188,6 +197,19 @@ fn nine_holes() {
             print!(" |");
             (0..WHAT.len()).for_each(|i| print!("{:6.1}", mean(&|t| t.spent[i])));
             println!("{:6.1} | {:6.1}", mean(&|t| t.time), tries.iter().map(|t| t.quiet).fold(0.0, f32::max));
+        }
+        // With `PLAYERS`, from each place on the tee.
+        for &h in all_holes.iter().filter(|_| number("PLAYERS").is_some()) {
+            let tries: Vec<&Try> = done.iter().map(|d| &d.1).filter(|t| t.skill == skill && t.hole == h).collect();
+            let mut places: Vec<f32> = tries.iter().map(|t| t.from).collect();
+            places.sort_by(f32::total_cmp);
+            places.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+            print!("{}:", h + 1);
+            for from in places {
+                let some: Vec<u32> = tries.iter().filter(|t| (t.from - from).abs() < 0.01).map(|t| t.strokes).collect();
+                print!("  {:5.2} from {from:4.1} ({})", some.iter().sum::<u32>() as f32 / some.len() as f32, some.len());
+            }
+            println!();
         }
         let tries = || done.iter().filter(|d| d.1.skill == skill);
         let mut totals: Vec<u32> = (0..seeds).map(|s| tries().filter(|d| d.0 == s).map(|d| d.1.strokes).sum()).collect();

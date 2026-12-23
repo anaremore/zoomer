@@ -119,6 +119,31 @@ impl Hole {
         cliffs.map(move |c| slab(c.a, c.b, y)).chain(roofs).chain(movers).chain(walls.map(move |(_, w)| slab(w.a, w.b, y)))
     }
 
+    /// A place round the cup for everybody on the grid, `away` from its middle or as little further out as it takes, and `apart`
+    /// from each other. Everybody's game finds the same ones, so nobody has to tell the others which is theirs.
+    pub fn round_cup(&self, away: f32, apart: f32, free: impl Fn(f32, f32) -> bool) -> [Spot; PLAYERS] {
+        let mut places = [self.cup; PLAYERS];
+        for i in 0..PLAYERS {
+            let spots = (0..60).flat_map(|out| {
+                [0.0_f32, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.4, -2.4, 3.1].map(|turn| {
+                    let ((sin, cos), far) = ((i as f32 * 1.6 + 0.8 + turn).sine_cosine(), away + out as f32 * 0.5);
+                    (self.cup.0 + sin * far, self.cup.1 + cos * far)
+                })
+            });
+            let taken = &places[..i];
+            let clear = |p: &Spot| taken.iter().all(|t| (t.0 - p.0).long_side(t.1 - p.1) >= apart) && free(p.0, p.1);
+            places[i] = { spots }.find(clear).unwrap_or(self.places[i]);
+        }
+        places
+    }
+
+    /// The same for people, who stand where the water doesn't get to.
+    pub fn onlookers(&self) -> [Spot; PLAYERS] {
+        let dry = |x: f32, s: f32| self.water.is_none_or(|w| self.floor(x, s) > w.high);
+        let pit = |x: f32, s: f32| self.pits.iter().any(|p| p.has(x, s));
+        self.round_cup(CUP_RADIUS + 1.2, 1.5, |x, s| self.inside(x, s) && self.has_room(x, s) && dry(x, s) && !pit(x, s))
+    }
+
     /// Whether nothing stands or gapes between two places on the ground.
     pub fn is_clear(&self, from: Spot, to: Spot) -> bool {
         let side = |a: Spot, b: Spot, p: Spot| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0);
@@ -145,6 +170,13 @@ impl Hole {
     /// Whether a car of this size falls into the cup: when it does so lying flat.
     pub fn takes(&self, car: &Body) -> bool {
         car.half_width.long_side(car.half_length) < CUP_RADIUS - 0.1
+    }
+
+    /// Whether a car has room there, with a little to spare. Without `ticks`, whatever moves is left out.
+    fn is_free(&self, car: &Body, height: f32, ticks: Option<u32>) -> bool {
+        let b = Body { half_width: car.half_width + 0.2, half_length: car.half_length + 0.2, ..*car };
+        self.inside(b.x, b.s) && !self.over_cup(b.x, b.s) && !self.pits.iter().any(|p| p.has(b.x, b.s))
+            && !self.solids(&b, height, ticks).any(|other| b.touches(&other).is_some())
     }
 
     pub(crate) fn over_cup(&self, x: f32, s: f32) -> bool {
@@ -394,14 +426,17 @@ impl World {
         (round.sits, round.spared) = (None, self.tick + SPARED);
         let (round, spec, ball) = (*round, self.car.kind.spec(), self.ball.pos);
         let (hole, plays) = (round.map(), !round.done);
-        let way = if plays { (ball.x - hole.cup.0).angle_over(ball.s - hole.cup.1) } else { self.car.yaw };
         let away = CUP_RADIUS + spec.half_length + 0.7;
-        for turn in [0.0_f32, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, std::f32::consts::PI] {
-            let (sin, cos) = (way + turn).sine_cosine();
-            let (x, s) = (hole.cup.0 + sin * away, hole.cup.1 + cos * away);
-            let yaw = if plays { (ball.x - x).angle_over(ball.s - s) } else { wrap(way + turn) };
+        // Their own place, and another one only if that is blocked, and not into anybody's car.
+        let size = 2.0 * spec.half_length.long_side(spec.half_width);
+        let places = hole.round_cup(away, size, |x, s| hole.is_free(&Body { x, y: hole.floor(x, s), s, ..self.car.body() }, spec.height, None));
+        let me = usize::from(self.me) % PLAYERS;
+        for (x, s) in (0..PLAYERS).map(|i| places[(me + i) % PLAYERS]) {
+            let yaw = if plays { (ball.x - x).angle_over(ball.s - s) } else { (x - hole.cup.0).angle_over(s - hole.cup.1) };
             let near = (ball.x - x).long_side(ball.s - s) < spec.half_length + BALL_RADIUS + 0.5;
-            if !(plays && near) && self.stand(x, s, yaw) {
+            let far = (x - hole.cup.0).long_side(s - hole.cup.1) > away + 1.5;
+            let taken = self.seen_rivals().chain(self.loose.iter().map(|l| l.body)).any(|b| (b.x - x).long_side(b.s - s) < size);
+            if !(plays && near || far || taken) && self.stand(x, s, yaw) {
                 self.invulnerable = 1.0;
                 return;
             }
@@ -415,11 +450,7 @@ impl World {
         let (hole, spec) = (round.map(), self.car.kind.spec());
         let mut car = Car { x, s, yaw, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
         car.fall.y = hole.floor(x, s);
-        let mut b = car.body();
-        b.half_width += 0.2;
-        b.half_length += 0.2;
-        let free = hole.inside(x, s) && !hole.over_cup(x, s) && !hole.pits.iter().any(|p| p.has(x, s))
-            && !hole.solids(&b, spec.height, Some(round.ticks(self.tick))).any(|other| b.touches(&other).is_some());
+        let free = hole.is_free(&car.body(), spec.height, Some(round.ticks(self.tick)));
         if free {
             self.car = car;
         }
@@ -475,7 +506,7 @@ const HEAD: f32 = 1.8;
 
 impl Hole {
     /// Whether somebody has room to stand there.
-    fn has_room(&self, x: f32, s: f32) -> bool {
+    pub(crate) fn has_room(&self, x: f32, s: f32) -> bool {
         let clear = |w: &putt::Wall| {
             let at = Self::nearest(w, x, s);
             (x - at.0).long_side(s - at.1) > WALL_HALF + foot::GIRTH
@@ -608,7 +639,8 @@ impl World {
             return;
         }
         let ours = self.foot.is_none() && round.sits.is_some();
-        if !ours && !self.solid_rivals().any(|b| hole.holds(&b)) {
+        // Nobody can touch a car that just fell in, but the ball doesn't go through it.
+        if !ours && !self.seen_rivals().any(|b| hole.holds(&b)) {
             return;
         }
         let n = (dx / away, ds / away);
@@ -638,7 +670,7 @@ impl World {
             events.push(Event::Thrown(hit));
         }
         if w.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(w.x, w.s)) {
-            let (x, s) = hole.places[usize::from(self.me) % PLAYERS];
+            let (x, s) = round.row.car(round.hole, self.me.into());
             *w = Walker { y: hole.floor(x, s), ..Walker::at(x, s, 0.0) };
         }
     }
@@ -659,7 +691,7 @@ impl World {
             }
             let sits = hole.over_cup(b.x, b.s) && hole.takes(b) && b.y <= hole.carries(b, false) + 0.02;
             if sits || b.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(b.x, b.s)) {
-                let (x, s) = hole.places[l.vehicle.saturating_sub(first) as usize % PLAYERS];
+                let (x, s) = round.row.car(round.hole, l.vehicle.saturating_sub(first) as usize);
                 *b = Body { x, y: hole.floor(x, s), s, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, ..*b };
                 l.rise = 0.0;
             }
@@ -675,14 +707,8 @@ impl World {
         if self.foot.is_none() {
             let (body, damage) = (self.car.body(), self.car.damage);
             let from = if sunk { hole.cup } else { (body.x, body.s) };
-            let away = if sunk { putt::CUP_RADIUS + 1.2 } else { 0.0 };
-            // On the side of the cup that they came from, or the next one round where there is room.
-            let way = (body.x - from.0).angle_over(body.s - from.1);
-            let spot = |turn: usize| {
-                let (sin, cos) = (way + turn as f32 * 0.8).sine_cosine();
-                (from.0 + sin * away, from.1 + cos * away)
-            };
-            let (x, s) = (0..8).map(spot).find(|p| hole.has_room(p.0, p.1)).unwrap_or(from);
+            // Everybody has a place of their own round the cup.
+            let (x, s) = if sunk { hole.onlookers()[usize::from(self.me) % PLAYERS] } else { from };
             let yaw = if sunk { (from.0 - x).angle_over(from.1 - s) } else { body.yaw };
             let walker = Walker { y: hole.floor(x, s), ..Walker::at(x, s, wrap(yaw)) };
             self.car = Car { damage, ..Car::new(self.car.kind) };
@@ -881,6 +907,33 @@ impl World {
 mod tests {
     use super::*;
     use crate::record::tests::Dice;
+
+    /// Four people and four cars beside the cup, all at once: each has room, on dry felt, and nobody is inside anybody.
+    #[test]
+    fn everybody_has_a_place_of_their_own_round_the_cup() {
+        for (i, hole) in putt::holes().iter().enumerate() {
+            let people = hole.onlookers();
+            for (n, &(x, s)) in people.iter().enumerate() {
+                let dry = hole.water.is_none_or(|w| hole.floor(x, s) > w.high);
+                assert!(hole.inside(x, s) && hole.has_room(x, s) && dry && !hole.over_cup(x, s), "hole {}: {people:?}", i + 1);
+                assert!(!hole.pits.iter().any(|p| p.has(x, s)));
+                assert!(people[..n].iter().all(|p| (p.0 - x).long_side(p.1 - s) >= 1.5), "hole {}: {people:?}", i + 1);
+            }
+            let mut cars: Vec<Body> = Vec::new();
+            for me in 0..PLAYERS {
+                let mut w = World::with_mode(3, 50.0, Mode::Golf).with_road(Road::PuttPalace).with_car(CarKind::GolfCart).with_slot(me);
+                while w.phase != Phase::Playing || w.putt.unwrap().hole != i {
+                    w.go_to_hole(i, w.tick + 1);
+                    w.step(Input::default(), &mut Vec::new());
+                }
+                w.climb_out();
+                let car = w.car.body();
+                assert!((car.x - hole.cup.0).long_side(car.s - hole.cup.1) < 7.0, "hole {}, {me}: {car:?}", i + 1);
+                assert!(cars.iter().all(|c| c.touches(&car).is_none()), "hole {}: {car:?} in {cars:?}", i + 1);
+                cars.push(car);
+            }
+        }
+    }
 
     /// Slowly over the cup: a cart falls in, blocks it for the ball, and is soon out again. A bus only bumps over it. On the
     /// flat and on top of the volcano.

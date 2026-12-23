@@ -1463,7 +1463,7 @@ impl World {
     /// Back on the road, facing the ball, in a clear lane that goes that way.
     fn respawn(&mut self) {
         if let Some(round) = &self.putt {
-            let (x, s) = round.map().places[usize::from(self.me) % PLAYERS];
+            let (x, s) = round.row.car(round.hole, self.me.into());
             self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
             self.invulnerable = 2.0;
             return;

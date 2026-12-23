@@ -1960,7 +1960,7 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
 }
 
 fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
-    let limit = wheel::limiter::MAX_FORCE * 100.0;
+    let limit = wheel::limiter::UNKNOWN_FORCE * 100.0;
     let wheel = match (&v.wheel.device, &v.wheel.error) {
         (Some(name), None) if v.wheel.force_feedback => format!("{name}, with force feedback"),
         (Some(name), None) => format!("{name}, without force feedback"),
@@ -2026,11 +2026,12 @@ fn controls(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
     vec![
         knob(Knob::WheelStrength, "Wheel strength"),
         medium(
-            format!("A full bar is {limit:.0}% of the motor's power. The game never goes above that."),
+            format!("All of the motor's power on a Logitech G29, G920 or G923. Other wheels get {limit:.0}% at most."),
             20.0,
             DIM,
         )
         .inset(),
+        knob(Knob::WheelCentering, "Return to center"),
         knob(Knob::WheelRange, "Turn for full steering"),
         knob(Knob::Vibration, "Controller vibration"),
         rows.choice(Id::SwapPedals, "Swap gas and brake", on_off(v.settings.swap_pedals)),

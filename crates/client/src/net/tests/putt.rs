@@ -20,7 +20,16 @@ pub struct Putter {
     pub thief_of: Option<u8>,
     /// Backs up until then.
     back: u32,
+    /// Shoves the other one into the cup again and again, or is the one who is shoved.
+    pub shoves: Option<bool>,
+    /// Rounds of that in which its ball was sent at the car in the cup, or in which it fell in, and how often by a shove.
+    pub sent: Vec<u32>,
+    pub pushed: u32,
 }
+
+/// Seconds from one shove into the cup to the next, and how many there are.
+const AGAIN: f32 = 13.0;
+const SHOVES: u32 = 5;
 
 impl Putter {
     pub fn press(&mut self, w: &World) -> Input {
@@ -43,6 +52,51 @@ impl Putter {
 }
 
 impl Putter {
+    /// Both cars are put in their places in front of the cup, in hops that the server believes, and so far apart that
+    /// they are solid. Then the one behind
+    /// drives into the other.
+    pub fn shove(&mut self, w: &mut World, other: Option<sim::Vec3>) -> Option<Input> {
+        let pushes = self.shoves?;
+        let stop = Input { brake: if w.car.speed > 0.3 { 1.0 } else { 0.0 }, ..Input::default() };
+        if w.phase != sim::Phase::Playing || w.clock < 1.0 {
+            return Some(stop);
+        }
+        let (turn, at) = (((w.clock - 1.0) / AGAIN) as u32, (w.clock - 1.0) % AGAIN);
+        let cup = w.putt.unwrap().map().cup;
+        let long = w.car.kind.spec().half_length;
+        let mine = cup.1 - putt::CUP_RADIUS - long - 0.4 - if pushes { 2.0 * long + 16.0 } else { 0.0 };
+        if turn >= SHOVES {
+            return Some(stop);
+        }
+        if at < 1.5 && w.crashed <= 0.0 && ((w.car.s - mine).abs() > 0.3 || (w.car.x - cup.0).abs() > 0.3 || w.car.yaw.abs() > 0.1) && w.tick > self.back + 60 {
+            self.back = w.tick;
+            let s = w.car.s + (mine - w.car.s).clamp(-8.0, 8.0);
+            w.car = sim::Car::new(w.car.kind);
+            (w.car.x, w.car.s) = (cup.0, s);
+        }
+        if !pushes {
+            if w.crashed > 0.0 && self.sent.last() != Some(&turn) {
+                self.sent.push(turn);
+                self.pushed += (at < 7.6) as u32;
+            }
+            // Where cars pass through each other it goes in by itself.
+            let goes = (7.6..9.6).contains(&at) && self.sent.last() != Some(&turn);
+            return Some(if goes && w.car.speed < 3.0 { Input { throttle: 0.6, ..Input::default() } } else { Input::default() });
+        }
+        let sits = other.is_some_and(|b| (b.x - cup.0).hypot(b.s - cup.1) < 1.0);
+        if sits && at > 3.5 && self.sent.last() != Some(&turn) {
+            self.sent.push(turn);
+            let round = w.putt.as_mut().unwrap();
+            round.card[round.hole] += 1;
+            w.strokes += 1;
+            let y = round.map().floor(cup.0 + 4.0, cup.1) + sim::BALL_RADIUS;
+            w.ball = sim::Ball { pos: sim::Vec3 { x: cup.0 + 4.0, y, s: cup.1 }, vel: sim::Vec3 { x: -4.5, ..Default::default() }, teed: false, ..w.ball };
+        }
+        // Until the other one is over the edge.
+        let near = w.car.s < mine + 17.0 && w.car.speed < 6.0;
+        Some(if (2.5..7.5).contains(&at) && near && self.sent.last() != Some(&turn) { Input { throttle: 1.0, ..Input::default() } } else if w.car.s < mine + 17.0 && at < 7.5 { Input::default() } else { stop })
+    }
+
     fn chase(&mut self, w: &World, id: u8) -> Input {
         let stop = Input { brake: if w.car.speed > 0.5 { 1.0 } else { 0.0 }, ..Input::default() };
         if w.clock > CHASE {
@@ -65,7 +119,7 @@ impl Putter {
     }
 }
 
-fn putters(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
+fn putters(lines: &[Line], setup: MatchSetup, computers: u8) -> Vec<Bot> {
     let mut bots: Vec<Bot> =
         lines.iter().enumerate().map(|(i, l)| Bot::new(&format!("Bot {i}"), l.url(), CarKind::Bus, i as f32 * 0.3)).collect();
     bots[0].ask(Request::Create);
@@ -77,6 +131,8 @@ fn putters(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
     }
     bots[0].ask(Request::SetSetup(setup));
     run(&mut bots, 5, |b| b.iter().all(|b| b.room().setup == setup));
+    bots[0].ask(Request::SetBots(protocol::Bots { count: computers, skill: protocol::Skill::Normal }));
+    run(&mut bots, 5, |b| b.iter().all(|b| b.room().players.len() == lines.len() + usize::from(computers)));
     for bot in &mut bots {
         bot.putter = Some(Putter::default());
         bot.ask(Request::SetReady(true));
@@ -94,13 +150,24 @@ fn green(b: &Bot) -> protocol::Green {
     b.room().green.unwrap()
 }
 
+/// How close two of them were at the same hole.
+fn closest(places: &HashMap<(usize, u8), (f32, f32)>) -> f32 {
+    let mut least = f32::MAX;
+    for (a, p) in places {
+        for (_, q) in places.iter().filter(|(b, _)| b.0 == a.0 && b.1 > a.1) {
+            least = least.min((p.0 - q.0).hypot(p.1 - q.1));
+        }
+    }
+    least
+}
+
 /// Nine holes, all the same on every card in the end. On the way somebody goes for a walk when a hole
 /// is over, and somebody loses the connection while they play and again over the change of a hole.
-fn nine_holes(players: usize, trouble: Trouble) {
+fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..players).map(|i| Line::with(server.address, i as u64 + 71, trouble)).collect();
     let setup = MatchSetup { road: sim::Road::PuttPalace, mode: Mode::Golf, density: crate::NO_TRAFFIC, seed: 5, ..MatchSetup::default() };
-    let mut bots = putters(&lines, setup);
+    let mut bots = putters(&lines, setup, computers);
     if let Some(p) = &mut bots[1].putter {
         p.walks_at = Some(1);
     }
@@ -108,6 +175,10 @@ fn nine_holes(players: usize, trouble: Trouble) {
     let (mut down, mut cuts): (Option<Instant>, _) = (None, vec![(2, 1500, false), (4, 9000, true)]);
     let (mut starts, mut walked, mut aside) = (vec![0; players], false, 0);
     let mut tees: HashMap<(usize, usize), u32> = HashMap::new();
+    // Where each of them stood first after a hole.
+    let mut stood: HashMap<(usize, u8), (f32, f32)> = HashMap::new();
+    // Where the balls of all lay on the tees, as everybody saw them: hole and player.
+    let mut lay: HashMap<(usize, u8), (f32, f32)> = HashMap::new();
     run(&mut bots, 900, |b| {
         for (i, bot) in b.iter().enumerate() {
             let fine = bot.session.reconnecting || bot.session.error.is_none();
@@ -118,7 +189,15 @@ fn nine_holes(players: usize, trouble: Trouble) {
                 tees.insert((i, r.hole), r.since);
                 assert!(w.foot.is_none() && w.ride == w.own(w.me as usize) && w.ball.teed, "{i} isn't at tee {}", r.hole + 1);
             }
+            let balls = w.guests.iter().map(|g| (g.id, g.ball)).chain([(bot.room().you, w.ball)]);
+            for (id, ball) in balls.filter(|b| b.1.teed) {
+                let (x, s) = *lay.entry((r.hole, id)).or_insert((ball.pos.x, ball.pos.s));
+                assert!((ball.pos.x - x).hypot(ball.pos.s - s) < 0.02, "{i} sees the ball of {id} elsewhere at tee {}", r.hole + 1);
+            }
             walked |= i == 1 && r.hole == 1 && w.foot.is_some() && !r.done;
+            if let Some(foot) = w.foot.as_ref().filter(|_| r.watching && r.sunk) {
+                stood.entry((r.hole, i as u8)).or_insert((foot.x, foot.s));
+            }
             aside += (r.watching && w.foot.is_some()) as u32;
         }
         // The last one loses the connection now and then.
@@ -154,16 +233,20 @@ fn nine_holes(players: usize, trouble: Trouble) {
         let since: Vec<_> = (0..players).filter_map(|i| tees.get(&(i, hole))).collect();
         assert!(since.len() == players && since.iter().all(|s| *s == since[0]), "hole {}: {since:?}", hole + 1);
     }
+    let (beside, on_tee) = (closest(&stood), closest(&lay));
+    assert!(beside > 1.4, "{beside} m apart beside the cup");
+    assert_eq!(lay.len(), putt::HOLES * cards.len(), "balls on tees");
+    assert!(on_tee > 2.3, "{on_tee} m apart on the tee");
     assert!(walked && aside > 0 && cuts.is_empty());
-    println!("{trouble:?}: {players} players, nine holes in {took} s");
+    println!("{trouble:?}: {players} players and {computers} bots, nine holes in {took} s");
 }
 
 /// A whole round for each kind of connection, all at once. Up to fifteen minutes.
 #[test]
 #[ignore]
 fn mini_golf_nine_holes() {
-    let runs = [(2, Trouble(1, 0, 0)), (3, Trouble(40, 15, 0)), (4, Trouble(50, 25, 700)), (4, Trouble(90, 40, 700))]
-        .map(|(n, t)| spawn(move || nine_holes(n, t)));
+    let runs = [(2, 2, Trouble(1, 0, 0, 0)), (3, 1, Trouble(40, 15, 0, 3)), (4, 0, Trouble(50, 25, 700, 0)), (4, 0, Trouble(90, 40, 700, 3))]
+        .map(|(n, c, t)| spawn(move || nine_holes(n, c, t)));
     let failed = runs.into_iter().filter_map(|r| r.join().err()).count();
     assert_eq!(failed, 0);
 }
@@ -174,7 +257,7 @@ fn at_each_other(trouble: [Trouble; 2]) {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = trouble.iter().enumerate().map(|(i, t)| Line::with(server.address, i as u64 + 31, *t)).collect();
     let setup = MatchSetup { road: sim::Road::PuttPalace, mode: Mode::Golf, density: crate::NO_TRAFFIC, seed: 5, ..MatchSetup::default() };
-    let mut bots = putters(&lines, setup);
+    let mut bots = putters(&lines, setup, 0);
     for i in 0..2 {
         let other = bots[1 - i].room().you;
         bots[i].putter.as_mut().unwrap().thief_of = Some(other);
@@ -215,9 +298,71 @@ fn at_each_other(trouble: [Trouble; 2]) {
 fn mini_golf_balls_that_are_hit() {
     let same = |t| [t, t];
     let all = [
-        same(Trouble(1, 0, 0)), same(Trouble(25, 5, 0)), same(Trouble(40, 10, 0)), same(Trouble(50, 25, 0)),
-        [Trouble(5, 0, 0), Trouble(60, 15, 0)], same(Trouble(40, 10, 700)), same(Trouble(120, 40, 0)),
+        same(Trouble(1, 0, 0, 0)), same(Trouble(25, 5, 0, 0)), same(Trouble(40, 10, 0, 0)), same(Trouble(50, 25, 0, 0)),
+        [Trouble(5, 0, 0, 0), Trouble(60, 15, 0, 0)], same(Trouble(40, 10, 700, 0)), same(Trouble(120, 40, 0, 0)),
     ];
     let failed = all.map(|t| spawn(move || at_each_other(t))).into_iter().filter_map(|r| r.join().err()).count();
+    assert_eq!(failed, 0);
+}
+
+/// One shoves the other into the cup. Only whoever sits in a car says that it fell, and everybody has to see the same: that
+/// car in the cup, out of it once, and a ball that bounces off it at the same place in the end.
+fn into_the_cup(trouble: Trouble) {
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = (0..2).map(|i| Line::with(server.address, i as u64 + 11, trouble)).collect();
+    let setup = MatchSetup { road: sim::Road::PuttPalace, mode: Mode::Golf, density: crate::NO_TRAFFIC, seed: 5, contact: true, balls: false, ..MatchSetup::default() };
+    let mut bots = putters(&lines, setup, 0);
+    for (i, bot) in bots.iter_mut().enumerate() {
+        bot.putter.as_mut().unwrap().shoves = Some(i == 0);
+    }
+    let cup = putt::holes()[0].cup;
+    // Of the one who is shoved, as the two of them see it: whether it is in the cup, and how often it went in and out.
+    let (mut inside, mut ins, mut outs) = ([false; 2], [0; 2], [0; 2]);
+    let (mut solid, mut frames, mut apart) = (0, 0, Vec::new());
+    run(&mut bots, 100, |b| {
+        let time = clock(&b[0]);
+        if time > 1.0 {
+            let own = &b[1].world.as_ref().unwrap().car;
+            let seen = b[0].session.remotes.first().map_or((own.x, own.s), |r| (r.car.x, r.car.s));
+            for (i, at) in [seen, (own.x, own.s)].into_iter().enumerate() {
+                let far = (at.0 - cup.0).hypot(at.1 - cup.1);
+                if inside[i] != (far < if inside[i] { 2.4 } else { 1.6 }) {
+                    inside[i] = !inside[i];
+                    if inside[i] { ins[i] += 1 } else { outs[i] += 1 }
+                }
+            }
+            frames += 1;
+            solid += b[0].world.as_ref().unwrap().solid_rivals().next().is_some() as u32;
+            // At the end of each round everything lies still.
+            let turn = ((time - 1.0) / AGAIN) as usize;
+            if (time - 1.0) % AGAIN > AGAIN - 0.5 && apart.len() == turn && turn < SHOVES as usize {
+                let ball = b[0].world.as_ref().unwrap().ball.pos;
+                let theirs = b[1].world.as_ref().unwrap().guests.first().map_or(ball, |g| g.ball.pos);
+                apart.push(((ball.x - theirs.x).hypot(ball.s - theirs.s), (seen.0 - own.x).hypot(seen.1 - own.s)));
+            }
+        }
+        clock(&b[1]) > AGAIN * SHOVES as f32 + 1.5
+    });
+    let fell: Vec<_> = bots.iter().map(|b| b.seen.iter().filter(|e| e.1 == Event::FellIn).count()).collect();
+    let sent = bots[0].putter.as_ref().unwrap().sent.len();
+    println!(
+        "{trouble:?}: solid {:.0}% of the time; fell in: {}, {} of them shoved (and {} times the other one); into the cup {ins:?}, out of it {outs:?} as seen by the other one and itself; {sent} balls sent; ball and car apart in the end: {apart:.3?}",
+        100.0 * solid as f32 / frames as f32, fell[1], bots[1].putter.as_ref().unwrap().pushed, fell[0],
+    );
+    for bot in &bots {
+        assert!(bot.session.error.is_none(), "{:?}", bot.session.error);
+    }
+    assert!(!round(&bots[0]).done, "the ball went in with a car in the cup");
+    assert!(fell[1] == SHOVES as usize && sent > 0, "nothing was tried");
+    assert!(ins[0] == ins[1] && outs[0] == outs[1] && fell[1] == ins[1], "they don't agree");
+    assert!(apart.iter().all(|a| a.0 < 0.05 && a.1 < 0.3), "{apart:?}");
+}
+
+/// Prints how it goes to shove somebody into the cup on all kinds of connections. A minute and a half
+#[test]
+#[ignore]
+fn mini_golf_shoved_into_the_cup() {
+    let all = [Trouble(1, 0, 0, 0), Trouble(25, 5, 0, 0), Trouble(20, 5, 0, 3), Trouble(40, 15, 0, 3), Trouble(75, 20, 0, 3), Trouble(150, 30, 0, 3)];
+    let failed = all.map(|t| spawn(move || into_the_cup(t))).into_iter().filter_map(|r| r.join().err()).count();
     assert_eq!(failed, 0);
 }

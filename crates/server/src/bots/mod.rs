@@ -269,6 +269,7 @@ impl Game {
         for p in playing() {
             world.set_player(p.slot.into(), CarKind::from_index(p.car), p.color as u32 + 1);
         }
+        Share::line_up(room, me.id, &mut world);
         world.patience = 2 * TICK_RATE / 5;
         let seed = (s.seed as u32).wrapping_mul(2_654_435_761) ^ number.wrapping_mul(977) ^ me.id as u32 * 7919;
         let golf = world.mode == Mode::Golf;

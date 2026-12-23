@@ -58,8 +58,19 @@ pub const MOST_STROKES: u32 = 10;
 pub const ASIDE: u32 = TICK_RATE;
 /// Seconds for which touching the ball again is still the same stroke.
 pub(crate) const STROKE_EVERY: f32 = 0.4;
-/// Alone, the next hole starts this long after the ball dropped.
-pub(crate) const PAUSE: u32 = 5 * TICK_RATE / 2;
+/// Alone, the next hole starts this long after the ball dropped: half of it to see that, and half for the card.
+const PAUSE: u32 = 5 * TICK_RATE;
+
+/// So much longer is the pause after a hole, counted from 0, alone and in a match. Behind the seventh cup a slot machine
+/// shows what a putt has brought, and that takes a while.
+pub fn encore(hole: usize) -> u32 {
+    if hole == 6 { 4 * TICK_RATE } else { 0 }
+}
+
+/// Steps from the ball dropping to the next hole, alone.
+pub(crate) fn pause(hole: usize) -> u32 {
+    PAUSE + encore(hole)
+}
 
 /// Wide enough for a golf cart to fall in, see `felt.rs`.
 pub const CUP_RADIUS: f32 = 2.0;
@@ -290,7 +301,7 @@ pub struct Hole {
     pub to: f32,
     pub across: (f32, f32),
     pub tee: Spot,
-    /// By place on the grid, side by side behind the tee.
+    /// For the cars, side by side behind the tee, without a `Row`.
     pub places: [Spot; PLAYERS],
     pub cup: Spot,
     pub walls: Vec<Wall>,
@@ -345,7 +356,7 @@ impl Hole {
         self.walls[..self.outline].iter().filter(crossed).count() % 2 == 1
     }
 
-    /// Where the ball lies on the tee.
+    /// Where the ball of somebody alone lies on the tee.
     pub fn ball(&self) -> Ball {
         let mut ball = Ball::resting_at(self.tee.0, self.tee.1);
         ball.pos.y += self.floor(self.tee.0, self.tee.1);
@@ -855,6 +866,67 @@ fn nineteenth() -> Hole {
     }
 }
 
+// ------------------------------------------------------------------ The tee
+
+/// Who has which place on the tees of a match: the balls lie side by side, each with the car of its owner
+/// straight behind it. Everybody's game finds the same ones, from the seed of the match. Whoever is alone has the
+/// tee to themselves, and that is the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Row {
+    players: u8,
+    /// From one ball to the next.
+    apart: f32,
+    /// For each hole, by place on the grid, counted from the left.
+    places: [[u8; PLAYERS]; HOLES],
+}
+
+impl Row {
+    /// Golf carts are closer together than cars of any size.
+    pub fn new(seed: u64, players: usize, in_carts: bool) -> Self {
+        let n = players.clamp(1, PLAYERS);
+        let mut rng = Rng(seed ^ 0x7ee5);
+        let mut shuffled = || {
+            let mut all = [0, 1, 2, 3];
+            (1..n).rev().for_each(|i| all.swap(i, (rng.next() * (i + 1) as f32) as usize));
+            all
+        };
+        // In as many holes as there are players, everybody has every place once.
+        let mut places = [[0; PLAYERS]; HOLES];
+        for some in places.chunks_mut(n) {
+            let (who, turns, across) = (shuffled(), shuffled(), shuffled());
+            for (hole, turn) in some.iter_mut().zip(turns) {
+                (0..n).for_each(|slot| hole[slot] = across[(who[slot] + turn) % n] as u8);
+            }
+        }
+        Self { players: n as u8, apart: if in_carts { 2.4 } else { 3.2 }, places }
+    }
+
+    /// How far to the right of the middle.
+    fn across(&self, hole: usize, slot: usize) -> f32 {
+        let n = self.players.max(1);
+        (f32::from(self.places[hole][slot % usize::from(n)]) - f32::from(n - 1) / 2.0) * self.apart
+    }
+
+    /// Where the ball of the player in this place on the grid lies on the tee of a hole.
+    pub fn ball(&self, hole: usize, slot: usize) -> Ball {
+        let map = &holes()[hole];
+        if self.players < 2 {
+            return map.ball();
+        }
+        let (x, s) = (map.tee.0 + self.across(hole, slot), map.tee.1);
+        let mut ball = Ball::resting_at(x, s);
+        ball.pos.y += map.floor(x, s);
+        ball
+    }
+
+    /// Where their car stands.
+    pub fn car(&self, hole: usize, slot: usize) -> Spot {
+        let map = &holes()[hole];
+        let place = map.places[slot % PLAYERS];
+        if self.players < 2 { place } else { (map.tee.0 + self.across(hole, slot), place.1) }
+    }
+}
+
 // ------------------------------------------------------------------ The round
 
 /// How a round over the nine holes stands, for one player.
@@ -880,6 +952,8 @@ pub struct Round {
     pub spent: u32,
     /// Our number in a match, as the others have it in `Guest::id`. Only settles ties.
     pub id: u8,
+    /// Everybody's places on the tees. See `World::line_up`.
+    pub row: Row,
     /// Where the ball was hit from, and goes back to when it is lost.
     from: Vec3,
     /// When that will be, while it lies in a pit.
@@ -895,7 +969,7 @@ impl Round {
         let from = holes()[0].ball().pos;
         Self {
             hole: 0, since: 0, card: [0; HOLES], done: false, sunk: false, watching: false, aside: None, next: None, spent: 0, id: 0,
-            from, lost: None, sits: None, spared: 0,
+            row: Row::default(), from, lost: None, sits: None, spared: 0,
         }
     }
 
@@ -969,14 +1043,24 @@ impl World {
         self.near.clear();
         self.pairs.clear();
         self.paired.clear();
-        let hole = round.map();
-        self.ball = hole.ball();
+        self.ball = round.row.ball(round.hole, self.me.into());
         round.from = self.ball.pos;
-        let (x, s) = hole.places[usize::from(self.me) % PLAYERS];
+        let (x, s) = round.row.car(round.hole, self.me.into());
         self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
         self.boost = 0.5;
         (self.crashed, self.stroke_cooldown) = (0.0, 0.0);
         self.tee_guests();
+    }
+
+    /// Gives everybody in a match a place of their own on the tees, before play starts. `others` are the players of
+    /// `guide`, with their places on the grid.
+    pub fn line_up(&mut self, row: Row, others: &[(u8, u8)]) {
+        let Some(round) = &mut self.putt else { return };
+        round.row = row;
+        for guest in &mut self.guests {
+            guest.slot = others.iter().find(|o| o.0 == guest.id).map_or(0, |o| o.1);
+        }
+        self.tee_up();
     }
 
     /// The balls of the others on the tee of this hole.
@@ -984,7 +1068,7 @@ impl World {
         let Some(round) = &self.putt else { return };
         for guest in &mut self.guests {
             *guest = guest.on_next_tee();
-            guest.ball = round.map().ball();
+            guest.ball = round.row.ball(round.hole, guest.slot.into());
         }
     }
 
@@ -1096,7 +1180,7 @@ impl World {
             self.phase = Phase::Done;
             events.push(Event::RoundOver);
         } else if self.role == Role::Solo && round.next.is_none() {
-            round.next = Some((hole + 1, self.tick + PAUSE));
+            round.next = Some((hole + 1, self.tick + pause(hole)));
         } else if self.role == Role::Guided {
             round.aside = Some(self.tick + if sunk { ASIDE } else { 0 });
         }
@@ -1150,7 +1234,7 @@ mod tests {
                 events = sink(&mut w, strokes);
                 assert!(events.contains(&Event::Sunk(hole as u8, strokes.min(MOST_STROKES))), "{events:?}");
             }
-            for _ in 0..PAUSE {
+            for _ in 0..pause(hole) {
                 w.step(Input::default(), &mut events);
             }
         }
@@ -1167,7 +1251,9 @@ mod tests {
     fn in_a_match_the_server_says_when_it_goes_on() {
         let mut w = palace();
         w.guide(&[7]);
-        assert_eq!(w.guests[0].ball.pos, w.ball.pos);
+        let row = Row::new(3, 2, true);
+        w.line_up(row, &[(7, 0)]);
+        assert_eq!((w.ball.pos, w.guests[0].ball.pos), (row.ball(0, 1).pos, row.ball(0, 0).pos));
         sink(&mut w, 3);
         for _ in 0..2 * PAUSE {
             w.step(Input::default(), &mut Vec::new());
@@ -1182,7 +1268,59 @@ mod tests {
         let round = w.putt.unwrap();
         assert_eq!((round.hole, round.since, round.done), (2, begun, false));
         assert_eq!((round.card[..3].to_vec(), w.strokes), (vec![3, 10, 0], 13));
-        assert_eq!((w.car.x, w.ball.teed, w.guests[0].ball.teed), (round.map().places[1].0, true, true));
+        assert!(w.ball.teed && w.guests[0].ball.teed);
+        assert_eq!(((w.car.x, w.car.s), w.ball.pos, w.guests[0].ball.pos), (row.car(2, 1), row.ball(2, 1).pos, row.ball(2, 0).pos));
+    }
+
+    #[test]
+    fn a_ball_lost_from_the_tee_comes_back_to_its_own_place() {
+        let mut w = palace();
+        w.guide(&[7]);
+        let row = Row::new(3, 2, true);
+        w.line_up(row, &[(7, 0)]);
+        w.go_to_hole(3, w.tick + 1);
+        w.step(Input::default(), &mut Vec::new());
+        let pit = w.putt.unwrap().map().pits[0];
+        w.count_putt(w.ball);
+        w.ball = Ball { teed: false, vel: Vec3::default(), ..Ball::resting_at(-4.0, (pit.s.0 + pit.s.1) / 2.0) };
+        let mut events = Vec::new();
+        for _ in 0..6 * TICK_RATE {
+            w.step(Input::default(), &mut events);
+        }
+        assert!(events.iter().any(|e| matches!(e, Event::BallLost)));
+        let tee = row.ball(3, 1).pos;
+        assert!((w.ball.pos.x - tee.x).abs() < 0.01 && (w.ball.pos.s - tee.s).abs() < 0.01, "{:?}", w.ball.pos);
+    }
+
+    /// The row has to fit on every tee, with the longest car there is and with the widest, and to be fair.
+    #[test]
+    fn everybody_has_a_place_of_their_own_on_every_tee() {
+        for (players, in_carts, seed) in (2..=PLAYERS).flat_map(|n| [(n, true), (n, false)]).flat_map(|(n, c)| (0..20).map(move |s| (n, c, s))) {
+            let row = Row::new(seed, players, in_carts);
+            let kinds = if in_carts { &[CarKind::GolfCart][..] } else { &CarKind::EVERY[..] };
+            let mut outside = [0; PLAYERS];
+            for (i, hole) in holes().iter().enumerate() {
+                let place = |slot: usize| (row.ball(i, slot).pos, row.car(i, slot));
+                for slot in 0..players {
+                    let (ball, car) = place(slot);
+                    assert!(ball.x == car.0 && hole.has_room(ball.x, ball.s), "hole {} {slot}", i + 1);
+                    // As far as the car has to go for it, and the ball rolls to begin with.
+                    assert!(hole.is_clear(car, (ball.x, ball.s + 8.0)), "hole {} {slot}", i + 1);
+                    let nearest = (0..players).filter(|o| *o != slot).map(|o| (place(o).1.0 - car.0).abs()).fold(f32::MAX, f32::min);
+                    for kind in kinds {
+                        let body = Body { x: car.0, s: car.1, ..Car::new(*kind).body() };
+                        assert!(nearest > 2.0 * body.half_width + 0.5, "{kind:?} at {nearest} m");
+                        assert!(body.s - body.half_length > hole.from + 0.5 && body.s + body.half_length < ball.s - 2.0, "{kind:?}");
+                    }
+                    let middle: f32 = (0..players).map(|o| place(o).1.0).sum::<f32>() / players as f32;
+                    assert!((middle - hole.tee.0).abs() < 0.01);
+                    outside[slot] += (0..players).all(|o| (place(o).1.0 - hole.tee.0).abs() <= (car.0 - hole.tee.0).abs() + 0.01) as u32;
+                }
+            }
+            let (least, most) = (outside[..players].iter().min().unwrap(), outside[..players].iter().max().unwrap());
+            assert!(most - least <= 1, "{players} players: {outside:?}");
+        }
+        assert_ne!(Row::new(1, 4, true), Row::new(2, 4, true));
     }
 
     /// Whoever is done must not be in anybody's way, and must get their car back.

@@ -25,6 +25,8 @@ pub enum Role {
 #[derive(Clone, Copy, Debug)]
 pub struct Guest {
     pub id: u8,
+    /// Their place on the grid, as far as that matters: see `World::line_up`.
+    pub(crate) slot: u8,
     pub ball: Ball,
     /// In the hole, as far as we can tell. It waits there for its owner's word.
     pub holed: bool,
@@ -42,12 +44,12 @@ pub struct Guest {
 impl Guest {
     /// On its tee.
     pub fn new(id: u8) -> Self {
-        Self { id, ball: Ball::resting_at(TEE_X, 0.0), holed: false, watching: false, hits: true, wants_hits: true, solid: false, nudge: Vec3::default() }
+        Self { id, slot: 0, ball: Ball::resting_at(TEE_X, 0.0), holed: false, watching: false, hits: true, wants_hits: true, solid: false, nudge: Vec3::default() }
     }
 
     /// The same player at the next hole.
     pub(crate) fn on_next_tee(&self) -> Self {
-        Self { hits: self.hits, wants_hits: self.wants_hits, ..Self::new(self.id) }
+        Self { slot: self.slot, hits: self.hits, wants_hits: self.wants_hits, ..Self::new(self.id) }
     }
 
     /// Where to draw it.

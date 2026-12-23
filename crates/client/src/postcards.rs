@@ -17,7 +17,7 @@
 //! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
-//!   across, and along from the beginning of the hole
+//!   across, and along from the beginning of the hole. `afoot=X,S` has the player jog there, on the spot
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
 //!   begins. Nobody is at the wheel then.
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
@@ -77,6 +77,7 @@ struct Card {
     hole: usize,
     stand: Option<[f32; 3]>,
     lie: Option<[f32; 2]>,
+    afoot: Option<[f32; 2]>,
     drive: Option<[f32; 4]>,
     roll: Option<[f32; 4]>,
     rival: bool,
@@ -127,6 +128,7 @@ impl Card {
                 "hole" => c.hole = number(value)?,
                 "stand" => c.stand = numbers(value)?,
                 "lie" => c.lie = numbers(value)?,
+                "afoot" => c.afoot = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
                 "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
@@ -349,6 +351,10 @@ fn hold(card: &Card, w: &mut sim::World) {
         let s = hole.from + s;
         w.ball.pos = sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s };
         w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 0.0 };
+    }
+    if let Some([x, s]) = card.afoot {
+        let s = hole.from + s;
+        w.foot = Some(sim::Walker { y: hole.floor(x, s), vs: 4.5, ..sim::Walker::at(x, s, 0.0) });
     }
 }
 

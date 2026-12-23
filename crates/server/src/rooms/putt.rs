@@ -10,8 +10,10 @@ use super::*;
 
 /// Whoever is done with a hole is out of their car after this long, with some time for the news of it.
 const ASIDE: u32 = putt::ASIDE + TICK_RATE;
-/// Everybody looks at the card for this long, and at the hole they are done with.
-const LOOK: u32 = 6 * TICK_RATE;
+/// Everybody sees the last ball drop and then looks at the card, for this long together. See also `putt::encore`.
+const LOOK: u32 = 73 * TICK_RATE / 10;
+/// Steps to see the last ball of all drop before the results are up.
+const FAREWELL: u32 = 5 * TICK_RATE;
 /// Once somebody is done, bots and those who seem to be away have this long.
 const PATIENCE: u32 = 45 * TICK_RATE;
 /// And this long, once all who are done want to go on.
@@ -42,6 +44,8 @@ pub(super) struct Round {
     /// They let the time of the last hole run out without touching their ball.
     away: bool,
     helped: bool,
+    /// Everybody's places on the tees.
+    row: putt::Row,
 }
 
 fn map(hole: u8) -> &'static Hole {
@@ -70,14 +74,18 @@ impl Party {
 
     /// Everybody is behind the first tee.
     pub(super) fn first_tee(&mut self) {
+        self.signed = None;
         self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
+        let row = self.setup.row(self.seats.len());
         for seat in &mut self.seats {
-            seat.round = Round::default();
-        }
-        if self.green.is_some() {
-            for seat in &mut self.seats {
-                (seat.ball.tick, seat.ball.ball) = (GO_TICK, protocol::Ball::of(&map(0).ball()));
+            seat.round = Round { row, ..Round::default() };
+            if self.green.is_some() {
+                (seat.ball.tick, seat.ball.ball) = (GO_TICK, seat.teed(0));
+                seat.last.body = Body::Driving(seat.parked(0));
             }
+        }
+        if let Some(traffic) = &mut self.traffic {
+            traffic.line_up(row);
         }
     }
 
@@ -103,15 +111,12 @@ impl Party {
         if seat.ride != own {
             seat.last.damage = protocol::Damage(traffic.damage(own).unwrap_or_default());
         }
-        let (x, s) = map(green.hole).places[usize::from(seat.slot) % sim::PLAYERS];
-        let mut car = sim::Car::new(seat.playing_in);
-        (car.x, car.s) = (x, s);
         // Their first word about the hole is of this step.
-        seat.last = State { tick: green.since - 1, ride: own, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..seat.last };
+        seat.last = State { tick: green.since - 1, ride: own, body: Body::Driving(seat.parked(green.hole)), ..seat.last };
         (seat.ride, seat.driving, seat.wants, seat.lead) = (own, seat.playing_in, None, 0);
         (seat.claimed, seat.work) = (seat.last.damage, 0);
         // What others did to the ball on the last hole still counts as heard.
-        let ball = protocol::Ball::of(&map(green.hole).ball());
+        let ball = seat.teed(green.hole);
         seat.ball = Report { tick: green.since, number: seat.ball.number, strokes: seat.round.card.total(), ball };
         seat.hit_by = None;
         let round = &mut seat.round;
@@ -125,6 +130,13 @@ impl Party {
         let Some(green) = self.green else { return false };
         if tick < green.since {
             return false;
+        }
+        if let Some(at) = self.signed {
+            let over = tick >= at + FAREWELL;
+            if over {
+                self.end_if_done();
+            }
+            return over;
         }
         if let Some(traffic) = &mut self.traffic {
             traffic.go_to_hole(green.hole, green.since);
@@ -157,9 +169,11 @@ impl Party {
         }
         let next = green.hole + 1;
         if usize::from(next) < HOLES {
-            self.green = Some(Green { hole: next, since: tick + LOOK, until: tick + LOOK + limit(next) });
+            let since = tick + LOOK + putt::encore(green.hole.into());
+            self.green = Some(Green { hole: next, since, until: since + limit(next) });
         } else {
             self.sign_cards();
+            self.signed = Some(tick);
         }
         true
     }
@@ -171,7 +185,6 @@ impl Party {
             let finish = Finish { ticks: card.spent, strokes: card.total(), style_strokes: 0, helped };
             seat.result.get_or_insert(Score { finish, holed: true, won: None });
         }
-        self.end_if_done();
     }
 
     /// Somebody who is done doesn't want to wait for bots.
@@ -197,10 +210,14 @@ impl Party {
         };
         let known = seat.ball.strokes.saturating_sub(seat.round.card.total());
         let spent = p.tick.saturating_sub(green.since);
+        // We may hear of it again after a lost connection. The ball has rattled on in the cup since, but nobody has hit it.
+        let (ball, cup) = (&seat.ball.ball, map(green.hole).cup);
+        let lies = (f32::from(ball.x) / 100.0 - cup.0).hypot(ball.s as f32 / 100.0 - cup.1) < putt::CUP_RADIUS;
+        let again = !p.sunk || lies && p.tick.saturating_add(EARLY_TICKS) >= seat.round.struck;
         let on_time = p.tick >= green.since
             && p.tick <= now.saturating_add(EARLY_TICKS)
             && spent <= limit(green.hole) + TICK_RATE / 10
-            && p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick;
+            && (again || p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick);
         // Somebody else may have knocked it in before they ever hit it. That counts as one.
         let least = u16::from(seat.ball.ball.teed || known > 0);
         let counted = (least..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;
@@ -228,6 +245,18 @@ impl Party {
 }
 
 impl Seat {
+    /// Their ball on the tee of a hole.
+    pub(super) fn teed(&self, hole: u8) -> protocol::Ball {
+        protocol::Ball::of(&self.round.row.ball(hole.into(), self.slot.into()))
+    }
+
+    /// Their car behind it.
+    pub(super) fn parked(&self, hole: u8) -> Car {
+        let mut car = sim::Car::new(self.playing_in);
+        (car.x, car.s) = self.round.row.car(hole.into(), self.slot.into());
+        Car::of(&car, 0.0, 0.0)
+    }
+
     /// Whether they are done with their hole, and so on foot and in nobody's way until the next one.
     pub(super) fn is_watching(&self) -> bool {
         self.round.card.holes > self.round.hole
@@ -245,8 +274,8 @@ impl Seat {
         let more = new.strokes > old.strokes;
         // Only from a car. What they did just before getting out may be news.
         let sat = self.sits() || new.tick < round.sat.saturating_add(TOO_LATE);
-        let tee = protocol::Ball::of(&map(round.hole).ball());
-        let leant_on = speed(&new.ball) <= NUDGE && (new.ball.s - tee.s).abs().max(i32::from(new.ball.x) - i32::from(tee.x)) < 5_00;
+        let tee = self.teed(round.hole);
+        let leant_on = speed(&new.ball) <= NUDGE && new.ball.s.abs_diff(tee.s).max(new.ball.x.abs_diff(tee.x).into()) < 5_00;
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
@@ -266,9 +295,15 @@ impl Seat {
             _ => return false,
         };
         let near = |to: (f32, f32), far: f32| (x as f32 / 100.0 - to.0).hypot(s as f32 / 100.0 - to.1) < far;
-        let (ball, place) = (&self.ball.ball, map(self.round.hole).places[usize::from(self.slot) % sim::PLAYERS]);
+        let (ball, place) = (&self.ball.ball, self.round.row.car(self.round.hole.into(), self.slot.into()));
         let ball = (f32::from(ball.x) / 100.0, ball.s as f32 / 100.0);
-        let there = near(ball, 18.0) || near(place, 5.0) || near(map(self.round.hole).cup, 7.0);
+        let cup = map(self.round.hole).cup;
+        // Only a car that sat in the cup is put beside it.
+        let fell = match self.last.body {
+            Body::Driving(c) => (f32::from(c.x) / 100.0 - cup.0).hypot(c.s as f32 / 100.0 - cup.1) < putt::CUP_RADIUS + 1.0,
+            _ => false,
+        };
+        let there = near(ball, 18.0) || near(place, 5.0) || fell && near(cup, 7.0);
         let on_time = new.tick > self.last.tick && new.tick <= now.saturating_add(EARLY_TICKS);
         let is = there && on_time && pace < 3_00;
         if is {
@@ -306,7 +341,7 @@ impl Seat {
 /// Whether a hit on somebody's ball can be: from a car, or from a ball of their own, that is close.
 pub(super) fn reaches(seat: &Seat, hit: &Report) -> bool {
     let steps = i64::from(hit.tick.abs_diff(seat.ball.tick));
-    let away = i64::from((hit.ball.s - seat.ball.ball.s).abs().max(i32::from(hit.ball.x) - i32::from(seat.ball.ball.x)));
+    let away = i64::from(hit.ball.s.abs_diff(seat.ball.ball.s).max(hit.ball.x.abs_diff(seat.ball.ball.x).into()));
     let rolls = !seat.ball.ball.teed && away <= (speed(&seat.ball.ball) + NUDGE) * steps / TICK_RATE as i64 + SPARE;
     rolls || seat.sat(hit.tick) && seat.near(hit.ball.s, hit.tick)
 }

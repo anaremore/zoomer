@@ -164,6 +164,8 @@ struct Party {
     contact: Contact,
     /// The hole of the putting course that is on.
     green: Option<Green>,
+    /// When all nine holes were done, if they are.
+    signed: Option<u32>,
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
@@ -341,6 +343,7 @@ impl Rooms {
             traffic: None,
             contact: Contact::default(),
             green: None,
+            signed: None,
             next_id: 0,
             touched: now,
             hear: if self.house.voice { Hear::default() } else { Hear::Off },
@@ -2341,6 +2344,23 @@ mod tests {
         assert!(t.room().players.iter().all(|p| p.car == CarKind::GolfCart.index()));
         for hole in 0..sim::putt::HOLES as u8 {
             assert_eq!(t.green().hole, hole);
+            // Whoever comes back with a new world finds their ball and car where the server has them.
+            for who in 0..3 {
+                let (room, you) = (t.room(), t.seat(who).id);
+                let slot = t.seat(who).slot;
+                let mut w = sim::World::with_mode(room.setup.seed, 100.0, sim::Mode::Golf).with_road(sim::Road::PuttPalace);
+                w = w.with_car(CarKind::GolfCart).with_slot(slot.into());
+                protocol::Share::line_up(&room, you, &mut w);
+                protocol::Share::default().follow(&room, you, &mut w);
+                w.tick = t.green().since;
+                w.skip_intro();
+                (0..2 * TICK_RATE).any(|_| {
+                    w.step(sim::Input::default(), &mut Vec::new());
+                    w.putt.unwrap().hole == usize::from(hole)
+                });
+                assert_eq!(protocol::Ball::of(&w.ball), t.seat(who).teed(hole), "{who} at tee {}", hole + 1);
+                assert_eq!(Car::of(&w.car, 0.0, 0.0), t.seat(who).parked(hole));
+            }
             let now = t.until(5.0);
             t.putt(0, now, 2, 1.0).unwrap();
             t.sunk(0, now + 10, 2).unwrap();
@@ -2380,7 +2400,8 @@ mod tests {
                 t.rooms.tick(t.now);
             }
             let long = waited as f32 / 10.0;
-            let expected = if hole == 0 { 75.0..85.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
+            // The last ball is seen to drop before the results are up.
+            let expected = if hole == 0 { 75.0..85.0 } else if hole == 8 { 13.0..17.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
             assert!(expected.contains(&long), "{hole}: {long}");
             if t.room().phase != Phase::Results {
                 assert!(t.green().since > began);
@@ -2429,6 +2450,13 @@ mod tests {
         };
         assert!(!kicked(|t, now| t.putt(0, now, 3, 1.0).and_then(|_| t.sunk(0, now, 3))));
         assert!(kicked(|t, now| t.putt(0, now, 3, 1.0).and_then(|_| t.sunk(0, now, 1))), "fewer strokes than we saw");
+        fn later(t: &mut Table, now: u32, short: f32) -> Result<(), Refusal> {
+            t.putt(0, now - 480, 3, 1.0)?;
+            t.putt(0, now, 3, short)
+        }
+        assert!(!kicked(|t, now| later(t, now, 0.5).and_then(|_| t.sunk(0, now - 470, 3))), "said again, with the ball in the cup");
+        assert!(kicked(|t, now| later(t, now, 0.5).and_then(|_| t.sunk(0, now - 900, 3))), "before the last stroke");
+        assert!(kicked(|t, now| later(t, now, 4.0).and_then(|_| t.sunk(0, now - 470, 3))), "and it lies beside it");
         assert!(kicked(|t, now| t.putt(0, now, 1, 60.0).and_then(|_| t.sunk(0, now + 24, 1))), "far from the cup");
         assert!(kicked(|t, now| t.sunk(0, now - 79 * TICK_RATE / 10, 1)), "faster than any ball");
         assert!(kicked(|t, now| t.sunk(0, now, 0)));
@@ -2446,6 +2474,12 @@ mod tests {
         t.now += 2 * SECOND;
         t.say(0, ToServer::Play(Play { ball: Some(fast), ..Play::default() })).unwrap();
         assert_eq!(t.ball(0), rests, "a stroke that was not counted");
+        // Beside the cup is only who was in it.
+        let (cup, tick) = (sim::putt::holes()[0].cup, t.last(1).tick + 24);
+        let beside = |s: &State, x: f32| State { tick, body: Body::Driving(Car { x: ((cup.0 + x) * 100.0) as i16, s: (cup.1 * 100.0) as i32, ..Car::default() }), ..*s };
+        let start = t.last(1);
+        t.say(1, play(beside(&start, 5.0))).unwrap();
+        assert_eq!(t.last(1), start, "a jump to the cup");
         // On foot nobody hits anything.
         let last = t.last(0);
         t.say(0, play(foot(&last, last.tick + 60, 0, last.position(), Act::Free))).unwrap();

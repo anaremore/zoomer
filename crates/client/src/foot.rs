@@ -302,7 +302,9 @@ fn figures(
         let pace = w.pace();
         figure.clock += dt;
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
-        let (mut want, mut place) = walk::pose(w, &person.frame, figure.phase, figure.clock, seen.robbing);
+        // How high above the ground they are, which is not level everywhere.
+        let above = Walker { y: w.y - game.world.ground(w.x, w.s), ..*w };
+        let (mut want, mut place) = walk::pose(&above, &person.frame, figure.phase, figure.clock, seen.robbing);
         if let Some(ride) = seen.ride {
             let spot = (ride.kind, ride.place, ride.dark);
             if figure.perch.is_none_or(|(at, _)| at != spot) {

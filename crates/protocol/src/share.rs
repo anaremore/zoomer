@@ -61,6 +61,14 @@ impl Share {
         self.quick.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
     }
 
+    /// Puts everybody's ball and car in their places on the tees of mini golf, once the world knows of the others.
+    pub fn line_up(room: &Room, you: u8, world: &mut World) {
+        // Whoever leaves stays in the list, so this never changes.
+        let playing: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p.id, p.slot)).collect();
+        let others: Vec<_> = playing.iter().copied().filter(|p| p.0 != you).collect();
+        world.line_up(room.setup.row(playing.len()), &others);
+    }
+
     /// What the room says about the match. In mini golf the server says when the next hole begins, and
     /// has the last word on the card. Call it before every step, or whenever anything changes.
     pub fn follow(&self, room: &Room, you: u8, world: &mut World) {
