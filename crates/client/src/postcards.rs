@@ -41,6 +41,9 @@
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
+//! - `meets=truck,X,S,SPEED,TURNED;...`: as the clip begins these are there, as seen from the car, and drive on by
+//!   themselves. `evict` has the drivers of all cars among them thrown out
+//! - `flung=X,Y,ACROSS,UP,ALONG`: the player flies off from there as the clip begins, at that many m/s
 //! - `sparks=X,S,HOW MANY;...`: they fly from there just before the picture
 //!
 //! With `--film` clips are films with 60 pictures a second and sound, `NAME.mp4` and `NAME.wav`. That takes `ffmpeg`.
@@ -129,6 +132,9 @@ struct Card {
     boost: bool,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
+    meets: Vec<(Kind, [f32; 4])>,
+    evict: bool,
+    flung: Option<[f32; 5]>,
 }
 
 impl Card {
@@ -146,7 +152,7 @@ impl Card {
         fn rule(text: &str) -> Result<Rule, String> {
             Rule::EVERY.into_iter().find(|r| r.key() == text).ok_or(format!("{text:?} is no rule"))
         }
-        fn near(text: &str) -> Result<(Kind, [f32; 2]), String> {
+        fn near<const N: usize>(text: &str) -> Result<(Kind, [f32; N]), String> {
             let (kind, place) = text.split_once(',').unwrap_or((text, ""));
             let kind = match kind {
                 "car" => Kind::Car,
@@ -154,7 +160,7 @@ impl Card {
                 "truck" => Kind::Truck,
                 _ => return Err(format!("{kind:?} is nobody on the road")),
             };
-            Ok((kind, numbers(place)?.unwrap_or_default()))
+            Ok((kind, numbers(place)?.unwrap_or([0.0; N])))
         }
         let mut words = line.split_whitespace();
         let name = words.next().unwrap_or_default().to_string();
@@ -213,6 +219,9 @@ impl Card {
                 "boost" => c.boost = true,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
+                "meets" => c.meets = value.split(';').map(near).collect::<Result<_, _>>()?,
+                "evict" => c.evict = true,
+                "flung" => c.flung = numbers(value)?,
                 "hurt" => c.hurt = crate::wear::parse(value),
                 "struck" => c.struck = Some(crate::wear::parse(value)),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
@@ -453,6 +462,35 @@ fn arrange(card: &Card, w: &mut sim::World) {
     }
 }
 
+/// Puts vehicles in the way, and throws the player at them. Returns the cars among those.
+fn stage(card: &Card, w: &mut sim::World) -> Vec<u32> {
+    let (car, own) = (w.car.body(), w.own(0));
+    let mut free: Vec<u32> = (0..own).filter(|&i| w.traffic.vehicles[i as usize].speed > 0.0 && !crate::foot::runs(i)).collect();
+    let mut cars = Vec::new();
+    for &(kind, [x, s, speed, yaw]) in &card.meets {
+        let at = free.iter().position(|&i| w.traffic.vehicles[i as usize].kind == kind);
+        let Some(vehicle) = at.map(|at| free.remove(at)) else { continue };
+        if kind == Kind::Car {
+            cars.push(vehicle);
+        }
+        let (half_width, _, half_length) = kind.size();
+        let (x, s, yaw) = (car.x + x, car.s + s, yaw + if speed < 0.0 { std::f32::consts::PI } else { 0.0 });
+        let y = w.ground(x, s);
+        let (vx, vs) = (speed.abs() * yaw.sin(), speed.abs() * yaw.cos());
+        let body = sim::Body { x, y, s, yaw, vx, vs, spin: 0.0, half_width, half_length, mass: kind.mass() };
+        // Whoever stands across the road has given up on it.
+        let wrecked = (yaw.sin().abs() > 0.3 || speed == 0.0).then_some(0.0);
+        w.put(sim::Loose { vehicle, body, rise: 0.0, roll: 0.0, roll_speed: 0.0, wrecked, accel: 0.0, aim: x, empty: None });
+    }
+    if let Some([x, y, vx, vy, vs]) = card.flung {
+        w.abandon(w.ride, car, w.car.damage);
+        let (x, s) = (car.x + x, car.s);
+        let act = sim::Act::Tumbling(0.0);
+        w.foot = Some(sim::Walker { y: w.ground(x, s) + y, vx, vy, vs, act, safe: 0.8, ..sim::Walker::at(x, s, vx.atan2(vs)) });
+    }
+    cars
+}
+
 /// The sound of one more picture.
 fn hear(tape: Res<FilmTape>) {
     if let Some(tape) = &tape.0 {
@@ -640,6 +678,12 @@ fn take(
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
     }
     arrange(card, &mut game.world);
+    if frame == begins && !(card.meets.is_empty() && card.flung.is_none()) {
+        (game.bot, game.adrift) = (false, true);
+        game.world.car.speed = 0.0;
+        let cars = stage(card, &mut game.world);
+        events.write_batch(cars.into_iter().filter(|_| card.evict).map(|vehicle| GameEvent(Event::Evicted(vehicle))));
+    }
     if (begins.saturating_sub(8)..begins).contains(&frame) && frame % 3 == 0 {
         let (x, s) = (game.world.car.x, game.world.car.s);
         game.bursts.extend(card.sparks.iter().map(|it| Burst::Pileup(x + it[0], s + it[1], it[2])));

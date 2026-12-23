@@ -16,10 +16,10 @@ use crate::{
     epic::floor::Dancers,
     binds::{Action, Names},
     doors::{entry, swing::{self, Doors}},
-    legends, palace,
+    legends, palace, ragdoll::{self, Falls},
     net::{Session, Status, view::Haze},
     people::{
-        Character, Dice, Slot,
+        self, Character, Dice, Slot,
         barks::{Barks, Moment, Who},
         gestures,
         rig::{self, Person, Pose},
@@ -32,7 +32,7 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Robbed>().add_systems(Update, (robbed, figures.in_set(Figures)).chain().after(Draw).in_set(Cast));
+    app.init_resource::<Robbed>().init_resource::<Falls>().add_systems(Update, (robbed, tumble, figures.in_set(Figures)).chain().after(Draw).in_set(Cast));
 }
 
 /// Everybody stands where they should.
@@ -47,6 +47,8 @@ const UP: f32 = 2.1;
 const ANGRY: f32 = 3.0;
 const LEAVES: f32 = 7.5;
 const GONE: f32 = 26.0;
+/// Whoever still rolls about after this many seconds gets up all the same.
+const LONGEST: f32 = 6.0;
 
 /// A driver who was thrown out. Only for show: everybody sees much the same, but
 /// nothing depends on it.
@@ -62,6 +64,40 @@ struct Victim {
     runs: bool,
     /// The way out of their seat, while somebody has hold of them, and how long that has been.
     held: Option<(entry::Path, f32)>,
+    /// There is a doll that says where they are.
+    flies: bool,
+    /// How often they were run over after that.
+    struck: u8,
+}
+
+/// Whether the driver of this one gets away on their feet. Everybody has to say the same.
+pub fn runs(vehicle: u32) -> bool {
+    (vehicle.wrapping_mul(0x2c1b_3c6d) >> 13) % 5 < 2
+}
+
+/// A soft thud when somebody hits something, but not for every bounce.
+fn thud(fall: &mut ragdoll::Fall, w: &sim::World, play: &mut MessageWriter<Play>) {
+    let (hips, speed) = (fall.doll.hips(), fall.doll.hit);
+    if speed < 4.5 || fall.heard.0 < 0.3 || fall.heard.1 >= 4 {
+        return;
+    }
+    fall.heard = (0.0, fall.heard.1 + 1);
+    let away = (fall.doll.from - hips.z - w.car.s).abs();
+    play.write(Play(shots::thud(speed).placed((hips.x - w.car.x) / (3.0 + away * 0.3), 0.8 / (1.0 + away / 25.0))));
+}
+
+/// With less of everything else, people turn over less, too.
+fn wild(settings: &Settings) -> f32 {
+    0.35 + 0.65 * settings.effects.strength()
+}
+
+/// Throws somebody who is on their feet, or was until now.
+fn throw(w: &sim::World, who: &Character, p: &Walker, seed: u32, wild: f32) -> ragdoll::Doll {
+    let frame = people::parts::frame(who);
+    let above = Walker { y: p.y - w.ground(p.x, p.s), ..*p };
+    let (pose, place) = walk::pose(&above, &frame, 0.0, 0.0, false);
+    let ground = Transform::from_translation(at(w.road, p.x, stands(w.road, p), p.s)).with_rotation(facing(w.road, p.s, p.yaw));
+    ragdoll::throw(w.road, frame, &pose, ground * place, (p.x, p.s), Vec3::new(p.vx, p.vy, p.vs), seed, wild)
 }
 
 #[derive(Resource, Default)]
@@ -73,8 +109,8 @@ fn robbed(
     time: Res<Time<Real>>,
     mut events: MessageReader<GameEvent>,
     mut barks: ResMut<Barks>,
-    mut all: ResMut<Robbed>,
-    doors: Res<Doors>,
+    (mut all, mut falls): (ResMut<Robbed>, ResMut<Falls>),
+    (doors, settings): (Res<Doors>, Res<Settings>),
     mut play: MessageWriter<Play>,
     mut before: Local<f32>,
 ) {
@@ -98,7 +134,6 @@ fn robbed(
         let kind = w.traffic.vehicles[vehicle as usize].kind;
         let who = legends::drivers::person(kind.car()).filter(|_| matches!(kind, Kind::Legend(_)));
         let who = who.unwrap_or_else(|| Character::random(vehicle.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995));
-        let dice = vehicle.wrapping_mul(0x2c1b_3c6d) >> 13;
         all.0.retain(|v| v.vehicle != vehicle);
         all.0.push(Victim {
             vehicle,
@@ -107,8 +142,10 @@ fn robbed(
             walker: Walker::at(x - side * 0.4, s, 0.0),
             side,
             said: false,
-            runs: dice % 5 < 2,
+            runs: runs(vehicle),
             held: swing::path(w, vehicle, &who, side, None).map(|path| (path, 0.0)),
+            flies: false,
+            struck: 0,
         });
     }
     if game.paused {
@@ -124,6 +161,7 @@ fn robbed(
                 (v.held, v.since) = (None, OUT);
                 continue;
             };
+            let thrown = path.driver(entry::FLING).0;
             let (at, (sin, cos)) = (path.let_go(), b.yaw.sin_cos());
             (p.x, p.s) = (b.x + at.x * cos - at.z * sin, b.s - at.x * sin - at.z * cos);
             let out = v.side * if v.runs { 3.4 } else { 4.4 };
@@ -135,10 +173,56 @@ fn robbed(
                 let away = (b.s - w.car.s).abs();
                 let shot = shots::thrown(if v.runs { 3.0 } else { 9.0 });
                 play.write(Play(shot.placed((b.x - w.car.x) / (3.0 + away * 0.3), 0.7 / (1.0 + away / 30.0))));
+                if !v.runs && let Some(car) = doors.car(v.vehicle) {
+                    let (pose, place) = thrown;
+                    let vel = Vec3::new(p.vx, p.vy, p.vs);
+                    let mut doll = ragdoll::throw(w.road, people::parts::frame(&v.who), &pose, car * place, (p.x, p.s), vel, v.vehicle, wild(&settings));
+                    doll.out_of = Some(v.vehicle);
+                    v.flies = falls.begin(Key::Victim(v.vehicle), doll, 0.0);
+                }
             }
             continue;
         }
         v.since += dt;
+        let key = Key::Victim(v.vehicle);
+        // Also while they get up, which begins as they lay.
+        falls.go(key, w, dt, None, w.road.gravity(p.s));
+        let fall = falls.of(key);
+        if v.flies {
+            let Some(fall) = fall else {
+                v.flies = false;
+                continue;
+            };
+            thud(fall, w, &mut play);
+            let (hips, vel) = (fall.doll.hips(), fall.doll.velocity());
+            (p.x, p.y, p.s) = (hips.x, hips.y, fall.doll.from - hips.z);
+            (p.vx, p.vy, p.vs) = (vel.x, vel.y, -vel.z);
+            p.act = Act::Tumbling(v.since - OUT);
+            v.since = v.since.min(UP - 0.01);
+            if fall.doll.asleep || fall.doll.age > LONGEST {
+                // The way they lie, and out of the hole if there is one.
+                let way = fall.doll.way();
+                p.yaw = way.x.atan2(-way.z);
+                if w.traffic.hole && sim::over_hole(p.x, p.s) {
+                    p.x = (sim::HOLE_HALF_SIZE + 1.0) * if p.x < 0.0 { -1.0 } else { 1.0 };
+                }
+                (p.vx, p.vy, p.vs, p.y) = (0.0, 0.0, 0.0, stands(w.road, &Walker { y: w.ground(p.x, p.s), ..*p }));
+                p.act = Act::Rising(0.0);
+                (fall.up, v.flies, v.since) = (Some(0.0), false, UP);
+            }
+            continue;
+        }
+        // Whoever stands in the road is hit like anybody else, but not over and over again.
+        if fall.is_none() && v.struck < 2 && (v.runs || v.since >= ANGRY)
+            && let Some((_, vel)) = ragdoll::struck(w, p).filter(|hit| hit.1.length() > 3.0)
+        {
+            (p.vx, p.vy, p.vs) = (vel.x * 0.62, 3.2 + vel.length() * 0.14, vel.z * 0.62);
+            p.act = Act::Tumbling(0.0);
+            v.struck += 1;
+            v.flies = falls.begin(key, throw(w, &v.who, p, v.vehicle ^ u32::from(v.struck), wild(&settings)), 0.0);
+            (v.runs, v.since) = (false, OUT);
+            continue;
+        }
         if v.runs {
             flee(v, w, dt);
             continue;
@@ -147,16 +231,18 @@ fn robbed(
             p.act = Act::Tumbling(v.since - OUT);
             p.vy -= 9.81 * dt;
             p.y += p.vy * dt;
-            if p.y <= 0.0 {
-                (p.y, p.vy) = (0.0, if p.vy < -3.0 { -p.vy * 0.35 } else { 0.0 });
+            let floor = w.ground(p.x, p.s);
+            if p.y <= floor {
+                (p.y, p.vy) = (floor, if p.vy < -3.0 { -p.vy * 0.35 } else { 0.0 });
                 let keep = (1.0 - 3.5 * dt).max(0.0);
                 (p.vx, p.vs) = (p.vx * keep, p.vs * keep);
             }
         } else if v.since < ANGRY {
             p.act = Act::Rising(v.since - UP);
-            (p.vx, p.vs, p.y) = (0.0, 0.0, 0.0);
+            (p.vx, p.vs, p.y) = (0.0, 0.0, w.ground(p.x, p.s));
         } else {
             p.act = Act::Free;
+            p.y = w.ground(p.x, p.s);
             if v.since < LEAVES {
                 // Has something to say to whoever is in the car now.
                 let thief = session.remotes.iter().find(|r| r.ride == v.vehicle).map(|r| (r.car.x, r.car.s));
@@ -183,6 +269,69 @@ fn robbed(
         p.x = w.road.keep_in(p.x, p.s, 0.4);
     }
     all.0.retain(|v| v.since < GONE && (v.walker.s - w.car.s).abs() < 400.0);
+    falls.tidy(|f| if let Key::Victim(of) = f.key { all.0.iter().any(|v| v.vehicle == of) } else { true });
+}
+
+/// Players who fly. The rules say where they are, so their dolls stay close to that.
+fn tumble(game: Res<Game>, session: Res<Session>, settings: Res<Settings>, mut falls: ResMut<Falls>, mut play: MessageWriter<Play>) {
+    let w = &game.world;
+    // By the clock of the world, which is that of the film in a replay, and slower there.
+    let dt = w.time - std::mem::replace(&mut falls.time, w.time);
+    let playing = session.status == Status::Playing;
+    let others = session.remotes.iter().filter(|_| playing).filter_map(|r| Some((Key::Player(r.id), r.foot?, r.ride, r.life)));
+    let all = w.foot.map(|foot| (Key::Me, foot, w.ride, w.life)).into_iter().chain(others);
+    if falls.all.is_empty() && !all.clone().any(|p| matches!(p.1.act, Act::Tumbling(_))) {
+        return;
+    }
+    let cut = !(0.0..0.3).contains(&dt);
+    falls.tidy(|f| matches!(f.key, Key::Victim(_)) || !cut && all.clone().any(|p| p.0 == f.key));
+    for (key, walker, ride, life) in all {
+        let Act::Tumbling(t) = walker.act else {
+            let Some(fall) = falls.of(key) else { continue };
+            let tie = ragdoll::tie(&fall.doll, &walker);
+            let far = (tie.at - fall.doll.hips()).length();
+            // With a truck in between it takes a moment longer, or they would get up right through it.
+            let waits = matches!(walker.act, Act::Rising(_)) && far > 1.2 && fall.up.is_none();
+            if far > 14.0 || matches!(life, Life::Ghost { .. }) {
+                fall.up = Some(f32::MAX);
+            } else if !waits {
+                fall.up.get_or_insert(0.0);
+            }
+            falls.go(key, w, dt.max(0.0), Some(tie), sim::GRAVITY);
+            continue;
+        };
+        if matches!(life, Life::Ghost { .. }) {
+            continue;
+        }
+        // Too far off, and it is as if they had been put somewhere else.
+        let lost = |f: &ragdoll::Fall| f.up.is_some() || Vec2::new(f.doll.hips().x - walker.x, f.doll.from - f.doll.hips().z - walker.s).length() > 14.0;
+        if falls.of(key).is_none_or(|f| lost(f)) {
+            if falls.of(key).is_none() && falls.all.len() >= ragdoll::MOST {
+                continue;
+            }
+            let players = session.room.iter().flat_map(|room| &room.players);
+            let who = match key {
+                Key::Player(id) => players.into_iter().find(|p| p.id == id).map_or(default(), |p| p.driver),
+                _ => settings.worn().driver,
+            };
+            // The same for everybody, and again in the replay.
+            let seed = ride.wrapping_mul(0x9e37_79b9) ^ 0x1f35;
+            let mut doll = throw(w, &who, &walker, seed, wild(&settings));
+            doll.out_of = Some(ride);
+            falls.begin(key, doll, t);
+        }
+        let Some(fall) = falls.of(key) else { continue };
+        if t + 0.15 < fall.since {
+            fall.doll.knock(Vec3::new(walker.vx, walker.vy, -walker.vs));
+        }
+        fall.since = t;
+        let tie = ragdoll::tie(&fall.doll, &walker);
+        falls.go(key, w, dt.max(0.0), Some(tie), sim::GRAVITY);
+        if !game.film.is_replay() && let Some(fall) = falls.of(key) {
+            thud(fall, w, &mut play);
+        }
+    }
+    falls.tidy(|_| true);
 }
 
 /// Stumbles off, turns round, and makes for the side of the road with both hands in the air.
@@ -343,7 +492,7 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, emotes, doors, repairs): (Res<Robbed>, Res<Emotes>, Res<Doors>, Res<Repairs>),
+    (robbed, falls, emotes, doors, repairs): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>),
     mut dancers: ResMut<Dancers>,
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
@@ -364,7 +513,7 @@ fn figures(
         stays
     });
     dancers.0.clear();
-    for seen in all {
+    for mut seen in all {
         let w = &seen.walker;
         let ground = match seen.ride {
             Some(Ride { body: b, .. }) => {
@@ -382,9 +531,10 @@ fn figures(
             let place = Transform::IDENTITY;
             Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false }
         });
+        let fallen = falls.drawn(seen.key, road).filter(|_| seen.ride.is_none());
         // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
         let Ok(mut person) = people.get_mut(figure.person) else {
-            if let Some((pose, there)) = seen.staged {
+            if let Some((pose, there)) = seen.staged.or(fallen.map(|f| (f.0, f.1))) {
                 let there = Transform::from_matrix(ground.to_matrix().inverse() * there.to_matrix());
                 figure.place = there;
                 commands.entity(figure.person).insert(there).entry::<Person>().and_modify(move |mut p| p.pose = pose);
@@ -450,6 +600,12 @@ fn figures(
         }
         if let Some(t) = seen.scared {
             walk::panic(&mut want, t, t < STUMBLES);
+        }
+        if let Some((pose, there, up)) = fallen {
+            // From how they lay to how they get up.
+            let to = ground * place;
+            let rotation = there.rotation.slerp(to.rotation, up);
+            seen.staged = Some((pose.blend(&want, up), Transform { translation: there.translation.lerp(to.translation, up), rotation, scale: Vec3::ONE }));
         }
         // Smooths over the change from one thing to the next. A tumble is too quick for that.
         let quick = if matches!(w.act, Act::Tumbling(_)) { 40.0 } else { 16.0 };
