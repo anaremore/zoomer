@@ -324,6 +324,25 @@ fn bent(shape: &Shape, road: Road, start: f32) -> Mesh {
     })
 }
 
+/// Everything that stands along the ordinary parts of a road, for a look at all of it.
+#[cfg(test)]
+pub fn ordinary(road: Road) -> Vec<Mesh> {
+    let own = courses::stage(road).own;
+    let pieces = (-3..34).map(|i| i as f32 * CHUNK).filter(|s| !own.contains(&(s + 1.0)));
+    let mut all: Vec<Mesh> = pieces
+        .flat_map(|s| {
+            let mut whole = road_chunk();
+            whole.add(&scenery_chunk((scatter((s / CHUNK) as i32, 77) * 12.0) as i32 % 12), Transform::IDENTITY);
+            [bent(&whole, road, s)]
+        })
+        .collect();
+    let there = |s: f32| Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0));
+    let finish = courses::stage(road).finish.map_or_else(finish, |finish| finish(Mode::Golf).build());
+    all.push(finish.transformed_by(there(COURSE_LENGTH)));
+    all.push(start_gate().transformed_by(there(sim::GRID + START_GATE)));
+    all
+}
+
 /// Height of the fields made by `road_chunk`.
 pub fn ground(x: f32) -> f32 {
     let steps = [(24.0, -0.05), (44.0, 1.5), (74.0, 3.0), (120.0, 9.0), (190.0, 15.0), (420.0, 24.0)];
@@ -453,7 +472,7 @@ fn finish() -> Mesh {
         m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
     }
     for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.85, back), Vec3::new(0.7, 9.9, 0.9), DARK);
     }
     m.build()
 }
@@ -834,7 +853,7 @@ fn spawn_world(
     for e in &old {
         commands.entity(e).despawn();
     }
-    let Stage { own, build, liven, finish, gate, .. } = courses::stage(road);
+    let Stage { own, build, liven, crowd, finish, gate, .. } = courses::stage(road);
     let course = courses::look(courses::hour(&game.world));
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
@@ -948,6 +967,7 @@ fn spawn_world(
         }
     }
     liven(&mut commands, &mut meshes, &look.ink, Ground);
+    crate::crowd::fill(&mut commands, &mut meshes, &Ground, &crowd());
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };

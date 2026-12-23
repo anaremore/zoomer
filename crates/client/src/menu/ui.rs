@@ -1,10 +1,10 @@
 //! A tiny way to describe menus as plain data. A page is rebuilt whenever its
 //! description changes, so nothing on screen can drift from the game's state.
 
-use bevy::{prelude::*, text::FontSize};
+use bevy::{prelude::*, text::{FontSize, LineBreak}};
 
 use super::Id;
-use crate::hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK};
+use crate::{hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK}, results::Act};
 
 /// Text and marks on top of the amber highlight.
 pub const INK: Color = Color::srgb(0.14, 0.11, 0.23);
@@ -50,6 +50,8 @@ pub struct El {
     pub edge: Color,
     pub words: Option<Words>,
     pub spot: Option<Spot>,
+    /// Moves by itself at the end of a round.
+    pub act: Option<Act>,
     /// Shows the car on its turntable.
     pub car: bool,
     /// Shows what is tried on in the shop.
@@ -63,7 +65,7 @@ pub struct El {
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, goods: false, film: false, driver: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -130,6 +132,10 @@ impl El {
         if let Some(spot) = self.spot {
             e.insert(spot);
         }
+        if let Some(act) = self.act {
+            // Out of sight until `results` has put it in its place.
+            e.insert((act, UiTransform::default(), Visibility::Hidden));
+        }
         if self.car {
             e.insert(ImageNode::new(fonts.car.clone()));
         }
@@ -152,9 +158,8 @@ impl El {
                 },
                 TextColor(w.color),
             ));
-            if !w.wrap {
-                e.insert(TextLayout::no_wrap());
-            }
+            // A single word can be too long as well, such as a name.
+            e.insert(if w.wrap { TextLayout::linebreak(LineBreak::WordOrCharacter) } else { TextLayout::no_wrap() });
             if w.shadow > 0.0 {
                 e.insert(TextShadow { offset: Vec2::splat(w.shadow), color: INK });
             }

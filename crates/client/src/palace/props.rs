@@ -8,6 +8,7 @@ use sim::putt::{Motion, Roof};
 
 use super::{ground::{LAWN, WATER, face, mark, ring}, *};
 use crate::{
+    crowd::{Holds, Seat, Way},
     people::Character,
     place::{hang, table},
     rides,
@@ -391,7 +392,17 @@ fn stands(hole: &Hole) -> Vec<Stands> {
             all.push(of(stand(hole.across.0 - 4.5, LAWN, hole.cup.1 - 4.0, FRAC_PI_2), 8.0, LILAC, 9));
             all.push(of(stand(hole.across.1 + 4.5, LAWN, hole.cup.1 - 4.0, -FRAC_PI_2), 8.0, AQUA, 11));
         }
-        _ => {}
+        (Theme::Plain, _) => {}
+        // A small one behind the cup, beside the path and whatever else is there.
+        (theme, _) => {
+            let x = match theme {
+                Theme::Bank => 6.5,
+                Theme::Volcano => 16.0,
+                Theme::Bath => 12.0,
+                _ => -6.0,
+            };
+            all.push(of(stand(hole.cup.0 + x, LAWN, hole.to + 3.2, 0.0), 3.6, style(hole).trim[0], 40 + theme as u32));
+        }
     }
     all
 }
@@ -408,8 +419,13 @@ fn steps(m: &mut Shape, of: &Stands) {
     m.add(&it, of.home);
 }
 
+/// Everybody on the stands, one list for each.
+pub fn crowd() -> Vec<Vec<Seat>> {
+    putt::holes().iter().flat_map(audience).collect()
+}
+
 /// People who all came for the golf, for each of the stands of a hole.
-pub fn audience(hole: &Hole) -> Vec<Vec<super::crowd::Seat>> {
+fn audience(hole: &Hole) -> Vec<Vec<Seat>> {
     let seats = |of: Stands| {
         let n = (of.half * 1.1) as usize;
         let taken = (0..n * 3).filter(|k| rand(of.seed as i32, *k as i32) > 0.25);
@@ -418,7 +434,14 @@ pub fn audience(hole: &Hole) -> Vec<Vec<super::crowd::Seat>> {
             let foot = v(((k % n) as f32 + 0.5) / n as f32 * of.half * 2.0 - of.half, 0.55 * (row + 1.0) + 0.07, -1.3 * row);
             // They look towards -z by themselves.
             let turn = Quat::from_rotation_y(PI + (rand(of.seed as i32, i as i32) - 0.5) * 0.7);
-            (Character::random(of.seed * 31 + i as u32 * 17 + 5), of.home * Transform::from_translation(foot).with_rotation(turn))
+            let who = Character::random(of.seed * 31 + i as u32 * 17 + 5);
+            let holds = match (rand(of.seed as i32 * 7 + i as i32, 72) * 20.0) as u8 {
+                0..3 => Holds::Cup,
+                3..5 => Holds::Fan,
+                5..8 => Holds::Phone,
+                _ => Holds::Nothing,
+            };
+            Seat::new(who, of.home * Transform::from_translation(foot).with_rotation(turn), Way::Any).with(holds)
         }).collect()
     };
     stands(hole).into_iter().map(seats).collect()

@@ -23,6 +23,7 @@ use crate::{
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     voice::{NO_MIC, Voice},
+    results,
     update::{Step, Updates},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
@@ -37,6 +38,8 @@ pub struct View<'a> {
     pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
+    /// What there is to say at the end of a round played alone.
+    pub sheet: Option<&'a results::Sheet>,
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
@@ -48,6 +51,10 @@ pub struct View<'a> {
 
 pub fn build(v: &View) -> El {
     let rows = Rows(v.menu.focus);
+    // Everywhere else on the screen than the other pages, and the film can be seen behind it.
+    if v.page == Page::Finish {
+        return v.sheet.map_or(El::new(default()), |s| results::card(s, v.menu.focus));
+    }
     let content = match v.page {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
@@ -66,6 +73,7 @@ pub fn build(v: &View) -> El {
         Page::Results => v.session.room.as_ref().map_or(vec![], |r| results(v, r, rows)),
         Page::Settings => settings(v, rows),
         Page::Pause => pause(v, rows),
+        Page::Finish => vec![],
         Page::Friends => friends(v, rows),
         Page::Person => person(v, rows),
         Page::AddFriend => add_friend(v, rows),
@@ -1152,7 +1160,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, if host || room.bots.count > 0 { 70.0 } else { 106.0 }, false));
+    .kids(car_picker(v, rows, if host || room.bots.count > 0 || s.mode == Mode::Golf { 70.0 } else { 106.0 }, false));
     let hear = || fact("Voices in the match", if house.voice { hear_name(room.hear) } else { "Off here" }.into());
     options = if host {
         // Where the server leaves no choice, there is nothing to step through.
@@ -1201,7 +1209,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         .kids((room.bots.count > 0).then(|| low(fact("Bots", wanted_bots(room)))))
     };
     // There is no room for both.
-    if !(host && house.bots) {
+    if !(host && house.bots || room.bots.count > 0) {
         options = options.kids([medium(mode_rule(s), 20.0, DIM).inset()]);
     }
     options = options.kids([space(8.0)]);
@@ -2165,7 +2173,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

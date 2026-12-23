@@ -158,7 +158,7 @@ fn shop(m: &mut Shape, it: &Shop, w: f32, seed: i32) {
             // Goods in the window, dark against the light.
             for i in 0..5 {
                 let tall = 0.25 + rand(seed + i, 30) * 0.6;
-                m.cube(v(mix(x.0 + 0.3, x.1 - 0.3, i as f32 / 4.0), 0.8 + tall / 2.0, 0.10), v(0.3, tall, 0.03), any(&[0x5B4F75, 0x3E6E70, 0x8C5F48], rand(seed + i, 31)));
+                m.cube(v(mix(x.0 + 0.3, x.1 - 0.3, i as f32 / 4.0), 0.8 + tall / 2.0, 0.09), v(0.3, tall, 0.03), any(&[0x5B4F75, 0x3E6E70, 0x8C5F48], rand(seed + i, 31)));
             }
         }
         let mut small = Shape::new();
@@ -334,6 +334,8 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
                 for k in 0..6 {
                     let a = 0.95 - k as f32 * 0.24;
                     let long = r * (3.0 - k as f32 * 0.3);
+                    // One feather over the other, all of them behind the ball.
+                    let c = c + Vec3::Z * (k as f32 * 0.003 - 0.01);
                     let tip = c + v(side * a.cos() * long, a.sin() * long * 0.75, 0.0);
                     let wide = v(0.0, r * 0.2, 0.0);
                     let q = [c - wide, tip - wide * 0.4, tip + wide * 0.4, c + wide];
@@ -398,7 +400,8 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
             let p = |x: f32, y: f32| v(hw * 0.12 + x * l, -hh * 0.55 + (y + 0.12 * x) * hh, 0.05);
             m.quad(p(-1.0, 0.0), p(1.0, 0.0), p(1.0, 0.3), p(-1.0, 0.3), 0x17A398);
             m.quad(p(-0.45, 0.3), p(0.6, 0.3), p(0.42, 0.56), p(-0.2, 0.56), 0x17A398);
-            m.quad(p(-0.32, 0.31), p(0.5, 0.31), p(0.37, 0.51), p(-0.16, 0.51), DARK);
+            let glass = |x: f32, y: f32| p(x, y) + Vec3::Z * 0.004;
+            m.quad(glass(-0.32, 0.31), glass(0.5, 0.31), glass(0.37, 0.51), glass(-0.16, 0.51), DARK);
             for x in [-0.62, 0.62] {
                 let c = p(x, -0.02) + Vec3::Z * 0.01;
                 m.disc(c, hh * 0.17, DARK).disc(c + Vec3::Z * 0.01, hh * 0.12, CREAM).disc(c + Vec3::Z * 0.02, hh * 0.08, GOLD);
@@ -923,7 +926,8 @@ pub(super) fn build(plot: &mut Plot) {
             if bend <= 0.0 && kind != 1 {
                 let mut far = Shape::new();
                 back_row(&mut far, w + 1.0, n);
-                plot.face(&far, side * (FRONT + 24.0), 0.0, s + long / 2.0);
+                // Neighbors overlap a little, so they stand at different depths.
+                plot.face(&far, side * (FRONT + 24.0 + (n % 3) as f32 * 0.5), 0.0, s + long / 2.0);
             }
             s = to;
         }
