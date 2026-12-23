@@ -18,6 +18,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
+    flame::{self, Fire},
     bikes::{self, Stance},
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, Surface, build_all, calmly, scatter},
     courses::{self, Less, Stage},
@@ -107,8 +108,6 @@ pub struct Bars;
 /// Of the dial on them.
 #[derive(Component)]
 struct Needle;
-#[derive(Component)]
-pub struct Flame;
 /// The parts of the player's car that depend on where the camera is.
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Inside {
@@ -1395,6 +1394,7 @@ fn spawn_player(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
+    fire: Res<Fire>,
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
@@ -1441,14 +1441,6 @@ fn spawn_player(
     let from_traffic = taken && rides::from_the_road(kind);
     let under = shade::Of(if from_traffic { v.kind } else { Kind::Own(kind) }, v.color, wear);
     let fit = garage::fit(kind);
-    let mut flame = Shape::new();
-    flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
-    flame.block((-0.07, 0.07), (0.07, 0.4, 1.3), (0.07, 0.4, 1.3), ACCENT);
-    if bike {
-        let whole = std::mem::take(&mut flame);
-        flame.add(&whole, Transform::from_scale(Vec3::new(0.42, 0.42, 0.6)));
-    }
-    let flame = meshes.add(flame.build());
     let car = commands
         .spawn((
             PlayerCar,
@@ -1475,17 +1467,9 @@ fn spawn_player(
                         Strobe(side),
                     ));
                 }
-                // Bikes have one exhaust.
-                if bike && side < 0.0 {
-                    continue;
-                }
-                car.spawn((
-                    Mesh3d(flame.clone()),
-                    MeshMaterial3d(look.ink.clone()),
-                    Transform::from_translation(fit.exhaust * Vec3::new(side, 1.0, 1.0)),
-                    NotShadowCaster,
-                    Flame,
-                ));
+            }
+            for flame in flame::pair(None, &fire, &look.ink) {
+                car.spawn(flame);
             }
             for (i, (home, wheel)) in trim::turning(kind, wear).into_iter().enumerate() {
                 car.spawn((
@@ -1774,18 +1758,17 @@ fn place(
     settings: Res<Settings>,
     mut car: Single<
         (&mut Transform, &mut Visibility),
-        (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<RoadWheel>, Without<Flame>),
+        (Only<PlayerCar>, Without<BallMesh>, Without<BallMarker>, Without<RoadWheel>),
     >,
     mut ball: Single<&mut Transform, (Only<BallMesh>, Without<BallMarker>)>,
     mut marker: Single<&mut Transform, (Only<BallMarker>, Without<BallMesh>)>,
     mut wheels: Query<
         (&mut Transform, &RoadWheel),
-        (Only<RoadWheel>, Without<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<Flame>),
+        (Only<RoadWheel>, Without<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>),
     >,
-    mut flames: Query<&mut Transform, (Only<Flame>, Without<BallMesh>, Without<BallMarker>)>,
     mut traffic: Query<(&TrafficBody, &mut Transform, &mut Visibility)>,
-    mut bars: Query<&mut Transform, (Only<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<Flame>, Without<PlayerCar>)>,
-    mut needles: Query<&mut Transform, (Only<Needle>, Without<BallMesh>, Without<BallMarker>, Without<Flame>, Without<PlayerCar>)>,
+    mut bars: Query<&mut Transform, (Only<Bars>, Without<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
+    mut needles: Query<&mut Transform, (Only<Needle>, Without<BallMesh>, Without<BallMarker>, Without<PlayerCar>)>,
     hop: Res<tricks::Hop>,
     // How far round the front and back wheels are, and when that was.
     mut rolled: Local<([f32; 2], f32)>,
@@ -1830,10 +1813,6 @@ fn place(
             t.scale = size;
         }
         *t = down * *t;
-    }
-    for mut flame in &mut flames {
-        let flicker = 0.8 + 0.5 * (w.time * 90.0).sin().abs();
-        flame.scale = if w.car.boosting { Vec3::new(1.0, 1.0, flicker) } else { Vec3::ZERO };
     }
 
     // Rolls the way it moves.

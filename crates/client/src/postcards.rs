@@ -37,8 +37,8 @@
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
-//! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost=2`
-//!   the flames on, that many times as long as usual
+//! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
+//!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
 //! - `sparks=X,S,HOW MANY;...`: they fly from there just before the picture
 //!
@@ -52,7 +52,6 @@ use sim::{CarKind, Event, Forecast, Harm, Kind, Life, Mode, Road};
 
 use crate::{
     Burst, Game, MatchSetup,
-    art::{Rgb, Shape, scatter},
     audio::{FILM_RATE, GameEvent, Take, FilmTape},
     emotes::{Choice, Emotes, Shown},
     epic::Groove,
@@ -126,7 +125,7 @@ struct Card {
     alone: bool,
     speed: f32,
     turn: f32,
-    boost: f32,
+    boost: bool,
     lift: Option<[f32; 3]>,
     sparks: Vec<[f32; 3]>,
 }
@@ -210,7 +209,7 @@ impl Card {
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
-                "boost" => c.boost = number(value)?,
+                "boost" => c.boost = true,
                 "lift" => c.lift = numbers(value)?,
                 "sparks" => c.sparks = list(value)?,
                 "hurt" => c.hurt = crate::wear::parse(value),
@@ -293,7 +292,6 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
         .add_systems(First, take)
         .add_systems(Update, people)
         .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
-        .add_systems(Update, flare.after(crate::scene::Draw))
         .add_systems(Last, hear)
         .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
@@ -325,8 +323,8 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
     }
     let Some(card) = rack.cards.get(rack.now).filter(|_| rack.frame > 0) else { return };
     // The rules have had their say about these by now.
-    if card.boost > 0.0 || card.speed > 0.0 {
-        game.world.car.boosting = card.boost > 0.0;
+    if card.boost || card.speed > 0.0 {
+        game.world.car.boosting = card.boost;
     }
     if card.turn != 0.0 {
         game.world.car.steered = card.turn;
@@ -345,7 +343,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
         drift: turned,
         steered: steers,
         lean: leans,
-        boosting: card.boost > 0.0,
+        boosting: card.boost,
         ride: w.own(id.into()),
         ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
         solid: true,
@@ -403,7 +401,8 @@ fn arrange(card: &Card, w: &mut sim::World) {
         // The bot is not asked.
         (w.car.speed, w.boost) = (card.speed, 0.0);
     }
-    if card.boost > 0.0 {
+    w.set_twist(card.rule.and_then(|rule| protocol::Silly { rule, leader: 0 }.twist(0)));
+    if card.boost {
         w.boost = 1.0;
     }
     if let Some([x, y, s]) = card.lift {
@@ -449,48 +448,6 @@ fn arrange(card: &Card, w: &mut sim::World) {
         if v.speed > 0.0 && car.2 != v.speed {
             v.start -= (f64::from(car.2 - v.speed) * f64::from(time) * sim::UNITS as f64) as i64;
             v.speed = car.2;
-        }
-    }
-}
-
-/// A flame for a close look: tongues of fire, where the usual one only flickers for a moment.
-fn jet() -> Shape {
-    const FIRE: [Rgb; 5] = [0xFFF3CF, 0xFFE27A, 0xF5B82E, 0xF47A2A, 0xFF1F8F];
-    let mut tongues = Shape::new();
-    tongues.glowing().lathe(Vec3::ZERO, &[(0.08, 0.0), (0.17, 0.2), (0.18, 0.42), (0.14, 0.72), (0.08, 1.02), (0.0, 1.45)], 8, |i| FIRE[i]);
-    for i in 0..7 {
-        // Round the first one, each leaning out its own way.
-        let (a, long) = (i as f32 * 2.4, 0.55 + 0.5 * scatter(i, 77));
-        let mut one = Shape::new();
-        one.glowing().lathe(Vec3::ZERO, &[(0.02, 0.0), (0.075, 0.3 * long), (0.0, long)], 5, |_| FIRE[2 + i as usize % 3]);
-        let lean = Quat::from_axis_angle(Vec3::new(a.cos(), 0.0, a.sin()), 0.2);
-        tongues.add(&one, Transform::from_xyz(-a.sin() * 0.1, 0.18 + 0.09 * i as f32, a.cos() * 0.1).with_rotation(lean));
-    }
-    let mut jet = Shape::new();
-    jet.add(&tongues, Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
-    jet
-}
-
-/// Flames as long as the card says.
-fn flare(
-    rack: Res<Rack>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut flames: Query<(Entity, &mut Transform, &mut Mesh3d), With<crate::scene::Flame>>,
-    mut fire: Local<Option<Handle<Mesh>>>,
-    mut usual: Local<Vec<(Entity, Handle<Mesh>)>>,
-) {
-    let long = rack.cards.get(rack.now).map_or(0.0, |c| c.boost);
-    if long > 0.0 {
-        let jet = fire.get_or_insert_with(|| meshes.add(jet().build()));
-        for (e, mut t, mut mesh) in &mut flames {
-            t.scale = Vec3::new(1.0, 1.0, long);
-            if mesh.0 != *jet {
-                usual.push((e, std::mem::replace(&mut mesh.0, jet.clone())));
-            }
-        }
-    } else {
-        for (e, mesh) in usual.drain(..) {
-            flames.get_mut(e).into_iter().for_each(|(.., mut it)| it.0 = mesh.clone());
         }
     }
 }

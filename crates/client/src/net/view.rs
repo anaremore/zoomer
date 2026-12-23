@@ -23,6 +23,7 @@ use crate::{
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
     emotes::{self, Emotes},
+    flame,
     garage,
     hud::ACCENT,
     menu::INK,
@@ -180,6 +181,7 @@ fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut ghosts: ResMut<Assets<Ghost>>,
+    fire: Res<flame::Fire>,
     assets: Res<AssetServer>,
 ) {
     let mut models = |paint: Rgb| -> Vec<Handle<Mesh>> {
@@ -203,7 +205,7 @@ fn setup(
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf");
     let bold: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
     for i in 0..OTHERS {
-        // Shared, so that the lamps thin out with the car.
+        // Shared, so that lamps and flames thin out with the car.
         let skin = ghosts.add(Ghost::default());
         commands.spawn((
             Car(i),
@@ -222,6 +224,9 @@ fn setup(
                         .with_scale(Vec3::ZERO),
                     NotShadowCaster,
                 ));
+            }
+            for flame in flame::pair(Some(i), &fire, &skin) {
+                car.spawn(flame);
             }
             for which in 0..4 {
                 car.spawn((
