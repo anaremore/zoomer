@@ -5,15 +5,15 @@
 use sim::{Event, Input, putt};
 
 use super::*;
+use crate::caddie::Caddie;
 
 /// Seconds for which two go for each other's balls.
 const CHASE: f32 = 60.0;
 
-/// Plays as somebody would who holds the button that puts the car behind the ball, and drives on.
+/// Plays, unless it has other plans.
 #[derive(Default)]
 pub struct Putter {
-    /// The ball lay here when it last asked for that.
-    asked: Option<(f32, f32)>,
+    caddie: Caddie,
     /// Leaves the car at this hole and doesn't come back.
     pub walks_at: Option<usize>,
     /// Gives its own ball a push off the tee, and then goes for this one's until the clock says so.
@@ -26,8 +26,7 @@ impl Putter {
     pub fn press(&mut self, w: &World) -> Input {
         let stop = Input { brake: if w.car.speed > 0.5 { 1.0 } else { 0.0 }, ..Input::default() };
         let Some(round) = w.putt.filter(|r| !r.done && w.phase == sim::Phase::Playing) else {
-            self.asked = None;
-            return Input::default();
+            return self.caddie.press(w);
         };
         let ticks = round.ticks(w.tick);
         if self.walks_at == Some(round.hole) {
@@ -39,31 +38,7 @@ impl Putter {
         if let Some(id) = self.thief_of {
             return self.chase(w, id);
         }
-        let ball = w.ball;
-        let at = (ball.pos.x, ball.pos.s);
-        let (dx, ds) = (at.0 - w.car.x, at.1 - w.car.s);
-        let (away, line) = (dx.hypot(ds), sim::wrap(dx.atan2(ds) - w.car.yaw));
-        if ball.vel.x.hypot(ball.vel.s) > 0.2 || w.crashed > 0.0 {
-            self.asked = None;
-            return stop;
-        }
-        let aim = round.map().aim(at);
-        let (tx, ts) = (aim.0 - at.0, aim.1 - at.1);
-        let off = sim::wrap(tx.atan2(ts) - w.car.yaw);
-        let asked = self.asked.is_some_and(|a| (a.0 - at.0).hypot(a.1 - at.1) < 0.5);
-        if line.abs() > 0.5 || away > 25.0 || !asked && off.abs() > 0.2 {
-            if w.fixing >= 1.0 {
-                self.asked = Some(at);
-            }
-            return Input { fix: w.fixing < 1.0, ..stop };
-        }
-        // As fast as takes the ball there and a little further, and a little harder every time.
-        let far = tx.hypot(ts) + 4.0 + (round.card[round.hole] % 4) as f32 * 4.0;
-        let wanted = (far / 2.0).powf(2.0 / 3.0).min(18.0);
-        let lead = if away > 6.0 { off * 0.5 } else { 0.0 };
-        let steer = ((line - lead) * 3.0).clamp(-1.0, 1.0);
-        let pedal = (wanted - w.car.speed) * 0.8;
-        Input { steer, throttle: pedal.clamp(0.0, 1.0), brake: (-pedal - 1.0).clamp(0.0, 1.0), boost: wanted - w.car.speed > 4.0, ..Input::default() }
+        self.caddie.press(w)
     }
 }
 

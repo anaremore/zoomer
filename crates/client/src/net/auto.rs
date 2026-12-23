@@ -5,7 +5,7 @@
 //!   `--net-players N` (2) are there.
 //! - `--net-join CODE`: joins and gets ready. `first` takes the first lobby of the list.
 //! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`, `--contact`
-//!   and `--road N` for the host.
+//!   `--road N` and `--net-bots N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-talk`: chats, as people would.
 //! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
@@ -42,6 +42,7 @@ pub struct Auto {
     road: Road,
     weather: sim::Forecast,
     contact: bool,
+    bots: u8,
     shots: Option<String>,
     talk: bool,
     voice: bool,
@@ -80,6 +81,7 @@ impl Auto {
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             weather: if has("--rain") { sim::Forecast::Rain } else { default() },
             contact: has("--contact"),
+            bots: value("--net-bots").and_then(|v| v.parse().ok()).unwrap_or(0),
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
@@ -159,6 +161,7 @@ fn lobby(
         if auto.create {
             let mode = if auto.race { Mode::Race } else { Mode::Golf };
             requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, contact: auto.contact || auto.road.contact(), ..default() }));
+            requests.write(Request::SetBots(protocol::Bots { count: auto.bots, skill: protocol::Skill::Normal }));
         }
     }
     if auto.create
@@ -284,6 +287,7 @@ fn pictures(
     mut early: Local<usize>,
     mut cheers: Local<Vec<(u8, f32, u8)>>,
     mut last: Local<f32>,
+    mut green: Local<Vec<String>>,
     mut done: Local<Option<f32>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -302,6 +306,20 @@ fn pictures(
     let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };
     // Mostly when another car is right ahead or in view.
     let w = &game.world;
+    if let Some(round) = w.putt.filter(|_| w.tick > sim::GO_TICK && session.status == Status::Playing) {
+        // Some of every hole.
+        let ticks = round.ticks(w.tick) / sim::TICK_RATE;
+        let what = match round.next {
+            Some((_, at)) if round.done => (at < w.tick + 3 * sim::TICK_RATE).then_some("card"),
+            _ if round.done => round.watching.then_some(if game.spectated.is_some() { "watch" } else { "wait" }),
+            _ => (ticks % 12 == 3).then_some(["a", "b", "c", "d"][(ticks / 12) as usize % 4]),
+        };
+        let name = what.map(|what| format!("hole-{}-{what}", round.hole + 1)).filter(|n| !green.contains(n));
+        if let Some(name) = name {
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{name}.png")));
+            green.push(name);
+        }
+    }
     let nearest = session.remotes.iter().map(|r| r.car.s - w.car.s).filter(|&d| d > 2.0);
     let nearest = nearest.fold(f32::MAX, f32::min);
     let playing = session.status == Status::Playing && w.phase == Phase::Playing;
@@ -331,7 +349,7 @@ fn pictures(
         ..70.0 => 4.0,
         _ => 14.0,
     };
-    let due = playing && now - *last > every;
+    let due = playing && w.putt.is_none() && now - *last > every;
     if (due && *taken < PICTURES) || (ended && *taken < 100) {
         *last = now;
         let name = if ended { "end".into() } else { taken.to_string() };
