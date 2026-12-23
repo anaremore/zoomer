@@ -279,7 +279,7 @@ fn wants_out(w: &World) -> bool {
 /// Seconds that a car should lose by going over a place where one side of it is higher up than the other.
 fn tips(road: Road, x: f32, s: f32, half_width: f32) -> f32 {
     let bank = (road.floor(x + half_width, s) - road.floor(x - half_width, s)).abs() / (2.0 * half_width);
-    ((bank - 0.12) * 12.0).clamp(0.0, 4.0)
+    ((bank - 0.015) * 16.0).clamp(0.0, 4.0)
 }
 
 /// Whether somebody stands right up against a car, so that there may be no way round it.

@@ -1444,8 +1444,8 @@ mod tests {
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
-        // Two dented parts are 3 of these, and the run of Cut Up is 2.
-        assert!(size < 37, "{size}");
+        // Two dented parts are 3 of these, and the run of Cut Up is 2, and that a car is not tilted is 1.
+        assert!(size < 38, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
     }
