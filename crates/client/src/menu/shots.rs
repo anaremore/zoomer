@@ -2417,7 +2417,7 @@ fn cut_up() -> Vec<Step> {
         Do(|w| {
             let mut s = w.resource_mut::<Settings>();
             s.cut_up_best = 0;
-            // A bus would push a small car away and drive on.
+            // The same car in every part of the walk.
             s.car = sim::CarKind::Coupe;
             s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, weather: sim::Forecast::Rain, density: 0, ..default() };
         }),
@@ -2532,7 +2532,9 @@ fn crash(w: &mut World, points: u32) {
     let world = &mut w.resource_mut::<Game>().world;
     let Some(i) = (0..world.traffic.vehicles.len()).find(|&i| world.traffic.position(i, world.time) > world.car.s + 30.0) else { return };
     world.style = points as f32;
-    (world.car.s, world.car.speed) = (world.traffic.position(i, world.time) - 7.0, 70.0);
+    // Trucks are long: inside of one there is nothing to hit.
+    let gap = world.traffic.vehicles[i].kind.size().2 + 4.8;
+    (world.car.s, world.car.speed) = (world.traffic.position(i, world.time) - gap, 70.0);
     world.car.x = world.traffic.vehicles[i].x;
 }
 
