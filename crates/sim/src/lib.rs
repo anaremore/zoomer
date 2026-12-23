@@ -768,8 +768,9 @@ pub enum Event {
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
     WallPass(f32, f32),
-    /// Seconds in the air before a clean landing, and the points earned. Only in the quarry.
-    Flew(f32, f32),
+    /// Seconds in the air before a landing that broke nothing, the points earned, and whether it was clean. Only in the
+    /// quarry.
+    Flew(f32, f32, bool),
     /// Style took a stroke off.
     StyleStroke,
     /// The player got out, and whether that was at speed.

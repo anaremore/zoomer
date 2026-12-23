@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use sim::{
-    Road, TICK_RATE,
+    Phase, Road, TICK_RATE,
     quarry::{BLASTS, BLAST_EVERY, BLAST_WARNING, Below, JUMPS, floor, since_blast},
 };
 
@@ -10,6 +10,7 @@ use super::{CREAM, ORANGE, RED, ROAD, machines, rand, there, v};
 use crate::{
     Game,
     art::{Ink, Shape},
+    audio::{Play, shots},
     scene::{Ground, puff},
     track::at,
 };
@@ -38,9 +39,15 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         }
     };
     let (tracks, digger) = (meshes.add(machines::tracks().build()), meshes.add(machines::excavator().build()));
-    // On the terraces: across, how high, and along.
-    for (i, (x, y, s, turn)) in [(-24.0, 0.0, 30.0, -1.4), (-19.0, 0.0, 205.0, -1.2), (-20.0, 12.0, 640.0, -1.7), (-22.0, 0.0, -150.0, -1.2)].into_iter().enumerate() {
-        let place = there(x, y, s) * Transform::from_rotation(Quat::from_rotation_y(turn)).with_scale(Vec3::splat(1.35));
+    // On the rim, by how far from the edge and where along the road, and two down by the pond.
+    let rim = [(8.0, 30.0, -1.4), (5.0, 215.0, -1.0), (6.0, 640.0, -1.6), (4.0, 1120.0, -1.3), (8.0, -150.0, -1.2)].map(|(out, s, turn)| {
+        let deep = -ROAD.elevation(s);
+        there(-19.6 - deep * 0.55 - out, deep, s) * Transform::from_rotation(Quat::from_rotation_y(turn))
+    });
+    let shore = [(400.0, -120.0, 2.2), (168.0, 60.0, -0.9)]
+        .map(|(x, z, turn)| Transform::from_xyz(x, super::BOTTOM - 0.3, z).with_rotation(Quat::from_rotation_y(turn)));
+    for (i, place) in rim.into_iter().chain(shore).enumerate() {
+        let place = place.with_scale(Vec3::splat(1.35));
         spawn(tracks.clone(), place, None);
         spawn(digger.clone(), place, Some(Show::Digger(place, i as f32 * 1.9)));
     }
@@ -68,6 +75,44 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             let mesh = dust[if k % 8 == 7 { 3 } else { k as usize % 3 }].clone();
             spawn(mesh, Transform::from_translation(place).with_scale(Vec3::ZERO), Some(Show::Dust(i, k)));
         }
+    }
+}
+
+/// What of it is heard, and seen in time by whoever is on their way there.
+pub fn warn(
+    mut game: ResMut<Game>,
+    mut play: MessageWriter<Play>,
+    // Steps of the round so far, and how long the car had been in the air.
+    mut last: Local<(u32, u32)>,
+) {
+    let w = &game.world;
+    let Some(flight) = w.quarry else { return };
+    let (was, flew) = std::mem::replace(&mut *last, (w.tick, flight.ticks));
+    let passed = w.tick.wrapping_sub(was);
+    if passed == 0 || passed > TICK_RATE || game.film.is_rolling() {
+        return;
+    }
+    if flew > TICK_RATE / 5 && flight.ticks == 0 {
+        let heft = crate::audio::garage::tune(w.car.kind).heft;
+        play.write(Play(shots::landing(flew as f32 / TICK_RATE as f32, heft)));
+    }
+    let mut near = false;
+    for (i, &(x, s)) in BLASTS.iter().enumerate() {
+        let (away, since) = (s - w.car.s, since_blast(i, w.tick));
+        let just = |at: u32| (since + BLAST_EVERY - at) % BLAST_EVERY < passed;
+        let faint = 1.0 / (1.0 + away.abs() / 50.0);
+        let side = (x - w.car.x) / (3.0 + away.abs() * 0.3);
+        if just(0) && away.abs() < 400.0 {
+            play.write(Play(shots::blast().placed(side, faint)));
+        }
+        // Two calls before each.
+        if (just(BLAST_EVERY - BLAST_WARNING) || just(BLAST_EVERY - BLAST_WARNING / 2)) && (-30.0..300.0).contains(&away) {
+            play.write(Play(shots::siren().placed(side, faint.max(0.4))));
+            near |= just(BLAST_EVERY - BLAST_WARNING) && (10.0..230.0).contains(&away);
+        }
+    }
+    if near && w.phase == Phase::Playing {
+        game.say("BLASTING AHEAD: KEEP RIGHT", 1.6);
     }
 }
 

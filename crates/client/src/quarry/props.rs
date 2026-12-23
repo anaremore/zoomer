@@ -48,13 +48,16 @@ fn text(m: &mut Shape, line: &str, p: Vec3, size: f32, most: f32, color: Rgb) {
 /// All that belongs to one jump.
 fn jump(i: usize, j: &Jump) -> Shape {
     let mut m = Shape::new();
-    // The board beside the run-up, and one that shows the slow way round.
-    let s = j.from + 6.0;
+    // On the side that is open, where no rock is in its way.
+    let s = j.from + 26.0;
     let mut it = Shape::new();
+    for x in [-4.1, 4.1] {
+        it.cube(v(x, -7.0, -0.1), v(0.28, 14.0, 0.28), DARK);
+    }
     board(&mut it, 9.0, (2.4, 6.6), if j.dare { RED } else { ORANGE });
     text(&mut it, NAMES[i], v(0.0, 5.15, 0.14), 1.5, 8.4, CREAM);
     text(&mut it, &format!("JUMP {} OF {}: {:.0} M", i + 1, JUMPS.len(), j.land - j.lip), v(0.0, 3.4, 0.14), 0.95, 8.2, CREAM);
-    m.add(&it, there(-HALF_ROAD - 5.6, 0.0, s) * Transform::from_rotation(Quat::from_rotation_y(0.35)));
+    m.add(&it, there(EDGE + 5.6, 1.2, s) * Transform::from_rotation(Quat::from_rotation_y(-0.3)));
     // Poles with pennants on both ends of the lip, so that it is seen in time.
     for (x, y, way) in [(-HALF_ROAD - 0.3, floor(-HALF_ROAD + 0.1, j.lip), 1.0), (SIDE - 0.25, floor(SIDE - 0.1, j.lip), 1.0)] {
         let mut it = Shape::new();
@@ -110,7 +113,7 @@ fn jump(i: usize, j: &Jump) -> Shape {
 /// Rings around the places where rock is blown up, and boxes that look the part.
 fn blasts() -> Shape {
     let mut m = Shape::new();
-    for (i, &(x, s)) in BLASTS.iter().enumerate() {
+    for &(x, s) in &BLASTS {
         let parts = 24;
         for k in 0..parts {
             let p = |k: i32, r: f32| {
@@ -123,10 +126,13 @@ fn blasts() -> Shape {
         }
         // Bores in the rock, with a few sticks left over.
         let mut it = Shape::new();
-        board(&mut it, 5.4, (1.9, 4.3), RED);
+        it.cube(v(0.0, 3.1, 0.0), v(5.7, 2.7, 0.16), CREAM);
+        it.cube(v(0.0, 3.1, 0.05), v(5.4, 2.4, 0.16), RED);
         text(&mut it, "BLASTING", v(0.0, 3.55, 0.14), 1.0, 5.0, CREAM);
         text(&mut it, "SIREN MEANS NOW", v(0.0, 2.5, 0.14), 0.62, 5.0, CREAM);
-        m.add(&it, there(-HALF_ROAD - 3.6, 0.0, s - 14.0 - i as f32 * 0.01) * Transform::from_rotation(Quat::from_rotation_y(0.4)));
+        // Flat against the rock.
+        let s = s - 9.0;
+        m.add(&it, there(-HALF_ROAD - 0.12, floor(-HALF_ROAD + 0.1, s), s) * Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)));
     }
     m
 }
@@ -237,8 +243,8 @@ pub fn build() -> Vec<Piece> {
     jobs.push(Box::new(heavy));
     jobs.push(Box::new(|| {
         let mut m = Shape::new();
-        m.add(&gate(), there(0.0, 0.0, GRID + 60.0));
-        m.add(&portal(), there(0.0, 0.0, 3098.0));
+        m.add(&gate(), there(0.0, 0.0, GRID + 46.0));
+        m.add(&portal(), there(0.0, 0.0, 3081.0));
         m
     }));
     for i in 0..9 {
@@ -252,9 +258,9 @@ pub fn build() -> Vec<Piece> {
 pub fn crowd() -> Vec<Vec<Seat>> {
     const WAYS: [Way; 6] = [Way::Any, Way::Wave, Way::Film, Way::Any, Way::Dance, Way::Wave];
     let rows = Rows { road: ROAD, x: 14.6, y: 0.0, deep: 1.0, apart: 1.3, ways: &WAYS };
-    let mut all = vec![rows.fill(-1.0, GRID - 6.0, 16, 71), rows.fill(-1.0, COURSE_LENGTH - 22.0, 14, 72)];
-    // Two who came for lunch, on a block of stone with a view of the first jump.
+    let mut all = vec![rows.fill(-1.0, GRID - 6.0, 16, 71), Rows { x: EDGE + 1.4, ..rows }.fill(1.0, COURSE_LENGTH - 22.0, 14, 72)];
+    // Two who came for lunch, with a view of the first jump.
     let two = [(-0.7, Holds::Cup), (0.7, Holds::Nothing)].into_iter().enumerate();
-    all.push(two.map(|(i, (ds, holds))| Seat::new(Character::random(1700 + i as u32 * 7), beside(ROAD, -16.2, 0.0, 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
+    all.push(two.map(|(i, (ds, holds))| Seat::new(Character::random(1700 + i as u32 * 7), beside(ROAD, -24.0, -ROAD.elevation(92.0), 92.0 + ds, 0.0), Way::Wave).with(holds)).collect());
     all
 }

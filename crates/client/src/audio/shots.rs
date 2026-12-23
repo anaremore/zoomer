@@ -374,6 +374,38 @@ pub fn honk(size: f32, long: bool) -> Shot {
     ])
 }
 
+/// Rock is about to be blown up.
+pub fn siren() -> Shot {
+    let up = |at| warm(0.15, 420.0, 0.34).slide(700.0, 0.30).at(at).attack(0.08);
+    Shot::new([up(0.0), up(0.62), up(1.24), noise(0.03, 1600.0, 2.0, 0.5).attack(0.1)])
+}
+
+/// And there it goes, with stones that come down.
+pub fn blast() -> Shot {
+    Shot::new([
+        tone(0.95, 74.0, 0.42).slide(27.0, 0.14),
+        noise(0.85, 300.0, 0.5, 0.26),
+        noise(0.40, 1100.0, 0.6, 0.10).at(0.015),
+        noise(0.34, 190.0, 0.6, 0.70).at(0.08).attack(0.05),
+        noise(0.12, 2200.0, 1.2, 0.05).at(0.95),
+        noise(0.09, 1700.0, 1.2, 0.05).at(1.12),
+        noise(0.07, 2500.0, 1.2, 0.05).at(1.33),
+    ])
+    .important(0.4)
+}
+
+/// Four wheels meet the ground after so many seconds.
+pub fn landing(seconds: f32, heft: f32) -> Shot {
+    let p = (seconds / 2.4).clamp(0.1, 1.0);
+    Shot::new([
+        tone(lerp(0.2, 0.75, p), 104.0, 0.13).slide(46.0, 0.05),
+        noise(lerp(0.15, 0.55, p), 520.0, 0.6, 0.08),
+        warm(lerp(0.05, 0.18, p), 236.0, 0.07).slide(150.0, 0.06).at(0.02),
+        noise(lerp(0.05, 0.22, p), 1500.0, 1.8, 0.16).at(0.03).attack(0.02),
+    ])
+    .weighted(heft)
+}
+
 /// The catch of a car door, and the thump when it falls shut.
 pub fn door(shut: bool) -> Shot {
     let at = if shut { 0.0 } else { 0.10 };

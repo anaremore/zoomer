@@ -97,9 +97,10 @@ const RUN_UP: f32 = 35.0;
 
 /// Seconds in the air from which it pays.
 const SHOWY: f32 = 0.6;
-/// Landing harder than the first of these (m/s) is not clean, and from the second on it breaks things.
-const CLEAN: f32 = 20.5;
-const HARD: f32 = 23.5;
+/// Landing harder than the first of these (m/s) is not clean and pays less, and from the second on it breaks things
+/// instead. Whoever took the steep ramp is a little harder.
+const CLEAN: f32 = 21.5;
+const HARD: f32 = 24.5;
 /// Sideways by more than this neither (radians).
 const STRAIGHT: f32 = 0.35;
 
@@ -485,15 +486,16 @@ impl World {
                 self.wear(Blow { lost, at: (0.0, 1.0), from: (0.0, 1.0) }, events);
                 events.push(Event::Bump(lost + 2.0));
             }
-            let clean = met < CLEAN && self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !in_gap(b.x, b.s);
-            if clean && seconds > SHOWY && self.car.speed > 8.0 && self.crashed <= 0.0 && self.phase == Phase::Playing {
+            let straight = self.car.drift.abs() < STRAIGHT && self.touched <= 0.0 && !in_gap(b.x, b.s);
+            let clean = met < CLEAN;
+            if straight && met <= HARD && seconds > SHOWY && self.car.speed > 8.0 && self.crashed <= 0.0 && self.phase == Phase::Playing {
                 flight.longest = flight.longest.max((seconds * TICK_RATE as f32) as u32);
-                flight.clean += 1;
+                flight.clean += clean as u32;
                 self.combo += 1;
                 self.combo_left = COMBO_SECONDS;
-                let points = 130.0 * seconds * seconds * self.streak();
+                let points = if clean { 130.0 } else { 80.0 } * seconds * seconds * self.streak();
                 self.boost = (self.boost + 0.12 * seconds).min(1.0);
-                events.push(Event::Flew(seconds, points));
+                events.push(Event::Flew(seconds, points, clean));
                 self.earn(points, events);
             }
         }

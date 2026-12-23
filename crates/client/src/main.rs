@@ -979,10 +979,11 @@ fn advance(
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
             }
-            Event::Flew(seconds, points) => {
+            Event::Flew(seconds, points, clean) => {
                 game.chain.drift = true;
                 game.tally.drift += points;
-                game.say(format!("AIR {seconds:.1}s  +{points:.0}"), 1.2);
+                let how = if clean { "CLEAN LANDING" } else { "AIR" };
+                game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);

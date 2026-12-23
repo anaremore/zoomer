@@ -76,7 +76,7 @@ fn round(car: CarKind, mode: Mode, seed: u64) -> String {
     }
     let flight = w.quarry.unwrap_or_default();
     out + &format!(
-        " | {} {:.0} s, {} strokes, {hits} hits, {} crashes, {} deaths, {} clean, style {:.0}, at {:.0}",
-        if w.phase == Phase::Done { "done" } else { "STUCK" }, w.clock, w.strokes, w.crashes, w.deaths, flight.clean, w.style, w.car.s,
+        " | {} {:.0} s, {} strokes, {} net, {hits} hits, {} crashes, {} deaths, {} clean, style {:.0}, at {:.0}",
+        if w.phase == Phase::Done { "done" } else { "STUCK" }, w.clock, w.strokes, w.net_strokes(), w.crashes, w.deaths, flight.clean, w.style, w.car.s,
     )
 }

@@ -8,7 +8,7 @@ mod beat;
 mod caddie;
 mod dsp;
 mod engine;
-mod garage;
+pub mod garage;
 mod green;
 mod horn;
 mod mixer;

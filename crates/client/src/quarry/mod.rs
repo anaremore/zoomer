@@ -138,10 +138,10 @@ impl View {
         let now = base + car.fall.y.max(0.0);
         let far = (now - self.level).abs() > 9.0;
         self.level += (now - self.level) * if far { 1.0 } else { (dt * 9.0).min(1.0) };
-        self.level = self.level.clamp(now - 2.2, now + 2.2);
+        self.level = self.level.clamp(now - 1.0, now + 1.0);
         let flies = car.fall.y > floor(car.x, car.s) + 0.3;
         // Down there is where it lands.
-        let along = if flies { car.fall.rise / car.speed.abs().max(12.0) * 0.6 } else { slope(car.x, car.s).1 };
+        let along = if flies { car.fall.rise / car.speed.abs().max(12.0) * 0.5 } else { slope(car.x, car.s).1 };
         let nose = (ROAD.climb(car.s) + along).clamp(-0.45, 0.35);
         self.nose += (nose - self.nose) * if far { 1.0 } else { (dt * 5.0).min(1.0) };
         (self.level - base, facing(ROAD, car.s, look) * Quat::from_rotation_x(self.nose.atan()))
@@ -163,6 +163,8 @@ impl View {
     }
 }
 
+/// How deep the pit is. The hole lies a little above it.
+const BOTTOM: f32 = -146.0;
 /// How high the sheets of paint lie over the ground.
 const PAINT: f32 = 0.016;
 

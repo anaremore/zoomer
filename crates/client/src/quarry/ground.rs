@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use sim::{HALF_ROAD, quarry::{self, Below, EDGE, JUMPS, Jump, SIDE, floor}};
 
-use super::{CREAM, ORANGE, PAINT, RED, ROAD, rand, v};
+use super::{BOTTOM, CREAM, ORANGE, PAINT, RED, ROAD, rand, v};
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
@@ -11,12 +11,12 @@ use crate::{
 };
 
 /// Layers of stone, from the top down. Every ledge cuts through the same ones.
-const LAYERS: [Rgb; 4] = [0xF3DDAE, 0xE2B26E, 0xEFCF98, 0xD39A58];
+const LAYERS: [Rgb; 4] = [0xE9BE7E, 0xF0D29C, 0xDDA765, 0xEBC78D];
 /// The lighter top of each.
-const CAPS: [Rgb; 4] = [0xFBEDCB, 0xEEC88C, 0xF8E2B6, 0xE3B273];
+const CAPS: [Rgb; 4] = [0xF5D9A4, 0xFAE8C2, 0xEBC083, 0xF5DDAF];
 const BENCH: Rgb = 0xF8E8C4;
-const DECK: Rgb = 0xECD9B2;
-const WORN: Rgb = 0xE0C897;
+const DECK: Rgb = 0xE6CC9C;
+const WORN: Rgb = 0xDABB85;
 const VERGE: Rgb = 0xD8B87F;
 const HAUL: Rgb = 0xCFA064;
 const HAUL_WORN: Rgb = 0xBF8E55;
@@ -28,13 +28,12 @@ const POND: [Rgb; 3] = [0x7FE3D2, 0x3CC7BC, 0x1FA7A9];
 
 /// Meters from one layer to the next.
 const LAYER: f32 = 12.0;
-/// How deep the pit is. The hole lies a little above it.
-const BOTTOM: f32 = -146.0;
 /// Where the rock begins on both sides of the road.
 const LEFT: f32 = -HALF_ROAD - 0.6;
 const RIGHT: f32 = EDGE + 0.6;
 const FIRST: f32 = -700.0;
-const LAST: f32 = 3108.0;
+/// Here the last straight reaches the rock under the third round.
+const LAST: f32 = 3095.0;
 
 /// Distances at which the road is cut into pieces: often on ramps, exactly at every edge.
 fn cuts(from: f32, to: f32) -> Vec<f32> {
@@ -64,7 +63,7 @@ impl Way<'_> {
     fn strip(&mut self, x: (f32, f32), y: f32, color: Rgb) {
         // Just inside, as the ground ends at the cuts.
         let p = |x: f32, s: f32, look: f32| at(ROAD, x, floor(x.min(SIDE - 0.01).max(-HALF_ROAD) + if x > SIDE { 99.0 } else { 0.0 }, look) + y, s);
-        let (a, b) = (self.a + 0.01, self.b - 0.01);
+        let (a, b) = (after(self.a), before(self.b));
         self.m.quad(p(x.0, self.a, a), p(x.1, self.a, a), p(x.1, self.b, b), p(x.0, self.b, b), color);
     }
 
@@ -73,6 +72,20 @@ impl Way<'_> {
         let p = |x: f32, s: f32| at(ROAD, x, y, s);
         self.m.quad(p(x.0, self.a), p(x.1, self.a), p(x.1, self.b), p(x.0, self.b), color);
     }
+}
+
+/// Whether the ground ends there.
+fn breaks(s: f32) -> bool {
+    JUMPS.iter().any(|j| (j.lip - s).abs() < 0.05 || (j.land - s).abs() < 0.05)
+}
+
+/// Where to ask for the height just after a cut, and just before one.
+fn after(s: f32) -> f32 {
+    if breaks(s) { s + 0.01 } else { s }
+}
+
+fn before(s: f32) -> f32 {
+    if breaks(s) { s - 0.01 } else { s }
 }
 
 fn jump_at(s: f32) -> Option<&'static Jump> {
@@ -113,7 +126,7 @@ fn road(from: f32, to: f32) -> Shape {
             }
         }
         // The face of the ledge above the haul road.
-        let (ha, hb) = (floor(SIDE - 0.01, a + 0.01), floor(SIDE - 0.01, b - 0.01));
+        let (ha, hb) = (floor(SIDE - 0.01, after(a)), floor(SIDE - 0.01, before(b)));
         if gap.is_none() && ha.max(hb) > 0.01 {
             face(&mut m, (SIDE, b, hb), (SIDE, a, ha));
         }
@@ -127,7 +140,7 @@ fn road(from: f32, to: f32) -> Shape {
         };
         for (x, side) in [(-HALF_ROAD - 0.05, -1.0), (EDGE + 0.05, 1.0)] {
             let up = |s: f32| if side < 0.0 { floor(-HALF_ROAD + 0.01, s) } else { 0.0 };
-            let (ya, yb) = (up(a + 0.01), up(b - 0.01));
+            let (ya, yb) = (up(after(a)), up(before(b)));
             let p = |out: f32, y: f32, s: f32, base: f32| at(ROAD, x + side * out, base + y, s);
             let (inner, outer) = ([p(0.0, 0.0, a, ya), p(0.0, 0.0, b, yb), p(0.08, 0.8, b, yb), p(0.08, 0.8, a, ya)], [p(0.5, 0.8, a, ya), p(0.5, 0.8, b, yb)]);
             let back = [p(0.55, -0.5, a, ya), p(0.55, -0.5, b, yb)];
@@ -457,11 +470,11 @@ pub fn build() -> Vec<Piece> {
         jobs.push(Box::new(move || road(a, b)));
     }
     let above = above.0.clone();
-    for (a, b) in pieces(FIRST, LAST + 14.0, 150.0) {
+    for (a, b) in pieces(FIRST, LAST, 150.0) {
         let above = Above(above.clone());
         jobs.push(Box::new(move || outside(&above, a, b)));
     }
-    for (a, b) in pieces(1395.0, LAST + 8.0, 150.0) {
+    for (a, b) in pieces(1395.0, LAST + 5.0, 150.0) {
         jobs.push(Box::new(move || inside(a, b)));
     }
     jobs.push(Box::new(bottom));
