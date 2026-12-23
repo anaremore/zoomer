@@ -468,6 +468,16 @@ pub fn thrown(speed: f32) -> Shot {
     .important(0.3)
 }
 
+/// They land, or something stops them on the way.
+pub fn thud(speed: f32) -> Shot {
+    let p = (speed / 20.0).clamp(0.1, 1.0);
+    Shot::new([
+        tone(lerp(0.14, 0.36, p), 125.0, 0.09).slide(60.0, 0.04),
+        noise(lerp(0.08, 0.22, p), 640.0, 0.7, 0.05),
+        noise(0.08 * p, 900.0, 0.8, 0.14).at(0.06).attack(0.04),
+    ])
+}
+
 pub fn step(running: bool) -> Shot {
     let level = if running { 0.11 } else { 0.06 };
     Shot::new([
