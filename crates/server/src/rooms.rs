@@ -164,6 +164,8 @@ struct Party {
     contact: Contact,
     /// The hole of the putting course that is on.
     green: Option<Green>,
+    /// When all nine holes were done, if they are.
+    signed: Option<u32>,
     next_id: u8,
     /// Last time somebody did something.
     touched: u64,
@@ -341,6 +343,7 @@ impl Rooms {
             traffic: None,
             contact: Contact::default(),
             green: None,
+            signed: None,
             next_id: 0,
             touched: now,
             hear: if self.house.voice { Hear::default() } else { Hear::Off },
@@ -2380,7 +2383,8 @@ mod tests {
                 t.rooms.tick(t.now);
             }
             let long = waited as f32 / 10.0;
-            let expected = if hole == 0 { 75.0..85.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
+            // The last ball is seen to drop before the results are up.
+            let expected = if hole == 0 { 75.0..85.0 } else if hole == 8 { 13.0..17.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
             assert!(expected.contains(&long), "{hole}: {long}");
             if t.room().phase != Phase::Results {
                 assert!(t.green().since > began);

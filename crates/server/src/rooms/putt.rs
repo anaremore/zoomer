@@ -12,6 +12,8 @@ use super::*;
 const ASIDE: u32 = putt::ASIDE + TICK_RATE;
 /// Everybody looks at the card for this long, and at the hole they are done with.
 const LOOK: u32 = 6 * TICK_RATE;
+/// Steps to see the last ball of all drop before the results are up.
+const FAREWELL: u32 = 5 * TICK_RATE;
 /// Once somebody is done, bots and those who seem to be away have this long.
 const PATIENCE: u32 = 45 * TICK_RATE;
 /// And this long, once all who are done want to go on.
@@ -70,6 +72,7 @@ impl Party {
 
     /// Everybody is behind the first tee.
     pub(super) fn first_tee(&mut self) {
+        self.signed = None;
         self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
         for seat in &mut self.seats {
             seat.round = Round::default();
@@ -126,6 +129,13 @@ impl Party {
         if tick < green.since {
             return false;
         }
+        if let Some(at) = self.signed {
+            let over = tick >= at + FAREWELL;
+            if over {
+                self.end_if_done();
+            }
+            return over;
+        }
         if let Some(traffic) = &mut self.traffic {
             traffic.go_to_hole(green.hole, green.since);
         }
@@ -160,6 +170,7 @@ impl Party {
             self.green = Some(Green { hole: next, since: tick + LOOK, until: tick + LOOK + limit(next) });
         } else {
             self.sign_cards();
+            self.signed = Some(tick);
         }
         true
     }
@@ -171,7 +182,6 @@ impl Party {
             let finish = Finish { ticks: card.spent, strokes: card.total(), style_strokes: 0, helped };
             seat.result.get_or_insert(Score { finish, holed: true, won: None });
         }
-        self.end_if_done();
     }
 
     /// Somebody who is done doesn't want to wait for bots.
