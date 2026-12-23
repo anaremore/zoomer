@@ -149,10 +149,12 @@ fn still(road: Road, width: f32, height: f32) -> El {
 }
 
 /// Who would like to play it.
-fn wishers(room: Option<&Room>, event: Event) -> Vec<El> {
+fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
     let all = room.into_iter().flat_map(|r| &r.players).filter(|p| p.suggests == Some(event));
     all.map(|p| {
-        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(&p.name, 16.0, CREAM)]);
+        // The longest names only fit on a narrow card in smaller letters.
+        let letters = if wide < 250.0 && p.name.chars().count() > 10 { 12.0 } else { 16.0 };
+        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(&p.name, letters, CREAM)]);
         el.node.padding = UiRect::axes(px(8), px(1));
         el.node.align_self = AlignSelf::Start;
         el
@@ -170,7 +172,7 @@ fn size(cards: usize) -> (f32, f32, f32) {
 
 fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, (wide, high, letters): (f32, f32, f32)) -> El {
     let id = Id::Event(event);
-    let mut names = column(3.0).kids(wishers(room, event));
+    let mut names = column(3.0).kids(wishers(room, event, wide));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
     let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));

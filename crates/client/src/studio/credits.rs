@@ -44,7 +44,9 @@ fn lines(players: &[(String, &str)]) -> Vec<(String, f32, Rgb)> {
     let small = |text: &str| (text.to_string(), 1.5, 0xC8A6F2);
     let big = |text: &str| (text.to_string(), 2.4, CREAM);
     let mut all = vec![("THE END".to_string(), 3.8, BRASS), small("STARRING")];
-    all.extend(players.iter().map(|(name, car)| big(&format!("{} IN {}", name.to_uppercase(), car.to_uppercase()))));
+    // Four names fit on the screen together with the title, a size smaller.
+    let size = if players.len() > 2 { 1.9 } else { 2.4 };
+    all.extend(players.iter().map(|(name, car)| (format!("{} IN {}", name.to_uppercase(), car.to_uppercase()), size, CREAM)));
     for (what, who) in [
         ("THE MOLE", "AS ITSELF"),
         ("SNOW", "THE PAPER SHREDDER"),
@@ -111,8 +113,7 @@ pub fn bill(
         m.glowing();
         props::text(&mut m, &line, Vec3::ZERO, size, SCREEN.0 - 2.0, color);
         spawn(m, Sheet::Line(down));
-        // Four players and the title fit on the screen.
-        down += if size > 3.0 { 3.2 } else if size > 2.0 { 2.4 } else { 2.0 };
+        down += if size > 3.0 { 2.9 } else if size > 2.0 { 2.4 } else { 1.9 };
     }
     *shown = players;
 }
@@ -179,7 +180,7 @@ pub fn run(
                 }
             }
             (Some(now), Sheet::Line(down)) if now >= ROLL => {
-                let y = high - 2.2 - down + (now - ROLL - HOLD).max(0.0) * SPEED;
+                let y = high - 2.0 - down + (now - ROLL - HOLD).max(0.0) * SPEED;
                 // The list begins again when it is over.
                 let y = high - (high - y).rem_euclid(LONG);
                 // It comes up from behind the frame.
