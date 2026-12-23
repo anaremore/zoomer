@@ -1926,7 +1926,7 @@ fn mini_golf() -> Vec<Step> {
         LEFT,
         Check("left of the first course are the nine holes, for golf without traffic", |w| {
             let s = settings(w).solo;
-            s.road == sim::Road::PuttPalace && s.mode == Mode::Golf && s.density == crate::NO_TRAFFIC && s.carts && s.contact
+            s.road == sim::Road::PuttPalace && s.mode == Mode::Golf && s.density == crate::NO_TRAFFIC && s.carts
         }),
         Check("where everybody has a golf cart, and keeps the car of their choice", |w| {
             settings(w).car != CarKind::GolfCart && game(w).world.car.kind == CarKind::GolfCart

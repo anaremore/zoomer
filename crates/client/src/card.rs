@@ -297,7 +297,7 @@ fn others(game: &Game, session: &Session) -> Option<El> {
             n if done => (format!("in, {n}"), ACCENT),
             _ => ("playing".into(), CREAM),
         };
-        let name = El::new(Node { max_width: px(190), overflow: Overflow::clip(), ..default() })
+        let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() })
             .kids([medium(&p.name, if p.name.chars().count() > 11 { 15.0 } else { 21.0 }, CREAM)]);
         line(10.0).kids([dot(14.0, print(PLAYER_COLORS[usize::from(p.color) % PLAYER_COLORS.len()].1)), name, spring(), medium(text, 20.0, ink)])
     });
