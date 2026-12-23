@@ -178,7 +178,7 @@ impl Road {
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
-            Road::CutUp => "From the coast to the city, with ever more traffic",
+            Road::CutUp => "Coast, city and canyon, with ever more traffic",
         }
     }
 
