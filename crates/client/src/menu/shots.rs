@@ -2454,10 +2454,12 @@ fn cut_up() -> Vec<Step> {
         Shot("cut-up-setup"),
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
-        Check("and after it and Getaway everything is as it was", |w| {
+        Key(KeyCode::ArrowRight),
+        Check("and after it, Getaway and Downhill everything is as it was", |w| {
             let s = settings(w).solo;
             (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
         }),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Click(Id::Start, 0.5),
