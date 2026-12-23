@@ -145,6 +145,9 @@ impl Share {
         for bump in &news.bumps {
             world.shoved_by(bump.with, bump.tick, bump.push());
         }
+        if let (Some(pursuit), Some(chase)) = (&news.pursuit, &world.chase) {
+            world.hear_of_chase(pursuit.chase(chase.robber));
+        }
         let ago = |tick: u32| world.tick.saturating_sub(tick);
         let (now, tick) = (ago(news.tick), world.tick);
         self.unanswered.retain(|_, (mark, at)| {

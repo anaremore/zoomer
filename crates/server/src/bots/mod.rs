@@ -269,7 +269,11 @@ impl Game {
         let mut world = World::with_mode(s.seed, SPACINGS[s.density as usize], s.mode.into())
             .with_road(sim::Road::from_index(s.road))
             .with_harm(sim::Harm::from_index(s.damage))
-            .with_weather(weather)
+            .with_weather(weather);
+        if let Some(heist) = &room.heist {
+            world = world.with_chase(heist.robber);
+        }
+        world = world
             .with_car(CarKind::from_index(me.car))
             .with_slot(me.slot.into());
         world.show_intro();
@@ -384,6 +388,7 @@ impl Game {
         self.share.motion.step(&world.car, world.road);
         let is = |test: fn(&Event) -> bool| self.events.iter().any(test);
         let hit = is(|e| matches!(e, Event::Hit(_)));
+        let spikes = input.lob && world.chase.is_some_and(|c| c.can_spike) && world.tick % 60 == 0;
         let done = is(|e| matches!(e, Event::Holed | Event::RoundOver | Event::Finished));
         self.share.ball_news |= is(|e| matches!(e, Event::BallTraffic(_)));
         let (say, honks) = match &self.putter {
@@ -396,6 +401,7 @@ impl Game {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }
+        out.extend(spikes.then_some(ToServer::Spikes));
         if done && self.finished.is_none() {
             self.finished = Some(world.tick);
             // The server adds up the cards of mini golf itself.

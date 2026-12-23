@@ -521,16 +521,16 @@ impl Traffic {
 
 impl World {
     /// Traffic waits behind the grid, bumper to bumper, until the start. Nobody may
-    /// drive through the cars lined up there.
-    pub(crate) fn hold_traffic(&mut self) {
+    /// drive through the cars lined up there. Whoever would be short of `from` joins the queue at `line`.
+    pub(crate) fn hold_traffic(&mut self, from: f32, line: f32) {
         for lane in LANES / 2..LANES {
             let mut waiting: Vec<(f32, usize)> = (0..self.traffic.vehicles.len())
                 .filter(|&i| self.traffic.vehicles[i].x == lane_x(lane))
                 .map(|i| (self.traffic.position(i, self.time), i))
-                .filter(|v| v.0 < GRID + 30.0)
+                .filter(|v| v.0 < from)
                 .collect();
             waiting.sort_by(|a, b| b.0.order(&a.0));
-            let mut line = GRID - ROW - 14.0;
+            let mut line = line;
             for (_, i) in waiting {
                 let slot = self.wake(i);
                 let body = &mut self.loose[slot].body;

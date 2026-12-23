@@ -63,7 +63,7 @@ pub const PARTS: usize = 11;
 
 /// Damage below these can't be seen or felt, and nobody has to repair it.
 const HURT: u8 = 30;
-const BROKEN: u8 = 70;
+pub(crate) const BROKEN: u8 = 70;
 /// The same for panels: dented, hanging loose, gone.
 const PANEL: [u8; 3] = [20, 50, 80];
 /// Nothing gets worse than this.

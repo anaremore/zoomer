@@ -193,6 +193,12 @@ impl World {
         self.rivals.others.iter().filter(|o| o.seen.late < 1.0).map(move |o| o.body(seconds))
     }
 
+    /// The car of one other player, as it is now.
+    pub fn rival(&self, id: u8) -> Option<Body> {
+        let seconds = self.rival_seconds();
+        self.rivals.others.iter().find(|o| o.seen.id == id && o.seen.late < 1.0).map(|o| o.body(seconds))
+    }
+
     /// How far our own guess has moved this car from where the news puts it, for drawing. None
     /// if it can't be touched.
     pub fn rival_offset(&self, id: u8) -> Option<(f32, f32)> {
