@@ -480,7 +480,7 @@ pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
             // The edge of the felt.
             let on = |along: f32, far: f32| {
                 let (x, s) = spot(along, -far);
-                at(x, hole.floor(x, s) + 0.008, s)
+                at(x, hole.floor(x, s) + 0.010, s)
             };
             let q = [on(a, WALL_HALF), on(b, WALL_HALF), on(b, WALL_HALF + 0.55), on(a, WALL_HALF + 0.55)];
             let flat = q.iter().map(|p| p.y).fold(f32::MIN, f32::max) - q.iter().map(|p| p.y).fold(f32::MAX, f32::min);

@@ -845,10 +845,11 @@ fn gap(m: &mut Shape, hole: &Hole) {
     let mut sign = Shape::new();
     warning(&mut sign, "MIND", "THE GAP");
     m.add(&sign, stand(right + 2.6, LAWN, pit.s.0 - 13.0, -0.45));
+    // Next to the stand.
     for k in 0..3 {
         let mut it = Shape::new();
         table(&mut it, any(&BRIGHT, rand(k, 33)));
-        m.add(&it, stand(left - 5.0 - (k % 2) as f32 * 3.0, LAWN, pit.s.0 + k as f32 * 4.0, k as f32));
+        m.add(&it, stand(left - 5.0 - (k % 2) as f32 * 3.0, LAWN, (pit.s.0 + pit.s.1) / 2.0 + 11.0 + k as f32 * 4.0, k as f32));
     }
     // Lily pads.
     for k in 0..9 {
@@ -1055,7 +1056,7 @@ fn plank(m: &mut Shape, hole: &Hole) {
     let right = hole.pits.iter().map(|p| p.x.0).fold(f32::MIN, f32::max);
     let mut s = pit.s.0 + 0.02;
     while s < pit.s.1 {
-        mark(m, hole, (left + 0.05, right - 0.05), (s, s + 0.09), 0.018, 0x7A5236);
+        mark(m, hole, (left + 0.05, right - 0.05), (s, s + 0.09), 0.028, 0x7A5236);
         s += 1.9;
     }
     // The die slides on a rail: below the level of the felt, so that nothing touches it.
@@ -1157,7 +1158,7 @@ fn castle(m: &mut Shape, hole: &Hole) {
     for x in [-half * 0.72, half * 0.72] {
         let mut from = hole.tee.1 + 9.0;
         while from < s - 2.5 {
-            mark(m, hole, (x - 0.16, x + 0.16), (from, from + 2.2), 0.05, LEMON);
+            mark(m, hole, (x - 0.16, x + 0.16), (from, from + 2.2), 0.059, LEMON);
             from += 3.0;
         }
     }

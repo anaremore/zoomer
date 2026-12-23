@@ -142,7 +142,7 @@ fn works(mover: &Mover, i: usize) -> Shape {
         Motion::Mill { .. } => {
             // A lattice with cloth on one half. Its outer end is up.
             let cloth = BRIGHT[i % BRIGHT.len()];
-            m.cube(Vec3::ZERO, v(0.3, y * 2.0, z * 2.0), TIMBER);
+            m.cube(Vec3::ZERO, v(0.3, y * 2.0 - 0.02, z * 2.0), TIMBER);
             for side in [-1.0, 1.0] {
                 m.cube(v(side * (x - 0.08), 0.0, 0.0), v(0.16, y * 2.0, z * 1.6), WHITE);
             }
@@ -184,7 +184,7 @@ fn works(mover: &Mover, i: usize) -> Shape {
             let n = (x * 2.0 / 0.9).round() as i32;
             for k in 0..=n {
                 let at = -x + 0.12 + (x * 2.0 - 0.24) * k as f32 / n as f32;
-                m.cube(v(at, 0.12, 0.0), v(0.24, y * 2.0 - 0.24, z * 1.5), 0x5A4F7C);
+                m.cube(v(at, 0.11, 0.0), v(0.24, y * 2.0 - 0.26, z * 1.5), 0x5A4F7C);
                 m.block_at(at, (-y, -y + 0.3), (0.02, -0.02, 0.02), (0.12, -z * 0.75, z * 0.75), CHROME);
             }
             for k in 0..=3 {
