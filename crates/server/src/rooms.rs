@@ -3611,12 +3611,16 @@ mod tests {
         });
     }
 
-    /// The same for mini golf: what is on the cards of three bots, hole by hole. The person gives up on
-    /// every hole at once if they are in a `hurry`, so that the bots have little time.
-    fn putt_with_bots(skill: Skill, carts: bool, hurry: bool) -> Vec<protocol::Card> {
+    /// The same for mini golf: what is on the cards of three bots, hole by hole. The person may give
+    /// up on every hole after so many seconds, and then the bots have little time.
+    fn putt_with_bots(skill: Skill, carts: bool, quits: Option<u32>) -> Vec<protocol::Card> {
         let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 3, skill }, Config::default());
         t.enter("A", join(&code, "")).unwrap();
-        t.rooms.rooms.get_mut(&code).unwrap().setup.carts = carts;
+        let setup = &mut t.rooms.rooms.get_mut(&code).unwrap().setup;
+        setup.carts = carts;
+        if std::env::var("APART").is_ok() {
+            (setup.contact, setup.balls) = (false, false);
+        }
         t.say(0, ToServer::Ready(true)).unwrap();
         let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
         for _ in 0..60 * 1000 {
@@ -3645,7 +3649,7 @@ mod tests {
             }
             let (Some(green), Phase::Playing { start, .. }) = (party.green, party.phase) else { continue };
             let tick = tick_at(start, t.now);
-            if hurry && green.hole >= said && tick > green.since + TICK_RATE {
+            if quits.is_some_and(|s| green.hole >= said && tick > green.since + s * TICK_RATE) {
                 said = green.hole + 1;
                 t.say(0, ToServer::Putted(protocol::Putted { hole: green.hole, strokes: 10, tick, sunk: false, helped: false })).unwrap();
             }
@@ -3655,22 +3659,24 @@ mod tests {
 
     #[test]
     fn bots_play_mini_golf_and_never_look_like_cheats() {
-        let cards = putt_with_bots(Skill::Hard, true, true);
+        let cards = putt_with_bots(Skill::Hard, true, Some(20));
         assert!(cards.iter().all(|c| usize::from(c.holes) == sim::putt::HOLES));
         assert!(cards.iter().any(|c| c.strokes.iter().any(|s| *s < 10)), "{cards:?}");
     }
 
-    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own:
+    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own,
+    /// `APART=1` where neither cars nor balls touch each other, `QUITS=30` with a person who is done after 30 s:
     /// `cargo test --release -p server --lib rounds_of_mini_golf -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn rounds_of_mini_golf() {
-        let rounds = std::env::var("ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(6);
+        let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse().ok());
+        let (rounds, quits) = (number("ROUNDS").unwrap_or(6), number("QUITS"));
         std::thread::scope(|scope| {
-            for i in 0..rounds {
+            for i in 0..rounds as usize {
                 scope.spawn(move || {
                     let skill = Skill::ALL[i % 3];
-                    for card in putt_with_bots(skill, std::env::var("ANY").is_err(), false) {
+                    for card in putt_with_bots(skill, std::env::var("ANY").is_err(), quits) {
                         println!("{skill:?} {:?} = {}, {} s", card.strokes, card.total(), card.spent / TICK_RATE);
                     }
                 });

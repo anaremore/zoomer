@@ -49,10 +49,10 @@ impl Shot {
         1.2 + shape.run_up(self.speed, self.boost)
     }
 
-    pub fn goal(&self, lay: &Lay, shape: &Shape) -> Goal {
+    pub fn goal(&self, lay: &Lay, shape: &Shape, bodies: &[Body]) -> Goal {
         let (x, s) = self.stand(shape, 0.0);
         let least = self.run_up(shape);
-        let far = free(lay, shape, self, least + 7.0);
+        let far = free(lay, shape, self, least + 7.0, bodies);
         Goal { x, s, heading: self.heading, near: least.min(far - 0.5).max(0.4), far: far.max(1.0) }
     }
 
@@ -63,11 +63,11 @@ impl Shot {
 }
 
 /// How far the car can stand back behind the ball, up to `most`. Below zero if it can't even touch it.
-fn free(lay: &Lay, shape: &Shape, shot: &Shot, most: f32) -> f32 {
+fn free(lay: &Lay, shape: &Shape, shot: &Shot, most: f32, bodies: &[Body]) -> f32 {
     let mut far = 0.0;
     while far <= most {
         let (x, s) = shot.stand(shape, far);
-        if shape.spare(lay, x, s, shot.heading) < 0.0 {
+        if shape.spare(lay, x, s, shot.heading) < 0.0 || bodies.iter().any(|b| shape.from_car(x, s, shot.heading, b) < 0.15) {
             return far - 0.5;
         }
         far += 0.5;
@@ -100,7 +100,7 @@ fn left_from(lay: &Lay, shape: &Shape, x: f32, s: f32) -> f32 {
         let heading = (cup.0 - x).atan2(cup.1 - s);
         let shot = Shot { ball: (x, s), heading, speed, offset: 0.0, boost: speed > 6.0, worth: 0.0 };
         let need = shot.run_up(shape).min(16.0);
-        left += (1.0 - free(lay, shape, &shot, need) / need).max(0.0);
+        left += (1.0 - free(lay, shape, &shot, need, &[]) / need).max(0.0);
     }
     if lay.under_roof(x, s) {
         left += 5.0;
@@ -243,7 +243,7 @@ impl Planner {
         // Beside a wall the car can't get right behind it.
         for offset in [0.0, 0.3, -0.3, 0.6, -0.6] {
             let shot = Shot { ball: (self.ball.x, self.ball.s), heading: wrap(heading), speed: 0.0, offset, boost: false, worth: f32::MAX };
-            let room = free(self.lay, &self.shape, &shot, 32.0);
+            let room = free(self.lay, &self.shape, &shot, 32.0, &self.clutter.bodies);
             if room < 1.5 {
                 continue;
             }
@@ -321,8 +321,8 @@ impl Planner {
         for shot in best.iter().take(2) {
             self.todo.extend([(turn, 1.0), (-turn, 1.0), (0.0, 1.0 + press), (0.0, 1.0 - press)].map(|(a, f)| shot.off(a, f)));
         }
-        let shape = self.shape;
-        self.todo.retain(|s| free(self.lay, &shape, s, 32.0) >= s.run_up(&shape).min(31.0));
+        let (shape, bodies) = (self.shape, &self.clutter.bodies);
+        self.todo.retain(|s| free(self.lay, &shape, s, 32.0, bodies) >= s.run_up(&shape).min(31.0));
         false
     }
 

@@ -176,12 +176,14 @@ impl Party {
             && p.tick <= now.saturating_add(EARLY_TICKS)
             && spent <= HOLE_TICKS + TICK_RATE / 10
             && p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick;
-        let counted = (1..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;
+        // Somebody else may have knocked it in before they ever hit it. That counts as one.
+        let least = u16::from(seat.ball.ball.teed || known > 0);
+        let counted = (least..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;
         if !on_time || p.sunk && !(counted && seat.can_sink(green, p.tick, p.strokes.into(), known)) {
             return Err(Refusal::Kicked);
         }
         // Giving up is always worth the same.
-        let strokes = if p.sunk { p.strokes } else { MOST_STROKES as u8 };
+        let strokes = if p.sunk { p.strokes.max(1) } else { MOST_STROKES as u8 };
         let round = &mut seat.round;
         round.card.write(strokes, p.sunk, spent.min(HOLE_TICKS));
         round.done = Some(p.tick);
@@ -218,11 +220,13 @@ impl Seat {
         let more = new.strokes > old.strokes;
         // Only from a car. What they did just before getting out may be news.
         let sat = self.sits() || new.tick < round.sat.saturating_add(TOO_LATE);
+        let tee = protocol::Ball::of(&map(round.hole).ball());
+        let leant_on = speed(&new.ball) <= NUDGE && (new.ball.s - tee.s).abs().max(i32::from(new.ball.x) - i32::from(tee.x)) < 5_00;
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
             // Nobody else can hit it on its tee. Without a stroke it only rolls away if a car leans on it.
-            && (new.ball.teed || new.strokes > total || self.is_watching() || !old.ball.teed || speed(&new.ball) <= NUDGE)
+            && (new.ball.teed || new.strokes > total || self.is_watching() || !old.ball.teed || leant_on)
             && (!more || sat)
             && speed(&new.ball) <= FASTEST
             && (free || speed(&new.ball) <= speed(&old.ball) + NUDGE)
