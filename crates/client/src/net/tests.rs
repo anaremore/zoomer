@@ -369,7 +369,12 @@ fn gather(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
             b[..=i].iter().all(|b| b.session.room.iter().any(|r| r.players.len() == i + 1))
         });
     }
-    bots[0].ask(Request::SetSetup(setup));
+    // The host doesn't wait for the server to see it, and two quick changes are two.
+    let half = MatchSetup { contact: !setup.contact, ..setup };
+    for wish in [half, setup] {
+        bots[0].ask(Request::SetSetup(wish));
+        assert_eq!(bots[0].room().setup, wish);
+    }
     bots[2].ask(Request::SetCar(CarKind::IceCream));
     for bot in &mut bots {
         bot.ask(Request::SetReady(true));
@@ -925,7 +930,7 @@ fn bump(trouble: [Trouble; 2], seconds: f32) -> Vec<Bumped> {
     bots[0].ask(Request::SetSetup(setup));
     run(&mut bots, 5, |b| b[1].session.room.as_ref().is_some_and(|r| r.setup == setup && r.players.len() == 2));
     bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
-    run(&mut bots, 5, |b| b[0].room().players.iter().all(|p| p.ready));
+    run(&mut bots, 5, |b| b[0].room().players.len() == 2 && b[0].room().players.iter().all(|p| p.ready));
     start(&mut bots);
     run(&mut bots, 50, |b| b.iter().all(|b| clock(b) > seconds));
 

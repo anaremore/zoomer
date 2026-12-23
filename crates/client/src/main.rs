@@ -40,6 +40,7 @@ mod chat;
 mod courses;
 mod cup;
 mod film;
+mod emotes;
 mod epic;
 mod feats;
 mod finale;
@@ -494,7 +495,7 @@ fn main() -> AppExit {
     let intro = flag("--intro");
     let along = flag("--along");
     let postcards = value("--postcards");
-    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot");
+    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot") || flag("--emotes");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
@@ -503,7 +504,7 @@ fn main() -> AppExit {
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
-    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on;
+    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -638,7 +639,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin, palace::plugin),
+            (foot::plugin, legends::plugin, epic::plugin, palace::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),

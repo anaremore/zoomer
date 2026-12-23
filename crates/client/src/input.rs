@@ -70,6 +70,25 @@ fn sticks(p: &Pad, settings: &Settings) -> [[f32; 2]; 2] {
     if right { [p.right, p.left] } else { [p.left, p.right] }
 }
 
+/// The one that looks around, to the right and down.
+pub fn looking(p: &Pad, settings: &Settings) -> [f32; 2] {
+    sticks(p, settings)[1]
+}
+
+/// Whether the wheel of emotes chooses with this while it is open.
+fn chooses(press: Press) -> bool {
+    use KeyCode::*;
+    match press {
+        Press::Key(k) => matches!(
+            k,
+            Digit1 | Digit2 | Digit3 | Digit4 | Digit5 | Digit6 | Digit7 | Digit8
+                | Numpad1 | Numpad2 | Numpad3 | Numpad4 | Numpad5 | Numpad6 | Numpad7 | Numpad8
+        ),
+        Press::Button(b) => (wheel::D_PAD..wheel::D_PAD + 4).contains(&b),
+        Press::Axis(..) => false,
+    }
+}
+
 /// Everything held on a gamepad, as numbers from `pad`.
 fn held_on(p: &Pad) -> impl Iterator<Item = usize> {
     let [x, y] = p.left;
@@ -114,6 +133,9 @@ pub struct Controls {
     /// Where the camera looks while on foot: to the right of the road ahead, and up.
     pub orbit: Vec2,
     was_on_foot: bool,
+    /// The wheel of emotes is open: numbers, the D-pad, the mouse and the stick that looks around
+    /// choose from it, and nothing else. See `emotes`.
+    pub picking: bool,
     /// Cross on the wheel or A on a gamepad went down.
     pub confirm: bool,
     pub device: Device,
@@ -144,6 +166,7 @@ impl Controls {
             settled: 0.0,
             orbit: Vec2::ZERO,
             was_on_foot: false,
+            picking: false,
             confirm: false,
             device: Device::default(),
             before: Vec::new(),
@@ -153,6 +176,11 @@ impl Controls {
             pedals: Pedals::default(),
             link: use_wheel.then(Wheel::start),
         }
+    }
+
+    /// Nobody is there, so what the mouse does is for somebody else's window.
+    pub fn is_unattended(&self) -> bool {
+        self.link.is_none()
     }
 
     /// How far something is pressed on one device, 0..1.
@@ -192,6 +220,9 @@ impl Controls {
                 let (d, a) = (device as usize, action.index());
                 for press in settings.bound(device, action).into_iter().flatten() {
                     if !settings.binds.counts(device, settings.behind(device, action), press, settings.manual) {
+                        continue;
+                    }
+                    if self.picking && action != Action::Emote && chooses(press) {
                         continue;
                     }
                     let (much, new) = match press {
@@ -438,17 +469,18 @@ pub fn look_around(
     let looks = |a: Action| !game.hands_off && c.holds(a);
     let side = f32::from(looks(Action::LookRight)) - f32::from(looks(Action::LookLeft));
     let way = if looks(Action::LookBack) { Some(PI - side * 0.8) } else { (side != 0.0).then_some(side * 1.4) };
-    let tilt = if game.hands_off { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
+    let tilt = if game.hands_off || c.picking { Vec2::ZERO } else { Vec2::from(sticks(&c.pad, &settings)[1].map(stick)) };
     c.settled += dt;
+    let moved = if c.picking { Vec2::ZERO } else { moved.delta };
     if on_foot.is_some() {
         c.glance = Vec2::ZERO;
         let mut by = tilt * Vec2::new(2.9, -1.9) * dt + Vec2::new(side * 2.4 * dt, 0.0);
         if drag {
-            by += moved.delta * Vec2::new(0.0028, -0.0022);
+            by += moved * Vec2::new(0.0028, -0.0022);
         }
         c.orbit = Vec2::new(wrap(c.orbit.x + by.x), (c.orbit.y + by.y).clamp(-1.1, 0.5));
     } else if drag {
-        let turned = c.glance + moved.delta * Vec2::new(0.005, 0.004);
+        let turned = c.glance + moved * Vec2::new(0.005, 0.004);
         c.glance = Vec2::new(wrap(turned.x), turned.y.clamp(-0.5, 1.1));
         c.settled = 0.0;
     } else if tilt != Vec2::ZERO {

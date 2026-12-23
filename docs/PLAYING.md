@@ -39,6 +39,17 @@ run, Space or A to jump, and hold E or X beside a broken car to repair it. The p
 walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 
+## Waving and dancing
+
+Hold **`** (left of the 1) or **J**, press in and hold the right stick of a gamepad, or hold the plus button of
+a G29, and a wheel of eight comes up in the corner. Point with the mouse or press 1 to 8, tilt the same stick, or press
+the wheel's arrows, and let go. A short tap does the last one again, or ends a dance. The game goes on meanwhile.
+
+- On foot you use your whole body and dance until you walk off. At the wheel one hand has to do, and the other
+  one steers. Others see it on you and as a picture over your name.
+- What is where on the wheel is up to you: Driver, Emotes. Every dance you own can go on it.
+- If the right stick is also your button to talk, it still is. The wheel then only opens when you tilt it.
+
 ## Friends
 
 Friends is in the main menu, in the lobby, at the results and in the pause menu.
