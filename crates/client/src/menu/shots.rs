@@ -69,9 +69,15 @@ pub fn add(app: &mut App, folder: String) {
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
+    // In two parts, which can run at the same time.
+    let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
+    let mut steps = if part.as_deref() == Some("putt") { vec![] } else { script() };
+    if part.as_deref() != Some("rest") {
+        steps.extend(mini_golf());
+    }
     app.insert_resource(Script {
         folder,
-        steps: script().into_iter(),
+        steps: steps.into_iter(),
         // Long enough for the bot to be up to speed among traffic.
         wait: 6.0,
         frames: 0,
@@ -173,6 +179,42 @@ fn show_driver(w: &mut World, car: u8) {
 }
 fn let_go(w: &mut World) {
     w.resource_mut::<Controls>().wheel.buttons.clear();
+}
+
+/// Done with as many holes as there are strokes for, and the next begins in 3 seconds.
+fn putts(w: &mut World, strokes: &[u32]) {
+    let world = &mut w.resource_mut::<Game>().world;
+    let tick = world.tick;
+    let Some(round) = &mut world.putt else { return };
+    round.card = default();
+    round.card[..strokes.len()].copy_from_slice(strokes);
+    (round.hole, round.done, round.sunk) = (strokes.len() - 1, true, true);
+    round.next = Some((strokes.len(), tick + 3 * sim::TICK_RATE));
+    world.strokes = strokes.iter().sum();
+}
+
+/// So many seconds are left on this hole.
+fn late(w: &mut World, seconds: u32) {
+    let world = &mut w.resource_mut::<Game>().world;
+    let now = world.tick;
+    world.tick += sim::putt::HOLE_TICKS;
+    if let Some(round) = &mut world.putt {
+        round.since = now + seconds * sim::TICK_RATE;
+    }
+}
+
+/// On the last hole, with the ball about to drop.
+fn drop_in(w: &mut World, strokes: &[u32; 9]) {
+    let world = &mut w.resource_mut::<Game>().world;
+    let tick = world.tick;
+    let Some(round) = &mut world.putt else { return };
+    (round.card, round.hole, round.since) = (*strokes, 8, tick);
+    let (hole, cup) = (round.map(), round.map().cup);
+    let floor = hole.floor(cup.0, cup.1);
+    world.ball = sim::Ball { teed: false, ..sim::Ball::resting_at(cup.0, cup.1 - 4.0) };
+    world.ball.pos.y = floor + sim::BALL_RADIUS;
+    world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 6.0 };
+    (world.car.x, world.car.s) = (cup.0, cup.1 - 14.0);
 }
 
 fn script() -> Vec<Step> {
@@ -1859,6 +1901,161 @@ fn script() -> Vec<Step> {
         UP,
         ENTER,
         Check("quit to menu", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+    ]
+}
+
+/// From the main menu and back.
+fn mini_golf() -> Vec<Step> {
+    use KeyCode::{ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
+    const UP: Step = Key(ArrowUp);
+    const LEFT: Step = Key(ArrowLeft);
+    const RIGHT: Step = Key(ArrowRight);
+    const ROAD: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road));
+    const ENTER: Step = Key(Enter);
+    const ESC: Step = Key(Escape);
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.solo, s.server) = (crate::MatchSetup::default(), "golf.example.com".into());
+        }),
+        // Alone.
+        Click(Id::Solo, 0.5),
+        Release,
+        ROAD,
+        LEFT,
+        Check("left of the first course are the nine holes, for golf without traffic", |w| {
+            let (s, g) = (settings(w).solo, &game(w).world);
+            s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
+        }),
+        Check("where everybody has a golf cart, and keeps the car of their choice", |w| {
+            settings(w).car != CarKind::GolfCart && game(w).world.car.kind == CarKind::GolfCart
+        }),
+        Wait(2.0),
+        Shot("putt-setup"),
+        Click(Id::Carts, 0.95),
+        Release,
+        Check("unless they want any car", |w| !settings(w).solo.carts),
+        Wait(1.0),
+        Shot("putt-setup-any-car"),
+        Click(Id::Carts, 0.95),
+        Release,
+        ROAD,
+        RIGHT,
+        Check("and the next course has its own rules again", |w| {
+            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
+        }),
+        ROAD,
+        LEFT,
+        Click(Id::Start, 0.5),
+        Release,
+        Check("nine holes begin", |w| page(w).is_none() && game(w).world.putt.is_some() && !game(w).bot),
+        Wait(1.5),
+        Shot("putt-intro"),
+        ENTER,
+        Wait(4.5),
+        Shot("putt-hud"),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyL)),
+        Wait(0.4),
+        Check("the card is up while its key is held", |w| w.resource::<crate::card::Up>().0),
+        Shot("putt-card-held"),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        Wait(0.3),
+        Check("and gone again", |w| !w.resource::<crate::card::Up>().0),
+        Do(|w| putts(w, &[2, 1, 4, 3])),
+        Wait(1.5),
+        Check("it comes by itself between two holes", |w| w.resource::<crate::card::Up>().0),
+        Shot("putt-card-between"),
+        Wait(2.0),
+        Check("and then the next one begins", |w| {
+            game(w).world.putt.is_some_and(|r| r.hole == 4 && !r.done) && !w.resource::<crate::card::Up>().0
+        }),
+        Do(|w| late(w, 9)),
+        Wait(0.5),
+        Shot("putt-hurry"),
+        Do(|w| drop_in(w, &[2, 1, 4, 3, 5, 2, 3, 10, 2])),
+        Wait(0.6),
+        Shot("putt-last-ball"),
+        Wait(3.0),
+        Shot("putt-finale"),
+        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = f.length())),
+        Wait(1.0),
+        Check("the round is over, and the card tells all", |w| {
+            game(w).world.phase == Phase::Done && w.resource::<crate::card::Up>().0
+        }),
+        Shot("putt-end"),
+        ESC,
+        UP,
+        ENTER,
+        Check("back from the nine holes", |w| page(w) == Some(Page::Main) && game(w).bot),
+        // The same with others.
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        ROAD,
+        LEFT,
+        Check("a lobby can play the nine holes", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_putt() && r.setup.carts && r.setup.balls && r.setup.contact)
+        }),
+        Shot("putt-room"),
+        Click(Id::Balls, 0.95),
+        Release,
+        Check("and leave each other's balls alone", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| !r.setup.balls)
+        }),
+        Click(Id::Balls, 0.95),
+        Release,
+        Click(Id::StartMatch, 0.5),
+        Release,
+        Wait(0.5),
+        Do(|w| {
+            let mut g = w.resource_mut::<Game>();
+            g.world.skip_intro();
+            g.world.guide(&[1, 2]);
+        }),
+        Wait(4.0),
+        Shot("putt-online"),
+        Do(|w| {
+            putts(w, &[2, 1, 3]);
+            if let Some(round) = &mut w.resource_mut::<Game>().world.putt {
+                round.next = None;
+            }
+            let mut session = w.resource_mut::<Session>();
+            for (i, p) in session.room.iter_mut().flat_map(|r| &mut r.players).enumerate() {
+                p.card = default();
+                [3, 2, 4].iter().take(if i == 1 { 2 } else { 3 }).for_each(|n| p.card.write(*n, true, 4000));
+            }
+        }),
+        Wait(1.5),
+        Shot("putt-waiting"),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF)),
+        Wait(0.2),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        Check("whoever is done can say that they are ready", |w| {
+            w.resource::<Session>().room.iter().flat_map(|r| &r.players).any(|p| p.id == 0 && p.card.eager)
+        }),
+        Shot("putt-ready"),
+        Do(|w| {
+            putts(w, &[2, 1, 3]);
+            let mut session = w.resource_mut::<Session>();
+            session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.card.holes < 3).for_each(|p| p.card.write(10, false, 9000));
+        }),
+        Wait(1.5),
+        Shot("putt-card-online"),
+        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
+        Wait(1.5),
+        Check("the results are the card", |w| page(w) == Some(Page::Results)),
+        Wait(1.0),
+        Shot("putt-results"),
+        ESC,
+        ESC,
+        ESC,
+        ESC,
+        Check("and home again", |w| page(w) == Some(Page::Main)),
         Wait(0.5),
     ]
 }

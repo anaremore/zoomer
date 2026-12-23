@@ -161,7 +161,7 @@ impl Road {
     /// Whether the cars of players push each other here, unless whoever sets up the match
     /// says otherwise.
     pub fn contact(self) -> bool {
-        false
+        self == Road::PuttPalace
     }
 
     /// Strokes for a good round, after style. In half of its rounds the bot needs more.

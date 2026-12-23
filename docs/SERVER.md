@@ -47,7 +47,7 @@ with it. Everything can be left out:
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
 | `player_passwords` | `true` | Whether those can have a password. |
-| `courses`, `modes`, `traffic`, `damage`, `weather`, `contact` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`, `["off", "on"]`. |
+| `courses`, `modes`, `traffic`, `damage`, `weather`, `contact`, `hit_balls`, `putt_cars` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`, `["off", "on"]`, `["off", "on"]`, `["golf carts", "any car"]`. |
 | `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
 | `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
@@ -60,10 +60,14 @@ with it. Everything can be left out:
 - Of a lobby only `name` and `course` are needed. `mode` is golf (if left out) or race,
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
   brutal, `weather` clear (if left out), rain or surprise me, `contact` off or on (whether the
-  cars of players push each other; off if left out), and `voice` everyone, nearby or off
+  cars of players push each other; if left out on for Putt Palace and off elsewhere), `hit_balls`
+  off or on (if left out: whether they can hit each other's balls in golf), and `voice` everyone, nearby or off
   (who hears whom during a match). `password` and `players_per_lobby` work as above, and
   `count` makes several, with a number after the name. The lists of courses, modes,
-  traffic, damage, weather and contact are only for the players' lobbies.
+  traffic, damage, weather, contact, balls and carts are only for the players' lobbies.
+- The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
+  else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
+  after ten strokes or when its time is up, so `match_minutes` doesn't matter there.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
   play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3

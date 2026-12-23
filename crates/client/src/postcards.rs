@@ -178,7 +178,7 @@ fn take(
             density: card.traffic,
             harm: if card.brutal { Harm::Brutal } else { Harm::Normal },
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
-            contact: false,
+            ..default()
         };
         game.at = (card.at > 0.0).then_some(card.at);
         game.begin(setup, settings.car, true);

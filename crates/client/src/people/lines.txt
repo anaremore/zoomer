@@ -8,7 +8,8 @@
 # Moments: start, whiff (drove past the ball), hit (a big one), streak (near misses),
 # crash, pileup, overshoot (too fast for the hole), holed, finish (end of a race),
 # steal (took a car), thrown (hit while on foot), robbed (lost a car, for strangers).
-# For the commentator: rumor (a legendary car is ahead). For the drivers of those, whose
+# For the commentator: rumor (a legendary car is ahead), and in mini golf tee (the first
+# one), ace (a hole in one), sunk (any other) and ten (strokes or seconds ran out). For the drivers of those, whose
 # keys are in legends/drivers.rs: chased, dodge, hit, caught (gave up), escape and robbed.
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
@@ -20,6 +21,25 @@ start: The greens are quick today. So are the trucks.
 start: Patrons are reminded to stay behind the crash barrier.
 start: The speed limit here is a much loved tradition.
 start*: I am told the first tee is also an on-ramp.
+tee: Mini golf. The cars are not mini. The golf is.
+tee: Nine holes, one windmill, no refunds.
+tee: Please keep all four wheels on the felt.
+tee: Quiet at the counter, please. Somebody is choosing a ball.
+tee*: The windmill asked me not to say that it is nervous.
+ace: One! Somebody stop the windmill, that was one!
+ace: In one. I dropped my little pencil.
+ace: A hole in one, and nobody spilled their lemonade!
+ace: One stroke. I will be telling the ducks about this.
+sunk: Down it goes. A very happy little rattle.
+sunk: In. The cup had stopped expecting it.
+sunk: That is in. We do not discuss the route.
+sunk: Holed, with some help from three of the walls.
+sunk: Lovely. The felt will need a lie down.
+sunk*: I heard a plop. My favorite sound in any sport.
+ten: Ten. A nice round number.
+ten: We will call that ten, and call it a day.
+ten: The hole wins. It has had more practice.
+ten: Ten it is. The windmill sends its regards.
 whiff: And past it. Quite a long way past it.
 whiff: A practice swing, at full throttle.
 whiff: The ball, unmoved. The gallery, likewise.

@@ -57,6 +57,19 @@ enum Pin {
     Ball,
 }
 
+/// Points at the ball or the cup of mini golf, as seen from the car.
+#[derive(Component, Clone, Copy, PartialEq)]
+enum Arrow {
+    Ball,
+    Cup,
+}
+
+/// The strip from tee to hole, which means nothing where the holes are small.
+#[derive(Component)]
+struct Strip;
+#[derive(Component)]
+struct StylePanel;
+
 /// Holds everything here, so menus can hide it all at once.
 #[derive(Component)]
 pub struct Hud;
@@ -84,7 +97,7 @@ fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, bars, panels, visibility).after(Draw));
+    app.add_systems(Startup, setup).add_systems(Update, (text, bars, arrows, panels, visibility).after(Draw));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -125,6 +138,12 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 kind,
             )],
         )
+    };
+
+    // The corner of a square, turned.
+    let arrow = |to: Arrow, color: Color| {
+        let node = Node { width: px(14), height: px(14), border: UiRect::new(px(0), px(4), px(4), px(0)), display: Display::None, ..default() };
+        (to, node, BorderColor::all(color), UiTransform::default())
     };
 
     let hud = commands
@@ -177,6 +196,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     ));
     commands.spawn((
         hud(),
+        StylePanel,
         panel(Node { right: px(28), top: px(24), width: px(280), align_items: AlignItems::End, ..default() }),
         children![
             write(Label::Style, true, 28.0, CREAM),
@@ -208,7 +228,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             },
         ))
         .with_children(|top| {
-            top.spawn((Node { width: percent(40), height: px(8), ..default() }, BackgroundColor(PANEL)))
+            top.spawn((Strip, Node { width: percent(40), height: px(8), ..default() }, BackgroundColor(PANEL)))
                 .with_children(|strip| {
                     for (pin, color, size) in [(Pin::Car, CREAM, 18.0), (Pin::Ball, PINK, 22.0)] {
                         strip.spawn((
@@ -244,10 +264,12 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     width: px(370),
                     padding: UiRect::axes(px(12), px(1)),
                     justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    column_gap: px(16),
                     ..default()
                 },
                 BackgroundColor(PANEL),
-                children![write(Label::Ball, false, 19.0, CREAM)],
+                children![arrow(Arrow::Ball, PINK), write(Label::Ball, false, 19.0, CREAM), arrow(Arrow::Cup, ACCENT)],
             ));
         });
 
@@ -348,8 +370,10 @@ fn text(
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     let prize = crate::legends::prize(&game, &settings);
+    let waits = crate::card::waiting(&game, &session, names);
     for (label, mut text) in &mut labels {
         let new = match label {
+            _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
@@ -408,6 +432,10 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
+                    if w.putt.is_some() {
+                        let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
+                        format!("Mini golf   nine holes, par {}   {}{skip}", w.road.par(), w.car.kind.spec().name)
+                    } else {
                     let what = if race { "Race".into() } else { format!("Golf   par {}", w.road.par()) };
                     let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
                     let counts = match game.week {
@@ -416,6 +444,7 @@ fn text(
                         _ => "\nJust for fun, not for the leaderboards",
                     };
                     format!("{what}   {length}   {}{counts}{skip}", w.car.kind.spec().name)
+                    }
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
@@ -446,6 +475,7 @@ fn text(
                 }
                 Phase::Playing => String::new(),
             },
+            Label::Payout | Label::PaidFor | Label::Banked if w.putt.is_some() => String::new(),
             Label::Payout => payout[0].clone(),
             Label::PaidFor => payout[1].clone(),
             Label::Banked => payout[2].clone(),
@@ -459,11 +489,85 @@ fn text(
     }
 }
 
+/// What is different in mini golf.
+fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option<&[String; 2]>, advice: Option<&str>) -> Option<String> {
+    let w = &game.world;
+    let round = w.putt.as_ref()?;
+    let (map, strokes) = (round.map(), round.card[round.hole]);
+    let holes = round.hole + usize::from(round.done);
+    let par: u32 = sim::putt::holes()[..holes].iter().map(|h| h.par).sum();
+    let total: u32 = round.card[..holes].iter().sum();
+    let playing = w.phase == Phase::Playing && !game.film.is_rolling() && !game.paused;
+    let quiet = playing && game.message.1 <= 0.0;
+    // The first seconds of a hole say what it is about.
+    let fresh = round.ticks(w.tick) < 7 * sim::TICK_RATE && strokes == 0;
+    Some(match label {
+        Label::Score => format!("HOLE {}", round.hole + 1),
+        Label::Strokes => {
+            let s = if strokes == 1 { "" } else { "s" };
+            format!("{strokes} stroke{s}   par {}", map.par)
+        }
+        Label::Target if game.shows().is_none() => match holes {
+            0 => map.name.into(),
+            _ => format!("{total} so far, {}", crate::card::against_par(total, par)),
+        },
+        Label::Ball if round.done => "in the hole".into(),
+        Label::Ball => {
+            let from = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
+            let ball = (w.ball.pos.x - from.0).hypot(w.ball.pos.s - from.1);
+            let cup = (w.ball.pos.x - map.cup.0).hypot(w.ball.pos.s - map.cup.1);
+            format!("ball {}   cup {}", units.distance(ball), units.distance(cup))
+        }
+        Label::Message if quiet && let Some([say, _]) = waits => say.clone(),
+        Label::Message if w.phase == Phase::Done && !game.paused => match w.is_guided() {
+            true => waits.map_or("ALL NINE!".into(), |[say, _]| say.clone()),
+            false => format!("{} STROKES", round.total()),
+        },
+        Label::Detail if (playing || w.phase == Phase::Done) && let Some([_, text]) = waits => text.clone(),
+        Label::Detail if w.phase == Phase::Done && !game.paused => {
+            let time = round.spent / sim::TICK_RATE;
+            format!("{} in {}:{:02}", crate::card::against_par(round.total(), sim::putt::par()), time / 60, time % 60)
+        }
+        Label::Detail if matches!(w.phase, Phase::Ready(_)) && game.intro().is_none() && !game.paused => "Nine holes. Fewest strokes wins".into(),
+        Label::Detail if playing && !matches!(w.life, Life::Dying(_)) => match advice {
+            Some(advice) => advice.into(),
+            None if fresh => map.hint.into(),
+            None if strokes + 1 == sim::putt::MOST_STROKES && !round.done => "One stroke left on this hole".into(),
+            None => String::new(),
+        },
+        _ => return None,
+    })
+}
+
+/// Turns the arrows to where the ball and the cup are, straight up for straight ahead.
+fn arrows(game: Res<Game>, mut arrows: Query<(&Arrow, &mut Node, &mut UiTransform)>) {
+    let w = &game.world;
+    let round = w.putt.as_ref().filter(|round| !round.done);
+    for (arrow, mut node, mut turn) in &mut arrows {
+        let display = if round.is_some() { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+        let Some(round) = round else { continue };
+        let to = match arrow {
+            Arrow::Ball => (w.ball.pos.x, w.ball.pos.s),
+            Arrow::Cup => round.map().cup,
+        };
+        let (x, s, yaw) = w.foot.map_or((w.car.x, w.car.s, w.car.heading()), |f| (f.x, f.s, f.yaw));
+        // As it is drawn, it points up and to the right.
+        let angle = (to.0 - x).atan2(to.1 - s) - yaw - std::f32::consts::FRAC_PI_4;
+        turn.set_if_neq(UiTransform::from_rotation(Rot2::radians(angle)));
+    }
+}
+
 /// Every button of whatever the player holds, and how things are set.
 fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String {
     let (device, settings) = (names.device, names.settings);
     let phrase = |a: &Action| matches!(a, Action::Phrase(_));
+    let putts = game.world.putt.is_some();
     let shown = |a: &Action| match a.group() {
+        _ if *a == Action::Card => putts,
+        _ if putts && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -484,7 +588,8 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        text += &format!("\n{mode}, traffic: {}{}", SPACINGS[game.density].1, if game.bot { ", the bot drives" } else { "" });
+        let traffic = if putts { "\nMini golf".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
 }
@@ -530,8 +635,17 @@ fn visibility(
     mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
     mut bars: Query<&mut Node, With<Letterbox>>,
     announcement: Single<(&mut Node, &mut BackgroundColor), (With<Announcement>, Without<Letterbox>)>,
+    mut strips: Query<&mut Node, (With<Strip>, Without<Announcement>, Without<Letterbox>)>,
+    card: Res<crate::card::Up>,
 ) {
     let (mut announcement, mut plate) = announcement.into_inner();
+    let putts = game.world.putt.is_some();
+    for mut node in &mut strips {
+        let display = if putts { Display::None } else { Display::Flex };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open));
     let ending = game.ending();
@@ -541,12 +655,16 @@ fn visibility(
     let share = ending.map_or(share, |f| (f.age / 0.3).min(1.0));
     let share = if game.film.is_rolling() { 1.0 } else { share };
     // Lower down, where it doesn't cover the cars, or beside the driver at the end.
-    let beside = ending.is_some();
+    // The card of mini golf takes all of the middle.
+    let carded = card.0 && game.world.phase == Phase::Done;
+    let beside = ending.is_some() && !carded;
     let place = Node {
         left: percent(if beside { 57.0 } else { 0.0 }),
         width: percent(if beside { 39.0 } else { 100.0 }),
         padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
+        display: if card.0 && !carded { Display::None } else { Display::Flex },
         top: percent(match ending {
+            _ if carded => 5.0,
             Some(_) => 24.0,
             // Out of the middle, where it happens.
             None if game.film.is_rolling() => 71.0,
@@ -569,8 +687,9 @@ fn panels(
     game: Res<Game>,
     controls: Res<Controls>,
     mut pinned: Local<bool>,
-    mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>)>,
-    mut combo: Single<&mut Visibility, With<ComboPanel>>,
+    mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>, Without<StylePanel>)>,
+    mut combo: Single<&mut Visibility, (With<ComboPanel>, Without<StylePanel>)>,
+    mut style: Single<&mut Visibility, With<StylePanel>>,
 ) {
     if controls.newly(Action::Help) && !game.hands_off {
         *pinned = !*pinned;
@@ -578,5 +697,8 @@ fn panels(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
-    combo.set_if_neq(show(game.world.combo > 1));
+    // Style takes no strokes off in mini golf.
+    let putts = game.world.putt.is_some();
+    style.set_if_neq(show(!putts));
+    combo.set_if_neq(show(game.world.combo > 1 && !putts));
 }

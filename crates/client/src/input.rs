@@ -300,7 +300,8 @@ pub fn read(
         if c.newly(Action::SwapPedals) {
             settings.swap_pedals = !settings.swap_pedals;
         }
-        if c.newly(Action::Camera) {
+        // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
+        if c.newly(Action::Camera) && !game.world.putt.is_some_and(|r| r.watching) {
             settings.view = settings.view.step(1);
         }
     }

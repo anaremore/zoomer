@@ -54,6 +54,9 @@ pub struct House {
     pub damage: u8,
     pub weather: u8,
     pub contact: u8,
+    /// Hitting others' balls off and on, and on the putting course any car and golf carts.
+    pub balls: u8,
+    pub cars: u8,
     /// Whether they can have computer opponents.
     pub bots: bool,
     /// Seconds to come back after losing the connection.
@@ -74,6 +77,8 @@ impl Default for House {
             damage: u8::MAX,
             weather: u8::MAX,
             contact: u8::MAX,
+            balls: u8::MAX,
+            cars: u8::MAX,
             bots: true,
             reconnect: 15,
         }
@@ -83,33 +88,39 @@ impl Default for House {
 impl House {
     /// Whether a lobby that a player opened may be set up like this.
     pub fn allows(&self, setup: &Setup) -> bool {
+        let (setup, putt) = (&setup.tidy(), setup.is_putt());
         let has = |bits: u8, index: u8| bits.checked_shr(index.into()).is_some_and(|b| b & 1 == 1);
         has(self.modes, setup.mode as u8)
             && has(self.courses, setup.road)
-            && has(self.traffic, setup.density)
+            && (putt || has(self.traffic, setup.density))
             && has(self.damage, setup.damage)
             && has(self.weather, setup.weather)
             && has(self.contact, setup.contact.into())
+            && (setup.mode == Mode::Race || has(self.balls, setup.balls.into()))
+            && (!putt || has(self.cars, setup.carts.into()))
     }
 
     /// What such a lobby starts with: the usual, or the first that is allowed.
     pub fn setup(&self, seed: u64) -> Setup {
-        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact() };
+        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true };
         let modes = [Mode::Golf, Mode::Race].into_iter();
         let mut all = modes.flat_map(|mode| {
-            (0..sim::Road::ALL.len() as u8).flat_map(move |road| {
+            (0..sim::Road::EVERY.len() as u8).flat_map(move |road| {
                 // The usual amounts first.
                 [1, 0, 2, 3].into_iter().flat_map(move |density| {
                     [1, 0, 2].into_iter().flat_map(move |damage| {
                         [0, 1, 2].into_iter().flat_map(move |weather| {
-                            let usual = sim::Road::from_index(road).contact();
-                            [usual, !usual].map(|contact| Setup { mode, road, seed, density, damage, weather, contact })
+                            (0..8).map(move |other| {
+                                let contact = sim::Road::from_index(road).contact() != (other & 1 != 0);
+                                let (balls, carts) = (other & 2 == 0, other & 4 == 0);
+                                Setup { mode, road, seed, density, damage, weather, contact, balls, carts }
+                            })
                         })
                     })
                 })
             })
         });
-        all.find(|s| self.allows(s)).unwrap_or(usual)
+        all.find(|s| self.allows(s)).unwrap_or(usual).tidy()
     }
 
     pub(crate) fn is_sane(&self) -> bool {
@@ -118,7 +129,7 @@ impl House {
     }
 }
 
-const _: () = assert!(sim::Road::ALL.len() <= 8 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::EVERY.len() <= 8 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.
@@ -189,7 +200,7 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
     let list: Lobbies = decode(after_header(bytes)?, MAX_LIST)?;
     let sane = |l: &Lobby| {
         clean_code(&l.code).as_deref() == Some(&l.code)
-            && (l.road as usize) < sim::Road::ALL.len()
+            && (l.road as usize) < sim::Road::EVERY.len()
             && l.seats as usize <= MAX_PLAYERS
             && l.players.saturating_add(l.bots) <= l.seats
             && clean_lobby_name(&l.name).as_deref() == Some(&l.name)
@@ -276,10 +287,10 @@ mod tests {
     #[test]
     fn servers_can_leave_things_out() {
         let any = House::default();
-        assert_eq!(any.setup(7), Setup { mode: Mode::Golf, road: 0, seed: 7, density: 1, damage: 1, weather: 0, contact: false });
+        assert_eq!(any.setup(7), Setup { mode: Mode::Golf, road: 0, seed: 7, density: 1, damage: 1, weather: 0, contact: false, balls: true, carts: true });
         let house = House { modes: 0b10, courses: 0b10, traffic: 0b101, damage: 0b101, weather: 0b110, contact: 0b10, ..House::default() };
         let setup = house.setup(7);
-        assert_eq!(setup, Setup { mode: Mode::Race, road: 1, seed: 7, density: 0, damage: 0, weather: 1, contact: true });
+        assert_eq!(setup, Setup { mode: Mode::Race, road: 1, seed: 7, density: 0, damage: 0, weather: 1, contact: true, balls: true, carts: true });
         assert!(house.allows(&setup) && any.allows(&setup));
         for no in [
             Setup { mode: Mode::Golf, ..setup },
@@ -291,6 +302,13 @@ mod tests {
         ] {
             assert!(!house.allows(&no), "{no:?}");
         }
+        // Mini golf takes what it needs, and is no way around the rules.
+        let road = sim::Road::PuttPalace.index();
+        let house = House { traffic: 0b10, balls: 0b01, cars: 0b01, courses: 1 << road, ..House::default() };
+        let setup = house.setup(7);
+        assert_eq!((setup.mode, setup.density, setup.contact, setup.balls, setup.carts), (Mode::Golf, 3, true, false, false));
+        assert!(house.allows(&setup) && !house.allows(&Setup { carts: true, ..setup }) && !house.allows(&Setup { balls: true, ..setup }));
+        assert!(!House { modes: 0b10, ..house }.allows(&setup));
         let password = Password("ü beer".into());
         assert_eq!(decode_knock(&encode_knock(&password)), Ok(password));
         assert!(decode_knock(&encode_knock(&Password("x".repeat(99)))).is_err() && decode_knock(b"ZOO").is_err());

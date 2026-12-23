@@ -197,6 +197,8 @@ impl Boards {
     pub fn verdict(&self, settings: &Settings, bot: bool) -> Result<&'static str, &'static str> {
         let closed = self.desk.is_some_and(|d| !d.open);
         match self.layout() {
+            _ if settings.solo.is_putt() && !sim::Road::ALL.contains(&settings.solo.road) => Err("Just for fun: mini golf has no leaderboard yet. It will be for golf carts only"),
+            _ if settings.solo.is_putt() && !settings.solo.carts => Err("Just for fun: here only rounds in the golf cart count for the leaderboards"),
             _ if settings.server.is_empty() => Err("Just for fun: the leaderboards are on a server, and you have none yet"),
             _ if !settings.weekly => Err("Just for fun: only this week's traffic counts for the leaderboards"),
             _ if settings.shown == Shown::Off => Err("Just for fun: you left the leaderboards, in Settings, Player"),
@@ -234,7 +236,8 @@ impl Boards {
         let s = settings.solo;
         self.choice = Choice {
             solo: self.choice.solo,
-            road: s.road,
+            // Mini golf has no board yet.
+            road: if sim::Road::ALL.contains(&s.road) { s.road } else { default() },
             mode: s.mode,
             density: s.density,
             harm: s.harm,

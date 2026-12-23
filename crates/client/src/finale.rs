@@ -68,12 +68,14 @@ pub struct Finale {
     before: Option<u32>,
     /// There is a hole explosion to look at. See `epic`.
     show: bool,
+    /// Nobody sits in the car any more, so there is only the ball to look at.
+    short: bool,
 }
 
 impl Finale {
     pub fn new(w: &World, tally: Tally, before: Option<u32>, show: bool) -> Self {
         let from = (w.car.x, w.car.s, w.car.speed.abs());
-        Self { age: 0.0, from, style: w.style, tally, before, show }
+        Self { age: 0.0, from, style: w.style, tally, before, show, short: w.putt.is_some() && w.is_guided() }
     }
 
     fn wait(&self) -> f32 {
@@ -85,7 +87,7 @@ impl Finale {
     }
 
     pub fn length(&self) -> f32 {
-        LENGTH + self.wait()
+        if self.short { self.cut() } else { LENGTH + self.wait() }
     }
 
     pub fn is_over(&self) -> bool {

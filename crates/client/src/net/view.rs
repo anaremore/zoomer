@@ -694,6 +694,12 @@ fn balls(
         // Fainter near your own ball, so yours is always the one that stands out.
         let solid = smooth(6.0, 40.0, camera.translation.distance(place))
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
+        // On the small holes balls are always close, and one that is solid for us has to look like it.
+        let solid = match game.world.putt {
+            Some(_) => if guest.hits { 1.0 } else { 0.4 },
+            None if guest.hits => solid,
+            None => solid * 0.6,
+        };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         let color = color_of(&session, guest.id);

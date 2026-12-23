@@ -14,6 +14,7 @@ use crate::{
     SPACINGS,
     binds::{Action, Names},
     boards::Boards,
+    card,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
@@ -141,8 +142,9 @@ fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
-fn mode_rule(mode: Mode) -> &'static str {
-    match mode {
+fn mode_rule(setup: &MatchSetup) -> &'static str {
+    match setup.mode {
+        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
     }
@@ -150,6 +152,14 @@ fn mode_rule(mode: Mode) -> &'static str {
 
 fn contact_name(setup: &MatchSetup) -> &'static str {
     if setup.contact { "On" } else { "Off" }
+}
+
+fn balls_name(setup: &MatchSetup) -> &'static str {
+    if setup.balls { "On" } else { "Off" }
+}
+
+fn carts_name(setup: &MatchSetup) -> &'static str {
+    if setup.carts { "Golf carts" } else { "Any car" }
 }
 
 fn density_name(setup: &MatchSetup) -> &'static str {
@@ -202,6 +212,7 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     let length = units.course(sim::COURSE_LENGTH);
     let blurb = setup.road.blurb();
     match setup.mode {
+        _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
         Mode::Golf => format!("{blurb}.  Par {}, {length}", setup.road.par()),
         Mode::Race => format!("{blurb}.  {length}"),
     }
@@ -231,15 +242,24 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         course_picture(s, flyover::SIZE.1),
         rows.choice(Id::Road, "Course", s.road.name()),
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
-        rows.choice(Id::Mode, "Mode", mode_name(s.mode)),
-        medium(mode_rule(s.mode), 20.0, DIM).inset(),
+    ])
+    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.mode))))
+    .kids([medium(mode_rule(s), 20.0, DIM).inset()]);
+    // No traffic on the putting course, and no race.
+    let round = round.kids([if s.is_putt() {
+        house_rules([
+            rows.choice(Id::Carts, "Cars", carts_name(s)),
+            rows.choice(Id::Harm, "Damage", s.harm.name()),
+            rows.choice(Id::Weather, "Weather", s.weather.name()),
+        ])
+    } else {
         house_rules([
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Pattern, "Traffic each round", if v.settings.weekly { "This week's" } else { pattern(v) }),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
-        ]),
-    ]);
+        ])
+    }]);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         Ok(yes) => (yes, ACCENT),
@@ -321,10 +341,19 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let mut all = vec![
         // The gearbox takes some of its room.
         car_picture(if compare { height - 42.0 } else { height }),
-        rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() }),
+        if v.menu.cart {
+            fact("Car", spec.name.into())
+        } else {
+            rows.choice(Id::Car, "Car", &if locked { format!("{}  (locked)", spec.name) } else { spec.name.into() })
+        },
     ];
+    if v.menu.cart {
+        let own = settings.car.spec().name;
+        let why = if settings.car == CarKind::GolfCart { "Everybody drives one here".into() } else { format!("Everybody drives one here. Your {own} waits outside") };
+        all.push(medium(why, 20.0, ACCENT).inset());
+    }
     // The room has no space for more than what matters.
-    if compare || locked {
+    if (compare || locked) && !v.menu.cart {
         all.push(medium(if locked { wanted } else { spec.blurb.into() }, 20.0, if locked { ACCENT } else { DIM }).inset());
     }
     all.push(low(gearbox(settings, rows)));
@@ -332,6 +361,14 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
         all.push(bars);
     }
     all
+}
+
+/// Something that is so, and nobody can change here.
+fn fact(label: &str, value: String) -> El {
+    let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
+    el.node.padding = UiRect::axes(px(16), px(0));
+    el.node.height = px(54);
+    el
 }
 
 /// Everyone picks their own, before every round.
@@ -419,7 +456,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         let tag = if r.name.is_empty() { String::new() } else { format!("#{:02x}{:02x}", r.tag[0], r.tag[1]) };
         let finish = protocol::Finish { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes, helped: false };
         let score = protocol::Score { finish, holed: true, won: None };
-        let score = if golf { score.total() } else { score.seconds() };
+        let score = if golf { score.total(c.road) } else { score.seconds() };
         let name = if r.name.is_empty() { medium(name, 25.0, dim) } else { bold(name, if name.chars().count() > 12 { 21.0 } else { 25.0 }, ink) };
         let mut all = vec![
             cell(54.0, true, bold(r.rank.to_string(), 25.0, ink)),
@@ -987,7 +1024,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     };
     let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
     let tag_text = name_tag(v, p);
-    let mut notes = vec![p.car.spec().name];
+    let mut notes = vec![room.setup.car(p.car).spec().name];
     notes.extend([&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()));
     let friend = p.who.is_some_and(|c| v.friends.is_friend(c));
     let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);
@@ -1081,12 +1118,6 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         ],
     )])
     .kids(car_picker(v, rows, if host || room.bots.count > 0 { 70.0 } else { 106.0 }, false));
-    let fact = |label: &str, value: String| {
-        let mut el = line(16.0).kids([medium(label, 27.0, DIM), spring(), bold(value, 27.0, CREAM)]);
-        el.node.padding = UiRect::axes(px(16), px(0));
-        el.node.height = px(54);
-        el
-    };
     let hear = || fact("Voices in the match", if house.voice { hear_name(room.hear) } else { "Off here" }.into());
     options = if host {
         // Where the server leaves no choice, there is nothing to step through.
@@ -1094,36 +1125,49 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
             if some { rows.choice(id, label, value) } else { fact(label, value.into()) }
         };
-        options.kids([
-            low(choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2)),
-            low(choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::ALL.len())),
-            house_rules([
+        // On the putting course there is only golf, and no traffic.
+        let mut rules = if s.is_putt() {
+            vec![choice(Id::Carts, "Cars", carts_name(s), house.cars, 2)]
+        } else {
+            vec![
                 choice(Id::Density, "Traffic", density_name(s), house.traffic, protocol::SPACINGS.len()),
                 rows.choice(Id::Pattern, "Traffic each round", pattern(v)),
+            ]
+        };
+        rules.extend([
                 choice(Id::Harm, "Damage", s.harm.name(), house.damage, sim::Harm::ALL.len()),
                 choice(Id::Weather, "Weather", s.weather.name(), house.weather, sim::Forecast::ALL.len()),
                 choice(Id::Contact, "Contact", contact_name(s), house.contact, 2),
-            ]),
+        ]);
+        rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", balls_name(s), house.balls, 2)));
+        options
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_name(s.mode), house.modes, 2))))
+        .kids([
+            low(choice(Id::Road, "Course", s.road.name(), house.courses, sim::Road::EVERY.len())),
+            house_rules(rules),
             low(if house.voice { rows.choice(Id::Hear, "Voices in the match", hear_name(room.hear)) } else { hear() }),
         ])
         .kids(house.bots.then(|| low(rows.choice(Id::Bots, "Bots", &wanted_bots(room)))))
     } else {
-        options.kids([
-            low(fact("Mode", mode_name(s.mode).into())),
-            low(fact("Course", s.road.name().into())),
-            house_rules([
-                fact("Traffic", density_name(s).into()),
+        let mut rules = vec![if s.is_putt() { fact("Cars", carts_name(s).into()) } else { fact("Traffic", density_name(s).into()) }];
+        rules.extend([
                 fact("Damage", s.harm.name().into()),
                 fact("Weather", s.weather.name().into()),
                 fact("Contact", contact_name(s).into()),
-            ]),
+        ]);
+        rules.extend((s.mode == Mode::Golf).then(|| fact("Hit other balls", balls_name(s).into())));
+        options
+        .kids((!s.is_putt()).then(|| low(fact("Mode", mode_name(s.mode).into()))))
+        .kids([
+            low(fact("Course", s.road.name().into())),
+            house_rules(rules),
             low(hear()),
         ])
         .kids((room.bots.count > 0).then(|| low(fact("Bots", wanted_bots(room)))))
     };
     // There is no room for both.
     if !(host && house.bots) {
-        options = options.kids([medium(mode_rule(s.mode), 20.0, DIM).inset()]);
+        options = options.kids([medium(mode_rule(s), 20.0, DIM).inset()]);
     }
     options = options.kids([space(8.0)]);
     options = options.kids([if !host {
@@ -1204,6 +1248,7 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
 
 fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
+    let putts = room.setup.is_putt();
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
     };
@@ -1274,6 +1319,15 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let row = if p.id == room.you || p.bot { row } else { row.spot(Spot::Item(id)) };
         row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if first { 0.9 } else { 0.4 }) })
     });
+    let cards = sorted.iter().filter(|_| putts).map(|p| {
+        let id = Id::Person(p.id);
+        let time = p.result.map_or(String::new(), |r| format!("{}:{:02}", r.time as u32 / 60, r.time as u32 % 60));
+        let line = card::Line { name: p.name.clone(), color: Some(p.color), you: p.id == room.you, strokes: p.card.strokes.map(u32::from), note: time, gone: p.result.is_none() };
+        let row = card::player(&line, rows.ink(id, CREAM));
+        let row = if p.id == room.you || p.bot { row } else { row.spot(Spot::Item(id)) };
+        row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if p.id == room.you { 0.9 } else { 0.4 }) })
+    });
+    let cards: Vec<El> = cards.collect();
     let title = match winner {
         Some(p) if p.id == room.you => "YOU WIN!".into(),
         Some(p) => format!("{} wins", p.name).to_uppercase(),
@@ -1289,7 +1343,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         })
         .map(|text| medium(text, 24.0, ACCENT).inset())
         .collect();
-    if !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
+    if !putts && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
         let hint = format!("Still out there: {}. Steal it, then finish in it", here.spec().name);
         prize.push(medium(hint, 24.0, DIM).inset());
     }
@@ -1313,7 +1367,11 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     };
     vec![
         bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
-        panel(width).kids([header]).kids(table).kids([
+        if putts {
+            let mut under = line(20.0).kids([medium("Fewest strokes wins. With as many, the faster one does.", 20.0, DIM), spring(), card::legend()]);
+            under.node.padding = UiRect::axes(px(16), px(4));
+            panel(card::WIDE + 40.0).kids(card::head(None, "Time")).kids(cards).kids([under])
+        } else { panel(width).kids([header]).kids(table).kids([
             space(2.0),
             medium(
                 if golf {
@@ -1327,7 +1385,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             .inset(),
         ])
         .kids(prize)
-        .kids(v.boards.match_line().map(|text| medium(text, 24.0, ACCENT).inset())),
+        .kids(v.boards.match_line().map(|text| medium(text, 24.0, ACCENT).inset())) },
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
@@ -2020,6 +2078,8 @@ mod tests {
             ready: true,
             connected: true,
             deaths: 0,
+            playing: true,
+            card: default(),
             result: result.map(|(time, score, holed)| PlayerResult {
                 time,
                 strokes: 0,
@@ -2095,6 +2155,7 @@ mod tests {
             name: "Here".into(),
             locked: false,
             seats: 4,
+            green: None,
         };
         room.players[0].ready = false;
         assert!(can_start(&room));

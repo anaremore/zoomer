@@ -45,7 +45,8 @@ struct Waiting {
     moves: Vec<traffic::News>,
     bumps: VecDeque<Bump>,
     solid: u8,
-    /// `solid` has changed since it was last sent.
+    quick: u8,
+    /// One of these two has changed since it was last sent.
     changes: bool,
     heard: u16,
     /// `heard` is news too. The one before it was `told`.
@@ -118,11 +119,11 @@ impl Outbox {
         }
     }
 
-    /// Whose cars are solid for the player.
-    pub fn solid(&self, slots: u8) {
+    /// Whose cars are solid for the player, and whose balls can be hit on the putting course.
+    pub fn solid(&self, slots: u8, quick: u8) {
         self.put(|w| {
-            w.changes |= w.solid != slots;
-            w.solid = slots;
+            w.changes |= (w.solid, w.quick) != (slots, quick);
+            (w.solid, w.quick) = (slots, quick);
         });
     }
 
@@ -208,6 +209,7 @@ impl Outbox {
                 balls: std::mem::take(&mut w.balls),
                 tick,
                 solid: w.solid,
+                quick: w.quick,
                 bumps: w.bumps.drain(..).collect(),
                 moves: moves
                     .iter()

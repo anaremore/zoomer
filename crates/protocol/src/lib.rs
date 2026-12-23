@@ -25,6 +25,7 @@ pub use friends::{
     decode_porch, decode_wish, decode_word, encode_porch, encode_wish, encode_word,
 };
 mod lobby;
+mod putt;
 mod share;
 mod social;
 mod voice;
@@ -33,6 +34,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
+pub use putt::{Card, Green, Putted, putt_score};
 pub use share::Share;
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
@@ -41,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 20;
+pub const VERSION: u16 = 21;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -186,6 +188,10 @@ pub enum ToServer {
     Rematch,
     Leave,
     Finish(Finish),
+    /// Instead of that, for every hole of mini golf.
+    Putted(Putted),
+    /// Done with this hole, and ready for the next.
+    GoOn(u8),
     Play(Play),
     Say(Say),
     /// Host only: who hears whom during the match.
@@ -275,6 +281,9 @@ pub struct News {
     pub moves: Vec<Move>,
     /// Whose cars are solid for the player now: a bit for each `Player::slot`.
     pub solid: u8,
+    /// The same for those whose connection is as good as the player's own. On the putting course
+    /// only their balls can be hit.
+    pub quick: u8,
     /// Hits by others on the player's car.
     pub bumps: Vec<Bump>,
 }
@@ -362,6 +371,10 @@ pub struct Setup {
     pub weather: u8,
     /// Whether the cars of players push each other.
     pub contact: bool,
+    /// Whether players can hit each other's balls in golf.
+    pub balls: bool,
+    /// Whether everybody drives a golf cart. Only on the putting course.
+    pub carts: bool,
 }
 
 /// How well a computer opponent drives.
@@ -409,6 +422,8 @@ pub struct Room {
     pub bots: Bots,
     /// Server time, in microseconds, at which the next match starts by itself.
     pub starts: Option<u64>,
+    /// During a match on the putting course.
+    pub green: Option<Green>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,6 +460,8 @@ pub struct Player {
     pub bot: bool,
     /// In this match, as counted by the server. With `sim::LIVES` of them they are out.
     pub deaths: u8,
+    /// Of mini golf. Empty on the other courses.
+    pub card: Card,
     pub result: Option<Score>,
 }
 
@@ -475,7 +492,11 @@ impl Score {
     }
 
     /// Lowest wins. The same formula as `sim::World::score`.
-    pub fn total(&self) -> f32 {
+    pub fn total(&self, road: sim::Road) -> f32 {
+        if road == sim::Road::PuttPalace {
+            // Nobody has a hundred strokes or a thousand seconds.
+            return self.finish.strokes as f32 * 1000.0 + self.seconds();
+        }
         let strokes = self.finish.strokes.saturating_sub(self.finish.style_strokes as u16);
         self.seconds() + strokes as f32 * sim::STROKE_SECONDS
     }
@@ -885,6 +906,8 @@ impl Room {
             && self.seats as usize <= MAX_PLAYERS
             && self.players.len() <= MAX_PLAYERS
             && self.bots.count <= MAX_BOTS
+            && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
+            && self.players.iter().all(|p| p.card.is_sane())
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
             && clean_lobby_name(&self.name).as_deref() == Some(&self.name)
@@ -894,9 +917,27 @@ impl Room {
 impl Setup {
     pub fn is_valid(&self) -> bool {
         (self.density as usize) < SPACINGS.len()
-            && (self.road as usize) < sim::Road::ALL.len()
+            && (self.road as usize) < sim::Road::EVERY.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Forecast::ALL.len()
+    }
+
+    /// On the putting course.
+    pub fn is_putt(&self) -> bool {
+        self.road == sim::Road::PuttPalace.index()
+    }
+
+    /// Whether everybody gets a golf cart, whatever they chose.
+    pub fn in_carts(&self) -> bool {
+        self.is_putt() && self.carts
+    }
+
+    /// The same without what makes no sense: mini golf is never a race, and has no traffic.
+    pub fn tidy(self) -> Self {
+        if !self.is_putt() {
+            return self;
+        }
+        Self { mode: Mode::Golf, density: SPACINGS.len() as u8 - 1, ..self }
     }
 }
 
@@ -943,7 +984,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             players: (0..4)
                 .map(|id| Player {
@@ -959,6 +1000,7 @@ mod tests {
                     slot: id,
                     bot: true,
                     deaths: 255,
+                    card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
@@ -970,6 +1012,7 @@ mod tests {
             seats: 4,
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
+            green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
         }
     }
 
@@ -1064,6 +1107,7 @@ mod tests {
             tick: u32::MAX,
             moves: vec![Move { vehicle: 400, ago: 300, now: Now::Loose(loose()) }; MOVES_AT_ONCE],
             solid: u8::MAX,
+            quick: u8::MAX,
             bumps: vec![bump(); 6],
         }
     }
@@ -1189,7 +1233,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
@@ -1275,6 +1319,11 @@ mod tests {
         (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);
         w.clock = w.played as f32 / TICK_RATE as f32;
         let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1, helped: false };
-        assert_eq!(Score { finish, holed: true, won: None }.total(), w.score());
+        assert_eq!(Score { finish, holed: true, won: None }.total(w.road), w.score());
+        let mut w = w.with_road(sim::Road::PuttPalace);
+        let round = w.putt.as_mut().unwrap();
+        (round.card, round.spent) = ([2; 9], 9000);
+        let finish = Finish { ticks: 9000, strokes: 18, style_strokes: 0, helped: false };
+        assert_eq!(Score { finish, holed: true, won: None }.total(w.road), w.score());
     }
 }
