@@ -24,7 +24,9 @@ use crate::{
 mod ground;
 mod park;
 mod props;
+mod quirks;
 mod shows;
+mod tee;
 
 pub use shows::{liven, plugin};
 
@@ -59,6 +61,14 @@ fn rand(a: i32, b: i32) -> f32 {
 
 fn any<T: Copy>(from: &[T], r: f32) -> T {
     from[((r * from.len() as f32) as usize).min(from.len() - 1)]
+}
+
+/// A color between two others.
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    [16, 8, 0].into_iter().map(|shift| {
+        let part = |c: Rgb| (c >> shift & 0xFF) as f32;
+        ((part(a) + (part(b) - part(a)) * t.clamp(0.0, 1.0)).round() as Rgb) << shift
+    }).sum()
 }
 
 /// Words in the x-y plane facing +z, no wider than `most`.
@@ -117,7 +127,7 @@ const STYLES: [Style; 9] = [
     Style { felt: 0x3FA06A, trim: [TANGERINE, 0xE87A2E], cap: WHITE, house: CREAM, step: [0xF6E3C4, 0xEFD3AC] },
     Style { felt: 0x37A07A, trim: [LEMON, 0xF2BE35], cap: WHITE, house: CREAM, step: [0xC9A24A, 0xDDB95E] },
     Style { felt: 0x4C9F55, trim: [SKY_BLUE, 0x3F94C8], cap: WHITE, house: 0xF7EBD3, step: [0xC98A66, 0xBF7D5C] },
-    Style { felt: 0x86A83E, trim: [0xF2BE35, NAVY], cap: WHITE, house: 0x3D4F86, step: [0x5B6B9A, 0x6C7CAA] },
+    Style { felt: 0x72B544, trim: [0xF2BE35, NAVY], cap: WHITE, house: 0x3D4F86, step: [0x5B6B9A, 0x6C7CAA] },
     Style { felt: 0x5A9E4A, trim: [LILAC, 0x927BC8], cap: WHITE, house: 0x6C5BA8, step: [0xB7A2E0, 0xA48FD6] },
     Style { felt: 0x3D8F63, trim: [0x8A5F45, 0x7A523C], cap: 0xE8C98F, house: TIMBER, step: [0x4C3B46, 0x5E4B5E] },
     Style { felt: 0x3E9A50, trim: [AQUA, 0x25ABA6], cap: WHITE, house: 0x3D4F86, step: [0x46568F, 0x394A80] },
@@ -127,9 +137,9 @@ const STYLES: [Style; 9] = [
 
 // ---------------------------------------------------------------------- Light
 
-/// The light at each hole, counted from 0: noon, a golden evening, the blue hour, and night.
+/// The light at each hole, counted from 0: noon, a warm afternoon, a golden evening, the blue hour, and night.
 pub fn look(hole: usize) -> CourseLook {
-    let hours = [(0.0, day()), (0.42, evening()), (0.74, dusk()), (1.0, night())];
+    let hours = [(0.0, day()), (0.25, afternoon()), (0.375, evening()), (0.74, dusk()), (1.0, night())];
     let now = hole as f32 / (HOLES - 1) as f32;
     let i = hours.iter().rposition(|h| h.0 <= now).unwrap_or(0).min(hours.len() - 2);
     let ((from, a), (to, b)) = (hours[i], hours[i + 1]);
@@ -203,6 +213,24 @@ fn day() -> CourseLook {
     }
     .with_sun(0.5, 0.62, 0.9, 0.0);
     CourseLook { palette, light_from: v(5.0, 8.5, 3.4), sea: true, water: 0x2A9DB5 }
+}
+
+/// Still a blue sky, or the way to the evening would lead through gray.
+fn afternoon() -> CourseLook {
+    let day = day();
+    let palette = Palette {
+        haze: tone(0xF3EFCF, 900.0),
+        haze_sun: tone(0xFFF0C0, 0.5),
+        light: Vec4::new(1.10, 1.04, 0.90, 0.0),
+        shade: Vec4::new(0.44, 0.47, 0.72, 0.0),
+        bands: [tone(0xFFF1C9, 0.0), tone(0xCDEBDC, 0.05), tone(0x86D2E6, 0.14), tone(0x55B4E0, 0.30), tone(0x3C95D2, 0.52)],
+        rings: [tone(0xA5E0EE, 0.5), tone(0xE6F6E4, 0.7), tone(0xFFF9DC, 1.0)],
+        cloud_under: tone(0xF2D2B4, 0.035),
+        hills: [tone(0xB4D3BE, 0.9), tone(0x8FBB8C, 0.8), tone(0x689F68, 0.8)],
+        ..day.palette
+    }
+    .with_sun(0.46, 0.44, 1.0, 0.0);
+    CourseLook { palette, light_from: v(5.8, 7.6, 3.2), ..day }
 }
 
 fn evening() -> CourseLook {
@@ -286,6 +314,7 @@ pub fn build() -> Vec<Piece> {
         ground::walls(&mut m, hole, style);
         ground::rims(&mut m, hole, style, theme(hole));
         ground::cup(&mut m, hole);
+        tee::paint(&mut m, hole, style);
         let lamps = props::dress(&mut m, i, hole);
         // Next to each other, as pieces share their lamps with their neighbors.
         [Piece { shape: m, lamps, afar: &AFAR }, park::build(i, hole, (border(i), border(i + 1)))]
@@ -433,8 +462,9 @@ impl View {
 
 /// Where the lamps for the start hang: see `scene::lamp_at`, whose middle one is not in the middle.
 pub fn start() -> Transform {
-    let tee = putt::holes()[0].tee;
-    Transform::from_translation(at(tee.0 - crate::scene::lamp_at(1).x, 0.9, tee.1 + 17.0))
+    let hole = &putt::holes()[0];
+    let s = hole.tee.1 + 17.0;
+    Transform::from_translation(at(props::edges(hole, s).1 + 3.4 - crate::scene::lamp_at(1).x, -1.5, s))
 }
 
 /// Above the tee of a hole and looking down it. Later, at `t` up to 1, further on.

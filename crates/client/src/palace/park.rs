@@ -350,7 +350,7 @@ fn fill(m: &mut Shape, i: usize, hole: &Hole) {
                 Theme::Plain => x > 0.0 && s < hole.tee.1 + 32.0,
                 Theme::Castle => s > hole.cup.1 - 15.0,
                 _ => false,
-            } || (x < 0.0 && (s - hole.tee.1).abs() < 14.0);
+            } || (x * tee::side(theme) > 0.0 && (s - hole.tee.1).abs() < 14.0);
             let side = if x < 0.0 { -1.0 } else { 1.0 };
             if taken || x.abs() > path(side, s) - PATH - 2.6 || !clear(hole, x, s, near) || rand(seed, 43) > 0.72 {
                 continue;

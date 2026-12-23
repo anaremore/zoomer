@@ -510,7 +510,29 @@ pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
                     m.glowing().sphere(top + Vec3::Y * 0.34, Vec3::splat(0.38), (6, 10), |_, _| BULB).lit();
                     m.column(top + Vec3::Y * 0.66, 0.16, (0.24, 0.05), 8, style.trim[0]);
                 }
-                _ => _ = m.sphere(top + Vec3::Y * 0.3, Vec3::splat(0.36), (6, 10), |_, _| style.trim[1]),
+                Theme::Plain => props::white_ball(m, top + Vec3::Y * 0.36, 0.42),
+                Theme::Bank => {
+                    let turn = v(dx, 0.0, -ds);
+                    let c = top + Vec3::Y * 0.52;
+                    m.rod(c - out * 0.09, c + out * 0.09, 0.52, 14, 0xF2BE35).rod(c - out * 0.11 - turn * 0.01, c + out * 0.11, 0.34, 12, 0xFFDF7A);
+                }
+                // Tulips.
+                Theme::Mill => {
+                    m.rod(top, top + Vec3::Y * 0.4, 0.06, 5, 0x3E8A48);
+                    let color = [TANGERINE, LEMON, WHITE][k as usize % 3];
+                    m.lathe(top + Vec3::Y * 0.35, &[(0.05, 0.0), (0.36, 0.2), (0.3, 0.75), (0.0, 0.6)], 7, |_| color);
+                }
+                Theme::Gap => {
+                    m.column(top, 0.95, (0.4, 0.07), 10, TANGERINE);
+                    m.column(top + Vec3::Y * 0.3, 0.24, (0.33, 0.25), 10, WHITE);
+                }
+                // They all look into the hole.
+                Theme::Tunnel => {
+                    let c = top + Vec3::Y * 0.4;
+                    m.sphere(c, Vec3::splat(0.46), (7, 12), |_, _| WHITE);
+                    m.sphere(c - out * 0.3, Vec3::splat(0.24), (5, 9), |_, _| SKY_BLUE);
+                    m.sphere(c - out * 0.44, Vec3::splat(0.13), (4, 7), |_, _| NAVY);
+                }
             }
         }
     }

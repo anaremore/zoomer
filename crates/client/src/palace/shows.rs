@@ -26,7 +26,7 @@ use crate::{
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, veil)
-        .add_systems(Update, (lights_up, animate, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+        .add_systems(Update, (lights_up, animate, gaze, quirks::act, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.
@@ -67,6 +67,10 @@ enum Act {
     Drip(f32),
     /// A jet of water that rises and falls.
     Jet,
+    /// Fire, as high as this.
+    Flame(f32),
+    /// Up in the air, as slow as the wind.
+    Float,
 }
 
 /// Somebody beside the cup of a hole.
@@ -79,11 +83,23 @@ struct Veil(Handle<Ghost>);
 
 /// And what beams of light are made of.
 #[derive(Resource)]
-struct Air(Handle<Ghost>);
+struct Air(Handle<StandardMaterial>);
 
-fn veil(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>) {
+/// What looks out of an eye of the tunnel, and where the middle of that is.
+#[derive(Component)]
+struct Gaze(Vec3, usize);
+
+fn veil(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>, mut air: ResMut<Assets<StandardMaterial>>) {
     commands.insert_resource(Veil(ghosts.add(Ghost::thinned(0.34))));
-    commands.insert_resource(Air(ghosts.add(Ghost::thinned(0.13))));
+    // The mesh says how bright it is where: less and less on the way up.
+    commands.insert_resource(Air(air.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        fog_enabled: false,
+        alpha_mode: AlphaMode::Add,
+        cull_mode: None,
+        ..default()
+    })));
 }
 
 // ----------------------------------------------------------------------- Shapes
@@ -314,7 +330,7 @@ fn beside(hole: &Hole) -> (f32, f32) {
 }
 
 /// A place on the lawn next to a cup: how far out from the wall, and further on from the cup.
-fn by_cup(hole: &Hole, out: f32, on: f32, near: bool) -> Vec3 {
+pub fn by_cup(hole: &Hole, out: f32, on: f32, near: bool) -> Vec3 {
     let (side, _) = beside(hole);
     let side = if near { side } else { -side };
     let (left, right) = edges(hole, hole.cup.1 + on);
@@ -322,12 +338,15 @@ fn by_cup(hole: &Hole, out: f32, on: f32, near: bool) -> Vec3 {
 }
 
 /// Turned so that +z looks at something, level.
-fn towards(from: Vec3, to: Vec3) -> Transform {
+pub fn towards(from: Vec3, to: Vec3) -> Transform {
     let d = to - from;
     Transform::from_translation(from).with_rotation(Quat::from_rotation_y(d.x.atan2(d.z)))
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
+    around(commands, meshes, ink, &tag);
+    quirks::liven(commands, meshes, ink, &tag);
+    let fire = meshes.add(flame().build());
     let propeller = meshes.add(propeller().build());
     let folds: Vec<_> = (0..FOLDS).map(|k| meshes.add(fold(k).build())).collect();
     let jet = {
@@ -341,6 +360,9 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             let mesh = meshes.add(works(mover, k).build());
             commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), posed(mover.pose(0)), Works { hole: i, mover: k, thin: false }));
         }
+        let mut air = Shape::new();
+        super::props::strings(&mut Shape::new(), &mut air, hole);
+        commands.spawn((tag.clone(), Mesh3d(meshes.add(air.build())), MeshMaterial3d(ink.clone()), Transform::default(), NotShadowCaster));
         let (x, s) = hole.cup;
         let cup = at(x, hole.floor(x, s), s);
         let mut pole = commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0)))
@@ -361,6 +383,14 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             let who = Character::random(i as u32 * 71 + k * 13 + 3);
             let person = rig::spawn(commands, meshes, ink, &who, spot, 0, None, false);
             commands.entity(person).insert(Fan(i, k));
+        }
+        for (roof, side) in hole.roofs.iter().flat_map(|r| [(r, -1.0), (r, 1.0)]) {
+            let mut m = Shape::new();
+            m.sphere(v(0.0, 0.0, 1.32), v(0.75, 0.75, 0.55), (7, 12), |_, _| SKY_BLUE);
+            m.sphere(v(0.0, 0.0, 1.68), v(0.38, 0.38, 0.3), (6, 10), |_, _| DARK);
+            m.sphere(v(0.16, 0.2, 1.93), Vec3::splat(0.1), (4, 6), |_, _| WHITE);
+            let c = super::props::eye(roof, side);
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(m.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(c), Gaze(c, i)));
         }
         let mut toy = |shape: Shape, home: Transform, act: Act, phase: f32| {
             commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Toy { home, act, phase }));
@@ -385,6 +415,10 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             }
             Theme::Gap => {
                 let Some(pit) = hole.pits.first() else { continue };
+                for (k, (x, y)) in super::props::lips(hole).into_iter().enumerate() {
+                    let home = Transform::from_translation(at(x, y + 0.6, pit.s.0 - 0.6));
+                    toy(flame(), home, Act::Flame(3.4), k as f32 * 1.3);
+                }
                 for k in 0..4 {
                     let mut m = Shape::new();
                     duck(&mut m, 0.62 + 0.12 * (k % 3) as f32);
@@ -423,6 +457,18 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                 toy(m, towards(place + Vec3::Y * 0.4, cup), Act::Rock, 0.4);
             }
             Theme::Castle => {
+                // Fires on both sides of the way to the gate, but none before the sign.
+                for k in [0, 2, 3, 4, 5] {
+                    let s = hole.tee.1 + 6.0 + (k / 2) as f32 * 8.0;
+                    let (left, right) = edges(hole, s);
+                    let x = if k % 2 == 0 { left - 2.6 } else { right + 2.6 };
+                    let mut bowl = Shape::new();
+                    bowl.lathe(Vec3::ZERO, &[(0.7, 0.0), (0.25, 0.5), (0.25, 1.9), (1.0, 2.7), (0.8, 2.7), (0.0, 2.3)], 10, |k| if k < 3 { LEMON } else { 0x6B57AC });
+                    commands.spawn((tag.clone(), Mesh3d(meshes.add(bowl.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(at(x, LAWN, s))));
+                    let home = Transform::from_translation(at(x, LAWN + 2.4, s));
+                    let burns = Toy { home, act: Act::Flame(2.5), phase: k as f32 * 1.3 };
+                    commands.spawn((tag.clone(), Mesh3d(fire.clone()), MeshMaterial3d(ink.clone()), home, NotShadowCaster, burns));
+                }
                 for k in 0..6 {
                     let near = k % 2 == 0;
                     let place = by_cup(hole, 1.7, 1.5 + (k / 2) as f32 * 2.4, near);
@@ -432,14 +478,96 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             Theme::Volcano => {}
         }
     }
-    let mut cone = Shape::new();
-    cone.glowing().column(Vec3::ZERO, 150.0, (1.2, 9.0), 14, 0xFFE9B0);
-    let cone = meshes.add(cone.build());
+    let cone = meshes.add(beam());
     for k in 0..4 {
         let home = throne() * Transform::from_xyz([-64.0, -30.0, 30.0, 64.0][k], 4.0, -14.0);
         // They get their material from `lights_up`, as only that knows it.
         commands.spawn((tag.clone(), Mesh3d(cone.clone()), Transform::from_translation(home.translation), Visibility::Hidden, NotShadowCaster, Beam(k)));
     }
+}
+
+/// A cone of light upwards that fades out.
+fn beam() -> Mesh {
+    use bevy::{asset::RenderAssetUsages, mesh::{Indices, PrimitiveTopology}};
+    const SIDES: u32 = 20;
+    const RINGS: u32 = 8;
+    let (mut at, mut colors, mut faces) = (Vec::new(), Vec::new(), Vec::new());
+    // Two, one in the other, so it is brighter in the middle.
+    for thin in [1.0, 0.55] {
+        let first = at.len() as u32;
+        for ring in 0..=RINGS {
+            let t = ring as f32 / RINGS as f32;
+            for k in 0..=SIDES {
+                let (sin, cos) = (k as f32 / SIDES as f32 * TAU).sin_cos();
+                let r = (1.4 + 11.0 * t) * thin;
+                at.push([cos * r, 190.0 * t, sin * r]);
+                colors.push([1.0, 0.86, 0.55, 0.11 * (1.0 - t).powf(1.4)]);
+            }
+        }
+        for ring in 0..RINGS {
+            for k in 0..SIDES {
+                let a = first + ring * (SIDES + 1) + k;
+                faces.extend([a, a + 1, a + SIDES + 2, a, a + SIDES + 2, a + SIDES + 1]);
+            }
+        }
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; at.len()];
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+        .with_inserted_indices(Indices::U32(faces))
+}
+
+/// A golf ball that somebody hangs a basket from.
+fn balloon(colors: [Rgb; 2]) -> Shape {
+    let mut m = Shape::new();
+    m.sphere(Vec3::Y * 9.0, v(5.2, 5.6, 5.2), (10, 16), |a, b| if a == 4 || a == 5 { WHITE } else { colors[b / 2 % 2] });
+    m.lathe(Vec3::Y * 2.6, &[(1.1, 0.0), (2.6, 1.8)], 12, |_| colors[0]);
+    m.block((-1.4, 0.2), (0.95, -0.95, 0.95), (1.1, -1.1, 1.1), TIMBER);
+    m.cube(Vec3::Y * 0.25, v(2.4, 0.2, 2.4), CREAM);
+    for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        m.rod(v(x, 0.2, z), v(x, 2.8, z), 0.05, 4, DARK);
+    }
+    m
+}
+
+/// What is in the air over the park and out on the water.
+fn around(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
+    use crate::place::{Drift, gull, sailboat};
+    let gull = meshes.add(gull().build());
+    let mut k = 0;
+    for (i, hole) in putt::holes().iter().enumerate() {
+        let long = hole.to - hole.from;
+        for _ in 0..4 {
+            let s = hole.from + rand(k, 301) * long + 20.0;
+            let middle = at(-30.0 - rand(k, 302) * 55.0, 11.0 + rand(k, 303) * 11.0, s);
+            let drift = Drift::Glide { middle, wide: 9.0 + rand(k, 304) * 14.0, phase: k as f32 * 2.1 };
+            commands.spawn((tag.clone(), Mesh3d(gull.clone()), MeshMaterial3d(ink.clone()), Transform::default(), NotShadowCaster, drift));
+            k += 1;
+        }
+        let mut m = Shape::new();
+        sailboat(&mut m, any(&BRIGHT, rand(i as i32, 305)));
+        let home = stand(-150.0 - rand(i as i32, 306) * 130.0, -3.1, hole.from + long * 0.9, rand(i as i32, 307) * TAU).with_scale(Vec3::splat(2.0));
+        let drift = Drift::Bob { home, phase: i as f32 };
+        commands.spawn((tag.clone(), Mesh3d(meshes.add(m.build())), MeshMaterial3d(ink.clone()), home, NotShadowCaster, drift));
+        // Not before the moon and the beams.
+        if i + 3 < HOLES {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let home = stand(side * (46.0 + 14.0 * rand(i as i32, 308)), 27.0 + 9.0 * rand(i as i32, 309), hole.to + 25.0, 0.0);
+            let look = style(hole).trim;
+            let toy = Toy { home, act: Act::Float, phase: i as f32 * 9.0 };
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(balloon([look[0], CREAM]).build())), MeshMaterial3d(ink.clone()), home, NotShadowCaster, toy));
+        }
+    }
+}
+
+/// A flame one meter high.
+fn flame() -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    m.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.55, 0.12), (0.62, 0.3), (0.3, 0.68), (0.0, 1.0)], 7, |k| [0xFFE08A, 0xFFC94A, 0xF9A13A, 0xF27A2E][k.min(3)]);
+    m
 }
 
 fn lights_up(mut commands: Commands, air: Res<Air>, new: Query<Entity, Added<Beam>>) {
@@ -496,6 +624,15 @@ fn moved(toy: &Toy, t: f32) -> Transform {
             it.scale = Vec3::splat((k / 0.45).min(1.0) * if falls < 1.0 { 1.0 } else { 0.0 });
             it.translation.y -= deep * (falls * falls).min(1.0);
         }
+        Act::Flame(high) => {
+            let wild = (t * 11.0).sin() * 0.12 + (t * 17.3).sin() * 0.09 + (t * 2.3).sin() * 0.12;
+            it.scale = v(1.0 - wild * 0.5, high * (1.0 + wild), 1.0 - wild * 0.5);
+            it.rotate_local_y(t * 2.0);
+        }
+        Act::Float => {
+            it.translation += v((t * 0.07).sin() * 9.0, (t * 0.21).sin() * 1.6, (t * 0.05).cos() * 12.0);
+            it.rotate_y(t * 0.06);
+        }
         Act::Jet => {
             let high = 1.6 + 3.2 * (t * 1.4).sin().max(-0.4) + 1.3;
             it.scale = v(1.0, high.max(0.4), 1.0);
@@ -538,7 +675,7 @@ fn animate(
         t.rotation = Quat::from_rotation_y((now * 5.2 - k * 1.05).sin() * (0.10 + 0.07 * k)) * Quat::from_rotation_z(-0.02 * k);
     }
     // They come on with the stars.
-    let dark = round.is_some_and(|r| r.hole + 3 >= HOLES);
+    let dark = round.is_some_and(|r| r.hole + 2 >= HOLES);
     for (it, mut t, mut v) in &mut beams {
         let a = now * 0.23 + it.0 as f32 * 1.9;
         t.rotation = Quat::from_rotation_z(a.sin() * 0.5) * Quat::from_rotation_x((a * 1.3).cos() * 0.35);
@@ -559,6 +696,19 @@ fn animate(
                 blade.rotate_y(dt * (2.0 + 26.0 * flag.1));
             }
         }
+    }
+}
+
+/// The eyes on the tunnel follow the ball, as far as eyes go.
+fn gaze(time: Res<Time>, game: Res<Game>, mut eyes: Query<(&Gaze, &mut Transform)>) {
+    let w = &game.world;
+    let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace) else { return };
+    let ball = at(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
+    for (eye, mut t) in &mut eyes {
+        let to = if round.hole == eye.1 { ball - eye.0 } else { Vec3::Z };
+        let level = to.x.hypot(to.z).max(0.1);
+        let want = Quat::from_rotation_y((to.x / level).asin().clamp(-0.75, 0.75)) * Quat::from_rotation_x((-to.y / level).atan().clamp(-0.5, 0.5));
+        t.rotation = t.rotation.slerp(want, (time.delta_secs() * 7.0).min(1.0));
     }
 }
 
@@ -694,6 +844,10 @@ struct Before {
     /// Seconds until the volcano and the fireworks have their turn.
     lava: f32,
     rocket: f32,
+    /// For how long there are many more of them, as the last ball is in.
+    volley: f32,
+    /// Whether the ball is under a roof.
+    under: bool,
 }
 
 fn party(
@@ -717,6 +871,12 @@ fn party(
         {
             let (x, s) = hole.cup;
             confetti(&mut air, at(x, hole.floor(x, s) + 0.5, s), 90, 17.0, 6.0);
+            if *i as usize + 1 == HOLES {
+                before.volley = 9.0;
+                for side in [-9.0, 9.0] {
+                    confetti(&mut air, at(x + side, hole.floor(x, s) + 0.5, s), 70, 22.0, 5.0);
+                }
+            }
         }
     }
     let fresh = w.time < before.time;
@@ -738,6 +898,13 @@ fn party(
         return;
     }
     let dt = time.delta_secs().min(0.05);
+    // Whoever swallowed the ball lets it out again with a burp.
+    let b = w.ball.pos;
+    let under = hole.roofs.iter().find(|r| r.area.has(b.x, b.s));
+    if before.under && under.is_none() && let Some(roof) = hole.roofs.iter().find(|r| b.s > r.area.s.1) {
+        quirks::burst(&mut air, at(b.x, 1.2, roof.area.s.1 + 1.0), 40, 8.0, 6.0, &[0xB7E07A, 0x8FCB5A, 0xE4F5B0]);
+    }
+    before.under = under.is_some();
     let holes = putt::holes();
     before.lava -= dt;
     let volcano = holes.iter().position(|h| theme(h) == Theme::Volcano).filter(|i| round.hole.abs_diff(*i) <= 1);
@@ -752,11 +919,11 @@ fn party(
             air.throw(Puff {
                 kind: if smoke { puffs::Kind::Smoke } else { puffs::Kind::Glint },
                 at: crater + way * 1.2,
-                speed: v(way.x * 5.0, 13.0 + way.y * 4.0, way.z * 5.0),
+                speed: v(way.x * 7.0, 17.0 + way.y * 5.0, way.z * 7.0),
                 rise: if smoke { 1.0 } else { -12.0 },
                 drag: if smoke { 0.8 } else { 0.1 },
                 span: 2.0,
-                size: if smoke { (0.8, 3.0) } else { (0.5, 0.2) },
+                size: if smoke { (1.6, 6.0) } else { (0.9, 0.35) },
                 color: if smoke { 0x8A7790 } else { any(&[0xFFB22E, 0xF58B3C, 0xFFDD66], rand(k, 95)) },
                 turn,
                 ..default()
@@ -764,14 +931,23 @@ fn party(
         }
     }
     before.rocket -= dt;
+    before.volley -= dt;
     if before.rocket < 0.0 && round.hole + 1 >= HOLES {
-        before.rocket = 1.7 + air.chance() * 0.6;
-        let middle = throne().translation.with_z(-hole.to - 70.0) + v(air.chance() * 42.0, 62.0 + air.chance() * 12.0, 0.0);
+        let wild = before.volley > 0.0;
+        before.rocket = if wild { 0.22 } else { 0.9 + air.chance() * 0.3 };
+        // Beside the palace, or right over the last cup.
+        let side = if air.chance() < 0.0 { -1.0 } else { 1.0 };
+        let middle = if wild {
+            at(hole.cup.0 + air.chance() * 30.0, 30.0 + air.chance() * 10.0, hole.to + 24.0)
+        } else {
+            throne().translation + v(side * (62.0 + air.chance() * 22.0), 74.0 + air.chance() * 22.0, 8.0)
+        };
+        let size = if wild { 1.2 } else { 3.4 };
         let color = any(&PAPER, air.chance() * 0.5 + 0.5);
-        for _ in 0..44 {
+        for _ in 0..60 {
             let way = air.any_way().normalize_or(Vec3::Y);
             let turn = air.chance() * PI;
-            air.throw(Puff { kind: puffs::Kind::Glint, at: middle, speed: way * 22.0, rise: -5.0, drag: 0.85, span: 1.8, size: (1.0, 0.3), color, solid: 1.0, turn, ..default() });
+            air.throw(Puff { kind: puffs::Kind::Glint, at: middle, speed: way * if wild { 22.0 } else { 38.0 }, rise: -5.0, drag: 0.85, span: 1.9, size: (size, size * 0.3), color, solid: 1.0, turn, ..default() });
         }
     }
 }

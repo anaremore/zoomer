@@ -116,7 +116,7 @@ fn putter(m: &mut Shape, high: f32, color: Rgb) {
 }
 
 /// A golf ball on a tee, both many times too large.
-fn ball_on_tee(m: &mut Shape, r: f32, color: Rgb) {
+pub fn ball_on_tee(m: &mut Shape, r: f32, color: Rgb) {
     m.lathe(Vec3::ZERO, &[(0.0, 0.0), (r * 0.16, 0.0), (r * 0.2, r * 1.2), (r * 0.6, r * 1.9), (r * 0.6, r * 2.05), (0.0, r * 2.0)], 10, |_| color);
     white_ball(m, v(0.0, r * 2.85, 0.0), r);
 }
@@ -167,54 +167,6 @@ pub fn duck(m: &mut Shape, r: f32) {
 
 // ------------------------------------------------------------------------ Signs
 
-/// The board at a tee, as tall as a house, on two pencils: number, name, par, and what to do.
-fn tee_sign(m: &mut Shape, i: usize, hole: &Hole) {
-    let style = style(hole);
-    let (w, h, y) = (7.6, 4.7, 5.0);
-    for (x, c) in [(-w / 2.0 - 0.1, style.trim[0]), (w / 2.0 + 0.1, style.trim[0])] {
-        pencil(m, v(x, -0.4, -0.2), v(x, y + h / 2.0 + 1.6, -0.2), 0.24, c);
-    }
-    m.cube(v(0.0, y, 0.0), v(w, h, 0.24), WHITE);
-    m.cube(v(0.0, y, 0.02), v(w - 0.3, h - 0.3, 0.26), NAVY);
-    // The number, on a ball.
-    let ball = v(-w / 2.0 + 1.45, y + 0.72, 0.0);
-    m.disc(ball + Vec3::Z * 0.17, 1.22, style.trim[0]);
-    m.disc(ball + Vec3::Z * 0.19, 1.08, WHITE);
-    words(m, &(i + 1).to_string(), ball + Vec3::Z * 0.21, 2.0, 1.6, NAVY);
-    let x = 1.25;
-    // A long name goes on two lines.
-    let name = hole.name.to_uppercase();
-    let half = name.len() / 2;
-    let cut = name.match_indices(' ').map(|(at, _)| at).min_by_key(|at| at.abs_diff(half)).filter(|_| name.len() > 13);
-    match cut {
-        Some(at) => {
-            words(m, &name[..at], v(x, y + 1.42, 0.17), 1.05, 4.5, WHITE);
-            words(m, &name[at + 1..], v(x, y + 0.52, 0.17), 1.05, 4.5, WHITE);
-        }
-        None => words(m, &name, v(x, y + 0.95, 0.17), 1.25, 4.5, WHITE),
-    }
-    m.cube(v(0.0, y - 1.38, 0.06), v(w - 0.3, 1.42, 0.24), LEMON);
-    words(m, &format!("PAR {}", hole.par), v(-w / 2.0 + 1.45, y - 1.36, 0.2), 1.25, 2.1, NAVY);
-    let hint = hole.hint.to_uppercase();
-    let half = hint.len() / 2;
-    let cut = hint.match_indices(' ').map(|(at, _)| at).min_by_key(|at| at.abs_diff(half)).filter(|_| hint.len() > 22);
-    match cut {
-        Some(at) => {
-            words(m, &hint[..at], v(x, y - 1.08, 0.2), 0.56, 4.3, NAVY);
-            words(m, &hint[at + 1..], v(x, y - 1.66, 0.2), 0.56, 4.3, NAVY);
-        }
-        None => words(m, &hint, v(x, y - 1.36, 0.2), 0.62, 4.6, NAVY),
-    }
-    m.glowing();
-    for k in 0..=12 {
-        let x = (k as f32 / 12.0 - 0.5) * w;
-        for y in [y - h / 2.0, y + h / 2.0] {
-            m.sphere(v(x, y, 0.16), Vec3::splat(0.11), (4, 6), |_, _| BULB);
-        }
-    }
-    m.lit();
-}
-
 /// A card with the par of every hole. The player hasn't filled in anything yet.
 fn scorecard(m: &mut Shape) {
     let (w, h) = (9.4, 5.6);
@@ -248,13 +200,15 @@ fn scorecard(m: &mut Shape) {
 // ----------------------------------------------------------------------- Bulbs
 
 /// The sign at a tee is this much further on than the ball.
-const SIGN: f32 = 9.0;
+pub const SIGN: f32 = 9.0;
 
-/// Poles along both sides with strings of bulbs, and some across. Returns what they light.
-fn strings(m: &mut Shape, hole: &Hole) -> Vec<Lamp> {
+/// Poles along both sides, and strings of bulbs from one to the next and some across. Those are a shape of their own, as
+/// their shadows look like cracks in the felt. Returns what they light.
+pub fn strings(m: &mut Shape, air: &mut Shape, hole: &Hole) -> Vec<Lamp> {
+    let trim = style(hole).trim[0];
     const HIGH: f32 = 7.4;
     let bulb = |m: &mut Shape, p: Vec3, k: i32| {
-        let color = if k % 5 == 2 { [LEMON, AQUA, TANGERINE][(k / 5) as usize % 3] } else { BULB };
+        let color = if k % 5 == 2 { [LEMON, trim][(k / 5) as usize % 2] } else { BULB };
         m.glowing().sphere(p - Vec3::Y * 0.14, v(0.14, 0.17, 0.14), (4, 6), |_, _| color).lit();
     };
     let mut lamps = Vec::new();
@@ -264,7 +218,8 @@ fn strings(m: &mut Shape, hole: &Hole) -> Vec<Lamp> {
         let (l, r) = edges(hole, s);
         // Behind the sign at the tee, and not in front of it.
         let sign = (SIGN - 15.0..SIGN + 5.0).contains(&(s - hole.tee.1));
-        [at(l - if sign { 12.0 } else { 1.7 }, HIGH, s), at(r + 1.7, HIGH, s)]
+        let out = [-1.0, 1.0].map(|side| if sign && side == tee::side(theme(hole)) { 12.0 } else { 1.7 });
+        [at(l - out[0], HIGH, s), at(r + out[1], HIGH, s)]
     }).collect();
     for (k, pair) in spots.iter().enumerate() {
         for (side, &p) in pair.iter().enumerate() {
@@ -272,7 +227,7 @@ fn strings(m: &mut Shape, hole: &Hole) -> Vec<Lamp> {
             m.rod(p.with_y(LAWN - 0.1), p.with_y(0.9), 0.2, 7, style(hole).trim[0]);
             white_ball(m, p + Vec3::Y * 0.2, 0.3);
             if let Some(next) = spots.get(k + 1) {
-                hang(m, p, next[side], 1.1, 0.02, 1.5, &bulb);
+                hang(air, p, next[side], 1.1, 0.02, 1.5, &bulb);
             }
             // Poles stand outside, and their light falls inside.
             let edge = edges(hole, -p.z);
@@ -284,7 +239,7 @@ fn strings(m: &mut Shape, hole: &Hole) -> Vec<Lamp> {
         let clear = door(hole).is_none_or(|d| (d.0 - s).abs() > 9.0)
             && !hole.roofs.iter().any(|r| (r.area.s.0 - 2.0..r.area.s.1 + 2.0).contains(&s));
         if k % 2 == 1 && pair[0].distance(pair[1]) < 32.0 && clear {
-            hang(m, pair[0], pair[1], 1.3, 0.02, 1.4, &bulb);
+            hang(air, pair[0], pair[1], 1.3, 0.02, 1.4, &bulb);
         }
     }
     lamps.truncate(crate::art::LAMPS);
@@ -298,16 +253,20 @@ pub fn dress(m: &mut Shape, i: usize, hole: &Hole) -> Vec<Lamp> {
     let style = style(hole);
     tee_box(m, hole);
     warnings(m, hole);
-    let lamps = strings(m, hole);
+    let lamps = strings(m, &mut Shape::new(), hole);
     let (left, right) = edges(hole, hole.tee.1);
+    let side = tee::side(theme(hole));
     let mut sign = Shape::new();
-    tee_sign(&mut sign, i, hole);
-    m.add(&sign, stand(left - 5.6, LAWN, hole.tee.1 + SIGN, 0.34));
+    tee::sign(&mut sign, i, hole);
+    m.add(&sign, stand(if side < 0.0 { left - 5.6 } else { right + 5.6 }, LAWN, hole.tee.1 + SIGN, -side * 0.34));
     let mut it = Shape::new();
     if i % 2 == 0 { ball_on_tee(&mut it, 1.5, style.trim[0]) } else { putter(&mut it, 9.5, style.trim[0]) }
     // Beside the course also where that gets wider.
-    let spot = (0..12).map(|k| hole.tee.1 + 12.0 - k as f32).find(|s| clear(hole, right + 4.8, *s, 3.0));
-    m.add(&it, stand(right + 4.8, LAWN, spot.unwrap_or(hole.tee.1), 0.5));
+    // On the other side of the sign, and not before the card at the first tee.
+    let x = if side < 0.0 { right + 4.8 } else { left - 4.8 };
+    let far = if i == 0 { 42.0 } else { 12.0 };
+    let spot = (0..12).map(|k| hole.tee.1 + far - k as f32).find(|s| clear(hole, x, *s, 3.0));
+    m.add(&it, stand(x, LAWN, spot.unwrap_or(hole.tee.1), 0.5));
     // A path to the next one.
     if let Some(next) = putt::holes().get(i + 1) {
         let x = hole.cup.0.clamp(hole.across.0 + 6.0, hole.across.1 - 6.0);
@@ -346,16 +305,16 @@ fn tee_box(m: &mut Shape, hole: &Hole) {
         ((x.0, x.1), (s.1 - 0.16, s.1)), ((x.0, x.1), (s.0, s.0 + 0.16)),
         ((x.0, x.0 + 0.16), s), ((x.1 - 0.16, x.1), s),
     ] {
-        mark(m, hole, x, s, 0.02, WHITE);
+        mark(m, hole, x, s, 0.06, WHITE);
     }
     for r in [(1.1, 1.24), (1.6, 1.68)] {
-        ring(m, hole, hole.tee, r, 0.02, 28, |_| Some(WHITE));
+        ring(m, hole, hole.tee, r, 0.06, 28, |_| Some(WHITE));
     }
     // This way.
     for k in 0..3 {
         let s = hole.tee.1 + 3.4 + k as f32 * 1.7;
         for side in [-1.0, 1.0] {
-            let p = |x: f32, s: f32| at(hole.tee.0 + x * side, hole.floor(hole.tee.0, s) + 0.02, s);
+            let p = |x: f32, s: f32| at(hole.tee.0 + x * side, hole.floor(hole.tee.0, s) + 0.06, s);
             face(m, [p(0.0, s + 0.75), p(0.95, s), p(0.95, s + 0.4), p(0.0, s + 1.15)], Vec3::Y, WHITE);
         }
     }
@@ -440,26 +399,20 @@ fn stands(m: &mut Shape, home: Transform, half: f32, color: Rgb, seed: u32) {
 fn first(m: &mut Shape, hole: &Hole) {
     let (_, right) = edges(hole, hole.tee.1);
     m.add(&shed(), stand(right + 14.5, LAWN, hole.tee.1 - 9.0, -FRAC_PI_2));
-    // The lamps for the start hang between two pencils.
+    // The lamps for the start hang from a pencil beside the hole, so that nothing is in front of the name.
     let start = start().translation;
-    let (left, edge) = edges(hole, -start.z);
-    for x in [left - 1.3, edge + 1.3] {
-        pencil(m, v(x, LAWN - 0.2, start.z), v(x, start.y + 8.4, start.z), 0.3, LEMON);
-    }
-    m.rod(v(left - 1.6, start.y + 6.9, start.z), v(edge + 1.6, start.y + 6.9, start.z), 0.16, 8, WHITE);
-    m.cube(v(hole.tee.0, start.y + 5.6, start.z), v(5.6, 1.7, 0.2), NAVY);
+    let c = start + crate::scene::lamp_at(1).with_z(0.0);
+    pencil(m, v(c.x, LAWN - 0.2, start.z - 0.4), v(c.x, c.y + 3.2, start.z - 0.4), 0.34, LEMON);
+    m.cube(c, v(5.9, 2.0, 0.2), WHITE).cube(c + Vec3::Z * 0.01, v(5.6, 1.7, 0.2), NAVY);
     for k in 0..3 {
         m.disc(start + crate::scene::lamp_at(k), 0.62, 0x3B3156);
     }
-    for x in [-2.2, 2.2] {
-        m.rod(v(hole.tee.0 + x, start.y + 6.4, start.z), v(hole.tee.0 + x, start.y + 6.9, start.z), 0.06, 5, WHITE);
-    }
     let mut card = Shape::new();
     scorecard(&mut card);
-    m.add(&card, stand(right + 9.5, LAWN, hole.tee.1 + 26.0, -0.5));
+    m.add(&card, stand(right + 14.0, LAWN, hole.tee.1 + 26.0, -0.5));
     let mut name = Shape::new();
     hill_letters(&mut name);
-    m.add(&name, stand(hole.across.0 - 12.0, 0.4, hole.to + 24.0, 0.2));
+    m.add(&name, stand(hole.cup.0, LAWN, hole.to + 15.0, 0.0));
     stands(m, stand(hole.cup.0, LAWN, hole.to + 3.2, 0.0), 7.0, TANGERINE, 3);
 }
 
@@ -514,19 +467,34 @@ fn charger(m: &mut Shape, p: Vec3, busy: bool) {
     }
 }
 
-/// The name of the place in large letters on the lawn, held up by nothing much.
+/// The name of the place in letters as high as a house, straight ahead and above everything.
 fn hill_letters(m: &mut Shape) {
-    for (text, y, x) in [("PUTT", 8.6, -4.0), ("PALACE", 2.6, 2.0)] {
-        let mut it = Shape::new();
-        let wide = letters(&mut it, text, 9.0, CREAM);
-        for (z, color) in [(0.0, CREAM), (-0.5, TANGERINE)] {
-            let mut layer = Shape::new();
-            letters(&mut layer, text, 9.0, color);
-            m.add(&layer, Transform::from_xyz(x + z * 0.5, y + z * 0.5, z));
+    let (base, high) = (10.0, 10.5);
+    let mut wide = 0.0;
+    for k in (0..6).rev() {
+        let mut layer = Shape::new();
+        wide = letters(&mut layer, "PUTT PALACE", high, if k == 0 { TANGERINE } else { NAVY });
+        m.add(&layer, Transform::from_xyz(-0.06 * k as f32, base + high / 2.0 - 0.07 * k as f32, -0.28 * k as f32));
+    }
+    let half = wide / 2.0;
+    m.cube(v(0.0, base - 0.5, -0.7), v(wide + 2.0, 0.6, 1.8), WHITE);
+    m.cube(v(0.0, base - 0.5, 0.22), v(wide + 2.0, 0.24, 0.06), TANGERINE);
+    m.glowing();
+    let n = (wide / 1.6) as i32;
+    for k in 0..=n {
+        m.sphere(v(-half + k as f32 / n as f32 * wide, base - 0.1, 0.1), Vec3::splat(0.24), (4, 6), |_, _| BULB);
+    }
+    m.lit();
+    // Legs with braces between them.
+    let legs = 6;
+    let x = |k: i32| -half + (k as f32 + 0.5) / legs as f32 * wide;
+    for k in 0..legs {
+        for z in [0.0, -1.4] {
+            m.rod(v(x(k), -0.4, z), v(x(k), base - 0.6, z), 0.18, 6, WHITE);
         }
-        let back = |k: f32| x + (k - 0.5) * wide * 0.9;
-        for k in 0..5 {
-            m.rod(v(back(k as f32 / 4.0), -1.0, -1.0), v(back(k as f32 / 4.0), y, -0.7), 0.12, 5, TIMBER);
+        if k + 1 < legs {
+            m.rod(v(x(k), 0.0, -0.7), v(x(k + 1), base - 0.8, -0.7), 0.1, 5, SKY_BLUE);
+            m.rod(v(x(k + 1), 0.0, -0.7), v(x(k), base - 0.8, -0.7), 0.1, 5, SKY_BLUE);
         }
     }
 }
@@ -553,24 +521,13 @@ fn bank(m: &mut Shape, hole: &Hole) {
     it.disc(v(0.0, 8.4, 3.76), 0.95, LEMON);
     words(&mut it, "$", v(0.0, 8.4, 3.8), 1.6, 1.6, NAVY);
     it.cube(v(0.0, 2.4, 1.75), v(2.2, 3.2, 0.1), 0x6B4A3A);
-    // Outside the corner, looking at it.
-    let (_, x) = edges(hole, hole.to - 0.2);
-    // What it has earned stands on the roof and lies before the door.
-    let mut coin = Shape::new();
-    coin.rod(v(0.0, 0.0, -0.3), v(0.0, 0.0, 0.3), 2.5, 24, 0xF2BE35);
-    for z in [0.31, -0.31] {
-        coin.ring(v(0.0, 0.0, z), 2.1, 0.16, 0xFFDF7A);
-    }
-    words(&mut coin, "$", v(0.0, 0.0, 0.33), 4.2, 4.0, 0xB9821C);
-    it.add(&coin, Transform::from_xyz(0.0, 12.6, 0.0));
+    // What it has earned lies before the door, and the largest is on the roof: see `coin`.
     for (x, z, n) in [(-6.4, 5.4, 7), (-5.2, 6.0, 3), (6.0, 5.6, 5), (4.9, 6.3, 2), (7.2, 4.8, 9)] {
         for k in 0..n {
             it.column(v(x + rand(k, 5) * 0.16, k as f32 * 0.26, z), 0.24, (0.72, 0.72), 14, if k % 2 == 0 { 0xF2BE35 } else { 0xFFD766 });
         }
     }
-    let sag = Transform::from_translation(at(hole.across.0 + 6.0, LAWN, hole.to + 13.0)).with_rotation(Quat::from_rotation_y(0.12));
-    m.add(&it, sag.with_scale(Vec3::splat(1.45)));
-    let _ = x;
+    m.add(&it, premises(hole));
     // Arrows on the slanted wall: this is the one.
     for w in hole.walls[..hole.outline].iter().filter(|w| (w.a.0 - w.b.0).abs() > 1.0 && (w.a.1 - w.b.1).abs() > 1.0) {
         let (dx, ds) = (w.b.0 - w.a.0, w.b.1 - w.a.1);
@@ -588,6 +545,30 @@ fn bank(m: &mut Shape, hole: &Hole) {
             }
         }
     }
+}
+
+/// Where the bank stands.
+fn premises(hole: &Hole) -> Transform {
+    stand(hole.across.0 + 6.0, LAWN, hole.to + 13.0, 0.12).with_scale(Vec3::splat(1.45))
+}
+
+/// Where the coin on its roof is, and the corner that the ball bounces off.
+pub fn vault(hole: &Hole) -> (Transform, Vec3) {
+    let slanted = hole.walls[..hole.outline].iter().find(|w| (w.a.0 - w.b.0).abs() > 1.0 && (w.a.1 - w.b.1).abs() > 1.0);
+    let corner = slanted.map_or(hole.cup, |w| ((w.a.0 + w.b.0) / 2.0, (w.a.1 + w.b.1) / 2.0));
+    (premises(hole) * Transform::from_xyz(0.0, 12.6, 0.0), at(corner.0, 0.0, corner.1))
+}
+
+pub fn coin() -> Shape {
+    let mut coin = Shape::new();
+    coin.rod(v(0.0, 0.0, -0.3), v(0.0, 0.0, 0.3), 2.5, 24, 0xF2BE35);
+    for (z, turn) in [(0.31, 0.0), (-0.31, PI)] {
+        coin.ring(v(0.0, 0.0, z), 2.1, 0.16, 0xFFDF7A);
+        let mut mark = Shape::new();
+        words(&mut mark, "$", Vec3::ZERO, 3.8, 3.4, 0xB9821C);
+        coin.add(&mark, Transform::from_xyz(0.0, 0.0, z * 1.07).with_rotation(Quat::from_rotation_y(turn)));
+    }
+    coin
 }
 
 /// 3. The mill: a front with a door, and the tower on top of it.
@@ -690,36 +671,50 @@ fn windmill(m: &mut Shape, hole: &Hole) {
     m.add(&cheese, stand(r + 5.5, LAWN, hole.to - 12.0, -0.8));
 }
 
-/// An arch of stars and bulbs over the jump, like in a stunt show.
-fn hoop(m: &mut Shape, (left, right): (f32, f32), base: f32, s: f32) {
-    let (x, r) = ((left + right) / 2.0, (right - left) / 2.0 + 0.9);
+/// An arch of stars and bulbs over the whole course where it stops, like in a stunt show. `lane` is where the ramp ends
+/// and the way round it begins.
+fn hoop(m: &mut Shape, (left, right): (f32, f32), lane: f32, s: f32) {
+    let (x, r, base) = ((left + right) / 2.0, (right - left) / 2.0 + 1.1, 3.0);
     let p = |k: i32, r: f32, z: f32| {
-        let a = k as f32 / 20.0 * PI;
-        v(x + a.cos() * r, base + 1.6 + a.sin() * r * 1.05, -s + z)
+        let a = k as f32 / 28.0 * PI;
+        v(x + a.cos() * r, base + a.sin() * r * 1.05, -s + z)
     };
-    for k in 0..20 {
+    let wide = 2.1;
+    for k in 0..28 {
         let color = [LEMON, NAVY][k as usize / 2 % 2];
-        for (a, b, z, out) in [(r, r + 1.5, 0.4, Vec3::Z), (r, r + 1.5, -0.4, Vec3::NEG_Z)] {
-            face(m, [p(k, a, z), p(k + 1, a, z), p(k + 1, b, z), p(k, b, z)], out, color);
+        for (z, out) in [(0.5, Vec3::Z), (-0.5, Vec3::NEG_Z)] {
+            face(m, [p(k, r, z), p(k + 1, r, z), p(k + 1, r + wide, z), p(k, r + wide, z)], out, color);
         }
-        let middle = p(k, 0.0, 0.0).with_y(base + 1.6);
-        for (r, sign) in [(r + 1.5, 1.0), (r, -1.0)] {
+        let middle = p(k, 0.0, 0.0).with_y(base);
+        for (r, sign) in [(r + wide, 1.0), (r, -1.0)] {
             let out = (p(k, r, 0.0) - middle).with_z(0.0) * sign;
-            face(m, [p(k, r, 0.4), p(k + 1, r, 0.4), p(k + 1, r, -0.4), p(k, r, -0.4)], out, WHITE);
+            face(m, [p(k, r, 0.5), p(k + 1, r, 0.5), p(k + 1, r, -0.5), p(k, r, -0.5)], out, WHITE);
         }
         m.glowing();
-        for z in [0.45, -0.45] {
-            m.sphere(p(k, r + 0.22, z), Vec3::splat(0.17), (4, 6), |_, _| BULB);
+        for z in [0.55, -0.55] {
+            m.sphere(p(k, r + 0.3, z), Vec3::splat(0.24), (4, 6), |_, _| BULB);
+            m.sphere(p(k, r + wide - 0.3, z), Vec3::splat(0.24), (4, 6), |_, _| BULB);
         }
         m.lit();
     }
     for side in [-1.0, 1.0] {
-        m.cube(v(x + side * (r + 0.75), base / 2.0 + 0.6, -s), v(1.5, base + 2.2, 0.8), NAVY);
+        m.cube(v(x + side * (r + wide / 2.0), base / 2.0 - 0.2, -s), v(wide, base + 0.4, 1.0), NAVY);
     }
-    m.cube(v(x, base + 1.6 + (r + 0.75) * 1.05, -s + 0.45), v(9.4, 2.5, 0.3), NAVY);
-    words(m, "MIND THE GAP", v(x, base + 1.6 + (r + 0.75) * 1.05, -s + 0.62), 1.7, 8.6, LEMON);
+    let y = base + (r + wide / 2.0) * 1.05;
+    m.cube(v(x, y, -s + 0.6), v(17.4, 4.4, 0.4), LEMON).cube(v(x, y, -s + 0.64), v(16.8, 3.8, 0.4), NAVY);
+    words(m, "MIND THE GAP", v(x, y, -s + 0.86), 3.0, 15.6, LEMON);
     for side in [-1.0, 1.0] {
-        star(m, v(x + side * 5.6, base + 1.2 + r * 1.05, -s + 0.7), 1.25, LEMON);
+        star(m, v(x + side * 10.6, y - 1.4, -s + 0.8), 2.2, LEMON);
+    }
+    // Who goes where. High enough for a bus that jumps.
+    let y = 10.6;
+    for (a, b, text, color, ink) in [(left, lane, "BRAVE", TANGERINE, WHITE), (lane, right, "SENSIBLE", WHITE, NAVY)] {
+        let (c, w) = ((a + b) / 2.0, b - a - 1.0);
+        m.cube(v(c, y, -s), v(w, 1.9, 0.24), NAVY).cube(v(c, y, -s + 0.02), v(w - 0.3, 1.6, 0.26), color);
+        words(m, text, v(c, y, -s + 0.17), 1.2, w - 0.8, ink);
+        for side in [-0.4, 0.4] {
+            m.rod(v(c + side * w, y + 0.9, -s), v(c + side * w, y + 3.6, -s), 0.05, 4, DARK);
+        }
     }
 }
 
@@ -749,21 +744,17 @@ fn bandit(m: &mut Shape) {
         m.glowing().sphere(p(k, 2.1), Vec3::splat(0.26), (4, 6), |_, _| BULB).lit();
     }
     words(m, "LUCKY", v(0.0, 13.1, 2.08), 1.9, 5.0, NAVY);
-    m.cube(v(0.0, 7.6, 2.05), v(8.2, 4.0, 0.2), NAVY);
-    m.glowing();
-    for k in 0..3 {
-        m.cube(v(k as f32 * 2.6 - 2.6, 7.6, 2.12), v(2.35, 3.4, 0.16), CREAM);
-    }
-    m.lit();
-    white_ball(m, v(-2.6, 7.6, 2.4), 0.85);
-    // A flag, and a lemon for whoever is unlucky.
-    m.cube(v(-0.35, 7.6, 2.3), v(0.12, 2.4, 0.1), NAVY);
-    m.tri(v(-0.3, 7.6, 2.32), v(0.85, 8.2, 2.32), v(-0.3, 8.8, 2.32), TANGERINE);
-    m.blob(v(2.6, 7.6, 2.4), v(1.0, 0.72, 0.4), 0.0, 1, LEMON);
+    // The reels turn: see `quirks`.
+    m.cube(v(0.0, 7.6, 2.05), v(8.2, 3.4, 0.2), NAVY);
     m.cube(v(0.0, 3.6, 2.2), v(6.4, 1.5, 0.3), NAVY);
     words(m, "DOUBLE OR PUTTING", v(0.0, 3.6, 2.38), 1.0, 5.8, LEMON);
     m.rod(v(4.7, 6.2, 0.0), v(6.0, 6.2, 0.0), 0.3, 8, CHROME).rod(v(6.0, 6.2, 0.0), v(6.6, 10.0, 0.6), 0.2, 8, CHROME);
     m.sphere(v(6.6, 10.2, 0.6), Vec3::splat(0.75), (7, 12), |_, _| TANGERINE);
+}
+
+/// Where it stands.
+pub fn jackpot(hole: &Hole) -> Transform {
+    stand(hole.cup.0, LAWN, hole.to + 7.0, 0.0)
 }
 
 /// Diamonds along the high walls inside a hole, between two bands.
@@ -800,9 +791,27 @@ fn gap(m: &mut Shape, hole: &Hole) {
     diamonds(m, hole, [LEMON, WHITE]);
     let inner = hole.walls[hole.outline..].iter().map(|w| w.a.0.min(w.b.0)).fold(f32::MAX, f32::min);
     stands(m, stand(edges(hole, pit.s.1).0 - 5.0, LAWN, (pit.s.0 + pit.s.1) / 2.0, FRAC_PI_2), 8.0, LEMON, 21);
-    let ramp = (edges(hole, pit.s.0 - 1.0).0, inner.min(edges(hole, pit.s.0 - 1.0).1));
-    hoop(m, ramp, hole.floor(ramp.0 + 1.0, pit.s.0 - 0.1), pit.s.0 + 1.0);
     let (left, right) = edges(hole, pit.s.0);
+    hoop(m, (left, right), inner.min(right), pit.s.0 + 1.0);
+    // Up the ramp in stripes, and at its end there is no doubt.
+    let low = hole.rises.iter().filter_map(|r| match r {
+        putt::Rise::Slab { area, .. } => Some(area.s.0),
+        _ => None,
+    }).fold(pit.s.0 - 12.0, f32::min);
+    m.surface(Surface::Felt);
+    let mut s = low + 0.8;
+    while s < pit.s.0 - 2.4 {
+        let c = (left + inner) / 2.0;
+        for side in [-1.0, 1.0] {
+            let p = |x: f32, s: f32| at(c + side * x, hole.floor(c, s) + 0.03, s);
+            face(m, [p(0.0, s + 1.2), p(4.6, s), p(4.6, s + 1.0), p(0.0, s + 2.2)], Vec3::Y, LEMON);
+        }
+        s += 2.6;
+    }
+    m.lit();
+    for (x, y) in lips(hole) {
+        m.lathe(at(x, y, pit.s.0 - 0.6), &[(0.3, 0.0), (0.75, 0.9), (0.6, 0.9), (0.0, 0.6)], 9, |k| if k < 1 { NAVY } else { 0xFFC94A });
+    }
     let mut sign = Shape::new();
     warning(&mut sign, "MIND", "THE GAP");
     m.add(&sign, stand(right + 2.6, LAWN, pit.s.0 - 13.0, -0.45));
@@ -818,6 +827,16 @@ fn gap(m: &mut Shape, hole: &Hole) {
     }
 }
 
+/// Where flames stand beside the end of the ramp: on top of the walls. Across, and how high.
+pub fn lips(hole: &Hole) -> Vec<(f32, f32)> {
+    let Some(pit) = hole.pits.first() else { return Vec::new() };
+    let s = pit.s.0 - 0.6;
+    let mut spots = vec![(edges(hole, s).0 - 1.6, LAWN + 1.6)];
+    let inner = hole.walls[hole.outline..].iter().filter(|w| w.a.1.min(w.b.1) < s && w.a.1.max(w.b.1) > s);
+    spots.extend(inner.map(|w| (w.a.0, w.height)));
+    spots
+}
+
 /// A yellow diamond with two lines on it.
 fn warning(m: &mut Shape, a: &str, b: &str) {
     m.rod(Vec3::ZERO, v(0.0, 3.0, 0.0), 0.1, 6, WHITE);
@@ -827,6 +846,11 @@ fn warning(m: &mut Shape, a: &str, b: &str) {
     m.add(&it, Transform::from_xyz(0.0, 4.2, 0.0).with_rotation(Quat::from_rotation_z(PI / 4.0)));
     words(m, a, v(0.0, 4.65, 0.1), 0.86, 2.7, NAVY);
     words(m, b, v(0.0, 3.85, 0.1), 0.86, 3.0, NAVY);
+}
+
+/// The middle of one of the two eyes on a tunnel. What looks out of them is in `shows`.
+pub fn eye(roof: &Roof, side: f32) -> Vec3 {
+    v(side * 2.15, roof.top + 1.15, -roof.area.s.0 - 1.9)
 }
 
 /// 5. Somebody lies here with an open mouth, and wears glasses.
@@ -881,14 +905,10 @@ fn tunnel(m: &mut Shape, hole: &Hole) {
             m.cube(v(x, roof.under + 0.3, front), v(tooth * 0.86, 0.6, 0.16), WHITE);
         }
         for side in [-1.0, 1.0] {
-            let c = v(side * 2.15, roof.top + 1.15, -s.0 - 1.9);
+            let c = eye(roof, side);
             m.sphere(c, Vec3::splat(1.75), (10, 16), |_, _| WHITE);
-            m.sphere(c + v(-side * 0.35, -0.2, 1.28), v(0.75, 0.75, 0.55), (7, 12), |_, _| SKY_BLUE);
-            m.sphere(c + v(-side * 0.42, -0.24, 1.62), v(0.38, 0.38, 0.3), (6, 10), |_, _| DARK);
             m.ring(c + v(0.0, 0.0, 1.55), 1.85, 0.17, NAVY);
             m.rod(c + v(side * 1.85, 0.0, 1.5), c + v(side * 2.6, 0.1, -3.2), 0.15, 6, NAVY);
-            // Eyebrows that have seen a few balls.
-            m.cube(c + v(0.0, 2.15 + 0.1 * side, 0.9), v(2.6, 0.4, 0.5), 0x5A3A2A);
             // Cheeks.
             m.disc(v(side * (half + 1.7), roof.under + 0.2, front), 0.7, 0xF2A58C);
         }
@@ -967,12 +987,6 @@ fn volcano(m: &mut Shape, hole: &Hole) {
     }
     it.glowing().column(v(0.0, 15.2, 0.0), 0.3, (2.8, 2.8), 12, 0xFFD24A).lit();
     m.add(&it, place);
-    // Two who guard the cup.
-    for side in [-1.0, 1.0] {
-        let mut tiki = Shape::new();
-        tiki_head(&mut tiki, if side < 0.0 { TANGERINE } else { AQUA });
-        m.add(&tiki, stand(hole.cup.0 + side * 9.0, LAWN, hole.to + 3.0, -side * 0.25));
-    }
 }
 
 /// How much larger it is than its numbers.
@@ -983,7 +997,7 @@ pub fn peak(hole: &Hole) -> Transform {
     stand(hole.across.0 + 6.0, LAWN, hole.to + 19.0, 0.4).with_scale(Vec3::splat(PEAK))
 }
 
-fn tiki_head(m: &mut Shape, color: Rgb) {
+pub fn tiki_head(m: &mut Shape, color: Rgb) {
     m.block((0.0, 5.2), (1.35, -1.1, 1.1), (1.6, -1.2, 1.2), 0x9A6B47);
     m.block((5.2, 6.2), (1.8, -1.4, 1.4), (1.2, -0.8, 0.8), color);
     m.block((1.15, 2.1), (0.95, 1.0, 1.24), (1.0, 1.0, 1.28), 0x3A2A33);
@@ -1003,7 +1017,7 @@ fn plank(m: &mut Shape, hole: &Hole) {
     diamonds(m, hole, [LEMON, AQUA]);
     let mut it = Shape::new();
     bandit(&mut it);
-    m.add(&it, stand(hole.cup.0, LAWN, hole.to + 7.0, 0.0));
+    m.add(&it, jackpot(hole));
     let Some(pit) = hole.pits.first() else { return };
     let left = hole.pits.iter().map(|p| p.x.1).fold(f32::MAX, f32::min);
     let right = hole.pits.iter().map(|p| p.x.0).fold(f32::MIN, f32::max);
@@ -1084,10 +1098,6 @@ fn drain(m: &mut Shape, hole: &Hole) {
         m.cube(c + v(0.0, 1.7, 0.95), v(2.2, 1.0, 0.12), WHITE);
         words(m, text, c + v(0.0, 1.7, 1.03), 0.85, 1.9, NAVY);
     }
-    // Somebody left it here, and it is as large as a house.
-    let mut float = Shape::new();
-    duck(&mut float, 6.0);
-    m.add(&float, stand(hole.across.0 + 1.0, LAWN + 1.6, hole.to + 9.0, 0.5));
     let (_, right) = edges(hole, hole.cup.1);
     let mut soap = Shape::new();
     soap.block((0.0, 1.6), (2.6, -1.5, 1.5), (2.3, -1.2, 1.2), 0xBFEBDD);
@@ -1187,14 +1197,45 @@ pub fn throne() -> Transform {
 /// The palace: towers with golf balls for domes, seen from the first tee as a promise.
 pub fn palace(m: &mut Shape) {
     let mut it = Shape::new();
-    let (wall, shade) = (0xF3E6D6, 0xE6D3C4);
-    it.cube(v(0.0, 9.0, 0.0), v(74.0, 18.0, 16.0), wall);
-    it.cube(v(0.0, 19.0, 0.0), v(76.0, 2.0, 18.0), LILAC);
+    let wall = 0xF6CFA0;
+    // Lamps in the grass light it from below, and the balls on the towers from above.
+    let warm = |up: f32, side: f32| mix(mix(0x8A6796, 0xFFD18A, up), 0x7E5F98, side);
+    it.cube(v(0.0, 9.0, -0.1), v(74.0, 18.0, 15.8), wall);
+    it.glowing();
+    let (cols, rows) = (48, 5);
+    for col in 0..cols {
+        for row in 0..rows {
+            let (x, w) = (-37.0 + 74.0 * col as f32 / cols as f32, 74.0 / cols as f32);
+            let (y, h) = (18.0 * row as f32 / rows as f32, 18.0 / rows as f32);
+            // A cone of light every few steps.
+            let near = 1.0 - ((col as f32 + 0.5) / 4.0).fract().mul_add(2.0, -1.0).abs();
+            let up = (1.15 - row as f32 / rows as f32 * (1.25 - near * 0.7)).clamp(0.0, 1.0);
+            it.quad(v(x, y, 8.0), v(x + w, y, 8.0), v(x + w, y + h, 8.0), v(x, y + h, 8.0), warm(up, 0.0));
+        }
+    }
+    it.lit();
+    it.cube(v(0.0, 19.0, 0.0), v(76.0, 2.0, 18.0), 0xB98AD0);
     for k in 0..24 {
         it.cube(v(-36.5 + k as f32 * 3.17, 20.8, 8.2), v(1.7, 1.7, 0.9), wall);
     }
     let tower = |it: &mut Shape, x: f32, z: f32, r: f32, h: f32, roof: Rgb| {
-        it.lathe(v(x, 0.0, z), &[(r * 1.15, 0.0), (r * 1.15, 1.5), (r, 2.0), (r, h), (r * 1.25, h + 1.4), (r * 1.25, h + 2.8), (r * 0.9, h + 2.8)], 16, |k| if k == 2 { shade } else { wall });
+        it.glowing();
+        let (sides, rows) = (16, 8);
+        for k in 0..sides {
+            let p = |k: i32, y: f32, r: f32| {
+                let (sin, cos) = (k as f32 / sides as f32 * TAU).sin_cos();
+                v(x + sin * r, y, z + cos * r)
+            };
+            let turn = ((k as f32 + 0.5) / sides as f32 * TAU + 0.5).cos();
+            for row in 0..rows {
+                let (a, b) = (h * row as f32 / rows as f32, h * (row + 1) as f32 / rows as f32);
+                let t = (row as f32 + 0.5) / rows as f32;
+                let up = 0.35 + 0.65 * (1.0 - t).powi(2) + 0.45 * t.powi(5);
+                it.quad(p(k, a, r), p(k + 1, a, r), p(k + 1, b, r), p(k, b, r), warm(up, 0.45 * (1.0 - turn) / 2.0));
+            }
+        }
+        it.lit();
+        it.lathe(v(x, h, z), &[(r, 0.0), (r * 1.25, 1.4), (r * 1.25, 2.8), (r * 0.9, 2.8)], 16, |_| 0xFFDDA6);
         // Lit from inside.
         it.glowing().sphere(v(x, h + 2.4 + r, z), Vec3::splat(r * 1.12), (9, 16), |a, b| {
             [[0xFFE7B4, 0xFFD991], [0xFFF3D2, 0xFFE7B4]][(a < 4) as usize][(a + b) % 2]
@@ -1219,16 +1260,6 @@ pub fn palace(m: &mut Shape) {
     tower(&mut it, -20.0, -4.0, 5.0, 36.0, LEMON);
     tower(&mut it, 20.0, -4.0, 5.0, 36.0, SKY_BLUE);
     tower(&mut it, 0.0, -6.0, 9.5, 48.0, LILAC);
-    // Light goes up the walls from lamps in the grass.
-    it.glowing();
-    for k in 0..12 {
-        let x = -34.0 + k as f32 * 6.2;
-        if x.abs() > 9.0 {
-            it.tri(v(x - 0.5, 0.0, 8.03), v(x + 1.9, 9.0, 8.03), v(x - 1.9, 9.0, 8.03), 0xF6D3A8);
-            it.tri(v(x - 0.5, 0.0, 8.03), v(x + 0.5, 0.0, 8.03), v(x + 1.9, 9.0, 8.03), 0xF6D3A8);
-        }
-    }
-    it.lit();
     // The door is a cup, with a flag, of course.
     for (r, z, c) in [(7.6, 8.2, LEMON), (6.8, 8.3, 0x37305F)] {
         for k in 0..18 {
@@ -1252,8 +1283,20 @@ pub fn palace(m: &mut Shape) {
         it.cube(v(x, 5.0, 8.05), v(1.7, 4.0, 0.3), if k % 4 == 1 { GLASS } else { 0xFFD98C });
     }
     it.lit();
-    let mut text = Shape::new();
-    words(&mut text, "PUTT PALACE", Vec3::ZERO, 6.2, 30.0, NAVY);
-    it.add(&text, Transform::from_xyz(0.0, 16.4, 8.1).with_scale(v(0.62, 0.62, 1.0)));
+    // The name, above the gate of the last hole when seen from its tee.
+    let (y, z, w, h) = (31.5, 10.4, 70.0, 13.0);
+    it.cube(v(0.0, y, z - 0.4), v(w + 1.4, h + 1.4, 0.6), LEMON).cube(v(0.0, y, z), v(w, h, 0.6), 0x3A2466);
+    for x in [-26.0, -9.0, 9.0, 26.0] {
+        it.rod(v(x, 19.0, z - 0.8), v(x, y, z - 0.8), 0.5, 6, LEMON);
+    }
+    it.glowing();
+    words(&mut it, "PUTT PALACE", v(0.0, y, z + 0.4), 9.6, w - 6.0, 0xFFE08A);
+    for k in 0..=34 {
+        let x = (k as f32 / 34.0 - 0.5) * (w + 0.6);
+        for y in [y - h / 2.0 - 0.3, y + h / 2.0 + 0.3] {
+            it.sphere(v(x, y, z + 0.5), Vec3::splat(0.62), (4, 6), |_, _| BULB);
+        }
+    }
+    it.lit();
     m.add(&it, throne().with_scale(Vec3::splat(1.35)));
 }

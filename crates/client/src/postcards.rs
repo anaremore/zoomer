@@ -15,6 +15,7 @@
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole
+//! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
@@ -31,6 +32,7 @@ use crate::{
     settings::{Settings, View},
     shop,
     stroll::Actor,
+    timing,
 };
 
 const RATE: u32 = 60;
@@ -64,6 +66,7 @@ struct Card {
     hole: usize,
     stand: Option<[f32; 3]>,
     lie: Option<[f32; 2]>,
+    time: u32,
     act: String,
 }
 
@@ -106,6 +109,7 @@ impl Card {
                 "hole" => c.hole = number(value)?,
                 "stand" => c.stand = numbers(value)?,
                 "lie" => c.lie = numbers(value)?,
+                "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
             }
@@ -223,6 +227,19 @@ fn take(
         [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
     });
     let begins = (card.after * RATE as f32) as u32;
+    if card.time > 0 {
+        // Out of the window first, which has to happen only once.
+        if frame == 1 && rack.now == 0 {
+            timing::run_free();
+        } else if frame == begins {
+            timing::restart();
+        } else if frame == begins + card.time {
+            println!("---- {}", card.name);
+            timing::report();
+            (rack.now, rack.frame) = (rack.now + 1, 0);
+        }
+        return;
+    }
     let ends = begins + (card.clip * RATE as f32) as u32;
     if (begins..=ends).contains(&frame) && (frame - begins) % EVERY == 0 {
         let name = match card.clip {
@@ -245,7 +262,9 @@ fn hold(card: &Card, w: &mut sim::World) {
         w.boost = 0.0;
         w.car = sim::Car::new(w.car.kind);
         (w.car.x, w.car.s, w.car.yaw) = (x, hole.from + s, yaw);
-        w.car.fall.y = hole.floor(x, hole.from + s);
+        // Over a pit it hangs in the air, as in the middle of a jump.
+        let over = hole.pits.iter().any(|p| p.has(x, hole.from + s));
+        w.car.fall.y = if over { 2.8 } else { hole.floor(x, hole.from + s) };
     }
     if let Some([x, s]) = card.lie {
         let s = hole.from + s;
