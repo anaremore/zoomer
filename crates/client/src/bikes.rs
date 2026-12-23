@@ -2,6 +2,7 @@
 //! ground is y = 0, as for the cars in `garage.rs`. How they handle is in `sim::bike`.
 
 mod cruiser;
+mod dirt;
 mod rocket;
 
 use bevy::prelude::*;
@@ -61,6 +62,7 @@ pub fn make(kind: CarKind) -> Option<Make> {
         CarKind::Scooter => Some(scooter()),
         CarKind::Cruiser => Some(cruiser::make()),
         CarKind::Rocket => Some(rocket::make()),
+        CarKind::DirtBike => Some(dirt::make()),
         _ => None,
     }
 }

@@ -104,11 +104,14 @@ pub struct Path {
     pub kind: CarKind,
     /// Both grips of a bike. One steps over that, whatever happens to doors.
     grips: Option<[Vec3; 2]>,
+    /// How far a bike has fallen over before somebody picks it up, in radians to the right.
+    pub lies: f32,
 }
 
-/// How far a bike that lies on the road has come up by the hands of whoever gets on it.
+/// How far a bike that lies on the road has come up by the hands of whoever gets on it, which have to be
+/// there first.
 pub fn picked_up(t: f32) -> f32 {
-    ease(0.05, 0.28, t)
+    ease(0.12, 0.34, t)
 }
 
 impl Path {
@@ -149,7 +152,39 @@ impl Path {
             feet: [at(Joint::FootL), at(Joint::FootR)],
             kind,
             grips: kind.is_bike().then(|| [-1.0, 1.0].map(|side| bikes::grip(kind, side))),
+            lies: 0.0,
         }
+    }
+
+    /// Bends down to a bike on its side and pulls it up. A pose from beside it, `t` seconds into getting on.
+    fn picks_up(&self, t: f32, grips: [Vec3; 2]) -> (Pose, Transform) {
+        let s = self.side;
+        let roll = self.lies * (1.0 - picked_up(t));
+        let place = Transform::from_xyz(0.0, bikes::lifted(self.kind, roll), 0.0).with_rotation(Quat::from_rotation_z(-roll));
+        // It lies at their feet, and they get hold of the handlebars, or it lies on the far side and they
+        // step up to it for the saddle.
+        let (stands, holds) = if self.lies * s > 0.0 {
+            (self.wide + 0.95, grips)
+        } else {
+            let near = |z: f32| Vec3::new(s * 0.12, self.hips.y - 0.08, z);
+            let (ahead, behind) = (near(self.hips.z - 0.32), near(self.hips.z + 0.06));
+            (self.wide + 0.05, if s > 0.0 { [behind, ahead] } else { [ahead, behind] })
+        };
+        let up = picked_up(t);
+        let bends = ease(0.0, 0.12, t) * (1.0 - up);
+        let away = self.v(stands + (self.wide + 0.42 - stands) * up, 0.0, self.stand.z - 0.25 * (1.0 - up));
+        let hips = away + Vec3::Y * (self.standing() - 0.03 - 0.36 * bends);
+        let yaw = s * (0.8 + 0.6 * (1.0 - up));
+        let mut feet = [away + Vec3::Y * ANKLE; 2];
+        for (foot, side) in feet.iter_mut().zip([-1.0, 1.0]) {
+            *foot += Quat::from_rotation_y(yaw) * Vec3::new(side * 0.13, 0.0, side * 0.08);
+        }
+        let mut it = self.body(hips, yaw, (0.1 + 0.85 * bends, 0.0), 1.0, feet);
+        let share = ease(0.02, 0.12, t);
+        for (side, hold) in [-1.0, 1.0].into_iter().zip(holds) {
+            self.hand(&mut it, side, place.transform_point(hold), share);
+        }
+        it
     }
 
     /// Between the saddle, at 0, and a place beside the bike, at 1: one leg stays on the ground while the
@@ -331,6 +366,18 @@ impl Path {
         }
         let t = t - late;
         if let Some(grips) = self.grips {
+            if self.lies != 0.0 && !steals {
+                // Lets go of it with one leg already on the way over.
+                let from = self.picks_up(t, grips);
+                let to = self.astride(1.0 - part(0.28, 0.68, t), 0.8 * (1.0 - ease(0.28, 0.44, t)), grips);
+                let share = ease(0.28, 0.38, t);
+                let place = Transform {
+                    translation: from.1.translation.lerp(to.1.translation, share),
+                    rotation: from.1.rotation.slerp(to.1.rotation, share),
+                    scale: from.1.scale.lerp(to.1.scale, share),
+                };
+                return (from.0.blend(&to.0, share), place);
+            }
             return self.astride(1.0 - part(0.22, 0.68, t), 0.8 * (1.0 - ease(0.22, 0.42, t)), grips);
         }
         let over = self.sill + 0.26;

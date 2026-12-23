@@ -48,7 +48,7 @@ fn room(kind: CarKind) -> Room {
         CarKind::IceCream => (0.4, 1.1, 1.85, 0.92),
         CarKind::Bus => (0.55, 1.45, 2.4, 1.08),
         // Nothing around you but the road.
-        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket => (0.0, 0.3, h + 1.5, bikes::make(kind).map_or(1.0, |m| m.scale)),
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => (0.0, 0.3, h + 1.5, bikes::make(kind).map_or(1.0, |m| m.scale)),
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => crate::legends::make(kind).map_or_else(default, |m| m.room),
     };
     Room { floor, belt, roof, scale }

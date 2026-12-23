@@ -25,7 +25,7 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
         CarKind::Muscle => Some(&MUSCLE),
         CarKind::Pickup => Some(&PICKUP),
         CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => None,
-        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket => None,
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => None,
         CarKind::IceCream => Some(&ICE_CREAM),
         CarKind::Bus => Some(&BUS),
         CarKind::Police => Some(&POLICE),

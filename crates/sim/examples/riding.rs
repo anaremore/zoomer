@@ -31,6 +31,36 @@ fn ride(w: &mut World, seconds: f32, mut hands: impl FnMut(&World, f32) -> Input
     None
 }
 
+/// How far it gets from the ramp of the fourth hole until it is as low as it began, how high, and how fast
+/// it comes up again after that.
+fn jump(kind: CarKind, speed: f32) -> [f32; 3] {
+    let mut w = World::with_mode(1, 100_000.0, Mode::Golf).with_road(Road::PuttPalace).with_car(kind);
+    w.go_to_hole(3, 0);
+    w.phase = Phase::Playing;
+    (w.car.x, w.car.yaw) = (-2.5, 0.0);
+    let (mut lip, mut high, mut again) = (0.0, 0.0_f32, 0.0_f32);
+    for _ in 0..(6.0 / DT) as usize {
+        let before = w.car.fall;
+        w.step(Input::default(), &mut Vec::new());
+        // Holds the speed until nothing is under the wheels.
+        if w.car.fall.rise >= before.rise - 5.0 * DT && lip == 0.0 {
+            w.car.speed = speed;
+        } else if lip == 0.0 {
+            lip = w.car.s;
+        }
+        high = high.max(w.car.fall.y);
+        if lip > 0.0 && w.car.fall.y <= 0.0 {
+            let far = w.car.s - lip;
+            for _ in 0..60 {
+                w.step(Input::default(), &mut Vec::new());
+                again = again.max(w.car.fall.rise);
+            }
+            return [far, high, again];
+        }
+    }
+    [0.0; 3]
+}
+
 /// What became of the bot in a few rounds on every course: seconds, strokes, how often it was
 /// hit off the bike and fell off by itself, and the seconds that each of those cost.
 fn rounds(kind: CarKind) {
@@ -122,6 +152,17 @@ fn main() {
             Input { boost: true, ..gas }
         });
         println!("  boosting {:.0} mph, front wheel {:.0} deg up", fast / MPH, up.to_degrees());
+
+        for (name, road) in [("gravel", Road::LongDrive), ("sand", Road::BeachBoulevard)] {
+            let mut w = field(kind, 12.4, 30.0).with_road(road);
+            (w.phase, w.car.x, w.car.speed) = (Phase::Playing, 12.4, 30.0);
+            let fell = ride(&mut w, 12.0, |_, _| gas);
+            println!("  keeps up {:.0} mph on the {name}{}", w.car.speed / MPH, fell.map_or("", |_| ", and falls"));
+        }
+        for speed in [16.0, 22.0] {
+            let [far, high, again] = jump(kind, speed);
+            println!("  off the ramp at {:.0} mph: {far:.1} m far, {high:.1} m high, comes up again at {again:.1} m/s", speed / MPH);
+        }
 
         for help in Help::ALL {
             println!("  {help:?}");

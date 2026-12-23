@@ -307,6 +307,26 @@ pub fn tune(kind: CarKind) -> Tune {
             heft: 0.2,
             ..coupe
         },
+        // One, on its own, with hardly a silencer.
+        CarKind::DirtBike => Tune {
+            idle: 1450.0,
+            redline: 10_200.0,
+            gears: &[17.0, 27.0, 38.0, 50.0, 80.0],
+            shift: 0.07,
+            banks: &[0],
+            uneven: 0.7,
+            bite: 1.6,
+            pipes: [0.0031, 0.0036],
+            bright: 1.15,
+            chest: (150.0, 0.9),
+            throat: (560.0, 1.2),
+            breath: 1.1,
+            crackle: 1.9,
+            gear_whine: 0.45,
+            level: 1.0,
+            heft: 0.05,
+            ..coupe
+        },
         // Four tiny ones, as fast as they can.
         CarKind::Rocket => Tune {
             idle: 1500.0,

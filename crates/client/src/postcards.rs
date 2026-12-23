@@ -6,6 +6,7 @@
 //! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur),
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
+//! - `any`: on the putting course, any car instead of the golf cart
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
@@ -56,6 +57,7 @@ struct Card {
     rain: bool,
     hud: bool,
     calm: bool,
+    any: bool,
     empty: bool,
     talk: bool,
     brutal: bool,
@@ -109,6 +111,7 @@ impl Card {
                 "hud" => c.hud = true,
                 "rival" => c.rival = true,
                 "calm" => c.calm = true,
+                "any" => c.any = true,
                 "empty" => c.empty = true,
                 "talk" => c.talk = true,
                 "brutal" => c.brutal = true,
@@ -230,6 +233,7 @@ fn take(
             density: card.traffic,
             harm: if card.brutal { Harm::Brutal } else { Harm::Normal },
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
+            carts: !card.any,
             ..default()
         };
         game.adrift = false;

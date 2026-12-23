@@ -191,7 +191,10 @@ pub fn path(w: &World, vehicle: u32, who: &Character, side: f32, hinge: Option<f
     let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
     let club = crew::style(w, vehicle).is_some();
     let lower = if club { crew::LOWER } else { 0.0 };
-    Some(Path::new(kind, who, super::door(kind, club), hinge.unwrap_or(kind.spec().half_width - 0.05), side, lower))
+    let mut path = Path::new(kind, who, super::door(kind, club), hinge.unwrap_or(kind.spec().half_width - 0.05), side, lower);
+    let lies = w.loose_at(vehicle as usize).filter(|_| kind.is_bike()).map_or(0.0, |l| l.roll);
+    path.lies = if lies.abs() > 0.3 { lies } else { 0.0 };
+    Some(path)
 }
 
 /// The side whose door somebody uses, as in `sim::foot`.

@@ -466,6 +466,7 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("nobody rides off with more than they can pay for", |w| !settings(w).owns(CarKind::Rocket) && settings(w).style_points == 12_000),
         LEFT,
+        LEFT,
         ENTER,
         Check("a bike asks before it takes any points", |w| !settings(w).owns(CarKind::Cruiser)),
         Shot("setup-buy"),
@@ -1842,6 +1843,7 @@ fn script() -> Vec<Step> {
         Key(ArrowRight),
         Key(ArrowRight),
         Key(ArrowRight),
+        Key(ArrowRight),
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
         Click(Id::Manual, 0.9),
         Release,
@@ -1851,6 +1853,7 @@ fn script() -> Vec<Step> {
         Release,
         Check("and is back with the automatic", |w| !settings(w).manual),
         UP,
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
@@ -2149,6 +2152,8 @@ fn script() -> Vec<Step> {
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
             g.world.phase = Phase::Done;
         }),
+        // Lines that are still on their way in reach over the edge of the card.
+        Wait(0.5),
         Shot("finish-hole"),
         Wait(5.0),
         Check("style points are saved once", |w| settings(w).style_points == 5300),
