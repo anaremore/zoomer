@@ -133,6 +133,13 @@ pub fn tie(a: Code, b: Code, number: &[u8; 16]) -> [u8; 16] {
     *hash.first_chunk().expect("a hash is longer")
 }
 
+/// Somebody a player has blocked, for the server they play on. It can only tell who that is when it
+/// meets them, and the same one looks different from every seat. `seat` is the token of the player.
+pub fn shade(seat: &[u8], who: Code) -> [u8; 8] {
+    let hash = digest_of(&[b"zoomer shade\0", seat, &who.0]);
+    *hash.first_chunk().expect("a hash is longer")
+}
+
 /// "This is me, at your door": what a player signs to hear from their friends. As with
 /// `boards::entry`, it is good for one challenge and one server.
 pub fn greeting(challenge: &[u8; 32], address: &str) -> Vec<u8> {

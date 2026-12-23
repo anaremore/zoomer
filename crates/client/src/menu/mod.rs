@@ -116,6 +116,9 @@ pub enum Id {
     StartMatch,
     /// Starts the ten seconds before a match, or stops them.
     Countdown,
+    /// The match that is running without us, and out of it again.
+    Watch,
+    Unwatch,
     Leave,
     /// Back into the lobby we were in last.
     Rejoin,
@@ -409,6 +412,7 @@ impl Page {
             Page::Board => Id::Key('g'),
             Page::Connecting => Id::Leave,
             Page::Results => [Id::Again, Id::Ready].into_iter().find(|i| items.contains(i)).unwrap_or(Id::ToLobby),
+            Page::Room if items.contains(&Id::Watch) => Id::Watch,
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
             Page::Room if !items.contains(&Id::Ready) => Id::Events,
             Page::Room => Id::Ready,
@@ -1654,6 +1658,11 @@ impl Ctx<'_> {
                 self.requests.write(Request::Back);
                 self.menu.layers.clear();
                 self.open_events();
+            }
+            Id::Watch => drop(self.requests.write(Request::Watch(true))),
+            Id::Unwatch => {
+                self.overlay(None, None);
+                self.requests.write(Request::Watch(false));
             }
             Id::ToLobby => drop(self.requests.write(Request::Back)),
             Id::Leave => {

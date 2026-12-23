@@ -169,7 +169,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         let mut column = El::new(Node { flex_direction: FlexDirection::Column, ..default() });
         for (i, group) in groups.iter().enumerate() {
             if i > 0 {
-                column = column.kids([space(12.0)]);
+                column = column.kids([space(4.0)]);
             }
             let title = match group {
                 Group::Driving => "In the car",

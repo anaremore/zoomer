@@ -9,6 +9,7 @@ mod client;
 mod clock;
 mod link;
 mod office;
+mod onlook;
 #[cfg(test)]
 pub mod tests;
 mod track;
@@ -75,11 +76,22 @@ pub struct Player {
     /// In this match. With `sim::LIVES` of them they are out.
     pub deaths: u8,
     pub playing: bool,
+    /// Sees the match without being in it.
+    pub watching: bool,
+    /// Matches won in this lobby.
+    pub wins: u8,
     /// What they have on the card of mini golf.
     pub card: protocol::Card,
     /// In Cut Up, the best run of this match that is over.
     pub best: u32,
     pub result: Option<PlayerResult>,
+}
+
+impl Player {
+    /// Out of the match for good, and only on its card.
+    pub fn has_left(&self) -> bool {
+        self.playing && !self.connected && self.result.is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,6 +274,8 @@ pub struct Session {
     pub remote_age_ms: f32,
     /// A match is running that you joined too late for. `status` is `Lobby`.
     pub waiting: bool,
+    /// We see that match all the same. `status` is `Playing`.
+    pub watching: bool,
     /// The connection dropped and is being restored. `status` stays as it was.
     pub reconnecting: bool,
     /// Seconds until the match ends, once somebody has finished.
@@ -330,6 +344,8 @@ pub enum Request {
     Remove(u8),
     /// Host only.
     MakeHost(u8),
+    /// The match that is running without us, or no more of it.
+    Watch(bool),
     Leave,
     Say(protocol::Say),
     /// Waves or dances. None ends it early.
@@ -387,16 +403,24 @@ impl Online {
     /// None outside multiplayer matches, or when `tick` shows that the menus
     /// have put another world in place of the match's. Every step is still 1/240 s, however
     /// late the frame is, so nothing can pass through traffic.
-    pub fn due(&mut self, frame: std::time::Instant, tick: u32) -> Option<Due> {
+    pub fn due(&mut self, frame: std::time::Instant, world: &mut sim::World) -> Option<Due> {
+        let tick = world.tick;
         if !self.0.owns(tick) {
             return None;
         }
         let clock = self.0.tick(frame)?;
         let target = clock as u32;
+        // Whoever only watches has missed nothing that the server wouldn't tell.
+        let tick = if self.0.watches() && target > tick + sim::TICK_RATE { onlook::skip_to(world, target) } else { tick };
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
         let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
         let part = (clock - f64::from(tick + steps)).clamp(0.0, 1.0) as f32;
         Some(Due { steps, steered, part })
+    }
+
+    /// Tells the server whom we have blocked, whenever that changes.
+    pub fn shun(&mut self, blocked: &[identity::friends::Code]) {
+        self.0.shun(blocked);
     }
 
     /// Brings the world up to date with what others did. Call before stepping it.
@@ -454,6 +478,7 @@ fn receive(
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         online.0.line_up(&mut game.world);
+        game.onlooker = online.0.watches();
         screen.set(Screen::Playing);
     }
     // They were heard counting from the very start of the road.
@@ -470,6 +495,7 @@ fn receive(
         let (x, s) = off.unwrap_or_default();
         (r.car.x, r.car.s) = (r.car.x + x, r.car.s + s);
     }
+    onlook::ride_along(&mut game, session);
     // The list only costs the server something while somebody looks at it.
     if *shown.get() == Screen::Lobby && session.status == Status::Offline && !settings.server.is_empty() {
         // Not the one from before they chose another.

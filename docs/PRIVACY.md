@@ -43,6 +43,8 @@ game nor the server records anything.
 | That you want to be left off the boards | Up to a year |
 | Friend requests and answers, with your name | Until the other game picks them up, 30 days at most |
 | Chat | The last 20 lines, in memory only, until the lobby ends |
+| Wins of the evening | In memory only, until the lobby ends |
+| Whom you blocked | In memory only, while you are in a lobby, and not as a list of names or codes. The server can only tell whether somebody it meets there is one of them |
 | Voice, positions, IP addresses | In memory only, while they are needed |
 
 A proxy in front of a server may have a log with IP addresses, and the server's owner may have backups.
