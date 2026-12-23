@@ -70,7 +70,7 @@ impl World {
 
     /// Where nothing breaks, nobody dies either.
     pub(crate) fn is_deadly(&self, lost: f32, limit: f32) -> bool {
-        // On the putting course everybody stays in their car.
+        // On the putting course nobody is fast enough for that, and no hole should end that way.
         self.harm != Harm::Off && self.putt.is_none() && lost > limit
     }
 
@@ -93,7 +93,7 @@ impl World {
 
     /// The server says that it was worse than we thought, or that there were more.
     pub fn be_dead(&mut self, deaths: u8, events: &mut Vec<Event>) {
-        if self.phase != Phase::Playing || self.deaths >= deaths {
+        if self.phase != Phase::Playing || self.deaths >= deaths || self.putt.is_some() {
             return;
         }
         if self.life == Life::Alive {
@@ -184,7 +184,7 @@ impl World {
             if on.take().is_some() {
                 (w.vx, w.vs) = (0.0, 0.0);
             }
-            w.stride(input);
+            w.stride(input, 0.0);
             if input.jump && w.y <= 0.0 {
                 w.jump();
                 events.push(Event::Jumped);

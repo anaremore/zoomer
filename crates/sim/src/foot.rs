@@ -129,14 +129,14 @@ impl Walker {
     }
 
     /// Walks, runs or stops the way the player wants to.
-    pub(crate) fn stride(&mut self, input: Input) {
+    pub(crate) fn stride(&mut self, input: Input, ground: f32) {
         let (mut x, mut s) = if self.fixing { (0.0, 0.0) } else { input.walk };
         if !(x.is_finite() && s.is_finite()) {
             (x, s) = (0.0, 0.0);
         }
         let long = x.long_side(s).max(1.0);
         let pace = if input.run { RUN } else { JOG } / long;
-        let grip = if self.y > 0.0 { 5.0 } else { 32.0 } * DT;
+        let grip = if self.y > ground { 5.0 } else { 32.0 } * DT;
         let (dx, ds) = (x * pace - self.vx, s * pace - self.vs);
         let change = dx.long_side(ds);
         let share = if change > grip { grip / change } else { 1.0 };
@@ -171,7 +171,7 @@ impl Walker {
 
     /// Keeps bodywork out of people. Returns how fast it came at them if that was
     /// enough to knock them over.
-    fn meet(&mut self, b: &Body, height: f32) -> Option<f32> {
+    pub(crate) fn meet(&mut self, b: &Body, height: f32) -> Option<f32> {
         if self.y > b.y + height || b.y > 1.6 {
             return None;
         }
@@ -283,7 +283,7 @@ impl World {
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
         let upright = self.loose_at(index).is_none_or(|l| {
-            l.body.y.abs() < 0.3 && l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0
+            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0
         });
         upright
             && self.vehicle(index).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
@@ -354,12 +354,12 @@ impl World {
         // By the driver's door, unless there is a wall.
         let fits = |side: f32| {
             let (x, s) = door(kind, &body, side);
-            self.road.keep_in(x, s, GIRTH) == x
+            self.can_stand(x, s)
         };
         let side = if fits(-1.0) { -1.0 } else { 1.0 };
         let (x, s) = door(kind, &body, side);
         let (sin, cos) = body.yaw.sine_cosine();
-        let mut walker = Walker::at(x, s, wrap(body.yaw));
+        let mut walker = Walker { y: self.ground(x, s), ..Walker::at(x, s, wrap(body.yaw)) };
         let fast = self.car.speed.abs() > SLOW_ENOUGH;
         if fast {
             let out = side * 3.0;
@@ -390,6 +390,9 @@ impl World {
     pub(crate) fn follow(&mut self, w: &Walker) {
         (self.car.x, self.car.s, self.car.yaw) = (w.x, w.s, w.yaw);
         (self.car.speed, self.car.drift, self.car.spin) = (0.0, 0.0, 0.0);
+        if self.putt.is_some() {
+            self.car.fall = Fall { y: w.y, rise: 0.0 };
+        }
     }
 
     fn sit(&mut self, vehicle: u32, events: &mut Vec<Event>) {
@@ -405,6 +408,9 @@ impl World {
             damage: l.empty.map_or(Damage::default(), |e| e.damage),
             ..Car::new(kind)
         };
+        if self.putt.is_some() {
+            self.car.fall.y = b.y;
+        }
         self.ride = vehicle;
         self.foot = None;
         self.fixing = 0.0;
@@ -415,7 +421,7 @@ impl World {
 
     /// The vehicle the player could get into from here.
     pub fn at_hand(&self) -> Option<u32> {
-        let w = self.foot.as_ref().filter(|w| w.act == Act::Free && w.y < 0.2)?;
+        let w = self.foot.as_ref().filter(|w| w.act == Act::Free && w.y - self.ground(w.x, w.s) < 0.2)?;
         self.near
             .iter()
             .copied()
@@ -428,16 +434,18 @@ impl World {
 
     pub(crate) fn on_foot(&mut self, input: Input, events: &mut Vec<Event>) {
         let Some(mut w) = self.foot else { return };
+        // How high they are above it is what matters below.
+        let ground = self.ground(w.x, w.s);
         w.safe = (w.safe - DT).max(0.0);
         w.fixing = self.repair(input.fix, events);
         let mut entered = None;
         match w.act {
             Act::Free => {
-                w.stride(input);
+                w.stride(input, ground);
                 if w.fixing && let Some(b) = self.vehicle(self.ride as usize) {
                     w.yaw = (b.x - w.x).angle_over(b.s - w.s);
                 }
-                if input.jump && w.y <= 0.0 && !w.fixing {
+                if input.jump && w.y <= ground && !w.fixing {
                     w.jump();
                     events.push(Event::Jumped);
                 }
@@ -452,13 +460,13 @@ impl World {
             }
             Act::Tumbling(t) => {
                 w.act = Act::Tumbling(t + DT);
-                if w.y <= 0.0 && (w.y > -LIP || w.y <= -HOLE_DEPTH) {
+                if w.y <= ground && (w.y - ground > -LIP || w.y <= -HOLE_DEPTH) {
                     let pace = w.pace();
                     let keep = (1.0 - (9.0 / pace.max(0.1) + 0.7) * DT).max(0.0);
                     (w.vx, w.vs) = (w.vx * keep, w.vs * keep);
                     if pace < 1.5 && w.vy.abs() < 0.5 && t > 0.7 && self.life == Life::Alive {
                         (w.vx, w.vs) = (0.0, 0.0);
-                        if w.y < -LIP {
+                        if w.y - ground < -LIP {
                             // Climbs out, on the side that is nearer.
                             (w.x, w.y) = ((HOLE_HALF_SIZE + 1.0).signed_like(w.x), 0.0);
                         }
@@ -480,8 +488,15 @@ impl World {
                 entered = self.enter(vehicle, t, &mut w, events);
             }
         }
-        w.go(self.road, self.traffic.hole);
-        self.dodge(&mut w, events);
+        if self.putt.is_some() {
+            self.walk_on_felt(&mut w, events);
+        } else {
+            w.go(self.road, self.traffic.hole);
+        }
+        // Whoever is done with a hole is in nobody's way.
+        if !self.putt.is_some_and(|round| round.watching) {
+            self.dodge(&mut w, events);
+        }
         self.foot = Some(w);
         self.follow(&w);
         if let Some(vehicle) = entered {
@@ -539,8 +554,10 @@ impl World {
             if down && w.safe > 0.0 {
                 continue;
             }
-            let mut after = *w;
-            let hit = after.meet(&body, height);
+            let ground = self.ground(w.x, w.s);
+            let mut after = Walker { y: w.y - ground, ..*w };
+            let hit = after.meet(&Body { y: body.y - ground, ..body }, height);
+            after.y = w.y;
             if hit.is_some() && w.safe > 0.0 {
                 continue;
             }
