@@ -40,6 +40,8 @@ struct Other {
     kind: Kind,
     /// Not a vehicle, but the hole.
     hole: bool,
+    /// Another player's car, which the ball doesn't touch.
+    rival: bool,
 }
 
 pub fn drive(w: &World) -> Input {
@@ -260,9 +262,22 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             half_length: b.half_length,
             mass: b.mass,
             hole: false,
+            rival: false,
         })
         .filter(|o| o.s > -40.0 && o.s < 380.0)
         .collect();
+    others.extend(w.solid_rivals().filter(|b| (b.s - car.s).abs() < 40.0).map(|b| Other {
+        kind: Kind::Car,
+        x: b.x,
+        s: (b.s - car.s) * way,
+        vx: b.vx,
+        vs: b.vs * way,
+        half_width: b.half_width,
+        half_length: b.half_length,
+        mass: b.mass,
+        hole: false,
+        rival: true,
+    }));
     if w.traffic.hole && car.body().fits_hole() {
         others.push(Other {
             kind: Kind::Car,
@@ -274,6 +289,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             half_length: HOLE_HALF_SIZE - spec.half_length,
             mass: 100.0,
             hole: true,
+            rival: false,
         });
     }
 
@@ -287,7 +303,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
                 if ball.teed {
                     break;
                 }
-                for o in others.iter().filter(|o| !o.hole) {
+                for o in others.iter().filter(|o| !o.hole && !o.rival) {
                     let (x, s) = (o.x + o.vx * now, car.s + o.s + o.vs * now);
                     if (s - ball.pos.s).abs() < 10.0 {
                         ball.collide(x, s, o.vs, o.kind);
@@ -479,7 +495,7 @@ fn blocked(w: &World, end: f32, room: f32) -> bool {
     let car = &w.car;
     let (sin, cos) = car.heading().sine_cosine();
     let spec = car.kind.spec();
-    (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).any(|b| {
+    (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).chain(w.solid_rivals()).any(|b| {
         let (dx, ds) = (b.x - car.x, b.s - car.s);
         let ahead = (dx * sin + ds * cos) * end;
         (0.0..spec.half_length + b.half_length + room).contains(&ahead)
@@ -523,6 +539,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     let spec = car.kind.spec();
     let around: Vec<Body> = (0..w.traffic.vehicles.len())
         .filter_map(|i| w.vehicle(i))
+        .chain(w.solid_rivals())
         .filter(|b| (b.s - car.s).abs() < 110.0)
         .collect();
     // The gravel is clear of moving traffic, but not always of the ball or wrecks.
