@@ -37,6 +37,9 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
+    // The other players' cars are for matches only. As long as they really stay out of a round
+    // alone, it is the same as before there were any.
+    let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
     // Processors may disagree about the sign of a zero, and the rules never look at it.
     // See `exact.rs`.
     let mut clean = String::with_capacity(text.len());

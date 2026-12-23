@@ -206,3 +206,61 @@ impl Contact {
         Ruling::Counts
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn car(x: f32, s: f32, vs: f32) -> Body {
+        Body { x, y: 0.0, s, yaw: 0.0, vx: 0.0, vs, spin: 0.0, half_width: 0.95, half_length: 2.2, mass: 2.0 }
+    }
+
+    /// Two players at a distance, and `ms` of delay for the second, looked at for some seconds.
+    fn drive(contact: &mut Contact, delays: &mut [Delay; 2], tick: &mut u32, away: f32, ms: u32, seconds: u32) -> bool {
+        let mut solid = 0;
+        for _ in 0..seconds * 60 {
+            *tick += 4;
+            delays[0].hear(*tick - 10, *tick);
+            delays[1].hear(*tick - ms * TICK_RATE / 1000, *tick);
+            let [a, b] = &mut *delays;
+            let party = |id: u8, s: f32, delay| Party { id, slot: id, body: Some(car(0.0, s, 30.0)), last: *tick - 10, whole: 0, delay };
+            if let Some(told) = contact.look(*tick, &mut [party(0, 0.0, a), party(1, away, b)]) {
+                assert_eq!(told[0].1 != 0, told[1].1 != 0);
+                solid = told[0].1;
+            }
+        }
+        solid == 0b10
+    }
+
+    #[test]
+    fn cars_are_only_solid_with_quick_news_and_change_when_they_are_apart() {
+        let (mut c, mut d, mut tick) = (Contact::default(), [Delay::default(); 2], AFTER_START);
+        assert!(!drive(&mut c, &mut d, &mut tick, 3.0, 50, 6), "never while inside each other");
+        assert!(drive(&mut c, &mut d, &mut tick, 30.0, 50, 1));
+        assert!(drive(&mut c, &mut d, &mut tick, 5.0, 300, 3), "not in the middle of leaning");
+        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 300, 1));
+        // Good is better than not bad, and for a while.
+        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 110, 6));
+        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 50, 2));
+        assert!(drive(&mut c, &mut d, &mut tick, 30.0, 50, 3) && drive(&mut c, &mut d, &mut tick, 30.0, 100, 6));
+    }
+
+    #[test]
+    fn a_hit_counts_once_and_only_if_it_can_be() {
+        let (mut c, mut d, mut tick) = (Contact::default(), [Delay::default(); 2], AFTER_START);
+        let (behind, front) = (car(0.0, 0.0, 40.0), car(0.0, 4.3, 30.0));
+        let bump = |tick: u32, with: u8, speed: i16| Bump { tick, with, push: (0, speed * 200) };
+        assert_eq!(c.hit(0, &bump(tick, 1, 5), tick, &behind, &front), Ruling::Nothing, "nobody is solid yet");
+        assert!(drive(&mut c, &mut d, &mut tick, 30.0, 50, 6));
+        let mut hit = |from: u8, at: u32, speed: i16, me: &Body, them: &Body| c.hit(from, &bump(at, 1 - from, speed), tick, me, them);
+        assert_eq!(hit(0, tick, 30, &behind, &front), Ruling::Impossible);
+        assert_eq!(hit(0, tick, 9, &front, &behind), Ruling::Nothing, "away from each other");
+        assert_eq!(hit(0, tick, 5, &behind, &car(0.0, 60.0, 30.0)), Ruling::Nothing, "too far away");
+        assert_eq!(hit(0, tick - 2 * TICK_RATE, 5, &behind, &front), Ruling::Nothing, "long ago");
+        assert_eq!(hit(0, tick, 5, &behind, &front), Ruling::Counts);
+        // The other one's word for the same hit, and too many of them.
+        assert_eq!(hit(1, tick + 8, -5, &front, &behind), Ruling::Nothing);
+        assert_eq!(hit(1, tick + 20, -5, &front, &behind), Ruling::Nothing);
+        assert_eq!(hit(0, tick + 30, 5, &behind, &front), Ruling::Nothing);
+    }
+}

@@ -838,9 +838,23 @@ fn the_game_drives_the_car_of_its_own_place() {
     }
 }
 
+/// How contact went for the two, or the worse of them.
+#[derive(Debug)]
+struct Bumped {
+    /// Part of the time that the other car was solid.
+    solid: [f32; 2],
+    /// Meters that the other one was from where we saw them, and into each other.
+    wrong: f32,
+    deepest: f32,
+    /// Change of speed across the road within a tenth of a second, on average.
+    shaking: f32,
+    /// When they were hit, and how hard.
+    shoves: [Vec<(f32, f32)>; 2],
+}
+
 /// Two cars that run into each other and then lean on each other for seconds, each with a
-/// connection like this. Returns what came of it, for whoever wants to compare.
-fn bump(trouble: [Trouble; 2]) -> String {
+/// connection like this.
+fn bump(trouble: [Trouble; 2]) -> Vec<Bumped> {
     /// Steers to a line across the road.
     fn line(w: &World, x: f32) -> f32 {
         let way = ((x - w.car.x) * 0.12).clamp(-0.12, 0.12);
@@ -884,7 +898,7 @@ fn bump(trouble: [Trouble; 2]) -> String {
     start(&mut bots);
     run(&mut bots, 50, |b| b.iter().all(|b| clock(b) > 28.0));
 
-    let mut out = format!("{trouble:?}\n");
+    let mut out = Vec::new();
     let gap = |a: &sim::Body, b: &sim::Body| ((a.x - b.x).abs() - 1.9).max((a.s - b.s).abs() - 4.4);
     for (name, from, to) in [("apart", 0.0, 7.0), ("behind", 7.0, 12.0), ("beside", 14.0, 18.0), ("meeting", 18.0, 19.0), ("leaning", 19.0, 28.0)] {
         let step = |t: f32| sim::GO_TICK + (t * sim::TICK_RATE as f32) as u32;
@@ -900,7 +914,7 @@ fn bump(trouble: [Trouble; 2]) -> String {
                     wrong[i] = wrong[i].max((seen.x - them.0.x).hypot(seen.s - them.0.s));
                 }
                 if me.2 > 0.0 {
-                    shoves[i].push(format!("{:.2}s {:.1}", (t - sim::GO_TICK) as f32 / 240.0, me.2));
+                    shoves[i].push(((t - sim::GO_TICK) as f32 / 240.0, me.2));
                 }
                 // Change of speed across the road over a tenth of a second.
                 if let Some(then) = bots[i].log.get(&(t - 24)) {
@@ -910,7 +924,8 @@ fn bump(trouble: [Trouble; 2]) -> String {
             }
         }
         let end = [0, 1].map(|i| bots[i].log.get(&(step(to) - 1)).map_or((0.0, 0.0), |l| (l.0.x, l.0.vs)));
-        out += &format!("  {name}: solid {:?} of {n}, wrong by {wrong:.2?} m, overlap {deepest:.2} m, sideways {jerk:.2?} mean {shaking:.2?} m/s, x and speed {end:.1?}, shoves {shoves:?}\n", solid);
+        println!("{trouble:?} {name}: solid {solid:?} of {n}, wrong by {wrong:.2?} m, overlap {deepest:.2} m, sideways {jerk:.2?} mean {shaking:.2?} m/s, x and speed {end:.1?}, shoves {shoves:?}");
+        out.push(Bumped { solid: solid.map(|s| s as f32 / n as f32), wrong: wrong[0].max(wrong[1]), deepest, shaking: shaking[0].max(shaking[1]), shoves });
     }
     out
 }
@@ -925,5 +940,16 @@ fn measure_contact() {
         [Trouble(5, 0, 0), Trouble(60, 15, 0)], same(Trouble(70, 10, 0)), same(Trouble(40, 10, 700)), same(Trouble(120, 40, 0)),
     ];
     let runs = all.map(|t| std::thread::spawn(move || bump(t)));
-    runs.into_iter().for_each(|r| println!("{}", r.join().unwrap()));
+    runs.into_iter().for_each(|r| drop(r.join().unwrap()));
+}
+
+/// Both games see the same hit once, and seconds of leaning on each other are calm.
+#[test]
+fn two_who_push_each_other_agree_about_it() {
+    let all = bump([Trouble(40, 10, 0), Trouble(60, 15, 0)]);
+    let [_, behind, _, _, leaning] = &all[..] else { panic!() };
+    let [[a], [b]] = [&behind.shoves[0][..], &behind.shoves[1][..]] else { panic!("{behind:?}") };
+    assert!((a.0 - b.0).abs() < 0.15 && (a.1 - b.1).abs() < 0.5, "{behind:?}");
+    assert!(leaning.solid.iter().all(|s| *s > 0.99), "{leaning:?}");
+    assert!(leaning.wrong < 0.6 && leaning.deepest < 0.3 && leaning.shaking < 0.25, "{leaning:?}");
 }
