@@ -63,9 +63,11 @@ const STEPS: usize = 32;
 enum Theme {
     Coast,
     City,
+    Canyon,
 }
 
-const THEMES: [Theme; 2] = [Theme::Coast, Theme::City];
+/// From sunset through the night into the next day.
+const THEMES: [Theme; 3] = [Theme::Coast, Theme::City, Theme::Canyon];
 
 fn theme(lap: i64) -> Theme {
     THEMES[lap.max(0) as usize % THEMES.len()]
@@ -78,6 +80,17 @@ fn light(theme: Theme) -> CourseLook {
             let mut look = CourseLook::night();
             // There is no ball here to be lost among the reflections.
             look.palette.wet = crate::art::tone(0x4A3F96, 0.30);
+            look
+        }
+        Theme::Canyon => {
+            use crate::art::tone;
+            // The clear day of the beach, with warm dust in the air and red hills far away.
+            let mut look = crate::beach::look();
+            look.sea = false;
+            let p = &mut look.palette;
+            (p.haze, p.haze_sun) = (tone(0xF3DDC0, 1300.0), tone(0xFBE9CC, 0.5));
+            p.bands[0] = tone(0xF6E6CB, 0.0);
+            p.hills = [tone(0xD9A58C, 0.8), tone(0xC4816A, 0.7), tone(0xA9644F, 0.8)];
             look
         }
     }
@@ -101,6 +114,7 @@ pub fn music(hour: usize) -> Venue {
     match theme(((hour + STEPS / 2) / STEPS) as i64) {
         Theme::Coast => Venue::Coast,
         Theme::City => Venue::Street,
+        Theme::Canyon => Venue::Beach,
     }
 }
 

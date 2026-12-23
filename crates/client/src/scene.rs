@@ -1902,7 +1902,7 @@ fn camera(
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
     mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
-    (mut foot, mut caddie): (Local<crate::foot::View>, Local<palace::View>),
+    (mut foot, mut caddie, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<Vec3>),
 ) {
     let car = &game.world.car;
     let view = view(&game, &settings);
@@ -2043,7 +2043,10 @@ fn camera(
     }
     blur.shutter_angle = 0.7 * effects;
     // With effects off there is nothing to look up.
-    blur.samples = if effects > 0.0 { BLUR_SAMPLES } else { 0 };
+    // Nor is there when the camera is suddenly somewhere else, which would smear all of the picture.
+    let jumped = last.distance(transform.translation) > 12.0;
+    *last = transform.translation;
+    blur.samples = if effects > 0.0 && !jumped { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some() { 0.0 } else { rush };

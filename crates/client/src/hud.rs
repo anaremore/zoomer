@@ -444,6 +444,9 @@ fn text(
             },
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
+                Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
+                    format!("Cut Up   {} minutes   {}", protocol::CUT_UP / 60 / sim::TICK_RATE, w.car.kind.spec().name)
+                }
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
                     if w.putt.is_some() {
@@ -461,6 +464,7 @@ fn text(
                     }
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
+                Phase::Ready(_) if w.is_cut_up() => "One crash ends a run. The best one wins".into(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
                 Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),

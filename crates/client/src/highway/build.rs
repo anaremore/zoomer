@@ -36,6 +36,9 @@ const NIGHT_CONCRETE: [Rgb; 2] = [0x7C7AA6, 0x74729E];
 const NEON: [Rgb; 6] = [0x35E0E8, 0xFFB638, 0x9A6BFF, 0x5CF0A8, 0xFFF0C8, 0x4E8CFF];
 const WARM: Rgb = 0xFFC870;
 const COOL: Rgb = 0xCFE4FF;
+/// Layers of rock, from the bottom up, and what lies on the ground.
+const LAYERS: [Rgb; 6] = [0xC4694A, 0xD98457, 0xB9573F, 0xE3A06D, 0xCB7049, 0xEDC08F];
+const DUST: [Rgb; 3] = [0xDDA06C, 0xD39461, 0xE5AD79];
 
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
@@ -100,6 +103,14 @@ impl Plot {
         let (out, u) = (x.abs(), self.far(s));
         let base = match self.theme {
             Theme::City => -0.05,
+            Theme::Canyon => {
+                // Walls in three steps that come close and draw back again, on each side by itself.
+                let turn = if x > 0.0 { 0.6 } else { 3.4 };
+                let high = ((u / 210.0 + turn).sin() * 1.5 + 0.55 + 0.35 * (u / 47.0 + turn).sin()).clamp(0.05, 1.0);
+                let back = 3.0 * (u / 31.0 + turn).sin() + 14.0 * (1.0 - high);
+                let step = |from: f32, wide: f32| smooth(from + back, from + back + wide, out);
+                (high * (15.0 * step(20.5, 4.0) + 12.0 * step(36.0, 6.0) + 13.0 * step(62.0, 9.0))).max(0.0) - 0.05
+            }
             Theme::Coast if x > 0.0 => {
                 let hills = smooth(40.0, 190.0, x) * (20.0 + 13.0 * (u / 310.0).sin() + 8.0 * (u / 127.0 + 2.0).sin());
                 // Now and then the road is cut into the rock.
@@ -175,6 +186,7 @@ pub fn chunk(n: i64) -> Piece {
         match plot.theme {
             Theme::Coast => coast(&mut plot),
             Theme::City => city(&mut plot),
+            Theme::Canyon => canyon(&mut plot),
         }
         over_the_road(&mut plot);
     }
@@ -301,6 +313,19 @@ fn land(plot: &mut Plot) {
                 let x = if side > 0.0 { (x[0], x[1]) } else { (-x[1], -x[0]) };
                 let p = |x: f32, s: f32| at(ROAD, x, plot.land(x, s), s);
                 let q = [p(x.0, s.0), p(x.1, s.0), p(x.1, s.1), p(x.0, s.1)];
+                let foot = at(ROAD, 0.0, 0.0, s.0).y;
+                if plot.theme == Theme::Canyon && (q[0].y - q[1].y).abs().max((q[3].y - q[2].y).abs()) > 1.5 {
+                    // In layers, which shows how high it is.
+                    let parts = 5;
+                    for part in 0..parts {
+                        let t = [part, part + 1].map(|p| p as f32 / parts as f32);
+                        let (a, b) = (t.map(|t| q[0].lerp(q[1], t)), t.map(|t| q[3].lerp(q[2], t)));
+                        let up = (a[0].y + a[1].y) / 2.0 - foot;
+                        let color = LAYERS[((up / 2.6).max(0.0) as usize) % LAYERS.len()];
+                        plot.m().quad(a[0], a[1], b[1], b[0], color);
+                    }
+                    continue;
+                }
                 let steep = (plot.land(x.1, s.0) - plot.land(x.0, s.0)).abs() / (x.1 - x.0);
                 let high = q[0].y.max(q[2].y);
                 let r = plot.r(i / 2, k as i32 + if side > 0.0 { 0 } else { 40 });
@@ -308,6 +333,8 @@ fn land(plot: &mut Plot) {
                     Theme::City if q[0].y - at(ROAD, 0.0, 0.0, s.0).y > 0.3 => any(&NIGHT_EARTH, r),
                     Theme::City if x.0.abs().max(x.1.abs()) < 20.0 => PAVING[(i / 2 % 2) as usize],
                     Theme::City => 0x2A2650,
+                    Theme::Canyon if high - foot > 6.0 => LAYERS[5],
+                    Theme::Canyon => any(&DUST, r),
                     Theme::Coast if side < 0.0 && high < -0.6 => SAND,
                     Theme::Coast if steep > 0.8 => any(&STONE, r),
                     Theme::Coast if side > 0.0 && k == 2 => EARTH,
@@ -322,7 +349,11 @@ fn land(plot: &mut Plot) {
             // And over the top of the tunnel.
             let p = |x: f32, s: f32| at(ROAD, x, plot.land(x, s), s);
             let q = [p(-EDGE, s.0), p(EDGE, s.0), p(EDGE, s.1), p(-EDGE, s.1)];
-            let color = if plot.theme == Theme::City { NIGHT_EARTH[0] } else { GRASS[0] };
+            let color = match plot.theme {
+                Theme::City => NIGHT_EARTH[0],
+                Theme::Canyon => DUST[0],
+                Theme::Coast => GRASS[0],
+            };
             plot.m().quad(q[0], q[1], q[2], q[3], color);
         }
     }
@@ -436,6 +467,105 @@ fn coast(plot: &mut Plot) {
         billboard(&mut sign, any(&[0x2F6F78, 0xF5B82E, 0xE0733C], plot.r(2, 60)), if which % 2 == 0 { PAINT } else { DARK }, SIGNS[which]);
         let s = plot.from + 60.0;
         plot.put(&sign, 21.5, plot.land(21.5, s), s, -0.32);
+    }
+}
+
+// ---------------------------------------------------------------- The canyon
+
+fn cactus(m: &mut Shape, size: f32, r: f32) {
+    let green = any(&[0x5C8A5A, 0x4F7D57, 0x6E9A5E], r);
+    let mut limb = |a: Vec3, b: Vec3, wide: f32| {
+        m.rod(a * size, b * size, wide * size, 8, green);
+        m.sphere(b * size, Vec3::splat(wide * size), (6, 8), |_, _| green);
+    };
+    limb(v(0.0, -0.4, 0.0), v(0.0, 4.6, 0.0), 0.36);
+    for (side, low, tip) in [(1.0, 1.7 + r * 0.6, 3.7), (-1.0, 2.5 - r * 0.5, 4.1)] {
+        limb(v(0.0, low, 0.0), v(side * 1.15, low + 0.15, 0.0), 0.24);
+        limb(v(side * 1.15, low + 0.15, 0.0), v(side * 1.2, tip, 0.0), 0.24);
+    }
+}
+
+fn canyon(plot: &mut Plot) {
+    let clear = |plot: &Plot, s: f32| plot.inside(s) < -58.0;
+    // At even distances again, where the walls leave room.
+    let mut n = 0;
+    for s in plot.every(20.0, 7.0) {
+        for side in [-1.0, 1.0] {
+            n += 1;
+            let x = side * (15.6 + plot.r(n, 2) * 2.6);
+            if !clear(plot, s) || plot.r(n, 1) < 0.3 {
+                continue;
+            }
+            let mut it = Shape::new();
+            cactus(&mut it, 0.75 + plot.r(n, 3) * 0.6, plot.r(n, 4));
+            plot.put(&it, x, plot.land(x, s), s + plot.r(n, 5) * 6.0, plot.r(n, 6) * TAU);
+        }
+    }
+    for i in 0..20 {
+        let (s, side) = (plot.from + plot.r(i, 10) * CHUNK, if i % 2 == 0 { -1.0 } else { 1.0 });
+        let x = side * (15.2 + plot.r(i, 11).powi(2) * 30.0);
+        if !clear(plot, s) {
+            continue;
+        }
+        let y = plot.land(x, s);
+        let (size, seed) = (0.4 + plot.r(i, 12) * 0.6, plot.seed(i + 100));
+        let c = at(ROAD, x, y + 0.1, s);
+        match i % 5 {
+            0 | 1 => {
+                let color = any(&LAYERS, plot.r(i, 14));
+                plot.m().blob(c, v(1.7, 1.1, 1.4) * size, 0.55, seed, color);
+            }
+            2 => {
+                let mut it = Shape::new();
+                agave(&mut it, 0.9 + size * 0.5, seed);
+                plot.put(&it, x, y, s, plot.r(i, 15) * TAU);
+            }
+            _ => {
+                let color = any(&[0xA8A05E, 0x8E9A62, 0xC2A765], plot.r(i, 14));
+                bush(plot.m(), c, size * 0.8, seed, color);
+            }
+        }
+    }
+    // Towers of rock, far off where the walls draw back.
+    for (i, side) in [-1.0, 1.0].into_iter().enumerate() {
+        let (i, s) = (i as i32, plot.from + plot.r(i as i32, 40) * CHUNK);
+        let x = side * (110.0 + plot.r(i, 41) * 90.0);
+        if plot.r(i, 42) < 0.45 || !clear(plot, s) {
+            continue;
+        }
+        let y = plot.land(x, s) - 2.0;
+        let (mut it, wide, high) = (Shape::new(), 9.0 + plot.r(i, 43) * 13.0, 5.0 + plot.r(i, 44) * 4.0);
+        for k in 0..7 {
+            let k = k as f32;
+            let r = wide * if k < 1.0 { 1.35 } else { 1.0 - 0.03 * k + 0.08 * plot.r(i, 45 + k as i32) };
+            it.column(v(0.0, k * high, 0.0), high, (r, r * 0.95), 9, LAYERS[k as usize % LAYERS.len()]);
+        }
+        plot.put(&it, x, y, s, plot.r(i, 53) * TAU);
+    }
+    if plot.n.rem_euclid(6) == 4 && clear(plot, plot.from + 60.0) {
+        const SIGNS: [[(&str, f32, f32); 3]; 4] = [
+            [("LAST GAS", 1.25, 0.7), ("FOR 4 KM", 0.8, -0.45), ("EVERY 4 KM", 0.5, -1.25)],
+            [("SCENIC VIEW", 1.0, 0.7), ("PLEASE DON'T LOOK", 0.6, -0.45), ("AT THIS SPEED", 0.45, -1.25)],
+            [("CACTUS PETTING", 0.95, 0.7), ("OPEN DAILY", 0.6, -0.5), ("BANDAGES EXTRA", 0.45, -1.3)],
+            [("ECHO POINT", 1.1, 0.7), ("POINT", 0.7, -0.45), ("POINT", 0.45, -1.25)],
+        ];
+        let which = plot.n.div_euclid(6).rem_euclid(SIGNS.len() as i64) as usize;
+        let mut sign = Shape::new();
+        billboard(&mut sign, any(&[0x2F6F78, 0xF5B82E, 0x7A4A8C], plot.r(2, 60)), if which % 2 == 0 { PAINT } else { DARK }, SIGNS[which]);
+        let s = plot.from + 60.0;
+        plot.put(&sign, 21.0, 0.0, s, -0.32);
+    }
+}
+
+/// A bow of rock that the road goes through.
+fn arch(plot: &mut Plot, s: f32) {
+    for i in 0..=12 {
+        let turn = i as f32 / 12.0 * PI;
+        let foot = 1.0 - turn.sin();
+        let c = at(ROAD, turn.cos() * 21.5, turn.sin() * 17.0 - 2.0, s + 2.0 * (i as f32 * 1.7).sin());
+        let size = v(4.0 + 1.6 * foot, 4.2, 5.0 + 2.0 * foot);
+        let (seed, color) = (plot.seed(i + 500), LAYERS[(i % 3) as usize]);
+        plot.m().blob(c, size, 0.5, seed, color);
     }
 }
 
@@ -560,6 +690,7 @@ fn over_the_road(plot: &mut Plot) {
     }
     let night = plot.theme == Theme::City;
     match plot.n.rem_euclid(COUNT) {
+        14 | 28 if plot.theme == Theme::Canyon => arch(plot, s),
         14 if !night => {
             let mut it = Shape::new();
             let floor: Vec<f32> = (-60..=80).map(|x| plot.land(x as f32, s)).collect();
@@ -654,7 +785,9 @@ const OPENING: [(f32, f32); 4] = [(EDGE, 0.0), (EDGE + 0.35, 4.4), (10.4, 7.6), 
 /// The light in there turns from that of the one scenery to that of the other.
 fn glow(plot: &Plot, s: f32) -> Rgb {
     let into = if s > LAP / 2.0 { s - TUNNEL.0 } else { s + LAP - TUNNEL.0 };
-    let ends = if (plot.n + COUNT / 2).div_euclid(COUNT) % 2 == 1 { [WARM, 0xE59CFF, NEON[0]] } else { [NEON[0], 0xE59CFF, WARM] };
+    let lap = (plot.n + COUNT / 2).div_euclid(COUNT);
+    let end = |lap: i64| if theme(lap) == Theme::City { NEON[0] } else { WARM };
+    let ends = [end(lap - 1), 0xE59CFF, end(lap)];
     ends[((into / (LAP - TUNNEL.0 + TUNNEL.1) * 3.0) as usize).min(2)]
 }
 
@@ -703,7 +836,11 @@ fn portal(plot: &mut Plot) {
     let (first, last) = ((TUNNEL.0 / CHUNK) as i64, (TUNNEL.1 / CHUNK) as i64);
     // One belongs to the chunk before the tunnel, the other to the one after it.
     let (s, turn, title) = if lap >= 0 && place == first - 1 {
-        (TUNNEL.0, 0.0, if theme(lap + 1) == Theme::City { "NIGHT SHIFT" } else { "GOLDEN HOUR" })
+        (TUNNEL.0, 0.0, match theme(lap + 1) {
+            Theme::City => "NIGHT SHIFT",
+            Theme::Canyon => "DAYBREAK",
+            Theme::Coast => "GOLDEN HOUR",
+        })
     } else if lap > 0 && place == last {
         (TUNNEL.1, PI, "BACK THERE")
     } else {

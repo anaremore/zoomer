@@ -267,7 +267,8 @@ fn draw(
     mut left: Single<&mut Node, With<Left>>,
 ) {
     let w = &game.world;
-    let on = w.is_cut_up() && !menu.open && game.wreck.is_none();
+    // In a match it begins with a look at everybody.
+    let on = w.is_cut_up() && !menu.open && game.wreck.is_none() && w.phase == sim::Phase::Playing;
     dash.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !on {
         return;
@@ -370,7 +371,8 @@ fn card(
     let node = Node {
         position_type: PositionType::Absolute,
         right: px(70),
-        top: percent(17),
+        // Under the list of everybody in a match.
+        top: percent(if w.is_guided() { 23 } else { 17 }),
         width: px(572),
         flex_direction: FlexDirection::Column,
         padding: UiRect::axes(px(26), px(16)),
