@@ -1,0 +1,428 @@
+//! Looks for faces that lie on each other, or nearly, look the same way and differ in color. On the screen they cut
+//! through each other and flicker as the camera moves. Everything that a player can put together is tried: cars with
+//! their people, plates, wheels and what is bought for them, from outside and from the driver's seat.
+//!
+//! How close is too close: corners in the world are only known to about half a millimeter at the end of a course, and
+//! the card moves them to a 256th of a pixel. So it takes a little more than that half millimeter up close, and
+//! `SLOPE` more for each meter from the camera. Something small is not seen from as far away as something large.
+
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Mutex, atomic::{AtomicUsize, Ordering}},
+};
+
+use bevy::prelude::*;
+use sim::{CarKind, Damage, Part};
+
+use crate::{
+    art::{Facet, Shape},
+    epic::{self, doll::{Cast, Feel}},
+    garage, palace,
+    people::{Character, Slot, cast, parts, rig, seat},
+    plate::Plate,
+    rides, scene,
+    shop::{ITEMS, Outfit, Shelf, Wear},
+    trim, wear,
+};
+
+/// In meters: too close from anywhere, and how much more it takes for each meter to the camera.
+const APART: f32 = 0.0008;
+const SLOPE: f32 = 2.5e-6;
+/// How large a pixel is, as a share of how far away it is.
+const PIXEL: f32 = 0.65e-3;
+/// The cosine of how much two faces lean against each other at most. Those that lean more only meet in a line.
+const ALIKE: f32 = 0.9986;
+const CELL: f32 = 0.25;
+/// What is right before the driver and tiny is looked at like this, as nobody ever sees it from afar.
+const LARGER: f32 = 4.0;
+
+struct Face {
+    at: [Vec3; 3],
+    normal: Vec3,
+    color: [u32; 4],
+    low: Vec3,
+    high: Vec3,
+}
+
+/// Those who look at something.
+enum Eyes {
+    /// From all around, but not from below.
+    Around,
+    /// From here, which are the places in a car.
+    At(Vec<Vec3>),
+}
+
+/// A place where two colors fight.
+#[derive(Debug)]
+struct Fight {
+    /// In square centimeters.
+    area: f32,
+    at: Vec3,
+    normal: Vec3,
+    gap: f32,
+    colors: [[u32; 4]; 2],
+}
+
+fn faces(shape: &Shape) -> Vec<Face> {
+    let all: Vec<Facet> = shape.clone().take(|_| true);
+    all.iter().filter(|f| (f.at[1] - f.at[0]).cross(f.at[2] - f.at[0]).length() > 1e-7).map(|f| {
+        let [a, b, c] = f.at;
+        let living = crate::art::is_living(f.colors[0][3]);
+        let color = f.colors[0].map(|c| (c * 255.0) as u32);
+        Face {
+            at: f.at,
+            normal: f.way(),
+            color: if living { [0, 0, 0, color[3]] } else { color },
+            low: a.min(b).min(c) - APART * 4.0,
+            high: a.max(b).max(c) + APART * 4.0,
+        }
+    }).collect()
+}
+
+/// What is in front of a plane.
+fn clip(from: &[Vec3], away: impl Fn(Vec3) -> f32) -> Vec<Vec3> {
+    (0..from.len()).flat_map(|i| {
+        let (c, d) = (from[i], from[(i + 1) % from.len()]);
+        let (x, y) = (away(c), away(d));
+        let cut = (x * y < 0.0).then(|| c.lerp(d, x / (x - y)));
+        (x >= 0.0).then_some(c).into_iter().chain(cut)
+    }).collect()
+}
+
+fn area(p: &[Vec3]) -> f32 {
+    (1..p.len().saturating_sub(1)).map(|i| (p[i] - p[0]).cross(p[i + 1] - p[0]).length() / 2.0).sum()
+}
+
+/// The part of `a` that is over `b` and too close to it.
+fn overlap(a: &Face, b: &Face) -> Option<(f32, Vec3, f32)> {
+    let mut left = a.at.to_vec();
+    for k in 0..3 {
+        let (p, q) = (b.at[k], b.at[(k + 1) % 3]);
+        let into = b.normal.cross(q - p).normalize_or_zero();
+        left = clip(&left, |c| into.dot(c - p));
+        if left.len() < 3 {
+            return None;
+        }
+    }
+    let far = (area(&left).sqrt() / PIXEL).min(1500.0);
+    let apart = APART + far * SLOPE;
+    let away = |c: Vec3| b.normal.dot(c - b.at[0]);
+    left = clip(&left, |c| apart - away(c));
+    left = clip(&left, |c| apart + away(c));
+    if left.len() < 3 {
+        return None;
+    }
+    let middle = left.iter().sum::<Vec3>() / left.len() as f32;
+    Some((area(&left), middle, away(middle).abs()))
+}
+
+/// Whether nothing is between this place and somebody this way. Backs of faces are not drawn.
+fn open(all: &[Face], from: Vec3, way: Vec3, far: f32) -> bool {
+    !all.iter().any(|f| {
+        let facing = f.normal.dot(way);
+        if facing < 1e-4 {
+            return false;
+        }
+        let t = f.normal.dot(f.at[0] - from) / facing;
+        if t < 0.0 || t > far {
+            return false;
+        }
+        let p = from + way * t;
+        (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).cross(p - f.at[k]).dot(f.normal) >= 0.0)
+    })
+}
+
+fn seen(all: &[Face], fight: &Fight, eyes: &Eyes) -> bool {
+    let from = fight.at + fight.normal * (fight.gap + 0.0005);
+    match eyes {
+        Eyes::At(places) => places.iter().any(|eye| {
+            let way = *eye - from;
+            fight.normal.dot(way) > 0.0 && open(all, from, way.normalize(), way.length())
+        }),
+        Eyes::Around => (0..120).any(|i| {
+            let y = 1.0 - 1.2 * (i as f32 + 0.5) / 120.0;
+            let (sin, cos) = (i as f32 * 2.399_963).sin_cos();
+            let r = (1.0 - y * y).sqrt();
+            let way = Vec3::new(cos * r, y, sin * r);
+            fight.normal.dot(way) > 0.1 && open(all, from, way, 30.0)
+        }),
+    }
+}
+
+/// Everything in a shape that would flicker over at least this many square centimeters.
+fn fights(shape: &Shape, eyes: &Eyes, least: f32) -> Vec<Fight> {
+    let all = faces(shape);
+    let mut cells: HashMap<IVec3, Vec<u32>> = HashMap::new();
+    let cell = |p: Vec3| (p / CELL).floor().as_ivec3();
+    for (i, f) in all.iter().enumerate() {
+        let (a, b) = (cell(f.low), cell(f.high));
+        for x in a.x..=b.x {
+            for y in a.y..=b.y {
+                for z in a.z..=b.z {
+                    let middle = (IVec3::new(x, y, z).as_vec3() + 0.5) * CELL;
+                    if f.normal.dot(middle - f.at[0]).abs() < CELL * 0.9 {
+                        cells.entry(IVec3::new(x, y, z)).or_default().push(i as u32);
+                    }
+                }
+            }
+        }
+    }
+    let mut list: BTreeMap<([u32; 4], [u32; 4], [i32; 3], [i32; 3]), Fight> = BTreeMap::new();
+    for (at, cell_faces) in &cells {
+        for (n, &i) in cell_faces.iter().enumerate() {
+            let a = &all[i as usize];
+            for &k in &cell_faces[n + 1..] {
+                let b = &all[k as usize];
+                // Each pair counts in only one of the cells that both are in.
+                if a.color == b.color || a.normal.dot(b.normal) < ALIKE || a.low.cmpgt(b.high).any() || b.low.cmpgt(a.high).any() {
+                    continue;
+                }
+                let Some((area, middle, gap)) = overlap(a, b) else { continue };
+                if cell(middle) != *at {
+                    continue;
+                }
+                let colors = [a.color.min(b.color), a.color.max(b.color)];
+                let key = (colors[0], colors[1], (middle * 4.0).round().as_ivec3().to_array(), (a.normal * 2.0).round().as_ivec3().to_array());
+                let it = list.entry(key).or_insert(Fight { area: 0.0, at: middle, normal: a.normal, gap, colors });
+                it.area += area * 1e4;
+            }
+        }
+    }
+    list.into_values().filter(|f| f.area > least && seen(&all, f, eyes)).collect()
+}
+
+/// Prints what is in one thing, and says how much that was.
+fn look(name: &str, shape: &Shape, eyes: &Eyes, least: f32) -> usize {
+    let found = fights(shape, eyes, least);
+    for f in &found {
+        println!("{name}: {:.2} cm2 at {:.3} faces {:.1} gap {:.2} mm {:x?} {:x?}", f.area, f.at, f.normal, f.gap * 1000.0, f.colors[0], f.colors[1]);
+    }
+    found.len()
+}
+
+/// Looks at many things at once, and fails if there is anything in them.
+fn look_at_all(jobs: impl IntoIterator<Item = impl FnOnce() -> usize + Send> + Send) {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 8);
+    let (count, queue) = (AtomicUsize::new(0), Mutex::new(jobs.into_iter().collect::<Vec<_>>()));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let job = queue.lock().expect("nobody panics with it").pop();
+                let Some(job) = job else { break };
+                count.fetch_add(job(), Ordering::Relaxed);
+            });
+        }
+    });
+    assert_eq!(count.into_inner(), 0, "places flicker, see above");
+}
+
+/// A car as others see it, with somebody in it.
+fn outside(kind: CarKind, wear: Wear, who: &Character) -> Shape {
+    let paint = garage::paint(kind);
+    let mut m = trim::whole(kind, paint, wear);
+    m.add(&seat::occupied(kind, paint, who, wear), Transform::IDENTITY);
+    m.add(&Plate::default().shape(kind, wear), Transform::IDENTITY);
+    m
+}
+
+/// The same as its driver sees it.
+fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
+    let paint = garage::paint(kind);
+    let fit = garage::fit(kind);
+    let mut m = trim::whole(kind, paint, wear);
+    m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
+    let turned = Quat::from_rotation_x(-0.38);
+    m.add(&garage::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
+    // The glass of the mirrors, in a color of its own.
+    for (at, size, _) in garage::mirrors(kind) {
+        let mut pane = Shape::new();
+        let h = (size / 2.0).extend(0.0);
+        pane.quad(-h, Vec3::new(h.x, -h.y, 0.0), h, Vec3::new(-h.x, h.y, 0.0), 0x00FF00);
+        m.add(&pane, Transform::from_translation(at));
+    }
+    (m, Eyes::At(vec![fit.eye, fit.eye - Vec3::Z * 0.24]))
+}
+
+fn kinds() -> impl Iterator<Item = CarKind> {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    CarKind::EVERY.into_iter().filter(move |k| only.is_empty() || format!("{k:?}") == only)
+}
+
+fn wearing(item: &'static crate::shop::Item) -> Outfit {
+    let mut it = Outfit { driver: Character::default(), wear: Wear::default() };
+    it.put_on(item);
+    it
+}
+
+type Job = Box<dyn FnOnce() -> usize + Send>;
+
+/// Every car, as it comes.
+#[test]
+fn nothing_flickers_on_a_car() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for kind in kinds() {
+        jobs.push(Box::new(move || look(&format!("{kind:?} outside"), &outside(kind, Wear::default(), &Character::default()), &Eyes::Around, 1.0)));
+        jobs.push(Box::new(move || {
+            let (shape, eyes) = inside(kind, Wear::default(), &Character::default());
+            let whole = trim::whole(kind, garage::paint(kind), Wear::default());
+            look(&format!("{kind:?} inside"), &shape, &eyes, 0.2) + look(&format!("{kind:?} hood"), &whole, &Eyes::At(vec![garage::fit(kind).hood]), 0.5)
+        }));
+    }
+    for style in 0..rides::STYLES {
+        for kind in [sim::Kind::Car, sim::Kind::Van, sim::Kind::Truck] {
+            jobs.push(Box::new(move || look(&format!("{kind:?} {style}"), &rides::shape(kind, style), &Eyes::Around, 1.0)));
+        }
+    }
+    look_at_all(jobs);
+}
+
+/// The holes of the putting course, with all that is painted on them.
+#[test]
+fn nothing_flickers_on_the_felt() {
+    let jobs = palace::build().into_iter().take(sim::putt::HOLES * 2).step_by(2).enumerate().map(|(i, mut piece)| -> Job {
+        // Nobody sees what faces the ground.
+        piece.shape.take(|f| f.way().y < -0.9);
+        Box::new(move || look(&format!("hole {}", i + 1), &piece.shape, &Eyes::Around, 30.0))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
+}
+
+/// What lies on a road, on top of each other: its paint, the marks of tires, the shadow of a car and its lights.
+#[test]
+fn nothing_flickers_on_the_road() {
+    let glow = ITEMS.iter().find(|it| it.shelf() == Shelf::Glow).expect("there are some");
+    let jobs = [("start", scene::start_gate()), ("finish", scene::race_finish()), ("green", scene::green())].into_iter().map(|(name, on_it)| -> Job {
+        let mut m = scene::road_chunk();
+        let place = |z: f32| Transform::from_xyz(0.0, 0.0, z);
+        m.add(&on_it, place(-50.0));
+        for (kind, z) in [(CarKind::Coupe, -48.0), (CarKind::Bus, -36.0)] {
+            let mut car = trim::whole(kind, garage::paint(kind), wearing(glow).wear);
+            car.take(|f| f.at.iter().any(|p| p.y > scene::MARK * 2.0));
+            car.glowing().floor((-1.1, -0.8), (-6.0, 6.0), scene::MARK, 0x2C2440);
+            car.add(&epic::floor::under_the_car(1), Transform::from_xyz(0.0, epic::floor::HIGH, 3.0));
+            m.add(&car, Transform::from_xyz(2.0, 0.0, z));
+        }
+        m.take(|f| f.way().y < -0.9);
+        Box::new(move || look(name, &m, &Eyes::Around, 1.0))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
+}
+
+/// Everything from the shop on every car.
+#[test]
+#[ignore = "takes a while"]
+fn nothing_flickers_on_a_dressed_car() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for kind in kinds() {
+        for item in &ITEMS {
+            let on = wearing(item);
+            jobs.push(match item.shelf() {
+                Shelf::Paint | Shelf::Finish | Shelf::Stripes | Shelf::Wheels | Shelf::Glow | Shelf::Plate => {
+                    Box::new(move || look(&format!("{kind:?} {}", item.key), &outside(kind, on.wear, &on.driver), &Eyes::Around, 1.0))
+                }
+                Shelf::Buddy => Box::new(move || {
+                    let mut m = trim::whole(kind, garage::paint(kind), Wear::default());
+                    let doll = on.wear.buddy().expect("it is one");
+                    m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
+                    look(&format!("{kind:?} {}", item.key), &m, &Eyes::Around, 1.0)
+                }),
+                Shelf::Bobble => Box::new(move || {
+                    let small = on.wear.bobble().expect("it is one").figure(&everybody(), &Feel::default());
+                    let (mut m, _) = inside(kind, Wear::default(), &Character::default());
+                    m.add(&small, epic::dash(kind, true));
+                    let mut large = Shape::new();
+                    large.add(&m, Transform::from_scale(Vec3::splat(LARGER)));
+                    let eyes = Eyes::At(vec![garage::fit(kind).eye * LARGER]);
+                    look(&format!("{kind:?} {} inside", item.key), &large, &eyes, 0.5)
+                }),
+                _ => continue,
+            });
+        }
+    }
+    look_at_all(jobs);
+}
+
+/// Every car and some traffic with each panel dented, hanging loose or gone. Crumpled metal may cut
+/// through what was on it here and there, but not all along a panel.
+#[test]
+#[ignore = "takes a while"]
+fn nothing_flickers_on_a_wreck() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for panel in Part::PANELS {
+        // One level for each step.
+        for level in [30, 60, 100] {
+            let mut hurt = Damage::default();
+            hurt.set(panel, level);
+            hurt.set(Part::FrontLeft, 100);
+            let broken = move |whole: &Shape, size| wear::batter(whole, size, &hurt, true);
+            for kind in kinds() {
+                let spec = kind.spec();
+                let size = (spec.half_width, spec.height, spec.half_length);
+                jobs.push(Box::new(move || {
+                    let m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
+                    look(&format!("{kind:?} {panel:?} {}", hurt.step(panel)), &m, &Eyes::Around, 100.0)
+                }));
+            }
+            for (style, kind) in [(0, sim::Kind::Car), (5, sim::Kind::Car), (1, sim::Kind::Van), (2, sim::Kind::Truck)] {
+                jobs.push(Box::new(move || {
+                    look(&format!("{kind:?}{style} {panel:?} {}", hurt.step(panel)), &broken(&rides::shape(kind, style), kind.size()), &Eyes::Around, 100.0)
+                }));
+            }
+        }
+    }
+    look_at_all(jobs);
+}
+
+fn everybody() -> Cast {
+    Cast { rival: Some(cast::look(3)), cuts: 1234, ..default() }
+}
+
+/// People in everything that they can put on, two things at a time, and the small figures.
+#[test]
+#[ignore = "takes a while"]
+fn nothing_flickers_on_people() {
+    let mut jobs: Vec<Job> = Vec::new();
+    let worn = || Slot::ALL.into_iter().filter(|s| !matches!(s, Slot::Body | Slot::Celebration));
+    for body in 0..Slot::Body.parts().len() as u8 {
+        for a in worn() {
+            for b in worn().filter(|b| *b as usize > a as usize) {
+                for i in 0..a.parts().len() as u8 {
+                    jobs.push(Box::new(move || {
+                        (0..b.parts().len() as u8).map(|k| {
+                            let mut who = Character::from_text("");
+                            for (slot, part) in [(Slot::Body, body), (a, i), (b, k)] {
+                                who.wear_part(slot, part);
+                            }
+                            let name = [(Slot::Body, body), (a, i), (b, k)].map(|(slot, part)| slot.parts()[part as usize].key).join(" ");
+                            look(&name, &rig::figure(&who, &rig::Pose::default()), &Eyes::Around, 0.06)
+                        }).sum()
+                    }));
+                }
+            }
+        }
+    }
+    // Three moments of every dance, in different clothes. Sleeves may brush past a shirt.
+    for (i, part) in Slot::Celebration.parts().iter().enumerate() {
+        let parts::Make::Move(dance) = part.make else { continue };
+        for k in 0..3 {
+            jobs.push(Box::new(move || {
+                let who = cast::look(i + k);
+                look(&format!("{} {k}", part.key), &rig::figure(&who, &dance(0.7 + k as f32 * 0.9)), &Eyes::Around, 25.0)
+            }));
+        }
+    }
+    for item in &ITEMS {
+        let wear = wearing(item).wear;
+        let Some(doll) = wear.buddy().or(wear.bobble()) else { continue };
+        let size = if wear.buddy().is_some() { 1.0 } else { LARGER };
+        for i in 0..8 {
+            jobs.push(Box::new(move || {
+                let feel = epic::rehearsal(i as f32 * 1.7, i as f32 * 0.8, false);
+                let mut figure = Shape::new();
+                figure.add(&doll.figure(&everybody(), &feel), Transform::from_scale(Vec3::splat(size)));
+                look(&format!("{} {i}", item.key), &figure, &Eyes::Around, 0.5)
+            }));
+        }
+    }
+    look_at_all(jobs);
+}

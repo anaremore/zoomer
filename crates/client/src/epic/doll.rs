@@ -124,6 +124,20 @@ impl Doll {
             joint
         })
     }
+
+    /// All of it at a moment, as one shape.
+    #[cfg(test)]
+    pub fn figure(&self, cast: &Cast, feel: &Feel) -> Shape {
+        let (mut all, mut world) = (Shape::new(), Vec::<Transform>::new());
+        for (bone, place) in self.bones.iter().zip(self.places(feel)) {
+            let place = bone.on.map_or(place, |i| world[i] * place);
+            let mut limb = Shape::new();
+            (bone.draw)(&mut limb, cast);
+            all.add(&limb, place);
+            world.push(place);
+        }
+        all
+    }
 }
 
 /// A doll in the world. Change `feel` and it moves.

@@ -11,12 +11,13 @@ use std::{
 };
 
 use bevy::{app::AppExit, prelude::*};
-use identity::boards::Shown;
+use identity::{boards::Shown, friends::Code};
 use sim::{CarKind, Help};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects,
+    bests::Bests,
     binds::Binds,
     emotes,
     input::Device,
@@ -159,6 +160,8 @@ pub struct Settings {
     pub aces: u32,
     /// How far they are with what is earned: see `feats`.
     pub counts: Counts,
+    /// The best of their rounds on every course.
+    pub bests: Bests,
     /// Real players who finished behind them.
     pub beaten: Beaten,
     /// Keys of what was earned and not looked at in the shop yet.
@@ -199,6 +202,10 @@ pub struct Settings {
     pub units: Units,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// Shorter and coarser shadows and a slower mirror, for slow computers.
+    pub lighter: bool,
+    /// Pictures don't wait in line, which takes a computer with time to spare.
+    pub quick: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
     pub wheel_strength: f32,
     /// How hard a real wheel goes back to straight by itself, at any speed. 0 leaves it to the tires.
@@ -219,6 +226,10 @@ pub struct Settings {
     pub server: String,
     /// The last round set up for playing solo.
     pub solo: MatchSetup,
+    /// What was played last, alone or with others. The latest is first.
+    pub recent: Vec<MatchSetup>,
+    /// Those of whom the player wants to hear and read nothing, in any lobby.
+    pub muted: Vec<Code>,
     /// Solo rounds have the traffic of the week, which everybody meets, so they count for the
     /// leaderboards. If not, they have traffic of their own.
     pub weekly: bool,
@@ -246,6 +257,7 @@ impl Default for Settings {
             driver: Character::default(),
             aces: 0,
             counts: default(),
+            bests: default(),
             beaten: default(),
             fresh: Vec::new(),
             rival: None,
@@ -271,6 +283,8 @@ impl Default for Settings {
             units: Units::Standard,
             fullscreen: false,
             vsync: true,
+            lighter: false,
+            quick: false,
             wheel_strength: 0.5,
             wheel_centering: 0.4,
             wheel_range: 180.0,
@@ -282,6 +296,8 @@ impl Default for Settings {
             handling: Help::Normal,
             server: String::new(),
             solo: MatchSetup::default(),
+            recent: Vec::new(),
+            muted: Vec::new(),
             weekly: true,
             same_traffic: false,
             shown: Shown::Name,
@@ -300,6 +316,8 @@ pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 /// The default when the steering went by the speed of the car.
 const OLD_WHEEL_RANGE: f32 = 110.0;
+/// Whoever was muted before them is heard again.
+pub const MOST_MUTED: usize = 200;
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
 /// A default that every old settings file has, without anybody having chosen it.
@@ -326,6 +344,28 @@ pub struct MatchSetup {
 impl MatchSetup {
     pub fn is_putt(&self) -> bool {
         self.road == sim::Road::PuttPalace
+    }
+
+    /// For the settings file: everything but the traffic, which is another one each time.
+    fn to_text(self) -> String {
+        let race = if self.mode == sim::Mode::Race { "race" } else { "golf" };
+        let bits = [self.contact, self.balls, self.carts].map(u8::from);
+        let all = [self.road.index(), self.density as u8, self.harm.index(), self.weather.index(), bits[0], bits[1], bits[2]];
+        all.iter().fold(race.into(), |text, n| format!("{text}-{n}"))
+    }
+
+    fn from_text(text: &str) -> Option<Self> {
+        let (mode, rest) = text.split_once('-')?;
+        let mode = match mode {
+            "race" => sim::Mode::Race,
+            "golf" => sim::Mode::Golf,
+            _ => return None,
+        };
+        let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        let [road, density, damage, weather, contact, balls, carts] = numbers[..] else { return None };
+        let on = |n: u8| n != 0;
+        let setup = protocol::Setup { mode: mode.into(), road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts) };
+        setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
     /// What somebody who has chosen this car drives here. The choice itself stays as it is.
@@ -455,15 +495,15 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -476,6 +516,7 @@ impl Settings {
             self.wear.to_text(),
             emotes::to_text(&self.emotes),
             self.counts.to_text(),
+            self.bests.to_text(),
             self.beaten.to_text(),
             self.fresh.join(" "),
             self.aces,
@@ -496,6 +537,8 @@ impl Settings {
             self.units.key(),
             self.fullscreen,
             self.vsync,
+            self.lighter,
+            self.quick,
             self.wheel_strength,
             self.wheel_centering,
             self.wheel_range,
@@ -516,6 +559,8 @@ impl Settings {
             self.solo.weather.index(),
             self.solo.seed,
             self.solo.carts,
+            self.recent.iter().map(|s| s.to_text()).collect::<Vec<_>>().join(" "),
+            self.muted.iter().map(Code::to_string).collect::<Vec<_>>().join(" "),
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
@@ -568,9 +613,18 @@ impl Settings {
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
+                "bests" => set(&mut s.bests, unquote(value).map(|v| Bests::from_text(&v))),
                 "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
                 "emotes" => set(&mut s.emotes, unquote(value).map(|v| emotes::from_text(&v))),
                 "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
+                "played_last" => {
+                    let all = unquote(value).unwrap_or_default();
+                    s.recent = all.split_whitespace().filter_map(MatchSetup::from_text).take(crate::menu::events::KEPT).collect();
+                }
+                "muted" => {
+                    let all = unquote(value).unwrap_or_default();
+                    s.muted = all.split_whitespace().filter_map(Code::read).take(MOST_MUTED).collect();
+                }
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
                 "rival" => {
                     s.rival = unquote(value).filter(|v| !v.trim().is_empty()).map(|v| Character::from_text(&v));
@@ -607,6 +661,8 @@ impl Settings {
                 ),
                 "fullscreen" => set(&mut s.fullscreen, switch),
                 "vsync" => set(&mut s.vsync, switch),
+                "lighter_picture" => set(&mut s.lighter, switch),
+                "quick_response" => set(&mut s.quick, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
@@ -830,6 +886,8 @@ mod tests {
     fn unusual() -> Settings {
         Settings {
             introduced: true,
+            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, default()],
+            muted: vec![Code([7; 16]), Code([0xfe; 16])],
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],
@@ -841,6 +899,7 @@ mod tests {
             driver: Character::random(77),
             aces: 12,
             counts: Counts::from_text("cuts=37 from_the_future=4"),
+            bests: Bests::from_text("7-1-golf-2=48000 7-1-race-2=23616"),
             beaten: Beaten::from_text(&format!("{}=2", identity::friends::Code([7; 16]))),
             fresh: vec!["shark".into()],
             rival: Some(Character::random(5)),
@@ -866,6 +925,8 @@ mod tests {
             units: Units::Metric,
             fullscreen: true,
             vsync: false,
+            lighter: true,
+            quick: true,
             wheel_strength: 0.35,
             wheel_centering: 0.65,
             wheel_range: 270.0,
@@ -984,7 +1045,7 @@ mod tests {
         assert_eq!((s.wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
         assert_eq!(s.counts.to_text(), "cuts=100 thrown_out=9");
         assert_eq!(Settings::from_text(&s.to_text()), s);
-        for odd in ["earning = 7", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
+        for odd in ["earning = 7", "bests = 7", "bests = \"no end", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
     }

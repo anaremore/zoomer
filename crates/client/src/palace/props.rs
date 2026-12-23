@@ -6,8 +6,9 @@ use std::sync::OnceLock;
 
 use sim::putt::{Motion, Roof};
 
-use super::{ground::{LAWN, WATER, face, mark, ring}, *};
+use super::{ground::{LAWN, WATER, face, lay, mark, ring}, *};
 use crate::{
+    crowd::{Holds, Seat, Way},
     people::Character,
     place::{hang, table},
     rides,
@@ -109,7 +110,7 @@ fn putter(m: &mut Shape, high: f32, color: Rgb) {
     m.rod(v(0.0, high * 0.72, 0.0), v(0.0, high, 0.0), r * 2.2, 8, color);
     for i in 0..5 {
         let y = high * (0.75 + i as f32 * 0.05);
-        m.rod(v(0.0, y, 0.0), v(0.0, y + high * 0.012, 0.0), r * 2.5, 8, WHITE);
+        m.rod(v(0.0, y, 0.0), v(0.0, y + high * 0.012, 0.0), r * 2.7, 8, WHITE);
     }
     m.cube(v(high * 0.055, high * 0.03, 0.0), v(high * 0.17, high * 0.06, high * 0.05), color);
     m.cube(v(high * 0.055, high * 0.03, high * 0.026), v(high * 0.15, high * 0.04, high * 0.005), CHROME);
@@ -148,7 +149,8 @@ pub fn flowers(m: &mut Shape, wide: f32, seed: i32) {
     for i in 0..(wide * 9.0) as i32 {
         let (x, z) = ((rand(seed, i) * 2.0 - 1.0) * wide * 0.86, (rand(seed, i + 90) - 0.5) * 1.5);
         let up = 0.30 * (1.0 - (x / wide).powi(2)).max(0.0).sqrt() + 0.22 + rand(seed, i + 50) * 0.18;
-        m.sphere(v(x, up, z), v(0.17, 0.13, 0.17), (3, 6), |_, _| any(&[LEMON, WHITE, TANGERINE, LILAC], rand(seed, i + 200)));
+        let r = 0.16 + rand(seed, i + 130) * 0.02;
+        m.sphere(v(x, up, z), v(r, 0.13, r), (3, 6), |_, _| any(&[LEMON, WHITE, TANGERINE, LILAC], rand(seed, i + 200)));
     }
 }
 
@@ -323,8 +325,8 @@ fn tee_box(m: &mut Shape, hole: &Hole) {
     for k in 0..3 {
         let s = hole.tee.1 + 3.4 + k as f32 * 1.7;
         for side in [-1.0, 1.0] {
-            let p = |x: f32, s: f32| at(hole.tee.0 + x * side, hole.floor(hole.tee.0, s) + 0.06, s);
-            face(m, [p(0.0, s + 0.75), p(0.95, s), p(0.95, s + 0.4), p(0.0, s + 1.15)], Vec3::Y, WHITE);
+            let p = |x: f32, s: f32| (hole.tee.0 + x * side, s);
+            lay(m, hole, [p(0.0, s + 0.75), p(0.95, s), p(0.95, s + 0.4), p(0.0, s + 1.15)], 0.06, WHITE);
         }
     }
 }
@@ -356,9 +358,8 @@ fn stripes(m: &mut Shape, hole: &Hole, s: f32, half: f32, deep: f32) {
     for k in 0..n {
         let x = -half + k as f32 * step;
         let slant = |x: f32| x.clamp(-half, half);
-        let p = |x: f32, s: f32| at(x, hole.floor(x, s) + 0.03, s);
         let color = if k % 2 == 0 { LEMON } else { NAVY };
-        m.quad(p(x, s - deep), p(x + step, s - deep), p(slant(x + step + 0.5), s + deep), p(slant(x + 0.5), s + deep), color);
+        lay(m, hole, [(x, s - deep), (x + step, s - deep), (slant(x + step + 0.5), s + deep), (slant(x + 0.5), s + deep)], 0.03, color);
     }
 }
 
@@ -391,7 +392,17 @@ fn stands(hole: &Hole) -> Vec<Stands> {
             all.push(of(stand(hole.across.0 - 4.5, LAWN, hole.cup.1 - 4.0, FRAC_PI_2), 8.0, LILAC, 9));
             all.push(of(stand(hole.across.1 + 4.5, LAWN, hole.cup.1 - 4.0, -FRAC_PI_2), 8.0, AQUA, 11));
         }
-        _ => {}
+        (Theme::Plain, _) => {}
+        // A small one behind the cup, beside the path and whatever else is there.
+        (theme, _) => {
+            let x = match theme {
+                Theme::Bank => 6.5,
+                Theme::Volcano => 16.0,
+                Theme::Bath => 12.0,
+                _ => -6.0,
+            };
+            all.push(of(stand(hole.cup.0 + x, LAWN, hole.to + 3.2, 0.0), 3.6, style(hole).trim[0], 40 + theme as u32));
+        }
     }
     all
 }
@@ -408,8 +419,13 @@ fn steps(m: &mut Shape, of: &Stands) {
     m.add(&it, of.home);
 }
 
+/// Everybody on the stands, one list for each.
+pub fn crowd() -> Vec<Vec<Seat>> {
+    putt::holes().iter().flat_map(audience).collect()
+}
+
 /// People who all came for the golf, for each of the stands of a hole.
-pub fn audience(hole: &Hole) -> Vec<Vec<super::crowd::Seat>> {
+fn audience(hole: &Hole) -> Vec<Vec<Seat>> {
     let seats = |of: Stands| {
         let n = (of.half * 1.1) as usize;
         let taken = (0..n * 3).filter(|k| rand(of.seed as i32, *k as i32) > 0.25);
@@ -418,7 +434,14 @@ pub fn audience(hole: &Hole) -> Vec<Vec<super::crowd::Seat>> {
             let foot = v(((k % n) as f32 + 0.5) / n as f32 * of.half * 2.0 - of.half, 0.55 * (row + 1.0) + 0.07, -1.3 * row);
             // They look towards -z by themselves.
             let turn = Quat::from_rotation_y(PI + (rand(of.seed as i32, i as i32) - 0.5) * 0.7);
-            (Character::random(of.seed * 31 + i as u32 * 17 + 5), of.home * Transform::from_translation(foot).with_rotation(turn))
+            let who = Character::random(of.seed * 31 + i as u32 * 17 + 5);
+            let holds = match (rand(of.seed as i32 * 7 + i as i32, 72) * 20.0) as u8 {
+                0..3 => Holds::Cup,
+                3..5 => Holds::Fan,
+                5..8 => Holds::Phone,
+                _ => Holds::Nothing,
+            };
+            Seat::new(who, of.home * Transform::from_translation(foot).with_rotation(turn), Way::Any).with(holds)
         }).collect()
     };
     stands(hole).into_iter().map(seats).collect()
@@ -733,7 +756,7 @@ fn hoop(m: &mut Shape, (left, right): (f32, f32), lane: f32, s: f32) {
     m.cube(v(x, y, -s + 0.6), v(17.4, 4.4, 0.4), LEMON).cube(v(x, y, -s + 0.64), v(16.8, 3.8, 0.4), NAVY);
     words(m, "MIND THE GAP", v(x, y, -s + 0.86), 3.0, 15.6, LEMON);
     for side in [-1.0, 1.0] {
-        star(m, v(x + side * 10.6, y - 1.4, -s + 0.8), 2.2, LEMON);
+        star(m, v(x + side * 10.6, y - 1.4, -s + 0.88), 2.2, LEMON);
     }
     // Who goes where. High enough for a bus that jumps.
     let y = 10.6;
@@ -832,8 +855,8 @@ fn gap(m: &mut Shape, hole: &Hole) {
     while s < pit.s.0 - 2.4 {
         let c = (left + inner) / 2.0;
         for side in [-1.0, 1.0] {
-            let p = |x: f32, s: f32| at(c + side * x, hole.floor(c, s) + 0.03, s);
-            face(m, [p(0.0, s + 1.2), p(4.6, s), p(4.6, s + 1.0), p(0.0, s + 2.2)], Vec3::Y, LEMON);
+            let p = |x: f32, s: f32| (c + side * x, s);
+            lay(m, hole, [p(0.0, s + 1.2), p(4.6, s), p(4.6, s + 1.0), p(0.0, s + 2.2)], 0.03, LEMON);
         }
         s += 2.6;
     }
@@ -983,11 +1006,10 @@ fn volcano(m: &mut Shape, hole: &Hole) {
                 let r = inner + (long - inner) * t;
                 let wide = (0.85 + 0.35 * (t * 9.0 + k as f32).sin()) * (1.0 - t * t).sqrt().max(0.02);
                 let a = turn + 0.09 * (t * 6.0 + k as f32 * 2.0).sin() + side * wide / r;
-                let (x, s) = (middle.0 + a.cos() * r, middle.1 + a.sin() * r);
-                at(x, hole.floor(x, s) + 0.06, s)
+                (middle.0 + a.cos() * r, middle.1 + a.sin() * r)
             };
             for j in 0..n {
-                face(m, [p(j, -1.0), p(j, 1.0), p(j + 1, 1.0), p(j + 1, -1.0)], Vec3::Y, if j < 4 { 0xF5A62E } else { 0xE8822A });
+                lay(m, hole, [p(j, -1.0), p(j, 1.0), p(j + 1, 1.0), p(j + 1, -1.0)], 0.06, if j < 4 { 0xF5A62E } else { 0xE8822A });
             }
         }
         let edge = if height > 0.0 { inner } else { outer };
@@ -1072,7 +1094,7 @@ fn plank(m: &mut Shape, hole: &Hole) {
             }
         }
         for ds in [-0.6, 0.6] {
-            mark(m, hole, (left, right), (from.s + ds - 0.1, from.s + ds + 0.1), 0.02, NAVY);
+            mark(m, hole, (left, right), (from.s + ds - 0.1, from.s + ds + 0.1), 0.034, NAVY);
         }
         let _ = to;
     }

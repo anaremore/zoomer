@@ -87,35 +87,49 @@ pub enum Fate {
 }
 
 impl Fate {
+    /// At most some 40 characters, as it stands beside a lot of other things.
     pub fn text(self) -> String {
         match self {
             Fate::None => String::new(),
-            Fate::JustForFun(why) => format!("Not for the leaderboards: {why}"),
-            Fate::HandingIn => "Handing it in for the leaderboards...".into(),
-            Fate::Kept | Fate::Said(Verdict::Later | Verdict::Refused(Unfit::TooMany)) => {
-                "Saved for the leaderboards. It is handed in as soon as the server takes it".into()
-            }
-            Fate::Said(Verdict::Waiting(0)) => "The server plays it again to check it...".into(),
-            Fate::Said(Verdict::Waiting(n)) => format!("The server checks {n} other rounds first..."),
-            Fate::Said(Verdict::Refused(why)) => format!("Not on the leaderboards: {}", why.text()),
+            Fate::JustForFun(why) => format!("Just for fun: {why}"),
+            Fate::HandingIn => "On its way to the leaderboards".into(),
+            Fate::Kept => "Will be sent when the server is back".into(),
+            Fate::Said(Verdict::Later | Verdict::Refused(Unfit::TooMany)) => "Will be sent a little later".into(),
+            Fate::Said(Verdict::Waiting(0)) => "The server is checking it".into(),
+            Fate::Said(Verdict::Waiting(n)) => format!("The server checks {n} others first"),
+            Fate::Said(Verdict::Refused(why)) => refused(why).into(),
             Fate::Said(Verdict::Counts { best, week, always }) => {
                 let places = places(week, always);
                 match best {
                     _ if places.is_empty() => "Not among the best of the week yet".into(),
-                    // The badge says it.
-                    true => String::new(),
-                    false => format!("You have been better: {places}"),
+                    true => places,
+                    false => format!("Still {places}"),
                 }
             }
         }
     }
 }
 
-/// "#3 of 41 this week, #12 of 230 of all time".
+/// `Unfit::text` in fewer words.
+fn refused(why: Unfit) -> &'static str {
+    match why {
+        Unfit::Garbage => "Not counted: the record is damaged",
+        Unfit::Rules => "Not counted: other version of the game",
+        Unfit::Layout => "Not counted: its week is over",
+        Unfit::Computer => "Not counted: the computer drove",
+        Unfit::Untrue => "Not counted: the replay went differently",
+        Unfit::Copy => "Not counted: somebody else drove this",
+        Unfit::Struck => "Taken down by the owner of the server",
+        Unfit::Off => "You are not on the leaderboards",
+        Unfit::TooMany => "Too many at once. Will be sent later",
+    }
+}
+
+/// "#3 of 41 this week, #12 of 230 ever".
 fn places(week: Place, always: Place) -> String {
     let one = |place: Place, when: &str| place.map(|(rank, of)| format!("#{rank} of {of} {when}"));
-    let all: Vec<String> = [one(week, "this week"), one(always, "of all time")].into_iter().flatten().collect();
-    all.join(",  ")
+    let all: Vec<String> = [one(week, "this week"), one(always, "ever")].into_iter().flatten().collect();
+    all.join(", ")
 }
 
 fn now() -> u64 {
@@ -163,6 +177,9 @@ pub struct Boards {
     pub fate: Fate,
     /// The file that `fate` is about.
     latest: Option<String>,
+    /// The board that it is for, and once that is known, who is right above us there: the place,
+    /// the name and the result in steps.
+    near: Option<(Query, Option<(u32, String, u32)>)>,
     /// The scores of rounds that are being handed in, by the name of their file.
     sent: HashMap<String, u32>,
     /// The seat that we proved is ours, and whether the server agreed.
@@ -247,6 +264,12 @@ impl Boards {
         self.look();
     }
 
+    /// The page opens on the board that a round is for.
+    pub fn open_on(&mut self, w: &sim::World, density: usize) {
+        self.choice = Choice { road: w.road, mode: w.mode, density, harm: w.harm, weather: w.weather, ..default() };
+        self.look();
+    }
+
     /// Something else was chosen.
     pub fn look(&mut self) {
         (self.asked, self.listing, self.problem, self.settled) = (None, None, None, 0.0);
@@ -286,6 +309,12 @@ impl Boards {
         }
     }
 
+    /// Who is right above us on the board of the week, after a round played alone.
+    pub fn above(&self) -> Option<(u32, &str, u32)> {
+        let (rank, name, ticks) = self.near.as_ref()?.1.as_ref()?;
+        Some((*rank, name, *ticks))
+    }
+
     /// The same for a match, once both places are known.
     pub fn match_honor(&self) -> Option<Honor> {
         let ranked = self.ranked.as_ref().filter(|r| r.best)?;
@@ -308,6 +337,12 @@ impl Boards {
         // Nobody's key, and never kept.
         self.player = self.player.take().or_else(|| Identity::new().ok().map(Arc::new));
         self.fetching.take()
+    }
+
+    /// The end of a round for the walk through the menus: what became of it, and who is above.
+    pub fn pretend_end(&mut self, fate: Fate, above: Option<(u32, String, u32)>) {
+        let near = Query { board: self.query().board, when: When::Always, car: None, me: None, friends: false };
+        (self.fate, self.near) = (fate, above.map(|a| (near, Some(a))));
     }
 
     // ----------------------------------------------------------------- On disk
@@ -407,17 +442,17 @@ impl Boards {
         let Some(recording) = game.recording.take() else { return };
         let why = match game.week {
             _ if recording.helped => Some("the computer drove"),
-            None => Some("it wasn't this week's traffic"),
-            _ if settings.shown == Shown::Off => Some(Unfit::Off.text()),
+            None => Some("not this week's traffic"),
+            _ if settings.shown == Shown::Off => Some("you left the boards"),
             Some(_) => None,
         };
-        self.latest = None;
+        (self.latest, self.near) = (None, None);
         if let Some(why) = why {
             self.fate = Fate::JustForFun(why);
             return;
         }
         let (Some(week), Some(player)) = (game.week, &self.player) else {
-            self.fate = Fate::JustForFun("the key that signs your rounds is missing");
+            self.fate = Fate::JustForFun("your key is missing");
             return;
         };
         let signed = match player.sign_recording(&recording) {
@@ -429,6 +464,17 @@ impl Boards {
             }
         };
         let s = recording.setup;
+        let board = Board {
+            solo: true,
+            rules: RULES,
+            road: s.road.index(),
+            mode: s.mode.into(),
+            density: s.density,
+            damage: s.harm.index(),
+            weather: s.weather.index(),
+        };
+        let query = Query { board, when: When::Week(week.number), car: None, me: None, friends: false };
+        self.near = Some((query, None));
         // One file for each result that the boards keep apart.
         let name = format!(
             "{:05}-{}{}{}{}{}-{:02}.round",
@@ -483,6 +529,14 @@ impl Boards {
                 self.problem = None;
             }
             News::Board(listing) => {
+                if let Some((query, above)) = &mut self.near
+                    && *query == listing.query
+                    && let Some(you) = &listing.you
+                {
+                    let next = listing.rows.iter().rev().find(|r| r.rank < you.rank);
+                    let score = |r: &Row| sim::Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.score();
+                    *above = next.map(|r| (r.rank, r.name.clone(), score(r)));
+                }
                 let wanted = Query { me: None, ..self.query() };
                 if listing.query == wanted {
                     self.listing = Some(listing);
@@ -507,6 +561,12 @@ impl Boards {
                 }
                 if self.latest.as_ref() == Some(&name) {
                     self.fate = Fate::Said(verdict);
+                    // Now somebody may be right above us.
+                    if matches!(verdict, Verdict::Counts { week: Some((2.., _)), .. })
+                        && let Some((query, _)) = self.near
+                    {
+                        self.ask(Job::Board(Query { me: self.me(), ..query }, vec![]));
+                    }
                 }
                 let later = matches!(verdict, Verdict::Later | Verdict::Refused(Unfit::TooMany));
                 if matches!(verdict, Verdict::Waiting(_)) {
@@ -604,7 +664,7 @@ pub fn run(
         b.finished(&mut game, &settings);
     }
     if game.world.phase != sim::Phase::Done {
-        b.fate = Fate::None;
+        (b.fate, b.near) = (Fate::None, None);
     }
 
     // Only while somebody is about to play, so that a game that is just open says nothing.
@@ -654,7 +714,7 @@ pub fn run(
         b.ask(Job::Prove { code: place.0, token: place.1, card });
     }
     let proven = b.seat.as_ref().is_some_and(|s| s.1 == Some(true));
-    let room = session.room.as_ref().filter(|_| session.status == Status::Results && proven);
+    let room = session.played().filter(|_| session.status == Status::Results && proven);
     let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
     match done.filter(|(_, r)| r.holed) {
         Some((s, r)) if b.ranked.is_none() => {

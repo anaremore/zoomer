@@ -220,7 +220,7 @@ fn grant<K>(house: &House<'_, K>, who: Who, visit: u64, from: IpAddr, wish: Wish
             let found = match &at {
                 At::Seat { code, token } => {
                     let mut rooms = house.rooms();
-                    rooms.recognize(code, token, who);
+                    rooms.recognize(code, token, who, (house.clock)());
                     rooms.spot(code, token)
                 }
                 _ => None,

@@ -355,7 +355,8 @@ pub fn stand(kind: CarKind) -> Vec3 {
             // Flat first, then close to the driver, and out of the way of the ball.
             let bad = (high - low) * 7.0 + (z - wish).abs() * 0.35 + (0.52 - x) * 0.75 + (eye.y - low).max(0.0) * 2.0;
             if bad < best.0 {
-                best = (bad, Vec3::new(x, sole, z));
+                // Not quite down on it: a roof is no thicker than a sheet of paper, and shoes showed inside.
+                best = (bad, Vec3::new(x, sole + 0.010, z));
             }
         }
     }
@@ -520,7 +521,7 @@ fn remember_rival(session: Res<Session>, mut settings: ResMut<Settings>, mut bef
     if std::mem::replace(&mut *before, now) == now || now != Status::Results {
         return;
     }
-    let Some(room) = &session.room else { return };
+    let Some(room) = session.played() else { return };
     let order = crate::menu::pages::ranking(&room.players, room.setup.mode);
     let mut behind = order.into_iter().skip_while(|p| p.id != room.you);
     if behind.next().is_some_and(|p| p.result.is_some_and(|r| r.holed)) && let Some(beaten) = behind.next() {

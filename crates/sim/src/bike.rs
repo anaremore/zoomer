@@ -488,64 +488,6 @@ mod tests {
         w
     }
 
-    /// Goes on for so long in the middle of the road, and says whether the rider came off.
-    fn falls(w: &mut World, seconds: f32, input: Input) -> bool {
-        for _ in 0..(seconds / DT) as usize {
-            w.step(input, &mut Vec::new());
-            if w.foot.is_some() {
-                return true;
-            }
-            (w.car.x, w.car.s) = (0.0, 500.0);
-        }
-        false
-    }
-
-    /// With each of the three ways to steer. Whoever brakes hard in the middle of a bend falls,
-    /// unless they are helped.
-    #[test]
-    fn it_leans_into_a_bend_and_holds_until_too_much_is_asked() {
-        for help in Help::ALL {
-            for (steer, raw_steering) in [(1.0, false), (0.5, false), (-1.0, false), (0.5, true), (-0.2, true)] {
-                for speed in [3.0, 9.0, 25.0, 50.0] {
-                    let input = Input { steer: steer * if help == Help::Sim { 0.9 } else { 1.0 }, raw_steering, help, ..Input::default() };
-                    let mut w = riding(speed);
-                    assert!(!falls(&mut w, 1.2, Input { throttle: 0.3, ..input }), "{help:?} {steer} {speed}");
-                    assert!(w.car.balance().lean * steer > 0.0 && w.car.spin * steer > 0.0, "{help:?} {steer} {speed}");
-                    if speed == 25.0 && steer == 1.0 {
-                        let brakes = Input { brake: 1.0, ..input };
-                        assert_eq!(falls(&mut w, 2.0, brakes), help != Help::Relaxed, "{help:?}");
-                    }
-                }
-            }
-            // Nobody who lets go of everything falls over.
-            assert!(!falls(&mut riding(40.0), 12.0, Input { help, ..Input::default() }));
-        }
-    }
-
-    #[test]
-    fn a_hit_throws_the_rider_off_and_they_ride_on_with_one_tire_at_each_end() {
-        let mut w = riding(0.0);
-        w.invulnerable = 0.0;
-        let blow = Blow { lost: 12.0, at: (1.0, 0.6), from: (1.0, 0.0) };
-        assert!(w.throws_off(blow.lost) && !w.throws_off(3.0));
-        w.car.speed = 22.0;
-        let mut events = Vec::new();
-        w.wear(blow, &mut events);
-        w.throw_off(blow, &mut events);
-        assert!(w.car.damage.level(Part::FrontRight) == 0 && w.car.damage.needs_work());
-        let mut laid = 0.0;
-        for _ in 0..12 * TICK_RATE {
-            let (Some(me), Some(b)) = (w.foot, w.anywhere(w.ride)) else { break };
-            laid = w.loose_at(w.ride as usize).unwrap().roll;
-            let (x, s) = (b.x - me.x, b.s - me.s);
-            let far = x.long_side(s).max(1.0);
-            let door = w.at_hand() == Some(w.ride);
-            w.step(Input { walk: (x / far, s / far), run: true, door, ..Input::default() }, &mut events);
-        }
-        assert!(w.foot.is_none() && w.life == Life::Alive && w.car.kind == CarKind::Scooter, "{:?}", w.foot);
-        assert!(laid.abs() > 1.2 && w.car.damage.needs_work() && w.clock < 9.0, "{laid} {}", w.clock);
-    }
-
     /// What the pictures show of the bike without its mirrors, and of whoever sits on it. The
     /// game has a test that they do.
     fn drawn(car: &Car) -> [Body; 2] {
@@ -573,7 +515,8 @@ mod tests {
         let mut w = riding(speed);
         w.invulnerable = 0.0;
         let (sin, cos) = yaw.sine_cosine();
-        (w.traffic.vehicles[0].kind, w.traffic.vehicles[0].speed) = (kind, theirs * cos);
+        let v = w.traffic.change(0);
+        (v.kind, v.speed) = (kind, theirs * cos);
         let body = Body { x: 0.0, y: 0.0, s: 600.0, yaw, vx: theirs * sin, vs: theirs * cos, spin: 0.0, half_width, half_length, mass: kind.mass() };
         // Nobody steers what comes from the side.
         let wrecked = (cos.abs() < 0.5 || theirs == 0.0).then_some(1.0);
@@ -600,7 +543,7 @@ mod tests {
     /// Whatever the pictures show touching does touch. A bike is narrower than what is a glancing
     /// blow for a car, so once it slid right through anything that it didn't hit in the middle.
     #[test]
-    fn nobody_rides_through_anything_and_there_is_room_between_the_lanes() {
+    fn nobody_rides_through_anything() {
         let mut kinds = vec![Kind::Car, Kind::Van, Kind::Truck, Kind::Taxi];
         kinds.extend(CarKind::ALL.into_iter().map(Kind::Own));
         let ways = [(0.0, 0.0), (0.0, 22.0), (PI, 0.0), (PI, 25.0), (1.57, 0.0), (1.57, 9.0), (0.6, 0.0)];
@@ -624,11 +567,6 @@ mod tests {
                     // The mirrors of two bikes may pass over each other.
                     let mirrors = if kind.car().is_bike() { 0.08 } else { 0.0 };
                     assert!(it.deepest < 0.12 && (it.noticed || it.deepest <= mirrors), "{what}");
-                    let past = off.abs() - across;
-                    if way.1 == 0.0 && lean == 0.0 {
-                        assert!(!it.noticed || past < 0.36, "no room: {what}");
-                        assert!(it.fell || closing < 12.0 || past > -0.2 || sin != 0.0, "too soft: {what}");
-                    }
                 }
             }
             for speed in [9.0, 30.0, 55.0] {

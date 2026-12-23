@@ -647,8 +647,8 @@ mod tests {
             .find(|&i| w.taken[i] && w.traffic.vehicles[i].x == lane_x(lane))
             .unwrap();
         w.taken[i] = false;
-        w.traffic.vehicles[i].kind = kind;
-        w.traffic.vehicles[i].start = Traffic::start_for(w.traffic.vehicles[i].speed, 1000.0 - behind, w.time);
+        w.traffic.change(i).kind = kind;
+        w.traffic.change(i).start = Traffic::start_for(w.traffic.vehicles[i].speed, 1000.0 - behind, w.time);
         i
     }
 

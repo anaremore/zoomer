@@ -3,6 +3,7 @@
 //! `drive` turns the keyboard, mouse and wheel into the same few moves, and
 //! `draw` rebuilds the page when its description (see `pages`) changes.
 
+pub mod events;
 pub mod fake;
 mod goods;
 mod keys;
@@ -34,13 +35,14 @@ use crate::{
     emotes::Choice,
     friends::{Entry, Friends},
     input::{Controls, Device, pad},
-    net::{Request, Session, Status},
+    net::{Request, Room, Session, Status},
     update::{Step, Updates},
     people::{Character, Dice, Slot, cast, stage::Portrait},
     plate::{self, Plate},
+    results,
     shop::{self, Aisle, Outfit, Shelf},
     settings::{
-        FOV_OFFSET, MIC_VOLUME, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
+        FOV_OFFSET, MIC_VOLUME, MOST_MUTED, MatchSetup, NAME_LENGTH, PLAYER_COLORS, SERVER_LENGTH, Screen, Settings, Units,
         WHEEL_RANGE,
     },
 };
@@ -112,8 +114,21 @@ pub enum Id {
     Color,
     Ready,
     StartMatch,
+    /// Starts the ten seconds before a match, or stops them.
+    Countdown,
     Leave,
-    Rematch,
+    /// Back into the lobby we were in last.
+    Rejoin,
+    /// From the results: the same match once more, another one, or just back to the lobby.
+    Again,
+    Else,
+    ToLobby,
+    /// Leads to the page with the events, one of them there, and one of the last setups.
+    Events,
+    Event(protocol::Event),
+    Recent(u8),
+    /// Leads to the page with everything about the next match.
+    OpenRules,
     /// Something to say to everyone in the room.
     Say,
     Tab(Tab),
@@ -126,6 +141,8 @@ pub enum Id {
     Knob(Knob),
     Fullscreen,
     Vsync,
+    Lighter,
+    Quick,
     Motion,
     Units,
     SwapPedals,
@@ -145,6 +162,7 @@ pub enum Id {
     /// One of the colors of a part.
     Tint(Slot, usize),
     Randomize,
+    AsBefore,
     /// Leads to the page with the wheel of emotes, and one of the places on it.
     OpenEmotes,
     Emote(usize),
@@ -159,6 +177,11 @@ pub enum Id {
     Bots,
     /// Another player in the room by their number: how loud they are, and more about them.
     Person(u8),
+    /// On the page about them.
+    Mute,
+    MakeHost,
+    /// Out of the lobby.
+    LetGo,
     /// Somebody on the pages about friends, by their code.
     Pal([u8; 16]),
     CopyCode,
@@ -187,6 +210,9 @@ pub enum Id {
     Resume,
     Restart,
     QuitToMenu,
+    /// At the end of a round: the course after this one, and the leaderboard that it was for.
+    NextCourse,
+    ThisBoard,
     /// Leads to the page about a newer version of the game.
     OpenUpdate,
     /// Gets it, or starts it if it is here.
@@ -343,6 +369,8 @@ pub enum Page {
     Results,
     Settings,
     Pause,
+    /// The end of a round played alone. The game goes on behind it, and nothing counts as open.
+    Finish,
     Friends,
     /// One friend, or somebody who may become one.
     Person,
@@ -350,6 +378,17 @@ pub enum Page {
     Blocked,
     /// A newer version of the game.
     Update,
+    /// What to play, as pictures.
+    Events,
+    /// Everything about the next match in the lobby.
+    Rules,
+}
+
+/// Moving pictures on a page.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shows {
+    pub film: bool,
+    pub car: bool,
 }
 
 impl Page {
@@ -362,26 +401,29 @@ impl Page {
             Page::Emotes => Id::Emote(0),
             Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
+            Page::Door if items.contains(&Id::Rejoin) => Id::Rejoin,
             Page::Door => menu.came_in,
             Page::Host => Id::Host,
             Page::NewLobby => Id::Create,
             Page::Locked => Id::Password,
             Page::Board => Id::Key('g'),
             Page::Connecting => Id::Leave,
-            Page::Results if items.contains(&Id::Rematch) => Id::Rematch,
-            Page::Results => Id::Ready,
+            Page::Results => [Id::Again, Id::Ready].into_iter().find(|i| items.contains(i)).unwrap_or(Id::ToLobby),
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
+            Page::Room if !items.contains(&Id::Ready) => Id::Events,
             Page::Room => Id::Ready,
             Page::Settings => Id::Tab(menu.tab),
             Page::Pause => Id::Resume,
+            Page::Finish => items.first().copied().unwrap_or(Id::Restart),
             // Whoever waits for an answer is at the top.
             Page::Friends => items.iter().copied().find(|i| matches!(i, Id::Pal(_))).unwrap_or(Id::AddFriend),
             Page::AddFriend => Id::FriendCode,
             Page::Update => items.first().copied().unwrap_or(Id::Back),
-            Page::Blocked => items.first().copied().unwrap_or(Id::Back),
+            Page::Blocked | Page::Rules => items.first().copied().unwrap_or(Id::Back),
+            Page::Events => items.iter().copied().find(|i| matches!(i, Id::Event(_))).unwrap_or(Id::Back),
             // Nothing that takes something away.
             Page::Person => match items.first() {
-                Some(Id::Remove | Id::TakeBack | Id::Block) | None => Id::Back,
+                Some(Id::Remove | Id::TakeBack | Id::Block | Id::MakeHost) | None => Id::Back,
                 Some(first) => *first,
             },
         }
@@ -398,7 +440,7 @@ struct Someone {
     name: String,
 }
 
-/// Pages about friends and some others, in front of any other page.
+/// Pages in front of any other page: about friends, the next match and some others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Layer {
     Friends,
@@ -407,6 +449,8 @@ enum Layer {
     Blocked,
     Update,
     Emotes,
+    Events,
+    Rules,
 }
 
 /// Where in the multiplayer pages, outside a room.
@@ -470,6 +514,8 @@ pub struct Menu {
     /// Mode and traffic from before the putting course was chosen.
     before_putts: Option<(Mode, usize)>,
     overlay: Option<Overlay>,
+    /// The end of a round played alone is on the screen.
+    finish: bool,
     /// Pages about friends, the last one in front, and what had focus before each.
     layers: Vec<(Layer, Option<Id>)>,
     /// Seconds for which nothing is taken in, as the page came up by itself.
@@ -511,6 +557,10 @@ pub struct Menu {
     ringing: f32,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
+    /// The picture still shows another course than the one that was chosen.
+    laying_out: bool,
+    /// How the driver looked before the first surprise.
+    before: Option<Character>,
     /// A car that is looked at but can't be picked yet.
     locked: Option<CarKind>,
     door: Door,
@@ -536,6 +586,9 @@ pub struct Menu {
     order: Vec<Id>,
     /// The page whose items are on screen now.
     drawn: Option<Page>,
+    /// The page has the film of the course, or the car on its turntable. They cost as much as
+    /// another view of the road, so nobody films what nobody sees.
+    pub shows: Shows,
     last_status: Status,
     /// `--bot`: let the computer play solo rounds too.
     bot: bool,
@@ -551,6 +604,7 @@ impl Menu {
             open: !bot,
             automated,
             overlay: None,
+            finish: false,
             layers: Vec::new(),
             deaf: 0.0,
             still: 0.0,
@@ -575,6 +629,8 @@ impl Menu {
             asking: None,
             ringing: 0.0,
             outfit: None,
+            laying_out: false,
+            before: None,
             locked: None,
             cart: false,
             before_putts: None,
@@ -590,6 +646,7 @@ impl Menu {
             plate: String::new(),
             pressed: None,
             drawn: None,
+            shows: Shows::default(),
             last_status: Status::Offline,
             bot,
             fake_cursor: None,
@@ -711,6 +768,13 @@ impl Menu {
         self.overlay.is_some()
     }
 
+    /// The lobby we were in last, if it is still there.
+    fn can_rejoin<'a>(&self, settings: &Settings, session: &'a Session) -> Option<&'a crate::net::Left> {
+        let list = &session.listing;
+        let there = |code: &str| list.more > 0 || list.lobbies.iter().any(|l| l.code == code);
+        session.left.as_ref().filter(|l| l.server == settings.server && there(&l.code))
+    }
+
     /// Whom the page is about.
     fn someone(&self) -> Option<&Someone> {
         self.layers.last().and_then(|l| if let Layer::Person(who) = &l.0 { Some(who) } else { None })
@@ -718,7 +782,7 @@ impl Menu {
 
     fn page(&self, screen: Screen, status: Status) -> Option<Page> {
         Some(match (screen, self.overlay) {
-            (Screen::Playing, None) => return None,
+            (Screen::Playing, None) => return self.finish.then_some(Page::Finish),
             _ if self.board.is_some() => Page::Board,
             _ if let Some((layer, _)) = self.layers.last() => match layer {
                 Layer::Friends => Page::Friends,
@@ -727,6 +791,8 @@ impl Menu {
                 Layer::Blocked => Page::Blocked,
                 Layer::Update => Page::Update,
                 Layer::Emotes => Page::Emotes,
+                Layer::Events => Page::Events,
+                Layer::Rules => Page::Rules,
             },
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
@@ -794,6 +860,8 @@ fn setup(
         goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace"]
+            .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {
         game.begin(backdrop(settings.solo), settings.car, true);
@@ -873,6 +941,7 @@ pub struct Ctx<'w> {
     labels: Res<'w, Labels>,
     controls: Res<'w, Controls>,
     voice: ResMut<'w, Voice>,
+    ahead: ResMut<'w, crate::scene::Ahead>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
     requests: MessageWriter<'w, Request>,
@@ -893,8 +962,18 @@ impl Ctx<'_> {
 
     /// The round these menus are about: the room's, or the one set up for playing solo.
     fn chosen(&self) -> MatchSetup {
-        let room = self.session.room.as_ref().filter(|_| self.page() == Some(Page::Room));
-        room.map_or(self.settings.solo, |r| r.setup)
+        self.lobby().map_or(self.settings.solo, |r| r.setup)
+    }
+
+    /// The room, while it is about the next match.
+    fn lobby(&self) -> Option<&Room> {
+        // Also in the moment a match begins: anything else would put a show of its own over it.
+        self.session.room.as_ref().filter(|_| *self.screen.get() == Screen::Lobby)
+    }
+
+    /// Pages on which the next round is chosen.
+    fn choosing(&self) -> bool {
+        matches!(self.page(), Some(Page::Setup | Page::Room | Page::Events | Page::Rules))
     }
 
     fn go(&mut self, screen: Screen) {
@@ -905,6 +984,8 @@ impl Ctx<'_> {
         self.menu.asking = None;
         self.menu.board = None;
         self.menu.layers.clear();
+        // Or it is drawn once more, and takes the focus with it.
+        self.menu.finish = false;
         self.door(Door::List);
         // Whatever was tried on goes back.
         self.settings.trial = None;
@@ -957,6 +1038,15 @@ impl Ctx<'_> {
         }
         let screen = *self.screen.get();
         self.menu.board = None;
+        if now == Status::Playing
+            && let Some(room) = self.session.room.as_ref().filter(|r| r.hosted())
+        {
+            events::remember(&mut self.settings.recent, room.setup);
+        }
+        if !matches!(now, Status::Lobby) {
+            // There is no next match to choose here any more.
+            self.menu.layers.retain(|(layer, _)| !matches!(layer, Layer::Events | Layer::Rules));
+        }
         if now == Status::Offline {
             if let Some(code) = &self.session.locked {
                 self.menu.wanted = code.clone();
@@ -992,8 +1082,7 @@ impl Ctx<'_> {
 
     /// The next course, mode or traffic that players may choose here.
     fn step_setup(&mut self, by: i32, count: usize, step: impl Fn(&mut MatchSetup, i32)) {
-        let online = self.page() == Some(Page::Room);
-        let house = if online { self.session.house.clone() } else { default() };
+        let house = self.house();
         self.edit_setup(|setup| {
             let next = (1..count as i32).find_map(|i| {
                 let mut next = *setup;
@@ -1012,6 +1101,11 @@ impl Ctx<'_> {
         });
     }
 
+    /// What is allowed for the round that is being chosen.
+    fn house(&self) -> protocol::House {
+        if self.lobby().is_some() { self.session.house.clone() } else { default() }
+    }
+
     fn room_setup(&self) -> Option<MatchSetup> {
         let room = self.session.room.as_ref()?;
         (room.you == room.host).then_some(room.setup)
@@ -1019,7 +1113,7 @@ impl Ctx<'_> {
 
     /// Changes the options of the solo round or, for the host, of the room.
     fn edit_setup(&mut self, edit: impl FnOnce(&mut MatchSetup)) {
-        if self.page() == Some(Page::Room) {
+        if self.lobby().is_some() {
             let Some(was) = self.room_setup() else { return };
             let mut setup = was;
             edit(&mut setup);
@@ -1029,6 +1123,54 @@ impl Ctx<'_> {
         } else {
             edit(&mut self.settings.solo);
         }
+    }
+
+    /// One of the events, or a whole setup from before. The host gets it, and anybody else suggests it.
+    fn choose_event(&mut self, event: protocol::Event, whole: Option<MatchSetup>) {
+        if let Some(room) = self.lobby().filter(|r| r.you != r.host) {
+            let mine = room.players.iter().find(|p| p.id == room.you).and_then(|p| p.suggests);
+            self.requests.write(Request::Suggest((mine != Some(event)).then_some(event)));
+            return;
+        }
+        let was = self.chosen();
+        let new = match whole {
+            Some(whole) => Some(MatchSetup { seed: was.seed, ..whole }),
+            None => events::pick(&self.house(), was, self.menu.before_putts, event),
+        };
+        let Some(new) = new else { return };
+        self.edit_setup(|s| *s = new);
+        if !was.is_putt() {
+            self.menu.before_putts = Some((was.mode, was.density));
+        }
+        self.close_layer();
+    }
+
+    /// Says that we are ready and leaves the results, for the next match with this setup.
+    fn go_again(&mut self) {
+        self.requests.write(Request::Back);
+        if let Some(mut setup) = self.room_setup() {
+            if !self.settings.same_traffic {
+                setup.seed = random_seed();
+            }
+            self.requests.write(Request::SetSetup(setup));
+        }
+        self.requests.write(Request::SetReady(true));
+    }
+
+    /// Whether we hear and read them. For good, if it is known who they are.
+    fn mute(&mut self, id: u8, on: bool) {
+        self.voice.tune(id).muted = on;
+        let players = self.session.room.iter().flat_map(|r| &r.players);
+        let Some(who) = players.into_iter().find(|p| p.id == id).and_then(|p| p.who) else { return };
+        let muted = &mut self.settings.muted;
+        if muted.contains(&who) != on {
+            muted.retain(|c| *c != who);
+            if on {
+                muted.truncate(MOST_MUTED - 1);
+                muted.insert(0, who);
+            }
+        }
+        self.voice.muted.retain(|i| *i != id);
     }
 
     /// The next board to look at.
@@ -1087,7 +1229,7 @@ impl Ctx<'_> {
                     return true;
                 }
                 self.settings.car = car;
-                if self.page() == Some(Page::Room) {
+                if self.lobby().is_some() {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
             }
@@ -1221,10 +1363,12 @@ impl Ctx<'_> {
             Id::Person(id) => {
                 let tuned = self.voice.tune(id);
                 tuned.volume = (tuned.volume + 0.25 * by as f32).clamp(0.0, 2.0);
-                tuned.muted = false;
+                self.mute(id, false);
             }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
+            Id::Lighter => self.settings.lighter ^= true,
+            Id::Quick => self.settings.quick ^= true,
             Id::Units => {
                 self.settings.units = match self.settings.units {
                     Units::Standard => Units::Metric,
@@ -1265,12 +1409,13 @@ impl Ctx<'_> {
             return self.choose(which);
         }
         if let Id::Person(id) = id {
-            if matches!(self.page(), Some(Page::Room | Page::Results)) {
-                let players = self.session.room.iter().flat_map(|r| &r.players);
+            if matches!(self.page(), Some(Page::Room | Page::Results | Page::Pause)) {
+                let players = self.session.played().into_iter().flat_map(|r| &r.players);
                 let who = players.into_iter().find(|p| p.id == id).map(|p| Someone { code: p.who, seat: Some(id), name: p.name.clone() });
                 return who.into_iter().for_each(|who| self.open_layer(Layer::Person(who)));
             }
-            self.voice.tune(id).muted ^= true;
+            let on = !self.voice.tuned(id).muted;
+            self.mute(id, on);
             self.sounds.write(UiSound::Move);
             return;
         }
@@ -1292,6 +1437,15 @@ impl Ctx<'_> {
                 self.menu.friend_code.clear();
                 self.open_layer(Layer::Add);
             }
+            Id::Events => self.open_events(),
+            Id::OpenRules => self.open_layer(Layer::Rules),
+            Id::Event(event) => self.choose_event(event, None),
+            Id::Recent(at) => {
+                if let Some(setup) = self.settings.recent.get(usize::from(at)).copied() {
+                    self.choose_event(crate::net::to_wire(&setup).event(), Some(setup));
+                }
+            }
+            Id::Mute | Id::MakeHost | Id::LetGo => self.about_seat(id),
             Id::OpenBlocked => self.open_layer(Layer::Blocked),
             Id::Pal(code) => {
                 let code = Code(code);
@@ -1326,7 +1480,10 @@ impl Ctx<'_> {
             Id::NotNow => self.back(),
             // Not in automated runs, which leave the computer alone.
             Id::OpenPage if !self.menu.automated => ::update::open_page(),
-            Id::OpenDriver => self.go(Screen::Driver),
+            Id::OpenDriver => {
+                self.menu.before = None;
+                self.go(Screen::Driver);
+            }
             Id::OpenEmotes => self.open_layer(Layer::Emotes),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
@@ -1348,7 +1505,15 @@ impl Ctx<'_> {
                     self.go(Screen::MainMenu);
                 }
             },
+            Id::AsBefore => {
+                if let Some(before) = self.menu.before.take() {
+                    self.settings.driver = before;
+                    self.menu.outfit = Some(before);
+                    self.menu.focus = Some(Id::Randomize);
+                }
+            }
             Id::Randomize => {
+                self.menu.before.get_or_insert(self.settings.driver);
                 self.settings.driver = Character::random(Dice::new().next());
                 self.menu.outfit = Some(self.settings.driver);
             }
@@ -1359,17 +1524,13 @@ impl Ctx<'_> {
             Id::Quit => {
                 self.exit.write(AppExit::Success);
             }
-            Id::Start => {
-                let week = self.boards.layout().filter(|_| self.settings.weekly && !self.settings.solo.is_putt());
-                if week.is_none() && !self.settings.same_traffic {
-                    self.settings.solo.seed = random_seed();
-                }
-                let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
-                match week {
-                    Some(week) => self.game.begin_week(setup, week, car, bot),
-                    None => self.game.begin(setup, car, bot),
-                }
-                self.go(Screen::Playing);
+            Id::Start => self.start(),
+            Id::NextCourse => self.next_course(),
+            Id::ThisBoard => {
+                self.boards.open_on(&self.game.world, self.game.density);
+                self.menu.record = None;
+                self.menu.came_from = Id::OpenBoards;
+                self.go(Screen::Records);
             }
             Id::NewLobby => {
                 self.menu.came_in = Id::NewLobby;
@@ -1391,6 +1552,12 @@ impl Ctx<'_> {
                 } else {
                     self.requests.write(Request::Join(lobby.code));
                 }
+            }
+            Id::Rejoin => {
+                let Some(left) = self.menu.can_rejoin(&self.settings, &self.session) else { return };
+                let code = left.code.clone();
+                let locked = self.session.listing.lobbies.iter().any(|l| l.code == code && l.locked);
+                self.join(code, locked);
             }
             Id::Elsewhere => {
                 self.menu.host = self.settings.server.clone();
@@ -1450,9 +1617,20 @@ impl Ctx<'_> {
                 self.requests.write(Request::SetReady(true));
                 self.requests.write(Request::Start);
             }
-            Id::Rematch => {
-                self.requests.write(Request::Rematch);
+            Id::Countdown => {
+                let on = self.session.starts_in.is_none();
+                if on {
+                    self.go_again();
+                }
+                self.requests.write(Request::Countdown(on));
             }
+            Id::Again => self.go_again(),
+            Id::Else => {
+                self.requests.write(Request::Back);
+                self.menu.layers.clear();
+                self.open_events();
+            }
+            Id::ToLobby => drop(self.requests.write(Request::Back)),
             Id::Leave => {
                 self.requests.write(Request::Leave);
             }
@@ -1470,7 +1648,12 @@ impl Ctx<'_> {
                 self.overlay(None, None);
             }
             Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),
+            // The others go on without them, so not by accident.
+            Id::QuitToMenu if self.session.status == Status::Playing && self.menu.sure != Some(id) => {
+                self.menu.sure = Some(id);
+            }
             Id::QuitToMenu => {
+                self.menu.sure = None;
                 if self.session.status != Status::Offline {
                     self.requests.write(Request::Leave);
                 }
@@ -1478,6 +1661,42 @@ impl Ctx<'_> {
             }
             _ => {}
         }
+    }
+
+    /// A round alone, as it is set up.
+    fn start(&mut self) {
+        let week = self.boards.layout().filter(|_| self.settings.weekly && !self.settings.solo.is_putt());
+        if week.is_none() && !self.settings.same_traffic {
+            self.settings.solo.seed = random_seed();
+        }
+        let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
+        events::remember(&mut self.settings.recent, setup);
+        match week {
+            Some(week) => self.game.begin_week(setup, week, car, bot),
+            None => self.game.begin(setup, car, bot),
+        }
+        self.go(Screen::Playing);
+    }
+
+    /// From the end of a round straight on to the course after it, with all else as it was.
+    fn next_course(&mut self) {
+        let (road, mode, density) = (self.game.road, self.game.mode, self.game.density);
+        let solo = &mut self.settings.solo;
+        solo.road = road;
+        // They may have been changed on the road.
+        if !solo.is_putt() {
+            (solo.mode, solo.density) = (mode, density);
+        }
+        self.step(Id::Road, 1);
+        self.start();
+    }
+
+    /// Begins at what is chosen now, if it has a card.
+    fn open_events(&mut self) {
+        self.open_layer(Layer::Events);
+        // From the results, too, it is about the lobby.
+        let now = self.session.room.as_ref().map_or(self.settings.solo, |r| r.setup);
+        self.menu.focus = Some(Id::Event(crate::net::to_wire(&now).event()));
     }
 
     fn open_layer(&mut self, layer: Layer) {
@@ -1492,6 +1711,21 @@ impl Ctx<'_> {
         self.friends.look();
         self.menu.focus = self.menu.layers.pop().and_then(|l| l.1);
         (self.menu.scroll, self.menu.sure) = (0, None);
+    }
+
+    /// What can be done about whoever sits in the lobby with us, whether we know who they are or not.
+    fn about_seat(&mut self, id: Id) {
+        let Some(seat) = self.menu.someone().and_then(|w| w.seat) else { return };
+        if id == Id::Mute {
+            let on = !self.voice.tuned(seat).muted;
+            return self.mute(seat, on);
+        }
+        if self.menu.sure != Some(id) {
+            self.menu.sure = Some(id);
+            return;
+        }
+        self.requests.write(if id == Id::LetGo { Request::Remove(seat) } else { Request::MakeHost(seat) });
+        self.close_layer();
     }
 
     /// One of the choices on the page about a person.
@@ -1568,7 +1802,7 @@ impl Ctx<'_> {
     }
 
     fn back(&mut self) {
-        let Some(page) = self.page() else {
+        let Some(page) = self.page().filter(|p| *p != Page::Finish) else {
             self.overlay(Some(Overlay::Pause), None);
             self.sounds.write(UiSound::Confirm);
             return;
@@ -1580,10 +1814,12 @@ impl Ctx<'_> {
         match page {
             // Too easy to hit by accident, so the first press only points at it.
             Page::Main | Page::Hello => self.menu.focus = Some(Id::Quit),
-            Page::Room | Page::Results if self.menu.focus != Some(Id::Leave) => {
+            // The lobby is right behind them.
+            Page::Results => drop(self.requests.write(Request::Back)),
+            Page::Room if self.menu.focus != Some(Id::Leave) => {
                 self.menu.focus = Some(Id::Leave);
             }
-            Page::Room | Page::Results | Page::Connecting => {
+            Page::Room | Page::Connecting => {
                 self.requests.write(Request::Leave);
             }
             Page::Settings if self.menu.overlay.is_some() => {
@@ -1601,7 +1837,9 @@ impl Ctx<'_> {
             }
             Page::Board => self.menu.focus = self.menu.board.take().map(|b| b.field),
             Page::Pause => self.overlay(None, None),
-            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Emotes => self.close_layer(),
+            // Taken care of above.
+            Page::Finish => {}
+            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Emotes | Page::Events | Page::Rules => self.close_layer(),
             Page::Update => {
                 // Not asked again about this one. The main menu still has it.
                 if let Step::Out(offer) = &self.updates.step {
@@ -1674,7 +1912,7 @@ struct Item {
 /// part with its colors. Left and right go to the nearest item beside this one.
 fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
     let at = items.iter().position(|i| i.id == from)?;
-    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Bind(..) | Id::ResetBind(_)) && matches!(direction, Move::Up | Move::Down) {
+    if matches!(from, Id::Key(_) | Id::Shift | Id::Erase | Id::Done | Id::Bind(..) | Id::ResetBind(_) | Id::Event(_) | Id::Recent(_)) && matches!(direction, Move::Up | Move::Down) {
         // From key to key by place: the nearest row, and there the nearest key.
         let here = items[at].area.center();
         let down = if direction == Move::Down { 1.0 } else { -1.0 };
@@ -1716,6 +1954,28 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
         .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)))
 }
 
+/// How long somebody has to stay with a course before it is laid out behind the menus.
+const SETTLED: f32 = 0.35;
+
+/// A direction that is held on a gamepad or a wheel counts again and again, as keys do, and
+/// faster after a while.
+fn again(mut pressed: Vec<usize>, down: &[usize], held: &mut (Option<usize>, f32), dt: f32) -> Vec<usize> {
+    let way = |b: &usize| matches!(wheel_move(*b), Some(Move::Up | Move::Down | Move::Left | Move::Right));
+    if let Some(new) = pressed.iter().copied().find(way) {
+        *held = (Some(new), 0.0);
+        return pressed;
+    }
+    let Some(button) = held.0.filter(|b| down.contains(b)) else {
+        *held = (None, 0.0);
+        return pressed;
+    };
+    let turns = |t: f32| if t < 0.4 { 0 } else if t < 1.6 { 1 + ((t - 0.4) * 9.0) as u32 } else { 11 + ((t - 1.6) * 30.0) as u32 };
+    let before = turns(held.1);
+    held.1 += dt;
+    pressed.extend((before..turns(held.1)).map(|_| button));
+    pressed
+}
+
 /// Turns this frame's input into menu actions. Runs before anything that drives.
 pub fn drive(
     mut ctx: Ctx,
@@ -1729,9 +1989,16 @@ pub fn drive(
     mut wheel_before: Local<Vec<usize>>,
     mut cursor_before: Local<Option<Vec2>>,
     mut idle: Local<f32>,
+    mut settling: Local<(Option<MatchSetup>, f32)>,
+    mut holding: Local<(Option<usize>, f32)>,
 ) {
     ctx.follow_session();
-    let cart = matches!(ctx.page(), Some(Page::Setup | Page::Room)) && ctx.chosen().is_putt() && ctx.chosen().carts;
+    let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
+    if ctx.menu.finish != over {
+        // Whatever had focus before the round means nothing now.
+        (ctx.menu.finish, ctx.menu.focus) = (over, ctx.menu.focus.filter(|_| ctx.menu.over_play()));
+    }
+    let cart = ctx.choosing() && ctx.chosen().is_putt() && ctx.chosen().carts;
     if ctx.menu.cart != cart {
         ctx.menu.cart = cart;
     }
@@ -1760,8 +2027,8 @@ pub fn drive(
     // Keep the show behind the menus going.
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
-    // Choosing another course or weather shows it at once.
-    let choosing = matches!(ctx.page(), Some(Page::Setup | Page::Room));
+    // Another course or weather shows as soon as the player stops at it: laying one out takes a moment.
+    let choosing = ctx.choosing();
     let chosen = ctx.chosen();
     let shown = &ctx.game.world;
     let sky = match chosen.weather {
@@ -1769,10 +2036,20 @@ pub fn drive(
         sim::Forecast::Rain => shown.weather == sim::Weather::Rain,
         sim::Forecast::Surprise => true,
     };
-    let other = choosing && ((shown.road, shown.mode) != (chosen.road, chosen.mode) || !sky);
-    if (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing {
+    let laid = (shown.road, shown.mode) == (chosen.road, chosen.mode);
+    let other = choosing && (!laid || !sky);
+    if settling.0 != Some(chosen) {
+        *settling = (Some(chosen), 0.0);
+    }
+    settling.1 += time.delta_secs();
+    let other = other && settling.1 > SETTLED;
+    let wanted = (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing;
+    // The last one stays until this one is made.
+    let ready = !wanted || laid || ctx.ahead.is_ready(chosen.road, chosen.mode);
+    if wanted && ready {
         ctx.backdrop();
     }
+    ctx.menu.laying_out = choosing && !laid;
 
     let pressed: Vec<usize> = ctx
         .controls
@@ -1783,6 +2060,7 @@ pub fn drive(
         .filter(|b| !wheel_before.contains(b))
         .chain(ctx.menu.fake_button.take())
         .collect();
+    let pressed = again(pressed, &ctx.controls.wheel.buttons, &mut holding, time.delta_secs().min(0.05));
     wheel_before.clone_from(&ctx.controls.wheel.buttons);
     let cursor = if ctx.menu.automated {
         ctx.menu.fake_cursor
@@ -1811,11 +2089,12 @@ pub fn drive(
         ctx.menu.open = true;
         return;
     }
-    if page.is_none() {
-        // Driving. Only one thing here belongs to the menus.
-        if std::mem::take(&mut ctx.game.seen) {
-            return if ctx.settings.trial.is_some() { ctx.back_to_shop() } else { ctx.go(Screen::Records) };
-        }
+    let finish = page == Some(Page::Finish);
+    if (page.is_none() || finish) && std::mem::take(&mut ctx.game.seen) {
+        return if ctx.settings.trial.is_some() { ctx.back_to_shop() } else { ctx.go(Screen::Records) };
+    }
+    if page.is_none() || finish && !results::is_ready(&ctx.game) {
+        // Driving, or the results are still coming in. Only one thing here belongs to the menus.
         let escape = keys.iter().any(|k| k.key_code == KeyCode::Escape && !k.repeat);
         if escape || pressed.contains(&OPTIONS_BUTTON) || pressed.contains(&pad::MENU) {
             ctx.back();
@@ -1885,6 +2164,10 @@ pub fn drive(
             if ctx.page() != page {
                 break;
             }
+            // Somebody may still have a foot on the gas.
+            if finish && key.repeat {
+                continue;
+            }
             press(&mut ctx, &items, &key, shortcut);
         }
     }
@@ -1904,7 +2187,8 @@ pub fn drive(
         ctx.settings.clamp();
     }
     // A screen change only happens next frame, and it still counts as a menu.
-    ctx.menu.open = ctx.page().is_some();
+    // At the end of a round nothing is, until somebody has left for a menu.
+    ctx.menu.open = ctx.page().is_some_and(|p| p != Page::Finish) || finish && ctx.game.backdrop;
 }
 
 /// The mouse: hovering focuses, clicking chooses, and sliders can be dragged.
@@ -1919,6 +2203,8 @@ fn point(
 ) {
     let over = items.iter().find(|i| i.area.contains(at)).map(|i| i.id);
     let clicked = mouse.just_pressed(MouseButton::Left);
+    // A nudge of the mouse doesn't take the keyboard from somebody who types.
+    let moved = moved && ctx.menu.typing().is_none();
     if ctx.menu.pressed.is_none() && (moved || clicked) {
         if let Some(id) = over {
             ctx.focus(id);
@@ -2077,15 +2363,16 @@ pub fn draw(
     voice: Res<Voice>,
     (controls, labels): (Res<Controls>, Res<Labels>),
     screen: Res<State<Screen>>,
-    fonts: Res<Fonts>,
-    mut shown: Local<Option<(El, Entity)>>,
+    (fonts, scale): (Res<Fonts>, Res<UiScale>),
+    (kids, mut texts): (Query<&Children>, Query<&mut Text>),
+    mut shown: Local<Option<(El, Entity, f32)>>,
 ) {
     let page = menu.page(*screen.get(), session.status);
     let Some(page) = page else {
-        if let Some((_, root)) = shown.take() {
+        if let Some((_, root, _)) = shown.take() {
             commands.entity(root).despawn();
         }
-        menu.drawn = None;
+        (menu.drawn, menu.shows) = (None, Shows::default());
         return;
     };
     let (all, fit) = list(Some(page), &menu, &session, &boards, &friends);
@@ -2095,6 +2382,8 @@ pub fn draw(
         let top = if page == Page::Shop && at > 0 && all[at - 1].is_none() { at - 1 } else { at };
         menu.scroll = menu.scroll.clamp((at + 1).saturating_sub(fit), top);
     }
+    let names = Names::new(&controls, &settings, &labels);
+    let sheet = (page == Page::Finish).then(|| results::sheet(&game, &settings, Some(&boards), names, false)).flatten();
     let build = |menu: &Menu| {
         pages::build(&View {
             page,
@@ -2105,11 +2394,12 @@ pub fn draw(
             friends: &friends,
             updates: &updates,
             watching: game.is_watching(),
+            sheet: sheet.as_ref(),
             draft: &chat.text,
             voice: &voice,
             wheel: &controls.wheel,
             pad: controls.pad.name.as_deref(),
-            names: Names::new(&controls, &settings, &labels),
+            names,
         })
     };
     let mut el = build(&menu);
@@ -2123,14 +2413,26 @@ pub fn draw(
     }
     menu.order = items;
     menu.drawn = Some(page);
-    if shown.as_ref().is_some_and(|(old, _)| *old == el) {
+    menu.shows = Shows { film: el.any(|e| e.film), car: el.any(|e| e.car) };
+    // Small letters stay readable in a small window, as far as there is room for them.
+    let least = (13.5 / scale.0).min(18.0);
+    if shown.as_ref().is_some_and(|(old, _, size)| *old == el && *size == least) {
         return;
     }
-    if let Some((_, old)) = shown.take() {
+    // A new ping or another second on a clock doesn't need the page to be built again.
+    if let Some((old, root, size)) = &mut *shown
+        && *size == least
+        && el.is_like(old)
+        && el.rewrite(old, *root, &kids, &mut texts)
+    {
+        *old = el;
+        return;
+    }
+    if let Some((_, old, _)) = shown.take() {
         commands.entity(old).despawn();
     }
-    let root = el.spawn(&mut commands, &fonts, None);
-    *shown = Some((el, root));
+    let root = el.spawn(&mut commands, &fonts, None, least);
+    *shown = Some((el, root, least));
 }
 
 /// Moves the live input display and blinks the text cursor.
@@ -2142,16 +2444,33 @@ fn live(
     mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
 ) {
     let raw = &controls.raw;
+    // Any change makes the whole page get laid out again, so only steps that can be seen.
+    let share = |v: f32| percent((v * 250.0).round() * 0.4);
     for (spot, mut node, text) in &mut parts {
         let Spot::Live(part) = spot else { continue };
         match part {
-            Live::Steer => node.left = percent(50.0 + raw.steer * 50.0),
-            Live::Gas => node.width = percent(raw.throttle * 100.0),
-            Live::Voice => node.width = percent(voice.level() * 100.0),
-            Live::Brake => node.width = percent(raw.brake * 100.0),
+            Live::Steer => {
+                let left = share(0.5 + raw.steer * 0.5);
+                if node.left != left {
+                    node.left = left;
+                }
+            }
+            Live::Gas | Live::Brake | Live::Voice => {
+                let width = share(match part {
+                    Live::Gas => raw.throttle,
+                    Live::Brake => raw.brake,
+                    _ => voice.level(),
+                });
+                if node.width != width {
+                    node.width = width;
+                }
+            }
             Live::Caret => {
                 let on = time.elapsed_secs().fract() < 0.6;
-                node.height = px(if on { 28 } else { 0 });
+                let height = px(if on { 28 } else { 0 });
+                if node.height != height {
+                    node.height = height;
+                }
             }
             Live::Buttons => {
                 let mut all: Vec<String> = Vec::new();

@@ -25,8 +25,8 @@ use crate::{
     signals::Signals,
 };
 pub use auto::Auto;
-pub use client::to_wire;
-pub use link::{dial, known_as};
+pub use client::{from_wire, to_wire};
+pub use link::{dial, is_readable, known_as};
 pub use office::{Job, News, Office};
 pub use visit::{Errand, Tidings, Visit};
 use browse::Browser;
@@ -41,7 +41,8 @@ pub enum Status {
     Connecting,
     Lobby,
     Playing,
-    /// Everyone has holed out or run out of time.
+    /// Everyone has holed out or run out of time, and we still look at how it went. The lobby
+    /// goes on meanwhile.
     Results,
 }
 
@@ -65,6 +66,12 @@ pub struct Player {
     pub bot: bool,
     pub ready: bool,
     pub connected: bool,
+    /// Lost, or did nothing for minutes. A countdown doesn't wait for them.
+    pub away: bool,
+    /// Still looks at the results of the last match.
+    pub reading: bool,
+    /// What they would like to play next.
+    pub suggests: Option<protocol::Event>,
     /// In this match. With `sim::LIVES` of them they are out.
     pub deaths: u8,
     pub playing: bool,
@@ -102,6 +109,16 @@ pub struct Room {
     pub seats: u8,
     /// How many the server should fill free seats with.
     pub bots: protocol::Bots,
+    /// The next match starts in a moment. See `Session::starts_in`.
+    pub counts: bool,
+}
+
+/// The lobby we were in last, for as long as the game runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Left {
+    pub server: String,
+    pub code: String,
+    pub name: String,
 }
 
 impl Room {
@@ -210,6 +227,10 @@ impl Remote {
 pub struct Session {
     pub status: Status,
     pub room: Option<Room>,
+    /// How the last match ended, while `status` is `Results`. `room` is already about the next one.
+    pub card: Option<Room>,
+    /// Where we could go back to, once we are out of it.
+    pub left: Option<Left>,
     pub remotes: Vec<Remote>,
     /// Shown to the player, in plain words.
     pub error: Option<String>,
@@ -233,8 +254,15 @@ pub struct Session {
     pub listing: Listing,
     /// Code of the lobby that wants a password, or didn't like the last one.
     pub locked: Option<String>,
-    /// Seconds until a lobby without a host starts the next match.
+    /// Seconds until the next match starts, in a lobby without a host or after the host has said so.
     pub starts_in: Option<f32>,
+}
+
+impl Session {
+    /// The room as it was in the match on the screen, also once that is over.
+    pub fn played(&self) -> Option<&Room> {
+        self.card.as_ref().filter(|_| self.status == Status::Results).or(self.room.as_ref())
+    }
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -256,8 +284,16 @@ pub enum Request {
     SetSetup(MatchSetup),
     /// Host only.
     Start,
-    /// Host only: back to the lobby after results.
-    Rematch,
+    /// From the results back to the lobby.
+    Back,
+    /// For the host: what we would like to play next.
+    Suggest(Option<protocol::Event>),
+    /// Host only: start in ten seconds, ready or not, or don't after all.
+    Countdown(bool),
+    /// Host only.
+    Remove(u8),
+    /// Host only.
+    MakeHost(u8),
     Leave,
     Say(protocol::Say),
     /// Waves or dances. None ends it early.
@@ -282,6 +318,8 @@ pub struct Due {
     /// How many of them the player steers. After a long hitch the car coasts
     /// through the rest instead of repeating an old input.
     pub steered: u32,
+    /// How far the clock is from the step before the last one to that, 0..1, for the picture.
+    pub part: f32,
 }
 
 /// Steps per frame at most. After a hitch longer than this many steps the
@@ -312,10 +350,12 @@ impl Online {
         if !self.0.owns(tick) {
             return None;
         }
-        let target = self.0.tick(frame)? as u32;
+        let clock = self.0.tick(frame)?;
+        let target = clock as u32;
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
         let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
-        Some(Due { steps, steered })
+        let part = (clock - f64::from(tick + steps)).clamp(0.0, 1.0) as f32;
+        Some(Due { steps, steered, part })
     }
 
     /// Brings the world up to date with what others did. Call before stepping it.

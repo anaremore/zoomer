@@ -124,7 +124,8 @@ fn sign(tag: &str, folder: Option<PathBuf>, news: Option<PathBuf>, key: &Path) -
     if !yes("Sign them?")? {
         return Err("Nothing was signed.".into());
     }
-    // Only now, as this runs them. Whoever got hold of the account may have changed the draft.
+    // Whoever got hold of the account may have changed the draft, so nothing of it runs here before
+    // Windows has said that it carries the owner's signature.
     try_them(&folder, &manifest)?;
     let owner = key::open(key)?;
     trusted(owner.id())?;
@@ -175,8 +176,41 @@ fn files(folder: &Path) -> Result<Vec<File>> {
     Ok(all)
 }
 
+/// The hash of the name on the certificate that Windows downloads are signed with. The name stays
+/// the same when the certificate is made anew, which happens every few days.
+const SIGNER: &str = "d4abc0b223df86fd36dfa2094909cc1e6247eee3a381d3c6e8cfc6b33d3faee4";
+
+/// Whether Windows takes the signature on this program, and whether it is the owner's.
+#[cfg(windows)]
+fn signed(program: &Path) -> Result<()> {
+    // The path goes by the environment, so nothing in it is ever a command.
+    let ask = "$ErrorActionPreference = 'Stop'; $s = Get-AuthenticodeSignature -LiteralPath $env:ZOOMER_PROGRAM; \
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); \"$($s.Status)|$($s.SignerCertificate.Subject)\"";
+    let root = std::env::var("SystemRoot").map_err(|e| e.to_string())?;
+    let shell = Path::new(&root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let out = Command::new(shell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", ask])
+        .env("ZOOMER_PROGRAM", program)
+        // Another edition's modules would not load in this one.
+        .env_remove("PSModulePath")
+        .output()
+        .map_err(|e| format!("PowerShell doesn't run: {e}"))?;
+    let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    let (status, name) = said.split_once('|').ok_or_else(|| format!("Windows didn't say who signed it: {}", String::from_utf8_lossy(&out.stderr).trim()))?;
+    match status {
+        "Valid" if hex(&File::of("", name.as_bytes()).sha256) == SIGNER => Ok(()),
+        "Valid" => Err(format!("It is signed by somebody else: {name}")),
+        _ => Err(format!("Its Windows signature is not valid: {status}")),
+    }
+}
+
 /// Unpacks the two for this computer the way the updaters do, and asks them who they are.
+/// Only on Windows, as nothing else shows who made a program before it runs.
 fn try_them(folder: &Path, manifest: &Manifest) -> Result<()> {
+    if !cfg!(any(windows, feature = "trial")) {
+        println!("The programs are not tried here, as only Windows can tell who signed them.");
+        return Ok(());
+    }
     let wanted = format!("{}, protocol {}, ", manifest.version, manifest.protocol);
     let release = update::about("").rsplit_once(", release ").and_then(|(_, r)| r.split_once(',')).map_or(String::new(), |(_, trial)| format!(",{trial}"));
     let release = format!(", release {}{release}", manifest.version.tag());
@@ -184,11 +218,16 @@ fn try_them(folder: &Path, manifest: &Manifest) -> Result<()> {
     for kind in [Kind::Game, Kind::Server] {
         let Some(name) = kind.download() else { continue };
         let bytes = fs::read(folder.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+        if !manifest.files.contains(&File::of(&name, &bytes)) {
+            return Err(format!("{name} has changed since it was looked at."));
+        }
         let _ = fs::remove_dir_all(&work);
         let result = update::unpack(&name, &bytes, kind.folder(), &work).map_err(|e| format!("{name}: {e}")).and_then(|()| {
             let program = kind.program(&work.join(kind.folder()));
             #[cfg(unix)]
             fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).map_err(|e| e.to_string())?;
+            #[cfg(all(windows, not(feature = "trial")))]
+            signed(&program).map_err(|e| format!("{name}: {e}. It was not started."))?;
             let out = Command::new(&program).arg("--version").output().map_err(|e| format!("{name} doesn't run: {e}"))?;
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
         });
@@ -217,4 +256,21 @@ fn yes(question: &str) -> Result<bool> {
     let mut answer = String::new();
     io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
     Ok(answer.trim() == "yes")
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// With somebody else's valid signature, and with none.
+    #[test]
+    fn only_what_the_owner_signed_is_run() {
+        let shell = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        assert!(signed(&shell).unwrap_err().contains("somebody else"));
+        assert!(signed(&std::env::current_exe().unwrap()).unwrap_err().contains("not valid"));
+        // One that is there, when somebody wants to know: a program out of a release.
+        if let Ok(program) = std::env::var("ZOOMER_SIGNED") {
+            signed(Path::new(&program)).unwrap();
+        }
+    }
 }

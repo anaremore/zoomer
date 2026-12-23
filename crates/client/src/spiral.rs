@@ -10,15 +10,16 @@ use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::sync::LazyLock;
 
-use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, prelude::*};
-use sim::{BACKSTOP, COURSE_LENGTH, Car, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road};
+use bevy::prelude::*;
+use sim::{BACKSTOP, COURSE_LENGTH, HALF_ROAD, LANE_WIDTH, LANES, Mode, Road};
 
 use crate::{
     Game,
     art::{Ink, Lamp, Rgb, Shape, Surface, scatter},
     courses::{Less, Piece},
+    crowd::{Holds, Rows, Seat, Way, beside},
     lettering::letters,
-    people::{Character, rig},
+    people::Character,
     scene::{self, CHROME, DARK, GLASS, Ground, PAINT},
     track::{at, facing},
 };
@@ -105,6 +106,30 @@ static ROUTE: LazyLock<Vec<(Vec2, f32, f32, f32)>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Eight points of `ROUTE` side by side.
+#[derive(Default)]
+struct Row {
+    x: [f32; 8],
+    z: [f32; 8],
+    height: [f32; 8],
+    wild: [f32; 8],
+    /// 0 for what only fills up the last row, a copy of the point before it.
+    real: [f32; 8],
+}
+
+static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| {
+    let row = |points: &[(Vec2, f32, f32, f32)]| {
+        let mut row = Row::default();
+        for i in 0..8 {
+            let (at, height, wild, _) = points[i.min(points.len() - 1)];
+            (row.x[i], row.z[i], row.height[i], row.wild[i]) = (at.x, at.y, height, wild);
+            row.real[i] = if i < points.len() { 1.0 } else { 0.0 };
+        }
+        row
+    };
+    ROUTE.chunks(8).map(row).collect()
+});
+
 fn noise(p: Vec2) -> f32 {
     let (c, f) = (p.floor(), p.fract_gl());
     let f = f * f * (Vec2::splat(3.0) - 2.0 * f);
@@ -114,16 +139,23 @@ fn noise(p: Vec2) -> f32 {
 
 /// Height of the land, and how far it is to the nearest road, whatever its height.
 fn land(p: Vec2) -> (f32, f32) {
-    let (mut height, mut wild, mut total, mut near) = (0.0, 0.0, 0.0, f32::MAX);
-    for &(q, h, w, _) in ROUTE.iter() {
-        let d2 = p.distance_squared(q);
-        near = near.min(d2);
-        let weight = 1.0 / (d2 + 60.0).powi(2);
-        height += h * weight;
-        wild += w * weight;
-        total += weight;
+    // This is asked hundreds of thousands of times. Eight at once is what processors are good at.
+    let (mut heights, mut wilds, mut totals, mut nears) = ([0.0; 8], [0.0; 8], [0.0; 8], [f32::MAX; 8]);
+    for r in ROWS.iter() {
+        for i in 0..8 {
+            let (x, z) = (r.x[i] - p.x, r.z[i] - p.y);
+            let d2 = x * x + z * z;
+            nears[i] = if d2 < nears[i] { d2 } else { nears[i] };
+            let far = d2 + 60.0;
+            let weight = r.real[i] / (far * far);
+            heights[i] += r.height[i] * weight;
+            wilds[i] += r.wild[i] * weight;
+            totals[i] += weight;
+        }
     }
-    let near = near.sqrt();
+    let sum = |v: [f32; 8]| v.iter().sum::<f32>();
+    let (height, wild, total) = (sum(heights), sum(wilds), sum(totals));
+    let near = nears.into_iter().fold(f32::MAX, f32::min).sqrt();
     let rough = noise(p / 120.0) * 0.7 + noise(p / 47.0 + Vec2::splat(9.0)) * 0.3;
     let ridge = noise(p / 170.0 + Vec2::splat(31.0));
     let hills = (rough - 0.44) * 130.0 * smooth(10.0, 95.0, near) + (30.0 + 190.0 * ridge * ridge) * smooth(80.0, 330.0, near);
@@ -131,7 +163,15 @@ fn land(p: Vec2) -> (f32, f32) {
 }
 
 fn far_from_road(p: Vec2) -> f32 {
-    ROUTE.iter().map(|r| r.0.distance_squared(p)).fold(f32::MAX, f32::min).sqrt()
+    let mut nears = [f32::MAX; 8];
+    for r in ROWS.iter() {
+        for i in 0..8 {
+            let (x, z) = (r.x[i] - p.x, r.z[i] - p.y);
+            let d2 = x * x + z * z;
+            nears[i] = if d2 < nears[i] { d2 } else { nears[i] };
+        }
+    }
+    nears.into_iter().fold(f32::MAX, f32::min).sqrt()
 }
 
 /// The strip of land that follows the mountain road ends here, on both sides.
@@ -482,7 +522,7 @@ fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, street: O
     for i in 0..(panes * 2) {
         let x = mix(-w / 2.0 + 0.9, w / 2.0 - 0.9, r(100 + i));
         let tall = 0.5 + r(140 + i) * 1.1;
-        m.cube(v(x, 0.5 + tall / 2.0, 0.1), v(0.45, tall, 0.06), any(&WALLS, r(180 + i)));
+        m.cube(v(x, 0.5 + tall / 2.0, 0.097 + i as f32 * 0.006), v(0.45, tall, 0.06), any(&WALLS, r(180 + i)));
     }
     m.cube(v(0.0, 3.7, 0.35), v(w - 0.4, 1.0, 0.7), DARK);
     let mut words = Shape::new();
@@ -965,7 +1005,7 @@ fn pagoda(m: &mut Shape) {
 
 fn mountain(plot: &mut Plot) {
     // The strip along the road: a wall where the hill is cut, a slope where it falls away.
-    let columns = [13.4, 15.6, 16.0, 18.5, 22.0, 26.0, VERGE, VERGE + 1.5];
+    let columns = [HALF_ROAD + 0.6, 15.6, 16.0, 18.5, 22.0, 26.0, VERGE, VERGE + 1.5];
     let mut s = RAMP.1 - 5.0;
     let mut n = 0;
     while s < TO {
@@ -1293,21 +1333,6 @@ pub fn build() -> Vec<Piece> {
 
 // --------------------------------------------------------------------- What moves here
 
-/// Somebody with a phone behind the rail, who jumps back when a car slides by.
-#[derive(Component)]
-pub struct Fan {
-    s: f32,
-    /// Side of the road, and how far from its middle they stand.
-    side: f32,
-    x: f32,
-    seed: i32,
-    back: f32,
-}
-
-/// The light of their phone.
-#[derive(Component)]
-pub struct Flash(i32);
-
 #[derive(Component)]
 pub struct Train {
     phase: f32,
@@ -1327,62 +1352,34 @@ const CROWDS: [(f32, f32, i32); 10] = [
     (2715.0, 1.0, 10),
 ];
 
-pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
-    let looks: Vec<Handle<Mesh>> = (0..12)
-        .map(|i| {
-            let who = Character::random(i as u32 * 53 + 9);
-            let t = i as f32 * 0.31;
-            let pose = if i % 4 == 3 { rig::fist_pump(t) } else { rig::wave(t) };
-            meshes.add(rig::figure(&who, &pose).build())
-        })
-        .collect();
-    // It has only just stopped raining in the city.
-    let umbrellas: Vec<Handle<Mesh>> = [0x4E8CFF, PAINT, AMBER, 0x2F9E78, NEON[2]]
-        .into_iter()
-        .map(|color| {
-            let mut it = Shape::new();
-            it.rod(v(-0.26, 1.0, 0.16), v(-0.26, 2.2, 0.16), 0.018, 4, CHROME);
-            it.lathe(v(-0.26, 1.95, 0.16), &[(0.60, 0.0), (0.48, 0.16), (0.26, 0.27), (0.0, 0.32)], 8, |_| color);
-            it.lathe(v(-0.26, 1.95, 0.16), &[(0.0, 0.28), (0.60, -0.01)], 8, |_| DARK);
-            meshes.add(it.build())
-        })
-        .collect();
-    let mut light = Shape::new();
-    light.glowing().cube(Vec3::ZERO, v(0.10, 0.17, 0.03), COOL);
-    let phone = meshes.add(light.build());
-    let mut star = Shape::new();
-    star.glowing();
-    for i in 0..4 {
-        let turn = Quat::from_rotation_z(i as f32 * PI / 4.0);
-        let long = if i % 2 == 0 { 0.62 } else { 0.32 };
-        star.quad(turn * v(-long, 0.0, 0.0), turn * v(0.0, -0.05, 0.0), turn * v(long, 0.0, 0.0), turn * v(0.0, 0.05, 0.0), 0xFFFFFF);
-    }
-    let star = meshes.add(star.build());
+/// Everybody behind the rails lives for a car that comes by sideways, and films it.
+pub fn crowd() -> Vec<Vec<Seat>> {
     let mut seed = 0;
-    for (s, side, count) in CROWDS {
-        for i in 0..count {
-            seed += 1;
-            let r = |k: i32| rand(seed + 60, k);
-            let fan = Fan {
-                s: s + (i as f32 - count as f32 / 2.0) * 1.25 + r(1) * 0.5,
-                side,
-                x: 14.35 + r(2) * 0.5 + 0.3 * (i % 2) as f32,
-                seed,
-                back: 0.0,
-            };
-            let place = stand(&fan, 0.0);
-            commands
-                .spawn((tag.clone(), Mesh3d(looks[(r(3) * 12.0) as usize % 12].clone()), MeshMaterial3d(ink.clone()), place, fan, Visibility::default()))
-                .with_children(|it| {
-                    let near = VisibilityRange::abrupt(0.0, 150.0);
-                    it.spawn((Mesh3d(phone.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.62, 0.42), near, NotShadowCaster));
-                    it.spawn((Mesh3d(star.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.24, 1.66, 0.47), Visibility::Hidden, Flash(seed), NotShadowCaster));
-                    if s < RAMP.0 && r(4) < 0.6 {
-                        it.spawn((Mesh3d(umbrellas[(r(5) * 5.0) as usize % 5].clone()), MeshMaterial3d(ink.clone()), Transform::default()));
-                    }
-                });
-        }
+    let mut all: Vec<Vec<Seat>> = CROWDS
+        .into_iter()
+        .map(|(middle, side, count)| {
+            (0..count)
+                .map(|i| {
+                    seed += 1;
+                    let r = |k: i32| rand(seed + 60, k);
+                    let s = middle + (i as f32 - count as f32 / 2.0) * 1.25 + r(1) * 0.5;
+                    let x = side * (14.1 + r(2) * 0.3 + 0.35 * (i % 2) as f32);
+                    let way = [Way::Film, Way::Fan, Way::Film, Way::Fan, Way::Wave][i as usize % 5];
+                    // It has only just stopped raining in the city.
+                    let holds = if s < RAMP.0 && r(4) < 0.45 { Holds::Umbrella } else { Holds::Nothing };
+                    Seat::new(Character::random(seed as u32 * 53 + 9), beside(ROAD, x, ground_level(s), s, 0.5), way).with(holds)
+                })
+                .collect()
+        })
+        .collect();
+    let rows = |s: f32| Rows { road: ROAD, x: 14.1, y: ground_level(s), deep: if s > 0.0 { 0.55 } else { 0.95 }, apart: 1.3, ways: &[Way::Film, Way::Fan, Way::Any, Way::Fan, Way::Wave] };
+    for (side, s, count, seed) in [(-1.0, sim::GRID - 14.0, 12, 3), (1.0, sim::GRID - 14.0, 12, 4), (-1.0, 2972.0, 10, 5), (1.0, 2972.0, 10, 6)] {
+        all.push(rows(s).fill(side, s, count, seed));
     }
+    all
+}
+
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     // Four cars on the line over the street.
     let mut train = Shape::new();
     for i in 0..4 {
@@ -1401,57 +1398,16 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     commands.spawn((tag, Mesh3d(meshes.add(train.build())), MeshMaterial3d(ink.clone()), Transform::default(), Train { phase: 0.0 }));
 }
 
-fn stand(fan: &Fan, hop: f32) -> Transform {
-    let x = fan.side * (fan.x + fan.back);
-    Transform::from_translation(at(ROAD, x, ground_level(fan.s) + hop, fan.s))
-        .with_rotation(facing(ROAD, fan.s, 0.0) * Quat::from_rotation_y(inward(fan.side) + fan.side * 0.5))
-}
-
 /// Of the first meter and a half behind the rail.
 fn ground_level(s: f32) -> f32 {
     if s < RAMP.0 { 0.15 } else { 0.0 }
 }
 
-/// How much a car scares somebody at `x` across the road and `ahead` of it: 0..1.
-fn scare(car: &Car, x: f32, ahead: f32) -> f32 {
-    let away = ahead.abs() / car.speed.abs().max(12.0);
-    // Further back the closer and the more sideways the car comes.
-    let close = 1.0 - ((x - car.x).abs() / 9.0).min(1.0);
-    if away < 0.7 && car.speed.abs() > 5.0 { close * (0.5 + 3.0 * car.drift.abs()).min(1.0) } else { 0.0 }
-}
-
-pub fn animate(
-    time: Res<Time>,
-    game: Res<Game>,
-    mut fans: Query<(&mut Fan, &mut Transform), Without<Train>>,
-    mut flashes: Query<(&Flash, &mut Visibility)>,
-    mut trains: Query<(&Train, &mut Transform)>,
-) {
+pub fn animate(time: Res<Time>, game: Res<Game>, mut trains: Query<(&Train, &mut Transform)>) {
     if game.paused || game.world.road != ROAD {
         return;
     }
-    let (now, dt) = (time.elapsed_secs(), time.delta_secs());
-    let car = &game.world.car;
-    for (mut fan, mut t) in &mut fans {
-        let ahead = fan.s - car.s;
-        // Too small to see from here, and everything that moves costs time.
-        if ahead.abs() > 160.0 {
-            continue;
-        }
-        let scare = scare(car, fan.side * fan.x, ahead);
-        let quick = if scare > fan.back { 14.0 } else { 1.6 };
-        fan.back += (scare - fan.back) * (1.0 - (-quick * dt).exp());
-        let excited = ahead.abs() < 90.0;
-        let beat = (now * (4.0 + (fan.seed % 3) as f32) + fan.seed as f32 * 1.7).sin();
-        let hop = if scare > 0.2 { 0.35 * (1.0 - fan.back) } else if excited { beat.max(0.0) * 0.14 } else { 0.0 };
-        *t = stand(&fan, hop);
-    }
-    for (flash, mut shown) in &mut flashes {
-        // Each phone goes off for a moment now and then.
-        let tick = (now * 7.0) as i32;
-        let on = scatter(flash.0 * 31, tick) < 0.05;
-        shown.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
-    }
+    let now = time.elapsed_secs();
     for (train, mut t) in &mut trains {
         let x = 330.0 - ((now * 24.0 + train.phase) % 660.0);
         *t = Transform::from_translation(at(ROAD, 0.0, 10.2, RAILWAY) + facing(ROAD, RAILWAY, 0.0) * Vec3::X * x)

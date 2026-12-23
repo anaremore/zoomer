@@ -241,7 +241,7 @@ impl World {
         }
         self.taken[index] = false;
         let before = self.shown(index);
-        self.traffic.vehicles[index].start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
+        self.traffic.change(index).start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
         self.loose.retain(|l| l.vehicle != vehicle);
         if self.role == Role::Guided {
             self.confirmed[index] = false;
@@ -475,7 +475,7 @@ mod tests {
         assert!(w.loose_at(index).is_some());
         let time = 77.7;
         let start = Traffic::start_for(31.0, 1234.5, time);
-        w.traffic.vehicles[index].speed = 31.0;
+        w.traffic.change(index).speed = 31.0;
         w.rail(index as u32, start);
         assert!((w.traffic.position(index, time) - 1234.5).abs() < 0.001);
     }

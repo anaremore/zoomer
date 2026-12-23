@@ -62,7 +62,7 @@ fn body(paint: Rgb) -> Shape {
         hull.seam(&mut m, z, (0.05, 1.0));
     }
     m.cube(hull.on_side(0.52, 0.90) + Vec3::X * 0.010, v(0.03, 0.025, 0.16), CHROME);
-    hull.band(&mut m, (0.19, 0.25), 0.020, |z| z.abs() < 1.15, CHROME);
+    hull.band(&mut m, (0.185, 0.25), 0.020, |z| z.abs() < 1.15, CHROME);
     hull.band(&mut m, (0.32, 0.48), 0.085, |z| z.abs() > 2.45, CHROME);
     mirror(&mut m, v(0.90, 0.93, -0.44), 0xE8E2F0);
     for x in [0.52, 0.76] {

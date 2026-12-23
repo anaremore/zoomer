@@ -8,8 +8,10 @@ use sim::{
 
 use crate::{
     Game, SPACINGS,
+    bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
     input::{Controls, Device},
+    legends::Prize,
     menu::Menu,
     net::{Session, Status},
     scene::Draw,
@@ -92,7 +94,7 @@ struct HelpPanel;
 struct ComboPanel;
 
 /// How a round went, such as "2 under par".
-fn against_par(strokes: u32, par: u32) -> String {
+pub fn against_par(strokes: u32, par: u32) -> String {
     match strokes.abs_diff(par) {
         0 => "par".into(),
         n if strokes < par => format!("{n} under par"),
@@ -277,6 +279,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ));
         });
 
+    // Nothing said here may run off the screen: it goes on in the next line.
+    let fits = Node { max_width: percent(96), ..default() };
     commands.spawn((
         ChildOf(whole),
         Announcement,
@@ -291,12 +295,13 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         children![
             (
                 write(Label::Message, true, 74.0, CREAM),
+                fits.clone(),
                 TextLayout::justify(Justify::Center),
                 TextShadow { offset: Vec2::splat(4.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
                 Backed,
-                Node { padding: UiRect::axes(px(14), px(4)), ..default() },
+                Node { padding: UiRect::axes(px(14), px(4)), ..fits.clone() },
                 BackgroundColor(Color::NONE),
                 children![(
                     write(Label::Detail, false, 30.0, CREAM),
@@ -306,18 +311,23 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ),
             (
                 write(Label::Payout, true, 46.0, ACCENT),
+                fits.clone(),
                 TextShadow { offset: Vec2::splat(3.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
                 write(Label::PaidFor, false, 22.0, CREAM),
+                fits.clone(),
+                TextLayout::justify(Justify::Center),
                 TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
                 write(Label::Banked, false, 26.0, ACCENT),
+                fits.clone(),
                 TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
                 write(Label::Next, false, 24.0, CREAM),
+                fits.clone(),
                 TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
         ],
@@ -325,7 +335,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.spawn((
         hud(),
         HelpPanel,
-        panel(Node { left: px(28), bottom: px(28), ..default() }),
+        panel(Node { left: px(28), bottom: px(28), max_width: percent(75), ..default() }),
         children![write(Label::Help, false, 18.0, CREAM)],
     ));
 }
@@ -335,34 +345,18 @@ fn text(
     settings: Res<Settings>,
     session: Res<Session>,
     (controls, key_names): (Res<Controls>, Res<Labels>),
-    boards: Option<Res<crate::boards::Boards>>,
-    mut labels: Query<(&Label, &mut Text)>,
+    mut labels: Query<(&Label, &mut Text, &InheritedVisibility)>,
 ) {
     let units = settings.units;
     let w = &game.world;
     let online = session.status == Status::Playing;
     let names = Names::new(&controls, &settings, &key_names);
     let confirm = names.confirm();
-    let next = match controls.device {
-        _ if online => "Waiting for the others".into(),
-        _ if settings.trial.is_some() => {
-            let again = names.one(Action::Again).filter(|_| controls.device == Device::Keyboard);
-            let again = again.map_or(String::new(), |key| format!("    {key} to see it again"));
-            format!("{confirm} to go back to the shop{again}")
-        }
-        _ if game.is_watching() => format!("{confirm} to go back to the leaderboards"),
-        Device::Keyboard => match names.one(Action::Again) {
-            Some(key) => format!("{key} to play again    Esc for the menu"),
-            None => "Esc for the menu".into(),
-        },
-        _ => format!("{confirm} to play again    {} for the menu", names.menu()),
-    };
+    let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
     let race = w.mode == Mode::Race;
     let advice = crate::foot::prompt(&game, names).filter(|_| !game.is_watching());
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::find(settings.trial?)?.name)));
-    let fate = boards.as_ref().map(|b| b.fate.text()).filter(|t| !t.is_empty() && !online);
-    let fate = fate.map_or(String::new(), |t| format!("\n{t}"));
     // Lying in the road, and since when.
     let lying = if let Life::Dying(since) = w.life { Some(w.tick.saturating_sub(since)) } else { None };
     let replay = game.film.is_rolling();
@@ -378,10 +372,16 @@ fn text(
     let rolling = game.finale.is_some_and(|f| !f.is_over());
     let payout = game.finale.and_then(|f| f.payout()).unwrap_or_default();
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
-    let prize = crate::legends::prize(&game, &settings);
+    let prize = match crate::legends::prize(&game, &settings) {
+        Prize::Won(car) => format!("\n{} is yours! Find it in your garage", car.spec().name),
+        Prize::Dead => "\nIt has to drive over the line to be yours".into(),
+        _ => String::new(),
+    };
     let waits = crate::card::waiting(&game, &session, names);
-    for (label, mut text) in &mut labels {
+    for (label, mut text, seen) in &mut labels {
         let new = match label {
+            // Long, and hardly ever on the screen.
+            Label::Help if !seen.get() => continue,
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
@@ -403,7 +403,7 @@ fn text(
             }
             Label::Target if whose.is_some() => whose.clone().unwrap_or_default(),
             Label::Target if online && race => lives.clone(),
-            Label::Target if race => game.best.map_or(String::new(), |b| format!("best {b:.1}")),
+            Label::Target if race => best.map_or(String::new(), |b| format!("best {b:.1}")),
             Label::Ball if race => {
                 format!("finish {}", units.distance((COURSE_LENGTH - w.car.s).max(0.0)))
             }
@@ -415,7 +415,7 @@ fn text(
             }
             Label::Target => {
                 let target = w.road.par_time() + w.road.par() as f32 * STROKE_SECONDS;
-                let best = game.best.map_or(String::new(), |b| format!("   best {b:.1}"));
+                let best = best.map_or(String::new(), |b| format!("   best {b:.1}"));
                 let best = if online { format!("   {lives}") } else { best };
                 format!("par {}   target {target:.0}{best}", w.road.par())
             }
@@ -459,10 +459,10 @@ fn text(
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
                 Phase::Ready(_) if race => "First to the end of the road".into(),
-                Phase::Done if race => format!("{:.1} seconds{prize}{fate}", w.clock),
+                Phase::Done if race => format!("{:.1} seconds{prize}", w.clock),
                 Phase::Ready(_) => "Hit the ball down the road".into(),
                 Phase::Done => format!(
-                    "{:.1}s  +  {} strokes ({})  =  {:.1}{prize}{fate}",
+                    "{:.1}s  +  {} strokes ({})  =  {:.1}{prize}",
                     w.clock,
                     w.net_strokes(),
                     against_par(w.net_strokes(), w.road.par()),
@@ -490,7 +490,8 @@ fn text(
             Label::Payout => payout[0].clone(),
             Label::PaidFor => payout[1].clone(),
             Label::Banked => payout[2].clone(),
-            Label::Next if w.phase == Phase::Done && !rolling => next.clone(),
+            // Alone there are buttons: see `results`.
+            Label::Next if w.phase == Phase::Done && !rolling && online => "Waiting for the others".into(),
             Label::Next => String::new(),
             Label::Help => help(names, &game, online, controls.wheel.device.as_deref()),
         };
@@ -628,8 +629,8 @@ fn bars(
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
         };
-        let width = percent(v.clamp(0.0, 1.0) * 100.0);
-        // Any change makes the whole page get laid out again.
+        // Any change makes the whole page get laid out again, so only steps that can be seen.
+        let width = percent((v.clamp(0.0, 1.0) * 250.0).round() * 0.4);
         if node.width != width {
             node.width = width;
         }
@@ -641,7 +642,7 @@ fn bars(
             Pin::Ball if w.mode == Mode::Race => w.car.s,
             Pin::Ball => w.ball.pos.s,
         };
-        let left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        let left = percent(((s / COURSE_LENGTH).clamp(0.0, 1.0) * 1250.0).round() * 0.08);
         if node.left != left {
             node.left = left;
         }
@@ -678,11 +679,13 @@ fn visibility(
     // The card of mini golf takes all of the middle.
     let carded = card.0 && game.world.phase == Phase::Done;
     let beside = ending.is_some() && !carded;
+    // Everywhere else the card of `results` says it all.
+    let told = ending.is_some() && !putts;
     let place = Node {
         left: percent(if beside { 57.0 } else { 0.0 }),
         width: percent(if beside { 39.0 } else { 100.0 }),
         padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
-        display: if card.0 && !carded { Display::None } else { Display::Flex },
+        display: if card.0 && !carded || told { Display::None } else { Display::Flex },
         top: percent(match ending {
             _ if carded => 5.0,
             Some(_) => 24.0,

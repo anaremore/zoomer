@@ -198,7 +198,7 @@ struct Wet {
 }
 
 fn fall(
-    game: Res<Game>,
+    (game, time, warming): (Res<Game>, Res<Time<Real>>, Res<crate::warm::Warming>),
     settings: Res<Settings>,
     session: Res<Session>,
     sky: Res<Sky>,
@@ -211,6 +211,12 @@ fn fall(
     mut before: Local<(Vec3, f32)>,
 ) {
     let w = &game.world;
+    if w.weather != Weather::Rain && warming.is_on() {
+        // There is nothing in it yet.
+        drops.set_if_neq(Visibility::Inherited);
+        plumes.iter_mut().take(1).for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Inherited));
+        return;
+    }
     if w.weather != Weather::Rain {
         drops.set_if_neq(Visibility::Hidden);
         plumes.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));
@@ -221,7 +227,7 @@ fn fall(
     let outside = !view.on_board() || game.intro().is_some() || game.ending().is_some() || w.foot.is_some();
     // Where the camera is along the road, near enough.
     let covered = is_covered(w.road, w.car.s);
-    *open += (f32::from(!covered) - *open) * 0.12;
+    *open += (f32::from(!covered) - *open) * (1.0 - (-9.0 * time.delta_secs()).exp());
 
     // Drops that land, though not on what the menus show. Only a change is sent to the
     // graphics card again.

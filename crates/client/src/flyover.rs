@@ -12,8 +12,9 @@ use sim::{COURSE_LENGTH, GRID, Road};
 
 use crate::{
     Game,
+    menu::Menu,
     scene::{self, Look},
-    settings::{MatchSetup, Screen},
+    settings::MatchSetup,
     track::at,
 };
 
@@ -120,11 +121,11 @@ fn frame(road: Road, t: f32) -> Transform {
 fn fly(
     time: Res<Time<Real>>,
     game: Res<Game>,
-    screen: Res<State<Screen>>,
+    menu: Res<Menu>,
     mut drone: Single<(&mut Camera, &mut Transform), With<Drone>>,
     mut film: Local<(Option<Road>, f32)>,
 ) {
-    let on = matches!(screen.get(), Screen::Setup | Screen::Lobby);
+    let on = menu.shows.film;
     let (camera, place) = &mut *drone;
     if camera.is_active != on {
         camera.is_active = on;

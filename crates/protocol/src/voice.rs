@@ -1,7 +1,10 @@
 //! Talking. Voice has a connection of its own, so that it can never hold up the
 //! game. Nothing in it is kept: whatever is late is thrown away.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -44,7 +47,8 @@ pub struct Spoken {
     pub number: u16,
     /// Then they stop for now.
     pub last: bool,
-    pub sound: Vec<u8>,
+    /// The same for everyone who hears it.
+    pub sound: Arc<[u8]>,
 }
 
 /// Never what was said, not even as bytes.
@@ -140,7 +144,7 @@ mod tests {
     fn a_stuck_line_gets_no_more_and_silence_is_confirmed() {
         let now = Instant::now();
         let (mut near, mut far) = (Flow::new(now), Flow::new(now));
-        let frame = Spoken { from: 0, number: 0, last: false, sound: vec![1] };
+        let frame = Spoken { from: 0, number: 0, last: false, sound: [1].into() };
         assert_eq!(near.next(vec![], now), None);
         let mut lost = Vec::new();
         while near.is_free() {
@@ -164,18 +168,18 @@ mod tests {
 
     #[test]
     fn voice_fits_and_strange_bytes_are_refused() {
-        let frame = Spoken { from: 200, number: u16::MAX, last: true, sound: vec![7; MAX_SPOKEN] };
+        let frame = Spoken { from: 200, number: u16::MAX, last: true, sound: [7; MAX_SPOKEN].into() };
         let full = |n: usize| Voice { number: u16::MAX, seen: u16::MAX, frames: vec![frame.clone(); n] };
         let bytes = encode_voice(&full(SPOKEN_AT_ONCE));
         assert!(bytes.len() <= MAX_VOICE, "{}", bytes.len());
         assert_eq!(decode_voice(&bytes), Ok(full(SPOKEN_AT_ONCE)));
         assert!(decode_voice(&encode_voice(&full(SPOKEN_AT_ONCE + 1))).is_err());
         for sound in [vec![], vec![0; MAX_SPOKEN + 1]] {
-            let bad = Voice { frames: vec![Spoken { sound, ..frame.clone() }], ..Voice::default() };
+            let bad = Voice { frames: vec![Spoken { sound: sound.into(), ..frame.clone() }], ..Voice::default() };
             assert!(decode_voice(&encode_voice(&bad)).is_err());
         }
         // An ordinary frame costs little more than its sound.
-        let one = Voice { frames: vec![Spoken { sound: vec![1; 60], ..frame.clone() }], ..full(0) };
+        let one = Voice { frames: vec![Spoken { sound: [1; 60].into(), ..frame.clone() }], ..full(0) };
         assert!(encode_voice(&one).len() <= 60 + 14);
         // Nothing that comes in can cause a panic.
         let mut noise = 1u32;

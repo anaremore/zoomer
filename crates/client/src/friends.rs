@@ -631,15 +631,20 @@ pub fn run(
     f.talk(name, settings.hidden, at, time.delta_secs());
 }
 
-/// Nothing is heard or read of those who are blocked, whatever they call themselves.
-fn hush(friends: Res<Friends>, mut session: ResMut<Session>, mut voice: ResMut<Voice>) {
-    let players = session.room.iter().flat_map(|r| &r.players);
-    let blocked: Vec<(u8, String)> =
-        players.filter(|p| p.who.is_some_and(|c| friends.is_blocked(c))).map(|p| (p.id, p.name.clone())).collect();
-    if blocked.iter().map(|b| b.0).ne(voice.silenced.iter().copied()) {
-        voice.silenced = blocked.iter().map(|b| b.0).collect();
+/// Nothing is heard or read of those who are blocked or muted, whatever they call themselves.
+fn hush(friends: Res<Friends>, settings: Res<Settings>, mut session: ResMut<Session>, mut voice: ResMut<Voice>) {
+    let players = || session.room.iter().flat_map(|r| &r.players);
+    let numbers = |f: &dyn Fn(Code) -> bool| players().filter(|p| p.who.is_some_and(f)).map(|p| p.id).collect::<Vec<_>>();
+    let (blocked, muted) = (numbers(&|c| friends.is_blocked(c)), numbers(&|c| settings.muted.contains(&c)));
+    if blocked != voice.silenced {
+        voice.silenced = blocked;
     }
-    let unwanted = |l: &crate::net::Said| blocked.iter().any(|b| b.0 == l.from && b.1 == l.name);
+    if muted != voice.muted {
+        voice.muted = muted;
+    }
+    let quiet = players().filter(|p| voice.silenced.contains(&p.id) || voice.tuned(p.id).muted);
+    let quiet: Vec<(u8, String)> = quiet.map(|p| (p.id, p.name.clone())).collect();
+    let unwanted = |l: &crate::net::Said| quiet.iter().any(|b| b.0 == l.from && b.1 == l.name);
     if session.chat.iter().any(unwanted) {
         session.chat.retain(|l| !unwanted(l));
     }

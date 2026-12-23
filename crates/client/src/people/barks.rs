@@ -13,6 +13,8 @@ use crate::{
     hud::{ACCENT, CREAM, PANEL},
     legends,
     menu::{INK, Menu},
+    net::Session,
+    results,
     settings::Settings,
 };
 
@@ -371,7 +373,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             Visibility::Hidden,
             Node {
                 position_type: PositionType::Absolute,
-                width: percent(100),
+                left: px(0),
+                right: px(0),
                 bottom: px(26),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -400,7 +403,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     Text::new(""),
                     font("Kanit-BoldItalic", 30.0),
                     TextColor(CREAM),
-                    TextLayout::no_wrap(),
+                    TextLayout::justify(Justify::Center),
                 )],
             ));
         });
@@ -408,7 +411,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
 fn caption(
     barks: Res<Barks>,
-    menu: Res<Menu>,
+    (menu, session): (Res<Menu>, Res<Session>),
     game: Res<Game>,
     mut all: Single<(&mut Visibility, &mut UiTransform, &mut Node), With<Caption>>,
     mut tag: Single<&mut BackgroundColor, (With<NameTag>, Without<Strip>)>,
@@ -434,8 +437,15 @@ fn caption(
         (name.0.0, name.1.0) = (who.into(), tag_ink);
         (tag.0, strip.0) = (tag_paper, paper);
     }
-    // The list of keys is up before and after a round.
-    node.bottom = px(if game.world.phase == Phase::Playing { 26 } else { 270 });
+    // Left of the card at the end of a round, right above the black bar of the film.
+    let beside = game.world.putt.is_none() && (game.ending().is_some() || results::is_up(&game, &session));
+    // The list of keys is up before a round.
+    let bottom = if beside { percent(13) } else { px(if game.world.phase == Phase::Playing { 26 } else { 270 }) };
+    let margin = if beside { UiRect::right(px(results::WIDE + 20.0)) } else { UiRect::ZERO };
+    if (node.bottom, node.margin) != (bottom, margin) {
+        (node.bottom, node.margin) = (bottom, margin);
+        node.right = if beside { percent(4) } else { px(0) };
+    }
     // Slides up from the edge and back down.
     let share = (age / 0.16).min((length - age) / 0.16).clamp(0.0, 1.0);
     place.translation = Val2::px(0.0, (1.0 - share) * (1.0 - share) * 150.0);

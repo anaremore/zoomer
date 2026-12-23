@@ -569,10 +569,10 @@ pub fn turbofan(r: f32, w: f32) -> Shape {
     tire(&mut m, r, w, 0x2E2743);
     m.lathe(Vec3::ZERO, &[(r * 0.80, w * 0.95), (r * 0.78, w * 1.06), (r * 0.30, w * 1.13), (0.0, w * 1.13)], 24, |_| PAINT);
     for i in 0..14 {
-        let mut slit = Shape::new();
-        slit.block((w * 1.03, w * 1.10), (r * 0.03, -r * 0.72, -r * 0.42), (r * 0.03, -r * 0.72, -r * 0.42), DARK);
         let turn = Quat::from_rotation_y(i as f32 / 14.0 * TAU);
-        m.add(&slit, Transform::from_rotation(turn));
+        // As steep as the cover, a little above it.
+        let p = |x: f32, out: f32| turn * v(x * r, w * (1.09 + (0.78 - out) / 0.48 * 0.07), -out * r);
+        m.quad(p(-0.03, 0.52), p(0.03, 0.52), p(0.03, 0.73), p(-0.03, 0.73), DARK);
     }
     m.lathe(Vec3::ZERO, &[(r * 0.14, w * 1.1), (r * 0.12, w * 1.2), (0.0, w * 1.2)], 6, |_| ACCENT);
     m
@@ -615,7 +615,8 @@ pub fn donut(r: f32, w: f32) -> Shape {
 
 /// Light on the road around the car: a solid edge that breaks up into printed dots.
 fn glow(m: &mut Shape, kind: CarKind, colors: &[Rgb]) {
-    const Y: f32 = 0.018;
+    // Over the light that some cars come with.
+    const Y: f32 = crate::bodywork::SHADE + 0.007;
     let spec = kind.spec();
     let (w, l) = (spec.half_width, spec.half_length);
     // A round rectangle this far outside the car, walked at an even pace.
@@ -702,13 +703,13 @@ pub fn frame(m: &mut Shape) {
 }
 
 pub fn flag(m: &mut Shape) {
-    sticker(m, (0.0, -0.064), (0.52, 0.022), 0x9CCB5A);
+    sticker(m, (0.0, -0.063), (0.516, 0.020), 0x9CCB5A);
     sticker(m, (-0.225, -0.005), (0.007, 0.11), PAINT);
     m.tri(v(-0.221, 0.052, 0.003), v(-0.221, 0.006, 0.003), v(-0.172, 0.029, 0.003), 0xEE8A2A);
 }
 
 pub fn continental(m: &mut Shape) {
-    sticker(m, (-0.225, 0.0), (0.07, 0.15), 0x2F4FA8);
+    sticker(m, (-0.224, 0.0), (0.068, 0.146), 0x2F4FA8);
     for i in 0..8 {
         let a = i as f32 / 8.0 * TAU;
         m.cube(v(-0.225 + a.cos() * 0.021, 0.022 + a.sin() * 0.021, 0.003), v(0.008, 0.008, 0.002), ACCENT);
@@ -724,8 +725,8 @@ pub fn sunset(m: &mut Shape) {
         m.tri(v(0.0, -0.045, 0.001), p(a), p(b), 0xFFF0B8);
     }
     m.lit();
-    sticker(m, (0.0, -0.052), (0.52, 0.018), 0xEE8A2A);
-    sticker(m, (0.0, -0.069), (0.52, 0.014), 0x2A7C86);
+    sticker(m, (0.0, -0.052), (0.516, 0.018), 0xEE8A2A);
+    sticker(m, (0.0, -0.067), (0.516, 0.012), 0x2A7C86);
 }
 
 pub fn bolts(m: &mut Shape) {

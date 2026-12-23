@@ -194,7 +194,7 @@ fn attend(
     };
     sound.ear = Post { at, right: right.into(), speed };
     let cars: Vec<_> = session.remotes.iter().filter(|r| r.foot.is_none()).map(|r| (r.id, r.car)).collect();
-    let won = session.room.as_ref().filter(|_| session.status == Status::Results).map(|room| {
+    let won = session.played().filter(|_| session.status == Status::Results).map(|room| {
         let first = crate::menu::pages::ranking(&room.players, room.setup.mode).first().map(|p| p.id);
         first == Some(room.you)
     });
