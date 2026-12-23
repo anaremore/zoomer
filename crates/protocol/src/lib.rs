@@ -43,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 27;
+pub const VERSION: u16 = 28;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -75,7 +75,7 @@ pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 768;
-pub const MAX_TO_CLIENT: usize = 1600;
+pub const MAX_TO_CLIENT: usize = 2600;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -217,7 +217,17 @@ pub enum ToServer {
     Remove(u8),
     /// Host only: somebody else is the host from now on.
     MakeHost(u8),
+    /// Shows the match that is running to somebody who isn't in it, or no more of it.
+    Watch(bool),
+    /// Everybody the player has blocked, instead of those from before. See `identity::friends::shade`.
+    Shun(Vec<Shade>),
 }
+
+/// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
+/// no list of names. Different for every seat.
+pub type Shade = [u8; 8];
+/// So many of them can be told.
+pub const MAX_SHUNNED: usize = 90;
 
 /// What is played, without the details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -501,6 +511,10 @@ pub struct Player {
     pub suggests: Option<Event>,
     /// Part of the current match, rather than waiting for the next one.
     pub playing: bool,
+    /// Sees that match without being in it.
+    pub watching: bool,
+    /// Matches they have won since they came to this lobby.
+    pub wins: u8,
     /// Their place on the grid in this match, which nobody else gets.
     pub slot: u8,
     /// The computer plays them.
@@ -537,9 +551,26 @@ pub struct Score {
     pub points: u32,
 }
 
+impl Player {
+    /// Out of the match for good, and only on its card.
+    pub fn has_left(&self) -> bool {
+        self.playing && !self.connected && self.result.is_some()
+    }
+}
+
 impl Score {
     pub fn seconds(&self) -> f32 {
         self.finish.ticks as f32 / TICK_RATE as f32
+    }
+
+    /// Whoever comes first in this order has won.
+    pub fn order(&self, other: &Self, mode: Mode, road: sim::Road) -> std::cmp::Ordering {
+        let score = match mode {
+            // Of all the races only Cut Up goes by points.
+            _ if mode == Mode::Golf || road == sim::Road::CutUp => self.total(road).total_cmp(&other.total(road)),
+            _ => std::cmp::Ordering::Equal,
+        };
+        other.holed.cmp(&self.holed).then(score).then(self.finish.ticks.cmp(&other.finish.ticks))
     }
 
     /// Lowest wins. The same formula as `sim::World::score`.
@@ -981,6 +1012,7 @@ pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
         ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
         ToServer::Bots(bots) if bots.count > MAX_BOTS => Err(Error::Malformed),
         ToServer::Suggest(Some(event)) if !event.is_valid() => Err(Error::Malformed),
+        ToServer::Shun(list) if list.len() > MAX_SHUNNED => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -1000,7 +1032,8 @@ impl Room {
     fn is_sane(&self) -> bool {
         self.setup.is_valid()
             && self.seats as usize <= MAX_PLAYERS
-            && self.players.len() <= MAX_PLAYERS
+            // Those who left during a match stay on its card, and others may have their seats already.
+            && self.players.len() <= 2 * MAX_PLAYERS
             && self.bots.count <= MAX_BOTS
             && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
@@ -1100,13 +1133,14 @@ mod tests {
             host: 0,
             setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
-            players: (0..4)
+            // Four who play and leave, and as many who take their seats.
+            players: (0..8)
                 .map(|id| Player {
                     id,
                     who: Some([255; 16]),
                     name: "ÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅ".into(),
-                    color: id,
-                    car: id + 2,
+                    color: id % 4,
+                    car: id % 4 + 2,
                     look: Look(vec![255; MAX_LOOK]),
                     ready: true,
                     connected: true,
@@ -1114,7 +1148,9 @@ mod tests {
                     reading: true,
                     suggests: Some(Event { mode: Mode::Race, road: 1 }),
                     playing: true,
-                    slot: id,
+                    watching: true,
+                    wins: 255,
+                    slot: id % 4,
                     bot: true,
                     deaths: 255,
                     card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
@@ -1383,7 +1419,7 @@ mod tests {
             .into_iter()
             .flatten()
             {
-                assert!(room.players.len() <= MAX_PLAYERS && room.setup.is_valid());
+                assert!(room.players.len() <= 2 * MAX_PLAYERS && room.setup.is_valid());
             }
         }
         assert!(accepted > 100, "the fuzzer must also reach valid messages");

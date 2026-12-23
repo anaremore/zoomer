@@ -1157,7 +1157,11 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         name = name.kids([tag("HOST", fill, ink)]);
     }
     name = name.kids(muted(v, p).then(|| tag("MUTED", PINK, CREAM)));
-    let state = if !p.connected {
+    let state = if p.watching {
+        medium("Watching", 22.0, rows.ink(id, DIM))
+    } else if v.session.waiting && p.playing && p.connected {
+        medium("Playing", 22.0, rows.ink(id, DIM))
+    } else if !p.connected {
         medium("Offline", 22.0, rows.ink(id, DIM))
     } else if p.ready && room.hosted() {
         bold("Ready", 24.0, rows.ink(id, ACCENT))
@@ -1178,6 +1182,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
             name,
             line(12.0)
                 .kids([medium(notes.join("   "), 18.0, rows.ink(id, DIM))])
+                .kids((p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))))
                 .kids(friend.then(|| medium("Friend", 18.0, rows.ink(id, ACCENT)))),
         ]),
         spring(),
@@ -1185,6 +1190,11 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
         state,
     ])
     .kids((p.id != room.you && !p.bot).then(|| more(rows.ink(id, DIM))))
+}
+
+/// Of this evening in this lobby.
+fn wins(count: u8) -> String {
+    if count == 1 { "1 win".into() } else { format!("{count} wins") }
 }
 
 /// Three dots: there is a menu behind this.
@@ -1225,9 +1235,13 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let bots = room.players.iter().filter(|p| p.bot).count();
     let alone = room.players.iter().filter(|p| p.connected).count() < 2;
     let me = room.players.iter().find(|p| p.id == room.you);
-    let seats = (room.seats as usize).max(room.players.len());
+    // Whoever has left a match is only on its card.
+    let players: Vec<&Player> = room.players.iter().filter(|p| !p.has_left()).collect();
+    let seats = (room.seats as usize).max(players.len());
     let house = &v.session.house;
 
+    // Only where the server has made sure who we are, and tells the others.
+    let known = me.is_some_and(|p| p.who.is_some());
     let people = panel(660.0).kids([
         line(20.0).kids([
             column(-6.0).kids([
@@ -1241,12 +1255,12 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             spring(),
             bold(room.code.to_uppercase(), 100.0, ACCENT),
         ]),
-        column(6.0).kids((0..seats).map(|i| seat(v, room.players.get(i), room, rows))),
+        column(6.0).kids((0..seats).map(|i| seat(v, players.get(i).copied(), room, rows))),
         line(16.0).kids([
             medium(
                 format!("{}   {:.0} ms", match bots {
-                    0 => format!("{} of {seats} players", room.players.len()),
-                    n => format!("{} of {seats} players, {}", room.players.len() - n, bots_name(n as u8)),
+                    0 => format!("{} of {seats} players", players.len()),
+                    n => format!("{} of {seats} players, {}", players.len() - n, bots_name(n as u8)),
                 }, v.session.ping_ms),
                 20.0,
                 DIM,
@@ -1258,7 +1272,8 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                 button
             },
         ]),
-    ]);
+    ])
+    .kids(known.then(|| medium("Others can recognise you by your friend code, also under another name", 17.0, DIM)));
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
     let mut options = panel(660.0).kids([rows.stepper(
@@ -1273,7 +1288,9 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     .kids(car_picker(v, rows, if room.setup.is_putt() && room.setup.carts { 72.0 } else { 106.0 }, false));
     options = options.kids([space(4.0)]).kids(events::next_up(room, v.menu.laying_out, rows)).kids([space(4.0)]);
     let counts = v.session.starts_in.is_some();
-    options = options.kids([if !host {
+    options = options.kids([if v.session.waiting {
+        rows.button(Id::Watch, "Watch the match", 46.0)
+    } else if !host {
         let ready = me.is_some_and(|p| p.ready);
         rows.button(Id::Ready, if ready { "Not ready yet" } else { "I'm ready" }, 46.0)
     } else if counts {
@@ -1289,6 +1306,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         Some(left) => left,
         None => {
             let when = match () {
+                _ if v.session.waiting => "You play in the next one, once this match is over",
                 _ if host && !can_start(room) && can_count_down(room) => "Whoever isn't ready by then plays anyway",
                 _ if host && alone => "You need at least one more player",
                 _ if host => "",
@@ -1308,7 +1326,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let mut left = column(14.0).kids([people]);
     if house.chat {
         // Bad news needs some of the room.
-        let height = if v.session.error.is_some() { 80.0 } else { 124.0 };
+        let height = if v.session.error.is_some() { 80.0 } else if known { 100.0 } else { 124.0 };
         left = left.kids([chat_box(v, rows, 660.0, height)]);
     }
     let words: Vec<&str> = [&house.name, &house.welcome].into_iter().map(|t| &**t).filter(|t| !t.is_empty()).collect();
@@ -1343,9 +1361,10 @@ pub fn capital(word: &str) -> String {
 }
 
 /// Best first. Golf goes by score and Race by time. Whoever did not finish comes
-/// after everyone who did, and players with no result at all come last.
+/// after everyone who did, and players with no result at all come last. Whoever only watched
+/// or came in the meantime isn't among them.
 pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
-    let mut sorted: Vec<&Player> = players.iter().collect();
+    let mut sorted: Vec<&Player> = players.iter().filter(|p| p.playing || p.result.is_some()).collect();
     sorted.sort_by(|a, b| match (&a.result, &b.result) {
         (Some(x), Some(y)) => {
             let by_time = x.time.total_cmp(&y.time);
@@ -1419,6 +1438,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             name.push(medium(name_tag(v, p), 18.0, dim));
         }
         name.extend(muted(v, p).then(|| tag("MUTED", PINK, CREAM)));
+        name.extend((p.wins > 0).then(|| bold(wins(p.wins), 18.0, rows.ink(id, ACCENT))));
         name.extend((p.id != room.you && !p.bot).then(|| more(dim)));
         let value = |t: String| medium(t, 28.0, cream);
         let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
@@ -1535,14 +1555,16 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 
 fn pause(v: &View, rows: Rows) -> Vec<El> {
     let online = v.session.status == Status::Playing;
-    let mut list = panel(520.0).kids([rows.button(Id::Resume, "Resume", 46.0)]);
+    let looks_on = v.session.watching;
+    let mut list = panel(520.0).kids([rows.button(Id::Resume, if looks_on { "Keep watching" } else { "Resume" }, 46.0)]);
+    list = list.kids(looks_on.then(|| rows.button(Id::Unwatch, "Back to the lobby", 46.0)));
     if !online && !v.watching {
         list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
     }
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if looks_on { "Leave the lobby" } else if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();

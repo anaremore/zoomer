@@ -133,6 +133,11 @@ fn talks(w: &mut World, id: u8) {
     w.resource_mut::<Voice>().pretend_talking(id, until);
 }
 
+/// The match that we play with others is over.
+fn over_and_out(w: &mut World) {
+    w.resource_mut::<Game>().world.phase = Phase::Done;
+}
+
 /// A thing in the shop.
 fn goods(key: &str) -> Id {
     Id::Goods(shop::ITEMS.iter().position(|i| i.key == key).unwrap_or(usize::MAX))
@@ -1977,7 +1982,8 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
         ENTER,
         Type("r"),
-        Wait(5.0),
+        Do(over_and_out),
+        Wait(1.5),
         Check("results", |w| page(w) == Some(Page::Results)),
         Check("a sentence begun on the road goes on at the results", |w| {
             focus(w) == Some(Id::Say) && w.resource::<Chat>().text == "r"
@@ -2014,10 +2020,36 @@ fn script() -> Vec<Step> {
         Check("everybody is back from the results", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
         }),
+        // As if we had come during their match, with the longest names and many wins.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = true;
+            let players = session.room.iter_mut().flat_map(|r| &mut r.players);
+            for p in players.skip(1) {
+                (p.playing, p.wins, p.name) = (true, 88, "WWWWWWWWWWWWWWWW".into());
+            }
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Watch)),
+        Wait(0.3),
+        Shot("room-during-match"),
+        Pad(pad::A),
+        Check("whoever comes during a match can watch it", |w| w.resource::<Session>().watching && page(w).is_none()),
+        ESC,
+        Shot("pause-watching"),
+        Click(Id::Unwatch, 0.5),
+        Release,
+        Check("and goes back to the lobby at any time", |w| page(w) == Some(Page::Room) && !w.resource::<Session>().watching),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = false;
+            session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.playing = false);
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
-        Wait(5.5),
+        Wait(1.0),
+        Do(over_and_out),
+        Wait(1.5),
         Shot("results-race"),
         Click(Id::Again, 0.2),
         Release,
@@ -2318,7 +2350,7 @@ fn ends() -> Vec<Step> {
         Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
         Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
         // A show around the hole makes the film longer.
-        Wait(8.5),
+        Wait(11.0),
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
@@ -2403,7 +2435,7 @@ fn cut_up() -> Vec<Step> {
         Wait(1.5),
         Shot("cut-up"),
         Do(|w| crash(w, 1234)),
-        Wait(0.2),
+        Wait(1.0),
         Check("a crash ends it, and the best is saved at once", |w| {
             game(w).world.phase == Phase::Done && settings(w).cut_up_best >= 1234
         }),

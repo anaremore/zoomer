@@ -524,7 +524,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
@@ -726,6 +726,7 @@ fn balls(
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
         // On the small holes balls are always close, and one that is solid for us has to look like it.
         let solid = match game.world.putt {
+            _ if game.onlooker => 1.0,
             Some(_) => if guest.hits { 1.0 } else { 0.4 },
             None if guest.hits => solid,
             None => solid * 0.6,

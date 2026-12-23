@@ -259,7 +259,7 @@ impl Bot {
     }
 
     fn play(&mut self, world: &mut World, now: Instant) {
-        let Some(due) = self.online.due(now, world.tick) else { return };
+        let Some(due) = self.online.due(now, world) else { return };
         if due.steps == 0 {
             return;
         }
@@ -473,7 +473,7 @@ fn four_players_play_a_match() {
     });
 
     // Behind the menus another world plays, which the match must leave alone.
-    assert!(bots[0].online.due(Instant::now(), 1).is_none());
+    assert!(bots[0].online.due(Instant::now(), &mut World::new(1, 60.0)).is_none());
 
     // Bot 3's computer hangs for a second and a half.
     let hang = Instant::now() + ms(1500);
@@ -492,8 +492,7 @@ fn four_players_play_a_match() {
 
     run(&mut bots, 40, |b| b.iter().all(|b| b.session.status == Status::Results));
     for bot in &mut bots {
-        let tick = bot.world.as_ref().unwrap().tick;
-        assert!(bot.online.due(Instant::now(), tick).is_none(), "results end the match");
+        assert!(bot.online.due(Instant::now(), bot.world.as_mut().unwrap()).is_none(), "results end the match");
         assert!(bot.session.remotes.is_empty());
     }
     check_results(&bots);

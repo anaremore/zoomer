@@ -137,6 +137,8 @@ pub struct Game {
     /// Whom we watch in mini golf after our own ball is in, and where the camera is for that.
     pub spectates: Option<u8>,
     pub spectated: Option<(u8, Vec3, Vec3)>,
+    /// The match goes on without us, and we only watch: our car is wherever the one is that we look at.
+    pub onlooker: bool,
     /// How this round did next to the player's best, once it is over and if it counts.
     pub mark: Option<results::Mark>,
     /// What it has unlocked at the end.
@@ -232,6 +234,7 @@ impl Game {
             carts,
             spectates: None,
             spectated: None,
+            onlooker: false,
             mark: None,
             earned: Vec::new(),
             tip: false,
@@ -291,7 +294,7 @@ impl Game {
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
         let car = MatchSetup { road: self.road, carts: self.carts, ..default() }.car(car);
-        (self.spectates, self.spectated) = (None, None);
+        (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
@@ -872,11 +875,11 @@ fn advance(
     }
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
-    let shared = online.due(frame, game.world.tick);
+    let shared = online.due(frame, &mut game.world);
     game.helped |= game.bot;
     online.helped(game.helped);
     let mut events = Vec::new();
-    if game.world.phase == Phase::Done && !game.backdrop {
+    if game.world.phase == Phase::Done && !game.backdrop && !game.onlooker {
         if game.world.is_cut_up() {
             let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
             let best = game.world.is_guided().then(|| online.best());
@@ -934,8 +937,8 @@ fn advance(
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
-    // Whoever watches others in Cut Up looks at the traffic of a match that goes on.
-    let glides = game.world.phase != Phase::Done || game.spectates.is_some() && game.world.is_cut_up();
+    // Everything goes on for whoever only watches, and for whoever is out in Cut Up and looks at the others.
+    let glides = game.world.phase != Phase::Done || game.onlooker || game.spectates.is_some() && game.world.is_cut_up();
     if glides {
         game.glide.part = due.part;
     }
@@ -1159,7 +1162,7 @@ fn advance(
         game.message.1 = 0.0;
     }
     debug_assert!(
-        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
+        game.world.phase != Phase::Done || game.onlooker || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
 }
 
