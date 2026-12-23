@@ -78,8 +78,7 @@ fn ask(address: SocketAddr, request: &str) -> String {
 
 // ----------------------------------------------------------- Bad network
 
-/// Passes a connection on with 50 ms of delay each way, up to 25 ms of jitter
-/// and a stall now and then.
+/// Passes a connection on, late and unsteadily.
 pub struct Line {
     address: SocketAddr,
     open: Arc<Mutex<Vec<TcpStream>>>,
@@ -87,8 +86,17 @@ pub struct Line {
     pub down: Arc<AtomicBool>,
 }
 
+/// What a line does to everything that goes through it: ms of delay each way, up to so many
+/// more by chance, and ms of silence every 9 s.
+#[derive(Clone, Copy, Debug)]
+pub struct Trouble(u64, u64, u64);
+
 impl Line {
     pub fn new(server: SocketAddr, seed: u64) -> Self {
+        Self::with(server, seed, Trouble(50, 25, 700))
+    }
+
+    fn with(server: SocketAddr, seed: u64, trouble: Trouble) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let line = Self {
             address: listener.local_addr().unwrap(),
@@ -107,8 +115,8 @@ impl Line {
                     open.lock().unwrap().push(s.try_clone().unwrap());
                 }
                 let back = (far.try_clone().unwrap(), near.try_clone().unwrap());
-                pump(near, far, seed);
-                pump(back.0, back.1, seed + 50);
+                pump(near, far, seed, trouble);
+                pump(back.0, back.1, seed + 50, trouble);
             }
         });
         line
@@ -126,7 +134,7 @@ impl Line {
 
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64) {
+fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter, silence): Trouble) {
     let (push, line) = mpsc::channel::<(Instant, Vec<u8>)>();
     spawn(move || {
         for (due, data) in line {
@@ -148,11 +156,11 @@ fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64) {
             noise ^= noise << 13;
             noise ^= noise >> 7;
             noise ^= noise << 17;
-            let mut due = Instant::now() + ms(50) + Duration::from_micros(noise % 25_000);
-            // 0.7 s of silence every 9 s, at a different time on every line.
+            let mut due = Instant::now() + ms(delay) + Duration::from_micros(noise % (jitter * 1000).max(1));
+            // The silence comes at a different time on every line.
             let phase = (began.elapsed().as_millis() as u64 + seed * 1700) % 9000;
-            if phase < 700 {
-                due += ms(700 - phase);
+            if phase < silence {
+                due += ms(silence - phase);
             }
             if push.send((due, buffer[..n].to_vec())).is_err() {
                 break;
@@ -165,6 +173,8 @@ fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64) {
 
 /// Every vehicle's place at some step, and whether it was off the rails.
 type Road = Vec<Option<(f32, f32, bool)>>;
+
+type Script = fn(&World, &Session) -> sim::Input;
 
 struct Bot {
     online: Online,
@@ -182,6 +192,11 @@ struct Bot {
     strokes: Vec<u32>,
     stolen: u32,
     slowest_catch_up: u32,
+    /// Drives instead of the usual one, knowing where the others seem to be.
+    script: Option<Script>,
+    /// For every step: our car, where the first of the others seemed to be, and how hard we
+    /// were shoved.
+    log: HashMap<u32, (sim::Body, Option<sim::Body>, f32)>,
 }
 
 impl Bot {
@@ -200,6 +215,8 @@ impl Bot {
             strokes: Vec::new(),
             stolen: 0,
             slowest_catch_up: 0,
+            script: None,
+            log: HashMap::new(),
         }
     }
 
@@ -210,6 +227,9 @@ impl Bot {
     fn drive(&self, world: &mut World) -> sim::Input {
         if world.clock < self.late {
             return Default::default();
+        }
+        if let Some(script) = self.script {
+            return script(world, &self.session);
         }
         let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
         match theirs.map(|g| g.ball).filter(|b| !b.teed) {
@@ -258,6 +278,10 @@ impl Bot {
             let before = events.len();
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
             self.online.stepped(world, &events[before..]);
+            if self.script.is_some() {
+                let shoved = events[before..].iter().map(|e| if let sim::Event::Shoved(by) = e { *by } else { 0.0 }).sum();
+                self.log.insert(world.tick, (world.car.body(), world.solid_rivals().next(), shoved));
+            }
             if world.tick.is_multiple_of(sim::TICK_RATE) {
                 let all = 0..world.traffic.vehicles.len();
                 let road = all.map(|i| world.vehicle(i).map(|b| (b.x, b.s, world.loose_at(i).is_some())));
@@ -812,4 +836,94 @@ fn the_game_drives_the_car_of_its_own_place() {
         assert_eq!((w.ride, w.me as usize), (w.own(slot), slot));
         assert_eq!((w.car.x, w.car.s), sim::grid(slot));
     }
+}
+
+/// Two cars that run into each other and then lean on each other for seconds, each with a
+/// connection like this. Returns what came of it, for whoever wants to compare.
+fn bump(trouble: [Trouble; 2]) -> String {
+    /// Steers to a line across the road.
+    fn line(w: &World, x: f32) -> f32 {
+        let way = ((x - w.car.x) * 0.12).clamp(-0.12, 0.12);
+        ((way - w.car.yaw) * 2.5).clamp(-1.0, 1.0)
+    }
+    /// Meters ahead of us, and how much faster.
+    fn other(w: &World, session: &Session) -> (f32, f32) {
+        session.remotes.first().map_or((0.0, 0.0), |r| (r.car.s - w.car.s, r.car_speed - w.car.speed))
+    }
+    fn hold(w: &World, x: f32, speed: f32) -> sim::Input {
+        let pedal = (speed - w.car.speed) * 0.5;
+        sim::Input { steer: line(w, x), throttle: pedal.clamp(0.0, 1.0), brake: (-pedal - 0.5).clamp(0.0, 1.0), ..Default::default() }
+    }
+    // The first drives at a steady speed, and from the 18th second on into the other one's lane.
+    let first: Script = |w: &World, _: &Session| hold(w, if w.clock < 18.0 { 4.0 } else { 7.0 }, if w.clock < 9.0 { 35.0 } else { 30.0 });
+    // The second falls back, runs into the back of the first, draws level on the right and leans on them.
+    let second: Script = |w: &World, session: &Session| {
+        let (ahead, faster) = other(w, session);
+        let keep = |gap: f32| w.car.speed + faster + (ahead - gap) * 0.8;
+        match w.clock {
+            t if t < 7.0 => hold(w, 4.0, keep(25.0).min(40.0)),
+            t if t < 12.0 => sim::Input { throttle: 1.0, ..hold(w, 4.0, 60.0) },
+            t if t < 14.0 => hold(w, 7.5, keep(0.0)),
+            t if t < 18.0 => hold(w, 7.5, keep(0.0)),
+            _ => hold(w, 4.0, keep(0.0)),
+        }
+    };
+    let server = Server::start(server::Config::default());
+    let lines: Vec<Line> = trouble.iter().enumerate().map(|(i, t)| Line::with(server.address, i as u64 + 1, *t)).collect();
+    let mut bots: Vec<Bot> = (0..2).map(|i| Bot::new(&format!("Bot {i}"), lines[i].url(), CarKind::Coupe, 0.0)).collect();
+    (bots[0].script, bots[1].script) = (Some(first), Some(second));
+    bots[0].ask(Request::Create);
+    run(&mut bots[..1], 5, |b| b[0].session.status == Status::Lobby);
+    let code = bots[0].room().code.clone();
+    bots[1].ask(Request::Join(code));
+    let setup = MatchSetup { mode: Mode::Race, density: crate::NO_TRAFFIC, contact: true, ..Default::default() };
+    bots[0].ask(Request::SetSetup(setup));
+    run(&mut bots, 5, |b| b[1].session.room.as_ref().is_some_and(|r| r.setup == setup && r.players.len() == 2));
+    bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
+    run(&mut bots, 5, |b| b[0].room().players.iter().all(|p| p.ready));
+    start(&mut bots);
+    run(&mut bots, 50, |b| b.iter().all(|b| clock(b) > 28.0));
+
+    let mut out = format!("{trouble:?}\n");
+    let gap = |a: &sim::Body, b: &sim::Body| ((a.x - b.x).abs() - 1.9).max((a.s - b.s).abs() - 4.4);
+    for (name, from, to) in [("apart", 0.0, 7.0), ("behind", 7.0, 12.0), ("beside", 14.0, 18.0), ("meeting", 18.0, 19.0), ("leaning", 19.0, 28.0)] {
+        let step = |t: f32| sim::GO_TICK + (t * sim::TICK_RATE as f32) as u32;
+        let (mut wrong, mut deepest, mut solid, mut n) = ([0.0f32; 2], 0.0f32, [0; 2], 0);
+        let (mut shoves, mut jerk, mut shaking) = ([vec![], vec![]], [0.0f32; 2], [0.0f32; 2]);
+        for t in step(from)..step(to) {
+            let (Some(a), Some(b)) = (bots[0].log.get(&t), bots[1].log.get(&t)) else { continue };
+            n += 1;
+            deepest = deepest.max(-gap(&a.0, &b.0));
+            for (i, (me, them)) in [(a, b), (b, a)].into_iter().enumerate() {
+                if let Some(seen) = &me.1 {
+                    solid[i] += 1;
+                    wrong[i] = wrong[i].max((seen.x - them.0.x).hypot(seen.s - them.0.s));
+                }
+                if me.2 > 0.0 {
+                    shoves[i].push(format!("{:.2}s {:.1}", (t - sim::GO_TICK) as f32 / 240.0, me.2));
+                }
+                // Change of speed across the road over a tenth of a second.
+                if let Some(then) = bots[i].log.get(&(t - 24)) {
+                    jerk[i] = jerk[i].max((me.0.vx - then.0.vx).abs());
+                    shaking[i] += (me.0.vx - then.0.vx).abs() / (to - from) / 240.0;
+                }
+            }
+        }
+        let end = [0, 1].map(|i| bots[i].log.get(&(step(to) - 1)).map_or((0.0, 0.0), |l| (l.0.x, l.0.vs)));
+        out += &format!("  {name}: solid {:?} of {n}, wrong by {wrong:.2?} m, overlap {deepest:.2} m, sideways {jerk:.2?} mean {shaking:.2?} m/s, x and speed {end:.1?}, shoves {shoves:?}\n", solid);
+    }
+    out
+}
+
+/// Prints how contact behaves on all kinds of connections. Takes a minute.
+#[test]
+#[ignore]
+fn measure_contact() {
+    let same = |t| [t, t];
+    let all = [
+        same(Trouble(1, 0, 0)), same(Trouble(25, 5, 0)), same(Trouble(40, 10, 0)), same(Trouble(50, 25, 0)),
+        [Trouble(5, 0, 0), Trouble(60, 15, 0)], same(Trouble(70, 10, 0)), same(Trouble(40, 10, 700)), same(Trouble(120, 40, 0)),
+    ];
+    let runs = all.map(|t| std::thread::spawn(move || bump(t)));
+    runs.into_iter().for_each(|r| println!("{}", r.join().unwrap()));
 }

@@ -11,7 +11,7 @@ use std::{
 
 use futures_util::{SinkExt, StreamExt};
 use protocol::{
-    Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Refusal, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
+    Bump, Enter, Greeting, Hello, Hit, MAX_TO_CLIENT, Play, Refusal, Report, SHOVES_AT_ONCE, Shove, State, ToClient,
     ToServer,
 };
 use tokio::{
@@ -54,11 +54,12 @@ struct Waiting {
     ball: Option<Report>,
     shoves: Vec<Shove>,
     hits: Vec<Hit>,
+    bumps: Vec<(u16, Bump)>,
 }
 
 impl Waiting {
     fn is_empty(&self) -> bool {
-        self.state.is_none() && self.ball.is_none() && self.shoves.is_empty() && self.hits.is_empty()
+        self.state.is_none() && self.ball.is_none() && self.shoves.is_empty() && self.hits.is_empty() && self.bumps.is_empty()
     }
 
     /// As much as fits in one message.
@@ -70,6 +71,7 @@ impl Waiting {
             ball: self.ball.take(),
             shoves: self.shoves.drain(..some).collect(),
             hits: std::mem::take(&mut self.hits),
+            bumps: std::mem::take(&mut self.bumps),
         }
     }
 }
@@ -141,6 +143,10 @@ impl Link {
             w.hits.retain(|h| h.owner != hit.owner);
             w.hits.push(hit);
         }
+        w.bumps.extend(new.bumps);
+        // Only on a stuck connection, and then the old ones come too late anyway.
+        let old = w.bumps.len().saturating_sub(SHOVES_AT_ONCE);
+        w.bumps.drain(..old);
         self.latest.changed.notify_one();
     }
 

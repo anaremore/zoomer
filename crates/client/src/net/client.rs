@@ -60,6 +60,9 @@ pub struct Client {
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
     driven: Vec<sim::Driven>,
+    /// Those that can be run into, and the step at which they were there.
+    rivals: Vec<sim::Rival>,
+    seen_at: f64,
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -166,6 +169,8 @@ impl Default for Client {
             kinds: HashMap::new(),
             bodies: Vec::new(),
             driven: Vec::new(),
+            rivals: Vec::new(),
+            seen_at: 0.0,
         }
     }
 }
@@ -367,6 +372,8 @@ impl Client {
 
         self.bodies.clear();
         self.driven.clear();
+        self.rivals.clear();
+        self.seen_at = 0.0;
         session.remotes.clear();
         session.time_left = None;
         // Never during a match, when the clock may only change gradually.
@@ -382,6 +389,7 @@ impl Client {
             let left = |d: u32| ((d as f64 - tick) / TICK_RATE as f64).max(0.0) as f32;
             session.time_left = m.deadline.map(left);
         }
+        self.seen_at = tick;
         let road = self.road();
         let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
@@ -400,10 +408,13 @@ impl Client {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
                 }
                 if remote.foot.is_none() {
+                    let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
                     let mut car = sim::Car::new(remote.kind);
                     (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
                     (car.yaw, car.drift) = (remote.yaw, remote.drift);
                     self.bodies.push(car.body());
+                    let solid = certain && self.playing.as_ref().is_some_and(|m| m.share.is_solid(p.slot));
+                    self.rivals.push(sim::Rival { id: p.id, body: car.body(), solid });
                     self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body() });
                 }
                 session.remotes.push(remote);
@@ -579,6 +590,7 @@ impl Client {
         }
         world.cars.clone_from(&self.bodies);
         world.driven.clone_from(&self.driven);
+        world.see_rivals(self.seen_at, &self.rivals);
         world.be_dead(deaths, events);
         if std::mem::take(&mut self.doubt) {
             world.doubt();

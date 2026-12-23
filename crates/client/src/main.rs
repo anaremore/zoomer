@@ -916,6 +916,14 @@ fn advance(
                 game.jolt((speed / 60.0).clamp(0.2, 0.8));
                 game.bursts.push(Burst::Bump);
             }
+            Event::Shoved(speed) => {
+                game.jolt((speed / 40.0).clamp(0.06, 0.2));
+                game.scraping = game.scraping.max(0.4);
+                if speed > 1.5 {
+                    game.bursts.push(Burst::Bump);
+                }
+            }
+            Event::Rub(speed) => game.scraping = game.scraping.max((speed / 20.0).clamp(0.08, 0.4)),
             Event::Pileup(vehicle, force) => {
                 if let Some(b) = game.world.vehicle(vehicle as usize) {
                     game.bursts.push(Burst::Pileup(b.x, b.s, force));

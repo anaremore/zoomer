@@ -32,7 +32,7 @@ const GLANCE: f32 = 0.8;
 pub struct Contact {
     /// From the first body to the second.
     pub(crate) normal: (f32, f32),
-    depth: f32,
+    pub(crate) depth: f32,
     pub(crate) at: (f32, f32),
 }
 
