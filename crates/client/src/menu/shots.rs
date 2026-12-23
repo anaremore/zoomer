@@ -2417,6 +2417,8 @@ fn cut_up() -> Vec<Step> {
         Do(|w| {
             let mut s = w.resource_mut::<Settings>();
             s.cut_up_best = 0;
+            // A bus would push a small car away and drive on.
+            s.car = sim::CarKind::Coupe;
             s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, weather: sim::Forecast::Rain, density: 0, ..default() };
         }),
         Click(Id::Solo, 0.5),
