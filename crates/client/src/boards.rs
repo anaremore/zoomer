@@ -613,7 +613,7 @@ impl Boards {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, run.after(crate::net::Receive));
+    app.add_systems(Update, run.after(crate::net::Receive).before(crate::clips::begin));
 }
 
 pub fn run(

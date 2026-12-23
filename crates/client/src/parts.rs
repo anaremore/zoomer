@@ -13,6 +13,7 @@ use sim::{Damage, Part};
 
 use crate::{
     Game,
+    clips::Told,
     diagram::{self, Plan, Sheet, bit},
     hud::{CREAM, PANEL},
     scene::{Draw, PlayerCar},
@@ -43,7 +44,7 @@ enum Layer {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, show.after(Draw));
+    app.add_systems(Update, show.after(Draw).in_set(Told));
 }
 
 pub fn spawn(commands: &mut Commands, parent: Entity, font: Handle<Font>) {

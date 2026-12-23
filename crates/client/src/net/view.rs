@@ -18,6 +18,7 @@ use sim::CarKind;
 use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
+    clips::{self, Cast, Told},
     bikes::Stance,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
@@ -166,8 +167,10 @@ struct Dress {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Dressed>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (paint_own, dress).chain().before(Draw))
-        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls.in_set(Remotes), trails, tags).after(Draw));
+        .add_systems(Update, (paint_own, dress).chain().before(Draw).in_set(Cast))
+        .add_systems(Update, (cars.in_set(Remotes), drivers, wheels, lamps, balls.in_set(Remotes), trails).after(Draw).in_set(Cast))
+        // They stay where the photo of the game has them.
+        .add_systems(Update, tags.after(Draw).in_set(Told).run_if(not(clips::is_drawing)));
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -369,7 +372,9 @@ fn paint_own(
         let owner = room.players.iter().find(|p| p.color as u32 + 1 == color);
         owner.map_or(default(), |p| if p.id == room.you { me } else { (p.wear, p.plate) })
     });
-    let (wears, plates) = (on.map(|o| o.0), on.map(|o| o.1));
+    // Whatever somebody has written on theirs, a clip is for anybody to see.
+    let shown_plate = |plate| if game.film.is_clip() { Plate::new("ZOOMER") } else { plate };
+    let (wears, plates) = (on.map(|o| o.0), on.map(|o| shown_plate(o.1)));
     if (look.wears, look.plates) != (wears, plates) {
         (look.wears, look.plates) = (wears, plates);
     }
@@ -599,7 +604,8 @@ fn drivers(
         let paint = rides::paint_of(w, r.ride, r.kind).unwrap_or(mine);
         // Their own plate stays on their own car.
         let own = !rides::from_the_road(r.kind) && paint == mine;
-        let plate = if own { player.plate } else { look.plate(w, r.ride) };
+        let theirs = || if game.film.is_clip() { Plate::new("ZOOMER") } else { player.plate };
+        let plate = if own { theirs() } else { look.plate(w, r.ride) };
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let want = (r.kind, paint, player.driver, plate, wear);
         if let Some((driver, had)) = shown[i] {

@@ -18,17 +18,18 @@ use crate::{
 /// real thing.
 pub const BEGINS: f32 = 2.3;
 /// What the film shows, in seconds from the crash.
-const FROM: f32 = -1.5;
+pub const FROM: f32 = -1.5;
 const SLOW: (f32, f32) = (-0.2, 0.6);
-const TO: f32 = 1.6;
+pub const TO: f32 = 1.6;
 /// How fast it goes around the crash, and after it.
 const PACE: (f32, f32) = (0.35, 0.9);
 /// Steps between two pictures of the film. The rest is blended.
 const EVERY: u32 = TICK_RATE / 60;
 
-struct Frame {
-    world: World,
-    remotes: Vec<Remote>,
+#[derive(Clone)]
+pub struct Frame {
+    pub world: World,
+    pub remotes: Vec<Remote>,
 }
 
 /// Eye, what it looks at, and how wide.
@@ -46,6 +47,10 @@ pub struct Film {
     shown: f32,
     /// The crash itself is in this picture.
     pub struck: bool,
+    /// A clip is being drawn, which has more in it than this film: see `clips`.
+    clip: bool,
+    /// The camera is about to be somewhere else, and must not glide there.
+    pub cut: bool,
 }
 
 impl Film {
@@ -55,7 +60,21 @@ impl Film {
     }
 
     pub fn is_rolling(&self) -> bool {
-        self.shot.is_some()
+        self.shot.is_some() || self.clip
+    }
+
+    /// It jumps back and forth in time, so nothing that adds up over time goes by it.
+    pub fn is_replay(&self) -> bool {
+        self.is_rolling() && !self.clip
+    }
+
+    pub fn is_clip(&self) -> bool {
+        self.clip
+    }
+
+    /// For a picture of a clip. Without a shot the camera follows the car.
+    pub fn for_clip(shot: Option<Shot>, cut: bool) -> Self {
+        Self { shot, clip: true, cut, ..default() }
     }
 
     fn keep(&mut self, world: &World, remotes: &[Remote]) {
@@ -103,7 +122,7 @@ fn reel(t: f32) -> f32 {
     }
 }
 
-fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
+pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     let mix = |a: f32, b: f32| a + (b - a) * t;
     let turn = |a: f32, b: f32| a + wrap(b - a) * t;
     let place = |a: &mut sim::Vec3, b: &sim::Vec3| {
@@ -129,6 +148,9 @@ fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
         (w.car.yaw, w.car.drift) = (turn(w.car.yaw, next.car.yaw), turn(w.car.drift, next.car.drift));
         let (from, to) = (w.car.balance(), next.car.balance());
         w.car = w.car.leaning(mix(from.lean, to.lean), mix(from.pitch, to.pitch));
+        if (next.car.fall.y - w.car.fall.y).abs() < 3.0 {
+            w.car.fall.y = mix(w.car.fall.y, next.car.fall.y);
+        }
     }
     walk(&mut w.foot, &next.foot);
     place(&mut w.ball.pos, &next.ball.pos);
@@ -153,7 +175,7 @@ fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
 pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<Settings>) {
     let game = &mut *game;
     let film = &mut game.film;
-    (film.shot, film.struck) = (None, false);
+    (film.shot, film.struck, film.cut) = (None, false, false);
     if game.backdrop || game.world.phase != Phase::Playing {
         return;
     }
@@ -213,7 +235,7 @@ const ANGLES: [Angle; 5] = [Angle::Side, Angle::Low, Angle::High, Angle::Behind,
 /// How often something may be in the way, of the about 30 looks that `hidden` takes.
 const GLIMPSES: usize = 3;
 
-struct Stand {
+pub struct Stand {
     angle: Angle,
     /// Of the angles that stand still.
     eye: sim::Vec3,
@@ -226,7 +248,7 @@ struct Stand {
 
 impl Stand {
     /// Not the same as the `last` one if there is a choice, and only those that see it all.
-    fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool, last: Option<Angle>) -> Self {
+    pub fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool, last: Option<Angle>) -> Self {
         let side = Self::beside(frames, since, calm);
         if calm {
             return side;
@@ -241,7 +263,7 @@ impl Stand {
                 _ => (side.eye.x, side.eye.y, side.eye.s),
             };
             let y = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
-            Self { angle, eye: sim::Vec3 { x: road.keep_in(x, s, 0.7), y, s }, ..side }
+            Self { angle, eye: over(road, x, y, s), ..side }
         });
         let clear: Vec<&Self> = stands.iter().filter(|s| Some(s.angle) != last && s.hidden(frames, since) <= GLIMPSES).collect();
         // As good as rolling dice.
@@ -249,6 +271,14 @@ impl Stand {
             Some(stand) => Self { ..**stand },
             None => side,
         }
+    }
+
+    /// Goes along with a car that drives on, which would only be a dot in the distance from anywhere else.
+    /// None if there is too much in the way on both sides.
+    pub fn along(frames: &VecDeque<Frame>, since: u32) -> Option<Self> {
+        let first = Self { angle: Angle::Around, ..Self::beside(frames, since, false) };
+        let other = Self { side: -first.side, ..first };
+        [first, other].into_iter().find(|s| s.hidden(frames, since) <= GLIMPSES)
     }
 
     fn beside(frames: &VecDeque<Frame>, since: u32, calm: bool) -> Self {
@@ -267,9 +297,9 @@ impl Stand {
         let beside = if calm { s } else { from.s + way * 5.0 };
         let spots = [(s, 2.6), (beside, 2.6), (s, 5.0), (beside, 5.0)].into_iter().flat_map(|(s, y)| {
             let y: f32 = road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
-            [side, -side].map(|side| sim::Vec3 { x: road.keep_in(side * (HALF_ROAD - 0.7), s, 0.7), y, s })
+            [side, -side].map(|side| over(road, side * (HALF_ROAD - 0.7), y, s))
         });
-        let fixed = calm.then(|| at(road, from.x, 2.8, s));
+        let fixed = calm.then(|| at(road, from.x, 2.0 + from.y, s));
         let stands: Vec<_> = spots.map(|eye| Self { angle: Angle::Side, eye, way, side, fixed }).collect();
         let best = (0..stands.len()).min_by_key(|&i| stands[i].hidden(frames, since)).unwrap_or(0);
         Self { ..stands[best] }
@@ -298,10 +328,11 @@ impl Stand {
             }
         };
         let y = w.road.ceiling(s).map_or(y, |top| y.min(top - 0.7));
-        sim::Vec3 { x: w.road.keep_in(x, s, 0.7), y, s }
+        let x = w.road.keep_in(x, s, 0.7);
+        sim::Vec3 { x, y: y.max(w.road.floor(x, s) + 0.5), s }
     }
 
-    fn shot(&self, w: &World, t: f32) -> Shot {
+    pub fn shot(&self, w: &World, t: f32) -> Shot {
         let eye = self.eye(w, t);
         let eye = at(w.road, eye.x, eye.y, eye.s);
         if let Some(aim) = self.fixed {
@@ -319,7 +350,15 @@ impl Stand {
 /// Who the film is about: the car, until the driver leaves it.
 fn victim(w: &World) -> sim::Vec3 {
     let foot = w.foot.map(|f| sim::Vec3 { x: f.x, y: f.y + 0.7, s: f.s });
-    foot.unwrap_or(sim::Vec3 { x: w.car.x, y: 0.8, s: w.car.s })
+    // In the quarry cars fly.
+    let high = if w.road == sim::Road::QuarryDrop { w.car.fall.y.max(w.road.floor(w.car.x, w.car.s)) } else { 0.0 };
+    foot.unwrap_or(sim::Vec3 { x: w.car.x, y: high + 0.8, s: w.car.s })
+}
+
+/// So high over the ground there, and not in a wall.
+fn over(road: sim::Road, x: f32, y: f32, s: f32) -> sim::Vec3 {
+    let x = road.keep_in(x, s, 0.7);
+    sim::Vec3 { x, y: y + road.floor(x, s), s }
 }
 
 /// Whether some vehicle stands between these two.

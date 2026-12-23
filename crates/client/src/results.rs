@@ -17,6 +17,7 @@ use crate::{
     bests,
     binds::{Action, Names},
     boards::{Boards, Fate},
+    clips::Told,
     finale::{Finale, thousands},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK, against_par},
     input::Device,
@@ -236,6 +237,8 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     if game.week.is_some() && !game.helped && !settings.server.is_empty() && Road::ALL.contains(&game.world.road) {
         all.push(button(Id::ThisBoard, "Leaderboard", String::new()));
     }
+    // Its key has no room beside the leaderboard.
+    all.push(button(Id::SaveClip, "Save a clip", String::new()));
     all.push(button(Id::QuitToMenu, "Menu", String::new()));
     all
 }
@@ -494,7 +497,7 @@ pub fn card(s: &Sheet, focus: Option<Id>) -> El {
 // ---------------------------------------------------------------- Showing
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (beside, animate).chain().after(Draw).after(crate::menu::draw));
+    app.add_systems(Update, (beside, animate).chain().after(Draw).in_set(Told).after(crate::menu::draw));
 }
 
 /// In a match: next to our own finish in slow motion.

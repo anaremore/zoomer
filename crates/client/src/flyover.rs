@@ -37,7 +37,7 @@ pub fn plugin(app: &mut App) {
     let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
     app.insert_resource(Film(image))
         .add_systems(PostStartup, setup)
-        .add_systems(Update, fly.after(scene::Draw));
+        .add_systems(Update, fly.after(scene::Draw).in_set(crate::clips::Told));
 }
 
 fn setup(mut commands: Commands, film: Res<Film>, look: Res<Look>) {

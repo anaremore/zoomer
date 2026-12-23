@@ -6,6 +6,7 @@ use sim::chase::{Chase, Ending};
 use super::Round;
 use crate::{
     Game,
+    clips::Told,
     menu::Menu,
     net::Session,
     people::barks::{Barks, Moment, Who},
@@ -14,7 +15,7 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, listen.after(Draw));
+    app.add_systems(Update, listen.after(Draw).in_set(Told));
 }
 
 fn listen(

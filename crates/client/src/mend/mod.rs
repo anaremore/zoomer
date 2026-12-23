@@ -20,6 +20,7 @@ use crate::{
     art::{Facet, Shape},
     audio::{Noise, Play, shots},
     bikes,
+    clips::Cast,
     doors::{self, entry::{Path, ease, picked_up}, swing::{self, Doors, Stand, Swung}},
     epic::puffs::{self, Kind as Puffed, Puff, Puffs},
     foot::Key,
@@ -34,7 +35,7 @@ use tools::Thing;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Repairs>()
-        .add_systems(Update, (follow, dress).chain().after(Swung).after(Draw).after(view::Remotes).before(crate::foot::Figures).before(puffs::Drawn));
+        .add_systems(Update, (follow, dress).chain().after(Swung).after(Draw).after(view::Remotes).before(crate::foot::Figures).before(puffs::Drawn).in_set(Cast));
     rehearsal::plugin(app);
 }
 

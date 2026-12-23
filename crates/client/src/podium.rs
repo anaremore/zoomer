@@ -64,7 +64,7 @@ struct Scrap(i32);
 pub fn plugin(app: &mut App) {
     let image = Image::new_target_texture(SIZE.0 as u32 * 2, SIZE.1 as u32 * 2, TextureFormat::Rgba8UnormSrgb, None);
     let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
-    app.insert_resource(Picture(image)).init_resource::<Shows>().add_systems(Startup, setup).add_systems(Update, show);
+    app.insert_resource(Picture(image)).init_resource::<Shows>().add_systems(Startup, setup).add_systems(Update, show.in_set(crate::clips::Told));
 }
 
 fn setup(mut commands: Commands, picture: Res<Picture>) {

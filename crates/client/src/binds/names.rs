@@ -126,11 +126,12 @@ fn pad_button(style: Style, button: usize) -> String {
         pad::DOWN => "D-pad down",
         pad::LEFT => "D-pad left",
         pad::RIGHT => "D-pad right",
+        pad::SHARE => pick("Share", "Mute", "Capture"),
         216 => "Paddle 1",
         217 => "Paddle 2",
         218 => "Paddle 3",
         219 => "Paddle 4",
-        220 => "Touchpad",
+        pad::TOUCHPAD => "Touchpad",
         _ => return format!("Button {}", button - pad::FIRST),
     }
     .into()

@@ -12,6 +12,7 @@ use crate::{
     Game,
     audio::GameEvent,
     binds::{Action, Labels, Names},
+    clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
     input::{Controls, Device},
@@ -142,7 +143,7 @@ struct Feed {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Feed>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (hear, draw, card, rise).chain().after(Draw));
+        .add_systems(Update, (hear, draw, card, rise).chain().after(Draw).in_set(Told));
 }
 
 struct Fonts {

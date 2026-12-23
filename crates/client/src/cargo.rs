@@ -8,6 +8,7 @@ use sim::{CarKind, Road, wrap};
 use crate::{
     Burst, Game,
     art::{Rgb, Shape},
+    clips::Cast,
     garage::{TAN, bag},
     palace,
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
@@ -352,7 +353,7 @@ struct Hold {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, carry.after(Draw));
+    app.add_systems(Update, carry.after(Draw).in_set(Cast));
 }
 
 fn carry(

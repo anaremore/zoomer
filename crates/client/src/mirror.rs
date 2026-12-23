@@ -15,6 +15,7 @@ use sim::CarKind;
 
 use crate::{
     Game, garage,
+    clips::Cast,
     scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
 };
@@ -48,7 +49,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/mirror.wesl");
     app.add_plugins(MaterialPlugin::<Reflection>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, (hang, look).chain().after(Draw));
+        .add_systems(Update, (hang, look).chain().after(Draw).in_set(Cast));
 }
 
 fn setup(

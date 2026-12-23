@@ -40,16 +40,26 @@ rtrb = "0.4.1"
 opus = "0.4.0"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 dirs = "6"
+# Clips where the system has no encoder for video.
+gif = { version = "0.14.2", default-features = false, features = ["std", "color_quant"] }
 
 # Only to put the icon on the window. Must be the version that Bevy uses.
 [target.'cfg(windows)'.dependencies]
 winit = { version = "0.30.13", default-features = false }
+# The encoder of Windows, for clips.
+windows = { version = "0.62.2", default-features = false, features = ["std", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader"] }
 
 # The same for the Dock.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSImage", "NSResponder"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSData", "NSProcessInfo", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSData", "NSProcessInfo", "NSString", "NSDictionary", "NSError", "NSURL", "NSValue"] }
+# The encoder of macOS, for clips.
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "CMTime", "objc2-core-audio-types"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
 
 # Puts the icon in the program file.
 [build-dependencies]

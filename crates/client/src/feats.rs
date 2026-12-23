@@ -16,6 +16,7 @@ use crate::{
     Game, NO_TRAFFIC,
     audio::GameEvent,
     boards::Boards,
+    clips::Told,
     hud::{ACCENT, CREAM, DIM, PANEL},
     menu::{INK, Menu},
     net::{Room, Session, Status},
@@ -259,7 +260,7 @@ pub fn settle(settings: &mut Settings) {
 pub struct News(pub VecDeque<&'static Item>);
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<News>().add_systems(Update, (watch.after(crate::advance).before(Draw), show.after(Draw)));
+    app.init_resource::<News>().add_systems(Update, (watch.after(crate::advance).before(Draw).before(crate::clips::begin), show.after(Draw).in_set(Told)));
 }
 
 /// Whether the player drives this round, and it is a real one.

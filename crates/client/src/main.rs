@@ -13,6 +13,7 @@
 //! `--along` has the bot drive the whole course and prints how long frames
 //! take on each part of the road, then exits. Best with `--race --steady`.
 //! `--until <meters>` ends it there.
+//! `--clips <dir>` saves a clip of a hidden run there: see `clips::rehearsal`.
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
@@ -38,6 +39,7 @@ mod caddie;
 mod card;
 mod cargo;
 mod chat;
+mod clips;
 mod country;
 mod courses;
 mod crowd;
@@ -597,7 +599,8 @@ fn main() -> AppExit {
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
-    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
+    let clips = clips::rehearsal_folder();
+    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -761,11 +764,12 @@ fn main() -> AppExit {
                 menu::reel::add(app, folder.clone(), setup);
             }
             photo::plugin(app, automated, album.clone());
+            clips::plugin(app, automated, clips.clone().or(album.clone()));
         })
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, (advance, highway::watch).chain(), input::feedback, menu::draw, film::show, glide::show)
+            (menu::drive, menu_keys, input::read, input::look_around, (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),

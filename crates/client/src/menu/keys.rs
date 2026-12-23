@@ -234,7 +234,7 @@ fn row(v: &View, rows: Rows, names: Names, action: Action, [label, cell, again]:
     let device = v.menu.device;
     let node = |width: f32| Node {
         width: px(width),
-        height: px(24),
+        height: px(23),
         padding: UiRect::axes(px(7), px(0)),
         align_items: AlignItems::Center,
         overflow: Overflow::clip(),
@@ -261,6 +261,6 @@ fn row(v: &View, rows: Rows, names: Names, action: Action, [label, cell, again]:
         kids.push(El::new(node(again)));
     }
     let mut row = line(4.0).kids(kids);
-    row.node.height = px(27);
+    row.node.height = px(25);
     row
 }

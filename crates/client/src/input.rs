@@ -39,6 +39,9 @@ pub mod pad {
     pub const DOWN: usize = 212;
     pub const LEFT: usize = 213;
     pub const RIGHT: usize = 214;
+    /// Between the others in the middle: for pictures, except on a PS5, where it is for the microphone.
+    pub const SHARE: usize = 215;
+    pub const TOUCHPAD: usize = 220;
     // The left stick pushed most of the way, for the menus.
     pub const STICK_UP: usize = 230;
     pub const STICK_DOWN: usize = 231;
@@ -200,6 +203,11 @@ impl Controls {
     /// It went down in this frame.
     pub fn newly(&self, action: Action) -> bool {
         self.new[action.index()]
+    }
+
+    /// For automated runs.
+    pub fn press(&mut self, action: Action) {
+        self.new[action.index()] = true;
     }
 
     /// Sorts what is pressed by what the player wants it to do.

@@ -132,7 +132,7 @@ pub fn plugin(app: &mut App) {
     };
     app.insert_resource(Voice { pretend: std::env::args().any(automated), ..default() })
         .add_systems(Startup, setup)
-        .add_systems(Update, show)
+        .add_systems(Update, show.in_set(crate::clips::Told))
         .add_systems(PostUpdate, run);
 }
 

@@ -14,6 +14,7 @@ use crate::{
     Game,
     art::{Rgb, Shape},
     audio::{GameEvent, Play},
+    clips::Cast,
     finale,
     net::{MAX_PLAYERS, Session, Status, view},
     scene::{BallMesh, Draw, Eye, Look},
@@ -22,8 +23,8 @@ use crate::{
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Shapes>()
-        .add_systems(Update, (light_own, light_theirs).chain().before(Draw))
-        .add_systems(Update, (run, thin_out).chain().after(Draw));
+        .add_systems(Update, (light_own, light_theirs).chain().before(Draw).in_set(Cast))
+        .add_systems(Update, (run, thin_out).chain().after(Draw).in_set(Cast));
 }
 
 /// The meshes of the shows seen so far. There are not many, and all copies share them.

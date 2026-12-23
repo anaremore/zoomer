@@ -8,6 +8,7 @@ use super::Round;
 use crate::{
     Game,
     art::{Rgb, Shape},
+    clips::Cast,
     epic::puffs::{self, Puff, Puffs},
     hud::PINK,
     net::Session,
@@ -45,7 +46,7 @@ const PARKED: f32 = HALF_ROAD + 2.3;
 const ROOM: f32 = 13.0;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (gates, build, arrows, loot.before(puffs::Drawn)).after(Draw));
+    app.add_systems(Update, (gates, build, arrows, loot.before(puffs::Drawn)).after(Draw).in_set(Cast));
 }
 
 /// Old tires across the whole road, and boards that say so. Seen from -z.

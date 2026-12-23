@@ -61,6 +61,8 @@ pub struct Auto {
     voice: bool,
     emotes: Vec<crate::emotes::Choice>,
     pause: f32,
+    /// A clip of it is made at the end, and that says when to go.
+    clips: bool,
     orders: Option<std::sync::Mutex<std::sync::mpsc::Receiver<String>>>,
 }
 
@@ -110,6 +112,7 @@ impl Auto {
             voice: has("--net-voice"),
             emotes: value("--net-emotes").iter().flat_map(|v| v.split_whitespace()).filter_map(crate::emotes::Choice::from_text).collect(),
             pause: value("--net-emotes").and_then(|v| v.split_whitespace().next()?.parse().ok()).unwrap_or(5.0),
+            clips: has("--clips"),
             orders: has("--net-orders").then(|| listen().into()),
         }
     }
@@ -566,7 +569,7 @@ fn raids(
             commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{}-{who}-{name}.png", heist.round + 1)));
         }
     }
-    if taken.3 > 0 && w.tick > taken.3 + 3 * sim::TICK_RATE && heist.round + 1 >= auto.rounds {
+    if !auto.clips && taken.3 > 0 && w.tick > taken.3 + 3 * sim::TICK_RATE && heist.round + 1 >= auto.rounds {
         exit.write(AppExit::Success);
     }
 }
@@ -598,7 +601,7 @@ fn pictures(
     let patience = if session.card.as_ref().is_some_and(|c| c.is_ceremony()) { 7.0 } else { 0.0 };
     let ended = done.is_some_and(|t| now - t > 1.5 + patience);
     // Whoever takes orders is told when to go.
-    if ended && auto.orders.is_none() && done.is_some_and(|t| now - t > 4.0 + patience) {
+    if ended && auto.orders.is_none() && !auto.clips && done.is_some_and(|t| now - t > 4.0 + patience) {
         exit.write(AppExit::Success);
     }
     let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };

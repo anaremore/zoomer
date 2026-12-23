@@ -15,6 +15,7 @@ use crate::{
     bikes,
     art::Shape,
     audio::{GameEvent, Play, shots},
+    clips::Cast,
     foot::Key,
     legends::{drivers::Star, tricks},
     net::{Session, Status, view::{self, Ghost}},
@@ -33,7 +34,7 @@ pub struct Swung;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Doors>()
-        .add_systems(Update, (follow, hang).chain().in_set(Swung).after(Draw).after(view::Remotes).before(crate::foot::Figures));
+        .add_systems(Update, (follow, hang).chain().in_set(Swung).in_set(Cast).after(Draw).after(view::Remotes).before(crate::foot::Figures));
 }
 
 /// Seconds in which a door shuts that nobody holds.

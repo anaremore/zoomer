@@ -19,6 +19,7 @@ mod players;
 mod putt;
 pub mod shots;
 pub mod shows;
+pub mod tape;
 mod traffic;
 pub mod voices;
 mod wav;
@@ -121,7 +122,7 @@ pub fn plugin(app: &mut App) {
     // `--audio-wav <file>` writes the sound to a file instead of playing it.
     let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
         args.get(i + 1).map(|path| Mode::Capture(path.into()))
-    } else if args.iter().any(|a| ["--screenshots", "--along", "--menu-shots", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())) {
+    } else if args.iter().any(|a| ["--screenshots", "--along", "--menu-shots", "--clips", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())) {
         None
     } else {
         Some(Mode::Speakers)
@@ -133,6 +134,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<UiSound>()
         .add_message::<Play>()
         .init_resource::<Venue>()
+        .init_resource::<tape::Tape>()
         .insert_resource(Sound {
             link: link.map(SyncCell::new),
             rng: Noise::new(std::process::id()),
@@ -163,7 +165,7 @@ fn attend(
     mut caddie: Local<caddie::Caddie>,
 ) {
     let w = &game.world;
-    if sound.link.is_none() || w.putt.is_none() || *screen.get() != Screen::Playing {
+    if w.putt.is_none() || *screen.get() != Screen::Playing {
         events.clear();
         wonders.clear();
         caddie.rest();
@@ -207,10 +209,13 @@ fn describe(
     eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
+    mut tape: ResMut<tape::Tape>,
 ) {
     let sound = &mut *sound;
-    let Some(link) = sound.link.as_mut().map(SyncCell::get) else { return };
-    link.play_on(&settings.speakers);
+    let mut link = sound.link.as_mut().map(SyncCell::get);
+    if let Some(link) = &mut link {
+        link.play_on(&settings.speakers);
+    }
     let w = &game.world;
     let playing = *screen.get() == Screen::Playing;
     let done = w.phase == Phase::Done;
@@ -244,7 +249,9 @@ fn describe(
     };
     if sound.folder != Some(folder) {
         sound.folder = Some(folder);
-        link.play_from(folder, course);
+        if let Some(link) = &mut link {
+            link.play_from(folder, course);
+        }
     }
 
     let pedals = if game.bot && w.putt.is_none() { sim::bot::drive(w) } else { controls.drive };
@@ -267,7 +274,7 @@ fn describe(
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
     let ear = around::Ear::new(&game, &session, eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3()));
-    link.send(Command::State(State {
+    let state = State {
         drive,
         near: nearest(w),
         others: ear.others(&game, &session),
@@ -286,7 +293,11 @@ fn describe(
         tried: menu.tried_horn(),
         muffled: game.paused || (!playing && !matches!(folder, Folder::Menu | Folder::Party | Folder::PartyWinner)),
         green: sound.green,
-    }));
+    };
+    tape.hear(&state);
+    if let Some(link) = link {
+        link.send(Command::State(state));
+    }
 }
 
 /// The closest vehicles, nearest first.
@@ -333,15 +344,16 @@ fn one_shots(
     mut clicks: MessageReader<UiSound>,
     mut extra: MessageReader<Play>,
     mut sound: ResMut<Sound>,
+    mut tape: ResMut<tape::Tape>,
 ) {
     let Sound { link, rng, count, rest, chime, boosting, walked, flap, failing, .. } = &mut *sound;
-    let Some(link) = link.as_mut().map(SyncCell::get) else {
-        events.clear();
-        clicks.clear();
-        extra.clear();
-        return;
+    let mut link = link.as_mut().map(SyncCell::get);
+    let mut play = |shot: Shot| {
+        tape.strike(shot);
+        if let Some(link) = &mut link {
+            link.send(Command::Shot(shot));
+        }
     };
-    let mut play = |shot: Shot| link.send(Command::Shot(shot));
 
     for click in clicks.read() {
         play(match click {

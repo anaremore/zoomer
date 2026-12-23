@@ -68,7 +68,7 @@ impl Signals {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Signals>()
-        .add_systems(Update, read.after(input::read).before(scene::Draw));
+        .add_systems(Update, read.after(input::read).before(scene::Draw).before(crate::clips::begin));
 }
 
 pub fn read(

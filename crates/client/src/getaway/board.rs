@@ -7,6 +7,7 @@ use super::{Round, clock};
 use crate::{
     Game,
     binds::{Action, Names},
+    clips::Told,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     menu::{
         Menu,
@@ -38,7 +39,7 @@ const WIDE: f32 = 440.0;
 const BAG: Color = Color::srgb(0.95, 0.78, 0.35);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (dash, standings).after(Draw));
+    app.add_systems(Startup, setup).add_systems(Update, (dash, standings).after(Draw).in_set(Told));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {

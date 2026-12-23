@@ -12,6 +12,7 @@ use super::{
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
+    clips::Cast,
     bikes::{self, Stance},
     plate::Plate,
     Game,
@@ -431,7 +432,7 @@ pub struct Me;
 pub struct ShowOff;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (follow_game, show_off, act).chain());
+    app.add_systems(Update, (follow_game, show_off, act).chain().in_set(Cast));
 }
 
 fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {

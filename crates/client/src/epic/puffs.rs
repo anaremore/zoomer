@@ -15,6 +15,7 @@ use bevy::{
 use crate::{
     Game,
     art::{Palette, Rgb, linear},
+    clips::Cast,
     courses, preview,
     scene::Eye,
 };
@@ -26,7 +27,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Paper>::default())
         .init_resource::<Puffs>()
         .add_systems(Startup, setup)
-        .add_systems(Update, draw.in_set(Drawn));
+        .add_systems(Update, draw.in_set(Drawn).in_set(Cast));
 }
 
 /// Everything is in the air. Whoever makes puffs comes before this.
