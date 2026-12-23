@@ -1365,15 +1365,17 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         // Choosing one of the others leads to more about them.
         let id = Id::Person(p.id);
         let (cream, dim) = (rows.ink(id, CREAM), rows.ink(id, DIM));
-        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, 30.0, cream)];
+        let mut name = vec![dot(26.0, player_color(p.color)), bold(&p.name, if p.name.chars().count() > 12 { 27.0 } else { 30.0 }, cream)];
         if p.id == room.you {
             name.push(small("you"));
         } else if p.bot {
             name.push(tag("BOT", DIM, INK));
         } else if p.who.is_some_and(|c| v.friends.is_friend(c)) {
+            // Says who it is as well as their number would, and leaves room for the longest name.
             name.push(medium("friend", 21.0, rows.ink(id, ACCENT)));
+        } else {
+            name.push(medium(name_tag(v, p), 18.0, dim));
         }
-        name.push(medium(name_tag(v, p), 18.0, dim));
         name.extend(muted(v, p).then(|| tag("MUTED", PINK, CREAM)));
         name.extend((p.id != room.you && !p.bot).then(|| more(dim)));
         let value = |t: String| medium(t, 28.0, cream);
@@ -1431,15 +1433,15 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let mut actions = panel(520.0);
     actions = if now.you == now.host {
         actions.kids([
-            rows.button(Id::Again, "Same again", 38.0),
-            rows.button(Id::Else, "Pick something else", 38.0),
-            rows.button(Id::ToLobby, "Back to the lobby", 30.0),
+            rows.button(Id::Again, "Same again", 34.0),
+            rows.button(Id::Else, "Pick something else", 34.0),
+            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else if !now.hosted() {
         let ready = now.players.iter().any(|p| p.id == now.you && p.ready);
         actions.kids([
             rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 38.0),
-            rows.button(Id::ToLobby, "Back to the lobby", 30.0),
+            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
         ])
     } else {
         actions.kids([rows.button(Id::ToLobby, "Back to the lobby", 38.0)])
@@ -1478,7 +1480,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         {
             let mut below = line(22.0);
             below.node.align_items = AlignItems::Start;
-            below = below.kids([actions.kids([friends_button(v, rows, 30.0), rows.button(Id::Leave, "Leave the room", 30.0)])]);
+            below = below.kids([actions.kids([friends_button(v, rows, 28.0), rows.button(Id::Leave, "Leave the room", 28.0)])]);
             if v.session.house.chat { below.kids([chat_box(v, rows, 698.0, 124.0)]) } else { below }
         },
     ]
@@ -1708,7 +1710,7 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
     let relation = match bond {
         None if who.code.is_none() => "This player hasn't shown who they are, so you can't ask or block them.",
         None | Some(Bond::Declined(_)) => "Not a friend of yours.",
-        Some(Bond::Friend { .. }) if spot.is_some() => "Your friend.",
+        Some(Bond::Friend { .. }) if spot.is_some() || who.seat.is_some() => "Your friend.",
         Some(Bond::Friend { .. }) => "Your friend, but not here right now.",
         Some(Bond::Asked(_)) => "You asked. There is no answer yet.",
         Some(Bond::Wants(_)) => "Wants to be friends with you.",

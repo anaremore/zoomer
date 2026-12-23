@@ -1431,7 +1431,10 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
-        Do(|w| w.resource_mut::<Settings>().server.clear()),
+        Do(|w| {
+            w.resource_mut::<Settings>().server.clear();
+            w.resource_mut::<Session>().left = None;
+        }),
         ENTER,
         Check("without a server the game asks for one", |w| {
             page(w) == Some(Page::Host) && focus(w) == Some(Id::Host) && settings(w).server.is_empty()
@@ -1788,7 +1791,8 @@ fn script() -> Vec<Step> {
             last.is_some_and(|l| l.text == "tea? or beer" && l.from == 2) && focus(w) == Some(Id::Say)
         }),
         ENTER,
-        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 3),
+        // Without the line of whoever was muted for a while.
+        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 2),
         DOWN,
         UP,
         Click(Id::Ready, 0.5),
@@ -1986,7 +1990,10 @@ fn script() -> Vec<Step> {
         Release,
         Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: 0 }), 0.5),
         Release,
-        Wait(2.0),
+        Wait(4.0),
+        Check("everybody is back from the results", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),

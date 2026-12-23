@@ -247,7 +247,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         .kids([space(6.0)])
         .kids((!host).then(|| medium(if room.hosted() { "The host can change these." } else { "They are the same every time in this lobby." }, 20.0, DIM).inset()))
         .kids([rows.button(Id::Back, "Back", 30.0)]);
-    vec![pages::heading("HOUSE RULES"), all]
+    vec![pages::heading("THE NEXT MATCH"), all]
 }
 
 /// The next match in the lobby: what is played, and by which rules. Both lead to more.
@@ -270,7 +270,7 @@ pub fn next_up(room: &Room, waits: bool, rows: Rows) -> Vec<El> {
         el
     };
     vec![
-        pages::course_picture(s, 150.0, waits),
+        pages::course_picture(s, 128.0, waits),
         event,
         more(Id::OpenRules, medium(rules, 20.0, rows.ink(Id::OpenRules, CREAM)).wrap(480.0), "Rules", 56.0),
     ]

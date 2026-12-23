@@ -282,7 +282,7 @@ fn serve(
             }
             // The others come back after a while.
             Request::Back => {
-                (session.status, session.card, plan.wait) = (Status::Lobby, None, 1.5);
+                (session.status, session.card, plan.wait) = (Status::Lobby, None, 5.0);
                 me.into_iter().for_each(|p| p.reading = false);
             }
             Request::Suggest(event) => me.into_iter().for_each(|p| p.suggests = *event),
