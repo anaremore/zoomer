@@ -55,7 +55,7 @@ A proxy in front of a server may have a log with IP addresses, and the server's 
 - `zoomer.log`, about the last start. Look through it before you send it to anybody: it can have names of folders and
   devices in it.
 - Pictures you take with F12, in the folder `Zoomer` among your pictures. They show whatever was on the screen.
-- Clips you save with F10, in the same folder. The game only ever has the last seconds in memory, and writes nothing
+- Clips you save with F10, in the same folder. The game has the last seconds and the best ones of the round in memory only, and writes nothing
   until you ask. A clip has the sound of the game, but never a voice, the chat, a name or what is on a plate. The cars
   of others who were there can be seen. The file says nothing about you or your computer, and it is sent to nobody
   unless you do it.

@@ -99,7 +99,7 @@ legendary cars turn up in the traffic on some nights. Whoever steals one and fin
 | Horn | F | left stick click | cross |
 | All of them | H | Settings, Buttons | Settings, Buttons |
 
-Everything can be changed in Settings, Buttons. **F12** saves a picture.
+Everything can be changed in Settings, Buttons. **F12** saves a picture, and **F10** the last ten seconds as a video for your friends.
 
 ## More
 
