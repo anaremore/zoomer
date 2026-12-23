@@ -1813,9 +1813,8 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
     }
     let place = |p: sim::Vec3| at(w.road, p.x, p.y, p.s);
     let lob = controls.drive.lob && !game.bot;
-    let Some(after) = sim::upcoming_hit(&w.car, &w.ball, w.road, lob, 1.8) else { return };
     // Only the start of the flight: a hint, not an answer.
-    let (path, end) = sim::predict(after, w.road, 1.6);
+    let Some((path, end)) = w.aim(lob, 1.8, 1.6) else { return };
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);

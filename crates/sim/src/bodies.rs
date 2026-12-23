@@ -36,6 +36,13 @@ pub struct Contact {
     pub(crate) at: (f32, f32),
 }
 
+impl Contact {
+    /// The same, but undone only so far at once.
+    pub(crate) fn eased(self, most: f32) -> Self {
+        Self { depth: self.depth.min(most), ..self }
+    }
+}
+
 impl Body {
     fn axes(&self) -> [((f32, f32), f32); 2] {
         let (sin, cos) = self.yaw.sine_cosine();
@@ -352,6 +359,9 @@ impl Loose {
 
     /// `hole` tells whether there is one to fall into.
     pub fn step(&mut self, vehicle: &Vehicle, road: Road, hole: bool, dt: f32) {
+        if road == Road::PuttPalace {
+            return felt::rest(self, putt::hole_at(self.body.s), dt);
+        }
         let b = &mut self.body;
         let down = b.y < -LIP;
         let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { 0.0 };
@@ -957,6 +967,7 @@ impl World {
                 self.loose[i].step(&vehicle, self.road, self.traffic.hole, DT);
             }
         }
+        self.shove_empty();
         let mut rooms = std::mem::take(&mut self.rooms);
         rooms.resize(self.traffic.vehicles.len(), Room::default());
         for &i in &self.paired {

@@ -12,6 +12,7 @@ mod check;
 mod contact;
 mod damage;
 pub mod exact;
+mod felt;
 mod foot;
 mod garage;
 mod ghost;
@@ -570,9 +571,6 @@ impl Ball {
 /// ball goes, and how fast they meet decides how hard. `None` if they don't touch,
 /// otherwise the ball afterwards and the speed they met at.
 pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
-    if car.fall.caught() {
-        return None;
-    }
     let spec = car.kind.spec();
     // Work in the car's own frame: right, up, forward.
     let (sin, cos) = car.heading().sine_cosine();
@@ -641,8 +639,10 @@ pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
 
 /// The same with what the ground makes of it.
 fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
-    let (after, meeting) = touch(car, ball, lob)?;
-    Some((if road == Road::PuttPalace { putt::soften(ball, after, meeting, lob) } else { after }, meeting))
+    if road == Road::PuttPalace {
+        return felt::hit(car, ball, lob);
+    }
+    if car.fall.caught() { None } else { touch(car, ball, lob) }
 }
 
 /// The hit that will happen if the car keeps going as it is, within `seconds`.
@@ -1213,8 +1213,12 @@ impl World {
             self.move_the_rest(events);
         }
         if self.foot.is_none() {
-            self.car.step(input, false, self.road, self.harm, self.weather, DT);
-            self.fall_in(events);
+            if self.putt.is_some() {
+                self.feel(input, false, events);
+            } else {
+                self.car.step(input, false, self.road, self.harm, self.weather, DT);
+                self.fall_in(events);
+            }
         }
         if self.mode == Mode::Golf && self.putt.is_none() {
             // Over the edge and down, off the walls of the cup.
@@ -1292,15 +1296,18 @@ impl World {
         if self.phase == Phase::Done {
             return;
         }
-        // Nobody gets out on the putting course.
-        let input = Input { door: input.door && self.putt.is_none(), ..input };
         self.move_the_rest(events);
+        // Whoever is done with a hole in a match stays out of every car.
+        let stays = self.putt.is_some_and(|round| round.watching);
+        let input = Input { door: input.door && !stays, fix: input.fix && !stays, ..input };
         if self.foot.is_some() {
             match self.life {
                 Life::Alive => self.on_foot(input, events),
                 Life::Dying(since) => self.lie(since, input, events),
                 Life::Ghost { since, on } => self.haunt(since, on, input, events),
             }
+        } else if self.putt.is_some() {
+            self.drive_on_felt(input, events);
         } else if self.crashed > 0.0 {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
@@ -1359,11 +1366,13 @@ impl World {
             }
             return;
         }
+        self.mind_guests();
         if self.crashed <= 0.0 && self.foot.is_none() {
             self.strike(input.lob, events);
             self.strike_guests(input.lob, events);
         }
         self.move_ball(events);
+        self.bump_balls(events);
     }
 
     fn car_against_traffic(&mut self, events: &mut Vec<Event>) {
@@ -1427,7 +1436,7 @@ impl World {
                 self.fly_out(blow, events);
                 return;
             }
-            if lost > spec.crash_speed {
+            if lost > spec.crash_speed && self.putt.is_none() {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
                 events.push(Event::Rammed(gained));
@@ -1509,12 +1518,14 @@ impl World {
         }
         let Some((after, meeting)) = hit(&self.car, &self.ball, self.road, lob) else { return };
         let before = std::mem::replace(&mut self.ball, after);
-        if self.stroke_cooldown <= 0.0 {
+        // On felt it says how fast the car came. A ball that rolls against one that stands costs nothing.
+        let on_felt = self.putt.is_some();
+        if self.stroke_cooldown <= 0.0 && !(on_felt && meeting <= 0.0) {
             self.strokes += 1;
-            self.count_putt(before.pos);
-            self.stroke_cooldown = STROKE_EVERY;
+            self.count_putt(before);
+            self.stroke_cooldown = if on_felt { putt::STROKE_EVERY } else { STROKE_EVERY };
         }
-        if meeting > 2.5 && self.hit_cooldown <= 0.0 {
+        if meeting > if on_felt { 0.0 } else { 2.5 } && self.hit_cooldown <= 0.0 {
             self.hit_cooldown = 0.15;
             events.push(Event::Hit(meeting));
         }
