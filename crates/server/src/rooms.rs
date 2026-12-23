@@ -3580,7 +3580,7 @@ mod tests {
         let Phase::Playing { start, .. } = t.room().phase else { panic!() };
         let robber = usize::from(t.room().players[1].id == t.room().heist.unwrap().robber);
         let (police, van) = (1 - robber, 1500_00);
-        let mut go = |t: &mut Table, tick: u32| {
+        let go = |t: &mut Table, tick: u32| {
             t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
             t.rooms.tick(t.now);
         };
