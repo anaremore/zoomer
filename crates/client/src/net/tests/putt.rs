@@ -95,8 +95,7 @@ fn green(b: &Bot) -> protocol::Green {
 }
 
 /// Nine holes, all the same on every card in the end. On the way somebody goes for a walk when a hole
-/// is over, somebody loses the connection while they play and again over the change of a hole, and
-/// somebody leaves for good.
+/// is over, and somebody loses the connection while they play and again over the change of a hole.
 fn nine_holes(players: usize, trouble: Trouble) {
     let server = Server::start(server::Config::default());
     let lines: Vec<Line> = (0..players).map(|i| Line::with(server.address, i as u64 + 71, trouble)).collect();

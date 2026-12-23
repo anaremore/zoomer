@@ -197,8 +197,8 @@ fn putts(w: &mut World, strokes: &[u32]) {
 fn late(w: &mut World, seconds: u32) {
     let world = &mut w.resource_mut::<Game>().world;
     let now = world.tick;
-    world.tick += sim::putt::HOLE_TICKS;
     if let Some(round) = &mut world.putt {
+        world.tick += round.map().limit();
         round.since = now + seconds * sim::TICK_RATE;
     }
 }

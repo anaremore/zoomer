@@ -79,6 +79,10 @@ struct Letterbox;
 /// The message and what goes under it.
 #[derive(Component)]
 struct Announcement;
+
+/// Has something dark behind it in mini golf, where signs and flags stand behind the words.
+#[derive(Component)]
+struct Backed;
 /// Everything that is out of the way during the introduction.
 #[derive(Component)]
 struct Dials;
@@ -97,7 +101,7 @@ fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, bars, arrows, panels, visibility).after(Draw));
+    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility).after(Draw));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -292,6 +296,9 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ),
             (
                 write(Label::Detail, false, 30.0, CREAM),
+                Backed,
+                Node { padding: UiRect::axes(px(14), px(4)), ..default() },
+                BackgroundColor(Color::NONE),
                 TextLayout::justify(Justify::Center),
                 TextShadow { offset: Vec2::splat(2.5), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
@@ -537,6 +544,14 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
         },
         _ => return None,
     })
+}
+
+fn back(game: Res<Game>, mut texts: Query<(&Text, &mut BackgroundColor), With<Backed>>) {
+    let golf = game.world.putt.is_some() && !game.paused;
+    for (text, mut color) in &mut texts {
+        let new = if golf && !text.is_empty() { PANEL.with_alpha(0.7) } else { Color::NONE };
+        color.set_if_neq(BackgroundColor(new));
+    }
 }
 
 /// Turns the arrows to where the ball and the cup are, straight up for straight ahead.

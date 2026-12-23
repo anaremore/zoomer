@@ -50,8 +50,7 @@ fn map(hole: u8) -> &'static Hole {
 
 /// Steps there are for it.
 fn limit(hole: u8) -> u32 {
-    let _ = hole;
-    putt::HOLE_TICKS
+    map(hole).limit()
 }
 
 fn speed(b: &protocol::Ball) -> i64 {
