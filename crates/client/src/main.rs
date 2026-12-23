@@ -59,6 +59,7 @@ mod menu;
 mod mirror;
 mod net;
 mod offscreen;
+mod palace;
 mod parts;
 mod people;
 mod photo;
@@ -122,6 +123,8 @@ pub struct Game {
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
+    /// Nobody is at the wheel, and it goes on all the same: for pictures and measurements.
+    pub adrift: bool,
     /// Nobody is driving: a menu is up, the game is paused or the window is not
     /// in front. The car gets no input and the wheel gets no force.
     pub hands_off: bool,
@@ -204,6 +207,7 @@ impl Game {
             best: None,
             bot,
             paused: false,
+            adrift: false,
             hands_off: true,
             message: (String::new(), 0.0),
             shake: 0.0,
@@ -283,8 +287,14 @@ impl Game {
         let counts = counts && Road::ALL.contains(&self.road);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
-            self.world.car.s = s;
-            self.world.drop_ball(70.0);
+            if self.road == Road::PuttPalace {
+                // Every hole begins at its tee.
+                let hole = sim::putt::holes().iter().position(|h| s < h.to).unwrap_or(0);
+                self.world.go_to_hole(hole, 0);
+            } else {
+                self.world.car.s = s;
+                self.world.drop_ball(70.0);
+            }
         }
         self.world.car.damage = self.hurt;
         if self.encore {
@@ -627,7 +637,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin),
+            (foot::plugin, legends::plugin, epic::plugin, palace::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),
@@ -773,8 +783,8 @@ fn menu_keys(
     }
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
-    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
-    game.hands_off = menu.open || game.paused || !focused || game.is_watching();
+    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot && !game.adrift));
+    game.hands_off = menu.open || game.paused || game.adrift || !focused || game.is_watching();
 }
 
 fn advance(
@@ -916,9 +926,17 @@ fn advance(
                 game.say("CRASH", 0.9);
             }
             Event::FellIn => {
-                const LINES: [&str; 4] =
+                const HOLE: [&str; 4] =
                     ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
-                game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+                const WATER: [&str; 4] = ["SPLASH!", "WATER HAZARD", "NOT A BOAT", "ANYONE GOT A TOWEL?"];
+                let w = &game.world;
+                let wet = w.putt.is_some_and(|r| r.map().pits.iter().any(|p| p.has(w.car.x, w.car.s)));
+                // Nothing counts as a crash on the putting course, so there the clock picks.
+                let pick = if w.putt.is_some() { w.tick } else { w.crashes } as usize;
+                game.say(if wet { WATER } else { HOLE }[pick % 4], 1.6);
+                if game.world.road == Road::PuttPalace {
+                    game.jolt(0.8);
+                }
             }
             Event::Struck(blow) => {
                 game.bursts.push(Burst::Struck(blow.at.0, blow.at.1, blow.lost));

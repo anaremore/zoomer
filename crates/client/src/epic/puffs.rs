@@ -224,13 +224,13 @@ fn draw(
     shop_eye: Option<Single<&Transform, (With<ShopEye>, Without<Eye>)>>,
     mut sheets: Query<(&Sheet, &Mesh3d, &MeshMaterial3d<Paper>, &mut Visibility)>,
     mut last: Local<f32>,
-    mut shown: Local<Option<(sim::Road, sim::Weather)>>,
+    mut shown: Local<Option<courses::Hour>>,
 ) {
     if game.world.time < *last {
         puffs.clear();
     }
     *last = game.world.time;
-    let now @ (road, weather) = (game.world.road, game.world.weather);
+    let now = courses::hour(&game.world);
     let relit = shown.replace(now) != Some(now);
     let real = time.delta_secs().min(0.05);
     // Smoke stays with the car that made it, in slow motion too.
@@ -245,7 +245,7 @@ fn draw(
     });
     for (sheet, mesh, paper, mut visible) in &mut sheets {
         if relit && !sheet.0 && let Some(mut paper) = papers.get_mut(&paper.0) {
-            paper.look = courses::stage(road).look.under(weather).palette;
+            paper.look = courses::look(now).palette;
         }
         let from = match (&shop_eye, sheet.0) {
             (Some(eye), true) => eye.translation,

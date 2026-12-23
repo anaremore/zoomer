@@ -258,7 +258,7 @@ fn fall(
             wet.push(Wet { x, s, way: if speed < 0.0 { way + std::f32::consts::PI } else { way }, half, high, speed: speed.abs(), away });
         }
     };
-    if w.foot.is_none() && w.car.fall.y >= 0.0 {
+    if w.foot.is_none() && (w.car.fall.y >= 0.0 || w.road == sim::Road::PuttPalace) {
         let spec = w.car.kind.spec();
         // Short, so that the camera behind the car stays out of it.
         add(w.car.x, w.car.s, w.car.yaw, (spec.half_width, spec.half_length), 0.5, w.car.speed.clamp(-32.0, 32.0));

@@ -522,10 +522,16 @@ pub fn still(it: &Character, head: &mut crate::art::Shape) {
     }
 }
 
-/// Somebody who won't move, as one shape.
-pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
+/// Every limb of somebody who is too small to have their glasses move, each hanging from its own joint.
+pub fn limbs(it: &Character) -> (Frame, [crate::art::Shape; JOINTS]) {
     let (frame, mut limbs) = parts::build(it);
     still(it, &mut limbs[Head as usize]);
+    (frame, limbs)
+}
+
+/// Somebody who won't move, as one shape.
+pub fn figure(it: &Character, pose: &Pose) -> crate::art::Shape {
+    let (frame, limbs) = limbs(it);
     let mut all = crate::art::Shape::new();
     for (limb, place) in limbs.iter().zip(pose.places(&frame)) {
         all.add(limb, place);

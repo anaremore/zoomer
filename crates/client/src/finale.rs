@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use sim::{COURSE_LENGTH, Mode, World};
 
 use crate::{
+    courses::by_hole,
     garage,
     scene::pose,
     track::at,
@@ -147,9 +148,9 @@ impl Finale {
             let t = part(self.age, (0.0, CUT));
             if w.mode == Mode::Golf {
                 // Low over the green, as the ball drops.
-                let ball = at(w.road, w.ball.pos.x, w.ball.pos.y.max(0.0), w.ball.pos.s);
-                let hole = at(w.road, 0.0, 0.4, COURSE_LENGTH);
-                let eye = at(w.road, 6.5 - 1.5 * t, 2.3 - 0.5 * t, COURSE_LENGTH - 9.0 + 2.0 * t);
+                let ball = at(w.road, w.ball.pos.x, w.ball.pos.y.max(by_hole(w, 0.0, 0.0, 0.0).y), w.ball.pos.s);
+                let hole = by_hole(w, 0.0, 0.4, 0.0);
+                let eye = by_hole(w, 6.5 - 1.5 * t, 2.3 - 0.5 * t, 2.0 * t - 9.0);
                 return (eye, ball.lerp(hole, 0.5), 42.0);
             }
             // Beside the line, turning after the car as it comes past.
@@ -161,11 +162,11 @@ impl Finale {
             let eye = at(w.road, x + out, 0.55, s + ahead);
             return (eye, at(w.road, car.x, fit.eye.y * 0.7, car.s), 50.0);
         }
-        if car.fall.caught() {
+        if w.road != sim::Road::PuttPalace && car.fall.caught() {
             // Down there with the ball. Nobody sees the driver, but everyone sees that.
             let t = ease(part(self.clock(), (CUT, LENGTH)));
-            let eye = at(w.road, 5.5 - 2.0 * t, 5.5, COURSE_LENGTH - 7.5 + 2.0 * t);
-            return (eye, at(w.road, 0.8, -1.2, COURSE_LENGTH), 46.0);
+            let eye = by_hole(w, 5.5 - 2.0 * t, 5.5, 2.0 * t - 7.5);
+            return (eye, by_hole(w, 0.8, -1.2, 0.0), 46.0);
         }
         // From the front, through the windshield, round to the driver's window.
         let round = 1.0 - (-(self.age - self.cut()) * 1.1).exp();
@@ -192,8 +193,8 @@ impl Finale {
         if w.mode == Mode::Golf {
             // First the ball as it drops, then back and up.
             let back = ease((t * 4.0).min(1.0));
-            let eye = at(w.road, side * (6.0 + 2.4 * back), 2.1 + 0.5 * back, COURSE_LENGTH - 9.5 - 7.0 * back - 1.2 * t);
-            let aim = at(w.road, 0.0, 0.6 + 3.7 * back, COURSE_LENGTH);
+            let eye = by_hole(w, side * (6.0 + 2.4 * back), 2.1 + 0.5 * back, -9.5 - 7.0 * back - 1.2 * t);
+            let aim = by_hole(w, 0.0, 0.6 + 3.7 * back, 0.0);
             return beside_the_result(eye, aim, 42.0 + 5.0 * back);
         }
         // Rolls along ahead of the car, looking back at it and at what it set off.
@@ -210,7 +211,7 @@ pub const GUEST: f32 = 5.0;
 /// The hole or the line for whoever waits there for the others.
 pub fn from_afar(w: &World, t: f32) -> (Vec3, Vec3, f32) {
     let near = part(t, (0.0, GUEST));
-    let there = |x: f32, y: f32, s: f32| at(w.road, x, y, COURSE_LENGTH + s);
+    let there = |x: f32, y: f32, s: f32| by_hole(w, x, y, s);
     if w.mode == Mode::Golf {
         return (there(-8.4 + near, 2.8, -17.5 + near), there(0.0, 5.0, 0.0), 50.0);
     }

@@ -15,6 +15,7 @@
 //! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
 //!    and banner.
 //! 6. `music`: which folder of songs is played there.
+//! 7. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start` says.
 //!
 //! A course that builds the road at the hole itself gets the hole cut out of its flat ground
 //! in golf; its `finish` still has to call `cup::inside`.
@@ -35,15 +36,16 @@
 use std::ops::Range;
 
 use bevy::prelude::*;
-use sim::{Kind, Mode, Phase, Road, Weather};
+use sim::{COURSE_LENGTH, Kind, Mode, Phase, Road, Weather, World};
 
 use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, place, rain, rough, scene,
+    beach, palace, place, rain, rough, scene,
     scene::Ground,
     spiral,
+    track::at,
 };
 
 /// The light, haze and sky of a course.
@@ -117,6 +119,7 @@ pub struct Stage {
     pub liven: fn(&mut Commands, &mut Assets<Mesh>, &Handle<Ink>, Ground),
     /// Built around the hole: z = 0 is the hole, -z further down the road.
     pub finish: Option<fn(Mode) -> Shape>,
+    pub gate: bool,
 }
 
 impl Stage {
@@ -129,6 +132,7 @@ impl Stage {
             build: Vec::new,
             liven: |_, _, _, _| {},
             finish: None,
+            gate: true,
         }
     }
 }
@@ -149,6 +153,7 @@ pub fn stage(road: Road) -> Stage {
             build: rough::build,
             liven: rough::crew::liven,
             finish: Some(rough::finish),
+            ..Stage::plain()
         },
         Road::MidnightSpiral => Stage {
             look: CourseLook::night(),
@@ -167,8 +172,42 @@ pub fn stage(road: Road) -> Stage {
             liven: beach::liven,
             ..Stage::plain()
         },
-        // The ordinary road for now, until it has scenery of its own.
-        Road::PuttPalace => Stage::plain(),
+        Road::PuttPalace => Stage {
+            look: palace::look(0),
+            music: Venue::Putt,
+            own: palace::FROM..palace::TO,
+            build: palace::build,
+            liven: palace::liven,
+            // Every hole has its own cup and flag.
+            finish: Some(|_| Shape::new()),
+            gate: false,
+        },
+    }
+}
+
+/// What the light of a world depends on: when it changes, everything has to be lit anew.
+pub type Hour = (Road, Weather, usize);
+
+pub fn hour(w: &World) -> Hour {
+    (w.road, w.weather, if w.road == Road::PuttPalace { palace::hour(w) } else { 0 })
+}
+
+/// The light, haze and sky at the moment.
+pub fn look((road, weather, hour): Hour) -> CourseLook {
+    let look = if road == Road::PuttPalace { palace::look(hour) } else { stage(road).look };
+    look.under(weather)
+}
+
+pub fn music((road, _, hour): Hour) -> Venue {
+    if road == Road::PuttPalace && hour >= palace::EVENING { Venue::PuttEvening } else { stage(road).music }
+}
+
+/// A place seen from the hole: to the right of it, up, and further down the road. On the putting course it is
+/// the cup of the hole that is on.
+pub fn by_hole(w: &World, x: f32, y: f32, on: f32) -> Vec3 {
+    match palace::cup(w) {
+        Some(cup) => cup + Vec3::new(x, y, -on),
+        None => at(w.road, x, y, COURSE_LENGTH + on),
     }
 }
 
@@ -197,6 +236,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),
-        Road::PuttPalace => sim::putt::hole_at(s).floor(x, s),
+        Road::PuttPalace => palace::floor(x, s),
     }
 }

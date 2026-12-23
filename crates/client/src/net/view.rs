@@ -49,6 +49,13 @@ pub struct Ghost {
     pub look: Palette,
 }
 
+impl Ghost {
+    /// With this share of it left.
+    pub fn thinned(solid: f32) -> Self {
+        Self { solid: Vec4::splat(solid), ..Self::default() }
+    }
+}
+
 impl Material for Ghost {
     fn fragment_shader() -> ShaderRef {
         "embedded://zoomer/shaders/ink.wesl".into()
@@ -486,7 +493,7 @@ fn cars(
         let road = game.world.road;
         // Nobody sends how deep they are: over the hole, that follows by itself.
         let mut fall = sim::Fall::default();
-        if let Some(f) = falls.get_mut(car.0) {
+        if road != sim::Road::PuttPalace && let Some(f) = falls.get_mut(car.0) {
             let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
             if !there {
                 *f = fall;
@@ -497,7 +504,14 @@ fn cars(
             }
             fall = *f;
         }
-        let place = at(road, r.car.x, fall.y, r.car.s);
+        let (y, tilt) = if road == sim::Road::PuttPalace {
+            let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
+            let mut mine = sim::Fall::default();
+            crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
+        } else {
+            (fall.y, scene::dive(fall.y))
+        };
+        let place = at(road, r.car.x, y, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
         // Whole on the grid, where nobody has to see past them yet.
@@ -542,7 +556,7 @@ fn cars(
             mesh.0 = want;
         }
         t.translation = place;
-        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y) * wear::sag(&r.damage);
+        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
     }
 }
 
@@ -732,7 +746,7 @@ fn trails(
     };
     for (ball, t, visible) in &balls {
         let past = &mut past[ball.0];
-        if whose(ball.0).is_none() || *visible == Visibility::Hidden || past.front().is_some_and(|p| p.distance(t.translation) > 60.0) {
+        if whose(ball.0).is_none() || *visible == Visibility::Hidden || past.front().is_some_and(|p| p.distance(t.translation) > if game.world.road == sim::Road::PuttPalace { 8.0 } else { 60.0 }) {
             past.clear();
         } else if step {
             past.push_front(t.translation);

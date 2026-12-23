@@ -35,6 +35,9 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   How hard they are for people is a question for the bots: `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`
   plays them with all three skills in some seconds, and says what took how many strokes and why. See `bots/putt/tests.rs`.
   It is not in `Road::ALL` until it is finished, so no menu has it: `cargo run -- --road 5`.
+  Its look is in `crates/client/src/palace` and is built from the holes, so what changes there changes here too: `ground.rs`
+  is the felt and the walls, `props.rs` what stands on a hole, `tee.rs` its tee, `park.rs` the land around it, `shows.rs`
+  what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
@@ -96,6 +99,13 @@ Two windows, no hands: start a server, then
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice.
+
+## Sounds of Putt Palace
+
+    ZOOMER_WAVS=<folder> cargo test -p zoomer putt_palace_takes -- --ignored --nocapture
+
+writes each of them to a WAV, and half a minute of five holes with and without something like music.
+`audio/caddie.rs` decides what is heard by watching the balls, so the rules needn't report a knock.
 
 ## Pictures for the README
 

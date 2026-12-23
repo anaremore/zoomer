@@ -540,7 +540,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
         Label::Detail if matches!(w.phase, Phase::Ready(_)) && game.intro().is_none() && !game.paused => "Nine holes. Fewest strokes wins".into(),
         Label::Detail if playing && !matches!(w.life, Life::Dying(_)) => match advice {
             Some(advice) => advice.into(),
-            None if fresh => map.hint.into(),
+            None if fresh => crate::palace::hint(map, units),
             None if strokes + 1 == sim::putt::MOST_STROKES && !round.done => "One stroke left on this hole".into(),
             None => String::new(),
         },
