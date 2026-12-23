@@ -39,9 +39,9 @@ fn less(a: Pose, b: Pose) -> Pose {
 
 impl Track {
     /// Waiting in its place on the grid.
-    pub fn waiting(kind: CarKind, slot: usize, road: Road) -> Self {
+    pub fn waiting(kind: CarKind, (x, s): (f32, f32)) -> Self {
         let mut car = sim::Car::new(kind);
-        (car.x, car.s) = if road == Road::PuttPalace { sim::putt::holes()[0].places[slot % sim::PLAYERS] } else { sim::grid(slot) };
+        (car.x, car.s) = (x, s);
         let body = Body::Driving(Car::of(&car, 0.0, 0.0));
         let state = State { body, ..State::default() };
         Self { state, off: Pose::default() }

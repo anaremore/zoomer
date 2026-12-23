@@ -2016,6 +2016,8 @@ fn mini_golf() -> Vec<Step> {
             let mut g = w.resource_mut::<Game>();
             g.world.skip_intro();
             g.world.guide(&[1, 2]);
+            let row = sim::putt::Row::new(g.seed, 3, true);
+            g.world.line_up(row, &[(1, 1), (2, 2)]);
         }),
         Wait(4.0),
         Shot("putt-online"),

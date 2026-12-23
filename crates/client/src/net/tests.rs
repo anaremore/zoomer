@@ -275,6 +275,7 @@ impl Bot {
                 .with_car(self.online.0.car())
                 .with_slot(self.online.0.slot());
             let world = self.world.insert(world);
+            self.online.0.line_up(world);
             world.show_intro();
             self.matches += 1;
             self.strokes.clear();

@@ -932,6 +932,11 @@ impl Setup {
         self.is_putt() && self.carts
     }
 
+    /// Who has which place on the tees of a match of so many, on the putting course.
+    pub fn row(&self, players: usize) -> sim::putt::Row {
+        sim::putt::Row::new(self.seed, players, self.in_carts())
+    }
+
     /// The same without what makes no sense: mini golf is never a race, and has no traffic.
     pub fn tidy(self) -> Self {
         if !self.is_putt() {

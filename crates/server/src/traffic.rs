@@ -73,6 +73,11 @@ impl Traffic {
         self
     }
 
+    /// The places on the tees of the putting course.
+    pub fn line_up(&mut self, row: sim::putt::Row) {
+        self.world.line_up(row, &[]);
+    }
+
     /// The number of a player's own car.
     pub fn own(&self, slot: usize) -> u16 {
         self.world.own(slot) as u16

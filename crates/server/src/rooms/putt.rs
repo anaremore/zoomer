@@ -44,6 +44,8 @@ pub(super) struct Round {
     /// They let the time of the last hole run out without touching their ball.
     away: bool,
     helped: bool,
+    /// Everybody's places on the tees.
+    row: putt::Row,
 }
 
 fn map(hole: u8) -> &'static Hole {
@@ -74,13 +76,16 @@ impl Party {
     pub(super) fn first_tee(&mut self) {
         self.signed = None;
         self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
+        let row = self.setup.row(self.seats.len());
         for seat in &mut self.seats {
-            seat.round = Round::default();
-        }
-        if self.green.is_some() {
-            for seat in &mut self.seats {
-                (seat.ball.tick, seat.ball.ball) = (GO_TICK, protocol::Ball::of(&map(0).ball()));
+            seat.round = Round { row, ..Round::default() };
+            if self.green.is_some() {
+                (seat.ball.tick, seat.ball.ball) = (GO_TICK, seat.teed(0));
+                seat.last.body = Body::Driving(seat.parked(0));
             }
+        }
+        if let Some(traffic) = &mut self.traffic {
+            traffic.line_up(row);
         }
     }
 
@@ -106,15 +111,12 @@ impl Party {
         if seat.ride != own {
             seat.last.damage = protocol::Damage(traffic.damage(own).unwrap_or_default());
         }
-        let (x, s) = map(green.hole).places[usize::from(seat.slot) % sim::PLAYERS];
-        let mut car = sim::Car::new(seat.playing_in);
-        (car.x, car.s) = (x, s);
         // Their first word about the hole is of this step.
-        seat.last = State { tick: green.since - 1, ride: own, body: Body::Driving(Car::of(&car, 0.0, 0.0)), ..seat.last };
+        seat.last = State { tick: green.since - 1, ride: own, body: Body::Driving(seat.parked(green.hole)), ..seat.last };
         (seat.ride, seat.driving, seat.wants, seat.lead) = (own, seat.playing_in, None, 0);
         (seat.claimed, seat.work) = (seat.last.damage, 0);
         // What others did to the ball on the last hole still counts as heard.
-        let ball = protocol::Ball::of(&map(green.hole).ball());
+        let ball = seat.teed(green.hole);
         seat.ball = Report { tick: green.since, number: seat.ball.number, strokes: seat.round.card.total(), ball };
         seat.hit_by = None;
         let round = &mut seat.round;
@@ -242,6 +244,18 @@ impl Party {
 }
 
 impl Seat {
+    /// Their ball on the tee of a hole.
+    fn teed(&self, hole: u8) -> protocol::Ball {
+        protocol::Ball::of(&self.round.row.ball(hole.into(), self.slot.into()))
+    }
+
+    /// Their car behind it.
+    fn parked(&self, hole: u8) -> Car {
+        let mut car = sim::Car::new(self.playing_in);
+        (car.x, car.s) = self.round.row.car(hole.into(), self.slot.into());
+        Car::of(&car, 0.0, 0.0)
+    }
+
     /// Whether they are done with their hole, and so on foot and in nobody's way until the next one.
     pub(super) fn is_watching(&self) -> bool {
         self.round.card.holes > self.round.hole
@@ -259,7 +273,7 @@ impl Seat {
         let more = new.strokes > old.strokes;
         // Only from a car. What they did just before getting out may be news.
         let sat = self.sits() || new.tick < round.sat.saturating_add(TOO_LATE);
-        let tee = protocol::Ball::of(&map(round.hole).ball());
+        let tee = self.teed(round.hole);
         let leant_on = speed(&new.ball) <= NUDGE && (new.ball.s - tee.s).abs().max(i32::from(new.ball.x) - i32::from(tee.x)) < 5_00;
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
@@ -280,7 +294,7 @@ impl Seat {
             _ => return false,
         };
         let near = |to: (f32, f32), far: f32| (x as f32 / 100.0 - to.0).hypot(s as f32 / 100.0 - to.1) < far;
-        let (ball, place) = (&self.ball.ball, map(self.round.hole).places[usize::from(self.slot) % sim::PLAYERS]);
+        let (ball, place) = (&self.ball.ball, self.round.row.car(self.round.hole.into(), self.slot.into()));
         let ball = (f32::from(ball.x) / 100.0, ball.s as f32 / 100.0);
         let cup = map(self.round.hole).cup;
         // Only a car that sat in the cup is put beside it.

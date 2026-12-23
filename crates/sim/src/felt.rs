@@ -506,7 +506,7 @@ const HEAD: f32 = 1.8;
 
 impl Hole {
     /// Whether somebody has room to stand there.
-    fn has_room(&self, x: f32, s: f32) -> bool {
+    pub(crate) fn has_room(&self, x: f32, s: f32) -> bool {
         let clear = |w: &putt::Wall| {
             let at = Self::nearest(w, x, s);
             (x - at.0).long_side(s - at.1) > WALL_HALF + foot::GIRTH
@@ -670,7 +670,7 @@ impl World {
             events.push(Event::Thrown(hit));
         }
         if w.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(w.x, w.s)) {
-            let (x, s) = hole.places[usize::from(self.me) % PLAYERS];
+            let (x, s) = round.row.car(round.hole, self.me.into());
             *w = Walker { y: hole.floor(x, s), ..Walker::at(x, s, 0.0) };
         }
     }
@@ -691,7 +691,7 @@ impl World {
             }
             let sits = hole.over_cup(b.x, b.s) && hole.takes(b) && b.y <= hole.carries(b, false) + 0.02;
             if sits || b.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(b.x, b.s)) {
-                let (x, s) = hole.places[l.vehicle.saturating_sub(first) as usize % PLAYERS];
+                let (x, s) = round.row.car(round.hole, l.vehicle.saturating_sub(first) as usize);
                 *b = Body { x, y: hole.floor(x, s), s, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, ..*b };
                 l.rise = 0.0;
             }

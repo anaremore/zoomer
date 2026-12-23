@@ -446,6 +446,13 @@ impl Client {
         self.playing.as_ref().map_or(0, |m| m.slot)
     }
 
+    /// Our ball and car, and those of the others, in their places on the tees of mini golf.
+    pub fn line_up(&self, world: &mut World) {
+        if let Some(room) = &self.room {
+            Share::line_up(room, self.you, world);
+        }
+    }
+
     fn me(&self) -> Option<&protocol::Player> {
         self.room.as_ref()?.players.iter().find(|p| p.id == self.you)
     }
@@ -533,8 +540,10 @@ impl Client {
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let players: Vec<(u8, usize, CarKind)> =
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
+                let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| r.setup.row(players.len()));
                 for &(id, slot, kind) in &players {
-                    self.tracks.insert(id, Track::waiting(kind, slot, road));
+                    let place = row.map_or(sim::grid(slot), |r| r.car(0, slot));
+                    self.tracks.insert(id, Track::waiting(kind, place));
                 }
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let cars = playing.map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
@@ -597,6 +606,9 @@ impl Client {
             world.guide(if golf { &m.others } else { &[] });
             for &(slot, car, color) in &m.cars {
                 world.set_player(slot, car, color as u32 + 1);
+            }
+            if let Some(room) = &self.room {
+                Share::line_up(room, self.you, world);
             }
         }
         world.cars.clone_from(&self.bodies);
