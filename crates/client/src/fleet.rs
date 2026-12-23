@@ -463,10 +463,12 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         &[ring(-0.05, 1.745), ring(0.0, 1.745), ring(0.012, 1.77), ring(0.0, 1.80), ring(-0.10, 1.83), ring(-0.35, 1.845), Top::ring((0.004, -0.1, 0.3), 1.85, 0.003)],
         |i, _| Some(if i == 1 { paint } else { PAINT }),
     );
-    m.quad(v(0.0, 1.745, front), v(0.6, 1.745, front), v(0.6, 1.745, back), v(0.0, 1.745, back), SEAL);
+    // The ceiling, above the rim that goes round it.
+    let (front, back) = (front + 0.04, back - 0.04);
+    m.quad(v(0.0, 1.757, front), v(0.58, 1.757, front), v(0.58, 1.757, back), v(0.0, 1.757, back), SEAL);
     m.surface(Surface::Lit);
     for i in 0..17 {
-        let z = front + 0.05 + i as f32 * 0.10;
+        let z = front + 0.01 + i as f32 * 0.10;
         m.quad(v(0.625, 1.755, z + 0.045), v(0.625, 1.755, z - 0.045), v(0.625, 1.70, z - 0.03), v(0.625, 1.70, z + 0.03), ACCENT);
         m.quad(v(0.625, 1.70, z + 0.03), v(0.625, 1.70, z - 0.03), v(0.625, 1.755, z - 0.045), v(0.625, 1.755, z + 0.045), ACCENT);
     }
