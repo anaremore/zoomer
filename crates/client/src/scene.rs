@@ -1366,7 +1366,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
 
 /// During the introduction everyone looks at the cars from outside.
 pub fn view(game: &Game, settings: &Settings) -> View {
-    let chase = game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
+    let chase = game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.onlooker || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
 
@@ -1500,7 +1500,7 @@ fn place(
     **transform = pose(w) * hop.now;
     let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
         && !view(&game, &settings).on_board();
-    **visible = if w.foot.is_some() || blink && (w.time * 12.0) as i32 % 2 == 0 {
+    **visible = if w.foot.is_some() || game.onlooker || blink && (w.time * 12.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited
@@ -1560,8 +1560,8 @@ fn place(
         marker.scale = Vec3::ZERO;
     }
     // Races have no ball.
-    ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
-    if w.mode == Mode::Race || game.film.is_rolling() {
+    ball.scale = Vec3::splat(if w.mode == Mode::Golf && !game.onlooker { 1.0 } else { 0.0 });
+    if w.mode == Mode::Race || game.onlooker || game.film.is_rolling() {
         marker.scale = Vec3::ZERO;
     }
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);

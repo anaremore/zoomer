@@ -165,7 +165,7 @@ fn light_theirs(
         let Some(slot) = done.iter_mut().find(|d| d.is_none()) else { continue };
         *slot = Some(player.id);
         let Some(blast) = player.wear.blast() else { continue };
-        if game.world.phase == Phase::Done && game.finale.is_some_and(|f| f.is_over()) {
+        if game.onlooker || game.world.phase == Phase::Done && game.finale.is_some_and(|f| f.is_over()) {
             game.guest = Some(0.0);
         }
         let kind = stage_of(&game);

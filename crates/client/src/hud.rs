@@ -666,7 +666,7 @@ fn visibility(
         }
     }
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
-    hud.set_if_neq(show(!menu.open));
+    hud.set_if_neq(show(!menu.open && !game.onlooker));
     let ending = game.ending();
     dials.set_if_neq(show(game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.

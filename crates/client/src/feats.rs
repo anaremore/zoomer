@@ -556,6 +556,8 @@ mod tests {
             connected: true,
             deaths: 0,
             playing: true,
+            watching: false,
+            wins: 0,
             away: false,
             reading: false,
             suggests: None,

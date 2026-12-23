@@ -289,7 +289,7 @@ fn card(game: &Game, session: &Session, settings: &Settings, brief: bool) -> El 
         return strip;
     }
     let me = all.iter().find(|l| l.you).map_or(0, |l| l.strokes[..holes].iter().sum());
-    let so_far = if holes == 0 { String::new() } else { format!("You are {}", against_par(me, par_of(holes)).replace("even par", "at par")) };
+    let so_far = if holes == 0 || !all.iter().any(|l| l.you) { String::new() } else { format!("You are {}", against_par(me, par_of(holes)).replace("even par", "at par")) };
     let mut under = line(20.0).kids([medium(so_far, 21.0, ACCENT), spring(), legend()]);
     under.node.padding = UiRect::axes(px(16), px(4));
     let mut top = line(20.0).kids([bold(title, 34.0, CREAM), spring(), medium(more, 26.0, ACCENT)]);
@@ -396,7 +396,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Up>()
         .add_systems(Update, go_on.after(crate::advance))
         .add_systems(Update, spectate.after(crate::advance).before(Draw))
-        .add_systems(Update, draw.after(Draw));
+        .add_systems(Update, (draw, watched).after(Draw));
 }
 
 fn draw(
@@ -454,21 +454,74 @@ fn draw(
     }
 }
 
+/// Seconds that whoever watches a match stays with somebody who is done.
+const LINGER: f32 = 4.0;
+
+/// For whoever watches a match: whom, and what the buttons do.
+fn watched(
+    mut commands: Commands,
+    (game, session, settings, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Menu>),
+    (controls, labels, fonts): (Res<Controls>, Res<crate::binds::Labels>, Res<Fonts>),
+    mut shown: Local<Option<(El, Entity)>>,
+) {
+    let page = in_match(&session).filter(|_| game.onlooker && !menu.open).map(|room| {
+        let names = Names::new(&controls, &settings, &labels);
+        let who = room.players.iter().find(|p| Some(p.id) == game.spectates);
+        let mut strip = line(16.0).fill(PANEL.with_alpha(0.9)).edge(ACCENT);
+        (strip.node.padding, strip.node.border) = (UiRect::axes(px(20), px(6)), UiRect::left(px(6)));
+        strip = match who {
+            Some(p) => strip.kids([
+                medium("Watching", 24.0, DIM),
+                dot(20.0, print(PLAYER_COLORS[usize::from(p.color) % PLAYER_COLORS.len()].1)),
+                bold(&p.name, 30.0, CREAM),
+            ]),
+            None => strip.kids([medium("The match is about to begin", 24.0, CREAM)]),
+        };
+        let more = who.is_some() && session.remotes.len() > 1;
+        strip = strip.kids(more.then(|| medium(format!("{}: the next one", names.hint(Action::Camera)), 21.0, DIM)));
+        strip = strip.kids([medium(format!("{}: menu", names.menu()), 21.0, DIM)]);
+        let full = Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(34), justify_content: JustifyContent::Center, ..default() };
+        El::new(full).kids([strip])
+    });
+    if shown.as_ref().map(|s| &s.0) == page.as_ref() {
+        return;
+    }
+    if let Some((_, old)) = shown.take() {
+        commands.entity(old).despawn();
+    }
+    if let Some(page) = page {
+        let root = page.spawn(&mut commands, &fonts, None, 0.0);
+        *shown = Some((page, root));
+    }
+}
+
 /// Whoever is done can watch the others: `Action::Camera` goes from one to the next, and back.
-fn spectate(session: Res<Session>, controls: Res<Controls>, time: Res<Time<Real>>, mut game: ResMut<Game>) {
+fn spectate(session: Res<Session>, controls: Res<Controls>, time: Res<Time<Real>>, mut game: ResMut<Game>, mut lingers: Local<f32>) {
     let still = |game: &Game| -> Vec<u8> {
-        let (Some(round), Some(room)) = (&game.world.putt, in_match(&session)) else { return vec![] };
+        let Some(room) = in_match(&session) else { return vec![] };
+        if game.onlooker {
+            // First of all those who still play.
+            let plays = |p: &&crate::net::Player| p.result.is_none() && game.world.putt.is_none_or(|r| usize::from(p.card.holes) <= r.hole);
+            let there = |id: &u8| session.remotes.iter().any(|r| r.id == *id);
+            let playing: Vec<u8> = room.players.iter().filter(plays).map(|p| p.id).filter(there).collect();
+            return if playing.is_empty() { session.remotes.iter().map(|r| r.id).collect() } else { playing };
+        }
+        let Some(round) = &game.world.putt else { return vec![] };
         let free = round.done && (round.watching || game.world.phase == Phase::Done) && game.ending().is_none();
         let plays = |id: u8| room.players.iter().any(|p| p.id == id && usize::from(p.card.holes) <= round.hole);
         session.remotes.iter().map(|r| r.id).filter(|id| free && plays(*id)).collect()
     };
     let who = still(&game);
     let over = game.world.phase == Phase::Done;
-    let mut now = game.spectates.filter(|id| who.contains(id));
+    // For a moment longer with somebody who has just made it.
+    let gone = game.spectates.is_some_and(|id| !who.contains(&id) && session.remotes.iter().any(|r| r.id == id));
+    *lingers = if gone && game.onlooker { *lingers + time.delta_secs() } else { 0.0 };
+    let mut now = game.spectates.filter(|id| who.contains(id) || (0.0..LINGER).contains(&*lingers) && *lingers > 0.0);
     if !who.is_empty() {
         if controls.newly(Action::Camera) && !game.hands_off {
             let after = now.map_or(0, |id| who.iter().position(|w| *w == id).map_or(0, |i| i + 1));
             now = who.get(after).copied();
+            *lingers = 0.0;
         }
         // There is nothing left to do on foot after the last hole.
         if over && now.is_none() {
@@ -476,7 +529,9 @@ fn spectate(session: Res<Session>, controls: Res<Controls>, time: Res<Time<Real>
         }
     }
     let road = game.world.road;
-    let shot = now.and_then(|id| session.remotes.iter().find(|r| r.id == id)).map(|r| {
+    // On the road the camera goes along as it does behind our own car: see `net::onlook`.
+    let putts = game.world.putt.is_some();
+    let shot = now.filter(|_| putts).and_then(|id| session.remotes.iter().find(|r| r.id == id)).map(|r| {
         let hole = putt::hole_at(r.car.s);
         let (sin, cos) = (r.yaw + r.drift).sin_cos();
         let spot = |ahead: f32, up: f32| {

@@ -7,14 +7,16 @@ use std::{
 };
 
 use protocol::{
-    Enter, Finish, Hello, Look, News, Password, Phase, Refusal, Share, ToClient, ToServer,
+    Enter, Finish, Hear, Hello, Look, MAX_SHUNNED, NOBODY, News, Password, Phase, Refusal, Shade, Share, ToClient, ToServer,
 };
+use identity::friends::{Code, shade};
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
     CHAT_KEPT, Left, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
+    onlook,
     track::Track,
 };
 use crate::{
@@ -65,6 +67,8 @@ pub struct Client {
     /// Those that can be run into, and the step at which they were there.
     rivals: Vec<sim::Rival>,
     seen_at: f64,
+    /// Whom we have blocked, as the server knows it.
+    shunned: Vec<Shade>,
     /// What we have asked for in the lobby and not seen there yet, and when. It is shown at once.
     wishes: Vec<(Request, Instant)>,
 }
@@ -104,6 +108,24 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
     }
 }
 
+/// Says it to everybody when the host changes who hears voices, where they read what others say.
+fn who_hears(room: &protocol::Room, session: &mut Session) {
+    let text = match room.hear {
+        Hear::Everyone => "Now everyone hears everyone in a match",
+        Hear::Nearby => "Now only nearby cars hear each other in a match",
+        Hear::Off => "Now nobody hears anyone in a match",
+    };
+    // Somebody who goes through all of them says it once.
+    let now = Instant::now();
+    if session.chat.last().is_some_and(|l| l.from == NOBODY && now - l.at < Duration::from_secs(10)) {
+        session.chat.pop();
+    }
+    let number = session.chat.last().map_or(0, |l| l.number);
+    let host = room.players.iter().find(|p| p.id == room.host);
+    let (name, color) = host.map_or(("Voices".into(), 0), |p| (p.name.clone(), p.color));
+    session.chat.push(Said { number, from: NOBODY, name, color, text: text.into(), phrase: false, at: now });
+}
+
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
 struct Match {
     number: u32,
@@ -123,6 +145,8 @@ struct Match {
     cars: Vec<(usize, CarKind, u8)>,
     /// Our world has been told that it isn't alone.
     guided: bool,
+    /// We only watch.
+    watches: bool,
     /// The others' balls as they were in the last frame.
     shown: Vec<(u8, Vec3, f32, bool)>,
 }
@@ -228,6 +252,7 @@ impl Default for Client {
             driven: Vec::new(),
             rivals: Vec::new(),
             seen_at: 0.0,
+            shunned: Vec::new(),
             wishes: Vec::new(),
         }
     }
@@ -285,6 +310,7 @@ impl Client {
             Request::Suggest(event) => return self.send(ToServer::Suggest(*event)),
             Request::Countdown(on) => return self.send(ToServer::Countdown(*on)),
             Request::Remove(id) => return self.send(ToServer::Remove(*id)),
+            Request::Watch(on) => return self.send(ToServer::Watch(*on)),
             Request::MakeHost(id) => return self.send(ToServer::MakeHost(*id)),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
@@ -357,6 +383,16 @@ impl Client {
         }
     }
 
+    pub fn shun(&mut self, blocked: &[Code]) {
+        let Some(token) = self.token else { return };
+        let mut list: Vec<Shade> = blocked.iter().map(|c| shade(&token, *c)).collect();
+        list.truncate(MAX_SHUNNED);
+        if list != self.shunned {
+            self.shunned.clone_from(&list);
+            self.send(ToServer::Shun(list));
+        }
+    }
+
     fn send(&self, message: ToServer) {
         if let Some(link) = &self.link {
             link.send(message);
@@ -378,6 +414,8 @@ impl Client {
                     session.house = house;
                     self.you = you;
                     self.token = Some(token);
+                    // Said again if there are any: it may have been lost.
+                    self.shunned.clear();
                     // Changes made while we were away are sent again.
                     let me = room.players.iter().find(|p| p.id == you);
                     self.look = me.map(|p| p.look.clone()).unwrap_or_default();
@@ -505,7 +543,8 @@ impl Client {
         let road = self.road();
         let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
-            for p in room.players.iter().filter(|p| p.playing && p.id != self.you) {
+            let watches = self.playing.as_ref().is_some_and(|m| m.watches);
+            for p in room.players.iter().filter(|p| p.playing && p.id != self.you && !(watches && p.has_left())) {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
@@ -564,6 +603,11 @@ impl Client {
         self.room.as_ref()?.players.iter().find(|p| p.id == self.you)
     }
 
+    /// Whether we see the match without being in it.
+    pub fn watches(&self) -> bool {
+        self.playing.as_ref().is_some_and(|m| m.watches)
+    }
+
     /// The car we are driving in this match.
     pub fn car(&self) -> CarKind {
         self.me().map_or(CarKind::default(), |p| CarKind::from_index(p.car))
@@ -614,6 +658,8 @@ impl Client {
                     suggests: p.suggests,
                     deaths: p.deaths,
                     playing: p.playing,
+                    watching: p.watching,
+                    wins: p.wins,
                     card: p.card,
                     result: p.result.map(|r| PlayerResult {
                         time: r.seconds(),
@@ -630,10 +676,14 @@ impl Client {
 
     fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
         let (setup, phase) = (from_wire(&room.setup), room.phase);
+        if self.room.as_ref().is_some_and(|old| old.code == room.code && old.hear != room.hear) {
+            who_hears(&room, session);
+        }
         self.room = Some(room);
         self.show_room(session);
         let in_match = self.me().is_some_and(|p| p.playing);
-        session.waiting = false;
+        let watches = !in_match && self.me().is_some_and(|p| p.watching);
+        (session.waiting, session.watching) = (false, watches && matches!(phase, Phase::Playing { .. }));
         match phase {
             // As long as the results are up, it goes on behind them.
             Phase::Lobby | Phase::Results => {
@@ -642,10 +692,10 @@ impl Client {
                 }
                 None
             }
-            Phase::Playing { number, start, deadline } if in_match => {
+            Phase::Playing { number, start, deadline } if in_match || watches => {
                 session.status = Status::Playing;
                 session.card = None;
-                if let Some(m) = self.playing.as_mut().filter(|m| m.number == number) {
+                if let Some(m) = self.playing.as_mut().filter(|m| m.number == number && m.watches == watches) {
                     m.deadline = deadline;
                     return None;
                 }
@@ -660,6 +710,9 @@ impl Client {
                     let place = row.map_or(sim::grid(slot), |r| r.car(0, slot));
                     self.tracks.insert(id, Track::waiting(kind, place));
                 }
+                // Whoever watches has no place of their own, and takes one that nobody drives from.
+                let here = |slot: usize| self.room.iter().flat_map(|r| &r.players).any(|p| p.playing && !p.has_left() && usize::from(p.slot) == slot);
+                let free = (0..sim::PLAYERS).find(|slot| !here(*slot)).unwrap_or(0);
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let cars = playing.map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
                 self.playing = Some(Match {
@@ -671,9 +724,10 @@ impl Client {
                     seen: 0,
                     finish: None,
                     share: Share::default(),
-                    slot: players.iter().find(|p| p.0 == self.you).map_or(0, |p| p.1),
+                    slot: players.iter().find(|p| p.0 == self.you).map_or(free, |p| p.1),
                     others: players.iter().map(|p| p.0).filter(|&id| id != self.you).collect(),
                     guided: false,
+                    watches,
                     shown: Vec::new(),
                 });
                 Some(setup)
@@ -700,7 +754,7 @@ impl Client {
 
     /// Whether driving still counts: false once time is up or all are done.
     pub fn in_play(&self, tick: u32) -> bool {
-        self.playing.as_ref().is_some_and(|m| !m.over && m.deadline.is_none_or(|d| tick < d))
+        self.playing.as_ref().is_some_and(|m| !m.over && !m.watches && m.deadline.is_none_or(|d| tick < d))
     }
 
     /// Brings what the server has said into our world. Call before stepping it.
@@ -731,6 +785,9 @@ impl Client {
         let players = self.room.as_ref().map_or(&[][..], |r| &r.players);
         if let Some(room) = &self.room {
             m.share.follow(room, self.you, world);
+            if m.watches {
+                onlook::next_hole(world, room, self.you);
+            }
         }
         world.guests.retain(|g| players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while let Some(news) = self.news.front() {
@@ -754,6 +811,10 @@ impl Client {
         let counts = self.in_play(world.tick);
         if let Some(m) = &mut self.playing {
             m.seen = world.tick;
+            if m.watches {
+                onlook::stand_aside(world);
+                return;
+            }
             m.share.motion.step(&world.car, world.road);
         }
         let (Some(link), Some(m)) = (&self.link, &mut self.playing) else { return };

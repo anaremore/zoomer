@@ -90,7 +90,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -288,6 +288,13 @@ fn serve(
             Request::Suggest(event) => me.into_iter().for_each(|p| p.suggests = *event),
             Request::Countdown(on) => (session.starts_in, plan.wait) = if *on { (Some(10.0), 10.0) } else { (None, 0.0) },
             Request::Remove(id) => session.room.iter_mut().for_each(|r| r.players.retain(|p| p.id != *id)),
+            // Only the pages of it: there is nobody to look at.
+            Request::Watch(on) => {
+                (session.watching, session.waiting) = (*on, !*on);
+                session.status = if *on { Status::Playing } else { Status::Lobby };
+                me.into_iter().for_each(|p| p.watching = *on);
+                plan.wait = 60.0;
+            }
             Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
@@ -345,6 +352,7 @@ fn serve(
     {
         let me = room.players.iter().find(|p| p.id == room.you);
         game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
+        game.onlooker = session.watching;
     }
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {

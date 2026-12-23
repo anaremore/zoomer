@@ -234,6 +234,8 @@ fn obey(
                     requests.write(ask(id));
                 }
             }
+            ("watch", _) => drop(requests.write(Request::Watch(rest != "off"))),
+            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else { protocol::Hear::Everyone }))),
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("hide", _) => settings.hidden = rest == "on",
@@ -271,9 +273,10 @@ fn obey(
     // What the lobby looks like from here.
     let lobby = session.room.as_ref().map_or("none".into(), |r| {
         let people = r.players.iter().map(|p| {
-            let marks = [(p.id == r.host, "host"), (p.ready, "ready"), (p.reading, "reading"), (p.away, "away"), (!p.connected, "lost"), (p.playing, "playing")];
+            let marks = [(p.id == r.host, "host"), (p.ready, "ready"), (p.reading, "reading"), (p.away, "away"), (!p.connected, "lost"), (p.playing, "playing"), (p.watching, "watching")];
             let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
-            format!("{}({})", p.name, marks.join(" "))
+            let wins = if p.wins > 0 { format!(" wins{}", p.wins) } else { String::new() };
+            format!("{}({}{wins})", p.name, marks.join(" "))
         });
         let wishes = r.players.iter().filter(|p| p.suggests.is_some()).count();
         format!("{:?} {:?} {:?} {} wishes {wishes} counts {}", session.status, r.setup.mode, r.setup.road, people.collect::<Vec<_>>().join(" "), r.counts)

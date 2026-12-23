@@ -253,7 +253,7 @@ fn describe(
 
     let pedals = if game.bot && w.putt.is_none() { sim::bot::drive(w) } else { controls.drive };
     sound.coasting =
-        if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
+        if game.onlooker { w.car.speed } else if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
         bought: settings.worn().wear.horn(),
@@ -267,7 +267,7 @@ fn describe(
         scrape: if done { 0.0 } else { game.scraping },
         horn: signals.horn,
         siren: signals.siren,
-        away: w.foot.is_some(),
+        away: w.foot.is_some() || game.onlooker,
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
     link.send(Command::State(State {
@@ -334,11 +334,13 @@ fn around(session: &Session, ear: &Post) -> [Option<Other>; players::OTHERS] {
 fn speakers(w: &sim::World, session: &Session, voice: &Voice, speed: f32) -> [Option<Speaker>; players::OTHERS] {
     let Some(room) = &session.room else { return default() };
     let nearby = session.status == Status::Playing && room.hear == protocol::Hear::Nearby;
-    let mut others = room.players.iter().filter(|p| p.id != room.you);
+    let mut others = room.players.iter().filter(|p| p.id != room.you && p.connected);
     std::array::from_fn(|_| {
-        let id = others.next()?.id;
+        let p = others.next()?;
+        let id = p.id;
         let gain = voice.gain(id);
-        if !nearby {
+        // Those who wait for the next match hear each other wherever they look.
+        if !nearby || !p.playing {
             return Some(Speaker { id, gain, place: None });
         }
         let r = session.remotes.iter().find(|r| r.id == id);
