@@ -218,7 +218,8 @@ fn growth(from: f32, to: f32) -> Shape {
 /// Machines at rest, and the works on the rim.
 fn heavy() -> Shape {
     let mut m = Shape::new();
-    m.add(&machines::works(), Transform::from_translation(at(ROAD, -62.0, 0.0, 330.0)).with_scale(Vec3::splat(1.5)));
+    // Its heap lies away from the road.
+    m.add(&machines::works(), Transform::from_translation(at(ROAD, -64.0, 12.0, 325.0)).with_rotation(Quat::from_rotation_y(0.6)).with_scale(Vec3::splat(1.5)));
     // Cut blocks, stacked as they are sold.
     for (x, s, high) in [(-21.0, -96.0, 3), (-23.0, -70.0, 2), (-20.5, -42.0, 3)] {
         for y in 0..high {

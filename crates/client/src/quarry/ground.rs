@@ -128,7 +128,7 @@ fn road(from: f32, to: f32) -> Shape {
         // The face of the ledge above the haul road.
         let (ha, hb) = (floor(SIDE - 0.01, after(a)), floor(SIDE - 0.01, before(b)));
         if gap.is_none() && ha.max(hb) > 0.01 {
-            face(&mut m, (SIDE, b, hb), (SIDE, a, ha));
+            face(&mut m, (SIDE, a, ha), (SIDE, b, hb));
         }
         // Blocks along both edges. They are easy to see, and show how fast one goes.
         let block = (mid / 5.0).floor() as i32;

@@ -282,7 +282,8 @@ impl Mood {
         };
         v.y -= 17.0 * dt;
         *p += *v * dt;
-        let ground = road.elevation(on_road(road, *p, s).1) + 0.15;
+        let (x, s) = on_road(road, *p, s);
+        let ground = road.elevation(s) + road.floor(x, s) + 0.15;
         if p.y < ground {
             p.y = ground;
             *v = Vec3::new(v.x * 0.55, v.y.abs() * 0.42, v.z * 0.55);
