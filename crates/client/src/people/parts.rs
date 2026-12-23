@@ -120,7 +120,7 @@ pub fn table(slot: Slot) -> &'static [Part] {
     }
 }
 
-const REGULAR: Frame = Frame {
+pub(crate) const REGULAR: Frame = Frame {
     thigh: 0.40,
     shin: 0.38,
     torso: 0.52,

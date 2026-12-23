@@ -9,7 +9,7 @@ use std::{
 };
 
 use protocol::{
-    Bump, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
+    Bump, Emote, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
 };
 use tokio::sync::Notify;
 
@@ -40,6 +40,8 @@ struct Waiting {
     notice: Option<Notice>,
     pong: Option<ToClient>,
     chat: VecDeque<Line>,
+    /// Only the latest of each player: whoever is stuck doesn't get a row of old ones.
+    emotes: Vec<(u8, Option<Emote>)>,
     states: Vec<(u8, State)>,
     balls: Vec<(u8, Report)>,
     moves: Vec<traffic::News>,
@@ -99,6 +101,10 @@ impl Outbox {
             }
             w.chat.push_back(line);
         });
+    }
+
+    pub fn emote(&self, from: u8, emote: Option<Emote>) {
+        self.put(|w| keep(&mut w.emotes, (from, emote), |e| e.0 == from));
     }
 
     pub fn pong(&self, sent: u64, server: u64) {
@@ -185,6 +191,9 @@ impl Outbox {
             pong
         } else if let Some(line) = w.chat.pop_front() {
             ToClient::Chat(line)
+        } else if !w.emotes.is_empty() {
+            let (from, emote) = w.emotes.remove(0);
+            ToClient::Emote { from, emote }
         } else if !w.answer && !w.changes && w.bumps.is_empty() && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
             || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
         {

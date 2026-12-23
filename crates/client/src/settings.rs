@@ -18,6 +18,7 @@ use wheel::limiter::MAX_FORCE;
 use crate::{
     Effects,
     binds::Binds,
+    emotes,
     input::Device,
     feats::{self, Beaten, Counts},
     people::Character,
@@ -150,6 +151,8 @@ pub struct Settings {
     pub style_points: u32,
     /// Keys of what has been bought, also of things this version doesn't know.
     pub bought: Vec<String>,
+    /// What is where on the wheel of emotes.
+    pub emotes: [emotes::Choice; emotes::PLACES],
     pub wear: Wear,
     pub driver: Character,
     /// Holes in one so far.
@@ -238,6 +241,7 @@ impl Default for Settings {
             unlocked: Vec::new(),
             style_points: 0,
             bought: Vec::new(),
+            emotes: emotes::USUAL,
             wear: Wear::default(),
             driver: Character::default(),
             aces: 0,
@@ -450,7 +454,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -469,6 +473,7 @@ impl Settings {
             self.style_points,
             self.bought.join(" "),
             self.wear.to_text(),
+            emotes::to_text(&self.emotes),
             self.counts.to_text(),
             self.beaten.to_text(),
             self.fresh.join(" "),
@@ -563,6 +568,7 @@ impl Settings {
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
                 "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
+                "emotes" => set(&mut s.emotes, unquote(value).map(|v| emotes::from_text(&v))),
                 "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
                 "rival" => {
@@ -829,6 +835,7 @@ mod tests {
             style_points: 20_000_001,
             // One of these is from the future.
             bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),
+            emotes: emotes::from_text("fist dance:robot mine"),
             wear: Wear::from_text("shark horn_goat"),
             driver: Character::random(77),
             aces: 12,

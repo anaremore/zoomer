@@ -3,6 +3,8 @@
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
 
+use protocol::Emote;
+
 use super::Groove;
 use crate::{
     Game,
@@ -22,13 +24,22 @@ pub const HIGH: f32 = 0.042;
 const TURNS: usize = 4;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, light.after(Draw));
+    app.init_resource::<Dancers>().add_systems(Startup, setup).add_systems(Update, light.after(Draw).after(crate::foot::Figures));
 }
+
+/// Where somebody on foot dances who brings their own floor. `foot` writes them down.
+#[derive(Resource, Default)]
+pub struct Dancers(pub Vec<Transform>);
+
+/// As many of them as there can be players.
+const FEET: usize = protocol::MAX_PLAYERS;
 
 #[derive(Component)]
 struct Lights {
     turns: [Handle<Mesh>; TURNS],
     shop: bool,
+    /// For one of the `Dancers`.
+    feet: Option<usize>,
     /// How far it has unfolded.
     open: f32,
 }
@@ -73,11 +84,12 @@ fn on_stage(turn: usize) -> Mesh {
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut inks: ResMut<Assets<Ink>>) {
-    for shop in [false, true] {
-        let turns: [_; TURNS] = std::array::from_fn(|i| meshes.add(if shop { on_stage(i) } else { under_the_car(i).build() }));
+    let feet = (0..FEET).map(|i| (false, Some(i)));
+    for (shop, feet) in [(false, None), (true, None)].into_iter().chain(feet) {
+        let turns: [_; TURNS] = std::array::from_fn(|i| meshes.add(if shop || feet.is_some() { on_stage(i) } else { under_the_car(i).build() }));
         let mut it = commands.spawn((
             Mesh3d(turns[0].clone()),
-            Lights { turns, shop, open: 0.0 },
+            Lights { turns, shop, feet, open: 0.0 },
             Transform::default(),
             Visibility::Hidden,
             NotShadowCaster,
@@ -93,7 +105,7 @@ fn light(
     mut commands: Commands,
     (time, groove, screen): (Res<Time<Real>>, Res<Groove>, Res<State<Screen>>),
     (game, settings, menu): (Res<Game>, Res<Settings>, Res<Menu>),
-    look: Res<Look>,
+    (look, dancers): (Res<Look>, Res<Dancers>),
     car: Single<&Transform, (With<PlayerCar>, Without<Lights>)>,
     mut lights: Query<(Entity, &mut Lights, &mut Transform, &mut Mesh3d, &mut Visibility, Has<MeshMaterial3d<Ink>>)>,
 ) {
@@ -103,7 +115,11 @@ fn light(
             commands.entity(entity).insert(MeshMaterial3d(look.ink.clone()));
         }
         let on = if it.shop {
-            matches!(screen.get(), Screen::Shop | Screen::Driver) && menu.celebrating() && brings(&menu.dressed(&settings).driver)
+            let emote = menu.emote(&settings).map(|e| matches!(e, Emote::Dance(i) if Slot::Celebration.parts()[usize::from(i)].floor));
+            let on = emote.unwrap_or_else(|| menu.celebrating() && brings(&menu.dressed(&settings).driver));
+            matches!(screen.get(), Screen::Shop | Screen::Driver) && on
+        } else if let Some(i) = it.feet {
+            i < dancers.0.len()
         } else {
             let dances = game.ending().is_some_and(|f| f.applause().is_some());
             dances && *screen.get() == Screen::Playing && brings(&settings.worn().driver)
@@ -114,9 +130,12 @@ fn light(
         if !on {
             continue;
         }
-        let place = if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH, 0.0) };
+        let place = if let Some(i) = it.feet {
+            // Larger than on the stage, where the camera is close.
+            dancers.0[i] * Transform::from_xyz(0.0, HIGH, 0.0).with_scale(Vec3::splat(1.35))
+        } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH, 0.0) };
         let grown = 1.0 - (1.0 - it.open).powi(3);
-        *at = place.with_scale(Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));
+        *at = place.with_scale(place.scale * Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));
         let turn = groove.beat.max(0.0) as usize % TURNS;
         if mesh.0 != it.turns[turn] {
             mesh.0 = it.turns[turn].clone();

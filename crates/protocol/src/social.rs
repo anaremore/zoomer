@@ -33,6 +33,28 @@ impl Say {
     }
 }
 
+/// Gestures that everybody has, and all dances there are, whoever owns them.
+pub const GESTURES: u8 = 8;
+pub const DANCES: u8 = 19;
+
+/// What somebody shows with their body. It changes nothing in the round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Emote {
+    Gesture(u8),
+    /// As they are numbered in a look.
+    Dance(u8),
+}
+
+impl Emote {
+    /// There is one of that number.
+    pub fn is_known(self) -> bool {
+        match self {
+            Emote::Gesture(i) => i < GESTURES,
+            Emote::Dance(i) => i < DANCES,
+        }
+    }
+}
+
 /// Something that was said. The server puts all lines of a room in one order,
 /// which is the same for everyone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

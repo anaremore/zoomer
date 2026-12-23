@@ -512,6 +512,14 @@ pub fn celebrate(it: &Character, t: f32) -> Pose {
     }
 }
 
+/// Any of the dances, whoever it belongs to. As with `celebrate`, half a second is one beat.
+pub fn dance(which: u8, t: f32) -> Pose {
+    match Slot::Celebration.parts().get(usize::from(which)).map(|p| p.make) {
+        Some(parts::Make::Move(f)) => f(t),
+        _ => idle(t),
+    }
+}
+
 /// Draws the lively glasses of somebody who is too small to have them move.
 pub fn still(it: &Character, head: &mut crate::art::Shape) {
     let Some(living) = it.part(Slot::Glasses).living else { return };
