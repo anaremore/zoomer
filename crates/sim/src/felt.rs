@@ -622,14 +622,14 @@ pub(crate) fn rest(l: &mut Loose, hole: &Hole, dt: f32) {
 }
 
 impl World {
-    /// How high the ground is under somebody: 0 on every road.
+    /// How high the ground is under somebody: 0 on every ordinary road.
     pub fn ground(&self, x: f32, s: f32) -> f32 {
-        self.putt.map_or(0.0, |round| round.map().floor(x, s))
+        self.putt.map_or_else(|| self.road.floor(x, s), |round| round.map().floor(x, s))
     }
 
     /// The same under another player's car, of which we only know where it is.
     pub(crate) fn ground_of(&self, car: &Body) -> f32 {
-        let Some(round) = self.putt else { return 0.0 };
+        let Some(round) = self.putt else { return self.road.floor(car.x, car.s) };
         let hole = round.map();
         // Down there nobody runs into it.
         if hole.holds(car) { hole.rim() - CUP_DEPTH } else { hole.floor(car.x, car.s) }
@@ -664,7 +664,8 @@ impl World {
     pub(crate) fn can_stand(&self, x: f32, s: f32) -> bool {
         match self.putt {
             Some(round) => round.map().has_room(x, s),
-            None => self.road.keep_in(x, s, foot::GIRTH) == x,
+            // Not inside the rock beside a car, nor off a ledge.
+            None => self.road.keep_in(x, s, foot::GIRTH) == x && (self.quarry.is_none() || (self.road.floor(x, s) - self.car.fall.y).abs() < 2.0),
         }
     }
 

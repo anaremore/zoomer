@@ -54,6 +54,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   It is in neither `Road::ALL` nor `Road::EVERY`, as it is a mode of its own and no course for the others:
   `cargo run -- --road 6 --race`.
   `--endless` keeps a run going after a crash, for looking at it and for measuring.
+- Quarry Drop: the ledges, jumps and blasts are the tables at the top of `crates/sim/src/quarry.rs`, where the height of
+  everything is measured from the haul road beside the ledges. `cargo run --release -p sim --example quarry -- 3` has the
+  bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.
+  Its look is in `crates/client/src/quarry` and follows from those tables: `ground.rs` is the rock and the roads,
+  `props.rs` what stands about, `machines.rs` what works there, `shows.rs` what moves and is heard.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.

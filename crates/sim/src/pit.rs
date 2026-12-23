@@ -138,6 +138,10 @@ impl World {
             return;
         }
         let mut body = self.car.body();
+        if self.quarry.is_some() && self.car.fall.y >= 0.0 && (self.car.fall.y > 0.1 || !over_hole(body.x, body.s)) {
+            // Up on a ledge, or flying over it.
+            return;
+        }
         let before = self.car.fall.caught();
         self.car.fall.step(over_hole(body.x, body.s) && body.fits_hole(), DT);
         if !self.car.fall.caught() {

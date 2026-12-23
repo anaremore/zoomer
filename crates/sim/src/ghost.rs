@@ -120,7 +120,7 @@ impl World {
         let pace = vx.long_side(vs).max(1.0);
         let share = 0.45_f32.min(26.0 / pace);
         let mut walker = Walker::at(body.x, body.s, wrap(vx.angle_over(vs)));
-        walker.y = 1.2;
+        walker.y = 1.2 + self.car.fall.y.max(0.0);
         let up = if self.road.ceiling(body.s).is_some() { 5.0 } else { 10.5 };
         walker.knock(vx * share, vs * share, up);
         walker.safe = 0.8;
@@ -143,7 +143,7 @@ impl World {
             self.come_back(grid(self.me as usize).1, events);
         } else if let Some(w) = self.foot {
             self.life = Life::Ghost { since: self.tick, on: None };
-            self.foot = Some(Walker::at(w.x, w.s, w.yaw));
+            self.foot = Some(Walker { y: self.ground(w.x, w.s), ..Walker::at(w.x, w.s, w.yaw) });
         }
     }
 
@@ -187,8 +187,9 @@ impl World {
             if on.take().is_some() {
                 (w.vx, w.vs) = (0.0, 0.0);
             }
-            w.stride(input, 0.0);
-            if input.jump && w.y <= 0.0 {
+            let ground = self.ground(w.x, w.s);
+            w.stride(input, ground);
+            if input.jump && w.y <= ground {
                 w.jump();
                 events.push(Event::Jumped);
             }
@@ -222,7 +223,8 @@ impl World {
         self.ride = car;
         self.foot = None;
         self.life = Life::Alive;
-        self.car = Car { x, s, ..Car::new(kind) };
+        let fall = Fall { y: self.ground(x, s), rise: 0.0 };
+        self.car = Car { x, s, fall, ..Car::new(kind) };
         (self.fixing, self.mending) = (0.0, None);
         self.invulnerable = UNTOUCHABLE;
         self.refresh_ahead();

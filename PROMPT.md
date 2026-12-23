@@ -904,7 +904,9 @@ In this order, after the first release:
    - The putting course: nine short, closed holes on felt with low walls, and no traffic. Real cars on a giant
      mini golf course: windmill, loop, ramp, tunnel, bank shots. Few strokes, played in turns or all at once, with
      one scorecard for the nine. The one most true to golf, and probably the only one with real chances of a hole in one.
-   - Quarry Drop: ramps and jumps from ledge to ledge, down to a hole at the bottom.
+   - Quarry Drop: ramps and jumps from ledge to ledge, down to a hole at the bottom. Made: `Road::QuarryDrop`. Air time
+     with a landing that breaks nothing pays, and a clean one pays more. The haul road beside the ledges is the safe
+     way round every jump, and no gap can hold anybody. It has dump trucks instead of traffic, so no legendary car.
    - Avalanche Pass: a steep mountain road in snow, with something big coming down behind.
    - Drawbridge Bay: bridges that open, to jump or to wait for.
    - Aircraft Carrier: a short deck, a catapult, and a ball that must not go into the sea.

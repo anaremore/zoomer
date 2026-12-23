@@ -39,7 +39,7 @@ pub struct Board {
 impl Board {
     pub fn is_valid(&self) -> bool {
         // Mini golf is not among these yet: this is what keeps it off the boards.
-        (self.road as usize) < sim::Road::ALL.len()
+        sim::Road::ALL.iter().any(|r| r.index() == self.road)
             && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Weather::ALL.len()

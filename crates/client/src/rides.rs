@@ -21,7 +21,7 @@ pub const CAR_PAINTS: [Rgb; 7] = crate::scene::CAR_PAINTS;
 /// Vehicles that look the same have the same number.
 pub fn style(kind: Kind, color: u32) -> u32 {
     match kind {
-        Kind::Taxi | Kind::Legend(_) => 0,
+        Kind::Taxi | Kind::Dumper | Kind::Legend(_) => 0,
         Kind::Own(_) => color,
         _ => color % STYLES,
     }
@@ -45,6 +45,7 @@ pub fn shape(kind: Kind, color: u32) -> Shape {
         Kind::Van => bodywork::van(paint, color),
         Kind::Truck => bodywork::truck(paint, trailers[color as usize % trailers.len()], color),
         Kind::Taxi => taxi(),
+        Kind::Dumper => crate::quarry::machines::dumper(),
         // Made to be looked into, because their drivers want to be seen.
         Kind::Legend(car) => garage::with_front_wheels(car, garage::paint(car)),
         Kind::Own(car) => {

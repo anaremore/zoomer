@@ -1293,7 +1293,7 @@ fn gate(m: &mut Shape, word: &str) {
 /// What stands at the end. The hole or the line is at z = 0.
 pub fn finish(mode: Mode) -> Shape {
     if mode == Mode::Golf {
-        let mut m = scene::green();
+        let mut m = scene::green(sim::HALF_ROAD + 2.4);
         let mut it = Shape::new();
         gate(&mut it, "ゴルフ");
         m.add(&it, Transform::from_xyz(0.0, 0.0, COURSE_LENGTH - BACKSTOP - 0.6));

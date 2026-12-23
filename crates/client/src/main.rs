@@ -81,6 +81,7 @@ mod postcards;
 mod place;
 mod plate;
 mod preview;
+mod quarry;
 #[cfg(target_os = "macos")]
 mod quit;
 mod rain;
@@ -810,7 +811,7 @@ fn menu_keys(
             game.restart(settings.car);
         }
         if controls.newly(Action::Course) && !endless {
-            game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
+            game.road = results::next_course(game.road);
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
@@ -983,6 +984,12 @@ fn advance(
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
+            }
+            Event::Flew(seconds, points, clean) => {
+                game.chain.drift = true;
+                game.tally.air += points;
+                let how = if clean { "CLEAN LANDING" } else { "AIR" };
+                game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);

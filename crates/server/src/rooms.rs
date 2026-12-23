@@ -3390,7 +3390,7 @@ mod tests {
         let all = std::env::var("ALL").is_ok();
         std::thread::scope(|scope| {
             scope.spawn(move || play(Mode::Race, sim::Road::CutUp.index(), Skill::Normal));
-            for road in 0..sim::Road::ALL.len() as u8 {
+            for road in sim::Road::ALL.map(sim::Road::index) {
                 let skill = Skill::ALL[road as usize % 3];
                 if all || road == 1 {
                     scope.spawn(move || play(Mode::Race, road, skill));

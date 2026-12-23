@@ -228,7 +228,7 @@ fn ends_with(w: &mut World, end: End) {
     g.world.clock = g.world.played as f32 / sim::TICK_RATE as f32;
     g.world.strokes = end.strokes;
     g.world.style = end.style.iter().sum();
-    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2] };
+    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2], ..default() };
     if end.mode == Mode::Golf {
         g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
         g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
@@ -1099,7 +1099,7 @@ fn script() -> Vec<Step> {
         Check("paint_lava is shown", |w| tries(w, "paint_lava")),
         Wait(1.0),
         Shot("shop-living"),
-        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::ALL.map(|r| r.legend()).into_iter().take(2))),
+        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::LEGENDARY.map(|r| r.legend()).into_iter().take(2))),
         Do(|w| scroll_to(w, "paint_midas")),
         Click(goods("paint_midas"), 0.5),
         Release,
@@ -2082,7 +2082,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
-            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0 };
+            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0, ..default() };
             g.world.phase = Phase::Done;
         }),
         Do(press_a),
@@ -2146,7 +2146,7 @@ fn script() -> Vec<Step> {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 5300.0;
-            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0 };
+            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0, ..default() };
             g.world.strokes = 4;
             g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
@@ -2322,9 +2322,15 @@ fn ends() -> Vec<Step> {
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("and then the first, as it was before", |w| {
-            game(w).road == sim::Road::LongDrive && game(w).mode == Mode::Race && game(w).density == 1
+        Check("and then the quarry, as it was before", |w| {
+            game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
+        Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
         Click(Id::ThisBoard, 0.5),
@@ -2361,6 +2367,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
+    steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps
 }
 
@@ -2456,9 +2463,10 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the first course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -2478,7 +2486,7 @@ fn mini_golf() -> Vec<Step> {
         RIGHT,
         Wait(3.5),
         Check("and the next course has its own rules again", |w| {
-            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
+            game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
         ROAD,
         LEFT,
