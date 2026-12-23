@@ -27,6 +27,10 @@ pub struct Cycle {
     pub wheelie: f32,
     /// Losing more speed than this in one hit throws the rider off, m/s. It dents any car.
     pub clings: f32,
+    /// Teeth on its tires: the share of what gravel and sand take from others that this one keeps.
+    pub knobs: f32,
+    /// How far its springs go, 0..1. They throw it off a ramp, and swallow the landing.
+    pub springy: f32,
 }
 
 /// How a bike is balanced.
@@ -109,6 +113,25 @@ impl Cycle {
     }
 }
 
+impl CarSpec {
+    /// `Ground::grip` with these tires.
+    pub fn grip_on(&self, ground: Ground) -> f32 {
+        let grip = ground.grip();
+        self.cycle.map_or(grip, |c| grip + (1.0 - grip) * c.knobs)
+    }
+
+    /// `Ground::drag` with these tires.
+    pub fn drag_on(&self, ground: Ground, speed: f32) -> f32 {
+        let drag = ground.drag(speed);
+        self.cycle.map_or(drag, |c| drag * (1.0 - c.knobs))
+    }
+
+    /// 0..1, how much its springs do for it on jumps.
+    pub fn springy(&self) -> f32 {
+        self.cycle.map_or(0.0, |c| c.springy)
+    }
+}
+
 /// How far the handlebars are turned. A steering wheel turns much further than those, so
 /// less than half of it is all there is.
 fn bars(input: &Input) -> f32 {
@@ -154,13 +177,13 @@ impl Car {
         let (gas, brake) = self.twist(input, forward, dt);
         let ground = road.under(self.x, self.s, spec.half_width);
         // One flat tire of two is worse than one of four.
-        let hold = spec.grip * ground.grip();
+        let hold = spec.grip * spec.grip_on(ground);
         let (front, rear) = (hold * limp.front.squared(), hold * limp.rear.squared() * spec.balance);
 
         // ------------------------------------------------------------ Lean
         let bars = bars(&input);
         // On `Relaxed` they feel what is under the wheels, and everybody else has to look.
-        let feels = if input.help == Help::Relaxed { ground.grip() * limp.front.squared() } else { 1.0 };
+        let feels = if input.help == Help::Relaxed { spec.grip_on(ground) * limp.front.squared() } else { 1.0 };
         let most = cycle.most(&spec, forward, &input) * feels;
         let asked = bars * most * f32::from(forward > 0.0) + self.damage.bend(harm) * (pace / 12.0).min(1.0);
         let to = Cycle::lean_for(asked);
@@ -235,7 +258,7 @@ impl Car {
         let (across_hill, up_hill) = self.heading().sine_cosine();
         let helps = hill * up_hill * self.speed < 0.0;
         let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
-        let mut push = drive - full / top.cubed() * forward * pace - toward(forward) * (0.15 + limp.drag * 2.0 + ground.drag(pace));
+        let mut push = drive - full / top.cubed() * forward * pace - toward(forward) * (0.15 + limp.drag * 2.0 + spec.drag_on(ground, pace));
         push -= toward(forward) * (stop + if locked { rear * 0.42 } else { (1.0 - gas) * 1.1 * f32::from(self.gear > 0) });
         push -= hill * up_hill;
         // What is left of the grip, sliding.

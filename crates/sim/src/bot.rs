@@ -391,7 +391,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 ((follow_speed(&spec, ball, car.s + s) - v) * 3.0).clamp(-spec.grip * 0.9, 6.0)
             }
         };
-        pull -= w.road.under(x, car.s + s, spec.half_width).drag(v);
+        pull -= spec.drag_on(w.road.under(x, car.s + s, spec.half_width), v);
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
         vx += sideways(car.kind, v, vx, x, line) * TICK;

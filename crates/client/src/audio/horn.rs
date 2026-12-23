@@ -79,6 +79,8 @@ fn horn(kind: CarKind) -> Horn {
         CarKind::Cruiser => Horn { notes: [233.1, 293.7, 0.0], bite: 3.4, bright: 2100.0, attack: 0.03, release: 0.12, sag: 0.05, air: 0.05, level: 1.1, ..coupe },
         // One, in a great hurry.
         CarKind::Rocket => Horn { notes: [830.6, 987.8, 0.0], bite: 3.8, bright: 4200.0, release: 0.02, sag: 0.02, level: 1.0, ..coupe },
+        // For cows.
+        CarKind::DirtBike => Horn { notes: [523.3, 0.0, 0.0], bite: 4.2, bright: 2600.0, release: 0.03, sag: 0.09, level: 1.1, ..coupe },
         // It means well.
         CarKind::Bogetta => Horn {
             manner: Manner::Beeps(0.09, 0.15),

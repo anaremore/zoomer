@@ -188,6 +188,7 @@ pub enum Make {
 pub fn price(car: CarKind) -> Option<u32> {
     match car {
         CarKind::Cruiser => Some(12_000),
+        CarKind::DirtBike => Some(20_000),
         CarKind::Rocket => Some(40_000),
         _ => None,
     }

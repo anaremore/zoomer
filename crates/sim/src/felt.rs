@@ -369,6 +369,8 @@ impl World {
             // The side of a pit, from down there.
             (b.x, b.s, b.vx, b.vs) = (was.x, was.s, 0.0, 0.0);
         }
+        let springy = self.car.kind.spec().springy();
+        let grounded = fall.y <= ground + 0.1;
         fall.rise -= GRAVITY * DT;
         fall.y += fall.rise * DT;
         let floor = carries(&b);
@@ -376,7 +378,10 @@ impl World {
             let (across, along) = hole.slope(b.x, b.s);
             let climb = across * b.vx + along * b.vs;
             let drop = fall.rise - climb;
-            fall = Fall { y: floor, rise: if drop < -4.0 { climb - drop * 0.2 } else { climb } };
+            fall = Fall { y: floor, rise: if drop < -4.0 { climb - drop * 0.2 * (1.0 - springy) } else { climb } };
+        } else if grounded && fall.y > floor + 0.1 && fall.rise > 1.0 {
+            // Off the end of a ramp, with a push from the springs.
+            fall.rise *= 1.0 + 0.4 * springy;
         }
         b.y = fall.y;
 

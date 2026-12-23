@@ -36,6 +36,8 @@ pub enum CarKind {
     Cruiser,
     /// The fastest thing there is, for as long as it lasts.
     Rocket,
+    /// Tall and soft, and at home where the road isn't.
+    DirtBike,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -102,7 +104,7 @@ impl CarKind {
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 16] = [
+    pub const GARAGE: [CarKind; 17] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -112,6 +114,7 @@ impl CarKind {
         CarKind::Police,
         CarKind::Scooter,
         CarKind::Cruiser,
+        CarKind::DirtBike,
         CarKind::Rocket,
         CarKind::Taxi,
         CarKind::Dogleg,
@@ -122,7 +125,7 @@ impl CarKind {
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 19] = [
+    pub const EVERY: [CarKind; 20] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -142,10 +145,11 @@ impl CarKind {
         CarKind::Scooter,
         CarKind::Cruiser,
         CarKind::Rocket,
+        CarKind::DirtBike,
     ];
 
     pub fn is_bike(self) -> bool {
-        matches!(self, CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket)
+        matches!(self, CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike)
     }
 
     /// Position in `GARAGE`, for those that can stand in it.
@@ -308,7 +312,7 @@ impl CarKind {
                 power: 0.94,
                 mass: 0.22,
                 crash_speed: 16.0,
-                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, pulls: 1.6, stoppie: 11.0, wheelie: 10.5, clings: 7.0 }),
+                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, pulls: 1.6, stoppie: 11.0, wheelie: 10.5, clings: 7.0, knobs: 0.0, springy: 0.0 }),
                 ..coupe
             },
             CarKind::Cruiser => CarSpec {
@@ -331,7 +335,7 @@ impl CarKind {
                 mass: 0.42,
                 crash_speed: 21.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.75, nimble: 5.6, steady: 48.0, pulls: 1.5, stoppie: 16.0, wheelie: 13.0, clings: 11.0 }),
+                cycle: Some(Cycle { base: 1.75, nimble: 5.6, steady: 48.0, pulls: 1.5, stoppie: 16.0, wheelie: 13.0, clings: 11.0, knobs: 0.0, springy: 0.0 }),
                 ..coupe
             },
             CarKind::Rocket => CarSpec {
@@ -354,7 +358,30 @@ impl CarKind {
                 mass: 0.26,
                 crash_speed: 14.0,
                 special: true,
-                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 12.5, clings: 6.0 }),
+                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 12.5, clings: 6.0, knobs: 0.0, springy: 0.0 }),
+                ..coupe
+            },
+            CarKind::DirtBike => CarSpec {
+                name: "The Divot",
+                blurb: "Sand, gravel and ramps are only more road. Asphalt is where it rests",
+                half_width: 0.37,
+                height: 1.72,
+                half_length: 1.12,
+                top_speed: 57.0,
+                boost_top_speed: 78.0,
+                push: 23.5,
+                grip: 14.0,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 1.65,
+                diff: 1.0,
+                springs: 5.5,
+                power: 0.96,
+                mass: 0.22,
+                crash_speed: 18.0,
+                special: true,
+                cycle: Some(Cycle { base: 1.46, nimble: 9.2, steady: 44.0, pulls: 1.4, stoppie: 12.0, wheelie: 9.5, clings: 9.0, knobs: 0.8, springy: 1.0 }),
                 ..coupe
             },
             // The sizes of these are those of the traffic they come from: see `Kind`.

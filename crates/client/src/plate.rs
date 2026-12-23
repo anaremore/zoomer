@@ -78,7 +78,7 @@ impl Plate {
 pub fn place(kind: CarKind) -> Vec3 {
     let l = kind.spec().half_length;
     match kind {
-        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket => crate::bikes::make(kind).map_or_else(default, |m| m.plate),
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => crate::bikes::make(kind).map_or_else(default, |m| m.plate),
         CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::plate(kind),
         CarKind::Dogleg => Vec3::new(0.0, 0.53, l),

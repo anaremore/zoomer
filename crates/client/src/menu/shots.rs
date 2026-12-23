@@ -2149,6 +2149,8 @@ fn script() -> Vec<Step> {
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
             g.world.phase = Phase::Done;
         }),
+        // Lines that are still on their way in reach over the edge of the card.
+        Wait(0.5),
         Shot("finish-hole"),
         Wait(5.0),
         Check("style points are saved once", |w| settings(w).style_points == 5300),
