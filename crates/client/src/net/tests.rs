@@ -369,7 +369,12 @@ fn gather(lines: &[Line], setup: MatchSetup) -> Vec<Bot> {
             b[..=i].iter().all(|b| b.session.room.iter().any(|r| r.players.len() == i + 1))
         });
     }
-    bots[0].ask(Request::SetSetup(setup));
+    // The host doesn't wait for the server to see it, and two quick changes are two.
+    let half = MatchSetup { contact: !setup.contact, ..setup };
+    for wish in [half, setup] {
+        bots[0].ask(Request::SetSetup(wish));
+        assert_eq!(bots[0].room().setup, wish);
+    }
     bots[2].ask(Request::SetCar(CarKind::IceCream));
     for bot in &mut bots {
         bot.ask(Request::SetReady(true));
