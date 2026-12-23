@@ -2741,8 +2741,19 @@ fn party_night() -> Vec<Step> {
         }),
         Wait(0.5),
         Shot("party-reveal-leader"),
+        Do(|w| {
+            // What ice looks like on a road, and further on in a quarry.
+            let mut session = w.resource_mut::<Session>();
+            if let Some(Stage::Reveal { silly, .. }) = session.room.as_mut().and_then(|r| r.night.as_mut()).map(|n| &mut n.stage) {
+                silly.rule = protocol::Rule::Ice;
+            }
+        }),
         Do(fake::go_on),
         Wait(1.0),
+        Do(|w| w.resource_mut::<Game>().world.skip_intro()),
+        Wait(1.0),
+        Check("the road is icy", |w| game(w).world.weather == sim::Weather::Ice),
+        Shot("party-ice"),
         Do(over_and_out),
         Wait(1.0),
         Shot("party-standings-later"),
@@ -2768,6 +2779,9 @@ fn party_end() -> Vec<Step> {
     vec![
         Do(fake::go_on),
         Wait(1.0),
+        Do(|w| w.resource_mut::<Game>().world.skip_intro()),
+        Wait(1.0),
+        Shot("party-ice-quarry"),
         Do(over_and_out),
         Wait(2.5),
         Check("the evening ends with a podium", |w| page(w) == Some(Page::Results) && stage(w) == Some(protocol::Stage::Over)),

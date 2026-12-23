@@ -48,7 +48,7 @@ with it. Everything can be left out:
 | `players_may_create` | `true` | Whether players can open lobbies. |
 | `max_player_lobbies` | 200 | How many of those there can be, 0 to 5000. |
 | `player_passwords` | `true` | Whether those can have a password. |
-| `courses`, `modes`, `traffic`, `damage`, `weather`, `contact`, `hit_balls`, `putt_cars` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race", "cut up"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`, `["off", "on"]`, `["off", "on"]`, `["golf carts", "any car"]`. |
+| `courses`, `modes`, `traffic`, `damage`, `weather`, `contact`, `hit_balls`, `putt_cars` | all | Lists of what can be played in those: `["Coast Bends"]`, `["golf", "race", "cut up", "party night"]`, `["light", "medium", "heavy", "none"]`, `["off", "normal", "brutal"]`, `["clear", "rain", "surprise me"]`, `["off", "on"]`, `["off", "on"]`, `["golf carts", "any car"]`. |
 | `voice`, `chat` | `true` | `false` turns it off everywhere, ready-made phrases included. |
 | `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
@@ -58,7 +58,7 @@ with it. Everything can be left out:
 | `max_bots` | 8 | Computer opponents on the whole server, 0 to 1000. 0 means none anywhere. |
 | `player_bots` | `true` | Whether players can have some in their own lobbies. |
 
-- Of a lobby only `name` and `course` are needed. `mode` is golf (if left out), race or cut up,
+- Of a lobby only `name` and `course` are needed. `mode` is golf (if left out), race, cut up or party night,
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
   brutal, `weather` clear (if left out), rain or surprise me, `contact` off or on (whether the
   cars of players push each other; if left out on for Putt Palace and off elsewhere), `hit_balls`
@@ -69,6 +69,9 @@ with it. Everything can be left out:
 - The mode `cut up` is the endless highway. It needs no `course`, and has traffic, weather and
   damage of its own, whatever else is asked for. A match always takes 5 minutes there, so
   `match_minutes` doesn't matter.
+- The mode `party night` is five short events in a row out of whatever `courses` and `modes` allow, with
+  a silly rule for each after the first. It needs no `course` either, and `traffic`, `damage` and the
+  like are those of all five. It takes 10 to 15 minutes, and no event longer than `match_minutes`.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
   after ten strokes or when its time is up, so `match_minutes` doesn't matter there.
