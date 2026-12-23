@@ -144,6 +144,10 @@ impl World {
         }
         let before = self.car.fall.caught();
         self.car.fall.step(over_hole(body.x, body.s) && body.fits_hole(), DT);
+        if self.car.fall.y < 0.0 {
+            // The hole has its own way of holding a car.
+            self.car.tumble = None;
+        }
         if !self.car.fall.caught() {
             return;
         }

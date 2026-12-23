@@ -116,14 +116,15 @@ impl World {
         let (sin, cos) = body.yaw.sine_cosine();
         // The car lost its speed, but not whoever was sitting in it.
         let (x, s) = blow.from;
-        let vx = body.vx + (x * cos + s * sin) * blow.lost;
-        let vs = body.vs + (s * cos - x * sin) * blow.lost;
+        let flings = self.car.flings();
+        let vx = body.vx + (x * cos + s * sin) * blow.lost + flings.0;
+        let vs = body.vs + (s * cos - x * sin) * blow.lost + flings.1;
         let pace = vx.long_side(vs).max(1.0);
         let share = 0.45_f32.min(26.0 / pace);
         let mut walker = Walker::at(body.x, body.s, wrap(vx.angle_over(vs)));
         walker.y = 1.2 + self.car.fall.y.max(0.0);
         let up = if self.road.ceiling(body.s).is_some() { 5.0 } else { 10.5 };
-        walker.knock(vx * share, vs * share, up);
+        walker.knock(vx * share, vs * share, up + flings.2);
         walker.safe = 0.8;
         self.crashes += 1;
         self.boost *= 0.5;

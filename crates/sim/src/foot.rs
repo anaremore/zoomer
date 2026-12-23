@@ -404,14 +404,17 @@ impl World {
             let (x, s) = door(kind, &body, side);
             self.can_stand(x, s)
         };
-        let side = if fits(-1.0) { -1.0 } else { 1.0 };
+        // On its side only the door on top opens.
+        let top = self.car.tumble.map_or(0.0, |t| t.tilt.roll.sine());
+        let own = if self.car.is_overturned() && top < -0.5 { 1.0 } else { -1.0 };
+        let side = if fits(own) { own } else { -own };
         let (x, s) = door(kind, &body, side);
         let (sin, cos) = body.yaw.sine_cosine();
         let mut walker = Walker { y: self.ground(x, s), ..Walker::at(x, s, wrap(body.yaw)) };
         let fast = self.car.speed.abs() > SLOW_ENOUGH;
         if fast {
-            let out = side * 3.0;
-            walker.knock(body.vx * 0.75 + out * cos, body.vs * 0.75 - out * sin, 2.8);
+            let (out, flings) = (side * 3.0, self.car.flings());
+            walker.knock(body.vx * 0.75 + out * cos + flings.0, body.vs * 0.75 - out * sin + flings.1, 2.8 + flings.2);
         } else {
             (walker.vx, walker.vs) = (body.vx * 0.5, body.vs * 0.5);
             walker.act = Act::Leaving(0.0);
@@ -427,9 +430,13 @@ impl World {
         self.end_combo();
         (self.fixing, self.mending) = (0.0, None);
         let (body, damage) = (self.car.body(), self.car.damage);
+        let (tumbling, rise) = (self.car.tumble, self.car.fall.rise);
         self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
+        if let Some(t) = tumbling {
+            self.leave_tumbling(self.ride, t.tilt, rise);
+        }
         self.near.push(self.ride);
         self.follow(&walker);
     }
@@ -485,12 +492,13 @@ impl World {
         // How high they are above it is what matters below.
         let ground = self.ground(w.x, w.s);
         w.safe = (w.safe - DT).max(0.0);
-        w.fixing = self.repair(input.fix, events);
+        w.fixing = self.repair(input.fix, events) || input.fix && self.to_heave(&w).is_some();
         let mut entered = None;
         match w.act {
             Act::Free => {
                 w.stride(input, ground);
-                if w.fixing && let Some(b) = self.vehicle(self.ride as usize) {
+                let at = self.to_heave(&w).unwrap_or(self.ride);
+                if w.fixing && let Some(b) = self.vehicle(at as usize) {
                     w.yaw = (b.x - w.x).angle_over(b.s - w.s);
                 }
                 if input.jump && w.y <= ground && !w.fixing {

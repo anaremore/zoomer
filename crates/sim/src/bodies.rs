@@ -403,7 +403,14 @@ impl Loose {
         if b.y <= floor {
             b.y = floor;
             self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
-            self.roll_speed = 0.0;
+            // Without a driver it stays on whatever side it comes down on, on a road where it can be turned over again.
+            let out = self.empty.is_some() || self.wrecked.is_some() && !kept;
+            let tumbles = road.hilly() && out && !vehicle.kind.car().is_bike();
+            if tumbles {
+                tumble::rock(&mut self.roll, &mut self.roll_speed, dt);
+            } else {
+                self.roll_speed = 0.0;
+            }
             // Comes to rest on its wheels or its roof.
             let half = if kept { TAU } else { PI };
             let rest = (self.roll / half).round() * half;
@@ -411,12 +418,13 @@ impl Loose {
             let over = wrap(self.roll);
             let lies = vehicle.kind.car().is_bike() && over.abs() > 0.5;
             let rest = if lies { bike::LYING.signed_like(over) } else { rest };
+            let rest = if tumbles { self.roll } else { rest };
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
             let (sin, cos) = b.yaw.sine_cosine();
             let mut forward = b.vx * sin + b.vs * cos;
             let mut side = b.vx * cos - b.vs * sin;
-            let on_roof = rest.wrapped(TAU) > 1.0;
+            let on_roof = if tumbles { rest.cosine() < 0.6 } else { rest.wrapped(TAU) > 1.0 };
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
                 let drag = if lies {
@@ -996,10 +1004,15 @@ impl World {
 
     /// Moves everything that is off the rails, and lets it all hit each other.
     pub(crate) fn move_vehicles(&mut self, events: &mut Vec<Event>) {
+        self.heave();
         for i in 0..self.loose.len() {
             if !self.loose[i].is_gone() {
                 let vehicle = self.traffic.vehicles[self.loose[i].vehicle as usize];
+                let (roll, speed) = (self.loose[i].roll, self.loose[i].roll_speed);
                 self.loose[i].step(&vehicle, self.road, self.traffic.hole, DT);
+                if speed.abs() > 0.1 && self.road.hilly() {
+                    self.mind_heave(i, roll, events);
+                }
             }
         }
         self.shove_empty();

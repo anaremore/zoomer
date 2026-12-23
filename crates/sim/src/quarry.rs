@@ -85,11 +85,11 @@ const DARING: f32 = 1.9;
 /// Wheels and balls get over an edge as high as this.
 pub(crate) const STEP: f32 = 0.7;
 /// Higher above the ground than this is in the air.
-const OFF: f32 = 0.06;
+pub(crate) const OFF: f32 = 0.06;
 /// Overlaps with a cliff are undone no faster than this many meters a step, so that nothing jumps.
-const AWAY: f32 = 0.08;
+pub(crate) const AWAY: f32 = 0.08;
 /// How hard the driver can lean to one side in the air, m/s^2.
-const LEAN: f32 = 3.5;
+pub(crate) const LEAN: f32 = 3.5;
 /// What springs with a lot of travel do: go off a lip faster by this share, lean this much more in the air, and
 /// take this much out of a landing.
 const SPRINGS: (f32, f32, f32) = (0.25, 0.6, 0.35);
@@ -202,7 +202,7 @@ pub(crate) fn ground(x: f32, s: f32) -> Ground {
 
 /// The face of a ledge that something at this height touches, whose middle is not on top of it: which way is
 /// out of the rock, and how deep it is in there. `reach` is how far it reaches across and along.
-fn cliff(x: f32, y: f32, s: f32, reach: (f32, f32)) -> Option<((f32, f32), f32)> {
+pub(crate) fn cliff(x: f32, y: f32, s: f32, reach: (f32, f32)) -> Option<((f32, f32), f32)> {
     if x >= SIDE {
         let over = SIDE + reach.0 - x;
         return (over > 0.0 && floor(SIDE - 0.1, s) > y + STEP).then_some(((1.0, 0.0), over));
@@ -213,6 +213,17 @@ fn cliff(x: f32, y: f32, s: f32, reach: (f32, f32)) -> Option<((f32, f32), f32)>
         let over = end + reach.1 - s;
         (s >= end && over > 0.0 && floor(x, end - 0.01) > y + STEP).then_some(((0.0, 1.0), over))
     })
+}
+
+/// Which way is off a ledge for something that has sunk below the top of it with its middle just over the edge.
+pub(crate) fn edge(x: f32, y: f32, s: f32, reach: f32) -> Option<(f32, f32)> {
+    let j = jump_at(s).filter(|_| x < SIDE && floor(x, s) > y + STEP)?;
+    let ahead = [j.lip, j.end()].into_iter().map(|end| end - s).find(|d| (0.0..reach).contains(d));
+    let beside = SIDE - x;
+    match ahead {
+        Some(d) if d <= beside => Some((0.0, 1.0)),
+        _ => (beside < reach).then_some((1.0, 0.0)),
+    }
 }
 
 /// How far a car gets that leaves the ground at this height above the far side, rising and going this fast.
@@ -266,6 +277,13 @@ pub(crate) fn dares(x: f32, s: f32, cycle: &bike::Cycle) -> f32 {
 impl Car {
     /// `Car::roll` on ground that goes up and down, and off its edges. `fall` is how high the car is.
     pub(crate) fn leap(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
+        if self.fall.y >= 0.0 && self.bike.is_none() && !self.kind.is_bike() {
+            let blow = self.tumble(input, boosting, road, harm, weather, dt);
+            if let Some(hit) = blow {
+                self.jolt((-hit.from.0 * hit.lost, -hit.from.1 * hit.lost), tumble::BARRIER);
+            }
+            return blow;
+        }
         let (was, before) = (self.body(), self.fall);
         let (balance, springy) = (self.bike, self.kind.spec().springy());
         let flies = before.y > road.floor(was.x, was.s) + OFF;
@@ -473,6 +491,8 @@ pub struct Flight {
     /// Of the longest and all of them, in steps, and how many ended well.
     pub longest: u32,
     pub clean: u32,
+    /// How hard the wheels hit the ground that have come down already, m/s.
+    met: f32,
 }
 
 impl World {
@@ -518,16 +538,27 @@ impl World {
         let ground = road.floor(b.x, b.s);
         let blown = if quarry { blown(b.x, b.s, self.tick) } else { 0.0 };
         if blown > 0.0 && b.y < ground + 1.5 && b.y >= 0.0 {
-            self.car.fall.y = self.car.fall.y.max(ground + 2.0 * OFF);
-            self.car.fall.rise = self.car.fall.rise.max(0.0) + 6.0 + 6.0 * blown;
+            self.car.thrown_up(self.car.fall.y.max(ground + 2.0 * OFF), self.car.fall.rise.max(0.0) + 6.0 + 6.0 * blown);
             events.push(Event::Bump(6.0));
         }
-        if self.car.fall.y > ground + OFF {
+        let (dx, ds) = road.slope(b.x, b.s);
+        let mut met = dx * b.vx + ds * b.vs - before.rise;
+        let mut flies = self.car.fall.y > ground + OFF;
+        if !self.car.kind.is_bike() {
+            // Four wheels don't all come down at once. The first of them says how hard it was.
+            let touches = self.car.tumble.is_none_or(|t| t.load > 0.0 || t.scrapes);
+            flight.met = if touches && flight.ticks > 0 { flight.met.max(met) } else { 0.0 };
+            met = flight.met;
+            flies = self.car.tumble.is_some_and(|t| t.load < 0.4 || t.tilt.up() < 0.8);
+            if self.car.tumble.is_some_and(|t| t.scrapes) {
+                // Nobody pays for coming down on the bodywork.
+                (flight.ticks, flies) = (0, false);
+            }
+        }
+        if flies {
             flight.ticks += 1;
         } else if flight.ticks > 0 {
             let seconds = std::mem::take(&mut flight.ticks) as f32 / TICK_RATE as f32;
-            let (dx, ds) = road.slope(b.x, b.s);
-            let met = dx * b.vx + ds * b.vs - before.rise;
             // Rubble gives way.
             let gap = quarry && in_gap(b.x, b.s);
             let met = if gap { met * 0.75 } else { met };
@@ -585,7 +616,7 @@ impl World {
                 && self.vehicle(i as usize).is_some_and(|b| (b.x - me.x).abs() < b.half_width + 0.5 && (b.s - me.s).abs() < b.half_length + 0.5)
         };
         if self.near.iter().any(on) {
-            self.car.fall = Fall { y: high, rise: (self.car.fall.rise * -0.5).clamp(4.0, 8.0) };
+            self.car.thrown_up(high, (self.car.fall.rise * -0.5).clamp(4.0, 8.0));
             events.push(Event::Bump(4.0));
         }
     }

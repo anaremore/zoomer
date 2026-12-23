@@ -45,7 +45,7 @@ const FRONT_HOLD: f32 = 0.88;
 /// the same load hold more than one that carries it all, so leaning costs grip.
 const LOAD: f32 = 0.09;
 /// How high the weight sits, as a share of the car's height.
-const MIDDLE: f32 = 0.32;
+pub(crate) const MIDDLE: f32 = 0.32;
 /// How the springs settle: 1 would be without swinging over.
 const DAMPING: f32 = 0.65;
 /// Weight of all that turns with the back wheels, as a share of the car's: with the engine,
@@ -153,6 +153,8 @@ pub struct Car {
     pub slipping: bool,
     /// How a bike is balanced. Nothing on four wheels has one: see `bike.rs`.
     pub(crate) bike: Option<Balance>,
+    /// How it turns over, while it is not simply on level ground. Only on the hilly roads: see `tumble.rs`.
+    pub tumble: Option<Tumble>,
 }
 
 impl Car {
@@ -184,6 +186,7 @@ impl Car {
             misfiring: false,
             slipping: false,
             bike: None,
+            tumble: None,
         }
     }
 

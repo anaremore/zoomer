@@ -280,6 +280,7 @@ impl World {
         let mut mine = self.car.body();
         let (kind, lean) = (self.car.kind, self.car.balance().lean);
         let mut knocked = (0.0, 0.0);
+        let mut jolt = None;
         let before = mine;
         let some = TAKE_IN * DT;
         if all.owed != (0.0, 0.0) {
@@ -332,6 +333,7 @@ impl World {
                 all.knocks.push(Knock { tick: self.tick, on: o.seen.id, push });
                 all.shelter = SHELTER;
                 events.push(Event::Shoved(me.0.long_side(me.1)));
+                jolt = Some((me, o.seen.kind.spec().height));
                 if topples(kind, me) {
                     knocked = me;
                 }
@@ -363,6 +365,9 @@ impl World {
         }
         // `take` only keeps part of the spin, which is meant for harder hits.
         self.car.take(&mine);
+        if let Some((change, high)) = jolt.filter(|_| self.road.hilly()) {
+            self.car.jolt_on_road(change, high);
+        }
         let hard = knocked.0.long_side(knocked.1);
         if hard > 0.0 && self.putt.is_none() {
             let (sin, cos) = mine.yaw.sine_cosine();
