@@ -37,7 +37,7 @@ pub enum Mode {
 /// The game's end of the line.
 pub struct Link {
     commands: Producer<Command>,
-    music: mpsc::Sender<Folder>,
+    music: mpsc::Sender<(Folder, Folder)>,
     device: Arc<Mutex<String>>,
     chosen: String,
     wake: mpsc::Sender<Stop>,
@@ -56,8 +56,9 @@ impl Link {
         let _ = self.commands.push(command);
     }
 
-    pub fn play_from(&mut self, folder: Folder) {
-        let _ = self.music.send(folder);
+    /// Plays this, or what the course would have if there is nothing for it.
+    pub fn play_from(&mut self, folder: Folder, course: Folder) {
+        let _ = self.music.send((folder, course));
     }
 
     /// Moves the sound to the device with this id. Empty is the system's choice.
