@@ -198,6 +198,8 @@ pub struct Settings {
     pub vsync: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
     pub wheel_strength: f32,
+    /// How hard a real wheel goes back to straight by itself, at any speed. 0 leaves it to the tires.
+    pub wheel_centering: f32,
     /// How far the real wheel turns for full steering, in degrees.
     pub wheel_range: f32,
     pub swap_pedals: bool,
@@ -265,7 +267,8 @@ impl Default for Settings {
             units: Units::Standard,
             fullscreen: false,
             vsync: true,
-            wheel_strength: 0.25,
+            wheel_strength: 0.5,
+            wheel_centering: 0.4,
             wheel_range: 180.0,
             vibration: 0.8,
             swap_pedals: false,
@@ -422,6 +425,7 @@ impl Settings {
         fix(&mut self.voice_volume, (0.0, 1.0), d.voice_volume);
         fix(&mut self.fov_offset, FOV_OFFSET, d.fov_offset);
         fix(&mut self.wheel_strength, (0.0, MAX_FORCE), d.wheel_strength);
+        fix(&mut self.wheel_centering, (0.0, 1.0), d.wheel_centering);
         fix(&mut self.wheel_range, WHEEL_RANGE, d.wheel_range);
         fix(&mut self.vibration, (0.0, 1.0), d.vibration);
         let tidy = |text: &mut String, length: usize, default: String| {
@@ -451,7 +455,7 @@ impl Settings {
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
-             wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
+             wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
              solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
@@ -487,6 +491,7 @@ impl Settings {
             self.fullscreen,
             self.vsync,
             self.wheel_strength,
+            self.wheel_centering,
             self.wheel_range,
             self.swap_pedals,
             self.vibration,
@@ -596,6 +601,7 @@ impl Settings {
                 "fullscreen" => set(&mut s.fullscreen, switch),
                 "vsync" => set(&mut s.vsync, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
+                "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
                 "vibration" => set(&mut s.vibration, number),
                 "swap_pedals" => set(&mut s.swap_pedals, switch),
@@ -853,6 +859,7 @@ mod tests {
             fullscreen: true,
             vsync: false,
             wheel_strength: 0.35,
+            wheel_centering: 0.65,
             wheel_range: 270.0,
             vibration: 0.45,
             swap_pedals: true,
@@ -978,7 +985,7 @@ mod tests {
     fn clamps_everything() {
         let s = Settings::from_text(
             "master = 9\nmusic = -1\nengine = NaN\nsfx = inf\nfov_offset = 500\n\
-             wheel_strength = 1.0\nwheel_range = 0\nserver_address = \"  \"\n\
+             wheel_strength = 9.0\nwheel_range = 0\nserver_address = \"  \"\n\
              player_name = \"  a name that is much too long to fit  \"",
         );
         assert_eq!((s.master, s.music), (1.0, 0.0));
