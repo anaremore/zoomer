@@ -16,7 +16,7 @@ use sim::{
 };
 
 use crate::{
-    art::{Lamp, Palette, Rgb, Shape, Surface, scatter, tone},
+    art::{Lamp, Palette, Rgb, Shape, Surface, build_all, scatter, tone},
     courses::{CourseLook, Less, Piece},
     lettering::letters,
 };
@@ -310,7 +310,7 @@ fn border(i: usize) -> f32 {
 const AFAR: [(f32, Less); 2] = [(260.0, Less::Faces(0.05)), (620.0, Less::Faces(0.6))];
 
 pub fn build() -> Vec<Piece> {
-    let mut pieces: Vec<Piece> = putt::holes().iter().enumerate().flat_map(|(i, hole)| {
+    let mut pieces: Vec<Piece> = build_all(putt::holes().iter().enumerate().map(|(i, hole)| move || {
         let mut m = Shape::new();
         let style = style(hole);
         ground::lawn(&mut m, border(i), border(i + 1), Some(hole));
@@ -323,7 +323,9 @@ pub fn build() -> Vec<Piece> {
         let lamps = props::dress(&mut m, i, hole);
         // Next to each other, as pieces share their lamps with their neighbors.
         [Piece { shape: m, lamps, afar: &AFAR }, park::build(i, hole, (border(i), border(i + 1)))]
-    })
+    }))
+    .into_iter()
+    .flatten()
     .collect();
     let mut ends = Shape::new();
     ground::lawn(&mut ends, FROM, border(0), None);

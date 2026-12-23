@@ -232,6 +232,8 @@ fn take(
         if frame == 1 && rack.now == 0 {
             timing::run_free();
         } else if frame == begins {
+            // How long the robot thinks is not what players wait for.
+            game.bot = false;
             timing::restart();
         } else if frame == begins + card.time {
             println!("---- {}", card.name);
