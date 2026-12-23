@@ -1146,8 +1146,11 @@ fn script() -> Vec<Step> {
         // Trying things on.
         Click(goods("blast_kraken"), 0.5),
         Release,
+        // Cut Up has no ball to show it with, so it is shown on another road.
+        Do(|w| w.resource_mut::<Settings>().solo.road = sim::Road::CutUp),
         Click(Id::TryOut, 0.2),
         Release,
+        Do(|w| w.resource_mut::<Settings>().solo.road = sim::Road::default()),
         Check("a show can be seen for nothing", |w| {
             page(w).is_none() && settings(w).trial == Some("blast_kraken") && !has_on(w, "blast_kraken")
         }),
