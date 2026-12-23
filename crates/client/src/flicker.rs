@@ -270,6 +270,9 @@ fn nothing_flickers_on_a_car() {
         }));
     }
     jobs.push(Box::new(|| look("dump truck", &rides::shape(sim::Kind::Dumper, 0), &Eyes::Around, 1.0)));
+    for (name, it) in [("excavator", crate::quarry::digger::house()), ("tracks", crate::quarry::digger::tracks())] {
+        jobs.push(Box::new(move || look(name, &it, &Eyes::Around, 4.0)));
+    }
     for style in 0..rides::STYLES {
         for kind in [sim::Kind::Car, sim::Kind::Van, sim::Kind::Truck] {
             jobs.push(Box::new(move || look(&format!("{kind:?} {style}"), &rides::shape(kind, style), &Eyes::Around, 1.0)));

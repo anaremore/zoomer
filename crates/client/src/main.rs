@@ -94,6 +94,7 @@ mod settings;
 mod shop;
 mod signals;
 mod spiral;
+mod steel;
 mod stroll;
 mod threads;
 mod timing;

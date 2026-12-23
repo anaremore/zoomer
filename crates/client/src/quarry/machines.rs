@@ -121,56 +121,6 @@ pub fn parked() -> Shape {
     m
 }
 
-/// The part of an excavator that stays where it is.
-pub fn tracks() -> Shape {
-    let mut m = Shape::new();
-    for side in [-1.0, 1.0] {
-        let x = side * 1.7;
-        m.block_at(x, (0.0, 1.2), (0.42, -2.2, 2.2), (0.42, -2.7, 2.7), DARK);
-        for i in 0..5 {
-            m.wheel(v(x, 0.6, -1.8 + i as f32 * 0.9), 0.42, 0.95, STEEL);
-        }
-    }
-    m.cube(v(0.0, 0.95, 0.0), v(2.8, 0.5, 2.2), STEEL);
-    m.column(v(0.0, 1.1, 0.0), 0.35, (1.2, 1.2), 12, DARK);
-    m
-}
-
-/// And the part that turns, around the y axis.
-pub fn excavator() -> Shape {
-    let mut m = Shape::new();
-    m.surface(Surface::Paint);
-    m.block((1.45, 2.9), (1.75, -1.6, 2.9), (1.7, -1.5, 2.75), YELLOW);
-    m.block_at(-1.05, (2.9, 4.2), (0.65, -1.7, 0.4), (0.58, -1.4, 0.4), YELLOW);
-    m.lit();
-    m.cube(v(0.0, 2.1, 2.93), v(3.0, 0.9, 0.1), ORANGE);
-    m.surface(Surface::Glass);
-    m.quad(v(-0.5, 3.0, -1.7), v(-1.6, 3.0, -1.7), v(-1.55, 4.05, -1.46), v(-0.55, 4.05, -1.46), GLASS);
-    m.lit();
-    // Boom, stick and bucket.
-    let beam = |m: &mut Shape, a: Vec3, b: Vec3, wide: f32, high: (f32, f32)| {
-        let up = (b - a).cross(Vec3::X).normalize() * -1.0;
-        let up = if up.y < 0.0 { -up } else { up };
-        let x = Vec3::X * wide;
-        let (p, q) = ([a - x, a + x, a + x + up * high.0, a - x + up * high.0], [b - x, b + x, b + x + up * high.1, b - x + up * high.1]);
-        for i in 0..4 {
-            let j = (i + 1) % 4;
-            m.quad(p[j], p[i], q[i], q[j], YELLOW);
-            m.quad(p[i], p[j], q[j], q[i], YELLOW);
-        }
-    };
-    beam(&mut m, v(0.6, 2.6, -1.4), v(0.6, 6.6, -4.4), 0.3, (0.7, 0.9));
-    beam(&mut m, v(0.6, 6.6, -4.4), v(0.6, 6.0, -7.6), 0.3, (0.9, 0.6));
-    beam(&mut m, v(0.6, 6.4, -7.2), v(0.6, 2.2, -8.8), 0.24, (0.7, 0.4));
-    m.rod(v(0.6, 3.4, -2.4), v(0.6, 6.2, -5.2), 0.12, 6, STEEL);
-    m.rod(v(0.6, 7.2, -5.4), v(0.6, 6.9, -7.6), 0.11, 6, STEEL);
-    m.block_at(0.6, (1.0, 2.4), (0.6, -9.3, -8.2), (0.75, -9.7, -8.0), SHADE);
-    for i in 0..4 {
-        m.cube(v(0.15 + i as f32 * 0.3, 0.9, -9.3), v(0.12, 0.4, 0.12), CREAM);
-    }
-    m
-}
-
 /// A belt from one end of a gap to the other, along z from 0 to `-long`. The stones on it are apart: see `shows`.
 pub fn belt(long: f32) -> Shape {
     let mut m = Shape::new();

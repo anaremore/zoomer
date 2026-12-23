@@ -1,12 +1,12 @@
 //! What moves in the quarry: excavators, stones on the belts, and blasts.
 
-use bevy::prelude::*;
+use bevy::{camera::visibility::VisibilityRange, prelude::*};
 use sim::{
     Phase, Road, TICK_RATE,
     quarry::{BLASTS, BLAST_EVERY, BLAST_WARNING, Below, JUMPS, floor, since_blast},
 };
 
-use super::{CREAM, ORANGE, RED, ROAD, machines, rand, there, v};
+use super::{CREAM, ORANGE, RED, ROAD, digger, rand, there, v};
 use crate::{
     Game,
     art::{Ink, Shape},
@@ -30,15 +30,13 @@ pub enum Show {
 /// Meters a second.
 const BELT: f32 = 5.0;
 const DUST: i32 = 16;
+/// From how far away an excavator is drawn with fewer faces, in meters.
+const DIGGER_AFAR: f32 = 110.0;
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
-    let mut spawn = |mesh: Handle<Mesh>, place: Transform, show: Option<Show>| {
-        let mut it = commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), place));
-        if let Some(show) = show {
-            it.insert(show);
-        }
-    };
-    let (tracks, digger) = (meshes.add(machines::tracks().build()), meshes.add(machines::excavator().build()));
+    // Each in full, and simpler for those that are far away, as most of them are.
+    let mut both = |shape: Shape| [meshes.add(shape.build()), meshes.add(shape.merged(0.14).build())];
+    let (tracks, house) = (both(digger::tracks()), both(digger::house()));
     // On the rim, by how far from the edge and where along the road, and two down by the pond.
     let rim = [(8.0, 30.0, -1.4), (5.0, 215.0, -1.0), (6.0, 640.0, -1.6), (4.0, 1120.0, -1.3), (8.0, -150.0, -1.2)].map(|(out, s, turn)| {
         let deep = -ROAD.elevation(s);
@@ -47,10 +45,17 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let shore = [(400.0, -120.0, 2.2), (168.0, 60.0, -0.9)]
         .map(|(x, z, turn)| Transform::from_xyz(x, super::BOTTOM - 0.3, z).with_rotation(Quat::from_rotation_y(turn)));
     for (i, place) in rim.into_iter().chain(shore).enumerate() {
-        let place = place.with_scale(Vec3::splat(1.35));
-        spawn(tracks.clone(), place, None);
-        spawn(digger.clone(), place, Some(Show::Digger(place, i as f32 * 1.9)));
+        let place = place.with_scale(Vec3::splat(digger::SIZE));
+        for (k, range) in [0.0..DIGGER_AFAR, DIGGER_AFAR..f32::MAX].into_iter().enumerate() {
+            let range = VisibilityRange { use_aabb: true, ..VisibilityRange::abrupt(range.start, range.end) };
+            commands.spawn((tag.clone(), Mesh3d(tracks[k].clone()), MeshMaterial3d(ink.clone()), place, range.clone()));
+            let turns = Show::Digger(place, i as f32 * 1.9);
+            commands.spawn((tag.clone(), Mesh3d(house[k].clone()), MeshMaterial3d(ink.clone()), place, range, turns));
+        }
     }
+    let mut spawn = |mesh: Handle<Mesh>, place: Transform, show: Show| {
+        commands.spawn((tag.clone(), Mesh3d(mesh), MeshMaterial3d(ink.clone()), place, show));
+    };
     let mut one = Shape::new();
     one.blob(Vec3::ZERO, v(0.6, 0.45, 0.6), 0.6, 3, 0xEED7A8);
     let one = meshes.add(one.build());
@@ -59,7 +64,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             let count = 7;
             for i in 0..count {
                 let ends = (at(ROAD, x, 0.8, j.lip + 1.0), at(ROAD, x, 0.8, j.land - 1.6));
-                spawn(one.clone(), Transform::from_translation(ends.0), Some(Show::Stone(ends.0, ends.1, i as f32 / count as f32 + x * 0.013)));
+                spawn(one.clone(), Transform::from_translation(ends.0), Show::Stone(ends.0, ends.1, i as f32 / count as f32 + x * 0.013));
             }
         }
     }
@@ -68,12 +73,12 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for (i, &(x, s)) in BLASTS.iter().enumerate() {
         for side in [-1.0, 1.0] {
             let place = there(-13.35, floor(-12.9, s) + 1.25, s + side * 6.0);
-            spawn(lamp.clone(), place.with_scale(Vec3::ZERO), Some(Show::Lamp(i)));
+            spawn(lamp.clone(), place.with_scale(Vec3::ZERO), Show::Lamp(i));
         }
         let place = at(ROAD, x, floor(x, s), s);
         for k in 0..DUST {
             let mesh = dust[if k % 8 == 7 { 3 } else { k as usize % 3 }].clone();
-            spawn(mesh, Transform::from_translation(place).with_scale(Vec3::ZERO), Some(Show::Dust(i, k)));
+            spawn(mesh, Transform::from_translation(place).with_scale(Vec3::ZERO), Show::Dust(i, k));
         }
     }
 }
