@@ -96,10 +96,26 @@ impl Help {
 impl Cycle {
     /// The most sideways pull that can be asked for at a speed: by the tires, or by how far
     /// the handlebars turn.
-    fn most(&self, spec: &CarSpec, speed: f32, input: &Input) -> f32 {
+    pub(crate) fn most(&self, spec: &CarSpec, speed: f32, input: &Input) -> f32 {
         let careful = if input.raw_steering || input.help == Help::Sim { 0.0 } else { CAREFUL };
         let share = input.help.aid().asks * (1.0 - careful * ((speed.abs() - 15.0) / 35.0).clamp(0.0, 1.0));
         (spec.grip * share).min(speed * speed * LOCK.tangent() / self.base)
+    }
+
+    /// How quickly it tips at a speed, rad/s.
+    fn quick(&self, pace: f32) -> f32 {
+        self.nimble / (1.0 + pace / self.steady)
+    }
+
+    /// The share of the way to another lean that is behind it after this long, roughly.
+    pub(crate) fn leant(&self, pace: f32, seconds: f32) -> f32 {
+        (self.quick(pace) / (2.0 * SETTLES) * seconds).min(1.0)
+    }
+
+    /// Landing harder than this throws the rider off, who stands on the pegs for it. After what
+    /// the springs have swallowed, m/s.
+    pub(crate) fn lands(&self) -> f32 {
+        quarry::HARD + 0.7 * self.clings
     }
 
     /// How far over it goes for a sideways pull.
@@ -108,7 +124,7 @@ impl Cycle {
     }
 
     /// And the other way round.
-    fn pull_of(lean: f32) -> f32 {
+    pub(crate) fn pull_of(lean: f32) -> f32 {
         HOLDS * lean.clamp(-1.25, 1.25).tangent()
     }
 }
@@ -162,6 +178,13 @@ impl Car {
         ((rate * speed + (rate - self.spin) * speed * 0.8) / most).clamp(-1.0, 1.0)
     }
 
+    /// The `steer` that keeps it going straight with bent handlebars.
+    pub(crate) fn unbent(&self, harm: Harm, weather: Weather) -> f32 {
+        let spec = weather.on(self.kind.spec());
+        let bend = self.damage.bend(harm) * (self.speed.abs() / 12.0).min(1.0);
+        spec.cycle.map_or(0.0, |c| -bend / c.most(&spec, self.speed.max(3.0), &Input::default()))
+    }
+
     /// `Car::step` for bikes.
     pub(crate) fn ride(&mut self, cycle: Cycle, input: Input, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         let mut b = Balance { lost: false, ..self.balance() };
@@ -188,7 +211,7 @@ impl Car {
         let asked = bars * most * f32::from(forward > 0.0) + self.damage.bend(harm) * (pace / 12.0).min(1.0);
         let to = Cycle::lean_for(asked);
         // A wheel in the air does nothing to hold it up or to turn it.
-        let quick = cycle.nimble / (1.0 + pace / cycle.steady) * (1.0 - b.pitch.abs().min(0.6));
+        let quick = cycle.quick(pace) * (1.0 - b.pitch.abs().min(0.6));
         b.tipping += ((to + LOW * b.slide * b.lean.sign() - b.lean) * quick - b.tipping * 2.0 * SETTLES) * quick * dt;
         b.lean = (b.lean + b.tipping * dt).clamp(-1.25, 1.25);
         // Lying lower in a slide turns nobody any sharper.
@@ -296,6 +319,18 @@ impl Car {
         b.lost = aid.harsh > 0.0 && (b.slide >= 1.0 || b.pitch.abs() > OVER || sideways);
         self.bike = Some(b);
         self.roll_along(road, next, slid, spin, dt)
+    }
+
+    /// How a bike that was balanced like this is a moment later with both wheels in the air. Nothing slides up
+    /// there. The rider lays it over a little with the handlebars, and has it level again to land.
+    pub(crate) fn glide(&mut self, was: Balance, steer: f32, dt: f32) {
+        let mut b = Balance { lost: false, slide: (was.slide - 2.5 * dt).max(0.0), ..was };
+        let to = steer.clamp(-1.0, 1.0) * 0.42;
+        b.tipping += ((to - b.lean) * 5.0 - b.tipping * 2.0 * SETTLES) * 5.0 * dt;
+        b.lean = (b.lean + b.tipping * dt).clamp(-1.25, 1.25);
+        b.pitching += (-b.pitch * 4.0 - b.pitching * 2.0) * 4.0 * dt;
+        b.pitch += b.pitching * dt;
+        self.bike = Some(b);
     }
 
     /// The throttle of a bike without gears: gas and brake, and the feet in reverse.
@@ -486,7 +521,7 @@ impl World {
         // Not too far from the bike, or it would be a long way back.
         let share = 0.6_f32.min(14.0 / pace);
         let mut walker = Walker::at(body.x, body.s, wrap(vx.angle_over(vs)));
-        walker.y = 0.5;
+        walker.y = body.y.max(0.0) + 0.5;
         let flips = balance.pitch < -0.5;
         walker.knock(vx * share, vs * share, if flips { 5.0 } else { 1.5 + (blow.lost * 0.22).min(4.5) });
         walker.safe = 1.5;

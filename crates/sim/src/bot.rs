@@ -18,6 +18,38 @@ const OVERSHOT: f32 = 18.0;
 const RUN_UP: f32 = 50.0;
 /// How far behind the ball to turn when going back for it the long way.
 const TURN_AT: f32 = 55.0;
+/// Seconds until somebody who fell off a bike rides on.
+const FALLEN: f32 = 10.0;
+/// Seconds from a deadly crash to the start.
+const REBORN: f32 = 6.0;
+
+/// `TURN_AT` for a car. A bike comes round in less, and is quicker off again.
+fn turn_at(kind: CarKind) -> f32 {
+    if kind.is_bike() { 38.0 } else { TURN_AT }
+}
+
+/// Room to take behind the ball when backing up to it, and how fast that goes in the end (m/s).
+/// Feet are slow, so a bike goes no further than it takes to hit a ball that is `aside` with a will.
+fn backing_up(kind: CarKind, aside: f32) -> (f32, f32) {
+    if kind.is_bike() { (aside.clamp(18.0, 24.0), 3.3) } else { (RUN_UP, 12.0) }
+}
+
+/// What a fall counts for. In the middle of the traffic there may be no safe way out, so whoever
+/// stands there gets bolder now and then.
+fn fallen(w: &World) -> f32 {
+    if w.car.speed.abs() < 4.0 && w.tick / TICK_RATE % 7 > 3 { FALLEN * 0.2 } else { FALLEN }
+}
+
+/// Seconds that a rider loses who hits something at `pace` and has `lost` less of it afterwards.
+/// `None` if that is not enough to come off.
+fn fall(w: &World, pace: f32, lost: f32) -> Option<f32> {
+    let clings = w.car.kind.spec().cycle?.clings;
+    // Alone, whoever dies has all of the way before them again.
+    let again = if w.role == Role::Guided { 20.0 } else { REBORN + (w.car.s - ROAD_START).max(0.0) / 28.0 };
+    // It may turn out a little worse than it looks from here.
+    let deadly = if pace > 38.0 { ((lost - 26.0) / 8.0).clamp(0.0, 1.0) } else { ((lost - 40.0) / 8.0).clamp(0.0, 1.0) };
+    (lost > clings * 0.85).then_some(fallen(w) + (again - FALLEN).max(0.0) * deadly)
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Pedal {
@@ -79,20 +111,25 @@ fn decide(w: &World) -> Input {
     let turned = wrap(car.heading()).abs();
 
     // Down on the haul road, with the ball up on the ledge beside it.
-    let below = w.quarry.is_some() && car.x > quarry::SIDE && car.fall.y < quarry::floor(quarry::SIDE - 0.1, car.s) - 0.6;
+    // A bike goes all the way back to where it gets up with ease.
+    let step = if car.kind.is_bike() { 0.1 } else { 0.6 };
+    let below = w.quarry.is_some() && car.x > quarry::SIDE && car.fall.y < quarry::floor(quarry::SIDE - 0.1, car.s) - step;
     if golf && (past > 0.0 || below) && let Some(input) = climb_back(w) {
         return input;
     }
 
     // Going back for the ball on the other side of the road, unless it rolls this way.
-    let back = golf && turned > PI - 0.5 && past > -TURN_AT && car.s > ROAD_START + 35.0;
+    let back = golf && turned > PI - 0.5 && past > -turn_at(car.kind) && car.s > ROAD_START + 35.0;
     // The ball counts as missed until there is room for a good swing. Slow and off to
     // one side there is no getting in line any more.
     let aside = (w.ball.pos.x - car.x).abs() - spec.half_width;
     let run_up = if car.gear < 0 && !blocked(w, -1.0, 4.0) {
-        RUN_UP
+        backing_up(car.kind, aside).0
     } else if car.speed < 6.0 && w.ball.vel.s < 4.0 {
-        (aside * 1.5).clamp(8.0, 21.0)
+        // Well short of how far it backs up, or it would never make up its mind.
+        if car.kind.is_bike() { aside.clamp(6.0, 12.0) } else { (aside * 1.5).clamp(8.0, 21.0) }
+    } else if car.kind.is_bike() {
+        if car.speed < 10.0 { aside.clamp(0.0, 12.0) } else { 0.0 }
     } else if car.speed < 10.0 {
         (aside * 1.5).clamp(0.0, 21.0)
     } else {
@@ -120,10 +157,11 @@ fn decide(w: &World) -> Input {
         bend *= w.road.gain(car.x, car.s);
     }
     let steer = car.steer_for(way * rate + bend * car.speed, w.weather);
+    let steer = if car.kind.is_bike() { (steer + car.unbent(w.harm, w.weather)).clamp(-1.0, 1.0) } else { steer };
 
     // Slow down in time for the bends ahead, and to 26 m/s for turning round.
     let mut most = if back {
-        (26.0_f32.squared() + 12.0 * (past + TURN_AT - 30.0).max(0.0)).sqrt()
+        (26.0_f32.squared() + 12.0 * (past + turn_at(car.kind) - 30.0).max(0.0)).sqrt()
     } else {
         f32::MAX
     };
@@ -135,6 +173,9 @@ fn decide(w: &World) -> Input {
         if bend > 0.0 {
             most = most.min((share * spec.grip / bend + 2.0 * 11.0 * ahead).sqrt());
         }
+    }
+    if let Some(cycle) = spec.cycle.as_ref().filter(|_| w.quarry.is_some() && !back) {
+        most = most.min(quarry::dares(car.x, car.s, cycle));
     }
     let pedal = if pedal == Pedal::Follow {
         let faster = follow_speed(&spec, &w.ball, car.s) - car.speed;
@@ -162,17 +203,27 @@ fn climb_back(w: &World) -> Option<Input> {
         return None;
     }
     let on_haul = car.x > quarry::SIDE + 1.5;
-    let (across, along) = if on_haul { (19.0 - car.x, -30.0) } else { (19.0 - car.x, 6.0) };
+    // A truck stops right in front of a bike. That gets round it in little room, and has to.
+    let up = if car.kind.is_bike() && car.speed < 10.0 { -5.0 } else { -30.0 };
+    let (across, along) = if on_haul { (19.0 - car.x, up) } else { (19.0 - car.x, 6.0) };
     let off = wrap(across.angle_over(along) - car.heading());
     let slow = car.speed < 3.0;
     // Up against the barrier or the rock.
     let nose = car.x + car.heading().sine() * car.kind.spec().half_length;
     let front = car.s + car.heading().cosine() * (car.kind.spec().half_length + 0.8);
     let cliff = quarry::floor(nose, front) > car.fall.y + 0.6;
-    let stuck = cliff || nose > quarry::EDGE - 0.8 || on_haul && nose < quarry::SIDE + 0.8;
+    let rock = car.kind.is_bike() && car.x > quarry::SIDE && nose < quarry::SIDE + 0.4
+        && quarry::floor(quarry::SIDE - 0.1, front) > car.fall.y + 0.6;
+    let stuck = cliff || rock || nose > quarry::EDGE - 0.8 || on_haul && nose < quarry::SIDE + 0.8;
     let caught = stuck || w.touched > 0.0 || blocked(w, 1.0, 2.0);
     // Back and forth, as a bus is nearly as long as the haul road is wide.
-    if slow && caught && w.tick / TICK_RATE % 3 == 0 || !caught && car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
+    let backs = if car.kind.is_bike() {
+        // That needs a run-up on foot, and then comes round by itself.
+        w.tick / TICK_RATE % 3 != 0 && (slow && caught || car.gear < 0 && car.speed < -0.5)
+    } else {
+        slow && caught && w.tick / TICK_RATE % 3 == 0 || !caught && car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2
+    };
+    if backs {
         // Backs off a little, turning on the way.
         return Some(Input { brake: 0.6, steer: -off.sign(), ..Input::default() });
     }
@@ -222,20 +273,31 @@ fn boxed_in(w: &World, car: &Body) -> bool {
 /// Repairs the car and gets back in.
 fn walk(w: &World, me: &Walker) -> Input {
     let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
-    if w.work_at_hand().is_some_and(|p| !p.is_panel()) {
+    // Looks don't matter to it. Falling off a bike happens too often to mend every dent.
+    let damage = &w.car.damage;
+    let bike = w.car.kind.is_bike();
+    let rides_on = bike && damage.broken() == 0;
+    if !rides_on && w.work_at_hand().is_some_and(|p| !p.is_panel()) {
         return Input { fix: true, ..Input::default() };
     }
-    // Looks don't matter to it.
-    let damage = &w.car.damage;
     let far = |p: &Part| p.distance(&car, me);
-    let work = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
+    let work = Part::ALL.into_iter().filter(|p| !rides_on && !p.is_panel() && damage.step(*p) > 0);
     let next = work.min_by(|a, b| far(a).order(&far(b)));
     // A car that still drives need not wait for others to make room.
     let enough = next.is_none() || !w.disabled() && boxed_in(w, &car);
     if enough && w.at_hand() == Some(w.ride) {
         return Input { door: true, ..Input::default() };
     }
-    let mut to = next.map_or((car.x, car.s), |part| around(&car, me, part));
+    let mut to = if bike { beside(w, &car, me) } else { next.map_or((car.x, car.s), |part| around(&car, me, part)) };
+    if bike && let Some(b) = w.at_hand().filter(|&i| i != w.ride).and_then(|i| w.vehicle(i as usize)) {
+        let (over, along) = (b.x - me.x, me.s - b.s);
+        let end = b.half_length + 0.6;
+        if (over > 0.0) == (to.0 > b.x) && (over > 0.0) != (me.x > to.0) && along.abs() < end {
+            // Another vehicle stands between them. Round its nearer end, or the other one if that is no good.
+            let front = (to.1 > b.s) != (w.tick / TICK_RATE % 20 > 13);
+            to = (me.x, b.s + if front { end + 0.6 } else { -end - 0.6 });
+        }
+    }
     // Now and then it steps back from whoever stopped for it and is in the way.
     let waits = |i: usize| i != w.ride as usize && w.vehicle(i).is_some_and(|b| me.gap(&b) < 6.0 && b.vs.abs() < 1.0);
     if w.tick / TICK_RATE % 15 > 10 && w.loose.iter().any(|l| waits(l.vehicle as usize)) {
@@ -244,6 +306,19 @@ fn walk(w: &World, me: &Walker) -> Input {
     let (x, s) = (to.0 - me.x, to.1 - me.s);
     let long = x.long_side(s).max(1.0);
     Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() }
+}
+
+/// Where to stand to get to every part of a bike: beside it, on the nearer side that is on the road and not in the
+/// rock.
+fn beside(w: &World, bike: &Body, me: &Walker) -> (f32, f32) {
+    let (sin, cos) = bike.yaw.sine_cosine();
+    let side = |r: f32| (bike.x + r * cos, bike.s - r * sin);
+    let rock = |at: &(f32, f32)| w.quarry.is_some() && quarry::floor(at.0, at.1) > me.y + quarry::STEP;
+    let right = if w.quarry.is_some() { quarry::EDGE } else { HALF_ROAD };
+    let on_road = |at: &(f32, f32)| at.0 > 0.36 - HALF_ROAD && at.0 < right - 0.36 && !rock(at);
+    let far = |at: &(f32, f32)| (at.0 - me.x).long_side(at.1 - me.s);
+    let near = [side(0.9), side(-0.9)].into_iter().filter(on_road).min_by(|a, b| far(a).order(&far(b)));
+    near.unwrap_or((bike.x, bike.s))
 }
 
 /// Where to walk to get to a part of a car: round it, the shorter way that no wall blocks,
@@ -371,10 +446,14 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
     let side = spec.half_width + 0.25;
     let hills = w.quarry.is_some();
     let edge = w.road.keep_in(f32::MAX, if playing { w.ball.pos.s } else { car.s }, side);
+    // A shot that is still to come always looks better than one that it can see to the end. So with the ball lying
+    // there and nothing in the way, a bike doesn't get to put it off.
+    let goes = car.kind.is_bike() && playing && car.speed < 6.0 && w.ball.vel.s.abs() < 1.0
+        && !others.iter().any(|o| o.s < 80.0 && (o.x - car.x).abs() < 8.0);
     let mut consider = |line: f32, wait: f32| {
         let line = line.clamp(side - HALF_ROAD, edge);
         for pedal in [Pedal::Gas, Pedal::Hold, Pedal::Brake, Pedal::Follow] {
-            if pedal == Pedal::Follow && (!playing || wait > 0.0) {
+            if pedal == Pedal::Follow && (!playing || wait > 0.0) || goes && pedal != Pedal::Gas {
                 continue;
             }
             let cost = imagine(w, &others, &balls, way, line, pedal, wait);
@@ -422,10 +501,17 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
     let power = spec.push * spec.top_speed * if w.boost > 0.1 { 0.38 } else { 0.27 };
     let mut cost = (line - car.x).abs() * 0.004;
     if car.kind.is_bike() {
-        // Meeting somebody head-on is worse there than anywhere else.
-        cost += (TEE_X * 0.5 - line).max(0.0) * 0.3;
+        cost += if way < 0.0 && w.ball.pos.s > car.s + spec.half_length {
+            // Past the ball it gets in line with it already, as there may be little room for that afterwards.
+            (line - w.ball.pos.x).abs() * 0.1
+        } else {
+            // Meeting somebody head-on is worse there than anywhere else.
+            (TEE_X * 0.5 - line * way).max(0.0) * 0.3
+        };
     }
     let mut now = 0.0;
+    // The pull of the lean that it has. Another one takes a while.
+    let mut leans = bike::Cycle::pull_of(car.balance().lean);
     let hills = w.quarry.is_some();
     // Up to here it flies.
     let high = car.fall.y - w.road.floor(car.x, car.s);
@@ -447,12 +533,25 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         }
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
-        vx += sideways(car.kind, v, vx, x, line) * TICK;
+        let mut across = sideways(car.kind, v, vx, x, line);
+        if let Some(cycle) = &spec.cycle {
+            // What the bend takes of it goes first.
+            let at = car.s + s * way;
+            let bend = w.road.curvature(at) * way * v * v * w.road.gain(x, at);
+            let most = cycle.most(&spec, v, &Input::default());
+            leans += ((across + bend).clamp(-most, most) - leans) * cycle.leant(v, TICK);
+            across = leans - bend;
+        }
+        vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
         if hills && s >= lands {
             let (from, to) = (car.s + before.1 * way, car.s + s * way);
-            if let Some(far) = quarry::leaps(x, from, to, v) {
+            let far = match &spec.cycle {
+                Some(c) => quarry::rides_off(x, from, to, v, c.springy),
+                None => quarry::leaps(x, from, to, v),
+            };
+            if let Some(far) = far {
                 lands = s + far;
             } else {
                 let edge = quarry::floor(x, to) - quarry::floor(before.0, from);
@@ -486,7 +585,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 c.fall = Fall { y: w.road.floor(c.x, c.s), rise: 0.0 };
                 return match hit(&c, ball, w.road, false) {
                     Some((after, meeting)) => {
-                        cost + when + nudge(meeting) + after_shot(after, w.road)
+                        cost + when + nudge(meeting) + after_shot(after, w.road) + behind(w, others, (c.x, c.s - car.s, v), when)
                     }
                     None => cost + when + OVERSHOT + (COURSE_LENGTH - ball.pos.s) / PACE,
                 };
@@ -494,8 +593,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         }
 
         for o in others {
-            if o.hole && v > 40.0 {
-                // Fast enough to jump it.
+            if o.hole && v > 40.0 && !(car.kind.is_bike() && way < 0.0) {
+                // Fast enough to jump it. Going back a bike will be slowing down there.
                 continue;
             }
             let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s);
@@ -513,9 +612,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
                 let lost = (v - o.vs).max(0.0) * share;
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
-                let pain = if spec.cycle.is_some_and(|c| lost > c.clings) {
-                    // Off the bike, and maybe all the way back to the start.
-                    if lost > 30.0 { 60.0 } else { 9.0 }
+                // Braking as well as they can, that is still a blow for somebody on a bike.
+                let shoved = if ds < 0.0 { (o.vs - v - 6.0 * now).max(0.0) * share } else { 0.0 };
+                let pain = if let Some(fall) = fall(w, v, lost.max(shoved)) {
+                    fall
                 } else if was_beside {
                     1.2
                 } else if lost > spec.crash_speed {
@@ -531,6 +631,28 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         }
     }
     cost + now + the_rest(w, balls, STEPS, s, v, x)
+}
+
+/// Seconds that a bike should lose right after a shot from this place at this speed, because of
+/// what comes up behind the ball. A car only gets a dent there.
+fn behind(w: &World, others: &[Other], (x, s, v): (f32, f32, f32), now: f32) -> f32 {
+    let spec = w.car.kind.spec();
+    if spec.cycle.is_none() {
+        return 0.0;
+    }
+    let pains = others.iter().filter(|o| !o.hole).filter_map(|o| {
+        let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s - o.half_length - spec.half_length);
+        let left = ds / (v - o.vs).max(0.1);
+        if ds < -2.0 || left > 1.6 {
+            return None;
+        }
+        // As far as it gets out of the way by then.
+        let swerves = 2.5 * (left - 0.25).max(0.0).squared();
+        let inside = o.half_width + spec.half_width + 0.5 - (dx + o.vx * left).abs() - swerves;
+        let lost = (v - o.vs).max(0.0) * o.mass / (o.mass + spec.mass * 1.4) * 1.15;
+        (inside > 0.0).then(|| fall(w, v, lost)).flatten()
+    });
+    pains.fold(0.0, f32::max)
 }
 
 /// Seconds lost by a weak hit, which leaves the ball right in the way.
@@ -654,7 +776,7 @@ fn manoeuvre(w: &World, missed: bool) -> Input {
     let boxed_in = blocked(w, -1.0, 3.0);
     let lane = [shoulder, car.x]
         .into_iter()
-        .find(|&x| !boxed_in && past_ball && free(x, ball.s - RUN_UP - 15.0, car.s));
+        .find(|&x| !boxed_in && past_ball && free(x, ball.s - backing_up(car.kind, (ball.x - car.x).abs()).0 - 15.0, car.s));
     let scene = Scene { w, around, missed, lane };
     let mut best = (f32::MAX, Input::default());
     // Nearly standing still it fancies another move every two seconds, to get out of
@@ -746,24 +868,39 @@ impl Scene<'_> {
         let mut cost = 0.0;
         let mut now = 0.0;
         let mut pushed = false;
+        // Since when a bike has been in somebody's way. They need a moment to notice.
+        let mut noticed = vec![f32::MAX; if car.kind.is_bike() { self.around.len() } else { 0 }];
         for i in 0..264 {
             let round = hold == ALL_THE_WAY && wrap(goal - car.heading()).abs() < 1.0;
             let input = if now < hold && !round { eased(first, &car) } else { self.straighten(&car, first, goal) };
             now += dt;
             if let Some(blow) = car.step(input, false, w.road, w.harm, w.weather, dt) {
                 cost += blow.lost * 0.1 + 0.3 * dt;
+                if let Some(fall) = fall(w, car.speed.abs() + blow.lost, blow.lost) {
+                    return cost + fall + self.left_to_do(&car);
+                }
+            }
+            if car.balance().lost {
+                return cost + fallen(w) + self.left_to_do(&car);
             }
             if i % 8 > 0 {
                 continue;
             }
             let me = car.body();
-            for b in &self.around {
+            for (i, b) in self.around.iter().enumerate() {
                 let mut there = Body { x: b.x + b.vx * now, s: b.s + b.vs * now, ..*b };
                 if b.vs * (start.s - b.s) > 0.0 && (me.x - b.x).abs() < 2.4 && b.vs * me.vs > -12.0 * b.vs.abs() {
                     // Drivers brake for whoever is in their lane.
-                    let braking = now.min(b.vs.abs() / 7.0);
-                    there.vs -= 7.0 * braking * b.vs.sign();
-                    there.s = b.s + (b.vs + there.vs) * 0.5 * braking;
+                    if let Some(since) = noticed.get_mut(i) {
+                        *since = since.min(now + 0.4);
+                        let braking = (now - *since).clamp(0.0, b.vs.abs() / 7.0);
+                        there.vs -= 7.0 * braking * b.vs.sign();
+                        there.s -= 3.5 * braking * braking * b.vs.sign();
+                    } else {
+                        let braking = now.min(b.vs.abs() / 7.0);
+                        there.vs -= 7.0 * braking * b.vs.sign();
+                        there.s = b.s + (b.vs + there.vs) * 0.5 * braking;
+                    }
                 }
                 if start.touches(b).is_some() {
                     // Already touching: it may slide along, but not push deeper.
@@ -782,6 +919,9 @@ impl Scene<'_> {
                     pushed = true;
                     continue;
                 }
+                if let Some(fall) = fall(w, car.speed.abs(), closing * b.mass / (b.mass + me.mass)) {
+                    cost += fall;
+                }
                 car.speed = 0.0;
                 return cost + 0.8 + (closing * 0.25).min(2.0) + self.left_to_do(&car) + self.nowhere(&car);
             }
@@ -789,7 +929,24 @@ impl Scene<'_> {
                 cost += 0.4;
             }
         }
-        cost + self.left_to_do(&car) + self.nowhere(&car)
+        cost + self.left_to_do(&car) + self.nowhere(&car) + self.run_over(&car, now)
+    }
+
+    /// Seconds that a bike should lose because somebody comes up much faster than it goes by then.
+    fn run_over(&self, car: &Car, now: f32) -> f32 {
+        if !car.kind.is_bike() {
+            return 0.0;
+        }
+        let me = car.body();
+        let soon = self.around.iter().filter_map(|b| {
+            let closing = (b.vs - me.vs) * b.vs.sign();
+            let gap = (me.s - b.s - b.vs * now) * b.vs.sign() - b.half_length - me.half_length;
+            let aside = (b.x + b.vx * now - me.x).abs() - b.half_width - me.half_width;
+            // They would have to brake harder than they can.
+            let harder = closing * closing / (2.0 * gap.max(0.5)) - 5.0;
+            (gap > -4.0 && aside < 0.4 && closing > 6.0 && harder > 0.0).then(|| (harder / 5.0).min(1.0) * fallen(self.w))
+        });
+        soon.fold(0.0, f32::max)
     }
 
     /// Getting nowhere now means getting nowhere later.
@@ -816,12 +973,13 @@ impl Scene<'_> {
             return turned * 2.0 + across(0.0) - (car.s - self.w.car.s + on * 1.5) / 25.0 + stuck;
         }
         let past = car.s + car.kind.spec().half_length - self.w.ball.pos.s;
-        if past < -RUN_UP && turned < 0.7 {
+        let (run_up, backwards) = backing_up(car.kind, (self.w.ball.pos.x - car.x).abs());
+        if past < -run_up && turned < 0.7 {
             return 0.0;
         }
-        let reverse = (past + RUN_UP).max(0.0) / 12.0 + turned * 1.2 + (on + 13.0).max(0.0) / 12.0
+        let reverse = (past + run_up).max(0.0) / backwards + turned * 1.2 + (on + 13.0).max(0.0) / 12.0
             + if self.lane.is_none() { 15.0 } else { 0.0 };
-        let round = 4.0 + (past + TURN_AT).max(0.0) / 24.0 + (PI - turned) + across(PI) + (on + 24.0).max(0.0) / 16.0
+        let round = 4.0 + (past + turn_at(car.kind)).max(0.0) / 24.0 + (PI - turned) + across(PI) + (on + 24.0).max(0.0) / 16.0
             + if facing < 0.0 { stuck } else { 0.0 };
         reverse.min(round)
     }

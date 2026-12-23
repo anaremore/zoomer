@@ -1437,6 +1437,8 @@ impl World {
             }
             if self.foot.is_none() {
                 self.mind_flight(high, events);
+            }
+            if self.foot.is_none() {
                 self.off_loads(events);
                 self.car_against_traffic(events);
             }

@@ -360,16 +360,18 @@ fn paint_own(
     let wear = settings.worn().wear;
     // Whose own car stands where follows from its color.
     let w = &game.world;
-    let wears = std::array::from_fn(|slot| {
+    let on: [(Wear, Plate); sim::PLAYERS] = std::array::from_fn(|slot| {
+        let me = (wear, settings.plate);
         let Some(room) = mine else {
-            return if slot == w.me as usize { wear } else { default() };
+            return if slot == w.me as usize { me } else { default() };
         };
         let color = w.traffic.vehicles.get(w.own(slot) as usize).map_or(0, |v| v.color);
         let owner = room.players.iter().find(|p| p.color as u32 + 1 == color);
-        owner.map_or(default(), |p| wear_of(&session, &settings, p.id))
+        owner.map_or(default(), |p| if p.id == room.you { me } else { (p.wear, p.plate) })
     });
-    if look.wears != wears {
-        look.wears = wears;
+    let (wears, plates) = (on.map(|o| o.0), on.map(|o| o.1));
+    if (look.wears, look.plates) != (wears, plates) {
+        (look.wears, look.plates) = (wears, plates);
     }
     // A ghost sees no other color than this one.
     let ghost = w.is_ghost();
@@ -514,7 +516,7 @@ fn cars(
         } else if road == sim::Road::QuarryDrop && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
             let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
             let mut mine = sim::Fall::default();
-            crate::quarry::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, steps)
+            crate::quarry::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, r.kind.spec().springy(), steps)
         } else {
             (fall.y, scene::dive(fall.y))
         };
@@ -584,7 +586,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (club, emotes, doors): (Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
+    (look, club, emotes, doors): (Res<Look>, Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -597,7 +599,7 @@ fn drivers(
         let paint = rides::paint_of(w, r.ride, r.kind).unwrap_or(mine);
         // Their own plate stays on their own car.
         let own = !rides::from_the_road(r.kind) && paint == mine;
-        let plate = if own { player.plate } else { crate::foot::plate_of(&game.world, r.ride) };
+        let plate = if own { player.plate } else { look.plate(w, r.ride) };
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let want = (r.kind, paint, player.driver, plate, wear);
         if let Some((driver, had)) = shown[i] {

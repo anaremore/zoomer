@@ -90,6 +90,9 @@ const OFF: f32 = 0.06;
 const AWAY: f32 = 0.08;
 /// How hard the driver can lean to one side in the air, m/s^2.
 const LEAN: f32 = 3.5;
+/// What springs with a lot of travel do: go off a lip faster by this share, lean this much more in the air, and
+/// take this much out of a landing.
+const SPRINGS: (f32, f32, f32) = (0.25, 0.6, 0.35);
 /// Slow balls roll on at this speed where no car could get behind them.
 const FLOW: f32 = 10.0;
 /// And for this far past a gap, or there would be a rock face right behind whoever wants to hit them.
@@ -100,7 +103,7 @@ const SHOWY: f32 = 0.6;
 /// Landing harder than the first of these (m/s) is not clean and pays less, and from the second on it breaks things
 /// instead. Whoever took the steep ramp is a little harder.
 const CLEAN: f32 = 21.5;
-const HARD: f32 = 24.5;
+pub(crate) const HARD: f32 = 24.5;
 /// Sideways by more than this neither (radians).
 const STRAIGHT: f32 = 0.35;
 
@@ -217,10 +220,45 @@ pub(crate) fn flight(y: f32, rise: f32, speed: f32) -> f32 {
     speed * (rise + (rise * rise + 2.0 * GRAVITY * y.max(0.0)).sqrt()) / GRAVITY
 }
 
+/// How many times as fast springs with a lot of travel go up from a lip.
+pub fn hop(springy: f32) -> f32 {
+    1.0 + SPRINGS.0 * springy
+}
+
 /// How far a car flies that goes over a lip between these two places at this speed. For the bot's plans.
 pub(crate) fn leaps(x: f32, from: f32, to: f32, speed: f32) -> Option<f32> {
-    let j = JUMPS.iter().find(|j| from <= j.lip && to > j.lip).filter(|_| x < SIDE)?;
+    let j = over_lip(x, from, to)?;
     Some(flight(floor(x, j.lip), j.ramp(x, j.lip).2 * speed, speed))
+}
+
+/// The same for a bike, which counts on the road below falling away from it.
+pub(crate) fn rides_off(x: f32, from: f32, to: f32, speed: f32, springy: f32) -> Option<f32> {
+    let j = over_lip(x, from, to)?;
+    Some(flight(floor(x, j.lip), slope(x, j.lip).1 * speed * hop(springy), speed))
+}
+
+/// The jump that whatever went from one of these places to the other has just left.
+pub fn over_lip(x: f32, from: f32, to: f32) -> Option<&'static Jump> {
+    JUMPS.iter().find(|j| from <= j.lip && to > j.lip).filter(|_| x < SIDE)
+}
+
+/// How fast a bike may be here to stay on it after the next jump, if it brakes from now on.
+pub(crate) fn dares(x: f32, s: f32, cycle: &bike::Cycle) -> f32 {
+    let near = |j: &&Jump| s <= j.lip && s > j.lip - 200.0;
+    let Some(j) = JUMPS.iter().find(near).filter(|_| x < SIDE) else { return f32::MAX };
+    // Whoever flies too far comes down where the slope has ended, and that is what hurts.
+    let lands = |speed: f32| {
+        let dt = 1.0 / 60.0;
+        let mut s = j.lip;
+        let mut fall = Fall { y: floor(x, s), rise: slope(x, s).1 * speed * hop(cycle.springy) };
+        while fall.y > 0.0 {
+            fall.rise -= (GRAVITY + Road::QuarryDrop.crest(s) * speed * speed) * dt;
+            (fall.y, s) = (fall.y + fall.rise * dt, s + speed * dt);
+        }
+        -fall.rise * (1.0 - SPRINGS.2 * cycle.springy)
+    };
+    let fastest = (0..12).map(|i| 68.0 - 2.5 * i as f32).find(|v| lands(*v) < cycle.lands() - 0.8);
+    fastest.map_or(40.0, |v| (v * v + 2.0 * 7.0 * (j.lip - s)).sqrt())
 }
 
 impl Car {
@@ -228,6 +266,7 @@ impl Car {
     pub(crate) fn leap(&mut self, input: Input, boosting: bool, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         let road = Road::QuarryDrop;
         let (was, before) = (self.body(), self.fall);
+        let (balance, springy) = (self.bike, self.kind.spec().springy());
         let flies = before.y > floor(was.x, was.s) + OFF;
         let mut blow = self.roll(input, boosting, road, harm, weather, dt);
         if before.y < 0.0 {
@@ -240,7 +279,8 @@ impl Car {
             // Tires do nothing up here, and a bend turns away underneath. The driver can lean a little, and the
             // car turns its nose to where it is going by itself, so that a landing can be saved.
             let along = was.vs / (1.0 - bend * was.x);
-            b.vx = was.vx + (input.steer.clamp(-1.0, 1.0) * LEAN - bend * was.vs * along) * dt;
+            let leans = LEAN * (1.0 + SPRINGS.1 * springy);
+            b.vx = was.vx + (input.steer.clamp(-1.0, 1.0) * leans - bend * was.vs * along) * dt;
             b.vs = was.vs + bend * was.vx * along * dt;
             let off = wrap(was.yaw - b.vx.angle_over(b.vs)).sine();
             let home = if was.vs > 8.0 { off * 7.0 } else { 0.0 };
@@ -248,6 +288,9 @@ impl Car {
             b.yaw = wrap(was.yaw + (b.spin - bend * along) * dt);
             b.x = was.x + b.vx * dt;
             b.s = (was.s + b.vs / (1.0 - bend * b.x) * dt).clamp(ROAD_START, road.end());
+            if let Some(balance) = balance {
+                self.glide(balance, input.steer, dt);
+            }
         } else if self.speed.abs() > 0.3 || input.throttle.max(input.brake) > 0.02 && !input.handbrake {
             // `roll` only knows how steep the haul road is.
             let (across, along) = slope(b.x, b.s);
@@ -267,6 +310,9 @@ impl Car {
         }
         let along = b.vs / (1.0 - bend * b.x);
         let mut fall = before;
+        if springy > 0.0 && !flies && fall.rise > 0.0 && over_lip(b.x, was.s, b.s).is_some() {
+            fall.rise *= hop(springy);
+        }
         fall.rise -= (GRAVITY + road.crest(b.s) * along * along) * dt;
         fall.y += fall.rise * dt;
         let ground = floor(b.x, b.s);
@@ -274,7 +320,7 @@ impl Car {
         let climb = dx * b.vx + ds * along;
         let drop = fall.rise - climb;
         if fall.y <= ground {
-            fall = Fall { y: ground, rise: if drop < -6.0 { climb - drop * 0.12 } else { climb } };
+            fall = Fall { y: ground, rise: if drop < -6.0 { climb - drop * 0.12 * (1.0 - springy) } else { climb } };
         } else if !flies && fall.y < ground + OFF && drop < 1.0 {
             fall = Fall { y: ground, rise: climb };
         }
@@ -480,6 +526,15 @@ impl World {
             let met = dx * b.vx + ds * b.vs - before.rise;
             // Rubble gives way.
             let met = if in_gap(b.x, b.s) { met * 0.75 } else { met };
+            let met = met * (1.0 - SPRINGS.2 * self.car.kind.spec().springy());
+            let lands = self.car.kind.spec().cycle.map_or(f32::MAX, |c| c.lands());
+            if met > lands && self.crashed <= 0.0 {
+                // The bike stops at the ground, and whoever sits on it does not.
+                self.wear(Blow { lost: met - HARD, at: (0.0, 1.0), from: (0.0, 1.0) }, events);
+                self.quarry = Some(flight);
+                self.throw_off(Blow { lost: 4.0, at: (0.0, 1.0), from: (0.0, 1.0) }, events);
+                return;
+            }
             if met > HARD && self.crashed <= 0.0 {
                 // On its nose, for all that the damage knows.
                 let lost = met - HARD;
