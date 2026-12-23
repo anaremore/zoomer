@@ -162,6 +162,8 @@ impl Track {
         Some(Remote {
             car: Vec3 { x: p.x, y: foot.map_or(0.0, |w| w.y), s: p.s },
             car_speed: p.speed.abs(),
+            // With its sign, as the speed is negative for whoever rolls backwards after a spin.
+            velocity: foot.map_or((p.speed * p.yaw.sin(), p.speed * p.yaw.cos()), |w| (w.vx, w.vs)),
             yaw: p.yaw,
             drift: sim::wrap(p.heading - p.yaw),
             steered: p.steered,
@@ -181,5 +183,21 @@ impl Track {
             damage: self.state.damage.0,
             ..Remote::default()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whoever_comes_towards_us_does() {
+        for (speed, yaw) in [(30_00, 3142), (-30_00, 0)] {
+            let mut track = Track::waiting(CarKind::Coupe, (0.0, 0.0));
+            let car = Car { s: 500_00, speed, yaw, ..Car::default() };
+            track.push(State { tick: GO_TICK + 100, body: Body::Driving(car), ..State::default() }, f64::from(GO_TICK) + 100.0, Road::LongDrive);
+            let them = track.at(f64::from(GO_TICK) + 101.0, 0.0, Road::LongDrive, false).unwrap();
+            assert!((them.velocity.1 + 30.0).abs() < 0.5 && them.car_speed > 29.0, "{:?}", them.velocity);
+        }
     }
 }

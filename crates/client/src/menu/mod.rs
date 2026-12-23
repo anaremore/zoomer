@@ -28,7 +28,7 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects, Game, SPACINGS,
-    audio::UiSound,
+    audio::{UiSound, VoiceEffects},
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
     chat::Chat,
@@ -173,6 +173,7 @@ pub enum Id {
     Commentator,
     VoiceChat,
     OpenMic,
+    VoiceEffects,
     Microphone,
     Speakers,
     /// Who hears whom during a match.
@@ -1371,6 +1372,11 @@ impl Ctx<'_> {
             Id::Commentator => self.settings.commentator ^= true,
             Id::VoiceChat => self.settings.voice ^= true,
             Id::OpenMic => self.settings.open_mic ^= true,
+            Id::VoiceEffects => {
+                let all = VoiceEffects::ALL;
+                let at = self.settings.voice_effects as i32;
+                self.settings.voice_effects = all[(at + by).rem_euclid(all.len() as i32) as usize];
+            }
             Id::Microphone => {
                 let next = another(&self.voice.microphones, &self.settings.microphone, true, by);
                 self.settings.microphone = next;
@@ -1380,7 +1386,7 @@ impl Ctx<'_> {
             }
             Id::Hear => {
                 let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
-                let all = [Hear::Everyone, Hear::Nearby, Hear::Off];
+                let all = [Hear::Natural, Hear::Nearby, Hear::Off];
                 let at = all.iter().position(|h| *h == room.hear).unwrap_or(0) as i32;
                 self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
             }

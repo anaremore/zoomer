@@ -124,6 +124,55 @@ pub struct Talker {
     before: [f32; VOICE_FRAME],
     /// Below 80 Hz there is only rumble.
     rumble: [f32; 2],
+    level: Level,
+}
+
+/// How loud everybody is in the end, in dB, and by how much that may change them.
+const EVEN: f32 = -23.0;
+const MOST: (f32, f32) = (-9.0, 12.0);
+
+/// Brings quiet and loud people to about the same loudness. It goes by the last few seconds of
+/// speech and moves slowly, so whoever shouts is still louder. In silence it holds still.
+struct Level {
+    /// In dB: what is always there in the room, how loud this person speaks, and what is done about it.
+    room: f32,
+    voice: f32,
+    gain: f32,
+    /// Seconds of speech so far.
+    heard: f32,
+    /// The gain at the end of the last frame that was sent.
+    was: f32,
+}
+
+impl Level {
+    /// Listens to a frame of so much power. Only what others hear counts.
+    fn learn(&mut self, power: f32, sending: bool) {
+        const DT: f32 = 0.02;
+        let now = 10.0 * (power + 1e-9).log10();
+        self.room = if now < self.room { self.room + (now - self.room) * 0.2 } else { self.room + DT };
+        if !sending || now < self.room + 10.0 || now < -50.0 {
+            return;
+        }
+        self.heard += DT;
+        // The first words count for more, and a shout never for much.
+        let apart = if self.heard < 0.5 { now - self.voice } else { (now - self.voice).clamp(-8.0, 6.0) };
+        self.voice += apart * (DT / self.heard.min(4.0));
+        if self.heard > 0.3 {
+            let wanted = (EVEN - self.voice).clamp(MOST.0, MOST.1);
+            self.gain += (wanted - self.gain).clamp(-6.0 * DT, 6.0 * DT);
+        }
+    }
+
+    /// Never a step, and never past what fits.
+    fn apply(&mut self, frame: &[f32; VOICE_FRAME]) -> [f32; VOICE_FRAME] {
+        let to = 10.0_f32.powf(self.gain / 20.0);
+        let from = std::mem::replace(&mut self.was, to);
+        std::array::from_fn(|i| {
+            let x = frame[i] * (from + (to - from) * i as f32 / VOICE_FRAME as f32);
+            const KNEE: f32 = 0.6;
+            if x.abs() < KNEE { x } else { x.signum() * (KNEE + 0.35 * ((x.abs() - KNEE) / 0.35).tanh()) }
+        })
+    }
 }
 
 impl Talker {
@@ -132,7 +181,8 @@ impl Talker {
         encoder.set_bitrate(Bitrate::Bits(BITRATE))?;
         encoder.set_signal(Signal::Voice)?;
         encoder.set_complexity(5)?;
-        Ok(Self { encoder, number: 0, on: false, left: 0, before: [0.0; VOICE_FRAME], rumble: [0.0; 2] })
+        let level = Level { room: -60.0, voice: EVEN, gain: 0.0, heard: 0.0, was: 1.0 };
+        Ok(Self { encoder, number: 0, on: false, left: 0, before: [0.0; VOICE_FRAME], rumble: [0.0; 2], level })
     }
 
     pub fn hear(&mut self, frame: &mut [f32; VOICE_FRAME], controls: &Shared, mut say: impl FnMut(Spoken)) {
@@ -147,6 +197,7 @@ impl Talker {
             power += *x * *x;
         }
         let level = loudness(power / VOICE_FRAME as f32);
+        self.level.learn(power / VOICE_FRAME as f32, self.on);
         // Rises at once and falls slowly, which is easier to read.
         controls.level.set(level.max(controls.level.get() - 0.04));
 
@@ -177,9 +228,9 @@ impl Talker {
         self.before = *frame;
     }
 
-    fn send(&mut self, frame: &[f32], last: bool, say: &mut impl FnMut(Spoken)) {
+    fn send(&mut self, frame: &[f32; VOICE_FRAME], last: bool, say: &mut impl FnMut(Spoken)) {
         self.number = self.number.wrapping_add(1);
-        match self.encoder.encode_vec_float(frame, MAX_SPOKEN) {
+        match self.encoder.encode_vec_float(&self.level.apply(frame), MAX_SPOKEN) {
             Ok(sound) if !sound.is_empty() => {
                 say(Spoken { from: 0, number: self.number, last, sound: sound.into() });
             }
@@ -397,5 +448,37 @@ mod tests {
         // Turned down far enough, it isn't loud any more.
         controls.gain.set(0.001);
         assert!(say(&controls, speech).is_empty());
+    }
+
+    #[test]
+    fn everybody_is_about_as_loud_and_a_shout_still_is_one() {
+        let spoken = |sound: &[f32]| 10.0 * (sound.iter().map(|x| x * x).sum::<f32>() / sound.len() as f32).log10();
+        // Words of a second with half a second in between, then a shout.
+        let mut ends = Vec::new();
+        for quiet in [0.03, 0.4] {
+            let mut talker = Talker::new().unwrap();
+            let mut say = |n: usize, loud: f32| {
+                let frame = std::array::from_fn(|i| (i as f32 * 0.05).sin() * loud);
+                talker.level.learn(frame.iter().map(|x: &f32| x * x).sum::<f32>() / VOICE_FRAME as f32, true);
+                (n, talker.level.gain, talker.level.apply(&frame))
+            };
+            let mut last = 0.0;
+            for n in 0..400 {
+                let pause = n % 75 >= 50;
+                let (_, gain, sound) = say(n, if pause { 0.0005 } else { quiet });
+                assert!(!pause || gain == last, "it moved in silence");
+                last = gain;
+                if n == 395 - 25 {
+                    ends.push(spoken(&sound));
+                }
+            }
+            let calm = *ends.last().unwrap();
+            if quiet < 0.1 {
+                let shout = (0..50).map(|n| spoken(&say(n, quiet * 4.0).2)).last().unwrap();
+                assert!(shout > calm + 7.0, "{shout} after {calm}");
+            }
+            assert!((0..200).all(|n| say(n, 3.0).2.iter().all(|x| x.abs() < 1.0)));
+        }
+        assert!((ends[0] - ends[1]).abs() < 5.0, "{ends:?}");
     }
 }

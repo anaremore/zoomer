@@ -1359,9 +1359,17 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 
 pub fn hear_name(hear: protocol::Hear) -> &'static str {
     match hear {
-        protocol::Hear::Everyone => "Everyone",
-        protocol::Hear::Nearby => "Nearby cars",
+        protocol::Hear::Natural => "Natural",
+        protocol::Hear::Nearby => "Nearby only",
         protocol::Hear::Off => "Off",
+    }
+}
+
+pub fn hear_note(hear: protocol::Hear) -> &'static str {
+    match hear {
+        protocol::Hear::Natural => "You hear everyone: close by from where they are, far away over the radio.",
+        protocol::Hear::Nearby => "Voices fade with distance. Those who watch hear only each other.",
+        protocol::Hear::Off => "Nobody is heard until the match is over.",
     }
 }
 
@@ -2128,6 +2136,7 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         if listens { "None, just listen" } else { device_name(&v.voice.microphones, &s.microphone) };
     all.extend([
         knob(Knob::Voices, "The others"),
+        rows.choice(Id::VoiceEffects, "Voice effects", s.voice_effects.name()),
         device(rows, Id::Microphone, "Microphone", microphone),
     ]);
     if listens {

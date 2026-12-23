@@ -8,7 +8,7 @@ use super::{
     engine::Engine,
     horn::{Horns, Siren},
     mixer::Drive,
-    traffic::doppler,
+    traffic::{EXAGGERATE, doppler},
 };
 
 pub const OTHERS: usize = 3;
@@ -25,11 +25,10 @@ pub struct Other {
     pub crashed: bool,
     pub horn: bool,
     pub siren: bool,
+    /// Meters to the right and ahead, and how fast those grow.
     pub dx: f32,
-    /// Distance ahead, in meters.
     pub ds: f32,
-    /// How fast they are being caught, in m/s.
-    pub closing: f32,
+    pub moves: (f32, f32),
 }
 
 struct Voice {
@@ -96,17 +95,17 @@ impl Players {
             // These numbers came over the network.
             let o = Other {
                 speed: finite(other.speed).clamp(0.0, 150.0),
-                dx: finite(other.dx).clamp(-50.0, 50.0),
+                dx: finite(other.dx).clamp(-20_000.0, 20_000.0),
                 ds: finite(other.ds).clamp(-20_000.0, 20_000.0),
-                closing: finite(other.closing).clamp(-150.0, 150.0),
+                moves: (finite(other.moves.0).clamp(-150.0, 150.0), finite(other.moves.1).clamp(-150.0, 150.0)),
                 ..*other
             };
             if let Some(voice) =
                 self.voices.iter_mut().find(|v| v.now.is_some_and(|n| n.id == o.id))
             {
-                let ds = voice.now.map_or(o.ds, |n| n.ds);
-                let ds = if (ds - o.ds).abs() > 8.0 { o.ds } else { lerp(ds, o.ds, 0.35) };
-                voice.now = Some(Other { ds, ..o });
+                let glide = |was: f32, is: f32| if (was - is).abs() > 8.0 { is } else { lerp(was, is, 0.35) };
+                let (dx, ds) = voice.now.map_or((o.dx, o.ds), |n| (glide(n.dx, o.dx), glide(n.ds, o.ds)));
+                voice.now = Some(Other { dx, ds, ..o });
                 voice.wanted = true;
             } else if let Some(voice) = self.voices.iter_mut().find(|v| v.now.is_none()) {
                 voice.now = Some(o);
@@ -122,9 +121,9 @@ impl Players {
         for voice in &mut self.voices {
             let Some(o) = &mut voice.now else { continue };
             let fade = voice.fade.tick(f32::from(voice.wanted));
-            o.ds -= o.closing * dt;
+            (o.dx, o.ds) = (o.dx + o.moves.0 * dt, o.ds + o.moves.1 * dt);
             let distance = (o.dx * o.dx + o.ds * o.ds + 1.0).sqrt();
-            let bend = voice.bend.tick(doppler(o.closing, o.ds, distance));
+            let bend = voice.bend.tick(doppler(-(o.dx * o.moves.0 + o.ds * o.moves.1) / distance, EXAGGERATE));
 
             let before = voice.speed.value;
             if (o.speed - before).abs() > 15.0 {

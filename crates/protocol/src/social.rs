@@ -80,9 +80,10 @@ impl Line {
 /// Who hears whom during a match. Outside it everyone hears everyone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Hear {
+    /// Everyone. Those who are near are heard from where they are, the others over the radio.
     #[default]
-    Everyone,
-    /// Louder as cars get closer.
+    Natural,
+    /// Louder as cars get closer. Those who only watch talk among themselves.
     Nearby,
     Off,
 }

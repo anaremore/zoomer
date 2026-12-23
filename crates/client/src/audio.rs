@@ -4,6 +4,7 @@
 //! mixer run in the audio callback, and music is decoded on a thread of its own.
 
 mod ambience;
+mod around;
 mod beat;
 mod caddie;
 mod dsp;
@@ -30,7 +31,7 @@ use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
     Game, input,
-    net::{Remote, Session, Status},
+    net::{Session, Status},
     settings::{Screen, Settings},
     signals::Signals,
     voice::Voice,
@@ -39,12 +40,11 @@ pub use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
 use music::Folder;
 use output::{Link, Mode};
-use players::Other;
 use shots::Shot;
 use traffic::Near;
 pub use caddie::gladness;
-pub use voices::Packet;
-use voices::{Place, Speaker};
+pub use around::who_hears;
+pub use voices::{Packet, VoiceEffects};
 
 /// Every rule event, forwarded once per occurrence.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
@@ -92,14 +92,6 @@ pub struct Ears {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Play(pub Shot);
 
-/// Where we listen at Putt Palace, which way is to the right, and how fast that place moves.
-#[derive(Clone, Copy, Default)]
-struct Post {
-    at: (f32, f32),
-    right: (f32, f32),
-    speed: (f32, f32),
-}
-
 #[derive(Resource)]
 struct Sound {
     /// Missing in automated runs, which stay silent.
@@ -120,9 +112,8 @@ struct Sound {
     boosting: bool,
     /// Falls away after finishing, when the rules stop the car dead.
     coasting: f32,
-    /// All that goes on for longer at Putt Palace, and where we listen there: see `caddie`.
+    /// All that goes on for longer at Putt Palace: see `caddie`.
     green: green::Green,
-    ear: Post,
 }
 
 pub fn plugin(app: &mut App) {
@@ -155,7 +146,6 @@ pub fn plugin(app: &mut App) {
             boosting: false,
             coasting: 0.0,
             green: default(),
-            ear: default(),
         })
         .add_systems(PostUpdate, (attend, describe, one_shots).chain());
 }
@@ -187,11 +177,7 @@ fn attend(
     let right = Vec2::new(right.x, -right.z).normalize_or(Vec2::X);
     // With whomever we watch.
     let watched = game.spectates.and_then(|id| session.remotes.iter().find(|r| r.id == id));
-    let (at, speed) = match watched {
-        Some(r) => ((r.car.x, r.car.s), (r.car_speed * r.yaw.sin(), r.car_speed * r.yaw.cos())),
-        None => ((w.car.x, w.car.s), (w.car.velocity_x(), w.car.velocity_s())),
-    };
-    sound.ear = Post { at, right: right.into(), speed };
+    let at = watched.map_or((w.car.x, w.car.s), |r| (r.car.x, r.car.s));
     let cars: Vec<_> = session.remotes.iter().filter(|r| r.foot.is_none()).map(|r| (r.id, r.car)).collect();
     let won = session.played().filter(|_| session.status == Status::Results).map(|room| {
         let first = crate::menu::pages::ranking(&room.players, room.setup.mode).first().map(|p| p.id);
@@ -218,6 +204,7 @@ fn describe(
     temper: Res<crate::rough::crew::Temper>,
     venue: Res<Venue>,
     voice: Res<Voice>,
+    eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
 ) {
@@ -276,11 +263,13 @@ fn describe(
         away: w.foot.is_some() || game.onlooker,
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
+    let ear = around::Ear::new(&game, &session, eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3()));
     link.send(Command::State(State {
         drive,
         near: nearest(w),
-        others: if w.putt.is_some() { around(&session, &sound.ear) } else { others(w, &session, sound.coasting) },
-        speakers: speakers(w, &session, &voice, sound.coasting),
+        others: ear.others(w.road, &session),
+        speakers: ear.speakers(&game, &session, &voice),
+        voice_effects: settings.voice_effects,
         volumes: Volumes {
             master: settings.master,
             music: settings.music,
@@ -295,69 +284,6 @@ fn describe(
         muffled: game.paused || (!playing && folder != Folder::Menu),
         green: sound.green,
     }));
-}
-
-/// The other players, as heard from this car.
-fn others(w: &sim::World, session: &Session, speed: f32) -> [Option<Other>; players::OTHERS] {
-    others_by(session, |r| (r.car.x - w.car.x, r.car.s - w.car.s, speed - r.car_speed))
-}
-
-/// The other players, with how far to the right and ahead they are, and how fast that shrinks.
-fn others_by(session: &Session, place: impl Fn(&Remote) -> (f32, f32, f32)) -> [Option<Other>; players::OTHERS] {
-    std::array::from_fn(|i| {
-        let r = session.remotes.get(i)?;
-        let (dx, ds, closing) = place(r);
-        let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
-        Some(Other {
-            id: r.id,
-            car: r.kind,
-            bought: player.map_or(0, |p| p.wear.horn()),
-            speed: r.car_speed,
-            boosting: r.boosting,
-            crashed: r.crashed,
-            horn: r.horn,
-            siren: r.siren,
-            dx,
-            ds,
-            closing,
-        })
-    })
-}
-
-/// The same where cars turn all the way round, and nobody has a road ahead of them.
-fn around(session: &Session, ear: &Post) -> [Option<Other>; players::OTHERS] {
-    let forward = (-ear.right.1, ear.right.0);
-    let split = |x: f32, s: f32| (x * ear.right.0 + s * ear.right.1, x * forward.0 + s * forward.1);
-    others_by(session, |r| {
-        let (sin, cos) = r.yaw.sin_cos();
-        let (dx, ds) = split(r.car.x - ear.at.0, r.car.s - ear.at.1);
-        let closing = split(ear.speed.0 - r.car_speed * sin, ear.speed.1 - r.car_speed * cos).1;
-        (dx, ds, closing)
-    })
-}
-
-/// Everyone else in the room, and where their voices come from.
-fn speakers(w: &sim::World, session: &Session, voice: &Voice, speed: f32) -> [Option<Speaker>; players::OTHERS] {
-    let Some(room) = &session.room else { return default() };
-    let nearby = session.status == Status::Playing && room.hear == protocol::Hear::Nearby;
-    let mut others = room.players.iter().filter(|p| p.id != room.you && p.connected);
-    std::array::from_fn(|_| {
-        let p = others.next()?;
-        let id = p.id;
-        let gain = voice.gain(id);
-        // Those who wait for the next match hear each other wherever they look.
-        if !nearby || !p.playing {
-            return Some(Speaker { id, gain, place: None });
-        }
-        let r = session.remotes.iter().find(|r| r.id == id);
-        let place = r.map(|r| Place {
-            dx: r.car.x - w.car.x,
-            ds: r.car.s - w.car.s,
-            closing: speed - r.car_speed,
-        });
-        // Whoever can't be seen for the moment is far away.
-        Some(Speaker { id, gain: if place.is_some() { gain } else { 0.0 }, place })
-    })
 }
 
 /// The closest vehicles, nearest first.

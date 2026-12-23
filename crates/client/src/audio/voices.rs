@@ -1,14 +1,39 @@
 //! What other players say. Evens out the network, decodes, and places each voice
 //! where its car is. Runs inside the audio callback like everything in the mixer.
+//!
+//! A voice takes up to three ways at once, and glides from one to the other: plain, as it was
+//! sent; natural, from where that person is; and over the radio, for those who are far away.
 
 use opus::{Channels, Decoder};
 use protocol::{EARSHOT, MAX_SPOKEN, Spoken, VOICE_FRAME, VOICE_RATE};
 
 use super::{
-    dsp::{BLOCK, Ramp, Smooth, Svf, finite, lerp, pan, smoothstep},
+    dsp::{BLOCK, Comb, Noise, Ramp, Smooth, Svf, finite, lerp, pan, smoothstep},
     players::OTHERS,
     traffic::doppler,
 };
+
+/// What the player listens with, or no effects at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VoiceEffects {
+    #[default]
+    Headphones,
+    Speakers,
+    Off,
+}
+
+impl VoiceEffects {
+    /// In the order of their numbers.
+    pub const ALL: [Self; 3] = [Self::Headphones, Self::Speakers, Self::Off];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Headphones => "Headphones",
+            Self::Speakers => "Speakers",
+            Self::Off => "Off",
+        }
+    }
+}
 
 /// `Spoken` without any memory of its own, so it can go through a ring buffer.
 #[derive(Clone, Copy)]
@@ -43,12 +68,21 @@ pub struct Speaker {
     pub place: Option<Place>,
 }
 
-/// As in `players::Other`.
+/// Where somebody is, as seen from the ear, and what is in between.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Place {
-    pub dx: f32,
-    pub ds: f32,
-    pub closing: f32,
+    /// Meters to the right and ahead, and how fast those grow.
+    pub right: f32,
+    pub ahead: f32,
+    pub moves: (f32, f32),
+    /// How many closed cars the voice has to get through.
+    pub shut: f32,
+    /// How much of a roof there is around the two, 0..1.
+    pub roof: f32,
+    /// From afar they are heard over the radio. Otherwise they fade away.
+    pub radio: bool,
+    /// Only how loud it is may depend on the place.
+    pub secret: bool,
 }
 
 // ------------------------------------------------------------ Jitter buffer
@@ -229,6 +263,176 @@ impl Bend {
     }
 }
 
+// ------------------------------------------------------------------- Ways
+
+/// Sound reaches the far ear this much later, in seconds.
+const EARS_APART: f32 = 0.0007;
+/// Between these distances a voice goes over to the radio, in meters.
+const RADIO: (f32, f32) = (45.0, 110.0);
+
+/// What a voice is like right now, worked out once per block.
+#[derive(Clone, Copy, Default)]
+struct Aim {
+    plain: f32,
+    near: f32,
+    radio: f32,
+    /// From -1, on the left, to 1.
+    side: f32,
+    pitch: f32,
+    /// Nothing above this frequency gets through.
+    top: f32,
+    echo: f32,
+}
+
+/// How loud somebody is at a distance if voices fade away.
+fn fades(distance: f32) -> f32 {
+    (1.0 / (1.0 + (distance / 32.0).powi(2)).sqrt()) * (1.0 - smoothstep(EARSHOT * 0.5, EARSHOT, distance))
+}
+
+fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
+    let gain = finite(who.gain).clamp(0.0, 2.0);
+    let plain = Aim { plain: gain, pitch: 1.0, top: 12_000.0, ..Aim::default() };
+    let Some(p) = who.place else { return plain };
+    let distance = (p.right * p.right + p.ahead * p.ahead + 4.0).sqrt();
+    let gain = if p.radio { gain } else { gain * fades(distance) };
+    if p.secret || effects == VoiceEffects::Off {
+        return Aim { plain: gain, ..plain };
+    }
+    let radio = if p.radio { smoothstep(RADIO.0, RADIO.1, distance) } else { 0.0 };
+    let near = if p.radio { 1.0 / (1.0 + (distance / 70.0).powi(2)).sqrt() } else { 1.0 };
+    let approach = -(p.right * p.moves.0 + p.ahead * p.moves.1) / distance;
+    // Air, the windows, and our own head when somebody is behind us.
+    let behind = smoothstep(0.0, 0.9, -p.ahead / distance);
+    let losses = [1.0 / (1500.0 + 10_500.0 / (1.0 + distance / 60.0)), p.shut / 4500.0, behind / 6000.0];
+    Aim {
+        plain: 0.0,
+        near: gain * near * (1.0 - radio),
+        radio: gain * radio,
+        side: p.right / distance,
+        pitch: doppler(approach, 1.0),
+        top: losses.iter().map(|x| x * x).sum::<f32>().sqrt().recip(),
+        echo: p.roof,
+    }
+}
+
+/// A voice from where somebody is, for two ears.
+struct Near {
+    line: Vec<f32>,
+    at: usize,
+    bend: Bend,
+    dull: Svf,
+    /// How much later the left and the right ear hear it, in samples, and how much the head takes away.
+    late: [Ramp; 2],
+    shade: [Ramp; 2],
+    soft: [Smooth; 2],
+    gain: [Ramp; 2],
+}
+
+impl Near {
+    fn new(rate: f32) -> Self {
+        Self {
+            line: vec![0.0; (EARS_APART * rate) as usize + 3],
+            at: 0,
+            bend: Bend::new(rate),
+            dull: Svf::new(12_000.0, 0.7, rate),
+            late: Default::default(),
+            shade: Default::default(),
+            soft: std::array::from_fn(|_| Smooth::new(0.0, 1.0 / (std::f32::consts::TAU * 1800.0), rate)),
+            gain: Default::default(),
+        }
+    }
+
+    fn aim(&mut self, level: f32, side: f32, top: f32, effects: VoiceEffects, rate: f32) {
+        let head = effects == VoiceEffects::Headphones;
+        // With headphones the delay says where it comes from. Speakers have only the volume.
+        let sides = pan(side * if head { 0.55 } else { 0.9 });
+        for i in 0..2 {
+            let far = if head { (if i == 0 { side } else { -side }).max(0.0) } else { 0.0 };
+            self.late[i].aim(far * EARS_APART * rate);
+            self.shade[i].aim(far * 0.65);
+            // Equally loud in the middle as without a place.
+            self.gain[i].aim(level * sides[i] * std::f32::consts::SQRT_2);
+        }
+        self.dull.set(top, 0.7, rate);
+    }
+
+    /// Forgets what was said the last time that anybody listened this way.
+    fn wake(&mut self) {
+        self.line.fill(0.0);
+        self.bend.line.fill(0.0);
+    }
+
+    /// For both ears, and what goes into the echo.
+    fn tick(&mut self, input: f32, pitch: f32) -> ([f32; 2], f32) {
+        let sound = self.dull.tick(self.bend.tick(input, pitch)).low;
+        let length = self.line.len();
+        self.line[self.at] = sound;
+        let mut level = 0.0;
+        let heard = std::array::from_fn(|i| {
+            let late = self.late[i].tick().clamp(0.0, (length - 2) as f32);
+            let old = |n: usize| self.line[(self.at + length - n) % length];
+            let x = lerp(old(late as usize), old(late as usize + 1), late.fract());
+            let gain = self.gain[i].tick();
+            level += gain * 0.5;
+            lerp(x, self.soft[i].tick(x), self.shade[i].tick()) * gain
+        });
+        self.at = (self.at + 1) % length;
+        (heard, sound * level)
+    }
+}
+
+/// A small loudspeaker in the dashboard: no lows, no highs, a little hoarse.
+struct Radio {
+    low: Svf,
+    high: Svf,
+    noise: Noise,
+    gain: Ramp,
+}
+
+impl Radio {
+    fn new(rate: f32, seed: u32) -> Self {
+        Self { low: Svf::new(330.0, 0.75, rate), high: Svf::new(3600.0, 0.9, rate), noise: Noise::new(seed), gain: Ramp::default() }
+    }
+
+    fn tick(&mut self, input: f32, talks: bool) -> f32 {
+        // Now and then something crackles, but only while somebody talks.
+        let n = self.noise.tick();
+        let crackle = if talks && n.abs() > 0.9994 { n * 0.05 } else { 0.0 };
+        let low = self.low.tick(input);
+        let thin = self.high.tick(input - low.low - low.band + crackle).low * 2.2;
+        thin / (1.0 + 0.55 * thin.abs()) * self.gain.tick()
+    }
+}
+
+/// The walls of a tunnel. All voices share it.
+struct Echo {
+    lines: [[Comb; 4]; 2],
+    /// Samples until the last of it has died away.
+    left: u32,
+    lasts: u32,
+    /// Closes at once when the player wants no effects.
+    open: Smooth,
+}
+
+impl Echo {
+    fn new(rate: f32) -> Self {
+        // No two have a length in common, so that nothing rings.
+        let lines = [[0.0297, 0.0371, 0.0419, 0.0531], [0.0313, 0.0353, 0.0443, 0.0509]];
+        Self { lines: lines.map(|side| side.map(|t| Comb::new(t, 0.76, 2600.0, rate))), left: 0, lasts: (rate * 2.5) as u32, open: Smooth::new(1.0, 0.03, rate) }
+    }
+
+    fn tick(&mut self, input: f32, on: bool) -> [f32; 2] {
+        if input.abs() > 1e-5 {
+            self.left = self.lasts;
+        } else if self.left == 0 {
+            return [0.0; 2];
+        }
+        self.left = self.left.saturating_sub(1);
+        let level = self.open.tick(f32::from(on)) * 0.16;
+        std::array::from_fn(|i| self.lines[i].iter_mut().map(|line| line.tick(input) - input).sum::<f32>() * level)
+    }
+}
+
 // ------------------------------------------------------------------ Voices
 
 struct Voice {
@@ -241,45 +445,79 @@ struct Voice {
     /// Place in `sound`, and the sample before it.
     at: f32,
     before: f32,
-    pitch: Smooth,
-    bend: Bend,
-    far: [Svf; 2],
-    gain: [Ramp; 2],
+    /// Every number glides, as news of where people are comes in jumps.
+    now: [Smooth; 7],
+    pitch: f32,
+    plain: Ramp,
+    near: Near,
+    radio: Radio,
+    echo: Ramp,
+    /// Only the plain way is in use.
+    bare: bool,
 }
 
 pub struct Voices {
     rate: f32,
     voices: [Voice; OTHERS],
+    echo: Echo,
+    effects: VoiceEffects,
     /// Other sounds make room for somebody who talks.
     pub talking: Smooth,
 }
 
 impl Voices {
     pub fn new(rate: f32) -> Self {
-        let voice = |_| Voice {
-            who: None,
-            buffer: Buffer::new(),
-            decoder: Decoder::new(VOICE_RATE, Channels::Mono).ok(),
-            sound: [0.0; VOICE_FRAME],
-            length: 0,
-            at: 0.0,
-            before: 0.0,
-            pitch: Smooth::new(1.0, 0.05, rate / BLOCK as f32),
-            bend: Bend::new(rate),
-            far: std::array::from_fn(|_| Svf::new(8000.0, 0.7, rate)),
-            gain: Default::default(),
+        let ticks = rate / BLOCK as f32;
+        let mut seed = 90;
+        let voice = |_| {
+            seed += 1;
+            let glide = |value: f32, seconds: f32| Smooth::new(value, seconds, ticks);
+            Voice {
+                who: None,
+                buffer: Buffer::new(),
+                decoder: Decoder::new(VOICE_RATE, Channels::Mono).ok(),
+                sound: [0.0; VOICE_FRAME],
+                length: 0,
+                at: 0.0,
+                before: 0.0,
+                now: [
+                    glide(0.0, 0.03),
+                    glide(0.0, 0.03),
+                    glide(0.0, 0.03),
+                    glide(0.0, 0.04),
+                    glide(1.0, 0.05),
+                    glide(12_000.0, 0.15),
+                    glide(0.0, 0.15),
+                ],
+                pitch: 1.0,
+                plain: Ramp::default(),
+                near: Near::new(rate),
+                radio: Radio::new(rate, seed),
+                echo: Ramp::default(),
+                bare: true,
+            }
         };
         Self {
             rate,
             voices: std::array::from_fn(voice),
-            talking: Smooth::new(0.0, 0.12, rate / BLOCK as f32),
+            echo: Echo::new(rate),
+            effects: VoiceEffects::default(),
+            talking: Smooth::new(0.0, 0.12, ticks),
         }
     }
 
-    pub fn follow(&mut self, speakers: &[Option<Speaker>; OTHERS]) {
+    pub fn follow(&mut self, speakers: &[Option<Speaker>; OTHERS], effects: VoiceEffects) {
+        self.effects = effects;
+        // These numbers came over the network.
+        let sane = |s: &Speaker| {
+            let far = |x: f32| finite(x).clamp(-20_000.0, 20_000.0);
+            let fast = |x: f32| finite(x).clamp(-150.0, 150.0);
+            let place = s.place.map(|p| Place { right: far(p.right), ahead: far(p.ahead), moves: (fast(p.moves.0), fast(p.moves.1)), ..p });
+            Speaker { place, ..*s }
+        };
         for voice in &mut self.voices {
             let id = voice.who.map(|w| w.id);
-            voice.who = speakers.iter().flatten().find(|s| Some(s.id) == id).copied();
+            voice.who = speakers.iter().flatten().find(|s| Some(s.id) == id).map(sane);
             if id.is_some() && voice.who.is_none() {
                 (voice.buffer, voice.length) = (Buffer::new(), 0);
             }
@@ -287,7 +525,7 @@ impl Voices {
         for speaker in speakers.iter().flatten() {
             let known = self.voices.iter().any(|v| v.who.is_some_and(|w| w.id == speaker.id));
             if !known && let Some(voice) = self.voices.iter_mut().find(|v| v.who.is_none()) {
-                voice.who = Some(*speaker);
+                voice.who = Some(sane(speaker));
             }
         }
     }
@@ -301,45 +539,59 @@ impl Voices {
 
     pub fn control(&mut self) {
         let mut loudest = 0.0_f32;
+        let dt = BLOCK as f32 / self.rate;
         for voice in &mut self.voices {
-            let Some(who) = voice.who else { continue };
-            let (mut gain, mut sides, mut pitch, mut top) = (finite(who.gain).clamp(0.0, 2.0), [1.0; 2], 1.0, 9000.0);
-            if let Some(place) = who.place {
-                // These numbers came over the network.
-                let [dx, ds, closing] = [place.dx, place.ds, place.closing].map(finite);
-                let distance = (dx * dx + ds * ds + 1.0).sqrt();
-                gain *= (1.0 / (1.0 + (distance / 32.0).powi(2)).sqrt())
-                    * (1.0 - smoothstep(EARSHOT * 0.5, EARSHOT, distance));
-                // Equally loud in the middle as without a place.
-                sides = pan(dx / distance * 0.85).map(|g| g * std::f32::consts::SQRT_2);
-                pitch = doppler(closing.clamp(-150.0, 150.0), ds, distance);
-                top = 1200.0 + 7800.0 / (1.0 + distance / 60.0);
+            let Some(who) = &mut voice.who else { continue };
+            if let Some(p) = &mut who.place {
+                (p.right, p.ahead) = (p.right + p.moves.0 * dt, p.ahead + p.moves.1 * dt);
             }
-            voice.pitch.tick(pitch);
-            for i in 0..2 {
-                voice.gain[i].aim(gain * sides[i]);
-                voice.far[i].set(top, 0.7, self.rate);
+            let a = aim(who, self.effects);
+            // Whoever is on the plain way has no side or pitch. The other ways keep theirs until they are silent.
+            let to = if a.near + a.radio > 0.0 { [a.side, a.pitch, a.top, a.echo] } else { std::array::from_fn(|i| voice.now[i + 3].value) };
+            let mut now = [a.plain, a.near, a.radio, to[0], to[1], to[2], to[3]];
+            now.iter_mut().zip(&mut voice.now).for_each(|(x, glide)| *x = glide.tick(*x));
+            let [mut plain, near, radio, side, pitch, top, echo] = now;
+            let bare = near + radio < 0.0005;
+            if voice.bare && !bare {
+                voice.near.wake();
+            }
+            voice.bare = bare;
+            // Exactly as loud as it should be in the end, and not nearly.
+            if (plain - a.plain).abs() < 0.0005 {
+                plain = a.plain;
+            }
+            voice.pitch = pitch;
+            voice.plain.aim(plain);
+            if !voice.bare {
+                voice.near.aim(near, side, top, self.effects, self.rate);
+                voice.radio.gain.aim(radio);
+                voice.echo.aim(echo);
             }
             if voice.buffer.now == Now::Playing {
-                loudest = loudest.max(gain);
+                loudest = loudest.max(a.plain + a.near + a.radio);
             }
         }
         self.talking.tick(loudest.min(1.0));
     }
 
     pub fn tick(&mut self) -> [f32; 2] {
-        let mut heard = [0.0; 2];
+        let (mut heard, mut walls) = ([0.0; 2], 0.0);
         for voice in &mut self.voices {
             if voice.who.is_none() {
                 continue;
             }
             let sound = voice.pull(VOICE_RATE as f32 / self.rate);
-            let sound = voice.bend.tick(sound, voice.pitch.value);
-            for i in 0..2 {
-                heard[i] += voice.far[i].tick(sound).low * voice.gain[i].tick();
+            let mut both = [sound * voice.plain.tick(); 2];
+            if !voice.bare {
+                let (near, rings) = voice.near.tick(sound, voice.pitch);
+                let radio = voice.radio.tick(sound, voice.buffer.now == Now::Playing);
+                walls += rings * voice.echo.tick();
+                both = std::array::from_fn(|i| both[i] + near[i] + radio);
             }
+            heard = std::array::from_fn(|i| heard[i] + both[i]);
         }
-        heard
+        let echo = self.echo.tick(walls, self.effects != VoiceEffects::Off);
+        std::array::from_fn(|i| heard[i] + echo[i])
     }
 }
 
@@ -405,6 +657,9 @@ impl Voice {
 }
 
 #[cfg(test)]
+mod takes;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -432,5 +687,45 @@ mod tests {
         buffer.put(packet(3, false));
         buffer.put(packet(20_000, false));
         assert_eq!((buffer.depth(), buffer.next), (1, 20_000));
+    }
+
+    #[test]
+    fn effects_can_be_off_and_no_secret_is_told() {
+        let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false };
+        let heard = |place: Option<Place>, effects: VoiceEffects| {
+            let mut coder = opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
+            let mut voices = Voices::new(48_000.0);
+            voices.follow(&[Some(Speaker { id: 1, gain: 1.0, place }), None, None], effects);
+            // Long enough for the loudness to have settled.
+            (0..40 * VOICE_FRAME).map(|i| {
+                if i % VOICE_FRAME == 0 {
+                    let sound: Vec<f32> = (0..VOICE_FRAME).map(|n| (n as f32 * 0.05).sin() * 0.3).collect();
+                    let sound = coder.encode_vec_float(&sound, MAX_SPOKEN).unwrap();
+                    voices.hear(Packet::new(&Spoken { from: 1, number: (i / VOICE_FRAME) as u16, last: false, sound: sound.into() }));
+                }
+                if i % BLOCK == 0 {
+                    voices.control();
+                }
+                voices.tick()
+            }).skip(20 * VOICE_FRAME).collect::<Vec<_>>()
+        };
+        let plain = heard(None, VoiceEffects::Headphones);
+        assert!(plain.iter().all(|x| x[0] == x[1]) && plain.iter().any(|x| x[0].abs() > 0.1));
+        assert!(heard(Some(place), VoiceEffects::Off) == plain);
+        assert!(heard(Some(Place { secret: true, ..place }), VoiceEffects::Headphones) == plain);
+        assert!(heard(Some(place), VoiceEffects::Headphones).iter().any(|x| x[0] != x[1]));
+        // With distance as the rule it only gets quieter, on both sides alike.
+        let faint = heard(Some(Place { radio: false, ..place }), VoiceEffects::Off);
+        assert!(faint.iter().zip(&plain).all(|(f, p)| f[0] == f[1] && f[0].abs() <= p[0].abs()));
+    }
+
+    #[test]
+    fn whoever_comes_closer_sounds_higher() {
+        let pitch = |ahead: f32, moves: f32| {
+            let place = Some(Place { right: 3.0, ahead, moves: (0.0, moves), ..Place::default() });
+            aim(&Speaker { id: 0, gain: 1.0, place }, VoiceEffects::Headphones).pitch
+        };
+        assert!(pitch(40.0, -30.0) > 1.05 && pitch(-40.0, 30.0) < 0.95);
+        assert!(pitch(-40.0, -30.0) < 0.95 && pitch(40.0, 0.0) == 1.0);
     }
 }

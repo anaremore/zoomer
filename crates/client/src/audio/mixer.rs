@@ -12,7 +12,7 @@ use super::{
     players::{OTHERS, Other, Players},
     shots::{Shot, Shots},
     traffic::{Near, Traffic, VOICES},
-    voices::{Packet, Speaker, Voices},
+    voices::{Packet, Speaker, VoiceEffects, Voices},
 };
 
 /// What the car is doing.
@@ -55,6 +55,7 @@ pub struct State {
     pub near: [Option<Near>; VOICES],
     pub others: [Option<Other>; OTHERS],
     pub speakers: [Option<Speaker>; OTHERS],
+    pub voice_effects: VoiceEffects,
     pub volumes: Volumes,
     /// The car and traffic can be heard.
     pub world: bool,
@@ -171,7 +172,7 @@ impl Mixer {
                 d.brake = finite(d.brake).clamp(0.0, 1.0);
                 self.traffic.follow(&state.near);
                 self.players.follow(&state.others);
-                self.voices.follow(&state.speakers);
+                self.voices.follow(&state.speakers, state.voice_effects);
                 self.greens.follow(&state.green);
             }
             Command::Shot(shot) => {

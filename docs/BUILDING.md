@@ -140,6 +140,13 @@ Two windows, no hands: start a server, then
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice.
 
+## Sounds of voices
+
+    ZOOMER_WAVS=<folder> ZOOMER_SAID=<48 kHz mono WAV> cargo test -p zoomer voices_takes -- --ignored
+
+writes what they are like when somebody passes, far away, in a tunnel and so on, with each of the three settings.
+`voices_cost` prints how long that takes. Where voices come from is in `audio/around.rs`, what is done to them in `audio/voices.rs`.
+
 ## Sounds of Putt Palace
 
     ZOOMER_WAVS=<folder> cargo test -p zoomer putt_palace_takes -- --ignored --nocapture

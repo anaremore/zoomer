@@ -62,7 +62,7 @@ with it. Everything can be left out:
   `traffic` light, medium (if left out), heavy or none, `damage` off, normal (if left out) or
   brutal, `weather` clear (if left out), rain or surprise me, `contact` off or on (whether the
   cars of players push each other; if left out on for Putt Palace and off elsewhere), `hit_balls`
-  off or on (if left out: whether they can hit each other's balls in golf), and `voice` everyone, nearby or off
+  off or on (if left out: whether they can hit each other's balls in golf), and `voice` natural (the same as everyone), nearby or off
   (who hears whom during a match). `password` and `players_per_lobby` work as above, and
   `count` makes several, with a number after the name. The lists of courses, modes,
   traffic, damage, weather, contact, balls and carts are only for the players' lobbies.

@@ -1,0 +1,220 @@
+//! Where the other players are, as heard from where we are: their engines, horns and voices.
+//!
+//! Directions are those of the picture, so somebody on the right of it is heard on the right.
+//! Distances are along the road, like those by which the server decides who hears whom.
+
+use bevy::prelude::*;
+use protocol::Hear;
+use sim::Life;
+
+use super::{
+    players::{OTHERS, Other},
+    voices::{Place, Speaker},
+};
+use crate::{
+    Game, garage, highway,
+    net::{Player, Remote, Room, Session, Status},
+    track,
+    voice::Voice,
+};
+
+/// Where we listen.
+pub struct Ear {
+    at: Vec3,
+    /// Across and along the road.
+    spot: Vec2,
+    /// Over the ground. The y of these three is z in the world.
+    right: Vec2,
+    ahead: Vec2,
+    speed: Vec2,
+    /// As in `Place`.
+    shut: f32,
+}
+
+/// Whether a car is closed: the windows are down while it stands or rolls.
+fn shut(kind: sim::CarKind, on_foot: bool, speed: f32) -> f32 {
+    if on_foot || garage::roofless(kind) { 0.0 } else { ((speed.abs() - 4.0) / 1.0).clamp(0.0, 1.0) }
+}
+
+/// Over the ground, from how fast somebody goes across and along the road.
+fn over_ground(road: sim::Road, s: f32, across: f32, along: f32) -> Vec2 {
+    let v = track::facing(road, s, 0.0) * Vec3::new(across, 0.0, -along);
+    Vec2::new(v.x, v.z)
+}
+
+/// Whom we go along with, while we watch somebody.
+fn watched<'a>(game: &Game, session: &'a Session) -> Option<&'a Remote> {
+    game.spectates.and_then(|id| session.remotes.iter().find(|r| r.id == id))
+}
+
+impl Ear {
+    /// `right` is to the right in the picture, in the world.
+    pub fn new(game: &Game, session: &Session, right: Vec3) -> Self {
+        let w = &game.world;
+        let (spot, across, along, shut) = match (watched(game, session), w.foot) {
+            (Some(r), _) => (Vec2::new(r.car.x, r.car.s), r.velocity.0, r.velocity.1, shut(r.kind, r.foot.is_some(), r.car_speed)),
+            (None, Some(f)) => (Vec2::new(f.x, f.s), f.vx, f.vs, 0.0),
+            (None, None) => (Vec2::new(w.car.x, w.car.s), w.car.velocity_x(), w.car.velocity_s(), shut(w.car.kind, false, w.car.speed)),
+        };
+        // While the camera shows something off, voices would only fly about our heads.
+        let shows = game.intro().is_some() || game.ending().is_some() || game.film.is_rolling() || game.guest.is_some() || game.wreck.is_some() && game.spectates.is_none();
+        let right = if shows { track::facing(w.road, spot.y, 0.0) * Vec3::X } else { right };
+        let right = Vec2::new(right.x, right.z).normalize_or(Vec2::X);
+        Self {
+            at: track::at(w.road, spot.x, 0.0, spot.y),
+            spot,
+            right,
+            ahead: Vec2::new(right.y, -right.x),
+            speed: over_ground(w.road, spot.y, across, along),
+            shut,
+        }
+    }
+
+    /// To the right and ahead, and how fast those grow.
+    fn place(&self, road: sim::Road, r: &Remote) -> (Vec2, Vec2) {
+        let turn = |v: Vec2| Vec2::new(v.dot(self.right), v.dot(self.ahead));
+        let far = self.spot.distance(Vec2::new(r.car.x, r.car.s));
+        let way = track::at(road, r.car.x, 0.0, r.car.s) - self.at;
+        let way = Vec2::new(way.x, way.z).normalize_or_zero();
+        let speed = over_ground(road, r.car.s, r.velocity.0, r.velocity.1) - self.speed;
+        (turn(way) * far, turn(speed))
+    }
+
+    /// The other players' cars.
+    pub fn others(&self, road: sim::Road, session: &Session) -> [Option<Other>; OTHERS] {
+        std::array::from_fn(|i| {
+            let r = session.remotes.get(i)?;
+            let (place, moves) = self.place(road, r);
+            let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
+            Some(Other {
+                id: r.id,
+                car: r.kind,
+                bought: player.map_or(0, |p| p.wear.horn()),
+                speed: r.car_speed,
+                boosting: r.boosting,
+                crashed: r.crashed,
+                horn: r.horn,
+                siren: r.siren,
+                dx: place.x,
+                ds: place.y,
+                moves: moves.into(),
+            })
+        })
+    }
+
+    /// Everyone else in the room, and where their voices come from.
+    pub fn speakers(&self, game: &Game, session: &Session, voice: &Voice) -> [Option<Speaker>; OTHERS] {
+        let Some(room) = &session.room else { return default() };
+        let mut others = room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot);
+        std::array::from_fn(|_| {
+            let p = others.next()?;
+            let place = self.voice_of(p, room, game, session);
+            Some(Speaker { id: p.id, gain: voice.gain(p.id), place })
+        })
+    }
+
+    /// None if it doesn't matter where they are: in the lobby, at the results, and for those who only
+    /// watch. What the server lets us hear of them is all there is to hear then.
+    fn voice_of(&self, p: &Player, room: &Room, game: &Game, session: &Session) -> Option<Place> {
+        let nearby = room.hear == Hear::Nearby;
+        if session.status != Status::Playing || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
+            return None;
+        }
+        let w = &game.world;
+        // Nothing may tell the police where the robber hides.
+        let secret = w.chase.is_some_and(|c| c.robber == p.id) && !game.onlooker;
+        // Whoever can't be seen for the moment is far away.
+        let gone = Place { ahead: 10_000.0, radio: !nearby, secret, ..default() };
+        let Some(r) = session.remotes.iter().find(|r| r.id == p.id) else { return Some(gone) };
+        let (place, moves) = self.place(w.road, r);
+        let on_foot = r.foot.is_some() || r.life != Life::Alive;
+        Some(Place {
+            right: place.x,
+            ahead: place.y,
+            moves: moves.into(),
+            shut: self.shut + shut(r.kind, on_foot, r.car_speed),
+            roof: (roof(w, self.spot.y) + roof(w, r.car.s)) / 2.0,
+            radio: !nearby,
+            secret,
+        })
+    }
+}
+
+/// How much of a roof there is over the road here, 0..1. It comes on over some 25 m.
+fn roof(w: &sim::World, s: f32) -> f32 {
+    let share = |under: &dyn Fn(f32) -> bool| (-2..=2).filter(|i| under(s + *i as f32 * 6.0)).count() as f32 / 5.0;
+    match w.road {
+        sim::Road::CutUp => share(&|s| highway::has_roof(w, s)),
+        // Its sides are open.
+        road => share(&|s| road.ceiling(s).is_some()) * 0.6,
+    }
+}
+
+/// Somebody who isn't on the road any more, or hasn't been in this match.
+fn looks_on(p: &Player, game: &Game, session: &Session) -> bool {
+    // On the endless highway they are gone once their wreck is.
+    let cleared = || game.world.is_cut_up() && session.runners.iter().any(|r| r.id == p.id && !r.going) && !session.remotes.iter().any(|r| r.id == p.id);
+    !p.playing || p.result.is_some() || cleared()
+}
+
+fn we_look_on(room: &Room, game: &Game, session: &Session) -> bool {
+    session.watching || game.world.is_cut_up() && game.spectates.is_some() || room.players.iter().any(|p| p.id == room.you && looks_on(p, game, session))
+}
+
+/// Who hears us, in words for the mark that says we are being heard. The server decides, by the same rules.
+pub fn who_hears(game: &Game, session: &Session, voice: &Voice) -> String {
+    let Some(room) = &session.room else { return "Nobody hears you".into() };
+    let hear = if session.status == Status::Playing { room.hear } else { Hear::Natural };
+    if hear == Hear::Nearby && game.world.chase.is_some() {
+        // A number would tell the police that the robber is near.
+        return "Those nearby hear you".into();
+    }
+    let me = room.players.iter().find(|p| p.id == room.you);
+    let ours = we_look_on(room, game, session);
+    let here = game.world.foot.map_or(game.world.car.s, |f| f.s);
+    let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < protocol::EARSHOT);
+    let hears = |p: &Player| match hear {
+        Hear::Natural => true,
+        Hear::Nearby if ours => looks_on(p, game, session),
+        Hear::Nearby => near(p.id) && !looks_on(p, game, session),
+        Hear::Off => !p.playing && me.is_some_and(|me| !me.playing),
+    };
+    let people = || room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot);
+    match people().filter(|p| !voice.silenced.contains(&p.id) && hears(p)).count() {
+        0 => "Nobody hears you".into(),
+        n if n == people().count() => "Everyone hears you".into(),
+        1 => "1 hears you".into(),
+        n => format!("{n} hear you"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim::Road;
+
+    fn ear(right: Vec3, along: f32) -> Ear {
+        let right = Vec2::new(right.x, right.z);
+        Ear { at: track::at(Road::LongDrive, 0.0, 0.0, 100.0), spot: Vec2::new(0.0, 100.0), right, ahead: Vec2::new(right.y, -right.x), speed: over_ground(Road::LongDrive, 100.0, 0.0, along), shut: 0.0 }
+    }
+
+    #[test]
+    fn everybody_is_heard_where_the_picture_shows_them() {
+        // In the lane to the left, 30 m ahead, and coming towards us.
+        let them = Remote { car: sim::Vec3 { x: -4.0, y: 0.0, s: 130.0 }, velocity: (0.0, -30.0), ..default() };
+        let (place, moves) = ear(track::facing(Road::LongDrive, 100.0, 0.0) * Vec3::X, 30.0).place(Road::LongDrive, &them);
+        assert!(place.x < -3.0 && place.y > 29.0 && (moves.y + 60.0).abs() < 1.0, "{place} {moves}");
+        // The camera looks back: now they are behind us on the right, and still come closer.
+        let (place, moves) = ear(track::facing(Road::LongDrive, 100.0, 0.0) * Vec3::NEG_X, 30.0).place(Road::LongDrive, &them);
+        assert!(place.x > 3.0 && place.y < -29.0 && place.dot(moves) < 0.0, "{place} {moves}");
+    }
+
+    #[test]
+    fn the_tunnel_is_at_the_end_of_a_lap_and_goes_on_into_the_next() {
+        let mut w = sim::World::with_mode(1, 30.0, sim::Mode::Race).with_road(Road::CutUp);
+        let roofs = |w: &sim::World| [100.0, 2000.0, 3900.0, sim::cutup::LAP + 100.0].map(|s| roof(w, s));
+        assert_eq!(roofs(&w), [0.0, 0.0, 1.0, 1.0], "the first lap begins in the open");
+        w.look_on(sim::cutup::LAP * 1.5);
+        assert_eq!((w.base() > 0, roofs(&w)), (true, [1.0, 0.0, 1.0, 1.0]));
+    }
+}

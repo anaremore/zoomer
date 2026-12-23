@@ -112,8 +112,16 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
 the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
-everyone. For the match the host picks everyone, nearby cars, or off, and everybody gets a line in the chat when
-that changes. Left and right on a player in
+everyone. For the match the host picks one of these, and everybody gets a line in the chat when that changes:
+
+- **Natural**: everyone hears everyone. Whoever is close is heard from where they are in the picture,
+  and whoever is far away over the radio.
+- **Nearby only**: voices fade with distance. Those who are done or only watch talk among themselves.
+- **Off**: nobody is heard until the match is over.
+
+"Voice effects" in the settings is for your ears alone. Choose Headphones or Speakers, whichever you use,
+or Off to have every voice clean and in the middle. Quiet and loud people are brought to about the same loudness by themselves.
+The small microphone on the screen says how many hear you. Left and right on a player in
 the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never

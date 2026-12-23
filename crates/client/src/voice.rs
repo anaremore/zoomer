@@ -13,7 +13,8 @@ use std::{
 use bevy::{platform::cell::SyncCell, prelude::*, text::FontSize};
 
 use crate::{
-    audio::Ears,
+    Game,
+    audio::{Ears, who_hears},
     chat::{Chat, player_color},
     hud::{ACCENT, CREAM, PANEL},
     binds::{Action, DEVICES},
@@ -161,7 +162,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         },
         BackgroundColor(PANEL),
         children![
-            (Text::new("Others hear you"), TextFont { font: font.clone().into(), font_size: FontSize::Px(20.0), ..default() }, TextColor(CREAM)),
+            (OnAirText, Text::new(""), TextFont { font: font.clone().into(), font_size: FontSize::Px(20.0), ..default() }, TextColor(CREAM)),
             icon(ACCENT),
         ],
     ));
@@ -204,6 +205,8 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 /// Shown wherever the list of who talks isn't.
 #[derive(Component)]
 struct OnAir;
+#[derive(Component)]
+struct OnAirText;
 
 /// A small microphone.
 pub fn icon(color: Color) -> impl Bundle {
@@ -217,8 +220,9 @@ pub fn icon(color: Color) -> impl Bundle {
 
 fn show(
     voice: Res<Voice>,
-    session: Res<Session>,
+    (game, session): (Res<Game>, Res<Session>),
     menu: Res<Menu>,
+    mut on_air_text: Single<&mut Text, (With<OnAirText>, Without<Name>)>,
     mut all: Single<&mut Visibility, With<Talkers>>,
     mut on_air: Single<&mut Visibility, (With<OnAir>, Without<Talkers>)>,
     mut rows: Query<(&Row, &mut Node)>,
@@ -227,6 +231,10 @@ fn show(
     let room = session.room.as_ref().filter(|_| session.status == Status::Playing && !menu.open);
     all.set_if_neq(if room.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     on_air.set_if_neq(if room.is_none() && voice.is_sending() { Visibility::Inherited } else { Visibility::Hidden });
+    let hears = if voice.is_sending() { who_hears(&game, &session, &voice) } else { String::new() };
+    if room.is_none() && voice.is_sending() && on_air_text.0 != hears {
+        on_air_text.0.clone_from(&hears);
+    }
     let Some(room) = room else { return };
     let talks = |p: &&Player| {
         if p.id == room.you { voice.is_sending() } else { voice.is_talking(p.id) && voice.gain(p.id) > 0.0 }
@@ -240,7 +248,7 @@ fn show(
     }
     for (name, mut text, mut color) in &mut names {
         let Some(p) = talking.get(name.0) else { continue };
-        let new = if p.id == room.you { "You" } else { &p.name };
+        let new: &str = if p.id == room.you { &hears } else { &p.name };
         if text.0 != new {
             text.0 = new.into();
         }

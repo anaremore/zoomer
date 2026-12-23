@@ -123,6 +123,14 @@ pub fn is_inside(s: f32) -> bool {
     s > TUNNEL.0 - 40.0 || (0.0..TUNNEL.1 + 40.0).contains(&s)
 }
 
+/// Whether that place, as our lap of the road counts, is in a tunnel.
+pub fn has_roof(w: &Course, s: f32) -> bool {
+    let lap = w.cut.map_or(0, |run| run.laps as i64) + s.div_euclid(LAP) as i64;
+    let s = s.rem_euclid(LAP);
+    // The first lap has none at its start.
+    lap >= 0 && s > TUNNEL.0 || lap > 0 && s < TUNNEL.1
+}
+
 /// From the end of a lap to its start.
 fn back() -> Vec3 {
     at(ROAD, 0.0, 0.0, 0.0) - at(ROAD, 0.0, 0.0, LAP)
