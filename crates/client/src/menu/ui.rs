@@ -66,12 +66,14 @@ pub struct El {
     pub rule: Option<protocol::Rule>,
     /// Shows the podium of Party Night.
     pub podium: bool,
+    /// Shows the name of the game.
+    pub logo: bool,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -132,7 +134,7 @@ impl El {
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo))
         };
         bare(self) == bare(other)
             && self.node == other.node
@@ -209,6 +211,9 @@ impl El {
             }
         }
         let id = e.id();
+        if self.logo {
+            fonts.logo.spawn(commands, id);
+        }
         for kid in &self.kids {
             kid.spawn(commands, fonts, Some(id), least);
         }
@@ -230,6 +235,7 @@ pub struct Fonts {
     /// By `Road::index`.
     pub courses: [Handle<Image>; sim::Road::EVERY.len() + 2],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
+    pub logo: crate::logo::Logo,
 }
 
 // ----------------------------------------------------------------- Pieces

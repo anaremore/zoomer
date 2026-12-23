@@ -1,12 +1,15 @@
 """Makes the banner of the README from a picture of the game: banner.py PICTURE OUT.jpg
 
-The name is written as in the menu: Kanit, a hard shadow, and the ball as its full stop."""
+The name is the logo, and below it is what the game is about."""
 import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-INK, CREAM, PINK = (36, 28, 59), (250, 235, 207), (255, 31, 140)
+sys.path.insert(0, str(Path(__file__).parent.parent / "crates/client/logo"))
+import logo
+
+INK, CREAM = (36, 28, 59), (250, 235, 207)
 FONT = Path(__file__).parent.parent / "crates/client/src/fonts/Kanit-BoldItalic.ttf"
 # Drawn at this size and cut to a wide strip.
 WIDE, HIGH, TOP = 1600, 620, 90
@@ -25,9 +28,7 @@ def write(at, text, size, color, shadow):
     return x + draw.textlength(text, font=font)
 
 
-end = write((56, 208), "ZOOMER", 200, CREAM, 9)
-for shadow, color in ((7, INK), (0, PINK)):
-    x, y, r = end + 40 + shadow, 184 + shadow, 25
-    draw.ellipse((x - r, y - r, x + r, y + r), fill=color)
-write((62, 262), "The car is the club.", 46, CREAM, 4)
+name = logo.whole(700)
+picture.paste(name, (24, 14), name)
+write((62, 352), "The car is the club.", 46, CREAM, 4)
 picture.save(sys.argv[2], quality=88, optimize=True)

@@ -769,6 +769,16 @@ impl Menu {
         self.drawn == Some(Page::Settings) || self.board.is_some()
     }
 
+    /// The main menu is on the screen.
+    pub fn is_home(&self) -> bool {
+        self.drawn == Some(Page::Main)
+    }
+
+    /// Any key or button at all was pressed just now.
+    pub fn is_pressed(&self) -> bool {
+        self.still == 0.0
+    }
+
     /// The microphone is being set up, so it has to be heard.
     pub fn shows_voice(&self) -> bool {
         self.drawn == Some(Page::Settings) && self.tab == Tab::Voice
@@ -897,6 +907,7 @@ fn setup(
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
+        logo: default(),
     });
     if menu.open {
         game.begin(backdrop(settings.solo), settings.car, true);

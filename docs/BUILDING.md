@@ -178,6 +178,18 @@ writes what they are like when somebody passes, far away, in a tunnel and so on,
 writes each of them to a WAV, and half a minute of five holes with and without something like music.
 `audio/caddie.rs` decides what is heard by watching the balls, so the rules needn't report a knock.
 
+## The logo
+
+`crates/client/logo/logo.svg` has its shapes, and everything else is drawn from them: the title of the menu and that on clips
+by the game itself (`src/logo.rs`), the rest by Python with Pillow. That file may only use what both can read, which the
+top of `logo.py` says. What the icon has besides the Z is in `icon.svg` there. After changing either:
+
+    python crates/client/icon/icon.py crates/client/icon
+    python crates/client/logo/logo.py docs/pictures/logo.png
+    scripts/pictures.sh banner
+
+`cargo run -- --menu-shots DIR --menu-part logo` takes pictures of how it comes in when the game starts.
+
 ## Pictures for the README
 
     scripts/pictures.sh             # all of them, in docs/pictures
@@ -271,4 +283,4 @@ signing tool, `scripts/smoke.sh` and GitHub refuse them.
   Any other build reads them from that folder.
 - It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
   open it once, then allow it under System Settings, Privacy & Security.
-- `crates/client/icon/icon.py` draws all the icons.
+- `crates/client/icon/icon.py` draws all the icons, see The logo.
