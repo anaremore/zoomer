@@ -416,7 +416,8 @@ fn slide(
             let wheel = one.car * Vec3::new(tread.x, 0.0, tread.z);
             let (y, x, s) = ground(w.road, wheel, one.s);
             // Also in the hole, and with the front wheel up.
-            let touches = (wheel.y - y).abs() < close;
+            // On its side or roof a car slides on its paint.
+            let touches = one.car.up().y > 0.5 && (wheel.y - y).abs() < close;
             let skin = skin(w, x, s);
             let rolls = skin.filter(|s| !s.1).map_or(0.0, |s| s.0.gives());
             // Rolling back tires go where the front ones went.
