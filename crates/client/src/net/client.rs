@@ -100,6 +100,7 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
         damage: setup.harm.index(),
         weather: setup.weather.index(),
+        contact: setup.contact,
     }
 }
 
@@ -446,6 +447,7 @@ impl Client {
             density: room.setup.density as usize,
             harm: sim::Harm::from_index(room.setup.damage),
             weather: sim::Forecast::from_index(room.setup.weather),
+            contact: room.setup.contact,
         };
         session.room = Some(Room {
             code: room.code.clone(),

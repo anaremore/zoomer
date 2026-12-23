@@ -308,11 +308,13 @@ pub struct MatchSetup {
     pub density: usize,
     pub harm: sim::Harm,
     pub weather: sim::Forecast,
+    /// Whether the cars of players push each other. Means nothing alone.
+    pub contact: bool,
 }
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default() }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false }
     }
 }
 
@@ -855,6 +857,7 @@ mod tests {
                 density: 2,
                 harm: sim::Harm::Brutal,
                 weather: sim::Forecast::Surprise,
+                contact: false,
             },
             weekly: false,
             same_traffic: true,

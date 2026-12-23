@@ -975,7 +975,7 @@ impl Party {
         (self.starts, self.results_end) = (None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather };
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact };
             self.hear = p.hear;
             self.bots = p.bots;
         }
@@ -1952,7 +1952,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0 })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -2059,7 +2059,7 @@ mod tests {
         let mut t = Table::new(2);
         let before = t.room().setup;
         for m in [
-            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1, weather: 0 }),
+            ToServer::Setup(Setup { mode: Mode::Race, road: 1, seed: 9, density: 0, damage: 1, weather: 0, contact: false }),
             ToServer::Start,
             ToServer::Rematch,
         ] {
@@ -2074,7 +2074,7 @@ mod tests {
         for (road, density, damage, weather) in
             [(0, protocol::SPACINGS.len() as u8, 1, 0), (sim::Road::ALL.len() as u8, 1, 1, 0), (0, 1, 3, 0), (0, 1, 1, 3)]
         {
-            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage, weather };
+            let bad = Setup { mode: Mode::Golf, road, seed: 1, density, damage, weather, contact: false };
             assert_eq!(t.say(0, ToServer::Setup(bad)), Err(Refusal::Kicked));
         }
 
@@ -2373,7 +2373,7 @@ mod tests {
             };
             // It isn't there every night.
             let there = (1..50).find_map(|seed| {
-                let setup = Setup { mode: Mode::Race, road: 2, seed, density: 2, damage: 1, weather: 0 };
+                let setup = Setup { mode: Mode::Race, road: 2, seed, density: 2, damage: 1, weather: 0, contact: false };
                 t.say(0, ToServer::Setup(setup)).unwrap();
                 t.start();
                 legend(&t).or_else(|| {
@@ -2693,7 +2693,7 @@ mod tests {
 
         // Where nothing breaks, nothing is broken, and a crash isn't suspicious.
         let mut t = Table::new(2);
-        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index(), weather: 0 })).unwrap();
+        t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 3, density: 2, damage: Harm::Off.index(), weather: 0, contact: false })).unwrap();
         t.start();
         while t.last(0).tick < GO_TICK + 500 {
             t.drive(0, 1).unwrap();
@@ -2959,7 +2959,7 @@ mod tests {
         let config = Config::default().read(
             r#"{"max_players": 4, "players_per_lobby": 3, "player_passwords": false, "voice": false,
                 "chat": false, "modes": ["race"], "courses": ["Coast Bends"], "traffic": ["light", "heavy"],
-                "damage": ["off", "brutal"], "weather": ["rain", "surprise me"],
+                "damage": ["off", "brutal"], "weather": ["rain", "surprise me"], "contact": ["off"],
                 "lobbies": [{"name": "Golf for two", "course": "Long Drive", "players_per_lobby": 2}]}"#,
         );
         let rooms = Rooms::new(config.unwrap());
@@ -2979,6 +2979,7 @@ mod tests {
             ToServer::Setup(Setup { density: 1, ..setup }),
             ToServer::Setup(Setup { damage: 1, ..setup }),
             ToServer::Setup(Setup { weather: 0, ..setup }),
+            ToServer::Setup(Setup { contact: true, ..setup }),
             ToServer::Hear(Hear::Everyone),
             ToServer::Say(Say::Text("hello".into())),
             ToServer::Say(Say::Phrase(1)),
@@ -3234,7 +3235,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: false, hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();

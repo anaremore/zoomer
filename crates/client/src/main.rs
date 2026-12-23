@@ -176,7 +176,7 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, contact: _ } = setup;
         Self {
             world: Course::with_mode(seed, SPACINGS[density].0, mode)
                 .with_road(road)
@@ -316,7 +316,7 @@ impl Game {
             sim::Weather::Clear => sim::Forecast::Clear,
             sim::Weather::Rain => sim::Forecast::Rain,
         };
-        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather };
+        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false };
         self.start(setup, None, s.car, false);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
@@ -1077,7 +1077,7 @@ mod tests {
             .insert_resource(input::Controls::new(false))
             .insert_resource(Game::new(default(), default(), false))
             .add_systems(Update, (advance, keep_recording).chain());
-        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain };
+        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain, contact: false };
         app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
         for i in 0..30_000 {
             let mut game = app.world_mut().resource_mut::<Game>();

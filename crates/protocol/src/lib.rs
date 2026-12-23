@@ -41,7 +41,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 19;
+pub const VERSION: u16 = 20;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -332,6 +332,8 @@ pub struct Setup {
     pub damage: u8,
     /// `sim::Forecast::index`.
     pub weather: u8,
+    /// Whether the cars of players push each other.
+    pub contact: bool,
 }
 
 /// How well a computer opponent drives.
@@ -913,7 +915,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2 },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             players: (0..4)
                 .map(|id| Player {
@@ -1152,7 +1154,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0 })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
