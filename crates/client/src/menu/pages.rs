@@ -224,7 +224,7 @@ fn pattern(v: &View) -> &'static str {
 
 /// Rows that take up less room, where there are many.
 fn low(mut row: El) -> El {
-    row.node.height = px(39);
+    row.node.height = px(34);
     row
 }
 

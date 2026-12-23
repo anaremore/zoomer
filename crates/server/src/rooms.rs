@@ -3511,7 +3511,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: true, balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();

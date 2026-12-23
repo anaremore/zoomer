@@ -4,7 +4,7 @@
 //! - `--net-create`: makes a room, prints its code, and starts once
 //!   `--net-players N` (2) are there.
 //! - `--net-join CODE`: joins and gets ready. `first` takes the first lobby of the list.
-//! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`
+//! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`, `--contact`
 //!   and `--road N` for the host.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-talk`: chats, as people would.
@@ -41,6 +41,7 @@ pub struct Auto {
     race: bool,
     road: Road,
     weather: sim::Forecast,
+    contact: bool,
     shots: Option<String>,
     talk: bool,
     voice: bool,
@@ -78,6 +79,7 @@ impl Auto {
             race: has("--race"),
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             weather: if has("--rain") { sim::Forecast::Rain } else { default() },
+            contact: has("--contact"),
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
@@ -156,7 +158,7 @@ fn lobby(
         requests.write(Request::SetReady(true));
         if auto.create {
             let mode = if auto.race { Mode::Race } else { Mode::Golf };
-            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, contact: auto.road.contact(), ..default() }));
+            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, contact: auto.contact || auto.road.contact(), ..default() }));
         }
     }
     if auto.create
