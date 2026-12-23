@@ -15,7 +15,7 @@ use sim::{Ball, Body, DT, Input, TICK_RATE, Vec3, World, putt::Spot, wrap};
 use dice::Dice;
 use lay::{Lay, lay};
 use shot::{Clutter, Eye, Planner, Roll, Shot};
-use way::{Goal, Mark, Search, BOOSTED, Shape, climb, follow, pace, pedals, steer};
+use way::{Goal, Mark, Search, Shape, climb, follow, pace, pedals, steer};
 
 /// Of thinking in one step: steps of a ball for planning, places to look at for a way, and steps of the ball
 /// that is rolling.
@@ -26,6 +26,8 @@ const ROLLS: u32 = 40;
 const ELSEWHERE: f32 = 0.12;
 /// Steps after which it plays the best shot it has thought of so far.
 const LONG: u32 = 3 * TICK_RATE;
+/// Each stroke on a hole is off by this share of the one before.
+const LEARNS: f32 = 0.68;
 /// The moments to hit that are compared where something moves: every so many steps, and how many.
 const MOMENT: u32 = 24;
 const MOMENTS: u32 = 90;
@@ -46,9 +48,9 @@ struct Traits {
 /// Found by trying, see `nine_holes`.
 fn traits(skill: Skill) -> Traits {
     match skill {
-        Skill::Easy => Traits { eye: Eye { aim: 0.155, force: 0.12, sees: 1, blur: 0.3 }, cruise: 7.5, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
-        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.085, sees: 2, blur: 0.15 }, cruise: 9.5, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
-        Skill::Hard => Traits { eye: Eye { aim: 0.085, force: 0.05, sees: 4, blur: 0.06 }, cruise: 12.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
+        Skill::Easy => Traits { eye: Eye { aim: 0.155, force: 0.12, sees: 1, blur: 0.3 }, cruise: 9.0, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
+        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.085, sees: 2, blur: 0.15 }, cruise: 11.0, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
+        Skill::Hard => Traits { eye: Eye { aim: 0.085, force: 0.05, sees: 4, blur: 0.06 }, cruise: 13.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
     }
 }
 
@@ -56,6 +58,8 @@ fn traits(skill: Skill) -> Traits {
 struct Ahead {
     ball: Ball,
     ticks: u32,
+    /// Steps for which it hasn't moved. On a slope it may only be turning round.
+    rests: u32,
     still: bool,
 }
 
@@ -98,6 +102,8 @@ pub struct Putter {
     /// The step in which the hole began, to notice the next.
     hole: Option<(usize, u32)>,
     strokes: u32,
+    /// Where the ball last lay.
+    lay: Vec3,
     ahead: Option<Ahead>,
     planner: Option<Planner>,
     /// The shots still worth trying, the best first.
@@ -133,6 +139,7 @@ impl Putter {
             dice: Dice::new(seed),
             hole: None,
             strokes: 0,
+            lay: Vec3::default(),
             ahead: None,
             planner: None,
             shots: Vec::new(),
@@ -210,6 +217,9 @@ impl Putter {
             self.think_again(w);
         }
         let lies = w.ball.vel.x.hypot(w.ball.vel.s) < 0.05;
+        if lies {
+            self.lay = w.ball.pos;
+        }
         if let Some(a) = &self.ahead
             && a.still
             && (lies || round.ticks(w.tick) > a.ticks + 60)
@@ -338,14 +348,20 @@ impl Putter {
     fn think(&mut self, w: &World, people: &[Body], lay: &'static Lay, shape: &Shape) {
         let Some(round) = &w.putt else { return };
         let ticks = round.ticks(w.tick);
-        let ahead = self.ahead.get_or_insert(Ahead { ball: w.ball, ticks, still: false });
+        let ahead = self.ahead.get_or_insert(Ahead { ball: w.ball, ticks, rests: 0, still: false });
         if !ahead.still {
             for _ in 0..ROLLS {
                 let event = lay.hole.roll(&mut ahead.ball, Some(ahead.ticks), DT);
                 ahead.ticks += 1;
                 let moves = ahead.ball.vel.x.abs() + ahead.ball.vel.s.abs() > 0.01;
-                let ends = matches!(event, sim::BallEvent::Holed | sim::BallEvent::Lost);
-                if !moves || ends || ahead.ticks > ticks + 25 * TICK_RATE {
+                ahead.rests = if moves { 0 } else { ahead.rests + 1 };
+                if event == sim::BallEvent::Lost {
+                    // Out of a pit it goes back to where it was hit from.
+                    ahead.ball = Ball { pos: self.lay, ..Ball::default() };
+                    ahead.still = true;
+                    break;
+                }
+                if ahead.rests > 24 || event == sim::BallEvent::Holed || ahead.ticks > ticks + 25 * TICK_RATE {
                     ahead.still = true;
                     break;
                 }
@@ -353,10 +369,13 @@ impl Putter {
             return;
         }
         if self.shots.is_empty() {
-            let (ball, eye, dice) = (ahead.ball.pos, self.traits.eye, &mut self.dice);
+            // Who has tried a few times knows better how it goes.
+            let (mut eye, learnt) = (self.traits.eye, LEARNS.powi(self.strokes as i32));
+            (eye.aim, eye.force) = (eye.aim * learnt, eye.force * learnt);
+            let (ball, dice) = (ahead.ball.pos, &mut self.dice);
             let planner = self.planner.get_or_insert_with(|| {
                 dice.share();
-                Planner::new(lay, w.car.kind, ball, (w.car.x, w.car.s), eye, clutter(w, people), *dice)
+                Planner::new(lay, w, ball, eye, clutter(w, people), *dice)
             });
             if !planner.think(STEPS) && w.tick < self.thinks + LONG {
                 return;
@@ -424,7 +443,7 @@ impl Putter {
                 let wait = plan.looked * MOMENT;
                 let mut steps = u32::MAX;
                 let mut ball = Roll::new(plan.ball, Some(plan.began + plan.takes + wait), None);
-                let left = ball.go_on(lay, &Clutter::default(), &mut steps).unwrap_or(9.0);
+                let left = ball.go_on(lay, shape, &Clutter::default(), &mut steps).unwrap_or(9.0);
                 let worth = left + wait as f32 * DT * 0.03;
                 plan.looked += 1;
                 if worth + 0.05 < plan.best.0 {
@@ -494,7 +513,7 @@ impl Swing {
         // Faster on the way there if there is time to slow down again.
         let speed = (self.speed * self.speed + 2.0 * 3.0 * (before - 2.0).max(0.0)).sqrt().min(self.speed.max(5.0));
         let input = pedals(&w.car, speed, steer(&w.car, shape, -aside * 0.3 - off * 0.95, w.weather), climb(w, shape));
-        Input { boost: self.speed > BOOSTED && input.throttle > 0.5, ..input }
+        Input { boost: self.shot.boost && input.throttle > 0.5, ..input }
     }
 
     /// What will come of it: steps until it touches the ball, and the ball after that.

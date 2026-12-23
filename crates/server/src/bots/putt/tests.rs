@@ -132,12 +132,12 @@ fn nine_holes() {
 #[ignore]
 fn ways() {
     let cases = [
-        (2, (2.5, 331.5, 0.0), Shot { ball: (-4.62, 264.0), heading: 0.065, speed: 7.4, offset: 0.0, worth: 0.0 }),
-        (2, (-4.9, 333.3, 0.0), Shot { ball: (1.716, 309.6), heading: 0.607, speed: 7.1, offset: 0.0, worth: 0.0 }),
-        (2, (-0.6, 263.6, 0.0), Shot { ball: (-3.22, 337.25), heading: 2.25, speed: 4.2, offset: 0.0, worth: 0.0 }),
-        (3, (-7.4, 517.0, 0.0), Shot { ball: (6.277, 466.2), heading: -0.139, speed: 9.0, offset: 0.0, worth: 0.0 }),
-        (0, (-7.4, 60.0, 0.5), Shot { ball: (0.0, 30.0), heading: 0.0, speed: 5.0, offset: 0.0, worth: 0.0 }),
-        (6, (0.0, 1014.0, 0.5), Shot { ball: (0.0, 926.0), heading: 0.0, speed: 5.0, offset: 0.0, worth: 0.0 }),
+        (2, (2.5, 331.5, 0.0), Shot { ball: (-4.62, 264.0), heading: 0.065, speed: 7.4, offset: 0.0, boost: false, worth: 0.0 }),
+        (2, (-4.9, 333.3, 0.0), Shot { ball: (1.716, 309.6), heading: 0.607, speed: 7.1, offset: 0.0, boost: false, worth: 0.0 }),
+        (2, (-0.6, 263.6, 0.0), Shot { ball: (-3.22, 337.25), heading: 2.25, speed: 4.2, offset: 0.0, boost: false, worth: 0.0 }),
+        (3, (-7.4, 517.0, 0.0), Shot { ball: (6.277, 466.2), heading: -0.139, speed: 9.0, offset: 0.0, boost: false, worth: 0.0 }),
+        (0, (-7.4, 60.0, 0.5), Shot { ball: (0.0, 30.0), heading: 0.0, speed: 5.0, offset: 0.0, boost: false, worth: 0.0 }),
+        (6, (0.0, 1014.0, 0.5), Shot { ball: (0.0, 926.0), heading: 0.0, speed: 5.0, offset: 0.0, boost: false, worth: 0.0 }),
     ];
     for (hole, (x, s, heading), shot) in cases {
         let mut car = sim::Car::new(CarKind::GolfCart);

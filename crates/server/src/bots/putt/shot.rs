@@ -4,7 +4,7 @@
 
 use std::f32::consts::TAU;
 
-use sim::{BALL_RADIUS, Ball, BallEvent, Body, Car, CarKind, DT, Road, Vec3, putt::Spot, upcoming_hit, wrap};
+use sim::{BALL_RADIUS, Ball, BallEvent, Body, Car, CarKind, DT, Road, Vec3, World, putt::Spot, upcoming_hit, wrap};
 
 use super::{dice::Dice, lay::Lay, way::{Goal, Shape}};
 
@@ -31,6 +31,8 @@ pub struct Shot {
     pub heading: f32,
     pub speed: f32,
     pub offset: f32,
+    /// Where there is too little room without.
+    pub boost: bool,
     /// Strokes from here to the cup, this one included.
     pub worth: f32,
 }
@@ -44,7 +46,7 @@ impl Shot {
 
     /// Room it takes to get this fast and be straight by then.
     pub fn run_up(&self, shape: &Shape) -> f32 {
-        1.2 + shape.run_up(self.speed)
+        1.2 + shape.run_up(self.speed, self.boost)
     }
 
     pub fn goal(&self, lay: &Lay, shape: &Shape) -> Goal {
@@ -84,12 +86,21 @@ pub fn struck(kind: CarKind, speed: f32, offset: f32) -> Spot {
 }
 
 /// Strokes that it takes from a place where the ball lies, by looking at it.
-pub fn left_from(lay: &Lay, x: f32, s: f32) -> f32 {
-    let far = lay.to_go(x, s);
-    let straight = lay.sees((x, s), lay.hole.cup);
+fn left_from(lay: &Lay, shape: &Shape, x: f32, s: f32) -> f32 {
+    let (far, cup) = (lay.to_go(x, s), lay.hole.cup);
+    let straight = lay.sees((x, s), cup);
     let mut left = if straight { 1.05 + (far / 70.0).min(0.7) } else { 1.9 + far / 90.0 };
     if lay.to_wall(x, s) < BALL_RADIUS + 0.5 {
         left += 0.2;
+    }
+    if straight && far > 1.0 {
+        // About as fast as the ball has to be to get there, and up there, and the car for that.
+        let up = (lay.hole.floor(cup.0, cup.1) - lay.hole.floor(x, s)).max(0.0);
+        let speed = (6.0 * far + 28.0 * up).sqrt() / 2.2;
+        let heading = (cup.0 - x).atan2(cup.1 - s);
+        let shot = Shot { ball: (x, s), heading, speed, offset: 0.0, boost: speed > 6.0, worth: 0.0 };
+        let need = shot.run_up(shape).min(16.0);
+        left += (1.0 - free(lay, shape, &shot, need) / need).max(0.0);
     }
     if lay.under_roof(x, s) {
         left += 5.0;
@@ -120,7 +131,7 @@ impl Roll {
 
     /// Goes on until it is over or `steps` are used up. Then says how many strokes are left from where the
     /// ball ends: none if it went in.
-    pub fn go_on(&mut self, lay: &Lay, clutter: &Clutter, steps: &mut u32) -> Option<f32> {
+    pub fn go_on(&mut self, lay: &Lay, shape: &Shape, clutter: &Clutter, steps: &mut u32) -> Option<f32> {
         let dt = DT * self.pace as f32;
         while *steps > 0 {
             *steps -= 1;
@@ -130,29 +141,29 @@ impl Roll {
             let (x, s) = (ball.pos.x, ball.pos.s);
             match event {
                 BallEvent::Holed => return Some(0.0),
-                BallEvent::Barrier if self.sees == 0 => return Some(left_from(lay, x, s) + 0.4),
+                BallEvent::Barrier if self.sees == 0 => return Some(left_from(lay, shape, x, s) + 0.4),
                 BallEvent::Barrier => self.sees -= 1,
-                BallEvent::Lost => return Some(left_from(lay, self.from.x, self.from.s) + 0.3),
+                BallEvent::Lost => return Some(left_from(lay, shape, self.from.x, self.from.s) + 0.3),
                 _ => {}
             }
             // On a slope it may only be turning round.
             self.still = if ball.vel.x.abs() + ball.vel.s.abs() < 0.12 { self.still + 1 } else { 0 };
             if self.still * self.pace > 32 {
-                return Some(left_from(lay, x, s));
+                return Some(left_from(lay, shape, x, s));
             }
             if clutter.meets(x, s) {
-                return Some(left_from(lay, x, s) + RUNS_INTO);
+                return Some(left_from(lay, shape, x, s) + RUNS_INTO);
             }
             if let Some((car, heading)) = self.car
                 && self.done * self.pace > 72
             {
                 let ((sin, cos), (dx, ds)) = (heading.sin_cos(), (x - car.0, s - car.1));
                 if (dx * cos - ds * sin).abs() < 2.0 && (-2.5..5.0).contains(&(dx * sin + ds * cos)) {
-                    return Some(left_from(lay, x, s) + COMES_BACK);
+                    return Some(left_from(lay, shape, x, s) + COMES_BACK);
                 }
             }
             if self.done as f32 * dt > LONGEST {
-                return Some(left_from(lay, x, s) + 0.5);
+                return Some(left_from(lay, shape, x, s) + 0.5);
             }
         }
         None
@@ -197,8 +208,9 @@ pub struct Planner {
     pub ball: Vec3,
     eye: Eye,
     clutter: Clutter,
-    /// Where the car is now, as shorter ways are better.
+    /// Where the car is now, as shorter ways are better, and whether it has boost left.
     from: Spot,
+    boost: bool,
     /// Which ways to look at yet, which shots, and what came out.
     headings: Vec<f32>,
     todo: Vec<Shot>,
@@ -211,7 +223,8 @@ pub struct Planner {
 }
 
 impl Planner {
-    pub fn new(lay: &'static Lay, kind: CarKind, ball: Vec3, from: Spot, eye: Eye, clutter: Clutter, mut dice: Dice) -> Self {
+    pub fn new(lay: &'static Lay, w: &World, ball: Vec3, eye: Eye, clutter: Clutter, mut dice: Dice) -> Self {
+        let (kind, from, boost) = (w.car.kind, (w.car.x, w.car.s), w.boost > 0.2);
         let here = (ball.x, ball.s);
         let to = |p: Spot| (p.0 - here.0).atan2(p.1 - here.1);
         let mut headings: Vec<f32> = (0..36).map(|i| (i as f32 + dice.share()) / 36.0 * TAU).collect();
@@ -220,7 +233,7 @@ impl Planner {
         headings.extend([-0.06, -0.03, 0.0, 0.03, 0.06].map(|a| cup + a));
         headings.extend(lay.hole.route.iter().filter(|r| (r.0 - here.0).hypot(r.1 - here.1) > 6.0).map(|r| to(*r)));
         Self {
-            lay, kind, shape: Shape::of(kind), ball, eye, clutter, from, headings, dice,
+            lay, kind, shape: Shape::of(kind), ball, eye, clutter, from, boost, headings, dice,
             todo: Vec::new(), seen: Vec::new(), now: None, round: 0,
         }
     }
@@ -229,12 +242,15 @@ impl Planner {
     fn consider(&mut self, heading: f32) {
         // Beside a wall the car can't get right behind it.
         for offset in [0.0, 0.3, -0.3, 0.6, -0.6] {
-            let shot = Shot { ball: (self.ball.x, self.ball.s), heading: wrap(heading), speed: 0.0, offset, worth: f32::MAX };
+            let shot = Shot { ball: (self.ball.x, self.ball.s), heading: wrap(heading), speed: 0.0, offset, boost: false, worth: f32::MAX };
             let room = free(self.lay, &self.shape, &shot, 32.0);
             if room < 1.5 {
                 continue;
             }
-            let speeds = SPEEDS.into_iter().map(|speed| Shot { speed, ..shot }).filter(|s| s.run_up(&self.shape) <= room);
+            let ways = if self.boost { &[false, true][..] } else { &[false] };
+            let speeds = SPEEDS.into_iter().filter_map(|speed| {
+                ways.iter().map(|&boost| Shot { speed, boost, ..shot }).find(|s| s.run_up(&self.shape) <= room)
+            });
             self.todo.extend(speeds);
             return;
         }
@@ -260,7 +276,9 @@ impl Planner {
     pub fn think(&mut self, mut steps: u32) -> bool {
         while steps > 0 {
             if let Some((shot, nth, sum, roll)) = &mut self.now {
-                let Some(left) = roll.go_on(self.lay, &self.clutter, &mut steps) else { return false };
+                let Some(left) = roll.go_on(self.lay, &self.shape, &self.clutter, &mut steps) else { return false };
+                // A ball that rolls for long takes time as well.
+                let left = left + roll.done as f32 * roll.pace as f32 * DT * 0.03;
                 let (mut shot, nth, sum) = (*shot, *nth + 1, *sum + left);
                 // At first one look is enough, and then it counts what can go wrong.
                 let times = if self.round == 0 { 1 } else { 5 };

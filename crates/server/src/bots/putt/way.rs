@@ -20,8 +20,6 @@ const SWITCH: f32 = 5.0;
 /// What a slope of one up for each one along pulls with, m/s^2. If this is a little wrong, it drives up a little
 /// slower or faster than it wanted to.
 const HILL: f32 = 14.0;
-/// For hits faster than this it takes boost, m/s.
-pub const BOOSTED: f32 = 9.0;
 
 /// What a bot has to know about its car. Tried out, so that it is right whatever the car becomes.
 #[derive(Clone, Copy)]
@@ -74,8 +72,8 @@ impl Shape {
     }
 
     /// How far it takes to get this fast.
-    pub fn run_up(&self, speed: f32) -> f32 {
-        let pull = if speed > BOOSTED { self.pull.1 } else { self.pull.0 };
+    pub fn run_up(&self, speed: f32, boost: bool) -> f32 {
+        let pull = if boost { self.pull.1 } else { self.pull.0 };
         speed * speed / (1.6 * pull.max(1.0))
     }
 
