@@ -237,8 +237,8 @@ fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {
     if game.week.is_some() && !game.helped && !settings.server.is_empty() && Road::ALL.contains(&game.world.road) {
         all.push(button(Id::ThisBoard, "Leaderboard", String::new()));
     }
-    let clip = names.one(Action::Clip).filter(|_| names.device == Device::Keyboard).unwrap_or_default();
-    all.push(button(Id::SaveClip, "Save a clip", clip));
+    // Its key has no room beside the leaderboard.
+    all.push(button(Id::SaveClip, "Save a clip", String::new()));
     all.push(button(Id::QuitToMenu, "Menu", String::new()));
     all
 }

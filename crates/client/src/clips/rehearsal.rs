@@ -18,7 +18,7 @@ use bevy::{
 };
 
 use super::Clips;
-use crate::{binds::Action, input::Controls, menu::Menu, offscreen::Canvas};
+use crate::{Game, binds::Action, input::Controls, menu::Menu, offscreen::Canvas};
 
 #[derive(Resource)]
 struct Rehearsal {
@@ -31,6 +31,8 @@ struct Rehearsal {
     taken: usize,
     /// Seconds since it was saved.
     over: Option<f32>,
+    /// The world in the pause, as nothing in it may change while a clip is drawn.
+    before: Option<String>,
     /// Seconds since something changed.
     since: f32,
 }
@@ -55,6 +57,7 @@ pub fn plugin(app: &mut App) {
         screens: folder().filter(|_| args.iter().any(|a| a == "--clip-screens")),
         taken: 0,
         over: None,
+        before: None,
         since: 0.0,
     })
     .add_systems(Update, run.after(crate::input::read).before(super::take));
@@ -65,7 +68,7 @@ fn run(
     mut it: ResMut<Rehearsal>,
     clips: Res<Clips>,
     mut controls: ResMut<Controls>,
-    menu: Res<Menu>,
+    (menu, game): (Res<Menu>, Res<Game>),
     time: Res<Time<Real>>,
     window: Single<Entity, With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -78,6 +81,15 @@ fn run(
         let (asked, waits, open) = (it.asked, clips.waiting.len(), menu.open);
         eprintln!("No clip was made: asked {asked}, {waits} waiting, busy {}, menu {open}, clock {:.1}", clips.busy, clips.clock);
         exit.write(AppExit::error());
+    }
+    if !game.paused {
+        it.before = None;
+    } else if it.asked && it.before.is_none() {
+        it.before = Some(format!("{:?}", game.world));
+    } else if it.over == Some(0.0) && it.before.as_ref().is_some_and(|w| *w != format!("{:?}", game.world)) {
+        eprintln!("The world is not what it was before the clip");
+        exit.write(AppExit::error());
+        return;
     }
     let done = [it.asked, clips.busy && it.since > 1.5, it.over.is_some_and(|t| t > 0.4)];
     if let Some(folder) = &it.screens && done.get(it.taken) == Some(&true) {
@@ -102,9 +114,9 @@ fn run(
         }
     } else if let Some(path) = &clips.last {
         // The last picture has to be written too.
-        let over = it.over.get_or_insert(0.0);
-        *over += time.delta_secs();
-        if *over > 1.5 {
+        let over = it.over.map_or(0.0, |t| t + time.delta_secs());
+        it.over = Some(over);
+        if over > 1.5 {
             println!("{}", path.display());
             exit.write(AppExit::Success);
         }
