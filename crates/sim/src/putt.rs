@@ -54,7 +54,7 @@ pub const ASIDE: u32 = TICK_RATE;
 /// Seconds for which touching the ball again is still the same stroke.
 pub(crate) const STROKE_EVERY: f32 = 0.4;
 /// Alone, the next hole starts this long after the ball dropped.
-const PAUSE: u32 = 5 * TICK_RATE / 2;
+pub(crate) const PAUSE: u32 = 5 * TICK_RATE / 2;
 
 pub const CUP_RADIUS: f32 = 1.7;
 pub const CUP_DEPTH: f32 = 2.0;

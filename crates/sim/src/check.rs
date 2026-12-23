@@ -124,6 +124,17 @@ impl Recording {
 /// others from the road.
 pub fn possible(setup: &Setup, claim: &Outcome, changes_cars: bool) -> Result<(), Refused> {
     let Outcome { ticks, strokes, style_strokes } = *claim;
+    if setup.road == Road::PuttPalace {
+        // Everything else about it takes a replay.
+        let (holes, waits) = (putt::HOLES as u32, (putt::HOLES as u32 - 1) * putt::PAUSE);
+        let strokes = (holes..=holes * putt::MOST_STROKES).contains(&strokes.into()) && style_strokes == 0;
+        return match ticks.checked_sub(waits + holes * TICK_RATE) {
+            _ if !strokes => Err(Refused::Strokes),
+            Some(_) if ticks <= waits + holes * (putt::HOLE_TICKS + 1) => Ok(()),
+            Some(_) => Err(Refused::TooLong),
+            None => Err(Refused::TooFast),
+        };
+    }
     let fine = match setup.mode {
         Mode::Race => strokes == 0 && style_strokes == 0,
         Mode::Golf => strokes > 0 && u32::from(style_strokes) <= MAX_STYLE_STROKES,
