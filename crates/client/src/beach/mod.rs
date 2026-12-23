@@ -20,8 +20,8 @@ use crate::{
     track::{at, facing},
 };
 
-mod pier;
-mod props;
+pub mod pier;
+pub mod props;
 mod shore;
 
 pub const ROAD: Road = Road::BeachBoulevard;
@@ -98,7 +98,7 @@ fn beyond(side: Side, out: f32, y: f32, s: f32) -> Transform {
 }
 
 /// Collects shapes in world space, in pieces of 100 m so what is out of sight is skipped.
-struct Plot {
+pub struct Plot {
     pieces: Vec<Shape>,
 }
 

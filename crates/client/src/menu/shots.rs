@@ -290,7 +290,7 @@ fn putts(w: &mut World, strokes: &[u32]) {
     round.card = default();
     round.card[..strokes.len()].copy_from_slice(strokes);
     (round.hole, round.done, round.sunk) = (strokes.len() - 1, true, true);
-    round.next = Some((strokes.len(), tick + 3 * sim::TICK_RATE));
+    round.next = Some((strokes.len(), tick + 5 * sim::TICK_RATE));
     world.strokes = strokes.iter().sum();
 }
 
@@ -2220,6 +2220,8 @@ fn mini_golf() -> Vec<Step> {
         Check("and gone again", |w| !w.resource::<crate::card::Up>().0),
         Do(|w| putts(w, &[2, 1, 4, 3])),
         Wait(1.5),
+        Check("everybody sees the ball drop first", |w| !w.resource::<crate::card::Up>().0),
+        Wait(1.5),
         Check("it comes by itself between two holes", |w| w.resource::<crate::card::Up>().0),
         Shot("putt-card-between"),
         Wait(2.0),
@@ -2304,7 +2306,7 @@ fn mini_golf() -> Vec<Step> {
             let mut session = w.resource_mut::<Session>();
             session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.card.holes < 3).for_each(|p| p.card.write(10, false, 9000));
         }),
-        Wait(1.5),
+        Wait(3.0),
         Shot("putt-card-online"),
         Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
         Wait(1.5),

@@ -35,6 +35,8 @@ pub enum Folder {
     Drift,
     Street,
     Beach,
+    Putt,
+    PuttEvening,
 }
 
 impl Folder {
@@ -48,6 +50,17 @@ impl Folder {
             Folder::Drift => "drift",
             Folder::Street => "street",
             Folder::Beach => "beach",
+            Folder::Putt => "putt",
+            Folder::PuttEvening => "putt-evening",
+        }
+    }
+
+    /// What plays as long as this one has no tracks.
+    fn instead(self) -> Option<Folder> {
+        match self {
+            Folder::PuttEvening => Some(Folder::Putt),
+            Folder::Putt => Some(Folder::Beach),
+            _ => None,
         }
     }
 }
@@ -153,11 +166,15 @@ impl Jukebox {
         found
     }
 
-    pub fn switch_to(&mut self, folder: Folder) {
+    pub fn switch_to(&mut self, mut folder: Folder) {
+        let mut files = self.scan(folder);
+        while let (true, Some(other)) = (files.is_empty(), folder.instead()) {
+            folder = other;
+            files = self.scan(folder);
+        }
         if self.folder == Some(folder) {
             return;
         }
-        let files = self.scan(folder);
         if matches!(folder, Folder::Results | Folder::Finish) && files.is_empty() {
             // Nothing special to play, so the course music carries on.
             return;

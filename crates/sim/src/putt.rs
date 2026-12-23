@@ -58,8 +58,19 @@ pub const MOST_STROKES: u32 = 10;
 pub const ASIDE: u32 = TICK_RATE;
 /// Seconds for which touching the ball again is still the same stroke.
 pub(crate) const STROKE_EVERY: f32 = 0.4;
-/// Alone, the next hole starts this long after the ball dropped.
-pub(crate) const PAUSE: u32 = 5 * TICK_RATE / 2;
+/// Alone, the next hole starts this long after the ball dropped: half of it to see that, and half for the card.
+const PAUSE: u32 = 5 * TICK_RATE;
+
+/// So much longer is the pause after a hole, counted from 0, alone and in a match. Behind the seventh cup a slot machine
+/// shows what a putt has brought, and that takes a while.
+pub fn encore(hole: usize) -> u32 {
+    if hole == 6 { 4 * TICK_RATE } else { 0 }
+}
+
+/// Steps from the ball dropping to the next hole, alone.
+pub(crate) fn pause(hole: usize) -> u32 {
+    PAUSE + encore(hole)
+}
 
 /// Wide enough for a golf cart to fall in, see `felt.rs`.
 pub const CUP_RADIUS: f32 = 2.0;
@@ -1169,7 +1180,7 @@ impl World {
             self.phase = Phase::Done;
             events.push(Event::RoundOver);
         } else if self.role == Role::Solo && round.next.is_none() {
-            round.next = Some((hole + 1, self.tick + PAUSE));
+            round.next = Some((hole + 1, self.tick + pause(hole)));
         } else if self.role == Role::Guided {
             round.aside = Some(self.tick + if sunk { ASIDE } else { 0 });
         }
@@ -1223,7 +1234,7 @@ mod tests {
                 events = sink(&mut w, strokes);
                 assert!(events.contains(&Event::Sunk(hole as u8, strokes.min(MOST_STROKES))), "{events:?}");
             }
-            for _ in 0..PAUSE {
+            for _ in 0..pause(hole) {
                 w.step(Input::default(), &mut events);
             }
         }

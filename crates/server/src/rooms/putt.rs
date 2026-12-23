@@ -10,8 +10,8 @@ use super::*;
 
 /// Whoever is done with a hole is out of their car after this long, with some time for the news of it.
 const ASIDE: u32 = putt::ASIDE + TICK_RATE;
-/// Everybody looks at the card for this long, and at the hole they are done with.
-const LOOK: u32 = 6 * TICK_RATE;
+/// Everybody sees the last ball drop and then looks at the card, for this long together. See also `putt::encore`.
+const LOOK: u32 = 73 * TICK_RATE / 10;
 /// Steps to see the last ball of all drop before the results are up.
 const FAREWELL: u32 = 5 * TICK_RATE;
 /// Once somebody is done, bots and those who seem to be away have this long.
@@ -169,7 +169,8 @@ impl Party {
         }
         let next = green.hole + 1;
         if usize::from(next) < HOLES {
-            self.green = Some(Green { hole: next, since: tick + LOOK, until: tick + LOOK + limit(next) });
+            let since = tick + LOOK + putt::encore(green.hole.into());
+            self.green = Some(Green { hole: next, since, until: since + limit(next) });
         } else {
             self.sign_cards();
             self.signed = Some(tick);

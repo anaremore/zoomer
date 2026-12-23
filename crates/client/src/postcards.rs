@@ -13,6 +13,12 @@
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
+//! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
+//!   across, and along from the beginning of the hole
+//! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
+//!   begins. Nobody is at the wheel then.
+//! - `rival`: another player does what `drive` and `roll` say, and we look on
+//! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
@@ -23,12 +29,14 @@ use sim::{CarKind, Forecast, Harm, Life, Mode, Road};
 use crate::{
     Game, MatchSetup,
     hud::Hud,
+    net::{Remote, Session},
     offscreen::Canvas,
     people::cast,
     scene::Still,
     settings::{Settings, View},
     shop,
     stroll::Actor,
+    timing,
 };
 
 const RATE: u32 = 60;
@@ -59,6 +67,13 @@ struct Card {
     ball: f32,
     x: Option<f32>,
     slide: f32,
+    hole: usize,
+    stand: Option<[f32; 3]>,
+    lie: Option<[f32; 2]>,
+    drive: Option<[f32; 4]>,
+    roll: Option<[f32; 4]>,
+    rival: bool,
+    time: u32,
     act: String,
 }
 
@@ -67,9 +82,9 @@ impl Card {
         fn number<T: FromStr>(text: &str) -> Result<T, String> {
             text.parse().map_err(|_| format!("{text:?} is no number that fits"))
         }
-        fn camera(text: &str) -> Result<Option<[f32; 7]>, String> {
+        fn numbers<const N: usize>(text: &str) -> Result<Option<[f32; N]>, String> {
             let numbers = text.split(',').map(number).collect::<Result<Vec<f32>, _>>()?;
-            numbers.try_into().map(Some).map_err(|_| "a camera has seven numbers".into())
+            numbers.try_into().map(Some).map_err(|_| format!("{text:?} has to be {N} numbers"))
         }
         let mut words = line.split_whitespace();
         let name = words.next().unwrap_or_default().to_string();
@@ -80,6 +95,7 @@ impl Card {
                 "race" => c.race = true,
                 "rain" => c.rain = true,
                 "hud" => c.hud = true,
+                "rival" => c.rival = true,
                 "calm" => c.calm = true,
                 "talk" => c.talk = true,
                 "brutal" => c.brutal = true,
@@ -93,11 +109,17 @@ impl Card {
                 "at" => c.at = number(value)?,
                 "after" => c.after = number(value)?,
                 "clip" => c.clip = number(value)?,
-                "from" => c.from = camera(value)?,
-                "to" => c.to = camera(value)?,
+                "from" => c.from = numbers(value)?,
+                "to" => c.to = numbers(value)?,
                 "ball" => c.ball = number(value)?,
                 "x" => c.x = Some(number(value)?),
                 "slide" => c.slide = number(value)?,
+                "hole" => c.hole = number(value)?,
+                "stand" => c.stand = numbers(value)?,
+                "lie" => c.lie = numbers(value)?,
+                "drive" => c.drive = numbers(value)?,
+                "roll" => c.roll = numbers(value)?,
+                "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
             }
@@ -115,6 +137,8 @@ struct Rack {
     frame: u32,
     /// Told when it changes, to find the second at which a clip should begin.
     life: Life,
+    /// The game as another player has it.
+    rival: Option<sim::World>,
 }
 
 pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
@@ -124,10 +148,22 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
+        .add_systems(Update, guest.after(crate::net::Receive).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+}
+
+/// The other player, whom the connection would have cleared away.
+fn guest(rack: Res<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
+    if let Some(theirs) = &rack.rival {
+        session.status = crate::net::Status::Playing;
+        session.remotes = vec![seen(theirs)];
+        let mut ball = sim::Guest::new(1);
+        ball.ball = theirs.ball;
+        game.world.guests = vec![ball];
+    }
 }
 
 fn take(
@@ -168,6 +204,7 @@ fn take(
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
             ..default()
         };
+        game.adrift = false;
         game.at = (card.at > 0.0).then_some(card.at);
         game.begin(setup, settings.car, true);
         // Crashes behind the menus have no replay.
@@ -186,6 +223,31 @@ fn take(
         if card.act == "intro" {
             game.world.show_intro();
         }
+        if card.hole > 0 {
+            game.world.phase = sim::Phase::Playing;
+            game.world.go_to_hole(card.hole - 1, 0);
+        }
+    }
+    let (begins, sent) = ((card.after * RATE as f32) as u32, card.drive.is_some() || card.roll.is_some());
+    if card.rival {
+        hold(card, &mut game.world);
+        if frame == 0 {
+            rack.rival = None;
+        } else if frame == begins {
+            let mut theirs = game.world.clone();
+            send(card, &mut theirs);
+            rack.rival = Some(theirs);
+        }
+        if let Some(theirs) = &mut rack.rival {
+            for _ in 0..sim::TICK_RATE / RATE {
+                theirs.step(sim::Input::default(), &mut Vec::new());
+            }
+        }
+    } else if frame < begins || !sent {
+        hold(card, &mut game.world);
+    } else if frame == begins {
+        (game.bot, game.adrift) = (false, true);
+        send(card, &mut game.world);
     }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
@@ -210,7 +272,21 @@ fn take(
         let car = &game.world.car;
         [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
     });
-    let begins = (card.after * RATE as f32) as u32;
+    if card.time > 0 {
+        // Out of the window first, which has to happen only once.
+        if frame == 1 && rack.now == 0 {
+            timing::run_free();
+        } else if frame == begins {
+            // How long the robot thinks is not what players wait for.
+            (game.bot, game.adrift) = (false, true);
+            timing::restart();
+        } else if frame == begins + card.time {
+            println!("---- {}", card.name);
+            timing::report();
+            (rack.now, rack.frame) = (rack.now + 1, 0);
+        }
+        return;
+    }
     let ends = begins + (card.clip * RATE as f32) as u32;
     if (begins..=ends).contains(&frame) && (frame - begins) % EVERY == 0 {
         let name = match card.clip {
@@ -222,6 +298,59 @@ fn take(
     // One more, as the HUD is only cleared for the card of this frame.
     if frame > ends {
         (rack.now, rack.frame) = (rack.now + 1, 0);
+    }
+}
+
+/// Keeps the car and the ball where a card wants them on the putting course.
+fn hold(card: &Card, w: &mut sim::World) {
+    let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
+    if let Some([x, s, yaw]) = card.stand {
+        // Or there are lines as if it were fast.
+        w.boost = 0.0;
+        w.car = sim::Car::new(w.car.kind);
+        (w.car.x, w.car.s, w.car.yaw) = (x, hole.from + s, yaw);
+        // Over a pit it hangs in the air, as in the middle of a jump.
+        let over = hole.pits.iter().any(|p| p.has(x, hole.from + s));
+        w.car.fall.y = if over { 2.8 } else { hole.floor(x, hole.from + s) };
+    }
+    if let Some([x, s]) = card.lie {
+        let s = hole.from + s;
+        w.ball.pos = sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s };
+        w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 0.0 };
+    }
+}
+
+/// A player as the others get to see them: nobody is told how high their car is.
+fn seen(w: &sim::World) -> Remote {
+    Remote {
+        id: 1,
+        slot: 1,
+        kind: w.car.kind,
+        car: sim::Vec3 { x: w.car.x, y: 0.0, s: w.car.s },
+        car_speed: w.car.speed,
+        yaw: w.car.yaw,
+        crashed: w.crashed > 0.0,
+        ball: w.ball.pos,
+        ball_speed: w.ball.vel.x.hypot(w.ball.vel.s),
+        ..Remote::default()
+    }
+}
+
+/// Sends the car and the ball off, if the card says so.
+fn send(card: &Card, w: &mut sim::World) {
+    let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
+    if let Some([x, s, yaw, speed]) = card.drive {
+        let s = hole.from + s;
+        w.car = sim::Car::new(w.car.kind);
+        (w.car.x, w.car.s, w.car.yaw, w.car.speed, w.car.fall.y) = (x, s, yaw, speed, hole.floor(x, s));
+    }
+    if let Some([x, s, vx, vs]) = card.roll {
+        let s = hole.from + s;
+        w.ball = sim::Ball {
+            pos: sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s },
+            vel: sim::Vec3 { x: vx, y: 0.0, s: vs },
+            ..sim::Ball::default()
+        };
     }
 }
 

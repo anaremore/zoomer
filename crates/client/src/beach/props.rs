@@ -52,7 +52,7 @@ fn palms(plot: &mut Plot) {
 
 /// A seaside hotel: rounded ledges, ribbon windows and its name on the roof. The front is
 /// z = 0, and it goes back from there.
-fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
+pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
     let r = |n: i32| rand(seed * 17, n);
     let (wall, trim) = (any(&PASTEL, r(1)), any(&BRIGHT, r(2)));
     let half = wide / 2.0;
@@ -66,7 +66,7 @@ fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed:
     let bays = (wide / 4.2) as i32;
     for i in 0..bays {
         let x = -half + (i as f32 + 0.5) * wide / bays as f32;
-        m.cube(v(x, 1.6, -0.76), v(wide / bays as f32 - 0.8, 2.5, 0.1), 0x3D7F94);
+        m.cube(v(x, 1.6, -0.76), v(wide / bays as f32 - 0.84, 2.5, 0.1), 0x3D7F94);
         for k in 0..4 {
             let w = (wide / bays as f32 - 0.5) / 4.0;
             let x = x + (k as f32 - 1.5) * w;
@@ -76,7 +76,7 @@ fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed:
         }
     }
     slab(m, (ground, high), half, (-deep, -0.6), wall);
-    slab(m, (ground - 0.15, ground + 0.15), half + 0.25, (-deep, 0.0), WHITE);
+    slab(m, (ground - 0.15, ground + 0.15), half + 0.25, (-deep - 0.1, 0.0), WHITE);
     let tower = if r(3) > 0.5 { 0.0 } else { (half - 3.0) * (r(4) - 0.5).signum() };
     for f in 0..floors {
         let y = ground + f as f32 * 3.3;
@@ -104,7 +104,7 @@ fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed:
     for x in [-0.8, 0.0, 0.8] {
         m.cube(v(tower + x, (ground + high) / 2.0 + 2.0, -0.1), v(0.26, high - ground + 4.0, 0.5), trim);
     }
-    slab(m, (high, high + 0.7), half + 0.1, (-deep, -0.5), WHITE);
+    slab(m, (high, high + 0.7), half + 0.1, (-deep - 0.1, -0.5), WHITE);
     let across = (wide * 0.8).min(name.len() as f32 * 1.35);
     let side = if tower.abs() < 1.0 { 0.0 } else { -tower.signum() * 1.6 };
     let y = if tower.abs() < 1.0 { high + 4.4 } else { high + 1.7 };
@@ -269,7 +269,7 @@ fn promenade(plot: &mut Plot) {
 }
 
 /// A big parasol stuck in the sand, tilted against the sun.
-fn parasol(m: &mut Shape, color: Rgb) {
+pub fn parasol(m: &mut Shape, color: Rgb) {
     const SIDES: i32 = 10;
     m.rod(v(0.0, -0.5, 0.0), v(0.0, 2.35, 0.0), 0.035, 5, WHITE);
     for i in 0..SIDES {

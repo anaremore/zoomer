@@ -5,13 +5,13 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, Walker};
+use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, Road, Walker};
 
 use crate::{
     Game,
     audio::GameEvent,
     binds::{Action, Names},
-    legends,
+    legends, palace,
     net::{Session, Status, view::Haze},
     people::{
         Character, Dice,
@@ -166,6 +166,11 @@ enum Key {
     Victim(u32),
 }
 
+/// How high up somebody stands. On the putting course that is never below the felt.
+fn stands(road: Road, w: &Walker) -> f32 {
+    if road == Road::PuttPalace { w.y.max(palace::floor(w.x, w.s)) } else { w.y }
+}
+
 /// One person on the road.
 struct Seen {
     key: Key,
@@ -280,7 +285,7 @@ fn figures(
             Some(Ride { body: b, .. }) => {
                 Transform::from_translation(at(road, b.x, b.y, b.s)).with_rotation(lying(road, b.s, b.yaw))
             }
-            None => Transform::from_translation(at(road, w.x, w.y, w.s)).with_rotation(facing(road, w.s, w.yaw)),
+            None => Transform::from_translation(at(road, w.x, stands(road, w), w.s)).with_rotation(facing(road, w.s, w.yaw)),
         };
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
@@ -381,8 +386,7 @@ impl View {
             .filter(|(b, _)| ridden.is_none_or(|r| (b.s - r.s).abs() + (b.x - r.x).abs() > 1.0))
             .collect();
         let free = |p: sim::Vec3| {
-            world.road.keep_in(p.x, p.s, 0.35) == p.x
-                && p.y > 0.3
+            (if world.road == Road::PuttPalace { palace::is_free(p) } else { world.road.keep_in(p.x, p.s, 0.35) == p.x && p.y > 0.3 })
                 && !near.iter().any(|(b, height)| {
                     let ((sin, cos), dx, ds) = (b.yaw.sin_cos(), p.x - b.x, p.s - b.s);
                     let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);
@@ -392,7 +396,7 @@ impl View {
                 })
         };
         let ((sin, cos), (rise, flat)) = (orbit.x.sin_cos(), (-orbit.y).sin_cos());
-        let head = sim::Vec3 { x: w.x, y: w.y + 1.55 + if on.is_some() { 1.0 } else { 0.0 }, s: w.s };
+        let head = sim::Vec3 { x: w.x, y: stands(world.road, w) + 1.55 + if on.is_some() { 1.0 } else { 0.0 }, s: w.s };
         let spot = |far: f32| {
             // Off to the right, so they don't stand in front of what they look at.
             let aside = 0.55 * (far / BACK).min(1.0);
@@ -409,7 +413,8 @@ impl View {
         self.reach = if want < self.reach || !self.on { want } else { self.reach + (want - self.reach) * (dt * 5.0).min(1.0) };
         let eye = spot(self.reach);
         let look = facing(world.road, w.s, orbit.x) * Quat::from_rotation_x(orbit.y);
-        Transform::from_translation(at(world.road, eye.x, eye.y.max(0.25), eye.s)).with_rotation(look)
+        let ground = if world.road == Road::PuttPalace { palace::floor(eye.x, eye.s) } else { 0.0 };
+        Transform::from_translation(at(world.road, eye.x, eye.y.max(ground + 0.25), eye.s)).with_rotation(look)
     }
 }
 

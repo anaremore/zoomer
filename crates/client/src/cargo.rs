@@ -9,6 +9,7 @@ use crate::{
     Burst, Game,
     art::{Rgb, Shape},
     garage::{TAN, bag},
+    palace,
     scene::{self, ACCENT, Draw, PlayerCar, TEAL},
     track::{facing, on_road},
 };
@@ -20,6 +21,8 @@ const STEP: f32 = 1.0 / 240.0;
 const STRAP: f32 = 17.0;
 /// A sudden change of speed (m/s) that snaps a strap at once.
 const JOLT: f32 = 5.5;
+/// How much more they take on the felt, where bumping into the walls is part of the game.
+const ON_FELT: f32 = 2.5;
 /// Top of the walls beside the road.
 const WALL: f32 = 0.75;
 
@@ -249,18 +252,33 @@ impl Tumble {
         self.safe -= dt;
         self.velocity.y -= GRAVITY * dt;
         self.velocity *= 1.0 - 0.12 * dt;
+        let was = self.place;
         self.place += self.velocity * dt;
         self.turn = (Quat::from_scaled_axis(self.spin * dt) * self.turn).normalize();
         let (x, s) = on_road(road, self.place, self.s);
         self.s = s;
         let across = facing(road, s, 0.0) * Vec3::X;
         let level = road.elevation(s);
+        // On the putting course it can lie in the cup or in a pit, and doesn't get out through the wall.
+        let mut bottom = None;
+        if road == Road::PuttPalace {
+            let deep = |p: Vec3| {
+                let y = palace::bottom(p.x, -p.z);
+                (y < palace::floor(p.x, -p.z) - 0.5 && p.y < y + 1.8).then_some(y)
+            };
+            bottom = deep(self.place);
+            if bottom.is_none() && let Some(y) = deep(was) {
+                bottom = Some(y);
+                (self.place.x, self.place.z) = (was.x, was.z);
+                (self.velocity.x, self.velocity.z) = (0.0, 0.0);
+            }
+        }
         let mut landed = 0.0_f32;
         for i in 0..8 {
             let sign = |bit: i32| if i & bit == 0 { -1.0 } else { 1.0 };
             let arm = self.turn * (half * Vec3::new(sign(1), sign(2), sign(4)));
             let point = self.place + arm;
-            let floor = level + crate::courses::floor(road, x + arm.dot(across), s);
+            let floor = bottom.unwrap_or_else(|| level + crate::courses::floor(road, x + arm.dot(across), s));
             if point.y < floor {
                 landed = landed.max(-self.velocity.y);
                 self.push(half, arm, Vec3::Y, floor - point.y, Vec3::ZERO);
@@ -282,7 +300,7 @@ impl Tumble {
 }
 
 /// Carries one thing on for a step. Returns true when its strap snaps.
-fn ride(thing: &Thing, state: &mut State, now: &Ride, before: &Ride, dt: f32) -> bool {
+fn ride(thing: &Thing, state: &mut State, now: &Ride, before: &Ride, tough: f32, falls: bool, dt: f32) -> bool {
     let State::Tied(offset, speed, wear) = state else { return false };
     let change = now.velocity - before.velocity;
     let arm = now.pose.rotation * thing.home;
@@ -292,10 +310,14 @@ fn ride(thing: &Thing, state: &mut State, now: &Ride, before: &Ride, dt: f32) ->
     *speed += (felt * 0.55 - *offset * 420.0 - *speed * 18.0) * dt;
     *offset = (*offset + *speed * dt).clamp_length_max(0.09);
     // Each strap is a little different, so not everything goes at once.
-    let own = 0.85 + 0.3 * crate::art::scatter((thing.home.x * 97.0) as i32, (thing.home.z * 89.0) as i32);
+    let own = tough * (0.85 + 0.3 * crate::art::scatter((thing.home.x * 97.0) as i32, (thing.home.z * 89.0) as i32));
     let strain = pull.length().min(60.0) / (STRAP * own);
     *wear = (*wear + (strain - 1.0).max(0.0) * dt * 1.6).min(1.0);
-    if *wear < 1.0 && change.length() < JOLT * own {
+    if tough > 1.0 {
+        // Many small bumps are part of it too.
+        *wear = wear.min(0.5);
+    }
+    if *wear < 1.0 && change.length() < JOLT * own && !falls {
         return false;
     }
     let jolt = change.clamp_length_max(24.0);
@@ -303,9 +325,9 @@ fn ride(thing: &Thing, state: &mut State, now: &Ride, before: &Ride, dt: f32) ->
         place: now.pose.transform_point(thing.home + *offset) + Vec3::Y * 0.06,
         turn: now.pose.rotation,
         // Keeps going the way it was, and hops as the strap lets go.
-        velocity: before.velocity + Vec3::Y * (1.2 + jolt.length() * 0.22) * own
+        velocity: before.velocity + Vec3::Y * (1.2 + jolt.length() * 0.22) * own / tough
             + Vec3::Y.cross(arm) * before.spin,
-        spin: Vec3::Y * now.spin + Vec3::Y.cross(-jolt).clamp_length_max(20.0) * 0.35 * own,
+        spin: Vec3::Y * now.spin + Vec3::Y.cross(-jolt).clamp_length_max(20.0) * 0.35 * own / tough,
         s: 0.0,
         seconds: 0.0,
         safe: 0.4,
@@ -319,6 +341,9 @@ struct Piece(usize);
 #[derive(Default)]
 struct Hold {
     kind: Option<CarKind>,
+    hole: Option<usize>,
+    /// Whether it lies in the cup or in a pit.
+    down: bool,
     things: Vec<(Thing, State)>,
     before: Option<Ride>,
     /// Course time at the last look, to notice a new round.
@@ -343,9 +368,13 @@ fn carry(
     let game = &mut *game;
     let (w, hold) = (&game.world, &mut *hold);
     let kind = w.car.kind;
-    if hold.kind != Some(kind) || w.time < hold.time {
+    // Somebody picks everything up between two holes, and when the car is put back on the felt.
+    let hole = w.putt.as_ref().map(|round| round.hole);
+    let tough = if hole.is_some() { ON_FELT } else { 1.0 };
+    let down = crate::palace::is_down(w);
+    if hold.kind != Some(kind) || w.time < hold.time || hold.hole != hole || hold.down && !down {
         let changed = hold.kind != Some(kind);
-        hold.kind = Some(kind);
+        (hold.kind, hold.hole, hold.down) = (Some(kind), hole, false);
         hold.before = None;
         hold.things =
             things(kind).into_iter().map(|t| (t, State::Tied(Vec3::ZERO, Vec3::ZERO, 0.0))).collect();
@@ -388,10 +417,11 @@ fn carry(
     if passed > 0.0 && !game.paused {
         let dt = passed.min(0.1).max(1.0 / 400.0);
         for (thing, state) in &mut hold.things {
-            if ride(thing, state, &now, &before, dt) && matches!(thing.look, Look::Hay(_)) {
+            if ride(thing, state, &now, &before, tough, down && !hold.down, dt) && matches!(thing.look, Look::Hay(_)) {
                 bursts.push(Burst::Pileup(w.car.x, w.car.s, 6.0));
             }
         }
+        hold.down = down;
         hold.before = Some(now);
         hold.left += time.delta_secs().min(0.05);
     }

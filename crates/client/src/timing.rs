@@ -18,9 +18,10 @@ use std::{
 };
 
 use bevy::{
-    app::AppExit,
+    app::{AppExit, MainScheduleOrder},
     camera::RenderTarget,
     diagnostic::DiagnosticsStore,
+    ecs::schedule::{InternedScheduleLabel, ScheduleLabel},
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
@@ -67,6 +68,10 @@ struct Stage(Instant);
 #[derive(Resource)]
 struct Launched(Instant);
 
+/// Runs after a part of the main world, to note how long that took.
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+struct Over(&'static str);
+
 pub fn plugin(app: &mut App) {
     let flag = |name: &str| std::env::args().any(|a| a == name);
     if flag("--steady") {
@@ -86,8 +91,25 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(RenderDiagnosticsPlugin)
         .insert_resource(Launched(Instant::now()))
         .insert_resource(Began(Instant::now()))
+        .insert_resource(Stage(Instant::now()))
         .add_systems(First, (begin, leave_window))
         .add_systems(Last, end);
+    let parts: [(InternedScheduleLabel, _); 5] = [
+        (First.intern(), "a first"),
+        (PreUpdate.intern(), "b before"),
+        (RunFixedMainLoop.intern(), "c fixed"),
+        (Update.intern(), "d update"),
+        (PostUpdate.intern(), "e after"),
+    ];
+    for (part, name) in parts {
+        let order = &mut app.world_mut().resource_mut::<MainScheduleOrder>().labels;
+        let at = order.iter().position(|label| *label == part).expect("one of Bevy's own");
+        order.insert(at + 1, Over(name).intern());
+        app.add_systems(Over(name), move |mut stage: ResMut<Stage>| {
+            note(&format!("main {name}"), ms(stage.0));
+            stage.0 = Instant::now();
+        });
+    }
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         use RenderSystems::{
             Cleanup, CreateViews, ExtractCommands, PhaseSort, PostCleanup, Prepare, PrepareAssets,
@@ -128,6 +150,7 @@ pub fn plugin(app: &mut App) {
 
 fn begin(
     mut began: ResMut<Began>,
+    mut stage: ResMut<Stage>,
     launched: Res<Launched>,
     store: Res<DiagnosticsStore>,
     mut frames: Local<u32>,
@@ -142,6 +165,7 @@ fn begin(
         println!("hitch: frame {} took {frame:.0} ms", *frames - 1);
     }
     began.0 = Instant::now();
+    stage.0 = began.0;
     note("frame", frame);
     for d in store.iter() {
         let path = d.path().as_str();
