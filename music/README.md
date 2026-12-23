@@ -7,8 +7,13 @@ between them.
 |---|---|
 | `menu/` | in the menus |
 | `coast/` | on coastal courses |
-| `city/` | on city courses |
-| `drift/`, `street/`, `beach/` | on courses that are still being built |
+| `city/` | in Cut Up, while it goes through the city |
+| `drift/` | on Midnight Spiral |
+| `street/` | on Rough Side |
+| `beach/` | on Beach Boulevard |
+| `quarry/` | on Quarry Drop (empty: what `beach/` has) |
+| `getaway/` | in Getaway, on every course (empty: the music of the course) |
+| `cut-up/` | in Cut Up, shuffled with `coast/`, `city/` or `beach/`, whatever the road looks like |
 | `putt/` | at Putt Palace (empty: what `beach/` has) |
 | `putt-evening/` | at Putt Palace from hole 6 on, when it gets dark (empty: `putt/` carries on) |
 | `finish/` | once, in the slow motion at the finish: 7 to 8 seconds long |

@@ -112,9 +112,9 @@ pub fn look(hour: usize) -> CourseLook {
 
 pub fn music(hour: usize) -> Venue {
     match theme(((hour + STEPS / 2) / STEPS) as i64) {
-        Theme::Coast => Venue::Coast,
-        Theme::City => Venue::Street,
-        Theme::Canyon => Venue::Beach,
+        Theme::Coast => Venue::CutUpCoast,
+        Theme::City => Venue::CutUpCity,
+        Theme::Canyon => Venue::CutUpCanyon,
     }
 }
 
