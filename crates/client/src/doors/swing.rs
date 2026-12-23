@@ -99,7 +99,8 @@ struct Made<T> {
     driven: T,
     leaves: Vec<T>,
     frame: T,
-    inside: T,
+    /// The legends on the road bring their own.
+    inside: Option<T>,
     hinge: f32,
 }
 
@@ -127,6 +128,14 @@ impl Doors {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
         let (pose, place) = it.path.pose(it.what, it.t);
         Some((pose, *self.cars.get(&it.vehicle)? * place))
+    }
+
+    /// Where the player's own eyes are while they get in or out, for those who drive from the seat, and how
+    /// much of the view that is.
+    pub fn eyes(&self) -> Option<(Transform, f32)> {
+        let it = self.moves.get(&Key::Me).filter(|m| !m.sat)?;
+        let (eyes, share) = it.path.eyes(it.what, it.t);
+        Some((*self.cars.get(&it.vehicle)? * eyes, share))
     }
 
     /// Whoever steals this car: the seconds on their clock, and on which side they are.
@@ -334,10 +343,10 @@ impl Recipe {
         let whole = self.damage.is_whole();
         let size = kind.size();
         let open = |shape: Shape, tires: bool| {
-            let bent = if whole { shape } else { wear::bent(&shape, size, &self.damage, tires) };
+            let bent = if whole { shape.clone() } else { wear::bent(&shape, size, &self.damage, tires) };
             let mut it = cut(&bent, &self.door, side);
             if !whole {
-                wear::hang_all(&mut it.rest, &bent, size, &self.damage);
+                wear::hang_all(&mut it.rest, &shape, size, &self.damage);
             }
             it
         };
@@ -346,11 +355,12 @@ impl Recipe {
         let floors = seat::floors(car);
         let low = if self.club.is_some() { crew::LOWER } else { 0.0 };
         footwell(&mut frame, &self.door, side, floors.0 - low, floors.1 - low);
-        let mut inside = Shape::new();
-        if !kind.is_legend() {
+        let inside = (!kind.is_legend()).then(|| {
             let usual = if on_the_road { crate::garage::paint(car) } else { paint };
+            let mut inside = Shape::new();
             inside.add(&seat::vacant(car, usual, if on_the_road { Wear::default() } else { wear }), Transform::from_xyz(0.0, -low, 0.0));
-        }
+            inside
+        });
         Made {
             standing: stands.rest,
             driven: drives.rest,
@@ -369,7 +379,7 @@ pub fn wide_open(kind: Kind, color: u32, side: f32) -> Option<Shape> {
     let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color, kind };
     let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
     let mut m = made.standing;
-    for part in [&made.frame, &made.inside] {
+    for part in std::iter::once(&made.frame).chain(&made.inside) {
         m.add(part, default());
     }
     for (leaf, place) in made.leaves.iter().zip(door.leaves(side, made.hinge, 1.0)) {
@@ -385,7 +395,7 @@ impl<T> Made<T> {
             driven: by(self.driven),
             leaves: self.leaves.into_iter().map(&mut by).collect(),
             frame: by(self.frame),
-            inside: by(self.inside),
+            inside: self.inside.map(by),
             hinge: self.hinge,
         }
     }
@@ -589,7 +599,7 @@ fn set_up(
     let mut hidden = Vec::new();
     if stands {
         if star.is_none() {
-            others.push(spawn(&made.inside, default()));
+            others.extend(made.inside.iter().map(|inside| spawn(inside, default())));
             if club {
                 // Their bodies, which hop on their own.
                 hidden.extend(children.iter().flat_map(|c| c.iter()));

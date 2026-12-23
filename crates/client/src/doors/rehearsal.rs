@@ -8,8 +8,12 @@
 //! - `front`, `back`, `far`, `top`, `inside` or `player`: where the camera is. Without it, square to the door
 //! - `hurt`, `torn` or `gone`: what happened to that door before
 //! - `off`: they run or drive off as soon as they can
+//! - `hood`: nobody does anything, but there is one of these with its hood up
 //! - `every`: a picture of every frame
 //! - `roll`: the car isn't quite standing yet
+//!
+//! `--doors-of-others <dir>` is for a match, with `--net-create`: it stays behind another player and takes
+//! pictures while they use a door.
 
 use std::{sync::Arc, time::Duration};
 
@@ -22,9 +26,10 @@ use crate::{
     hud::Hud,
     input::{self, Controls},
     menu::Menu,
+    net::Session,
     offscreen::Canvas,
     rough::crew,
-    scene::Still,
+    scene::{Look, Still},
     settings::Settings,
 };
 
@@ -48,6 +53,10 @@ struct Rehearsal {
 pub fn plugin(app: &mut App) {
     let args: Vec<String> = std::env::args().collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
+    if let Some(folder) = value("--doors-of-others") {
+        app.insert_resource(Onlooker { folder, taken: 0, frame: 0 })
+            .add_systems(Update, (keep_near.after(crate::net::Receive).before(crate::advance), look_on.after(super::swing::Swung)));
+    }
     let Some(folder) = value("--doors") else { return };
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
@@ -61,6 +70,40 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, press.after(input::look_around).before(crate::advance))
         .add_systems(Update, film.after(super::swing::Swung))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+}
+
+#[derive(Resource)]
+struct Onlooker {
+    folder: String,
+    taken: usize,
+    frame: u32,
+}
+
+/// Drives until it is near enough to see all of it. The server takes nobody who only turns up there.
+fn keep_near(session: Res<Session>, mut game: ResMut<Game>) {
+    if let Some(r) = session.remotes.first() {
+        game.bot = game.world.car.s < r.foot.map_or(r.car.s, |f| f.s) - 20.0;
+    }
+}
+
+fn look_on(
+    mut commands: Commands,
+    mut it: ResMut<Onlooker>,
+    session: Res<Session>,
+    doors: Res<Doors>,
+    mut still: ResMut<Still>,
+    canvas: Res<Canvas>,
+) {
+    let Some(r) = session.remotes.first() else { return };
+    let (x, s) = r.foot.map_or((r.car.x, r.car.s), |f| (f.x, f.s));
+    still.0 = Some([x - 3.6, 1.7, s - 3.4, x + 0.6, 0.8, s, 50.0]);
+    it.frame += 1;
+    if it.frame.is_multiple_of(3) && it.taken < 400 && (r.foot.is_some() || doors.closing(r.ride).is_some()) {
+        let name = format!("{}/other-{:03}.png", it.folder, it.taken);
+        println!("{name}: {:?} {}", r.foot.map(|f| f.act), doors.pose(crate::foot::Key::Player(r.id)).is_some());
+        commands.spawn(canvas.shot()).observe(save_to_disk(name));
+        it.taken += 1;
+    }
 }
 
 fn clear(mut hud: Query<&mut Visibility, With<Hud>>) {
@@ -81,7 +124,7 @@ fn wanted(w: &World, take: &str) -> Option<u32> {
         "van" => kind == Kind::Van,
         "truck" => kind == Kind::Truck,
         "taxi" => kind == Kind::Taxi,
-        "legend" => kind.is_legend(),
+        "legend" => matches!(kind, Kind::Legend(_)),
         "club" => crew::style(w, i).is_some(),
         _ => kind == Kind::Car && crew::style(w, i).is_none(),
     };
@@ -98,9 +141,18 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
     }
     if it.frame == 0 {
         let own = take.split(':').next().and_then(|n| n.parse().ok()).map_or(settings.car, CarKind::from_index);
-        let setup = MatchSetup { road: game.road, seed: 7, density: 1, ..default() };
+        let mine = take.starts_with(|c: char| c.is_ascii_digit());
+        let mut setup = MatchSetup { road: game.road, seed: 7, density: 1, ..default() };
         game.at = Some(900.0);
         game.begin(setup, own, false);
+        // Not everybody is on the road every time.
+        while !mine && wanted(&game.world, &take).is_none() && setup.seed < 90 {
+            setup.seed += 1;
+            game.begin(setup, own, false);
+        }
+        if !mine && wanted(&game.world, &take).is_none() {
+            println!("{take}: not on this road");
+        }
         game.world.skip_intro();
         it.done = false;
     }
@@ -157,7 +209,7 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
 /// Presses the buttons.
 fn press(it: Res<Rehearsal>, mut game: ResMut<Game>, mut controls: ResMut<Controls>) {
     let Some(take) = it.takes.get(it.now) else { return };
-    let mut drive = Input { door: it.frame == READY, ..default() };
+    let mut drive = Input { door: it.frame == READY && !has(take, "hood"), ..default() };
     if has(take, "off") && it.frame > READY + 6 {
         (drive.walk, drive.run, drive.throttle) = ((0.0, 1.0), true, 1.0);
     }
@@ -172,6 +224,7 @@ fn film(
     doors: Res<Doors>,
     mut still: ResMut<Still>,
     canvas: Res<Canvas>,
+    (look, mut meshes, mut raised): (Res<Look>, ResMut<Assets<Mesh>>, Local<Vec<Entity>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let it = &mut *it;
@@ -184,17 +237,29 @@ fn film(
         return;
     };
     let w = &game.world;
+    if frame == READY - 40 {
+        raised.drain(..).for_each(|e| commands.entity(e).despawn());
+        let kind = w.car.kind;
+        if has(take, "hood") && let Some(hood) = super::hood(&crate::trim::whole(kind, crate::garage::paint(kind), default()), kind) {
+            let car = crate::track::at(w.road, it.body.x + 3.4, 0.0, it.body.s);
+            for (shape, place) in [(&hood.rest, default()), (&hood.bay, default()), (&hood.lid, hood.place(1.0))] {
+                let part = (Mesh3d(meshes.add(shape.build())), MeshMaterial3d(look.ink.clone()), Transform::from_translation(car) * place);
+                raised.push(commands.spawn(part).id());
+            }
+        }
+    }
     let side = if has(take, "right") { 1.0 } else { -1.0 };
     let (long, wide) = (it.body.half_length, it.body.half_width);
     let ahead = sim::door(w.traffic.vehicles[it.vehicle as usize].kind, &it.body, side).1 - it.body.s;
     let far = wide + 3.6;
-    let view = match take.split(':').find(|w| ["front", "back", "far", "top", "inside", "player"].contains(w)) {
+    let view = match take.split(':').find(|w| ["front", "back", "far", "top", "inside", "player", "hood"].contains(w)) {
         Some("front") => Some((Vec3::new(side * (wide + 2.0), 1.5, ahead + 3.2), Vec3::new(side * wide, 0.8, ahead - 0.3))),
         Some("back") => Some((Vec3::new(side * (wide + 1.9), 1.8, ahead - 3.2), Vec3::new(side * wide, 0.8, ahead))),
         Some("far") => Some((Vec3::new(side * (wide + 5.0), 2.4, -long - 3.5), Vec3::new(side * wide, 0.7, 0.0))),
         Some("top") => Some((Vec3::new(side * (wide + 1.0), 4.4, ahead - 0.8), Vec3::new(side * (wide + 0.2), 0.5, ahead))),
         Some("inside") => Some((Vec3::new(-side * 0.35, 1.5, ahead - 2.2), Vec3::new(side * wide, 0.7, ahead + 0.2))),
         Some("player") => None,
+        Some("hood") => Some((Vec3::new(0.9, 2.3, long + 2.4), Vec3::new(3.4, 0.7, long * 0.4))),
         _ => Some((Vec3::new(side * far, 1.35, ahead + 0.1), Vec3::new(0.0, 0.85, ahead))),
     };
     still.0 = view.map(|(eye, aim)| {

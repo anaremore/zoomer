@@ -271,6 +271,8 @@ struct Figure {
     fresh: bool,
     /// How they stood when they went for a door, and how much of that has gone.
     before: Option<(Transform, Pose, f32)>,
+    /// The camera is in their head.
+    unseen: bool,
     /// They stand beside the place where the rules have them, until they walk on.
     aside: bool,
 }
@@ -369,7 +371,7 @@ fn figures(
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
             };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, aside: false }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, unseen: false, aside: false }
         });
         // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
         let Ok(mut person) = people.get_mut(figure.person) else {
@@ -380,6 +382,11 @@ fn figures(
             }
             continue;
         };
+        let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
+        if figure.unseen != unseen {
+            figure.unseen = unseen;
+            commands.entity(figure.ground).insert(if unseen { Visibility::Hidden } else { Visibility::default() });
+        }
         let pace = w.pace();
         figure.clock += dt;
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
@@ -485,6 +492,10 @@ pub struct View {
     reach: f32,
     /// What is left of the move from one way of looking to the other, 1..0.
     left: f32,
+    /// There is next to nothing between the two.
+    soon: bool,
+    /// They saw with their own eyes in the last frame on foot.
+    inside: bool,
     was: Transform,
     last: Transform,
 }
@@ -493,13 +504,23 @@ const BACK: f32 = 4.3;
 
 impl View {
     /// Moves the camera over from the car to the player and back, instead of cutting.
-    pub fn settle(&mut self, on: bool, now: Transform, dt: f32) -> Transform {
+    /// Those who drive `on_board`, from the seat, see with their own `eyes` how they get there, and out.
+    pub fn settle(&mut self, world: &sim::World, mut now: Transform, eyes: Option<(Transform, f32)>, on_board: bool, dt: f32) -> Transform {
+        let on = world.foot.is_some();
+        let begins = on_board && matches!(world.foot, Some(Walker { act: Act::Leaving(t), .. }) if t < 0.05);
+        if let Some((eyes, share)) = eyes.filter(|_| on).or(begins.then_some((self.last, 1.0))) {
+            now.translation = now.translation.lerp(eyes.translation, share);
+            now.rotation = now.rotation.slerp(eyes.rotation, share);
+            self.inside = share > 0.9;
+        }
+        let soon = on_board && self.inside;
+        self.inside &= on;
         if self.on != on {
             // A new round is a cut.
             let near = self.last.translation.distance(now.translation) < 40.0;
-            (self.on, self.left, self.was) = (on, if near { 1.0 } else { 0.0 }, self.last);
+            (self.on, self.left, self.was, self.soon) = (on, if near { 1.0 } else { 0.0 }, self.last, soon);
         }
-        self.left = (self.left - dt / 0.4).max(0.0);
+        self.left = (self.left - dt / if self.soon { 0.12 } else { 0.4 }).max(0.0);
         let t = 1.0 - self.left;
         let shown = Transform {
             translation: self.was.translation.lerp(now.translation, t * t * (3.0 - 2.0 * t)),

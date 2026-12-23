@@ -264,3 +264,98 @@ fn footwell(m: &mut Shape, it: &Door, side: f32, floor: f32, over: f32) {
     quad(v(0.03, floor, z.0), v(x, floor, z.0), v(x, over, z.0), v(0.03, over, z.0), LINING);
     quad(v(x, floor, z.1), v(0.03, floor, z.1), v(0.03, over, z.1), v(x, over, z.1), LINING);
 }
+
+// ---------------------------------------------------------------- Hoods
+
+/// A hood that opens, cut from the finished car like a door. For whoever repairs one.
+pub struct Hood {
+    /// The car without it.
+    pub rest: Shape,
+    /// Starts at its hinge.
+    pub lid: Shape,
+    /// What is under it: a dark room with an engine in it. In the car's own space.
+    pub bay: Shape,
+    pub hinge: Vec3,
+    /// Its front edge, where one lifts it, measured from the hinge.
+    pub lip: Vec3,
+}
+
+impl Hood {
+    pub fn place(&self, share: f32) -> Transform {
+        Transform::from_translation(self.hinge).with_rotation(Quat::from_rotation_x(0.95 * share))
+    }
+}
+
+/// Its front and back edge, half its width, and what is all below it. None for those whose engine is elsewhere.
+fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
+    Some(match kind {
+        CarKind::Coupe => ((-1.95, -0.74), 0.66, 0.64),
+        CarKind::Muscle => ((-2.10, -0.48), 0.68, 0.66),
+        CarKind::Police => ((-2.10, -0.92), 0.68, 0.70),
+        CarKind::Pickup => ((-2.30, -1.14), 0.70, 0.98),
+        CarKind::Taxi | CarKind::Sedan => ((-1.95, -1.02), 0.64, 0.68),
+        CarKind::Woodie => ((-2.20, -0.98), 0.66, 0.82),
+        CarKind::ShotCaller => ((-2.40, -0.76), 0.66, 0.68),
+        _ => return None,
+    })
+}
+
+/// Cuts the hood off a car. It leaves dents, paint and stripes on it.
+pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
+    let ((front, back), wide, low) = bonnet(kind)?;
+    let mut rest = whole.clone();
+    let near = rest.take(|f| f.at.iter().any(|p| p.y > low) && f.at.iter().any(|p| p.z < back) && f.at.iter().any(|p| p.z > front));
+    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
+    let mut skin: Vec<Facet> = Vec::new();
+    for facet in near {
+        let mut left = vec![facet];
+        for (normal, far) in planes {
+            let mut within = Vec::new();
+            left.iter().for_each(|f| f.cut(normal, far, &mut within, &mut Vec::new()));
+            left = within;
+        }
+        if left.is_empty() {
+            rest.put(&facet);
+            continue;
+        }
+        let mut left = vec![facet];
+        for (normal, far) in planes {
+            let (mut within, mut stays) = (Vec::new(), Vec::new());
+            left.iter().for_each(|f| f.cut(normal, far, &mut within, &mut stays));
+            stays.iter().for_each(|f| rest.put(f));
+            left = within;
+        }
+        skin.append(&mut left);
+    }
+    let level = |z: f32| skin.iter().flat_map(|f| f.at).filter(|p| (p.z - z).abs() < 0.02 && p.x.abs() > wide * 0.5).fold(low + 0.02, |y, p| y.max(p.y));
+    let (hinge, lip) = (Vec3::new(0.0, level(back), back), Vec3::new(0.0, level(front), front));
+    let mut m = Shape::new();
+    skin.iter().for_each(|f| m.put(f));
+    m.indoors();
+    // Its lower side, a little under the metal.
+    for f in skin.iter().filter(|f| f.way().y > 0.4) {
+        let [a, b, c] = f.at.map(|p| p - Vec3::Y * 0.022);
+        m.tri(a, c, b, LINING);
+    }
+    let mut lid = Shape::new();
+    lid.add(&m, Transform::from_translation(-hinge));
+    let mut bay = Shape::new();
+    bay.indoors();
+    let (x, floor, v) = (wide, low - 0.22, Vec3::new);
+    let edge = |z: f32| if z == front { lip.y } else { hinge.y } - 0.03;
+    bay.quad(v(-x, floor, back), v(x, floor, back), v(x, floor, front), v(-x, floor, front), FLOOR);
+    bay.quad(v(-x, floor, front), v(x, floor, front), v(x, edge(front), front), v(-x, edge(front), front), LINING);
+    bay.quad(v(x, floor, back), v(-x, floor, back), v(-x, edge(back), back), v(x, edge(back), back), LINING);
+    for s in [-1.0, 1.0] {
+        let (a, b, c, d) = (v(s * x, floor, back), v(s * x, floor, front), v(s * x, edge(front), front), v(s * x, edge(back), back));
+        if s < 0.0 { bay.quad(a, b, c, d, LINING) } else { bay.quad(b, a, d, c, LINING) };
+    }
+    // The engine, and what else one points at with a serious face.
+    let (middle, long) = ((front + back) / 2.0, back - front);
+    bay.lit();
+    bay.cube(v(0.0, floor + 0.08, middle), v(0.46, 0.15, long * 0.55), SEAL);
+    bay.cube(v(0.0, floor + 0.175, middle), v(0.22, 0.036, long * 0.46), CHROME);
+    bay.cube(v(-x * 0.72, floor + 0.075, middle + long * 0.2), v(0.2, 0.14, 0.26), LEATHER);
+    bay.cube(v(x * 0.72, floor + 0.075, middle - long * 0.1), v(0.18, 0.14, 0.34), CHROME);
+    Some(Hood { rest, lid, bay, hinge, lip: lip - hinge })
+}

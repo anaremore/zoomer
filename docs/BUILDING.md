@@ -61,6 +61,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   of them are drawn in `emotes/pictures.rs`. New ones and new dances also count in `protocol::GESTURES` and `DANCES`.
   `cargo run -- --emotes DIR --moments "0.6 1.4"` takes pictures of all of them at the wheel, with `--on-foot` standing, and
   with `--open` of the wheel. `--only "wave dance:robot"` picks some.
+- Car doors are in `crates/client/src/doors`. A door is cut out of the finished shape of a car, with its paint and
+  dents, and only while somebody uses it (`swing.rs`). A new car needs a line in the table of `door` in `mod.rs`: where
+  the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.
+  `cargo run -- --doors DIR --only "0:out 0:in:back van:steal"` takes a picture of every third frame, and
+  `rehearsal.rs` says what else it can do. `hood` cuts out the hood in the same way.
 - What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
   They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
   is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface

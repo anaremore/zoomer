@@ -498,6 +498,9 @@ particular, the car drives like it, and the repair fits it.
   along and pursuit modes all build on that one system.
 - Players can get out whenever they like and take any car on the road, throwing its
   driver out. The stolen car drives and hits like its closest match in the garage.
+- Everybody goes through a real door: it opens, they climb out or in, and it falls shut, by itself if they are gone
+  already. This never takes longer than the rules do, and nobody waits for it. Drivers who are pulled out tumble,
+  shake a fist or run for it with their hands up. Always funny, never cruel.
 - Done: getting out, walking, stealing, repairing, special cars that are won by finishing
   in one (the taxi, and the surf wagon at the beach). Still to come: seats for passengers.
 

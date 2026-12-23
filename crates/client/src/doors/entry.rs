@@ -29,11 +29,11 @@ pub enum What {
     Steal,
 }
 
-fn part(from: f32, to: f32, t: f32) -> f32 {
+pub fn part(from: f32, to: f32, t: f32) -> f32 {
     ((t - from) / (to - from)).clamp(0.0, 1.0)
 }
 
-fn ease(from: f32, to: f32, t: f32) -> f32 {
+pub fn ease(from: f32, to: f32, t: f32) -> f32 {
     let t = part(from, to, t);
     t * t * (3.0 - 2.0 * t)
 }
@@ -60,7 +60,7 @@ pub fn door(what: What, t: f32) -> f32 {
 }
 
 /// A smooth way through points in time, at rest at both ends.
-fn along<const N: usize>(keys: [(f32, Vec3); N], t: f32) -> Vec3 {
+pub fn along<const N: usize>(keys: [(f32, Vec3); N], t: f32) -> Vec3 {
     if t <= keys[0].0 {
         return keys[0].1;
     }
@@ -74,7 +74,7 @@ fn along<const N: usize>(keys: [(f32, Vec3); N], t: f32) -> Vec3 {
     a * (2.0 * t3 - 3.0 * t2 + 1.0) + pace(i) * long * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + pace(i + 1) * long * (t3 - t2)
 }
 
-fn number<const N: usize>(keys: [(f32, f32); N], t: f32) -> f32 {
+pub fn number<const N: usize>(keys: [(f32, f32); N], t: f32) -> f32 {
     along(keys.map(|(at, v)| (at, Vec3::X * v)), t).x
 }
 
@@ -181,13 +181,8 @@ impl Path {
         (pose, place)
     }
 
-    fn hand(&self, (pose, place): &mut (Pose, Transform), side: f32, to: Vec3, share: f32) {
-        if share <= 0.0 {
-            return;
-        }
-        let mut there = *pose;
-        there.reach(&self.frame, side, place.compute_affine().inverse().transform_point3(to));
-        *pose = pose.blend(&there, share.min(1.0));
+    fn hand(&self, it: &mut (Pose, Transform), side: f32, to: Vec3, share: f32) {
+        touch(it, &self.frame, side, to, share);
     }
 
     /// Between somebody on their feet and the same one in the seat, `share` of the way.
@@ -368,6 +363,19 @@ impl Path {
         self.v(self.wide + 0.55, self.standing() * 0.92, self.through + 0.02)
     }
 
+    /// What they see themselves: from where, and how much of a view from outside has given way to that.
+    pub fn eyes(&self, what: What, t: f32) -> (Transform, f32) {
+        let (pose, place) = self.pose(what, t);
+        let head = pose.places(&self.frame)[Joint::Head as usize];
+        let at = place.transform_point(head.transform_point(Vec3::new(0.0, 0.14, -0.12)));
+        let share = match what {
+            What::Out => 1.0 - ease(0.12, 0.44, t),
+            What::In => ease(IN - 0.36, IN - 0.14, t),
+            What::Steal => ease(STEAL - 0.36, STEAL - 0.14, t),
+        };
+        (Transform::from_translation(at).with_rotation(place.rotation), share)
+    }
+
     pub fn pose(&self, what: What, t: f32) -> (Pose, Transform) {
         match what {
             What::Out => self.leave(t),
@@ -377,9 +385,20 @@ impl Path {
     }
 }
 
+/// Puts a hand on a spot, `share` of the way. `to` is in the space that the person's place is in, such as the
+/// car's own, and `side` is -1 for the left hand.
+pub fn touch((pose, place): &mut (Pose, Transform), frame: &Frame, side: f32, to: Vec3, share: f32) {
+    if share <= 0.0 {
+        return;
+    }
+    let mut there = *pose;
+    there.reach(frame, side, place.compute_affine().inverse().transform_point3(to));
+    *pose = pose.blend(&there, share.min(1.0));
+}
+
 /// Bends a leg so that its ankle is at a point measured from between the feet, or as near as it goes. The
 /// knee points ahead.
-fn step(pose: &mut Pose, frame: &Frame, side: f32, to: Vec3) {
+pub fn step(pose: &mut Pose, frame: &Frame, side: f32, to: Vec3) {
     let (thigh, shin, foot, _) = LEGS[usize::from(side > 0.0)];
     let hip = Vec3::new(side * frame.waist.0 * 0.5, frame.thigh + frame.shin + ANKLE, 0.0);
     let (a, b) = (frame.thigh, frame.shin);
