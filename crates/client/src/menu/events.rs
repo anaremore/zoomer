@@ -21,8 +21,9 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 12] = [
+const EVENTS: [Event; 14] = [
     event(Golf, Road::PuttPalace),
+    event(Golf, Road::QuarryDrop),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),
     event(Golf, Road::RoughSide),
@@ -31,6 +32,7 @@ const EVENTS: [Event; 12] = [
     event(Race, Road::CoastBends),
     event(Race, Road::MidnightSpiral),
     event(Race, Road::BeachBoulevard),
+    event(Race, Road::QuarryDrop),
     event(Race, Road::CutUp),
     event(Getaway, Road::LongDrive),
     event(Getaway, Road::RoughSide),
@@ -263,7 +265,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len()) }),
+            low(if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.road, s.kind()), house.modes, 4))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])

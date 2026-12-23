@@ -105,11 +105,16 @@ impl Walker {
 
     /// Moves for one step and lands on the road.
     pub(crate) fn go(&mut self, road: Road, hole: bool) {
+        let was = (self.x, self.s);
         self.vy -= GRAVITY * DT;
         self.x += self.vx * DT;
         self.y += self.vy * DT;
         self.s += self.vs / (1.0 - road.curvature(self.s) * self.x) * DT;
-        let floor = if hole && (over_hole(self.x, self.s) || self.y < -LIP) { -HOLE_DEPTH } else { 0.0 };
+        if road.floor(self.x, self.s) > self.y + quarry::STEP {
+            // The face of a ledge.
+            (self.x, self.s, self.vx, self.vs) = (was.0, was.1, 0.0, 0.0);
+        }
+        let floor = if hole && (over_hole(self.x, self.s) || self.y < -LIP) { -HOLE_DEPTH } else { road.floor(self.x, self.s) };
         if self.y <= floor {
             self.y = floor;
             let bounces = matches!(self.act, Act::Tumbling(_)) && self.vy < -3.0;
@@ -311,6 +316,10 @@ impl World {
     /// Whether someone standing at `(x, s)` can get into it at all.
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
+        // Nobody climbs up there.
+        if self.traffic.vehicles.get(index).is_some_and(|v| v.kind == Kind::Dumper) {
+            return false;
+        }
         let upright = self.loose_at(index).is_none_or(|l| {
             let stands = l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0;
             // Anybody can pick up a bike.
@@ -429,7 +438,7 @@ impl World {
     pub(crate) fn follow(&mut self, w: &Walker) {
         (self.car.x, self.car.s, self.car.yaw) = (w.x, w.s, w.yaw);
         (self.car.speed, self.car.drift, self.car.spin) = (0.0, 0.0, 0.0);
-        if self.putt.is_some() {
+        if self.putt.is_some() || self.quarry.is_some() {
             self.car.fall = Fall { y: w.y, rise: 0.0 };
         }
     }
@@ -447,7 +456,7 @@ impl World {
             damage: l.empty.map_or(Damage::default(), |e| e.damage),
             ..Car::new(kind)
         };
-        if self.putt.is_some() {
+        if self.putt.is_some() || self.quarry.is_some() {
             self.car.fall.y = b.y;
         }
         self.ride = vehicle;

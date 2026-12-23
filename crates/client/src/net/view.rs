@@ -496,7 +496,7 @@ fn cars(
         let road = game.world.road;
         // Nobody sends how deep they are: over the hole, that follows by itself.
         let mut fall = sim::Fall::default();
-        if road != sim::Road::PuttPalace && let Some(f) = falls.get_mut(car.0) {
+        if road != sim::Road::PuttPalace && (road != sim::Road::QuarryDrop || sim::over_hole(r.car.x, r.car.s)) && let Some(f) = falls.get_mut(car.0) {
             let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
             if !there {
                 *f = fall;
@@ -511,6 +511,10 @@ fn cars(
             let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
             let mut mine = sim::Fall::default();
             crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
+        } else if road == sim::Road::QuarryDrop && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
+            let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
+            let mut mine = sim::Fall::default();
+            crate::quarry::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, steps)
         } else {
             (fall.y, scene::dive(fall.y))
         };
@@ -520,7 +524,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
@@ -722,6 +726,7 @@ fn balls(
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
         // On the small holes balls are always close, and one that is solid for us has to look like it.
         let solid = match game.world.putt {
+            _ if game.onlooker => 1.0,
             Some(_) => if guest.hits { 1.0 } else { 0.4 },
             None if guest.hits => solid,
             None => solid * 0.6,

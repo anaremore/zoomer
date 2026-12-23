@@ -8,7 +8,7 @@ mod beat;
 mod caddie;
 mod dsp;
 mod engine;
-mod garage;
+pub mod garage;
 mod green;
 mod horn;
 mod mixer;
@@ -247,7 +247,7 @@ fn describe(
 
     let pedals = if game.bot && w.putt.is_none() { sim::bot::drive(w) } else { controls.drive };
     sound.coasting =
-        if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
+        if game.onlooker { w.car.speed } else if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {
         car: w.car.kind,
         bought: settings.worn().wear.horn(),
@@ -261,7 +261,7 @@ fn describe(
         scrape: if done { 0.0 } else { game.scraping },
         horn: signals.horn,
         siren: signals.siren,
-        away: w.foot.is_some(),
+        away: w.foot.is_some() || game.onlooker,
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
     link.send(Command::State(State {
@@ -328,11 +328,13 @@ fn around(session: &Session, ear: &Post) -> [Option<Other>; players::OTHERS] {
 fn speakers(w: &sim::World, session: &Session, voice: &Voice, speed: f32) -> [Option<Speaker>; players::OTHERS] {
     let Some(room) = &session.room else { return default() };
     let nearby = session.status == Status::Playing && room.hear == protocol::Hear::Nearby;
-    let mut others = room.players.iter().filter(|p| p.id != room.you);
+    let mut others = room.players.iter().filter(|p| p.id != room.you && p.connected);
     std::array::from_fn(|_| {
-        let id = others.next()?.id;
+        let p = others.next()?;
+        let id = p.id;
         let gain = voice.gain(id);
-        if !nearby {
+        // Those who wait for the next match hear each other wherever they look.
+        if !nearby || !p.playing {
             return Some(Speaker { id, gain, place: None });
         }
         let r = session.remotes.iter().find(|r| r.id == id);
@@ -362,7 +364,7 @@ fn nearest(w: &sim::World) -> [Option<Near>; traffic::VOICES] {
         let size = match v.kind {
             Kind::Car | Kind::Taxi | Kind::Own(_) | Kind::Legend(_) => 0.0,
             Kind::Van => 0.4,
-            Kind::Truck => 1.0,
+            Kind::Truck | Kind::Dumper => 1.0,
         };
         // The nearest part of a long truck is what is heard.
         let ds = ds - ds.clamp(-1.0, 1.0) * v.kind.size().2.min(ds.abs()) * 0.5;
@@ -505,7 +507,7 @@ fn one_shots(
             }
             Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),
             Event::StyleStroke => play(shots::style_stroke()),
-            Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
+            Event::Drift(..) | Event::WallPass(..) | Event::Flew(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),
             Event::Holed => shots::holed().into_iter().for_each(&mut play),
             Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}
@@ -520,7 +522,7 @@ fn one_shots(
             Event::Honk(vehicle) if ready(4) => {
                 let Some((side, faint)) = place(vehicle) else { continue };
                 let size = match w.traffic.vehicles[vehicle as usize].kind {
-                    Kind::Truck => 1.0,
+                    Kind::Truck | Kind::Dumper => 1.0,
                     Kind::Van => 0.5,
                     // No two sound alike.
                     _ => (vehicle % 5) as f32 * 0.09,

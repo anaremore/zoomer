@@ -101,7 +101,7 @@ impl Party {
         let Some(case) = &robbery.case else { return };
         let now = Pursuit::of(&case.chase);
         if now != std::mem::replace(&mut robbery.told, now) {
-            self.players().for_each(|s| s.outbox.pursuit(now));
+            self.audience().for_each(|s| s.outbox.pursuit(now));
         }
     }
 

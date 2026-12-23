@@ -81,6 +81,12 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
 - Choose a player in the lobby, at the results or in the pause menu to mute them, change how loud they are, or
   add them as a friend. The host can also make them the host, or remove them for half an hour. Muting is for their
   voice and what they write, only you know of it, and the game remembers it in other lobbies too.
+- If you come while a match is on, you are in the lobby and play in the next one. Until then you can write, or watch
+  the match from behind any of the cars. The key for the camera goes on to the next car, and the pause menu leads
+  back to the lobby.
+- Next to each name is how many matches of the evening they won. A match counts when at least two took part, and
+  computer opponents can win too. The wins last as long as the lobby. If you leave and come back, yours are still
+  there, unless the server has no friends (see below), and then they only last through a lost connection.
 - Whoever left or was cut off finds the way back on top of the multiplayer page.
 
 ## Friends
@@ -94,8 +100,9 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
   lobby with a password asks for it, unless its host invited you. An invitation is for one player,
   once, and for 5 minutes.
 - Whoever you turn down only sees that there is no answer yet. Whoever you block can't
-  see you, ask you or invite you, and you don't read or hear them. They aren't told, and the
-  list of those you blocked is where you undo it.
+  see you, ask you or invite you, and can't come into a lobby that you host. In other lobbies neither of you hears
+  or reads the other. They aren't told, and the list of those you blocked is where you undo it. Somebody who is in
+  your lobby already stays until you remove them.
 - "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.
@@ -105,7 +112,8 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
 the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
-everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
+everyone. For the match the host picks everyone, nearby cars, or off, and everybody gets a line in the chat when
+that changes. Left and right on a player in
 the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never

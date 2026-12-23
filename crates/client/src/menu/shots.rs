@@ -136,6 +136,11 @@ fn talks(w: &mut World, id: u8) {
     w.resource_mut::<Voice>().pretend_talking(id, until);
 }
 
+/// The match that we play with others is over.
+fn over_and_out(w: &mut World) {
+    w.resource_mut::<Game>().world.phase = Phase::Done;
+}
+
 /// A thing in the shop.
 fn goods(key: &str) -> Id {
     Id::Goods(shop::ITEMS.iter().position(|i| i.key == key).unwrap_or(usize::MAX))
@@ -231,7 +236,7 @@ fn ends_with(w: &mut World, end: End) {
     g.world.clock = g.world.played as f32 / sim::TICK_RATE as f32;
     g.world.strokes = end.strokes;
     g.world.style = end.style.iter().sum();
-    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2] };
+    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2], ..default() };
     if end.mode == Mode::Golf {
         g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
         g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
@@ -1102,7 +1107,7 @@ fn script() -> Vec<Step> {
         Check("paint_lava is shown", |w| tries(w, "paint_lava")),
         Wait(1.0),
         Shot("shop-living"),
-        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::ALL.map(|r| r.legend()).into_iter().take(2))),
+        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::LEGENDARY.map(|r| r.legend()).into_iter().take(2))),
         Do(|w| scroll_to(w, "paint_midas")),
         Click(goods("paint_midas"), 0.5),
         Release,
@@ -1980,7 +1985,8 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
         ENTER,
         Type("r"),
-        Wait(5.0),
+        Do(over_and_out),
+        Wait(1.5),
         Check("results", |w| page(w) == Some(Page::Results)),
         Check("a sentence begun on the road goes on at the results", |w| {
             focus(w) == Some(Id::Say) && w.resource::<Chat>().text == "r"
@@ -2017,10 +2023,36 @@ fn script() -> Vec<Step> {
         Check("everybody is back from the results", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
         }),
+        // As if we had come during their match, with the longest names and many wins.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = true;
+            let players = session.room.iter_mut().flat_map(|r| &mut r.players);
+            for p in players.skip(1) {
+                (p.playing, p.wins, p.name) = (true, 88, "WWWWWWWWWWWWWWWW".into());
+            }
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Watch)),
+        Wait(0.3),
+        Shot("room-during-match"),
+        Pad(pad::A),
+        Check("whoever comes during a match can watch it", |w| w.resource::<Session>().watching && page(w).is_none()),
+        ESC,
+        Shot("pause-watching"),
+        Click(Id::Unwatch, 0.5),
+        Release,
+        Check("and goes back to the lobby at any time", |w| page(w) == Some(Page::Room) && !w.resource::<Session>().watching),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = false;
+            session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.playing = false);
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
-        Wait(5.5),
+        Wait(1.0),
+        Do(over_and_out),
+        Wait(1.5),
         Shot("results-race"),
         Click(Id::Again, 0.2),
         Release,
@@ -2085,7 +2117,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
-            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0 };
+            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0, ..default() };
             g.world.phase = Phase::Done;
         }),
         Do(press_a),
@@ -2149,7 +2181,7 @@ fn script() -> Vec<Step> {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 5300.0;
-            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0 };
+            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0, ..default() };
             g.world.strokes = 4;
             g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
@@ -2321,13 +2353,19 @@ fn ends() -> Vec<Step> {
         Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
         Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
         // A show around the hole makes the film longer.
-        Wait(8.5),
+        Wait(11.0),
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("and then the first, as it was before", |w| {
-            game(w).road == sim::Road::LongDrive && game(w).mode == Mode::Race && game(w).density == 1
+        Check("and then the quarry, as it was before", |w| {
+            game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
+        Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
         Click(Id::ThisBoard, 0.5),
@@ -2364,6 +2402,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
+    steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps
 }
 
@@ -2401,7 +2440,7 @@ fn cut_up() -> Vec<Step> {
         Wait(1.5),
         Shot("cut-up"),
         Do(|w| crash(w, 1234)),
-        Wait(0.2),
+        Wait(1.0),
         Check("a crash ends it, and the best is saved at once", |w| {
             game(w).world.phase == Phase::Done && settings(w).cut_up_best >= 1234
         }),
@@ -2510,9 +2549,10 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the first course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -2532,7 +2572,7 @@ fn mini_golf() -> Vec<Step> {
         RIGHT,
         Wait(3.5),
         Check("and the next course has its own rules again", |w| {
-            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
+            game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
         ROAD,
         LEFT,

@@ -116,6 +116,9 @@ pub enum Id {
     StartMatch,
     /// Starts the ten seconds before a match, or stops them.
     Countdown,
+    /// The match that is running without us, and out of it again.
+    Watch,
+    Unwatch,
     Leave,
     /// Back into the lobby we were in last.
     Rejoin,
@@ -409,6 +412,7 @@ impl Page {
             Page::Board => Id::Key('g'),
             Page::Connecting => Id::Leave,
             Page::Results => [Id::Again, Id::Ready].into_iter().find(|i| items.contains(i)).unwrap_or(Id::ToLobby),
+            Page::Room if items.contains(&Id::Watch) => Id::Watch,
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
             Page::Room if !items.contains(&Id::Ready) => Id::Events,
             Page::Room => Id::Ready,
@@ -860,7 +864,7 @@ fn setup(
         goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {
@@ -1257,6 +1261,9 @@ impl Ctx<'_> {
                     }
                     s.mode = if next == 0 { Mode::Golf } else { Mode::Race };
                     s.chase = next == 3;
+                    if s.chase && !sim::Road::LEGENDARY.contains(&s.road) {
+                        s.road = default();
+                    }
                     *s = s.tidy();
                 });
                 self.menu.remember(was);
@@ -1264,20 +1271,20 @@ impl Ctx<'_> {
             Id::Road => {
                 let count = sim::Road::EVERY.len();
                 let was = self.chosen();
-                // There is nowhere to run on the putting course.
+                // Nobody can turn round in the quarry, or on the putting course.
                 let chase = was.is_getaway();
                 // The server knows that there is only golf and no traffic on the putting course. The
                 // next one after it gets back what there was before.
                 let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
                     if chase {
-                        let all = sim::Road::ALL;
+                        let all = sim::Road::LEGENDARY;
                         let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
                         s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
                         return;
                     }
-                    let next = (s.road.index() as i32 + by).rem_euclid(count as i32);
-                    s.road = sim::Road::from_index(next as u8);
+                    let next = (s.road.place() as i32 + by).rem_euclid(count as i32);
+                    s.road = sim::Road::EVERY[next as usize];
                     s.contact = s.road.contact();
                     if let Some(back) = back.filter(|_| !s.is_putt()) {
                         (s.mode, s.density) = (back.mode, back.density);
@@ -1679,6 +1686,11 @@ impl Ctx<'_> {
                 self.requests.write(Request::Back);
                 self.menu.layers.clear();
                 self.open_events();
+            }
+            Id::Watch => drop(self.requests.write(Request::Watch(true))),
+            Id::Unwatch => {
+                self.overlay(None, None);
+                self.requests.write(Request::Watch(false));
             }
             Id::ToLobby => drop(self.requests.write(Request::Back)),
             Id::Leave => {

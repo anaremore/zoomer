@@ -82,6 +82,7 @@ mod postcards;
 mod place;
 mod plate;
 mod preview;
+mod quarry;
 #[cfg(target_os = "macos")]
 mod quit;
 mod rain;
@@ -142,6 +143,8 @@ pub struct Game {
     /// Whom we watch in mini golf after our own ball is in, and where the camera is for that.
     pub spectates: Option<u8>,
     pub spectated: Option<(u8, Vec3, Vec3)>,
+    /// The match goes on without us, and we only watch: our car is wherever the one is that we look at.
+    pub onlooker: bool,
     /// How this round did next to the player's best, once it is over and if it counts.
     pub mark: Option<results::Mark>,
     /// What it has unlocked at the end.
@@ -240,6 +243,7 @@ impl Game {
             called: false,
             spectates: None,
             spectated: None,
+            onlooker: false,
             mark: None,
             earned: Vec::new(),
             tip: false,
@@ -299,7 +303,7 @@ impl Game {
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
         let car = MatchSetup { road: self.road, carts: self.carts, ..default() }.car(car);
-        (self.spectates, self.spectated) = (None, None);
+        (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
@@ -822,7 +826,7 @@ fn menu_keys(
             game.restart(settings.car);
         }
         if controls.newly(Action::Course) && !endless {
-            game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
+            game.road = results::next_course(game.road);
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
@@ -884,11 +888,11 @@ fn advance(
     }
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
-    let shared = online.due(frame, game.world.tick);
+    let shared = online.due(frame, &mut game.world);
     game.helped |= game.bot;
     online.helped(game.helped);
     let mut events = Vec::new();
-    if game.world.phase == Phase::Done && !game.backdrop {
+    if game.world.phase == Phase::Done && !game.backdrop && !game.onlooker {
         if game.world.is_cut_up() {
             let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
             let best = game.world.is_guided().then(|| online.best());
@@ -946,8 +950,8 @@ fn advance(
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
-    // Whoever watches others in Cut Up looks at the traffic of a match that goes on.
-    let glides = game.world.phase != Phase::Done || game.spectates.is_some() && game.world.is_cut_up();
+    // Everything goes on for whoever only watches, and for whoever is out in Cut Up and looks at the others.
+    let glides = game.world.phase != Phase::Done || game.onlooker || game.spectates.is_some() && game.world.is_cut_up();
     if glides {
         game.glide.part = due.part;
     }
@@ -973,7 +977,7 @@ fn advance(
         }
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         (controls.drive.door, controls.drive.jump) = (false, false);
-        if drive.lob && game.world.chase.is_some_and(|c| c.can_spike) && !game.world.is_robber() && !std::mem::replace(&mut game.called, true) {
+        if drive.lob && !game.onlooker && game.world.chase.is_some_and(|c| c.can_spike) && !game.world.is_robber() && !std::mem::replace(&mut game.called, true) {
             online.spikes();
         }
         if !drive.lob {
@@ -1002,6 +1006,12 @@ fn advance(
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
+            }
+            Event::Flew(seconds, points, clean) => {
+                game.chain.drift = true;
+                game.tally.air += points;
+                let how = if clean { "CLEAN LANDING" } else { "AIR" };
+                game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);
@@ -1173,7 +1183,7 @@ fn advance(
         game.message.1 = 0.0;
     }
     debug_assert!(
-        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
+        game.world.phase != Phase::Done || game.onlooker || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
 }
 

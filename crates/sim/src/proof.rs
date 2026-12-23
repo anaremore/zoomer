@@ -24,6 +24,8 @@ use std::fmt::Write;
 const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
+/// Courses that no release has a leaderboard for yet, so that their rounds may still change.
+const NEW: [Road; 3] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -37,8 +39,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course, bikes, the endless road and chases have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "");
+    // Only the putting course, the quarry, bikes, the endless road and chases have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -86,7 +88,7 @@ const BIKES: [CarKind; 4] = [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket
 
 fn rounds() -> Vec<Round> {
     let mut all = Vec::new();
-    for road in Road::ALL {
+    for road in Road::LEGENDARY {
         for mode in [Mode::Golf, Mode::Race] {
             for density in 0..3 {
                 let n = all.len();
@@ -113,7 +115,7 @@ fn rounds() -> Vec<Round> {
         all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
     }
     for car in BIKES {
-        for (i, road) in Road::ALL.into_iter().filter(|r| *r != Road::PuttPalace && *r != Road::CutUp).enumerate() {
+        for (i, road) in Road::ALL.into_iter().filter(|r| ![Road::PuttPalace, Road::CutUp, Road::QuarryDrop].contains(r)).enumerate() {
             for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
                 let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
                 let setup = Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, (n % 3) as u8, car, seed) };
@@ -127,6 +129,13 @@ fn rounds() -> Vec<Round> {
             let setup = Setup { harm: Harm::Off, ..self::setup(Road::CutUp, Mode::Race, 2, car, all.len() as u64 + 1) };
             all.push(Round { setup, wild: false, hole });
         }
+    }
+    // And the quarry.
+    for n in 0..9 {
+        let car = CARS[(n * 4 + 2) % CARS.len()];
+        let mode = if n % 3 == 1 { Mode::Race } else { Mode::Golf };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, n as u8 / 3, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
     }
     all
 }
@@ -310,9 +319,9 @@ fn same_on_every_computer() {
     let expected = EXPECTED.replace('\r', "");
     if std::env::var_os("BLESS").is_some() {
         let new = expected.lines().next() != text.lines().next();
-        // Another course at the end changes no round there was, and one that nobody can choose yet is on no leaderboard.
+        // Another course at the end changes no round there was.
         let hidden = |l: &&str| {
-            [Road::PuttPalace, Road::CutUp].iter().any(|r| l.starts_with(&format!("{r:?}")) && !Road::ALL.contains(r))
+            NEW.iter().any(|r| l.starts_with(&format!("{r:?}")))
         };
         // Neither does another car, with rounds of its own at the end.
         let new = new || text.starts_with(expected.trim_end());

@@ -275,7 +275,7 @@ fn run(
 
     // Nobody would hear it alone, among bots, in a match or on a server without voices.
     let near = |r: &super::net::Room| r.players.iter().any(|p| p.id != r.you && !p.bot);
-    let heard = session.house.voice && session.room.as_ref().is_some_and(|r| near(r) && (session.status != Status::Playing || r.hear != Hear::Off));
+    let heard = session.house.voice && session.room.as_ref().is_some_and(|r| near(r) && (session.status != Status::Playing || session.watching || r.hear != Hear::Off));
     let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
     let source = match voice.pretend {
         true => Source::Pretend,

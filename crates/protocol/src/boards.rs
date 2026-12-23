@@ -40,7 +40,7 @@ impl Board {
     pub fn is_valid(&self) -> bool {
         // Neither mini golf nor Getaway is among these yet: this is what keeps them off the boards.
         self.mode != Mode::Getaway
-            && (self.road as usize) < sim::Road::ALL.len()
+            && sim::Road::ALL.iter().any(|r| r.index() == self.road)
             && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Weather::ALL.len()

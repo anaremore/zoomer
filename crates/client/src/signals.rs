@@ -84,7 +84,7 @@ pub fn read(
         quiet: if game.bot { menu.open } else { game.hands_off },
         police: game.world.foot.is_none() && game.world.car.kind == CarKind::Police,
         bot: game.bot,
-        chase: game.world.chase.is_some() && game.world.tick >= sim::GO_TICK,
+        chase: game.world.chase.is_some() && !game.onlooker && game.world.tick >= sim::GO_TICK,
     });
     signals.set_if_neq(next);
 }

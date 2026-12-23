@@ -285,6 +285,9 @@ impl World {
                 force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
             }
         }
+        if self.quarry.is_some() {
+            self.blow_up(ball, self.tick - ago);
+        }
         (ball.step(self.road, DT), force)
     }
 

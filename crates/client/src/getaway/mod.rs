@@ -37,7 +37,7 @@ impl<'a> Round<'a> {
     fn of(game: &'a Game, session: &'a Session) -> Option<Self> {
         let chase = game.world.chase.as_ref().filter(|_| !game.backdrop)?;
         let room = session.played()?;
-        Some(Self { chase, room, game, session, robber: game.world.is_robber() })
+        Some(Self { chase, room, game, session, robber: game.world.is_robber() && !game.onlooker })
     }
 
     fn player(&self, id: u8) -> Option<&'a Player> {

@@ -111,6 +111,10 @@ fn lines(round: &Round, units: Units) -> [String; 2] {
         };
         return [top, low];
     }
+    if round.game.onlooker {
+        let low = if chase.van.is_some() { "The van is waiting".into() } else { format!("The van comes in {}", clock(round.van_in())) };
+        return [format!("{} RUNS", round.name().to_uppercase()), low];
+    }
     let (place, now) = round.target();
     let top = match round.unknown() {
         Some(_) => "THEY SWAPPED CARS".into(),

@@ -35,6 +35,7 @@ pub struct Tally {
     pub near: f32,
     pub cut: f32,
     pub drift: f32,
+    pub air: f32,
 }
 
 /// What the run of tricks in `World::combo` is made of.
@@ -133,8 +134,8 @@ impl Finale {
 
     /// What earned them.
     pub fn parts(&self) -> Vec<(&'static str, u32)> {
-        let Tally { near, cut, drift } = self.tally;
-        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("other", self.style - near - cut - drift)];
+        let Tally { near, cut, drift, air } = self.tally;
+        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("air", air), ("other", self.style - near - cut - drift - air)];
         all.into_iter().filter(|(_, points)| *points >= 1.0).map(|(name, points)| (name, points as u32)).collect()
     }
 
@@ -281,7 +282,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0 }, before, false);
+        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0 }, before, false);
         (w, finale)
     }
 

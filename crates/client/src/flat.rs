@@ -66,7 +66,7 @@ macro_rules! courses {
         })*
     };
 }
-courses!(long LongDrive, coast CoastBends, rough RoughSide, spiral MidnightSpiral, beach BeachBoulevard, palace PuttPalace);
+courses!(long LongDrive, coast CoastBends, rough RoughSide, spiral MidnightSpiral, beach BeachBoulevard, palace PuttPalace, quarry QuarryDrop);
 
 fn same_plane(road: Road) {
     let mut all = Vec::new();
