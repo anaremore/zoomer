@@ -269,6 +269,7 @@ fn nothing_flickers_on_a_car() {
             look(&format!("{kind:?} inside"), &shape, &eyes, 0.2) + look(&format!("{kind:?} hood"), &whole, &Eyes::At(vec![garage::fit(kind).hood]), 0.5)
         }));
     }
+    jobs.push(Box::new(|| look("dump truck", &rides::shape(sim::Kind::Dumper, 0), &Eyes::Around, 1.0)));
     for style in 0..rides::STYLES {
         for kind in [sim::Kind::Car, sim::Kind::Van, sim::Kind::Truck] {
             jobs.push(Box::new(move || look(&format!("{kind:?} {style}"), &rides::shape(kind, style), &Eyes::Around, 1.0)));
@@ -300,7 +301,7 @@ fn nothing_flickers_on_the_felt() {
 #[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_the_road() {
     let glow = ITEMS.iter().find(|it| it.shelf() == Shelf::Glow).expect("there are some");
-    let jobs = [("start", scene::start_gate()), ("finish", scene::race_finish()), ("green", scene::green())].into_iter().map(|(name, on_it)| -> Job {
+    let jobs = [("start", scene::start_gate()), ("finish", scene::race_finish()), ("green", scene::green(sim::HALF_ROAD + 2.4))].into_iter().map(|(name, on_it)| -> Job {
         let mut m = scene::road_chunk();
         let place = |z: f32| Transform::from_xyz(0.0, 0.0, z);
         m.add(&on_it, place(-50.0));

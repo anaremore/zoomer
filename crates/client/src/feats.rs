@@ -81,8 +81,9 @@ pub static FEATS: [Feat; 16] = [
     Feat { key: "long_drift", item: "donut", goal: 8, text: "Hold one drift for 8 seconds", count: |n, d| if let Deed::Drift(seconds) = d { n.max(*seconds as u32) } else { n } },
     Feat { key: "rainy", item: "trail_ducks", goal: 5, text: "Finish 5 rounds in the rain", count: |n, d| n.saturating_add(finish(d, |w, _| w.weather == Weather::Rain)) },
     Feat { key: COURSES, item: "blast_kraken", goal: 10, text: "Finish all five courses in golf, and all five as a race", count: |n, d| {
-        let Deed::Finish(w, _) = d else { return n };
-        n | 1 << (w.road.index() as usize + if w.mode == Mode::Race { Road::ALL.len() } else { 0 })
+        // Newer courses don't make it any longer for those who are at it.
+        let Some(w) = (if let Deed::Finish(w, _) = d { Some(w) } else { None }).filter(|w| Road::LEGENDARY.contains(&w.road)) else { return n };
+        n | 1 << (w.road.index() as usize + if w.mode == Mode::Race { Road::LEGENDARY.len() } else { 0 })
     } },
     Feat { key: "birdie", item: "bobble_golfer", goal: 1, text: "Golf, with traffic: finish 3 under par after style", count: |n, d| {
         n.max(finish(d, |w, density| w.mode == Mode::Golf && density != NO_TRAFFIC && w.net_strokes() + 3 <= w.road.par()))
@@ -102,7 +103,7 @@ pub static FEATS: [Feat; 16] = [
         };
         n.max(finish(d, fits))
     } },
-    Feat { key: LEGENDS, item: "paint_midas", goal: Road::ALL.len() as u32, text: "Own all five legendary cars", count: |n, _| n },
+    Feat { key: LEGENDS, item: "paint_midas", goal: Road::LEGENDARY.len() as u32, text: "Own all five legendary cars", count: |n, _| n },
     Feat { key: "mini_ace", item: "ball_ace", goal: 1, text: "Mini golf on Putt Palace: a hole in one", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Ace))) },
 ];
 
@@ -115,10 +116,10 @@ impl Feat {
     /// How far the player is, up to the goal.
     pub fn done(&self, settings: &Settings) -> u32 {
         if self.key == LEGENDS {
-            return Road::ALL.into_iter().filter(|r| settings.unlocked.contains(&r.legend())).count() as u32;
+            return Road::LEGENDARY.into_iter().filter(|r| settings.unlocked.contains(&r.legend())).count() as u32;
         }
         let n = settings.counts.get(self.key);
-        let n = if self.key == COURSES { (n & ((1 << (2 * Road::ALL.len())) - 1)).count_ones() } else { n };
+        let n = if self.key == COURSES { (n & ((1 << (2 * Road::LEGENDARY.len())) - 1)).count_ones() } else { n };
         n.min(self.goal)
     }
 }
@@ -462,7 +463,7 @@ mod tests {
         let mut s = Settings::default();
         // Special, but no legend.
         s.unlock(sim::CarKind::Taxi);
-        for (i, road) in Road::ALL.into_iter().enumerate() {
+        for (i, road) in Road::LEGENDARY.into_iter().enumerate() {
             assert_eq!(behind(midas).unwrap().done(&s), i as u32);
             assert!(collected(&mut s).is_none());
             s.unlock(road.legend());

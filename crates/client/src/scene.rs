@@ -20,7 +20,7 @@ use crate::{
     Burst, Game,
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, Surface, build_all, calmly, scatter},
     courses::{self, Less, Stage},
-    cup, palace, rides,
+    cup, palace, quarry, rides,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     garage,
     input::Controls,
@@ -209,7 +209,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -469,7 +469,7 @@ fn gantry() -> Mesh {
 
 /// Everything around the hole: the green, the cup, a flag and the backstop.
 fn finish() -> Mesh {
-    let mut m = green();
+    let mut m = green(HALF_ROAD + 2.4);
     let back = -(BACKSTOP - COURSE_LENGTH) - 0.6;
     m.cube(Vec3::new(0.0, 7.6, back), Vec3::new(HALF_ROAD * 2.0 + 2.0, 4.2, 0.8), PAINT);
     for i in 0..6 {
@@ -483,7 +483,7 @@ fn finish() -> Mesh {
 }
 
 /// The hole, the grass around it and the flag. The hole is at z = 0.
-pub fn green() -> Shape {
+pub fn green(flag: f32) -> Shape {
     let mut m = Shape::new();
     let len = sim::FUNNEL_LENGTH;
     for i in 0..7 {
@@ -511,7 +511,7 @@ pub fn green() -> Shape {
     m.punch(Vec3::ZERO, h);
     cup::inside(&mut m);
     // A flag big enough to see from the tee.
-    let x = HALF_ROAD + 2.4;
+    let x = flag;
     m.column(Vec3::new(x, 0.0, 0.0), 46.0, (0.45, 0.25), 6, PAINT);
     m.glowing();
     let y = |v: f32| 45.5 - v;
@@ -752,8 +752,8 @@ fn setup(
     let all = [Kind::Car, Kind::Van, Kind::Truck]
         .into_iter()
         .flat_map(|kind| (0..rides::STYLES).map(move |style| (kind, style)))
-        .chain(Road::ALL.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
-        .chain([(Kind::Taxi, 0)]);
+        .chain(Road::LEGENDARY.into_iter().map(Road::legend).map(|car| (Kind::Legend(car), 0)))
+        .chain([(Kind::Taxi, 0), (Kind::Dumper, 0)]);
     let built = build_all(all.clone().map(|(kind, style)| move || rides::shape(kind, style).build()));
     let bodies = all.zip(built.into_iter().map(|mesh| meshes.add(mesh))).collect();
     commands.insert_resource(Look {
@@ -1300,6 +1300,8 @@ pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
     let (y, tilt) = if w.road == Road::PuttPalace {
         palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
+    } else if w.road == Road::QuarryDrop && car.fall.y >= 0.0 {
+        quarry::riding(car)
     } else {
         (car.fall.y, dive(car.fall.y))
     };
@@ -1446,7 +1448,14 @@ fn marks(
     let now = [-1.0, 1.0].map(|side| {
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
         let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
-        let place = if w.road == Road::PuttPalace { place.with_y(palace::floor(place.x, -place.z)) } else { place };
+        let place = match w.road {
+            Road::PuttPalace => place.with_y(palace::floor(place.x, -place.z)),
+            Road::QuarryDrop => {
+                let (x, s) = on_road(w.road, place, w.car.s);
+                at(w.road, x, sim::quarry::floor(x, s), s)
+            }
+            _ => place,
+        };
         place + Vec3::Y * MARK
     });
     if fresh {
@@ -1456,7 +1465,8 @@ fn marks(
     let putts = w.road == Road::PuttPalace;
     // Put back somewhere, in the air, or down in the cup.
     let moved = body.translation.distance(std::mem::replace(was, body.translation));
-    let off = putts && (moved > w.car.speed.abs() * passed * 2.0 + 0.3 || (w.car.fall.y - palace::floor(w.car.x, w.car.s)).abs() > 0.15);
+    let off = putts && (moved > w.car.speed.abs() * passed * 2.0 + 0.3 || (w.car.fall.y - palace::floor(w.car.x, w.car.s)).abs() > 0.15)
+        || w.road == Road::QuarryDrop && w.car.fall.y > sim::quarry::floor(w.car.x, w.car.s) + 0.1;
     if off || w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
         *last = None;
         return;
@@ -1590,6 +1600,8 @@ fn place(
         let Some(b) = near else { continue };
         let (y, tilt) = if w.road == Road::PuttPalace {
             palace::riding(w.traffic.vehicles[body.0].kind.car(), sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw)
+        } else if w.road == Road::QuarryDrop && b.y >= 0.0 {
+            (b.y, quarry::tilt(sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw, 0.0))
         } else {
             (b.y, dive(b.y))
         };
@@ -1800,7 +1812,8 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
-            shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
+            let (x, s) = on_road(w.road, origin, w.car.s);
+            shard.floor = w.road.elevation(s) + w.road.floor(x, s);
             t.translation = origin;
             m.0 = mesh.clone();
         }
@@ -1900,7 +1913,7 @@ fn camera(
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
     mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
-    (mut foot, mut caddie, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<Vec3>),
+    (mut foot, mut caddie, mut climber, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<quarry::View>, Local<Vec3>),
 ) {
     let car = &game.world.car;
     let view = view(&game, &settings);
@@ -1937,11 +1950,12 @@ fn camera(
     let want = follow(car) + into_bend * car.yaw.cos().abs();
     let quick = 6.0 + car.spin.abs() * 1.5;
     *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
-    let way = lying(road, car.s, *look);
+    let hills = road == Road::QuarryDrop && !car.fall.caught();
+    let (rise, way) = if hills { climber.follow(&game.world, *look, dt) } else { (0.0, lying(road, car.s, *look)) };
     // The car pulls away from the camera, and comes closer under the brakes, as its weight moves.
     let back = back + (car.pull.0 * 0.014).clamp(-0.25, 0.25) * effects;
     // The felt has hills, and the camera goes up and down them a little later than the car.
-    let up = caddie.level(&game.world, dt);
+    let up = caddie.level(&game.world, dt) + rise;
     let mut eye = at(road, *x, up + height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, up + target, car.s) + way * Vec3::NEG_Z * 14.0;
     if road != Road::PuttPalace && car.fall.caught() {
@@ -1962,6 +1976,8 @@ fn camera(
     // Over the ground, and under whatever hangs over the road.
     if road == Road::PuttPalace {
         (eye, aim) = caddie.behind(&game.world, (eye, aim), dt);
+    } else if hills {
+        eye = climber.behind(&game.world, up, eye, dt);
     } else {
         let (_, s) = on_road(road, eye, car.s);
         let ground = road.elevation(s);
@@ -2079,7 +2095,7 @@ mod tests {
     #[test]
     #[ignore = "only prints how long courses take to make"]
     fn courses_take() {
-        for road in (0..6).map(Road::from_index) {
+        for road in Road::EVERY {
             for quietly in [false, true] {
                 let start = std::time::Instant::now();
                 let built = if quietly { calmly(|| build_course(road, Mode::Golf)) } else { build_course(road, Mode::Golf) };

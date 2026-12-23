@@ -860,7 +860,7 @@ fn setup(
         goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {
@@ -1266,8 +1266,8 @@ impl Ctx<'_> {
                 // next one after it gets back what there was before.
                 let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
-                    let next = (s.road.index() as i32 + by).rem_euclid(count as i32);
-                    s.road = sim::Road::from_index(next as u8);
+                    let next = (s.road.place() as i32 + by).rem_euclid(count as i32);
+                    s.road = sim::Road::EVERY[next as usize];
                     s.contact = s.road.contact();
                     if let Some(back) = back.filter(|_| !s.is_putt()) {
                         (s.mode, s.density) = (back.mode, back.density);

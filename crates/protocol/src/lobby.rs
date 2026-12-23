@@ -117,7 +117,7 @@ impl House {
         let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true };
         let modes = [Mode::Golf, Mode::Race].into_iter();
         let mut all = modes.flat_map(|mode| {
-            (0..sim::Road::EVERY.len() as u8).flat_map(move |road| {
+            sim::Road::EVERY.into_iter().map(sim::Road::index).flat_map(move |road| {
                 // The usual amounts first.
                 [1, 0, 2, 3].into_iter().flat_map(move |density| {
                     [1, 0, 2].into_iter().flat_map(move |damage| {
@@ -145,7 +145,7 @@ impl House {
 /// Its place among the modes in `House::modes`. In every other way it is a road.
 const CUT_UP: u8 = 2;
 
-const _: () = assert!(sim::Road::EVERY.len() <= 8 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::QuarryDrop as u8 <= 7 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.

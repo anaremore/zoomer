@@ -154,7 +154,10 @@ fn climb_back(w: &World) -> Option<Input> {
     let (across, along) = if on_haul { (19.0 - car.x, -30.0) } else { (19.0 - car.x, 6.0) };
     let off = wrap(across.angle_over(along) - car.heading());
     let slow = car.speed < 3.0;
-    if slow && w.touched <= 0.0 && blocked(w, 1.0, 2.0) || car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
+    // Up against the barrier or the rock.
+    let nose = car.x + car.heading().sine() * car.kind.spec().half_length;
+    let stuck = nose > quarry::EDGE - 0.8 || on_haul && nose < quarry::SIDE + 0.8;
+    if slow && w.touched <= 0.0 && (stuck || blocked(w, 1.0, 2.0)) || car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
         // Backs off a little, turning on the way.
         return Some(Input { brake: 0.6, steer: -off.sign(), ..Input::default() });
     }

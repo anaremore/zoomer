@@ -188,7 +188,7 @@ fn flee(v: &mut Victim, w: &sim::World, dt: f32) {
     let (p, t) = (&mut v.walker, v.since - OUT);
     p.act = Act::Free;
     p.vy -= 9.81 * dt;
-    p.y = (p.y + p.vy * dt).max(0.0);
+    p.y = (p.y + p.vy * dt).max(w.road.floor(p.x, p.s));
     let edge = (HALF_ROAD - 0.6) * v.side;
     let left = edge - p.x;
     let (vx, vs) = if t < STUMBLES {
@@ -545,7 +545,7 @@ impl View {
             .filter(|(b, _)| ridden.is_none_or(|r| (b.s - r.s).abs() + (b.x - r.x).abs() > 1.0))
             .collect();
         let free = |p: sim::Vec3| {
-            (if world.road == Road::PuttPalace { palace::is_free(p) } else { world.road.keep_in(p.x, p.s, 0.35) == p.x && p.y > 0.3 })
+            (if world.road == Road::PuttPalace { palace::is_free(p) } else { world.road.keep_in(p.x, p.s, 0.35) == p.x && p.y > world.road.floor(p.x, p.s) + 0.3 })
                 && !near.iter().any(|(b, height)| {
                     let ((sin, cos), dx, ds) = (b.yaw.sin_cos(), p.x - b.x, p.s - b.s);
                     let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);
@@ -572,7 +572,7 @@ impl View {
         self.reach = if want < self.reach || !self.on { want } else { self.reach + (want - self.reach) * (dt * 5.0).min(1.0) };
         let eye = spot(self.reach);
         let look = facing(world.road, w.s, orbit.x) * Quat::from_rotation_x(orbit.y);
-        let ground = if world.road == Road::PuttPalace { palace::floor(eye.x, eye.s) } else { 0.0 };
+        let ground = if world.road == Road::PuttPalace { palace::floor(eye.x, eye.s) } else { world.road.floor(eye.x, eye.s) };
         Transform::from_translation(at(world.road, eye.x, eye.y.max(ground + 0.25), eye.s)).with_rotation(look)
     }
 }
@@ -651,6 +651,7 @@ fn name(kind: Kind, mine: bool) -> String {
         Kind::Van => "the van".into(),
         Kind::Truck => "the truck".into(),
         Kind::Taxi => "the taxi".into(),
+        Kind::Dumper => "the dump truck".into(),
         Kind::Legend(CarKind::Woodie) => "the surf wagon".into(),
         // Their names start with it.
         Kind::Legend(car) => lower(car),

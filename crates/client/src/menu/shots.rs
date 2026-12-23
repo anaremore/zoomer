@@ -1086,7 +1086,7 @@ fn script() -> Vec<Step> {
         Check("paint_lava is shown", |w| tries(w, "paint_lava")),
         Wait(1.0),
         Shot("shop-living"),
-        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::ALL.map(|r| r.legend()).into_iter().take(2))),
+        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::LEGENDARY.map(|r| r.legend()).into_iter().take(2))),
         Do(|w| scroll_to(w, "paint_midas")),
         Click(goods("paint_midas"), 0.5),
         Release,
@@ -2342,6 +2342,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
+    steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps
 }
 

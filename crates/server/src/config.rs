@@ -232,6 +232,12 @@ fn bits(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> 
     words.iter().try_fold(0, |all, word| Ok(all | 1 << choose(what, word, options)?))
 }
 
+/// A bit for the number of each course, from one for its place in `Road::EVERY`.
+fn by_number(places: u8) -> u8 {
+    let chosen = Road::EVERY.into_iter().enumerate().filter(|(i, _)| places >> i & 1 == 1);
+    if places == u8::MAX { places } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
+}
+
 /// Puts what was written in place of `value`, if it makes sense.
 fn number(key: &str, written: Option<u64>, from: u64, to: u64, value: &mut usize) -> Result<(), String> {
     match written {
@@ -364,7 +370,7 @@ impl Config {
             chat: written.chat.unwrap_or(true),
             passwords: written.player_passwords.unwrap_or(true),
             bots: written.player_bots.unwrap_or(true) && written.max_bots != Some(0),
-            courses: bits("courses", "course", written.courses, &courses)?,
+            courses: by_number(bits("courses", "course", written.courses, &courses)?),
             modes: bits("modes", "mode", written.modes, &MODES)?,
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
             damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,

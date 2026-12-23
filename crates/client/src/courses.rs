@@ -45,7 +45,7 @@ use crate::{
     audio::Venue,
     beach, country,
     crowd::Seat,
-    highway, palace, place, rain, rough, scene,
+    highway, palace, place, quarry, rain, rough, scene,
     scene::Ground,
     spiral,
     track::at,
@@ -193,6 +193,16 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
+        Road::QuarryDrop => Stage {
+            look: quarry::look(),
+            music: Venue::Beach,
+            own: quarry::OWN,
+            build: quarry::build,
+            liven: quarry::liven,
+            crowd: quarry::crowd,
+            finish: Some(quarry::finish),
+            ..Stage::plain()
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -264,5 +274,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),
         Road::PuttPalace => palace::floor(x, s),
+        Road::QuarryDrop => sim::quarry::floor(x, s),
     }
 }
