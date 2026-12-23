@@ -419,7 +419,7 @@ impl World {
     /// What the player on foot can repair from here: what matters first, and then
     /// whatever is nearest.
     pub fn work_at_hand(&self) -> Option<Part> {
-        let w = self.foot.as_ref().filter(|w| w.act == Act::Free && w.y < 0.2)?;
+        let w = self.foot.as_ref().filter(|w| w.act == Act::Free && w.y - self.ground(w.x, w.s) < 0.2)?;
         let damage = &self.car.damage;
         if damage.is_whole() {
             return None;
