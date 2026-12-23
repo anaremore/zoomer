@@ -423,9 +423,10 @@ fn one_shots(
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
             Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
-            Event::TooFast => play(shots::too_fast()),
-            Event::Holed => shots::holed().into_iter().for_each(&mut play),
-            Event::Finished => shots::finished().into_iter().for_each(&mut play),
+            Event::TooFast | Event::GaveUp(_) | Event::BallLost => play(shots::too_fast()),
+            Event::Holed | Event::Sunk(..) => shots::holed().into_iter().for_each(&mut play),
+            Event::NextHole(_) => {}
+            Event::Finished | Event::RoundOver => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
             Event::GotOut(_) | Event::Refused => play(shots::door(false).vary(rng, 0.05)),
             Event::GotIn => play(shots::door(true).vary(rng, 0.05)),

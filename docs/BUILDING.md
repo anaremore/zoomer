@@ -28,6 +28,9 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   `cargo run --release -p sim --example handling` measures how they all drive, before and after
   a change: turning, braking, lane changes, and whether a person who reacts as late as people do
   can hold a drift on a wheel, a gamepad and a keyboard. `-- coupe wheel drift` picks from that.
+- Putt Palace, the putting course: the holes, their physics and the round are in `crates/sim/src/putt.rs`, whose top
+  says what is what. `cargo run --release -p sim --example putt` draws the nine and tries thousands of shots at each.
+  It is not in `Road::ALL` until it is finished, so no menu has it: `cargo run -- --road 5`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.

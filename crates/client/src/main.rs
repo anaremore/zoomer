@@ -263,6 +263,8 @@ impl Game {
             seed: self.seed,
         };
         let counts = self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
+        // The putting course has no leaderboards until it is finished.
+        let counts = counts && Road::ALL.contains(&self.road);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
             self.world.car.s = s;
