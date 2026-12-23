@@ -302,7 +302,7 @@ impl Car {
     }
 
     /// Sets the motion from which way the body points and its forward and sideways speed.
-    fn set_motion(&mut self, heading: f32, forward: f32, side: f32) {
+    pub(crate) fn set_motion(&mut self, heading: f32, forward: f32, side: f32) {
         let way = if forward < 0.0 { -1.0 } else { 1.0 };
         self.speed = forward.long_side(side) * way;
         // Barely moving, there is no telling a direction of travel.
@@ -425,6 +425,14 @@ impl Car {
 
     /// Returns how it hit a barrier while touching one.
     pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
+        if road == Road::QuarryDrop {
+            return self.leap(input, boosting, harm, weather, dt);
+        }
+        self.roll(input, boosting, road, harm, weather, dt)
+    }
+
+    /// The same with all wheels on the ground.
+    pub(crate) fn roll(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         self.boosting = boosting;
         let spec = weather.on(self.kind.spec());
         let (forward, side) = self.split();

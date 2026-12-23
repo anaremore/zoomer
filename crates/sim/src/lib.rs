@@ -23,6 +23,7 @@ mod pit;
 #[cfg(test)]
 mod proof;
 pub mod putt;
+pub mod quarry;
 mod record;
 mod road;
 mod shared;
@@ -178,6 +179,8 @@ pub enum Kind {
     Car,
     Van,
     Truck,
+    /// Hauls rock in the quarry, and stops for nobody's bumper. Nobody gets into it either.
+    Dumper,
     /// One on every course. Whoever finishes in it may keep it.
     Taxi,
     /// The legendary car of a course: see `Road::legend`.
@@ -193,6 +196,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
             Kind::Truck => (1.25, 3.8, 7.5),
+            Kind::Dumper => (2.2, 5.2, 4.8),
             Kind::Own(car) | Kind::Legend(car) => {
                 let spec = car.spec();
                 (spec.half_width, spec.height, spec.half_length)
@@ -211,6 +215,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
             Kind::Truck => 14.0,
+            Kind::Dumper => 60.0,
             Kind::Own(car) | Kind::Legend(car) => car.spec().mass,
         }
     }
@@ -231,7 +236,7 @@ impl Kind {
         match self {
             Kind::Car => CarKind::Sedan,
             Kind::Van => CarKind::Van,
-            Kind::Truck => CarKind::Truck,
+            Kind::Truck | Kind::Dumper => CarKind::Truck,
             Kind::Taxi => CarKind::Taxi,
             Kind::Own(car) | Kind::Legend(car) => car,
         }
@@ -400,6 +405,9 @@ impl Ball {
             // A look ahead, without what moves. In play `World::roll` knows the hole and the time.
             return putt::hole_at(self.pos.s).roll(self, None, dt);
         }
+        if road == Road::QuarryDrop {
+            return quarry::roll(self, dt);
+        }
         let mut event = BallEvent::None;
         if self.teed {
             return event;
@@ -561,7 +569,7 @@ impl Ball {
             self.vel.x += n.x * j;
             self.vel.y += n.y * j;
             self.vel.s += n.s * j;
-            if before.abs() > SKIP_SPEED && kind != Kind::Truck && n.s.abs() > 0.8 {
+            if before.abs() > SKIP_SPEED && !matches!(kind, Kind::Truck | Kind::Dumper) && n.s.abs() > 0.8 {
                 // A fast ball skips over the roof. Trucks are too tall: lob those.
                 self.pos.y = h + BALL_RADIUS;
                 self.vel = Vec3 { x: self.vel.x * 0.5, y: 5.0, s: before * 0.85 };
@@ -570,7 +578,8 @@ impl Ball {
             // Bumpers knock the ball aside, towards the shoulder where traffic
             // leaves it alone, rather than batting it back or carrying it off.
             if n.s.abs() > 0.8 {
-                let side = if self.pos.x < x { -1.0 } else { 1.0 };
+                // Beside a dump truck there is only room on the left, and it would push the ball along for ever.
+                let side = if self.pos.x < x || kind == Kind::Dumper { -1.0 } else { 1.0 };
                 self.vel.x = side * (self.vel.x * side).max(7.0);
                 self.vel.s = speed * 0.35 - (before - speed) * 0.15;
             }
@@ -655,6 +664,9 @@ fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
     if road == Road::PuttPalace {
         return felt::hit(car, ball, lob);
     }
+    if road == Road::QuarryDrop {
+        return quarry::hit(car, ball, lob);
+    }
     if car.fall.caught() { None } else { touch(car, ball, lob) }
 }
 
@@ -688,6 +700,7 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
         }
         let still = match road {
             Road::PuttPalace => ball.vel.x.long_side(ball.vel.s) < 0.1 && ball.vel.y.abs() < 0.1,
+            Road::QuarryDrop => quarry::is_down(&ball) && ball.vel.s.abs() < 0.1,
             _ => ball.on_ground() && ball.vel.s.abs() < 0.1,
         };
         if still {
@@ -755,6 +768,8 @@ pub enum Event {
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
     WallPass(f32, f32),
+    /// Seconds in the air before a clean landing, and the points earned. Only in the quarry.
+    Flew(f32, f32),
     /// Style took a stroke off.
     StyleStroke,
     /// The player got out, and whether that was at speed.
@@ -916,6 +931,8 @@ pub struct World {
     pub putt: Option<putt::Round>,
     /// The run on the endless road. Nothing else has one.
     pub cut: Option<cutup::Run>,
+    /// The jumps in the quarry. Nothing else has one.
+    pub quarry: Option<quarry::Flight>,
 }
 
 impl World {
@@ -951,6 +968,7 @@ impl World {
             evicted: Vec::new(),
             putt: None,
             cut: None,
+            quarry: None,
             mode,
             road: Road::default(),
             harm: Harm::default(),
@@ -1052,6 +1070,8 @@ impl World {
             self.open_putt();
         } else if road == Road::CutUp {
             self.open_cut();
+        } else if road == Road::QuarryDrop {
+            self.open_quarry();
         } else {
             self.traffic.invite(road);
         }
@@ -1250,7 +1270,9 @@ impl World {
                 self.car.step(locked, false, self.road, self.harm, self.weather, DT);
                 self.car_against_traffic(events);
             } else {
+                let before = self.car.fall;
                 self.car.step(input, false, self.road, self.harm, self.weather, DT);
+                self.mind_flight(before, events);
                 self.fall_in(events);
             }
         }
@@ -1360,7 +1382,9 @@ impl World {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
+            let before = self.car.fall;
             self.car.step(locked, false, self.road, self.harm, self.weather, DT);
+            self.mind_flight(before, events);
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1383,7 +1407,7 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            let before = self.car.body();
+            let (before, high) = (self.car.body(), self.car.fall);
             if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
                 let lost = blow.lost;
                 self.drop_drift();
@@ -1400,6 +1424,8 @@ impl World {
                 }
             }
             if self.foot.is_none() {
+                self.mind_flight(high, events);
+                self.off_loads(events);
                 self.car_against_traffic(events);
             }
             if self.foot.is_none() {
@@ -1468,6 +1494,10 @@ impl World {
             }
             let mut mine = self.car.body();
             let before = (mine.vx, mine.vs);
+            if self.traffic.vehicles[i].kind == Kind::Dumper && (0.0..Kind::Dumper.size().1 - 1.2).contains(&mine.y) {
+                // They are as tall as a house.
+                mine.y = theirs.y;
+            }
             let Some(contact) = mine.touches(&theirs) else { continue };
             let mut theirs = theirs;
             let push = mine.collide(&mut theirs, contact);
@@ -1548,6 +1578,7 @@ impl World {
             ailing: self.car.ailing,
             ..Car::new(self.car.kind)
         };
+        self.car.fall.y = self.road.floor(self.car.x, self.car.s);
         self.invulnerable = 2.0;
         self.refresh_ahead();
     }

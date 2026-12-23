@@ -71,6 +71,10 @@ pub fn drive(w: &World) -> Input {
     let past = car.s + spec.half_length - w.ball.pos.s;
     let turned = wrap(car.heading()).abs();
 
+    if golf && past > 0.0 && let Some(input) = climb_back(w) {
+        return input;
+    }
+
     // Going back for the ball on the other side of the road, unless it rolls this way.
     let back = golf && turned > PI - 0.5 && past > -TURN_AT && car.s > ROAD_START + 35.0;
     // The ball counts as missed until there is room for a good swing. Slow and off to
@@ -135,6 +139,32 @@ pub fn drive(w: &World) -> Input {
         boost: gas && !back && w.boost > 0.05,
         ..Input::default()
     }
+}
+
+/// In the quarry: up the haul road to a ball that lies above a ledge, which nobody gets up from its front.
+fn climb_back(w: &World) -> Option<Input> {
+    let (car, ball) = (&w.car, &w.ball.pos);
+    w.quarry?;
+    // A ball in the air may well come down here yet.
+    let above = |j: &quarry::Jump| ball.s < j.lip + 1.0 && car.s > j.from - 15.0 && (car.s > j.lip || car.x > quarry::SIDE);
+    if !quarry::is_down(&w.ball) || !quarry::JUMPS.iter().any(above) {
+        return None;
+    }
+    let on_haul = car.x > quarry::SIDE + 1.5;
+    let (across, along) = if on_haul { (19.0 - car.x, -30.0) } else { (19.0 - car.x, 6.0) };
+    let off = wrap(across.angle_over(along) - car.heading());
+    let slow = car.speed < 3.0;
+    if slow && w.touched <= 0.0 && blocked(w, 1.0, 2.0) || car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
+        // Backs off a little, turning on the way.
+        return Some(Input { brake: 0.6, steer: -off.sign(), ..Input::default() });
+    }
+    let most = if off.abs() > 0.4 { 7.0 } else { 24.0 };
+    Some(Input {
+        steer: (off * 2.0).clamp(-1.0, 1.0),
+        throttle: if car.speed < most { 0.6 } else { 0.0 },
+        brake: if car.speed > most + 2.0 { 0.8 } else { 0.0 },
+        ..Input::default()
+    })
 }
 
 /// How far down the gas goes: less while the back steps out or the wheels spin.
@@ -316,6 +346,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
 
     let mut best = (f32::MAX, car.x, Pedal::Gas);
     let side = spec.half_width + 0.25;
+    let hills = w.quarry.is_some();
     let edge = w.road.keep_in(f32::MAX, if playing { w.ball.pos.s } else { car.s }, side);
     let mut consider = |line: f32, wait: f32| {
         let line = line.clamp(side - HALF_ROAD, edge);
@@ -323,7 +354,7 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
             if pedal == Pedal::Follow && (!playing || wait > 0.0) {
                 continue;
             }
-            let cost = imagine(w, &others, &balls, line, pedal, wait);
+            let cost = imagine(w, &others, &balls, way, line, pedal, wait);
             if cost < best.0 {
                 best = (cost, if wait > 0.0 { car.x } else { line }, pedal);
             }
@@ -333,6 +364,12 @@ fn plan(w: &World, way: f32, playing: bool) -> (f32, Pedal) {
         consider(i as f32 * 1.1, 0.0);
     }
     consider(car.x, 0.0);
+    if hills {
+        // The haul road, clear of the ledges.
+        for x in [15.0, 16.3, 19.0, 21.7, 23.0] {
+            consider(x, 0.0);
+        }
+    }
     if playing {
         let near = w.ball.pos.s - car.s;
         let meet = balls[((near / car.speed.max(10.0) / TICK) as usize).min(STEPS)].pos.x;
@@ -353,7 +390,8 @@ fn follow_speed(spec: &CarSpec, ball: &Ball, s: f32) -> f32 {
 }
 
 /// Seconds a plan should cost.
-fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal, wait: f32) -> f32 {
+#[allow(clippy::too_many_arguments)]
+fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, pedal: Pedal, wait: f32) -> f32 {
     let car = &w.car;
     let spec = w.weather.on(car.kind.spec());
     let (mut x, mut s, mut v, mut vx) = (car.x, 0.0, car.speed.max(1.0), car.velocity_x());
@@ -361,6 +399,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
     let power = spec.push * spec.top_speed * if w.boost > 0.1 { 0.38 } else { 0.27 };
     let mut cost = (line - car.x).abs() * 0.004;
     let mut now = 0.0;
+    let hills = w.quarry.is_some();
+    // Up to here it flies.
+    let high = car.fall.y - w.road.floor(car.x, car.s);
+    let mut lands = if hills && high > 0.3 { quarry::flight(car.fall.y, car.fall.rise, v) } else { 0.0 };
     for step in 0..STEPS {
         let (line, pedal) = if wait == 0.0 { (line, pedal) } else if now < wait { (car.x, pedal) } else { (line, Pedal::Gas) };
         now += TICK;
@@ -373,12 +415,32 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 ((follow_speed(&spec, ball, car.s + s) - v) * 3.0).clamp(-spec.grip * 0.9, 6.0)
             }
         };
-        pull -= w.road.under(x, car.s + s, spec.half_width).drag(v);
+        if s >= lands {
+            pull -= w.road.under(x, car.s + s * if hills { way } else { 1.0 }, spec.half_width).drag(v);
+        }
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
         vx += sideways(v, vx, x, line) * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
+        if hills && s >= lands {
+            let (from, to) = (car.s + before.1 * way, car.s + s * way);
+            if let Some(far) = quarry::leaps(x, from, to, v) {
+                lands = s + far;
+            } else {
+                let edge = quarry::floor(x, to) - quarry::floor(before.0, from);
+                if edge > 1.0 && before.0 >= quarry::SIDE && x < quarry::SIDE {
+                    // The rock beside the haul road.
+                    (x, vx) = (before.0, 0.0);
+                    cost += 0.8;
+                } else if edge > 1.0 && way < 0.0 {
+                    // The front of a ledge, from below.
+                    return cost + now + 8.0 + the_rest(w, balls, step, s, 1.0, x);
+                } else if edge < -2.0 && x >= quarry::SIDE {
+                    cost += 0.8;
+                }
+            }
+        }
 
         if let Some(ball) = balls.get(step + 1) {
             let was = balls[step].pos.s - car.s - before.1 - spec.half_length - BALL_RADIUS;
@@ -394,7 +456,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 c.x = before.0 + (x - before.0) * part;
                 c.s = ball.pos.s - spec.half_length - BALL_RADIUS + 0.05;
                 let when = now - TICK * (1.0 - part);
-                return match touch(&c, ball, false) {
+                c.fall = Fall { y: w.road.floor(c.x, c.s), rise: 0.0 };
+                return match hit(&c, ball, w.road, false) {
                     Some((after, meeting)) => {
                         cost + when + nudge(meeting) + after_shot(after, w.road)
                     }

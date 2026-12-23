@@ -280,7 +280,7 @@ impl World {
                 continue;
             }
             let mut theirs = o.body(seconds);
-            if self.putt.is_some() {
+            if self.putt.is_some() || self.quarry.is_some() {
                 theirs.y = self.ground_of(&theirs);
             }
             let Some(contact) = mine.touches(&theirs) else {

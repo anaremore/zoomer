@@ -167,9 +167,11 @@ impl Body {
         let (sin, cos) = way.sine_cosine();
         let (n, t) = ((side * cos, -side * sin), (sin, cos));
         let over = (self.x.abs() - edge) * cos + self.reach(n);
-        if over <= 0.0 {
-            return None;
-        }
+        (over > 0.0).then(|| self.off_plane(n, t, over))
+    }
+
+    /// Bounces off something straight that it is in this deep. `n` points into that, and `t` along it.
+    pub(crate) fn off_plane(&mut self, n: (f32, f32), t: (f32, f32), over: f32) -> (f32, (f32, f32)) {
         self.x -= n.0 * over;
         self.s -= n.1 * over;
         let at = self
@@ -180,12 +182,12 @@ impl Body {
         let v = self.speed_at(at);
         let meeting = v.0 * n.0 + v.1 * n.1;
         if meeting <= 0.0 {
-            return Some((0.0, at));
+            return (0.0, at);
         }
         let j = (1.0 + BOUNCE) * meeting / self.give(at, n);
         let rub = (-(v.0 * t.0 + v.1 * t.1) / self.give(at, t)).clamp(-RUB * j, RUB * j);
         self.push(at, (t.0 * rub - n.0 * j, t.1 * rub - n.1 * j));
-        Some((j.long_side(rub) / self.mass, at))
+        (j.long_side(rub) / self.mass, at)
     }
 }
 
@@ -364,7 +366,7 @@ impl Loose {
         }
         let b = &mut self.body;
         let down = b.y < -LIP;
-        let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { 0.0 };
+        let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { road.floor(b.x, b.s) };
         if down && self.wrecked.is_none() {
             self.wrecked = Some(0.0);
         }
@@ -382,6 +384,7 @@ impl Loose {
             b.vs += bend * x * along * dt;
             b.yaw -= bend * along * dt;
         }
+        let was = (b.x, b.s);
         b.y += self.rise * dt;
         self.rise -= GRAVITY * dt;
         self.roll += self.roll_speed * dt;
@@ -434,6 +437,10 @@ impl Loose {
         if down {
             b.off_pit_walls();
         } else {
+            if road.floor(b.x, b.s) > b.y + quarry::STEP {
+                // Against the face of a ledge.
+                (b.x, b.s, b.vx, b.vs) = (was.0, was.1, b.vx * -0.3, b.vs * -0.3);
+            }
             b.off_walls(road);
         }
     }
@@ -885,7 +892,7 @@ impl World {
         let now = if near && (now - v.x).abs() < 1.0 { v.x } else { now };
         let size = (b.half_width, b.half_length);
         // Nobody swerves at speed, and trucks never do.
-        if v.kind == Kind::Truck || (now == v.x && speed.abs() > 15.0) {
+        if matches!(v.kind, Kind::Truck | Kind::Dumper) || (now == v.x && speed.abs() > 15.0) {
             return v.x;
         }
         let blocked = |x: f32| braking(x, x, b.s, 10.0 * way, size, others) > 0.35;

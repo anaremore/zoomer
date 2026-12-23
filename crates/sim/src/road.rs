@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt};
+use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt, quarry};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -28,6 +28,8 @@ pub enum Road {
     PuttPalace,
     /// The endless highway: see `cutup.rs`. Not in `EVERY`, as it is chosen as a mode.
     CutUp,
+    /// Ledges and jumps down into a quarry: see `quarry.rs`.
+    QuarryDrop,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -121,20 +123,25 @@ const EASE: f32 = 45.0;
 
 impl Road {
     /// Those to choose from.
-    pub const ALL: [Road; 5] =
+    pub const ALL: [Road; 6] = [
+        Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::QuarryDrop,
+    ];
+    /// Those with ordinary traffic, and a legendary car of their own in it. Their numbers are 0 to 4.
+    pub const LEGENDARY: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
-    /// Also the putting course, which nobody can choose until it is finished. In the order of `index`.
-    pub const EVERY: [Road; 6] = [
+    /// Also the putting course, which nobody can choose until it is finished. The order is that of the menus.
+    pub const EVERY: [Road; 7] = [
         Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
+        Road::QuarryDrop,
     ];
 
-    /// Position in `EVERY`, for saving and sending.
+    /// Its number, for saving and sending. Not always its place in `EVERY`: see `place`.
     pub fn index(self) -> u8 {
         self as u8
     }
 
     pub fn is_known(index: u8) -> bool {
-        usize::from(index) < Self::EVERY.len() || index == Road::CutUp.index()
+        Self::from_index(index).index() == index
     }
 
     /// Unknown numbers become the default road.
@@ -142,7 +149,12 @@ impl Road {
         if index == Road::CutUp.index() {
             return Road::CutUp;
         }
-        Self::EVERY.get(index as usize).copied().unwrap_or_default()
+        Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
+    }
+
+    /// Position in `EVERY`, for lists of courses. The endless highway is in none.
+    pub fn place(self) -> usize {
+        Self::EVERY.iter().position(|r| *r == self).unwrap_or(0)
     }
 
     /// The legendary car that turns up in the traffic here on some nights, and nowhere else.
@@ -154,7 +166,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // Nobody else drives here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop => CarKind::Coupe,
         }
     }
 
@@ -167,6 +179,7 @@ impl Road {
             Road::BeachBoulevard => "Beach Boulevard",
             Road::PuttPalace => "Putt Palace",
             Road::CutUp => "Endless Highway",
+            Road::QuarryDrop => "Quarry Drop",
         }
     }
 
@@ -179,6 +192,7 @@ impl Road {
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
             Road::CutUp => "Coast, city and canyon, with ever more traffic",
+            Road::QuarryDrop => "Seven jumps down to the pond. Land on your wheels",
         }
     }
 
@@ -197,6 +211,7 @@ impl Road {
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
             Road::CutUp => 0,
+            Road::QuarryDrop => 17,
         }
     }
 
@@ -208,6 +223,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
             Road::PuttPalace | Road::CutUp => 360.0,
+            Road::QuarryDrop => 180.0,
         }
     }
 
@@ -220,6 +236,7 @@ impl Road {
             Road::MidnightSpiral => &SPIRAL,
             Road::BeachBoulevard => &BEACH,
             Road::CutUp => &HIGHWAY,
+            Road::QuarryDrop => &quarry::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -236,6 +253,7 @@ impl Road {
             Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
+            Road::QuarryDrop => &quarry::CLIMBS,
         }
     }
 
@@ -356,6 +374,9 @@ impl Road {
             let (left, right) = putt::hole_at(s).across;
             return (if side > 0.0 { right } else { -left }, 0.0);
         }
+        if self == Road::QuarryDrop && side > 0.0 {
+            return (quarry::EDGE, 0.0);
+        }
         if side > 0.0 {
             if let Some((x, way)) = self.boardwalk(s) {
                 let edge = x + PLANKS.1 / way.cosine();
@@ -378,6 +399,9 @@ impl Road {
     }
 
     pub fn ground(self, x: f32, s: f32) -> Ground {
+        if self == Road::QuarryDrop {
+            return quarry::ground(x, s);
+        }
         // Felt holds a tire as well as a road does.
         if x.abs() <= SHOULDER || self == Road::PuttPalace {
             return Ground::Road;
@@ -396,6 +420,11 @@ impl Road {
     pub fn under(self, x: f32, s: f32, half_width: f32) -> Ground {
         let half = half_width * 0.5;
         self.ground(x - half, s).max(self.ground(x + half, s))
+    }
+
+    /// How high the ground is there, above the surface that everything is measured from.
+    pub fn floor(self, x: f32, s: f32) -> f32 {
+        if self == Road::QuarryDrop { quarry::floor(x, s) } else { 0.0 }
     }
 
     /// How much faster something there gets along the road than it moves: on the inside of
