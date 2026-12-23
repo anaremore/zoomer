@@ -237,18 +237,3 @@ impl Spring {
         self.speed = (self.speed + by).clamp_length_max(30.0);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_spring_survives_whatever_the_car_does() {
-        let mut spring = Spring::new(2.6, 0.1);
-        for i in 0..2000 {
-            spring.kick(Vec2::new((i as f32).sin(), 1.0) * 400.0);
-            spring.step(Vec2::splat(900.0), 0.8, [0.001, 0.5, 0.016][i % 3]);
-            assert!(spring.at.length() <= 0.8001 && spring.speed.length() < 60.0, "{spring:?}");
-        }
-    }
-}

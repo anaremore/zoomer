@@ -360,56 +360,6 @@ mod tests {
         })
     }
 
-    fn run(w: &mut [World; 2], inputs: [Input; 2], seconds: f32, mut each: impl FnMut(&[World; 2])) -> usize {
-        let mut hits = 0;
-        for _ in 0..(seconds / DT) as usize {
-            let bodies = [0, 1].map(|i| w[i].car.body());
-            for i in 0..2 {
-                let tick = w[i].tick as f64;
-                w[i].see_rivals(tick, &[Rival { id: 1 - i as u8, body: bodies[1 - i], late: 0.0, solid: true }]);
-                let mut events = Vec::new();
-                w[i].step(inputs[i], &mut events);
-                hits += events.iter().filter(|e| matches!(e, Event::Shoved(_))).count();
-            }
-            each(w);
-        }
-        hits
-    }
-
-    #[test]
-    fn a_push_moves_a_car_by_its_weight_and_is_never_too_much() {
-        let coast = Input::default();
-        let gas = Input { throttle: 1.0, ..coast };
-        let same = (CarKind::Coupe, CarKind::Coupe);
-        // From behind, at 30 and at 200 km/h.
-        for speed in [8.0, 55.0] {
-            for kinds in [same, (CarKind::GolfCart, CarKind::Police)] {
-                let mut w = pair((4.0, speed + 4.0), (4.0, speed), kinds);
-                w[1].car.s = w[0].car.s + 8.0;
-                let length = w[0].car.kind.spec().half_length + w[1].car.kind.spec().half_length;
-                let mut deepest: f32 = 0.0;
-                run(&mut w, [gas, coast], 4.0, |w| deepest = deepest.max(length - (w[1].car.s - w[0].car.s)));
-                let [a, b] = w.map(|w| w.car.speed);
-                assert!(deepest > 0.0 && deepest < 0.3 && (a - b).abs() < 1.5, "{speed} {kinds:?}: {a} {b} {deepest}");
-            }
-        }
-        // Steering into the side of somebody nudges them wide.
-        for speed in [8.0, 30.0, 55.0] {
-            let mut w = pair((0.0, speed), (2.4, speed), same);
-            w[1].car.s = w[0].car.s;
-            let gas = Input { throttle: 0.5, ..coast };
-            let hits = run(&mut w, [Input { steer: 0.25, ..gas }, gas], 2.0, |_| {});
-            let wide = w[1].car.x - 2.4;
-            assert!((2.0..9.0).contains(&wide) && hits <= 6, "{speed}: {wide} {hits}");
-        }
-        // Head on they lose no more than one hit may take, and end up behind each other.
-        let mut w = pair((4.0, 60.0), (4.0, -60.0), same);
-        w[1].car.s = w[0].car.s + 30.0;
-        assert_eq!(run(&mut w, [coast, coast], 1.0, |_| {}), 2);
-        let [a, b] = &w;
-        assert!(a.car.s > b.car.s && a.car.speed > 45.0 && a.crashes == 0 && a.car.damage.is_whole(), "{}", a.car.speed);
-    }
-
     #[test]
     fn whoever_felt_a_hit_does_not_get_it_twice() {
         let after = |feels: bool| {

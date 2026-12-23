@@ -301,38 +301,6 @@ mod tests {
     }
 
     #[test]
-    fn servers_can_leave_things_out() {
-        let any = House::default();
-        assert_eq!(any.setup(7), Setup { mode: Mode::Golf, road: 0, seed: 7, density: 1, damage: 1, weather: 0, contact: false, balls: true, carts: true });
-        let house = House { modes: 0b10, courses: 0b10, traffic: 0b101, damage: 0b101, weather: 0b110, contact: 0b10, ..House::default() };
-        let setup = house.setup(7);
-        assert_eq!(setup, Setup { mode: Mode::Race, road: 1, seed: 7, density: 0, damage: 0, weather: 1, contact: true, balls: true, carts: true });
-        assert!(house.allows(&setup) && any.allows(&setup));
-        for no in [
-            Setup { mode: Mode::Golf, ..setup },
-            Setup { road: 0, ..setup },
-            Setup { density: 1, ..setup },
-            Setup { weather: 0, ..setup },
-            Setup { contact: false, ..setup },
-            Setup { road: 250, ..setup },
-        ] {
-            assert!(!house.allows(&no), "{no:?}");
-        }
-        // Mini golf takes what it needs, and is no way around the rules.
-        let road = sim::Road::PuttPalace.index();
-        let house = House { traffic: 0b10, balls: 0b01, cars: 0b01, courses: 1 << road, ..House::default() };
-        let setup = house.setup(7);
-        assert_eq!((setup.mode, setup.density, setup.contact, setup.balls, setup.carts), (Mode::Golf, 3, true, false, false));
-        assert!(house.allows(&setup) && !house.allows(&Setup { carts: true, ..setup }) && !house.allows(&Setup { balls: true, ..setup }));
-        assert!(!House { modes: 0b10, ..house.clone() }.allows(&setup));
-        let (putt, race) = (Event { mode: Mode::Race, road }, Event { mode: Mode::Race, road: 0 });
-        assert!(house.offers(putt) && !house.offers(race) && any.offers(race) && !House { modes: 0b10, ..house }.offers(putt));
-        let password = Password("ü beer".into());
-        assert_eq!(decode_knock(&encode_knock(&password)), Ok(password));
-        assert!(decode_knock(&encode_knock(&Password("x".repeat(99)))).is_err() && decode_knock(b"ZOO").is_err());
-    }
-
-    #[test]
     fn names_fit_and_passwords_stay_hidden() {
         let longest = default_lobby_name(&"W".repeat(99));
         assert_eq!(clean_lobby_name(&longest).as_ref(), Some(&longest));

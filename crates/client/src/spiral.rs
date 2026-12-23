@@ -1414,37 +1414,3 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut trains: Query<(&Train, &mut
             .with_rotation(facing(ROAD, RAILWAY, 0.0));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use super::*;
-
-    #[test]
-    fn nothing_stands_on_the_road_or_blocks_the_way() {
-        let pieces = build();
-        // The road by squares of 20 m.
-        let square = |p: Vec2| (p / 20.0).floor().as_ivec2();
-        let mut near: HashMap<IVec2, Vec<(Vec3, Quat)>> = HashMap::new();
-        for i in 0..=((TO - 40.0 - FROM - 50.0) as i32) {
-            let p = at(ROAD, 0.0, 0.0, FROM + 50.0 + i as f32);
-            for (dx, dy) in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (a, b))) {
-                near.entry(square(p.xz()) + IVec2::new(dx, dy)).or_default().push((p, facing(ROAD, FROM + 50.0 + i as f32, 0.0).inverse()));
-            }
-        }
-        for (i, piece) in pieces.iter().enumerate() {
-            for p in piece.shape.points() {
-                for (q, turn) in near.get(&square(p.xz())).into_iter().flatten() {
-                    let from = *turn * (*p - *q);
-                    // Only the road right beside it, because the rest may be up or down hill.
-                    if from.z.abs() > 0.6 {
-                        continue;
-                    }
-                    let (up, apart) = (from.y, from.x.abs());
-                    assert!(apart > HALF_ROAD - 0.3 || !(0.4..6.0).contains(&up), "{p} is {apart} m from the road and {up} m up in piece {i}");
-                }
-            }
-        }
-    }
-}

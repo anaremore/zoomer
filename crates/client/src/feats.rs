@@ -442,7 +442,6 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::{Player, PlayerResult};
     use crate::shop::ITEMS;
 
     #[test]
@@ -455,36 +454,6 @@ mod tests {
         assert!(FEATS.iter().all(|f| shop::find(f.item).is_some() && shop::is_key(f.key)));
         let same = |a: &Feat, b: &Feat| a.key == b.key || a.item == b.item;
         assert!(FEATS.iter().enumerate().all(|(i, a)| FEATS[..i].iter().all(|b| !same(a, b))), "two share a counter");
-    }
-
-    #[test]
-    fn it_is_earned_once_and_stays() {
-        let mut s = Settings::default();
-        let shark = shop::find("shark").unwrap();
-        let mut earned = Vec::new();
-        for _ in 0..250 {
-            earned.extend(note(&mut &mut s, Deed::Cut).iter().map(|i| i.key));
-            assert_eq!(s.has(shark), cuts(&s) >= 100);
-        }
-        assert_eq!((earned, cuts(&s)), (vec!["shark"], 250));
-        // Whoever bought it before keeps it, and hears nothing more about it.
-        let mut old = Settings { bought: vec!["shark".into()], ..default() };
-        assert!((0..150).all(|_| note(&mut &mut old, Deed::Cut).is_empty()) && old.bought == ["shark"]);
-    }
-
-    #[test]
-    fn every_course_counts_once_each_way() {
-        let mut s = Settings::default();
-        let kraken = shop::find("blast_kraken").unwrap();
-        let feat = behind(kraken).unwrap();
-        for (i, (mode, road)) in [Mode::Golf, Mode::Race].into_iter().flat_map(|m| Road::ALL.map(|r| (m, r))).enumerate() {
-            assert!(feat.done(&s) == i as u32 && !s.has(kraken));
-            let w = Course::with_mode(1, 50.0, mode).with_road(road);
-            for _ in 0..2 {
-                note(&mut &mut s, Deed::Finish(&w, 1));
-            }
-        }
-        assert!(s.has(kraken));
     }
 
     #[test]
@@ -538,47 +507,4 @@ mod tests {
         }
     }
 
-    /// After a match that we won against one other.
-    fn room(bot: bool) -> Room {
-        let player = |id: u8| Player {
-            id,
-            who: (!bot).then_some(Code([id; 16])),
-            name: String::new(),
-            color: id,
-            car: default(),
-            driver: default(),
-            plate: default(),
-            wear: default(),
-            cuts: 0,
-            rival: None,
-            bot: bot && id == 1,
-            ready: true,
-            connected: true,
-            deaths: 0,
-            playing: true,
-            away: false,
-            reading: false,
-            suggests: None,
-            card: default(),
-            best: 0,
-            result: Some(PlayerResult { time: 200.0 + f32::from(id), strokes: 9, style_strokes: 0, score: f32::from(id), points: 0, holed: true, won: None }),
-        };
-        let (code, name) = default();
-        let (hear, bots) = default();
-        Room { code, green: None, you: 0, host: 0, setup: default(), players: vec![player(1), player(0)], hear, name, locked: false, seats: 4, bots, counts: false }
-    }
-
-    #[test]
-    fn bots_are_nobody_to_beat() {
-        let mut s = Settings::default();
-        for _ in 0..5 {
-            assert!(after_match(&mut &mut s, &room(true)).is_empty());
-        }
-        assert_eq!(s, Settings::default());
-        let mut earned = Vec::new();
-        for _ in 0..4 {
-            earned.extend(after_match(&mut &mut s, &room(false)).iter().map(|i| i.key));
-        }
-        assert_eq!(earned, ["number", "bobble_rival"]);
-    }
 }

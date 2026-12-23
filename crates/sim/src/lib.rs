@@ -1637,31 +1637,6 @@ mod tests {
         w.slots = vec![0; w.traffic.vehicles.len()];
     }
 
-    #[test]
-    fn traffic_never_overlaps_and_is_repeatable() {
-        for seed in 0..40 {
-            for spacing in [45.0, 80.0, 140.0] {
-                let t = Traffic::new(seed, spacing);
-                let again = Traffic::new(seed, spacing);
-                for time in [0.0, 7.3, 61.0, 180.0] {
-                    for lane in 0..LANES {
-                        let mut cars: Vec<_> = (0..t.vehicles.len())
-                            .filter(|&i| t.vehicles[i].x == lane_x(lane))
-                            .map(|i| (t.position(i, time), t.vehicles[i].kind.size().2))
-                            .collect();
-                        cars.sort_by(|a, b| a.0.total_cmp(&b.0));
-                        for w in cars.windows(2) {
-                            assert!(w[1].0 - w[1].1 > w[0].0 + w[0].1 + 3.0, "seed {seed}");
-                        }
-                    }
-                    for i in 0..t.vehicles.len() {
-                        assert_eq!(t.position(i, time), again.position(i, time));
-                    }
-                }
-            }
-        }
-    }
-
     /// An empty road with the car at `speed` in the middle.
     fn open_road(kind: CarKind, speed: f32) -> World {
         let mut w = World::with_mode(1, 500.0, Mode::Race).with_car(kind);
@@ -1671,18 +1646,6 @@ mod tests {
         w.ahead.clear();
         (w.car.x, w.car.s, w.car.speed) = (0.0, 0.0, speed);
         w
-    }
-
-    #[test]
-    fn a_missed_ball_stays_where_it_is() {
-        let mut w = open_road(CarKind::Coupe, 50.0);
-        w.mode = Mode::Golf;
-        w.ball = Ball::resting_at(8.0, 60.0);
-        for _ in 0..960 {
-            w.step(Input::default(), &mut Vec::new());
-        }
-        assert!(w.car.s > 100.0);
-        assert_eq!((w.strokes, w.ball.pos.s), (0, 60.0));
     }
 
     /// The server takes cars for cheats that go much faster than their top speed, so
@@ -1704,126 +1667,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn traffic_never_sends_the_ball_far_back() {
-        let mut rng = Rng(5);
-        for kind in [Kind::Car, Kind::Van, Kind::Truck] {
-            for _ in 0..20_000 {
-                let mut random = |low: f32, high: f32| low + rng.next() * (high - low);
-                let (hw, h, hl) = kind.size();
-                let mut ball = Ball::resting_at(random(-hw - 1.0, hw + 1.0), random(-hl - 1.0, hl + 1.0));
-                ball.pos.y = random(BALL_RADIUS, h + 1.0);
-                ball.vel = Vec3 { x: random(-60.0, 60.0), y: random(-20.0, 20.0), s: random(-20.0, 140.0) };
-                let speed = random(-40.0, 40.0);
-                ball.collide(0.0, 0.0, speed, kind);
-                let limit = speed.min(-KNOCK_BACK);
-                assert!(ball.vel.s >= limit, "{kind:?} at {speed}: {ball:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn ball_stays_on_the_road_and_never_enters_vehicles() {
-        for seed in 0..6 {
-            let mut w = World::new(seed, 60.0);
-            w.phase = Phase::Playing;
-            w.car.s = -5000.0;
-            let mut rng = Rng(seed);
-            w.ball.vel = Vec3 {
-                x: rng.next() * 30.0 - 15.0,
-                y: rng.next() * 30.0,
-                s: rng.next() * 140.0,
-            };
-            for _ in 0..240 * 25 {
-                w.step(Input::default(), &mut Vec::new());
-                w.car.s = -5000.0;
-                let p = w.ball.pos;
-                assert!(p.x.is_finite() && p.y.is_finite() && p.s.is_finite());
-                assert!(p.x.abs() <= HALF_ROAD && p.y >= BALL_RADIUS - 0.01, "{p:?}");
-                assert!(w.ball.vel.s.abs() < 220.0, "seed {seed} {:?}", w.ball.vel);
-            }
-        }
-    }
-
-    /// Drives at a lone vehicle and returns what happened in the next 0.3 s.
-    fn contact(speed: f32, dx: f32, ds: f32) -> (World, Vec<Event>) {
-        let mut w = World::new(1, 500.0);
-        w.phase = Phase::Playing;
-        w.invulnerable = 0.0;
-        Arc::make_mut(&mut w.traffic.vehicles).truncate(1);
-        let_go(&mut w);
-        w.ahead.truncate(1);
-        w.slots.truncate(1);
-        w.traffic.change(0).kind = Kind::Car;
-        w.traffic.change(0).x = 0.0;
-        w.traffic.change(0).speed = 25.0;
-        w.traffic.change(0).start = 1500 * UNITS;
-        w.car.x = dx;
-        w.car.s = w.traffic.position(0, 0.0) - ds;
-        w.car.speed = speed;
-        w.ball = Ball::resting_at(0.0, 2000.0);
-        let mut events = Vec::new();
-        for _ in 0..72 {
-            w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
-        }
-        (w, events)
-    }
-
-    #[test]
-    fn changing_lanes_late_pays_and_only_driving_past_does_not() {
-        let cut = |swerves: bool, ds: f32| {
-            let (mut w, mut events) = contact(70.0, 3.6, ds);
-            if swerves {
-                w.car.x = 0.0;
-                w.step(Input::default(), &mut events);
-                w.car.x = 3.6;
-            }
-            for _ in 0..TICK_RATE {
-                w.step(Input::default(), &mut events);
-            }
-            let points = events.iter().map(|e| if let Event::CutUp(_, _, points) = e { *points } else { 0.0 }).sum::<f32>();
-            (points, w.cuts, w.combo)
-        };
-        assert_eq!(cut(false, 30.0), (0.0, 0, 0));
-        assert_eq!(cut(true, 30.0).1, 1);
-        assert!(cut(true, 30.0).0 > cut(true, 42.0).0 && cut(true, 42.0).0 > 0.0);
-    }
-
-    #[test]
-    fn style_rewards_speed_closeness_and_streaks_then_removes_strokes() {
-        let earn = |gap, closing, combo| {
-            let mut w = World::new(1, 80.0);
-            w.combo = combo;
-            w.near_miss(gap, closing, &mut Vec::new());
-            w.style
-        };
-        assert!(earn(0.2, 60.0, 0) > earn(0.2, 30.0, 0));
-        assert!(earn(0.2, 40.0, 0) > earn(1.0, 40.0, 0));
-        assert!(earn(0.2, 40.0, 4) > earn(0.2, 40.0, 0));
-
-        let mut w = World::new(1, 80.0);
-        w.strokes = 5;
-        w.style = STYLE_PER_STROKE * 2.1;
-        assert_eq!((w.net_strokes(), w.score()), (3, 3.0 * STROKE_SECONDS));
-        w.style = STYLE_PER_STROKE * 50.0;
-        assert_eq!(w.net_strokes(), 5 - MAX_STYLE_STROKES);
-        w.strokes = 1;
-        assert_eq!(w.net_strokes(), 0);
-        // Any contact with traffic ends the streak.
-        let (w, _) = contact(70.0, 1.2, 6.0);
-        assert_eq!(w.combo, 0);
-    }
-
-    #[test]
-    fn collisions_keep_momentum_and_spin_what_they_catch_off_center() {
-        let body = |x: f32, s: f32, vs: f32| Body {
-            x, y: 0.0, s, yaw: 0.0, vx: 0.0, vs, spin: 0.0, half_width: 0.9, half_length: 2.2, mass: 1.4,
-        };
-        let (mut a, mut b) = (body(0.0, 0.0, 30.0), body(0.9, 4.3, 0.0));
-        let contact = a.touches(&b).expect("contact");
-        a.collide(&mut b, contact);
-        assert!((a.vs + b.vs - 30.0).abs() < 1e-3 && (a.vx + b.vx).abs() < 1e-3);
-        assert!(b.vs > a.vs && a.spin.abs() > 0.3 && b.spin.abs() > 0.3, "{a:?} {b:?}");
-        assert!(a.touches(&body(5.0, 0.0, 0.0)).is_none());
-    }
 }

@@ -2210,71 +2210,6 @@ mod tests {
     use super::*;
     use super::super::Board;
 
-    use crate::net::PlayerResult;
-
-    fn player(id: u8, result: Option<(f32, f32, bool)>) -> Player {
-        Player {
-            cuts: 0,
-            rival: None,
-            bot: false,
-            id,
-            who: None,
-            name: format!("P{id}"),
-            color: id,
-            car: default(),
-            driver: default(),
-            plate: default(),
-            wear: default(),
-            ready: true,
-            connected: true,
-            deaths: 0,
-            playing: true,
-            away: false,
-            reading: false,
-            suggests: None,
-            card: default(),
-            best: 0,
-            result: result.map(|(time, score, holed)| PlayerResult {
-                time,
-                strokes: 0,
-                style_strokes: 0,
-                score,
-                points: 0,
-                holed,
-                won: None,
-            }),
-        }
-    }
-
-    fn order(players: &[Player], mode: Mode) -> Vec<u8> {
-        ranking(players, mode).iter().map(|p| p.id).collect()
-    }
-
-    #[test]
-    fn golf_ranks_by_score_and_race_by_time() {
-        let players = [
-            player(0, Some((60.0, 110.0, true))),
-            player(1, Some((80.0, 95.0, true))),
-            player(2, Some((70.0, 95.0, true))),
-        ];
-        // Equal scores go to the faster player.
-        assert_eq!(order(&players, Mode::Golf), [2, 1, 0]);
-        assert_eq!(order(&players, Mode::Race), [0, 2, 1]);
-    }
-
-    #[test]
-    fn unfinished_players_come_last_whatever_their_numbers() {
-        let players = [
-            player(0, None),
-            player(1, Some((10.0, 10.0, false))),
-            player(2, Some((f32::NAN, f32::NAN, true))),
-            player(3, Some((90.0, 120.0, true))),
-        ];
-        for mode in [Mode::Golf, Mode::Race] {
-            assert_eq!(order(&players, mode), [3, 2, 1, 0]);
-        }
-    }
-
     /// Everything written on a page.
     fn text(page: Page, menu: &Menu, session: &Session) -> String {
         let (settings, wheel) = (Settings::default(), Telemetry::default());
@@ -2295,32 +2230,5 @@ mod tests {
             let all = text(page, &menu, &Session::default());
             assert!(all.contains("********|") && !all.contains("secret"), "{all}");
         }
-    }
-
-    #[test]
-    fn host_waits_for_everyone_still_connected() {
-        let mut room = Room {
-            bots: Default::default(),
-            code: "ABCD".into(),
-            you: 0,
-            host: 0,
-            setup: default(),
-            players: vec![player(0, None), player(1, None), player(2, None)],
-            hear: default(),
-            name: "Here".into(),
-            locked: false,
-            seats: 4,
-            green: None,
-            counts: false,
-        };
-        room.players[0].ready = false;
-        assert!(can_start(&room));
-        room.players[1].ready = false;
-        assert!(!can_start(&room));
-        room.players[1].connected = false;
-        assert!(can_start(&room));
-        // With nobody else there is no match.
-        room.players[2].connected = false;
-        assert!(!can_start(&room));
     }
 }

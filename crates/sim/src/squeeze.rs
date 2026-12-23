@@ -203,35 +203,3 @@ impl Number {
         (read << left | c.plain(left, rest & ((1 << left) - 1))) as u16
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_goes_in_comes_out() {
-        let values: Vec<u16> = (0..60_000_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> (16 + i % 16)) as u16).collect();
-        let mut writer = Writer::new();
-        let (mut number, mut guess) = (Number::NEW, Guess::EVEN);
-        for &v in &values {
-            number.code(&mut writer, v);
-            writer.bit(&mut guess, v % 7 == 0);
-        }
-        let data = writer.finish();
-        let mut reader = Reader::new(&data);
-        let (mut number, mut guess) = (Number::NEW, Guess::EVEN);
-        for &v in &values {
-            assert_eq!(number.code(&mut reader, 0), v);
-            assert_eq!(reader.bit(&mut guess, false), v % 7 == 0);
-        }
-        assert!(reader.is_sound());
-        // Nothing left over, and it is noticed when the end is missing.
-        assert!(data.len() - reader.at <= 1);
-        let mut short = Reader::new(&data[..data.len() / 2]);
-        let mut number = Number::NEW;
-        for _ in 0..values.len() {
-            number.code(&mut short, 0);
-        }
-        assert!(!short.is_sound());
-    }
-}

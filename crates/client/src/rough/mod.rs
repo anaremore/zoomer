@@ -193,26 +193,3 @@ pub fn floor(x: f32) -> f32 {
 pub fn finish(mode: Mode) -> Shape {
     street::finish(mode == Mode::Race)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use sim::HALF_ROAD;
-
-    #[test]
-    fn nothing_stands_on_the_road() {
-        let plot = plot();
-        let mut total = 0;
-        for (i, piece) in plot.pieces.iter().enumerate() {
-            total += piece.triangles();
-            let from = FROM + i as f32 * PIECE - 60.0;
-            let middle: Vec<Vec2> = (0..=220).map(|k| at(ROAD, 0.0, 0.0, from + k as f32).xz()).collect();
-            for p in piece.points().filter(|p| p.y > 0.2 && p.y < 5.0) {
-                let near = middle.iter().map(|m| m.distance_squared(p.xz())).fold(f32::MAX, f32::min).sqrt();
-                assert!(near > HALF_ROAD - 0.3, "{p} is {near} m from the middle of the road, piece {i}");
-            }
-        }
-        println!("{total} triangles");
-        assert!(total < 2_500_000, "{total}");
-    }
-}

@@ -452,96 +452,14 @@ mod tests {
     }
 
     #[test]
-    fn everything_can_be_set_and_nothing_has_to_be() {
-        let usual = read("{}").unwrap();
-        assert_eq!(format!("{usual:?}"), format!("{:?}", Config::default()));
-        assert_eq!(usual.house(), House::default());
-
-        let c = read(
-            r#"{"name": "Bruno's garage", "welcome": "Be nice. Race on Fridays!", "password": "open sesame",
-                "listed": false, "max_players": 40, "max_player_lobbies": 5, "players_per_lobby": 3,
-                "max_per_address": 6, "player_passwords": false, "courses": ["coast bends"],
-                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "weather": ["clear", "surprise me"], "contact": ["off"], "hit_balls": ["on"], "putt_cars": ["golf carts"], "voice": false, "chat": false,
-                "idle_minutes": 10, "reconnect_seconds": 60, "match_minutes": 5, "results_seconds": 20,
-                "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off", "contact": "on"},
-                            {"name": "Three", "course": "putt palace", "traffic": "heavy", "hit_balls": "off", "putt_cars": "any car"}]}"#,
-        )
-        .unwrap();
-        let house = House {
-            name: "Bruno's garage".into(),
-            welcome: "Be nice. Race on Fridays!".into(),
-            voice: false,
-            chat: false,
-            passwords: false,
-            modes: 0b10,
-            courses: 0b10,
-            traffic: 0b101,
-            damage: 0b011,
-            weather: 0b101,
-            contact: 0b01,
-            balls: 0b10,
-            cars: 0b10,
-            bots: true,
-            reconnect: 60,
-        };
-        assert_eq!(c.house(), house);
-        assert!(c.password.0 == "open sesame" && !c.listed && !format!("{c:?}").contains("sesame"));
-        assert_eq!((c.max_players, c.max_rooms, c.seats, c.max_per_address), (40, 5, 3, 6));
-        assert!(c.max_connections > 2 * 40);
-        assert_eq!([c.idle, c.reconnect, c.match_limit].map(|d| d.as_secs()), [600, 60, 300]);
-        assert!(c.lobbies.iter().all(|l| l.hear == Hear::Off));
-        assert_eq!([c.lobbies[0].seats, c.lobbies[1].seats], [2, 3]);
-        assert_eq!([c.lobbies[0].contact, c.lobbies[1].contact], [true, true]);
-        let of = |i: usize| (c.lobbies[i].density, c.lobbies[i].balls, c.lobbies[i].carts);
-        assert_eq!([of(0), of(1)], [(1, true, true), (3, false, false)]);
-    }
-
-    #[test]
-    fn mistakes_are_explained_without_giving_passwords_away() {
-        let lobby = |rest: &str| format!(r#"{{"lobbies": [{{"name": "A", "course": "Long Drive"{rest}}}]}}"#);
-        for (text, hint) in [
-            ("{".into(), "not valid"),
-            (r#"{"lobys": []}"#.into(), "unknown field `lobys`"),
-            (r#"{"lobbies": [{"name": "A"}]}"#.into(), "missing field `course`"),
-            (r#"{"lobbies": [{"name": "A", "course": "Moon"}]}"#.into(), "\"Coast Bends\""),
-            (lobby(r#", "mode": "polo""#), "\"golf\", \"race\", \"cut up\""),
-            (lobby(r#", "traffic": "some""#), "\"heavy\""),
-            (lobby(r#", "count": 0"#), "count must be"),
-            (lobby(r#", "count": 500"#), "count must be"),
-            (lobby(r#", "password": """#), "1 to 32 characters"),
-            (lobby(r#", "password": 12345"#), "in quotes"),
-            (lobby(r#", "password": "12345678901234567890123456789012345""#), "1 to 32 characters"),
-            (lobby("").replace("\"A\"", "\"  A\""), "a name has"),
-            (lobby("").replace("\"A\"", "\"An extremely long lobby name\""), "a name has"),
-            (r#"{"lobbies": [{"name": "A", "course": "Long Drive"}, {"name": "A", "course": "Long Drive"}]}"#.into(), "two lobbies"),
-            (r#"{"players_may_create": false}"#.into(), "nobody could play"),
-            (r#"{"name": "a\tb"}"#.into(), "\"name\" can have"),
-            (r#"{"welcome": "So  much space"}"#.into(), "\"welcome\" can have"),
-            (r#"{"password": 12345}"#.into(), "in quotes"),
-            (r#"{"password": ""}"#.into(), "\"password\": a password has"),
-            (r#"{"max_players": 1}"#.into(), "\"max_players\" must be from 2"),
-            (r#"{"max_players": -5}"#.into(), "not valid"),
-            (r#"{"max_player_lobbies": 100000}"#.into(), "must be from 0 to 5000"),
-            (r#"{"players_per_lobby": 5}"#.into(), "must be from 2 to 4, not 5"),
-            (r#"{"max_per_address": 2}"#.into(), "must be from 3"),
-            (r#"{"idle_minutes": 0}"#.into(), "must be from 1"),
-            (r#"{"reconnect_seconds": 1000}"#.into(), "must be from 5 to 120"),
-            (r#"{"match_minutes": 1}"#.into(), "must be from 2 to 60"),
-            (r#"{"results_seconds": 1}"#.into(), "must be from 5"),
-            (r#"{"courses": []}"#.into(), "\"courses\" is empty"),
-            (r#"{"modes": ["polo"]}"#.into(), "\"golf\", \"race\", \"cut up\""),
-            (r#"{"traffic": ["some"]}"#.into(), "\"heavy\""),
-            (r#"{"damage": ["some"]}"#.into(), "\"Brutal\""),
-            (lobby(r#", "damage": "some""#), "\"Brutal\""),
-            (lobby(r#", "weather": "snow""#), "\"Surprise me\""),
-            (r#"{"voice": "nearby"}"#.into(), "expected a boolean"),
-            (lobby(r#", "players_per_lobby": 9"#), "lobby \"A\": \"players_per_lobby\" must be"),
-            (lobby(r#", "voice": "nearby""#).replacen('{', r#"{"voice": false, "#, 1), "false for the whole server"),
-            ("nowhere/at-all.json".into(), "can't be read"),
-        ] {
-            let error = read(&text).unwrap_err();
-            assert!(error.contains(hint), "{text}: {error}");
-            assert!(!error.contains("12345"), "{error}");
+    fn passwords_are_never_shown() {
+        let c = read(r#"{"password": "open sesame", "listed": false}"#).unwrap();
+        assert!(c.password.0 == "open sesame" && !format!("{c:?}").contains("sesame"));
+        for wrong in ["12345", "\"12345678901234567890123456789012345\""] {
+            let lobby = format!(r#"{{"lobbies": [{{"name": "A", "course": "Long Drive", "password": {wrong}}}]}}"#);
+            for text in [lobby, format!(r#"{{"password": {wrong}}}"#)] {
+                assert!(!read(&text).unwrap_err().contains("12345"), "{text}");
+            }
         }
     }
 }

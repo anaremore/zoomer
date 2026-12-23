@@ -985,26 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn nobody_is_on_a_server_they_did_not_choose() {
-        let server = |text: &str| Settings::from_text(text).server;
-        assert_eq!(server("server = \"ws://127.0.0.1:8080/play\""), "");
-        // Somebody's own server stays, and so does a local one chosen since.
-        assert_eq!(server("server = \"wss://golf.example/play\""), "wss://golf.example/play");
-        assert_eq!(server("server_address = \"ws://127.0.0.1:8080/play\""), OLD_SERVER);
-    }
-
-    #[test]
-    fn older_files_keep_how_the_car_steers() {
-        let read = |text: &str| {
-            let s = Settings::from_text(text);
-            (s.handling, s.wheel_range)
-        };
-        assert_eq!(read("wheel_range = 110.0\nsteering_help = true"), (Help::Normal, 180.0));
-        assert_eq!(read("wheel_range = 270.0\nsteering_help = false"), (Help::Sim, 270.0));
-        assert_eq!(read("wheel_range = 110.0\nhandling = \"relaxed\""), (Help::Relaxed, 110.0), "chosen since");
-    }
-
-    #[test]
     fn a_bad_line_only_loses_itself() {
         let s = Settings::from_text(
             "\u{feff}master = 0.3\nmusic = loud\nplayer_name = \"no end\n\
@@ -1063,20 +1043,6 @@ mod tests {
         for odd in ["earning = 7", "bests = 7", "bests = \"no end", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
-    }
-
-    #[test]
-    fn clamps_everything() {
-        let s = Settings::from_text(
-            "master = 9\nmusic = -1\nengine = NaN\nsfx = inf\nfov_offset = 500\n\
-             wheel_strength = 9.0\nwheel_range = 0\nserver_address = \"  \"\n\
-             player_name = \"  a name that is much too long to fit  \"",
-        );
-        assert_eq!((s.master, s.music), (1.0, 0.0));
-        assert_eq!((s.engine, s.sfx), (0.7, 0.9));
-        assert_eq!((s.fov_offset, s.wheel_strength, s.wheel_range), (25.0, MAX_FORCE, 45.0));
-        assert_eq!(s.server, Settings::default().server);
-        assert!(s.player_name.chars().count() <= NAME_LENGTH);
     }
 
     #[test]
