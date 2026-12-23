@@ -108,7 +108,9 @@ fn board() -> Shape {
 
 fn lounger() -> Shape {
     let mut m = Shape::new();
-    m.cube(v(0.0, 0.30, 0.4), v(0.75, 0.08, 2.1), CREAM);
+    // On a stage of its own, or the snow would be all over it.
+    m.cube(v(0.0, -0.45, 0.4), v(1.7, 0.9, 2.7), WOOD);
+    m.cube(v(0.0, 0.30, 0.4), v(0.75, 0.08, 2.1), ORANGE);
     for (x, z) in [(-0.3, -0.5), (0.3, -0.5), (-0.3, 1.3), (0.3, 1.3)] {
         m.cube(v(x, 0.13, z), v(0.07, 0.26, 0.07), WOOD);
     }
@@ -119,12 +121,13 @@ fn lounger() -> Shape {
 pub fn sunbeds() -> Shape {
     let mut m = Shape::new();
     for (x, s, turn) in SUN {
-        m.add(&lounger(), beside(ROAD, x, 0.0, s, turn) * Transform::from_rotation(Quat::from_rotation_y(PI)));
+        m.add(&lounger(), beside(ROAD, x, DECK, s, turn) * Transform::from_rotation(Quat::from_rotation_y(PI)));
     }
     m
 }
 
 /// They wait for their scene in all that snow.
+const DECK: f32 = 1.0;
 const SUN: [(f32, f32, f32); 5] = [(16.6, 1688.0, 0.0), (18.4, 1691.0, 0.1), (-16.6, 1838.0, 0.0), (-18.5, 1841.0, 0.1), (-16.8, 1844.5, 0.0)];
 
 // ------------------------------------------------------------------ People
@@ -193,7 +196,7 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     all.push(
         SUN.iter()
             .enumerate()
-            .map(|(i, &(x, s, turn))| Seat::new(one(&BATHERS, i), beside(ROAD, x, 0.36, s, turn), Way::Lie))
+            .map(|(i, &(x, s, turn))| Seat::new(one(&BATHERS, i), beside(ROAD, x, DECK + 0.36, s, turn), Way::Lie))
             .collect(),
     );
     all.push(
@@ -210,11 +213,11 @@ pub fn crowd() -> Vec<Vec<Seat>> {
     for (n, (x, s)) in STAIRS.into_iter().enumerate() {
         let stairs = sets::beside(x, s, 0.0);
         let mut row = Vec::new();
-        for on in [0, 2, 4] {
+        for on in 0..3 {
             let (up, back) = step(on);
-            for k in 0..4 - on / 2 {
-                let count = (4 - on / 2) as f32;
-                let across = (k as f32 + 0.5 - count / 2.0) * 4.2;
+            for k in 0..4 - on {
+                let count = (4 - on) as f32;
+                let across = (k as f32 + 0.5 - count / 2.0) * 3.0;
                 let place = stairs * Transform::from_xyz(across, up, -back).with_rotation(Quat::from_rotation_y(PI));
                 row.push(Seat::new(dancer(n * 9 + (on + k) as usize), place, Way::Dance));
             }

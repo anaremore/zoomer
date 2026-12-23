@@ -259,7 +259,8 @@ fn gate() -> Shape {
         m.rod(a, b, 0.28, 6, BRASS).rod(a + Vec3::Y * 1.0, b + Vec3::Y * 1.0, 0.18, 5, BRASS);
         m.rod(a, a + Vec3::Y * 1.0, 0.08, 4, BRASS);
     }
-    props::solid_text(&mut m, "MOVIE STUDIO", v(0.0, 18.6, 0.4), 5.4, 27.0, (CREAM, ORANGE));
+    m.cube(v(0.0, 18.8, -0.3), v(30.0, 5.6, 0.5), TEAL).cube(v(0.0, 18.8, -0.4), v(31.0, 6.6, 0.4), BRASS);
+    props::solid_text(&mut m, "MOVIE STUDIO", v(0.0, 18.8, 0.6), 5.2, 27.0, (CREAM, ORANGE));
     for i in -3..=3 {
         let t = 0.5 + i as f32 * 0.115;
         m.rod(arch(t) + Vec3::Y, v(arch(t).x, 17.4, 0.0), 0.09, 4, DARK);
@@ -1022,7 +1023,7 @@ fn musical(part: i32) -> Shape {
     }
     for i in 0..4 {
         for side in [-1.0f32, 1.0] {
-            m.add(&spotlight(7.0, if i % 2 == 0 { 0xFFD27A } else { 0xC8A6F2 }), beside(side * 17.0, 2868.0 + i as f32 * 28.0, 0.4));
+            m.add(&spotlight(7.0, if i % 2 == 0 { 0xFFD27A } else { 0xC8A6F2 }), beside(side * 17.0, 2900.0 + i as f32 * 24.0, 0.4));
         }
     }
     m.add(&camera(9.0), beside(19.5, 2962.0, 0.3));

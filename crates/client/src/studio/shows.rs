@@ -134,9 +134,9 @@ fn mole() -> Shape {
     m.blob(v(0.0, 21.0, 7.7), v(0.95, 0.8, 0.8), 0.0, 5, SKIN);
     for side in [-1.0f32, 1.0] {
         // Small dark glasses, since it never sees the sun.
-        m.rod(v(side * 1.5, 23.0, 5.2), v(side * 1.5, 23.0, 5.55), 1.05, 14, DARK);
-        m.rod(v(side * 1.5, 23.0, 5.56), v(side * 1.5, 23.0, 5.6), 0.8, 14, 0x3F5A8C);
-        fan(&mut m, &round(side * 1.5 - 0.25, 23.25, 0.22, 0.3, 8), 5.64, CREAM);
+        m.rod(v(side * 1.5, 23.6, 4.8), v(side * 1.5, 23.6, 5.9), 1.15, 14, DARK);
+        m.disc(v(side * 1.5, 23.6, 5.92), 0.9, 0x6FA8D8);
+        fan(&mut m, &round(side * 1.5 - 0.28, 23.9, 0.22, 0.3, 8), 5.95, CREAM);
         for k in 0..3 {
             let y = 20.9 - k as f32 * 0.35;
             m.rod(v(side * 0.9, y, 7.0), v(side * 3.3, y + 0.5 - k as f32 * 0.5, 7.3), 0.045, 3, CREAM);
@@ -153,7 +153,7 @@ fn mole() -> Shape {
         m.rod(v(side * 3.4, 19.5, 0.0), v(side * 3.0, 30.4, 0.0), 0.12, 4, CREAM);
         m.blob(v(side * 3.2, 25.0, 0.4), v(0.8, 0.9, 0.4), 0.0, 7, FUR_DARK);
     }
-    m.cube(v(0.0, 23.0, 5.45), v(1.3, 0.22, 0.2), DARK);
+    m.cube(v(0.0, 23.7, 5.7), v(1.3, 0.26, 0.2), DARK);
     // Two teeth.
     for x in [-0.42, 0.42] {
         m.cube(v(x, 19.4, 6.6), v(0.75, 1.1, 0.3), CREAM);

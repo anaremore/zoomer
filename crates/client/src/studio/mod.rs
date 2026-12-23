@@ -114,19 +114,20 @@ fn light(film: usize) -> CourseLook {
             },
             v(-4.5, 7.0, 4.0),
         ),
-        // Low sun and hot dust.
+        // Hot dust.
         1 => (
             Palette {
-                haze: tone(0xF9CB92, 760.0),
+                haze: tone(0xF6DDB4, 1000.0),
                 haze_sun: tone(0xFFE3AE, 0.4),
                 light: Vec4::new(1.10, 0.98, 0.84, 0.0),
                 shade: Vec4::new(0.58, 0.40, 0.50, 0.0),
                 deep: Vec4::new(0.030, 0.010, 0.020, 0.0),
                 bounce: Vec4::new(1.5, 0.95, 0.55, 0.0),
-                bands: [tone(0xFFE1A6, 0.0), tone(0xFFCB84, 0.05), tone(0xF7A863, 0.15), tone(0xE58A5A, 0.30), tone(0xC96C58, 0.52)],
-                cloud: tone(0xFFE9C2, 0.8),
-                cloud_under: tone(0xEFA673, 0.02),
-                hills: [tone(0xE0A070, 0.8), tone(0xC97F55, 0.8), tone(0xAE6443, 0.7)],
+                // The sunset is on the canvas. Over it, it is noon.
+                bands: [tone(0xF4EBCF, 0.0), tone(0xC4E6E2, 0.05), tone(0x86CDE2, 0.15), tone(0x55B2DA, 0.30), tone(0x3C98CC, 0.52)],
+                cloud: tone(0xFFF8E6, 1.0),
+                cloud_under: tone(0xCFE0E2, 0.03),
+                hills: [tone(0xC9CBC4, 0.6), tone(0xC4B08C, 0.6), tone(0xB9966A, 0.5)],
                 ..day
             }
             .with_sun(-0.9, 0.42, 1.2, 0.0),

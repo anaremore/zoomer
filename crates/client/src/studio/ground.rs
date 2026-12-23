@@ -188,18 +188,36 @@ fn ramps() -> Shape {
                 let p = |x: f32, s: f32| at(ROAD, x, floor(x, s) + 0.01, s);
                 let x = (c[0] + c[1]) / 2.0;
                 let steep = x.abs() > SIDES.0;
-                let into = (mid - (r.lip - r.long)) - x.abs() * 0.9;
-                let arrow = (into / 3.2).floor() as i32 % 2 == 0;
                 let color = match i {
                     0 if mid > r.lip => 0x6C6B82,
                     0 if steep => 0x7F7E95,
-                    0 => if arrow { 0xC4C5D6 } else { 0xAEAEC2 },
+                    0 => 0xAEAEC2,
                     _ if mid > r.lip => 0x7F5538,
                     _ if steep => 0xC7553C,
-                    _ => if arrow { CREAM } else { ORANGE },
+                    _ => ORANGE,
                 };
                 m.quad(p(c[0], w[0]), p(c[1], w[0]), p(c[1], w[1]), p(c[0], w[1]), color);
             }
+        }
+    }
+    // Arrows up to the lip, laid over the curve.
+    for (r, color) in RAMPS.iter().zip([0xD6D7E6, CREAM]) {
+        let mut s = r.lip - r.long + 1.5;
+        while s + 4.4 < r.lip {
+            for i in 0..4 {
+                for side in [-1.0f32, 1.0] {
+                    let (a, b) = (i as f32 * 0.55, (i + 1) as f32 * 0.55);
+                    for k in 0..2 {
+                        let p = |x: f32, ds: f32| {
+                            let s = s + ds + (2.2 - x) * 0.95;
+                            at(ROAD, side * x, floor(x, s) + 0.035, s)
+                        };
+                        let (c, d) = (k as f32 * 0.8, (k + 1) as f32 * 0.8);
+                        if side > 0.0 { m.quad(p(a, c), p(b, c), p(b, d), p(a, d), color) } else { m.quad(p(b, c), p(a, c), p(a, d), p(b, d), color) };
+                    }
+                }
+            }
+            s += 4.2;
         }
     }
     // Water, a little below its edge.
