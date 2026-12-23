@@ -460,6 +460,7 @@ fn script() -> Vec<Step> {
         Shot("setup-rain"),
         RIGHT,
         RIGHT,
+        Wait(1.0),
         Check("and is clear again", |w| game(w).world.weather == sim::Weather::Clear),
         UP,
         RIGHT,
@@ -487,6 +488,8 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("the road bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
+        // It is laid out once somebody stays with it, in the background.
+        Wait(3.5),
         Check("the course behind the menu is the chosen one", |w| {
             game(w).world.road == sim::Road::from_index(1) && game(w).world.mode == Mode::Race
         }),
@@ -497,12 +500,14 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
+        Wait(3.5),
         Check("the third road goes through town by night", |w| {
             game(w).world.road == sim::Road::RoughSide
         }),
         Wait(5.0),
         Shot("setup-rough"),
         RIGHT,
+        Wait(6.0),
         Check("the fourth goes up and down", |w| {
             game(w).world.road == sim::Road::MidnightSpiral
         }),
@@ -513,6 +518,7 @@ fn script() -> Vec<Step> {
         Wait(9.0),
         Shot("setup-spiral-mountain"),
         RIGHT,
+        Wait(3.5),
         Check("the beach is a course too", |w| game(w).world.road == sim::Road::BeachBoulevard),
         Wait(4.0),
         Shot("setup-beach"),
@@ -1254,6 +1260,8 @@ fn script() -> Vec<Step> {
         Release,
         Click(Id::Tab(Tab::Video), 0.5),
         Release,
+        DOWN,
+        DOWN,
         DOWN,
         DOWN,
         DOWN,
@@ -2201,6 +2209,8 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        // It is laid out once somebody stays with it.
+        Wait(3.5),
         Check("left of the first course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
@@ -2219,6 +2229,7 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         RIGHT,
+        Wait(3.5),
         Check("and the next course has its own rules again", |w| {
             game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
         }),

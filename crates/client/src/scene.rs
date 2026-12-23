@@ -2044,3 +2044,21 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
         gizmos.line(place(pair[0]), place(pair[1]), color);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test --release -p zoomer courses_take -- --ignored --nocapture`
+    #[test]
+    #[ignore = "only prints how long courses take to make"]
+    fn courses_take() {
+        for road in (0..6).map(Road::from_index) {
+            for quietly in [false, true] {
+                let start = std::time::Instant::now();
+                let built = if quietly { calmly(|| build_course(road, Mode::Golf)) } else { build_course(road, Mode::Golf) };
+                println!("{road:?}: {:?}, quietly: {quietly}, {} pieces", start.elapsed(), built.pieces.len());
+            }
+        }
+    }
+}

@@ -439,14 +439,14 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
     let clothes = panel(800.0)
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
-        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()]);
+        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()])
+        .kids(before.map(|_| rows.button(Id::AsBefore, "Back to how I was", 30.0)));
     let mut portrait = portrait(settings);
     portrait = portrait.kids([
         spring(),
         rows.button(Id::OpenEmotes, "Emotes", 30.0),
         rows.button(Id::Randomize, "Surprise me", 30.0),
     ]);
-    portrait = portrait.kids(before.map(|_| rows.button(Id::AsBefore, "As I was before", 30.0)));
     portrait = portrait.kids([rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([clothes, portrait]);
     both.node.align_items = AlignItems::Stretch;
