@@ -1,7 +1,8 @@
 //! `--clips <dir>` saves the clips of a hidden run there, asks for one after the first moment
 //! worth it and `--clip-at <seconds>`, takes a break until it is made, and exits.
 //! `--clip-worth <score>` waits for something better, and `--clip-break <n>` drives on in the
-//! middle of it that many times. With `--clip-screens` there are also pictures of what the player sees
+//! middle of it that many times. With `--clip-card` it is the button on the card
+//! at the end of the round instead of the key. With `--clip-screens` there are also pictures of what the player sees
 //! before, in the middle of it and at the end.
 
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ struct Rehearsal {
     at: f64,
     worth: f32,
     breaks: u32,
+    card: bool,
     asked: bool,
     begun: bool,
     screens: Option<PathBuf>,
@@ -51,6 +53,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Rehearsal {
         at: value("--clip-at").unwrap_or(6.0).into(),
         worth: value("--clip-worth").unwrap_or(20.0),
+        card: args.iter().any(|a| a == "--clip-card"),
         breaks: value("--clip-break").unwrap_or(0.0) as u32,
         asked: false,
         begun: false,
@@ -68,7 +71,7 @@ fn run(
     mut it: ResMut<Rehearsal>,
     clips: Res<Clips>,
     mut controls: ResMut<Controls>,
-    (menu, game): (Res<Menu>, Res<Game>),
+    (mut menu, game): (ResMut<Menu>, Res<Game>),
     time: Res<Time<Real>>,
     window: Single<Entity, With<PrimaryWindow>>,
     mut keys: MessageWriter<KeyboardInput>,
@@ -106,6 +109,16 @@ fn run(
             window: *window,
         });
     };
+    if it.card {
+        if !it.asked && crate::results::is_ready(&game) {
+            menu.saves_clip = true;
+            (it.asked, it.since) = (true, 0.0);
+        }
+        // Everything stands still there anyway.
+        if clips.last.is_none() {
+            return;
+        }
+    }
     if !it.asked {
         let seen = clips.moments.iter().any(|m| m.score >= it.worth && clips.clock > m.at + 0.8);
         if seen && clips.clock > it.at {
