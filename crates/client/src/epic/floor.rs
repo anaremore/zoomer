@@ -132,7 +132,7 @@ fn light(
         }
         let place = if let Some(i) = it.feet {
             // Larger than on the stage, where the camera is close.
-            dancers.0[i] * Transform::from_xyz(0.0, 0.03, 0.0).with_scale(Vec3::splat(1.35))
+            dancers.0[i] * Transform::from_xyz(0.0, HIGH, 0.0).with_scale(Vec3::splat(1.35))
         } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH, 0.0) };
         let grown = 1.0 - (1.0 - it.open).powi(3);
         *at = place.with_scale(place.scale * Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));

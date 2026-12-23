@@ -353,7 +353,7 @@ impl Top {
             grow(-0.02, y - 0.015),
             grow(-0.16, y - 0.002),
             grow(-flat, y + 0.008),
-            Self::ring((0.01, (front + back) / 2.0 - tip, (front + back) / 2.0 + tip), y + 0.01, 0.01),
+            Self::ring((0.001, (front + back) / 2.0 - tip, (front + back) / 2.0 + tip), y + 0.01, 0.001),
         ];
         m.surface(Surface::Paint).skin(&rows, |_, _| Some(paint));
     }
