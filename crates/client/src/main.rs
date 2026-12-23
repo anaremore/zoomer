@@ -94,6 +94,7 @@ mod shop;
 mod signals;
 mod spiral;
 mod stroll;
+mod studio;
 mod threads;
 mod timing;
 mod track;
@@ -108,7 +109,7 @@ use bevy::{
     prelude::*,
     window::{PrimaryWindow, WindowResolution},
 };
-use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course};
+use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course, studio::Trick};
 
 use binds::Action;
 use settings::{MatchSetup, Screen, Settings};
@@ -993,6 +994,17 @@ fn advance(
                 game.tally.air += points;
                 let how = if clean { "CLEAN LANDING" } else { "AIR" };
                 game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
+            }
+            Event::Stunt(trick, points) => {
+                game.tally.stunts += points;
+                game.chain.stunt = true;
+                let what = match trick {
+                    Trick::Door if points > 400.0 => "JUST IN TIME",
+                    Trick::Door => "THROUGH THE DOOR",
+                    Trick::Foot => "UNDER THE FOOT",
+                    Trick::Star => "STAR",
+                };
+                game.say(format!("{what}  +{points:.0}"), 1.0);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);

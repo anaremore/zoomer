@@ -228,6 +228,9 @@ pub const STAR: f32 = 3.4;
 
 // -------------------------------------------------------------------- World
 
+/// Traffic with a color from here on works for the studio, and looks like it.
+pub const PROP: u32 = 1000;
+
 /// What pays on a film set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trick {
@@ -262,7 +265,7 @@ impl World {
     /// Takes the traffic out of the middle of the road, where the films are made.
     pub(crate) fn open_studio(&mut self) {
         let vehicles: Vec<Vehicle> =
-            self.traffic.vehicles.iter().filter(|v| v.x.abs() > FILM_LANE).copied().collect();
+            self.traffic.vehicles.iter().filter(|v| v.x.abs() > FILM_LANE).map(|v| Vehicle { color: PROP + v.color % PROP, ..*v }).collect();
         let left = vehicles.len();
         self.traffic.vehicles = vehicles.into();
         self.loose.clear();

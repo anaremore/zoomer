@@ -49,6 +49,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "courses/putt-palace.png");
     embedded_asset!(app, "courses/cut-up.png");
     embedded_asset!(app, "courses/quarry-drop.png");
+    embedded_asset!(app, "courses/movie-studio.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),

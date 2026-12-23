@@ -224,18 +224,23 @@ fn choose(what: &str, word: &str, options: &[&str]) -> Result<usize, String> {
 }
 
 /// A bit for each of the `words`, or all of them if nothing is said.
-fn bits(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> Result<u8, String> {
-    let Some(words) = words else { return Ok(u8::MAX) };
+fn bits(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> Result<u16, String> {
+    let Some(words) = words else { return Ok(u16::MAX) };
     if words.is_empty() {
         return Err(format!("\"{key}\" is empty, so nothing could be played. Leave it out to allow everything"));
     }
     words.iter().try_fold(0, |all, word| Ok(all | 1 << choose(what, word, options)?))
 }
 
+/// The same for lists that will never be longer than eight.
+fn few(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> Result<u8, String> {
+    Ok(bits(key, what, words, options)? as u8)
+}
+
 /// A bit for the number of each course, from one for its place in `Road::EVERY`.
-fn by_number(places: u8) -> u8 {
+fn by_number(places: u16) -> u16 {
     let chosen = Road::EVERY.into_iter().enumerate().filter(|(i, _)| places >> i & 1 == 1);
-    if places == u8::MAX { places } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
+    if places == u16::MAX { places } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
 }
 
 /// Puts what was written in place of `value`, if it makes sense.
@@ -371,13 +376,13 @@ impl Config {
             passwords: written.player_passwords.unwrap_or(true),
             bots: written.player_bots.unwrap_or(true) && written.max_bots != Some(0),
             courses: by_number(bits("courses", "course", written.courses, &courses)?),
-            modes: bits("modes", "mode", written.modes, &MODES)?,
-            traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
-            damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
-            weather: bits("weather", "weather", written.weather, &Forecast::ALL.map(Forecast::name))?,
-            contact: bits("contact", "contact", written.contact, &OFF_ON)?,
-            balls: bits("hit_balls", "hit_balls", written.hit_balls, &OFF_ON)?,
-            cars: bits("putt_cars", "putt_cars", written.putt_cars, &CARS)?,
+            modes: few("modes", "mode", written.modes, &MODES)?,
+            traffic: few("traffic", "traffic", written.traffic, &TRAFFIC)?,
+            damage: few("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
+            weather: few("weather", "weather", written.weather, &Forecast::ALL.map(Forecast::name))?,
+            contact: few("contact", "contact", written.contact, &OFF_ON)?,
+            balls: few("hit_balls", "hit_balls", written.hit_balls, &OFF_ON)?,
+            cars: few("putt_cars", "putt_cars", written.putt_cars, &CARS)?,
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;

@@ -498,7 +498,7 @@ fn cars(
         let road = game.world.road;
         // Nobody sends how deep they are: over the hole, that follows by itself.
         let mut fall = sim::Fall::default();
-        if road != sim::Road::PuttPalace && (road != sim::Road::QuarryDrop || sim::over_hole(r.car.x, r.car.s)) && let Some(f) = falls.get_mut(car.0) {
+        if road != sim::Road::PuttPalace && (!road.hilly() || sim::over_hole(r.car.x, r.car.s)) && let Some(f) = falls.get_mut(car.0) {
             let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
             if !there {
                 *f = fall;
@@ -513,10 +513,10 @@ fn cars(
             let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
             let mut mine = sim::Fall::default();
             crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
-        } else if road == sim::Road::QuarryDrop && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
+        } else if road.hilly() && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
             let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
             let mut mine = sim::Fall::default();
-            crate::quarry::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, r.kind.spec().springy(), steps)
+            crate::quarry::theirs(road, falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, r.kind.spec().springy(), steps)
         } else {
             (fall.y, scene::dive(fall.y))
         };

@@ -21,8 +21,9 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 12] = [
+const EVENTS: [Event; 14] = [
     event(Golf, Road::PuttPalace),
+    event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),
@@ -33,6 +34,7 @@ const EVENTS: [Event; 12] = [
     event(Race, Road::MidnightSpiral),
     event(Race, Road::BeachBoulevard),
     event(Race, Road::QuarryDrop),
+    event(Race, Road::MovieStudio),
     event(Race, Road::CutUp),
 ];
 
@@ -228,7 +230,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let Some(room) = v.room() else { return vec![] };
     let (s, house, host) = (&room.setup, &v.session.house, room.you == room.host);
     // Where the server leaves no choice, there is nothing to step through.
-    let choice = |id: Id, label: &str, value: &str, bits: u8, count: usize| {
+    let choice = |id: Id, label: &str, value: &str, bits: u16, count: usize| {
         let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
         if host && some { rows.choice(id, label, value) } else { fact(label, value.into()) }
     };
@@ -237,19 +239,19 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let mut rules = vec![if cut_up {
         fact("Time", pages::cut_up_time())
     } else if s.is_putt() {
-        choice(Id::Carts, "Cars", pages::carts_name(s), house.cars, 2)
+        choice(Id::Carts, "Cars", pages::carts_name(s), house.cars.into(), 2)
     } else {
-        choice(Id::Density, "Traffic", pages::density_name(s), house.traffic, protocol::SPACINGS.len())
+        choice(Id::Density, "Traffic", pages::density_name(s), house.traffic.into(), protocol::SPACINGS.len())
     }];
     rules.extend((host && !s.is_putt() && !cut_up).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
     if !cut_up {
         rules.extend([
-            choice(Id::Harm, "Damage", s.harm.name(), house.damage, Harm::ALL.len()),
-            choice(Id::Weather, "Weather", s.weather.name(), house.weather, Forecast::ALL.len()),
+            choice(Id::Harm, "Damage", s.harm.name(), house.damage.into(), Harm::ALL.len()),
+            choice(Id::Weather, "Weather", s.weather.name(), house.weather.into(), Forecast::ALL.len()),
         ]);
     }
-    rules.push(choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact, 2));
-    rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls, 2)));
+    rules.push(choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact.into(), 2));
+    rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls.into(), 2)));
     let hear = if house.voice { pages::hear_name(room.hear) } else { "Off here" };
     let bots = pages::wanted_bots(room);
     let all = panel(780.0)
@@ -257,7 +259,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
             pages::course_picture(s, 180.0, v.menu.laying_out),
             low(if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.road, s.mode), house.modes, 3))))
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.road, s.mode), house.modes.into(), 3))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.bots.then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))

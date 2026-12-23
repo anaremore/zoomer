@@ -6,8 +6,8 @@
 
 use bevy::prelude::*;
 use sim::{
-    COURSE_LENGTH, Fall, GRAVITY, Road, World,
-    quarry::{floor, hop, over_lip, slope},
+    COURSE_LENGTH, Fall, Road, World,
+    quarry::hop,
 };
 
 use crate::{
@@ -84,33 +84,34 @@ pub fn build() -> Vec<Piece> {
 
 // ----------------------------------------------------------------- What drives here
 
-/// How something lies on the ground here, or in the air: its nose goes where it is going. `ahead` is how much it
-/// rises for each meter. Comes on top of `track::lying`, which only knows the haul road.
-pub fn tilt(p: sim::Vec3, yaw: f32, ahead: f32) -> Quat {
-    let high = ((p.y - floor(p.x, p.s) - 0.1) / 1.7).clamp(0.0, 1.0);
+/// How something lies on the ground of a hilly road, or in the air: its nose goes where it is going. `ahead` is how much it
+/// rises for each meter. Comes on top of `track::lying`, which only knows the road
+/// itself. Movie Studio has ramps, and uses all of this too.
+pub fn tilt(road: Road, p: sim::Vec3, yaw: f32, ahead: f32) -> Quat {
+    let high = ((p.y - road.floor(p.x, p.s) - 0.1) / 1.7).clamp(0.0, 1.0);
     let air = high * high * (3.0 - 2.0 * high);
-    let ((dx, ds), (sin, cos)) = (slope(p.x, p.s), yaw.sin_cos());
+    let ((dx, ds), (sin, cos)) = (road.slope(p.x, p.s), yaw.sin_cos());
     let nose = (dx * sin + ds * cos) * (1.0 - air) + ahead.clamp(-0.5, 0.5) * air;
     let side = (dx * cos - ds * sin) * (1.0 - air);
     Quat::from_rotation_x(nose.atan()) * Quat::from_rotation_z(side.atan())
 }
 
 /// The player's car: how high it is and how it is tilted.
-pub fn riding(car: &sim::Car) -> (f32, Quat) {
+pub fn riding(road: Road, car: &sim::Car) -> (f32, Quat) {
     let p = sim::Vec3 { x: car.x, y: car.fall.y, s: car.s };
-    (car.fall.y, tilt(p, car.heading(), car.fall.rise / car.speed.abs().max(8.0)))
+    (car.fall.y, tilt(road, p, car.heading(), car.fall.rise / car.speed.abs().max(8.0)))
 }
 
 /// The same for other players. Nobody sends how high they are, but it follows from where they drove off.
-pub fn theirs(fall: &mut Fall, (x, s): (f32, f32), yaw: f32, speed: f32, springy: f32, steps: u32) -> (f32, Quat) {
-    let (dx, ds) = slope(x, s);
-    let ground = floor(x, s);
+pub fn theirs(road: Road, fall: &mut Fall, (x, s): (f32, f32), yaw: f32, speed: f32, springy: f32, steps: u32) -> (f32, Quat) {
+    let (dx, ds) = road.slope(x, s);
+    let ground = road.floor(x, s);
     let was = s - speed * yaw.cos() * steps as f32 * sim::DT;
-    if springy > 0.0 && fall.rise > 0.0 && over_lip(x, was, s).is_some() {
+    if springy > 0.0 && fall.rise > 0.0 && road.over_lip(x, was, s).is_some() {
         fall.rise *= hop(springy);
     }
     for _ in 0..steps {
-        fall.rise -= (GRAVITY + ROAD.crest(s) * speed * speed) * sim::DT;
+        fall.rise -= (road.gravity(s) + road.crest(s) * speed * speed) * sim::DT;
         fall.y += fall.rise * sim::DT;
         if fall.y <= ground {
             *fall = Fall { y: ground, rise: (dx * yaw.sin() + ds * yaw.cos()) * speed };
@@ -120,7 +121,7 @@ pub fn theirs(fall: &mut Fall, (x, s): (f32, f32), yaw: f32, speed: f32, springy
     if fall.y > ground + 25.0 {
         *fall = Fall { y: ground, rise: 0.0 };
     }
-    (fall.y, tilt(sim::Vec3 { x, y: fall.y, s }, yaw, fall.rise / speed.abs().max(8.0)))
+    (fall.y, tilt(road, sim::Vec3 { x, y: fall.y, s }, yaw, fall.rise / speed.abs().max(8.0)))
 }
 
 /// What the camera behind the car keeps in mind.
@@ -137,27 +138,28 @@ impl View {
     /// How high above the haul road the camera takes the car to be, and which way it looks. It is a little behind,
     /// so that one sees the car rise and drop.
     pub fn follow(&mut self, w: &World, look: f32, dt: f32) -> (f32, Quat) {
-        let car = &w.car;
-        let base = ROAD.elevation(car.s);
+        let (car, road) = (&w.car, w.road);
+        let base = road.elevation(car.s);
         let now = base + car.fall.y.max(0.0);
         let far = (now - self.level).abs() > 9.0;
         self.level += (now - self.level) * if far { 1.0 } else { (dt * 9.0).min(1.0) };
         self.level = self.level.clamp(now - 1.0, now + 1.0);
-        let flies = car.fall.y > floor(car.x, car.s) + 0.3;
+        let flies = car.fall.y > road.floor(car.x, car.s) + 0.3;
         // Down there is where it lands.
-        let along = if flies { car.fall.rise / car.speed.abs().max(12.0) * 0.5 } else { slope(car.x, car.s).1 };
-        let nose = (ROAD.climb(car.s) + along).clamp(-0.45, 0.35);
+        let along = if flies { car.fall.rise / car.speed.abs().max(12.0) * 0.5 } else { road.slope(car.x, car.s).1 };
+        let nose = (road.climb(car.s) + along).clamp(-0.45, 0.35);
         self.nose += (nose - self.nose) * if far { 1.0 } else { (dt * 5.0).min(1.0) };
-        (self.level - base, facing(ROAD, car.s, look) * Quat::from_rotation_x(self.nose.atan()))
+        (self.level - base, facing(road, car.s, look) * Quat::from_rotation_x(self.nose.atan()))
     }
 
     /// Comes closer to the car rather than going into the rock.
     pub fn behind(&mut self, w: &World, up: f32, eye: Vec3, dt: f32) -> Vec3 {
-        let car = &w.car;
-        let head = at(ROAD, car.x, up + 1.7, car.s);
+        let (car, road) = (&w.car, w.road);
+        let right = if road == ROAD { 24.8 } else { 12.7 };
+        let head = at(road, car.x, up + 1.7, car.s);
         let free = |p: Vec3| {
-            let (x, s) = on_road(ROAD, p, car.s);
-            x > -12.7 && x < 24.8 && p.y > ROAD.elevation(s) + floor(x, s) + 0.3
+            let (x, s) = on_road(road, p, car.s);
+            x > -12.7 && x < right && p.y > road.elevation(s) + road.floor(x, s) + 0.3
         };
         let steps = 14;
         let clear = (1..=steps).map(|i| i as f32 / steps as f32).take_while(|&t| free(head.lerp(eye, t))).last();

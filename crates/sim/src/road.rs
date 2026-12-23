@@ -219,7 +219,7 @@ impl Road {
             Road::PuttPalace => putt::par(),
             Road::CutUp => 0,
             Road::QuarryDrop => 13,
-            Road::MovieStudio => 20,
+            Road::MovieStudio => 21,
         }
     }
 
@@ -232,7 +232,7 @@ impl Road {
             Road::BeachBoulevard => 220.0,
             Road::PuttPalace | Road::CutUp => 360.0,
             Road::QuarryDrop => 150.0,
-            Road::MovieStudio => 190.0,
+            Road::MovieStudio => 205.0,
         }
     }
 
@@ -459,7 +459,7 @@ impl Road {
     }
 
     /// The end of the ledge or ramp that whatever went from one of these places to the other has just left.
-    pub(crate) fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
+    pub fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
         match self {
             Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
             Road::MovieStudio => studio::over_lip(x, from, to),

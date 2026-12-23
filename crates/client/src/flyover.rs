@@ -29,7 +29,7 @@ const SHOT: f32 = 5.5;
 pub struct Film(pub Handle<Image>);
 
 #[derive(Component)]
-struct Drone;
+pub struct Drone;
 
 pub fn plugin(app: &mut App) {
     let size = (SIZE.0 as u32 * 2, SIZE.1 as u32 * 2);
@@ -116,6 +116,14 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(110.0, 70.0, 1960.0), (90.0, 52.0, 2010.0), (0.0, 0.0, 2040.0), (0.0, 0.0, 2080.0)],
             [(30.0, 20.0, 1560.0), (27.0, 12.0, 1590.0), (-6.0, 3.0, 1606.0), (-6.0, 2.0, 1640.0)],
         ],
+        Road::MovieStudio => &[
+            [(-7.0, 7.0, 168.0), (-3.0, 3.5, 205.0), (2.0, 3.0, 240.0), (0.0, 3.0, 262.0)],
+            [(-9.0, 9.0, 700.0), (-6.0, 4.0, 760.0), (4.0, 4.0, 770.0), (0.0, 4.0, 835.0)],
+            [(9.0, 3.0, 1238.0), (6.0, 2.2, 1262.0), (0.0, 13.0, 1303.0), (0.0, 14.0, 1303.0)],
+            [(8.0, 10.0, 1655.0), (4.0, 5.0, 1705.0), (-8.0, 3.0, 1740.0), (-10.0, 5.0, 1790.0)],
+            [(9.0, 6.0, 2170.0), (5.0, 3.5, 2205.0), (-14.0, 6.0, 2265.0), (-22.0, 8.0, 2290.0)],
+            [(0.0, 9.0, 2585.0), (-3.0, 5.0, 2632.0), (2.0, 4.0, 2690.0), (4.0, 5.0, 2720.0)],
+        ],
         Road::PuttPalace | Road::CutUp => &[],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
@@ -140,7 +148,7 @@ fn frame(world: &sim::World, t: f32) -> Transform {
     Transform::from_translation(p(from, to)).looking_at(p(look, end), Vec3::Y)
 }
 
-fn fly(
+pub fn fly(
     time: Res<Time<Real>>,
     game: Res<Game>,
     menu: Res<Menu>,
@@ -159,6 +167,9 @@ fn fly(
     }
     film.1 += time.delta_secs().min(0.1);
     **place = frame(&game.world, film.1);
+    if on && road == Road::MovieStudio {
+        crate::studio::seen_from(place.translation);
+    }
 }
 
 /// The course from above, start on the left, as points within `size`. The bends are drawn

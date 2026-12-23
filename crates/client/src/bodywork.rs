@@ -591,6 +591,22 @@ const HAULERS: [(&str, &str); 6] = [
     ("THE ROUGH", "GARDEN SUPPLIES"),
 ];
 
+/// Those that drive around in the film studio.
+const FILM_HAULERS: [(&str, &str); 5] = [
+    ("PROPS", "THIS WAY UP, OR NOT"),
+    ("SUNSETS", "HANDLE WITH GLOVES"),
+    ("FAKE ROCKS", "LIFT WITH ONE HAND"),
+    ("SCENERY", "MOUNTAINS, FOLDED"),
+    ("SNOW", "100% PAPER"),
+];
+
+fn hauler(style: u32) -> (&'static str, &'static str) {
+    match style.checked_sub(sim::studio::PROP) {
+        Some(which) => FILM_HAULERS[which as usize % FILM_HAULERS.len()],
+        None => HAULERS[style as usize % HAULERS.len()],
+    }
+}
+
 pub const SALOON: Hull = Hull {
     half: (0.88, 2.17),
     sill: 0.24,
@@ -786,7 +802,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         for y in [1.12, h - 0.04] {
             m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long + 0.02), CHROME);
         }
-        let (name, line) = HAULERS[style as usize % HAULERS.len()];
+        let (name, line) = hauler(style);
         let turn = Quat::from_rotation_y(side * PI / 2.0);
         let mut words = Shape::new();
         letters(&mut words, name, 0.72, body);
@@ -805,7 +821,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
     m.cube(v(0.0, 2.72, l + 0.04), v(w * 1.8, 0.80, 0.02), stripe);
     let mut words = Shape::new();
-    letters(&mut words, HAULERS[style as usize % HAULERS.len()].0, 0.40, body);
+    letters(&mut words, hauler(style).0, 0.40, body);
     m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.058));
     let mut words = Shape::new();
     letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
