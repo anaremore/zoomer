@@ -18,7 +18,8 @@ use crate::{
     art::{Ink, Lamp, Rgb, Shape, Surface, scatter},
     courses::{Less, Piece},
     crowd::{Holds, Rows, Seat, Way, beside},
-    lettering::letters,
+    lettering::{Face, letters_in},
+    signs::{self, Corner, Front, Icon},
     people::Character,
     scene::{self, CHROME, DARK, GLASS, Ground, PAINT},
     track::{at, facing},
@@ -382,7 +383,7 @@ fn road(plot: &mut Plot) {
     for (text, x, s) in [("SLOW", 5.5, 125.0), ("SLOWER", 5.5, 400.0), ("UP", 5.5, 660.0), ("DOWN", 5.5, 1505.0), ("FORE!", 5.5, 2860.0)] {
         let mut words = Shape::new();
         words.surface(Surface::Wet);
-        letters(&mut words, text, 2.9, PAINT);
+        letters_in(&mut words, Face::Road, text, 3.2, PAINT);
         let lie = Transform::from_translation(at(ROAD, x, 0.02, s))
             .with_rotation(crate::track::lying(ROAD, s, 0.0) * Quat::from_rotation_x(-PI / 2.0))
             .with_scale(v(1.0, 3.2, 1.0));
@@ -612,17 +613,27 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
         let tall = 0.5 + r(140 + i) * 1.1;
         m.cube(v(x, 0.5 + tall / 2.0, 0.097 + i as f32 * 0.006), v(0.45, tall, 0.06), any(&WALLS, r(180 + i)));
     }
-    m.cube(v(0.0, 3.7, 0.35), v(w - 0.4, 1.0, 0.7), DARK);
-    let mut words = Shape::new();
-    words.glowing();
-    if r(12) < 0.5 {
+    let board = v(0.0, 3.72, 0.7);
+    if r(12) < 0.4 {
+        signs::board(m, board, (w - 0.4, 1.15), Corner::Round(0.2), (0.7, 0.0), 0x34306A, DARK);
+        signs::tube(m, board + Vec3::Z * 0.02, (w - 0.4, 1.15), Corner::Round(0.2), 0.07, 0.035, any(&NEON, r(22)));
+        let mut words = Shape::new();
+        words.glowing();
         kana(&mut words, any(&WORDS[..7], r(13)), 0.72, false, color);
+        m.add(&words, Transform::from_translation(board + Vec3::Z * 0.05));
     } else {
-        let names = ["NOODLE BAR", "LATE BOGEY", "MOON COFFEE", "TYRES & TEA", "GOLF ALL NIGHT", "RECORDS", "KAZE HOTEL", "PAR 5 CURRY", "ARCADE", "WET SOCKS?"];
-        let text = any(&names, r(13));
-        letters(&mut words, text, (w / text.len() as f32 * 1.7).min(1.0), color);
+        let names = [
+            ("NOODLE BAR", Face::Block, Icon::Bowl), ("Late Bogey", Face::Script, Icon::Moon), ("MOON COFFEE", Face::Deco, Icon::Cup),
+            ("TYRES & TEA", Face::Stencil, Icon::Tire), ("GOLF ALL NIGHT", Face::Tube, Icon::Flag), ("RECORDS", Face::Deco, Icon::Tire),
+            ("KAZE HOTEL", Face::Cinema, Icon::Bed), ("Par 5 Curry", Face::Fat, Icon::Bowl), ("ARCADE", Face::Block, Icon::Bolt),
+            ("WET SOCKS?", Face::Comic, Icon::Drop),
+        ];
+        let (name, face, icon) = any(&names, r(13));
+        let it = Front { way: if r(22) < 0.5 { 0 } else { 2 }, face, name, under: "", icon, color };
+        signs::fascia(m, board, (w - 0.4, 1.15), &it, 0x34306A);
+        m.cube(board - Vec3::Z * 0.45, v(w - 0.6, 0.9, 0.5), DARK);
     }
-    m.add(&words, Transform::from_xyz(0.0, 3.7, 0.74));
+    m.surface(Surface::Lit);
     // A tall sign that sticks out, for whoever comes along the road.
     if r(14) < 0.72 {
         let word = any(&WORDS[..7], r(15));
@@ -635,11 +646,12 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
         m.cube(c - Vec3::Z * 0.9, v(0.12, tall * 0.8, 0.5), CHROME);
         let mut face = Shape::new();
         face.glowing();
-        let (a, b) = (0.80, tall / 2.0 - 0.06);
-        for (x, y, w, h) in [(-a, 0.0, 0.07, b), (a, 0.0, 0.07, b), (0.0, -b, a, 0.07), (0.0, b, a, 0.07)] {
-            face.quad(v(x - w, y - h, 0.0), v(x + w, y - h, 0.0), v(x + w, y + h, 0.0), v(x - w, y + h, 0.0), color);
-        }
-        kana(&mut face, word, size, true, if r(18) < 0.5 { NEON[4] } else { color });
+        signs::tube(&mut face, Vec3::ZERO, (1.7, tall), Corner::Round(0.32), 0.09, 0.07, color);
+        face.glowing();
+        let mut line = Shape::new();
+        line.glowing();
+        kana(&mut line, word, size, true, if r(18) < 0.5 { NEON[4] } else { color });
+        face.add(&line, Transform::from_xyz(0.0, 0.0, 0.05).with_scale(v(0.9, 0.9, 1.0)));
         for side in [-1.0, 1.0] {
             let turn = Quat::from_rotation_y(side * PI / 2.0);
             m.add(&face, Transform::from_translation(c + Vec3::X * side * 0.2).with_rotation(turn));
@@ -652,31 +664,22 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
     }
     if r(20) < 0.25 && floors < 9 {
         // A billboard on the roof.
-        let (text, small) = any(
+        let (icon, text, small) = any(
             &[
-                ("STAY IN LANE", "OR DO NOT. KAZE INSURANCE"),
-                ("HOT NOODLES", "FASTER THAN YOU"),
-                ("SOFT TYRES", "HARD FACTS"),
-                ("LOST A BALL?", "WE FOUND FORTY"),
-                ("SLEEP HERE", "KAZE HOTEL. MOSTLY QUIET"),
+                (Icon::Umbrella, "STAY IN LANE", "OR DO NOT. KAZE INSURANCE"),
+                (Icon::Bowl, "HOT NOODLES", "FASTER THAN YOU"),
+                (Icon::Tire, "SOFT TYRES", "HARD FACTS"),
+                (Icon::Ball, "LOST A BALL?", "WE FOUND FORTY"),
+                (Icon::Bed, "SLEEP HERE", "KAZE HOTEL. MOSTLY QUIET"),
             ],
             r(21),
         );
         let y = h + 3.6;
-        m.cube(v(0.0, y, -0.8), v(w.min(12.0), 4.6, 0.3), 0x201C44);
         for x in [-0.35, 0.35] {
             m.rod(v(x * w, h, -1.2), v(x * w, y, -1.2), 0.12, 5, CHROME);
         }
-        let mut words = Shape::new();
-        let fit = w.min(12.0) - 1.0;
-        words.glowing();
-        for (text, y, most) in [(text, 0.6, 2.0), (small, -1.3, 0.8)] {
-            let mut line = Shape::new();
-            line.glowing();
-            let wide = letters(&mut line, text, 1.0, if most > 1.0 { color } else { NEON[4] });
-            words.add(&line, Transform::from_xyz(0.0, y, 0.0).with_scale(Vec3::splat((fit / wide).min(most))));
-        }
-        m.add(&words, Transform::from_xyz(0.0, y, -0.62));
+        signs::night(m, v(0.0, y, -0.65), (w.min(12.0), 4.6), icon, (text, small), (color, AMBER));
+        m.surface(Surface::Lit);
     }
 }
 
@@ -853,14 +856,18 @@ fn railway(plot: &mut Plot) {
         }
         x += 26.0;
     }
-    let mut words = Shape::new();
-    words.glowing();
-    letters(&mut words, "KAZEMACHI", 1.5, NEON[4]);
-    it.add(&words, Transform::from_xyz(-3.0, 10.45, 4.28));
+    // The name of the station, on a board like those of every station here.
+    let c = v(0.0, 11.0, 4.6);
+    signs::board(&mut it, c, (13.0, 2.7), Corner::Round(0.2), (0.3, 0.1), 0x6B6A96, 0xF4E8CC);
+    it.glowing();
+    signs::sheet(&mut it, c + Vec3::Z * 0.015, (12.8, 2.5), Corner::Round(0.12), 0xF4E8CC);
+    it.cube(c + v(0.0, -0.72, 0.03), v(12.8, 0.42, 0.04), CYAN).cube(c + v(0.0, -0.72, 0.04), v(0.7, 0.42, 0.06), AMBER);
+    signs::write(&mut it, Face::Road, "KAZEMACHI", c + v(-0.9, 0.36, 0.03), 2.6, 8.6, DARK);
     let mut sign = Shape::new();
     sign.glowing();
-    kana(&mut sign, "山", 1.0, false, AMBER);
-    it.add(&sign, Transform::from_xyz(3.4, 10.45, 4.28));
+    kana(&mut sign, "山", 1.1, false, DARK);
+    it.add(&sign, Transform::from_translation(c + v(4.9, 0.36, 0.03)));
+    it.surface(Surface::Lit);
     plot.put(&it, 0.0, 0.0, RAILWAY, 0.0);
 }
 
@@ -947,16 +954,16 @@ fn ramp(plot: &mut Plot) {
             it.rod(v(x, -1.0, 0.0), v(x, 8.6, 0.0), 0.22, 8, 0x6B6A96);
         }
         it.cube(v(0.0, 8.5, 0.0), v(29.6, 0.3, 0.3), 0x6B6A96);
-        it.cube(v(0.0, 7.4, 0.1), v(13.0, 2.2, 0.3), 0x1E3C5C);
+        let c = v(0.0, 7.4, 0.3);
+        signs::board(&mut it, c, (14.0, 2.7), Corner::Round(0.4), (0.3, 0.0), PAINT, 0x1E3C5C);
         it.glowing();
-        let mut words = Shape::new();
-        words.glowing();
-        let wide = letters(&mut words, text, 1.0, PAINT);
-        it.add(&words, Transform::from_xyz(1.7, 7.4, 0.28).with_scale(Vec3::splat((8.6 / wide).min(1.7))));
+        signs::rim(&mut it, c + Vec3::Z * 0.02, (14.0, 2.7), Corner::Round(0.4), 0.12, 0.07, PAINT);
+        signs::write(&mut it, Face::Road, text, c + v(0.6, 0.0, 0.03), 2.8, 7.2, PAINT);
+        signs::icon(&mut it, if text == "SPIRAL" { Icon::Spiral } else { Icon::Mountain }, c + v(5.5, 0.0, 0.03), 1.8, (color, 0x1E3C5C));
         let mut sign = Shape::new();
         sign.glowing();
         kana(&mut sign, word, 1.25, false, color);
-        it.add(&sign, Transform::from_xyz(-4.7, 7.4, 0.28));
+        it.add(&sign, Transform::from_xyz(-5.1, 7.4, 0.33));
         it.surface(Surface::Lit);
         plot.put(&it, 0.0, 0.0, s, 0.0);
     }
@@ -1203,23 +1210,23 @@ fn mountain(plot: &mut Plot) {
         }
         plot.lamp(side * 14.0, 1.3, s + 2.0, COOL, 0.8, 7.0);
     }
-    for (s, side, text, small) in [
-        (1500.0, 1.0, "SLIDE KINDLY", "THE MOUNTAIN IS ASLEEP"),
-        (1990.0, -1.0, "GRAVITY HELPS", "PLEASE HELP IT BACK"),
-        (2405.0, -1.0, "LAST COFFEE", "ALSO THE FIRST"),
-        (2800.0, 1.0, "HOT SPRINGS", "NO BALLS IN THE BATH"),
+    for (s, side, icon, text, small) in [
+        (1500.0, 1.0, Icon::Moon, "SLIDE KINDLY", "THE MOUNTAIN IS ASLEEP"),
+        (1990.0, -1.0, Icon::Mountain, "GRAVITY HELPS", "PLEASE HELP IT BACK"),
+        (2405.0, -1.0, Icon::Cup, "LAST COFFEE", "ALSO THE FIRST"),
+        (2800.0, 1.0, Icon::Spring, "HOT SPRINGS", "NO BALLS IN THE BATH"),
     ] {
         let mut it = Shape::new();
         for x in [-2.6, 2.6] {
             it.rod(v(x, -6.0, 0.0), v(x, 3.4, 0.0), 0.12, 6, TIMBER);
         }
-        it.cube(v(0.0, 3.4, 0.05), v(7.4, 2.5, 0.2), 0x201C44);
-        for (text, y, most) in [(text, 3.85, 1.5), (small, 2.75, 0.62)] {
-            let mut line = Shape::new();
-            line.glowing();
-            let wide = letters(&mut line, text, 1.0, if most > 1.0 { AMBER } else { NEON[4] });
-            it.add(&line, Transform::from_xyz(0.0, y, 0.17).with_scale(Vec3::splat((6.6 / wide).min(most))));
+        // In a frame of old beams with a little roof, as it is the country.
+        for y in [2.0, 4.95] {
+            it.cube(v(0.0, y, 0.0), v(8.6, 0.24, 0.5), TIMBER);
         }
+        it.block((5.07, 5.5), (4.7, -0.7, 0.8), (4.3, -0.05, 0.1), 0x3E3A62);
+        signs::night(&mut it, v(0.0, 3.47, 0.3), (7.9, 2.6), icon, (text, small), (AMBER, CYAN));
+        it.surface(Surface::Lit);
         plot.put(&it, side * 18.6, ground_at(side * 15.0, s).max(0.0) + 1.6, s, side * -0.3);
     }
 }

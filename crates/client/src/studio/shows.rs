@@ -10,7 +10,7 @@ use sim::{
 
 use super::{
     BRASS, CREAM, DARK, ORANGE, PAINT, ROAD, STEEL, WOOD,
-    props::{self, fan, round, text},
+    props::{self, fan, round},
     sets::{self, beside},
     there, v,
 };
@@ -21,6 +21,7 @@ use crate::{
     epic::puffs::{self, Puff, Puffs},
     net::Session,
     scene::{Ground, pose, puff},
+    signs::{self, Corner, Face, write},
     track::at,
 };
 
@@ -72,8 +73,8 @@ fn front(which: usize) -> Shape {
     }
     m.cube(v(0.0, (DOOR.0 + high) / 2.0, 0.0), v(DOOR.1 * 2.0, high - DOOR.0, 0.2), color);
     m.cube(v(0.0, DOOR.0 + 0.12, 0.02), v(DOOR.1 * 2.0 + 0.4, 0.28, 0.34), BRASS);
-    m.cube(v(0.0, high - 1.5, 0.16), v(half * 1.86, 1.9, 0.16), trim);
-    text(&mut m, name, v(0.0, high - 1.5, 0.26), 1.8, half * 1.7, if trim == CREAM { color } else { CREAM });
+    signs::board(&mut m, v(0.0, high - 1.5, 0.24), (half * 1.9, 2.2), Corner::Notch(0.35), (0.16, 0.0), WOOD, trim);
+    write(&mut m, Face::West, name, v(0.0, high - 1.5, 0.26), 2.3, half * 1.7, if trim == CREAM { color } else { CREAM });
     m.cube(v(0.0, high - 0.1, 0.04), v(half * 2.0 + 0.2, 0.35, 0.5), trim);
     // Bare from behind, which is what one drives over.
     for way in [-1.0f32, 1.0] {
@@ -87,7 +88,7 @@ fn front(which: usize) -> Shape {
     m.quad(v(a, b, -0.11), v(-a, b, -0.11), v(-a, high, -0.11), v(a, high, -0.11), WOOD);
     // Written so that it can be read once this lies in the road.
     let mut words = Shape::new();
-    text(&mut words, ["TAKE 27", "TAKE 28", "TAKE 29"][which], Vec3::ZERO, 1.7, 5.4, 0x8A5A32);
+    write(&mut words, Face::Hand, ["TAKE 27", "TAKE 28", "TAKE 29"][which], Vec3::ZERO, 1.7, 5.4, 0x8A5A32);
     m.add(&words, Transform::from_xyz(0.0, 7.4, -0.125).with_rotation(Quat::from_rotation_y(PI) * Quat::from_rotation_z(PI)));
     m
 }

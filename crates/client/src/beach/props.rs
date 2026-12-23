@@ -7,6 +7,7 @@ use crate::{
     place::{hang, lamp_post, palm, table},
     scene::{DARK, GLASS},
 };
+use crate::lettering::letters_in;
 use sim::{COURSE_LENGTH, COVE, COVE_END, HALF_ROAD};
 
 /// The busy part of town. Beyond it there is only what one sees from here.
@@ -53,7 +54,7 @@ fn palms(plot: &mut Plot) {
 
 /// A seaside hotel: rounded ledges, ribbon windows and its name on the roof. The front is
 /// z = 0, and it goes back from there.
-pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
+pub fn hotel(m: &mut Shape, (name, face): (&str, Face), (wide, deep, floors): (f32, f32, i32), seed: i32) {
     let r = |n: i32| rand(seed * 17, n);
     let (wall, trim) = (any(&PASTEL, r(1)), any(&BRIGHT, r(2)));
     let half = wide / 2.0;
@@ -147,17 +148,24 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
     slab(m, (high, high + 0.7), half + 0.1, (-deep - 0.1, -0.5), WHITE);
     let across = (wide * 0.8).min(name.len() as f32 * 1.35);
     let side = if tower.abs() < 1.0 { 0.0 } else { -tower.signum() * 1.6 };
-    let y = if tower.abs() < 1.0 { high + 4.4 } else { high + 1.7 };
-    words(m, name, v(side, y, 0.1), 1.9, across, INK_BLUE);
+    let y = if tower.abs() < 1.0 { high + 5.5 } else { high + 2.6 };
+    // Letters on rails, with three lines that run out to the side, as every hotel of that age has them.
+    signs::shaded(m, face, name, v(side, y, 0.1), 2.3, across, (INK_BLUE, trim));
+    let below = if face == Face::Script { 1.3 } else { 1.12 };
+    for (k, long) in [1.0, 0.86, 0.7].into_iter().enumerate() {
+        m.cube(v(side, y - below - k as f32 * 0.2, 0.02), v(across * long, 0.09, 0.1), if k == 1 { WHITE } else { trim });
+    }
     for k in [-0.4, 0.4] {
         m.cube(v(side + across * k, (high + y) / 2.0, -0.1), v(0.14, y - high, 0.14), DARK);
     }
 }
 
 fn hotels(plot: &mut Plot) {
-    const NAMES: [&str; 14] = [
-        "THE FLAMINGOLF", "HOTEL BOGEY", "SEA BREEZE", "THE SAND TRAP", "OCEAN VIEW-ISH", "THE LAZY PELICAN", "MOTEL 18",
-        "TIDE & SEEK", "HOTEL MULLIGAN", "THE SUNBURN INN", "PALM READERS", "THE NINETEENTH", "CASA CADDIE", "SHORE THING",
+    const NAMES: [(&str, Face); 14] = [
+        ("The Flamingolf", Face::Script), ("HOTEL BOGEY", Face::Cinema), ("SEA BREEZE", Face::Deco), ("The Sand Trap", Face::Script),
+        ("OCEAN VIEW-ISH", Face::Cinema), ("THE LAZY PELICAN", Face::Deco), ("Motel 18", Face::Script), ("TIDE & SEEK", Face::Deco),
+        ("HOTEL MULLIGAN", Face::Cinema), ("The Sunburn Inn", Face::Script), ("PALM READERS", Face::Deco), ("THE NINETEENTH", Face::Cinema),
+        ("Casa Caddie", Face::Script), ("SHORE THING", Face::Deco),
     ];
     let mut s = BUSY.0;
     let mut i = 0;
@@ -192,6 +200,22 @@ fn hotels(plot: &mut Plot) {
     }
 }
 
+/// The picture of what a stall has.
+fn sells(name: &str) -> Icon {
+    match name {
+        "Ice Cold" | "Smoothies" | "Lemonade" => Icon::Soda,
+        "Surf Hire" => Icon::Wave,
+        "Corn Dogs" => Icon::Leg,
+        "Sun Hats" | "Big Shades" => Icon::Sun,
+        "Tacos" => Icon::Taco,
+        "Sand Castles" => Icon::Shovel,
+        "Candy" => Icon::Cone,
+        "Hook a Duck" => Icon::Fish,
+        "Postcards" => Icon::Palm,
+        _ => Icon::Ticket,
+    }
+}
+
 /// A wooden stall with a striped awning. The front is +z.
 pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
     let r = |n: i32| rand(seed * 11, n);
@@ -222,9 +246,10 @@ pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
         m.cube(v(x * 1.71, 1.58, -0.1), v(0.06, 1.1, 1.46), WHITE);
         m.cube(v(x * 1.73, 1.58, -0.1), v(0.06, 0.96, 1.32), color);
         let mut sign = Shape::new();
-        words(&mut sign, name, v(0.0, 0.16, 0.0), 0.44, 1.18, WHITE);
-        sign.cube(v(0.0, -0.18, 0.0), v(0.9, 0.05, 0.02), LEMON);
-        sign.cube(v(0.0, -0.31, 0.0), v(0.6, 0.05, 0.02), LEMON);
+        signs::write(&mut sign, Face::Fat, name, v(0.0, 0.0, 0.0), 0.36, 1.18, WHITE);
+        signs::icon(&mut sign, sells(name), v(0.0, 0.28, 0.0), 0.36, (WHITE, LEMON));
+        sign.cube(v(0.0, -0.22, 0.0), v(0.9, 0.05, 0.02), LEMON);
+        sign.cube(v(0.0, -0.34, 0.0), v(0.6, 0.05, 0.02), LEMON);
         m.add(&sign, Transform::from_xyz(x * 1.775, 1.58, -0.1).with_rotation(Quat::from_rotation_y(x * PI / 2.0)));
     }
     for i in 0..5 {
@@ -239,8 +264,11 @@ pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
         m.sphere(v(-1.8 + i as f32 * 0.6, 2.10, 1.79), Vec3::splat(0.075), (4, 6), |_, _| LEMON);
     }
     m.lit();
-    m.cube(v(0.0, 3.45, 0.2), v(3.5, 0.85, 0.12), INK_BLUE);
-    words(m, name, v(0.0, 3.45, 0.28), 0.62, 3.1, LEMON);
+    let c = v(0.0, 3.5, 0.26);
+    signs::board(m, c, (3.8, 1.0), Corner::Round(0.3), (0.12, 0.09), WHITE, INK_BLUE);
+    signs::rim(m, c + Vec3::Z * 0.015, (3.8, 1.0), Corner::Round(0.3), 0.15, 0.03, color);
+    signs::icon(m, sells(name), c + v(-1.36, 0.0, 0.02), 0.66, (color, WHITE));
+    signs::write(m, Face::Fat, name, c + v(0.36, 0.0, 0.02), 0.84, 2.5, LEMON);
     // Whatever they sell.
     for i in 0..9 {
         let at = v(-1.4 + i as f32 * 0.35, 1.2, 0.75 + (r(i) - 0.5) * 0.4);
@@ -267,7 +295,7 @@ fn board_rack(m: &mut Shape, seed: i32) {
 
 fn promenade(plot: &mut Plot) {
     const STALLS: [&str; 10] = [
-        "ICE COLD", "SURF HIRE", "CORN DOGS", "LEMONADE", "SUN HATS", "POSTCARDS", "TACOS", "BIG SHADES", "SAND CASTLES", "SMOOTHIES",
+        "Ice Cold", "Surf Hire", "Corn Dogs", "Lemonade", "Sun Hats", "Postcards", "Tacos", "Big Shades", "Sand Castles", "Smoothies",
     ];
     let mut lamp = Shape::new();
     lamp_post(&mut lamp);
@@ -408,7 +436,7 @@ fn lifeguard(m: &mut Shape, color: Rgb) {
     let (a, b, c) = (v(-1.2, 6.5, 1.1), v(-1.2, 5.6, 1.1), v(-2.7, 6.0, 1.3));
     m.tri(a, b, c, LEMON).tri(c, b, a, LEMON);
     let mut sign = Shape::new();
-    words(&mut sign, "LIFEGUARD", Vec3::ZERO, 0.5, 2.1, WHITE);
+    signs::write(&mut sign, Face::Road, "LIFEGUARD", Vec3::ZERO, 0.5, 2.1, WHITE);
     m.add(&sign, Transform::from_xyz(-1.42, 3.7, 0.0).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
 }
 
@@ -554,9 +582,9 @@ fn overhead(plot: &mut Plot) {
     m.cube(v(0.0, 8.5, 0.0), v(x * 2.0, 0.35, 0.35), WHITE);
     for (from, to, back, ink, text) in [(-1.6, 6.6, INK_BLUE, WHITE, "COVE ROAD"), (7.0, 13.4, LEMON, INK_BLUE, "BOARDWALK")] {
         let (middle, wide) = ((from + to) / 2.0, to - from);
-        m.cube(v(middle, 7.5, 0.1), v(wide, 2.9, 0.16), WHITE);
-        m.cube(v(middle, 7.5, 0.13), v(wide - 0.3, 2.6, 0.16), back);
-        words(&mut m, text, v(middle, 6.85, 0.23), 0.85, wide - 0.9, ink);
+        signs::board(&mut m, v(middle, 7.5, 0.2), (wide, 3.0), Corner::Round(0.45), (0.2, 0.0), WHITE, back);
+        signs::rim(&mut m, v(middle, 7.5, 0.215), (wide, 3.0), Corner::Round(0.45), 0.12, 0.07, ink);
+        signs::write(&mut m, Face::Road, text, v(middle, 6.85, 0.23), 1.4, wide - 0.9, ink);
     }
     // Arrows: round the bend to the left, and straight on.
     let arrow = |m: &mut Shape, at: Vec3, turn: f32, color: Rgb| {
@@ -625,7 +653,7 @@ pub fn plane(text: &str) -> Shape {
     it.cube(v(0.0, 0.0, -2.75), v(0.16, 2.2, 0.06), DARK);
     it.rod(v(0.0, 0.0, 3.2), v(0.0, 0.0, 9.0), 0.02, 3, DARK);
     let mut banner = Shape::new();
-    let wide = letters(&mut banner, text, 2.5, INK_BLUE);
+    let wide = letters_in(&mut banner, Face::Comic, text, 3.4, INK_BLUE);
     let middle = 9.0 + wide / 2.0 + 0.5;
     it.cube(v(0.0, 0.0, middle), v(0.05, 3.0, wide + 1.6), WHITE);
     for side in [-1.0, 1.0] {

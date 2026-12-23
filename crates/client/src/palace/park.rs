@@ -502,7 +502,7 @@ fn behind(m: &mut Shape, i: usize, (from, to): (f32, f32)) {
             let x = 142.0 + row as f32 * 58.0 + rand(seed, 21 + row) * 20.0;
             let mut it = Shape::new();
             let floors = 2 + (rand(seed, 23 + row) * 5.0) as i32 + row * 2;
-            hotel(&mut it, NAMES[(seed * 4 + row * 3) as usize % NAMES.len()], (18.0 + rand(seed, 25) * 8.0, 13.0, floors), seed + row * 77);
+            hotel(&mut it, (NAMES[(seed * 4 + row * 3) as usize % NAMES.len()], Face::Deco), (18.0 + rand(seed, 25) * 8.0, 13.0, floors), seed + row * 77);
             // Whole houses stand in the slope, and look towards the sea.
             m.add(&it, stand(x, field(x) - 1.0, s, -FRAC_PI_2));
             m.cube(at(x + 6.0, field(x) - 3.0, s), v(16.0, 5.0, 30.0), 0xD9C4A4);

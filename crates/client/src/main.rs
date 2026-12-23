@@ -100,6 +100,7 @@ mod settings;
 mod shade;
 mod shop;
 mod signals;
+mod signs;
 mod spiral;
 mod steel;
 mod stroll;

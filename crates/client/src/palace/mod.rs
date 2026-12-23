@@ -18,7 +18,8 @@ use sim::{
 use crate::{
     art::{Lamp, Palette, Rgb, Shape, Surface, build_all, scatter, tone},
     courses::{CourseLook, Less, Piece},
-    lettering::{blocks, letters},
+    lettering::blocks,
+    signs::{self, Corner, Face},
     settings::Units,
 };
 
@@ -116,9 +117,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 
 /// Words in the x-y plane facing +z, no wider than `most`.
 fn words(m: &mut Shape, text: &str, place: Vec3, height: f32, most: f32, color: Rgb) {
-    let mut it = Shape::new();
-    let wide = letters(&mut it, text, height, color);
-    m.add(&it, Transform::from_translation(place).with_scale(v((most / wide).min(1.0), 1.0, 1.0)));
+    signs::write(m, Face::Block, text, place, height, most, color);
 }
 
 /// The colors of a hole.

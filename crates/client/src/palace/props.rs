@@ -494,8 +494,10 @@ fn shed() -> Shape {
             face(&mut m, [v(a, 2.95, z), v(b, 2.95, z), v(b, 3.35, z), v(a, 3.35, z)], v(0.0, 0.0, ridge), color);
         }
     }
-    m.cube(v(0.0, 5.2, 1.2), v(9.6, 1.5, 0.2), NAVY);
-    words(&mut m, "CART PARK", v(0.0, 5.2, 1.32), 1.25, 8.8, LEMON);
+    let c = v(0.0, 5.4, 1.3);
+    signs::board(&mut m, c, (10.6, 1.9), Corner::Step(0.5), (0.2, 0.14), LEMON, NAVY);
+    signs::bulbs(&mut m, c + Vec3::Z * 0.02, (9.4, 1.76), 0.6, 0.08, &[BULB]);
+    signs::shaded(&mut m, Face::Block, "CART PARK", c + v(0.0, 0.0, 0.03), 1.9, 8.6, (LEMON, TANGERINE));
     for k in 0..4 {
         let x = -half + (k as f32 + 0.5) * half / 2.0;
         // One is out.
@@ -527,7 +529,7 @@ fn charger(m: &mut Shape, p: Vec3, busy: bool) {
 fn hill_letters(m: &mut Shape) {
     let (base, high) = (12.8, 10.5);
     let mut name = Shape::new();
-    let wide = blocks(&mut name, "PUTT PALACE", high, v(-0.3, -0.35, -1.4), (TANGERINE, NAVY));
+    let wide = blocks(&mut name, Face::Block, "PUTT PALACE", high, v(-0.3, -0.35, -1.4), (TANGERINE, NAVY));
     // On its beam: capitals begin that far below the middle of their line.
     m.add(&name, Transform::from_xyz(0.0, base - 0.2 + high * 0.225, 0.0));
     let half = wide / 2.0;

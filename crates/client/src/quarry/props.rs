@@ -11,7 +11,8 @@ use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
     crowd::{Holds, Rows, Seat, Way, beside},
-    lettering::{blocks, letters},
+    lettering::blocks,
+    signs::{self, Corner, Face, Icon, write},
     people::Character,
     place::{bush, cypress, umbrella_pine},
     scene,
@@ -36,14 +37,15 @@ fn board(m: &mut Shape, wide: f32, (low, high): (f32, f32), color: Rgb) {
     for x in [-1.0, 1.0] {
         m.cube(v(x * (wide / 2.0 - 0.4), low / 2.0 - 1.0, -0.1), v(0.28, low + 2.2, 0.28), DARK);
     }
-    m.cube(v(0.0, (low + high) / 2.0, 0.0), v(wide + 0.3, high - low + 0.3, 0.16), CREAM);
-    m.cube(v(0.0, (low + high) / 2.0, 0.05), v(wide, high - low, 0.16), color);
+    // A plate cut out by the workshop, bolted on, with stripes along the top.
+    let (c, size) = (v(0.0, (low + high) / 2.0, 0.09), (wide + 0.4, high - low + 0.5));
+    signs::board(m, c, size, Corner::Cut(0.4), (0.16, 0.12), CREAM, color);
+    signs::hazard(m, c + v(0.0, size.1 / 2.0 - 0.5, 0.015), (wide - 0.7, 0.42), (DARK, 0xF2C744));
+    signs::bolts(m, c + Vec3::Z * 0.015, (size.0 - 0.8, size.1 - 1.9), 0.11, DARK);
 }
 
 fn text(m: &mut Shape, line: &str, p: Vec3, size: f32, most: f32, color: Rgb) {
-    let mut it = Shape::new();
-    let long = letters(&mut it, line, size, color);
-    m.add(&it, Transform::from_translation(p).with_scale(v((most / long).min(1.0), 1.0, 1.0)));
+    write(m, Face::Stencil, line, p, size, most, color);
 }
 
 /// All that belongs to one jump.
@@ -56,8 +58,8 @@ fn jump(i: usize, j: &Jump) -> Shape {
         it.cube(v(x, -7.0, -0.1), v(0.28, 14.0, 0.28), DARK);
     }
     board(&mut it, 9.0, (2.4, 6.6), if j.dare { RED } else { ORANGE });
-    text(&mut it, NAMES[i], v(0.0, 5.15, 0.14), 1.5, 8.4, CREAM);
-    text(&mut it, &format!("JUMP {} OF {}: {:.0} M", i + 1, JUMPS.len(), j.land - j.lip), v(0.0, 3.4, 0.14), 0.95, 8.2, CREAM);
+    text(&mut it, NAMES[i], v(0.0, 4.85, 0.14), 2.2, 7.6, CREAM);
+    text(&mut it, &format!("JUMP {} OF {}: {:.0} M", i + 1, JUMPS.len(), j.land - j.lip), v(0.0, 3.15, 0.14), 1.15, 7.4, CREAM);
     m.add(&it, there(EDGE + 5.6, 1.2, s) * Transform::from_rotation(Quat::from_rotation_y(-0.3)));
     // Poles with pennants on both ends of the lip, so that it is seen in time.
     for (x, y, way) in [(-HALF_ROAD - 0.3, floor(-HALF_ROAD + 0.1, j.lip), 1.0), (SIDE - 0.25, floor(SIDE - 0.1, j.lip), 1.0)] {
@@ -127,10 +129,12 @@ fn blasts() -> Shape {
         }
         // Bores in the rock, with a few sticks left over.
         let mut it = Shape::new();
-        it.cube(v(0.0, 3.1, 0.0), v(5.7, 2.7, 0.16), CREAM);
-        it.cube(v(0.0, 3.1, 0.05), v(5.4, 2.4, 0.16), RED);
-        text(&mut it, "BLASTING", v(0.0, 3.55, 0.14), 1.0, 5.0, CREAM);
-        text(&mut it, "SIREN MEANS NOW", v(0.0, 2.5, 0.14), 0.62, 5.0, CREAM);
+        let c = v(0.0, 3.1, 0.11);
+        signs::board(&mut it, c, (6.6, 3.2), Corner::Cut(0.35), (0.16, 0.12), CREAM, RED);
+        signs::hazard(&mut it, c + v(0.0, -1.2, 0.015), (5.7, 0.4), (DARK, 0xF2C744));
+        signs::icon(&mut it, Icon::Bolt, c + v(-2.45, 0.35, 0.02), 1.7, (0xF2C744, RED));
+        text(&mut it, "BLASTING", c + v(0.55, 0.75, 0.02), 1.5, 4.3, CREAM);
+        text(&mut it, "SIREN MEANS NOW", c + v(0.55, -0.3, 0.02), 0.85, 4.2, CREAM);
         // Flat against the rock.
         let s = s - 9.0;
         m.add(&it, there(-HALF_ROAD - 0.12, floor(-HALF_ROAD + 0.1, s), s) * Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)));
@@ -161,11 +165,11 @@ pub fn gate() -> Shape {
         m.glowing().blob(v(x + inward * 2.4, 9.88, 1.0), Vec3::splat(0.3), 0.0, 1, 0xFFF6DC).lit();
     }
     lattice(&mut m, (left, right), Vec2::new(12.4, 0.0), (1.3, 1.3), ORANGE);
-    m.cube(v(middle, 12.4, 0.80), v(13.4, 1.5, 0.12), CREAM);
-    m.cube(v(middle, 12.4, 0.84), v(13.0, 1.2, 0.12), ORANGE);
-    text(&mut m, "NO DIVING", v(middle, 12.4, 0.92), 1.0, 12.0, CREAM);
+    signs::board(&mut m, v(middle, 12.4, 0.9), (13.6, 1.7), Corner::Cut(0.3), (0.16, 0.12), CREAM, ORANGE);
+    signs::bolts(&mut m, v(middle, 12.4, 0.915), (12.8, 1.0), 0.1, DARK);
+    text(&mut m, "NO DIVING", v(middle, 12.4, 0.92), 2.0, 11.0, CREAM);
     let mut name = Shape::new();
-    blocks(&mut name, "QUARRY DROP", 5.2, v(0.0, 0.0, -0.8), (CREAM, DARK));
+    blocks(&mut name, Face::Stencil, "QUARRY DROP", 5.2, v(0.0, 0.0, -0.8), (CREAM, DARK));
     m.add(&name, Transform::from_xyz(middle, 16.0, 0.5));
     for i in -4..=4 {
         m.rod(v(middle + i as f32 * 3.4, 12.8, 0.0), v(middle + i as f32 * 3.4, 14.2, 0.0), 0.12, 5, DARK);

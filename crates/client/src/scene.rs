@@ -754,7 +754,7 @@ pub fn race_finish() -> Shape {
         sign.cube(Vec3::Z * -0.09, Vec3::new(7.2, 2.2, 0.18), ACCENT);
         sign.cube(Vec3::Z * -0.04, Vec3::new(6.8, 1.8, 0.18), DARK);
         let mut words = Shape::new();
-        crate::lettering::letters(&mut words, "FINISH", 1.5, PAINT);
+        crate::lettering::letters_in(&mut words, crate::signs::Face::Slab, "FINISH", 1.6, PAINT);
         sign.add(&words, Transform::from_xyz(0.0, 0.0, 0.08));
         m.add(&sign, Transform::from_xyz(0.0, (low + high) / 2.0, z).with_rotation(Quat::from_rotation_y(turn)));
     }

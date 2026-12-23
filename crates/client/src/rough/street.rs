@@ -180,7 +180,7 @@ fn walks(plot: &mut Plot) {
         }
         let side = if i % 2 == 0 { 1.0 } else { -1.0 };
         let mut tag = Shape::new();
-        words(&mut tag, tags[i as usize % tags.len()], Vec3::ZERO, 0.62, 5.0, any(&[MINT, GOLD, VIOLET, TEAL, CREAM], r(2)));
+        write(&mut tag, Face::Comic, tags[i as usize % tags.len()], Vec3::ZERO, 0.8, 5.0, any(&[MINT, GOLD, VIOLET, TEAL, CREAM], r(2)));
         let lean = Transform::from_rotation(Quat::from_rotation_x(-0.15));
         let mut it = Shape::new();
         it.add(&tag, lean);
@@ -225,7 +225,7 @@ fn side_streets(plot: &mut Plot) {
             // The club has closed its own corner without asking anybody.
             if (side, s) != (1.0, 2560.0) {
                 it.cube(v(0.0, 1.70, -0.05), v(3.2, 0.62, 0.05), DARK);
-                words(&mut it, "ROAD CLOSED", v(0.0, 1.70, -0.015), 0.46, 2.8, CREAM);
+                write(&mut it, Face::Stencil, "ROAD CLOSED", v(0.0, 1.70, -0.015), 0.46, 2.8, CREAM);
             }
             plot.face(&it, side * 14.3, 0.0, s);
             signal(plot, side, s, n);
@@ -256,8 +256,8 @@ fn signal(plot: &mut Plot, side: f32, s: f32, n: usize) {
     let names = ["SHANK ST", "WHIFF AV", "SLICE ST", "HOOK LN", "DUFFER AV", "YIPS BLVD", "CHUNK ST", "BACK 9 WY", "LAST PUTT", "LIP OUT", "GIMME CT"];
     for turn in [0.0, PI] {
         let mut board = Shape::new();
-        board.cube(v(0.0, 0.0, 0.0), v(2.5, 0.52, 0.05), 0x2F6B55);
-        words(&mut board, names[n % names.len()], v(0.0, 0.0, 0.03), 0.5, 2.3, CREAM);
+        signs::board(&mut board, v(0.0, 0.0, 0.03), (2.9, 0.72), Corner::Round(0.12), (0.05, 0.05), CREAM, 0x2F6B55);
+        write(&mut board, Face::Road, names[n % names.len()], v(0.0, 0.0, 0.045), 0.8, 2.5, CREAM);
         it.add(&board, Transform::from_xyz(-side * 2.4, 6.0, 0.0).with_rotation(Quat::from_rotation_y(turn)));
     }
     plot.put(&it, side * 14.4, 0.0, s + side * 7.4, 0.0);
@@ -470,7 +470,7 @@ fn clutter(plot: &mut Plot) {
                     it.cube(v(x, 0.48, 0.0), v(0.2, 0.5, 0.88), color);
                 }
                 it.cube(v(0.35, 0.53, 0.04), v(0.7, 0.13, 0.66), 0xD9C2A6);
-                words(&mut it, "FREE", v(-0.3, 0.75, -0.23), 0.4, 0.9, CREAM);
+                write(&mut it, Face::Hand, "FREE", v(-0.3, 0.75, -0.23), 0.4, 0.9, CREAM);
             }
             _ => {
                 // Bus bench with somebody's face-saving advertisement.
@@ -480,7 +480,7 @@ fn clutter(plot: &mut Plot) {
                     it.cube(v(x, 0.22, 0.0), v(0.1, 0.44, 0.45), CONCRETE[1]);
                 }
                 let ad = ["SANDY TRAPP, REALTOR", "BAD LIE? GOOD LAWYER.", "LEARN TO PUTT BY MAIL"][i as usize / 9 % 3];
-                words(&mut it, ad, v(0.0, 0.83, -0.2), 0.34, 2.0, DARK);
+                write(&mut it, Face::Road, ad, v(0.0, 0.83, -0.2), 0.34, 2.0, DARK);
             }
         }
         plot.face(&it, side * mix(14.9, 15.6, r(7)), 0.14, s);
@@ -519,8 +519,8 @@ fn road_works(plot: &mut Plot) {
         let p = |x: f32, y: f32| v(x, 2.2 + y, 0.0);
         sign.quad(p(-0.95, 0.0), p(0.0, -0.95), p(0.95, 0.0), p(0.0, 0.95), 0xF0A03A);
         sign.quad(p(0.0, 0.95), p(0.95, 0.0), p(0.0, -0.95), p(-0.95, 0.0), STEEL);
-        words(&mut sign, ["BUMP", "HOP", "PLATE", "BOING"][i % 4], v(0.0, 2.28, 0.02), 0.62, 1.35, DARK);
-        words(&mut sign, "AHEAD", v(0.0, 1.86, 0.02), 0.34, 0.8, DARK);
+        write(&mut sign, Face::Road, ["BUMP", "HOP", "PLATE", "BOING"][i % 4], v(0.0, 2.3, 0.02), 0.85, 1.3, DARK);
+        write(&mut sign, Face::Road, "AHEAD", v(0.0, 1.84, 0.02), 0.5, 0.8, DARK);
         plot.put(&sign, 14.6, 0.1, plate.s - 70.0, 0.15);
         let mut cone = Shape::new();
         traffic_cone(&mut cone);
@@ -561,14 +561,15 @@ fn freeway(plot: &mut Plot, deck: &sim::Deck) {
         let turn = Quat::from_rotation_y(if end > 0.0 { 0.0 } else { PI });
         let mut board = Shape::new();
         for (x, text, small) in [(-7.4, "BACK 9", "EXIT ONLY"), (7.4, "FRONT 9", "2 MILES")] {
-            board.cube(v(x, 0.0, 0.0), v(6.0, 2.7, 0.14), CREAM);
-            board.cube(v(x, 0.0, 0.03), v(5.8, 2.5, 0.12), 0x2F6B55);
-            words(&mut board, text, v(x, 0.35, 0.1), 1.35, 5.2, CREAM);
-            words(&mut board, small, v(x, -0.75, 0.1), 0.62, 5.0, AMBER);
+            let c = v(x, 0.0, 0.08);
+            signs::board(&mut board, c, (6.2, 2.9), Corner::Round(0.35), (0.14, 0.0), CREAM, 0x2F6B55);
+            signs::rim(&mut board, c + Vec3::Z * 0.015, (6.2, 2.9), Corner::Round(0.35), 0.1, 0.06, CREAM);
+            write(&mut board, Face::Road, text, c + v(0.0, 0.4, 0.02), 2.0, 5.2, CREAM);
+            write(&mut board, Face::Road, small, c + v(0.0, -0.85, 0.02), 1.0, 5.0, AMBER);
         }
         // Clear height, in the only unit that matters here.
         board.cube(v(0.0, -2.35, -0.25), v(5.4, 0.72, 0.1), AMBER);
-        words(&mut board, "CLEARANCE: ONE LOB", v(0.0, -2.35, -0.19), 0.66, 5.0, DARK);
+        write(&mut board, Face::Road, "CLEARANCE: ONE LOB", v(0.0, -2.35, -0.19), 1.0, 5.0, DARK);
         m.add(&board, Transform::from_xyz(0.0, deck.top + 1.5, end * (half + 0.12)).with_rotation(turn));
     }
     // Lamps between the girders, so nobody drives into the dark.
@@ -658,7 +659,7 @@ pub fn finish(race: bool) -> Shape {
             }
             m.cube(v(x + 0.35, y + 0.875, 0.0), v(0.7, 1.4, 0.05), CREAM);
         }
-        words(&mut m, "THAT'S THE BLOCK. SLOW DOWN.", v(0.0, 7.9, 0.06), 1.5, 20.0, DARK);
+        write(&mut m, Face::Hand, "THAT'S THE BLOCK. SLOW DOWN.", v(0.0, 7.9, 0.06), 2.1, 20.0, DARK);
         for side in [-1.0, 1.0] {
             m.rod(v(side * (HALF_ROAD + 0.8), 0.0, 0.0), v(side * (HALF_ROAD + 0.8), 9.4, 0.0), 0.14, 7, 0x6B4A45);
         }
@@ -739,9 +740,15 @@ fn car_wash() -> Shape {
     }
     m.cube(v(0.0, 11.4, -0.45), v(25.0, 3.6, 0.3), DARK);
     m.cube(v(0.0, 11.4, -0.5), v(25.5, 4.1, 0.25), GOLD);
-    neon(&mut m, "19TH HOLE", v(0.0, 11.9, -0.27), 3.6, 22.0, CYAN);
-    neon(&mut m, "HAND CAR WASH    BALLS FREE", v(0.0, 10.15, -0.27), 1.05, 23.0, AMBER);
-    neon(&mut m, "PLEASE DO NOT TIP THE CARS", v(0.0, 7.5, 0.03), 1.2, 22.0, LIME);
+    signs::tube(&mut m, v(0.0, 11.4, -0.28), (24.0, 3.2), Corner::Step(0.5), 0.05, 0.08, CYAN);
+    neon(&mut m, Face::Deco, "19TH HOLE", v(0.0, 11.85, -0.24), 3.5, 15.0, CYAN);
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        signs::icon(&mut m, Icon::Drop, v(side * 9.6, 11.4, -0.24), 2.2, (AMBER, DARK));
+    }
+    m.lit();
+    neon(&mut m, Face::Tube, "HAND CAR WASH    BALLS FREE", v(0.0, 10.4, -0.24), 1.2, 16.0, AMBER);
+    neon(&mut m, Face::Deco, "PLEASE DO NOT TIP THE CARS", v(0.0, 7.5, 0.03), 1.2, 22.0, LIME);
     // Bulbs all the way round.
     m.glowing();
     for i in 0..52 {
@@ -757,8 +764,8 @@ fn car_wash() -> Shape {
     m.rod(v(x + 1.6, 0.0, -2.0), v(x + 1.6, 24.0, -2.0), 0.3, 8, STEEL);
     m.cube(v(x, 27.0, -1.5), v(9.0, 6.4, 0.6), DARK);
     m.cube(v(x, 27.0, -1.55), v(9.6, 7.0, 0.42), GOLD);
-    neon(&mut m, "19", v(x, 27.3, -1.17), 6.6, 8.0, CYAN);
-    neon(&mut m, "WASH", v(x, 24.6, -1.17), 1.3, 7.0, AMBER);
+    neon(&mut m, Face::Deco, "19", v(x, 27.3, -1.17), 6.6, 8.0, CYAN);
+    neon(&mut m, Face::Tube, "WASH", v(x, 24.6, -1.17), 1.3, 7.0, AMBER);
     m.lathe(v(x, 31.0, -1.8), &[(0.35, 0.0), (0.3, 1.6), (1.1, 2.4), (0.0, 2.5)], 14, |_| GOLD);
     m.glowing().sphere(v(x, 35.3, -1.8), Vec3::splat(2.1), (9, 14), |r, s| if (r + s) % 2 == 0 { 0xFFF6E0 } else { 0xE8DCC8 });
     for k in 0..3 {

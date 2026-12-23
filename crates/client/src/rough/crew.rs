@@ -426,7 +426,7 @@ fn trailer() -> Shape {
     }
     // A sign along the side, for whoever drives past.
     let mut sign = Shape::new();
-    words(&mut sign, "BACK NINE CAR CLUB   PRIVATE GREEN", Vec3::ZERO, 0.20, 9.0, CREAM);
+    write(&mut sign, Face::Comic, "BACK NINE CAR CLUB   PRIVATE GREEN", Vec3::ZERO, 0.20, 9.0, CREAM);
     m.add(&sign, Transform::from_xyz(-w - 0.012, h - 0.27, 0.0).with_rotation(Quat::from_rotation_y(-FRAC_PI_2)).with_scale(v(1.0, 1.0, 1.0)));
     m
 }

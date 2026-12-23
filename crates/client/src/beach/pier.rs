@@ -31,7 +31,7 @@ pub fn build(plot: &mut Plot) {
     gate(&mut m);
     for (i, x) in [18.0, 26.0, 66.0, 74.0].into_iter().enumerate() {
         let mut it = Shape::new();
-        let (text, color) = [("TICKETS", LEMON), ("CORN DOGS", TANGERINE), ("HOOK A DUCK", AQUA), ("CANDY", LILAC)][i];
+        let (text, color) = [("Tickets", LEMON), ("Corn Dogs", TANGERINE), ("Hook a Duck", AQUA), ("Candy", LILAC)][i];
         props::stall(&mut it, text, color, i as i32);
         m.add(&it, Transform::from_xyz(x, 0.0, 2.8).with_rotation(Quat::from_rotation_y(PI)));
     }
@@ -138,14 +138,15 @@ fn gate(m: &mut Shape) {
         m.sphere(v(2.2, 6.2, z), Vec3::splat(0.55), (6, 9), |_, _| LEMON);
     }
     let mut sign = Shape::new();
-    sign.cube(v(0.0, 5.2, 0.0), v(9.6, 1.9, 0.35), WHITE);
-    sign.cube(v(0.0, 5.2, 0.05), v(9.2, 1.5, 0.35), INK_BLUE);
-    words(&mut sign, "SANDY BOTTOM PIER", v(0.0, 5.2, 0.25), 0.95, 8.6, LEMON);
-    for i in 0..13 {
-        for y in [4.35, 6.05] {
-            sign.glowing().sphere(v(-4.5 + i as f32 * 0.75, y, 0.24), Vec3::splat(0.09), (3, 5), |_, _| 0xFFF3CF).lit();
-        }
+    let c = v(0.0, 5.4, 0.2);
+    signs::board(&mut sign, c, (10.6, 2.5), Corner::Step(0.7), (0.4, 0.16), WHITE, INK_BLUE);
+    signs::rim(&mut sign, c + Vec3::Z * 0.015, (10.6, 2.5), Corner::Step(0.7), 0.3, 0.05, AQUA);
+    signs::shaded(&mut sign, Face::Cinema, "SANDY BOTTOM", c + v(0.0, 0.26, 0.02), 1.7, 8.4, (LEMON, 0xB9571F));
+    signs::write(&mut sign, Face::Deco, "PIER", c + v(0.0, -0.68, 0.02), 0.72, 2.0, WHITE);
+    for side in [-1.0, 1.0] {
+        signs::icon(&mut sign, Icon::Wave, c + v(side * 2.1, -0.7, 0.02), 0.6, (AQUA, WHITE));
     }
+    signs::bulbs(&mut sign, c + Vec3::Z * 0.02, (9.0, 2.34), 0.6, 0.09, &[0xFFF3CF]);
     m.add(&sign, Transform::from_xyz(2.2, 0.0, 0.0).with_rotation(Quat::from_rotation_y(-PI / 2.0)));
 }
 

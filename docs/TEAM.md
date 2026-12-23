@@ -16,4 +16,4 @@ Read `PROMPT.md` for the design. These rules keep parallel work from colliding.
   playing, so never kill a running `zoomer.exe`.
 - Bevy is 0.20 and shaders are WESL. Check the sources in the Cargo registry instead
   of relying on memory.
-- Look: flat poster colors, Kanit italic type, dark panels with one amber accent.
+- Look: flat poster colors, Kanit italic type, dark panels with one amber accent. Signs have the type of their place, see `crates/client/src/signs`.
