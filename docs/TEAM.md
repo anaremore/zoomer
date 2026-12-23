@@ -17,3 +17,4 @@ Read `PROMPT.md` for the design. These rules keep parallel work from colliding.
 - Bevy is 0.20 and shaders are WESL. Check the sources in the Cargo registry instead
   of relying on memory.
 - Look: flat poster colors, Kanit italic type, dark panels with one amber accent.
+  Read `LOOK.md` before you draw anything in the world.
