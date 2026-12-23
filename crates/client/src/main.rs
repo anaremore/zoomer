@@ -3,7 +3,7 @@
 //! `--bot` lets the computer play. `--race` starts in race mode and
 //! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-4>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
-//! bot plays, then exits. `--menu-shots <dir>` walks through every
+//! bot plays, then exits. With `--clip <n>` as well it saves n of them 24 times a second of play, for a video. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
@@ -493,7 +493,7 @@ impl Effects {
 }
 
 #[derive(Resource)]
-struct Screenshots(Option<String>);
+struct Screenshots(Option<String>, Option<u32>);
 
 /// Returns an error to the shell when `--menu-shots` finds a problem.
 fn main() -> AppExit {
@@ -652,7 +652,7 @@ fn main() -> AppExit {
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(binds::Labels::new())
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
-        .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
+        .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll")), value("--clip").and_then(|n| n.parse().ok())))
         .insert_resource(scene::Still(still))
         .insert_resource(auto)
         .init_resource::<net::Online>()
@@ -1144,6 +1144,17 @@ fn take_screenshots(
     use bevy::render::view::screenshot::save_to_disk;
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
+    if let Some(count) = shots.1 {
+        // With `--steady` there are 120 frames in a second.
+        *late += u32::from(game.at.is_none() || time.elapsed_secs() > 3.0);
+        let (n, between) = (*late / 5, *late % 5);
+        if n < count && *late > 0 && between == 0 {
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/shot{n}.png")));
+        } else if n > count + 20 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
     let now = time.elapsed_secs();
     // Frames since the last picture, which is when `--time` starts to measure.
     *late = if *taken < COUNT { 0 } else { *late + 1 };

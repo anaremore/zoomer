@@ -71,9 +71,12 @@ pub fn add(app: &mut App, folder: String) {
     }
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
-    let mut steps = if part.as_deref() == Some("putt") { vec![] } else { script() };
-    if part.as_deref() != Some("rest") {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("rest" | "cut-up")) {
         steps.extend(mini_golf());
+    }
+    if part.as_deref() != Some("putt") {
+        steps.extend(cut_up());
     }
     app.insert_resource(Script {
         folder,
@@ -1921,6 +1924,52 @@ fn script() -> Vec<Step> {
         Check("quit to menu", |w| page(w) == Some(Page::Main) && game(w).bot),
         Wait(0.5),
     ]
+}
+
+/// From the main menu and back.
+fn cut_up() -> Vec<Step> {
+    const ENTER: Step = Key(KeyCode::Enter);
+    vec![
+        Do(|w| w.resource_mut::<Settings>().cut_up_best = 0),
+        Click(Id::CutUp, 0.5),
+        Release,
+        Check("one click and the run is on", |w| {
+            let g = game(w);
+            page(w).is_none() && g.world.is_cut_up() && !g.bot && g.world.phase == Phase::Playing
+        }),
+        Wait(1.5),
+        Shot("cut-up"),
+        Do(|w| crash(w, 1234)),
+        Wait(0.2),
+        Check("a crash ends it, and the best is saved at once", |w| {
+            game(w).world.phase == Phase::Done && settings(w).cut_up_best >= 1234
+        }),
+        Wait(0.2),
+        ENTER,
+        Check("and one press later the next one is on", |w| {
+            let g = game(w);
+            g.world.phase == Phase::Playing && g.world.points() < 100 && g.world.car.speed > 20.0 && g.wreck.is_none()
+        }),
+        Do(|w| crash(w, 50)),
+        Wait(1.5),
+        Check("a worse one leaves the best alone", |w| settings(w).cut_up_best >= 1234),
+        Shot("cut-up-end"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::ArrowUp),
+        ENTER,
+        Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+        Shot("cut-up-best"),
+    ]
+}
+
+/// Right behind somebody, much too fast.
+fn crash(w: &mut World, points: u32) {
+    let world = &mut w.resource_mut::<Game>().world;
+    let Some(i) = (0..world.traffic.vehicles.len()).find(|&i| world.traffic.position(i, world.time) > world.car.s + 30.0) else { return };
+    world.style = points as f32;
+    (world.car.s, world.car.speed) = (world.traffic.position(i, world.time) - 7.0, 70.0);
+    world.car.x = world.traffic.vehicles[i].x;
 }
 
 /// From the main menu and back.

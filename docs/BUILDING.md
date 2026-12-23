@@ -14,7 +14,8 @@ If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev l
 
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
-`--menu-shots DIR --menu-part putt` walks only through mini golf, and `--menu-part rest` through all but that.
+`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up,
+and `--menu-part rest` through all but mini golf.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 
@@ -38,6 +39,11 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   Its look is in `crates/client/src/palace` and is built from the holes, so what changes there changes here too: `ground.rs`
   is the felt and the walls, `props.rs` what stands on a hole, `tee.rs` its tee, `park.rs` the land around it, `shows.rs`
   what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.
+- Cut Up, the endless highway: the road, its traffic and the score are in `crates/sim/src/cutup.rs`, whose top says how
+  a road without an end fits in here. What it looks like is in `crates/client/src/highway`: `mod.rs` lays it 100 m at a time
+  and takes it away behind the car, `build.rs` is what stands along it, `show.rs` the score and the card at the end.
+  It is in neither `Road::ALL` nor `Road::EVERY`, as it can't be played online yet: `cargo run -- --road 6 --race`.
+  `--endless` keeps a run going after a crash, for looking at it and for measuring.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
@@ -91,6 +97,7 @@ tuned, and not with real time to wait for. Look at those in the game instead.
 
 `cargo run --release -- --along --race --steady --road 1` has the bot drive a course in a hidden window
 and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
+On the endless highway (`--road 6 --endless`) `--until` is in seconds, and it also prints whether anything grows.
 Nothing else should be running, and a laptop without a fan has to be cool.
 On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
 

@@ -59,6 +59,8 @@ struct Plot {
     /// Where it starts on the lap.
     from: f32,
     theme: Theme,
+    /// It is part of the tunnel.
+    covered: bool,
     piece: Piece,
 }
 
@@ -82,7 +84,9 @@ impl Plot {
         let lap = self.n.div_euclid(COUNT);
         let ahead = s - TUNNEL.0;
         // There is none behind the start.
-        if self.n < 0 { -1000.0 } else if lap == 0 { ahead } else { ahead.max(TUNNEL.1 - s) }
+        let into = if self.n < 0 { -1000.0 } else if lap == 0 { ahead } else { ahead.max(TUNNEL.1 - s) };
+        // Its ends are where chunks end, and belong to it only as seen from inside.
+        if self.covered { into.max(0.5) } else { into.min(0.0) }
     }
 
     /// Meters from the start of the run, for hills that go on from chunk to chunk. Counted
@@ -160,10 +164,11 @@ impl Plot {
 
 pub fn chunk(n: i64) -> Piece {
     let from = n.rem_euclid(COUNT) as f32 * CHUNK;
-    let mut plot = Plot { n, from, theme: theme(n.div_euclid(COUNT)), piece: Shape::new().into() };
+    let covered = n >= 0 && from >= TUNNEL.0 || n >= COUNT && from < TUNNEL.1;
+    let mut plot = Plot { n, from, theme: theme(n.div_euclid(COUNT)), covered, piece: Shape::new().into() };
     road(&mut plot);
     land(&mut plot);
-    if plot.inside(from + CHUNK / 2.0) > 0.0 {
+    if covered {
         tunnel(&mut plot);
     } else {
         edges(&mut plot);
@@ -173,9 +178,7 @@ pub fn chunk(n: i64) -> Piece {
         }
         over_the_road(&mut plot);
     }
-    if plot.inside(from + CHUNK / 2.0).abs() < CHUNK {
-        portal(&mut plot);
-    }
+    portal(&mut plot);
     lamps(&mut plot);
     plot.piece
 }
@@ -288,7 +291,7 @@ fn edges(plot: &mut Plot) {
 fn land(plot: &mut Plot) {
     let right = [EDGE, 15.4, 17.2, 19.4, 24.0, 32.0, 44.0, 58.0, 74.0, 94.0, 118.0, 150.0, 200.0, 290.0, 430.0];
     let left = [EDGE, 15.4, 17.2, 19.4, 24.0, 30.0, 38.0, 48.0, 62.0, 80.0, 100.0, 118.0, 150.0, 220.0];
-    let covered = plot.inside(plot.from + CHUNK / 2.0) > 0.0;
+    let covered = plot.covered;
     let steps = if covered { 10 } else { 20 };
     let long = CHUNK / steps as f32;
     for i in 0..steps {
@@ -356,6 +359,9 @@ fn coast(plot: &mut Plot) {
         let side = if i % 3 == 0 { -1.0 } else { 1.0 };
         let x = side * (15.0 + plot.r(i, 11) * 3.6);
         let y = plot.land(x, s);
+        if !clear(plot, s) {
+            continue;
+        }
         let c = at(ROAD, x, y + 0.1, s);
         let (size, seed) = (0.5 + plot.r(i, 12) * 0.6, plot.seed(i + 100));
         if plot.r(i, 13) < 0.7 {
@@ -513,8 +519,7 @@ fn city(plot: &mut Plot) {
 /// its neighbors, so that no pool of light ends where a chunk does.
 fn lamps(plot: &mut Plot) {
     let mut all = Vec::new();
-    let covered = plot.inside(plot.from + CHUNK / 2.0) > 0.0;
-    if covered {
+    if plot.covered {
         for s in plot.every(20.0, -10.0).chain([plot.from + 90.0, plot.from + 110.0]) {
             for x in [-6.4, 6.4] {
                 all.push(Lamp { place: at(ROAD, x, 7.0, s), color: glow(plot, s), wide: 0.4, reach: 12.0 });
@@ -697,7 +702,7 @@ fn portal(plot: &mut Plot) {
     let place = plot.n.rem_euclid(COUNT);
     let (first, last) = ((TUNNEL.0 / CHUNK) as i64, (TUNNEL.1 / CHUNK) as i64);
     // One belongs to the chunk before the tunnel, the other to the one after it.
-    let (s, turn, title) = if place == first - 1 {
+    let (s, turn, title) = if lap >= 0 && place == first - 1 {
         (TUNNEL.0, 0.0, if theme(lap + 1) == Theme::City { "NIGHT SHIFT" } else { "GOLDEN HOUR" })
     } else if lap > 0 && place == last {
         (TUNNEL.1, PI, "BACK THERE")
@@ -710,7 +715,7 @@ fn portal(plot: &mut Plot) {
     // Slightly in front, or the land would show through.
     let z = 0.5;
     let (wide, high) = (21.5, 15.2);
-    let around = |out: f32| OPENING.map(|(x, y)| (x + out * if y < 5.0 { 1.0 } else { 0.6 }, if y > 5.0 { y + out } else { y }));
+    let around = |out: f32| OPENING.map(|(x, y)| (if x > 0.0 { x + out * if y < 5.0 { 1.0 } else { 0.6 } } else { x }, if y > 5.0 { y + out } else { y }));
     let (inner, rim) = (around(0.0), around(0.55));
     for side in [-1.0_f32, 1.0] {
         let p = |(x, y): (f32, f32), z: f32| v(side * x, y, z);
@@ -743,7 +748,7 @@ fn portal(plot: &mut Plot) {
     if night {
         words.glowing();
     }
-    letters(&mut words, title, 2.7, if night { color } else { DARK });
-    m.surface(Surface::Lit).add(&words, Transform::from_xyz(0.0, 11.7, z + 0.08));
+    letters(&mut words, title, 3.3, if night { color } else { DARK });
+    m.surface(Surface::Lit).add(&words, Transform::from_xyz(0.0, 11.4, z + 0.08));
     plot.put(&m, 0.0, 0.0, s, turn);
 }

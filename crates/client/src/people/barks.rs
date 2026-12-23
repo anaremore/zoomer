@@ -435,7 +435,7 @@ fn caption(
         (tag.0, strip.0) = (tag_paper, paper);
     }
     // The list of keys is up before and after a round.
-    node.bottom = px(if game.world.phase == Phase::Playing { 26 } else { 270 });
+    node.bottom = px(if game.world.phase == Phase::Playing || game.world.is_cut_up() { 26 } else { 270 });
     // Slides up from the edge and back down.
     let share = (age / 0.16).min((length - age) / 0.16).clamp(0.0, 1.0);
     place.translation = Val2::px(0.0, (1.0 - share) * (1.0 - share) * 150.0);
