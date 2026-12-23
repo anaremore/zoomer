@@ -228,8 +228,8 @@ pub struct Fonts {
     pub driver: Handle<Image>,
     pub podium: Handle<Image>,
     /// By `Road::index`.
-    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 1],
-    pub rules: [Handle<Image>; protocol::Rule::ALL.len()],
+    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 2],
+    pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
 }
 
 // ----------------------------------------------------------------- Pieces

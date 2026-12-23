@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt, quarry, studio};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, putt, quarry, studio};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -32,6 +32,8 @@ pub enum Road {
     QuarryDrop,
     /// From one film set into the next: see `studio.rs`.
     MovieStudio,
+    /// Steep, and without engines: see `downhill.rs`. Not in `EVERY`, as it is chosen as a mode.
+    Downhill,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -151,8 +153,8 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if index == Road::CutUp.index() {
-            return Road::CutUp;
+        if let Some(own) = [Road::CutUp, Road::Downhill].into_iter().find(|r| r.index() == index) {
+            return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
     }
@@ -171,7 +173,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill => CarKind::Coupe,
         }
     }
 
@@ -186,6 +188,7 @@ impl Road {
             Road::CutUp => "Endless Highway",
             Road::QuarryDrop => "Quarry Drop",
             Road::MovieStudio => "Movie Studio",
+            Road::Downhill => "Downhill Lie",
         }
     }
 
@@ -200,13 +203,14 @@ impl Road {
             Road::CutUp => "Coast, city and canyon, with ever more traffic",
             Road::QuarryDrop => "Seven jumps down to the pond. Land on your wheels",
             Road::MovieStudio => "Six film sets in a row. Mind the falling scenery",
+            Road::Downhill => "No engines. Only gravity, steering and brakes",
         }
     }
 
     /// Whether the cars of players push each other here, unless whoever sets up the match
     /// says otherwise.
     pub fn contact(self) -> bool {
-        self == Road::PuttPalace
+        matches!(self, Road::PuttPalace | Road::Downhill)
     }
 
     /// Strokes for a good round, after style. In half of its rounds the bot needs more.
@@ -220,6 +224,7 @@ impl Road {
             Road::CutUp => 0,
             Road::QuarryDrop => 13,
             Road::MovieStudio => 21,
+            Road::Downhill => 9,
         }
     }
 
@@ -233,6 +238,7 @@ impl Road {
             Road::PuttPalace | Road::CutUp => 360.0,
             Road::QuarryDrop => 150.0,
             Road::MovieStudio => 205.0,
+            Road::Downhill => 85.0,
         }
     }
 
@@ -247,6 +253,7 @@ impl Road {
             Road::CutUp => &HIGHWAY,
             Road::QuarryDrop => &quarry::BENDS,
             Road::MovieStudio => &studio::BENDS,
+            Road::Downhill => &downhill::BENDS,
         };
         let s = self.lap(s);
         for &(start, end, radius) in bends {
@@ -264,6 +271,7 @@ impl Road {
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
+            Road::Downhill => &downhill::CLIMBS,
         }
     }
 
@@ -328,18 +336,40 @@ impl Road {
     /// How much the ground slows a rolling ball, as a share of ordinary asphalt. The
     /// smooth deck of the spiral carries a well-hit ball all the way round.
     pub fn drag(self, s: f32) -> f32 {
-        if self == Road::MidnightSpiral && s > SMOOTH.0 && s < SMOOTH.1 { 0.55 } else { 1.0 }
+        match self {
+            Road::MidnightSpiral if s > SMOOTH.0 && s < SMOOTH.1 => 0.55,
+            Road::Downhill if s < downhill::GREEN => 0.5,
+            _ => 1.0,
+        }
     }
 
     /// The rain gutter of a bend: slow balls roll on at this speed until the road is
     /// straight again, where there is room for a good swing at them.
     pub fn flow(self, s: f32) -> Option<f32> {
+        if self.coasts() {
+            // The ball rolls down as well as any car.
+            return (s < COURSE_LENGTH).then_some(downhill::FLOW);
+        }
         (self == Road::MidnightSpiral && s < COURSE_LENGTH && self.curvature(s).abs() > 0.001).then_some(17.0)
     }
 
     /// Smooth walls that turn the ball along the road instead of stopping it.
     pub fn guides(self) -> bool {
-        self == Road::MidnightSpiral
+        matches!(self, Road::MidnightSpiral | Road::Downhill)
+    }
+
+    /// Whether there are no engines here, and only the hill makes anybody go.
+    pub fn coasts(self) -> bool {
+        self == Road::Downhill
+    }
+
+    /// Ramps in the middle of the road.
+    pub fn ramps(self) -> &'static [studio::Ramp] {
+        match self {
+            Road::MovieStudio => &studio::RAMPS,
+            Road::Downhill => &downhill::RAMPS,
+            _ => &[],
+        }
     }
 
     /// What a clean drift is worth here, and whether sliding along a wall pays too.
@@ -439,7 +469,7 @@ impl Road {
     pub fn floor(self, x: f32, s: f32) -> f32 {
         match self {
             Road::QuarryDrop => quarry::floor(x, s),
-            Road::MovieStudio => studio::floor(x, s),
+            Road::MovieStudio | Road::Downhill => studio::floor(self, x, s),
             _ => 0.0,
         }
     }
@@ -448,21 +478,21 @@ impl Road {
     pub fn slope(self, x: f32, s: f32) -> (f32, f32) {
         match self {
             Road::QuarryDrop => quarry::slope(x, s),
-            Road::MovieStudio => studio::slope(x, s),
+            Road::MovieStudio | Road::Downhill => studio::slope(self, x, s),
             _ => (0.0, 0.0),
         }
     }
 
     /// Whether cars and balls can leave the ground here, because it is not the same height everywhere.
     pub fn hilly(self) -> bool {
-        matches!(self, Road::QuarryDrop | Road::MovieStudio)
+        matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill)
     }
 
     /// The end of the ledge or ramp that whatever went from one of these places to the other has just left.
     pub fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
         match self {
             Road::QuarryDrop => quarry::over_lip(x, from, to).map(|j| j.lip),
-            Road::MovieStudio => studio::over_lip(x, from, to),
+            Road::MovieStudio | Road::Downhill => studio::over_lip(self, x, from, to),
             _ => None,
         }
     }

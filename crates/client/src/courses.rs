@@ -45,7 +45,7 @@ use crate::{
     audio::Venue,
     beach, country,
     crowd::Seat,
-    highway, palace, place, quarry, rain, rough, scene,
+    highway, hill, palace, place, quarry, rain, rough, scene,
     scene::Ground,
     spiral, studio,
     track::at,
@@ -215,6 +215,16 @@ pub fn stage(road: Road) -> Stage {
             music: Venue::Studio,
             ..Stage::plain()
         },
+        Road::Downhill => Stage {
+            look: hill::look(0),
+            own: hill::OWN,
+            build: hill::build,
+            liven: hill::liven,
+            crowd: hill::crowd,
+            finish: Some(hill::finish),
+            music: Venue::Hill,
+            ..Stage::plain()
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -228,6 +238,7 @@ pub fn hour(w: &World) -> Hour {
         Road::PuttPalace => palace::hour(w),
         Road::CutUp => highway::hour(w),
         Road::MovieStudio => studio::hour(),
+        Road::Downhill => hill::hour(w),
         _ => 0,
     };
     (w.road, w.weather, hour)
@@ -239,6 +250,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
         Road::PuttPalace => palace::look(hour),
         Road::CutUp => highway::look(hour),
         Road::MovieStudio => studio::look(hour),
+        Road::Downhill => hill::look(hour),
         _ => stage(road).look,
     };
     look.under(weather)
@@ -289,6 +301,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::BeachBoulevard => beach::floor(x, s),
         Road::PuttPalace => palace::floor(x, s),
         Road::QuarryDrop => sim::quarry::floor(x, s),
-        Road::MovieStudio => sim::studio::floor(x, s),
+        Road::MovieStudio | Road::Downhill => sim::studio::floor(road, x, s),
     }
 }

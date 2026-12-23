@@ -402,7 +402,7 @@ fn text(
     };
     let waits = crate::card::waiting(&game, &session, names);
     let part = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
-    let part = part.map_or(String::new(), |n| format!("Event {} of {}   ", n.event + 1, protocol::EVENTS));
+    let part = part.map_or(String::new(), |n| format!("{}   ", crate::menu::part_number(&n)));
     let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
     let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
     for (label, mut text, seen) in &mut labels {
@@ -419,6 +419,7 @@ fn text(
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
             // A belt has no gears, and feet do the reversing.
+            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { "soda".into() } else { "no engine".into() },
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {
@@ -429,6 +430,11 @@ fn text(
                 if settings.manual { gear } else { format!("{gear}   auto") }
             }
             Label::Score => format!("{:.1}", w.score()),
+            Label::Strokes if race && w.road.coasts() && online => {
+                let ahead = session.remotes.iter().filter(|r| r.car.s > w.car.s).count();
+                let place = ["1st", "2nd", "3rd", "4th"][ahead.min(3)];
+                format!("{place} of {}", session.remotes.len().max(ahead) + 1)
+            }
             Label::Strokes if race => {
                 let s = if w.near_misses == 1 { "" } else { "es" };
                 format!("race   {} near miss{s}", w.near_misses)
@@ -478,6 +484,10 @@ fn text(
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
                     format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
+                }
+                Phase::Ready(_) if game.intro().is_some() && w.road.coasts() => {
+                    let what = if race { String::new() } else { format!("golf, par {}   ", w.road.par()) };
+                    format!("{part}{what}{}   {}", units.course(COURSE_LENGTH), w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
@@ -629,11 +639,16 @@ fn arrows(game: Res<Game>, mut arrows: Query<(&Arrow, &mut Node, &mut UiTransfor
     }
 }
 
+/// Only down the hill, where whoever has a bottle of soda has nothing else to push them.
+fn rockets(w: &sim::World) -> bool {
+    w.road.coasts() && w.twist == Some(sim::Twist::FullTank)
+}
+
 /// Which event of Party Night this is, and what is different about it.
 fn party_line(game: &Game, session: &Session) -> String {
     let night = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
     let Some(night) = night else { return String::new() };
-    let event = format!("Event {} of {}", night.event + 1, protocol::EVENTS);
+    let event = crate::menu::part_number(&night);
     match game.silly {
         Some(silly) => format!("{event}   {}", silly.rule.name()),
         None if night.is_last() => format!("{event}   Double points"),
@@ -648,7 +663,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let putts = game.world.putt.is_some();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if (putts || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.road.coasts() || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -669,7 +684,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else if game.world.road.coasts() { "\nDownhill".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -677,11 +692,19 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
 
 fn bars(
     game: Res<Game>,
-    mut bars: Query<(&Bar, &mut Node), Without<Pin>>,
+    mut bars: Query<(&Bar, &mut Node, &ChildOf), Without<Pin>>,
+    mut frames: Query<&mut Visibility>,
     mut pins: Query<(&Pin, &mut Node), Without<Bar>>,
 ) {
     let w = &game.world;
-    for (bar, mut node) in &mut bars {
+    // Without an engine there is nothing to read off them.
+    let idle = |bar: &Bar| w.road.coasts() && (matches!(bar, Bar::Revs) || matches!(bar, Bar::Boost) && !rockets(w));
+    for (bar, mut node, frame) in &mut bars {
+        if matches!(bar, Bar::Revs | Bar::Boost)
+            && let Ok(mut seen) = frames.get_mut(frame.0)
+        {
+            seen.set_if_neq(if idle(bar) { Visibility::Hidden } else { Visibility::Inherited });
+        }
         let v = match bar {
             Bar::Boost => w.boost,
             Bar::Revs => w.car.revs,
@@ -785,7 +808,8 @@ fn panels(
     help.set_if_neq(show(*pinned));
     // Style takes no strokes off in mini golf.
     let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up() || game.world.chase.is_some());
-    style.set_if_neq(show(!putts && !endless));
-    combo.set_if_neq(show(game.world.combo > 1 && !putts && !endless));
+    let plain = putts || endless || game.world.road.coasts() && game.mode == Mode::Race;
+    style.set_if_neq(show(!plain));
+    combo.set_if_neq(show(game.world.combo > 1 && !plain));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }

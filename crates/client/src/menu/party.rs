@@ -2,7 +2,7 @@
 //! ceremony at the end. What is played, what it is worth and who picks is up to the server.
 
 use bevy::prelude::*;
-use protocol::{EVENTS, Event, NOBODY, Night, Rule, Silly, Stage, total};
+use protocol::{Event, NOBODY, Night, Rule, Silly, Stage, total};
 use sim::Road;
 
 use super::{
@@ -38,15 +38,23 @@ pub fn collage(width: f32, height: f32) -> El {
 pub fn part_name(event: Event) -> String {
     match Road::from_index(event.road) {
         Road::PuttPalace => "Three holes of Putt Palace".into(),
+        Road::Downhill => event_name(event),
         Road::CutUp => format!("Cut Up, {} minutes", protocol::PARTY_CUT_UP / 60 / sim::TICK_RATE),
         _ => event_name(event),
     }
 }
 
-/// The five events. Those that are over are dim, and the one that is on or comes next is lit.
+/// Which one it is, such as "Event 2 of 5".
+pub fn number(night: &Night) -> String {
+    let what = if night.is_downhill() { "Round" } else { "Event" };
+    format!("{what} {} of {}", (night.event + 1).min(night.events), night.events)
+}
+
+/// All the events. Those that are over are dim, and the one that is on or comes next is lit.
 fn evening(night: &Night, room: &Room) -> El {
-    let wide = (WIDE - 4.0 * 10.0) / EVENTS as f32;
-    let mut all = line(10.0).kids(night.plan.iter().enumerate().map(|(i, event)| {
+    let count = usize::from(night.events);
+    let wide = (WIDE - (count as f32 - 1.0) * 10.0) / count as f32;
+    let mut all = line(10.0).kids(night.plan[..count].iter().enumerate().map(|(i, event)| {
         let (over, now) = (i < usize::from(night.event), i == usize::from(night.event));
         let ink = if now { ACCENT } else if over { DIM } else { CREAM };
         let (width, height) = (wide - 8.0, 74.0);
@@ -63,7 +71,7 @@ fn evening(night: &Night, room: &Room) -> El {
             (won.node.width, won.node.height, won.node.justify_content) = (percent(100), percent(100), JustifyContent::Center);
             picture = picture.kids([won.fill(PANEL.with_alpha(0.62))]);
         }
-        let mut name = line(8.0).kids([bold((i + 1).to_string(), 20.0, ink), medium(event_name(*event), 17.0, ink)]);
+        let mut name = line(8.0).kids([bold((i + 1).to_string(), 20.0, ink), medium(if night.is_downhill() { hill_name(i, count) } else { event_name(*event) }, 17.0, ink)]);
         (name.node.height, name.node.padding) = (px(32), UiRect::axes(px(10), px(0)));
         let mut el = column(0.0).fill(PANEL.with_alpha(0.95)).edge(if now { ACCENT } else { Color::NONE }).kids([picture, name]);
         (el.node.width, el.node.border, el.node.flex_shrink) = (px(wide), UiRect::all(px(4)), 0.0);
@@ -71,6 +79,10 @@ fn evening(night: &Night, room: &Room) -> El {
     }));
     all.node.width = px(WIDE);
     all
+}
+
+fn hill_name(round: usize, count: usize) -> String {
+    if round + 1 == count { "Double points".into() } else { "Another twist".into() }
 }
 
 fn wide_cell(width: f32, el: El) -> El {
@@ -149,7 +161,11 @@ fn title(text: String) -> El {
 }
 
 fn leave(v: &View, rows: Rows) -> El {
-    let mut el = rows.button(Id::Leave, if v.menu.sure == Some(Id::Leave) { "Really leave?" } else { "Leave the room" }, 24.0);
+    let mut el = rows.button(Id::Leave, match v.menu.sure == Some(Id::Leave) {
+        true => "Really leave?",
+        false if v.session.alone => "Give up",
+        false => "Leave the room",
+    }, 24.0);
     el.node.width = px(230);
     if rows.focused(Id::Leave) { el } else { el.fill(EMPTY.with_alpha(0.55)) }
 }
@@ -157,7 +173,7 @@ fn leave(v: &View, rows: Rows) -> El {
 /// What comes next, in a strip under the cards.
 fn next_strip(v: &View, night: &Night, text: &str, rows: Rows) -> El {
     let Some(event) = night.next() else { return El::new(default()) };
-    let number = format!("Next is event {} of {EVENTS}{}", night.event + 1, if night.is_last() { ", with double points" } else { "" });
+    let number = format!("{}{}", number(night), if night.is_last() { ", with double points" } else { "" });
     panel(WIDE).kids([line(18.0).kids([
         still(Road::from_index(event.road), 168.0, 74.0),
         column(-2.0).kids([medium(number, 20.0, DIM), bold(part_name(event), 32.0, CREAM)]),
@@ -172,6 +188,7 @@ pub fn page(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let Some(night) = &room.night else { return vec![] };
     match night.stage {
         Stage::Picking { picker, offers, .. } => picking(v, room, night, picker, offers, rows),
+        Stage::Reveal { silly, .. } if night.is_downhill() => draw(v, room, night, silly, rows),
         Stage::Reveal { silly, by, .. } => reveal(v, room, night, silly, by, rows),
         // `Playing` only lasts a moment here.
         Stage::Standings { .. } | Stage::Playing | Stage::Over => standings(v, room, night, rows),
@@ -179,7 +196,7 @@ pub fn page(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 }
 
 fn standings(v: &View, room: &Room, night: &Night, rows: Rows) -> Vec<El> {
-    let played = usize::from(night.event).min(EVENTS);
+    let played = usize::from(night.event.min(night.events));
     let all = room.standings();
     let first: Vec<&Player> = all.iter().filter(|s| s.0 == 0).map(|s| s.1).collect();
     let text = match first[..] {
@@ -195,8 +212,8 @@ fn standings(v: &View, room: &Room, night: &Night, rows: Rows) -> Vec<El> {
     if let Some(event) = night.next() {
         right = right.kids([
             medium(if night.is_last() { "Next is the last one, with double points" } else { "Next" }, 21.0, if night.is_last() { ACCENT } else { DIM }).inset(),
-            bold(part_name(event), 30.0, CREAM).inset(),
-            medium("Whoever is last picks a silly rule for it.", 21.0, DIM).inset(),
+            bold(if night.is_downhill() { number(night) } else { part_name(event) }, 30.0, CREAM).inset(),
+            medium(if night.is_downhill() { "The same hill, but with a new twist, and everybody gets something else to roll down in." } else { "Whoever is last picks a silly rule for it." }, 21.0, DIM).wrap(500.0).inset(),
         ]);
     }
     let on = match me.is_some_and(|p| p.ready) {
@@ -279,14 +296,38 @@ fn reveal(v: &View, room: &Room, night: &Night, silly: Silly, by: u8, rows: Rows
     vec![title(silly.rule.name().into()), all, space(4.0), next_strip(v, night, "Starts in", rows)]
 }
 
+/// Down the hill nobody picks: what the round is like, and what everybody has to get down in.
+fn draw(v: &View, room: &Room, night: &Night, silly: Silly, rows: Rows) -> Vec<El> {
+    let picture = scene(silly.rule, 500.0, 230.0);
+    let words = column(6.0).kids([bold(silly.rule.text(), 38.0, CREAM).wrap(800.0), space(6.0), medium("No engines. Everybody who gets down has points, and whoever is first has more.", 23.0, DIM).wrap(800.0)]);
+    let mut top = panel(WIDE).kids([line(34.0).kids([picture, words])]);
+    top.node.padding = UiRect::all(px(18));
+    let players: Vec<&Player> = room.players.iter().filter(|p| p.connected).collect();
+    let wide = (WIDE - 3.0 * 14.0) / 4.0;
+    let mut lots = line(14.0).kids(players.into_iter().map(|p| {
+        let mine = p.id == room.you;
+        let what = p.car.spec().name;
+        let mut el = column(2.0).fill(PANEL.with_alpha(0.975)).edge(if mine { ACCENT } else { EMPTY }).kids([
+            who(p, mine, wide - 50.0, if mine { CREAM } else { DIM }),
+            bold(what, if what.chars().count() > 14 { 28.0 } else { 36.0 }, if mine { ACCENT } else { CREAM }),
+        ]);
+        (el.node.width, el.node.border, el.node.padding, el.node.flex_shrink) = (px(wide), UiRect::all(px(4)), UiRect::axes(px(18), px(10)), 0.0);
+        el
+    }));
+    lots.node.width = px(WIDE);
+    vec![title(silly.rule.name().into()), top, lots, space(2.0), next_strip(v, night, "Starts in", rows)]
+}
+
 /// The end of the evening.
 pub fn ceremony(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let all = room.standings();
+    let hill = room.night.is_some_and(|n| n.is_downhill());
     let first: Vec<&Player> = all.iter().filter(|s| s.0 == 0 && total(&s.1.points) > 0).map(|s| s.1).collect();
     let text = match first[..] {
+        [] if hill => "Nobody got down".into(),
         [] => "The party is over".into(),
-        [p] if p.id == room.you => "You win the night!".into(),
-        [p] => format!("{} wins the night!", p.name),
+        [p] if p.id == room.you => if hill { "You win!" } else { "You win the night!" }.into(),
+        [p] => format!("{} wins{}!", p.name, if hill { "" } else { " the night" }),
         [a, b] => format!("{} and {} win!", a.name, b.name),
         _ => "Everybody wins!".into(),
     };

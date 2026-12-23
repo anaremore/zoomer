@@ -74,6 +74,7 @@ pub enum Venue {
     PuttEvening,
     Quarry,
     Studio,
+    Hill,
     CutUpCoast,
     CutUpCity,
     CutUpCanyon,
@@ -242,6 +243,7 @@ fn describe(
         Venue::PuttEvening => Folder::PuttEvening,
         Venue::Quarry => Folder::Quarry,
         Venue::Studio => Folder::Studio,
+        Venue::Hill => Folder::Hill,
         Venue::CutUpCoast => Folder::CutUpCoast,
         Venue::CutUpCity => Folder::CutUpCity,
         Venue::CutUpCanyon => Folder::CutUpCanyon,
@@ -283,6 +285,7 @@ fn describe(
         horn: signals.horn,
         siren: signals.siren,
         away: w.foot.is_some() || game.onlooker,
+        coasts: w.road.coasts() && !game.backdrop,
         rain: if w.weather == sim::Weather::Rain { crate::rain::heard(w) } else { 0.0 },
     };
     let ear = around::Ear::new(&game, &session, eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3()));

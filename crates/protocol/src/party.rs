@@ -1,6 +1,7 @@
 //! Party Night: five short events in a row, points after each, and a silly rule for the next one,
 //! picked by whoever is last. The server decides everything about it, and says so in the room, which
-//! is always sent whole.
+//! is always sent whole. Downhill goes the same way, but there nobody picks: every round has a twist,
+//! and everybody gets something else to roll down in, both drawn by the server.
 
 use std::cmp::Ordering;
 
@@ -11,6 +12,8 @@ use crate::{Event, Mode, Setup};
 
 /// How many events an evening has.
 pub const EVENTS: usize = 5;
+/// How many rounds there are down the hill.
+pub const HILL_ROUNDS: usize = 4;
 /// So many rules are offered, or fewer if that is all there is.
 pub const OFFERS: usize = 3;
 /// Holes of mini golf in one event, and how long one of Cut Up goes on, in steps.
@@ -18,6 +21,8 @@ pub const PARTY_HOLES: usize = 3;
 pub const PARTY_CUT_UP: u32 = 2 * 60 * sim::TICK_RATE;
 /// Average distance between vehicles in a lane at rush hour.
 const RUSH: f32 = 34.0;
+/// The same where traffic comes up the hill, in the two lanes that go there.
+const UPHILL: f32 = 75.0;
 
 /// Makes one event of the evening sillier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -34,9 +39,25 @@ pub enum Rule {
     /// For the leader only, like the next.
     Mirror,
     IceCream,
+    /// Only down the hill, like all that follow.
+    Fore,
+    Oncoming,
+    Soda,
+    Mixed,
+    Fog,
 }
 
 impl Rule {
+    /// In the order of their numbers.
+    pub const EVERY: [Self; 16] = [
+        Self::Bus, Self::Scooters, Self::Carts, Self::Ice, Self::RushHour, Self::MoonBall, Self::FullTank, Self::BumperCars,
+        Self::NoBrakes, Self::Mirror, Self::IceCream, Self::Fore, Self::Oncoming, Self::Soda, Self::Mixed, Self::Fog,
+    ];
+    /// What can happen down the hill.
+    pub const HILL: [Self; 10] = [
+        Self::Fore, Self::Oncoming, Self::Soda, Self::Mixed, Self::Fog, Self::Ice, Self::NoBrakes, Self::Bus, Self::Scooters, Self::Carts,
+    ];
+    /// What Party Night has.
     pub const ALL: [Self; 11] = [
         Self::Bus, Self::Scooters, Self::Carts, Self::Ice, Self::RushHour, Self::MoonBall, Self::FullTank, Self::BumperCars,
         Self::NoBrakes, Self::Mirror, Self::IceCream,
@@ -55,7 +76,17 @@ impl Rule {
             Self::NoBrakes => "No brakes",
             Self::Mirror => "Mixed-up leader",
             Self::IceCream => "Ice cream duty",
+            Self::Fore => "Fore!",
+            Self::Oncoming => "Wrong way up",
+            Self::Soda => "Soda rockets",
+            Self::Mixed => "Mixed-up steering",
+            Self::Fog => "Pea soup",
         }
+    }
+
+    /// Its name for files.
+    pub fn key(self) -> String {
+        self.name().to_lowercase().replace(' ', "-").replace('!', "")
     }
 
     /// What it does, in one short line.
@@ -72,6 +103,11 @@ impl Rule {
             Self::NoBrakes => "The brakes are broken. The handbrake still works.",
             Self::Mirror => "The leader's steering is the wrong way round.",
             Self::IceCream => "The leader drives the ice cream van.",
+            Self::Fore => "Giant golf balls roll down the hill, faster than you do.",
+            Self::Oncoming => "Somebody told the traffic to come up this way.",
+            Self::Soda => "There is a shaken bottle of soda on the back. Boost to open it.",
+            Self::Mixed => "Everybody's steering is the wrong way round.",
+            Self::Fog => "Thick fog. The road is in there somewhere.",
         }
     }
 
@@ -96,6 +132,7 @@ impl Rule {
             Self::BumperCars => !putt && !cut_up && !setup.contact,
             // On the putting course one would roll off the edge again and again.
             Self::NoBrakes => !putt,
+            Self::Fore | Self::Oncoming | Self::Soda | Self::Mixed | Self::Fog => setup.is_downhill(),
         }
     }
 
@@ -136,6 +173,10 @@ impl Silly {
             Rule::MoonBall => Some(Twist::Moon),
             Rule::FullTank => Some(Twist::FullTank),
             Rule::NoBrakes => Some(Twist::NoBrakes),
+            Rule::Fore => Some(Twist::Fore),
+            Rule::Soda => Some(Twist::FullTank),
+            Rule::Mixed => Some(Twist::Mirror),
+            Rule::Fog => Some(Twist::Fog),
             Rule::Mirror => (you == self.leader).then_some(Twist::Mirror),
             _ => None,
         }
@@ -146,15 +187,21 @@ impl Silly {
     }
 
     pub fn spacing(self) -> Option<f32> {
-        (self.rule == Rule::RushHour).then_some(RUSH)
+        match self.rule {
+            Rule::RushHour => Some(RUSH),
+            Rule::Oncoming => Some(UPHILL),
+            _ => None,
+        }
     }
 }
 
 /// How far the evening is. The points are with the players.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Night {
-    /// The event that is being played or comes next, from 0. After the last one there are `EVENTS`.
+    /// The event that is being played or comes next, from 0. After the last one there are `events`.
     pub event: u8,
+    /// How many there are, which may be fewer than there is room for in `plan`.
+    pub events: u8,
     pub plan: [Event; EVENTS],
     pub stage: Stage,
 }
@@ -174,16 +221,21 @@ pub enum Stage {
 
 impl Night {
     pub(crate) fn is_sane(&self) -> bool {
-        usize::from(self.event) <= EVENTS && self.plan.iter().all(|e| sim::Road::is_known(e.road))
+        usize::from(self.events) <= EVENTS && self.event <= self.events && self.plan.iter().all(|e| sim::Road::is_known(e.road))
     }
 
     /// The event that comes next, or is being played.
     pub fn next(&self) -> Option<Event> {
-        self.plan.get(usize::from(self.event)).copied()
+        self.plan[..usize::from(self.events)].get(usize::from(self.event)).copied()
     }
 
     pub fn is_last(&self) -> bool {
-        usize::from(self.event) + 1 == EVENTS
+        self.event + 1 == self.events
+    }
+
+    /// Whether these are the rounds of Downhill.
+    pub fn is_downhill(&self) -> bool {
+        self.plan[0].road == Road::Downhill.index()
     }
 }
 
@@ -191,6 +243,12 @@ impl Night {
 pub fn points(event: usize, place: usize) -> u8 {
     let points = [5, 3, 2, 1].get(place).copied().unwrap_or(0);
     if event + 1 == EVENTS { points * 2 } else { points }
+}
+
+/// The same down the hill: getting down at all is worth something, whoever is first.
+pub fn hill_points(round: usize, place: usize, down: bool) -> u8 {
+    let points = if down { 2 + [3, 2, 1].get(place).copied().unwrap_or(0) } else { 0 };
+    if round + 1 == HILL_ROUNDS { points * 2 } else { points }
 }
 
 /// Whoever comes first in this order is ahead: more points, or else more of them in the latest event,

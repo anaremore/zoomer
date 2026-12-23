@@ -81,6 +81,21 @@ holes of Putt Palace and two minutes of Cut Up in between.
 - At the end there is a podium. The buttons below it make your driver wave, dance or facepalm, for everybody to see.
 - Nothing of it counts for the leaderboards.
 
+## Downhill
+
+Four short rounds down a mountain, without engines. Only gravity, steering and brakes. Choose it as the mode, alone with
+computer players or in a lobby.
+
+- **Cars are drawn.** Every round you get something else to roll down in, from the scooter to the bus. Nobody gets the same,
+  unless everybody has to.
+- **Every round has a twist:** giant golf balls that roll faster than you do, traffic that comes up, thick fog, ice, no
+  brakes, or a shaken bottle of soda on the back, which the boost button opens.
+- **Speed is all you have.** Straw bales, grass and hard braking cost some of it. Close behind somebody there is less
+  wind. If you are stuck, the button to get out has somebody give you a push.
+- **Points:** 2 for getting down at all, and 3, 2 or 1 more for the first three. The last round counts double.
+- With the **golf ball** set to roll along, it is golf: few strokes and a short time are what counts.
+- Nothing of it counts for the leaderboards.
+
 ## Waving and dancing
 
 Hold **`** (left of the 1) or **J**, press in and hold the right stick of a gamepad, or hold the plus button of

@@ -72,24 +72,27 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway" | "party")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway" | "party" | "downhill")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill")) {
         steps.extend(cut_up());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill")) {
         steps.extend(getaway());
     }
     // Also as a part of its own.
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill")) {
         steps.extend(party_night());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party")) {
+        steps.extend(downhill());
     }
     app.insert_resource(Script {
         folder,
@@ -2426,6 +2429,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(CutUp, "cut-up"));
     steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps.extend(course!(MovieStudio, "movie-studio"));
+    steps.extend(course!(Downhill, "downhill"));
     steps
 }
 
@@ -2450,10 +2454,12 @@ fn cut_up() -> Vec<Step> {
         Shot("cut-up-setup"),
         Key(KeyCode::ArrowRight),
         Key(KeyCode::ArrowRight),
-        Check("and after it and Getaway everything is as it was", |w| {
+        Key(KeyCode::ArrowRight),
+        Check("and after it, Getaway and Downhill everything is as it was", |w| {
             let s = settings(w).solo;
             (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
         }),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Click(Id::Start, 0.5),
@@ -2510,7 +2516,8 @@ fn getaway() -> Vec<Step> {
         Release,
         Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
         Key(KeyCode::ArrowLeft),
-        Check("Getaway is the last of the modes, on the same road", |w| {
+        Key(KeyCode::ArrowLeft),
+        Check("Getaway is one of the modes, on the same road", |w| {
             let s = settings(w).solo;
             s.is_getaway() && s.road == sim::Road::CoastBends
         }),
@@ -2544,6 +2551,93 @@ fn getaway() -> Vec<Step> {
         Do(|w| w.resource_mut::<Settings>().solo = default()),
         Wait(0.5),
     ]
+}
+
+/// Alone, all four rounds of it, and in a lobby up to the first.
+fn downhill() -> Vec<Step> {
+    const ESC: Step = Key(KeyCode::Escape);
+    let round = |shot: &'static str| {
+        [Do(fake::go_on), Wait(1.2), Do(|w| w.resource_mut::<Game>().world.skip_intro()), Wait(1.5), Shot(shot), Do(over_and_out), Wait(1.0)]
+    };
+    let mut steps = vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::CoastBends, ..default() };
+            s.rivals = protocol::Bots { count: 3, skill: protocol::Skill::Normal };
+            s.server = "golf.example.com".into();
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowLeft),
+        Check("Downhill is a mode with a road of its own", |w| settings(w).solo.is_downhill() && settings(w).solo.mode == Mode::Race),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Rolls)),
+        Key(KeyCode::ArrowRight),
+        Check("a ball can come along", |w| settings(w).solo.is_downhill() && settings(w).solo.mode == Mode::Golf),
+        Wait(3.0),
+        Shot("downhill-setup"),
+        Key(KeyCode::ArrowRight),
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(1.0),
+        Check("first it says what is drawn", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(protocol::Stage::Reveal { .. }))),
+        Shot("downhill-draw"),
+        Key(KeyCode::Enter),
+        Check("one press doesn't end it", |w| page(w) == Some(Page::Between)),
+    ];
+    steps.extend(round("downhill-soda"));
+    steps.extend([
+        Check("points after a round", |w| page(w) == Some(Page::Between) && matches!(stage(w), Some(protocol::Stage::Standings { .. })) && focus(w) == Some(Id::Ready)),
+        Shot("downhill-standings"),
+        Wait(0.6),
+        Key(KeyCode::Enter),
+        Check("then the next one is drawn", |w| matches!(stage(w), Some(protocol::Stage::Reveal { .. }))),
+        Shot("downhill-draw-second"),
+    ]);
+    steps.extend(round("downhill-fore"));
+    steps.extend([Wait(0.6), Key(KeyCode::Enter), Wait(0.3)]);
+    steps.extend(round("downhill-fog"));
+    steps.extend([Wait(0.6), Key(KeyCode::Enter), Wait(0.3), Shot("downhill-draw-last")]);
+    steps.extend(round("downhill-oncoming"));
+    steps.extend([
+        Wait(2.0),
+        Check("the last round ends with a podium", |w| page(w) == Some(Page::Results) && stage(w) == Some(protocol::Stage::Over)),
+        Shot("downhill-podium"),
+        ESC,
+        Check("back from the hill", |w| page(w) == Some(Page::Setup) && !w.resource::<Session>().alone),
+        ESC,
+        Do(|w| w.resource_mut::<Settings>().solo = default()),
+        Click(Id::Multiplayer, 0.5),
+        Release,
+        Click(Id::NewLobby, 0.5),
+        Release,
+        Click(Id::Create, 0.5),
+        Release,
+        Wait(1.2),
+        Click(Id::Events, 0.5),
+        Release,
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::Downhill.index() }), 0.5),
+        Release,
+        Check("a lobby can go down the hill", |w| page(w) == Some(Page::Room) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_downhill() && r.setup.contact)),
+        Shot("downhill-room"),
+        Click(Id::OpenRules, 0.5),
+        Release,
+        Shot("downhill-rules"),
+        ESC,
+        Click(Id::Events, 0.5),
+        Release,
+        Shot("downhill-events"),
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Golf, road: 0 }), 0.5),
+        Release,
+        Check("other events are as they were", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.road == sim::Road::LongDrive && !r.setup.contact && r.setup.density == 1)),
+        ESC,
+        ESC,
+        ESC,
+        ESC,
+        Check("home from the hill", |w| page(w) == Some(Page::Main)),
+        Wait(0.5),
+    ]);
+    steps
 }
 
 /// Right behind somebody, much too fast.
@@ -2763,6 +2857,8 @@ fn party_night() -> Vec<Step> {
         Click(Id::Mode, 0.95),
         Release,
         Check("the next mode after it is golf on a course", |w| w.resource::<Session>().room.as_ref().is_some_and(|r| !r.setup.is_party() && r.setup.mode == Mode::Golf)),
+        Click(Id::Mode, 0.5),
+        Release,
         Click(Id::Mode, 0.5),
         Release,
         Click(Id::Mode, 0.5),

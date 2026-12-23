@@ -239,7 +239,24 @@ const EVENING: [protocol::Event; protocol::EVENTS] = [
 ];
 const POINTS: [[u8; 4]; protocol::EVENTS] = [[1, 5, 3, 2], [5, 2, 1, 3], [3, 1, 5, 2], [5, 3, 1, 2], [6, 10, 2, 4]];
 
+/// The rounds down the hill.
+const TWISTS: [Rule; protocol::HILL_ROUNDS] = [Rule::Soda, Rule::Fore, Rule::Fog, Rule::Oncoming];
+const LOTS: [sim::CarKind; 4] = [sim::CarKind::Bus, sim::CarKind::GolfCart, sim::CarKind::ShotCaller, sim::CarKind::Cruiser];
+
+/// Shows the next one, and what everybody drives in it.
+fn draws(session: &mut Session, event: u8, plan: &mut Plan) {
+    let Some(room) = &mut session.room else { return };
+    let hill = protocol::Event { mode: room.setup.kind(), road: sim::Road::Downhill.index() };
+    let silly = Silly { rule: TWISTS[usize::from(event)], leader: protocol::NOBODY };
+    room.night = Some(Night { event, events: protocol::HILL_ROUNDS as u8, plan: [hill; protocol::EVENTS], stage: Stage::Reveal { until: 0, silly, by: protocol::NOBODY } });
+    room.players.iter_mut().enumerate().for_each(|(i, p)| p.car = LOTS[(i + usize::from(event)) % LOTS.len()]);
+    (session.status, plan.wait) = (Status::Between, 7.0);
+}
+
 fn part(setup: MatchSetup, at: usize, silly: Option<Silly>) -> MatchSetup {
+    if setup.is_downhill() {
+        return MatchSetup { evening: Evening::Part, silly, ..setup };
+    }
     let event = EVENING[at];
     MatchSetup { mode: event.mode.into(), road: sim::Road::from_index(event.road), carts: false, evening: Evening::Part, silly, ..setup }
 }
@@ -254,11 +271,12 @@ fn event_over(session: &mut Session, plan: &mut Plan, automated: bool) {
     }
     night.event += 1;
     plan.wait = if automated { f32::INFINITY } else { 9.0 };
-    if at + 1 == protocol::EVENTS {
+    if night.event == night.events {
         night.stage = Stage::Over;
         over(session);
         if let Some(room) = &mut session.room {
-            (room.night, room.setup) = (None, MatchSetup { evening: Evening::Whole, silly: None, ..room.setup }.tidy());
+            let evening = if room.setup.is_downhill() { default() } else { Evening::Whole };
+            (room.night, room.setup) = (None, MatchSetup { evening, silly: None, ..room.setup }.tidy());
         }
     } else {
         (session.status, night.stage) = (Status::Between, Stage::Standings { until: 0 });
@@ -267,6 +285,9 @@ fn event_over(session: &mut Session, plan: &mut Plan, automated: bool) {
 
 fn picks(session: &mut Session, plan: &mut Plan) {
     let Some(room) = &mut session.room else { return };
+    if let Some(night) = room.night.filter(|n| n.is_downhill()) {
+        return draws(session, night.event, plan);
+    }
     let picker = room.standings().last().map_or(protocol::NOBODY, |s| s.1.id);
     let Some(night) = &mut room.night else { return };
     let offers = if night.event % 2 == 1 { [Rule::Bus, Rule::IceCream, Rule::Ice] } else { [Rule::Ice, Rule::NoBrakes, Rule::Mirror] };
@@ -308,6 +329,7 @@ fn serve(
     }
     for request in requests.read() {
         let you = session.room.as_ref().map_or(0, |r| r.you);
+        let hill = session.room.as_ref().is_some_and(|r| r.setup.is_downhill());
         let me = session.room.as_mut().and_then(|r| r.players.iter_mut().find(|p| p.id == you));
         match request {
             Request::Create | Request::Join(_) | Request::Invited { .. } | Request::Open { .. } | Request::Unlock { .. } => {
@@ -346,10 +368,14 @@ fn serve(
                     hear: default(),
                     counts: false,
                     night: None,
-                    heist: Some(protocol::Heist { round: 0, of: bots.count + 1, robber: 0 }),
+                    heist: setup.is_getaway().then_some(protocol::Heist { round: 0, of: bots.count + 1, robber: 0 }),
                     bots: *bots,
                 });
                 session.house.chat = false;
+                if setup.is_downhill() {
+                    draws(session, 0, &mut plan);
+                    continue;
+                }
                 game.robber = 0;
                 game.begin(*setup, settings.car, false);
                 game.line_up(0);
@@ -360,13 +386,17 @@ fn serve(
             Request::SetSetup(setup) => {
                 session.room.iter_mut().for_each(|r| r.setup = *setup);
             }
+            Request::Start if hill => {
+                session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.points = default());
+                draws(session, 0, &mut plan);
+            }
             Request::Start => {
                 session.status = Status::Playing;
                 // The walk through the menus ends it itself, however long it takes.
                 plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
                 if let Some(room) = &mut session.room {
                     if room.setup.is_party() {
-                        let night = Night { event: 0, plan: EVENING, stage: Stage::Playing };
+                        let night = Night { event: 0, events: protocol::EVENTS as u8, plan: EVENING, stage: Stage::Playing };
                         room.players.iter_mut().for_each(|p| p.points = default());
                         (room.night, room.setup) = (Some(night), part(room.setup, 0, None));
                     }

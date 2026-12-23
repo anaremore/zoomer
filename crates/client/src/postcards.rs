@@ -143,7 +143,7 @@ impl Card {
             text.split(';').filter_map(|it| numbers(it).transpose()).collect()
         }
         fn rule(text: &str) -> Result<Rule, String> {
-            Rule::ALL.into_iter().find(|r| r.name().to_lowercase().replace(' ', "-") == text).ok_or(format!("{text:?} is no rule"))
+            Rule::EVERY.into_iter().find(|r| r.key() == text).ok_or(format!("{text:?} is no rule"))
         }
         fn near(text: &str) -> Result<(Kind, [f32; 2]), String> {
             let (kind, place) = text.split_once(',').unwrap_or((text, ""));

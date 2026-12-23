@@ -19,7 +19,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
-`--menu-part party` through an evening of Party Night,
+`--menu-part party` through an evening of Party Night, `--menu-part downhill` through Downhill,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--menu-shots DIR --menu-part courses --size 2560x1440` photographs every course, and `python scripts/course_cards.py DIR`
@@ -64,6 +64,12 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   How fair it is: `RUNS=8 cargo test --release -p server --lib chases -- --ignored --nocapture` has bots play it on every
   course and counts who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` (the robber's car) pick what to play.
   `cargo run -- --net-alone --road 0 --net-shots DIR --net-rounds 2` plays rounds by itself, with pictures of what happens.
+- Downhill, four rounds without engines: the road, its bales, ramps and giant balls are the tables at the top of
+  `crates/sim/src/downhill.rs`, and how bots drive it is in `bot/hill.rs`. `cargo run --release -p sim --example downhill` has the
+  bot take everything on wheels down it, `-- golf fore` with a ball and a twist. The rounds are those of Party Night
+  with other rules, in `crates/server/src/rooms/night.rs`. What it looks like is in `crates/client/src/hill`: `ground.rs`
+  is the mountain and the road, `props.rs` what stands there, `shows.rs` what moves and is heard.
+  It is in neither `Road::ALL` nor `Road::EVERY`: `cargo run -- --road 9 --race`. `--net-alone --road 9` plays all rounds.
 - Quarry Drop: the ledges, jumps and blasts are the tables at the top of `crates/sim/src/quarry.rs`, where the height of
   everything is measured from the haul road beside the ledges. `cargo run --release -p sim --example quarry -- 3` has the
   bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.

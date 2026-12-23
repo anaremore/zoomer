@@ -220,12 +220,13 @@ pub fn plugin(app: &mut App) {
         .init_resource::<wear::Yard>()
         .init_resource::<Ahead>()
         .init_resource::<studio::shows::Torn>()
+        .init_resource::<crate::hill::shows::Straw>()
         .add_systems(Startup, setup)
         .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, relight.after(Draw).after(crate::flyover::fly));
@@ -1315,7 +1316,8 @@ fn spawn_traffic(
     }
     // On the endless road others take their places all the time: see `highway::repaint`.
     let seed = if game.world.is_cut_up() { 0 } else { game.seed };
-    let key = (game.world.road, seed, game.density);
+    // A silly rule can change how many there are.
+    let key = (game.world.road, seed, game.world.traffic.vehicles.len());
     if look.shown == Some(key) {
         return;
     }

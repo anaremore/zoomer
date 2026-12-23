@@ -64,6 +64,7 @@ mod garage;
 mod getaway;
 mod glide;
 mod highway;
+mod hill;
 mod hud;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;

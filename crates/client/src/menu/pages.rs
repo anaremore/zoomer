@@ -160,6 +160,7 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
 pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
         _ if road == sim::Road::CutUp => "Cut Up",
+        _ if road == sim::Road::Downhill => "Downhill",
         protocol::Mode::Golf => "Golf",
         protocol::Mode::Race => "Race",
         protocol::Mode::Getaway => "Getaway",
@@ -171,6 +172,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
+        _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more.",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
@@ -179,6 +181,14 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
 
 pub fn on_off(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
+}
+
+pub fn hill_rounds() -> String {
+    format!("{}, and the last one counts double", protocol::HILL_ROUNDS)
+}
+
+pub fn rolls_name(setup: &MatchSetup) -> &'static str {
+    if setup.mode == Mode::Golf { "Rolls along" } else { "Stays at home" }
 }
 
 pub fn carts_name(setup: &MatchSetup) -> &'static str {
@@ -251,6 +261,7 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     match setup.mode {
         _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
         _ if setup.is_cut_up() => blurb.into(),
+        _ if setup.is_downhill() => format!("{blurb}.  {length}"),
         Mode::Golf => format!("{blurb}.  Par {}, {length}", setup.road.par()),
         Mode::Race => format!("{blurb}.  {length}"),
     }
@@ -278,7 +289,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
@@ -292,6 +303,13 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
             rows.choice(Id::Density, "Traffic", density_name(s)),
             rows.choice(Id::Weather, "Weather", s.weather.name()),
             low(fact("You start as", "The robber".into())),
+        ])
+    } else if s.is_downhill() {
+        house_rules([
+            rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
+            rows.choice(Id::Rolls, "Golf ball", rolls_name(s)),
+            fact("Rounds", hill_rounds()),
+            fact("Twists", "Another one every round".into()),
         ])
     } else if s.is_putt() {
         house_rules([
@@ -310,6 +328,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
+        _ if s.is_downhill() => ("This one stays at the top. What you roll down in is drawn, and changes every round".into(), ACCENT),
         _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),

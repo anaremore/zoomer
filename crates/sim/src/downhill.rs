@@ -1,0 +1,245 @@
+//! Downhill: a steep road and no engines. Only gravity, steering and brakes.
+//!
+//! The hill comes down in terraces, steep and less steep by turns, so whoever is quick leaves the ground where it
+//! drops away. Nothing here remembers anything: straw stands where it stands, and where the giant golf balls of
+//! `Twist::Fore` are depends on nothing but the tick, so it is the same for everybody.
+
+use crate::{exact::Exact, studio::Ramp, *};
+
+pub(crate) const BENDS: [(f32, f32, f32); 8] = [
+    (255.0, 420.0, 150.0),
+    (450.0, 640.0, -125.0),
+    (960.0, 1110.0, 420.0),
+    (1175.0, 1345.0, -105.0),
+    (1385.0, 1570.0, 115.0),
+    (1690.0, 1820.0, -420.0),
+    (2165.0, 2335.0, 110.0),
+    (2375.0, 2560.0, -120.0),
+];
+/// It starts behind the grid, and never goes up again.
+pub(crate) const CLIMBS: [(f32, f32, f32); 7] = [
+    (-230.0, 230.0, -112.0),
+    (230.0, 665.0, -70.0),
+    (665.0, 1150.0, -132.0),
+    (1150.0, 1600.0, -72.0),
+    (1600.0, 2140.0, -150.0),
+    (2140.0, 2580.0, -72.0),
+    (2580.0, 2965.0, -92.0),
+];
+
+/// Two wooden ramps in the middle of the steepest pieces, to take or to leave.
+pub const RAMPS: [Ramp; 2] =
+    [Ramp { lip: 860.0, long: 24.0, kick: 0.17, back: 5.0 }, Ramp { lip: 1925.0, long: 26.0, kick: 0.20, back: 5.0 }];
+
+/// Stacks of straw in the road, across and along. Each is this much to either side.
+pub const BALES: [(f32, f32); 24] = [
+    (-6.5, 95.0), (6.5, 95.0),
+    (0.0, 160.0),
+    (-9.0, 690.0), (-5.6, 690.0), (5.6, 730.0), (9.0, 730.0),
+    (-7.0, 985.0),
+    (0.0, 1135.0), (3.4, 1135.0),
+    (-4.5, 1625.0), (4.5, 1625.0),
+    (-8.5, 1760.0), (8.5, 1800.0),
+    (7.5, 2030.0), (4.1, 2030.0), (-5.0, 2095.0), (-8.4, 2095.0),
+    (-7.0, 2620.0), (3.0, 2620.0),
+    (-2.0, 2700.0), (8.0, 2700.0),
+    (4.5, 2780.0), (-6.5, 2780.0),
+];
+pub const BALE: f32 = 1.55;
+/// Whoever flies higher than this clears them.
+pub const BALE_HIGH: f32 = 1.3;
+/// Straw takes this share of the speed.
+const STRAW: f32 = 0.24;
+
+/// Feet push up to this speed, and that hard.
+const FEET: (f32, f32) = (4.0, 2.6);
+/// What a rocket made of soda adds, m/s^2.
+const SODA: f32 = 4.2;
+/// The wind against a car of 1.4 tonnes, for every (m/s)^2. Without an engine, heavy things roll faster.
+const WIND: f32 = 0.00062;
+/// What is left of the wind close behind somebody, how close that is, and how far to the side.
+const LEE: f32 = 0.45;
+const BEHIND: (f32, f32) = (28.0, 1.7);
+/// Grass takes less than gravel does, or nobody would ever get going again.
+pub(crate) const GRASS: f32 = 0.35;
+/// Off again after a crash at this speed, and slower than that anybody can ask for it.
+pub(crate) const AGAIN: f32 = 9.0;
+const STUCK: f32 = 6.0;
+/// Nobody is any faster than this down here, not even with soda (m/s).
+pub const FASTEST: f32 = 85.0;
+/// This far past the ball on the tee it is missed.
+const MISSED: f32 = 8.0;
+/// A ball that rolls by itself goes at least this fast.
+pub(crate) const FLOW: f32 = 23.0;
+/// Where the green begins, on which it rolls like anywhere.
+pub(crate) const GREEN: f32 = 2850.0;
+
+/// What pushes a car or bike that has no engine, m/s^2. `forward` is its speed the way it is put in gear.
+pub(crate) fn push(gas: f32, forward: f32, soda: bool) -> f32 {
+    let feet = gas * FEET.1 * (FEET.0 - forward).clamp(0.0, 1.0);
+    if soda { feet + SODA } else { feet }
+}
+
+/// What the wind takes, m/s^2.
+pub(crate) fn wind(mass: f32, forward: f32) -> f32 {
+    let light = (1.4 / mass).sqrt().sqrt().sqrt().clamp(0.86, 1.12);
+    WIND * light * forward * forward.abs()
+}
+
+// -------------------------------------------------------------------- Balls
+
+/// One of the giant golf balls that come down the hill in `Twist::Fore`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Giant {
+    /// Counts up, below zero for those that were on their way before the start.
+    pub number: i32,
+    pub x: f32,
+    pub s: f32,
+    /// How fast it goes across and along.
+    pub vx: f32,
+    pub vs: f32,
+}
+
+pub const GIANT: f32 = 1.7;
+/// How fast they roll, and steps from one to the next.
+const ROLLS: f32 = 33.0;
+const EVERY: i32 = 3 * TICK_RATE as i32 + TICK_RATE as i32 / 2;
+/// More than were ever on their way before the start, in seventeens.
+const MANY: i32 = 17 * 100;
+/// They come out from behind the start, and those before the green light from in front of the grid.
+const FROM: f32 = -250.0;
+const PEN: f32 = 60.0;
+const UNTIL: f32 = COURSE_LENGTH + 60.0;
+
+/// Everybody who is on the way at this step, those in front first.
+pub fn giants(tick: u32) -> impl Iterator<Item = Giant> {
+    let since = tick as i32 - GO_TICK as i32 - 2 * TICK_RATE as i32;
+    let longest = ((UNTIL - FROM) / ROLLS) as i32 * TICK_RATE as i32;
+    // Plain division goes the wrong way below zero.
+    let which = |steps: i32| (steps + MANY * EVERY) / EVERY - MANY;
+    let (first, last) = (which(since - longest), which(since));
+    (first..=last).filter_map(move |number| {
+        let s = FROM + ROLLS * (since - number * EVERY) as f32 / TICK_RATE as f32;
+        let (wide, each) = (7.5, 0.016);
+        let at = s * each + ((number + MANY) % 17) as f32 * 2.4;
+        let from = if number < 0 { PEN } else { FROM };
+        (s >= from && s < UNTIL).then(|| Giant { number, x: wide * at.sine(), s, vx: wide * at.cosine() * each * ROLLS, vs: ROLLS })
+    })
+}
+
+// -------------------------------------------------------------------- World
+
+impl World {
+    /// Whether nothing but the hill drives anybody here.
+    pub fn is_downhill(&self) -> bool {
+        self.road.coasts()
+    }
+
+    /// Nobody is on this road but those who race, unless traffic comes up the hill. Then it keeps to its own lanes.
+    pub(crate) fn open_hill(&mut self) {
+        self.keep_traffic(|v| v.speed < 0.0);
+        self.quarry = Some(quarry::Flight::default());
+        self.refresh_ahead();
+    }
+
+    /// What is left of the controls without an engine. Nobody gets out, but whoever stands about can ask to be put
+    /// back on the road, which costs as much as a crash.
+    pub(crate) fn coast(&mut self, input: Input, events: &mut Vec<Event>) -> Input {
+        if !self.is_downhill() {
+            return input;
+        }
+        if input.door && self.phase == Phase::Playing && self.crashed <= 0.0 && self.car.speed.abs() < STUCK {
+            self.crash(events);
+        }
+        let soda = input.boost && self.twist == Some(Twist::FullTank);
+        Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: soda, ..input }
+    }
+
+    /// Whether the player's car is close behind somebody, out of the wind.
+    pub fn in_lee(&self) -> bool {
+        let me = &self.car;
+        self.is_downhill() && me.speed > 12.0 && self.crashed <= 0.0 && self.seen_rivals().any(|b| {
+            let gap = b.s - b.half_length - me.s;
+            gap > 0.0 && gap < BEHIND.0 && (b.x - me.x).abs() < BEHIND.1
+        })
+    }
+
+    /// The player's car among what is on the hill, after a step that began at `before`.
+    pub(crate) fn run_down(&mut self, before: f32, events: &mut Vec<Event>) {
+        if !self.is_downhill() || self.car.fall.y < 0.0 {
+            return;
+        }
+        // Nobody can drive back up to a ball they missed on the tee, so the hill plays that one.
+        if self.mode == Mode::Golf && self.ball.teed && self.car.s > self.ball.pos.s + MISSED {
+            self.strokes += 1;
+            self.ball.teed = false;
+            self.ball.vel.s = FLOW;
+        }
+        let spec = self.car.kind.spec();
+        if self.in_lee() {
+            self.car.speed += wind(spec.mass, self.car.speed) * (1.0 - LEE) * DT;
+        }
+        let (half_width, half_length) = self.car.extent(&spec);
+        let nose = half_length * self.car.velocity_s().sign();
+        let low = self.car.fall.y - self.road.floor(self.car.x, self.car.s) < BALE_HIGH;
+        let met = |&&(x, s): &&(f32, f32)| {
+            let (from, to) = (before + nose, self.car.s + nose);
+            (from < s) != (to < s) && (self.car.x - x).abs() < BALE + half_width
+        };
+        if low && self.car.speed > 3.0 && BALES.iter().find(met).is_some() {
+            self.slow_down(STRAW);
+            self.miss_out();
+            events.push(Event::Bump(4.0));
+        }
+        if self.twist == Some(Twist::Fore) && self.invulnerable <= 0.0 {
+            self.meet_giants(events);
+        }
+    }
+
+    fn meet_giants(&mut self, events: &mut Vec<Event>) {
+        let mut b = self.car.body();
+        let Some(ball) = giants(self.tick).find(|g| (g.s - b.s).abs() < 12.0) else { return };
+        if b.y > 2.0 * GIANT {
+            return;
+        }
+        // The place on the car that is nearest to the ball.
+        let (sin, cos) = b.yaw.sine_cosine();
+        let (dx, ds) = (ball.x - b.x, ball.s - b.s);
+        let right = (dx * cos - ds * sin).clamp(-b.half_width, b.half_width);
+        let ahead = (dx * sin + ds * cos).clamp(-b.half_length, b.half_length);
+        let (nx, ns) = (b.x + right * cos + ahead * sin - ball.x, b.s - right * sin + ahead * cos - ball.s);
+        let far = nx.long_side(ns);
+        if far >= GIANT {
+            return;
+        }
+        let n = if far > 0.05 { (nx / far, ns / far) } else { (1.0, 0.0) };
+        // Out of it a little at a time, so that nothing jumps.
+        let out = (GIANT - far).min(0.12);
+        (b.x, b.s) = (b.x + n.0 * out, b.s + n.1 * out);
+        let meeting = (ball.vx - b.vx) * n.0 + (ball.vs - b.vs) * n.1;
+        if meeting > 0.0 {
+            let push = meeting * 1.35;
+            (b.vx, b.vs) = (b.vx + n.0 * push, b.vs + n.1 * push);
+            b.spin += (right * n.1 - ahead * n.0) * push * 0.05;
+            if self.touched <= 0.0 {
+                events.push(Event::Bump(push.max(3.0)));
+            }
+        }
+        self.car.take(&b);
+        self.car.x = self.road.keep_in(self.car.x, self.car.s, b.half_width);
+        self.miss_out();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without an engine nobody gets out of anywhere but down, so there must be a slope all the way.
+    #[test]
+    fn it_never_goes_up() {
+        for s in -225..2955 {
+            assert!(Road::Downhill.climb(s as f32) <= 0.0, "up at {s}");
+        }
+    }
+}
