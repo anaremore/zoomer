@@ -17,6 +17,7 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects,
+    bests::Bests,
     binds::Binds,
     input::Device,
     feats::{self, Beaten, Counts},
@@ -156,6 +157,8 @@ pub struct Settings {
     pub aces: u32,
     /// How far they are with what is earned: see `feats`.
     pub counts: Counts,
+    /// The best of their rounds on every course.
+    pub bests: Bests,
     /// Real players who finished behind them.
     pub beaten: Beaten,
     /// Keys of what was earned and not looked at in the shop yet.
@@ -240,6 +243,7 @@ impl Default for Settings {
             driver: Character::default(),
             aces: 0,
             counts: default(),
+            bests: default(),
             beaten: default(),
             fresh: Vec::new(),
             rival: None,
@@ -446,7 +450,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -466,6 +470,7 @@ impl Settings {
             self.bought.join(" "),
             self.wear.to_text(),
             self.counts.to_text(),
+            self.bests.to_text(),
             self.beaten.to_text(),
             self.fresh.join(" "),
             self.aces,
@@ -557,6 +562,7 @@ impl Settings {
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
+                "bests" => set(&mut s.bests, unquote(value).map(|v| Bests::from_text(&v))),
                 "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
                 "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
@@ -827,6 +833,7 @@ mod tests {
             driver: Character::random(77),
             aces: 12,
             counts: Counts::from_text("cuts=37 from_the_future=4"),
+            bests: Bests::from_text("7-1-golf-2=48000 7-1-race-2=23616"),
             beaten: Beaten::from_text(&format!("{}=2", identity::friends::Code([7; 16]))),
             fresh: vec!["shark".into()],
             rival: Some(Character::random(5)),
@@ -969,7 +976,7 @@ mod tests {
         assert_eq!((s.wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
         assert_eq!(s.counts.to_text(), "cuts=100 thrown_out=9");
         assert_eq!(Settings::from_text(&s.to_text()), s);
-        for odd in ["earning = 7", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
+        for odd in ["earning = 7", "bests = 7", "bests = \"no end", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
     }

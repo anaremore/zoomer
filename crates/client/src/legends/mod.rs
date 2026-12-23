@@ -41,20 +41,30 @@ fn claim(session: Res<Session>, mut settings: ResMut<Settings>, mut game: ResMut
     }
 }
 
-/// What the results say about it: what was won, or what is still out there.
-pub fn prize(game: &Game, settings: &Settings) -> String {
+/// What the results say about it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Prize {
+    None,
+    Won(CarKind),
+    /// Stolen, but too broken to win it.
+    Dead,
+    /// This one is still out there. Only said now and then: see `feats::mention`.
+    Tip(CarKind),
+}
+
+pub fn prize(game: &Game, settings: &Settings) -> Prize {
     let w = &game.world;
     let here = w.road.legend();
     if game.is_watching() {
-        String::new()
+        Prize::None
     } else if let Some(car) = game.prize {
-        format!("\n{} unlocked! It is in your garage now", car.spec().name)
+        Prize::Won(car)
     } else if w.foot.is_none() && w.disabled() && w.prize(w.ride).is_some() {
-        "\nIt has to drive over the line to be yours".into()
-    } else if w.earned().is_none() && !settings.owns(here) {
-        format!("\nStill out there some nights: {}. Steal it and finish in it", here.spec().name)
+        Prize::Dead
+    } else if game.tip && w.earned().is_none() && !settings.owns(here) {
+        Prize::Tip(here)
     } else {
-        String::new()
+        Prize::None
     }
 }
 

@@ -81,7 +81,8 @@ impl Finale {
         if self.show { SHOW } else { 0.0 }
     }
 
-    fn cut(&self) -> f32 {
+    /// When the picture changes from the line to the driver.
+    pub fn cut(&self) -> f32 {
         CUT + self.wait()
     }
 
@@ -114,26 +115,42 @@ impl Finale {
         (self.age >= self.cut()).then_some(self.age - self.cut())
     }
 
-    /// The points on screen: the big line, what they are made of, and the total.
+    /// All the style points of the round.
+    pub fn total(&self) -> u32 {
+        self.style as u32
+    }
+
+    /// Whether they are the player's.
+    pub fn is_saved(&self) -> bool {
+        self.before.is_some()
+    }
+
+    /// As many of them as have been counted by now.
+    pub fn counted(&self) -> u32 {
+        (self.style * ease(part(self.clock(), COUNT))) as u32
+    }
+
+    /// What earned them.
+    pub fn parts(&self) -> Vec<(&'static str, u32)> {
+        let Tally { near, cut, drift } = self.tally;
+        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("other", self.style - near - cut - drift)];
+        all.into_iter().filter(|(_, points)| *points >= 1.0).map(|(name, points)| (name, points as u32)).collect()
+    }
+
+    /// What the player has saved up, once these drop into it.
+    pub fn banked(&self) -> Option<u32> {
+        let before = self.before.filter(|_| self.clock() >= PAY.0)?;
+        Some(before.saturating_add((self.style * ease(part(self.clock(), PAY))) as u32))
+    }
+
+    /// The same for the middle of the screen, where the others are watched: the big line, what they are made of, and the total.
     pub fn payout(&self) -> Option<[String; 3]> {
         if self.clock() < COUNT.0 || self.style < 1.0 {
             return None;
         }
-        let up = ease(part(self.clock(), COUNT));
-        let big = format!("+{} style", thousands((self.style * up) as u32));
-        let kinds = [
-            ("near misses", self.tally.near),
-            ("cutting up", self.tally.cut),
-            ("drifts", self.tally.drift),
-            ("other", self.style - self.tally.near - self.tally.cut - self.tally.drift),
-        ];
-        let kinds = kinds.into_iter().filter(|(_, points)| *points >= 1.0);
-        let split: Vec<String> =
-            kinds.map(|(name, p)| format!("{name} {}", thousands((p * up) as u32))).collect();
-        let total = self.before.filter(|_| self.clock() >= PAY.0).map_or(String::new(), |before| {
-            let paid = self.style * ease(part(self.clock(), PAY));
-            format!("{} style points banked", thousands(before.saturating_add(paid as u32)))
-        });
+        let big = format!("+{} style", thousands(self.counted()));
+        let split: Vec<String> = self.parts().into_iter().map(|(name, p)| format!("{name} {}", thousands(p))).collect();
+        let total = self.banked().map_or(String::new(), |n| format!("{} style points saved", thousands(n)));
         Some([big, split.join("    "), total])
     }
 

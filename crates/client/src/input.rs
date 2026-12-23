@@ -427,7 +427,8 @@ pub fn look_around(
     }
     c.was_on_foot = on_foot.is_some();
     // On foot the mouse always moves the view. Runs without anybody leave it alone.
-    let walks = on_foot.is_some() && !game.hands_off && !game.bot && c.link.is_some();
+    // At the end it is for the buttons.
+    let walks = on_foot.is_some() && game.finale.is_none() && !game.hands_off && !game.bot && c.link.is_some();
     let drag = (mouse.pressed(MouseButton::Right) || walks) && !game.hands_off;
     // Held in place, so a long drag never runs into the edge of the screen.
     let grab = if drag { CursorGrabMode::Locked } else { CursorGrabMode::None };
