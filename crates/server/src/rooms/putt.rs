@@ -4,7 +4,7 @@
 //! ball until then has to fit that. Whoever says nothing in time gets the most there is.
 
 use protocol::{Card, Green, Putted};
-use sim::putt::{self, HOLE_TICKS, HOLES, Hole, MOST_STROKES};
+use sim::putt::{self, HOLES, Hole, MOST_STROKES};
 
 use super::*;
 
@@ -13,7 +13,9 @@ const ASIDE: u32 = putt::ASIDE + TICK_RATE;
 /// Everybody looks at the card for this long, and at the hole they are done with.
 const LOOK: u32 = 6 * TICK_RATE;
 /// Once somebody is done, bots and those who seem to be away have this long.
-const PATIENCE: u32 = 20 * TICK_RATE;
+const PATIENCE: u32 = 45 * TICK_RATE;
+/// And this long, once all who are done want to go on.
+const SOON: u32 = 10 * TICK_RATE;
 /// Without a stroke, a ball never gets faster than this at once, in cm/s: moving walls push it a
 /// little, and it rolls downhill.
 const NUDGE: i64 = 22_00;
@@ -32,6 +34,8 @@ pub(super) struct Round {
     pub hole: u8,
     /// The step at which they said that they are done with it.
     done: Option<u32>,
+    /// The step at which they wanted to go on.
+    eager: u32,
     /// The step of their last stroke, and the last one at which they sat in a car.
     struck: u32,
     sat: u32,
@@ -42,6 +46,12 @@ pub(super) struct Round {
 
 fn map(hole: u8) -> &'static Hole {
     &putt::holes()[usize::from(hole).min(HOLES - 1)]
+}
+
+/// Steps there are for it.
+fn limit(hole: u8) -> u32 {
+    let _ = hole;
+    putt::HOLE_TICKS
 }
 
 fn speed(b: &protocol::Ball) -> i64 {
@@ -61,7 +71,7 @@ impl Party {
 
     /// Everybody is behind the first tee.
     pub(super) fn first_tee(&mut self) {
-        self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK });
+        self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
         for seat in &mut self.seats {
             seat.round = Round::default();
         }
@@ -124,16 +134,21 @@ impl Party {
         late.into_iter().for_each(|id| self.go_on(id, green));
 
         let is_out = |s: &&mut Seat| s.playing && s.result.is_none() && s.round.card.holes <= green.hole;
-        let over = tick >= green.since.saturating_add(HOLE_TICKS + GRACE_TICKS);
+        let last = green.since.saturating_add(limit(green.hole));
         // Nobody waits for long for those who aren't there. If nobody is, there is no hurry either.
-        let done = self.seats.iter().filter(|s| s.playing && s.bot.is_none() && !s.gone).filter_map(|s| s.round.done).max();
-        let hurry = done.is_some_and(|at| tick >= at.saturating_add(PATIENCE))
-            && self.seats.iter_mut().filter(is_out).all(|s| s.bot.is_some() || s.is_away());
-        let mut changed = false;
-        if over || hurry {
+        let people = || self.seats.iter().filter(|s| s.playing && s.bot.is_none() && !s.gone && s.round.done.is_some());
+        let done = people().filter_map(|s| s.round.done).max();
+        let eager = people().filter(|s| s.lost.is_none()).all(|s| s.round.card.eager).then(|| people().filter(|s| s.round.card.eager).map(|s| s.round.eager).max()).flatten();
+        let ends = done.map(|at| at.saturating_add(PATIENCE).min(eager.map_or(u32::MAX, |at| at.saturating_add(SOON))));
+        let hurry = ends.filter(|_| self.seats.iter_mut().filter(is_out).all(|s| s.bot.is_some() || s.is_away()));
+        let until = hurry.map_or(last, |at| at.min(last));
+        let mut changed = until != green.until;
+        self.green = Some(Green { until, ..green });
+        // The last news of those who play to the end may still be on its way.
+        if tick >= last.saturating_add(GRACE_TICKS) || hurry.is_some_and(|at| tick >= at) {
             for seat in self.seats.iter_mut().filter(is_out) {
                 seat.round.away = seat.is_away() || seat.ball.strokes <= seat.round.card.total();
-                let spent = tick.min(green.since + HOLE_TICKS) - green.since;
+                let spent = tick.min(last) - green.since;
                 seat.round.card.write(MOST_STROKES as u8, false, spent);
                 changed = true;
             }
@@ -143,7 +158,7 @@ impl Party {
         }
         let next = green.hole + 1;
         if usize::from(next) < HOLES {
-            self.green = Some(Green { hole: next, since: tick + LOOK });
+            self.green = Some(Green { hole: next, since: tick + LOOK, until: tick + LOOK + limit(next) });
         } else {
             self.sign_cards();
         }
@@ -160,6 +175,17 @@ impl Party {
         self.end_if_done();
     }
 
+    /// Somebody who is done doesn't want to wait for bots.
+    pub(super) fn wants_on(&mut self, id: u8, hole: u8, now: u32) {
+        let on = self.green.map(|g| g.hole);
+        if let Some(seat) = self.seat(id)
+            && on == Some(hole) && seat.is_watching() && !seat.round.card.eager
+        {
+            (seat.round.card.eager, seat.round.eager) = (true, now);
+            self.keep_round(now);
+        }
+    }
+
     /// Somebody says that they are done with a hole.
     pub(super) fn putted(&mut self, id: u8, p: Putted, now: u32) -> Result<(), Refusal> {
         let Some(green) = self.green else { return Ok(()) };
@@ -174,7 +200,7 @@ impl Party {
         let spent = p.tick.saturating_sub(green.since);
         let on_time = p.tick >= green.since
             && p.tick <= now.saturating_add(EARLY_TICKS)
-            && spent <= HOLE_TICKS + TICK_RATE / 10
+            && spent <= limit(green.hole) + TICK_RATE / 10
             && p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick;
         // Somebody else may have knocked it in before they ever hit it. That counts as one.
         let least = u16::from(seat.ball.ball.teed || known > 0);
@@ -185,7 +211,7 @@ impl Party {
         // Giving up is always worth the same.
         let strokes = if p.sunk { p.strokes.max(1) } else { MOST_STROKES as u8 };
         let round = &mut seat.round;
-        round.card.write(strokes, p.sunk, spent.min(HOLE_TICKS));
+        round.card.write(strokes, p.sunk, spent.min(limit(green.hole)));
         round.done = Some(p.tick);
         round.away = known == 0 && !p.sunk;
         round.helped |= p.helped;

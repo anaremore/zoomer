@@ -670,6 +670,12 @@ impl Rooms {
                 }
                 None
             }
+            ToServer::GoOn(hole) => {
+                if let Phase::Playing { start, .. } = phase {
+                    party.wants_on(key.player, hole, tick_at(start, now));
+                }
+                None
+            }
             ToServer::Leave => {
                 party.leave(key.player, now);
                 None
@@ -2357,6 +2363,14 @@ mod tests {
             }
             t.putt(1, now, 3, 2.0).unwrap();
             t.sunk(1, now, 3).unwrap();
+            if hole > 5 {
+                // One of them alone is not enough.
+                t.say(0, ToServer::GoOn(hole)).unwrap();
+                assert!(t.room().players[0].card.eager);
+            }
+            if hole > 6 {
+                t.say(1, ToServer::GoOn(hole)).unwrap();
+            }
             // The third one never touches the ball.
             let began = t.green().since;
             let mut waited = 0;
@@ -2366,7 +2380,8 @@ mod tests {
                 t.rooms.tick(t.now);
             }
             let long = waited as f32 / 10.0;
-            assert!(if hole == 0 { (75.0..85.0).contains(&long) } else { (18.0..22.0).contains(&long) }, "{hole}: {long}");
+            let expected = if hole == 0 { 75.0..85.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
+            assert!(expected.contains(&long), "{hole}: {long}");
             if t.room().phase != Phase::Results {
                 assert!(t.green().since > began);
                 assert!(t.room().players.iter().all(|p| p.card.holes == hole + 1));

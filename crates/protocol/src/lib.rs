@@ -190,6 +190,8 @@ pub enum ToServer {
     Finish(Finish),
     /// Instead of that, for every hole of mini golf.
     Putted(Putted),
+    /// Done with this hole, and ready for the next.
+    GoOn(u8),
     Play(Play),
     Say(Say),
     /// Host only: who hears whom during the match.
@@ -998,7 +1000,7 @@ mod tests {
                     slot: id,
                     bot: true,
                     deaths: 255,
-                    card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX },
+                    card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
@@ -1010,7 +1012,7 @@ mod tests {
             seats: 4,
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
-            green: Some(Green { hole: 8, since: u32::MAX }),
+            green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
         }
     }
 

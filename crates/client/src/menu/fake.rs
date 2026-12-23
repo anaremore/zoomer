@@ -262,7 +262,7 @@ fn serve(
                 if let Some(room) = &mut session.room {
                     room.players.iter_mut().for_each(|p| (p.playing, p.card) = (true, default()));
                     if room.setup.is_putt() {
-                        room.green = Some(protocol::Green { hole: 0, since: sim::GO_TICK });
+                        room.green = Some(protocol::Green { hole: 0, since: sim::GO_TICK, until: u32::MAX });
                         plan.wait = 120.0;
                     }
                 }
@@ -274,6 +274,7 @@ fn serve(
                     p.ready = p.id != you;
                 }
             }
+            Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
             Request::Knock(password) => {
                 if password.0 == "beer" {

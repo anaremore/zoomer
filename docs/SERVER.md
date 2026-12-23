@@ -67,7 +67,7 @@ with it. Everything can be left out:
   traffic, damage, weather, contact, balls and carts are only for the players' lobbies.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
-  after ten strokes or 90 seconds, so `match_minutes` doesn't matter there.
+  after ten strokes or when its time is up, so `match_minutes` doesn't matter there.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
   ready, if there are at least two. At the results it goes on as soon as everyone wants to
   play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
