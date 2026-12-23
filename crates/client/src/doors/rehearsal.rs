@@ -96,9 +96,11 @@ fn look_on(
 ) {
     let Some(r) = session.remotes.first() else { return };
     let (x, s) = r.foot.map_or((r.car.x, r.car.s), |f| (f.x, f.s));
-    still.0 = Some([x - 3.6, 1.7, s - 3.4, x + 0.6, 0.8, s, 50.0]);
+    still.0 = Some([x - 2.6, 4.4, s - 4.4, x + 0.6, 0.7, s, 50.0]);
+    let through = r.foot.is_some_and(|f| matches!(f.act, Act::Leaving(_) | Act::Entering(..)));
+    let busy = through || doors.pose(crate::foot::Key::Player(r.id)).is_some() || doors.closing(r.ride).is_some();
     it.frame += 1;
-    if it.frame.is_multiple_of(3) && it.taken < 400 && (r.foot.is_some() || doors.closing(r.ride).is_some()) {
+    if it.frame.is_multiple_of(3) && it.taken < 400 && busy {
         let name = format!("{}/other-{:03}.png", it.folder, it.taken);
         println!("{name}: {:?} {}", r.foot.map(|f| f.act), doors.pose(crate::foot::Key::Player(r.id)).is_some());
         commands.spawn(canvas.shot()).observe(save_to_disk(name));

@@ -120,6 +120,8 @@ pub struct Doors {
     seated: Vec<Key>,
     /// Cars whose drivers have just lost them, and how long ago.
     evicted: Vec<(u32, f32)>,
+    /// How long this picture lasts.
+    dt: f32,
 }
 
 impl Doors {
@@ -185,19 +187,23 @@ fn follow(
 ) {
     let w = &game.world;
     let doors = &mut *doors;
-    if w.time < *before || game.film.is_rolling() || w.phase != Phase::Playing {
+    // A replay runs on the clock of the film, which is slower and jumps.
+    let filmed = game.film.is_rolling();
+    if w.time < *before || w.phase != Phase::Playing {
         doors.moves.clear();
         doors.seated.clear();
         doors.swings.values_mut().for_each(|s| (s.share, s.held, s.flung) = (0.0, false, 0.0));
     }
+    let since = (w.time - *before).max(0.0);
     *before = w.time;
-    let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
+    let dt = if game.paused { 0.0 } else { (if filmed { since } else { time.delta_secs() }).min(0.05) };
+    doors.dt = dt;
     doors.evicted.retain_mut(|(_, age)| {
         *age += dt;
         *age < 1.6
     });
     doors.evicted.extend(events.read().filter_map(|e| if let Event::Evicted(v) = e.0 { Some((v, 0.0)) } else { None }));
-    if game.film.is_rolling() || w.phase != Phase::Playing {
+    if w.phase != Phase::Playing {
         return;
     }
     let mut people = vec![(Key::Me, w.foot, w.ride, w.me, settings.worn().driver, w.life)];
@@ -436,7 +442,6 @@ fn hang(
     game: Res<Game>,
     session: Res<Session>,
     look: Res<Look>,
-    time: Res<Time<Real>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut doors: ResMut<Doors>,
     mut cars: Cars,
@@ -445,7 +450,7 @@ fn hang(
 ) {
     let w = &game.world;
     let doors = &mut *doors;
-    let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
+    let dt = doors.dt;
     // What may be needed in a moment is made ahead.
     if w.phase == Phase::Playing && w.life == Life::Alive {
         let soon = match &w.foot {
@@ -561,14 +566,17 @@ fn sound(w: &World, vehicle: u32, from: f32, to: f32, play: &mut MessageWriter<P
     }
     let Some(it) = w.traffic.vehicles.get(vehicle as usize) else { return };
     let club = crew::style(w, vehicle).is_some();
-    let Some(door) = super::door(it.kind.car(), club) else { return };
+    let door = super::door(it.kind.car(), club);
     let mine = w.foot.is_none() && w.ride == vehicle;
     let b = if mine { w.car.body() } else { w.anywhere(vehicle).unwrap_or(w.car.body()) };
     let away = (b.s - w.car.s).abs();
     let (side, faint) = ((b.x - w.car.x) / (3.0 + away * 0.3), 1.0 / (1.0 + away / 30.0));
-    let shot = match door.way {
-        super::Way::Sliding => shots::sliding_door(shuts),
-        _ => shots::car_door(shuts, it.kind.mass()),
+    let shot = match door.map(|d| d.way) {
+        Some(super::Way::Sliding) => shots::sliding_door(shuts),
+        Some(_) => shots::car_door(shuts, it.kind.mass()),
+        // Nothing to open: over the edge, and a foot on the ground or a seat that gives.
+        None if opens => shots::hop(),
+        None => shots::step(false),
     };
     play.write(Play(shot.placed(side, faint)));
 }
