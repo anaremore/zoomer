@@ -364,6 +364,15 @@ fn music_resamples_crossfades_and_moves_on() {
     jukebox.switch_to(Folder::City);
     play(&mut jukebox, 2.5);
     assert_eq!(jukebox.playing().0, 0, "an empty folder fades to silence");
+    // The putting course borrows from the beach until it has tracks of its own.
+    write_track(root.join("beach/four.wav"), 220.0, 44_100, 3.0);
+    jukebox.switch_to(Folder::Putt);
+    play(&mut jukebox, 1.0);
+    assert_eq!(jukebox.playing().1, Some(root.join("beach/four.wav").as_path()));
+    jukebox.switch_to(Folder::City);
+    write_track(root.join("putt/five.wav"), 330.0, 44_100, 3.0);
+    jukebox.switch_to(Folder::Putt);
+    assert_eq!(jukebox.playing().1, Some(root.join("putt/five.wav").as_path()));
     let _ = std::fs::remove_dir_all(root);
 }
 

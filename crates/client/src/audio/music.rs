@@ -35,6 +35,7 @@ pub enum Folder {
     Drift,
     Street,
     Beach,
+    Putt,
 }
 
 impl Folder {
@@ -48,7 +49,13 @@ impl Folder {
             Folder::Drift => "drift",
             Folder::Street => "street",
             Folder::Beach => "beach",
+            Folder::Putt => "putt",
         }
+    }
+
+    /// What plays as long as this one has no tracks.
+    fn instead(self) -> Option<Folder> {
+        (self == Folder::Putt).then_some(Folder::Beach)
     }
 }
 
@@ -149,6 +156,9 @@ impl Jukebox {
                 EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(extension))
             })
             .collect();
+        if let (true, Some(other)) = (found.is_empty(), folder.instead()) {
+            return self.scan(other);
+        }
         found.sort();
         found
     }

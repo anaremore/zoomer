@@ -174,7 +174,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::PuttPalace => Stage {
             look: palace::look(0),
-            music: Venue::Beach,
+            music: Venue::Putt,
             own: palace::FROM..palace::TO,
             build: palace::build,
             liven: palace::liven,

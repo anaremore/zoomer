@@ -66,6 +66,7 @@ pub enum Venue {
     Drift,
     Street,
     Beach,
+    Putt,
 }
 
 /// Where voices from the network go. Only the thread that receives them uses it.
@@ -175,6 +176,7 @@ fn describe(
             Venue::Drift => Folder::Drift,
             Venue::Street => Folder::Street,
             Venue::Beach => Folder::Beach,
+            Venue::Putt => Folder::Putt,
         },
     };
     if sound.folder != Some(folder) {
