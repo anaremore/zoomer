@@ -1506,6 +1506,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             medium(
                 if golf {
                     "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
+                } else if endless {
+                    "Everybody's best single run"
                 } else {
                     "Seconds to the end of the road. Fastest wins."
                 },
