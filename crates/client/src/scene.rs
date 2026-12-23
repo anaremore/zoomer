@@ -18,7 +18,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, calmly, scatter},
+    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, Surface, build_all, calmly, scatter},
     courses::{self, Less, Stage},
     cup, palace, rides,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
@@ -575,11 +575,11 @@ pub fn race_finish() -> Shape {
     m
 }
 
-/// Bright panels with a cream band, so you can see it spin. Only your own ball glows.
-pub fn ball_mesh(color: Rgb, glowing: bool) -> Mesh {
+/// Bright panels with a cream band, so you can see it spin. Only your `own` ball is bright in the dark.
+pub fn ball_mesh(color: Rgb, own: bool) -> Mesh {
     let mut m = Shape::new();
-    if glowing {
-        m.glowing();
+    if own {
+        m.surface(Surface::Ball);
     }
     let darker = |shift: u32| ((color >> shift & 0xFF) * 7 / 8) << shift;
     m.sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), (10, 16), |r, s| match (r, s % 4) {
@@ -587,6 +587,7 @@ pub fn ball_mesh(color: Rgb, glowing: bool) -> Mesh {
         (_, 0) => darker(16) | darker(8) | darker(0),
         _ => color,
     });
+    m.bend(0, |at| at);
     m.build()
 }
 
@@ -661,9 +662,10 @@ fn setup(
         NotShadowCaster,
         BallMarker,
     ));
+    let streak = meshes.add(trim::piece(0, PINK, default()));
     for i in 0..TRAIL {
         commands.spawn((
-            Mesh3d(pink.clone()),
+            Mesh3d(streak.clone()),
             MeshMaterial3d(ink.clone()),
             Transform::from_scale(Vec3::ZERO),
             Visibility::Hidden,
@@ -1662,11 +1664,7 @@ fn trail(
         let fade = 1.0 - dot.0 as f32 / TRAIL as f32;
         match history.get(dot.0 + 2) {
             Some(&p) if speed > 0.25 && !bare => {
-                *t = if bought {
-                    trim::trail_place(p, history[dot.0 + 1], size * fade * speed, eye.translation)
-                } else {
-                    Transform::from_translation(p).with_scale(Vec3::splat(size * fade * speed))
-                };
+                *t = trim::trail_place(p, history[dot.0 + 1], size * fade * speed, eye.translation, bought);
                 v.set_if_neq(Visibility::Inherited);
             }
             _ => _ = v.set_if_neq(Visibility::Hidden),

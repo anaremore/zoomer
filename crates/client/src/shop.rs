@@ -166,7 +166,7 @@ pub enum Make {
     Plate(PlateLook),
     /// The color of the mark in this direction from the middle of the ball, if there is one.
     /// Gets the color of the ball too, which has to stay the most of it.
-    Ball(fn(bevy::prelude::Vec3, Rgb) -> Option<Rgb>),
+    Ball(fn(&mut crate::art::Shape, Rgb)),
     /// One piece of the trail: which one, and the color of the ball. About 1 in size.
     Trail(fn(usize, Rgb) -> crate::art::Shape),
     /// A place in `audio::horn::BOUGHT`.
@@ -278,13 +278,13 @@ pub static ITEMS: [Item; 107] = [
     item("plate_gold", "Gold bar", 3_000, Make::Plate(PlateLook { base: 0xF0BE3C, ink: 0x5A3A12, margin: 0.0, extra: trim::bolts }), "999.9 fine"),
 
     item("ball_dimples", "Dimples", 1_000, Make::Ball(trim::dimples), "A proper golf ball at last"),
-    item("ball_stars", "Stars", 1_750, Make::Ball(trim::stars), "Cream stars all around"),
+    item("ball_stars", "Stars", 1_750, Make::Ball(|m, ball| trim::marked(m, ball, trim::stars)), "Cream stars all around"),
     item("ball_swirl", "Lollipop", 2_250, Make::Ball(trim::swirl), "Watch it spin"),
-    item("ball_smile", "Smile", 3_000, Make::Ball(trim::smile), "Happy to be hit"),
-    item("ball_eight", "Eight ball", 3_000, Make::Ball(trim::eight), "Wrong table, right attitude"),
-    item("ball_comet", "Comet", 40_000, Make::Ball(trim::comet), "Burns brighter and longer the harder you hit it"),
+    item("ball_smile", "Smile", 3_000, Make::Ball(|m, ball| trim::marked(m, ball, trim::smile)), "Happy to be hit"),
+    item("ball_eight", "Eight ball", 3_000, Make::Ball(|m, ball| trim::marked(m, ball, trim::eight)), "Wrong table, right attitude"),
+    item("ball_comet", "Comet", 40_000, Make::Ball(|m, ball| trim::marked(m, ball, trim::comet)), "Burns brighter and longer the harder you hit it"),
     item("ball_disco", "Disco ball", 50_000, Make::Ball(trim::disco), "The whole road is a dance floor"),
-    earned("ball_ace", "The ace", Make::Ball(trim::ace), "It knows the way by now"),
+    earned("ball_ace", "The ace", Make::Ball(|m, ball| trim::marked(m, ball, trim::ace)), "It knows the way by now"),
 
     item("trail_stars", "Falling stars", 2_000, Make::Trail(trim::trail_stars), "Make a wish and brake"),
     item("trail_rings", "Smoke rings", 2_000, Make::Trail(trim::trail_rings), "Blown by a very fast ball"),
