@@ -128,7 +128,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
 /// and time, and what the bots cost the server:
 /// `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`,
 /// with `SEEDS` for more rounds than 24, `HOLE` for only one, `SKILL` 0 to 2 for one, `ANY=1` for all
-/// sorts of cars and not only golf carts, `BUSY=1` with an empty car and somebody on foot in the way, and
+/// sorts of cars and not only golf carts, `KIND` for one of `CarKind::EVERY`, `BUSY=1` with an empty car and somebody on foot in the way, and
 /// `LOG=1` to see what they do.
 ///
 /// Every stroke that didn't end in the cup counts for the first of these that happened to it: into a pit,
@@ -139,7 +139,8 @@ fn nine_holes() {
     let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse::<usize>().ok());
     let (seeds, only, log) = (number("SEEDS").unwrap_or(24), number("HOLE").map(|h| h - 1), number("LOG").is_some());
     let any = [CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::IceCream, CarKind::Police, CarKind::Bogetta, CarKind::Bus];
-    let kinds = if number("ANY").is_some() { &any[..] } else { &[CarKind::GolfCart] };
+    let one = [number("KIND").map_or(CarKind::GolfCart, |k| CarKind::EVERY[k])];
+    let kinds = if number("ANY").is_some() { &any[..] } else { &one[..] };
     let skills: Vec<usize> = (0..3).filter(|s| number("SKILL").is_none_or(|n| n == *s)).collect();
     let all_holes: Vec<usize> = (0..HOLES).filter(|h| only.is_none_or(|o| o == *h)).collect();
     let mut runs = Vec::new();
