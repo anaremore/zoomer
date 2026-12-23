@@ -145,6 +145,20 @@ fn rounds() -> Vec<Round> {
             all.push(Round { setup, wild, hole: 0 });
         }
     }
+    // Through the film studio: falling fronts, less weight on the moon, stamping feet, a pool to jump, paper stars.
+    for n in 0..9 {
+        let car = CARS[(n * 4 + 3) % CARS.len()];
+        let mode = if n % 3 == 1 { Mode::Race } else { Mode::Golf };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::MovieStudio, mode, n as u8 / 3, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
+    }
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::MovieStudio, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
+        }
+    }
     all
 }
 

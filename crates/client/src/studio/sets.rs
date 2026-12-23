@@ -295,6 +295,10 @@ fn avenue(part: i32) -> Shape {
             }
             for (i, s) in [-226.0, -206.0, -156.0, -128.0, -72.0, -40.0, -12.0, 16.0, 44.0, 72.0].into_iter().enumerate() {
                 for x in [-17.5, 17.5] {
+                    // One there would hide the big slate from the start.
+                    if (x, s) == (17.5, -128.0) {
+                        continue;
+                    }
                     let mut tree = Shape::new();
                     palm(&mut tree, 1.0 + 0.2 * rand(i as i32, 3), i as i32 * 2 + (x > 0.0) as i32);
                     m.add(&tree, there(x, 0.0, s));
