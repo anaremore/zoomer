@@ -268,7 +268,7 @@ impl Seat {
     }
 
     /// Whether the game has just put them somewhere else: behind their ball when they asked for that, or back on
-    /// their place at the tee, out of a pit.
+    /// their place at the tee, out of a pit, or beside the cup, out of that.
     pub(super) fn is_put_back(&mut self, new: &State, now: u32) -> bool {
         let (x, s, pace): (i32, i32, i64) = match new.body {
             Body::Driving(c) => (c.x.into(), c.s, i64::from(c.speed).abs()),
@@ -277,7 +277,8 @@ impl Seat {
         };
         let near = |to: (f32, f32), far: f32| (x as f32 / 100.0 - to.0).hypot(s as f32 / 100.0 - to.1) < far;
         let (ball, place) = (&self.ball.ball, map(self.round.hole).places[usize::from(self.slot) % sim::PLAYERS]);
-        let there = near((f32::from(ball.x) / 100.0, ball.s as f32 / 100.0), 18.0) || near(place, 5.0);
+        let ball = (f32::from(ball.x) / 100.0, ball.s as f32 / 100.0);
+        let there = near(ball, 18.0) || near(place, 5.0) || near(map(self.round.hole).cup, 7.0);
         let on_time = new.tick > self.last.tick && new.tick <= now.saturating_add(EARLY_TICKS);
         let is = there && on_time && pace < 3_00;
         if is {

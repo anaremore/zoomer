@@ -3667,7 +3667,8 @@ mod tests {
         }
         t.say(0, ToServer::Ready(true)).unwrap();
         let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
-        for _ in 0..60 * 1000 {
+        // As long as somebody takes who never plays.
+        for _ in 0..60 * 1300 {
             t.now += SECOND / 60;
             t.rooms.tick(t.now);
             hired.try_iter().for_each(|h| crew.hire(h));

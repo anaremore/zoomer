@@ -163,8 +163,9 @@ impl World {
         self.ball_nudge = plus(Vec3::default(), self.ball_nudge, keep);
         for i in 0..self.guests.len() {
             let mut guest = self.guests[i];
-            if !guest.holed {
-                guest.holed = self.roll(&mut guest.ball, &self.near, 0).0 == BallEvent::Holed;
+            // On the putting course it rattles on in the cup.
+            if !guest.holed || self.putt.is_some() {
+                guest.holed |= self.roll(&mut guest.ball, &self.near, 0).0 == BallEvent::Holed;
             }
             guest.nudge = plus(Vec3::default(), guest.nudge, keep);
             self.guests[i] = guest;
@@ -256,6 +257,7 @@ impl World {
             if !ball.teed {
                 self.off_empty(ball);
             }
+            self.off_sitter(ball);
             return (round.map().roll(ball, Some(round.ticks(self.tick - ago)), DT), 0.0);
         }
         let mut force = 0.0;
@@ -284,6 +286,9 @@ impl World {
             .filter(|&i| self.vehicle(i).is_some_and(|v| (v.s - ball.pos.s).abs() < reach))
             .map(|i| i as u32)
             .collect();
+        if self.putt.is_some() {
+            return (0..steps).rev().fold(false, |holed, ago| holed | (self.roll(ball, &near, ago).0 == BallEvent::Holed));
+        }
         (0..steps).rev().any(|ago| self.roll(ball, &near, ago).0 == BallEvent::Holed)
     }
 
