@@ -200,6 +200,11 @@ pub struct Emotes {
 }
 
 impl Emotes {
+    /// Whether one of the others dances.
+    pub fn is_party(&self) -> bool {
+        self.others.iter().any(|(_, shown)| matches!(shown.emote, Emote::Dance(_)))
+    }
+
     pub fn other(&self, id: u8) -> Option<&Shown> {
         self.others.iter().find(|o| o.0 == id).map(|o| &o.1)
     }
