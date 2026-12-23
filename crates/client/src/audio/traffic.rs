@@ -7,13 +7,12 @@ pub const VOICES: usize = 6;
 pub const REACH: f32 = 70.0;
 
 const SOUND_SPEED: f32 = 343.0;
-/// Pitch bends more than in life, because it sells the speed.
-const EXAGGERATE: f32 = 1.8;
+/// The pitch of engines bends more than in life, because it sells the speed.
+pub const EXAGGERATE: f32 = 1.8;
 
-/// How much higher something sounds while the gap to it is closing.
-pub fn doppler(closing: f32, ds: f32, distance: f32) -> f32 {
-    let approach = closing * ds / distance;
-    (SOUND_SPEED / (SOUND_SPEED - EXAGGERATE * approach)).clamp(0.6, 1.7)
+/// How much higher something sounds while it comes closer by so many m/s. 1 is as strong as in life.
+pub fn doppler(approach: f32, strength: f32) -> f32 {
+    (SOUND_SPEED / (SOUND_SPEED - strength * approach)).clamp(0.6, 1.7)
 }
 
 /// A nearby vehicle, relative to the player's car.
@@ -104,7 +103,7 @@ impl Traffic {
             let fade = voice.fade.tick(if voice.wanted { 1.0 } else { 0.0 });
             v.ds -= v.closing * dt;
             let distance = (v.dx * v.dx + v.ds * v.ds + 1.0).sqrt();
-            let doppler = doppler(v.closing, v.ds, distance);
+            let doppler = doppler(v.closing * v.ds / distance, EXAGGERATE);
 
             let reach = lerp(3.4, 6.5, v.size);
             let ratio = distance / reach;

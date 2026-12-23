@@ -226,6 +226,8 @@ pub struct Remote {
     pub kind: sim::CarKind,
     pub car: sim::Vec3,
     pub car_speed: f32,
+    /// How fast they go across and along the road, in the car or on foot.
+    pub velocity: (f32, f32),
     /// Direction of travel compared to the road, and how far the body is turned
     /// away from it. As in `sim::Car`.
     pub yaw: f32,

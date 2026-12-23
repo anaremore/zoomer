@@ -309,7 +309,8 @@ fn address(written: &str) -> Result<String, String> {
 impl WrittenLobby {
     fn read(&self, voice: bool, seats: usize) -> Result<Preset, String> {
         let courses = Road::EVERY.map(Road::name);
-        let hears = ["everyone", "nearby", "off"];
+        // "everyone" is what "natural" was called at first.
+        let hears = ["natural", "nearby", "off", "everyone"];
         let hear = self.voice.as_ref().map(|v| choose("voice", v, &hears)).transpose()?;
         if !voice && hear.is_some_and(|h| h != 2) {
             return Err("it has voice, but \"voice\" is false for the whole server".into());
@@ -356,7 +357,7 @@ impl WrittenLobby {
             balls: word("hit_balls", &self.hit_balls, &OFF_ON)? != Some(0),
             carts: word("putt_cars", &self.putt_cars, &CARS)? != Some(0),
             evening: if party { Evening::Whole } else { Evening::None },
-            hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
+            hear: [Hear::Natural, Hear::Nearby, Hear::Off, Hear::Natural][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,
             bots: Bots { count: self.bots as u8, skill },

@@ -17,6 +17,7 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects,
+    audio::VoiceEffects,
     bests::Bests,
     binds::Binds,
     emotes,
@@ -198,6 +199,8 @@ pub struct Settings {
     pub mic_volume: f32,
     /// How loud the others are.
     pub voice_volume: f32,
+    /// What voices sound like from afar, in a tunnel and so on.
+    pub voice_effects: VoiceEffects,
     pub effects: Effects,
     /// Added to the camera's field of view, in degrees.
     pub fov_offset: f32,
@@ -283,6 +286,7 @@ impl Default for Settings {
             microphone: String::new(),
             mic_volume: 1.0,
             voice_volume: 0.9,
+            voice_effects: VoiceEffects::default(),
             effects: Effects::Full,
             fov_offset: 0.0,
             units: Units::Standard,
@@ -554,7 +558,7 @@ impl Settings {
              bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
-             mic_volume = {:.3}\nvoice_volume = {:.3}\n\
+             mic_volume = {:.3}\nvoice_volume = {:.3}\nvoice_effects = \"{}\"\n\
              effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
@@ -589,6 +593,7 @@ impl Settings {
             quote(&self.microphone),
             self.mic_volume,
             self.voice_volume,
+            self.voice_effects.name().to_lowercase(),
             self.effects.name(),
             self.fov_offset,
             self.units.key(),
@@ -704,6 +709,10 @@ impl Settings {
                 "microphone" => set(&mut s.microphone, unquote(value)),
                 "mic_volume" => set(&mut s.mic_volume, number),
                 "voice_volume" => set(&mut s.voice_volume, number),
+                "voice_effects" => set(
+                    &mut s.voice_effects,
+                    unquote(value).and_then(|v| VoiceEffects::ALL.into_iter().find(|e| e.name().to_lowercase() == v)),
+                ),
                 "effects" => set(
                     &mut s.effects,
                     unquote(value).and_then(|v| {
@@ -987,6 +996,7 @@ mod tests {
             microphone: "none".into(),
             mic_volume: 2.5,
             voice_volume: 0.25,
+            voice_effects: VoiceEffects::Off,
             effects: Effects::Reduced,
             fov_offset: 12.0,
             units: Units::Metric,

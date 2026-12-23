@@ -32,7 +32,7 @@ name of your computer or of your account on it.
 
 It is off until you turn it on. Then you hold a button to talk, unless you choose "Just speak". While others hear you, a
 mark in the corner says so. The microphone is only open while somebody else is in your lobby, or on the settings page for voice.
-Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody. Neither the
+Everybody in the lobby hears you, and in a match those the host chose: everyone, those nearby or nobody. The mark says how many that is. Neither the
 game nor the server records anything.
 
 ## What a server keeps

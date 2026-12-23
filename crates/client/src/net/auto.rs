@@ -269,7 +269,7 @@ fn night(
 
 /// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
-/// `say WORDS`, `watch [off]`, `hear [off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
+/// `say WORDS`, `watch [off]`, `hear [nearby|off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
 /// same lobby, `remove`, `block`, `unblock`, `invite`, `take` their invitation, `follow`.
 fn obey(
@@ -323,7 +323,7 @@ fn obey(
                 }
             }
             ("watch", _) => drop(requests.write(Request::Watch(rest != "off"))),
-            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else { protocol::Hear::Everyone }))),
+            ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else if rest == "nearby" { protocol::Hear::Nearby } else { protocol::Hear::Natural }))),
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("shot", _) => drop(commands.spawn(canvas.shot()).observe(save_to_disk(rest.to_owned()))),

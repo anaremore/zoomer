@@ -923,7 +923,7 @@ impl Rooms {
         speaker.touched = now;
         let Some(speaker) = party.seats.iter().find(|s| s.id == key.player) else { return };
         let others = party.seats.iter().filter(|s| s.id != speaker.id && !s.gone);
-        for listener in others.filter(|l| party.hears(l, speaker)) {
+        for listener in others.filter(|l| party.hears(l, speaker, now)) {
             if let Some(ears) = &listener.ears {
                 ears.put(Spoken { from: speaker.id, ..frame.clone() }, std::time::Instant::now());
             }
@@ -1021,21 +1021,22 @@ const EARSHOT: i64 = (protocol::EARSHOT * 100.0) as i64 + 50_00;
 
 impl Party {
     /// Whether one player hears the other right now.
-    fn hears(&self, listener: &Seat, speaker: &Seat) -> bool {
+    fn hears(&self, listener: &Seat, speaker: &Seat, now: u64) -> bool {
         if apart(listener, speaker) {
             return false;
         }
-        if !matches!(self.phase, Phase::Playing { .. }) {
-            return true;
-        }
+        let Phase::Playing { start, .. } = self.phase else { return true };
+        let tick = tick_at(start, now);
+        // Done, or not in it at all. On the endless highway also until the next run.
+        let looks_on = |s: &Seat| !s.playing || s.result.is_some() || s.run.is_cleared(tick);
         match self.hear {
-            Hear::Everyone => true,
+            Hear::Natural => true,
             // Those who wait for the next match are still in the lobby together.
-            _ if !listener.playing && !speaker.playing => true,
-            Hear::Nearby if listener.playing && speaker.playing => {
-                (listener.position() - speaker.position()).abs() <= EARSHOT
-            }
-            _ => false,
+            Hear::Off => !listener.playing && !speaker.playing,
+            Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
+                (false, false) => (listener.position() - speaker.position()).abs() <= EARSHOT,
+                (ours, theirs) => ours && theirs,
+            },
         }
     }
 
@@ -3469,6 +3470,7 @@ mod tests {
         };
         assert_eq!(heard(&mut t, 0), [1, 2]);
         for (hear, near, far) in [
+            (Hear::Natural, vec![0, 2], vec![0, 2]),
             (Hear::Nearby, vec![0, 2], vec![2]),
             (Hear::Off, vec![], vec![]),
         ] {
@@ -3477,11 +3479,23 @@ mod tests {
             assert_eq!(heard(&mut t, 1), near, "{hear:?} on the grid");
             t.drive(0, 20).unwrap();
             assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
-            // Someone who has to wait only talks with those who wait too.
+            // Someone who has to wait only talks with those who wait too, unless everyone hears everyone.
             let late = t.enter("Late", t_join(&t)).unwrap();
-            assert_eq!(heard(&mut t, late).len(), 0);
+            assert_eq!(heard(&mut t, late), if hear == Hear::Natural { vec![0, 1, 2] } else { vec![] });
             t.say(late, ToServer::Leave).unwrap();
             t.seats.pop();
+            // Two are done and look on, also side by side with the one who still drives.
+            for who in [1, 2] {
+                t.rooms.rooms.values_mut().next().unwrap().seats[who].give_up(GO_TICK);
+            }
+            assert_eq!(heard(&mut t, 1), if hear == Hear::Natural { vec![0, 2] } else if hear == Hear::Nearby { vec![2] } else { vec![] }, "{hear:?} after the finish");
+            assert_eq!(heard(&mut t, 0), if hear == Hear::Natural { vec![1, 2] } else { vec![] }, "{hear:?} to those who are done");
+            // The host changes it in the middle of the match.
+            t.say(0, ToServer::Hear(Hear::Off)).unwrap();
+            assert_eq!(heard(&mut t, 1).len(), 0);
+            t.say(0, ToServer::Hear(Hear::Natural)).unwrap();
+            assert_eq!(heard(&mut t, 1), [0, 2]);
+            t.say(0, ToServer::Hear(hear)).unwrap();
             // Until the time for the match is up.
             t.wait(620.0);
             assert_eq!(heard(&mut t, 1), [0, 2], "everyone at the results");
@@ -3534,7 +3548,7 @@ mod tests {
         key(&mut t, 1, [1; 16]);
         key(&mut t, 2, [2; 16]);
         shun(&mut t, 1, [2; 16]);
-        let hears = |t: &Table, a: usize, b: usize| t.rooms.rooms[&code].hears(t.seat(a), t.seat(b));
+        let hears = |t: &Table, a: usize, b: usize| t.rooms.rooms[&code].hears(t.seat(a), t.seat(b), t.now);
         assert_eq!([(1, 2), (2, 1), (0, 1), (0, 2), (2, 0)].map(|(a, b)| hears(&t, a, b)), [false, false, true, true, true]);
         (0..3).for_each(|i| drop(lines(&t, i)));
         t.say(2, ToServer::Say(Say::Phrase(0))).unwrap();
@@ -3554,6 +3568,19 @@ mod tests {
         assert_eq!(t.seats[again].1.next(Instant::now()), crate::outbox::Next::SendAndClose(protocol::encode(&protocol::ToClient::Closed(Refusal::NoEntry))));
         let friend = t.seat(1).token;
         assert!(t.rooms.way(&code, &friend, [2; 16], t.now).unwrap().pass.is_none(), "guests only pass on the code");
+    }
+
+    #[test]
+    fn a_block_holds_whatever_the_host_chooses() {
+        let mut t = Table::new(3);
+        t.rooms.rooms.values_mut().next().unwrap().seats[1].shunned = vec![2];
+        t.start();
+        for hear in [Hear::Natural, Hear::Nearby] {
+            t.say(0, ToServer::Hear(hear)).unwrap();
+            let party = t.rooms.rooms.values().next().unwrap();
+            let hears = [(1, 2), (2, 1), (0, 1), (2, 0)].map(|(a, b)| party.hears(&party.seats[a], &party.seats[b], t.now));
+            assert_eq!(hears, [false, false, true, true], "{hear:?}");
+        }
     }
 
     #[test]
@@ -3608,7 +3635,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, evening: Default::default(), hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, evening: Default::default(), hear: Hear::Natural, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();

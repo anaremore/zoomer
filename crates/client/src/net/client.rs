@@ -116,8 +116,8 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
 /// Says it to everybody when the host changes who hears voices, where they read what others say.
 fn who_hears(room: &protocol::Room, session: &mut Session) {
     let text = match room.hear {
-        Hear::Everyone => "Now everyone hears everyone in a match",
-        Hear::Nearby => "Now only nearby cars hear each other in a match",
+        Hear::Natural => "Now everyone hears everyone in a match, and those far away over the radio",
+        Hear::Nearby => "Now only those nearby hear each other in a match",
         Hear::Off => "Now nobody hears anyone in a match",
     };
     // Somebody who goes through all of them says it once.
