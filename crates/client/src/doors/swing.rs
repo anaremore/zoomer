@@ -145,6 +145,13 @@ impl Doors {
         self.moves.values().find(|m| m.vehicle == vehicle && m.what == What::Steal).map(|m| (m.t, m.side))
     }
 
+    /// The side on which a car is drawn with a door that can open, even if that is shut, and whether that
+    /// door is missing.
+    pub fn cut(&self, vehicle: u32) -> Option<(f32, bool)> {
+        let it = self.swings.get(&vehicle)?;
+        it.rig.as_ref().map(|r| (it.side, r.leaves.is_empty()))
+    }
+
     pub fn car(&self, vehicle: u32) -> Option<Transform> {
         self.cars.get(&vehicle).copied()
     }
@@ -322,6 +329,35 @@ fn recipe(w: &World, look: &Look, vehicle: u32, side: f32, remote: bool) -> Opti
     Some(Recipe { want, door, club, damage })
 }
 
+/// A car that nobody sits in, before anything happened to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub kind: Kind,
+    pub club: Option<u32>,
+    color: u32,
+    wear: Wear,
+}
+
+impl Stand {
+    pub fn of(w: &World, look: &Look, vehicle: u32) -> Option<Self> {
+        let v = w.traffic.vehicles.get(vehicle as usize)?;
+        let slot = vehicle.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
+        let wear = look.wears.get(slot).map_or(Wear::default(), |on| on.of_car());
+        Some(Self { kind: v.kind, club: crew::style(w, vehicle), color: v.color, wear })
+    }
+
+    /// `open` is for one with its windows open, whose door has just moved.
+    pub fn shape(&self, open: bool) -> Shape {
+        let Self { kind, club, color, wear } = *self;
+        match (club, kind) {
+            (Some(style), _) => crew::taken(style),
+            (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, rides::own_paint(car, color), wear),
+            _ if open => rides::driven(kind, color),
+            _ => rides::shape(kind, color),
+        }
+    }
+}
+
 impl Recipe {
     fn make(self) -> Made<Shape> {
         let Want { kind, color, wear, remote, .. } = self.want;
@@ -329,11 +365,7 @@ impl Recipe {
         let paint = rides::own_paint(car, color);
         let side = if self.want.left { -1.0 } else { 1.0 };
         let on_the_road = rides::from_the_road(car);
-        let standing = match (self.club, kind) {
-            (Some(style), _) => crew::taken(style),
-            (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, paint, wear),
-            _ => rides::driven(kind, color),
-        };
+        let standing = Stand { kind, club: self.club, color, wear }.shape(true);
         let mut driven = match self.club {
             Some(style) => crew::taken(style),
             None if on_the_road && !kind.is_legend() => rides::driven(kind, color),

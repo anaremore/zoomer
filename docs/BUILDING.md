@@ -25,6 +25,7 @@ best with `--size 3440x1440` and the like. Text that runs over the edge of its b
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
+`--diagrams DIR` draws the part diagram of every car, whole and broken, as bare dots (`crates/client/src/diagram.rs`).
 
 ## What is where
 
@@ -78,6 +79,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.
   `cargo run -- --doors DIR --only "0:out 0:in:back van:steal"` takes a picture of every third frame, and
   `rehearsal.rs` says what else it can do. `hood` cuts out the hood in the same way.
+- Repairs are in `crates/client/src/mend`. `acts.rs` says who has what in which hand and how far the part is, all from
+  how much is done, so the rules alone decide how long it takes. `tools.rs` draws what they work with.
+  `cargo run -- --repairs DIR --only "0:front-left=90 1:engine=90:near"` takes pictures, see `rehearsal.rs`.
 - What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
   They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
   is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface

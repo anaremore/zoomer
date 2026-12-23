@@ -93,6 +93,11 @@ pub fn hang_all(m: &mut Shape, whole: &Shape, size: (f32, f32, f32), damage: &Da
 
 /// The same without what hangs from it.
 pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
+    eased(whole, size, damage, tires, None)
+}
+
+/// And with only this share left of the dents in one panel, for whoever hammers them out.
+pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool, ease: Option<(Part, f32)>) -> Shape {
     let (w, h, l) = size;
     let side = waist(whole, size);
     let half = Vec3::new(side, h, l);
@@ -122,6 +127,7 @@ pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) 
             } else {
                 side * 1.1
             };
+            let deep = deep * ease.filter(|e| e.0 == panel).map_or(1.0, |e| e.1);
             let wild = crumple(p * dents) * Vec3::new(1.0, 0.8, 1.0) * deep * 1.7;
             to += wild + match panel {
                 Part::Nose => Vec3::Z * deep,
@@ -151,7 +157,24 @@ pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) 
 }
 
 /// A bumper with one end on the road, or a door that stands open.
-fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4]) {
+fn hang(m: &mut Shape, panel: Part, size: (f32, f32, f32), paint: [f32; 4]) {
+    let (piece, place) = piece(panel, size, paint);
+    m.add(&piece, place);
+}
+
+/// What hangs from a car, for whoever puts it back, and where it hangs.
+pub fn loose(whole: &Shape, size: (f32, f32, f32), panel: Part) -> (Shape, Transform) {
+    let (side, (_, h, l)) = (waist(whole, size), size);
+    let half = Vec3::new(side, h, l);
+    piece(panel, (side, h, l), whole.paint_at(|p| belongs(panel, p / half) > 0.6))
+}
+
+/// About where it hangs, for whoever can't wait for the shape.
+pub fn hanging(size: (f32, f32, f32), panel: Part) -> Transform {
+    piece(panel, size, [0.0; 4]).1
+}
+
+fn piece(panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4]) -> (Shape, Transform) {
     let mut piece = Shape::new();
     let place = match panel {
         Part::Nose | Part::Tail => {
@@ -173,7 +196,7 @@ fn hang(m: &mut Shape, panel: Part, (w, h, l): (f32, f32, f32), paint: [f32; 4])
                 .with_rotation(Quat::from_rotation_y(side * 0.34) * Quat::from_rotation_x(0.07))
         }
     };
-    m.add(&piece, place);
+    (piece, place)
 }
 
 /// How the car sags towards its flat tires: rolled and pitched, in radians.
