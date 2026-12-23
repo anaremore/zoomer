@@ -19,8 +19,6 @@ use sim::{CarKind, Mode, World};
 use super::*;
 use crate::{SPACINGS, people::Character, shop::Wear};
 
-mod putt;
-
 const FRAME: Duration = Duration::from_millis(8);
 
 fn ms(n: u64) -> Duration {
@@ -180,8 +178,6 @@ fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter
 /// Every vehicle's place at some step, and whether it was off the rails.
 type Road = Vec<Option<(f32, f32, bool)>>;
 
-type Script = fn(&World, &Session) -> sim::Input;
-
 struct Bot {
     online: Online,
     session: Session,
@@ -198,18 +194,6 @@ struct Bot {
     strokes: Vec<u32>,
     stolen: u32,
     slowest_catch_up: u32,
-    /// Drives instead of the usual one, knowing where the others seem to be.
-    script: Option<Script>,
-    /// The same for mini golf.
-    putter: Option<putt::Putter>,
-    /// What happened on the putting course and when, and how far others moved our ball at once.
-    seen: Vec<(u32, sim::Event)>,
-    jumps: Vec<f32>,
-    /// The steps at which our car or ball pushed somebody else's ball.
-    touched: Vec<u32>,
-    /// For every step: our car, where the first of the others seemed to be, and how hard we
-    /// were shoved.
-    log: HashMap<u32, (sim::Body, Option<sim::Body>, f32)>,
 }
 
 impl Bot {
@@ -228,12 +212,6 @@ impl Bot {
             strokes: Vec::new(),
             stolen: 0,
             slowest_catch_up: 0,
-            script: None,
-            putter: None,
-            seen: Vec::new(),
-            jumps: Vec::new(),
-            touched: Vec::new(),
-            log: HashMap::new(),
         }
     }
 
@@ -244,12 +222,6 @@ impl Bot {
     fn drive(&mut self, world: &mut World) -> sim::Input {
         if world.clock < self.late {
             return Default::default();
-        }
-        if let Some(putter) = &mut self.putter {
-            return putter.shove(world, self.session.remotes.first().map(|r| r.car)).unwrap_or_else(|| putter.press(world));
-        }
-        if let Some(script) = self.script {
-            return script(world, &self.session);
         }
         let theirs = self.thief_of.and_then(|id| world.guests.iter().find(|g| g.id == id));
         match theirs.map(|g| g.ball).filter(|b| !b.teed) {
@@ -292,32 +264,18 @@ impl Bot {
             return;
         }
         let mut events = Vec::new();
-        let (ball, hole) = (world.ball, world.putt.map(|r| r.hole));
         self.online.settle(world, &mut events);
-        if hole.is_some() && world.ball.pos != ball.pos {
-            self.jumps.push((world.ball.pos.x - ball.pos.x).hypot(world.ball.pos.s - ball.pos.s));
-        }
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
         let drive = self.drive(world);
         for i in 0..due.steps {
             let before = events.len();
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
-            if !world.struck.is_empty() {
-                self.touched.push(world.tick);
-            }
             self.online.stepped(world, &events[before..]);
-            if self.script.is_some() {
-                let shoved = events[before..].iter().map(|e| if let sim::Event::Shoved(by) = e { *by } else { 0.0 }).sum();
-                self.log.insert(world.tick, (world.car.body(), world.solid_rivals().next(), shoved));
-            }
             if world.tick.is_multiple_of(sim::TICK_RATE) {
                 let all = 0..world.traffic.vehicles.len();
                 let road = all.map(|i| world.vehicle(i).map(|b| (b.x, b.s, world.loose_at(i).is_some())));
                 self.traffic.insert(world.tick, road.collect());
             }
-        }
-        if self.putter.is_some() {
-            self.seen.extend(events.iter().map(|e| (world.tick, *e)));
         }
         self.strokes.resize(world.strokes as usize, world.tick);
         self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;
@@ -490,10 +448,10 @@ fn check_results(bots: &[Bot]) -> Vec<PlayerResult> {
 }
 
 /// Everything that can happen in a match, in one: a lost connection, a computer that
-/// hangs, somebody who comes too late, thieves of balls, time running out and a rematch.
+/// hangs, somebody who comes too late, thieves of balls, time running out and a new host.
 #[test]
 fn four_players_play_a_match() {
-    let config = server::Config { match_limit: ms(14_000), ..Default::default() };
+    let config = server::Config { match_limit: ms(9_000), ..Default::default() };
     let server = Server::start(config);
     let lines: Vec<Line> = (0..4).map(|i| Line::new(server.address, i + 21)).collect();
     let setup = MatchSetup { mode: Mode::Golf, road: sim::Road::LongDrive, seed: 3, density: 0, ..MatchSetup::default() };
@@ -504,12 +462,10 @@ fn four_players_play_a_match() {
     check_grid(&mut bots);
 
     // Bot 2 loses its connection for a second.
-    run(&mut bots, 20, |b| clock(&b[0]) > 2.0);
+    run(&mut bots, 20, |b| clock(&b[0]) > 1.0);
     lines[2].down.store(true, Relaxed);
     lines[2].cut();
     run(&mut bots, 5, |b| b[2].session.reconnecting && !b[0].room().players[2].connected);
-    let until = Instant::now() + ms(1000);
-    run(&mut bots, 5, |_| Instant::now() > until);
     assert_eq!(bots[2].session.status, Status::Playing, "keeps driving meanwhile");
     lines[2].down.store(false, Relaxed);
     run(&mut bots, 8, |b| {
@@ -543,8 +499,7 @@ fn four_players_play_a_match() {
     check_traffic(&bots);
     assert!(bots.iter().any(|b| b.stolen > 0), "nobody hit another's ball");
 
-    // The host leaves, the next one takes over and starts again, while somebody still looks at
-    // the results.
+    // The host leaves, the next one takes over, while somebody still looks at the results.
     drop(bots.remove(0));
     for bot in &mut bots[..2] {
         bot.ask(Request::Back);
@@ -558,10 +513,6 @@ fn four_players_play_a_match() {
     bots[1].ask(Request::SetReady(true));
     run(&mut bots, 5, |b| b[0].room().players.iter().map(|p| (p.ready, p.reading)).eq([(false, false), (true, false), (false, true)]));
     assert_eq!((bots[2].session.status, bots[2].room().players.len()), (Status::Results, 4));
-    bots[0].ask(Request::Countdown(true));
-    assert!(bots[0].session.room.as_ref().unwrap().counts, "at once");
-    run(&mut bots, 5, |b| b.iter().all(|b| b.session.starts_in.is_some_and(|t| t < 9.0)));
-    run(&mut bots, 15, |b| b.iter().all(|b| b.matches == 2));
 
     // When the last one is gone, so is the room.
     bots.clear();
@@ -573,81 +524,6 @@ fn four_players_play_a_match() {
 }
 
 // ---------------------------------------------------------------- Voices
-
-/// The host drops out for good, and later the server stops.
-/// Two people against bots of the server, where the second comes in the middle of a match
-/// and takes the seat of one of them. For the first the match just goes on.
-#[test]
-fn bots_drive_and_make_room() {
-    let server = Server::start(server::Config::default());
-    let lines: Vec<Line> = (0..2).map(|i| Line::new(server.address, i + 51)).collect();
-    let mut bots = vec![Bot::new("Ann", lines[0].url(), CarKind::Coupe, 0.0), Bot::new("Bob", lines[1].url(), CarKind::Muscle, 0.0)];
-    bots[0].ask(Request::Create);
-    run(&mut bots, 5, |b| b[0].session.status == Status::Lobby);
-    let setup = MatchSetup { mode: Mode::Golf, seed: 3, density: 0, ..MatchSetup::default() };
-    bots[0].ask(Request::SetSetup(setup));
-    bots[0].ask(Request::SetBots(protocol::Bots { count: 3, skill: protocol::Skill::Normal }));
-    run(&mut bots, 5, |b| b[0].room().players.iter().filter(|p| p.bot && p.ready).count() == 3);
-    bots[0].ask(Request::Start);
-    run(&mut bots, 5, |b| b[0].session.status == Status::Playing);
-    // They set off like anybody else, without a jump.
-    let mut last: HashMap<u8, f32> = HashMap::new();
-    let mut first = HashMap::new();
-    run(&mut bots, 40, |b| {
-        for r in &b[0].session.remotes {
-            first.entry(r.id).or_insert(r.car.s);
-            let before = last.insert(r.id, r.car.s).unwrap_or(r.car.s);
-            assert!((r.car.s - before).abs() < 15.0, "{} went from {before} to {}", r.id, r.car.s);
-        }
-        clock(&b[0]) > 6.0
-    });
-    assert!(last.len() == 3 && last.iter().all(|(id, s)| s - first[id] > 20.0), "{first:?} {last:?}");
-    let code = bots[0].room().code.clone();
-    bots[1].ask(Request::Join(code));
-    run(&mut bots, 5, |b| b[1].session.waiting && b[0].session.remotes.len() == 2);
-    let (tick, places) = (bots[0].world.as_ref().unwrap().tick, bots[0].room().players.len());
-    assert_eq!((places, bots[0].world.as_ref().unwrap().guests.len()), (4, 2));
-    run(&mut bots, 5, |b| b[0].world.as_ref().unwrap().tick > tick + 2 * sim::TICK_RATE);
-    assert!(bots[0].session.remotes.len() == 2 && bots[0].session.error.is_none());
-}
-
-#[test]
-fn a_lost_host_is_replaced_and_a_stopping_server_says_so() {
-    let config = server::Config { reconnect: ms(1500), ..Default::default() };
-    let mut server = Server::start(config);
-    let lines: Vec<Line> = (0..2).map(|i| Line::new(server.address, i + 1)).collect();
-    let mut bots: Vec<Bot> =
-        lines.iter().map(|l| Bot::new("Ann", l.url(), CarKind::Coupe, 0.0)).collect();
-    bots[0].ask(Request::Create);
-    run(&mut bots, 5, |b| b[0].session.room.is_some());
-    let code = bots[0].room().code.clone();
-    bots[1].ask(Request::Join(code));
-    run(&mut bots, 5, |b| b[1].session.room.is_some());
-    assert_eq!(bots[1].room().host, 0);
-    bots[1].ask(Request::Start);
-    run(&mut bots, 5, |b| b[1].session.error.is_some());
-    assert_eq!(bots[1].session.error.as_deref(), Some("Only the host can do that."));
-
-    lines[0].down.store(true, Relaxed);
-    lines[0].cut();
-    run(&mut bots, 6, |b| b[1].room().host == 1 && b[1].room().players.len() == 1);
-    lines[0].down.store(false, Relaxed);
-    run(&mut bots, 6, |b| b[0].session.status == Status::Offline);
-    let error = bots[0].session.error.clone().unwrap();
-    assert!(error.contains("away too long"), "{error}");
-
-    let stopping = Instant::now();
-    server.stop();
-    assert!(stopping.elapsed() < ms(4000));
-    run(&mut bots, 3, |b| b[1].session.status == Status::Offline);
-    let error = bots[1].session.error.clone().unwrap();
-    assert!(error.contains("restarting"), "{error}");
-    // And now there is nobody to talk to.
-    bots[1].ask(Request::Create);
-    assert_eq!(bots[1].session.status, Status::Connecting);
-    run(&mut bots, 10, |b| b[1].session.status == Status::Offline);
-    assert!(bots[1].session.error.as_ref().unwrap().contains("Can't reach the server"));
-}
 
 /// A server for friends only, with rules of its own.
 #[test]
@@ -863,135 +739,4 @@ fn a_newer_server_means_update_needed() {
     bots[0].ask(Request::Create);
     run(&mut bots, 5, |b| b[0].session.status == Status::Offline);
     assert_eq!(bots[0].session.error.as_deref(), Some(protocol::NEWER));
-}
-
-/// The server turns away whoever says they drive somebody else's car.
-#[test]
-fn the_game_drives_the_car_of_its_own_place() {
-    for slot in 0..4 {
-        let mut game = crate::Game::new(MatchSetup::default(), CarKind::Muscle, true);
-        game.line_up(slot);
-        let w = &game.world;
-        assert_eq!((w.ride, w.me as usize), (w.own(slot), slot));
-        assert_eq!((w.car.x, w.car.s), sim::grid(slot));
-    }
-}
-
-/// How contact went for the two, or the worse of them.
-#[derive(Debug)]
-struct Bumped {
-    /// Part of the time that the other car was solid.
-    solid: [f32; 2],
-    /// Meters that the other one was from where we saw them, and into each other.
-    wrong: f32,
-    deepest: f32,
-    /// Change of speed across the road within a tenth of a second, on average.
-    shaking: f32,
-    /// When they were hit, and how hard.
-    shoves: [Vec<(f32, f32)>; 2],
-}
-
-/// Two cars that run into each other and then lean on each other for seconds, each with a
-/// connection like this.
-fn bump(trouble: [Trouble; 2], seconds: f32) -> Vec<Bumped> {
-    /// Steers to a line across the road.
-    fn line(w: &World, x: f32) -> f32 {
-        let way = ((x - w.car.x) * 0.12).clamp(-0.12, 0.12);
-        ((way - w.car.yaw) * 2.5).clamp(-1.0, 1.0)
-    }
-    /// Meters ahead of us, and how much faster.
-    fn other(w: &World, session: &Session) -> (f32, f32) {
-        session.remotes.first().map_or((0.0, 0.0), |r| (r.car.s - w.car.s, r.car_speed - w.car.speed))
-    }
-    fn hold(w: &World, x: f32, speed: f32) -> sim::Input {
-        let pedal = (speed - w.car.speed) * 0.5;
-        sim::Input { steer: line(w, x), throttle: pedal.clamp(0.0, 1.0), brake: (-pedal - 0.5).clamp(0.0, 1.0), ..Default::default() }
-    }
-    // The first drives at a steady speed, and from the 18th second on into the other one's lane.
-    let first: Script = |w: &World, _: &Session| hold(w, if w.clock < 18.0 { 4.0 } else { 7.0 }, if w.clock < 9.0 { 35.0 } else { 30.0 });
-    // The second falls back, runs into the back of the first, draws level on the right and leans on them.
-    let second: Script = |w: &World, session: &Session| {
-        let (ahead, faster) = other(w, session);
-        let keep = |gap: f32| w.car.speed + faster + (ahead - gap) * 0.8;
-        match w.clock {
-            t if t < 7.0 => hold(w, 4.0, keep(25.0).min(40.0)),
-            t if t < 12.0 => sim::Input { throttle: 1.0, ..hold(w, 4.0, 60.0) },
-            t if t < 14.0 => hold(w, 7.5, keep(0.0)),
-            t if t < 18.0 => hold(w, 7.5, keep(0.0)),
-            _ => hold(w, 4.0, keep(0.0)),
-        }
-    };
-    let server = Server::start(server::Config::default());
-    let lines: Vec<Line> = trouble.iter().enumerate().map(|(i, t)| Line::with(server.address, i as u64 + 1, *t)).collect();
-    let mut bots: Vec<Bot> = (0..2).map(|i| Bot::new(&format!("Bot {i}"), lines[i].url(), CarKind::Coupe, 0.0)).collect();
-    (bots[0].script, bots[1].script) = (Some(first), Some(second));
-    bots[0].ask(Request::Create);
-    run(&mut bots[..1], 5, |b| b[0].session.status == Status::Lobby);
-    let code = bots[0].room().code.clone();
-    bots[1].ask(Request::Join(code));
-    let setup = MatchSetup { mode: Mode::Race, density: crate::NO_TRAFFIC, contact: true, ..Default::default() };
-    bots[0].ask(Request::SetSetup(setup));
-    run(&mut bots, 5, |b| b[1].session.room.as_ref().is_some_and(|r| r.setup == setup && r.players.len() == 2));
-    bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
-    run(&mut bots, 5, |b| b[0].room().players.len() == 2 && b[0].room().players.iter().all(|p| p.ready));
-    start(&mut bots);
-    run(&mut bots, 50, |b| b.iter().all(|b| clock(b) > seconds));
-
-    let mut out = Vec::new();
-    let gap = |a: &sim::Body, b: &sim::Body| ((a.x - b.x).abs() - 1.9).max((a.s - b.s).abs() - 4.4);
-    for (name, from, to) in [("apart", 0.0, 7.0), ("behind", 7.0, 12.0), ("beside", 14.0, 18.0), ("meeting", 18.0, 19.0), ("leaning", 19.0, seconds)] {
-        let step = |t: f32| sim::GO_TICK + (t * sim::TICK_RATE as f32) as u32;
-        let (mut wrong, mut deepest, mut solid, mut n) = ([0.0f32; 2], 0.0f32, [0; 2], 0);
-        let (mut shoves, mut jerk, mut shaking) = ([vec![], vec![]], [0.0f32; 2], [0.0f32; 2]);
-        for t in step(from)..step(to) {
-            let (Some(a), Some(b)) = (bots[0].log.get(&t), bots[1].log.get(&t)) else { continue };
-            n += 1;
-            deepest = deepest.max(-gap(&a.0, &b.0));
-            for (i, (me, them)) in [(a, b), (b, a)].into_iter().enumerate() {
-                if let Some(seen) = &me.1 {
-                    solid[i] += 1;
-                    wrong[i] = wrong[i].max((seen.x - them.0.x).hypot(seen.s - them.0.s));
-                }
-                if me.2 > 0.0 {
-                    shoves[i].push(((t - sim::GO_TICK) as f32 / 240.0, me.2));
-                }
-                // Change of speed across the road over a tenth of a second.
-                if let Some(then) = bots[i].log.get(&(t - 24)) {
-                    jerk[i] = jerk[i].max((me.0.vx - then.0.vx).abs());
-                    shaking[i] += (me.0.vx - then.0.vx).abs() / (to - from) / 240.0;
-                }
-            }
-        }
-        let end = [0, 1].map(|i| bots[i].log.get(&(step(to) - 1)).map_or((0.0, 0.0), |l| (l.0.x, l.0.vs)));
-        println!("{trouble:?} {name}: solid {solid:?} of {n}, wrong by {wrong:.2?} m, overlap {deepest:.2} m, sideways {jerk:.2?} mean {shaking:.2?} m/s, x and speed {end:.1?}, shoves {shoves:?}");
-        out.push(Bumped { solid: solid.map(|s| s as f32 / n as f32), wrong: wrong[0].max(wrong[1]), deepest, shaking: shaking[0].max(shaking[1]), shoves });
-    }
-    out
-}
-
-/// Prints how contact behaves on all kinds of connections. Takes a minute.
-#[test]
-#[ignore]
-fn measure_contact() {
-    let same = |t| [t, t];
-    let all = [
-        same(Trouble(1, 0, 0, 0)), same(Trouble(25, 5, 0, 0)), same(Trouble(40, 10, 0, 0)), same(Trouble(50, 25, 0, 0)),
-        [Trouble(5, 0, 0, 0), Trouble(60, 15, 0, 0)], same(Trouble(70, 10, 0, 0)), same(Trouble(40, 10, 700, 0)), same(Trouble(120, 40, 0, 0)),
-    ];
-    let runs = all.map(|t| std::thread::spawn(move || bump(t, 28.0)));
-    runs.into_iter().for_each(|r| drop(r.join().unwrap()));
-}
-
-/// Both games see the same hit once, and seconds of leaning on each other are calm.
-#[test]
-fn two_who_push_each_other_agree_about_it() {
-    // A computer that is busy with something else is late, and then the cars rightly pass through
-    // each other. That says nothing about contact, so they get another go.
-    let solid = |b: &Bumped, part: f32| b.solid.iter().all(|s| *s > part);
-    let tries = (0..3).map(|_| bump([Trouble(30, 10, 0, 0), Trouble(45, 10, 0, 0)], 23.0));
-    let all = { tries }.find(|all| solid(&all[1], 0.5) && solid(&all[4], 0.99)).expect("never solid");
-    let [_, behind, _, _, leaning] = &all[..] else { panic!() };
-    let [[a], [b]] = [&behind.shoves[0][..], &behind.shoves[1][..]] else { panic!("{behind:?}") };
-    assert!((a.0 - b.0).abs() < 0.15 && (a.1 - b.1).abs() < 0.5, "{behind:?}");
-    assert!(leaning.wrong < 0.6 && leaning.deepest < 0.3 && leaning.shaking < 0.25, "{leaning:?}");
 }

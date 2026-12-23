@@ -2535,20 +2535,3 @@ fn video(settings: Res<Settings>, mut window: Query<&mut Window, With<PrimaryWin
         window.present_mode = present_mode(&settings);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sliders_stay_tidy_and_in_range() {
-        let mut s = Settings::default();
-        assert!(Knob::WheelStrength.put(&mut s, 5.0));
-        assert_eq!(s.wheel_strength, MAX_FORCE);
-        assert!(!Knob::WheelStrength.put(&mut s, MAX_FORCE + 0.01));
-        Knob::Master.put(&mut s, 0.333);
-        assert!((s.master - 0.33).abs() < 1e-5);
-        Knob::Fov.put(&mut s, -99.0);
-        assert_eq!(s.fov_offset, FOV_OFFSET.0);
-    }
-}

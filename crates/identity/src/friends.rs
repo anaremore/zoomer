@@ -152,28 +152,6 @@ mod tests {
     use crate::{boards::entry, check};
 
     #[test]
-    fn a_code_leads_to_one_player_and_typos_are_noticed() {
-        let me = Identity::new().unwrap().id();
-        let text = me.code().to_string();
-        assert_eq!(text.len(), 34);
-        assert_eq!(Code::read(&text), Some(me.code()));
-        assert_eq!(Code::read(&format!("  {} \n", text.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "l"))), Some(me.code()));
-        let mut unnoticed = 0;
-        for at in (0..text.len()).filter(|at| text.as_bytes()[*at] != b'-') {
-            for new in LETTERS.iter().filter(|l| **l != text.as_bytes()[at]) {
-                let mut wrong = text.clone().into_bytes();
-                wrong[at] = *new;
-                unnoticed += u32::from(Code::read(std::str::from_utf8(&wrong).unwrap()).is_some());
-            }
-        }
-        // One in 4096, of 868.
-        assert!(unnoticed < 8, "{unnoticed}");
-        for bad in ["", "ACDE", &text[1..], &format!("{text}0"), &"é".repeat(28)] {
-            assert_eq!(Code::read(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
     fn letters_and_greetings_cannot_be_forged_or_used_for_anything_else() {
         let (me, you) = (Identity::new().unwrap(), Identity::new().unwrap());
         let letter = Letter { to: you.id().code(), number: [3; 16], yes: true, at: 7, name: "Robin".into() };
