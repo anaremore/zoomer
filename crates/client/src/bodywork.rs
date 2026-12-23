@@ -432,10 +432,13 @@ fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
     }
 }
 
+/// How high the dark patch under a car lies: over everything that is painted on a road and what tires leave there.
+pub const SHADE: f32 = 0.027;
+
 /// The soft dark patch where a car meets the road.
 pub fn grounded(m: &mut Shape, w: f32, l: f32) {
     let mut patch = Shape::new();
-    let half = [Top::ring((w, -l, l), 0.013, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
+    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), SHADE, 0.01)];
     patch.glowing().skin(&half, |_, _| Some(0x251C3C));
     patch.mirrored();
     m.add(&patch, Transform::IDENTITY);
@@ -779,7 +782,7 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
                 m.cube(v(side * (w + 0.008), y, z), v(0.03, tall, 0.06), body);
             }
         }
-        m.cube(v(side * (w + 0.005), 2.36, (front + back) / 2.0), v(0.03, 1.30, long - 0.24), stripe);
+        m.cube(v(side * (w + 0.015), 2.36, (front + back) / 2.0), v(0.03, 1.30, long - 0.24), stripe);
         for y in [1.12, h - 0.04] {
             m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long + 0.02), CHROME);
         }
@@ -787,10 +790,10 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
         let turn = Quat::from_rotation_y(side * PI / 2.0);
         let mut words = Shape::new();
         letters(&mut words, name, 0.72, body);
-        m.add(&words, Transform::from_xyz(side * (w + 0.024), 2.52, (front + back) / 2.0).with_rotation(turn));
+        m.add(&words, Transform::from_xyz(side * (w + 0.040), 2.52, (front + back) / 2.0).with_rotation(turn));
         let mut words = Shape::new();
         letters(&mut words, line, 0.26, PAINT);
-        m.add(&words, Transform::from_xyz(side * (w + 0.024), 1.93, (front + back) / 2.0).with_rotation(turn));
+        m.add(&words, Transform::from_xyz(side * (w + 0.040), 1.93, (front + back) / 2.0).with_rotation(turn));
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
         m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
@@ -800,10 +803,10 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     // The back doors, with bars, a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
     m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
-    m.cube(v(0.0, 2.72, l + 0.03), v(w * 1.8, 0.80, 0.02), stripe);
+    m.cube(v(0.0, 2.72, l + 0.04), v(w * 1.8, 0.80, 0.02), stripe);
     let mut words = Shape::new();
     letters(&mut words, HAULERS[style as usize % HAULERS.len()].0, 0.40, body);
-    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.045));
+    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.058));
     let mut words = Shape::new();
     letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
     m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.03));

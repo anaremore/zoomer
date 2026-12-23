@@ -12,17 +12,17 @@ use std::{
 };
 
 use bevy::prelude::*;
-use sim::CarKind;
+use sim::{CarKind, Damage, Part};
 
 use crate::{
     art::{Facet, Shape},
     epic::{self, doll::{Cast, Feel}},
     garage, palace,
-    people::{Character, Slot, cast, rig, seat},
+    people::{Character, Slot, cast, parts, rig, seat},
     plate::Plate,
-    rides,
+    rides, scene,
     shop::{ITEMS, Outfit, Shelf, Wear},
-    trim,
+    trim, wear,
 };
 
 /// In meters: too close from anywhere, and how much more it takes for each meter to the camera.
@@ -287,6 +287,27 @@ fn nothing_flickers_on_the_felt() {
     look_at_all(jobs.collect::<Vec<_>>());
 }
 
+/// What lies on a road, on top of each other: its paint, the marks of tires, the shadow of a car and its lights.
+#[test]
+fn nothing_flickers_on_the_road() {
+    let glow = ITEMS.iter().find(|it| it.shelf() == Shelf::Glow).expect("there are some");
+    let jobs = [("start", scene::start_gate()), ("finish", scene::race_finish()), ("green", scene::green())].into_iter().map(|(name, on_it)| -> Job {
+        let mut m = scene::road_chunk();
+        let place = |z: f32| Transform::from_xyz(0.0, 0.0, z);
+        m.add(&on_it, place(-50.0));
+        for (kind, z) in [(CarKind::Coupe, -48.0), (CarKind::Bus, -36.0)] {
+            let mut car = trim::whole(kind, garage::paint(kind), wearing(glow).wear);
+            car.take(|f| f.at.iter().any(|p| p.y > scene::MARK * 2.0));
+            car.glowing().floor((-1.1, -0.8), (-6.0, 6.0), scene::MARK, 0x2C2440);
+            car.add(&epic::floor::under_the_car(1), Transform::from_xyz(0.0, epic::floor::HIGH, 3.0));
+            m.add(&car, Transform::from_xyz(2.0, 0.0, z));
+        }
+        m.take(|f| f.way().y < -0.9);
+        Box::new(move || look(name, &m, &Eyes::Around, 1.0))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
+}
+
 /// Everything from the shop on every car.
 #[test]
 #[ignore = "takes a while"]
@@ -321,6 +342,37 @@ fn nothing_flickers_on_a_dressed_car() {
     look_at_all(jobs);
 }
 
+/// Every car and some traffic with each panel dented, hanging loose or gone. Crumpled metal may cut
+/// through what was on it here and there, but not all along a panel.
+#[test]
+#[ignore = "takes a while"]
+fn nothing_flickers_on_a_wreck() {
+    let mut jobs: Vec<Job> = Vec::new();
+    for panel in Part::PANELS {
+        // One level for each step.
+        for level in [30, 60, 100] {
+            let mut hurt = Damage::default();
+            hurt.set(panel, level);
+            hurt.set(Part::FrontLeft, 100);
+            let broken = move |whole: &Shape, size| wear::batter(whole, size, &hurt, true);
+            for kind in kinds() {
+                let spec = kind.spec();
+                let size = (spec.half_width, spec.height, spec.half_length);
+                jobs.push(Box::new(move || {
+                    let m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
+                    look(&format!("{kind:?} {panel:?} {}", hurt.step(panel)), &m, &Eyes::Around, 100.0)
+                }));
+            }
+            for (style, kind) in [(0, sim::Kind::Car), (5, sim::Kind::Car), (1, sim::Kind::Van), (2, sim::Kind::Truck)] {
+                jobs.push(Box::new(move || {
+                    look(&format!("{kind:?}{style} {panel:?} {}", hurt.step(panel)), &broken(&rides::shape(kind, style), kind.size()), &Eyes::Around, 100.0)
+                }));
+            }
+        }
+    }
+    look_at_all(jobs);
+}
+
 fn everybody() -> Cast {
     Cast { rival: Some(cast::look(3)), cuts: 1234, ..default() }
 }
@@ -347,6 +399,16 @@ fn nothing_flickers_on_people() {
                     }));
                 }
             }
+        }
+    }
+    // Three moments of every dance, in different clothes. Sleeves may brush past a shirt.
+    for (i, part) in Slot::Celebration.parts().iter().enumerate() {
+        let parts::Make::Move(dance) = part.make else { continue };
+        for k in 0..3 {
+            jobs.push(Box::new(move || {
+                let who = cast::look(i + k);
+                look(&format!("{} {k}", part.key), &rig::figure(&who, &dance(0.7 + k as f32 * 0.9)), &Eyes::Around, 25.0)
+            }));
         }
     }
     for item in &ITEMS {

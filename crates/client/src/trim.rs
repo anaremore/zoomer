@@ -599,7 +599,7 @@ pub fn donut(r: f32, w: f32) -> Shape {
 
 /// Light on the road around the car: a solid edge that breaks up into printed dots.
 fn glow(m: &mut Shape, kind: CarKind, colors: &[Rgb]) {
-    const Y: f32 = 0.018;
+    const Y: f32 = crate::bodywork::SHADE + 0.006;
     let spec = kind.spec();
     let (w, l) = (spec.half_width, spec.half_length);
     // A round rectangle this far outside the car, walked at an even pace.
