@@ -380,7 +380,7 @@ fn text(
     let race = w.mode == Mode::Race;
     let advice = crate::foot::prompt(&game, names).filter(|_| !game.is_watching());
     let whose = game.shows().map(|who| format!("{who}'s round"));
-    let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::find(settings.trial?)?.name)));
+    let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.
     let lying = if let Life::Dying(since) = w.life { Some(w.tick.saturating_sub(since)) } else { None };
     let replay = game.film.is_rolling();
@@ -458,7 +458,7 @@ fn text(
                 let best = if online { format!("   {lives}") } else { best };
                 format!("par {}   target {target:.0}{best}", w.road.par())
             }
-            Label::Style => format!("{:.0} style", w.style),
+            Label::Style => format!("{:.0} style", w.style + game.purse.total()),
             Label::Combo => format!("x{} {}", w.combo, game.chain.name()),
             Label::Ball => format!(
                 "ball {}   hole {}",
@@ -538,7 +538,9 @@ fn text(
                 }
                 Phase::Playing => String::new(),
             },
-            Label::Payout | Label::PaidFor | Label::Banked if w.putt.is_some() => String::new(),
+            // The card has the middle of the screen, so there is one line for all of it.
+            Label::Payout | Label::PaidFor if w.putt.is_some() => String::new(),
+            Label::Banked if w.putt.is_some() => if payout[0].is_empty() { String::new() } else { format!("{}    {}", payout[0], payout[1]) },
             Label::Payout => payout[0].clone(),
             Label::PaidFor => payout[1].clone(),
             Label::Banked => payout[2].clone(),
@@ -709,6 +711,8 @@ fn bars(
         let v = match bar {
             Bar::Boost => w.boost,
             Bar::Revs => w.car.revs,
+            // It fills up towards a stroke less, which there is only in golf.
+            Bar::Style if w.mode == Mode::Race || w.putt.is_some() => 0.0,
             Bar::Style if w.style_strokes() >= MAX_STYLE_STROKES => 1.0,
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
@@ -807,10 +811,9 @@ fn panels(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
-    // Style takes no strokes off in mini golf.
-    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up() || game.world.chase.is_some());
-    let plain = putts || endless || game.world.road.coasts() && game.mode == Mode::Race;
-    style.set_if_neq(show(!plain));
-    combo.set_if_neq(show(game.world.combo > 1 && !plain));
+    let endless = game.world.is_cut_up() || game.world.chase.is_some();
+    // Cut Up counts in a way of its own, and mini golf is quiet between two holes.
+    style.set_if_neq(show(!game.world.is_cut_up() && (game.world.putt.is_none() || game.purse.total() > 0.0)));
+    combo.set_if_neq(show(game.world.combo > 1 && !game.world.is_cut_up()));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }

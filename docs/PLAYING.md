@@ -37,12 +37,26 @@ How easily you fall without anybody's help is up to the handling in the settings
 it takes the brake for more than a second in the middle of a hard turn, or a hard turn on the gravel. On Sim both
 happen at once, and braking hard in a straight line sends you over the handlebars.
 
-Two more wait in the garage, and cost style points instead of a theft:
+Three more cost style points instead of a theft. They are in the shop, on the tab for bikes, where you can also take
+each for a free ride first:
 
 - **The Mulligan**, 12,000 points: long, low and lazy. It takes its time to lie down, but it is heavy enough to keep
   you on it in hits that throw anybody off the Putter, and it hits the ball further.
+- **The Divot**, 20,000 points: a dirt bike, happiest on gravel, over jumps and wherever the road isn't.
 - **The Shank**, 40,000 points: 190 mph without boost, which no car gets near. It lies down at once, lifts its front
   wheel when it pulls away and its back one when you brake, throws you off sooner than the others, and is no good at golf.
+
+## Style points
+
+They buy things in the shop, and nothing in there makes you faster, except that a bike rides like a bike. You earn them
+in every mode, for driving close and for doing well at what the mode is about:
+
+- **Everywhere:** near misses, cutting through traffic, drifts and jumps, 300 for a win, and something for every round
+  that you finish.
+- **Putt Palace:** holes in one, strokes under par, putts that went off a wall, and sending somebody else's ball away.
+- **Getaway:** the robber for swapping cars unseen, slipping away and every bag that gets out; the police for being
+  there at the arrest, for closing in from two sides and for loot that falls out.
+- **Downhill:** seconds in a slipstream, giant balls that only just missed you, and a run without touching anything.
 
 ## On foot
 

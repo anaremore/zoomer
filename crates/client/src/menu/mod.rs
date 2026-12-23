@@ -146,6 +146,8 @@ pub enum Id {
     Aisle(Aisle),
     Filter(Filter),
     Goods(usize),
+    /// One of `shop::BIKES`.
+    Bike(CarKind),
     /// A round with it on, for free.
     TryOut,
     Knob(Knob),
@@ -571,6 +573,8 @@ pub struct Menu {
     shelf: Shelf,
     /// The last thing in the shop that had the focus.
     looked: Option<usize>,
+    /// The bike that the shop shows, on the tab for them.
+    ride: Option<CarKind>,
     /// Chosen once in the shop. The second time buys it.
     asking: Option<usize>,
     /// Seconds for which the horn that is looked at still sounds.
@@ -647,6 +651,7 @@ impl Menu {
             stock: Vec::new(),
             shelf: Shelf::Paint,
             looked: None,
+            ride: None,
             asking: None,
             ringing: 0.0,
             outfit: None,
@@ -712,6 +717,9 @@ impl Menu {
     pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
         if self.cart {
             return (CarKind::GolfCart, false);
+        }
+        if let Some(bike) = self.ride {
+            return (bike, false);
         }
         (self.locked.unwrap_or(settings.car), self.locked.is_some())
     }
@@ -1022,7 +1030,7 @@ impl Ctx<'_> {
         self.menu.overlay = None;
         self.menu.focus = None;
         self.menu.scroll = 0;
-        self.menu.locked = None;
+        (self.menu.locked, self.menu.ride) = (None, None);
         self.menu.asking = None;
         self.menu.board = None;
         self.menu.layers.clear();
@@ -1061,6 +1069,9 @@ impl Ctx<'_> {
                         self.settings.fresh.retain(|f| f != item.key);
                     }
                 }
+            }
+            if let Id::Bike(bike) = id {
+                self.menu.ride = Some(bike);
             }
             self.menu.asking = None;
             self.menu.sure = None;
@@ -1412,7 +1423,7 @@ impl Ctx<'_> {
                 let may = |part| shop::sells(slot, part).is_none_or(|i| bought.iter().any(|b| b == i.key));
                 s.driver.step_part(slot, by, may);
             }
-            Id::Goods(_) => {
+            Id::Goods(_) | Id::Bike(_) => {
                 self.next_group(by);
                 return true;
             }
@@ -1517,6 +1528,9 @@ impl Ctx<'_> {
         }
         if let Id::Goods(which) = id {
             return self.choose(which);
+        }
+        if let Id::Bike(bike) = id {
+            return if self.settings.owns(bike) { self.take(bike) } else { self.buy_car(bike) };
         }
         if let (Id::Car, Some(car)) = (id, self.menu.locked.filter(|c| shop::price(*c).is_some())) {
             return self.buy_car(car);
@@ -1781,7 +1795,7 @@ impl Ctx<'_> {
             Id::Resume => self.overlay(None, None),
             Id::SaveClip => self.menu.saves_clip = true,
             Id::Restart => {
-                let car = self.settings.car;
+                let car = self.settings.drives();
                 self.game.again(car);
                 self.overlay(None, None);
             }
@@ -2438,11 +2452,11 @@ fn press(ctx: &mut Ctx, items: &[Item], key: &KeyboardInput, shortcut: bool) {
 fn act(ctx: &mut Ctx, items: &[Item], m: Move) {
     let Some(focus) = ctx.menu.focus else { return };
     let unlocks = focus == Id::Password && matches!(ctx.page(), Some(Page::Locked | Page::Door));
-    if let (Id::Lobby(_) | Id::Record(_) | Id::Pal(_) | Id::Goods(_), Move::Up | Move::Down) = (focus, m) {
+    if let (Id::Lobby(_) | Id::Record(_) | Id::Pal(_) | Id::Goods(_) | Id::Bike(_), Move::Up | Move::Down) = (focus, m) {
         // Also to those that are out of view. The page follows.
         let (mut all, _) = list(ctx.page(), &ctx.menu, &ctx.session, &ctx.boards, &ctx.friends);
         // Headings are only to be read.
-        all.retain(|id| id.is_some() || !matches!(focus, Id::Goods(_)));
+        all.retain(|id| id.is_some() || !matches!(focus, Id::Goods(_) | Id::Bike(_)));
         let to = all.iter().position(|id| *id == Some(focus)).and_then(|at| {
             let to = if m == Move::Up { at.checked_sub(1)? } else { at + 1 };
             *all.get(to)?
