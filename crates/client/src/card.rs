@@ -25,8 +25,8 @@ use crate::{
     track::at,
 };
 
-/// Seconds after the last ball dropped until the card covers it.
-const SEE_IT_DROP: f32 = 1.2;
+/// Seconds after the last ball dropped until the card covers it, the sparkle and the audience.
+const SEE_IT_DROP: f32 = 2.5;
 /// The time on a hole is on the screen once there is no more of it than this, in seconds.
 const HURRY: f32 = 30.0;
 
@@ -253,11 +253,13 @@ pub struct Up(pub bool);
 #[derive(Default)]
 struct Since(Option<(usize, f32)>);
 
-fn is_up(game: &Game, held: bool, waited: f32) -> bool {
+fn is_up(game: &Game, alone: bool, held: bool, waited: f32) -> bool {
     let Some(round) = &game.world.putt else { return false };
     let quiet = !game.film.is_rolling() && game.intro().is_none();
     let over = game.world.phase == Phase::Done && !game.world.is_guided() && game.finale.is_some_and(|f| f.is_over());
-    quiet && (held || over || round.done && round.next.is_some() && waited > SEE_IT_DROP)
+    // Alone the card comes up under the slot machine, but with more players on it there is no room for both.
+    let encore = if alone { 0.0 } else { putt::encore(round.hole) as f32 / TICK_RATE as f32 };
+    quiet && (held || over || round.done && round.next.is_some() && waited > SEE_IT_DROP + encore)
 }
 
 /// The card with what is said over and under it.
@@ -398,7 +400,7 @@ fn draw(
     since.0 = coming.map(|hole| (hole, since.0.filter(|s| s.0 == hole).map_or(0.0, |s| s.1 + time.delta_secs())));
     let visible = game.world.putt.is_some() && !menu.open;
     let held = controls.holds(Action::Card) && !game.hands_off;
-    let now = visible && is_up(&game, held, since.0.map_or(0.0, |s| s.1));
+    let now = visible && is_up(&game, in_match(&session).is_none(), held, since.0.map_or(0.0, |s| s.1));
     if up.0 != now {
         up.0 = now;
     }
