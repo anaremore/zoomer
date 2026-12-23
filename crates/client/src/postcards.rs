@@ -15,6 +15,8 @@
 //! - `slide=0.6`: the car goes sideways, by that much
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole
+//! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
+//!   begins. Nobody is at the wheel then.
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
@@ -66,6 +68,8 @@ struct Card {
     hole: usize,
     stand: Option<[f32; 3]>,
     lie: Option<[f32; 2]>,
+    drive: Option<[f32; 4]>,
+    roll: Option<[f32; 4]>,
     time: u32,
     act: String,
 }
@@ -109,6 +113,8 @@ impl Card {
                 "hole" => c.hole = number(value)?,
                 "stand" => c.stand = numbers(value)?,
                 "lie" => c.lie = numbers(value)?,
+                "drive" => c.drive = numbers(value)?,
+                "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
@@ -180,6 +186,7 @@ fn take(
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
             ..default()
         };
+        game.adrift = false;
         game.at = (card.at > 0.0).then_some(card.at);
         game.begin(setup, settings.car, true);
         // Crashes behind the menus have no replay.
@@ -203,7 +210,13 @@ fn take(
             game.world.go_to_hole(card.hole - 1, 0);
         }
     }
-    hold(card, &mut game.world);
+    let (begins, sent) = ((card.after * RATE as f32) as u32, card.drive.is_some() || card.roll.is_some());
+    if frame < begins || !sent {
+        hold(card, &mut game.world);
+    } else if frame == begins {
+        (game.bot, game.adrift) = (false, true);
+        send(card, &mut game.world);
+    }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
         rack.life = game.world.life;
@@ -227,14 +240,13 @@ fn take(
         let car = &game.world.car;
         [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
     });
-    let begins = (card.after * RATE as f32) as u32;
     if card.time > 0 {
         // Out of the window first, which has to happen only once.
         if frame == 1 && rack.now == 0 {
             timing::run_free();
         } else if frame == begins {
             // How long the robot thinks is not what players wait for.
-            game.bot = false;
+            (game.bot, game.adrift) = (false, true);
             timing::restart();
         } else if frame == begins + card.time {
             println!("---- {}", card.name);
@@ -273,6 +285,24 @@ fn hold(card: &Card, w: &mut sim::World) {
         let s = hole.from + s;
         w.ball.pos = sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s };
         w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 0.0 };
+    }
+}
+
+/// Sends the car and the ball off, if the card says so.
+fn send(card: &Card, w: &mut sim::World) {
+    let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
+    if let Some([x, s, yaw, speed]) = card.drive {
+        let s = hole.from + s;
+        w.car = sim::Car::new(w.car.kind);
+        (w.car.x, w.car.s, w.car.yaw, w.car.speed, w.car.fall.y) = (x, s, yaw, speed, hole.floor(x, s));
+    }
+    if let Some([x, s, vx, vs]) = card.roll {
+        let s = hole.from + s;
+        w.ball = sim::Ball {
+            pos: sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s },
+            vel: sim::Vec3 { x: vx, y: 0.0, s: vs },
+            ..sim::Ball::default()
+        };
     }
 }
 

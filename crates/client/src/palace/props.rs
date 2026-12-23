@@ -744,17 +744,18 @@ fn bandit(m: &mut Shape) {
         m.glowing().sphere(p(k, 2.1), Vec3::splat(0.26), (4, 6), |_, _| BULB).lit();
     }
     words(m, "LUCKY", v(0.0, 13.1, 2.08), 1.9, 5.0, NAVY);
-    // The reels turn: see `quirks`.
+    // The reels and the lever move: see `slot`.
     m.cube(v(0.0, 7.6, 2.05), v(8.2, 3.4, 0.2), NAVY);
     m.cube(v(0.0, 3.6, 2.2), v(6.4, 1.5, 0.3), NAVY);
     words(m, "DOUBLE OR PUTTING", v(0.0, 3.6, 2.38), 1.0, 5.8, LEMON);
-    m.rod(v(4.7, 6.2, 0.0), v(6.0, 6.2, 0.0), 0.3, 8, CHROME).rod(v(6.0, 6.2, 0.0), v(6.6, 10.0, 0.6), 0.2, 8, CHROME);
-    m.sphere(v(6.6, 10.2, 0.6), Vec3::splat(0.75), (7, 12), |_, _| TANGERINE);
+    m.rod(v(4.7, 6.2, 0.0), v(6.0, 6.2, 0.0), 0.3, 8, CHROME);
+    // Where the coins come out.
+    m.cube(v(0.0, 2.2, 2.9), v(6.0, 0.35, 1.4), CHROME).cube(v(0.0, 2.5, 3.5), v(6.0, 0.6, 0.25), CHROME);
 }
 
-/// Where it stands.
+/// Where it stands: not behind the flag, which would hide the reels.
 pub fn jackpot(hole: &Hole) -> Transform {
-    stand(hole.cup.0, LAWN, hole.to + 7.0, 0.0)
+    stand(hole.cup.0 + 9.0, LAWN, hole.to + 7.0, 0.0)
 }
 
 /// Diamonds along the high walls inside a hole, between two bands.

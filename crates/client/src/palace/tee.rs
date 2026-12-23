@@ -187,19 +187,44 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
         mark(m, hole, (-3.3, 3.3), (tee - 21.0, tee + 2.3), MAT + 0.006, style.trim[0]);
         mark(m, hole, (-3.05, 3.05), (tee - 20.75, tee + 2.05), MAT + 0.014, dark);
     }
-    // Everybody before us has turned their wheels here.
-    for (k, x) in [-0.72, 0.72, 4.3, 5.6].into_iter().take(if theme == Theme::Castle { 2 } else { 4 }).enumerate() {
-        let bend = if k < 2 { 0.0 } else { 2.4 };
-        let line: Vec<_> = (0..9).map(|j| {
-            let t = j as f32 / 8.0;
-            (x - bend * t * t * 2.0, tee - 19.0 + if k < 2 { 12.0 } else { 26.0 } * t)
-        }).collect();
-        let under = match theme {
-            Theme::Castle => 0x5A3C9C,
-            Theme::Tunnel => felt,
-            _ => if k < 2 { dark } else { felt },
-        };
-        ribbon(m, hole, &line, 0.34, NUMBER, mix(under, NAVY, 0.3));
+    // Everybody before us has turned their wheels here, straight on, and then as the hole made them feel.
+    let own = hole.name.len() as i32;
+    let (lean, long) = (rand(own, 405) - 0.5, 9.0 + 5.0 * rand(own, 406));
+    let mut wheels = |path: &dyn Fn(f32) -> (f32, f32), steps: usize, under: Rgb| {
+        let color = mix(under, NAVY, 0.3);
+        for side in [-0.72, 0.72] {
+            let line: Vec<_> = (0..=steps).map(|j| {
+                let t = j as f32 / steps as f32;
+                let (a, b) = (path(t - 0.01), path(t + 0.01));
+                let ((x, s), (dx, ds)) = (path(t), (b.0 - a.0, b.1 - a.1));
+                let k = side / dx.hypot(ds).max(1e-4);
+                (x + ds * k, s - dx * k)
+            }).collect();
+            ribbon(m, hole, &line, 0.34, NUMBER, color);
+        }
+    };
+    let straight = |t: f32| (lean * (0.5 + t), tee - 19.0 + long * t);
+    wheels(&straight, 6, match theme {
+        Theme::Castle => 0x5A3C9C,
+        Theme::Tunnel => felt,
+        _ => dark,
+    });
+    let circle = |c: (f32, f32), r: f32, a: f32| (c.0 + r * a.cos(), c.1 + r * a.sin());
+    match theme {
+        Theme::Plain => wheels(&|t| (5.0 - 4.8 * t * t, tee - 19.0 + 26.0 * t), 9, felt),
+        // Round and round, as if that brought interest.
+        Theme::Bank => wheels(&|t| circle((-5.6, tee - 7.0), 1.6 + 0.7 * t, 9.0 * t), 34, felt),
+        Theme::Mill => wheels(&|t| (5.3 + 1.2 * (t * 9.0).sin(), tee - 18.0 + 25.0 * t), 18, felt),
+        // A long run-up, and brakes.
+        Theme::Gap => wheels(&|t| (-6.0, tee - 19.0 + 30.0 * t * t), 6, felt),
+        // Hypnotized.
+        Theme::Tunnel => wheels(&|t| circle((0.0, tee), 7.6 - 3.4 * t, 0.6 + 6.5 * t), 34, felt),
+        // Turned back, just in time.
+        Theme::Volcano => wheels(&|t| (6.6 - 26.0 * t * (1.0 - t) * t, tee - 17.0 + 60.0 * t * (1.0 - t)), 20, felt),
+        Theme::Casino => wheels(&|t| (5.6 + 1.5 * (t * 2.0 * TAU).sin(), tee - 8.0 + 6.0 * (t * TAU).sin()), 36, felt),
+        // It is slippery when wet.
+        Theme::Bath => wheels(&|t| (5.4 - 3.0 * t * t * (t * 7.0).cos(), tee - 16.0 + 22.0 * t), 16, felt),
+        Theme::Castle => {}
     }
     // The number, as long as a bus, to be read from the tee.
     let number = putt::holes().iter().position(|h| h.name == hole.name).unwrap_or(0) + 1;
@@ -213,6 +238,43 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
         for &p in &line {
             dot(m, hole, p, 0.475, NUMBER + 0.03, WHITE);
         }
+    }
+    m.lit();
+}
+
+/// Something quiet for the long way between the tee and the cup, along the route that the hole recommends.
+pub fn along(m: &mut Shape, hole: &Hole, style: &Style) {
+    let theme = theme(hole);
+    if !matches!(theme, Theme::Casino | Theme::Castle) {
+        return;
+    }
+    m.surface(Surface::Felt);
+    let (soft, bold) = (mix(style.felt, WHITE, 0.16), mix(style.felt, LEMON, 0.34));
+    let mut next = 34.0;
+    for w in hole.route.windows(2) {
+        let long = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+        while next < long {
+            let t = next / long;
+            let c = (w[0].0 + (w[1].0 - w[0].0) * t, w[0].1 + (w[1].1 - w[0].1) * t);
+            next += 13.0;
+            let room = |r: f32| hole.walls.iter().all(|w| super::ground::distance(w, c) > r + WALL_HALF);
+            if (c.0 - hole.cup.0).hypot(c.1 - hole.cup.1) < 9.0 || !room(2.4) || !hole.inside(c.0, c.1) {
+                continue;
+            }
+            if theme == Theme::Casino {
+                // A chip.
+                ring(m, hole, c, (1.7, 2.3), PATTERN, 24, |k| Some(if k % 4 < 2 { bold } else { soft }));
+                flat(m, hole, [(c.0 - 0.8, c.1), (c.0, c.1 - 1.1), (c.0 + 0.8, c.1), (c.0, c.1 + 1.1)], PATTERN, soft);
+            } else {
+                // A star.
+                for k in 0..5 {
+                    let p = |a: f32, r: f32| ((c.0 + (a * TAU / 5.0).sin() * r), c.1 + (a * TAU / 5.0).cos() * r);
+                    let k = k as f32;
+                    flat(m, hole, [c, p(k - 0.5, 0.95), p(k, 2.2), p(k + 0.5, 0.95)], PATTERN, if k as i32 % 2 == 0 { bold } else { soft });
+                }
+            }
+        }
+        next -= long;
     }
     m.lit();
 }

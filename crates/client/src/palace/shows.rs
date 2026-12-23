@@ -1,7 +1,7 @@
 //! What moves at Putt Palace. The things on the course are where the rules have them, at every step, so they
 //! go right in a match and in a replay too. The rest is only for show and goes by the clock.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::light::NotShadowCaster;
 use sim::{
@@ -25,8 +25,9 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, veil)
-        .add_systems(Update, (lights_up, nearby, animate, gaze, quirks::act, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+    app.add_message::<Wonder>()
+        .add_systems(Startup, veil)
+        .add_systems(Update, (lights_up, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.
@@ -91,12 +92,23 @@ struct Veil(Handle<Ghost>);
 #[derive(Resource)]
 struct Air(Handle<StandardMaterial>);
 
+/// And water one sees through.
+#[derive(Resource)]
+pub struct Pool([Handle<StandardMaterial>; 2]);
+
+/// Is made of that, or lies on top of it.
+#[derive(Component)]
+pub struct Clear(pub bool);
+
 /// What looks out of an eye of the tunnel, and where the middle of that is.
 #[derive(Component)]
 struct Gaze(Vec3, usize);
 
 fn veil(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>, mut air: ResMut<Assets<StandardMaterial>>) {
     commands.insert_resource(Veil(ghosts.add(Ghost::thinned(0.34))));
+    commands.insert_resource(Pool([0.0, 40.0].map(|depth_bias| {
+        air.add(StandardMaterial { base_color: Color::WHITE, unlit: true, alpha_mode: AlphaMode::Blend, cull_mode: None, depth_bias, ..default() })
+    })));
     // The mesh says how bright it is where: less and less on the way up.
     commands.insert_resource(Air(air.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -352,6 +364,8 @@ pub fn towards(from: Vec3, to: Vec3) -> Transform {
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     around(commands, meshes, ink, &tag);
     quirks::liven(commands, meshes, ink, &tag);
+    slot::liven(commands, meshes, ink, &tag);
+    bath::liven(commands, meshes, ink, &tag);
     // Three who came to watch. They go along from hole to hole.
     for k in 0..3 {
         let spot = commands.spawn((tag.clone(), Transform::default(), Visibility::default(), Fan(k))).id();
@@ -375,6 +389,11 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let mut air = Shape::new();
         super::props::strings(&mut Shape::new(), &mut air, hole);
         commands.spawn((tag.clone(), Mesh3d(meshes.add(air.build())), MeshMaterial3d(ink.clone()), Transform::default(), NotShadowCaster));
+        for p in &hole.pits {
+            let mut m = Shape::new();
+            m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), WATER, super::ground::DEEP);
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(pool(&m, |_| 0.72))), Transform::default(), Visibility::default(), NotShadowCaster, Clear(false)));
+        }
         let (x, s) = hole.cup;
         let cup = at(x, hole.floor(x, s), s);
         let mut pole = commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0), Within(NEAR)))
@@ -571,10 +590,39 @@ fn flame() -> Shape {
     m
 }
 
-fn lights_up(mut commands: Commands, air: Res<Air>, new: Query<Entity, Added<Beam>>) {
-    for e in &new {
-        commands.entity(e).insert(MeshMaterial3d(air.0.clone()));
+fn lights_up(mut commands: Commands, air: Res<Air>, pool: Res<Pool>, beams: Query<Entity, Added<Beam>>, water: Query<(Entity, &Clear), Added<Clear>>) {
+    for (e, it) in beams.iter().map(|e| (e, &air.0)).chain(water.iter().map(|(e, it)| (e, &pool.0[usize::from(it.0)]))) {
+        commands.entity(e).insert(MeshMaterial3d(it.clone()));
     }
+}
+
+/// A mesh for `Clear`: how solid it is at each place.
+pub fn pool(shape: &Shape, solid: impl Fn(Vec3) -> f32) -> Mesh {
+    use bevy::mesh::VertexAttributeValues;
+    let mut mesh = shape.build();
+    let places: Vec<Vec3> = match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
+        Some(VertexAttributeValues::Float32x3(all)) => all.iter().map(|&p| p.into()).collect(),
+        _ => Vec::new(),
+    };
+    if let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR) {
+        colors.iter_mut().zip(places).for_each(|(c, p)| c[3] = solid(p));
+    }
+    mesh
+}
+
+/// It has no light of its own, and gets as dark as the evening.
+fn darken(game: Res<Game>, pool: Res<Pool>, mut all: ResMut<Assets<StandardMaterial>>, mut last: Local<Option<usize>>) {
+    let now = (game.world.road == Road::PuttPalace).then(|| hour(&game.world));
+    if now != *last && let Some(hole) = now {
+        let p = look(hole).palette;
+        let c = (p.light * 0.75 + p.shade * 0.25).truncate();
+        for of in &pool.0 {
+            if let Some(mut it) = all.get_mut(of) {
+                it.base_color = Color::linear_rgb(c.x, c.y, c.z);
+            }
+        }
+    }
+    *last = now;
 }
 
 // ---------------------------------------------------------------------- Motion
@@ -655,6 +703,7 @@ fn nearby(game: Res<Game>, eye: Single<&Transform, With<Eye>>, mut all: Query<(&
 fn animate(
     time: Res<Time>,
     game: Res<Game>,
+    session: Res<Session>,
     mut works: Query<(&Works, &mut Transform), (Without<Toy>, Without<Flag>)>,
     mut toys: Query<(&Toy, &InheritedVisibility, &mut Transform), Without<Flag>>,
     mut flags: Query<(&mut Flag, &InheritedVisibility, &mut Transform, &Children), Without<Works>>,
@@ -696,11 +745,15 @@ fn animate(
     for (mut flag, _, mut t, children) in flags.iter_mut().filter(|it| it.1.get()) {
         let hole = &holes[flag.0];
         let cup = at(hole.cup.0, hole.floor(hole.cup.0, hole.cup.1), hole.cup.1);
-        // Out of the way of whoever comes near.
-        let gap = |x: f32, s: f32| (x - hole.cup.0).hypot(s - hole.cup.1);
-        let walker = w.foot.map_or(f32::MAX, |f| gap(f.x, f.s));
-        let near = gap(w.ball.pos.x, w.ball.pos.s).min(gap(w.car.x, w.car.s)).min(walker) < 9.0;
-        flag.1 += (f32::from(near) - flag.1) * (dt * 5.0).min(1.0);
+        // Out of the way of whoever comes near, and in time for whoever is fast.
+        let comes = |x: f32, s: f32, speed: f32| (x - hole.cup.0).hypot(s - hole.cup.1) < 9.0 + speed.abs() * 0.5;
+        let rolls = |b: &sim::Ball| comes(b.pos.x, b.pos.s, b.vel.x.hypot(b.vel.s));
+        let here = round.is_some_and(|r| r.hole == flag.0);
+        let near = rolls(&w.ball)
+            || comes(w.car.x, w.car.s, w.car.speed)
+            || w.foot.is_some_and(|f| comes(f.x, f.s, 0.0))
+            || here && (w.guests.iter().any(|g| rolls(&g.ball)) || session.remotes.iter().any(|r| comes(r.car.x, r.car.s, r.car_speed)));
+        flag.1 += (f32::from(near) - flag.1) * (dt * 6.0).min(1.0);
         t.translation = cup + Vec3::Y * (flag.1 * (5.4 + (now * 2.6).sin() * 0.2) - 1.5 * (1.0 - flag.1));
         t.rotation = Quat::from_rotation_y((now * 0.7 + flag.0 as f32).sin() * 0.25);
         for child in children {
@@ -864,6 +917,37 @@ struct Before {
     volley: f32,
     /// Whether the ball is under a roof.
     under: bool,
+    /// Who is down a cup or in a pit already: cars by player, and balls after those.
+    down: HashSet<usize>,
+}
+
+/// Something comes down in a pit.
+fn splash(air: &mut Puffs, place: Vec3, big: f32) {
+    quirks::burst(air, place, (34.0 * big) as usize, 8.0 + 4.0 * big, 2.0 + 3.5 * big, quirks::FOAM);
+    for k in 0..12 {
+        let (sin, cos) = (k as f32 / 12.0 * TAU).sin_cos();
+        let (way, turn) = (v(cos, 0.0, sin), air.chance() * PI);
+        air.throw(Puff { at: place + way * big, speed: way * 4.0 * big + Vec3::Y * 2.0, rise: -2.0, drag: 0.9, span: 0.8, size: (0.4 * big, 1.3 * big), color: 0xDDF6F6, turn, ..default() });
+    }
+}
+
+/// A car lands in the cup: dust from all round the rim.
+fn thud(air: &mut Puffs, cup: Vec3) {
+    for k in 0..22 {
+        let (sin, cos) = (k as f32 / 22.0 * TAU).sin_cos();
+        let (way, turn, more) = (v(cos, 0.0, sin), air.chance() * PI, air.chance());
+        air.throw(Puff {
+            at: cup + way * (CUP_RADIUS - 0.1),
+            speed: way * (3.6 + more) + Vec3::Y * (2.2 + more),
+            rise: 0.4,
+            drag: 0.93,
+            span: 0.8 + 0.2 * more,
+            size: (0.35, 1.3),
+            color: 0xF3E6C8,
+            turn,
+            ..default()
+        });
+    }
 }
 
 fn party(
@@ -871,6 +955,7 @@ fn party(
     game: Res<Game>,
     session: Res<Session>,
     mut air: ResMut<Puffs>,
+    mut heard: MessageWriter<Wonder>,
     mut events: MessageReader<GameEvent>,
     mut before: Local<Before>,
 ) {
@@ -910,6 +995,23 @@ fn party(
             farewell(&mut air, place);
         }
     }
+    let cup = at(hole.cup.0, hole.floor(hole.cup.0, hole.cup.1), hole.cup.1);
+    let pit = |x: f32, s: f32| hole.pits.iter().any(|p| p.has(x, s));
+    let mine = (w.foot.is_none() && w.crashed > 0.0, w.car.x, w.car.s, w.ball.pos);
+    let others = session.remotes.iter().map(|r| (r.foot.is_none() && r.crashed, r.car.x, r.car.s, r.ball));
+    for (who, (stuck, x, s, ball)) in std::iter::once(mine).chain(others).enumerate() {
+        let sits = (x - cup.x).hypot(s + cup.z) < CUP_RADIUS;
+        if !(stuck && (sits || pit(x, s))) {
+            before.down.remove(&(who * 2));
+        } else if before.down.insert(who * 2) {
+            if sits { thud(&mut air, cup) } else { splash(&mut air, at(x, WATER, s), 1.6) }
+        }
+        if !(ball.y < WATER + sim::BALL_RADIUS && pit(ball.x, ball.s)) {
+            before.down.remove(&(who * 2 + 1));
+        } else if before.down.insert(who * 2 + 1) {
+            splash(&mut air, at(ball.x, WATER, ball.s), 0.8);
+        }
+    }
     if game.paused {
         return;
     }
@@ -929,6 +1031,7 @@ fn party(
     {
         before.lava = 3.4;
         let crater = peak(&holes[volcano]).translation + Vec3::Y * 16.0 * PEAK;
+        heard.write(Marvel::Eruption.at(crater));
         for k in 0..26 {
             let (way, turn) = (air.any_way(), air.chance() * PI);
             let smoke = k % 4 == 0;
@@ -958,6 +1061,7 @@ fn party(
         } else {
             throne().translation + v(side * (62.0 + air.chance() * 22.0), 74.0 + air.chance() * 22.0, 8.0)
         };
+        heard.write(Marvel::Rocket.at(middle));
         let size = if wild { 1.2 } else { 3.4 };
         let color = any(&PAPER, air.chance() * 0.5 + 0.5);
         for _ in 0..60 {

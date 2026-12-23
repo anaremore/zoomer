@@ -122,6 +122,8 @@ pub struct Game {
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
+    /// Nobody is at the wheel, and it goes on all the same: for pictures and measurements.
+    pub adrift: bool,
     /// Nobody is driving: a menu is up, the game is paused or the window is not
     /// in front. The car gets no input and the wheel gets no force.
     pub hands_off: bool,
@@ -202,6 +204,7 @@ impl Game {
             best: None,
             bot,
             paused: false,
+            adrift: false,
             hands_off: true,
             message: (String::new(), 0.0),
             shake: 0.0,
@@ -776,8 +779,8 @@ fn menu_keys(
     }
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
-    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot));
-    game.hands_off = menu.open || game.paused || !focused || game.is_watching();
+    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot && !game.adrift));
+    game.hands_off = menu.open || game.paused || game.adrift || !focused || game.is_watching();
 }
 
 fn advance(
@@ -921,6 +924,9 @@ fn advance(
                 const LINES: [&str; 4] =
                     ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
                 game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+                if game.world.road == Road::PuttPalace {
+                    game.jolt(0.8);
+                }
             }
             Event::Struck(blow) => {
                 game.bursts.push(Burst::Struck(blow.at.0, blow.at.1, blow.lost));

@@ -234,12 +234,12 @@ pub fn distance(w: &putt::Wall, p: Spot) -> f32 {
     (p.0 - w.a.0 - dx * t).hypot(p.1 - w.a.1 - ds * t)
 }
 
-/// Water that nobody takes for felt.
-const DEEP: Rgb = 0x1D3A6B;
+/// Water that nobody takes for felt. One sees through it to the bottom: see `shows::pool`.
+pub const DEEP: Rgb = 0x1D4A86;
 
 pub fn water(m: &mut Shape, hole: &Hole) {
     for p in &hole.pits {
-        m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), WATER, DEEP);
+        m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), -PIT_DEPTH, 0x2F6F8E);
         // A few lines of light on it, and dark all round where it is deep.
         let (wide, long) = (p.x.1 - p.x.0, p.s.1 - p.s.0);
         for k in 0..(wide * long / 9.0) as i32 {
@@ -373,8 +373,11 @@ pub fn cup(m: &mut Shape, hole: &Hole) {
     m.lit();
     ring(m, hole, hole.cup, (CUP_RADIUS - 0.04, CUP_RADIUS + 0.26), 0.03, ROUND, |_| Some(WHITE));
     m.indoors();
-    for (high, low, color) in [(0.03, -0.45, WHITE), (-0.45, -1.2, 0x4C5A78), (-1.2, -CUP_DEPTH, 0x37405F)] {
+    // Staves all round, darker further down, so that one sees how deep it is.
+    let bands = [(0.03, -0.3, [WHITE; 2]), (-0.3, -0.9, [0xE3CFA0, 0xD2BB88]), (-0.9, -1.5, [0xB79C72, 0xA88C66]), (-1.5, -CUP_DEPTH, [0x87705F, 0x796456])];
+    for (high, low, colors) in bands {
         for k in 0..ROUND {
+            let color = colors[k / 2 % 2];
             let p = |k: usize, y: f32| {
                 let (sin, cos) = (k as f32 / ROUND as f32 * TAU).sin_cos();
                 at(x + cos * CUP_RADIUS, rim + y, s + sin * CUP_RADIUS)
@@ -383,7 +386,9 @@ pub fn cup(m: &mut Shape, hole: &Hole) {
             face(m, [p(k, low), p(k + 1, low), p(k + 1, high), p(k, high)], out, color);
         }
     }
-    m.column(at(x, rim - CUP_DEPTH - 0.1, s), 0.1, (CUP_RADIUS, CUP_RADIUS), ROUND, 0x232A47);
+    let bottom = rim - CUP_DEPTH;
+    m.column(at(x, bottom - 0.1, s), 0.1, (CUP_RADIUS, CUP_RADIUS), ROUND, 0x574A5C);
+    m.column(at(x, bottom - 0.09, s), 0.1, (1.35, 1.35), ROUND, 0x6E5F70);
     m.lit();
 }
 

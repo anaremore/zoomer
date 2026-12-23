@@ -5,8 +5,8 @@ use bevy::light::NotShadowCaster;
 use sim::{Mode, Road};
 
 use super::{
-    ground::{LAWN, face},
-    props::{edges, stand, white_ball},
+    ground::LAWN,
+    props::{edges, stand},
     shows::{NEAR, Within, by_cup, towards},
     *,
 };
@@ -40,8 +40,6 @@ pub enum Trick {
     Show,
     /// Leans over by this angle until somebody comes.
     Salute(f32),
-    /// Turns quickly, and stops with one of its four sides to the front.
-    Reel,
     /// Up into the air and round and round.
     Flip,
 }
@@ -56,17 +54,16 @@ pub enum When {
     Sunk,
 }
 
-/// A quirk and how it is: how far it has come out, 0..1, for how long it stays, and how far a reel has turned.
+/// A quirk and how it is: how far it has come out, 0..1, and for how long it stays.
 #[derive(Component)]
 pub struct Alive {
     it: Quirk,
     on: f32,
     left: f32,
-    turn: f32,
 }
 
-const GOLD: &[Rgb] = &[0xF2BE35, 0xFFD766, 0xFFE9A8];
-const FOAM: &[Rgb] = &[WHITE, 0xCFF0F0, 0xA9E4F2];
+pub const GOLD: &[Rgb] = &[0xF2BE35, 0xFFD766, 0xFFE9A8];
+pub const FOAM: &[Rgb] = &[WHITE, 0xCFF0F0, 0xA9E4F2];
 const SPARKS: &[Rgb] = &[0xFFC94A, 0xF58B3C, 0xFFE08A];
 
 pub fn burst(air: &mut Puffs, from: Vec3, n: usize, up: f32, wide: f32, colors: &[Rgb]) {
@@ -88,7 +85,27 @@ pub fn burst(air: &mut Puffs, from: Vec3, n: usize, up: f32, wide: f32, colors: 
     }
 }
 
-pub fn act(time: Res<Time>, game: Res<Game>, mut air: ResMut<Puffs>, mut all: Query<(&mut Alive, &InheritedVisibility, &mut Transform)>) {
+/// What is heard when it wakes up.
+fn cry(it: &Quirk) -> Option<Marvel> {
+    Some(match (theme(&putt::holes()[it.hole]), it.trick) {
+        (Theme::Bank, _) => Marvel::Coin,
+        (Theme::Mill, Trick::Rise(_)) => Marvel::Mouse,
+        (Theme::Gap, Trick::Hop(_)) => Marvel::Judges,
+        (Theme::Tunnel, _) => Marvel::Brows,
+        (Theme::Volcano, _) => Marvel::Drums,
+        (Theme::Bath, Trick::Hop(_)) => Marvel::Duck,
+        (Theme::Castle, Trick::Salute(angle)) if angle > 0.0 => Marvel::Lances,
+        _ => return None,
+    })
+}
+
+pub fn act(
+    time: Res<Time>,
+    game: Res<Game>,
+    mut air: ResMut<Puffs>,
+    mut heard: MessageWriter<Wonder>,
+    mut all: Query<(&mut Alive, &InheritedVisibility, &mut Transform)>,
+) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf && !game.paused) else { return };
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.05));
@@ -104,6 +121,9 @@ pub fn act(time: Res<Time>, game: Res<Game>, mut air: ResMut<Puffs>, mut all: Qu
         };
         q.left = if seen { if matches!(q.it.when, When::Flight) { 4.0 } else { 0.8 } } else { q.left - dt };
         let wants = f32::from(q.left > 0.0);
+        if wants > 0.0 && q.on < 0.02 && let Some(cry) = cry(&q.it) {
+            heard.write(cry.at(q.it.home.translation));
+        }
         if wants > 0.0 && q.on < 0.02 && let Some((colors, up)) = q.it.burst {
             burst(&mut air, q.it.home.translation + Vec3::Y * up, 26, 9.0, 3.0, colors);
         }
@@ -129,17 +149,6 @@ pub fn act(time: Res<Time>, game: Res<Game>, mut air: ResMut<Puffs>, mut all: Qu
             }
             Trick::Show => to.scale = home.scale * on.max(0.001),
             Trick::Salute(angle) => to.rotate_local_x(angle * (1.0 - on)),
-            Trick::Reel => {
-                let speed = 9.0 + q.it.phase * 2.0;
-                if wants > 0.0 {
-                    q.turn += speed * dt;
-                } else {
-                    // On to the next side, and stop.
-                    let end = (q.turn / FRAC_PI_2 - 0.02).ceil() * FRAC_PI_2;
-                    q.turn = (q.turn + speed * dt).min(end);
-                }
-                to.rotate_local_x(q.turn);
-            }
             Trick::Flip => {
                 to.translation.y += on * (1.6 + (clock * 2.0).sin() * 0.5);
                 to.rotate_local_y(on * clock * 5.0);
@@ -213,29 +222,6 @@ fn score(text: &str) -> Shape {
     m
 }
 
-/// One of the reels: a ball, a flag, a lemon and a seven on four sides.
-fn reel() -> Shape {
-    let mut m = Shape::new();
-    let r = 1.12;
-    for k in 0..4 {
-        let mut it = Shape::new();
-        it.glowing();
-        face(&mut it, [v(-1.15, -r, r), v(1.15, -r, r), v(1.15, r, r), v(-1.15, r, r)], Vec3::Z, CREAM);
-        it.lit();
-        match k {
-            0 => white_ball(&mut it, v(0.0, 0.0, r), 0.7),
-            1 => {
-                it.cube(v(-0.4, 0.0, r + 0.05), v(0.12, 1.7, 0.1), NAVY);
-                it.tri(v(-0.35, -0.1, r + 0.06), v(0.8, 0.35, r + 0.06), v(-0.35, 0.8, r + 0.06), TANGERINE);
-            }
-            2 => _ = it.blob(v(0.0, 0.0, r), v(0.85, 0.6, 0.3), 0.0, 1, LEMON),
-            _ => words(&mut it, "7", v(0.0, 0.0, r + 0.04), 1.7, 1.6, TANGERINE),
-        }
-        m.add(&it, Transform::from_rotation(Quat::from_rotation_x(-(k as f32) * FRAC_PI_2)));
-    }
-    m
-}
-
 /// An empty suit of armor, as far as anybody knows.
 fn knight() -> Shape {
     let mut m = Shape::new();
@@ -265,7 +251,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let still = matches!(it.trick, Trick::Watch | Trick::Hop(_) | Trick::Salute(_));
         // Some are as big as a house.
         let near = Within(if matches!(it.trick, Trick::Watch) { NEAR * 2.0 } else { NEAR });
-        let mut e = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), it.home, Alive { it, on: 0.0, left: 0.0, turn: 0.0 }, near));
+        let mut e = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), it.home, Alive { it, on: 0.0, left: 0.0 }, near));
         if !still {
             e.insert(NotShadowCaster);
         }
@@ -328,13 +314,8 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     add(m, Quirk { phase: side * 0.24, burst: Some((SPARKS, 6.0)), ..quirk(home, Trick::Hop(1.5), When::Near(cup, 15.0)) });
                 }
             }
-            Theme::Casino => {
-                for k in 0..3 {
-                    let home = props::jackpot(hole) * Transform::from_xyz(k as f32 * 2.6 - 2.6, 7.6, 1.08);
-                    let burst = Some((GOLD, -3.0)).filter(|_| k == 1);
-                    add(reel(), Quirk { phase: k as f32, burst, ..quirk(home, Trick::Reel, When::Near(cup, 13.0)) });
-                }
-            }
+            // Its machine has a file of its own: see `slot`.
+            Theme::Casino => {}
             // It has seen you.
             Theme::Bath => {
                 let mut m = Shape::new();

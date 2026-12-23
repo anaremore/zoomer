@@ -11,8 +11,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::prelude::*;
 use sim::{
-    Road, World,
-    putt::{self, HOLES, Hole, WALL_HALF},
+    BallEvent, Road, World,
+    putt::{self, CUP_RADIUS, HOLES, Hole, WALL_HALF},
 };
 
 use crate::{
@@ -21,16 +21,54 @@ use crate::{
     lettering::letters,
 };
 
+mod bath;
 mod ground;
 mod park;
 mod props;
 mod quirks;
 mod shows;
+mod slot;
 mod tee;
 
 pub use ground::SHORE;
 
 pub use shows::{liven, plugin};
+
+/// The scenery has noticed somebody, or does something worth hearing: see `audio::caddie`. Where is across and along.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Wonder {
+    pub kind: Marvel,
+    pub at: (f32, f32),
+}
+
+#[allow(dead_code)] // The slot machine is still being built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marvel {
+    Coin,
+    Mouse,
+    Judges,
+    Brows,
+    Drums,
+    Reels,
+    Duck,
+    Lances,
+    Eruption,
+    Rocket,
+    /// The slot machine: somebody pulls its lever, the reels begin to turn, each of them stops (0 to 2), and what comes of
+    /// it. It whirs from `Spin` to the last `Stop`.
+    Lever,
+    Spin,
+    Stop(u8),
+    NearMiss,
+    Win,
+}
+
+impl Marvel {
+
+    fn at(self, place: Vec3) -> Wonder {
+        Wonder { kind: self, at: (place.x, -place.z) }
+    }
+}
 
 /// All of the road belongs to it, and there is none.
 pub const FROM: f32 = -1000.0;
@@ -320,6 +358,7 @@ pub fn build() -> Vec<Piece> {
         ground::rims(&mut m, hole, style, theme(hole));
         ground::cup(&mut m, hole);
         tee::paint(&mut m, hole, style);
+        tee::along(&mut m, hole, style);
         let lamps = props::dress(&mut m, i, hole);
         // Next to each other, as pieces share their lamps with their neighbors.
         [Piece { shape: m, lamps, afar: &AFAR }, park::build(i, hole, (border(i), border(i + 1)))]
@@ -347,11 +386,8 @@ pub fn floor(x: f32, s: f32) -> f32 {
 }
 
 /// How a car stands on the felt: how high up, and how it is tilted before it is turned.
-pub fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
+fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     let hole = putt::hole_at(s);
-    if hole.pits.iter().any(|p| p.has(x, s)) {
-        return (hole.floor(x, s), Quat::IDENTITY);
-    }
     let spec = kind.spec();
     let (sin, cos) = yaw.sin_cos();
     // A car is on its way over the edge of a pit until the rules say that it fell.
@@ -366,12 +402,37 @@ pub fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     ((a + b + c + d) / 4.0, Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll))
 }
 
-/// The same for a car whose height the rules know: it is level in the air.
+fn body(kind: sim::CarKind, car: sim::Vec3, yaw: f32) -> sim::Body {
+    let mut it = sim::Car::new(kind);
+    (it.x, it.s, it.yaw, it.fall.y) = (car.x, car.s, yaw, car.y);
+    it.body()
+}
+
+/// The same for a car whose height the rules know: it is level in the air, and they say how it falls into a cup or a pit.
 pub fn riding(kind: sim::CarKind, car: sim::Vec3, yaw: f32) -> (f32, Quat) {
+    let hole = putt::hole_at(car.s);
+    let it = body(kind, car, yaw);
+    let by_cup = hole.takes(&it) && (car.x - hole.cup.0).hypot(car.s - hole.cup.1) < CUP_RADIUS + it.half_length;
+    let sinks = car.y < -0.05 && hole.pits.iter().any(|p| p.has(car.x, car.s));
+    if sinks || by_cup && car.y < hole.floor(car.x, car.s) + 0.1 {
+        let (up, side) = hole.lie(&it);
+        return (car.y, Quat::from_rotation_x(up) * Quat::from_rotation_z(side));
+    }
     let (up, tilt) = standing(kind, car.x, car.s, yaw);
     let ground = putt::hole_at(car.s).floor(car.x, car.s);
     let on = 1.0 - ((car.y - ground).abs() / 0.7).min(1.0);
     (car.y + (up - ground) * on, Quat::IDENTITY.slerp(tilt, on))
+}
+
+/// Another player's car, `steps` later. Nobody sends how high it is, but the rules can tell.
+pub fn theirs(fall: &mut sim::Fall, kind: sim::CarKind, place: sim::Vec3, yaw: f32, speed: f32, steps: u32) -> (f32, Quat) {
+    let hole = putt::hole_at(place.s);
+    for _ in 0..steps {
+        let mut it = body(kind, sim::Vec3 { y: fall.y, ..place }, yaw);
+        (it.vx, it.vs) = (yaw.sin() * speed, yaw.cos() * speed);
+        hole.settle(fall, &it);
+    }
+    riding(kind, sim::Vec3 { y: fall.y, ..place }, yaw)
 }
 
 /// The cup of the hole that is on, if this is the putting course.
@@ -426,6 +487,36 @@ pub struct View {
     /// How much of the look from above is over, and which hole that was.
     gone: f32,
     hole: usize,
+    /// How much it looks into a cup or a pit that something falls into, 0..1, from which side, and at what.
+    peek: f32,
+    side: f32,
+    drop: Vec3,
+}
+
+/// What falls in, or will within a second: where the hole is that swallows it, at the height of its edge.
+fn drops(w: &World) -> Option<Vec3> {
+    let round = w.putt.as_ref()?;
+    let hole = round.map();
+    let (x, s) = hole.cup;
+    let cup = at(x, hole.floor(x, s), s);
+    if w.foot.is_none() {
+        let car = w.car.body();
+        if car.y < -0.3 && hole.pits.iter().any(|p| p.has(car.x, car.s)) {
+            return Some(at(car.x, 0.0, car.s));
+        }
+        if hole.takes(&car) && (car.x - x).hypot(car.s - s) < CUP_RADIUS && car.y < cup.y - 0.15 {
+            return Some(cup);
+        }
+    }
+    if round.sunk {
+        return Some(cup);
+    }
+    let mut ball = w.ball;
+    if round.done || ball.vel.x.hypot(ball.vel.s) < 0.2 || (ball.pos.x - x).hypot(ball.pos.s - s) > 14.0 {
+        return None;
+    }
+    let ticks = round.ticks(w.tick);
+    (0..sim::TICK_RATE).any(|k| hole.roll(&mut ball, Some(ticks + k), sim::DT) == BallEvent::Holed).then_some(cup)
 }
 
 impl View {
@@ -435,9 +526,10 @@ impl View {
             self.up = 0.0;
             return 0.0;
         }
-        // Not down into a pit.
+        // Not down into a pit or the cup.
         let hole = putt::hole_at(w.car.s);
-        let up = if hole.pits.iter().any(|p| p.has(w.car.x, w.car.s)) { w.car.fall.y.max(0.0) } else { w.car.fall.y };
+        let pit = hole.pits.iter().any(|p| p.has(w.car.x, w.car.s));
+        let up = w.car.fall.y.max(if pit { 0.0 } else { hole.floor(w.car.x, w.car.s) });
         let share = if (up - self.up).abs() > 7.0 { 1.0 } else { (dt * 7.0).min(1.0) };
         self.up += (up - self.up) * share;
         self.up
@@ -454,7 +546,7 @@ impl View {
         eye.y = eye.y.max(floor(eye.x, -eye.z) + 0.35);
         let Some(round) = &w.putt else { return (eye, aim) };
         if self.hole != round.hole {
-            (self.hole, self.gone) = (round.hole, 0.0);
+            (self.hole, self.gone, self.peek) = (round.hole, 0.0, 0.0);
         }
         if w.phase != sim::Phase::Playing || round.hole == 0 {
             self.gone = 1.0;
@@ -463,7 +555,36 @@ impl View {
         self.gone = (self.gone + dt * hurry / GLANCE).min(1.0);
         let t = (1.0 - self.gone) * (1.0 - self.gone) * (1.0 + 2.0 * self.gone);
         let (high, low) = over(round.map(), 0.0);
-        (eye.lerp(high, t), aim.lerp(low, t))
+        self.look_in(w, (eye.lerp(high, t), aim.lerp(low, t)), dt)
+    }
+
+    /// Over the edge and down, while something falls in.
+    fn look_in(&mut self, w: &World, (eye, aim): (Vec3, Vec3), dt: f32) -> (Vec3, Vec3) {
+        let there = |p: Vec3| sim::Vec3 { x: p.x, y: p.y, s: -p.z };
+        let over = |drop: Vec3, side: f32| drop + v(side.sin() * 5.6, 6.4, side.cos() * 5.6);
+        let falls = drops(w);
+        if let Some(drop) = falls {
+            if self.peek < 0.01 {
+                // From where the camera is already, or from wherever there is room.
+                let way = eye - drop;
+                let side = way.x.atan2(way.z);
+                let room = |a: &f32| reach(there(drop + Vec3::Y * 1.2), there(over(drop, side + a)));
+                let turns = [0.3, -0.3, 0.9, -0.9, 1.6, -1.6, 2.4, -2.4];
+                self.side = side + turns.into_iter().find(|a| room(a) > 0.99).unwrap_or(0.0);
+                // It doesn't fly through walls, nor across half the hole.
+                let to = over(drop, self.side);
+                if eye.distance(to) > 20.0 || reach(there(eye), there(to)) < 0.99 {
+                    self.peek = 1.0;
+                }
+            }
+            self.drop = drop;
+        }
+        self.peek += (f32::from(falls.is_some()) - self.peek) * (dt * 5.0).min(1.0);
+        if self.peek < 0.01 {
+            self.peek = 0.0;
+        }
+        let t = self.peek * self.peek * (3.0 - 2.0 * self.peek);
+        (eye.lerp(over(self.drop, self.side), t), aim.lerp(self.drop - Vec3::Y * 0.6, t))
     }
 }
 

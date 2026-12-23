@@ -493,7 +493,7 @@ fn cars(
         let road = game.world.road;
         // Nobody sends how deep they are: over the hole, that follows by itself.
         let mut fall = sim::Fall::default();
-        if let Some(f) = falls.get_mut(car.0) {
+        if road != sim::Road::PuttPalace && let Some(f) = falls.get_mut(car.0) {
             let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
             if !there {
                 *f = fall;
@@ -505,7 +505,9 @@ fn cars(
             fall = *f;
         }
         let (y, tilt) = if road == sim::Road::PuttPalace {
-            crate::palace::standing(r.kind, r.car.x, r.car.s, r.yaw + r.drift)
+            let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
+            let mut mine = sim::Fall::default();
+            crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
         } else {
             (fall.y, scene::dive(fall.y))
         };
