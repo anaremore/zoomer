@@ -409,7 +409,7 @@ mod tests {
     use super::*;
 
     fn packet(number: u16, last: bool) -> Packet {
-        Packet::new(&Spoken { from: 1, number, last, sound: vec![1] })
+        Packet::new(&Spoken { from: 1, number, last, sound: [1].into() })
     }
 
     /// Plays while frames arrive at these times, in ms. Returns how much later than it

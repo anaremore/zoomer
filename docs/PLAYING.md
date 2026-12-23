@@ -40,6 +40,19 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
 - What is where on the wheel is up to you: Driver, Emotes. Every dance you own can go on it.
 - If the right stick is also your button to talk, it still is. The wheel then only opens when you tilt it.
 
+## In a lobby
+
+- The host picks the next match from a page with a card for every event, with the last three on top. The rules
+  are in one line below it, and choosing that line leads to all of them. Everybody else can suggest an event there.
+- After a match everybody goes back to the lobby when they like. The host can pick the next one meanwhile, and
+  whoever is still at the results is marked.
+- Once most are ready, the host can start in ten seconds. Whoever is there plays, ready or not. Whoever is
+  away stays in the lobby.
+- Choose a player in the lobby, at the results or in the pause menu to mute them, change how loud they are, or
+  add them as a friend. The host can also make them the host, or remove them for half an hour. Muting is for their
+  voice and what they write, only you know of it, and the game remembers it in other lobbies too.
+- Whoever left or was cut off finds the way back on top of the multiplayer page.
+
 ## Friends
 
 Friends is in the main menu, in the lobby, at the results and in the pause menu.
@@ -63,7 +76,7 @@ Voice chat is off until a player turns it on under Settings > Voice, and the mic
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
 the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
 everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
-the lobby or the pause menu turn them up and down, and choosing them has a way to mute them.
+the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never
 waits for them. What is more than 0.4 s old is thrown away. The server passes the bytes on

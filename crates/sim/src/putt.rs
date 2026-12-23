@@ -47,7 +47,7 @@
 //!
 //! `World::putt` has the round: which hole is on, since when, and the card.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::{exact::Exact, *};
 
@@ -1009,7 +1009,7 @@ impl World {
         self.traffic.hole = false;
         // Everyone's own cars are the last ones, and stay.
         let gone = self.traffic.vehicles.len() - PLAYERS;
-        self.traffic.vehicles.drain(..gone);
+        Arc::make_mut(&mut self.traffic.vehicles).drain(..gone);
         self.loose.clear();
         self.ride -= gone as u32;
         let left = self.traffic.vehicles.len();

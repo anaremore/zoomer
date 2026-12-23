@@ -41,6 +41,12 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/print.wesl");
     embedded_asset!(app, "fonts/Kanit-BoldItalic.ttf");
     embedded_asset!(app, "fonts/Kanit-MediumItalic.ttf");
+    embedded_asset!(app, "courses/long-drive.png");
+    embedded_asset!(app, "courses/coast-bends.png");
+    embedded_asset!(app, "courses/rough-side.png");
+    embedded_asset!(app, "courses/midnight-spiral.png");
+    embedded_asset!(app, "courses/beach-boulevard.png");
+    embedded_asset!(app, "courses/putt-palace.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),

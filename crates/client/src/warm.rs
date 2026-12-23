@@ -27,19 +27,38 @@ impl Warming {
 struct Sample;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Warming>().add_systems(Startup, lay_out).add_systems(Last, count);
+    app.init_resource::<Warming>().add_systems(Startup, lay_out).add_systems(Update, line).add_systems(Last, count);
 }
 
-fn lay_out(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut ghosts: ResMut<Assets<Ghost>>) {
+fn lay_out(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut ghosts: ResMut<Assets<Ghost>>,
+    mut air: ResMut<Assets<StandardMaterial>>,
+) {
     let mut speck = Shape::new();
     speck.cube(Vec3::ZERO, Vec3::splat(1e-3), 0x000000);
+    let speck = meshes.add(speck.build());
     commands.spawn((
         Sample,
-        Mesh3d(meshes.add(speck.build())),
+        Mesh3d(speck.clone()),
         MeshMaterial3d(ghosts.add(Ghost::thinned(1.0))),
         Transform::default(),
         NoFrustumCulling,
     ));
+    // Beams of light and clear water, whose meshes have colors, and the light of the helicopter, whose has none.
+    let cone = meshes.add(Cone { radius: 1e-3, height: 1e-3 });
+    for (mesh, alpha_mode) in [(&speck, AlphaMode::Add), (&speck, AlphaMode::Blend), (&cone, AlphaMode::Add)] {
+        let thin = StandardMaterial { unlit: true, fog_enabled: alpha_mode == AlphaMode::Blend, alpha_mode, cull_mode: None, ..default() };
+        commands.spawn((Sample, Mesh3d(mesh.clone()), MeshMaterial3d(air.add(thin)), Transform::default(), NoFrustumCulling));
+    }
+}
+
+/// The line that shows where the ball will go. It is as wide wherever it is, so this one is clear.
+fn line(warming: Res<Warming>, mut gizmos: Gizmos) {
+    if warming.is_on() {
+        gizmos.line(Vec3::ZERO, Vec3::X * 1e-3, Color::srgba(1.0, 1.0, 1.0, 1e-3));
+    }
 }
 
 fn count(mut commands: Commands, mut warming: ResMut<Warming>, samples: Query<Entity, With<Sample>>) {

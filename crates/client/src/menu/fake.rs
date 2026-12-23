@@ -11,7 +11,7 @@ use crate::{
     Game,
     boards::Boards,
     friends::{Friends, book::{Bond, Person}},
-    net::{Find, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
+    net::{Find, Left, Listing, Player, PlayerResult, Request, Room, Said, Session, Status},
     settings::{MatchSetup, Screen, Settings},
     shop::Wear,
 };
@@ -90,7 +90,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, deaths: 0, playing: false, card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -204,7 +204,20 @@ fn listing() -> Listing {
 /// Back to the list, of the same server.
 fn outside(session: &Session) -> Session {
     let house = session.listing.house.clone();
-    Session { listing: Listing { house, ..listing() }, ..default() }
+    let left = session.room.as_ref().map(|r| Left { server: SERVER.into(), code: r.code.clone(), name: r.name.clone() });
+    Session { listing: Listing { house, ..listing() }, left, ..default() }
+}
+
+/// Its address.
+const SERVER: &str = "golf.example.com";
+
+/// Shows how it went, while the lobby goes on behind it.
+fn over(session: &mut Session) {
+    (session.status, session.card) = (Status::Results, session.room.clone());
+    for p in session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| !p.bot) {
+        (p.reading, p.result, p.playing) = (true, None, false);
+        p.ready &= p.id != 0;
+    }
 }
 
 fn serve(
@@ -267,13 +280,15 @@ fn serve(
                     }
                 }
             }
-            Request::Rematch => {
-                session.status = Status::Lobby;
-                for p in session.room.iter_mut().flat_map(|r| &mut r.players) {
-                    p.result = None;
-                    p.ready = p.id != you;
-                }
+            // The others come back after a while.
+            Request::Back => {
+                (session.status, session.card, plan.wait) = (Status::Lobby, None, 1.5);
+                me.into_iter().for_each(|p| p.reading = false);
             }
+            Request::Suggest(event) => me.into_iter().for_each(|p| p.suggests = *event),
+            Request::Countdown(on) => (session.starts_in, plan.wait) = if *on { (Some(10.0), 10.0) } else { (None, 0.0) },
+            Request::Remove(id) => session.room.iter_mut().for_each(|r| r.players.retain(|p| p.id != *id)),
+            Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
             Request::Knock(password) => {
@@ -294,6 +309,18 @@ fn serve(
                     let free = (room.seats as usize).saturating_sub(room.players.len()).min(bots.count.into());
                     room.players.extend([bot(3, "Miss Fortune")].into_iter().take(free));
                 }
+            }
+        }
+    }
+    if let Some(room) = session.room.as_mut().filter(|r| r.hosted() && session.status == Status::Lobby) {
+        if session.starts_in.is_some() {
+            session.starts_in = Some(plan.wait.max(0.0));
+            if plan.wait <= 0.0 {
+                (session.starts_in, session.status, plan.wait) = (None, Status::Playing, 5.0);
+            }
+        } else if plan.wait <= 0.0 {
+            for p in room.players.iter_mut().filter(|p| p.reading) {
+                (p.reading, p.ready) = (false, p.id != room.you);
             }
         }
     }
@@ -373,6 +400,7 @@ fn serve(
                 players,
                 green: None,
                 hear: default(),
+                counts: false,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
@@ -393,7 +421,7 @@ fn serve(
                         let (time, strokes) = (seconds as f32, card.total().into());
                         p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, holed: true, won: None });
                     }
-                    session.status = Status::Results;
+                    over(session);
                     return;
                 }
                 let mode = room.setup.mode;
@@ -408,7 +436,7 @@ fn serve(
                     p.result = r;
                 }
             }
-            session.status = Status::Results;
+            over(session);
         }
         _ => {}
     }

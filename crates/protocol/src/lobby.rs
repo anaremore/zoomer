@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_TO_SERVER, Mode, SPACINGS, Setup, after_header, clean_code,
+    Error, Event, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_TO_SERVER, Mode, SPACINGS, Setup, after_header, clean_code,
     decode, tidy, with_header,
 };
 
@@ -98,6 +98,12 @@ impl House {
             && has(self.contact, setup.contact.into())
             && (setup.mode == Mode::Race || has(self.balls, setup.balls.into()))
             && (!putt || has(self.cars, setup.carts.into()))
+    }
+
+    /// Whether there is any way to play it there.
+    pub fn offers(&self, event: Event) -> bool {
+        let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
+        self.modes >> mode as u8 & 1 == 1 && self.courses.checked_shr(event.road.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// What such a lobby starts with: the usual, or the first that is allowed.
@@ -308,7 +314,9 @@ mod tests {
         let setup = house.setup(7);
         assert_eq!((setup.mode, setup.density, setup.contact, setup.balls, setup.carts), (Mode::Golf, 3, true, false, false));
         assert!(house.allows(&setup) && !house.allows(&Setup { carts: true, ..setup }) && !house.allows(&Setup { balls: true, ..setup }));
-        assert!(!House { modes: 0b10, ..house }.allows(&setup));
+        assert!(!House { modes: 0b10, ..house.clone() }.allows(&setup));
+        let (putt, race) = (Event { mode: Mode::Race, road }, Event { mode: Mode::Race, road: 0 });
+        assert!(house.offers(putt) && !house.offers(race) && any.offers(race) && !House { modes: 0b10, ..house }.offers(putt));
         let password = Password("ü beer".into());
         assert_eq!(decode_knock(&encode_knock(&password)), Ok(password));
         assert!(decode_knock(&encode_knock(&Password("x".repeat(99)))).is_err() && decode_knock(b"ZOO").is_err());

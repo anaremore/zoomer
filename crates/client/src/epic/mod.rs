@@ -513,7 +513,7 @@ fn remember_rival(session: Res<Session>, mut settings: ResMut<Settings>, mut bef
     if std::mem::replace(&mut *before, now) == now || now != Status::Results {
         return;
     }
-    let Some(room) = &session.room else { return };
+    let Some(room) = session.played() else { return };
     let order = crate::menu::pages::ranking(&room.players, room.setup.mode);
     let mut behind = order.into_iter().skip_while(|p| p.id != room.you);
     if behind.next().is_some_and(|p| p.result.is_some_and(|r| r.holed)) && let Some(beaten) = behind.next() {

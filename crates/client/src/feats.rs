@@ -311,7 +311,7 @@ pub fn watch(
         let (was, drove) = std::mem::replace(&mut *before, (session.status, theirs));
         // By now the bot may drive around behind the results.
         if (was, session.status) == (Status::Playing, Status::Results) && drove
-            && let Some(room) = &session.room
+            && let Some(room) = session.played()
         {
             new.extend(after_match(&mut settings, room));
         }
@@ -556,12 +556,15 @@ mod tests {
             connected: true,
             deaths: 0,
             playing: true,
+            away: false,
+            reading: false,
+            suggests: None,
             card: default(),
             result: Some(PlayerResult { time: 200.0 + f32::from(id), strokes: 9, style_strokes: 0, score: f32::from(id), holed: true, won: None }),
         };
         let (code, name) = default();
         let (hear, bots) = default();
-        Room { code, green: None, you: 0, host: 0, setup: default(), players: vec![player(1), player(0)], hear, name, locked: false, seats: 4, bots }
+        Room { code, green: None, you: 0, host: 0, setup: default(), players: vec![player(1), player(0)], hear, name, locked: false, seats: 4, bots, counts: false }
     }
 
     #[test]

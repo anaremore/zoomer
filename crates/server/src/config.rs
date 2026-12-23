@@ -55,8 +55,6 @@ pub struct Config {
     pub fastest: Duration,
     /// Lobbies without a host start this long after everyone is ready.
     pub countdown: Duration,
-    /// How long they show the results, unless everyone wants to go on sooner.
-    pub results: Duration,
     /// Whoever does nothing for this long between their matches has to go, or they
     /// would keep the others waiting.
     pub away: Duration,
@@ -89,7 +87,6 @@ impl Default for Config {
             match_limit: Duration::from_secs(10 * 60),
             fastest: Duration::from_secs(25),
             countdown: Duration::from_secs(5),
-            results: Duration::from_secs(30),
             away: Duration::from_secs(3 * 60),
             door: None,
         }
@@ -387,7 +384,8 @@ impl Config {
         time("idle_minutes", written.idle_minutes, (1, 24 * 60), 60, &mut self.idle)?;
         time("reconnect_seconds", written.reconnect_seconds, (5, 120), 1, &mut self.reconnect)?;
         time("match_minutes", written.match_minutes, (2, 60), 60, &mut self.match_limit)?;
-        time("results_seconds", written.results_seconds, (5, 600), 1, &mut self.results)?;
+        // From when lobbies went back by themselves. Everybody does so when they like now.
+        time("results_seconds", written.results_seconds, (5, 600), 1, &mut Duration::default())?;
         self.lobbies = Vec::new();
         for l in written.lobbies {
             let preset =
@@ -483,7 +481,7 @@ mod tests {
         assert!(c.password.0 == "open sesame" && !c.listed && !format!("{c:?}").contains("sesame"));
         assert_eq!((c.max_players, c.max_rooms, c.seats, c.max_per_address), (40, 5, 3, 6));
         assert!(c.max_connections > 2 * 40);
-        assert_eq!([c.idle, c.reconnect, c.match_limit, c.results].map(|d| d.as_secs()), [600, 60, 300, 20]);
+        assert_eq!([c.idle, c.reconnect, c.match_limit].map(|d| d.as_secs()), [600, 60, 300]);
         assert!(c.lobbies.iter().all(|l| l.hear == Hear::Off));
         assert_eq!([c.lobbies[0].seats, c.lobbies[1].seats], [2, 3]);
         assert_eq!([c.lobbies[0].contact, c.lobbies[1].contact], [true, true]);

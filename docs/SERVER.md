@@ -53,7 +53,7 @@ with it. Everything can be left out:
 | `idle_minutes` | 30 | A player's lobby where nobody does anything closes after this, 1 to 1440. |
 | `reconnect_seconds` | 15 | How long a lost player can come back, 5 to 120. |
 | `match_minutes` | 10 | The longest match, 2 to 60. |
-| `results_seconds` | 30 | How long lobbies of your own show the results, 5 to 600. |
+| `results_seconds` | none | Does nothing any more, since everybody leaves the results when they like. It is still allowed, 5 to 600, so that an older file keeps working. |
 | `lobbies` | none | Lobbies that are always there, up to 100. |
 | `max_bots` | 8 | Computer opponents on the whole server, 0 to 1000. 0 means none anywhere. |
 | `player_bots` | `true` | Whether players can have some in their own lobbies. |
@@ -70,14 +70,24 @@ with it. Everything can be left out:
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends
   after ten strokes or when its time is up, so `match_minutes` doesn't matter there.
 - These lobbies have no host. A match starts 5 seconds after everyone in the lobby is
-  ready, if there are at least two. At the results it goes on as soon as everyone wants to
-  play again, or back to the lobby after `results_seconds`. Whoever does nothing for 3
+  ready, if there are at least two. After a match everybody looks at the results for as long
+  as they like, and is ready again from there or from the lobby. Whoever does nothing for 3
   minutes between matches is let go. They never close, and start fresh when everyone has left.
 - `"bots": 2` puts computer opponents into a lobby, 0 to 3 of them, and `skill` says how good
   they are: easy, normal (if left out) or hard.
 - Passwords are never logged or sent to anybody, and after 10 wrong ones an address can
   only try one a minute. The game remembers the server's password until it is closed.
 - With a mistake in it the server doesn't start, and says what to fix.
+
+## Lobbies of players
+
+- The host picks what is played, starts the match, or counts down from ten once most of the people are
+  ready. Others can suggest something. All of it is checked here: what isn't allowed on this
+  server, or comes from somebody else than the host, is not done.
+- The host can remove a player. They can't come back into that lobby for 30 minutes, by their key and by
+  their network address. If somebody else in the lobby has the same address and the player has a key, only
+  the key counts. An invitation from the host lets them in again.
+- Nothing of this is saved, or logged with names. It is gone with the lobby.
 
 ## Updates
 

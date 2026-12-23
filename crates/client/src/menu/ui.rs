@@ -60,12 +60,14 @@ pub struct El {
     pub film: bool,
     /// Shows the driver on their stage.
     pub driver: bool,
+    /// Shows a still picture of this course.
+    pub course: Option<sim::Road>,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -122,6 +124,35 @@ impl El {
         self.kids.iter().fold(own, |all, k| all + &k.all_text())
     }
 
+    /// Whether nothing but what is written differs, so that `rewrite` is enough.
+    pub fn is_like(&self, other: &El) -> bool {
+        let bare = |el: &El| {
+            let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course))
+        };
+        bare(self) == bare(other)
+            && self.node == other.node
+            && self.kids.len() == other.kids.len()
+            && self.kids.iter().zip(&other.kids).all(|(a, b)| a.is_like(b))
+    }
+
+    /// Changes only the words that differ from `old`, which is on the screen as `at`.
+    /// Whether everything was found there.
+    pub fn rewrite(&self, old: &El, at: Entity, kids: &Query<&Children>, texts: &mut Query<&mut Text>) -> bool {
+        if let (Some(new), Some(old)) = (&self.words, &old.words)
+            && new.text != old.text
+        {
+            let Ok(mut text) = texts.get_mut(at) else { return false };
+            text.0.clone_from(&new.text);
+        }
+        if self.kids.is_empty() {
+            return true;
+        }
+        let Ok(there) = kids.get(at) else { return false };
+        there.len() == self.kids.len()
+            && self.kids.iter().zip(&old.kids).zip(there).all(|((new, old), at)| new.rewrite(old, *at, kids, texts))
+    }
+
     /// No letters are smaller than `least`.
     pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
         let mut e =
@@ -147,6 +178,9 @@ impl El {
         }
         if self.driver {
             e.insert(ImageNode::new(fonts.driver.clone()));
+        }
+        if let Some(road) = self.course {
+            e.insert(ImageNode::new(fonts.courses[road as usize].clone()));
         }
         if let Some(w) = &self.words {
             e.insert((
@@ -182,6 +216,8 @@ pub struct Fonts {
     /// The film of the course being chosen.
     pub film: Handle<Image>,
     pub driver: Handle<Image>,
+    /// By `Road::index`.
+    pub courses: [Handle<Image>; sim::Road::EVERY.len()],
 }
 
 // ----------------------------------------------------------------- Pieces

@@ -516,7 +516,7 @@ async fn play(server: &Server, mut socket: Socket, from: IpAddr) -> Result<(), t
     let outbox = Arc::new(Outbox::default());
     let guessed = !hello.password.0.is_empty();
     let may_guess = server.addresses.may_guess(from, Instant::now());
-    let entered = server.rooms().enter(server.now(), hello, may_guess, outbox.clone());
+    let entered = server.rooms().enter(server.now(), from, hello, may_guess, outbox.clone());
     if matches!(entered, Err(Refusal::WrongPassword)) || (guessed && entered == Err(Refusal::ServerLocked)) {
         server.addresses.wrong_guess(from, Instant::now());
     }

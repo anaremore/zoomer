@@ -341,7 +341,7 @@ pub fn ordinary(road: Road) -> Vec<Mesh> {
     let there = |s: f32| Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0));
     let finish = courses::stage(road).finish.map_or_else(finish, |finish| finish(Mode::Golf).build());
     all.push(finish.transformed_by(there(COURSE_LENGTH)));
-    all.push(start_gate().transformed_by(there(sim::GRID + START_GATE)));
+    all.push(start_gate().build().transformed_by(there(sim::GRID + START_GATE)));
     all
 }
 

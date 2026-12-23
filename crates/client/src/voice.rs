@@ -56,6 +56,8 @@ pub struct Voice {
     room: String,
     /// Those whom the player has blocked, by their number in the room.
     pub silenced: Vec<u8>,
+    /// Those who are muted for good, by their number in the room as well.
+    pub muted: Vec<u8>,
     /// Names of what is plugged in, once somebody wants to choose.
     pub microphones: Vec<(String, String)>,
     pub speakers: Vec<(String, String)>,
@@ -97,7 +99,8 @@ impl Voice {
     }
 
     pub fn tuned(&self, id: u8) -> Tuned {
-        self.tuned.get(&id).copied().unwrap_or_default()
+        let tuned = self.tuned.get(&id).copied().unwrap_or_default();
+        Tuned { muted: tuned.muted || self.muted.contains(&id), ..tuned }
     }
 
     pub fn tune(&mut self, id: u8) -> &mut Tuned {
