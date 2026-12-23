@@ -527,7 +527,7 @@ fn main() -> AppExit {
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
-    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors") || flag("--repairs");
+    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {

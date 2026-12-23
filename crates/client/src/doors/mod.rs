@@ -306,7 +306,8 @@ pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
     let ((front, back), wide, low) = bonnet(kind)?;
     let mut rest = whole.clone();
     let near = rest.take(|f| f.at.iter().any(|p| p.y > low) && f.at.iter().any(|p| p.z < back) && f.at.iter().any(|p| p.z > front));
-    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
+    // Surfboards on the roof reach over it, and stay where they are.
+    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::NEG_Y, -low - 0.45), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
     let mut skin: Vec<Facet> = Vec::new();
     for facet in near {
         let mut left = vec![facet];

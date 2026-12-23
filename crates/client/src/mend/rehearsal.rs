@@ -165,13 +165,14 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
 }
 
 /// Holds the button down.
-fn press(it: Res<Rehearsal>, mut game: ResMut<Game>, mut controls: ResMut<Controls>) {
+fn press(it: Res<Rehearsal>, mut game: ResMut<Game>, mut controls: ResMut<Controls>, mut bored: Local<bool>) {
     let Some(take) = it.takes.get(it.now) else { return };
     let whole = game.world.car.damage.is_whole();
-    let bored = number(take, "leaves").is_some_and(|share| game.world.fixing >= share || it.frame > READY + 20 && game.world.fixing == 0.0);
+    // For good: what was done goes back slowly after they let go.
+    *bored = it.frame >= READY && (*bored || number(take, "leaves").is_some_and(|share| game.world.fixing >= share));
     let at_it = it.frame >= READY && !has(take, "rival") && !(has(take, "time") && it.frame > READY + TIMED);
-    let mut drive = Input { fix: at_it && !whole && !bored, ..default() };
-    if bored {
+    let mut drive = Input { fix: at_it && !whole && !*bored, ..default() };
+    if *bored {
         drive.walk = (-1.0, -0.4);
     }
     controls.drive = drive;
