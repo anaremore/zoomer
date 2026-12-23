@@ -9,7 +9,7 @@ use std::{
 };
 
 use protocol::{
-    Act, Bots, Bump, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Green, Greeting, HORN,
+    Act, Bots, Bump, Emote, Skill, MAX_BOTS, BOOSTING, House, Body, CODE_ALPHABET, CODE_LENGTH, COLORS, CRASHED, Car, Enter, Finish, Gate, Green, Greeting, HORN,
     Hear, Hello, Hit, Line, Lobbies, Lobby, Look, MAX_LISTED, Mode, NOBODY, Notice,
     Password, Phase, Play, Player, Refusal, Report, Room, SIREN, Say, Score,
     Listen, NoWay, Setup, Spoken, Spot, State, ToServer, Token, Way, Who, clean_code, clean_name,
@@ -62,6 +62,9 @@ const SILENT: u32 = 2 * TICK_RATE;
 /// How often somebody may say something on average, and how often in a row.
 const CHAT_EVERY: u64 = 1_500_000;
 const CHAT_BURST: u64 = 5;
+/// The same for waving and dancing.
+const EMOTE_EVERY: u64 = 700_000;
+const EMOTE_BURST: u64 = 4;
 
 /// One player's place in a room. `connection` tells an old, half-dead
 /// connection apart from the one that replaced it.
@@ -127,6 +130,9 @@ struct Seat {
     work: u32,
     /// They may say something once this is less than a whole burst ahead.
     chatted: u64,
+    /// The same for waving and dancing, and whether they are at it.
+    emoted: u64,
+    showing: bool,
     /// Last time they did something.
     touched: u64,
     /// Where what others say to them goes, if they want to hear it.
@@ -561,6 +567,13 @@ impl Rooms {
                 }
                 return Ok(());
             }
+            ToServer::Emote(emote) => {
+                if !bot {
+                    party.touched = now;
+                }
+                party.emote(key.player, emote, now);
+                return Ok(());
+            }
             _ if bot => {}
             _ => party.touched = now,
         }
@@ -684,7 +697,7 @@ impl Rooms {
                 None
             }
             // Handled above.
-            ToServer::Ping(_) | ToServer::Play(_) | ToServer::Say(_) => None,
+            ToServer::Ping(_) | ToServer::Play(_) | ToServer::Say(_) | ToServer::Emote(_) => None,
         };
         if let Some(notice) = refused {
             if let Some(seat) = party.seat(key.player) {
@@ -893,6 +906,8 @@ impl Party {
             claimed: protocol::Damage::default(),
             work: 0,
             chatted: 0,
+            emoted: 0,
+            showing: false,
             touched: 0,
             ears: None,
             bot: None,
@@ -969,6 +984,27 @@ impl Party {
         }
     }
 
+    /// Passes on to the others that somebody waves or dances, or has stopped. Whoever overdoes
+    /// it is left out. An end always gets through: there is only one for each start.
+    fn emote(&mut self, id: u8, emote: Option<Emote>, now: u64) {
+        let playing = matches!(self.phase, Phase::Playing { .. });
+        let Some(seat) = self.seat(id).filter(|s| playing && s.playing) else { return };
+        if emote.is_some_and(|e| !e.is_known()) || emote.is_none() && !seat.showing {
+            return;
+        }
+        if emote.is_some() {
+            let next = seat.emoted.max(now) + EMOTE_EVERY;
+            if next > now + EMOTE_BURST * EMOTE_EVERY {
+                return;
+            }
+            seat.emoted = next;
+        }
+        seat.showing = emote.is_some();
+        for seat in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none()) {
+            seat.outbox.emote(id, emote);
+        }
+    }
+
     fn announce(&self) {
         let view = self.view();
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none()) {
@@ -996,6 +1032,7 @@ impl Party {
         let (road, in_carts) = (sim::Road::from_index(self.setup.road), self.setup.in_carts());
         for (slot, seat) in self.seats.iter_mut().enumerate() {
             seat.playing = true;
+            seat.showing = false;
             seat.result = None;
             seat.playing_in = if in_carts { CarKind::GolfCart } else { seat.car };
             let car = sim::World::new(0, 1000.0).with_road(road).with_car(seat.playing_in).with_slot(slot).car;
@@ -2006,7 +2043,8 @@ fn lowest(road: sim::Road, usual: i16) -> i16 {
 
 fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
     on_course(road, b.x, b.s)
-        && (lowest(road, 0)..=200_00).contains(&b.y)
+        // No limit upwards: a good hit on a ramp gets one higher than anybody would guess.
+        && b.y >= lowest(road, 0)
         && (-195_00..=3035_00).contains(&b.s)
         && b.curl.unsigned_abs() <= 10_00
         && [b.vx, b.vy, b.vs].iter().all(|v| (*v as i64).abs() <= MAX_BALL_SPEED)
@@ -3539,6 +3577,38 @@ mod tests {
         assert_eq!(lines(&t, 1).len(), 2);
     }
 
+    #[test]
+    fn nobody_can_flood_the_others_with_waving_or_send_what_there_is_not() {
+        let emotes = |t: &Table, who| {
+            let shown = |m| if let protocol::ToClient::Emote { from, emote } = m { Some((from, emote)) } else { None };
+            drain(t, who).into_iter().filter_map(shown).collect::<Vec<_>>()
+        };
+        let wave = Some(Emote::Gesture(0));
+        let mut t = Table::new(2);
+        t.say(0, ToServer::Emote(wave)).unwrap();
+        assert_eq!(emotes(&t, 1), [], "in the lobby");
+        t.start();
+        for nonsense in [None, Some(Emote::Gesture(protocol::GESTURES)), Some(Emote::Dance(255))] {
+            t.say(0, ToServer::Emote(nonsense)).unwrap();
+            assert_eq!(emotes(&t, 1), []);
+        }
+        // Each is read at once, so that none is lost for being old.
+        let mut got = 0;
+        for _ in 0..200 {
+            t.say(0, ToServer::Emote(wave)).unwrap();
+            got += emotes(&t, 1).len();
+        }
+        assert_eq!(got, 4);
+        for _ in 0..200 {
+            t.say(0, ToServer::Emote(None)).unwrap();
+            got += emotes(&t, 1).len();
+        }
+        assert_eq!(got, 5, "one end");
+        assert_eq!(emotes(&t, 0), [], "they know themselves");
+        t.say(1, ToServer::Emote(Some(Emote::Dance(3)))).unwrap();
+        assert_eq!(emotes(&t, 0), [(1, Some(Emote::Dance(3)))]);
+    }
+
     fn welcome(outbox: &Outbox) -> Greeting {
         let crate::outbox::Next::Send(bytes) = outbox.next(Instant::now()) else { panic!() };
         protocol::decode_greeting(&bytes).unwrap()
@@ -3663,7 +3733,7 @@ mod tests {
                 crew.work(now, |key, message| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
                 let party = &t.rooms.rooms[&code];
                 let bots = || party.seats.iter().filter(|s| s.bot.is_some());
-                assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
+                assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
                 if party.matches == 1 && bots().all(|s| s.result.is_some()) {
                     done = bots().map(|s| s.result.unwrap()).collect();
                     break;

@@ -3,7 +3,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use protocol::{
@@ -63,6 +63,32 @@ pub struct Client {
     /// Those that can be run into, and the step at which they were there.
     rivals: Vec<sim::Rival>,
     seen_at: f64,
+    /// What we have asked for in the lobby and not seen there yet, and when. It is shown at once.
+    wishes: Vec<(Request, Instant)>,
+}
+
+/// What is asked for in a lobby shows without the server's word for this long.
+const HOPE: Duration = Duration::from_millis(1500);
+
+/// Changes the room as the server will. Returns whether it was like that already.
+fn grant(wish: &Request, room: &mut Room) -> bool {
+    fn put<T: PartialEq>(now: &mut T, to: T) -> bool {
+        let same = *now == to;
+        *now = to;
+        same
+    }
+    let you = room.you;
+    let me = room.players.iter_mut().find(|p| p.id == you);
+    match wish {
+        Request::SetSetup(setup) => put(&mut room.setup, from_wire(&to_wire(setup).tidy())),
+        Request::SetHear(hear) => put(&mut room.hear, *hear),
+        Request::SetBots(bots) => put(&mut room.bots, *bots),
+        Request::SetReady(ready) => me.is_none_or(|p| put(&mut p.ready, *ready)),
+        Request::SetColor(color) => me.is_none_or(|p| put(&mut p.color, *color)),
+        // What everybody drives there is up to the course.
+        Request::SetCar(car) => room.setup.is_putt() || me.is_none_or(|p| put(&mut p.car, *car)),
+        _ => true,
+    }
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -103,6 +129,21 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
         damage: setup.harm.index(),
         weather: setup.weather.index(),
+        contact: setup.contact,
+        balls: setup.balls,
+        carts: setup.carts,
+    }
+}
+
+/// As the menus and our world know it.
+fn from_wire(setup: &protocol::Setup) -> MatchSetup {
+    MatchSetup {
+        mode: setup.mode.into(),
+        road: Road::from_index(setup.road),
+        seed: setup.seed,
+        density: setup.density as usize,
+        harm: sim::Harm::from_index(setup.damage),
+        weather: sim::Forecast::from_index(setup.weather),
         contact: setup.contact,
         balls: setup.balls,
         carts: setup.carts,
@@ -173,6 +214,7 @@ impl Default for Client {
             driven: Vec::new(),
             rivals: Vec::new(),
             seen_at: 0.0,
+            wishes: Vec::new(),
         }
     }
 }
@@ -180,6 +222,12 @@ impl Default for Client {
 impl Client {
     pub fn request(&mut self, request: &Request, me: &Settings, session: &mut Session) {
         session.error = None;
+        if let Some(room) = session.room.as_mut().filter(|_| self.link.is_some())
+            && !grant(request, room)
+        {
+            self.wishes.retain(|w| std::mem::discriminant(&w.0) != std::mem::discriminant(request));
+            self.wishes.push((request.clone(), Instant::now()));
+        }
         let enter = match request {
             Request::Create => Enter::Create { name: String::new(), password: Password::default() },
             Request::Open { name, password } => {
@@ -216,6 +264,7 @@ impl Client {
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
+            Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
@@ -282,6 +331,9 @@ impl Client {
     /// starts and the world must be built anew.
     pub fn update(&mut self, now: Instant, session: &mut Session) -> Option<MatchSetup> {
         let dt = self.updated.replace(now).map_or(0.0, |t| (now - t).as_secs_f32());
+        if self.wishes.iter().any(|w| w.1.elapsed() >= HOPE) {
+            self.show_room(session);
+        }
         let mut begin = None;
         let events = self.link.as_ref().map(Link::events);
         for event in events.into_iter().flatten() {
@@ -330,8 +382,14 @@ impl Client {
                             self.news.push_back(news);
                         }
                     }
-                    ToClient::Notice(notice) => session.error = Some(notice.text().into()),
+                    ToClient::Notice(notice) => {
+                        session.error = Some(notice.text().into());
+                        // It may have been one of these that can't be.
+                        self.wishes.clear();
+                        self.show_room(session);
+                    }
                     ToClient::Closed(_) => {}
+                    ToClient::Emote { from, emote } => session.emoted.push((from, emote)),
                     ToClient::Chat(line) => {
                         // After a lost connection the server repeats the last lines.
                         let last = session.chat.last().map(|l| l.number);
@@ -462,19 +520,10 @@ impl Client {
         self.me().map_or(CarKind::default(), |p| CarKind::from_index(p.car))
     }
 
-    fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
-        let setup = MatchSetup {
-            mode: room.setup.mode.into(),
-            road: Road::from_index(room.setup.road),
-            seed: room.setup.seed,
-            density: room.setup.density as usize,
-            harm: sim::Harm::from_index(room.setup.damage),
-            weather: sim::Forecast::from_index(room.setup.weather),
-            contact: room.setup.contact,
-            balls: room.setup.balls,
-            carts: room.setup.carts,
-        };
-        let road = setup.road;
+    /// Shows the room as the server has it, but for what we have asked for a moment ago.
+    fn show_room(&mut self, session: &mut Session) {
+        let Some(room) = &self.room else { return };
+        let (setup, road) = (from_wire(&room.setup), Road::from_index(room.setup.road));
         session.room = Some(Room {
             code: room.code.clone(),
             name: room.name.clone(),
@@ -517,8 +566,15 @@ impl Client {
                 })
                 .collect(),
         });
-        let phase = room.phase;
+        if let Some(room) = &mut session.room {
+            self.wishes.retain(|(wish, at)| at.elapsed() < HOPE && !grant(wish, room));
+        }
+    }
+
+    fn enter(&mut self, room: protocol::Room, session: &mut Session) -> Option<MatchSetup> {
+        let (setup, phase) = (from_wire(&room.setup), room.phase);
         self.room = Some(room);
+        self.show_room(session);
         let in_match = self.me().is_some_and(|p| p.playing);
         session.waiting = false;
         match phase {

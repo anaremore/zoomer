@@ -853,13 +853,24 @@ below). Sharing between servers is still a plan.
 - Still possible: a key costs nothing, so somebody who is blocked can come back as somebody new. A server could keep note
   of what passes through it. And whoever is in the same lobby sees each other there, blocked or not.
 
+## Emotes
+- Asked for: "i'd like to see players be able to use basic emotes or their dances".
+- Done: one button, held, opens a wheel of eight, and a tap does the last one again. Everybody has eight gestures, and all
+  dances they own. Players choose what is where, on a page of its own behind Driver.
+- Only for show. The rules know nothing of it, and nobody is safer, slower or harder to hit because of it.
+- One small message when it starts and one when a dance is ended early. The server checks the number and how often, and
+  keeps nothing. Whether somebody owns a dance it can't know, as with everything else they wear.
+- Decided: it isn't chat, so it works where the chat is off. Whoever is muted or blocked shows no picture over
+  their name, but still moves. The quick phrases stay on their own buttons.
+- Bots wave back when somebody close waves, mostly, and now and then clap when a ball drops.
+
 ## Planned: social
 - Riding along: hop into another player's car as a passenger, as many as it has seats
   (the bus has room for everyone). Passengers can look around, honk, and mark a line
   for the shot. Finished players can ride with whoever is still playing, so nobody
   waits at a results screen.
 - Chat first: typed chat in the lobby, at the results and during the match, plus
-  one-button phrases and emotes over the car.
+  one-button phrases over the car.
 - Voice: in the lobby and at the results everyone hears everyone. For the match the host
   picks everyone, proximity or off. With proximity, friends get louder as they pull
   alongside, passengers hear each other clearly, and the sound has the same doppler and

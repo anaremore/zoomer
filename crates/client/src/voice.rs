@@ -116,6 +116,12 @@ impl Voice {
     }
 }
 
+/// Whether holding the button to talk does anything now.
+pub fn pushes(settings: &Settings, session: &Session) -> bool {
+    let heard = session.room.as_ref().is_some_and(|r| r.hear != Hear::Off);
+    session.house.voice && heard && settings.voice && settings.microphone != NO_MIC && !settings.open_mic
+}
+
 pub fn plugin(app: &mut App) {
     let automated = |a: String| {
         ["--screenshots", "--along", "--menu-shots", "--net-create", "--net-join"].contains(&a.as_str())

@@ -9,6 +9,7 @@ use bevy::{
 
 use super::{
     Character,
+    gestures,
     rig::{self, Person, Pose},
 };
 use crate::{
@@ -99,6 +100,7 @@ fn show(
     mut since: Local<f32>,
     groove: Res<crate::epic::Groove>,
     mut dance: Local<Option<f32>>,
+    mut emote: Local<Option<(protocol::Emote, f32)>>,
 ) {
     let shopping = *screen.get() == Screen::Shop && menu.shelf().on_driver();
     let on = shopping || *screen.get() == Screen::Driver;
@@ -139,7 +141,25 @@ fn show(
     turned.rotation = Quat::from_rotation_y(3.14 + (time.elapsed_secs() * 0.45).sin() * 0.8);
     let Some((_, person)) = *shown else { return };
     let Ok(mut person) = people.get_mut(person) else { return };
-    let want = if menu.celebrating() {
+    let now = menu.emote(&settings);
+    if now != emote.map(|e| e.0) {
+        *emote = now.map(|e| (e, *since));
+        *dance = None;
+    }
+    let want = if let Some((it, began)) = *emote {
+        match it {
+            // Over and over, with a moment in between.
+            protocol::Emote::Gesture(i) => {
+                let it = gestures::Gesture::ALL[usize::from(i) % gestures::Gesture::ALL.len()];
+                let t = (*since - began) % (it.length() + 0.7);
+                if t < it.length() { gestures::stand(it, &person.frame, t) } else { rig::idle(t) }
+            }
+            protocol::Emote::Dance(i) => {
+                let start = *dance.get_or_insert(groove.beat.round());
+                rig::dance(i, ((groove.beat - start) * 0.5).max(0.0))
+            }
+        }
+    } else if menu.celebrating() {
         // In time with the music in the menus.
         let start = *dance.get_or_insert(groove.beat.round());
         rig::celebrate(&who, ((groove.beat - start) * 0.5).max(0.0))
