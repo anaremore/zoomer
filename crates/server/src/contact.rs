@@ -3,7 +3,7 @@
 //! Every game guesses where the others are, and the later their news comes the worse the
 //! guess. So two cars are only solid for each other while the news of both of them is quick
 //! and steady. That changes only while they are well apart: nobody finds themselves inside
-//! another car.
+//! another car. Others' balls on the putting course ask for the same quick news of both players.
 
 use protocol::Bump;
 use sim::{Body, GO_TICK, HARDEST_SHOVE, SAME_SHOVE, SHOVE_REST, TICK_RATE};
@@ -83,10 +83,24 @@ pub struct Party<'a> {
     pub delay: &'a mut Delay,
 }
 
+/// What one player has to know about the others: a bit for each place on the grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    pub id: u8,
+    /// Whose cars are solid.
+    pub solid: u8,
+    /// Whose news is quick, as is their own.
+    pub quick: u8,
+    /// They are right beside a solid car.
+    pub beside: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Pair {
     ids: (u8, u8),
     solid: bool,
+    /// The last step at which the news of both was quick.
+    quick: Option<u32>,
     /// The last step at which they were.
     until: u32,
     /// The last hit: its step, who told us first, and whether the other one did as well.
@@ -133,24 +147,28 @@ fn are_apart(a: &Body, b: &Body) -> bool {
 }
 
 impl Contact {
-    /// Looks at everybody again, if it is time. Returns for each who is solid for them, a bit
-    /// for each place on the grid, and whether they are right beside such a car.
-    pub fn look(&mut self, tick: u32, all: &mut [Party]) -> Option<Vec<(u8, u8, bool)>> {
+    /// Looks at everybody again, if it is time. Without `cars`, no car is ever solid.
+    pub fn look(&mut self, tick: u32, cars: bool, all: &mut [Party]) -> Option<Vec<Told>> {
         if tick < self.looked + LOOK_EVERY && tick >= self.looked {
             return None;
         }
         self.looked = tick;
         let quick: Vec<bool> = all.iter_mut().map(|p| p.delay.is_quick(p.last, tick)).collect();
-        let mut told: Vec<_> = all.iter().map(|p| (p.id, 0, false)).collect();
+        let mut told: Vec<_> = all.iter().map(|p| Told { id: p.id, ..Told::default() }).collect();
         for i in 0..all.len() {
             for j in 0..i {
                 let (a, b) = (&all[i], &all[j]);
                 let at = self.pairs.iter().position(|p| p.is_of(a.id, b.id)).unwrap_or_else(|| {
-                    self.pairs.push(Pair { ids: (a.id, b.id), solid: false, until: 0, hit: None });
+                    self.pairs.push(Pair { ids: (a.id, b.id), solid: false, quick: None, until: 0, hit: None });
                     self.pairs.len() - 1
                 });
                 let pair = &mut self.pairs[at];
-                let whole = |p: &Party| p.body.filter(|_| tick >= AFTER_START && tick >= p.whole.saturating_add(PROTECTED));
+                if quick[i] && quick[j] {
+                    pair.quick = Some(tick);
+                    told[i].quick |= 1 << b.slot;
+                    told[j].quick |= 1 << a.slot;
+                }
+                let whole = |p: &Party| p.body.filter(|_| cars && tick >= AFTER_START && tick >= p.whole.saturating_add(PROTECTED));
                 let (Some(mine), Some(theirs)) = (whole(a), whole(b)) else {
                     pair.solid = false;
                     continue;
@@ -160,16 +178,21 @@ impl Contact {
                 }
                 if pair.solid {
                     pair.until = tick;
-                    told[i].1 |= 1 << b.slot;
-                    told[j].1 |= 1 << a.slot;
+                    told[i].solid |= 1 << b.slot;
+                    told[j].solid |= 1 << a.slot;
                     let gap = gap(&mine, &theirs);
                     let beside = gap.0.max(gap.1) < BESIDE;
-                    told[i].2 |= beside;
-                    told[j].2 |= beside;
+                    told[i].beside |= beside;
+                    told[j].beside |= beside;
                 }
             }
         }
         Some(told)
+    }
+
+    /// Whether the news of these two was quick a moment ago.
+    pub fn were_quick(&self, a: u8, b: u8, now: u32) -> bool {
+        self.pairs.iter().any(|p| p.is_of(a, b) && p.quick.is_some_and(|at| at + LATE >= now))
     }
 
     /// `from` says that they hit somebody. Both cars are as they were just before that, as far

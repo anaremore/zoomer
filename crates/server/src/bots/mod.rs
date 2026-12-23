@@ -304,6 +304,7 @@ impl Game {
         }
         world.see_rivals(tick.into(), &rivals);
         world.be_dead(me.deaths, &mut self.events);
+        share.follow(room, me.id, world);
         world.guests.retain(|g| room.players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while news.front().is_some_and(|n| self.share.settle(n, me.id, world)) {
             news.pop_front();
@@ -330,6 +331,7 @@ impl Game {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }
+        out.extend(self.share.putted(world, &self.events, true).map(ToServer::Putted));
         if done && self.finished.is_none() {
             self.finished = Some(world.tick);
             out.push(ToServer::Finish(Finish {

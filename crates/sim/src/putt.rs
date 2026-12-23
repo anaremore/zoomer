@@ -265,7 +265,7 @@ impl Hole {
     }
 
     /// Where the ball lies on the tee.
-    pub(crate) fn ball(&self) -> Ball {
+    pub fn ball(&self) -> Ball {
         let mut ball = Ball::resting_at(self.tee.0, self.tee.1);
         ball.pos.y += self.floor(self.tee.0, self.tee.1);
         ball
