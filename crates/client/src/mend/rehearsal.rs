@@ -85,13 +85,11 @@ struct Onlooker {
 /// Waits a little behind them, wherever they go.
 fn keep_near(session: Res<Session>, mut game: ResMut<Game>) {
     if let Some(r) = session.remotes.first().filter(|_| session.status == Status::Playing) {
-        let there = r.foot.map_or(r.car.s, |f| f.s) - 25.0;
-        game.bot = false;
-        let car = &mut game.world.car;
-        if (car.s - there).abs() > 15.0 && there > 0.0 {
-            (car.s, car.x) = (there, -5.0);
+        // The server throws out whoever jumps there.
+        game.bot = game.world.car.s < r.foot.map_or(r.car.s, |f| f.s) - 25.0;
+        if !game.bot {
+            game.world.car.speed *= 0.9;
         }
-        car.speed = 0.0;
     }
 }
 
