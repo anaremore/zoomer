@@ -571,7 +571,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (club, emotes): (Res<crate::rough::crew::Club>, Res<Emotes>),
+    (club, emotes, doors): (Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -594,6 +594,9 @@ fn drivers(
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {
                         (driver.act, driver.since) = shown.act();
+                    }
+                    if let Some((side, open)) = doors.closing(r.ride) {
+                        (driver.act, driver.since) = (seat::Act::Shut(side), open);
                     }
                 }
                 continue;

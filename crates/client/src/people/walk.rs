@@ -52,6 +52,13 @@ fn jump(rising: f32) -> Pose {
     pose
 }
 
+/// Turns something that hangs down so that it points along `way`, with its front as far to `front` as goes.
+pub fn hang(way: Vec3, front: Vec3) -> Quat {
+    let down = way.normalize_or(Vec3::NEG_Y);
+    let ahead = front.reject_from(down).normalize_or(Vec3::Y.reject_from(down).normalize_or(Vec3::NEG_Z));
+    Quat::from_mat3(&Mat3::from_cols(down.cross(ahead), -down, -ahead))
+}
+
 /// Head over heels, all arms and legs.
 fn flail(t: f32) -> Pose {
     let mut pose = Pose::default();
@@ -134,6 +141,20 @@ pub fn shake_fist(t: f32) -> Pose {
     let stamp = (t * 5.0).sin().max(0.0);
     pose.leg(-1.0, stamp * 0.5, 0.1, stamp * 0.9);
     pose
+}
+
+/// Both hands in the air. Whoever was only just let go rows with them, to stay on their feet.
+pub fn panic(pose: &mut Pose, t: f32, stumbles: bool) {
+    for side in [-1.0, 1.0] {
+        let beat = (t * if stumbles { 15.0 } else { 19.0 } + side).sin();
+        if stumbles {
+            pose.arm(side, 0.9 + beat * 0.9, 1.1 + beat * 0.3, 0.3);
+        } else {
+            pose.arm(side, 2.6 + beat * 0.18, 0.4 + beat * 0.12, 0.35);
+        }
+    }
+    let lean = if stumbles { -0.45 + (t * 11.0).sin() * 0.12 } else { -0.05 };
+    pose.turn(Joint::Torso, Quat::from_rotation_x(lean));
 }
 
 /// Puts the lower foot on the ground, whatever the legs are doing.

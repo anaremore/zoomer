@@ -396,6 +396,40 @@ pub fn door(shut: bool) -> Shot {
     ])
 }
 
+/// A car door with a handle, a hinge that wants oil, and a thump that is as deep as the car is heavy. The
+/// thump comes at once, for the moment at which it falls shut.
+pub fn car_door(shut: bool, tonnes: f32) -> Shot {
+    let big = ((tonnes - 1.0) / 6.0).clamp(0.0, 1.0);
+    if shut {
+        return Shot::new([
+            tone(lerp(0.46, 0.60, big), lerp(132.0, 92.0, big), lerp(0.10, 0.16, big)).slide(lerp(70.0, 48.0, big), 0.04),
+            noise(0.28, lerp(520.0, 340.0, big), 0.8, 0.05),
+            noise(0.13, 2300.0, 1.8, 0.010).at(0.012),
+            tone(0.05, 1240.0, 0.02).at(0.012),
+        ]);
+    }
+    Shot::new([
+        noise(0.16, 2100.0, 1.6, 0.012),
+        tone(0.05, 1240.0, 0.02),
+        noise(0.09, 1300.0, 1.4, 0.016).at(0.035),
+        // The hinge.
+        warm(0.030, lerp(410.0, 260.0, big), 0.10).slide(lerp(640.0, 390.0, big), 0.12).at(0.05).attack(0.03),
+        noise(0.05, 700.0, 0.9, 0.07).at(0.06).attack(0.03),
+    ])
+}
+
+/// One on rails: it rolls, and ends with a clack.
+pub fn sliding_door(shut: bool) -> Shot {
+    let ends = if shut { 0.0 } else { 0.17 };
+    Shot::new([
+        noise(if shut { 0.05 } else { 0.16 }, 2100.0, 1.6, 0.012),
+        noise(if shut { 0.0 } else { 0.13 }, 420.0, 1.1, 0.09).at(0.03).attack(0.04),
+        noise(if shut { 0.0 } else { 0.06 }, 1500.0, 1.4, 0.08).at(0.04).attack(0.04),
+        tone(if shut { 0.50 } else { 0.16 }, 118.0, 0.11).slide(66.0, 0.04).at(ends),
+        noise(if shut { 0.26 } else { 0.10 }, 620.0, 0.8, 0.05).at(ends),
+    ])
+}
+
 /// Somebody meets a car: a slapstick thud, a rising whistle, and a landing.
 pub fn thrown(speed: f32) -> Shot {
     let p = (speed / 25.0).clamp(0.2, 1.0);
