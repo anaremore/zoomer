@@ -15,10 +15,12 @@ use crate::{
     feats::{self, Feat},
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY},
-    input::pad,
+    input::{Device, pad},
     net::Request,
     people::stage,
+    binds::Press,
     preview,
+    prompts::key,
     settings::{MatchSetup, Settings, car_key},
     shop::{self, Aisle, ITEMS, Item, Make, Shelf},
 };
@@ -314,7 +316,8 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         if any { el.kids([new(rows.focused(id))]) } else { el }
     });
     let filters = Filter::ALL.map(|f| tab(Id::Filter(f), f.name(), menu.filter == f, 25.0));
-    let turn = if v.pad.is_some() { "LB  RB" } else { "Q  E" };
+    let on_pad = |button| v.names.marked(Device::Gamepad, Press::Button(button));
+    let turn = if v.pad.is_some() { format!("{} {}", on_pad(pad::LB), on_pad(pad::RB)) } else { format!("{} {}", key("Q"), key("E")) };
     let mut tabs = panel(1442.0).kids([line(4.0)
         .kids(aisles)
         .kids([medium(turn, 20.0, DIM).inset(), spring(), medium("Show", 20.0, DIM)])
@@ -340,7 +343,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         spring(),
         medium(if open == Shelf::Bikes { BIKES } else { "Only looks and sounds. Nothing in here makes you any faster." }, 20.0, DIM).inset(),
         if menu.tried().is_some() || menu.ride.is_some() {
-            let key = if v.pad.is_some() { "X" } else { "T" };
+            let key = if v.pad.is_some() { on_pad(pad::X) } else { key("T") };
             rows.row(Id::TryOut, 45.0).kids([
                 bold(if menu.ride.is_some() { "Take it for a free ride" } else { "Try it for free" }, 30.0, rows.ink(Id::TryOut, CREAM)),
                 spring(),
