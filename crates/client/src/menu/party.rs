@@ -149,8 +149,8 @@ fn title(text: String) -> El {
     el
 }
 
-fn leave(rows: Rows) -> El {
-    let mut el = rows.button(Id::Leave, "Leave the room", 24.0);
+fn leave(v: &View, rows: Rows) -> El {
+    let mut el = rows.button(Id::Leave, if v.menu.sure == Some(Id::Leave) { "Really leave?" } else { "Leave the room" }, 24.0);
     el.node.width = px(230);
     if rows.focused(Id::Leave) { el } else { el.fill(EMPTY.with_alpha(0.55)) }
 }
@@ -164,7 +164,7 @@ fn next_strip(v: &View, night: &Night, text: &str, rows: Rows) -> El {
         column(-2.0).kids([medium(number, 20.0, DIM), bold(part_name(event), 32.0, CREAM)]),
         spring(),
         clock(v, text),
-        leave(rows),
+        leave(v, rows),
     ])])
 }
 
@@ -205,7 +205,7 @@ fn standings(v: &View, room: &Room, night: &Night, rows: Rows) -> Vec<El> {
         true => rows.waiting("On we go", 38.0),
         false => rows.button(Id::Ready, "Go on", 46.0),
     };
-    let mut last = line(12.0).kids([leave(rows), spring(), clock(v, "Goes on in")]);
+    let mut last = line(12.0).kids([leave(v, rows), spring(), clock(v, "Goes on in")]);
     last.node.width = percent(100);
     right = right.kids([spring(), on, space(4.0), last]);
     let mut both = line(22.0).kids([left, right]);
