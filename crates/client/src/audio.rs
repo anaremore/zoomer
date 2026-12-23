@@ -242,12 +242,15 @@ fn describe(
         Venue::CutUpCity => Folder::CutUpCity,
         Venue::CutUpCanyon => Folder::CutUpCanyon,
     };
+    let podium = session.status == Status::Results && session.card.as_ref().is_some_and(|r| r.is_ceremony());
     let folder = match screen.get() {
+        // Ends just before the track does, or it would start over.
+        Screen::Playing if game.finale.is_some_and(|f| f.age < f.length() + 2.5) => Folder::Finish,
+        _ if podium => Folder::PartyWinner,
+        _ if session.status == Status::Between => Folder::Party,
         Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Shop | Screen::Records | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
-        // Ends just before the track does, or it would start over.
-        Screen::Playing if game.finale.is_some_and(|f| f.age < f.length() + 2.5) => Folder::Finish,
         Screen::Playing if done || session.status == Status::Results => Folder::Results,
         Screen::Playing if w.chase.is_some() => Folder::Getaway,
         Screen::Playing => course,
@@ -292,7 +295,7 @@ fn describe(
         sea: !game.paused,
         angry: temper.honking(),
         tried: menu.tried_horn(),
-        muffled: game.paused || (!playing && folder != Folder::Menu),
+        muffled: game.paused || (!playing && !matches!(folder, Folder::Menu | Folder::Party | Folder::PartyWinner)),
         green: sound.green,
     }));
 }

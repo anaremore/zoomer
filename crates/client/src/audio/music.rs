@@ -63,6 +63,10 @@ pub enum Folder {
     Studio,
     /// Whatever the course is.
     Getaway,
+    /// Between the events of a Party Night.
+    Party,
+    /// A fanfare for the podium, played once.
+    PartyWinner,
     /// Cut Up has tracks of its own, shuffled with those of the stretch it is on.
     CutUpCoast,
     CutUpCity,
@@ -86,6 +90,8 @@ impl Folder {
             Folder::Quarry => &["quarry"],
             Folder::Studio => &["studio"],
             Folder::Getaway => &["getaway"],
+            Folder::Party => &["party"],
+            Folder::PartyWinner => &["party-winner"],
             Folder::CutUpCoast => &["cut-up", "coast"],
             Folder::CutUpCity => &["cut-up", "city"],
             Folder::CutUpCanyon => &["cut-up", "beach"],
@@ -100,6 +106,8 @@ impl Folder {
             Folder::Studio => Some(Folder::Coast),
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Getaway => Some(course),
+            Folder::Party => Some(Folder::Menu),
+            Folder::PartyWinner => Some(Folder::Party),
             _ => None,
         }
     }
@@ -245,7 +253,7 @@ impl Jukebox {
             self.decks.remove(0);
         }
         // A sting has to land on its first beat.
-        let quiet = self.decks.is_empty() || folder == Folder::Finish;
+        let quiet = self.decks.is_empty() || matches!(folder, Folder::Finish | Folder::PartyWinner);
         self.next(if quiet { 1.0 } else { 0.0 });
     }
 
@@ -298,7 +306,12 @@ impl Jukebox {
         let ended = current.is_some_and(|d| d.track.finished() && d.track.played > 4800);
         self.decks.retain(|d| !d.track.finished() && !(d.leaving && d.fade <= 0.0));
         if ended {
-            self.next(1.0);
+            // The party goes on after the fanfare.
+            if self.folder == Some(Folder::PartyWinner) && self.bag.is_empty() {
+                self.switch_to(Folder::Party, Folder::Menu);
+            } else {
+                self.next(1.0);
+            }
         }
         true
     }

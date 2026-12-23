@@ -14,6 +14,8 @@ same way: tracks in one of these folders play instead of the songs here.
 | `beach/` | on Beach Boulevard |
 | `quarry/` | on Quarry Drop (empty: what `beach/` has) |
 | `getaway/` | in Getaway, on every course (empty: the music of the course) |
+| `party/` | between the events of a Party Night (empty: what `menu/` has) |
+| `party-winner/` | once, at the podium of a Party Night, before `party/` goes on |
 | `cut-up/` | in Cut Up, shuffled with `coast/`, `city/` or `beach/`, whatever the road looks like |
 | `putt/` | at Putt Palace (empty: what `beach/` has) |
 | `putt-evening/` | at Putt Palace from hole 6 on, when it gets dark (empty: `putt/` carries on) |

@@ -59,6 +59,21 @@ computer players or in a lobby. A round takes two minutes at most.
 - Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
 - Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
 
+## Party Night
+
+Five short events in one evening of about 12 minutes, for a lobby of up to four. Choose it as the mode, and fill the
+empty seats with computer players if you like. Which events come is a surprise: races at both ends, and golf, three
+holes of Putt Palace and two minutes of Cut Up in between.
+
+- **Points** are 5, 3, 2 and 1 by place. The last event counts double, so nobody has lost before it. Whoever is level is
+  told apart by the latest event.
+- **Whoever is last picks a silly rule** for the next event, from three cards: everybody drives a bus, black ice, moon
+  ball, no brakes and more. Some hit only the leader. After 12 seconds luck picks one.
+- **Come and go:** friends who arrive late watch, and play from the next event on. Whoever leaves and comes back
+  keeps their points, if the game knows them by their friend code.
+- At the end there is a podium. The buttons below it make your driver wave, dance or facepalm, for everybody to see.
+- Nothing of it counts for the leaderboards.
+
 ## Waving and dancing
 
 Hold **`** (left of the 1) or **J**, press in and hold the right stick of a gamepad, or hold the plus button of
