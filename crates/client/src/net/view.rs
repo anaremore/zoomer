@@ -746,7 +746,7 @@ fn trails(
     };
     for (ball, t, visible) in &balls {
         let past = &mut past[ball.0];
-        if whose(ball.0).is_none() || *visible == Visibility::Hidden || past.front().is_some_and(|p| p.distance(t.translation) > 60.0) {
+        if whose(ball.0).is_none() || *visible == Visibility::Hidden || past.front().is_some_and(|p| p.distance(t.translation) > if game.world.road == sim::Road::PuttPalace { 8.0 } else { 60.0 }) {
             past.clear();
         } else if step {
             past.push_front(t.translation);

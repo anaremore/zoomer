@@ -248,6 +248,13 @@ pub fn strings(m: &mut Shape, air: &mut Shape, hole: &Hole) -> Vec<Lamp> {
 
 // ------------------------------------------------------------------- Every hole
 
+/// Where the sign of a hole stands.
+pub fn sign_at(hole: &Hole) -> Transform {
+    let (left, right) = edges(hole, hole.tee.1);
+    let side = tee::side(theme(hole));
+    stand(if side < 0.0 { left - 5.6 } else { right + 5.6 }, LAWN, hole.tee.1 + SIGN, -side * 0.34)
+}
+
 /// Everything about a hole that isn't felt or wall. Returns the lamps over it.
 pub fn dress(m: &mut Shape, i: usize, hole: &Hole) -> Vec<Lamp> {
     let style = style(hole);
@@ -258,7 +265,7 @@ pub fn dress(m: &mut Shape, i: usize, hole: &Hole) -> Vec<Lamp> {
     let side = tee::side(theme(hole));
     let mut sign = Shape::new();
     tee::sign(&mut sign, i, hole);
-    m.add(&sign, stand(if side < 0.0 { left - 5.6 } else { right + 5.6 }, LAWN, hole.tee.1 + SIGN, -side * 0.34));
+    m.add(&sign, sign_at(hole));
     let mut it = Shape::new();
     if i % 2 == 0 { ball_on_tee(&mut it, 1.5, style.trim[0]) } else { putter(&mut it, 9.5, style.trim[0]) }
     // Beside the course also where that gets wider.

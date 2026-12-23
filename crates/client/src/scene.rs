@@ -203,7 +203,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (relight, spawn_world, spawn_traffic, (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -775,6 +775,26 @@ fn relight(
     water.1.0 = meshes.add(sea(course.water));
 }
 
+/// Ground with lamps around it, and the ink that knows them.
+#[derive(Component)]
+struct Lamplit(Handle<Ink>);
+
+/// Lamps show only in the dark, and the card is much quicker with things that share an `Ink`. So where evening falls
+/// during a round, their ground gets its own only then.
+fn lamps_on(game: Res<Game>, look: Res<Look>, mut ground: Query<(&Lamplit, &mut MeshMaterial3d<Ink>)>) {
+    if ground.is_empty() {
+        return;
+    }
+    // As in `lamplight` of the shader.
+    let dark = courses::look(courses::hour(&game.world)).palette.light.w > 0.02;
+    for (own, mut ink) in &mut ground {
+        let want = if dark { &own.0 } else { &look.ink };
+        if ink.0 != *want {
+            ink.0 = want.clone();
+        }
+    }
+}
+
 /// Lays out the road and everything beside it when the course changes.
 fn spawn_world(
     mut commands: Commands,
@@ -889,6 +909,9 @@ fn spawn_world(
             for (k, ink) in [&look.ink, &ink].into_iter().enumerate() {
                 let Some(Some((mesh, height))) = version.get(k) else { continue };
                 let mut it = commands.spawn((Ground, Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::default()));
+                if k == 1 && road == Road::PuttPalace {
+                    it.insert(Lamplit(ink.clone()));
+                }
                 if !piece.afar.is_empty() {
                     it.insert(range.clone());
                 }
@@ -1267,14 +1290,16 @@ fn inside(
 fn marks(
     game: Res<Game>,
     mut marks: Query<(&Mark, &mut Transform, &mut Visibility)>,
-    mut state: Local<(usize, Option<[Vec3; 2]>, f32)>,
+    // Which comes next, where the last one ended, and when and where the car was.
+    mut state: Local<(usize, Option<[Vec3; 2]>, f32, Vec3)>,
 ) {
     let w = &game.world;
     if game.film.is_rolling() {
         return;
     }
-    let (next, last, time) = &mut *state;
+    let (next, last, time, was) = &mut *state;
     let fresh = w.time < *time;
+    let passed = w.time - *time;
     *time = w.time;
     let spec = w.car.kind.spec();
     let body = pose(w);
@@ -1288,7 +1313,11 @@ fn marks(
         *last = None;
         marks.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));
     }
-    if w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
+    let putts = w.road == Road::PuttPalace;
+    // Put back somewhere, in the air, or down in the cup.
+    let moved = body.translation.distance(std::mem::replace(was, body.translation));
+    let off = putts && (moved > w.car.speed.abs() * passed * 2.0 + 0.3 || (w.car.fall.y - palace::floor(w.car.x, w.car.s)).abs() > 0.15);
+    if off || w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
         *last = None;
         return;
     }
@@ -1305,10 +1334,19 @@ fn marks(
     *next = (*next + 2) % MARKS;
     for (mark, mut t, mut v) in &mut marks {
         let Some(side) = slots.iter().position(|s| *s == mark.0) else { continue };
+        let piece = if putts { palace::mark(w, from[side], now[side]) } else { Some((from[side], now[side], Vec3::Y)) };
+        let Some((from, to, up)) = piece else {
+            v.set_if_neq(Visibility::Hidden);
+            continue;
+        };
         v.set_if_neq(Visibility::Inherited);
-        let along = now[side] - from[side];
-        t.translation = (now[side] + from[side]) / 2.0;
+        let along = to - from;
+        t.translation = (to + from) / 2.0;
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
+        if putts {
+            t.look_to(along, up);
+            t.translation += up * 0.022;
+        }
         t.scale = Vec3::new(1.0, 1.0, along.length() + 0.08);
     }
 }
@@ -1480,7 +1518,7 @@ fn trail(
     let shown = w.ball_shown();
     let here = at(w.road, shown.x, shown.y, shown.s);
     // A restart or a dropped ball breaks the trail.
-    if w.time < *last || history.front().is_some_and(|p| p.distance(here) > 60.0) {
+    if w.time < *last || history.front().is_some_and(|p| p.distance(here) > if w.road == Road::PuttPalace { 8.0 } else { 60.0 }) {
         history.clear();
         *last = 0.0;
     }
@@ -1623,10 +1661,7 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
-            shard.floor = match w.road {
-                Road::PuttPalace => palace::floor(origin.x, -origin.z),
-                road => road.elevation(on_road(road, origin, w.car.s).1),
-            };
+            shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
             t.translation = origin;
             m.0 = mesh.clone();
         }
@@ -1662,6 +1697,16 @@ fn burst(
         let left = (shard.life / shard.span).clamp(0.0, 1.0);
         t.scale = Vec3::splat(shard.size * left.sqrt());
         let floor = shard.floor + 0.05;
+        let floor = if game.world.road == Road::PuttPalace {
+            // Wherever it is by now, for that may be over the cup. What is far below the felt is gone.
+            let here = palace::bottom(t.translation.x, -t.translation.z) + 0.05;
+            if t.translation.y < here - 0.6 {
+                shard.life = 0.0;
+            }
+            here
+        } else {
+            floor
+        };
         if t.translation.y < floor {
             t.translation.y = floor;
             shard.velocity.y = shard.velocity.y.abs() * 0.4;

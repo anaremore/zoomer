@@ -8,6 +8,9 @@ use super::{
 };
 use crate::scene::{CHROME, DARK};
 
+/// How high the middle of a sign is.
+const SIGN_AT: f32 = 5.0;
+
 /// Which side of the tee the sign is on: -1 is left.
 pub fn side(theme: Theme) -> f32 {
     if matches!(theme, Theme::Mill | Theme::Tunnel | Theme::Castle) { 1.0 } else { -1.0 }
@@ -345,7 +348,7 @@ fn lying(m: &mut Shape, hole: &Hole, text: &str, c: (f32, f32), (wide, long): (f
 /// with the hole.
 pub fn sign(m: &mut Shape, i: usize, hole: &Hole) {
     let (style, theme) = (style(hole), theme(hole));
-    let (w, h, y) = (7.6, 4.7, 5.0);
+    let (w, h, y) = (7.6, 4.7, SIGN_AT);
     let (low, high) = (y - h / 2.0, y + h / 2.0);
     let back = match theme {
         Theme::Plain | Theme::Gap => NAVY,
@@ -408,11 +411,6 @@ pub fn sign(m: &mut Shape, i: usize, hole: &Hole) {
     m.disc(ball + Vec3::Z * 0.19, 1.08, WHITE);
     words(m, &(i + 1).to_string(), ball + Vec3::Z * 0.21, 2.0, 1.6, NAVY);
     let x = 1.25;
-    // A long text goes on two lines.
-    let cut = |text: &str, most: usize| {
-        let half = text.len() / 2;
-        text.match_indices(' ').map(|(at, _)| at).min_by_key(|at| at.abs_diff(half)).filter(|_| text.len() > most)
-    };
     let name = hole.name.to_uppercase();
     match cut(&name, 13) {
         Some(at) => {
@@ -423,13 +421,8 @@ pub fn sign(m: &mut Shape, i: usize, hole: &Hole) {
     }
     m.cube(v(0.0, y - 1.38, 0.06), v(w - 0.3, 1.42, 0.24), LEMON);
     words(m, &format!("PAR {}", hole.par), v(-w / 2.0 + 1.45, y - 1.36, 0.2), 1.25, 2.1, NAVY);
-    let hint = hole.hint.to_uppercase();
-    match cut(&hint, 22) {
-        Some(at) => {
-            words(m, &hint[..at], v(x, y - 1.08, 0.2), 0.56, 4.3, NAVY);
-            words(m, &hint[at + 1..], v(x, y - 1.66, 0.2), 0.56, 4.3, NAVY);
-        }
-        None => words(m, &hint, v(x, y - 1.36, 0.2), 0.62, 4.6, NAVY),
+    if !has_speed(hole) {
+        advice(m, hole, Units::Standard);
     }
     m.glowing();
     for k in 0..=12 {
@@ -439,6 +432,30 @@ pub fn sign(m: &mut Shape, i: usize, hole: &Hole) {
         }
     }
     m.lit();
+}
+
+/// A long text goes on two lines: where it is cut.
+fn cut(text: &str, most: usize) -> Option<usize> {
+    let half = text.len() / 2;
+    text.match_indices(' ').map(|(at, _)| at).min_by_key(|at| at.abs_diff(half)).filter(|_| text.len() > most)
+}
+
+/// Whether the advice on the sign names a speed. Then `shows` hangs it up in the units of the player.
+pub fn has_speed(hole: &Hole) -> bool {
+    hint(hole, Units::Standard) != hole.hint
+}
+
+/// The last lines on a sign.
+pub fn advice(m: &mut Shape, hole: &Hole, units: Units) {
+    let (x, y) = (1.25, SIGN_AT);
+    let hint = hint(hole, units).to_uppercase();
+    match cut(&hint, 22) {
+        Some(at) => {
+            words(m, &hint[..at], v(x, y - 1.08, 0.2), 0.56, 4.3, NAVY);
+            words(m, &hint[at + 1..], v(x, y - 1.66, 0.2), 0.56, 4.3, NAVY);
+        }
+        None => words(m, &hint, v(x, y - 1.36, 0.2), 0.62, 4.6, NAVY),
+    }
 }
 
 /// What sits on top of a sign.

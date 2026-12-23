@@ -27,7 +27,7 @@ use crate::{
 pub fn plugin(app: &mut App) {
     app.add_message::<Wonder>()
         .add_systems(Startup, veil)
-        .add_systems(Update, (lights_up, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+        .add_systems(Update, (lights_up, speeds, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.
@@ -36,6 +36,16 @@ struct Works {
     hole: usize,
     mover: usize,
     thin: bool,
+}
+
+/// Words on a sign for those who read speeds this way.
+#[derive(Component)]
+struct Says(Units);
+
+fn speeds(settings: Res<crate::settings::Settings>, mut all: Query<(&Says, &mut Visibility)>) {
+    for (says, mut v) in &mut all {
+        v.set_if_neq(if says.0 == settings.units { Visibility::Inherited } else { Visibility::Hidden });
+    }
 }
 
 /// The flag in a cup, and how far it has been pulled out, 0..1.
@@ -366,6 +376,14 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     quirks::liven(commands, meshes, ink, &tag);
     slot::liven(commands, meshes, ink, &tag);
     bath::liven(commands, meshes, ink, &tag);
+    // Advice with a speed in it, for either kind of player.
+    for hole in putt::holes().iter().filter(|hole| tee::has_speed(hole)) {
+        for units in [Units::Standard, Units::Metric] {
+            let mut m = Shape::new();
+            tee::advice(&mut m, hole, units);
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(m.build())), MeshMaterial3d(ink.clone()), super::props::sign_at(hole), Visibility::Hidden, NotShadowCaster, Says(units)));
+        }
+    }
     // Three who came to watch. They go along from hole to hole.
     for k in 0..3 {
         let spot = commands.spawn((tag.clone(), Transform::default(), Visibility::default(), Fan(k))).id();

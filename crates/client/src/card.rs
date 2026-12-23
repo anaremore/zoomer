@@ -404,9 +404,11 @@ fn draw(
         let full = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
         let mut all = El::new(full);
         if now {
+            // Under the reels, while the slot machine shows what a good putt has brought.
+            let wins = !held && session.remotes.is_empty() && crate::palace::wins(&game.world).is_some();
             let mut middle = column(0.0);
             (middle.node.position_type, middle.node.width) = (PositionType::Absolute, percent(100));
-            (middle.node.top, middle.node.align_items) = (percent(if game.world.phase == Phase::Done { 40.0 } else { 26.0 }), AlignItems::Center);
+            (middle.node.top, middle.node.align_items) = (percent(if game.world.phase == Phase::Done { 40.0 } else if wins { 62.0 } else { 26.0 }), AlignItems::Center);
             all = all.kids([middle.kids([card(&game, &session, &settings)])]);
         }
         let quiet = game.intro().is_none() && !game.film.is_rolling() && game.ending().is_none();

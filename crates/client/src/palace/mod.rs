@@ -12,13 +12,14 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::prelude::*;
 use sim::{
     BallEvent, Road, World,
-    putt::{self, CUP_RADIUS, HOLES, Hole, WALL_HALF},
+    putt::{self, CUP_DEPTH, CUP_RADIUS, HOLES, Hole, PIT_DEPTH, WALL_HALF},
 };
 
 use crate::{
     art::{Lamp, Palette, Rgb, Shape, Surface, build_all, scatter, tone},
     courses::{CourseLook, Less, Piece},
     lettering::letters,
+    settings::Units,
 };
 
 mod bath;
@@ -380,10 +381,83 @@ pub fn build() -> Vec<Piece> {
     pieces
 }
 
+/// What the rules say about a hole, with speeds the way the player reads them.
+pub fn hint(hole: &Hole, units: Units) -> String {
+    let words: Vec<&str> = hole.hint.split(' ').collect();
+    let mut said: Vec<String> = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        match words.get(i + 1).filter(|unit| unit.starts_with("km/h")).and_then(|_| word.parse::<f32>().ok()) {
+            Some(speed) if units == Units::Standard => said.push(format!("{:.0}", speed * 0.621_37)),
+            _ if units == Units::Standard => said.push(word.replace("km/h", "mph")),
+            _ => said.push(word.to_string()),
+        }
+    }
+    said.join(" ")
+}
+
 /// How high the ground is, for whatever falls off a car and whoever stands on it.
 pub fn floor(x: f32, s: f32) -> f32 {
     let hole = putt::hole_at(s);
     if hole.inside(x, s) { hole.floor(x, s) } else { ground::field(x) }
+}
+
+/// How high it is where something comes to rest that is loose: that is also down in the cup and the pits.
+pub fn bottom(x: f32, s: f32) -> f32 {
+    let hole = putt::hole_at(s);
+    if hole.pits.iter().any(|p| p.has(x, s)) {
+        -PIT_DEPTH
+    } else if in_cup(hole, x, s, 0.0) {
+        hole.floor(hole.cup.0, hole.cup.1) - CUP_DEPTH
+    } else {
+        floor(x, s)
+    }
+}
+
+fn in_cup(hole: &Hole, x: f32, s: f32, more: f32) -> bool {
+    (x - hole.cup.0).hypot(s - hole.cup.1) < CUP_RADIUS + more
+}
+
+/// Whether tires leave marks here: only where there is dry felt to leave them on.
+fn is_dry(w: &World, x: f32, s: f32) -> bool {
+    let hole = putt::hole_at(s);
+    let ground = floor(x, s);
+    !in_cup(hole, x, s, 0.35) && !hole.pits.iter().any(|p| p.has(x, s)) && !(hole.water.is_some() && tide(w).is_some_and(|top| ground < top))
+}
+
+/// The part of the way between two places on the felt on which a tire leaves a mark, if any: up to the edge of the cup,
+/// a pit or the water, and never across. With the way up there.
+pub fn mark(w: &World, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
+    const STEPS: usize = 12;
+    let along = |k: usize| from.lerp(to, k as f32 / STEPS as f32);
+    let on = |k: usize| is_dry(w, along(k).x, -along(k).z);
+    // The longest piece without a gap.
+    let (mut best, mut first) = ((0, 0), None);
+    for k in 0..=STEPS {
+        if !on(k) {
+            first = None;
+        } else {
+            let a = *first.get_or_insert(k);
+            if k - a > best.1 - best.0 {
+                best = (a, k);
+            }
+        }
+    }
+    if best.0 == best.1 {
+        return None;
+    }
+    let ground = |p: Vec3| p.with_y(floor(p.x, -p.z));
+    let [a, b] = [along(best.0), along(best.1)].map(ground);
+    let middle = (a + b) / 2.0;
+    let [x, z] = [Vec3::X, Vec3::Z].map(|d| ground(middle + d * 0.15) - ground(middle - d * 0.15));
+    Some((a, b, z.cross(x).normalize_or(Vec3::Y)))
+}
+
+/// Whether a car is down in the cup or in a pit.
+pub fn is_down(w: &World) -> bool {
+    let (x, s) = (w.car.x, w.car.s);
+    let hole = putt::hole_at(s);
+    let pit = hole.pits.iter().any(|p| p.has(x, s));
+    w.road == Road::PuttPalace && (pit || in_cup(hole, x, s, 0.0)) && w.car.fall.y < if pit { 0.0 } else { hole.floor(x, s) } - 0.8
 }
 
 /// How a car stands on the felt: how high up, and how it is tilted before it is turned.
@@ -496,6 +570,12 @@ pub struct View {
     /// For how long the ball has been in the cup.
     sunk: f32,
     drop: Vec3,
+}
+
+/// Where the slot machine stands that shows what a good putt has just brought.
+pub fn wins(w: &World) -> Option<Transform> {
+    let round = w.putt.as_ref().filter(|r| r.sunk && r.card[r.hole] < r.map().par)?;
+    (theme(round.map()) == Theme::Casino).then(|| props::jackpot(round.map()))
 }
 
 /// What falls in, or will within a second: where the hole is that swallows it, at the height of its edge.
@@ -618,11 +698,11 @@ impl View {
         }
         let t = self.peek * self.peek * (3.0 - 2.0 * self.peek);
         // Well done, so up to the slot machine to see what that gives.
-        let round = w.putt.as_ref().filter(|r| r.sunk && r.card[r.hole] < r.map().par && theme(r.map()) == Theme::Casino);
-        self.sunk = round.map_or(0.0, |_| self.sunk + dt);
+        let machine = wins(w);
+        self.sunk = machine.map_or(0.0, |_| self.sunk + dt);
         let up = ((self.sunk - 0.3) * 3.0).clamp(0.0, 1.0);
         let low = self.drop - Vec3::Y * 0.6;
-        let low = round.map_or(low, |r| low.lerp(props::jackpot(r.map()) * v(0.0, 6.0, 2.0), up * up * (3.0 - 2.0 * up)));
+        let low = machine.map_or(low, |m| low.lerp(m * v(0.0, 4.2, 2.0), up * up * (3.0 - 2.0 * up)));
         (eye.lerp(over(self.drop, self.side), t), aim.lerp(low, t))
     }
 }
