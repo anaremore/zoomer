@@ -34,7 +34,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
-pub use putt::{Card, Green, Putted, putt_score};
+pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{

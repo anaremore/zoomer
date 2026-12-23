@@ -332,7 +332,7 @@ impl Store {
 
     /// Keeps a result, all of it or nothing. Whatever it pushes off the board is deleted.
     pub fn add(&mut self, run: &Run) -> Result<Added> {
-        let score = run.claim.score();
+        let score = run.board.score(&run.claim);
         let digest = run.proof.as_ref().map_or([0; 32], |p| p.digest);
         if let Some(known) = self.is_worth_it(&run.board, run.week, run.car, run.player, score, &digest)? {
             return Ok(known);
