@@ -196,7 +196,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::QuarryDrop => Stage {
             look: quarry::look(),
-            music: Venue::Beach,
+            music: Venue::Quarry,
             own: quarry::OWN,
             build: quarry::build,
             liven: quarry::liven,
