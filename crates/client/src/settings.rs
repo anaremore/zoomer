@@ -454,7 +454,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -504,6 +504,7 @@ impl Settings {
             self.solo.harm.index(),
             self.solo.weather.index(),
             self.solo.seed,
+            self.solo.carts,
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
@@ -626,6 +627,7 @@ impl Settings {
                 ),
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
+                "solo_golf_carts" => set(&mut s.solo.carts, switch),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "weekly_traffic" => set(&mut s.weekly, switch),
                 "leaderboards" => {
@@ -866,6 +868,8 @@ mod tests {
             handling: Help::Relaxed,
             server: "wss://golf.example/play".into(),
             solo: MatchSetup {
+                balls: true,
+                carts: false,
                 mode: sim::Mode::Race,
                 road: sim::Road::CoastBends,
                 seed: 4821,

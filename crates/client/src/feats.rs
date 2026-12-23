@@ -43,6 +43,8 @@ pub enum Deed<'a> {
     Thrown,
     /// So many tricks in a row.
     Combo(u32),
+    /// Mini golf: in the cup with the first stroke.
+    Ace,
     /// Seconds.
     Drift(f32),
     /// Got to the end of a round, and how much traffic there was, as in `SPACINGS`.
@@ -69,7 +71,7 @@ const COURSES: &str = "courses";
 /// The legendary cars that they own, wherever each came from. See `Feat::done`.
 const LEGENDS: &str = "legends";
 
-pub static FEATS: [Feat; 15] = [
+pub static FEATS: [Feat; 16] = [
     Feat { key: "top_ten", item: "gold", goal: 1, text: "Be among the best ten on a leaderboard of the week", count: |n, d| n.max(u32::from(matches!(d, Deed::Placed(1..=10)))) },
     Feat { key: "wins", item: "number", goal: 1, text: "Win a match against at least one real person", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Won))) },
     Feat { key: CUTS, item: "shark", goal: 100, text: "Cut up traffic 100 times", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Cut))) },
@@ -101,6 +103,7 @@ pub static FEATS: [Feat; 15] = [
         n.max(finish(d, fits))
     } },
     Feat { key: LEGENDS, item: "paint_midas", goal: Road::ALL.len() as u32, text: "Own all five legendary cars", count: |n, _| n },
+    Feat { key: "mini_ace", item: "ball_ace", goal: 1, text: "Mini golf on Putt Palace: a hole in one", count: |n, d| n.saturating_add(u32::from(matches!(d, Deed::Ace))) },
 ];
 
 /// What earns this item, if it isn't for sale.
@@ -271,6 +274,7 @@ pub fn watch(
     for &GameEvent(event) in events.read().filter(|_| theirs) {
         new.extend(match event {
             Event::CutUp(..) => note(&mut settings, Deed::Cut),
+            Event::Sunk(_, 1) => note(&mut settings, Deed::Ace),
             Event::Drift(seconds, _) => note(&mut settings, Deed::Drift(seconds)),
             // Whoever dies on foot was in no car, so there was no crash right before it.
             Event::Died if crashed => note(&mut settings, Deed::Thrown),
@@ -535,11 +539,13 @@ mod tests {
             ready: true,
             connected: true,
             deaths: 0,
+            playing: true,
+            card: default(),
             result: Some(PlayerResult { time: 200.0 + f32::from(id), strokes: 9, style_strokes: 0, score: f32::from(id), holed: true, won: None }),
         };
         let (code, name) = default();
         let (hear, bots) = default();
-        Room { code, you: 0, host: 0, setup: default(), players: vec![player(1), player(0)], hear, name, locked: false, seats: 4, bots }
+        Room { code, green: None, you: 0, host: 0, setup: default(), players: vec![player(1), player(0)], hear, name, locked: false, seats: 4, bots }
     }
 
     #[test]

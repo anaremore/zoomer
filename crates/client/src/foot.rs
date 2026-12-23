@@ -172,6 +172,8 @@ struct Seen {
     who: Character,
     walker: Walker,
     robbing: bool,
+    /// Has nothing to do but dance, for as long as they stand still.
+    free: bool,
     /// Shaking a fist, for this long.
     angry: Option<f32>,
     ghost: bool,
@@ -198,6 +200,8 @@ struct Figure {
     perch: Option<((CarKind, usize, bool), (Transform, Pose))>,
     phase: f32,
     clock: f32,
+    /// For how long somebody who is free stands still.
+    still: f32,
     place: Transform,
     fresh: bool,
 }
@@ -227,18 +231,21 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
     let mut all = Vec::new();
     if let Some(walker) = w.foot {
         let robbing = walker.robbing || robbing(&walker);
-        all.push(Seen { key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
+        let free = w.putt.is_some_and(|round| round.watching);
+        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
         let players = session.room.iter().flat_map(|room| &room.players);
-        let who = players.into_iter().find(|p| p.id == r.id).map_or(default(), |p| p.driver);
+        let player = players.into_iter().find(|p| p.id == r.id);
+        let who = player.map_or(default(), |p| p.driver);
+        let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
-        all.push(Seen { key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot) });
+        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot) });
     }
     for v in robbed.0.iter().filter(|v| v.since >= OUT) {
         let angry = (ANGRY..LEAVES).contains(&v.since).then_some(v.since - ANGRY);
-        all.push(Seen { key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None });
+        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None });
     }
     all
 }
@@ -283,7 +290,7 @@ fn figures(
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
             };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, place, fresh: true }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true }
         });
         // They only exist from the next frame on.
         let Ok(mut person) = people.get_mut(figure.person) else { continue };
@@ -299,6 +306,10 @@ fn figures(
             if let Some((_, (there, sitting))) = figure.perch {
                 (place, want) = (there, sitting);
             }
+        }
+        figure.still = if seen.free && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
+        if figure.still > 1.2 {
+            want = rig::celebrate(&seen.who, figure.still - 1.2);
         }
         if let Some(t) = seen.angry {
             want = walk::shake_fist(t);

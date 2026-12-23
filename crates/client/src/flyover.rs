@@ -141,6 +141,9 @@ fn fly(
 /// The course from above, start on the left, as points within `size`. The bends are drawn
 /// up to four times too wide, or a course miles long would look straight.
 pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
+    if setup.is_putt() {
+        return putts(size);
+    }
     // Enough for a spiral to look round.
     const POINTS: usize = 150;
     let line: Vec<Vec2> = (0..=POINTS)
@@ -157,4 +160,26 @@ pub fn map(setup: &MatchSetup, size: Vec2) -> Vec<Vec2> {
     let edge = (size - across * scale) / 2.0;
     let middle = |p: Vec2| (p - low + (across - (high - low)) / 2.0) * scale + edge;
     line.into_iter().map(middle).collect()
+}
+
+/// The nine holes in a row, each from its tee to its cup by the way a car takes.
+fn putts(size: Vec2) -> Vec<Vec2> {
+    let holes = sim::putt::holes();
+    let wide = size.x / holes.len() as f32;
+    let one = |(i, h): (usize, &sim::putt::Hole)| {
+        // Close enough together that they look like a line.
+        let points = [&[h.tee], &h.route[..], &[h.cup]].concat();
+        let scale = (size.y / (h.to - h.from)).min((wide - 6.0) / (h.across.1 - h.across.0));
+        let middle = Vec2::new(wide * (i as f32 + 0.5), size.y / 2.0);
+        let place = move |(x, s): (f32, f32)| {
+            middle + Vec2::new(x - (h.across.0 + h.across.1) / 2.0, (h.from + h.to) / 2.0 - s) * scale
+        };
+        let steps = points.windows(2).flat_map(|p| {
+            let (a, b) = (place(p[0]), place(p[1]));
+            let count = (a.distance(b) / 4.0).ceil().max(1.0) as usize;
+            (0..count).map(move |i| a.lerp(b, i as f32 / count as f32))
+        });
+        steps.chain([place(h.cup)]).collect::<Vec<_>>()
+    };
+    holes.iter().enumerate().flat_map(one).collect()
 }
