@@ -189,6 +189,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let whole = hud;
     let hud = || ChildOf(dials);
     crate::parts::spawn(&mut commands, dials, medium.clone());
+    crate::hexed::spawn(&mut commands, dials, bold.clone(), medium.clone());
 
     commands.spawn((
         hud(),

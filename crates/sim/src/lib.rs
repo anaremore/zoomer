@@ -890,6 +890,8 @@ pub struct World {
     pub boost: f32,
     /// Seconds left in the bottle on the back, for whoever has one.
     soda: Option<f32>,
+    /// Stacks of straw that somebody has knocked out of the way, one bit each.
+    pub(crate) strewn: Option<u32>,
     /// Seconds until a crashed car is back on the road.
     pub crashed: f32,
     pub invulnerable: f32,
@@ -1059,6 +1061,7 @@ impl World {
             strokes: 0,
             boost: 0.5,
             soda: None,
+            strewn: None,
             crashed: 0.0,
             invulnerable: 4.0,
             near_misses: 0,

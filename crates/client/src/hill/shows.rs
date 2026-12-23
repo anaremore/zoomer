@@ -8,10 +8,10 @@ use sim::{
     downhill::{BALE, BALE_HIGH, BALES, GIANT, giants},
 };
 
-use super::{AMBER, BLUE, CREAM, ORANGE, ROAD, STRAW, TWINE, ground::bale, props, there, v};
+use super::{AMBER, BLUE, CREAM, ORANGE, ROAD, STRAW, TWINE, props, straw::{self, Straw}, there, v};
 use crate::{
     Game,
-    art::{Ink, Rgb, Shape},
+    art::{Ink, Rgb},
     audio::{GameEvent, Play, shots},
     epic::puffs::{self, Puff, Puffs},
     net::Session,
@@ -22,36 +22,12 @@ use crate::{
 /// More giants are never on the way at once.
 const ROLLING: usize = 32;
 const CABINS: usize = 12;
-/// Seconds until somebody has put the straw back, and how long that takes.
-const BACK: (f32, f32) = (3.0, 0.5);
-
 #[derive(Component, Clone, Copy)]
 pub enum Show {
-    Bale(usize),
+    Bale(usize, usize),
     Giant(usize),
     Cabin(f32, f32),
     Balloon(Vec3, f32),
-}
-
-/// When somebody last went through each of the bales, in seconds of the round, and how fast.
-#[derive(Resource, Default)]
-pub struct Straw([Option<f32>; BALES.len()]);
-
-/// Three bales across and one on top, as wide as the rules say.
-fn stack() -> Shape {
-    let mut m = Shape::new();
-    let wide = BALE * 2.0 / 2.0;
-    for x in [-wide / 2.0, wide / 2.0] {
-        bale(&mut m, v(x, 0.0, 0.0), (wide - 0.04, 0.8, 1.1));
-    }
-    bale(&mut m, v(0.0, 0.8, 0.0), (wide + 0.1, 0.62, 0.95));
-    // Somebody put a tee in, so it can be seen from afar.
-    m.rod(v(0.0, 1.42, 0.0), v(0.0, 2.3, 0.0), 0.05, 5, CREAM);
-    for back in [false, true] {
-        let (a, b, c) = (v(0.0, 2.3, 0.0), v(0.0, 1.8, 0.0), v(0.75, 2.05, 0.0));
-        if back { m.tri(a, c, b, ORANGE) } else { m.tri(a, b, c, ORANGE) };
-    }
-    m
 }
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
@@ -61,9 +37,11 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             it.insert(NotShadowCaster);
         }
     };
-    let straw = meshes.add(stack().build());
+    let bales = [false, true].map(|top| meshes.add(straw::one(top).build()));
     for i in 0..BALES.len() {
-        spawn(straw.clone(), stands(i, 1.0), Show::Bale(i), true);
+        for k in 0..straw::PIECES {
+            spawn(bales[(k == straw::TOP) as usize].clone(), straw::Bit::standing(i, k).place(), Show::Bale(i, k), true);
+        }
     }
     let balls = [(CREAM, 0xC9C1B2), (AMBER, 0xC98F2E), (0x9FD3EE, 0x5B9BC4)].map(|(color, dimple)| meshes.add(props::golf_ball(GIANT, color, dimple).build()));
     for i in 0..ROLLING {
@@ -80,12 +58,6 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     }
 }
 
-/// A stack on the slope, `up` from 0 (all over the road) to 1.
-fn stands(i: usize, up: f32) -> Transform {
-    let (x, s) = BALES[i];
-    Transform::from_translation(at(ROAD, x, 0.0, s)).with_rotation(lying(ROAD, s, 0.0)).with_scale(v(1.0 + 0.2 * (1.0 - up), up, 1.0 + 0.5 * (1.0 - up)))
-}
-
 pub fn animate(time: Res<Time>, game: Res<Game>, straw: Res<Straw>, mut things: Query<(&Show, &mut Transform)>) {
     let w = &game.world;
     if w.road != Road::Downhill || game.paused {
@@ -98,10 +70,8 @@ pub fn animate(time: Res<Time>, game: Res<Game>, straw: Res<Straw>, mut things: 
     }
     for (show, mut t) in &mut things {
         match *show {
-            Show::Bale(i) => {
-                let since = straw.0[i].map(|at| w.time - at).filter(|t| *t >= 0.0);
-                let up = since.map_or(1.0, |t| if t < BACK.0 { (1.0 - t * 14.0).max(0.12) } else { ((t - BACK.0) / BACK.1).clamp(0.12, 1.0) });
-                *t = stands(i, up);
+            Show::Bale(i, k) => {
+                t.set_if_neq(straw.0[i][k].place());
             }
             Show::Giant(i) => match rolls[i] {
                 Some(g) => {
@@ -160,6 +130,8 @@ pub fn warn(
     mut last: Local<(u32, [f32; sim::PLAYERS + 1], bool, f32)>,
     // When the next loose part rattles, and whether the bottle was open.
     mut loose: Local<(f32, bool)>,
+    // Which stacks somebody has gone through.
+    mut heaps: Local<[bool; BALES.len()]>,
 ) {
     let w = &game.world;
     if w.road != Road::Downhill {
@@ -170,8 +142,12 @@ pub fn warn(
     let passed = w.tick.wrapping_sub(*was);
     if w.tick < *was {
         *straw = Straw::default();
+        *heaps = default();
     }
     *was = w.tick;
+    if passed <= TICK_RATE {
+        straw.step(w, &session.remotes, &mut air, passed as f32 / TICK_RATE as f32);
+    }
     let burst = |w: &sim::World, i: usize, speed: f32, air: &mut Puffs| {
         let (x, s) = BALES[i];
         wisps(air, at(w.road, x, 0.8, s), 30, there(0.0, 0.0, s).rotation * v(0.0, 4.0, -speed * 0.55), &[STRAW, 0xE4B853, STRAW, TWINE]);
@@ -186,10 +162,11 @@ pub fn warn(
         }
         for (i, b) in BALES.iter().enumerate() {
             if from < b.1 && nose >= b.1 && (x - b.0).abs() < BALE + spec.half_width {
-                straw.0[i] = Some(w.time);
-                burst(w, i, (nose - from) * TICK_RATE as f32 / passed as f32, &mut air);
-                let faint = 1.0 / (1.0 + (s - w.car.s).abs() / 30.0);
-                play.write(Play(shots::flap().placed(0.0, faint)));
+                if !std::mem::replace(&mut heaps[i], true) {
+                    burst(w, i, (nose - from) * TICK_RATE as f32 / passed as f32, &mut air);
+                    let faint = 1.0 / (1.0 + (s - w.car.s).abs() / 30.0);
+                    play.write(Play(shots::flap().placed(0.0, faint)));
+                }
             }
         }
     }

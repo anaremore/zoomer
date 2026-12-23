@@ -37,6 +37,7 @@
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
+//! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
 //! - `lift=X,Y,S`: the ball stays there, as seen from the car
@@ -122,6 +123,7 @@ struct Card {
     with: Vec<[f32; 7]>,
     near: Vec<(Kind, [f32; 2])>,
     packed: f32,
+    laps: u32,
     alone: bool,
     speed: f32,
     turn: f32,
@@ -206,6 +208,7 @@ impl Card {
                 "with" => c.with = list(value)?,
                 "near" => c.near = value.split(';').map(near).collect::<Result<_, _>>()?,
                 "packed" => c.packed = number(value)?,
+                "laps" => c.laps = number(value)? as u32,
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
@@ -408,6 +411,9 @@ fn arrange(card: &Card, w: &mut sim::World) {
     if let Some([x, y, s]) = card.lift {
         w.ball.pos = sim::Vec3 { x: w.car.x + x, y, s: w.car.s + s };
         w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: w.car.speed };
+    }
+    if let Some(run) = w.cut.as_mut().filter(|_| card.laps > 0) {
+        run.laps = card.laps;
     }
     if card.near.is_empty() && card.packed == 0.0 && !card.alone {
         return;

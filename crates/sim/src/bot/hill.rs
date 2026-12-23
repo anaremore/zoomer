@@ -89,8 +89,9 @@ fn line(w: &World, waits: bool) -> f32 {
     let near = |s: f32| s > car.s - 12.0 && s < car.s + car.speed.max(12.0) * seconds + 15.0;
     let mut things: Vec<Thing> = downhill::BALES
         .iter()
-        .filter(|b| near(b.1))
-        .map(|&(x, s)| Thing { x, s, vx: 0.0, vs: 0.0, half_width: downhill::BALE, half_length: 0.8, pain: 2.2 })
+        .enumerate()
+        .filter(|(i, b)| near(b.1) && !w.is_strewn(*i))
+        .map(|(_, &(x, s))| Thing { x, s, vx: 0.0, vs: 0.0, half_width: downhill::BALE, half_length: 0.8, pain: 2.2 })
         .collect();
     let traffic = (0..w.traffic.vehicles.len()).filter_map(|i| w.vehicle(i)).filter(|b| (b.s - car.s).abs() < 330.0);
     let body = |b: Body, pain: f32| Thing { x: b.x, s: b.s, vx: b.vx, vs: b.vs, half_width: b.half_width, half_length: b.half_length, pain };

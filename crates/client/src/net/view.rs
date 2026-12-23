@@ -121,10 +121,6 @@ struct TagText(usize);
 /// Shown while that player talks.
 #[derive(Component)]
 struct TalkIcon(usize);
-/// Where cars can touch: filled while this one is solid for us, and empty while we would drive
-/// through it.
-#[derive(Component)]
-struct SolidSign(usize);
 /// A ready-made phrase over the car, and its words.
 #[derive(Component)]
 struct Bubble(usize);
@@ -301,11 +297,6 @@ fn setup(
                         TalkIcon(i),
                         Node { display: Display::None, ..default() },
                         children![crate::voice::icon(ACCENT)],
-                    ), (
-                        SolidSign(i),
-                        Node { width: px(11), height: px(11), border: UiRect::all(px(2)), display: Display::None, ..default() },
-                        BackgroundColor(Color::NONE),
-                        BorderColor::all(ACCENT),
                     ), (
                         TagText(i),
                         Text::new(""),
@@ -797,7 +788,6 @@ fn tags(
     mut plates: Query<(&NameBox, &mut BorderColor)>,
     (voice, emotes): (Res<Voice>, Res<Emotes>),
     mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
-    mut signs: Query<(&SolidSign, &mut Node, &mut BackgroundColor), (Without<Tag>, Without<Bubble>, Without<TalkIcon>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
     mut words: Query<(&BubbleText, &mut Text), Without<TagText>>,
@@ -849,14 +839,6 @@ fn tags(
             if node.display != display {
                 node.display = display;
             }
-        }
-        let contact = session.room.as_ref().is_some_and(|r| r.setup.contact) && r.foot.is_none();
-        for (_, mut node, mut fill) in signs.iter_mut().filter(|s| s.0.0 == tag.0) {
-            let display = if contact { Display::Flex } else { Display::None };
-            if node.display != display {
-                node.display = display;
-            }
-            fill.set_if_neq(BackgroundColor(if r.solid { ACCENT } else { Color::NONE }));
         }
         if let Some(line) = phrase {
             for (_, mut text) in words.iter_mut().filter(|t| t.0.0 == tag.0) {

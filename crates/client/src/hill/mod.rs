@@ -18,6 +18,7 @@ use crate::{
 
 mod ground;
 mod props;
+pub mod straw;
 pub mod shows;
 
 pub use shows::liven;

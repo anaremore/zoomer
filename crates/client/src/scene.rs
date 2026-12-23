@@ -221,7 +221,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Ahead>()
         .init_resource::<studio::shows::Torn>()
         .init_resource::<studio::shows::Lit>()
-        .init_resource::<crate::hill::shows::Straw>()
+        .init_resource::<crate::hill::straw::Straw>()
         .add_systems(Startup, setup)
         .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
