@@ -20,6 +20,8 @@ pub enum Thing {
     /// Carries the car, one meter high before it is made as high as it has to be.
     Post,
     Lever,
+    /// Lifts one end of a bike by its axle. It is for the front or the back, and so there is a left one.
+    Stand(bool),
     Hammer,
     /// A suction cup that sticks to what is ahead of it, with a grip across.
     Cup,
@@ -38,6 +40,8 @@ pub const HAMMER: f32 = 0.27;
 /// From the middle to where one holds the cross.
 pub const ARM: f32 = 0.20;
 pub const LEVER: f32 = 0.52;
+/// The middle of the pin and of the bar of a stand.
+pub const STAND: (Vec3, Vec3) = (Vec3::new(0.0, 0.42, -0.34), Vec3::new(0.0, 0.32, 0.26));
 /// From the cup to the grip.
 pub const CUP: f32 = 0.15;
 
@@ -75,6 +79,23 @@ pub fn draw(thing: Thing) -> Option<Shape> {
         Thing::Post => {
             m.rod(Vec3::ZERO, Vec3::Y * 0.96, 0.035, 8, CHROME);
             m.rod(Vec3::Y * 0.92, Vec3::Y, 0.07, 8, DARK);
+        }
+        // Its rollers are at 0. The pin goes into the axle from the side where nobody works, and the bar at
+        // the other end is for whoever pushes it down.
+        Thing::Stand(left) => {
+            let far = if left { 1.0 } else { -1.0 };
+            let (pin, bar) = (STAND.0, STAND.1);
+            let (foot, knee) = (v(far * 0.21, 0.05, 0.0), v(far * 0.21, pin.y, pin.z));
+            m.rod(foot, knee, 0.020, 8, RED);
+            m.sphere(knee, Vec3::splat(0.030), (6, 8), |_, _| RED);
+            m.rod(knee, v(far * 0.02, pin.y, pin.z), 0.013, 8, CHROME);
+            m.rod(v(-0.21, 0.05, 0.0), v(0.21, 0.05, 0.0), 0.018, 8, RED);
+            m.rod(foot, v(far * 0.17, bar.y, bar.z), 0.018, 8, RED);
+            m.rod(v(-far * 0.17, 0.05, 0.0), v(-far * 0.17, bar.y, bar.z), 0.018, 8, RED);
+            m.rod(v(-0.19, bar.y, bar.z), v(0.19, bar.y, bar.z), 0.022, 8, ACCENT);
+            for x in [-1.0, 1.0] {
+                m.rod(v(x * 0.215, 0.05, 0.0), v(x * 0.255, 0.05, 0.0), 0.05, 10, DARK);
+            }
         }
         Thing::Lever => {
             m.rod(Vec3::ZERO, Vec3::Y * (LEVER - 0.1), 0.016, 6, CHROME);
