@@ -80,7 +80,6 @@ impl Writer {
             let (mp4, seen, heard) = (AVFileTypeMPEG4, AVMediaTypeVideo, AVMediaTypeAudio);
             let (mp4, seen, heard) = (mp4.ok_or("no MP4")?, seen.ok_or("no video")?, heard.ok_or("no sound")?);
             let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, mp4).map_err(|e| e.to_string())?;
-            writer.setShouldOptimizeForNetworkUse(true);
             let quality = settings(&[
                 (AVVideoAverageBitRateKey, number(VIDEO_BITS)),
                 (AVVideoProfileLevelKey, word(AVVideoProfileLevelH264HighAutoLevel)?),
@@ -277,5 +276,31 @@ impl Drop for Writer {
                 self.writer.cancelWriting();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Long enough that pictures and sound have to wait for each other.
+    #[test]
+    fn a_clip_gets_through_the_encoder() {
+        let folder = std::env::temp_dir().join(format!("zoomer-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("clip.part");
+        let mut writer = Box::new(Writer::begin(&path).unwrap());
+        let sound = [[1000; 2]; (RATE / FPS) as usize];
+        for n in 0..90 {
+            writer.add(&Picture(vec![n * 2; (SIZE.0 * SIZE.1 * 4) as usize]), &sound).unwrap();
+        }
+        // The number of the next clip comes from what is in the folder.
+        let there = std::fs::read_dir(&folder).unwrap().count();
+        writer.finish().unwrap();
+        let data = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(there, 1, "macOS keeps a file of its own beside it");
+        assert_eq!(&data[4..8], b"ftyp");
+        assert!(super::super::mp4::tidy(&data).is_some());
     }
 }
