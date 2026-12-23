@@ -100,6 +100,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   of them are drawn in `emotes/pictures.rs`. New ones and new dances also count in `protocol::GESTURES` and `DANCES`.
   `cargo run -- --emotes DIR --moments "0.6 1.4"` takes pictures of all of them at the wheel, with `--on-foot` standing, and
   with `--open` of the wheel. `--only "wave dance:robot"` picks some.
+- Whoever is thrown through the air is a rag doll (`crates/client/src/ragdoll`), at most six at once. That is only how
+  it looks: players are pulled to where the rules have them, and nothing of it is sent. `flung=`, `meets=` and `evict`
+  of `--postcards` stage it. `cargo test --release -p zoomer what_it_costs -- --ignored --nocapture` measures them.
 - Clips are in `crates/client/src/clips`. The last seconds of the world are kept (`keep`), and drawn again from there
   while nobody drives (`draw.rs`), with sound that is mixed anew (`audio/tape.rs`). What counts as a moment, what it
   is called and how it is filmed is in `cut.rs`. The encoders are those of the system: Media Foundation on Windows,

@@ -91,6 +91,7 @@ mod preview;
 mod quarry;
 #[cfg(target_os = "macos")]
 mod quit;
+mod ragdoll;
 mod rain;
 mod results;
 mod rides;
