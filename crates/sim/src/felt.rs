@@ -330,6 +330,8 @@ impl World {
         let spared = self.tick < round.spared;
         let carries = |b: &Body| hole.carries(b, spared);
         let ground = carries(&was);
+        // Nobody comes off a bike here, it is all slow and there is a hole to be played.
+        let input = if self.car.kind.is_bike() { Input { help: Help::Relaxed, ..input } } else { input };
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
         let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
         if long > AXLES && self.car.fall.y <= ground + 0.1 {
@@ -367,6 +369,8 @@ impl World {
             // The side of a pit, from down there.
             (b.x, b.s, b.vx, b.vs) = (was.x, was.s, 0.0, 0.0);
         }
+        let springy = self.car.kind.spec().springy();
+        let grounded = fall.y <= ground + 0.1;
         fall.rise -= GRAVITY * DT;
         fall.y += fall.rise * DT;
         let floor = carries(&b);
@@ -374,7 +378,10 @@ impl World {
             let (across, along) = hole.slope(b.x, b.s);
             let climb = across * b.vx + along * b.vs;
             let drop = fall.rise - climb;
-            fall = Fall { y: floor, rise: if drop < -4.0 { climb - drop * 0.2 } else { climb } };
+            fall = Fall { y: floor, rise: if drop < -4.0 { climb - drop * 0.2 * (1.0 - springy) } else { climb } };
+        } else if grounded && fall.y > floor + 0.1 && fall.rise > 1.0 {
+            // Off the end of a ramp, with a push from the springs.
+            fall.rise *= 1.0 + 0.4 * springy;
         }
         b.y = fall.y;
 
@@ -615,14 +622,14 @@ pub(crate) fn rest(l: &mut Loose, hole: &Hole, dt: f32) {
 }
 
 impl World {
-    /// How high the ground is under somebody: 0 on every road.
+    /// How high the ground is under somebody: 0 on every ordinary road.
     pub fn ground(&self, x: f32, s: f32) -> f32 {
-        self.putt.map_or(0.0, |round| round.map().floor(x, s))
+        self.putt.map_or_else(|| self.road.floor(x, s), |round| round.map().floor(x, s))
     }
 
     /// The same under another player's car, of which we only know where it is.
     pub(crate) fn ground_of(&self, car: &Body) -> f32 {
-        let Some(round) = self.putt else { return 0.0 };
+        let Some(round) = self.putt else { return self.road.floor(car.x, car.s) };
         let hole = round.map();
         // Down there nobody runs into it.
         if hole.holds(car) { hole.rim() - CUP_DEPTH } else { hole.floor(car.x, car.s) }
@@ -657,7 +664,8 @@ impl World {
     pub(crate) fn can_stand(&self, x: f32, s: f32) -> bool {
         match self.putt {
             Some(round) => round.map().has_room(x, s),
-            None => self.road.keep_in(x, s, foot::GIRTH) == x,
+            // Not inside the rock beside a car, nor off a ledge.
+            None => self.road.keep_in(x, s, foot::GIRTH) == x && (self.quarry.is_none() || (self.road.floor(x, s) - self.car.fall.y).abs() < 2.0),
         }
     }
 

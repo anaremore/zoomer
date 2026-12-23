@@ -2,7 +2,7 @@
 //! is simply the best. Measure that with the bot after changing one:
 //! `cargo run --release -p sim --example balance`.
 
-use crate::Kind;
+use crate::{Kind, bike::Cycle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
@@ -30,6 +30,14 @@ pub enum CarKind {
     Bogetta,
     /// The one from the Rough Side.
     ShotCaller,
+    /// The first on two wheels.
+    Scooter,
+    /// Long, low, heavy and lazy.
+    Cruiser,
+    /// The fastest thing there is, for as long as it lasts.
+    Rocket,
+    /// Tall and soft, and at home where the road isn't.
+    DirtBike,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -69,8 +77,11 @@ pub struct CarSpec {
     pub mass: f32,
     /// Losing more speed than this in one hit is a crash.
     pub crash_speed: f32,
-    /// Has to be unlocked: take one from the road and finish a round in it.
+    /// Has to be unlocked: take one from the road and finish a round in it, or pay for it.
     pub special: bool,
+    /// What a bike has on top of that. What cars have for sliding on four wheels means
+    /// nothing to it: see `bike.rs`.
+    pub cycle: Option<Cycle>,
 }
 
 impl CarSpec {
@@ -81,7 +92,7 @@ impl CarSpec {
 }
 
 impl CarKind {
-    pub const ALL: [CarKind; 7] = [
+    pub const ALL: [CarKind; 8] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -89,10 +100,11 @@ impl CarKind {
         CarKind::IceCream,
         CarKind::Bus,
         CarKind::Police,
+        CarKind::Scooter,
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 13] = [
+    pub const GARAGE: [CarKind; 17] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -100,6 +112,10 @@ impl CarKind {
         CarKind::IceCream,
         CarKind::Bus,
         CarKind::Police,
+        CarKind::Scooter,
+        CarKind::Cruiser,
+        CarKind::DirtBike,
+        CarKind::Rocket,
         CarKind::Taxi,
         CarKind::Dogleg,
         CarKind::Woodie,
@@ -109,7 +125,7 @@ impl CarKind {
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 16] = [
+    pub const EVERY: [CarKind; 20] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -126,7 +142,15 @@ impl CarKind {
         CarKind::Albatross,
         CarKind::Bogetta,
         CarKind::ShotCaller,
+        CarKind::Scooter,
+        CarKind::Cruiser,
+        CarKind::Rocket,
+        CarKind::DirtBike,
     ];
+
+    pub fn is_bike(self) -> bool {
+        matches!(self, CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike)
+    }
 
     /// Position in `GARAGE`, for those that can stand in it.
     pub fn spot(self) -> Option<usize> {
@@ -164,6 +188,7 @@ impl CarKind {
             mass: 1.4,
             crash_speed: 20.0,
             special: false,
+            cycle: None,
         };
         match self {
             CarKind::Coupe => coupe,
@@ -266,6 +291,97 @@ impl CarKind {
                 diff: 0.70,
                 springs: 10.0,
                 crash_speed: 22.0,
+                ..coupe
+            },
+            CarKind::Scooter => CarSpec {
+                name: "Putter",
+                blurb: "Two wheels and no doors. Fits where cars don't",
+                half_width: 0.36,
+                height: 1.6,
+                half_length: 0.95,
+                top_speed: 62.0,
+                boost_top_speed: 84.0,
+                push: 20.0,
+                grip: 14.5,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 1.35,
+                diff: 1.0,
+                springs: 12.0,
+                power: 0.94,
+                mass: 0.22,
+                crash_speed: 16.0,
+                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, pulls: 1.6, stoppie: 11.0, wheelie: 10.5, clings: 7.0, knobs: 0.0, springy: 0.0 }),
+                ..coupe
+            },
+            CarKind::Cruiser => CarSpec {
+                name: "Mulligan",
+                blurb: "Long, low and lazy. Hits that throw others off hardly wake it",
+                half_width: 0.46,
+                height: 1.53,
+                half_length: 1.28,
+                top_speed: 64.0,
+                boost_top_speed: 84.0,
+                push: 19.5,
+                grip: 13.4,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 1.20,
+                diff: 1.0,
+                springs: 7.0,
+                power: 1.06,
+                mass: 0.42,
+                crash_speed: 21.0,
+                special: true,
+                cycle: Some(Cycle { base: 1.75, nimble: 5.6, steady: 48.0, pulls: 1.5, stoppie: 16.0, wheelie: 13.0, clings: 11.0, knobs: 0.0, springy: 0.0 }),
+                ..coupe
+            },
+            CarKind::Rocket => CarSpec {
+                name: "The Shank",
+                blurb: "Goes further and faster than anything, rarely where you meant",
+                half_width: 0.34,
+                height: 1.5,
+                half_length: 1.02,
+                top_speed: 90.0,
+                boost_top_speed: 108.0,
+                push: 26.0,
+                grip: 15.8,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 2.0,
+                diff: 1.0,
+                springs: 14.0,
+                power: 0.90,
+                mass: 0.26,
+                crash_speed: 14.0,
+                special: true,
+                cycle: Some(Cycle { base: 1.40, nimble: 9.6, steady: 80.0, pulls: 1.25, stoppie: 10.0, wheelie: 12.5, clings: 6.0, knobs: 0.0, springy: 0.0 }),
+                ..coupe
+            },
+            CarKind::DirtBike => CarSpec {
+                name: "The Divot",
+                blurb: "Sand, gravel and ramps are only more road. Asphalt is where it rests",
+                half_width: 0.37,
+                height: 1.72,
+                half_length: 1.12,
+                top_speed: 57.0,
+                boost_top_speed: 78.0,
+                push: 23.5,
+                grip: 14.0,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 1.65,
+                diff: 1.0,
+                springs: 5.5,
+                power: 0.96,
+                mass: 0.22,
+                crash_speed: 18.0,
+                special: true,
+                cycle: Some(Cycle { base: 1.46, nimble: 9.2, steady: 44.0, pulls: 1.4, stoppie: 12.0, wheelie: 9.5, clings: 9.0, knobs: 0.8, springy: 1.0 }),
                 ..coupe
             },
             // The sizes of these are those of the traffic they come from: see `Kind`.

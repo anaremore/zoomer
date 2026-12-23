@@ -146,6 +146,8 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     if (next.car.s - w.car.s).abs() < 8.0 && w.foot.is_none() == next.foot.is_none() {
         (w.car.x, w.car.s) = (mix(w.car.x, next.car.x), mix(w.car.s, next.car.s));
         (w.car.yaw, w.car.drift) = (turn(w.car.yaw, next.car.yaw), turn(w.car.drift, next.car.drift));
+        let (from, to) = (w.car.balance(), next.car.balance());
+        w.car = w.car.leaning(mix(from.lean, to.lean), mix(from.pitch, to.pitch));
     }
     walk(&mut w.foot, &next.foot);
     place(&mut w.ball.pos, &next.ball.pos);
@@ -160,6 +162,7 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     for (a, b) in remotes.iter_mut().zip(&b.remotes).filter(|(a, b)| a.id == b.id) {
         place(&mut a.car, &b.car);
         (a.yaw, a.drift) = (turn(a.yaw, b.yaw), turn(a.drift, b.drift));
+        (a.lean, a.pitch) = (mix(a.lean, b.lean), mix(a.pitch, b.pitch));
         walk(&mut a.foot, &b.foot);
     }
     Frame { world: w, remotes }

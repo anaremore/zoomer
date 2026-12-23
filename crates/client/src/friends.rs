@@ -592,7 +592,7 @@ pub fn run(
         }
     }
     // Whoever plays alone and has no friends says nothing to any server.
-    f.wanted |= *screen.get() == Screen::Lobby || session.room.is_some();
+    f.wanted |= *screen.get() == Screen::Lobby && !session.alone || session.room.is_some() && !session.alone;
     let people = f.book.people.values().any(|p| matches!(p.bond, Bond::Friend { .. } | Bond::Asked(_)));
     if (f.wanted || people) && !settings.server.is_empty() && f.visit.is_none() && !f.closed && !editing {
         match (&f.server, &f.player) {
@@ -632,7 +632,9 @@ pub fn run(
 }
 
 /// Nothing is heard or read of those who are blocked or muted, whatever they call themselves.
-fn hush(friends: Res<Friends>, settings: Res<Settings>, mut session: ResMut<Session>, mut voice: ResMut<Voice>) {
+fn hush(friends: Res<Friends>, settings: Res<Settings>, mut session: ResMut<Session>, mut voice: ResMut<Voice>, mut online: ResMut<Online>) {
+    // The server keeps us from them, and them from the lobbies we host.
+    online.shun(&friends.blocked().iter().map(|b| b.code).collect::<Vec<_>>());
     let players = || session.room.iter().flat_map(|r| &r.players);
     let numbers = |f: &dyn Fn(Code) -> bool| players().filter(|p| p.who.is_some_and(f)).map(|p| p.id).collect::<Vec<_>>();
     let (blocked, muted) = (numbers(&|c| friends.is_blocked(c)), numbers(&|c| settings.muted.contains(&c)));

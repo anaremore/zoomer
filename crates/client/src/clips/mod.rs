@@ -69,6 +69,8 @@ pub struct Kept {
     emotes: Emotes,
     /// Shaking, scraping, and how grey it is.
     feel: [f32; 3],
+    /// We only watched somebody else.
+    onlooker: bool,
     /// Which traffic it is.
     seed: u64,
     density: usize,
@@ -153,6 +155,12 @@ pub fn keep(
             }
             clips.events.push(*event);
         }
+        // Said by nobody else, as the server decides it.
+        let ending = |w: &sim::World| w.chase.and_then(|c| c.ending);
+        if let (Some(how), Some(last)) = (ending(w), clips.ring.back()) && ending(&last.scene.world).is_none() {
+            let (at, what) = (clips.clock + 1.0 / 60.0, cut::ending(how).into());
+            clips.moments.push_back(Moment { at, score: 97.0, about: cut::About::Car, what });
+        }
         for m in clips.moments.iter().skip(before) {
             let most = clips.better.as_ref().map(|m| m.score).or(clips.best.as_ref().and_then(|c| Some(c.moment.as_ref()?.score)));
             if most.is_none_or(|most| m.score > most) {
@@ -185,6 +193,7 @@ pub fn keep(
             signals: *signals,
             emotes: emotes.clone(),
             feel: [game.shake, game.scraping, game.grey],
+            onlooker: game.onlooker,
             seed: game.seed,
             density: game.density,
         }));

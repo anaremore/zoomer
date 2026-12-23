@@ -72,6 +72,7 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         CarKind::IceCream => Door { way: Way::Sliding, arch: Some((0.93, 0.83)), ..hinged((-2.1, -1.12), (0.34, 1.14), 0.88, 0.96, (-2.0, 0.92)) },
         CarKind::Bus => Door { way: Way::Folding, ..hinged((-4.45, -3.80), (0.47, 1.50), 1.05, 1.30, (-3.88, 1.1)) },
         CarKind::GolfCart | CarKind::Bogetta | CarKind::Albatross => return None,
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => return None,
     })
 }
 
@@ -278,7 +279,6 @@ pub struct Hood {
     pub bay: Shape,
     pub hinge: Vec3,
     /// Its front edge, where one lifts it, measured from the hinge.
-    #[allow(dead_code, reason = "for hands that open it")]
     pub lip: Vec3,
 }
 
@@ -289,7 +289,7 @@ impl Hood {
 }
 
 /// Its front and back edge, half its width, and what is all below it. None for those whose engine is elsewhere.
-fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
+pub fn bonnet(kind: CarKind) -> Option<((f32, f32), f32, f32)> {
     Some(match kind {
         CarKind::Coupe => ((-1.95, -0.74), 0.66, 0.64),
         CarKind::Muscle => ((-2.10, -0.48), 0.68, 0.66),
@@ -307,7 +307,8 @@ pub fn hood(whole: &Shape, kind: CarKind) -> Option<Hood> {
     let ((front, back), wide, low) = bonnet(kind)?;
     let mut rest = whole.clone();
     let near = rest.take(|f| f.at.iter().any(|p| p.y > low) && f.at.iter().any(|p| p.z < back) && f.at.iter().any(|p| p.z > front));
-    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
+    // Surfboards on the roof reach over it, and stay where they are.
+    let planes = [(Vec3::X, -wide), (Vec3::NEG_X, -wide), (Vec3::Y, low), (Vec3::NEG_Y, -low - 0.45), (Vec3::Z, front), (Vec3::NEG_Z, -back)];
     let mut skin: Vec<Facet> = Vec::new();
     for facet in near {
         let mut left = vec![facet];

@@ -4,7 +4,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use bevy::prelude::*;
-use sim::{Event, Road, TICK_RATE, World};
+use sim::{Event, Road, TICK_RATE, World, chase::Ending};
 
 use super::Kept;
 use crate::{
@@ -85,8 +85,19 @@ pub fn judge(event: &Event, w: &World, speed: f32, hit_from: Option<(f32, f32)>,
         Event::CutUp(left, ..) if left < 0.4 => car(28.0, "Last second".into()),
         Event::NearMiss(gap, _) if gap < 0.35 => car(30.0 - gap * 10.0, format!("Missed by {}", tiny(gap, units))),
         Event::WallPass(gap, points) if points > 40.0 => car(27.0, format!("{} from the wall", tiny(gap, units))),
+        Event::Flew(seconds, ..) if seconds > 1.2 => car(30.0 + seconds * 8.0, format!("Airborne for {seconds:.1} s")),
         Event::Drift(seconds, points) if points > 60.0 => car(29.0, format!("Drifted for {seconds:.1} s")),
         _ => None,
+    }
+}
+
+/// How a getaway went, for whichever side of it this is.
+pub fn ending(how: Ending) -> &'static str {
+    match how {
+        Ending::Busted => "Busted",
+        Ending::Away => "Got away",
+        Ending::Outlasted => "Nobody was caught",
+        Ending::Gone => "The robber went home",
     }
 }
 

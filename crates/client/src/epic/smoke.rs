@@ -64,6 +64,13 @@ pub fn tires(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, cr
         if !one.seen || !(one.slides || one.wheelspin > 0.4) || (one.s - here).abs() > 160.0 {
             continue;
         }
+        if game.world.quarry.is_some() {
+            // Not up in the air.
+            let (x, s) = crate::track::on_road(sim::Road::QuarryDrop, one.car.translation, one.s);
+            if one.car.translation.y > sim::Road::QuarryDrop.elevation(s) + sim::Road::QuarryDrop.floor(x, s) + 0.4 {
+                continue;
+            }
+        }
         // At most a few at once, however long a frame took.
         *due = (*due + time.delta_secs().min(0.08) * game.pace() * RATE * much).min(3.0);
         while *due >= 1.0 {

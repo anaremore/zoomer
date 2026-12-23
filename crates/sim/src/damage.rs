@@ -63,7 +63,7 @@ pub const PARTS: usize = 11;
 
 /// Damage below these can't be seen or felt, and nobody has to repair it.
 const HURT: u8 = 30;
-const BROKEN: u8 = 70;
+pub(crate) const BROKEN: u8 = 70;
 /// The same for panels: dented, hanging loose, gone.
 const PANEL: [u8; 3] = [20, 50, 80];
 /// Nothing gets worse than this.
@@ -308,6 +308,11 @@ impl Damage {
         self.set(part, level);
     }
 
+    /// What bent steering alone pulls to the right, m/s^2.
+    pub(crate) fn bend(&self, harm: Harm) -> f32 {
+        self.bad(Part::Steering) * if self.bent_left { -2.4 } else { 2.4 } * harm.felt()
+    }
+
     /// How hard the car pulls to the right by itself, m/s^2.
     pub fn tug(&self, harm: Harm) -> f32 {
         if self.is_whole() {
@@ -402,6 +407,9 @@ impl World {
         }
         let before = self.car.damage;
         self.car.damage.take(&blow, self.car.kind.spec().crash_speed, self.harm);
+        if self.car.kind.is_bike() {
+            self.car.damage = self.car.damage.on_two_wheels();
+        }
         if self.car.damage == before {
             return;
         }

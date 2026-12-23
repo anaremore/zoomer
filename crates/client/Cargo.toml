@@ -22,6 +22,8 @@ wheel = { path = "../wheel" }
 # Outlines of letters, for signs.
 ab_glyph = "0.2.33"
 protocol = { path = "../protocol" }
+# Getaway needs a referee and bots, so whoever plays it alone has a small server in their own game.
+server = { path = "../server" }
 update = { path = "../update" }
 
 # The multiplayer connection. Certificates are checked against Mozilla's list.
@@ -62,6 +64,3 @@ objc2-core-video = { version = "0.3.2", default-features = false, features = ["s
 # Puts the icon in the program file.
 [build-dependencies]
 winresource = "0.1"
-
-[dev-dependencies]
-server = { path = "../server" }

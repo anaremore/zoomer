@@ -31,6 +31,7 @@ mod awake;
 mod beach;
 mod badge;
 mod bests;
+mod bikes;
 mod boards;
 mod binds;
 mod bodywork;
@@ -43,6 +44,7 @@ mod country;
 mod courses;
 mod crowd;
 mod cup;
+mod diagram;
 mod film;
 #[cfg(test)]
 mod flat;
@@ -58,6 +60,7 @@ mod flyover;
 mod foot;
 mod friends;
 mod garage;
+mod getaway;
 mod glide;
 mod highway;
 mod hud;
@@ -68,6 +71,7 @@ mod legends;
 mod lettering;
 #[cfg(feature = "player")]
 mod log_file;
+mod mend;
 mod menu;
 mod mirror;
 mod net;
@@ -80,6 +84,7 @@ mod postcards;
 mod place;
 mod plate;
 mod preview;
+mod quarry;
 #[cfg(target_os = "macos")]
 mod quit;
 mod rain;
@@ -132,9 +137,16 @@ pub struct Game {
     weather: sim::Forecast,
     /// Everybody is in a golf cart on the putting course.
     carts: bool,
+    /// Getaway, and who runs in this round of it.
+    pub chase: bool,
+    pub robber: u8,
+    /// The button for spikes is still down.
+    called: bool,
     /// Whom we watch in mini golf after our own ball is in, and where the camera is for that.
     pub spectates: Option<u8>,
     pub spectated: Option<(u8, Vec3, Vec3)>,
+    /// The match goes on without us, and we only watch: our car is wherever the one is that we look at.
+    pub onlooker: bool,
     /// How this round did next to the player's best, once it is over and if it counts.
     pub mark: Option<results::Mark>,
     /// What it has unlocked at the end.
@@ -214,7 +226,7 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, carts, .. } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, chase, .. } = setup;
         Self {
             world: Course::with_mode(seed, SPACINGS[density].0, mode)
                 .with_road(road)
@@ -228,8 +240,12 @@ impl Game {
             harm,
             weather,
             carts,
+            chase,
+            robber: protocol::NOBODY,
+            called: false,
             spectates: None,
             spectated: None,
+            onlooker: false,
             mark: None,
             earned: Vec::new(),
             tip: false,
@@ -289,16 +305,17 @@ impl Game {
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
         let car = MatchSetup { road: self.road, carts: self.carts, ..default() }.car(car);
-        (self.spectates, self.spectated) = (None, None);
+        (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
         (self.watching, self.fixed_start, self.dropped) = (None, false, false);
-        self.world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
+        let world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
             .with_road(self.road)
             .with_harm(self.harm)
             .with_weather(self.weather.decide(self.seed))
             .with_car(car);
+        self.world = if self.chase { world.with_chase(self.robber) } else { world };
         self.message = (String::new(), 0.0);
         self.prize = None;
         (self.mark, self.tip) = (None, false);
@@ -315,7 +332,7 @@ impl Game {
             weather: self.world.weather,
             seed: self.seed,
         };
-        let counts = self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
+        let counts = !self.chase && self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         // The putting course has no leaderboards until it is finished.
         let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
@@ -398,7 +415,7 @@ impl Game {
             sim::Weather::Clear => sim::Forecast::Clear,
             sim::Weather::Rain => sim::Forecast::Rain,
         };
-        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, balls: true, carts: false };
+        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, balls: true, carts: false, chase: false };
         self.start(setup, None, s.car, false);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
@@ -422,7 +439,7 @@ impl Game {
         self.road = setup.road;
         self.harm = setup.harm;
         self.weather = setup.weather;
-        self.carts = setup.carts;
+        (self.carts, self.chase) = (setup.carts, setup.chase);
         self.seed = setup.seed;
         self.density = density;
         self.week = week;
@@ -535,6 +552,9 @@ fn main() -> AppExit {
         println!("{}", ::update::about("Zoomer"));
         return AppExit::Success;
     }
+    if let Some(folder) = value("--diagrams") {
+        return diagram::all(&folder).map_or(AppExit::error(), |()| AppExit::Success);
+    }
     let screenshots = value("--screenshots");
     let menu_shots = value("--menu-shots");
     let reel = value("--reel");
@@ -543,21 +563,21 @@ fn main() -> AppExit {
     // An empty road and a key that brings the ball back.
     let density = if flag("--practice") { NO_TRAFFIC } else { MatchSetup::default().density };
     let weather = if flag("--rain") { sim::Forecast::Rain } else { default() };
-    let setup = MatchSetup { mode, road, density, weather, ..default() };
+    let setup = MatchSetup { mode, road, density, weather, ..default() }.tidy();
     let intro = flag("--intro");
     let along = flag("--along");
     let postcards = value("--postcards");
-    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot") || flag("--emotes") || flag("--doors");
+    let auto = net::Auto::new(&args);
+    let bot = screenshots.is_some() || postcards.is_some() || (along && !auto.on) || flag("--bot") || flag("--emotes") || flag("--doors") || flag("--repairs");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
-    let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
     #[cfg(feature = "trial")]
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
     let clips = clips::rehearsal_folder();
-    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors");
+    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -694,10 +714,10 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
+            (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, mend::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
-            (threads::plugin, update::plugin, highway::plugin),
+            (threads::plugin, update::plugin, highway::plugin, getaway::plugin),
             (
                 timing::plugin,
                 warm::plugin,
@@ -766,6 +786,8 @@ fn menu_keys(
     let keyed = endless && keys.just_pressed(KeyCode::Enter);
     let again = focused && (controls.confirm || keyed) && *finished > if endless { highway::AGAIN } else { 0.8 };
     let solo = session.status != net::Status::Playing;
+    // Against bots in our own game the time can stand still too.
+    let pausable = solo || session.alone;
     if game.is_watching() {
         // Nothing of it can be changed. Any of the usual buttons leads back at the end.
         let restarts = [KeyCode::Enter, KeyCode::Space];
@@ -808,7 +830,7 @@ fn menu_keys(
             game.restart(settings.car);
         }
         if controls.newly(Action::Course) && !endless {
-            game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
+            game.road = results::next_course(game.road);
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
@@ -840,7 +862,7 @@ fn menu_keys(
     }
     // The bot keeps going in the background so it can be watched or captured, and
     // an online match never waits for one player.
-    game.paused = solo && (menu.pauses() || (!menu.open && !focused && !game.bot && !game.adrift));
+    game.paused = pausable && (menu.pauses() || (!menu.open && !focused && !game.bot && !game.adrift));
     game.hands_off = menu.open || game.paused || game.adrift || !focused || game.is_watching();
 }
 
@@ -857,6 +879,7 @@ fn advance(
     let dt = time.delta_secs().min(0.05);
     game.message.1 -= dt;
     game.shake = (game.shake - dt * 3.0).max(0.0);
+    online.pause(game.paused);
     game.scraping = (game.scraping - dt * 6.0).max(0.0);
     if game.paused {
         return;
@@ -869,11 +892,11 @@ fn advance(
     }
     // In a match the server's clock decides.
     let frame = time.last_update().unwrap_or_else(std::time::Instant::now);
-    let shared = online.due(frame, game.world.tick);
+    let shared = online.due(frame, &mut game.world);
     game.helped |= game.bot;
     online.helped(game.helped);
     let mut events = Vec::new();
-    if game.world.phase == Phase::Done && !game.backdrop {
+    if game.world.phase == Phase::Done && !game.backdrop && !game.onlooker {
         if game.world.is_cut_up() {
             let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
             let best = game.world.is_guided().then(|| online.best());
@@ -931,8 +954,8 @@ fn advance(
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
-    // Whoever watches others in Cut Up looks at the traffic of a match that goes on.
-    let glides = game.world.phase != Phase::Done || game.spectates.is_some() && game.world.is_cut_up();
+    // Everything goes on for whoever only watches, and for whoever is out in Cut Up and looks at the others.
+    let glides = game.world.phase != Phase::Done || game.onlooker || game.spectates.is_some() && game.world.is_cut_up();
     if glides {
         game.glide.part = due.part;
     }
@@ -958,6 +981,12 @@ fn advance(
         }
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         (controls.drive.door, controls.drive.jump) = (false, false);
+        if drive.lob && !game.onlooker && game.world.chase.is_some_and(|c| c.can_spike) && !game.world.is_robber() && !std::mem::replace(&mut game.called, true) {
+            online.spikes();
+        }
+        if !drive.lob {
+            game.called = false;
+        }
         if shared.is_some() {
             online.stepped(&mut game.world, &events[before..]);
         }
@@ -981,6 +1010,12 @@ fn advance(
                 if points > 60.0 {
                     game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
                 }
+            }
+            Event::Flew(seconds, points, clean) => {
+                game.chain.drift = true;
+                game.tally.air += points;
+                let how = if clean { "CLEAN LANDING" } else { "AIR" };
+                game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);
@@ -1063,7 +1098,9 @@ fn advance(
             Event::GotIn => {
                 let kind = game.world.car.kind;
                 let w = &game.world;
-                if w.earned().is_some() {
+                if w.chase.is_some() {
+                    game.say("JUST BORROWED", 1.4);
+                } else if w.earned().is_some() {
                     game.say(format!("{}!\nFinish in it to keep it", kind.spec().name.to_uppercase()), 2.5);
                 } else if w.prize(w.ride).is_some() {
                     game.say(legends::DEAD, 2.2);
@@ -1150,7 +1187,7 @@ fn advance(
         game.message.1 = 0.0;
     }
     debug_assert!(
-        game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
+        game.world.phase != Phase::Done || game.onlooker || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
 }
 

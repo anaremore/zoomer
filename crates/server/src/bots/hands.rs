@@ -26,6 +26,14 @@ struct Traits {
     mercy: f32,
 }
 
+impl Traits {
+    /// A bike leans before it turns. With hands as late as in a car it swings from side to side
+    /// and misses every ball, so riders are only slower and more careful, not clumsier.
+    fn riding(self) -> Self {
+        Self { reaction: 0, wrists: self.wrists * 10.0, wander: self.wander * 0.3, lapse: self.lapse * 0.3, ..self }
+    }
+}
+
 /// Found by trying, see `times_and_costs`. Only at its very best is it any good at golf.
 fn traits(skill: Skill, golf: bool) -> Traits {
     match skill {
@@ -77,14 +85,17 @@ impl Hands {
     /// For the next step. It thinks again after `every` steps. `lead` is how far it is
     /// ahead of the best person, in meters. Also returns whether it had to think.
     pub fn press(&mut self, w: &World, every: u32, lead: Option<f32>) -> (Input, bool) {
-        let t = self.traits;
+        let t = if w.car.kind.is_bike() { self.traits.riding() } else { self.traits };
         let tick = w.tick;
         if tick < sim::GO_TICK {
             return (Input::default(), false);
         }
         let car = &w.car;
         // Everything but driving down the road is hard enough as it is.
-        let flowing = w.foot.is_none() && w.crashed <= 0.0 && car.speed > 9.0 && sim::wrap(car.yaw + car.drift).abs() < 0.6;
+        let (heading, chase) = (sim::wrap(car.yaw + car.drift).abs(), w.chase.is_some());
+        let back = chase && heading > 2.0;
+        let straight = heading < 0.6 || chase && heading > std::f32::consts::PI - 0.6;
+        let flowing = w.foot.is_none() && w.crashed <= 0.0 && car.speed > 9.0 && straight;
         let thinks = tick >= self.next;
         if thinks {
             self.next = tick + every;
@@ -137,7 +148,7 @@ impl Hands {
         if t.daring < 1.0 {
             for i in 0..12 {
                 let ahead = i as f32 * 14.0;
-                let bend = w.road.curvature(car.s + ahead).abs();
+                let bend = w.road.curvature(if back { car.s - ahead } else { car.s + ahead }).abs();
                 if bend > 0.0 {
                     most = most.min((t.daring * 0.8 * spec.grip / bend + 2.0 * 7.0 * ahead).sqrt());
                 }
@@ -164,13 +175,15 @@ mod tests {
 
     /// How long bots take, and what they cost. Run it alone after changing one:
     /// `cargo test --release -p server --lib times_and_costs -- --ignored --nocapture`,
-    /// with `EVERY=48` for bots that think less often, `DENSITY` 0 to 3 for the traffic.
+    /// with `EVERY=48` for bots that think less often, `DENSITY` 0 to 3 for the traffic and
+    /// `KIND=16` to put all of them into the car with that number.
     #[test]
     #[ignore]
     fn times_and_costs() {
         let every = std::env::var("EVERY").map_or(24, |e| e.parse().unwrap());
         let density: usize = std::env::var("DENSITY").map_or(1, |e| e.parse().unwrap());
         let seeds = std::env::var("SEEDS").map_or(4, |e| e.parse().unwrap());
+        let kind = std::env::var("KIND").ok().map(|k| k.parse().unwrap());
         let threads = std::env::var("THREADS").map_or(8, |e| e.parse().unwrap());
         for mode in [Mode::Race, Mode::Golf] {
             for road in Road::ALL {
@@ -182,7 +195,7 @@ mod tests {
                         for _ in 0..threads {
                             scope.spawn(|| {
                                 while let Some(&(seed, who)) = runs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                                    let car = super::super::CAST[who].car;
+                                    let car = kind.map_or(super::super::CAST[who].car, sim::CarKind::from_index);
                                     let mut w = World::with_mode(seed, protocol::SPACINGS[density], mode).with_road(road).with_harm(Harm::Normal).with_car(car);
                                     w.show_intro();
                                     let mut hands = Hands::new(skill, mode == Mode::Golf, seed as u32 * 77 + who as u32, 0);

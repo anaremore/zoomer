@@ -217,7 +217,7 @@ fn tip(car: CarKind) -> String {
 
 /// The course after this one, as in the menu.
 pub fn next_course(road: Road) -> Road {
-    Road::from_index((road.index() + 1) % Road::EVERY.len() as u8)
+    Road::EVERY[(road.place() + 1) % Road::EVERY.len()]
 }
 
 fn buttons(game: &Game, settings: &Settings, names: Names) -> Vec<Button> {

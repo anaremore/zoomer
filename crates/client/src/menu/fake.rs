@@ -90,7 +90,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, card: default(), best: 0, result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), best: 0, result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -238,7 +238,7 @@ fn serve(
         let at = std::time::Instant::now();
         session.chat.push(Said { number, from, name, color, text: text.into(), phrase: false, at });
     };
-    plan.wait -= time.delta_secs();
+    plan.wait -= time.delta_secs().min(0.1);
     if !std::mem::replace(&mut plan.looked, true) {
         session.listing = listing();
     }
@@ -263,6 +263,31 @@ fn serve(
                     plan.password = password.0.clone();
                 }
             }
+            // Four of them in the first round, and results after a while.
+            Request::Alone(setup, bots) => {
+                let you = Player { car: settings.car, name: settings.player_name.clone(), playing: true, ready: true, ..bot(0, "") };
+                let others = ["Inga Autobahn", "Gus", "Skip"].iter().enumerate().take(bots.count.into()).map(|(i, name)| Player { car: sim::CarKind::Police, playing: true, ..bot(i as u8 + 1, name) });
+                (session.alone, session.status, plan.wait) = (true, Status::Playing, 14.0);
+                session.room = Some(Room {
+                    code: "KTRW".into(),
+                    you: 0,
+                    host: 0,
+                    name: String::new(),
+                    locked: false,
+                    seats: 4,
+                    setup: *setup,
+                    players: std::iter::once(Player { bot: false, ..you }).chain(others).collect(),
+                    green: None,
+                    hear: default(),
+                    counts: false,
+                    heist: Some(protocol::Heist { round: 0, of: bots.count + 1, robber: 0 }),
+                    bots: *bots,
+                });
+                session.house.chat = false;
+                game.robber = 0;
+                game.begin(*setup, settings.car, false);
+                game.line_up(0);
+            }
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
             Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
@@ -271,7 +296,8 @@ fn serve(
             }
             Request::Start => {
                 session.status = Status::Playing;
-                plan.wait = if menu.automated { 5.0 } else { 20.0 };
+                // The walk through the menus ends it itself, however long it takes.
+                plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
                 if let Some(room) = &mut session.room {
                     room.players.iter_mut().for_each(|p| (p.playing, p.card) = (true, default()));
                     if room.setup.is_putt() {
@@ -288,6 +314,13 @@ fn serve(
             Request::Suggest(event) => me.into_iter().for_each(|p| p.suggests = *event),
             Request::Countdown(on) => (session.starts_in, plan.wait) = if *on { (Some(10.0), 10.0) } else { (None, 0.0) },
             Request::Remove(id) => session.room.iter_mut().for_each(|r| r.players.retain(|p| p.id != *id)),
+            // Only the pages of it: there is nobody to look at.
+            Request::Watch(on) => {
+                (session.watching, session.waiting) = (*on, !*on);
+                session.status = if *on { Status::Playing } else { Status::Lobby };
+                me.into_iter().for_each(|p| p.watching = *on);
+                plan.wait = 60.0;
+            }
             Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
@@ -345,6 +378,7 @@ fn serve(
     {
         let me = room.players.iter().find(|p| p.id == room.you);
         game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
+        game.onlooker = session.watching;
     }
     match session.status {
         Status::Connecting if plan.wait <= 0.0 => {
@@ -396,11 +430,13 @@ fn serve(
                     contact: setup.contact,
                     balls: setup.balls,
                     carts: setup.carts,
+                    chase: setup.is_getaway(),
                 },
                 players,
                 green: None,
                 hear: default(),
                 counts: false,
+                heist: None,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
@@ -432,8 +468,8 @@ fn serve(
                     result(mode, 120.0, 7, 0, false),
                     result(mode, 88.2, 8, 0, true),
                 ];
-                let endless = room.setup.is_cut_up();
-                for ((p, r), points) in room.players.iter_mut().zip(results).zip([48_210, 112_640, 0, 73_905]) {
+                let endless = room.setup.is_cut_up() || room.setup.is_getaway();
+                for ((p, r), points) in room.players.iter_mut().zip(results).zip(if room.setup.is_getaway() { [341, 268, 0, 287] } else { [48_210, 112_640, 0, 73_905] }) {
                     p.result = if endless { r.map(|r| PlayerResult { points, won: None, ..r }) } else { r };
                 }
             }

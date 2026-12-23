@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
+use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SIREN, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
 use sim::{CarKind, Event, GO_TICK, Mode, TICK_RATE, World};
 
 pub use cast::CAST;
@@ -269,7 +269,11 @@ impl Game {
         let mut world = World::with_mode(s.seed, SPACINGS[s.density as usize], s.mode.into())
             .with_road(sim::Road::from_index(s.road))
             .with_harm(sim::Harm::from_index(s.damage))
-            .with_weather(weather)
+            .with_weather(weather);
+        if let Some(heist) = &room.heist {
+            world = world.with_chase(heist.robber);
+        }
+        world = world
             .with_car(CarKind::from_index(me.car))
             .with_slot(me.slot.into());
         world.show_intro();
@@ -347,8 +351,9 @@ impl Game {
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
             car.drift = sim::wrap(pose.heading - pose.yaw);
+            let car = car.leaning(pose.lean, pose.pitch);
             let solid = share.is_solid(p.slot) && data.flags & CRASHED == 0 && Share::is_certain(late.into());
-            rivals.push(sim::Rival { id: p.id, body: car.body(), late: late as f32 * sim::DT, solid });
+            rivals.push(sim::Rival { id: p.id, body: car.body(), kind, lean: pose.lean, late: late as f32 * sim::DT, solid });
             world.cars.push(car.body());
             world.driven.push(sim::Driven { vehicle: state.ride as u32, slot: p.slot, body: car.body() });
         }
@@ -383,6 +388,7 @@ impl Game {
         self.share.motion.step(&world.car, world.road);
         let is = |test: fn(&Event) -> bool| self.events.iter().any(test);
         let hit = is(|e| matches!(e, Event::Hit(_)));
+        let spikes = input.lob && world.chase.is_some_and(|c| c.can_spike) && world.tick % 60 == 0;
         let done = is(|e| matches!(e, Event::Holed | Event::RoundOver | Event::Finished));
         self.share.ball_news |= is(|e| matches!(e, Event::BallTraffic(_)));
         let (say, honks) = match &self.putter {
@@ -391,10 +397,15 @@ impl Game {
         };
         // First, as it is what puts them beside the last cup right away.
         let mut out: Vec<ToServer> = self.share.putted(world, &self.events, true).map(ToServer::Putted).into_iter().collect();
-        if let Some(mut play) = self.share.play(world, mark, if honks { HORN } else { 0 }, hit || done) {
+        let end = if let Phase::Playing { deadline, .. } = room.phase { deadline } else { None };
+        // Nobody forgets it who is after somebody.
+        let siren = world.chase.is_some() && world.car.kind == CarKind::Police && !world.is_robber();
+        let signals = if honks { HORN } else { 0 } | if siren { SIREN } else { 0 };
+        if let Some(mut play) = self.share.play(world, mark, signals, hit || done, end) {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }
+        out.extend(spikes.then_some(ToServer::Spikes));
         if done && self.finished.is_none() {
             self.finished = Some(world.tick);
             // The server adds up the cards of mini golf itself.

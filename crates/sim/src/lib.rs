@@ -5,9 +5,11 @@
 //! is distance along the road, all in meters. Speeds are in m/s. Heights and speeds
 //! upwards are measured from the road's surface, also where it climbs.
 
+mod bike;
 mod bodies;
 pub mod bot;
 mod car;
+pub mod chase;
 mod check;
 mod contact;
 pub mod cutup;
@@ -23,6 +25,7 @@ mod pit;
 #[cfg(test)]
 mod proof;
 pub mod putt;
+pub mod quarry;
 mod record;
 mod road;
 mod shared;
@@ -31,7 +34,9 @@ mod weather;
 
 use std::sync::Arc;
 
+use bike::Solid;
 use exact::Exact;
+pub use bike::{Balance, Cycle, LYING, reach};
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
@@ -76,6 +81,9 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// Between two lanes a bike has 0.6 m to spare on either side, and could stay there for good.
+/// So the middle pays it nothing, and it has to go as near to somebody as a car would.
+const NEAR_ON_A_BIKE: f32 = 0.55;
 /// Whoever changes lanes this many seconds before running into somebody cuts up traffic.
 const CUT_SECONDS: f32 = 1.0;
 /// With somebody else this close (m) in the new lane, it was a gap between two.
@@ -178,6 +186,8 @@ pub enum Kind {
     Car,
     Van,
     Truck,
+    /// Hauls rock in the quarry, and stops for nobody's bumper. Nobody gets into it either.
+    Dumper,
     /// One on every course. Whoever finishes in it may keep it.
     Taxi,
     /// The legendary car of a course: see `Road::legend`.
@@ -193,6 +203,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => (0.9, 1.45, 2.2),
             Kind::Van => (1.0, 2.3, 2.7),
             Kind::Truck => (1.25, 3.8, 7.5),
+            Kind::Dumper => (2.2, 5.2, 4.8),
             Kind::Own(car) | Kind::Legend(car) => {
                 let spec = car.spec();
                 (spec.half_width, spec.height, spec.half_length)
@@ -211,6 +222,7 @@ impl Kind {
             Kind::Car | Kind::Taxi => 1.4,
             Kind::Van => 2.4,
             Kind::Truck => 14.0,
+            Kind::Dumper => 60.0,
             Kind::Own(car) | Kind::Legend(car) => car.spec().mass,
         }
     }
@@ -231,7 +243,7 @@ impl Kind {
         match self {
             Kind::Car => CarKind::Sedan,
             Kind::Van => CarKind::Van,
-            Kind::Truck => CarKind::Truck,
+            Kind::Truck | Kind::Dumper => CarKind::Truck,
             Kind::Taxi => CarKind::Taxi,
             Kind::Own(car) | Kind::Legend(car) => car,
         }
@@ -400,6 +412,9 @@ impl Ball {
             // A look ahead, without what moves. In play `World::roll` knows the hole and the time.
             return putt::hole_at(self.pos.s).roll(self, None, dt);
         }
+        if road == Road::QuarryDrop {
+            return quarry::roll(self, dt);
+        }
         let mut event = BallEvent::None;
         if self.teed {
             return event;
@@ -561,7 +576,7 @@ impl Ball {
             self.vel.x += n.x * j;
             self.vel.y += n.y * j;
             self.vel.s += n.s * j;
-            if before.abs() > SKIP_SPEED && kind != Kind::Truck && n.s.abs() > 0.8 {
+            if before.abs() > SKIP_SPEED && !matches!(kind, Kind::Truck | Kind::Dumper) && n.s.abs() > 0.8 {
                 // A fast ball skips over the roof. Trucks are too tall: lob those.
                 self.pos.y = h + BALL_RADIUS;
                 self.vel = Vec3 { x: self.vel.x * 0.5, y: 5.0, s: before * 0.85 };
@@ -570,7 +585,8 @@ impl Ball {
             // Bumpers knock the ball aside, towards the shoulder where traffic
             // leaves it alone, rather than batting it back or carrying it off.
             if n.s.abs() > 0.8 {
-                let side = if self.pos.x < x { -1.0 } else { 1.0 };
+                // Beside a dump truck there is only room on the left, and it would push the ball along for ever.
+                let side = if self.pos.x < x || kind == Kind::Dumper { -1.0 } else { 1.0 };
                 self.vel.x = side * (self.vel.x * side).max(7.0);
                 self.vel.s = speed * 0.35 - (before - speed) * 0.15;
             }
@@ -655,6 +671,9 @@ fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
     if road == Road::PuttPalace {
         return felt::hit(car, ball, lob);
     }
+    if road == Road::QuarryDrop {
+        return quarry::hit(car, ball, lob);
+    }
     if car.fall.caught() { None } else { touch(car, ball, lob) }
 }
 
@@ -688,6 +707,7 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
         }
         let still = match road {
             Road::PuttPalace => ball.vel.x.long_side(ball.vel.s) < 0.1 && ball.vel.y.abs() < 0.1,
+            Road::QuarryDrop => quarry::is_down(&ball) && ball.vel.s.abs() < 0.1,
             _ => ball.on_ground() && ball.vel.s.abs() < 0.1,
         };
         if still {
@@ -755,6 +775,9 @@ pub enum Event {
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
     WallPass(f32, f32),
+    /// Seconds in the air before a landing that broke nothing, the points earned, and whether it was clean. Only in the
+    /// quarry.
+    Flew(f32, f32, bool),
     /// Style took a stroke off.
     StyleStroke,
     /// The player got out, and whether that was at speed.
@@ -916,6 +939,10 @@ pub struct World {
     pub putt: Option<putt::Round>,
     /// The run on the endless road. Nothing else has one.
     pub cut: Option<cutup::Run>,
+    /// What there is to know about the chase, in a round of Getaway.
+    pub chase: Option<chase::Chase>,
+    /// The jumps in the quarry. Nothing else has one.
+    pub quarry: Option<quarry::Flight>,
 }
 
 impl World {
@@ -951,6 +978,8 @@ impl World {
             evicted: Vec::new(),
             putt: None,
             cut: None,
+            chase: None,
+            quarry: None,
             mode,
             road: Road::default(),
             harm: Harm::default(),
@@ -1004,7 +1033,7 @@ impl World {
             stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
         };
-        world.hold_traffic();
+        world.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
         world.refresh_ahead();
         world
     }
@@ -1017,7 +1046,7 @@ impl World {
 
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
-        (self.car.x, self.car.s) = grid(slot);
+        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else { grid(slot) };
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
@@ -1052,6 +1081,8 @@ impl World {
             self.open_putt();
         } else if road == Road::CutUp {
             self.open_cut();
+        } else if road == Road::QuarryDrop {
+            self.open_quarry();
         } else {
             self.traffic.invite(road);
         }
@@ -1071,7 +1102,7 @@ impl World {
 
     /// Picks the car, before play starts.
     pub fn with_car(mut self, kind: CarKind) -> Self {
-        self.car.kind = kind;
+        (self.car.kind, self.car.bike) = (kind, None);
         let slot = self.me as usize;
         self.with_player(slot, kind, 0)
     }
@@ -1122,7 +1153,7 @@ impl World {
         self.near_misses += 1;
         self.combo += 1;
         self.combo_left = COMBO_SECONDS;
-        let close = 1.0 - gap / NEAR_MISS_GAP;
+        let close = 1.0 - gap / if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP };
         // Squeezing past oncoming traffic pays the most.
         let fast = (closing / 40.0).min(2.6);
         let streak = self.streak();
@@ -1250,7 +1281,9 @@ impl World {
                 self.car.step(locked, false, self.road, self.harm, self.weather, DT);
                 self.car_against_traffic(events);
             } else {
+                let before = self.car.fall;
                 self.car.step(input, false, self.road, self.harm, self.weather, DT);
+                self.mind_flight(before, events);
                 self.fall_in(events);
             }
         }
@@ -1343,6 +1376,7 @@ impl World {
             return;
         }
         self.move_the_rest(events);
+        let from = self.car.s;
         // Whoever is done with a hole in a match stays out of every car.
         let stays = self.putt.is_some_and(|round| round.watching);
         let input = Input { door: input.door && !stays, fix: input.fix && !stays, ..input };
@@ -1360,7 +1394,9 @@ impl World {
             // Slides to a stop along with everything it hit.
             self.crashed -= DT;
             let locked = Input { handbrake: true, ..Input::default() };
+            let before = self.car.fall;
             self.car.step(locked, false, self.road, self.harm, self.weather, DT);
+            self.mind_flight(before, events);
             self.car_against_traffic(events);
             self.fall_in(events);
             if self.crashed <= 0.0 {
@@ -1383,13 +1419,15 @@ impl World {
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
-            let before = self.car.body();
+            let (before, high) = (self.car.body(), self.car.fall);
             if let Some(blow) = self.car.step(input, boosting, self.road, self.harm, self.weather, DT) {
                 let lost = blow.lost;
                 self.drop_drift();
                 self.wear(blow, events);
                 if self.throws_out((before.vx, before.vs), lost) {
                     self.fly_out(blow, events);
+                } else if self.throws_off(lost) {
+                    self.throw_off(blow, events);
                 } else if self.wrecks(lost) {
                     self.crash(events);
                 } else {
@@ -1399,7 +1437,14 @@ impl World {
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
             }
+            if self.foot.is_none() && self.car.balance().lost {
+                self.lose_it(events);
+            }
             if self.foot.is_none() {
+                self.mind_flight(high, events);
+            }
+            if self.foot.is_none() {
+                self.off_loads(events);
                 self.car_against_traffic(events);
             }
             if self.foot.is_none() {
@@ -1412,6 +1457,10 @@ impl World {
         }
         if self.is_cut_up() {
             return;
+        }
+        if self.chase.is_some() {
+            // It is over when the referee says so.
+            return self.mind_chase(from, events);
         }
         if self.mode == Mode::Race {
             if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {
@@ -1455,7 +1504,7 @@ impl World {
                         let tight = self.is_between(i, half_width);
                         self.cut_up(1.0 - left / CUT_SECONDS, tight, closing, events);
                     }
-                    if gap < NEAR_MISS_GAP {
+                    if gap < if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP } {
                         self.near_miss(gap, closing, events);
                     }
                     if was_ahead {
@@ -1468,9 +1517,18 @@ impl World {
             }
             let mut mine = self.car.body();
             let before = (mine.vx, mine.vs);
-            let Some(contact) = mine.touches(&theirs) else { continue };
+            if self.traffic.vehicles[i].kind == Kind::Dumper && (0.0..Kind::Dumper.size().1 - 1.2).contains(&mine.y) {
+                // They are as tall as a house.
+                mine.y = theirs.y;
+            }
+            let solid = Solid::of(self.car.kind, &mine, self.car.balance().lean, true);
+            let Some(contact) = solid.meets(&self.solid(i, &theirs)) else { continue };
             let mut theirs = theirs;
             let push = mine.collide(&mut theirs, contact);
+            let push = if self.car.kind.is_bike() { self.brush(&mut mine, &theirs, contact, before, push) } else { push };
+            if self.car.kind.is_bike() {
+                self.pull_clear(i, &mut mine, &theirs);
+            }
             let slot = self.wake(i);
             self.loose[slot].body = theirs;
             self.loose[slot].hurt(push / theirs.mass);
@@ -1493,6 +1551,10 @@ impl World {
                 self.fly_out(blow, events);
                 return;
             }
+            if self.throws_off(lost) {
+                self.throw_off(blow, events);
+                return;
+            }
             // How hard it was for two of the same weight, or a heavy car could plow through all of a run.
             let felt = if self.is_cut_up() { lost.max((lost + gained) / 2.0) } else { lost };
             if self.wrecks(felt) && self.putt.is_none() {
@@ -1507,12 +1569,16 @@ impl World {
         }
     }
 
-    fn crash(&mut self, events: &mut Vec<Event>) {
+    pub(crate) fn crash(&mut self, events: &mut Vec<Event>) {
         self.crashed = CRASH_SECONDS;
         self.crashes += 1;
         self.boost *= 0.5;
         self.car.boosting = false;
         events.push(Event::Crash);
+        let way = if self.car.velocity_s() < 0.0 { -1.0 } else { 1.0 };
+        if let Some(chase) = &mut self.chase {
+            chase.way = way;
+        }
         if self.cut.is_some_and(|run| !run.practice) {
             self.phase = Phase::Done;
         }
@@ -1526,7 +1592,10 @@ impl World {
             self.invulnerable = 2.0;
             return;
         }
-        let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
+        let back = match &self.chase {
+            Some(chase) => chase.way < 0.0,
+            None => self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0,
+        };
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         let lane = lanes
             .max_by(|&a, &b| self.room_ahead(a, back).order(&self.room_ahead(b, back)))
@@ -1534,6 +1603,7 @@ impl World {
         // Leave room for a run-up when the ball is close.
         let away = (self.ball.pos.s - self.car.s).abs();
         let speed = if self.mode == Mode::Golf { RESPAWN_SPEED.min(12.0 + away * 0.5) } else { RESPAWN_SPEED };
+        let speed = if self.chase.is_some() { chase::AFTER_CRASH } else { speed };
         let speed = if self.disabled() { 0.0 } else { speed };
         if self.traffic.hole && (self.car.s - COURSE_LENGTH).abs() < 45.0 {
             // With room to go round the hole this time.
@@ -1548,6 +1618,7 @@ impl World {
             ailing: self.car.ailing,
             ..Car::new(self.car.kind)
         };
+        self.car.fall.y = self.road.floor(self.car.x, self.car.s);
         self.invulnerable = 2.0;
         self.refresh_ahead();
     }

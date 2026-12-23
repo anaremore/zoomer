@@ -55,7 +55,7 @@ pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: Re
     // Our world may just have got to another lap.
     session.bypass_change_detection().rebase(&game.world);
     let game = &mut *game;
-    if !may_go_again(game, &session) {
+    if !may_go_again(game, &session) && !(game.onlooker && game.world.phase == sim::Phase::Done) {
         return;
     }
     let going: Vec<u8> = session.runners.iter().filter(|r| r.going).map(|r| r.id).collect();
@@ -63,6 +63,9 @@ pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: Re
     if controls.newly(Action::Camera) && !game.hands_off && !going.is_empty() {
         let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
         game.spectates = Some(going[after % going.len()]);
+    }
+    if game.onlooker && game.spectates.is_none() {
+        game.spectates = going.first().copied().or(session.runners.first().map(|r| r.id));
     }
     let Some(mut who) = game.spectates else { return };
     // Until the wreck is gone. Then on to somebody else, if there is anybody.
@@ -140,7 +143,8 @@ fn board(
     let page = room.map(|room| {
         let mut side = column(0.0);
         (side.node.position_type, side.node.right, side.node.top) = (PositionType::Absolute, px(28), px(24));
-        let watched = game.spectates.and_then(|id| room.players.iter().find(|p| p.id == id)).map(|p| {
+        // Whoever isn't in the match has a line of their own for it: see `card::watched`.
+        let watched = game.spectates.filter(|_| !game.onlooker).and_then(|id| room.players.iter().find(|p| p.id == id)).map(|p| {
             let names = Names::new(&controls, &settings, &key_names);
             let mut low = column(0.0);
             (low.node.position_type, low.node.width, low.node.bottom) = (PositionType::Absolute, percent(100), px(34));

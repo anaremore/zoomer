@@ -24,6 +24,8 @@ use std::fmt::Write;
 const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
+/// Courses that no release has a leaderboard for yet, so that their rounds may still change.
+const NEW: [Road; 3] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -37,8 +39,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course and the endless road have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", cut: None", "").replace(", stream: None", "");
+    // Only the putting course, the quarry, bikes, the endless road and chases have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -77,33 +79,71 @@ fn weather(n: usize) -> Weather {
     Weather::ALL[(n + n / 9) % 2]
 }
 
+/// The garage as it was when the rounds were written down. Later ones get rounds of their own.
+const CARS: [CarKind; 13] = [
+    CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::GolfCart, CarKind::IceCream, CarKind::Bus, CarKind::Police,
+    CarKind::Taxi, CarKind::Dogleg, CarKind::Woodie, CarKind::Albatross, CarKind::Bogetta, CarKind::ShotCaller,
+];
+const BIKES: [CarKind; 4] = [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket, CarKind::DirtBike];
+
 fn rounds() -> Vec<Round> {
     let mut all = Vec::new();
-    for road in Road::ALL {
+    for road in Road::LEGENDARY {
         for mode in [Mode::Golf, Mode::Race] {
             for density in 0..3 {
                 let n = all.len();
-                let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+                let car = CARS[n % CARS.len()];
                 all.push(Round { setup: Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, density, car, n as u64 + 1) }, wild: false, hole: 0 });
             }
         }
         for density in 0..3 {
             let n = all.len();
-            let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+            let car = CARS[n % CARS.len()];
             all.push(Round { setup: Setup { harm: harm(n), weather: weather(n), ..setup(road, Mode::Golf, density, car, n as u64 + 1) }, wild: true, hole: 0 });
         }
     }
     // The putting course came later, and goes last so that the others stay where they were.
     for hole in 0..putt::HOLES {
-        let car = CarKind::GARAGE[(hole * 3 + 3) % CarKind::GARAGE.len()];
+        let car = CARS[(hole * 3 + 3) % CARS.len()];
         let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, hole as u64 + 1);
         all.push(Round { setup: Setup { harm: harm(hole), weather: weather(hole), ..setup }, wild: true, hole });
     }
     // So did the endless road. Crashes don't end practice, so that it gets round to the start again.
     for n in 0..6 {
-        let car = CarKind::GARAGE[(n * 5 + 1) % CarKind::GARAGE.len()];
+        let car = CARS[(n * 5 + 1) % CARS.len()];
         let setup = Setup { harm: Harm::Off, ..setup(Road::CutUp, Mode::Race, 2, car, n as u64 + 1) };
         all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
+    }
+    for car in BIKES {
+        for (i, road) in Road::ALL.into_iter().filter(|r| ![Road::PuttPalace, Road::CutUp, Road::QuarryDrop].contains(r)).enumerate() {
+            for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+                let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+                let setup = Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, (n % 3) as u8, car, seed) };
+                all.push(Round { setup, wild, hole: 0 });
+            }
+        }
+        let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, 1);
+        all.push(Round { setup, wild: true, hole: 3 });
+        // With and without practice, where a fall isn't the end.
+        for hole in 0..2 {
+            let setup = Setup { harm: Harm::Off, ..self::setup(Road::CutUp, Mode::Race, 2, car, all.len() as u64 + 1) };
+            all.push(Round { setup, wild: false, hole });
+        }
+    }
+    // And the quarry.
+    for n in 0..9 {
+        let car = CARS[(n * 4 + 2) % CARS.len()];
+        let mode = if n % 3 == 1 { Mode::Race } else { Mode::Golf };
+        let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, n as u8 / 3, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
+    }
+    // On bikes too, down to the green.
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
+        }
     }
     all
 }
@@ -155,6 +195,64 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
     }
 }
 
+/// A round of Getaway, with everybody in a world of their own as in a match. Calls `look` after every step.
+pub(crate) fn play_chase(setup: Setup, cars: [CarKind; PLAYERS], mut look: impl FnMut(&[World], &chase::Case)) {
+    let mut worlds: Vec<World> = (0..PLAYERS).map(|slot| {
+        let mut w = Setup { car: cars[slot], ..setup }.world().with_chase(0).with_slot(slot);
+        w.guide(&[]);
+        w.patience = u32::MAX / 2;
+        w
+    }).collect();
+    let mut case = chase::Case::new(setup.seed as u32);
+    let mut inputs = [Input::default(); PLAYERS];
+    for tick in 1..=GO_TICK + chase::ROUND {
+        let rivals: Vec<Rival> = worlds.iter().map(|w| {
+            let solid = w.foot.is_none() && w.crashed <= 0.0 && w.invulnerable <= 0.0;
+            Rival { id: w.me, body: w.car.body(), kind: w.car.kind, lean: w.car.balance().lean, late: 0.05, solid }
+        }).collect();
+        for w in &mut worlds {
+            let me = w.me;
+            if tick % 8 == u32::from(me) {
+                inputs[me as usize] = bot::drive(w);
+            }
+            let others: Vec<Rival> = rivals.iter().filter(|r| r.id != me).copied().collect();
+            w.see_rivals(w.tick.into(), &others);
+            w.step(inputs[me as usize], &mut Vec::new());
+            inputs[me as usize].door = false;
+            // The first to ask gets it. Here nobody else does.
+            if let Some(walker) = w.foot && let Act::Entering(vehicle, _) = walker.act && w.keeper(vehicle).is_none() {
+                w.grab(vehicle, me, &walker);
+            }
+            for knock in std::mem::take(&mut w.rivals.knocks) {
+                if knock.on == 0 {
+                    case.knocked(tick, me, knock.push.0.long_side(knock.push.1) / rivals[0].body.mass);
+                }
+            }
+        }
+        if tick % 12 == 0 {
+            let all: Vec<chase::Someone> = worlds.iter().map(|w| chase::Someone {
+                slot: w.me,
+                body: w.car.body(),
+                on_foot: w.foot.is_some(),
+                ride: w.ride,
+                crashed: w.crashed > 0.0,
+                silent: false,
+            }).collect();
+            case.look(tick, Some(all[0]), &all[1..]);
+            if inputs[1..].iter().any(|i| i.lob) {
+                case.spike(tick);
+            }
+            for w in &mut worlds {
+                w.hear_of_chase(case.chase);
+            }
+        }
+        look(&worlds, &case);
+        if case.chase.ending.is_some() {
+            return;
+        }
+    }
+}
+
 /// The functions on their own, so that a difference in one of them is named.
 fn functions() -> String {
     type Function = fn(f32) -> f32;
@@ -201,19 +299,40 @@ fn line(round: Round) -> String {
     format!("{road:?}-{mode:?}-{density}-{car:?}-{harm:?}-{weather:?}-{who} {end} {whole:016x} {looks}")
 }
 
+/// The same for a round of Getaway, with all four worlds and the referee.
+fn chase_line(n: usize) -> String {
+    let cars = [CarKind::Coupe, CarKind::Pickup, CarKind::Rocket, CarKind::IceCream, CarKind::Muscle];
+    let (road, car, weather) = (Road::ALL[n], cars[n], weather(n));
+    let setup = Setup { harm: Harm::Normal, weather, ..setup(road, Mode::Race, (n % 3) as u8, car, n as u64 + 1) };
+    let (mut whole, mut looks, mut end) = (START, String::new(), String::new());
+    play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |all, case| {
+        let tick = all[0].tick;
+        if tick % EVERY == 0 || case.chase.ending.is_some() {
+            let h = all.iter().fold(hash(&format!("{case:?}"), START), |h, w| hash(&everything(w), h));
+            whole = (whole ^ h).wrapping_mul(0x100_0000_01b3);
+            write!(looks, "{:04x}", h >> 48).unwrap();
+        }
+        end = format!("{tick} {}", case.points()[0]);
+    });
+    format!("{road:?}-Getaway-{}-{car:?}-Normal-{weather:?}-bots {end} {whole:016x} {looks}", n % 3)
+}
+
 #[test]
 fn same_on_every_computer() {
     let system = format!("{} {}", std::env::consts::ARCH, std::env::consts::OS);
     let rounds = rounds();
-    let lines = bot::in_parallel(&rounds, |r| line(*r));
+    let mut lines = bot::in_parallel(&rounds, |r| line(*r));
+    lines.extend(bot::in_parallel(&(0..5).collect::<Vec<usize>>(), |n| chase_line(*n)));
     let text = format!("rules {RULES}\n{}{}\n", functions(), lines.join("\n"));
     let expected = EXPECTED.replace('\r', "");
     if std::env::var_os("BLESS").is_some() {
         let new = expected.lines().next() != text.lines().next();
-        // Another course at the end changes no round there was, and one that nobody can choose yet is on no leaderboard.
+        // Another course at the end changes no round there was.
         let hidden = |l: &&str| {
-            [Road::PuttPalace, Road::CutUp].iter().any(|r| l.starts_with(&format!("{r:?}")) && !Road::ALL.contains(r))
+            NEW.iter().any(|r| l.starts_with(&format!("{r:?}")))
         };
+        // Neither does another car, with rounds of its own at the end.
+        let new = new || text.starts_with(expected.trim_end());
         let new = new || text.lines().filter(|l| !hidden(l)).eq(expected.lines().filter(|l| !hidden(l)));
         assert!(new || expected == text, "the rules changed: raise RULES in record.rs first");
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/proof.txt"), &text).unwrap();
@@ -245,7 +364,7 @@ fn same_on_every_computer() {
         wrong == 0 && text.lines().count() == expected.lines().count(),
         "{wrong} lines differ on {system}, see above and the top of proof.rs"
     );
-    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", rounds.len());
+    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", lines.len());
 }
 
 #[test]
@@ -263,3 +382,23 @@ fn trace() {
     });
 }
 
+
+/// What bots make of it, one line for every moment something happens.
+#[test]
+#[ignore = "to look at"]
+fn chase() {
+    let get = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
+    let road = Road::ALL[get("ROAD", 0) as usize];
+    let car = CarKind::EVERY[get("CAR", 0) as usize];
+    let setup = Setup { harm: Harm::Normal, ..setup(road, Mode::Race, get("DENSITY", 1) as u8, car, get("SEED", 1)) };
+    play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |w, case| {
+        if w[0].tick % 240 == 0 && w[0].tick >= GO_TICK || case.chase.ending.is_some() {
+            let c = &case.chase;
+            print!("{:5.1} bar {:.2} bags {} van {:?} unk {} {:?}", w[0].tick as f32 / 240.0 - 10.0, c.bar, c.bags, c.van.map(|v| v as i32), c.unknown > w[0].tick, c.ending);
+            for w in w {
+                print!(" | {:4.0} {:5.1} {:4.0}{}{}{}", w.car.s, w.car.x, w.car.velocity_s(), if w.foot.is_some() { "F" } else { "" }, if w.crashed > 0.0 { "X" } else { "" }, if w.disabled() { "D" } else { "" });
+            }
+            println!(" {:?}", case.points());
+        }
+    });
+}

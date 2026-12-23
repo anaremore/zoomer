@@ -123,7 +123,7 @@ pub struct Preset {
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
-const MODES: [&str; 3] = ["golf", "race", "cut up"];
+const MODES: [&str; 4] = ["golf", "race", "cut up", "getaway"];
 const OFF_ON: [&str; 2] = ["off", "on"];
 const CARS: [&str; 2] = ["any car", "golf carts"];
 
@@ -232,6 +232,12 @@ fn bits(key: &str, what: &str, words: Option<Vec<String>>, options: &[&str]) -> 
     words.iter().try_fold(0, |all, word| Ok(all | 1 << choose(what, word, options)?))
 }
 
+/// A bit for the number of each course, from one for its place in `Road::EVERY`.
+fn by_number(places: u8) -> u8 {
+    let chosen = Road::EVERY.into_iter().enumerate().filter(|(i, _)| places >> i & 1 == 1);
+    if places == u8::MAX { places } else { chosen.fold(0, |all, (_, road)| all | 1 << road.index()) }
+}
+
 /// Puts what was written in place of `value`, if it makes sense.
 fn number(key: &str, written: Option<u64>, from: u64, to: u64, value: &mut usize) -> Result<(), String> {
     match written {
@@ -327,8 +333,8 @@ impl WrittenLobby {
         };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
-        let mode = if mode == 0 { Mode::Golf } else { Mode::Race };
-        if road == Road::PuttPalace && mode == Mode::Race {
+        let mode = [Mode::Golf, Mode::Race, Mode::Race, Mode::Getaway][mode];
+        if road == Road::PuttPalace && mode != Mode::Golf {
             return Err(format!("{} is only for golf", road.name()));
         }
         let traffic = choose("traffic", &self.traffic, &TRAFFIC)?;
@@ -364,7 +370,7 @@ impl Config {
             chat: written.chat.unwrap_or(true),
             passwords: written.player_passwords.unwrap_or(true),
             bots: written.player_bots.unwrap_or(true) && written.max_bots != Some(0),
-            courses: bits("courses", "course", written.courses, &courses)?,
+            courses: by_number(bits("courses", "course", written.courses, &courses)?),
             modes: bits("modes", "mode", written.modes, &MODES)?,
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
             damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,

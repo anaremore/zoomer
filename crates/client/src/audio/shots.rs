@@ -374,6 +374,38 @@ pub fn honk(size: f32, long: bool) -> Shot {
     ])
 }
 
+/// Rock is about to be blown up.
+pub fn siren() -> Shot {
+    let up = |at| warm(0.15, 420.0, 0.34).slide(700.0, 0.30).at(at).attack(0.08);
+    Shot::new([up(0.0), up(0.62), up(1.24), noise(0.03, 1600.0, 2.0, 0.5).attack(0.1)])
+}
+
+/// And there it goes, with stones that come down.
+pub fn blast() -> Shot {
+    Shot::new([
+        tone(0.95, 74.0, 0.42).slide(27.0, 0.14),
+        noise(0.85, 300.0, 0.5, 0.26),
+        noise(0.40, 1100.0, 0.6, 0.10).at(0.015),
+        noise(0.34, 190.0, 0.6, 0.70).at(0.08).attack(0.05),
+        noise(0.12, 2200.0, 1.2, 0.05).at(0.95),
+        noise(0.09, 1700.0, 1.2, 0.05).at(1.12),
+        noise(0.07, 2500.0, 1.2, 0.05).at(1.33),
+    ])
+    .important(0.4)
+}
+
+/// Four wheels meet the ground after so many seconds.
+pub fn landing(seconds: f32, heft: f32) -> Shot {
+    let p = (seconds / 2.4).clamp(0.1, 1.0);
+    Shot::new([
+        tone(lerp(0.2, 0.75, p), 104.0, 0.13).slide(46.0, 0.05),
+        noise(lerp(0.15, 0.55, p), 520.0, 0.6, 0.08),
+        warm(lerp(0.05, 0.18, p), 236.0, 0.07).slide(150.0, 0.06).at(0.02),
+        noise(lerp(0.05, 0.22, p), 1500.0, 1.8, 0.16).at(0.03).attack(0.02),
+    ])
+    .weighted(heft)
+}
+
 /// The catch of a car door, and the thump when it falls shut.
 pub fn door(shut: bool) -> Shot {
     let at = if shut { 0.0 } else { 0.10 };
@@ -544,6 +576,61 @@ pub fn spanner() -> Shot {
         noise(0.12, 2400.0, 1.4, 0.012),
         warm(0.06, 340.0, 0.04).at(0.004),
     ])
+}
+
+/// Something heavy on bodywork.
+pub fn hammer() -> Shot {
+    Shot::new([
+        noise(0.26, 1900.0, 1.2, 0.014),
+        tone(0.20, 410.0, 0.07).slide(330.0, 0.05),
+        tone(0.10, 1130.0, 0.12),
+        tone(0.05, 2210.0, 0.09),
+        tone(0.16, 120.0, 0.05).slide(80.0, 0.03),
+    ])
+}
+
+/// A suction cup lets go, and the dent with it.
+pub fn pop() -> Shot {
+    Shot::new([
+        tone(0.34, 190.0, 0.07).slide(760.0, 0.045),
+        noise(0.16, 1300.0, 1.2, 0.02),
+        warm(0.12, 95.0, 0.10).at(0.02),
+        tone(0.06, 660.0, 0.16).at(0.05),
+    ])
+}
+
+/// One stroke of a jack.
+pub fn pump() -> Shot {
+    Shot::new([
+        warm(0.09, 210.0, 0.09).slide(330.0, 0.09).attack(0.015),
+        noise(0.09, 1500.0, 2.0, 0.05).attack(0.01),
+        noise(0.12, 2500.0, 1.4, 0.010).at(0.10),
+    ])
+}
+
+/// A tire on the road, or a car on its tires.
+pub fn bounce(heavy: bool) -> Shot {
+    let p = if heavy { 1.0 } else { 0.5 };
+    Shot::new([
+        tone(0.42 * p, 150.0, 0.09).slide(66.0, 0.04),
+        noise(0.20 * p, 480.0, 0.9, 0.04),
+        warm(0.08 * p, 260.0, 0.10).slide(180.0, 0.08).at(0.03),
+    ])
+}
+
+/// Steam that has waited for somebody to open.
+pub fn hiss() -> Shot {
+    Shot::new([noise(0.20, 4200.0, 0.8, 0.45).slide(2600.0, 0.4).attack(0.02), noise(0.10, 900.0, 0.8, 0.2).attack(0.02)])
+}
+
+/// Small wheels.
+pub fn trundle() -> Shot {
+    Shot::new([noise(0.12, 360.0, 1.4, 0.16).attack(0.04), noise(0.05, 1500.0, 1.6, 0.14).attack(0.04)])
+}
+
+/// A flat hand on a roof.
+pub fn pat() -> Shot {
+    Shot::new([noise(0.15, 760.0, 0.9, 0.022), tone(0.16, 170.0, 0.05).slide(120.0, 0.03)])
 }
 
 pub fn repaired() -> Shot {

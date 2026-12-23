@@ -73,6 +73,13 @@ impl Body {
     }
 
     pub fn touches(&self, other: &Body) -> Option<Contact> {
+        // Clipping a corner slides past instead of stopping dead.
+        self.touches_by(other, |long, _, depth| if !long && depth < GLANCE { depth - 10.0 } else { depth })
+    }
+
+    /// The way out is the one that costs the least: `cost` is asked whether it is along one of
+    /// the two, which way it is and how far.
+    pub(crate) fn touches_by(&self, other: &Body, cost: impl Fn(bool, (f32, f32), f32) -> f32) -> Option<Contact> {
         let d = (other.x - self.x, other.s - self.s);
         let most = self.half_length + self.half_width + other.half_length + other.half_width;
         if d.0.abs() > most || d.1.abs() > most || (self.y - other.y).abs() > 1.4 {
@@ -86,10 +93,9 @@ impl Body {
                 if depth <= 0.0 {
                     return None;
                 }
-                // Clipping a corner slides past instead of stopping dead.
-                let cost = if i == 0 && depth < GLANCE { depth - 10.0 } else { depth };
+                let side = if apart < 0.0 { -1.0 } else { 1.0 };
+                let cost = cost(i == 1, (axis.0 * side, axis.1 * side), depth);
                 if best.is_none_or(|b| cost < b.2) {
-                    let side = if apart < 0.0 { -1.0 } else { 1.0 };
                     best = Some(((axis.0 * side, axis.1 * side), depth, cost));
                 }
             }
@@ -167,9 +173,11 @@ impl Body {
         let (sin, cos) = way.sine_cosine();
         let (n, t) = ((side * cos, -side * sin), (sin, cos));
         let over = (self.x.abs() - edge) * cos + self.reach(n);
-        if over <= 0.0 {
-            return None;
-        }
+        (over > 0.0).then(|| self.off_plane(n, t, over))
+    }
+
+    /// Bounces off something straight that it is in this deep. `n` points into that, and `t` along it.
+    pub(crate) fn off_plane(&mut self, n: (f32, f32), t: (f32, f32), over: f32) -> (f32, (f32, f32)) {
         self.x -= n.0 * over;
         self.s -= n.1 * over;
         let at = self
@@ -180,12 +188,12 @@ impl Body {
         let v = self.speed_at(at);
         let meeting = v.0 * n.0 + v.1 * n.1;
         if meeting <= 0.0 {
-            return Some((0.0, at));
+            return (0.0, at);
         }
         let j = (1.0 + BOUNCE) * meeting / self.give(at, n);
         let rub = (-(v.0 * t.0 + v.1 * t.1) / self.give(at, t)).clamp(-RUB * j, RUB * j);
         self.push(at, (t.0 * rub - n.0 * j, t.1 * rub - n.1 * j));
-        Some((j.long_side(rub) / self.mass, at))
+        (j.long_side(rub) / self.mass, at)
     }
 }
 
@@ -363,8 +371,14 @@ impl Loose {
             return felt::rest(self, putt::hole_at(self.body.s), dt);
         }
         let b = &mut self.body;
+        let lost = self.empty.is_some() && vehicle.kind.car().is_bike() && b.vx.long_side(b.vs) < 0.5;
+        if lost && b.y <= -HOLE_DEPTH {
+            // Down there nobody could reach it. Their riders climb out, and take it with them.
+            (b.x, b.y) = ((HOLE_HALF_SIZE + 1.5).signed_like(b.x), 0.0);
+            (b.vx, b.vs, self.rise) = (0.0, 0.0, 0.0);
+        }
         let down = b.y < -LIP;
-        let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { 0.0 };
+        let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { road.floor(b.x, b.s) };
         if down && self.wrecked.is_none() {
             self.wrecked = Some(0.0);
         }
@@ -382,6 +396,7 @@ impl Loose {
             b.vs += bend * x * along * dt;
             b.yaw -= bend * along * dt;
         }
+        let was = (b.x, b.s);
         b.y += self.rise * dt;
         self.rise -= GRAVITY * dt;
         self.roll += self.roll_speed * dt;
@@ -392,6 +407,10 @@ impl Loose {
             // Comes to rest on its wheels or its roof.
             let half = if kept { TAU } else { PI };
             let rest = (self.roll / half).round() * half;
+            // A bike that has gone over lies on its side.
+            let over = wrap(self.roll);
+            let lies = vehicle.kind.car().is_bike() && over.abs() > 0.5;
+            let rest = if lies { bike::LYING.signed_like(over) } else { rest };
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
             let (sin, cos) = b.yaw.sine_cosine();
@@ -400,7 +419,10 @@ impl Loose {
             let on_roof = rest.wrapped(TAU) > 1.0;
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
-                let drag = if on_roof {
+                let drag = if lies {
+                    // On its handlebars and pedals, so that it doesn't get far without its rider.
+                    11.0
+                } else if on_roof {
                     5.0
                 } else if self.empty.is_some() && forward.abs() < 3.0 {
                     // Whole, and out of gear: it can be pushed.
@@ -434,6 +456,10 @@ impl Loose {
         if down {
             b.off_pit_walls();
         } else {
+            if road.floor(b.x, b.s) > b.y + quarry::STEP {
+                // Against the face of a ledge.
+                (b.x, b.s, b.vx, b.vs) = (was.0, was.1, b.vx * -0.3, b.vs * -0.3);
+            }
             b.off_walls(road);
         }
     }
@@ -508,16 +534,16 @@ impl Traffic {
 
 impl World {
     /// Traffic waits behind the grid, bumper to bumper, until the start. Nobody may
-    /// drive through the cars lined up there.
-    pub(crate) fn hold_traffic(&mut self) {
+    /// drive through the cars lined up there. Whoever would be short of `from` joins the queue at `line`.
+    pub(crate) fn hold_traffic(&mut self, from: f32, line: f32) {
         for lane in LANES / 2..LANES {
             let mut waiting: Vec<(f32, usize)> = (0..self.traffic.vehicles.len())
                 .filter(|&i| self.traffic.vehicles[i].x == lane_x(lane))
                 .map(|i| (self.traffic.position(i, self.time), i))
-                .filter(|v| v.0 < GRID + 30.0)
+                .filter(|v| v.0 < from)
                 .collect();
             waiting.sort_by(|a, b| b.0.order(&a.0));
-            let mut line = GRID - ROW - 14.0;
+            let mut line = line;
             for (_, i) in waiting {
                 let slot = self.wake(i);
                 let body = &mut self.loose[slot].body;
@@ -544,6 +570,12 @@ impl World {
         index >= self.traffic.vehicles.len()
             || self.slots.get(index) == Some(&0) && self.traffic.vehicles.get(index).is_none_or(own)
             || self.taken.get(index) == Some(&true)
+    }
+
+    /// A vehicle as what other things run into.
+    pub(crate) fn solid(&self, index: usize, body: &Body) -> Solid {
+        let kind = self.traffic.vehicles[index].kind.car();
+        Solid::of(kind, body, self.loose_at(index).map_or(0.0, |l| l.roll), false)
     }
 
     pub fn loose_at(&self, index: usize) -> Option<&Loose> {
@@ -885,7 +917,7 @@ impl World {
         let now = if near && (now - v.x).abs() < 1.0 { v.x } else { now };
         let size = (b.half_width, b.half_length);
         // Nobody swerves at speed, and trucks never do.
-        if v.kind == Kind::Truck || (now == v.x && speed.abs() > 15.0) {
+        if matches!(v.kind, Kind::Truck | Kind::Dumper) || (now == v.x && speed.abs() > 15.0) {
             return v.x;
         }
         let blocked = |x: f32| braking(x, x, b.s, 10.0 * way, size, others) > 0.35;
@@ -990,7 +1022,7 @@ impl World {
             let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
                 continue;
             };
-            let Some(contact) = one.touches(&two) else { continue };
+            let Some(contact) = self.solid(first, &one).meets(&self.solid(second, &two)) else { continue };
             let (a, b) = (self.wake(first), self.wake(second));
             let push = one.collide(&mut two, contact);
             (self.loose[a].body, self.loose[b].body) = (one, two);

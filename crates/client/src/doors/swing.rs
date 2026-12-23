@@ -7,11 +7,12 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
-use sim::{Act, Body, Damage, Event, Kind, Life, Part, Phase, Walker, World};
+use sim::{Act, Body, CarKind, Damage, Event, Kind, Life, Part, Phase, Walker, World};
 
 use super::{Door, cut, entry::{self, Path, What}, footwell};
 use crate::{
     Game,
+    bikes,
     art::Shape,
     audio::{GameEvent, Play, shots},
     clips::Cast,
@@ -130,7 +131,7 @@ impl Doors {
     pub fn pose(&self, key: Key) -> Option<(Pose, Transform)> {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
         let (pose, place) = it.path.pose(it.what, it.t);
-        Some((pose, *self.cars.get(&it.vehicle)? * place))
+        Some((pose, self.beside(it)? * place))
     }
 
     /// Where the player's own eyes are while they get in or out, for those who drive from the seat, and how
@@ -138,12 +139,31 @@ impl Doors {
     pub fn eyes(&self) -> Option<(Transform, f32)> {
         let it = self.moves.get(&Key::Me).filter(|m| !m.sat)?;
         let (eyes, share) = it.path.eyes(it.what, it.t);
-        Some((*self.cars.get(&it.vehicle)? * eyes, share))
+        Some((self.beside(it)? * eyes, share))
+    }
+
+    /// The space that somebody moves in who gets in or out: that of the car, but a bike may lie on its side.
+    fn beside(&self, it: &Move) -> Option<Transform> {
+        let car = *self.cars.get(&it.vehicle)?;
+        Some(if it.path.kind.is_bike() { upright(it.path.kind, car) } else { car })
+    }
+
+    /// How far whoever gets on this bike has picked it up.
+    pub fn picked_up(&self, vehicle: u32) -> f32 {
+        let hands = self.moves.values().filter(|m| m.vehicle == vehicle && m.what != What::Out && m.path.kind.is_bike());
+        hands.map(|m| entry::picked_up(m.t)).fold(0.0, f32::max)
     }
 
     /// Whoever steals this car: the seconds on their clock, and on which side they are.
     pub fn thief(&self, vehicle: u32) -> Option<(f32, f32)> {
         self.moves.values().find(|m| m.vehicle == vehicle && m.what == What::Steal).map(|m| (m.t, m.side))
+    }
+
+    /// The side on which a car is drawn with a door that can open, even if that is shut, and whether that
+    /// door is missing.
+    pub fn cut(&self, vehicle: u32) -> Option<(f32, bool)> {
+        let it = self.swings.get(&vehicle)?;
+        it.rig.as_ref().map(|r| (it.side, r.leaves.is_empty()))
     }
 
     pub fn car(&self, vehicle: u32) -> Option<Transform> {
@@ -158,12 +178,24 @@ impl Doors {
     }
 }
 
+/// A bike as if it stood on its wheels where it is.
+pub fn upright(kind: CarKind, bike: Transform) -> Transform {
+    // It lies on the road at some height, and its wheels are down there.
+    let ahead = bike.forward();
+    let up = Vec3::Y.reject_from_normalized(*ahead).normalize_or(Vec3::Y);
+    let over = bike.up().angle_between(up);
+    Transform::from_translation(bike.translation - Vec3::Y * bikes::lifted(kind, over)).looking_to(ahead, up)
+}
+
 /// The way through a car's door for one person.
 pub fn path(w: &World, vehicle: u32, who: &Character, side: f32, hinge: Option<f32>) -> Option<Path> {
     let kind = w.traffic.vehicles.get(vehicle as usize)?.kind.car();
     let club = crew::style(w, vehicle).is_some();
     let lower = if club { crew::LOWER } else { 0.0 };
-    Some(Path::new(kind, who, super::door(kind, club), hinge.unwrap_or(kind.spec().half_width - 0.05), side, lower))
+    let mut path = Path::new(kind, who, super::door(kind, club), hinge.unwrap_or(kind.spec().half_width - 0.05), side, lower);
+    let lies = w.loose_at(vehicle as usize).filter(|_| kind.is_bike()).map_or(0.0, |l| l.roll);
+    path.lies = if lies.abs() > 0.3 { lies } else { 0.0 };
+    Some(path)
 }
 
 /// The side whose door somebody uses, as in `sim::foot`.
@@ -323,6 +355,35 @@ fn recipe(w: &World, look: &Look, vehicle: u32, side: f32, remote: bool) -> Opti
     Some(Recipe { want, door, club, damage })
 }
 
+/// A car that nobody sits in, before anything happened to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub kind: Kind,
+    pub club: Option<u32>,
+    color: u32,
+    wear: Wear,
+}
+
+impl Stand {
+    pub fn of(w: &World, look: &Look, vehicle: u32) -> Option<Self> {
+        let v = w.traffic.vehicles.get(vehicle as usize)?;
+        let slot = vehicle.checked_sub(w.own(0)).unwrap_or(u32::MAX) as usize;
+        let wear = look.wears.get(slot).map_or(Wear::default(), |on| on.of_car());
+        Some(Self { kind: v.kind, club: crew::style(w, vehicle), color: v.color, wear })
+    }
+
+    /// `open` is for one with its windows open, whose door has just moved.
+    pub fn shape(&self, open: bool) -> Shape {
+        let Self { kind, club, color, wear } = *self;
+        match (club, kind) {
+            (Some(style), _) => crew::taken(style),
+            (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, rides::own_paint(car, color), wear),
+            _ if open => rides::driven(kind, color),
+            _ => rides::shape(kind, color),
+        }
+    }
+}
+
 impl Recipe {
     fn make(self) -> Made<Shape> {
         let Want { kind, color, wear, remote, .. } = self.want;
@@ -330,11 +391,7 @@ impl Recipe {
         let paint = rides::own_paint(car, color);
         let side = if self.want.left { -1.0 } else { 1.0 };
         let on_the_road = rides::from_the_road(car);
-        let standing = match (self.club, kind) {
-            (Some(style), _) => crew::taken(style),
-            (_, Kind::Own(car)) if wear != Wear::default() => trim::parked(car, paint, wear),
-            _ => rides::driven(kind, color),
-        };
+        let standing = Stand { kind, club: self.club, color, wear }.shape(true);
         let mut driven = match self.club {
             Some(style) => crew::taken(style),
             None if on_the_road && !kind.is_legend() => rides::driven(kind, color),

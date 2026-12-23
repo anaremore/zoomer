@@ -27,6 +27,23 @@ there, and the same key then shows you the file. The results card also has "Save
 the round. Clips have the sound of the game, but never anybody's voice, chat or name.
 On Linux they are proper videos if `ffmpeg` is installed, and small GIFs without sound if not.
 
+## On two wheels
+
+The Putter is in the garage from the start, next to the cars. It has the same buttons, but steering makes it lean, and
+the lean makes it turn: slowly it turns round in four meters, and the faster it goes the longer it takes to lie down.
+It fits between two cars. Hits that would dent a car throw you off, and then you walk back, pick it up and ride on.
+
+How easily you fall without anybody's help is up to the handling in the settings. On Relaxed you never do. On Normal
+it takes the brake for more than a second in the middle of a hard turn, or a hard turn on the gravel. On Sim both
+happen at once, and braking hard in a straight line sends you over the handlebars.
+
+Two more wait in the garage, and cost style points instead of a theft:
+
+- **The Mulligan**, 12,000 points: long, low and lazy. It takes its time to lie down, but it is heavy enough to keep
+  you on it in hits that throw anybody off the Putter, and it hits the ball further.
+- **The Shank**, 40,000 points: 190 mph without boost, which no car gets near. It lies down at once, lifts its front
+  wheel when it pulls away and its back one when you brake, throws you off sooner than the others, and is no good at golf.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
@@ -35,6 +52,19 @@ On foot: W A S D or the left stick, the mouse or the right stick to look, Shift 
 run, Space or A to jump, and hold E or X beside a broken car to repair it. The pedals
 walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
+
+## Getaway
+
+One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with
+computer players or in a lobby. A round takes two minutes at most.
+
+- **The robber** has five bags in the trunk and has to keep moving. After about a minute a van waits beside the road,
+  under a green light: pull up next to it, slowly. Staying free until time is up counts too, but pays less.
+- **The police** have to stop the robber and stay close until the bar at the top is full. Boxing them in or catching
+  them on foot does it as well. Hard hits, crashes and spikes cost the robber a bag.
+- The button for the lob (**Ctrl**, LB) puts spikes on the road in front of the robber, once a round for all of the police.
+- Out of sight of the police, another car hides the robber for a while. Nobody knows what they drive until then.
+- Points are for every second in freedom and for bags that got away, or for arrests, bags and staying close.
 
 ## Waving and dancing
 
@@ -58,6 +88,12 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
 - Choose a player in the lobby, at the results or in the pause menu to mute them, change how loud they are, or
   add them as a friend. The host can also make them the host, or remove them for half an hour. Muting is for their
   voice and what they write, only you know of it, and the game remembers it in other lobbies too.
+- If you come while a match is on, you are in the lobby and play in the next one. Until then you can write, or watch
+  the match from behind any of the cars. The key for the camera goes on to the next car, and the pause menu leads
+  back to the lobby.
+- Next to each name is how many matches of the evening they won. A match counts when at least two took part, and
+  computer opponents can win too. The wins last as long as the lobby. If you leave and come back, yours are still
+  there, unless the server has no friends (see below), and then they only last through a lost connection.
 - Whoever left or was cut off finds the way back on top of the multiplayer page.
 
 ## Friends
@@ -71,8 +107,9 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
   lobby with a password asks for it, unless its host invited you. An invitation is for one player,
   once, and for 5 minutes.
 - Whoever you turn down only sees that there is no answer yet. Whoever you block can't
-  see you, ask you or invite you, and you don't read or hear them. They aren't told, and the
-  list of those you blocked is where you undo it.
+  see you, ask you or invite you, and can't come into a lobby that you host. In other lobbies neither of you hears
+  or reads the other. They aren't told, and the list of those you blocked is where you undo it. Somebody who is in
+  your lobby already stays until you remove them.
 - "Appear offline" and the small notices are in Settings, Player. Notices never show while driving.
 - Two people with the same name have a short number behind it. The word "friend" next to a player means
   that it really is them, whatever anybody else calls themselves.
@@ -82,7 +119,8 @@ Friends is in the main menu, in the lobby, at the results and in the pause menu.
 Voice chat is off until a player turns it on under Settings > Voice, and the microphone
 stays closed until then. Hold V, press in the right stick of a gamepad or hold R3 or L3 on
 the wheel to talk, or choose to just speak. In the lobby and at the results everyone hears
-everyone. For the match the host picks everyone, nearby cars, or off. Left and right on a player in
+everyone. For the match the host picks everyone, nearby cars, or off, and everybody gets a line in the chat when
+that changes. Left and right on a player in
 the lobby or the pause menu turn them up and down, and choosing them has a button to mute them.
 
 Voices are Opus at 24 kbit/s over a WebSocket of their own (`/voice`), so the game never

@@ -19,6 +19,7 @@ use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
     clips::{self, Cast, Told},
+    bikes::Stance,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
     emotes::{self, Emotes},
@@ -362,16 +363,20 @@ fn paint_own(
     let wear = settings.worn().wear;
     // Whose own car stands where follows from its color.
     let w = &game.world;
-    let wears = std::array::from_fn(|slot| {
+    let on: [(Wear, Plate); sim::PLAYERS] = std::array::from_fn(|slot| {
+        let me = (wear, settings.plate);
         let Some(room) = mine else {
-            return if slot == w.me as usize { wear } else { default() };
+            return if slot == w.me as usize { me } else { default() };
         };
         let color = w.traffic.vehicles.get(w.own(slot) as usize).map_or(0, |v| v.color);
         let owner = room.players.iter().find(|p| p.color as u32 + 1 == color);
-        owner.map_or(default(), |p| wear_of(&session, &settings, p.id))
+        owner.map_or(default(), |p| if p.id == room.you { me } else { (p.wear, p.plate) })
     });
-    if look.wears != wears {
-        look.wears = wears;
+    // Whatever somebody has written on theirs, a clip is for anybody to see.
+    let shown_plate = |plate| if game.film.is_clip() { Plate::new("ZOOMER") } else { plate };
+    let (wears, plates) = (on.map(|o| o.0), on.map(|o| shown_plate(o.1)));
+    if (look.wears, look.plates) != (wears, plates) {
+        (look.wears, look.plates) = (wears, plates);
     }
     // A ghost sees no other color than this one.
     let ghost = w.is_ghost();
@@ -498,7 +503,7 @@ fn cars(
         let road = game.world.road;
         // Nobody sends how deep they are: over the hole, that follows by itself.
         let mut fall = sim::Fall::default();
-        if road != sim::Road::PuttPalace && let Some(f) = falls.get_mut(car.0) {
+        if road != sim::Road::PuttPalace && (road != sim::Road::QuarryDrop || sim::over_hole(r.car.x, r.car.s)) && let Some(f) = falls.get_mut(car.0) {
             let there = game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s);
             if !there {
                 *f = fall;
@@ -513,6 +518,10 @@ fn cars(
             let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
             let mut mine = sim::Fall::default();
             crate::palace::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), r.kind, r.car, r.yaw + r.drift, r.car_speed, steps)
+        } else if road == sim::Road::QuarryDrop && !(game.world.traffic.hole && sim::over_hole(r.car.x, r.car.s)) {
+            let steps = (time.delta_secs() * sim::TICK_RATE as f32).round().min(60.0) as u32;
+            let mut mine = sim::Fall::default();
+            crate::quarry::theirs(falls.get_mut(car.0).unwrap_or(&mut mine), (r.car.x, r.car.s), r.yaw + r.drift, r.car_speed, r.kind.spec().springy(), steps)
         } else {
             (fall.y, scene::dive(fall.y))
         };
@@ -522,7 +531,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
@@ -562,7 +571,15 @@ fn cars(
         }
         t.translation = place;
         t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
+        if r.kind.is_bike() {
+            *t = *t * stance(r).place(r.kind);
+        }
     }
+}
+
+/// How their bike stands. Its handlebars are part of the rest of it.
+fn stance(r: &super::Remote) -> Stance {
+    Stance { steered: 0.0, ..Stance::of(&r.sits_in()) }
 }
 
 /// Puts everyone's own character at the wheel of their car. On the grid they do the
@@ -574,7 +591,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (club, emotes, doors): (Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
+    (look, club, emotes, doors): (Res<Look>, Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -588,12 +605,13 @@ fn drivers(
         // Their own plate stays on their own car.
         let own = !rides::from_the_road(r.kind) && paint == mine;
         let theirs = || if game.film.is_clip() { Plate::new("ZOOMER") } else { player.plate };
-        let plate = if own { theirs() } else { crate::foot::plate_of(&game.world, r.ride) };
+        let plate = if own { theirs() } else { look.plate(w, r.ride) };
         let wear = dressed.car(i, w, r).and_then(|d| d.car).map_or(default(), |c| c.2);
         let want = (r.kind, paint, player.driver, plate, wear);
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
+                    driver.stance = stance(r);
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {
@@ -639,6 +657,11 @@ fn wheels(
             let light = dressed.and_then(|d| d.glow.as_ref());
             t.scale = if light.is_some() { Vec3::ONE } else { Vec3::ZERO };
             t.rotation = wear::sag(&r.damage).inverse();
+            t.translation = Vec3::ZERO;
+            if r.kind.is_bike() {
+                let upright = stance(r).place(r.kind).to_isometry().inverse();
+                (t.translation, t.rotation) = (upright.translation.into(), upright.rotation * t.rotation);
+            }
             if let Some(light) = light.filter(|light| mesh.0 != **light) {
                 mesh.0 = light.clone();
             }
@@ -650,10 +673,11 @@ fn wheels(
             t.scale = Vec3::ZERO;
             continue;
         };
-        let (down, size) = wear::flat(&r.damage, wheel.1).unwrap_or((0.0, Vec3::ONE));
+        let bike = r.kind.is_bike();
+        let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         t.translation = *home - Vec3::Y * home.y * down;
-        let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
+        let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
         if mesh.0 != *want {
             mesh.0 = want.clone();
@@ -710,6 +734,7 @@ fn balls(
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
         // On the small holes balls are always close, and one that is solid for us has to look like it.
         let solid = match game.world.putt {
+            _ if game.onlooker => 1.0,
             Some(_) => if guest.hits { 1.0 } else { 0.4 },
             None if guest.hits => solid,
             None => solid * 0.6,
@@ -818,6 +843,9 @@ fn tags(
             };
             (near..500.0).contains(&ahead).then_some((r, spot))
         });
+        // Nobody knows who that is.
+        let hidden = game.world.chase.is_some_and(|c| !c.in_sight);
+        let place = place.filter(|(r, _)| !(hidden && game.world.chase.is_some_and(|c| c.robber == r.id)));
         let Some((r, spot)) = place else {
             visible.set_if_neq(Visibility::Hidden);
             continue;

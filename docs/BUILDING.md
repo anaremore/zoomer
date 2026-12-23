@@ -18,13 +18,14 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
-`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up,
+`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--menu-shots DIR --menu-part courses --size 2560x1440` photographs every course, and `python scripts/course_cards.py DIR`
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
+`--diagrams DIR` draws the part diagram of every car, whole and broken, as bare dots (`crates/client/src/diagram.rs`).
 
 `--clips DIR` makes a clip in a hidden run and exits, for example with `--bot`, `--stroll --doom` or `--road 5`.
 `crates/client/src/clips/rehearsal.rs` says how to choose the moment. `ffprobe FILE` tells what is in it.
@@ -56,6 +57,17 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   It is in neither `Road::ALL` nor `Road::EVERY`, as it is a mode of its own and no course for the others:
   `cargo run -- --road 6 --race`.
   `--endless` keeps a run going after a crash, for looking at it and for measuring.
+- Getaway, one robber against police: the rules and the referee are in `crates/sim/src/chase.rs`, how bots drive it in
+  `bot/pursuit.rs`, and the rounds of a match in `crates/server/src/rooms/chase.rs`. What is on the screen and on the road
+  for it is in `crates/client/src/getaway`. Alone there is a server inside the game: `crates/server/src/home.rs`.
+  How fair it is: `RUNS=8 cargo test --release -p server --lib chases -- --ignored --nocapture` has bots play it on every
+  course and counts who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` (the robber's car) pick what to play.
+  `cargo run -- --net-alone --road 0 --net-shots DIR --net-rounds 2` plays rounds by itself, with pictures of what happens.
+- Quarry Drop: the ledges, jumps and blasts are the tables at the top of `crates/sim/src/quarry.rs`, where the height of
+  everything is measured from the haul road beside the ledges. `cargo run --release -p sim --example quarry -- 3` has the
+  bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.
+  Its look is in `crates/client/src/quarry` and follows from those tables: `ground.rs` is the rock and the roads,
+  `props.rs` what stands about, `machines.rs` what works there, `shows.rs` what moves and is heard.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
@@ -86,6 +98,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.
   `cargo run -- --doors DIR --only "0:out 0:in:back van:steal"` takes a picture of every third frame, and
   `rehearsal.rs` says what else it can do. `hood` cuts out the hood in the same way.
+- Repairs are in `crates/client/src/mend`. `acts.rs` says who has what in which hand and how far the part is, all from
+  how much is done, so the rules alone decide how long it takes. `tools.rs` draws what they work with.
+  `cargo run -- --repairs DIR --only "0:front-left=90 1:engine=90:near"` takes pictures, see `rehearsal.rs`.
 - What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
   They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
   is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface

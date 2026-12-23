@@ -16,6 +16,7 @@ use crate::{
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY},
     input::pad,
+    net::Request,
     people::stage,
     preview,
     settings::{MatchSetup, Settings},
@@ -177,6 +178,11 @@ impl Ctx<'_> {
         self.sounds.write(UiSound::Confirm);
         let (mut setup, car) = (self.settings.solo, self.settings.car);
         setup.seed = random_seed();
+        // Cut Up has no ball, no end and no entrance to show them with.
+        let shows = matches!(item.shelf(), Shelf::Blast | Shelf::Moves | Shelf::Ball | Shelf::Trail | Shelf::Entrance);
+        if setup.is_cut_up() && shows {
+            setup = MatchSetup { road: default(), seed: setup.seed, ..default() };
+        }
         match item.shelf() {
             Shelf::Blast | Shelf::Moves => self.game.begin_encore(setup, car),
             Shelf::Ball | Shelf::Trail => self.game.begin(MatchSetup { mode: sim::Mode::Golf, ..setup }, car, false),
@@ -195,6 +201,24 @@ impl Ctx<'_> {
     pub(super) fn back_to_shop(&mut self) {
         self.go(Screen::Shop);
         self.menu.focus = self.menu.looked.map(Id::Goods);
+    }
+
+    /// Buys the car on the turntable, once they are sure.
+    pub(super) fn buy_car(&mut self, car: CarKind) {
+        let which = Some(usize::from(car.index()));
+        if self.menu.asking != which && shop::price(car).is_some_and(|p| p <= self.settings.style_points) {
+            self.menu.asking = which;
+            self.sounds.write(UiSound::Move);
+        } else if self.settings.pay_for(car) {
+            (self.menu.asking, self.menu.locked) = (None, None);
+            self.settings.car = car;
+            if self.lobby().is_some() {
+                self.requests.write(Request::SetCar(car));
+            }
+            self.sounds.write(UiSound::Confirm);
+        } else {
+            self.sounds.write(UiSound::Back);
+        }
     }
 
     /// Buys a thing, puts it on or takes it off, whichever comes next.
@@ -363,6 +387,7 @@ fn picture(v: &View, open: Shelf) -> El {
     let hint = match (tried, s.car) {
         (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
         (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
+        (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels.".into(),
         // Paint that moves is all there is to see.
         (Some(_), _) if open == Shelf::Finish && matches!(s.outfit().wear.on(Shelf::Paint), Some(Item { make: Make::Living(..), .. })) => {
             "Your paint moves by itself, and takes no finish.".into()

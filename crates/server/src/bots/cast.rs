@@ -23,7 +23,7 @@ impl Actor {
     }
 }
 
-pub const CAST: [Actor; 8] = [
+pub const CAST: [Actor; 9] = [
     // Plate: OTTO 1
     Actor {
         name: "Otto Pilot",
@@ -119,5 +119,17 @@ pub const CAST: [Actor; 8] = [
         wear: [2, 0, 4],
         chatty: 0.8,
         noisy: 0.2,
+    },
+    // Plate: MO PED
+    Actor {
+        name: "Mo Ped",
+        car: CarKind::Scooter,
+        look: [
+            1, 2, 1, 0, 0, 0, 4, 0, 3, 8, 0, 1, 8, 0, 1, 7, 6, 2, 9, 3, 2, 9,
+            4, 1, 8, 6, 2, 10, 3, 1, 4, 0, 1, 0, 0, 77, 79, 32, 80, 69, 68, 0, 0,
+        ],
+        wear: [0, 3, 2],
+        chatty: 0.7,
+        noisy: 0.9,
     },
 ];

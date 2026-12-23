@@ -72,17 +72,20 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "ends" | "courses")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "courses")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway")) {
         steps.extend(cut_up());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up")) {
+        steps.extend(getaway());
     }
     app.insert_resource(Script {
         folder,
@@ -131,6 +134,11 @@ fn key(key: KeyCode) -> [Option<Press>; 2] {
 fn talks(w: &mut World, id: u8) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
     w.resource_mut::<Voice>().pretend_talking(id, until);
+}
+
+/// The match that we play with others is over.
+fn over_and_out(w: &mut World) {
+    w.resource_mut::<Game>().world.phase = Phase::Done;
 }
 
 /// A thing in the shop.
@@ -228,7 +236,7 @@ fn ends_with(w: &mut World, end: End) {
     g.world.clock = g.world.played as f32 / sim::TICK_RATE as f32;
     g.world.strokes = end.strokes;
     g.world.style = end.style.iter().sum();
-    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2] };
+    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2], ..default() };
     if end.mode == Mode::Golf {
         g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
         g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
@@ -461,7 +469,20 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("the taxi is locked too", |w| w.resource::<Menu>().car(settings(w)) == (CarKind::Taxi, true)),
         LEFT,
-        Check("past them comes the police car", |w| settings(w).car == CarKind::Police),
+        Shot("setup-price"),
+        Do(|w| w.resource_mut::<Settings>().style_points = 12_000),
+        ENTER,
+        Check("nobody rides off with more than they can pay for", |w| !settings(w).owns(CarKind::Rocket) && settings(w).style_points == 12_000),
+        LEFT,
+        LEFT,
+        ENTER,
+        Check("a bike asks before it takes any points", |w| !settings(w).owns(CarKind::Cruiser)),
+        Shot("setup-buy"),
+        ENTER,
+        Check("and is theirs then", |w| settings(w).car == CarKind::Cruiser && settings(w).style_points == 0),
+        Do(|w| w.resource_mut::<Settings>().unlocked.clear()),
+        LEFT,
+        Check("past them comes the scooter", |w| settings(w).car == CarKind::Scooter),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),
@@ -1086,7 +1107,7 @@ fn script() -> Vec<Step> {
         Check("paint_lava is shown", |w| tries(w, "paint_lava")),
         Wait(1.0),
         Shot("shop-living"),
-        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::ALL.map(|r| r.legend()).into_iter().take(2))),
+        Do(|w| w.resource_mut::<Settings>().unlocked.extend(sim::Road::LEGENDARY.map(|r| r.legend()).into_iter().take(2))),
         Do(|w| scroll_to(w, "paint_midas")),
         Click(goods("paint_midas"), 0.5),
         Release,
@@ -1146,8 +1167,11 @@ fn script() -> Vec<Step> {
         // Trying things on.
         Click(goods("blast_kraken"), 0.5),
         Release,
+        // Cut Up has no ball to show it with, so it is shown on another road.
+        Do(|w| w.resource_mut::<Settings>().solo.road = sim::Road::CutUp),
         Click(Id::TryOut, 0.2),
         Release,
+        Do(|w| w.resource_mut::<Settings>().solo.road = sim::Road::default()),
         Check("a show can be seen for nothing", |w| {
             page(w).is_none() && settings(w).trial == Some("blast_kraken") && !has_on(w, "blast_kraken")
         }),
@@ -1734,7 +1758,7 @@ fn script() -> Vec<Step> {
         Check("in a room as a guest", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
-        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
+        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Scooter)),
         Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
         Do(|w| talks(w, 0)),
         Shot("room-guest"),
@@ -1817,20 +1841,17 @@ fn script() -> Vec<Step> {
         Check("in a room as the host", |w| focus(w) == Some(Id::StartMatch)),
         Click(Id::Car, 0.1),
         Release,
-        Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Scooter)),
         // Past the others.
-        Click(Id::Car, 0.1),
-        Release,
-        Click(Id::Car, 0.1),
-        Release,
-        Click(Id::Car, 0.1),
-        Release,
-        Click(Id::Car, 0.1),
-        Release,
-        Click(Id::Car, 0.1),
-        Release,
-        Click(Id::Car, 0.1),
-        Release,
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
+        Key(ArrowRight),
         Check("picking a car in the room tells everyone", |w| my_car(w) == Some(CarKind::Coupe)),
         Click(Id::Manual, 0.9),
         Release,
@@ -1840,6 +1861,10 @@ fn script() -> Vec<Step> {
         Release,
         Check("and is back with the automatic", |w| !settings(w).manual),
         UP,
+        Key(ArrowLeft),
+        Key(ArrowLeft),
+        Key(ArrowLeft),
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
@@ -1960,7 +1985,8 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
         ENTER,
         Type("r"),
-        Wait(5.0),
+        Do(over_and_out),
+        Wait(1.5),
         Check("results", |w| page(w) == Some(Page::Results)),
         Check("a sentence begun on the road goes on at the results", |w| {
             focus(w) == Some(Id::Say) && w.resource::<Chat>().text == "r"
@@ -1997,10 +2023,36 @@ fn script() -> Vec<Step> {
         Check("everybody is back from the results", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
         }),
+        // As if we had come during their match, with the longest names and many wins.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = true;
+            let players = session.room.iter_mut().flat_map(|r| &mut r.players);
+            for p in players.skip(1) {
+                (p.playing, p.wins, p.name) = (true, 88, "WWWWWWWWWWWWWWWW".into());
+            }
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Watch)),
+        Wait(0.3),
+        Shot("room-during-match"),
+        Pad(pad::A),
+        Check("whoever comes during a match can watch it", |w| w.resource::<Session>().watching && page(w).is_none()),
+        ESC,
+        Shot("pause-watching"),
+        Click(Id::Unwatch, 0.5),
+        Release,
+        Check("and goes back to the lobby at any time", |w| page(w) == Some(Page::Room) && !w.resource::<Session>().watching),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = false;
+            session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.playing = false);
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
-        Wait(5.5),
+        Wait(1.0),
+        Do(over_and_out),
+        Wait(1.5),
         Shot("results-race"),
         Click(Id::Again, 0.2),
         Release,
@@ -2065,7 +2117,7 @@ fn script() -> Vec<Step> {
         Do(|w| {
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
-            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0 };
+            g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0, ..default() };
             g.world.phase = Phase::Done;
         }),
         Do(press_a),
@@ -2129,12 +2181,14 @@ fn script() -> Vec<Step> {
             w.resource_mut::<Settings>().units = crate::settings::Units::Standard;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 5300.0;
-            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0 };
+            g.tally = crate::finale::Tally { near: 5000.0, cut: 0.0, drift: 0.0, ..default() };
             g.world.strokes = 4;
             g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
             g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
             g.world.phase = Phase::Done;
         }),
+        // Lines that are still on their way in reach over the edge of the card.
+        Wait(0.5),
         Shot("finish-hole"),
         Wait(5.0),
         Check("style points are saved once", |w| settings(w).style_points == 5300),
@@ -2299,13 +2353,19 @@ fn ends() -> Vec<Step> {
         Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
         Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
         // A show around the hole makes the film longer.
-        Wait(8.5),
+        Wait(11.0),
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
-        Check("and then the first, as it was before", |w| {
-            game(w).road == sim::Road::LongDrive && game(w).mode == Mode::Race && game(w).density == 1
+        Check("and then the quarry, as it was before", |w| {
+            game(w).road == sim::Road::QuarryDrop && game(w).mode == Mode::Race && game(w).density == 1
         }),
+        Do(|w| ends_with(w, End { road: sim::Road::QuarryDrop, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("and then the first", |w| page(w).is_none() && game(w).road == sim::Road::LongDrive),
         Do(|w| ends_with(w, End::default())),
         Wait(6.0),
         Click(Id::ThisBoard, 0.5),
@@ -2342,6 +2402,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
     steps.extend(course!(CutUp, "cut-up"));
+    steps.extend(course!(QuarryDrop, "quarry-drop"));
     steps
 }
 
@@ -2363,10 +2424,12 @@ fn cut_up() -> Vec<Step> {
         Check("Cut Up is the mode after the race, and brings its road", |w| settings(w).solo.is_cut_up() && game(w).world.is_cut_up()),
         Shot("cut-up-setup"),
         Key(KeyCode::ArrowRight),
-        Check("and after it everything is as it was", |w| {
+        Key(KeyCode::ArrowRight),
+        Check("and after it and Getaway everything is as it was", |w| {
             let s = settings(w).solo;
             (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
         }),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Click(Id::Start, 0.5),
         Release,
@@ -2377,7 +2440,7 @@ fn cut_up() -> Vec<Step> {
         Wait(1.5),
         Shot("cut-up"),
         Do(|w| crash(w, 1234)),
-        Wait(0.2),
+        Wait(1.0),
         Check("a crash ends it, and the best is saved at once", |w| {
             game(w).world.phase == Phase::Done && settings(w).cut_up_best >= 1234
         }),
@@ -2405,6 +2468,55 @@ fn cut_up() -> Vec<Step> {
         Key(KeyCode::Escape),
         Key(KeyCode::Escape),
         Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+    ]
+}
+
+/// From the main menu and back.
+fn getaway() -> Vec<Step> {
+    const ENTER: Step = Key(KeyCode::Enter);
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::CoastBends, ..default() };
+            s.rivals = protocol::Bots { count: 3, skill: protocol::Skill::Normal };
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowLeft),
+        Check("Getaway is the last of the modes, on the same road", |w| {
+            let s = settings(w).solo;
+            s.is_getaway() && s.road == sim::Road::CoastBends
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Bots)),
+        Key(KeyCode::ArrowRight),
+        Check("how many there are and how good is kept", |w| settings(w).rivals == protocol::Bots { count: 1, skill: protocol::Skill::Hard }),
+        Key(KeyCode::ArrowLeft),
+        Wait(1.0),
+        Shot("getaway-setup"),
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(2.5),
+        Check("Start begins the first round, with us as the robber", |w| page(w).is_none() && game(w).world.is_robber()),
+        Shot("getaway"),
+        Key(KeyCode::Escape),
+        Wait(0.5),
+        Check("there is a pause at home, without starting again", |w| page(w) == Some(Page::Pause) && game(w).paused),
+        Shot("getaway-pause"),
+        Key(KeyCode::Escape),
+        Wait(14.0),
+        Check("the results come after the last round", |w| page(w) == Some(Page::Results)),
+        Wait(1.5),
+        Shot("getaway-results"),
+        ENTER,
+        Wait(0.5),
+        Check("and one press later it goes again", |w| page(w).is_none() && game(w).world.is_robber()),
+        Key(KeyCode::Escape),
+        Key(KeyCode::ArrowUp),
+        ENTER,
+        Check("back from the heist", |w| page(w) == Some(Page::Main) && game(w).bot && !w.resource::<Session>().alone),
+        Do(|w| w.resource_mut::<Settings>().solo = default()),
         Wait(0.5),
     ]
 }
@@ -2437,9 +2549,10 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the first course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
@@ -2459,7 +2572,7 @@ fn mini_golf() -> Vec<Step> {
         RIGHT,
         Wait(3.5),
         Check("and the next course has its own rules again", |w| {
-            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
+            game(w).world.putt.is_none() && game(w).world.car.kind == settings(w).car
         }),
         ROAD,
         LEFT,

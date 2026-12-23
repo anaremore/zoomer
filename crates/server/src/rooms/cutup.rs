@@ -127,11 +127,14 @@ impl Party {
     pub(super) fn drive_highway(&mut self, tick: u32) {
         let road = sim::Road::CutUp;
         let cars: Vec<sim::Body> = self.seats.iter().filter_map(|s| s.obstacle(road, tick)).collect();
+        // Whoever only watches may look at any of them, so they get the news of all.
+        let watchers: Vec<_> = self.seats.iter().filter(|s| s.watching && !s.gone && s.lost.is_none()).map(|s| s.outbox.clone()).collect();
         for seat in self.seats.iter_mut().filter(|s| s.playing && !s.gone) {
             let place = seat.body(road, tick).map_or(0.0, |b| b.s);
             let Some(around) = &mut seat.around else { continue };
             around.follow(place);
             let news = around.advance(tick, cars.clone());
+            watchers.iter().for_each(|w| w.moves(&news));
             if seat.lost.is_none() {
                 seat.outbox.moves(&news);
             }
@@ -151,6 +154,7 @@ impl Party {
         if !taken {
             return;
         }
+        self.seats.iter().filter(|s| s.watching && !s.gone && s.lost.is_none()).for_each(|s| s.outbox.moves(news.as_slice()));
         for seat in self.seats.iter_mut().filter(|s| s.id != id && s.playing && !s.gone) {
             let Some((true, Some(news))) = seat.around.as_mut().map(|a| a.shove(shove)) else { continue };
             if seat.lost.is_none() {
@@ -248,7 +252,7 @@ impl Party {
         if car.flags & CRASHED != 0 {
             seat.idle = state.tick;
         }
-        self.players().filter(|s| s.id != id).for_each(|s| s.outbox.state(id, state));
+        self.audience().filter(|s| s.id != id).for_each(|s| s.outbox.state(id, state));
         if changed {
             self.announce();
         }

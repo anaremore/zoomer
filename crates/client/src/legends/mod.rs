@@ -101,10 +101,10 @@ pub fn make(kind: CarKind) -> Option<Make> {
 // --------------------------------------------------------------------- Parts
 
 /// Half width, bottom and top along a round body, from nose (-z) to tail.
-struct Tube {
-    wide: &'static [(f32, f32)],
-    low: &'static [(f32, f32)],
-    high: &'static [(f32, f32)],
+pub struct Tube {
+    pub wide: &'static [(f32, f32)],
+    pub low: &'static [(f32, f32)],
+    pub high: &'static [(f32, f32)],
 }
 
 impl Tube {
@@ -120,7 +120,7 @@ impl Tube {
 
     /// The right half. `color` gets the place and how far `up` it is, and leaves out what
     /// it returns nothing for.
-    fn skin(&self, m: &mut Shape, color: impl Fn(Vec3, f32) -> Option<Rgb>) {
+    pub fn skin(&self, m: &mut Shape, color: impl Fn(Vec3, f32) -> Option<Rgb>) {
         const ROWS: usize = 18;
         const PARTS: usize = 44;
         let (front, back) = (self.wide[0].0, self.wide[self.wide.len() - 1].0);

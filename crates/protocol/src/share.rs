@@ -73,7 +73,7 @@ impl Share {
     /// has the last word on the card. Call it before every step, or whenever anything changes.
     pub fn follow(&self, room: &Room, you: u8, world: &mut World) {
         if world.is_cut_up() {
-            // A run that is still going then counts as it is.
+            // `play` ends it at the very step. This is for whoever comes back when it is over.
             let Phase::Playing { deadline: Some(end), .. } = room.phase else { return };
             if world.tick >= end && world.phase == sim::Phase::Playing {
                 world.phase = sim::Phase::Done;
@@ -145,6 +145,9 @@ impl Share {
         for bump in &news.bumps {
             world.shoved_by(bump.with, bump.tick, bump.push());
         }
+        if let (Some(pursuit), Some(chase)) = (&news.pursuit, &world.chase) {
+            world.hear_of_chase(pursuit.chase(chase.robber));
+        }
         let ago = |tick: u32| world.tick.saturating_sub(tick);
         let (now, tick) = (ago(news.tick), world.tick);
         self.unanswered.retain(|_, (mark, at)| {
@@ -186,13 +189,21 @@ impl Share {
         true
     }
 
+    /// Whether this is the step at which time is up in Cut Up. The server has to hear of it, or the
+    /// points since the news before are lost.
+    pub fn is_last(world: &World, end: Option<u32>) -> bool {
+        world.is_cut_up() && end == Some(world.tick)
+    }
+
     /// Our own news, if it is time for some.
-    /// `mark` counts our shoves and hits, over all matches.
-    pub fn play(&mut self, world: &mut World, mark: &mut u16, signals: u8, hit: bool) -> Option<Play> {
+    /// `mark` counts our shoves and hits, over all matches. `end` is when time is up.
+    pub fn play(&mut self, world: &mut World, mark: &mut u16, signals: u8, hit: bool, end: Option<u32>) -> Option<Play> {
+        let last = Self::is_last(world, end);
         let every = if world.tick < sim::GO_TICK { SEND_WAITING } else { SEND_EVERY };
         // The first touch goes out at once.
         let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
         let urgent = hit
+            || last
             || !world.rivals.knocks.is_empty()
             || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(world.tag(v as usize))))
             || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
@@ -242,6 +253,10 @@ impl Share {
             (self.ball, self.ball_news) = (ball, false);
         }
         let state = Some(self.motion.state(world, signals));
+        if last {
+            // A run that is still going counts as it is, and not a meter more: frames go on for some steps.
+            world.phase = sim::Phase::Done;
+        }
         Some(Play { seen: 0, state, ball, shoves, hits, bumps })
     }
 }

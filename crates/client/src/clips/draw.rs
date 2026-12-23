@@ -116,6 +116,7 @@ struct Live {
     guest: Option<f32>,
     spectates: Option<u8>,
     spectated: Option<(u8, Vec3, Vec3)>,
+    onlooker: bool,
     feel: [f32; 3],
     paused: bool,
     traffic: (u64, usize, Mode, Road),
@@ -176,7 +177,8 @@ fn is_quiet(game: &Game, session: &Session, menu: &Menu) -> bool {
         return false;
     }
     match session.status {
-        Status::Playing => false,
+        // The others play on, except against bots of our own.
+        Status::Playing => game.paused,
         Status::Results => menu.open,
         _ if menu.open => game.backdrop || game.pace() == 0.0,
         _ => game.pace() == 0.0 && (game.finale.is_none() || results::is_ready(game)),
@@ -302,6 +304,7 @@ pub fn begin(
         guest: game.guest.take(),
         spectates: game.spectates.take(),
         spectated: game.spectated.take(),
+        onlooker: std::mem::replace(&mut game.onlooker, kept.onlooker),
         feel,
         paused: std::mem::take(&mut game.paused),
         traffic,
@@ -377,7 +380,8 @@ fn end(
     let (game, session) = (&mut *real.game, &mut *real.session);
     (game.world, session.remotes, session.room, session.status) = (live.world, live.remotes, live.room, live.status);
     (game.film, game.finale, game.wreck, game.guest) = (live.film, live.finale, live.wreck, live.guest);
-    (game.spectates, game.spectated, game.paused, game.bursts) = (live.spectates, live.spectated, live.paused, live.bursts);
+    (game.spectates, game.spectated, game.onlooker) = (live.spectates, live.spectated, live.onlooker);
+    (game.paused, game.bursts) = (live.paused, live.bursts);
     [game.shake, game.scraping, game.grey] = live.feel;
     (game.seed, game.density, game.mode, game.road) = live.traffic;
     (*real.signals, *real.emotes, *real.real, *real.time) = (live.signals, live.emotes, live.real, live.time);

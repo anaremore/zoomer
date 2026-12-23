@@ -6,7 +6,7 @@
 //! window, as fast as it will go.
 //!
 //! `--along` does the same over a whole drive, and says how long frames take on each part of
-//! the road. With `--intro` it begins with the introduction. On the endless road it goes by
+//! the road. With `--intro` it begins with the introduction. On the endless road and in Getaway it goes by
 //! seconds instead, `--until` too, and says what there is in the world, which must not grow.
 
 use std::{
@@ -217,7 +217,8 @@ fn along(
     mut exit: MessageWriter<AppExit>,
 ) {
     let endless = game.world.is_cut_up();
-    let place = if endless { game.world.time } else { game.world.car.s };
+    let chase = game.world.chase;
+    let place = if endless || chase.is_some() { game.world.time } else { game.world.car.s };
     if endless && place >= drive.counted as f32 * 60.0 {
         drive.counted += 1;
         let km = game.world.driven_so_far() / 1000.0;
@@ -228,10 +229,10 @@ fn along(
     if drive.frames == 30 {
         run_free();
     }
-    let over = game.world.phase == Phase::Done || place > drive.until;
+    let over = game.world.phase == Phase::Done || chase.is_some_and(|c| c.ending.is_some()) || place > drive.until;
     if over || drive.frames < 90 || !(game.world.phase == Phase::Playing || drive.early && game.intro().is_some()) {
         if over && !drive.seen.is_empty() {
-            report_drive(&mut drive.seen, if endless { (30.0, "s") } else { (PART, "m") });
+            report_drive(&mut drive.seen, if endless { (30.0, "s") } else if chase.is_some() { (10.0, "s") } else { (PART, "m") });
             report();
             drive.seen.clear();
             exit.write(AppExit::Success);
