@@ -324,6 +324,8 @@ fn take(
     // A match has to come about first.
     let plays = rack.cards.get(rack.now).is_none_or(|c| c.bots == 0) || session.status == Status::Playing;
     if rack.frame == 1 && !plays {
+        // Nobody looks at the window, and without a bot that would pause it.
+        game.bot = true;
         return;
     }
     let frame = rack.frame;
@@ -374,7 +376,11 @@ fn take(
         game.adrift = false;
         game.at = (card.at > 0.0).then_some(card.at);
         match &*card.act {
-            "encore" => game.begin_encore(setup, settings.car),
+            "encore" => {
+                game.begin_encore(setup, settings.car);
+                // Or it waits for somebody to look.
+                game.bot = true;
+            }
             _ => game.begin(setup, settings.car, true),
         }
         // Crashes behind the menus have no replay.
