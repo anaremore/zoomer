@@ -50,11 +50,17 @@ fn evening(night: &Night, room: &Room) -> El {
     let mut all = line(10.0).kids(night.plan.iter().enumerate().map(|(i, event)| {
         let (over, now) = (i < usize::from(night.event), i == usize::from(night.event));
         let ink = if now { ACCENT } else if over { DIM } else { CREAM };
-        let mut picture = still(Road::from_index(event.road), wide - 8.0, 74.0);
+        let (width, height) = (wide - 8.0, 74.0);
+        // A strip out of the middle of the picture.
+        let whole = width * 122.0 / 278.0;
+        let mut inside = still(Road::from_index(event.road), width, whole);
+        (inside.node.position_type, inside.node.top) = (PositionType::Absolute, px((height - whole) * 0.6));
+        let mut picture = El::new(Node { width: px(width), height: px(height), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).kids([inside]);
         if over {
             // Whoever won it.
             let best = room.players.iter().map(|p| p.points[i]).max().filter(|n| *n > 0);
-            let mut won = line(6.0).kids(room.players.iter().filter(|p| Some(p.points[i]) == best).map(|p| dot(22.0, player_color(p.color))));
+            let won = room.players.iter().filter(|p| Some(p.points[i]) == best).map(|p| line(8.0).kids([dot(18.0, player_color(p.color)), bold(short(&p.name), 20.0, CREAM)]));
+            let mut won = line(14.0).kids(won);
             (won.node.width, won.node.height, won.node.justify_content) = (percent(100), percent(100), JustifyContent::Center);
             picture = picture.kids([won.fill(PANEL.with_alpha(0.62))]);
         }
@@ -70,6 +76,11 @@ fn evening(night: &Night, room: &Room) -> El {
 
 fn wide_cell(width: f32, el: El) -> El {
     El::new(Node { width: px(width), flex_shrink: 0.0, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).kids([el])
+}
+
+/// Enough of a name to know who it is.
+fn short(name: &str) -> String {
+    if name.chars().count() > 12 { name.chars().take(10).chain("...".chars()).collect() } else { name.into() }
 }
 
 /// Somebody with a dot, in letters that always fit.

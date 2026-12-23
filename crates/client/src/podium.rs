@@ -149,7 +149,7 @@ fn show(
             }
             let x = (i as f32 - (AUDIENCE as f32 - 1.0) / 2.0) * 0.62 + 0.2 * (scatter(n, 3) - 0.5);
             let at = HERE + Vec3::new(x, -1.05 - 0.25 * scatter(n, 4), 4.6 + 0.5 * (i % 2) as f32);
-            let looks = Character::random(room.setup.seed as u32 ^ (n as u32 + 11));
+            let looks = Character::random((room.setup.seed as u32 ^ (n as u32 + 11)).wrapping_mul(0x9E37_79B1));
             let fan = put(&mut commands, &mut meshes, rig::figure(&looks, &pose), Transform::from_translation(at));
             commands.entity(fan).insert(Fan(at, scatter(n, 5)));
         }
@@ -188,7 +188,7 @@ fn show(
         let Some(mut person) = kids.iter().find(|k| children.contains(*k)).and_then(|k| people.get_mut(k).ok()) else { continue };
         let frame = &person.frame;
         let stand = |it: Gesture, t: f32| {
-            let t = t % (it.length() + 1.6);
+            let t = t % (it.length() + 0.9);
             if t < it.length() { gestures::stand(it, frame, t) } else { rig::idle(t) }
         };
         let own = shows.0.iter().rfind(|s| s.0 == star.0).map(|s| (s.1, now - s.2));

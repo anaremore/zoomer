@@ -241,7 +241,7 @@ const POINTS: [[u8; 4]; protocol::EVENTS] = [[1, 5, 3, 2], [5, 2, 1, 3], [3, 1, 
 
 fn part(setup: MatchSetup, at: usize, silly: Option<Silly>) -> MatchSetup {
     let event = EVENING[at];
-    MatchSetup { mode: event.mode.into(), road: sim::Road::from_index(event.road), evening: Evening::Part, silly, ..setup }
+    MatchSetup { mode: event.mode.into(), road: sim::Road::from_index(event.road), carts: false, evening: Evening::Part, silly, ..setup }
 }
 
 fn event_over(session: &mut Session, plan: &mut Plan, automated: bool) {
@@ -269,7 +269,7 @@ fn picks(session: &mut Session, plan: &mut Plan) {
     let Some(room) = &mut session.room else { return };
     let picker = room.standings().last().map_or(protocol::NOBODY, |s| s.1.id);
     let Some(night) = &mut room.night else { return };
-    let offers = if night.event % 2 == 1 { [Rule::Carts, Rule::IceCream, Rule::MoonBall] } else { [Rule::Ice, Rule::NoBrakes, Rule::Mirror] };
+    let offers = if night.event % 2 == 1 { [Rule::Bus, Rule::IceCream, Rule::Ice] } else { [Rule::Ice, Rule::NoBrakes, Rule::Mirror] };
     night.stage = Stage::Picking { until: 0, picker, offers: offers.map(Some) };
     plan.wait = 12.0;
 }
@@ -418,18 +418,9 @@ fn serve(
             (session.starts_in, session.status, plan.wait) = (None, Status::Playing, 3.0);
         }
     }
-    if session.status == Status::Playing
-        && was != Status::Playing
-        && let Some(room) = &session.room
-    {
-        let me = room.players.iter().find(|p| p.id == room.you);
-        game.begin(room.setup, me.map_or(settings.car, |p| p.car), false);
-        game.onlooker = session.watching;
-        game.world.set_twist(room.setup.silly.and_then(|s| s.twist(room.you)));
-    }
-    session.night_left = (session.status == Status::Between).then(|| plan.wait.clamp(0.0, 12.0));
-    match session.status {
-        Status::Between if plan.wait <= 0.0 => match session.room.as_ref().and_then(|r| r.night).map(|n| n.stage) {
+    // The pages of an evening turn by themselves.
+    if session.status == Status::Between && plan.wait <= 0.0 {
+        match session.room.as_ref().and_then(|r| r.night).map(|n| n.stage) {
             Some(Stage::Standings { .. }) => picks(session, &mut plan),
             Some(Stage::Picking { .. }) => reveals(session, None, &mut plan),
             Some(Stage::Reveal { silly, .. }) => {
@@ -444,7 +435,20 @@ fn serve(
                 plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
             }
             _ => {}
-        },
+        }
+    }
+    if session.status == Status::Playing
+        && was != Status::Playing
+        && let Some(room) = &session.room
+    {
+        let me = room.players.iter().find(|p| p.id == room.you);
+        let car = room.setup.silly.and_then(|s| s.car(room.you)).or(me.map(|p| p.car));
+        game.begin(room.setup, car.unwrap_or(settings.car), false);
+        game.onlooker = session.watching;
+        game.world.set_twist(room.setup.silly.and_then(|s| s.twist(room.you)));
+    }
+    session.night_left = (session.status == Status::Between).then(|| plan.wait.clamp(0.0, 12.0));
+    match session.status {
         Status::Connecting if plan.wait <= 0.0 => {
             if plan.join.as_deref() == Some("FULL") {
                 *session = outside(session);
