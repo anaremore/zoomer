@@ -19,6 +19,8 @@
 //! - `roofs`: slabs overhead, as over a tunnel.
 //! - `movers`: boxes that move. `Mover::pose(ticks)` says where one is, `ticks` steps after the hole
 //!   began (`Round::ticks`), and that is all there is to know: nothing ever stops or shifts them.
+//! - `water`: in the bowl of hole 8. `Hole::tide(ticks)` says how high it stands and which way it runs, as `Mover::pose` does for
+//!   movers. It drags balls along a little, see `TIDE`.
 //! - `tee`, `cup`: the middle of each. The cup is a round hole of `CUP_RADIUS` and `CUP_DEPTH`, whose edge is at the height
 //!   of the floor. `floor` knows nothing of it. Ball and cars really fall in. `places` is where the four cars start, facing along the road.
 //! - `route`: points a car can drive through from the tee to the cup, for the long way round. The straight
@@ -90,6 +92,16 @@ const CURL: f32 = 4.5;
 /// How fast it does that, m/s, and how quickly it gets to that.
 const CREEP: f32 = 1.4;
 const CURL_PULL: f32 = 2.0;
+
+/// The tide pushes a ball that is under water this much (m/s^2), and this share of it round the middle. The felt only holds it
+/// by what floating leaves of it, so it drifts while the water runs fast, and lies still in between. Going out it draws a little
+/// harder: close to the cup that may be enough, but further away it doesn't pay to do nothing and wait.
+const TIDE: f32 = 1.3;
+const EBB: f32 = 1.45;
+const SWIRL: f32 = 0.5;
+const FLOATS: f32 = 0.5;
+/// How much the water holds up a ball, for each m/s of its speed.
+const WADE: f32 = 0.08;
 
 /// Across and along the road.
 pub type Spot = (f32, f32);
@@ -188,6 +200,26 @@ pub enum Motion {
     Sweep { hub: Vec3, arm: f32 },
 }
 
+/// Water in a bowl that ebbs and flows for as long as the hole is played.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Water {
+    pub middle: Spot,
+    /// The surface at low tide and at high tide, above level.
+    pub low: f32,
+    pub high: f32,
+    /// Steps from one low tide to the next.
+    pub period: u32,
+}
+
+/// How the water stands at some moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tide {
+    /// The surface above level. Whatever floor is lower is under water.
+    pub level: f32,
+    /// How fast it comes in, up to 1, or goes out, down to -1. A ball in it is pushed outwards or drawn in as much.
+    pub flow: f32,
+}
+
 /// Where a mover is. A place in the box, across, up and along from its middle, is first rolled, then
 /// turned, then moved to `at`: see `Pose::place`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -270,6 +302,7 @@ pub struct Hole {
     pub cliffs: Vec<Wall>,
     pub movers: Vec<Mover>,
     pub route: Vec<Spot>,
+    pub water: Option<Water>,
 }
 
 impl Hole {
@@ -277,6 +310,20 @@ impl Hole {
     /// written down for `MOST_STROKES`.
     pub fn limit(&self) -> u32 {
         (90 + 30 * self.par.saturating_sub(2)) * TICK_RATE
+    }
+
+    /// How the water stands so many steps after the hole began, where there is any. It starts at low tide.
+    pub fn tide(&self, ticks: u32) -> Option<Tide> {
+        let water = self.water?;
+        let (sin, cos) = (std::f32::consts::TAU * (ticks % water.period) as f32 / water.period as f32).sine_cosine();
+        Some(Tide { level: water.low + (water.high - water.low) * (1.0 - cos) / 2.0, flow: sin })
+    }
+
+    /// How much of a ball or a wheel is under water there, from 0 to 1, and how it flows.
+    pub(crate) fn wet(&self, x: f32, s: f32, ticks: Option<u32>) -> Option<(f32, f32)> {
+        let tide = self.tide(ticks?)?;
+        let deep = tide.level - self.floor(x, s);
+        (deep > 0.0).then(|| ((deep / BALL_RADIUS).min(1.0), tide.flow))
     }
 
     /// How high the felt is above level.
@@ -365,7 +412,20 @@ impl Hole {
             ball.vel.x -= GRAVITY * across * dt;
             ball.vel.s -= GRAVITY * along * dt;
             let speed = ball.vel.x.long_side(ball.vel.s);
-            let keep = 1.0 - (FELT * dt / speed.max(FELT * dt));
+            let mut felt = FELT;
+            if !was_over && let Some(((wet, flow), water)) = self.wet(was.x, was.s, ticks).zip(self.water) {
+                // It lies lighter on the felt, and goes with the water: out or in, and round.
+                felt *= 1.0 - FLOATS * wet;
+                felt += WADE * wet * speed;
+                let (dx, ds) = (was.x - water.middle.0, was.s - water.middle.1);
+                let far = dx.long_side(ds).max(1.0);
+                let pull = if flow < 0.0 { EBB } else { TIDE } * wet;
+                let (out, round) = (pull * flow, pull * SWIRL * flow.abs());
+                ball.vel.x += (dx * out + ds * round) / far * dt;
+                ball.vel.s += (ds * out - dx * round) / far * dt;
+            }
+            let speed = ball.vel.x.long_side(ball.vel.s);
+            let keep = 1.0 - (felt * dt / speed.max(felt * dt));
             ball.vel.x *= keep;
             ball.vel.s *= keep;
             if speed < CREEP && !was_over && let Some(way) = self.curl(was) {
@@ -572,6 +632,7 @@ fn hole(name: &'static str, hint: &'static str, par: u32, outline: &[Spot], cup:
         cliffs: Vec::new(),
         movers: Vec::new(),
         route: vec![(0.0, TEE_S), cup],
+        water: None,
     }
 }
 
@@ -613,6 +674,7 @@ impl Hole {
                 Rise::Cone { middle, .. } => on(middle),
             }
         }
+        self.water.iter_mut().for_each(|w| on(&mut w.middle));
         self.pits.iter_mut().for_each(area);
         self.roofs.iter_mut().for_each(|r| area(&mut r.area));
         for m in &mut self.movers {
@@ -747,6 +809,7 @@ fn drain() -> Hole {
     Hole {
         // Down there it is level, so the ball has to come in on the right line.
         rises: vec![Rise::Cone { middle, inner: 13.0, outer: radius, height: -4.2 }],
+        water: Some(Water { middle, low: -3.9, high: -1.6, period: 9 * TICK_RATE }),
         ..hole("Down the Drain", "Send it round the edge and let it come in", 2, &outline, middle)
     }
 }
@@ -755,7 +818,7 @@ fn drain() -> Hole {
 fn nineteenth() -> Hole {
     // So wide that everything gets past the arm.
     let (w, wide) = (TEE_HALF, 16.0);
-    let (gate, hub, up, edge) = (48.0, 78.0, 98.0, 126.0);
+    let (gate, hub, up, edge) = (48.0, 78.0, 98.0, 132.0);
     // Just so flat that a ball too slow for it stays on it, and doesn't come back down.
     let top = up + 16.0;
     Hole {
@@ -764,12 +827,12 @@ fn nineteenth() -> Hole {
             ramp(area(-wide, 5.0, top, edge), 2.6, 2.6),
             // The way down for cars, and for those who play it safe.
             ramp(area(5.0, wide, top, edge), 2.6, 0.0),
-            Rise::Cone { middle: (0.0, 148.0), inner: CUP_RADIUS, outer: 5.5, height: -1.2 },
+            Rise::Cone { middle: (0.0, 158.0), inner: CUP_RADIUS, outer: 4.5, height: -1.2 },
         ],
         movers: vec![
             Mover {
                 half: at(4.0, 2.0, 0.3),
-                motion: Motion::Lift { at: at(0.0, 2.0, gate), by: 5.2 },
+                motion: Motion::Lift { at: at(0.0, 2.0, gate), by: 4.5 },
                 period: 7 * TICK_RATE,
                 phase: 0.0,
             },
@@ -781,9 +844,9 @@ fn nineteenth() -> Hole {
             },
         ],
         cliffs: vec![Wall { a: (-wide, edge), b: (5.0, edge), height: 2.6 }],
-        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 56.0), (12.5, 72.0), (12.5, 94.0), (10.5, 114.0), (10.5, 132.0), (0.0, 148.0)],
+        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 56.0), (12.5, 72.0), (12.5, 94.0), (10.5, 114.0), (10.5, 138.0), (0.0, 158.0)],
         ..hole("The Nineteenth Hole", "Gate, arm, ramp, drop. Good luck", 4,
-            &[(-w, 0.0), (w, 0.0), (w, 52.0), (wide, 62.0), (wide, 166.0), (-wide, 166.0), (-wide, 62.0), (-w, 52.0)], (0.0, 148.0))
+            &[(-w, 0.0), (w, 0.0), (w, 52.0), (wide, 62.0), (wide, 176.0), (-wide, 176.0), (-wide, 62.0), (-w, 52.0)], (0.0, 158.0))
             .wall(5.0, &[(-w, gate), (-4.2, gate)])
             .wall(5.0, &[(4.2, gate), (w, gate)])
             .wall(WALL, &[(-w, gate - 7.0), (-4.2, gate)])
