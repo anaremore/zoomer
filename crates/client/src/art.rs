@@ -183,6 +183,40 @@ impl Palette {
         .with_sun(-0.32, 0.30, 0.8, 0.16)
     }
 
+    /// On the way to another one, 0..1.
+    pub fn mix(self, to: Self, share: f32) -> Self {
+        let mix = |a: Vec4, b: Vec4| a.lerp(b, share);
+        let all = |a: [Vec4; 3], b: [Vec4; 3]| std::array::from_fn(|i| mix(a[i], b[i]));
+        let disc = mix(self.disc, to.disc);
+        Self {
+            haze: mix(self.haze, to.haze),
+            haze_sun: mix(self.haze_sun, to.haze_sun),
+            light: mix(self.light, to.light),
+            shade: mix(self.shade, to.shade),
+            deep: mix(self.deep, to.deep),
+            bounce: mix(self.bounce, to.bounce),
+            leaf_shade: mix(self.leaf_shade, to.leaf_shade),
+            leaf_deep: mix(self.leaf_deep, to.leaf_deep),
+            leaf_glow: mix(self.leaf_glow, to.leaf_glow),
+            rim: mix(self.rim, to.rim),
+            shine: mix(self.shine, to.shine),
+            gloss: mix(self.gloss, to.gloss),
+            foam: mix(self.foam, to.foam),
+            glitter: mix(self.glitter, to.glitter),
+            bands: std::array::from_fn(|i| mix(self.bands[i], to.bands[i])),
+            rings: all(self.rings, to.rings),
+            cloud: mix(self.cloud, to.cloud),
+            cloud_under: mix(self.cloud_under, to.cloud_under),
+            hills: all(self.hills, to.hills),
+            land: mix(self.land, to.land),
+            windows: mix(self.windows, to.windows),
+            wet: mix(self.wet, to.wet),
+            rain: mix(self.rain, to.rain),
+            ..self
+        }
+        .with_sun(disc.x, disc.y, disc.z, disc.w)
+    }
+
     /// Puts the sun or moon somewhere else: see `disc` for the numbers.
     pub fn with_sun(mut self, right: f32, up: f32, size: f32, stars: f32) -> Self {
         self.disc = Vec4::new(right, up, size, stars);

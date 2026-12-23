@@ -54,6 +54,7 @@ use ui::{El, Fonts, Live, Spot};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
     Solo,
+    CutUp,
     Multiplayer,
     OpenFriends,
     OpenBoards,
@@ -1286,6 +1287,10 @@ impl Ctx<'_> {
         }
         match id {
             Id::Solo => self.go(Screen::Setup),
+            Id::CutUp => {
+                self.game.begin_cut_up(random_seed(), self.settings.car);
+                self.go(Screen::Playing);
+            }
             Id::Multiplayer => self.go(Screen::Lobby),
             Id::OpenFriends => self.open_layer(Layer::Friends),
             Id::AddFriend => {
@@ -1466,7 +1471,7 @@ impl Ctx<'_> {
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
                 let car = self.settings.car;
-                self.game.restart(car);
+                self.game.again(car);
                 self.overlay(None, None);
             }
             Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),

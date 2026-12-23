@@ -6,7 +6,8 @@
 //! window, as fast as it will go.
 //!
 //! `--along` does the same over a whole drive, and says how long frames take on each part of
-//! the road. With `--intro` it begins with the introduction.
+//! the road. With `--intro` it begins with the introduction. On the endless road it goes by
+//! seconds instead, `--until` too, and says what there is in the world, which must not grow.
 
 use std::{
     collections::BTreeMap,
@@ -202,21 +203,35 @@ struct Drive {
     /// From the introduction on.
     early: bool,
     seen: Vec<(f32, f64)>,
+    counted: u32,
 }
 
 /// Meters of road in one line of the report.
 const PART: f32 = 100.0;
 
-fn along(mut drive: ResMut<Drive>, game: Res<Game>, mut last: Local<Option<Instant>>, mut exit: MessageWriter<AppExit>) {
+fn along(
+    mut drive: ResMut<Drive>,
+    game: Res<Game>,
+    (things, meshes, inks): (Query<()>, Res<Assets<Mesh>>, Res<Assets<crate::art::Ink>>),
+    mut last: Local<Option<Instant>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let endless = game.world.is_cut_up();
+    let place = if endless { game.world.time } else { game.world.car.s };
+    if endless && place >= drive.counted as f32 * 60.0 {
+        drive.counted += 1;
+        let km = game.world.driven_so_far() / 1000.0;
+        println!("at {place:.0} s and {km:.1} km: {} entities, {} meshes, {} inks", things.iter().len(), meshes.len(), inks.len());
+    }
     let frame = last.replace(Instant::now()).map_or(0.0, ms);
     drive.frames += 1;
     if drive.frames == 30 {
         run_free();
     }
-    let over = game.world.phase == Phase::Done || game.world.car.s > drive.until;
+    let over = game.world.phase == Phase::Done || place > drive.until;
     if over || drive.frames < 90 || !(game.world.phase == Phase::Playing || drive.early && game.intro().is_some()) {
         if over && !drive.seen.is_empty() {
-            report_drive(&mut drive.seen);
+            report_drive(&mut drive.seen, if endless { (30.0, "s") } else { (PART, "m") });
             report();
             drive.seen.clear();
             exit.write(AppExit::Success);
@@ -226,10 +241,10 @@ fn along(mut drive: ResMut<Drive>, game: Res<Game>, mut last: Local<Option<Insta
     if drive.seen.is_empty() {
         restart();
     }
-    drive.seen.push((game.world.car.s, frame));
+    drive.seen.push((place, frame));
 }
 
-fn report_drive(seen: &mut [(f32, f64)]) {
+fn report_drive(seen: &mut [(f32, f64)], (long, unit): (f32, &str)) {
     let line = |name: &str, all: &mut Vec<f64>| {
         all.sort_by(f64::total_cmp);
         let at = |share: f64| all[((all.len() - 1) as f64 * share) as usize];
@@ -240,10 +255,10 @@ fn report_drive(seen: &mut [(f32, f64)]) {
     };
     let mut parts: BTreeMap<i32, Vec<f64>> = BTreeMap::new();
     for (s, frame) in seen.iter() {
-        parts.entry((s / PART).floor() as i32).or_default().push(*frame);
+        parts.entry((s / long).floor() as i32).or_default().push(*frame);
     }
     for (part, mut all) in parts {
-        line(&format!("from {:>5.0} m", part as f32 * PART), &mut all);
+        line(&format!("from {:>5.0} {unit}", part as f32 * long), &mut all);
     }
     line("the whole drive", &mut seen.iter().map(|f| f.1).collect());
 }

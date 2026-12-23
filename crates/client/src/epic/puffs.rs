@@ -95,6 +95,11 @@ impl Puffs {
         }
     }
 
+    /// All of the world was moved by this much.
+    pub fn carry(&mut self, by: Vec3) {
+        self.list.iter_mut().for_each(|p| p.0.at += by);
+    }
+
     /// -1..1
     pub fn chance(&mut self) -> f32 {
         self.noise = self.noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);

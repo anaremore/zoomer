@@ -112,6 +112,9 @@ enum Inside {
     /// Sits where the camera goes, so it is only there from outside.
     Driver,
 }
+/// Lies or flies about in the world, and has to come along where the endless road starts over.
+#[derive(Component)]
+pub struct OnRoad;
 #[derive(Component)]
 struct Mark(usize);
 /// A lamp over the start: which one, and whether it is the green one.
@@ -636,6 +639,7 @@ fn setup(
             Visibility::Hidden,
             NotShadowCaster,
             Mark(i),
+            OnRoad,
         ));
     }
     for _ in 0..SHARDS {
@@ -646,6 +650,7 @@ fn setup(
             Visibility::Hidden,
             NotShadowCaster,
             Shard::default(),
+            OnRoad,
         ));
     }
 
@@ -766,7 +771,7 @@ fn relight(
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     // Pieces with lamps have an ink of their own. Where evening falls during a round, they follow.
-    if now.0 == Road::PuttPalace {
+    if matches!(now.0, Road::PuttPalace | Road::CutUp) {
         inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, ink)| ink.look = course.palette);
     }
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
@@ -796,7 +801,7 @@ fn lamps_on(game: Res<Game>, look: Res<Look>, mut ground: Query<(&Lamplit, &mut 
 }
 
 /// Lays out the road and everything beside it when the course changes.
-fn spawn_world(
+pub fn spawn_world(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
@@ -942,7 +947,8 @@ fn spawn_world(
     if gate {
         spawn(look.start.clone(), start);
     }
-    for i in 0..3 {
+    // Nobody waits for them on the endless road.
+    for i in 0..if road == Road::CutUp { 0 } else { 3 } {
         for (green, mesh) in look.lamps.iter().enumerate() {
             commands.spawn((
                 Ground,
@@ -991,7 +997,9 @@ fn spawn_traffic(
             body.0 = mesh.clone();
         }
     }
-    let key = (game.world.road, game.seed, game.density);
+    // On the endless road others take their places all the time: see `highway::repaint`.
+    let seed = if game.world.is_cut_up() { 0 } else { game.seed };
+    let key = (game.world.road, seed, game.density);
     if look.shown == Some(key) {
         return;
     }
@@ -1244,7 +1252,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
 
 /// During the introduction everyone looks at the cars from outside.
 pub fn view(game: &Game, settings: &Settings) -> View {
-    let chase = game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
+    let chase = game.wreck.is_some() || game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
 
@@ -1866,6 +1874,11 @@ fn camera(
     }
     if let Some(finale) = game.ending() {
         let (eye, aim, wide) = finale.shot(&game.world);
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
+    if let Some(wreck) = game.wreck {
+        let (eye, aim, wide) = crate::highway::shot(&game, wreck.age, (eye, aim, fov));
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

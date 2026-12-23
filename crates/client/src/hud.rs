@@ -69,6 +69,9 @@ enum Arrow {
 struct Strip;
 #[derive(Component)]
 struct StylePanel;
+/// Is about a round with an end, so Cut Up has a display of its own instead: see `highway::show`.
+#[derive(Component)]
+struct Ordinary;
 
 /// Holds everything here, so menus can hide it all at once.
 #[derive(Component)]
@@ -180,6 +183,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 
     commands.spawn((
         hud(),
+        Ordinary,
         // Every panel has room for its longest text, so none changes size while driving.
         panel(Node { left: px(28), top: px(24), width: px(350), ..default() }),
         children![
@@ -221,6 +225,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands
         .spawn((
             hud(),
+            Ordinary,
             Node {
                 position_type: PositionType::Absolute,
                 top: px(30),
@@ -585,7 +590,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let putts = game.world.putt.is_some();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if putts && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.is_cut_up()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -606,7 +611,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -667,7 +672,7 @@ fn visibility(
     let show = |on: bool| if on { Visibility::Inherited } else { Visibility::Hidden };
     hud.set_if_neq(show(!menu.open));
     let ending = game.ending();
-    dials.set_if_neq(show(game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
+    dials.set_if_neq(show(game.wreck.is_none() && game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.
     let share = game.intro().map_or(0.0, |left| (left / 0.6).min(1.0));
     let share = ending.map_or(share, |f| (f.age / 0.3).min(1.0));
@@ -680,7 +685,7 @@ fn visibility(
         left: percent(if beside { 57.0 } else { 0.0 }),
         width: percent(if beside { 39.0 } else { 100.0 }),
         padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
-        display: if card.0 && !carded { Display::None } else { Display::Flex },
+        display: if card.0 && !carded || game.wreck.is_some() && !game.paused { Display::None } else { Display::Flex },
         top: percent(match ending {
             _ if carded => 5.0,
             Some(_) => 24.0,
@@ -708,6 +713,7 @@ fn panels(
     mut help: Single<&mut Visibility, (With<HelpPanel>, Without<ComboPanel>, Without<StylePanel>)>,
     mut combo: Single<&mut Visibility, (With<ComboPanel>, Without<StylePanel>)>,
     mut style: Single<&mut Visibility, With<StylePanel>>,
+    mut ordinary: Query<&mut Visibility, (With<Ordinary>, Without<HelpPanel>, Without<ComboPanel>, Without<StylePanel>)>,
 ) {
     if controls.newly(Action::Help) && !game.hands_off {
         *pinned = !*pinned;
@@ -716,7 +722,8 @@ fn panels(
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
     // Style takes no strokes off in mini golf.
-    let putts = game.world.putt.is_some();
-    style.set_if_neq(show(!putts));
-    combo.set_if_neq(show(game.world.combo > 1 && !putts));
+    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up());
+    style.set_if_neq(show(!putts && !endless));
+    combo.set_if_neq(show(game.world.combo > 1 && !putts && !endless));
+    ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));
 }

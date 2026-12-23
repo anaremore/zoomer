@@ -119,6 +119,7 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
         ]),
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 41.0),
+            cut_up_button(v, rows, 41.0),
             rows.button(Id::Multiplayer, "Multiplayer", 41.0),
             friends_button(v, rows, 41.0),
             rows.button(Id::OpenBoards, "Leaderboards", 41.0),
@@ -129,6 +130,13 @@ fn main_menu(v: &View, rows: Rows) -> Vec<El> {
         ])
         .kids(v.updates.short().map(|text| rows.button(Id::OpenUpdate, &text, 25.0))),
     ]
+}
+
+/// Leads right onto the endless road, and says what there is to beat.
+fn cut_up_button(v: &View, rows: Rows, size: f32) -> El {
+    let button = rows.button(Id::CutUp, "Cut Up", size);
+    let best = v.settings.cut_up_best;
+    if best == 0 { button } else { button.kids([medium(format!("best {}", crate::finale::thousands(best)), 23.0, rows.ink(Id::CutUp, DIM))]) }
 }
 
 /// Leads to the shop, and says if something was earned that nobody has looked at yet.

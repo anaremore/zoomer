@@ -510,6 +510,11 @@ fn one_shots(
             Event::NearMiss(gap, _) => play(shots::near_miss(w.combo, gap).vary(rng, 0.004)),
             // A near miss at the same moment is the louder of the two.
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
+            Event::Threaded(_) => {
+                play(shots::near_miss(w.combo, 0.3).vary(rng, 0.004));
+                play(shots::style_stroke());
+            }
+            Event::Overtook(_) => play(shots::near_miss(w.combo, 2.0).vary(rng, 0.004).placed(0.0, 0.45)),
             Event::StyleStroke => play(shots::style_stroke()),
             Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
             Event::TooFast => play(shots::too_fast()),
