@@ -122,8 +122,9 @@ and keeps nothing. Headphones are best, as there is no echo cancellation.
 
 ## Music
 
-There is none in the download, and none in this repository. Make a folder `music` next to your settings (see below)
-and put your own tracks there. [music/README.md](../music/README.md) says which folder in it plays when. All of it is optional.
+The game has its own songs. To hear yours instead, make a folder `music` next to your settings (see below) and put
+your tracks there. [music/README.md](../music/README.md) says which folder in it plays when. Folders that you leave out
+or empty keep the songs of the game.
 
 ## Where things are saved
 

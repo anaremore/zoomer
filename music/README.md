@@ -1,7 +1,8 @@
 # Music
 
-Drop tracks into these folders. The game shuffles each folder and crossfades
-between them.
+The songs of the game. It shuffles each folder and crossfades between them. The copies that players
+download have them inside the program. A player's own `music` folder, next to the settings, works the
+same way: tracks in one of these folders play instead of the songs here.
 
 | Folder | Plays |
 |---|---|
@@ -20,12 +21,12 @@ between them.
 | `results/` | after holing out (empty: the course music carries on) |
 
 - Formats: `.ogg` (Vorbis, not Opus), `.mp3`, `.wav` and `.flac`, at any sample rate.
-- An empty or missing folder is silent. Files that cannot be read are skipped.
+- A folder that is empty here is silent. Files that cannot be read are skipped.
 - The game looks for `music/` in the folder of the settings, which is where players put it, beside the program and in the folder it was
   started from, so it works both in a release zip and with `cargo run`. On macOS that is
-  beside `Zoomer.app`, or inside it: see `scripts/mac-app.sh`.
+  beside `Zoomer.app`.
 - New files are picked up the next time a folder starts playing.
 - Tracks play at the level they were mastered at. Aim for about -15 LUFS, so they
   match each other and the effects.
 
-Tracks are not committed to the repository.
+The songs were made for Zoomer and may be shared freely. Only `.ogg` files go into the repository.

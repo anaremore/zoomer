@@ -47,9 +47,9 @@ CONTROLS
   shortcut off. Or give Boost another key.
 
 MUSIC
-  There is none in the download. Make a folder "music" in the folder of your settings (see below),
-  with folders "menu", "coast", "city", "drift", "street", "beach", "finish" and "results" in it,
-  and put your own tracks there (ogg, mp3, wav or flac). All of them are optional.
+  The game has its own songs. To hear yours instead, make a folder "music" in the folder of your
+  settings (see below), with a folder such as "menu", "coast", "city", "drift", "street", "beach",
+  "quarry", "getaway" or "results" in it, and put your tracks there (ogg, mp3, wav or flac).
 
 A NEWER VERSION
   The game says when there is one, and gets it if you want. Settings, Player turns that off.

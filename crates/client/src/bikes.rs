@@ -151,13 +151,16 @@ pub fn bars(kind: CarKind, paint: Rgb) -> Option<Shape> {
     make(kind).map(|m| (m.bars)(paint))
 }
 
-/// The soft dark patch under it, which stays on the road when it leans.
+/// Dark spots where its tires meet the road, which stay there when it leans. Nothing hides a longer one,
+/// and the sun throws the shadow of the rest.
 pub fn shade(kind: CarKind) -> Shape {
     let mut m = Shape::new();
-    let l = kind.spec().half_length * 0.86;
-    grounded(&mut m, 0.20, l);
-    // Under a car nobody sees the gap in the middle of it.
-    m.glowing().floor((-0.011, 0.011), (-l * 0.6, l * 0.6), 0.013, 0x251C3C);
+    let Some(make) = make(kind) else { return m };
+    for z in [make.fit.front.1, make.rear.0] {
+        let mut spot = Shape::new();
+        grounded(&mut spot, 0.05, 0.11);
+        m.add(&spot, Transform::from_xyz(0.0, 0.0, z));
+    }
     m
 }
 

@@ -113,5 +113,5 @@ Everything can be changed in Settings, Buttons. **F12** saves a picture.
 ## Licence
 
 The code is under the [MIT License](LICENSE). The typeface, Kanit, is under the
-[SIL Open Font License](crates/client/src/fonts/Kanit-OFL.txt). Music is not part of this
-repository and not covered by the licence.
+[SIL Open Font License](crates/client/src/fonts/Kanit-OFL.txt). The songs in [music](music) were made
+for Zoomer and may be shared freely.

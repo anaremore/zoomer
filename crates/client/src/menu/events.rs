@@ -152,9 +152,9 @@ fn still(road: Road, width: f32, height: f32) -> El {
 fn wishers(room: Option<&Room>, event: Event, wide: f32) -> Vec<El> {
     let all = room.into_iter().flat_map(|r| &r.players).filter(|p| p.suggests == Some(event));
     all.map(|p| {
-        // The longest names only fit on a narrow card in smaller letters.
-        let letters = if wide < 250.0 && p.name.chars().count() > 10 { 12.0 } else { 16.0 };
-        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(&p.name, letters, CREAM)]);
+        // The longest names don't fit on a narrow card.
+        let name = pages::shorten(&p.name, if wide < 250.0 { 12 } else { 16 });
+        let mut el = line(6.0).fill(INK.with_alpha(0.85)).kids([dot(13.0, pages::player_color(p.color)), bold(name, 16.0, CREAM)]);
         el.node.padding = UiRect::axes(px(8), px(1));
         el.node.align_self = AlignSelf::Start;
         el

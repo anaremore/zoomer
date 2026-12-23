@@ -391,8 +391,9 @@ impl Car {
                 }
             } else if self.gear >= 0 {
                 self.gear = self.gear.max(1);
-                // Not while sliding backwards at speed: then the brake is a brake.
-                if brake > 0.1 && gas < 0.1 && (-4.0..0.3).contains(&forward) && !input.handbrake {
+                // Not while sliding backwards at speed, whichever way: then the brake is a brake.
+                let slides = self.speed.abs() > 4.0;
+                if !slides && brake > 0.1 && gas < 0.1 && (-4.0..0.3).contains(&forward) && !input.handbrake {
                     (self.gear, self.chosen) = (-1, false);
                     pedals = (brake, gas);
                 } else if self.shifting <= 0.0 {
@@ -603,10 +604,17 @@ impl Car {
             let steer = input.steer.clamp(-1.0, 1.0);
             let rate = steer * 4.6 * (2.2 / spec.half_length).sqrt().min(1.0);
             turn += (rate - self.spin) * 6.0 * share * steer.abs();
-        } else if !input.raw_steering && self.gear > 0 && forward <= 4.0 {
+        } else if self.gear > 0 && forward <= 4.0 {
             // Slow, or facing back the way it came: stops turning when the wheel is
-            // let go, so the gas pulls it straight away.
-            turn -= self.spin * 9.0 * (1.0 - input.steer.abs().min(1.0));
+            // let go, so the gas pulls it straight away. Or when it is turned against the
+            // spin, or whoever fights one would go round for longer than whoever gives up.
+            let into = (input.steer * self.spin.sign()).clamp(-1.0, 1.0);
+            let stops = match input.raw_steering {
+                false => 1.0 - into.max(0.0),
+                true if input.help != Help::Sim => (-into).max(0.0),
+                true => 0.0,
+            };
+            turn -= self.spin * 9.0 * stops;
         }
         if forward > 4.0 && !input.handbrake {
             // Slows down how the slide changes, whichever way, and never says how far it goes.

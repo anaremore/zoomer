@@ -3,14 +3,12 @@
 #
 #     scripts/mac-app.sh [FOLDER]     # target/Zoomer.app, or in FOLDER
 #
-# MUSIC=music puts the tracks of that folder inside. The app is signed ad hoc, without a
-# certificate from Apple, so whoever downloads it has to allow it once under System Settings,
-# Privacy & Security.
+# The app is signed ad hoc, without a certificate from Apple, so whoever downloads it has to allow
+# it once under System Settings, Privacy & Security.
 # ZOOMER_TRIAL=1 makes one that takes updates from a pretend release: see docs/BUILDING.md.
 # To pack it: ditto -c -k --norsrc --noextattr --keepParent target/Zoomer.app Zoomer-mac.zip
 set -eu
 out=$(mkdir -p "${1:-$(dirname "$0")/../target}" && cd "${1:-$(dirname "$0")/../target}" && pwd)
-[ -z "${MUSIC:-}" ] || MUSIC=$(cd "$MUSIC" && pwd)
 cd "$(dirname "$0")/.."
 
 # The program must not tell everybody the folders of whoever built it. In a folder of its own,
@@ -39,7 +37,6 @@ inside=$work/Zoomer.app/Contents
 mkdir -p "$inside/MacOS" "$inside/Resources"
 cp "$program" "$inside/MacOS/Zoomer"
 cp crates/client/icon/icon.icns "$inside/Resources/Zoomer.icns"
-[ -z "${MUSIC:-}" ] || cp -R "$MUSIC" "$inside/Resources/music"
 cat > "$inside/Info.plist" <<END
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
