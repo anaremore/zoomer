@@ -466,6 +466,7 @@ fn script() -> Vec<Step> {
         ENTER,
         Check("nobody rides off with more than they can pay for", |w| !settings(w).owns(CarKind::Rocket) && settings(w).style_points == 12_000),
         LEFT,
+        LEFT,
         ENTER,
         Check("a bike asks before it takes any points", |w| !settings(w).owns(CarKind::Cruiser)),
         Shot("setup-buy"),

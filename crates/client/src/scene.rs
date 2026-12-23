@@ -1589,6 +1589,9 @@ fn place(
     let kind = w.car.kind;
     // Bikes lean with their wheels, but what lies on the road stays there.
     let upright = Transform::from_isometry(Stance::of(&w.car).place(kind).to_isometry().inverse());
+    // One sees right under a bike that jumps, and there is no road for it to lie on.
+    let high = if kind.is_bike() { w.car.fall.y - w.ground(w.car.x, w.car.s) } else { 0.0 };
+    let dark = (1.0 - high / 0.5).clamp(0.0, 1.0);
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
@@ -1598,6 +1601,7 @@ fn place(
         t.translation = level * wheel.home;
         if !wheel.rolls {
             t.rotation = level;
+            t.scale = Vec3::splat(dark);
             *t = *t * upright;
             continue;
         }
