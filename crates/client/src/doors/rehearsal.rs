@@ -90,6 +90,7 @@ fn look_on(
     mut commands: Commands,
     mut it: ResMut<Onlooker>,
     session: Res<Session>,
+    game: Res<Game>,
     doors: Res<Doors>,
     mut still: ResMut<Still>,
     canvas: Res<Canvas>,
@@ -102,7 +103,10 @@ fn look_on(
     it.frame += 1;
     if it.frame.is_multiple_of(3) && it.taken < 400 && busy {
         let name = format!("{}/other-{:03}.png", it.folder, it.taken);
-        println!("{name}: {:?} {}", r.foot.map(|f| f.act), doors.pose(crate::foot::Key::Player(r.id)).is_some());
+        let pose = doors.pose(crate::foot::Key::Player(r.id));
+        let of = r.foot.and_then(|f| if let Act::Entering(v, _) = f.act { Some(v) } else { None }).unwrap_or(r.ride);
+        let car = game.world.vehicle(of as usize).map(|b| (b.x, b.s));
+        println!("{name}: {:?} {} at {x:.1} {s:.1}, figure {:?}, car {of} {car:?}", r.foot.map(|f| f.act), pose.is_some(), pose.map(|p| p.1.translation));
         commands.spawn(canvas.shot()).observe(save_to_disk(name));
         it.taken += 1;
     }

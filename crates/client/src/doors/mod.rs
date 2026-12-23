@@ -66,7 +66,7 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         CarKind::Truck => {
             let ahead = kind.spec().half_length - 1.2;
             let z = (-0.72 - ahead, 0.52 - ahead);
-            Door { arch: Some((1.09, 1.13)), ..hinged(z, (0.86, 1.80), 1.0, 1.17, (0.36 - ahead, 1.5)) }
+            Door { arch: Some((1.09, 1.13)), ..hinged(z, (0.86, 1.80), 0.995, 1.17, (0.36 - ahead, 1.5)) }
         }
         CarKind::Van => Door { way: Way::Sliding, ..hinged((-1.0, 0.2), (0.33, 1.22), 0.82, 0.95, (-0.86, 1.0)) },
         CarKind::IceCream => Door { way: Way::Sliding, arch: Some((0.93, 0.83)), ..hinged((-2.1, -1.12), (0.34, 1.14), 0.88, 0.96, (-2.0, 0.92)) },
@@ -255,7 +255,8 @@ fn footwell(m: &mut Shape, it: &Door, side: f32, floor: f32, over: f32) {
     let mut quad = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Rgb| {
         if side > 0.0 { m.quad(a, b, c, d, color) } else { m.quad(b, a, d, c, color) };
     };
-    let floor = floor.max(it.y.0 + 0.004);
+    // A mat on the floor that is there anyway, not in one plane with it.
+    let floor = floor.max(it.y.0) + 0.012;
     // The step up to the floor, the floor, what is between the seats, and both ends.
     quad(v(x, it.y.0, z.1), v(x, it.y.0, z.0), v(x, floor, z.0), v(x, floor, z.1), FLOOR);
     quad(v(0.03, floor, z.1), v(x, floor, z.1), v(x, floor, z.0), v(0.03, floor, z.0), FLOOR);
@@ -277,6 +278,7 @@ pub struct Hood {
     pub bay: Shape,
     pub hinge: Vec3,
     /// Its front edge, where one lifts it, measured from the hinge.
+    #[allow(dead_code, reason = "for hands that open it")]
     pub lip: Vec3,
 }
 
