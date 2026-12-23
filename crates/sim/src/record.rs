@@ -52,6 +52,23 @@ impl Setup {
             .with_weather(self.weather)
             .with_car(self.car)
     }
+
+    /// As it is written down. The putting course only knows golf without traffic, whatever was asked for.
+    fn plain(self) -> Self {
+        match self.road {
+            Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..self },
+            _ => self,
+        }
+    }
+
+    /// What ranks a round of this, the lowest is best. On the putting course strokes are all that counts, and time only
+    /// breaks a tie. Elsewhere it is `Outcome::score`.
+    pub fn score(&self, outcome: &Outcome) -> u32 {
+        match self.road {
+            Road::PuttPalace => u32::from(outcome.strokes).saturating_mul(1_000_000).saturating_add(outcome.ticks),
+            _ => outcome.score(),
+        }
+    }
 }
 
 /// How a round ended.
@@ -129,6 +146,7 @@ impl Recording {
             && self.claim.ticks > 0
             && self.end() <= MOST_TICKS
             && usize::from(self.setup.density) < SPACINGS.len()
+            && self.setup == self.setup.plain()
             && CarKind::GARAGE.contains(&self.setup.car)
             && self.changes.iter().all(|c| {
                 let fine = c.tick > before.tick && c.tick <= self.end() && c.to.is_sound() && c.to != before.to.held();
@@ -186,7 +204,7 @@ impl Recording {
         let rules = u16::from_le_bytes(head.take()?);
         let [road, mode, density, car] = head.take()?;
         let mut setup = Setup {
-            road: *Road::ALL.get(usize::from(road)).ok_or(Refused::Garbage)?,
+            road: *Road::EVERY.get(usize::from(road)).ok_or(Refused::Garbage)?,
             mode: *[Mode::Golf, Mode::Race].get(usize::from(mode)).ok_or(Refused::Garbage)?,
             density,
             car: *CarKind::EVERY.get(usize::from(car)).ok_or(Refused::Garbage)?,
@@ -440,7 +458,7 @@ impl Recorder {
     /// For a fresh `setup.world()`. Skipping its introduction is fine, but nothing else
     /// may be done to it than taking steps with what `take` says.
     pub fn new(setup: Setup) -> Self {
-        Self { setup, tick: 0, next: 0, now: Pressed::default(), changes: Vec::new(), helped: false }
+        Self { setup: setup.plain(), tick: 0, next: 0, now: Pressed::default(), changes: Vec::new(), helped: false }
     }
 
     /// What the player does in the step that comes now, for the world to use.
@@ -561,7 +579,11 @@ pub(crate) mod tests {
                 world.skip_intro();
             }
             if world.tick % 8 == 0 {
-                wanted = bot::drive(&world);
+                wanted = match world.putt {
+                    // The bot knows only roads. This one drives into its ball, and round and round.
+                    Some(_) => Input { steer: (world.clock * 0.2).sine(), throttle: 1.0, ..Input::default() },
+                    None => bot::drive(&world),
+                };
             }
             if world.tick * frames / TICK_RATE != frame || world.tick == 0 {
                 frame = world.tick * frames / TICK_RATE;
@@ -579,7 +601,8 @@ pub(crate) mod tests {
     #[test]
     fn a_recorded_round_plays_back_the_same_and_stays_small() {
         let golf = play(setup(Road::LongDrive, Mode::Golf, 1, CarKind::Coupe, 3), 144, Some(STEADY)).0;
-        for recording in [golf.expect("the round ends"), sample()] {
+        let putt = play(setup(Road::PuttPalace, Mode::Race, 1, CarKind::GolfCart, 5), 60, Some(STEADY)).0;
+        for recording in [golf.expect("the round ends"), putt.expect("so does this"), sample()] {
             let data = recording.encode();
             assert_eq!(Recording::decode(&data).as_ref(), Ok(&recording));
             assert_eq!(recording.check(), Ok(()));
