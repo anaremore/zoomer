@@ -62,6 +62,8 @@ pub struct El {
     pub driver: bool,
     /// Shows a still picture of this course.
     pub course: Option<sim::Road>,
+    /// Shows what this silly rule is like.
+    pub rule: Option<protocol::Rule>,
     /// Shows the podium of Party Night.
     pub podium: bool,
     pub kids: Vec<El>,
@@ -69,7 +71,7 @@ pub struct El {
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, podium: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -130,7 +132,7 @@ impl El {
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.podium))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium))
         };
         bare(self) == bare(other)
             && self.node == other.node
@@ -187,6 +189,9 @@ impl El {
         if let Some(road) = self.course {
             e.insert(ImageNode::new(fonts.courses[road as usize].clone()));
         }
+        if let Some(rule) = self.rule {
+            e.insert(ImageNode::new(fonts.rules[rule as usize].clone()));
+        }
         if let Some(w) = &self.words {
             e.insert((
                 Text::new(w.text.clone()),
@@ -224,6 +229,7 @@ pub struct Fonts {
     pub podium: Handle<Image>,
     /// By `Road::index`.
     pub courses: [Handle<Image>; sim::Road::EVERY.len() + 1],
+    pub rules: [Handle<Image>; protocol::Rule::ALL.len()],
 }
 
 // ----------------------------------------------------------------- Pieces

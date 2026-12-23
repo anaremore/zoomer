@@ -109,7 +109,7 @@ pub struct Bars;
 #[derive(Component)]
 struct Needle;
 #[derive(Component)]
-struct Flame;
+pub struct Flame;
 /// The parts of the player's car that depend on where the camera is.
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Inside {

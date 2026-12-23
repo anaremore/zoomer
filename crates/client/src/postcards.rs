@@ -33,21 +33,31 @@
 //! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
 //! - `does=wave`: what the driver does as it begins, as it is called in the settings file
 //! - `bare`: no words or signs at all, not even the one over the ball
+//! - `rule=black-ice`: with this silly rule of Party Night
+//! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
+//! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
+//! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
+//! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost=2`
+//!   the flames on, that many times as long as usual
+//! - `lift=X,Y,S`: the ball stays there, as seen from the car
+//! - `sparks=X,S,HOW MANY;...`: they fly from there just before the picture
 //!
 //! With `--film` clips are films with 60 pictures a second and sound, `NAME.mp4` and `NAME.wav`. That takes `ffmpeg`.
 
 use std::{io::Write, process::{Child, Command, Stdio}, str::FromStr, sync::{Mutex, mpsc}, thread::JoinHandle, time::{Duration, Instant}};
 
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::{ScreenshotCaptured, save_to_disk}, time::TimeUpdateStrategy};
-use sim::{CarKind, Event, Forecast, Harm, Life, Mode, Road};
+use protocol::Rule;
+use sim::{CarKind, Event, Forecast, Harm, Kind, Life, Mode, Road};
 
 use crate::{
-    Game, MatchSetup,
+    Burst, Game, MatchSetup,
+    art::{Rgb, Shape, scatter},
     audio::{FILM_RATE, GameEvent, Take, FilmTape},
     emotes::{Choice, Emotes, Shown},
     epic::Groove,
     hud::Hud,
-    net::{Remote, Request, Session, Status},
+    net::{Player, Remote, Request, Room, Session, Status},
     offscreen::Canvas,
     people::cast,
     scene::Still,
@@ -109,6 +119,16 @@ struct Card {
     act: String,
     hurt: sim::Damage,
     struck: Option<sim::Damage>,
+    rule: Option<Rule>,
+    with: Vec<[f32; 7]>,
+    near: Vec<(Kind, [f32; 2])>,
+    packed: f32,
+    alone: bool,
+    speed: f32,
+    turn: f32,
+    boost: f32,
+    lift: Option<[f32; 3]>,
+    sparks: Vec<[f32; 3]>,
 }
 
 impl Card {
@@ -119,6 +139,22 @@ impl Card {
         fn numbers<const N: usize>(text: &str) -> Result<Option<[f32; N]>, String> {
             let numbers = text.split(',').map(number).collect::<Result<Vec<f32>, _>>()?;
             numbers.try_into().map(Some).map_err(|_| format!("{text:?} has to be {N} numbers"))
+        }
+        fn list<const N: usize>(text: &str) -> Result<Vec<[f32; N]>, String> {
+            text.split(';').filter_map(|it| numbers(it).transpose()).collect()
+        }
+        fn rule(text: &str) -> Result<Rule, String> {
+            Rule::ALL.into_iter().find(|r| r.name().to_lowercase().replace(' ', "-") == text).ok_or(format!("{text:?} is no rule"))
+        }
+        fn near(text: &str) -> Result<(Kind, [f32; 2]), String> {
+            let (kind, place) = text.split_once(',').unwrap_or((text, ""));
+            let kind = match kind {
+                "car" => Kind::Car,
+                "van" => Kind::Van,
+                "truck" => Kind::Truck,
+                _ => return Err(format!("{kind:?} is nobody on the road")),
+            };
+            Ok((kind, numbers(place)?.unwrap_or_default()))
         }
         let mut words = line.split_whitespace();
         let name = words.next().unwrap_or_default().to_string();
@@ -167,6 +203,16 @@ impl Card {
                 "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
+                "rule" => c.rule = Some(rule(value)?),
+                "with" => c.with = list(value)?,
+                "near" => c.near = value.split(';').map(near).collect::<Result<_, _>>()?,
+                "packed" => c.packed = number(value)?,
+                "alone" => c.alone = true,
+                "speed" => c.speed = number(value)?,
+                "turn" => c.turn = number(value)?,
+                "boost" => c.boost = number(value)?,
+                "lift" => c.lift = numbers(value)?,
+                "sparks" => c.sparks = list(value)?,
                 "hurt" => c.hurt = crate::wear::parse(value),
                 "struck" => c.struck = Some(crate::wear::parse(value)),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
@@ -185,6 +231,8 @@ struct Rack {
     frame: u32,
     /// Told when it changes, to find the second at which a clip should begin.
     life: Life,
+    /// So many frames nothing is asked for, until the menus have seen that a made up match is over.
+    rests: u32,
     /// The game as another player has it.
     rival: Option<sim::World>,
     /// Clips are films.
@@ -240,13 +288,14 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rests: 0, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
         .add_systems(Update, people)
         .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
+        .add_systems(Update, flare.after(crate::scene::Draw))
         .add_systems(Last, hear)
-        .add_systems(Update, guest.after(crate::net::Receive).before(crate::scene::Draw))
+        .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
 }
 
@@ -259,13 +308,190 @@ fn people(rack: Res<Rack>, mut all: Query<&mut Visibility, With<crate::crowd::St
 }
 
 /// The other player, whom the connection would have cleared away.
-fn guest(rack: Res<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
+fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
     if let Some(theirs) = &rack.rival {
         session.status = crate::net::Status::Playing;
         session.remotes = vec![seen(theirs)];
         let mut ball = sim::Guest::new(1);
         ball.ball = theirs.ball;
         game.world.guests = vec![ball];
+    }
+    if rack.frame == 0 && session.room.as_ref().is_some_and(|r| r.code.is_empty()) {
+        // Those of the card before. Leaving would begin something else.
+        rack.rests = 5;
+        (session.status, session.room) = (Status::Offline, None);
+        session.remotes.clear();
+        return;
+    }
+    let Some(card) = rack.cards.get(rack.now).filter(|_| rack.frame > 0) else { return };
+    // The rules have had their say about these by now.
+    if card.boost > 0.0 || card.speed > 0.0 {
+        game.world.car.boosting = card.boost > 0.0;
+    }
+    if card.turn != 0.0 {
+        game.world.car.steered = card.turn;
+    }
+    if card.with.is_empty() {
+        return;
+    }
+    let w = &game.world;
+    session.status = Status::Playing;
+    session.remotes = (1..).zip(&card.with).map(|(id, &[car, x, s, turned, steers, leans, _])| Remote {
+        id,
+        slot: id,
+        kind: CarKind::from_index(car as u8),
+        car: sim::Vec3 { x: w.car.x + x, y: 0.0, s: w.car.s + s },
+        car_speed: w.car.speed,
+        drift: turned,
+        steered: steers,
+        lean: leans,
+        boosting: card.boost > 0.0,
+        ride: w.own(id.into()),
+        ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
+        solid: true,
+        ..default()
+    }).collect();
+    let players = |id: u8, driver: f32| Player {
+        id,
+        who: None,
+        name: String::new(),
+        color: id,
+        car: CarKind::Coupe,
+        driver: cast::look(driver as usize),
+        plate: default(),
+        wear: default(),
+        cuts: 0,
+        rival: None,
+        bot: true,
+        ready: true,
+        connected: true,
+        away: false,
+        reading: false,
+        suggests: None,
+        deaths: 0,
+        playing: true,
+        watching: false,
+        wins: 0,
+        card: default(),
+        best: 0,
+        points: default(),
+        result: None,
+    };
+    if session.room.is_none() {
+        session.room = Some(Room {
+            code: String::new(),
+            you: 0,
+            host: 1,
+            setup: default(),
+            green: None,
+            night: None,
+            players: std::iter::once(players(0, card.driver as f32)).chain((1..).zip(&card.with).map(|(id, it)| players(id, it[6]))).collect(),
+            hear: default(),
+            name: String::new(),
+            locked: false,
+            seats: 4,
+            bots: default(),
+            counts: false,
+            heist: None,
+        });
+    }
+}
+
+/// Puts the traffic and the ball where the card wants them.
+fn arrange(card: &Card, w: &mut sim::World) {
+    if card.speed > 0.0 {
+        // The bot is not asked.
+        (w.car.speed, w.boost) = (card.speed, 0.0);
+    }
+    if card.boost > 0.0 {
+        w.boost = 1.0;
+    }
+    if let Some([x, y, s]) = card.lift {
+        w.ball.pos = sim::Vec3 { x: w.car.x + x, y, s: w.car.s + s };
+        w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: w.car.speed };
+    }
+    if card.near.is_empty() && card.packed == 0.0 && !card.alone {
+        return;
+    }
+    let (car, time, own) = ((w.car.x, w.car.s, w.car.speed), w.time, w.own(0) as usize);
+    let mut places: Vec<(usize, f32, f32)> = Vec::new();
+    let vehicles = &w.traffic.vehicles[..own];
+    for &(kind, [x, s]) in &card.near {
+        let free = (0..own).find(|&i| vehicles[i].kind == kind && vehicles[i].speed > 0.0 && !places.iter().any(|p| p.0 == i));
+        places.extend(free.map(|i| (i, car.0 + x, car.1 + s)));
+    }
+    let placed: Vec<usize> = places.iter().map(|p| p.0).collect();
+    let others = (0..own).filter(|i| !placed.contains(i));
+    if card.alone {
+        places.extend(others.map(|i| (i, 0.0, car.1 - 400.0)));
+    } else if card.packed > 0.0 {
+        // Each lane is filled from behind, and nobody stands in another or in the car.
+        let mut ends: [f32; sim::LANES] = std::array::from_fn(|lane| car.1 - 40.0 - 3.1 * lane as f32);
+        for i in others {
+            // Those on the left come towards us.
+            let half = sim::LANES / 2;
+            let lane = i % half + if vehicles[i].speed > 0.0 { half } else { 0 };
+            let (x, half) = (sim::lane_x(lane), vehicles[i].kind.size().2);
+            let mut s = ends[lane] + half;
+            if (x - car.0).abs() < 2.5 && (s - car.1).abs() < half + 5.0 {
+                s = car.1 + half + 6.0;
+            }
+            ends[lane] = s + half + card.packed * (0.6 + 0.8 * ((i * 37 % 17) as f32 / 16.0));
+            places.push((i, x, s));
+        }
+    }
+    for (i, x, s) in places {
+        let gone = s - w.traffic.position(i, time);
+        let v = &mut std::sync::Arc::make_mut(&mut w.traffic.vehicles)[i];
+        v.x = x;
+        v.start += (f64::from(gone) * sim::UNITS as f64) as i64;
+        // Those that go along with the car stay where they are.
+        if v.speed > 0.0 && car.2 != v.speed {
+            v.start -= (f64::from(car.2 - v.speed) * f64::from(time) * sim::UNITS as f64) as i64;
+            v.speed = car.2;
+        }
+    }
+}
+
+/// A flame for a close look: tongues of fire, where the usual one only flickers for a moment.
+fn jet() -> Shape {
+    const FIRE: [Rgb; 5] = [0xFFF3CF, 0xFFE27A, 0xF5B82E, 0xF47A2A, 0xFF1F8F];
+    let mut tongues = Shape::new();
+    tongues.glowing().lathe(Vec3::ZERO, &[(0.08, 0.0), (0.17, 0.2), (0.18, 0.42), (0.14, 0.72), (0.08, 1.02), (0.0, 1.45)], 8, |i| FIRE[i]);
+    for i in 0..7 {
+        // Round the first one, each leaning out its own way.
+        let (a, long) = (i as f32 * 2.4, 0.55 + 0.5 * scatter(i, 77));
+        let mut one = Shape::new();
+        one.glowing().lathe(Vec3::ZERO, &[(0.02, 0.0), (0.075, 0.3 * long), (0.0, long)], 5, |_| FIRE[2 + i as usize % 3]);
+        let lean = Quat::from_axis_angle(Vec3::new(a.cos(), 0.0, a.sin()), 0.2);
+        tongues.add(&one, Transform::from_xyz(-a.sin() * 0.1, 0.18 + 0.09 * i as f32, a.cos() * 0.1).with_rotation(lean));
+    }
+    let mut jet = Shape::new();
+    jet.add(&tongues, Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)));
+    jet
+}
+
+/// Flames as long as the card says.
+fn flare(
+    rack: Res<Rack>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut flames: Query<(Entity, &mut Transform, &mut Mesh3d), With<crate::scene::Flame>>,
+    mut fire: Local<Option<Handle<Mesh>>>,
+    mut usual: Local<Vec<(Entity, Handle<Mesh>)>>,
+) {
+    let long = rack.cards.get(rack.now).map_or(0.0, |c| c.boost);
+    if long > 0.0 {
+        let jet = fire.get_or_insert_with(|| meshes.add(jet().build()));
+        for (e, mut t, mut mesh) in &mut flames {
+            t.scale = Vec3::new(1.0, 1.0, long);
+            if mesh.0 != *jet {
+                usual.push((e, std::mem::replace(&mut mesh.0, jet.clone())));
+            }
+        }
+    } else {
+        for (e, mesh) in usual.drain(..) {
+            flames.get_mut(e).into_iter().for_each(|(.., mut it)| it.0 = mesh.clone());
+        }
     }
 }
 
@@ -321,6 +547,10 @@ fn take(
         rack.last = Instant::now();
         crate::net::film(time.last_update().unwrap_or(rack.last));
     }
+    if rack.rests > 0 {
+        rack.rests -= 1;
+        return;
+    }
     // A match has to come about first.
     let plays = rack.cards.get(rack.now).is_none_or(|c| c.bots == 0) || session.status == Status::Playing;
     if rack.frame == 1 && !plays {
@@ -360,6 +590,7 @@ fn take(
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
             carts: !card.any,
             chase: card.chase,
+            silly: card.rule.map(|rule| protocol::Silly { rule, leader: 0 }),
             contact: card.bots > 0,
             ..default()
         }
@@ -373,6 +604,8 @@ fn take(
         if session.status != Status::Offline {
             requests.write(Request::Leave);
         }
+        // The next car is not in the middle of what flew about here.
+        game.bursts.clear();
         game.adrift = false;
         game.at = (card.at > 0.0).then_some(card.at);
         match &*card.act {
@@ -444,6 +677,11 @@ fn take(
     if let Some(x) = card.x {
         let car = &mut game.world.car;
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
+    }
+    arrange(card, &mut game.world);
+    if (begins.saturating_sub(8)..begins).contains(&frame) && frame % 3 == 0 {
+        let (x, s) = (game.world.car.x, game.world.car.s);
+        game.bursts.extend(card.sparks.iter().map(|it| Burst::Pileup(x + it[0], s + it[1], it[2])));
     }
     if let Some(struck) = card.struck.filter(|_| frame == begins + RATE / 4) {
         game.world.car.damage = game.world.car.damage.worse_of(&struck);
