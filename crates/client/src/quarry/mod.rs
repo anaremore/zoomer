@@ -7,7 +7,7 @@
 use bevy::prelude::*;
 use sim::{
     COURSE_LENGTH, Fall, GRAVITY, Road, World,
-    quarry::{floor, hop, slope},
+    quarry::{floor, hop, over_lip, slope},
 };
 
 use crate::{
@@ -105,13 +105,15 @@ pub fn riding(car: &sim::Car) -> (f32, Quat) {
 pub fn theirs(fall: &mut Fall, (x, s): (f32, f32), yaw: f32, speed: f32, springy: f32, steps: u32) -> (f32, Quat) {
     let (dx, ds) = slope(x, s);
     let ground = floor(x, s);
+    let was = s - speed * yaw.cos() * steps as f32 * sim::DT;
+    if springy > 0.0 && fall.rise > 0.0 && over_lip(x, was, s).is_some() {
+        fall.rise *= hop(springy);
+    }
     for _ in 0..steps {
         fall.rise -= (GRAVITY + ROAD.crest(s) * speed * speed) * sim::DT;
         fall.y += fall.rise * sim::DT;
         if fall.y <= ground {
-            let rise = (dx * yaw.sin() + ds * yaw.cos()) * speed;
-            // The springs only help at the lip, but up to there the ramp hides it.
-            *fall = Fall { y: ground, rise: if rise > 0.0 { rise * hop(springy) } else { rise } };
+            *fall = Fall { y: ground, rise: (dx * yaw.sin() + ds * yaw.cos()) * speed };
         }
     }
     // Somebody who joined, or was put back.

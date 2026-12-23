@@ -238,7 +238,7 @@ pub(crate) fn rides_off(x: f32, from: f32, to: f32, speed: f32, springy: f32) ->
 }
 
 /// The jump that whatever went from one of these places to the other has just left.
-fn over_lip(x: f32, from: f32, to: f32) -> Option<&'static Jump> {
+pub fn over_lip(x: f32, from: f32, to: f32) -> Option<&'static Jump> {
     JUMPS.iter().find(|j| from <= j.lip && to > j.lip).filter(|_| x < SIDE)
 }
 
