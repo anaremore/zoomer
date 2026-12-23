@@ -23,6 +23,9 @@ use crate::{
 };
 
 mod bath;
+mod crowd;
+#[cfg(test)]
+mod flat;
 mod ground;
 mod park;
 mod props;

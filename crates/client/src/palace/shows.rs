@@ -25,7 +25,8 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.add_message::<Wonder>()
+    app.add_plugins(crowd::plugin)
+        .add_message::<Wonder>()
         .add_systems(Startup, veil)
         .add_systems(Update, (lights_up, speeds, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
@@ -152,7 +153,10 @@ fn works(mover: &Mover, i: usize) -> Shape {
             }
             for k in 0..rows {
                 let (a, b) = (-y + y * 2.0 * k as f32 / rows as f32, -y + y * 2.0 * (k + 1) as f32 / rows as f32);
-                m.cube(v(0.0, (a + b) / 2.0, 0.0), v(x * 2.0 - 0.1, b - a, z * 0.5), if k % 2 == 0 { cloth } else { CREAM });
+                let (a, b) = (a.max(0.02 - y), b.min(y - 0.02));
+                // Each arm a little thicker than the last, as they cross in the middle.
+                let thick = z * 0.5 + 0.02 * i as f32;
+                m.cube(v(0.0, (a + b) / 2.0, 0.0), v(x * 2.0 - 0.1, b - a, thick), if k % 2 == 0 { cloth } else { CREAM });
             }
         }
         Motion::Slide { .. } => {
@@ -185,7 +189,7 @@ fn works(mover: &Mover, i: usize) -> Shape {
             }
             for k in 0..=3 {
                 let at = -y + 0.5 + (y * 2.0 - 0.62) * k as f32 / 3.0;
-                m.cube(v(0.0, at, 0.0), v(x * 2.0, 0.24, z * 2.0), 0x6B5F92);
+                m.cube(v(0.0, at, 0.0), v(x * 2.0 + 0.02, 0.24, z * 2.0), 0x6B5F92);
             }
             m.cube(Vec3::ZERO, v(x * 1.1, 1.1, z * 2.0 + 0.06), LEMON);
             for turn in [0.0, PI] {
@@ -375,6 +379,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     around(commands, meshes, ink, &tag);
     quirks::liven(commands, meshes, ink, &tag);
     slot::liven(commands, meshes, ink, &tag);
+    crowd::liven(commands, meshes, &tag);
     bath::liven(commands, meshes, ink, &tag);
     // Advice with a speed in it, for either kind of player.
     for hole in putt::holes().iter().filter(|hole| tee::has_speed(hole)) {
@@ -850,7 +855,7 @@ fn see_through(
 }
 
 /// People beside a cup clap, and go wild when a ball is in.
-fn cheer(time: Res<Time>, game: Res<Game>, mut spots: Query<(&Fan, &mut Transform), Without<Person>>, mut people: Query<(&Fan, &mut Person)>) {
+fn cheer(time: Res<Time>, game: Res<Game>, mood: Res<crowd::Mood>, mut spots: Query<(&Fan, &mut Transform), Without<Person>>, mut people: Query<(&Fan, &mut Person)>) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace) else { return };
     let hole = round.map();
@@ -866,7 +871,19 @@ fn cheer(time: Res<Time>, game: Res<Game>, mut spots: Query<(&Fan, &mut Transfor
     }
     for (fan, mut person) in &mut people {
         let t = time.elapsed_secs() + fan.0 as f32 * 1.37;
-        let want = if round.sunk {
+        let feels = mood.lasts().then_some(mood.kind);
+        let want = if feels == Some(crowd::Kind::Ooh) {
+            // Hands to the head.
+            let mut pose = rig::idle(t);
+            pose.turn(rig::Joint::Head, Quat::from_rotation_x(0.12));
+            let brow = person.frame.thigh + person.frame.shin + person.frame.torso + 0.36 * person.frame.head;
+            for side in [-1.0, 1.0] {
+                pose.reach(&person.frame, side, v(side * 0.17, brow, -0.04));
+            }
+            pose
+        } else if feels == Some(crowd::Kind::Clap) {
+            rig::slow_clap(t * 2.4)
+        } else if round.sunk {
             [rig::fist_pump, rig::sprinkler, rig::chicken][fan.0 as usize % 3](t)
         } else {
             // One after the other they wave, or have had enough of standing still.

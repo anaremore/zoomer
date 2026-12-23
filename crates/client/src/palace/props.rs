@@ -8,7 +8,7 @@ use sim::putt::{Motion, Roof};
 
 use super::{ground::{LAWN, WATER, face, mark, ring}, *};
 use crate::{
-    people::{Character, rig},
+    people::Character,
     place::{hang, table},
     rides,
     scene::{CHROME, DARK, GLASS},
@@ -289,6 +289,9 @@ pub fn dress(m: &mut Shape, i: usize, hole: &Hole) -> Vec<Lamp> {
     if i == 0 {
         first(m, hole);
     }
+    for of in stands(hole) {
+        steps(m, &of);
+    }
     match theme(hole) {
         Theme::Plain => {}
         Theme::Bank => bank(m, hole),
@@ -354,7 +357,7 @@ fn stripes(m: &mut Shape, hole: &Hole, s: f32, half: f32, deep: f32) {
     for k in 0..n {
         let x = -half + k as f32 * step;
         let slant = |x: f32| x.clamp(-half, half);
-        let p = |x: f32, s: f32| at(x, hole.floor(x, s) + 0.02, s);
+        let p = |x: f32, s: f32| at(x, hole.floor(x, s) + 0.03, s);
         let color = if k % 2 == 0 { LEMON } else { NAVY };
         m.quad(p(x, s - deep), p(x + step, s - deep), p(slant(x + step + 0.5), s + deep), p(slant(x + 0.5), s + deep), color);
     }
@@ -365,25 +368,37 @@ pub fn clear(hole: &Hole, x: f32, s: f32, room: f32) -> bool {
     !hole.inside(x, s) && hole.walls[..hole.outline].iter().all(|w| ground::distance(w, (x, s)) > room)
 }
 
-/// People on the lawn, who all came for the golf.
-fn crowd(m: &mut Shape, home: Transform, seed: u32, spots: &[(f32, f32, f32)]) {
-    for (k, &(x, y, z)) in spots.iter().enumerate() {
-        let who = Character::random(seed * 31 + k as u32 * 17 + 5);
-        let t = k as f32 * 0.41;
-        let pose = match k % 4 {
-            0 => rig::slow_clap(t),
-            1 => rig::wave(t),
-            2 => rig::fist_pump(t),
-            _ => rig::idle(t),
-        };
-        // They look towards -z by themselves.
-        let turn = Quat::from_rotation_y(PI + (rand(seed as i32, k as i32) - 0.5) * 0.7);
-        m.add(&rig::figure(&who, &pose), home * Transform::from_xyz(x, y, z).with_rotation(turn));
-    }
+/// Three steps to stand on, for `audience`. The front is +z.
+#[derive(Clone, Copy)]
+struct Stands {
+    home: Transform,
+    half: f32,
+    color: Rgb,
+    seed: u32,
 }
 
-/// Three steps to stand on. The front is +z.
-fn stands(m: &mut Shape, home: Transform, half: f32, color: Rgb, seed: u32) {
+/// Those around a hole.
+fn stands(hole: &Hole) -> Vec<Stands> {
+    let of = |home, half, color, seed| Stands { home, half, color, seed };
+    let mut all = Vec::new();
+    if std::ptr::eq(hole, &putt::holes()[0]) {
+        all.push(of(stand(hole.cup.0, LAWN, hole.to + 3.2, 0.0), 7.0, TANGERINE, 3));
+    }
+    match (theme(hole), hole.pits.first()) {
+        (Theme::Gap, Some(pit)) => {
+            all.push(of(stand(edges(hole, pit.s.1).0 - 5.0, LAWN, (pit.s.0 + pit.s.1) / 2.0, FRAC_PI_2), 8.0, LEMON, 21));
+        }
+        (Theme::Castle, _) => {
+            all.push(of(stand(hole.across.0 - 4.5, LAWN, hole.cup.1 - 4.0, FRAC_PI_2), 8.0, LILAC, 9));
+            all.push(of(stand(hole.across.1 + 4.5, LAWN, hole.cup.1 - 4.0, -FRAC_PI_2), 8.0, AQUA, 11));
+        }
+        _ => {}
+    }
+    all
+}
+
+fn steps(m: &mut Shape, of: &Stands) {
+    let (half, color) = (of.half, of.color);
     let mut it = Shape::new();
     for k in 0..3 {
         let (y, z) = (0.55 * (k + 1) as f32, -1.3 * k as f32);
@@ -391,13 +406,23 @@ fn stands(m: &mut Shape, home: Transform, half: f32, color: Rgb, seed: u32) {
         it.cube(v(0.0, y + 0.03, z), v(half * 2.0 + 0.1, 0.08, 1.34), CREAM);
     }
     it.cube(v(0.0, 2.6, -3.4), v(half * 2.0, 1.1, 0.1), color);
-    m.add(&it, home);
-    let n = (half * 1.1) as usize;
-    let spots: Vec<_> = (0..n * 3).filter(|k| rand(seed as i32, *k as i32) > 0.25).map(|k| {
-        let row = (k / n) as f32;
-        (((k % n) as f32 + 0.5) / n as f32 * half * 2.0 - half, 0.55 * (row + 1.0) + 0.07, -1.3 * row)
-    }).collect();
-    crowd(m, home, seed, &spots);
+    m.add(&it, of.home);
+}
+
+/// People who all came for the golf, for each of the stands of a hole.
+pub fn audience(hole: &Hole) -> Vec<Vec<super::crowd::Seat>> {
+    let seats = |of: Stands| {
+        let n = (of.half * 1.1) as usize;
+        let taken = (0..n * 3).filter(|k| rand(of.seed as i32, *k as i32) > 0.25);
+        taken.enumerate().map(|(i, k)| {
+            let row = (k / n) as f32;
+            let foot = v(((k % n) as f32 + 0.5) / n as f32 * of.half * 2.0 - of.half, 0.55 * (row + 1.0) + 0.07, -1.3 * row);
+            // They look towards -z by themselves.
+            let turn = Quat::from_rotation_y(PI + (rand(of.seed as i32, i as i32) - 0.5) * 0.7);
+            (Character::random(of.seed * 31 + i as u32 * 17 + 5), of.home * Transform::from_translation(foot).with_rotation(turn))
+        }).collect()
+    };
+    stands(hole).into_iter().map(seats).collect()
 }
 
 // --------------------------------------------------------------------- One by one
@@ -420,7 +445,6 @@ fn first(m: &mut Shape, hole: &Hole) {
     let mut name = Shape::new();
     hill_letters(&mut name);
     m.add(&name, stand(hole.cup.0, LAWN, hole.to + 15.0, 0.0));
-    stands(m, stand(hole.cup.0, LAWN, hole.to + 3.2, 0.0), 7.0, TANGERINE, 3);
 }
 
 /// Where the carts sleep: a roof on posts, with a plug for each. The front is +z.
@@ -798,7 +822,6 @@ fn gap(m: &mut Shape, hole: &Hole) {
     let Some(pit) = hole.pits.first() else { return };
     diamonds(m, hole, [LEMON, WHITE]);
     let inner = hole.walls[hole.outline..].iter().map(|w| w.a.0.min(w.b.0)).fold(f32::MAX, f32::min);
-    stands(m, stand(edges(hole, pit.s.1).0 - 5.0, LAWN, (pit.s.0 + pit.s.1) / 2.0, FRAC_PI_2), 8.0, LEMON, 21);
     let (left, right) = edges(hole, pit.s.0);
     hoop(m, (left, right), inner.min(right), pit.s.0 + 1.0);
     // Up the ramp in stripes, and at its end there is no doubt.
@@ -962,14 +985,14 @@ fn volcano(m: &mut Shape, hole: &Hole) {
                 let wide = (0.85 + 0.35 * (t * 9.0 + k as f32).sin()) * (1.0 - t * t).sqrt().max(0.02);
                 let a = turn + 0.09 * (t * 6.0 + k as f32 * 2.0).sin() + side * wide / r;
                 let (x, s) = (middle.0 + a.cos() * r, middle.1 + a.sin() * r);
-                at(x, hole.floor(x, s) + 0.035, s)
+                at(x, hole.floor(x, s) + 0.06, s)
             };
             for j in 0..n {
                 face(m, [p(j, -1.0), p(j, 1.0), p(j + 1, 1.0), p(j + 1, -1.0)], Vec3::Y, if j < 4 { 0xF5A62E } else { 0xE8822A });
             }
         }
         let edge = if height > 0.0 { inner } else { outer };
-        ring(m, hole, middle, (edge - 0.5, edge + 0.25), 0.045, 40, |_| Some(0xF5A62E));
+        ring(m, hole, middle, (edge - 0.5, edge + 0.25), 0.075, 40, |_| Some(0xF5A62E));
         m.lit();
     }
     let place = peak(hole);
@@ -1033,7 +1056,7 @@ fn plank(m: &mut Shape, hole: &Hole) {
     let right = hole.pits.iter().map(|p| p.x.0).fold(f32::MIN, f32::max);
     let mut s = pit.s.0 + 0.02;
     while s < pit.s.1 {
-        mark(m, hole, (left + 0.05, right - 0.05), (s, s + 0.09), 0.015, 0x7A5236);
+        mark(m, hole, (left + 0.05, right - 0.05), (s, s + 0.09), 0.018, 0x7A5236);
         s += 1.9;
     }
     // The die slides on a rail: below the level of the felt, so that nothing touches it.
@@ -1127,7 +1150,7 @@ fn castle(m: &mut Shape, hole: &Hole) {
         m.lathe(at(side * (half + 0.1), top, s), &[(0.8, 0.0), (0.8, 0.3), (0.0, 2.2)], 8, |k| if k == 0 { WHITE } else { AQUA });
         white_ball(m, at(side * (half + 0.1), top + 2.3, s), 0.24);
     }
-    m.cube(at(0.0, (under + top) / 2.0, s), v(half * 2.0, top - under, 0.7), style.house);
+    m.cube(at(0.0, (under + top) / 2.0, s), v(half * 2.0, top - under - 0.02, 0.7), style.house);
     let mut text = Shape::new();
     words(&mut text, "THE LAST ONE", Vec3::ZERO, 1.1, half * 2.0 - 0.8, NAVY);
     m.add(&text, Transform::from_translation(at(0.0, (under + top) / 2.0, s - 0.38)));
@@ -1135,7 +1158,7 @@ fn castle(m: &mut Shape, hole: &Hole) {
     for x in [-half * 0.72, half * 0.72] {
         let mut from = hole.tee.1 + 9.0;
         while from < s - 2.5 {
-            mark(m, hole, (x - 0.16, x + 0.16), (from, from + 2.2), 0.02, LEMON);
+            mark(m, hole, (x - 0.16, x + 0.16), (from, from + 2.2), 0.05, LEMON);
             from += 3.0;
         }
     }
@@ -1174,8 +1197,6 @@ fn castle(m: &mut Shape, hole: &Hole) {
             }
         }
     }
-    stands(m, stand(hole.across.0 - 4.5, LAWN, hole.cup.1 - 4.0, FRAC_PI_2), 8.0, LILAC, 9);
-    stands(m, stand(hole.across.1 + 4.5, LAWN, hole.cup.1 - 4.0, -FRAC_PI_2), 8.0, AQUA, 11);
 }
 
 // ---------------------------------------------------------------------- The ends

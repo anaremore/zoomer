@@ -44,6 +44,18 @@ const KNOCK_REST: f32 = 0.05;
 const CUP_REST: f32 = 0.028;
 /// Seconds until the tune, at the latest, if a ball won't lie still in the cup.
 const PATIENCE: f32 = 1.2;
+
+/// How glad the guests are about a ball that is in, 0..1. Counts holes from 0. They show it too, see `palace/crowd.rs`.
+pub fn gladness(hole: u8, strokes: u32) -> f32 {
+    let par = sim::putt::holes()[usize::from(hole) % HOLES].par;
+    let cheer = match strokes {
+        1 => 1.0,
+        n if n < par => 0.42 + 0.12 * (par - n) as f32,
+        n if n == par => 0.20,
+        _ => 0.07,
+    };
+    if usize::from(hole) + 1 == HOLES { cheer.max(0.6) } else { cheer }
+}
 const WONDER_REST: f32 = 2.5;
 /// Seconds from one line on the scorecard to the next.
 const SCRIBBLE: f32 = 0.11;
@@ -263,13 +275,13 @@ impl Caddie {
                 Event::HitOther(speed) => out.push(sounds::stroke(speed).vary(rng, 0.05).placed(0.0, 0.9)),
                 Event::Sunk(hole, strokes) => {
                     let par = sim::putt::holes()[usize::from(hole) % HOLES].par;
-                    let (shots, cheer) = match strokes {
-                        1 => (sounds::ace().into(), 1.0),
-                        n if n < par => (sounds::under(par - n).into(), 0.42 + 0.12 * (par - n) as f32),
-                        n if n == par => (vec![sounds::par()], 0.20),
-                        _ => (vec![sounds::over()], 0.07),
+                    let shots = match strokes {
+                        1 => sounds::ace().into(),
+                        n if n < par => sounds::under(par - n).into(),
+                        n if n == par => vec![sounds::par()],
+                        _ => vec![sounds::over()],
                     };
-                    let cheer = if usize::from(hole) + 1 == HOLES { cheer.max(0.6) } else { cheer };
+                    let cheer = gladness(hole, strokes);
                     self.reward = Some(Reward { shots, cheer, least: 0.25, since: 0.0 });
                 }
                 Event::GaveUp(_) => out.extend(sounds::sad()),

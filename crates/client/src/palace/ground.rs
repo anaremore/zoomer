@@ -339,7 +339,9 @@ pub fn walls(m: &mut Shape, hole: &Hole, style: &Style) {
         for (t, p) in [(0.0, wall.a), (1.0, wall.b)] {
             let y = top(hole, wall, closed, t);
             let low = sides(wall, p.0, p.1).into_iter().map(|(x, s)| hole.floor(x, s)).fold(LAWN, f32::min) - 0.1;
-            m.column(at(p.0, low, p.1), y - low + 0.01, (WALL_HALF, WALL_HALF), 10, if house { style.house } else { style.cap });
+            // A house has the last word where it meets another wall.
+            let (more, color) = if house { (0.012, style.house) } else { (0.0, style.cap) };
+            m.column(at(p.0, low, p.1), y - low + 0.01 + more, (WALL_HALF + more, WALL_HALF + more), 10, color);
         }
     }
 }
@@ -478,7 +480,7 @@ pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
             // The edge of the felt.
             let on = |along: f32, far: f32| {
                 let (x, s) = spot(along, -far);
-                at(x, hole.floor(x, s) + 0.012, s)
+                at(x, hole.floor(x, s) + 0.008, s)
             };
             let q = [on(a, WALL_HALF), on(b, WALL_HALF), on(b, WALL_HALF + 0.55), on(a, WALL_HALF + 0.55)];
             let flat = q.iter().map(|p| p.y).fold(f32::MIN, f32::max) - q.iter().map(|p| p.y).fold(f32::MAX, f32::min);

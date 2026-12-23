@@ -180,8 +180,8 @@ fn pond(m: &mut Shape, r: f32, seed: i32) {
         v(a.cos() * r * 1.35, y, a.sin() * r)
     };
     for k in 0..sides {
-        m.tri(v(0.0, 0.05, 0.0), p(k + 1, r, 0.05), p(k, r, 0.05), 0x3F9CB8);
-        m.quad(p(k, r * 0.75, 0.06), p(k + 1, r * 0.75, 0.06), p(k + 1, r * 0.68, 0.06), p(k, r * 0.68, 0.06), 0x8FD0DA);
+        m.tri(v(0.0, 0.08, 0.0), p(k + 1, r, 0.08), p(k, r, 0.08), 0x3F9CB8);
+        m.quad(p(k, r * 0.75, 0.1), p(k + 1, r * 0.75, 0.1), p(k + 1, r * 0.68, 0.1), p(k, r * 0.68, 0.1), 0x8FD0DA);
         rock(m, p(k, r * 1.04, 0.0), 0.4 + rand(seed, k) * 0.4, seed + k);
     }
     for k in 0..9 {
@@ -515,7 +515,7 @@ fn shore(m: &mut Shape, i: usize, (from, to): (f32, f32)) {
     let n = ((to - from) / 6.0).ceil() as i32;
     for k in 0..n {
         let (a, b) = (from + (to - from) * k as f32 / n as f32, from + (to - from) * (k + 1) as f32 / n as f32);
-        m.quad(at(-SHORE, LAWN + 0.05, a), at(-SHORE + 7.0, LAWN + 0.05, a), at(-SHORE + 7.0, LAWN + 0.05, b), at(-SHORE, LAWN + 0.05, b), PAVING[k as usize % 2]);
+        m.quad(at(-SHORE, LAWN + 0.04, a), at(-SHORE + 7.0, LAWN + 0.04, a), at(-SHORE + 7.0, LAWN + 0.04, b), at(-SHORE, LAWN + 0.04, b), PAVING[k as usize % 2]);
         // A balustrade.
         m.cube(at(-SHORE + 0.3, LAWN + 0.95, (a + b) / 2.0), v(0.4, 0.16, b - a), WHITE);
         for j in 0..5 {
@@ -551,7 +551,7 @@ fn crossing(m: &mut Shape, hole: &Hole, s: f32) {
     m.surface(Surface::Felt);
     for k in 0..n {
         let x = |k: i32| left + (right - left) * k as f32 / n as f32;
-        m.quad(at(x(k), LAWN + 0.045, s - 1.8), at(x(k + 1), LAWN + 0.045, s - 1.8), at(x(k + 1), LAWN + 0.045, s + 1.8), at(x(k), LAWN + 0.045, s + 1.8), PAVING[k as usize % 2]);
+        m.quad(at(x(k), LAWN + 0.03, s - 1.8), at(x(k + 1), LAWN + 0.03, s - 1.8), at(x(k + 1), LAWN + 0.03, s + 1.8), at(x(k), LAWN + 0.03, s + 1.8), PAVING[k as usize % 2]);
     }
     m.lit();
     for side in [-1.0, 1.0] {

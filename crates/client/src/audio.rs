@@ -46,6 +46,7 @@ use output::{Link, Mode};
 use players::Other;
 use shots::Shot;
 use traffic::Near;
+pub use caddie::gladness;
 pub use voices::Packet;
 use voices::{Place, Speaker};
 

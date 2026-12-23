@@ -19,9 +19,9 @@ pub fn side(theme: Theme) -> f32 {
 // ------------------------------------------------------------------------ Paint
 
 /// How far up the layers of paint are, so none flickers through another.
-const PATTERN: f32 = 0.012;
-const MAT: f32 = 0.024;
-const NUMBER: f32 = 0.044;
+const PATTERN: f32 = 0.018;
+const MAT: f32 = 0.030;
+const NUMBER: f32 = 0.052;
 
 /// A flat piece of paint with four corners, across and along.
 fn flat(m: &mut Shape, hole: &Hole, q: [(f32, f32); 4], up: f32, color: Rgb) {
@@ -127,7 +127,7 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
                     let (r, a) = (2.6 + j as f32 * 1.0, turn + (rand(k * 5 + j, 402) - 0.5) * 0.5);
                     (a.cos() * r, tee + a.sin() * r)
                 }).collect();
-                ribbon(m, hole, &line, 0.62, PATTERN, 0x4C3B46);
+                ribbon(m, hole, &line, 0.62, PATTERN + 0.006, 0x4C3B46);
                 ribbon(m, hole, &line, 0.26, MAT, 0xFFB23E);
             }
         }
@@ -169,7 +169,7 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
             mark(m, hole, (-5.0, 5.0), (from, end), PATTERN, 0xE9B53A);
             mark(m, hole, (-4.55, 4.55), (from, end), MAT, 0x5A3C9C);
             for side in [-1.0, 1.0] {
-                mark(m, hole, (side * 3.9 - 0.12, side * 3.9 + 0.12), (from, end), MAT + 0.004, 0xE9B53A);
+                mark(m, hole, (side * 3.9 - 0.12, side * 3.9 + 0.12), (from, end), MAT + 0.01, 0xE9B53A);
                 let mut s = from;
                 while s < end - 1.0 {
                     mark(m, hole, (side * 5.3 - 0.2, side * 5.3 + 0.2), (s, s + 0.5), PATTERN, 0xE9B53A);
@@ -179,7 +179,7 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
             let mut s = from + 3.0;
             while s < end - 2.0 {
                 if (s - tee).abs() > 3.0 {
-                    flat(m, hole, [(-1.2, s), (0.0, s - 1.7), (1.2, s), (0.0, s + 1.7)], MAT + 0.004, 0x7C5CC4);
+                    flat(m, hole, [(-1.2, s), (0.0, s - 1.7), (1.2, s), (0.0, s + 1.7)], MAT + 0.01, 0x7C5CC4);
                 }
                 s += 5.0;
             }
@@ -419,7 +419,7 @@ pub fn sign(m: &mut Shape, i: usize, hole: &Hole) {
         }
         None => words(m, &name, v(x, y + 0.95, 0.17), 1.25, 4.5, WHITE),
     }
-    m.cube(v(0.0, y - 1.38, 0.06), v(w - 0.3, 1.42, 0.24), LEMON);
+    m.cube(v(0.0, y - 1.38, 0.06), v(w - 0.24, 1.42, 0.24), LEMON);
     words(m, &format!("PAR {}", hole.par), v(-w / 2.0 + 1.45, y - 1.36, 0.2), 1.25, 2.1, NAVY);
     if !has_speed(hole) {
         advice(m, hole, Units::Standard);
