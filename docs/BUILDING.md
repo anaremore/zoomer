@@ -15,6 +15,8 @@ If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev l
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, and `--menu-part rest` through all but that.
+`--menu-shots DIR --menu-part courses --size 2560x1440` photographs every course, and `python scripts/course_cards.py DIR`
+cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 

@@ -11,7 +11,7 @@ use std::{
 };
 
 use bevy::{app::AppExit, prelude::*};
-use identity::boards::Shown;
+use identity::{boards::Shown, friends::Code};
 use sim::{CarKind, Help};
 use wheel::limiter::MAX_FORCE;
 
@@ -216,6 +216,10 @@ pub struct Settings {
     pub server: String,
     /// The last round set up for playing solo.
     pub solo: MatchSetup,
+    /// What was played last, alone or with others. The latest is first.
+    pub recent: Vec<MatchSetup>,
+    /// Those of whom the player wants to hear and read nothing, in any lobby.
+    pub muted: Vec<Code>,
     /// Solo rounds have the traffic of the week, which everybody meets, so they count for the
     /// leaderboards. If not, they have traffic of their own.
     pub weekly: bool,
@@ -278,6 +282,8 @@ impl Default for Settings {
             handling: Help::Normal,
             server: String::new(),
             solo: MatchSetup::default(),
+            recent: Vec::new(),
+            muted: Vec::new(),
             weekly: true,
             same_traffic: false,
             shown: Shown::Name,
@@ -296,6 +302,8 @@ pub const FOV_OFFSET: (f32, f32) = (-10.0, 25.0);
 pub const WHEEL_RANGE: (f32, f32) = (45.0, 450.0);
 /// The default when the steering went by the speed of the car.
 const OLD_WHEEL_RANGE: f32 = 110.0;
+/// Whoever was muted before them is heard again.
+pub const MOST_MUTED: usize = 200;
 pub const NAME_LENGTH: usize = 16;
 pub const SERVER_LENGTH: usize = 80;
 /// A default that every old settings file has, without anybody having chosen it.
@@ -322,6 +330,28 @@ pub struct MatchSetup {
 impl MatchSetup {
     pub fn is_putt(&self) -> bool {
         self.road == sim::Road::PuttPalace
+    }
+
+    /// For the settings file: everything but the traffic, which is another one each time.
+    fn to_text(self) -> String {
+        let race = if self.mode == sim::Mode::Race { "race" } else { "golf" };
+        let bits = [self.contact, self.balls, self.carts].map(u8::from);
+        let all = [self.road.index(), self.density as u8, self.harm.index(), self.weather.index(), bits[0], bits[1], bits[2]];
+        all.iter().fold(race.into(), |text, n| format!("{text}-{n}"))
+    }
+
+    fn from_text(text: &str) -> Option<Self> {
+        let (mode, rest) = text.split_once('-')?;
+        let mode = match mode {
+            "race" => sim::Mode::Race,
+            "golf" => sim::Mode::Golf,
+            _ => return None,
+        };
+        let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        let [road, density, damage, weather, contact, balls, carts] = numbers[..] else { return None };
+        let on = |n: u8| n != 0;
+        let setup = protocol::Setup { mode: mode.into(), road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts) };
+        setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
     /// What somebody who has chosen this car drives here. The choice itself stays as it is.
@@ -458,7 +488,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -510,6 +540,8 @@ impl Settings {
             self.solo.weather.index(),
             self.solo.seed,
             self.solo.carts,
+            self.recent.iter().map(|s| s.to_text()).collect::<Vec<_>>().join(" "),
+            self.muted.iter().map(Code::to_string).collect::<Vec<_>>().join(" "),
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
@@ -564,6 +596,14 @@ impl Settings {
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
                 "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
                 "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
+                "played_last" => {
+                    let all = unquote(value).unwrap_or_default();
+                    s.recent = all.split_whitespace().filter_map(MatchSetup::from_text).take(crate::menu::events::KEPT).collect();
+                }
+                "muted" => {
+                    let all = unquote(value).unwrap_or_default();
+                    s.muted = all.split_whitespace().filter_map(Code::read).take(MOST_MUTED).collect();
+                }
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
                 "rival" => {
                     s.rival = unquote(value).filter(|v| !v.trim().is_empty()).map(|v| Character::from_text(&v));
@@ -823,6 +863,8 @@ mod tests {
     fn unusual() -> Settings {
         Settings {
             introduced: true,
+            recent: vec![MatchSetup { mode: sim::Mode::Race, density: 3, carts: false, ..default() }, default()],
+            muted: vec![Code([7; 16]), Code([0xfe; 16])],
             player_name: "Zoë \"#1\" \\ =".into(),
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],

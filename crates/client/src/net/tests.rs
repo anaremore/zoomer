@@ -324,7 +324,7 @@ impl Bot {
     }
 
     fn room(&self) -> &Room {
-        self.session.room.as_ref().expect("in a room")
+        self.session.played().expect("in a room")
     }
 
     fn me(&self) -> &Player {
@@ -544,21 +544,25 @@ fn four_players_play_a_match() {
     check_traffic(&bots);
     assert!(bots.iter().any(|b| b.stolen > 0), "nobody hit another's ball");
 
-    // The host leaves, the next one takes over and starts again.
+    // The host leaves, the next one takes over and starts again, while somebody still looks at
+    // the results.
     drop(bots.remove(0));
+    for bot in &mut bots[..2] {
+        bot.ask(Request::Back);
+        assert_eq!(bot.session.status, Status::Lobby, "at once");
+    }
     run(&mut bots, 5, |b| {
         let first = b[0].room().you;
-        b.iter().all(|x| x.room().host == first)
+        b.iter().all(|x| x.session.room.as_ref().unwrap().host == first)
     });
-    bots[0].ask(Request::Rematch);
-    run(&mut bots, 5, |b| b.iter().all(|b| b.session.status == Status::Lobby));
     assert!(bots[0].room().players.len() == 3 && bots[0].me().result.is_none());
-    for bot in &mut bots {
-        bot.ask(Request::SetReady(true));
-    }
-    run(&mut bots, 5, |b| b[0].room().players.iter().all(|p| p.ready));
-    bots[0].ask(Request::Start);
-    run(&mut bots, 5, |b| b.iter().all(|b| b.matches == 2));
+    bots[1].ask(Request::SetReady(true));
+    run(&mut bots, 5, |b| b[0].room().players.iter().map(|p| (p.ready, p.reading)).eq([(false, false), (true, false), (false, true)]));
+    assert_eq!((bots[2].session.status, bots[2].room().players.len()), (Status::Results, 4));
+    bots[0].ask(Request::Countdown(true));
+    assert!(bots[0].session.room.as_ref().unwrap().counts, "at once");
+    run(&mut bots, 5, |b| b.iter().all(|b| b.session.starts_in.is_some_and(|t| t < 9.0)));
+    run(&mut bots, 15, |b| b.iter().all(|b| b.matches == 2));
 
     // When the last one is gone, so is the room.
     bots.clear();

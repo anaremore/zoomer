@@ -58,12 +58,14 @@ pub struct El {
     pub film: bool,
     /// Shows the driver on their stage.
     pub driver: bool,
+    /// Shows a still picture of this course.
+    pub course: Option<sim::Road>,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, goods: false, film: false, driver: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, goods: false, film: false, driver: false, course: None, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -137,6 +139,9 @@ impl El {
         if self.driver {
             e.insert(ImageNode::new(fonts.driver.clone()));
         }
+        if let Some(road) = self.course {
+            e.insert(ImageNode::new(fonts.courses[road as usize].clone()));
+        }
         if let Some(w) = &self.words {
             e.insert((
                 Text::new(w.text.clone()),
@@ -172,6 +177,8 @@ pub struct Fonts {
     /// The film of the course being chosen.
     pub film: Handle<Image>,
     pub driver: Handle<Image>,
+    /// By `Road::index`.
+    pub courses: [Handle<Image>; sim::Road::EVERY.len()],
 }
 
 // ----------------------------------------------------------------- Pieces

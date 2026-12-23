@@ -43,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 21;
+pub const VERSION: u16 = 23;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -152,6 +152,10 @@ pub enum Refusal {
     NoPasswords,
     /// An invitation that was used before, or too late.
     InvitationOver,
+    /// The host asked them to go.
+    LetGo,
+    /// Not wanted there. It doesn't say why, or by whom.
+    NoEntry,
 }
 
 impl Refusal {
@@ -171,6 +175,8 @@ impl Refusal {
             Refusal::ServerLocked => "This server needs a password.",
             Refusal::NoPasswords => "Lobbies on this server can't have a password.",
             Refusal::InvitationOver => "That invitation is over.",
+            Refusal::LetGo => "You are no longer in this lobby.",
+            Refusal::NoEntry => "You can't join this lobby right now.",
         }
     }
 }
@@ -185,7 +191,8 @@ pub enum ToServer {
     Look(Look),
     Setup(Setup),
     Start,
-    Rematch,
+    /// Done with the results, and back in the lobby.
+    Back,
     Leave,
     Finish(Finish),
     /// Instead of that, for every hole of mini golf.
@@ -198,6 +205,28 @@ pub enum ToServer {
     Hear(Hear),
     /// Host only: computer opponents.
     Bots(Bots),
+    /// What somebody who isn't the host would like to play next, or nothing any more.
+    Suggest(Option<Event>),
+    /// Host only: begin in a moment, ready or not, or don't after all.
+    Countdown(bool),
+    /// Host only: out of the lobby, and not back for a while.
+    Remove(u8),
+    /// Host only: somebody else is the host from now on.
+    MakeHost(u8),
+}
+
+/// What is played, without the details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Event {
+    pub mode: Mode,
+    /// `sim::Road::index`.
+    pub road: u8,
+}
+
+impl Event {
+    pub fn is_valid(&self) -> bool {
+        (self.road as usize) < sim::Road::EVERY.len()
+    }
 }
 
 /// What a player did, many times per second. Everything in it replaces what was
@@ -260,6 +289,9 @@ impl Bump {
 pub enum ToClient {
     Pong { sent: u64, server: u64 },
     Room(Room),
+    /// The match is over, and this is how everything was at the end of it. It never changes
+    /// again, while the room goes on.
+    Results(Room),
     News(News),
     Notice(Notice),
     Closed(Refusal),
@@ -420,7 +452,8 @@ pub struct Room {
     /// How many players fit in.
     pub seats: u8,
     pub bots: Bots,
-    /// Server time, in microseconds, at which the next match starts by itself.
+    /// Server time, in microseconds, at which the next match starts by itself, or because the
+    /// host counts down.
     pub starts: Option<u64>,
     /// During a match on the putting course.
     pub green: Option<Green>,
@@ -437,6 +470,7 @@ pub enum Phase {
         /// Step at which the match ends, once somebody has finished.
         deadline: Option<u32>,
     },
+    /// Only in `ToClient::Results`.
     Results,
 }
 
@@ -452,6 +486,13 @@ pub struct Player {
     pub look: Look,
     pub ready: bool,
     pub connected: bool,
+    /// Lost for more than a moment, or nothing was heard of them for minutes. A countdown
+    /// goes on without them.
+    pub away: bool,
+    /// Still looks at the results of the last match. They are not ready before they are back.
+    pub reading: bool,
+    /// What they would like to play next.
+    pub suggests: Option<Event>,
     /// Part of the current match, rather than waiting for the next one.
     pub playing: bool,
     /// Their place on the grid in this match, which nobody else gets.
@@ -886,6 +927,7 @@ pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
         }
         ToServer::Look(look) if !look.is_valid() => Err(Error::Malformed),
         ToServer::Bots(bots) if bots.count > MAX_BOTS => Err(Error::Malformed),
+        ToServer::Suggest(Some(event)) if !event.is_valid() => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -893,7 +935,7 @@ pub fn decode_to_server(bytes: &[u8]) -> Result<ToServer, Error> {
 pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
     let message = decode(bytes, MAX_TO_CLIENT)?;
     match &message {
-        ToClient::Room(room) if !room.is_sane() => Err(Error::Malformed),
+        ToClient::Room(room) | ToClient::Results(room) if !room.is_sane() => Err(Error::Malformed),
         ToClient::Chat(line) if !line.is_sane() => Err(Error::Malformed),
         _ => Ok(message),
     }
@@ -907,7 +949,7 @@ impl Room {
             && self.players.len() <= MAX_PLAYERS
             && self.bots.count <= MAX_BOTS
             && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
-            && self.players.iter().all(|p| p.card.is_sane())
+            && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
             && clean_lobby_name(&self.name).as_deref() == Some(&self.name)
@@ -915,6 +957,10 @@ impl Room {
 }
 
 impl Setup {
+    pub fn event(&self) -> Event {
+        Event { mode: self.mode, road: self.road }
+    }
+
     pub fn is_valid(&self) -> bool {
         (self.density as usize) < SPACINGS.len()
             && (self.road as usize) < sim::Road::EVERY.len()
@@ -1001,6 +1047,9 @@ mod tests {
                     look: Look(vec![255; MAX_LOOK]),
                     ready: true,
                     connected: true,
+                    away: true,
+                    reading: true,
+                    suggests: Some(Event { mode: Mode::Race, road: 1 }),
                     playing: true,
                     slot: id,
                     bot: true,
@@ -1144,6 +1193,8 @@ mod tests {
         assert!(bytes.len() < MAX_TO_CLIENT - 100, "{}", bytes.len());
         assert_eq!(decode_greeting(&bytes), Ok(greeting));
 
+        let wild = ToServer::Suggest(Some(Event { mode: Mode::Race, road: 200 }));
+        assert_eq!(decode_to_server(&encode(&wild)), Err(Error::Malformed));
         for m in [ToServer::Play(play()), ToServer::Ping(u64::MAX), ToServer::Look(Look(vec![9; MAX_LOOK])), ToServer::Say(line().say)] {
             assert_eq!(decode_to_server(&encode(&m)), Ok(m));
         }
@@ -1240,6 +1291,8 @@ mod tests {
             encode(&ToServer::Play(play())),
             encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true })),
             encode(&ToClient::Room(room())),
+            encode(&ToClient::Results(room())),
+            encode(&ToServer::Suggest(Some(Event { mode: Mode::Race, road: 1 }))),
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
             encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
@@ -1276,7 +1329,7 @@ mod tests {
             let _ = decode_to_server(&bytes).map(|_| accepted += 1);
             for room in [
                 decode_to_client(&bytes).ok().and_then(|m| match m {
-                    ToClient::Room(room) => Some(room),
+                    ToClient::Room(room) | ToClient::Results(room) => Some(room),
                     _ => None,
                 }),
                 decode_greeting(&bytes).ok().and_then(|g| match g {

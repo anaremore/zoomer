@@ -25,7 +25,7 @@ use crate::{
     signals::Signals,
 };
 pub use auto::Auto;
-pub use client::to_wire;
+pub use client::{from_wire, to_wire};
 pub use link::{dial, known_as};
 pub use office::{Job, News, Office};
 pub use visit::{Errand, Tidings, Visit};
@@ -41,7 +41,8 @@ pub enum Status {
     Connecting,
     Lobby,
     Playing,
-    /// Everyone has holed out or run out of time.
+    /// Everyone has holed out or run out of time, and we still look at how it went. The lobby
+    /// goes on meanwhile.
     Results,
 }
 
@@ -65,6 +66,12 @@ pub struct Player {
     pub bot: bool,
     pub ready: bool,
     pub connected: bool,
+    /// Lost, or did nothing for minutes. A countdown doesn't wait for them.
+    pub away: bool,
+    /// Still looks at the results of the last match.
+    pub reading: bool,
+    /// What they would like to play next.
+    pub suggests: Option<protocol::Event>,
     /// In this match. With `sim::LIVES` of them they are out.
     pub deaths: u8,
     pub playing: bool,
@@ -102,6 +109,16 @@ pub struct Room {
     pub seats: u8,
     /// How many the server should fill free seats with.
     pub bots: protocol::Bots,
+    /// The next match starts in a moment. See `Session::starts_in`.
+    pub counts: bool,
+}
+
+/// The lobby we were in last, for as long as the game runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Left {
+    pub server: String,
+    pub code: String,
+    pub name: String,
 }
 
 impl Room {
@@ -197,6 +214,10 @@ pub struct Remote {
 pub struct Session {
     pub status: Status,
     pub room: Option<Room>,
+    /// How the last match ended, while `status` is `Results`. `room` is already about the next one.
+    pub card: Option<Room>,
+    /// Where we could go back to, once we are out of it.
+    pub left: Option<Left>,
     pub remotes: Vec<Remote>,
     /// Shown to the player, in plain words.
     pub error: Option<String>,
@@ -218,8 +239,15 @@ pub struct Session {
     pub listing: Listing,
     /// Code of the lobby that wants a password, or didn't like the last one.
     pub locked: Option<String>,
-    /// Seconds until a lobby without a host starts the next match.
+    /// Seconds until the next match starts, in a lobby without a host or after the host has said so.
     pub starts_in: Option<f32>,
+}
+
+impl Session {
+    /// The room as it was in the match on the screen, also once that is over.
+    pub fn played(&self) -> Option<&Room> {
+        self.card.as_ref().filter(|_| self.status == Status::Results).or(self.room.as_ref())
+    }
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -241,8 +269,16 @@ pub enum Request {
     SetSetup(MatchSetup),
     /// Host only.
     Start,
-    /// Host only: back to the lobby after results.
-    Rematch,
+    /// From the results back to the lobby.
+    Back,
+    /// For the host: what we would like to play next.
+    Suggest(Option<protocol::Event>),
+    /// Host only: start in ten seconds, ready or not, or don't after all.
+    Countdown(bool),
+    /// Host only.
+    Remove(u8),
+    /// Host only.
+    MakeHost(u8),
     Leave,
     Say(protocol::Say),
     /// Host only.

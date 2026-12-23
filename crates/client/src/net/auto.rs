@@ -174,7 +174,8 @@ fn lobby(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `again`, `leave`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `back`, `again`,
+/// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
 /// same lobby, `remove`, `block`, `unblock`, `invite`, `take` their invitation, `follow`.
@@ -203,7 +204,19 @@ fn obey(
             })),
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
             ("start", _) => drop(requests.write(Request::Start)),
-            ("again", _) => drop(requests.write(Request::Rematch)),
+            ("back", _) => drop(requests.write(Request::Back)),
+            ("again", _) => {
+                requests.write(Request::Back);
+                requests.write(Request::SetReady(true));
+            }
+            ("count", _) => drop(requests.write(Request::Countdown(rest != "off"))),
+            ("out" | "host", _) => {
+                let id = session.room.iter().flat_map(|r| &r.players).find(|p| p.name == rest).map(|p| p.id);
+                let ask = if order == "out" { Request::Remove } else { Request::MakeHost };
+                if let Some(id) = id {
+                    requests.write(ask(id));
+                }
+            }
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("hide", _) => settings.hidden = rest == "on",
@@ -295,7 +308,7 @@ fn pictures(
     let results = session.status == Status::Results;
     if results && done.is_none() {
         *done = Some(now);
-        for p in session.room.iter().flat_map(|r| &r.players) {
+        for p in session.played().iter().flat_map(|r| &r.players) {
             println!("net: result {} {:?}", p.name, p.result);
         }
     }

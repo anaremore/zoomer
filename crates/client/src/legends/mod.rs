@@ -33,7 +33,7 @@ pub fn plugin(app: &mut App) {
 /// In a match the server says who has won what. It says so for as long as the results
 /// are up, so nobody who loses the connection at the finish loses their car.
 fn claim(session: Res<Session>, mut settings: ResMut<Settings>, mut game: ResMut<Game>) {
-    let mine = session.room.as_ref().and_then(|r| r.players.iter().find(|p| p.id == r.you));
+    let mine = session.played().and_then(|r| r.players.iter().find(|p| p.id == r.you));
     let Some(car) = mine.and_then(|p| p.result?.won) else { return };
     if car.spec().special && !settings.owns(car) && !game.bot {
         settings.unlock(car);

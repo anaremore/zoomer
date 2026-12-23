@@ -36,6 +36,7 @@ pub struct Outbox {
 #[derive(Default)]
 struct Waiting {
     greeting: Option<Greeting>,
+    results: Option<Room>,
     room: Option<Room>,
     notice: Option<Notice>,
     pong: Option<ToClient>,
@@ -82,6 +83,10 @@ impl Outbox {
 
     pub fn greeting(&self, greeting: Greeting) {
         self.put(|w| w.greeting = Some(greeting));
+    }
+
+    pub fn results(&self, card: Room) {
+        self.put(|w| w.results = Some(card));
     }
 
     pub fn room(&self, room: Room) {
@@ -177,7 +182,10 @@ impl Outbox {
         if let Some(why) = w.closed {
             return Due::Closed(why);
         }
-        let message = if let Some(room) = w.room.take() {
+        // Before the room, which goes on without them.
+        let message = if let Some(card) = w.results.take() {
+            ToClient::Results(card)
+        } else if let Some(room) = w.room.take() {
             ToClient::Room(room)
         } else if let Some(notice) = w.notice.take() {
             ToClient::Notice(notice)
