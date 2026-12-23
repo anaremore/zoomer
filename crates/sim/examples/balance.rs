@@ -1,7 +1,7 @@
 //! Measures every car with the bot, on every course: seconds with strokes included,
 //! and how far that is from the average of all cars there.
 //!
-//!     cargo run --release -p sim --example balance -- [rounds] [car name]
+//!     cargo run --release -p sim --example balance -- [rounds] [car names, with commas]
 
 use sim::{CarKind, DT, Input, Mode, Phase, Road, World, bot};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,7 +28,7 @@ fn main() {
     let boards: Vec<(Road, Mode)> =
         Road::ALL.into_iter().flat_map(|r| [(r, Mode::Golf), (r, Mode::Race)]).collect();
     let cars: Vec<CarKind> =
-        CarKind::GARAGE.into_iter().filter(|c| c.spec().name.to_lowercase().contains(&only)).collect();
+        CarKind::GARAGE.into_iter().filter(|c| only.split(',').any(|o| c.spec().name.to_lowercase().contains(o))).collect();
     let runs: Vec<_> = cars
         .iter()
         .flat_map(|&c| boards.iter().flat_map(move |&(r, m)| (0..rounds).map(move |s| (c, r, m, s + 1))))

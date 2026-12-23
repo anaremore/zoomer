@@ -9,6 +9,7 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 
 use crate::{
     Game,
+    mend::Repairs,
     audio::{GameEvent, Play, shots},
     emotes::Emotes,
     epic::floor::Dancers,
@@ -241,6 +242,8 @@ struct Seen {
     ride: Option<Ride>,
     /// Their limbs and their place, for whoever is busy with a door.
     staged: Option<(Pose, Transform)>,
+    /// That is because they repair a car.
+    mends: bool,
     /// How long somebody has been running away with their hands up.
     scared: Option<f32>,
 }
@@ -271,13 +274,15 @@ struct Figure {
     fresh: bool,
     /// How they stood when they went for a door, and how much of that has gone.
     before: Option<(Transform, Pose, f32)>,
+    /// They were repairing a car in the last picture.
+    mends: bool,
     /// The camera is in their head.
     unseen: bool,
     /// They stand beside the place where the rules have them, until they walk on.
     aside: bool,
 }
 
-fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors) -> Vec<Seen> {
+fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors, repairs: &Repairs) -> Vec<Seen> {
     let w = &game.world;
     // Whoever has hold of a car while its driver flies out of it.
     let robbing = |walker: &Walker| match walker.act {
@@ -299,11 +304,13 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let driven = own.is_some() || w.driven.iter().any(|d| d.vehicle == vehicle);
         Some(Ride { kind, body, place, dark: !driven })
     };
+    let staged = |key: Key| doors.pose(key).map(|p| (p, false)).or_else(|| Some((repairs.pose(key)?, true)));
     let mut all = Vec::new();
     if let Some(walker) = w.foot {
+        let it = staged(Key::Me);
         let robbing = walker.robbing || robbing(&walker);
         let free = w.putt.is_some_and(|round| round.watching);
-        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: doors.pose(Key::Me), scared: None });
+        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
@@ -312,7 +319,8 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let who = player.map_or(default(), |p| p.driver);
         let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
-        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot), staged: doors.pose(Key::Player(r.id)), scared: None });
+        let it = staged(Key::Player(r.id));
+        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot), staged: it.map(|p| p.0), mends: it.is_some_and(|p| p.1), scared: None });
     }
     for v in &robbed.0 {
         let angry = (!v.runs && (ANGRY..LEAVES).contains(&v.since)).then_some(v.since - ANGRY);
@@ -324,7 +332,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
             continue;
         }
         let scared = v.runs.then_some(v.since - OUT);
-        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, staged, scared });
+        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, staged, mends: false, scared });
     }
     all
 }
@@ -334,7 +342,7 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, emotes, doors): (Res<Robbed>, Res<Emotes>, Res<Doors>),
+    (robbed, emotes, doors, repairs): (Res<Robbed>, Res<Emotes>, Res<Doors>, Res<Repairs>),
     mut dancers: ResMut<Dancers>,
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
@@ -346,7 +354,7 @@ fn figures(
 ) {
     let road = game.world.road;
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
-    let all = everybody(&game, &session, &settings, &robbed, &doors);
+    let all = everybody(&game, &session, &settings, &robbed, &doors, &repairs);
     drawn.retain(|key, figure| {
         let stays = all.iter().any(|s| s.key == *key && s.who == figure.who && s.ghost == figure.ghost);
         if !stays {
@@ -371,7 +379,7 @@ fn figures(
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
             };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, unseen: false, aside: false }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, mends: false, unseen: false, aside: false }
         });
         // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
         let Ok(mut person) = people.get_mut(figure.person) else {
@@ -441,6 +449,9 @@ fn figures(
         // Smooths over the change from one thing to the next. A tumble is too quick for that.
         let quick = if matches!(w.act, Act::Tumbling(_)) { 40.0 } else { 16.0 };
         let share = if figure.fresh { 1.0 } else { (dt * quick).min(1.0) };
+        if figure.mends != seen.mends {
+            (figure.mends, figure.before) = (seen.mends, None);
+        }
         if let Some((pose, there)) = seen.staged {
             // Goes by the door and not by where the rules have them, so nothing may lag behind.
             let there = Transform::from_matrix(ground.to_matrix().inverse() * there.to_matrix());
@@ -613,7 +624,7 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         return stuck.then(|| format!("Broken down.  {door}: get out and repair it"));
     };
     if walker.fixing {
-        let part = w.mending.map_or("car", wear::name);
+        let part = w.mending.map_or("car", |p| wear::name(w.car.kind, p));
         return Some(format!("Repairing the {part}  {:.0}%", w.fixing * 100.0));
     }
     if let Act::Entering(..) = walker.act {
@@ -626,18 +637,18 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
     if let Some(vehicle) = w.at_hand() {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
-        let verb = if w.has_driver(vehicle) { "steal" } else { "get into" };
+        let verb = if w.has_driver(vehicle) { "steal" } else if w.is_bike(vehicle) { "get on" } else { "get into" };
         lines.push(format!("{door}: {verb} {}", name(what, mine)));
     }
     if let Some(part) = w.work_at_hand() {
         let seconds = part.fix_seconds(w.car.damage.level(part));
-        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(part)));
+        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(w.car.kind, part)));
     } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
         // Somewhere else on the car, worst first.
         let damage = &w.car.damage;
         let broken = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
         if let Some(part) = broken.max_by_key(|p| damage.level(*p)) {
-            lines.push(format!("Broken: {}. Repair it {}", wear::name(part), wear::whereabouts(part)));
+            lines.push(format!("Broken: {}. Repair it {}", wear::name(w.car.kind, part), wear::whereabouts(part)));
         }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))

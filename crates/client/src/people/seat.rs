@@ -12,6 +12,7 @@ use super::{
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
+    bikes::{self, Stance},
     plate::Plate,
     Game,
     art::{Rgb, Shape},
@@ -46,6 +47,8 @@ fn room(kind: CarKind) -> Room {
         CarKind::GolfCart => (0.42, 0.85, h - 0.13, 0.82),
         CarKind::IceCream => (0.4, 1.1, 1.85, 0.92),
         CarKind::Bus => (0.55, 1.45, 2.4, 1.08),
+        // Nothing around you but the road.
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => (0.0, 0.3, h + 1.5, bikes::make(kind).map_or(1.0, |m| m.scale)),
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => crate::legends::make(kind).map_or_else(default, |m| m.room),
     };
     Room { floor, belt, roof, scale }
@@ -70,9 +73,14 @@ struct Seat {
     reach: (Vec3, Vec3),
     /// Holding the wheel.
     pose: Pose,
+    /// On this bike, which stands like that.
+    bike: Option<(CarKind, Stance)>,
 }
 
 fn seat(kind: CarKind, who: &Character) -> Seat {
+    if kind.is_bike() {
+        return saddle(kind, &super::parts::build(who).0, Stance::PARKED);
+    }
     let (room, eye) = (room(kind), garage::fit(kind).eye);
     let frame = super::parts::build(who).0;
     let s = room.scale;
@@ -99,12 +107,20 @@ fn seat(kind: CarKind, who: &Character) -> Seat {
         Vec3::new(-half - 0.24, hips.y, wheel.z - 0.05),
         Vec3::new(eye.x + 0.45, room.roof - 0.07, hips.z + 0.1),
     );
-    let mut seat = Seat { place, wheel, reach, pose };
+    let mut seat = Seat { place, wheel, reach, pose, bike: None };
     for (.., side) in ARMS {
         let at = seat.grip(side);
         seat.hand(&frame, side, at);
     }
     seat
+}
+
+/// The same on a bike.
+fn saddle(kind: CarKind, frame: &rig::Frame, stance: Stance) -> Seat {
+    let place = bikes::sits(kind, frame);
+    let wheel = (bikes::grip(kind, -1.0) + bikes::grip(kind, 1.0)) / 2.0;
+    let reach = (Vec3::new(-1.3, 0.75, -1.0), Vec3::new(1.3, 2.4, 1.0));
+    Seat { place, wheel, reach, pose: bikes::rides(kind, frame, &stance), bike: Some((kind, stance)) }
 }
 
 /// Somebody at the wheel: from their own space to the car's, their limbs, and how they are built.
@@ -113,8 +129,11 @@ pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
     (seat.place, seat.pose, super::parts::build(who).0)
 }
 
-/// How high the side of a car without doors is, where one climbs in.
+/// How high the side of a car without doors is, where one climbs in. On a bike it is the saddle.
 pub fn over_the_side(kind: CarKind) -> f32 {
+    if let Some(bike) = bikes::make(kind) {
+        return bike.seat.y;
+    }
     if kind == CarKind::GolfCart { room(kind).floor } else { room(kind).belt }
 }
 
@@ -133,6 +152,9 @@ pub fn vacant(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
 impl Seat {
     /// Where a hand holds the wheel, in the car.
     fn grip(&self, side: f32) -> Vec3 {
+        if let Some((kind, stance)) = self.bike {
+            return bikes::steer(kind, stance.steered).transform_point(bikes::grip(kind, side));
+        }
         self.wheel + Vec3::new(side * WHEEL * 0.92, WHEEL * 0.4, 0.05)
     }
 
@@ -149,6 +171,17 @@ impl Seat {
 pub fn perch(kind: CarKind, who: &Character, n: usize, dark: bool) -> (Transform, Pose) {
     let mut seat = seat(kind, who);
     let frame = super::parts::build(who).0;
+    if kind.is_bike() {
+        // Behind the rider, holding on, and the next one behind that.
+        let feet = Stance::default();
+        seat = saddle(kind, &frame, feet);
+        let hips = seat.place.translation;
+        seat.place.translation += Vec3::new(0.0, 0.03, 0.34 + n as f32 * 0.3);
+        for side in [-1.0, 1.0] {
+            seat.hand(&frame, side, Vec3::new(side * 0.17, 1.02, hips.z + 0.10 + n as f32 * 0.3));
+        }
+        return (seat.place, seat.pose);
+    }
     let s = seat.place.scale.x;
     let hips = seat.place.translation + Vec3::Y * (frame.thigh + frame.shin + rig::ANKLE) * s;
     let mut free = Vec::new();
@@ -241,7 +274,17 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -
                 Joint::Head,
                 Quat::from_rotation_y(-side * 0.7 * settle) * Quat::from_rotation_x(-0.05),
             );
-            now.pose.turn(Joint::Torso, Quat::from_rotation_y(-side * 0.18 * settle));
+            if seat.bike.is_none() {
+                now.pose.turn(Joint::Torso, Quat::from_rotation_y(-side * 0.18 * settle));
+            }
+        }
+        Act::Wave if seat.bike.is_some() => {
+            // One hand stays on the handlebars.
+            let shake = (t * 10.0).sin();
+            now.pose.turn(Joint::Head, Quat::from_rotation_x(0.1) * Quat::from_rotation_y(0.9 * settle));
+            let out = seat.grip(-1.0) + Vec3::new(-0.36, 0.50 + shake * 0.05, 0.22 + shake * 0.07);
+            now.hand(frame, -1.0, seat.grip(-1.0).lerp(out, settle));
+            now.pose.turn(Joint::HandL, Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(shake * 0.5));
         }
         Act::Wave => {
             let shake = (t * 10.0).sin();
@@ -371,6 +414,8 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
 pub struct Driver {
     who: Character,
     seat: Seat,
+    /// How the bike stands that they are on, if they are.
+    pub stance: Stance,
     person: Entity,
     pub act: Act,
     /// Seconds into it.
@@ -392,6 +437,7 @@ pub fn plugin(app: &mut App) {
 fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
     for mut driver in &mut me {
+        driver.stance = Stance::of(&w.car);
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
             // Starts on a beat, and stays on it.
             if driver.act != Act::Taunt || t < 0.02 {
@@ -431,6 +477,11 @@ fn act(
             driver.since += dt;
         }
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
+        if let Some((kind, was)) = driver.seat.bike
+            && was != driver.stance
+        {
+            driver.seat = saddle(kind, &person.frame, driver.stance);
+        }
         let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since);
         // Smooths over the change from one act to the next. A dance has to be sharper.
         let quick = if matches!(driver.act, Act::Taunt | Act::Groove | Act::Gesture(_) | Act::Shut(_)) { 20.0 } else { 14.0 };
@@ -455,6 +506,10 @@ fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
 fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
     let room = room(kind);
     let mut m = Shape::new();
+    if kind.is_bike() {
+        // All of it can be seen from everywhere, so it is part of the bike.
+        return m;
+    }
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
     trim::finish(&mut m, kind, usual, wear);
     m.indoors();
@@ -578,15 +633,11 @@ fn spawn_inside<M: Material>(
     car: Entity,
     layer: usize,
 ) -> Entity {
-    let inside = commands
-        .spawn((
-            Mesh3d(meshes.add(interior(kind, paint, wear, seat).build())),
-            MeshMaterial3d(ink.clone()),
-            Transform::default(),
-            RenderLayers::layer(layer),
-            ChildOf(car),
-        ))
-        .id();
+    let inside = commands.spawn((Transform::default(), Visibility::default(), RenderLayers::layer(layer), ChildOf(car))).id();
+    let furniture = interior(kind, paint, wear, seat);
+    if furniture.triangles() > 0 {
+        commands.entity(inside).insert((Mesh3d(meshes.add(furniture.build())), MeshMaterial3d(ink.clone())));
+    }
     commands.spawn((
         Mesh3d(meshes.add(plate.shape(kind, wear).build())),
         MeshMaterial3d(ink.clone()),
@@ -610,7 +661,7 @@ fn spawn_person<M: Material>(
     commands.entity(person).insert(seat.place);
     commands
         .entity(inside)
-        .insert(Driver { who: *who, seat, person, act: Act::Drive, since: 0.0 });
+        .insert(Driver { who: *who, seat, stance: Stance::PARKED, person, act: Act::Drive, since: 0.0 });
     person
 }
 

@@ -6,6 +6,7 @@
 //! - `race`, `rain`, `hud` (everything on the glass), `calm` (less motion blur),
 //!   `talk` (with what people say) and `brutal` (the damage of that name)
 //! - `road=1 seed=7 traffic=1 car=0 driver=0 wear=gold,flames view=2`: as in the switches of the game
+//! - `any`: on the putting course, any car instead of the golf cart
 //! - `at=900`: where on the road it begins, in meters. Without it the car stands on the grid.
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
@@ -22,6 +23,8 @@
 //!   begins. Nobody is at the wheel then.
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
+//! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
+//!   quarter of a second into the clip. The bot gets out and repairs what it can't drive with
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
@@ -54,6 +57,7 @@ struct Card {
     rain: bool,
     hud: bool,
     calm: bool,
+    any: bool,
     empty: bool,
     talk: bool,
     brutal: bool,
@@ -83,6 +87,8 @@ struct Card {
     rival: bool,
     time: u32,
     act: String,
+    hurt: sim::Damage,
+    struck: Option<sim::Damage>,
 }
 
 impl Card {
@@ -105,6 +111,7 @@ impl Card {
                 "hud" => c.hud = true,
                 "rival" => c.rival = true,
                 "calm" => c.calm = true,
+                "any" => c.any = true,
                 "empty" => c.empty = true,
                 "talk" => c.talk = true,
                 "brutal" => c.brutal = true,
@@ -133,6 +140,8 @@ impl Card {
                 "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
+                "hurt" => c.hurt = crate::wear::parse(value),
+                "struck" => c.struck = Some(crate::wear::parse(value)),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
             }
         }
@@ -224,6 +233,7 @@ fn take(
             density: card.traffic,
             harm: if card.brutal { Harm::Brutal } else { Harm::Normal },
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
+            carts: !card.any,
             ..default()
         };
         game.adrift = false;
@@ -234,6 +244,7 @@ fn take(
         if card.at > 0.0 {
             game.world.car.speed = 40.0;
         }
+        game.world.car.damage = card.hurt;
         if card.ball > 0.0 {
             game.world.drop_ball(card.ball);
         }
@@ -286,6 +297,9 @@ fn take(
     if let Some(x) = card.x {
         let car = &mut game.world.car;
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
+    }
+    if let Some(struck) = card.struck.filter(|_| frame == begins + RATE / 4) {
+        game.world.car.damage = game.world.car.damage.worse_of(&struck);
     }
     if frame == begins + RATE / 2 {
         let event = match card.sees.as_str() {
@@ -367,6 +381,8 @@ fn seen(w: &sim::World) -> Remote {
         car: sim::Vec3 { x: w.car.x, y: 0.0, s: w.car.s },
         car_speed: w.car.speed,
         yaw: w.car.yaw,
+        lean: w.car.balance().lean,
+        pitch: w.car.balance().pitch,
         crashed: w.crashed > 0.0,
         ball: w.ball.pos,
         ball_speed: w.ball.vel.x.hypot(w.ball.vel.s),

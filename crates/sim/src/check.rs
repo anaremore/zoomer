@@ -181,7 +181,7 @@ mod tests {
             let (soonest, _) = quickest(&s, false);
             let golf = s.mode == Mode::Golf;
             println!("{:?} {:?} {:?}: at least {:.1} s", s.road, s.mode, s.car, soonest as f32 / TICK_RATE as f32);
-            assert!(soonest > if golf { 15 } else { 28 } * TICK_RATE, "{s:?} {soonest}");
+            assert!(soonest > if golf { 15 } else { 25 } * TICK_RATE, "{s:?} {soonest}");
             let strokes = u16::from(golf);
             assert_eq!(claiming(s, soonest, strokes, 0).check(), Ok(()));
             assert_eq!(claiming(s, soonest - 1, strokes, 0).check(), Err(Refused::TooFast));

@@ -35,7 +35,7 @@ use crate::{
     signals::Signals,
     voice::Voice,
 };
-use dsp::Noise;
+pub use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
 use music::Folder;
 use output::{Link, Mode};
@@ -110,7 +110,6 @@ struct Sound {
     failing: (bool, bool),
     /// Meters walked since the last footstep, and seconds since the last turn of a spanner.
     walked: f32,
-    turned: f32,
     /// Seconds until the ice cream van may chime again.
     chime: f32,
     boosting: bool,
@@ -147,7 +146,6 @@ pub fn plugin(app: &mut App) {
             flap: 0.0,
             failing: (false, false),
             walked: 0.0,
-            turned: 0.0,
             chime: 0.0,
             boosting: false,
             coasting: 0.0,
@@ -395,7 +393,7 @@ fn one_shots(
     mut extra: MessageReader<Play>,
     mut sound: ResMut<Sound>,
 ) {
-    let Sound { link, rng, count, rest, chime, boosting, walked, turned, flap, failing, .. } = &mut *sound;
+    let Sound { link, rng, count, rest, chime, boosting, walked, flap, failing, .. } = &mut *sound;
     let Some(link) = link.as_mut().map(SyncCell::get) else {
         events.clear();
         clicks.clear();
@@ -442,11 +440,6 @@ fn one_shots(
         } else if *walked > crate::people::walk::step_length(foot.pace()) {
             *walked = 0.0;
             play(shots::step(foot.pace() > 6.0).vary(rng, 0.12));
-        }
-        *turned += dt;
-        if foot.fixing && *turned > 0.21 {
-            *turned = 0.0;
-            play(shots::spanner().vary(rng, 0.06));
         }
     }
     if heard && w.foot.is_none() {

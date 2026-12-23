@@ -206,6 +206,9 @@ pub struct Remote {
     pub drift: f32,
     /// Angle of the front wheels.
     pub steered: f32,
+    /// How a bike stands: to the right, and with its front wheel up.
+    pub lean: f32,
+    pub pitch: f32,
     pub boosting: bool,
     pub horn: bool,
     pub siren: bool,
@@ -224,6 +227,16 @@ pub struct Remote {
     pub hits: bool,
     /// Our car can run into theirs right now.
     pub solid: bool,
+}
+
+impl Remote {
+    /// Their car as we know it.
+    pub fn sits_in(&self) -> sim::Car {
+        let mut car = sim::Car::new(self.kind).leaning(self.lean, self.pitch);
+        (car.x, car.s, car.speed) = (self.car.x, self.car.s, self.car_speed);
+        (car.yaw, car.drift) = (self.yaw, self.drift);
+        car
+    }
 }
 
 /// How it goes for one of the others in Cut Up, however far away they are.

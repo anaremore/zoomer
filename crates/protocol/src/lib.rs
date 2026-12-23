@@ -43,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 25;
+pub const VERSION: u16 = 27;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -658,6 +658,17 @@ pub struct Car {
     pub steered: i8,
     /// `BOOSTING` and so on.
     pub flags: u8,
+    /// Only on a bike, which otherwise nobody could tell from how it moves.
+    pub stands: Option<Stands>,
+}
+
+/// How a bike stands, in hundredths of a radian.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stands {
+    /// To the right.
+    pub lean: i8,
+    /// The front wheel in the air, or the back one below zero.
+    pub pitch: i8,
 }
 
 pub const BOOSTING: u8 = 1;
@@ -840,6 +851,10 @@ impl Car {
             accel: (accel * 4.0).round() as i8,
             steered: (car.steered * 100.0).round() as i8,
             flags: if car.boosting { BOOSTING } else { 0 },
+            stands: car.kind.is_bike().then(|| {
+                let (b, small) = (car.balance(), |v: f32| (v * 100.0).round() as i8);
+                Stands { lean: small(b.lean), pitch: small(b.pitch) }
+            }),
         }
     }
 
@@ -852,6 +867,8 @@ impl Car {
             yaw: self.yaw as f32 / 1000.0,
             heading: (self.yaw as f32 + self.drift as f32) / 1000.0,
             steered: self.steered as f32 / 100.0,
+            lean: self.stands.map_or(0.0, |s| s.lean as f32 / 100.0),
+            pitch: self.stands.map_or(0.0, |s| s.pitch as f32 / 100.0),
         };
         let (mut turn, mut accel) = (self.turn as f32 / 1000.0, self.accel as f32 / 4.0);
         let mut spin = self.spin as f32 / 1000.0;
@@ -892,6 +909,8 @@ pub struct Pose {
     pub yaw: f32,
     pub heading: f32,
     pub steered: f32,
+    pub lean: f32,
+    pub pitch: f32,
 }
 
 // --------------------------------------------------------------- Encoding

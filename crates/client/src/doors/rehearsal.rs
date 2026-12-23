@@ -11,6 +11,7 @@
 //! - `hood`: nobody does anything, but there is one of these with its hood up
 //! - `every`: a picture of every frame
 //! - `roll`: the car isn't quite standing yet
+//! - `lies`: the bike lies on its side
 //!
 //! `--doors-of-others <dir>` is for a match, with `--net-create`: it stays behind another player and takes
 //! pictures while they use a door.
@@ -201,6 +202,9 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
             w.put(sits);
         } else {
             w.abandon(it.vehicle, b, damage);
+            if has(&take, "lies") {
+                w.loose.iter_mut().filter(|l| l.vehicle == it.vehicle).for_each(|l| l.roll = -sim::LYING);
+            }
         }
         if it.vehicle != own {
             w.abandon(own, Body { s: b.s - 40.0, half_width: 0.9, half_length: 2.0, ..b }, Damage::default());

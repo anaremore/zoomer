@@ -638,7 +638,12 @@ impl Felt {
 fn aligning(car: &sim::Car, input: &Input, weather: sim::Weather, range: f32) -> (f32, f32) {
     let at = |angle: f32| car.steer_to(angle, input, weather) * range;
     let goes = car.natural();
-    let (rests, now) = (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered));
+    let (rests, now) = if car.kind.is_bike() {
+        // Handlebars ask for a lean, and push back against it until the bike is upright.
+        (0.0, input.steer * range)
+    } else {
+        (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered))
+    };
     let off = (rests - now).abs();
     // Close to the middle the two cancel out, and it is as stiff as it gets.
     let stiffness = if off < 3.0 { 1.0 } else { (70.0 * ALIGN * car.align.abs() / off).min(1.0) };

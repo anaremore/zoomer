@@ -308,6 +308,11 @@ impl Damage {
         self.set(part, level);
     }
 
+    /// What bent steering alone pulls to the right, m/s^2.
+    pub(crate) fn bend(&self, harm: Harm) -> f32 {
+        self.bad(Part::Steering) * if self.bent_left { -2.4 } else { 2.4 } * harm.felt()
+    }
+
     /// How hard the car pulls to the right by itself, m/s^2.
     pub fn tug(&self, harm: Harm) -> f32 {
         if self.is_whole() {
@@ -402,6 +407,9 @@ impl World {
         }
         let before = self.car.damage;
         self.car.damage.take(&blow, self.car.kind.spec().crash_speed, self.harm);
+        if self.car.kind.is_bike() {
+            self.car.damage = self.car.damage.on_two_wheels();
+        }
         if self.car.damage == before {
             return;
         }

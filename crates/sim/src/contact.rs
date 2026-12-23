@@ -9,7 +9,8 @@
 //!   still closes in is braked, each game doing its own car's share. Both of them see the same
 //!   overlap, so nothing has to be sent, and nothing can add up.
 //!
-//! None of it breaks anything, and nobody is thrown out by it.
+//! None of it breaks anything, and nobody is thrown out by it. Only whoever rides a bike falls off
+//! when a car hits them for real, which is up to their own game like everything about their fall.
 
 use crate::*;
 
@@ -23,6 +24,10 @@ const HIT_AGAIN: f32 = 4.0;
 pub const HARDEST_SHOVE: f32 = 10.0;
 /// And how fast it can set a car spinning, in rad/s.
 const TWIST: f32 = 0.8;
+/// Whether being knocked so hard by somebody throws the rider off. Only a car can do that.
+fn topples(kind: CarKind, by: (f32, f32)) -> bool {
+    kind.spec().cycle.is_some_and(|c| by.0.long_side(by.1) > c.clings + 0.5)
+}
 /// Steps before the same two cars can hit each other again. Until then they only lean.
 pub const SHOVE_REST: u32 = TICK_RATE / 2;
 /// Two games see the same hit less than this many steps apart. Has to stay at or below half of
@@ -53,6 +58,9 @@ pub const SHELTER: f32 = 1.5;
 pub struct Rival {
     pub id: u8,
     pub body: Body,
+    /// What they drive, and how far it leans to the right if that is a bike.
+    pub kind: CarKind,
+    pub lean: f32,
     /// Seconds since we know that they were somewhere.
     pub late: f32,
     pub solid: bool,
@@ -264,9 +272,14 @@ impl World {
             events.push(Event::Shoved(surprise));
         }
         let mut mine = self.car.body();
+        let (kind, lean) = (self.car.kind, self.car.balance().lean);
+        let mut knocked = (0.0, 0.0);
         let before = mine;
         let some = TAKE_IN * DT;
         if all.owed != (0.0, 0.0) {
+            if topples(kind, all.owed) {
+                knocked = std::mem::take(&mut all.owed);
+            }
             (mine.vx, mine.vs) = (mine.vx + all.owed.0 * some, mine.vs + all.owed.1 * some);
             all.owed = (all.owed.0 * (1.0 - some), all.owed.1 * (1.0 - some));
             if all.owed.0.long_side(all.owed.1) < 0.02 {
@@ -283,7 +296,8 @@ impl World {
             if self.putt.is_some() {
                 theirs.y = self.ground_of(&theirs);
             }
-            let Some(contact) = mine.touches(&theirs) else {
+            let solid = Solid::of(o.seen.kind, &theirs, o.seen.lean, true);
+            let Some(contact) = Solid::of(kind, &mine, lean, true).meets(&solid) else {
                 o.met = true;
                 continue;
             };
@@ -312,6 +326,9 @@ impl World {
                 all.knocks.push(Knock { tick: self.tick, on: o.seen.id, push });
                 all.shelter = SHELTER;
                 events.push(Event::Shoved(me.0.long_side(me.1)));
+                if topples(kind, me) {
+                    knocked = me;
+                }
                 // Too much for one hit: rather through each other than on and on.
                 let left = closing + (me.0 - them.0) * n.0 + (me.1 - them.1) * n.1;
                 o.met = much >= 1.0 || left < 2.0 * HIT;
@@ -340,6 +357,13 @@ impl World {
         }
         // `take` only keeps part of the spin, which is meant for harder hits.
         self.car.take(&mine);
+        let hard = knocked.0.long_side(knocked.1);
+        if hard > 0.0 && self.putt.is_none() {
+            let (sin, cos) = mine.yaw.sine_cosine();
+            let from = (-(knocked.0 * cos - knocked.1 * sin) / hard, -(knocked.0 * sin + knocked.1 * cos) / hard);
+            // Along with the bike, which has the push already: whoever is hit from behind flies on.
+            self.throw_off(Blow { lost: hard * 0.5, at: from, from: (-from.0, -from.1) }, events);
+        }
     }
 }
 
@@ -369,8 +393,8 @@ mod tests {
             let mut events = Vec::new();
             while a.rivals.knocks.is_empty() {
                 let bodies = [a.car.body(), b.car.body()];
-                a.see_rivals(a.tick.into(), &[Rival { id: 1, body: bodies[1], late: 0.0, solid: true }]);
-                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: bodies[0], late: 0.0, solid: feels }]);
+                a.see_rivals(a.tick.into(), &[Rival { id: 1, body: bodies[1], kind: CarKind::Coupe, lean: 0.0, late: 0.0, solid: true }]);
+                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: bodies[0], kind: CarKind::Coupe, lean: 0.0, late: 0.0, solid: feels }]);
                 a.step(Input::default(), &mut events);
                 b.step(Input::default(), &mut events);
             }
@@ -380,12 +404,57 @@ mod tests {
                     b.shoved_by(0, knock.tick, knock.push);
                 }
                 let far = Body { s: -100.0, ..a.car.body() };
-                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: far, late: 0.0, solid: false }]);
+                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: far, kind: CarKind::Coupe, lean: 0.0, late: 0.0, solid: false }]);
                 b.step(Input::default(), &mut events);
             }
             b.car.speed
         };
         let (felt, missed) = (after(true), after(false));
         assert!((felt - missed).abs() < 0.3 && felt > 24.0, "{felt} {missed}");
+    }
+
+    fn run(w: &mut [World; 2], inputs: [Input; 2], seconds: f32, mut each: impl FnMut(&[World; 2])) {
+        for _ in 0..(seconds / DT) as usize {
+            let rivals = [1, 0].map(|i| {
+                let car = &w[i].car;
+                Rival { id: i as u8, body: car.body(), kind: car.kind, lean: car.balance().lean, late: 0.0, solid: true }
+            });
+            for i in 0..2 {
+                let tick = w[i].tick as f64;
+                w[i].see_rivals(tick, &[rivals[i]]);
+                w[i].step(inputs[i], &mut Vec::new());
+            }
+            each(w);
+        }
+    }
+
+    /// Whoever rides falls when they meet for real, whoever ran into whom, and the car goes on.
+    /// Pressing on each other only moves them apart.
+    #[test]
+    fn a_bike_is_light_and_both_games_agree_who_fell_off_it() {
+        let (car, bike) = (CarKind::Coupe, CarKind::Scooter);
+        let gas = Input { throttle: 0.5, ..Input::default() };
+        for (a, b, kinds, ahead, steer, falls) in [
+            ((4.0, 50.0), (4.0, 30.0), (car, bike), 8.0, 0.0, [false, true]),
+            ((4.0, 50.0), (4.9, 30.0), (car, bike), 8.0, 0.0, [false, true]),
+            ((4.0, 33.0), (4.0, 30.0), (car, bike), 8.0, 0.0, [false, false]),
+            ((4.0, 50.0), (4.8, 30.0), (bike, car), 8.0, 0.0, [true, false]),
+            ((2.0, 30.0), (4.2, 30.0), (car, bike), 0.0, 0.3, [false, false]),
+            ((2.0, 30.0), (4.4, 30.0), (bike, car), 0.0, 0.3, [false, false]),
+            ((2.0, 30.0), (3.4, 30.0), (bike, bike), 0.0, 0.3, [false, false]),
+        ] {
+            let mut w = pair(a, b, kinds);
+            w[1].car.s = w[0].car.s + ahead;
+            let (mut deepest, mut fell, before) = (0.0_f32, [false; 2], w[1].car.x);
+            run(&mut w, [Input { steer, ..gas }, gas], 1.5, |w| {
+                fell = [0, 1].map(|i| fell[i] || w[i].foot.is_some());
+                let [a, b] = w.each_ref().map(|w| Solid::of(w.car.kind, &w.car.body(), w.car.balance().lean, true));
+                if fell == [false; 2] {
+                    deepest = deepest.max(a.meets(&b).map_or(0.0, |c| c.depth));
+                }
+            });
+            assert!(fell == falls && deepest < 0.15, "{kinds:?} {a:?} {b:?}: {fell:?} {deepest}");
+            assert!(steer == 0.0 || w[1].car.x > before + 0.2, "{kinds:?} went through each other");
+        }
     }
 }

@@ -18,7 +18,8 @@ use crate::{
     emotes::PLACES,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
-    flyover, preview,
+    finale::thousands,
+    flyover, preview, shop,
     input::Device,
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
@@ -371,6 +372,11 @@ fn car_picker(v: &View, rows: Rows, height: f32, compare: bool) -> Vec<El> {
     let (car, locked) = v.menu.car(settings);
     let spec = car.spec();
     let wanted = match sim::Road::ALL.into_iter().find(|r| r.legend() == car) {
+        _ if let Some(price) = shop::price(car) => match price.checked_sub(settings.style_points) {
+            Some(more) if more > 0 => format!("{} style points. {} more to go", thousands(price), thousands(more)),
+            _ if v.menu.asking.is_some() => format!("Buy it for {} style points?", thousands(price)),
+            _ => format!("Yours for {} style points. Choose it to buy it", thousands(price)),
+        },
         Some(road) => format!("Some nights on {}. Steal it, then finish in it", road.name()),
         None => "Steal one from traffic and finish in it to keep it".into(),
     };

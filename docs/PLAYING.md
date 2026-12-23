@@ -20,6 +20,23 @@ Controls.
 **F12** saves a picture of the game in the folder `Zoomer` among your pictures, in the menus too. On most Mac
 keyboards that is fn and F12. Like everything else it can be changed in Settings, Buttons.
 
+## On two wheels
+
+The Putter is in the garage from the start, next to the cars. It has the same buttons, but steering makes it lean, and
+the lean makes it turn: slowly it turns round in four meters, and the faster it goes the longer it takes to lie down.
+It fits between two cars. Hits that would dent a car throw you off, and then you walk back, pick it up and ride on.
+
+How easily you fall without anybody's help is up to the handling in the settings. On Relaxed you never do. On Normal
+it takes the brake for more than a second in the middle of a hard turn, or a hard turn on the gravel. On Sim both
+happen at once, and braking hard in a straight line sends you over the handlebars.
+
+Two more wait in the garage, and cost style points instead of a theft:
+
+- **The Mulligan**, 12,000 points: long, low and lazy. It takes its time to lie down, but it is heavy enough to keep
+  you on it in hits that throw anybody off the Putter, and it hits the ball further.
+- **The Shank**, 40,000 points: 190 mph without boost, which no car gets near. It lies down at once, lifts its front
+  wheel when it pulls away and its back one when you brake, throws you off sooner than the others, and is no good at golf.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out
