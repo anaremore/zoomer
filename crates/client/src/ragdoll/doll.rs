@@ -34,7 +34,7 @@ const FASTEST: f32 = 60.0;
 const GROUND: (f32, f32) = (0.32, 0.65);
 const METAL: (f32, f32) = (0.28, 0.28);
 /// What rolling along costs, m/s².
-const ROLLS: f32 = 5.0;
+const ROLLS: f32 = 8.0;
 /// Slower than this for so long, and they lie still.
 const STILL: (f32, f32) = (0.3, 0.3);
 /// What they can be away from where they should be without being pulled there, in meters.
@@ -321,9 +321,9 @@ impl Doll {
         for i in 1..=steps as u32 {
             self.step(h, (steps - i as f32) * h, place, blocks, tie, gravity);
         }
-        let fastest = self.v.iter().fold(0.0, |m: f32, v| m.max(v.length()));
-        // One twitch of a hand is not enough to begin all over again.
-        self.still = if fastest < STILL.0 && self.on_ground { self.still + dt } else { (self.still - dt * 2.0).max(0.0) };
+        // A hand that is stuck somewhere may twitch for ever, so the trunk has more to say.
+        let rests = (0..BALLS).all(|i| self.v[i].length() < STILL.0 * if i < ELBOW || i == HIP || i == HIP + 1 { 1.0 } else { 4.0 });
+        self.still = if rests && self.on_ground { self.still + dt } else { (self.still - dt * 2.0).max(0.0) };
         if self.still > STILL.1 {
             self.asleep = true;
             self.v = [Vec3::ZERO; BALLS];
