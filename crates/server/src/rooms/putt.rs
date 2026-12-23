@@ -218,11 +218,13 @@ impl Seat {
         let more = new.strokes > old.strokes;
         // Only from a car. What they did just before getting out may be news.
         let sat = self.sits() || new.tick < round.sat.saturating_add(TOO_LATE);
+        let tee = protocol::Ball::of(&map(round.hole).ball());
+        let leant_on = speed(&new.ball) <= NUDGE && (new.ball.s - tee.s).abs().max(i32::from(new.ball.x) - i32::from(tee.x)) < 5_00;
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
             // Nobody else can hit it on its tee. Without a stroke it only rolls away if a car leans on it.
-            && (new.ball.teed || new.strokes > total || self.is_watching() || !old.ball.teed || speed(&new.ball) <= NUDGE)
+            && (new.ball.teed || new.strokes > total || self.is_watching() || !old.ball.teed || leant_on)
             && (!more || sat)
             && speed(&new.ball) <= FASTEST
             && (free || speed(&new.ball) <= speed(&old.ball) + NUDGE)
