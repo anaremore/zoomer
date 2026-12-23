@@ -4086,18 +4086,20 @@ mod tests {
         assert_eq!(room.seats[0].wins, 0, "nobody wins alone");
     }
 
+    /// One frame of a room, and of all its bots.
+    fn step(t: &mut Table, crew: &mut crate::bots::Crew, hired: &std::sync::mpsc::Receiver<Hired>) {
+        t.now += SECOND / 60;
+        t.rooms.tick(t.now);
+        hired.try_iter().for_each(|h| crew.hire(h));
+        let rooms = std::cell::RefCell::new(&mut t.rooms);
+        let now = t.now;
+        crew.work(now, |key: &Key, message: ToServer| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
+    }
+
     /// What bots do under every silly rule has to pass all checks: a game that keeps to the rule must never
-    /// look like a cheat. Then a whole evening of theirs, with one person who only picks when asked.
+    /// look like a cheat.
     #[test]
-    fn silly_rules_never_look_like_cheats_and_bots_play_a_whole_evening() {
-        fn step(t: &mut Table, crew: &mut crate::bots::Crew, hired: &std::sync::mpsc::Receiver<Hired>) {
-            t.now += SECOND / 60;
-            t.rooms.tick(t.now);
-            hired.try_iter().for_each(|h| crew.hire(h));
-            let rooms = std::cell::RefCell::new(&mut t.rooms);
-            let now = t.now;
-            crew.work(now, |key: &Key, message: ToServer| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
-        }
+    fn silly_rules_never_look_like_cheats() {
         let play = |rule: Rule, mode: Mode, road: sim::Road| {
             let (mut t, mut crew, hired, code) = with_bots(mode, road.index(), Bots { count: 3, skill: Skill::Normal }, Config::default());
             t.enter("A", join(&code, "")).unwrap();
@@ -4127,7 +4129,11 @@ mod tests {
                 scope.spawn(move || play(rule, mode, road));
             }
         });
+    }
 
+    /// A whole evening of three bots, with one person who does nothing but pick when asked.
+    #[test]
+    fn bots_play_a_whole_evening() {
         let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, 0, Bots { count: 3, skill: Skill::Normal }, Config::default());
         t.enter("A", join(&code, "")).unwrap();
         t.rooms.rooms.get_mut(&code).unwrap().setup.evening = protocol::Evening::Whole;
@@ -4136,6 +4142,7 @@ mod tests {
         while t.over().is_none() {
             step(&mut t, &mut crew, &hired);
             assert!(t.rooms.rooms[&code].seats.iter().all(|s| s.strikes == 0));
+            assert!(t.now < 18 * 60 * SECOND, "{:?}, with somebody who never moves", t.room().night);
             let now = t.room().night.map(|n| (n.event, std::mem::discriminant(&n.stage)));
             if now != before {
                 println!("{:4} s: {:?} {:?}", (t.now - since) / SECOND, t.room().night, t.points());
@@ -4146,7 +4153,7 @@ mod tests {
             }
         }
         let card = t.over().unwrap();
-        assert!(card.night.unwrap().stage == Stage::Over && t.now < 18 * 60 * SECOND, "{} s with somebody who never moves", t.now / SECOND);
+        assert!(card.night.unwrap().stage == Stage::Over);
         println!("{} s, {:?}", t.now / SECOND, card.players.iter().map(|p| (&p.name, p.points)).collect::<Vec<_>>());
     }
 }

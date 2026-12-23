@@ -2798,7 +2798,7 @@ fn party_night() -> Vec<Step> {
         Wait(0.5),
         Shot("party-reveal-leader"),
         Do(|w| {
-            // What ice looks like on a road, and further on in a quarry.
+            // What ice looks like on a road.
             let mut session = w.resource_mut::<Session>();
             if let Some(Stage::Reveal { silly, .. }) = session.room.as_mut().and_then(|r| r.night.as_mut()).map(|n| &mut n.stage) {
                 silly.rule = protocol::Rule::Ice;
@@ -2818,11 +2818,11 @@ fn party_night() -> Vec<Step> {
             let mut session = w.resource_mut::<Session>();
             if let Some(night) = session.room.as_mut().and_then(|r| r.night.as_mut()) {
                 night.event = 4;
-                night.stage = Stage::Reveal { until: 0, silly: protocol::Silly { rule: protocol::Rule::Ice, leader: 1 }, by: 2 };
+                night.stage = Stage::Reveal { until: 0, silly: protocol::Silly { rule: protocol::Rule::FullTank, leader: 1 }, by: 2 };
             }
         }),
         Wait(0.2),
-        Do(|w| w.resource_mut::<Session>().room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.points[3] = 5)),
+        Do(|w| w.resource_mut::<Session>().room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.points[3] = if p.id == 0 { 8 } else { 5 })),
         Shot("party-last-event"),
     ]
     .into_iter()
@@ -2837,10 +2837,11 @@ fn party_end() -> Vec<Step> {
         Wait(1.0),
         Do(|w| w.resource_mut::<Game>().world.skip_intro()),
         Wait(1.0),
-        Shot("party-ice-quarry"),
+        Shot("party-boost"),
         Do(over_and_out),
         Wait(2.5),
         Check("the evening ends with a podium", |w| page(w) == Some(Page::Results) && stage(w) == Some(protocol::Stage::Over)),
+        // It ends level, and says why somebody wins all the same.
         Shot("party-podium"),
         Click(Id::Cheer(1), 0.5),
         Release,

@@ -86,8 +86,8 @@ impl Rule {
         let own_car = !setup.in_carts();
         match self {
             Self::Bus | Self::Scooters | Self::Carts | Self::IceCream => own_car,
-            // The way down the mountain would take forever.
-            Self::Ice => setup.road != Road::MidnightSpiral.index(),
+            // The way down the mountain would take forever, and on sand nobody would see it.
+            Self::Ice => setup.road != Road::MidnightSpiral.index() && !quarry,
             Self::Mirror => true,
             // Among the jumps nobody would get through it.
             Self::RushHour => !putt && !cut_up && !quarry && setup.density < 3,
