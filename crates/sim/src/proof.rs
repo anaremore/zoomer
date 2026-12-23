@@ -137,6 +137,14 @@ fn rounds() -> Vec<Round> {
         let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, n as u8 / 3, car, n as u64 + 1) };
         all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
     }
+    // On bikes too, down to the green.
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
+        }
+    }
     all
 }
 
