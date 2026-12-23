@@ -200,7 +200,15 @@ impl Cut {
             return None;
         }
         let frames: VecDeque<film::Frame> = near.iter().map(|f| f.scene.clone()).collect();
-        Some(Place::Road(Box::new(Stand::choose(&frames, w.tick, calm, None)), m.at))
+        let end = &frames[frames.len() - 1].world;
+        let drives_on = end.foot.is_none() && (end.car.s - w.car.s).abs() > 45.0;
+        let stand = match drives_on {
+            // It would move a lot.
+            true if calm => return None,
+            true => Stand::along(&frames, w.tick)?,
+            false => Stand::choose(&frames, w.tick, calm, None),
+        };
+        Some(Place::Road(Box::new(stand), m.at))
     }
 }
 

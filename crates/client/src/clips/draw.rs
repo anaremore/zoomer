@@ -173,7 +173,7 @@ pub struct Lent<'w> {
 /// Nobody drives, and nothing moves that anybody is looking at.
 fn is_quiet(game: &Game, session: &Session, menu: &Menu) -> bool {
     // The film of a course and the car on its turntable show the same world. Nor is it the moment while another is laid out.
-    if menu.shows.film || menu.shows.car || menu.laying_out || game.film.is_rolling() {
+    if menu.shows.film || menu.shows.car || menu.laying_out {
         return false;
     }
     match session.status {
