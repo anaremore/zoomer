@@ -34,15 +34,25 @@ pub enum Effect {
     Center,
     /// Light 30 Hz vibration, to check that rapid updates feel smooth.
     Texture,
-    /// Driving feel: a pull toward `center` (degrees) plus road vibration. The
-    /// other two are 0..1.
-    Drive { stiffness: f32, vibration: f32, center: f32 },
+    /// Driving feel: a pull toward `center` (degrees) plus road vibration. `middle` is a
+    /// spring that brings the wheel back to straight at any speed. All but `center` are 0..1.
+    Drive { stiffness: f32, vibration: f32, center: f32, middle: f32 },
+}
+
+/// What `Effect::Drive` asks for without the shaking, -1..1, for a wheel turned to `deg` that
+/// turns at `speed` degrees per second.
+pub fn pull(stiffness: f32, center: f32, middle: f32, deg: f32, speed: f32) -> f32 {
+    let tires = ((center.clamp(-90.0, 90.0) - deg) / 70.0 * stiffness.clamp(0.0, 1.0)).clamp(-1.0, 1.0);
+    // At its strongest early on: a wheel rubs, and a soft pull would leave it standing there.
+    let spring = (-deg / 20.0).clamp(-1.0, 1.0) * middle.clamp(0.0, 1.0);
+    let damping = (-speed / 900.0).clamp(-0.5, 0.5);
+    (tires + spring).clamp(-1.0, 1.0) + damping
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Command {
     pub effect: Effect,
-    /// Fraction of full motor strength. Always limited to `limiter::MAX_FORCE`.
+    /// Fraction of full motor strength. Always limited by the `limiter`.
     pub strength: f32,
     /// SDL's directions name where a force comes from, so a G29 needs this on
     /// for positive to mean "push right".
@@ -251,7 +261,7 @@ fn drive(
     device: &mut sdl::Device,
     pads: &mut Pads,
 ) -> Result<(), String> {
-    let mut limiter = Limiter::default();
+    let mut limiter = Limiter::new(device.rim != Rim::Other);
     let mut last = Instant::now();
     let mut last_deg = device.axis(0) * HALF_ROTATION_DEG;
     let mut speed = 0.0_f32;
@@ -300,12 +310,9 @@ fn drive(
                 Some((-deg / 60.0 - speed / 600.0).clamp(-1.0, 1.0) * strength)
             }
             Effect::Texture => Some(phase.sin() * strength * 0.5),
-            Effect::Drive { stiffness, vibration, center } => {
-                let center = center.clamp(-90.0, 90.0);
-                let pull = ((center - deg) / 70.0 * stiffness.clamp(0.0, 1.0)).clamp(-1.0, 1.0);
-                let damping = (-speed / 900.0).clamp(-0.5, 0.5);
+            Effect::Drive { stiffness, vibration, center, middle } => {
                 let shake = phase.sin() * vibration.clamp(0.0, 1.0) * 0.4;
-                Some((pull + damping + shake + jolt * 1.5).clamp(-1.0, 1.0) * strength)
+                Some((pull(stiffness, center, middle, deg, speed) + shake + jolt * 1.5).clamp(-1.0, 1.0) * strength)
             }
         };
         let force = limiter.step(request, speed, dt);

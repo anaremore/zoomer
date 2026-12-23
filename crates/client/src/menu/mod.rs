@@ -234,6 +234,7 @@ pub enum Knob {
     Gate,
     Fov,
     WheelStrength,
+    WheelCentering,
     WheelRange,
     Vibration,
 }
@@ -250,6 +251,7 @@ impl Knob {
             Knob::Gate => &mut s.noise_gate,
             Knob::Fov => &mut s.fov_offset,
             Knob::WheelStrength => &mut s.wheel_strength,
+            Knob::WheelCentering => &mut s.wheel_centering,
             Knob::WheelRange => &mut s.wheel_range,
             Knob::Vibration => &mut s.vibration,
         }
@@ -266,6 +268,7 @@ impl Knob {
             Knob::Gate => s.noise_gate,
             Knob::Fov => s.fov_offset,
             Knob::WheelStrength => s.wheel_strength,
+            Knob::WheelCentering => s.wheel_centering,
             Knob::WheelRange => s.wheel_range,
             Knob::Vibration => s.vibration,
         }
@@ -292,7 +295,7 @@ impl Knob {
             Knob::Fov if value.abs() < 0.5 => "Normal".into(),
             Knob::Fov => format!("{value:+.0}°"),
             Knob::WheelRange => format!("{value:.0}°"),
-            Knob::Vibration if value == 0.0 => "Off".into(),
+            Knob::Vibration | Knob::WheelCentering if value == 0.0 => "Off".into(),
             _ => format!("{:.0}%", value * 100.0),
         }
     }

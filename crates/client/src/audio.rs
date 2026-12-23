@@ -439,7 +439,7 @@ fn one_shots(
     if let Some(foot) = w.foot.filter(|_| heard) {
         let dt = time.delta_secs().min(0.05);
         *walked += foot.pace() * dt;
-        if foot.act != sim::Act::Free || foot.y > 0.0 {
+        if foot.act != sim::Act::Free || foot.y > w.ground(foot.x, foot.s) + 0.05 {
             *walked = 0.0;
         } else if *walked > crate::people::walk::step_length(foot.pace()) {
             *walked = 0.0;
