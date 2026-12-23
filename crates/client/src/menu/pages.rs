@@ -1322,9 +1322,10 @@ pub fn capital(word: &str) -> String {
 }
 
 /// Best first. Golf goes by score and Race by time. Whoever did not finish comes
-/// after everyone who did, and players with no result at all come last.
+/// after everyone who did, and players with no result at all come last. Whoever only watched
+/// or came in the meantime isn't among them.
 pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
-    let mut sorted: Vec<&Player> = players.iter().collect();
+    let mut sorted: Vec<&Player> = players.iter().filter(|p| p.playing || p.result.is_some()).collect();
     sorted.sort_by(|a, b| match (&a.result, &b.result) {
         (Some(x), Some(y)) => {
             let by_time = x.time.total_cmp(&y.time);
