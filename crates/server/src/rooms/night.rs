@@ -1,10 +1,11 @@
 //! Party Night: five short events in a row, with points after each. Whoever is last picks one of three
 //! silly rules for the next one. Nobody but the server decides what is played, what it is worth, who
-//! picks and from what.
+//! picks and from what. Downhill is run here as well: a few rounds with points, each with a twist and
+//! with cars that the server draws, so nobody has to pick anything.
 
 use std::cmp::Ordering;
 
-use protocol::{EVENTS, Evening, Night, OFFERS, Rule, Silly, Stage, points, standing, total};
+use protocol::{EVENTS, Evening, HILL_ROUNDS, Night, OFFERS, Rule, Silly, Stage, hill_points, points, standing, total};
 
 use super::*;
 
@@ -17,6 +18,8 @@ const BOT_PICKS: u64 = 3_000_000;
 const TAKES_OVER: u64 = 6_000_000;
 /// Time to read what was picked.
 const REVEAL: u64 = 4_500_000;
+/// The same down the hill, where everybody also gets to see what they are in for.
+const DRAWN: u64 = 7_000_000;
 /// An event is over after this long at the latest, in a race and in golf. Whoever is still on the way
 /// then is placed by how far they got.
 const LONGEST: [u32; 2] = [150 * TICK_RATE, 210 * TICK_RATE];
@@ -32,6 +35,8 @@ pub(super) struct Tonight {
     /// What the lobby goes back to afterwards.
     base: Setup,
     plan: [Setup; EVENTS],
+    /// So many of them are played.
+    events: usize,
     event: usize,
     stage: Stage,
     /// Rules that have had their turn.
@@ -94,6 +99,19 @@ fn offers(setup: &Setup, house: &House, used: &[Rule]) -> [Option<Rule>; OFFERS]
     found
 }
 
+/// What happens in each round down the hill: always something else, and only once is it about what everybody
+/// drives. It doesn't begin with what makes a car hard to control, as nobody knows the road yet.
+fn twists() -> [Rule; HILL_ROUNDS] {
+    let mut all = Rule::HILL.to_vec();
+    shuffle(&mut all);
+    let mut fleet = false;
+    all.retain(|r| r.car().is_none() || !std::mem::replace(&mut fleet, true));
+    let tame = |r: &Rule| !matches!(r, Rule::Mixed | Rule::NoBrakes | Rule::Ice | Rule::Fog);
+    let first = all.iter().position(tame).unwrap_or(0);
+    all.swap(0, first);
+    std::array::from_fn(|i| all[i])
+}
+
 fn any_of(offers: &[Option<Rule>; OFFERS]) -> Option<Rule> {
     let all: Vec<Rule> = offers.iter().flatten().copied().collect();
     all.get(usize::from(random::<1>()[0]) % all.len().max(1)).copied()
@@ -101,7 +119,20 @@ fn any_of(offers: &[Option<Rule>; OFFERS]) -> Option<Rule> {
 
 impl Tonight {
     pub fn view(&self) -> Night {
-        Night { event: self.event as u8, plan: self.plan.map(|s| s.event()), stage: self.stage }
+        Night { event: self.event as u8, events: self.events as u8, plan: self.plan.map(|s| s.event()), stage: self.stage }
+    }
+
+    /// For tests that need to know what comes.
+    #[cfg(test)]
+    pub fn only(&mut self, rule: Rule) {
+        self.plan = self.plan.map(|s| rule.bend(s, NOBODY));
+        self.stage = Stage::Standings { until: 0 };
+    }
+
+    /// What this player is about to roll down the hill in, once everybody may know.
+    pub fn shows(&self, seat: &Seat) -> Option<CarKind> {
+        let Stage::Reveal { silly, .. } = self.stage else { return None };
+        self.plan[self.event].is_downhill().then(|| silly.car(seat.id).or(seat.drawn))?
     }
 }
 
@@ -113,13 +144,39 @@ impl Party {
 
     /// Lays out the evening, if that is what the lobby is set up for.
     pub(super) fn open_evening(&mut self) {
-        if !self.setup.is_party() {
+        let hill = self.setup.is_downhill();
+        if !self.setup.is_party() && !hill {
             return;
         }
-        let plan = plan(&self.setup, &self.house);
-        self.tonight = Some(Tonight { base: self.setup, plan, event: 0, stage: Stage::Playing, used: Vec::new(), purses: Vec::new() });
+        let (plan, events) = if hill {
+            let round = |rule: Rule| rule.bend(Setup { seed: new_seed(), evening: Evening::Part, ..self.setup }, NOBODY);
+            let rules = twists();
+            (std::array::from_fn(|i| round(rules[i.min(HILL_ROUNDS - 1)])), HILL_ROUNDS)
+        } else {
+            (plan(&self.setup, &self.house), EVENTS)
+        };
+        self.tonight = Some(Tonight { base: self.setup, plan, events, event: 0, stage: Stage::Playing, used: Vec::new(), purses: Vec::new() });
         self.setup = plan[0];
         self.seats.iter_mut().for_each(|s| s.points = [0; EVENTS]);
+    }
+
+    /// Shows what the next round down the hill is going to be, and who gets what.
+    pub(super) fn draw(&mut self, now: u64) {
+        let Some(tonight) = &self.tonight else { return };
+        let Some(silly) = tonight.plan[tonight.event].silly else { return };
+        self.phase = Phase::Between;
+        self.starts = None;
+        self.seats.iter_mut().for_each(|s| s.drawn = None);
+        self.draw_cars();
+        self.set_stage(Stage::Reveal { until: now + DRAWN, silly, by: NOBODY });
+    }
+
+    /// Something to roll down in for everybody who has nothing yet, and never the same for two of them.
+    pub(super) fn draw_cars(&mut self) {
+        let mut all = CarKind::GARAGE.to_vec();
+        shuffle(&mut all);
+        all.retain(|k| self.seats.iter().all(|s| s.drawn != Some(*k)));
+        self.seats.iter_mut().filter(|s| s.drawn.is_none()).for_each(|s| s.drawn = all.pop());
     }
 
     /// The longest that this match can go on, and how much longer once somebody has finished, in steps.
@@ -187,7 +244,8 @@ impl Party {
 
     /// An event is over: points for everybody who is still here, and then the next one or the end.
     pub(super) fn event_over(&mut self) {
-        let Some(event) = self.tonight.as_ref().map(|t| t.event) else { return };
+        let Some((event, events)) = self.tonight.as_ref().map(|t| (t.event, t.events)) else { return };
+        let hill = self.setup.is_downhill();
         let earned: Vec<(u8, usize)> = self
             .seats
             .iter()
@@ -196,10 +254,11 @@ impl Party {
             .collect();
         for (id, place) in earned {
             if let Some(seat) = self.seat(id) {
-                seat.points[event] = points(event, place);
+                let down = seat.result.is_some_and(|r| r.holed);
+                seat.points[event] = if hill { hill_points(event, place, down) } else { points(event, place) };
             }
         }
-        if event + 1 >= EVENTS {
+        if event + 1 >= events {
             return self.end_evening();
         }
         // Whoever has left is on no card any more, but may come back.
@@ -220,7 +279,7 @@ impl Party {
     /// Everybody gets the final card, and the lobby is as it was.
     fn end_evening(&mut self) {
         let Some(tonight) = &mut self.tonight else { return };
-        (tonight.stage, tonight.event) = (Stage::Over, EVENTS);
+        (tonight.stage, tonight.event) = (Stage::Over, tonight.events);
         let base = tonight.base;
         self.phase = Phase::Results;
         let best = self.seats.iter().map(|s| s.points).min_by(standing);
@@ -270,6 +329,10 @@ impl Party {
                 if now < until && !all_done {
                     return false;
                 }
+                if next.is_downhill() {
+                    self.draw(now);
+                    return true;
+                }
                 let offers = offers(&next, &self.house, &tonight.used);
                 self.set_stage(Stage::Picking { until: now + PICKING, picker: self.last_one(), offers });
             }
@@ -300,7 +363,8 @@ impl Party {
                     self.end_evening();
                     return true;
                 }
-                self.setup = silly.rule.bend(next, silly.leader);
+                // The hill has its rules in the plan already.
+                self.setup = if next.is_downhill() { next } else { silly.rule.bend(next, silly.leader) };
                 self.set_stage(Stage::Playing);
                 self.set_off(now);
             }

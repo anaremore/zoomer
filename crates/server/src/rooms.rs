@@ -154,6 +154,9 @@ struct Seat {
     /// Of mini golf, and the car they have in this match, which there can be another than theirs.
     round: putt::Round,
     playing_in: CarKind,
+    /// What chance gave them to roll down the hill in, and whether that is what they do.
+    drawn: Option<CarKind>,
+    downhill: bool,
     /// The last of their shoves and hits that we have dealt with.
     heard: u16,
     /// Their place on the grid, by which traffic knows them.
@@ -1128,6 +1131,8 @@ impl Party {
             loot: 0,
             round: putt::Round::default(),
             playing_in: car,
+            drawn: None,
+            downhill: false,
             heard: 0,
             slot: 0,
             ride: 0,
@@ -1195,7 +1200,7 @@ impl Party {
 
     /// What is played here, for those who are still looking.
     fn event(&self) -> Event {
-        if self.tonight.is_some() { Event::PARTY } else { self.setup.event() }
+        if self.tonight.is_some() && !self.setup.is_downhill() { Event::PARTY } else { self.setup.event() }
     }
 
     /// What they drive in this match, or in the next one.
@@ -1203,6 +1208,7 @@ impl Party {
         match self.phase {
             Phase::Lobby if self.setup.in_carts() => CarKind::GolfCart,
             Phase::Lobby => seat.car,
+            Phase::Between if let Some(car) = self.tonight.as_ref().and_then(|t| t.shows(seat)) => car,
             _ if seat.playing => seat.playing_in,
             _ => seat.car,
         }
@@ -1344,6 +1350,10 @@ impl Party {
     fn begin(&mut self, now: u64) {
         self.open_evening();
         self.robbery = self.setup.is_getaway().then(chase::Robbery::default);
+        if self.setup.is_downhill() {
+            // First everybody gets to see what they drew.
+            return self.draw(now);
+        }
         self.set_off(now);
     }
 
@@ -1364,11 +1374,16 @@ impl Party {
         for seat in &mut self.seats {
             (seat.reading, seat.showing, seat.suggests, seat.result) = (false, false, None, None);
         }
+        let hill = self.setup.is_downhill();
+        if hill {
+            // For those who came late.
+            self.draw_cars();
+        }
         let cars: Vec<CarKind> = self.seats.iter().map(|s| self.car_for(s)).collect();
         let order = self.order();
         for (seat, car) in self.seats.iter_mut().zip(cars).filter(|s| s.0.playing) {
             let slot = order.iter().position(|id| *id == seat.id).unwrap_or(0);
-            seat.playing_in = car;
+            (seat.playing_in, seat.downhill) = (car, hill);
             let world = sim::World::new(0, 1000.0).with_road(road);
             let world = if getaway { world.with_chase(protocol::NOBODY) } else { world };
             let car = world.with_car(seat.playing_in).with_slot(slot).car;
@@ -2095,7 +2110,7 @@ impl Party {
             return;
         }
         // The putting course has no board yet, and neither has the endless highway.
-        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() {
+        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() || s.is_downhill() {
             return;
         }
         let weather = s.sky();
@@ -2432,7 +2447,9 @@ impl Seat {
         if !self.sits() {
             return MAX_FOOT_SPEED;
         }
-        (self.driving.spec().boost_top_speed * 100.0) as i64 + SPARE_SPEED
+        // A hill pulls at everything alike.
+        let most = if self.downhill { sim::downhill::FASTEST } else { self.driving.spec().boost_top_speed };
+        (most * 100.0) as i64 + SPARE_SPEED
     }
 
     /// Whether they could have touched something there, at `tick`.
@@ -4157,6 +4174,46 @@ mod tests {
                 };
                 scope.spawn(move || play(rule, mode, road));
             }
+        });
+    }
+
+    /// The same down the hill, where everything is faster than its engine could ever make it. Whoever gets
+    /// down has something for it, and after the last round the lobby is as it was.
+    #[test]
+    fn nobody_looks_like_a_cheat_down_the_hill() {
+        let play = |rule: Rule, mode: Mode, rounds: u8| {
+            let (mut t, mut crew, hired, code) = with_bots(mode, sim::Road::Downhill.index(), Bots { count: 3, skill: Skill::Hard }, Config::default());
+            t.enter("A", join(&code, "")).unwrap();
+            let party = t.rooms.rooms.get_mut(&code).unwrap();
+            party.setup = party.setup.tidy();
+            let before = party.setup.event();
+            t.say(0, ToServer::Ready(true)).unwrap();
+            while t.room().night.is_none() {
+                step(&mut t, &mut crew, &hired);
+            }
+            assert!(matches!(t.room().phase, Phase::Between) && matches!(t.stage(), Stage::Reveal { .. }), "first they see what they drew");
+            t.rooms.rooms.get_mut(&code).unwrap().tonight.as_mut().unwrap().only(rule);
+            while t.room().night.is_some_and(|n| n.event < rounds) {
+                step(&mut t, &mut crew, &hired);
+                let party = &t.rooms.rooms[&code];
+                assert!(party.seats.iter().all(|s| s.strikes == 0), "{rule:?} {mode:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.playing_in, s.last, s.ball)).collect::<Vec<_>>());
+                assert!(t.now < 18 * 60 * SECOND, "{:?}", t.room().night);
+            }
+            let room = t.over().cloned().unwrap_or_else(|| t.room());
+            println!("{rule:?} {mode:?}, {} s: {:?}", t.now / SECOND, room.players.iter().map(|p| (CarKind::from_index(p.car), p.points)).collect::<Vec<_>>());
+            let down = room.players.iter().filter(|p| p.bot && p.points[0] >= 2).count();
+            assert!(down >= 2, "{rule:?} {mode:?}: only {down} bots got down");
+            assert_eq!(room.players[0].points[0], 0, "who never moves gets nothing");
+            if rounds == protocol::HILL_ROUNDS as u8 {
+                assert_eq!((t.room().phase, t.room().night, t.room().setup.event()), (Phase::Lobby, None, before));
+            }
+        };
+        std::thread::scope(|scope| {
+            for (i, rule) in Rule::HILL.into_iter().enumerate() {
+                scope.spawn(move || play(rule, [Mode::Race, Mode::Golf][i % 2], 1));
+            }
+            scope.spawn(move || play(Rule::Fore, Mode::Golf, 1));
+            scope.spawn(move || play(Rule::Soda, Mode::Golf, protocol::HILL_ROUNDS as u8));
         });
     }
 

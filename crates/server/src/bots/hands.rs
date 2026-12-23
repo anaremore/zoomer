@@ -147,6 +147,11 @@ impl Hands {
         let mercy = lead.map_or(0.0, |m| ((m - 40.0) / 300.0).clamp(0.0, 1.0) * t.mercy);
         let top = if input.boost { spec.boost_top_speed } else { spec.top_speed };
         let mut most = top * (t.pace - mercy);
+        if w.is_downhill() {
+            // There everything goes as fast as the hill lets it, and nobody makes up what they brake away.
+            let top = if input.boost { 80.0 } else { 56.0 };
+            most = top * (0.45 + 0.55 * t.pace - mercy);
+        }
         if t.daring < 1.0 {
             for i in 0..12 {
                 let ahead = i as f32 * 14.0;

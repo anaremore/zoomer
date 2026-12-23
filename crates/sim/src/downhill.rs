@@ -65,6 +65,8 @@ pub(crate) const GRASS: f32 = 0.35;
 /// Off again after a crash at this speed, and slower than that anybody can ask for it.
 pub(crate) const AGAIN: f32 = 9.0;
 const STUCK: f32 = 6.0;
+/// Nobody is any faster than this down here, not even with soda (m/s).
+pub const FASTEST: f32 = 85.0;
 /// This far past the ball on the tee it is missed.
 const MISSED: f32 = 8.0;
 /// A ball that rolls by itself goes at least this fast.
@@ -169,6 +171,7 @@ impl World {
         }
         // Nobody can drive back up to a ball they missed on the tee, so the hill plays that one.
         if self.mode == Mode::Golf && self.ball.teed && self.car.s > self.ball.pos.s + MISSED {
+            self.strokes += 1;
             self.ball.teed = false;
             self.ball.vel.s = FLOW;
         }

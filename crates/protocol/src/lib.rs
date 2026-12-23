@@ -37,7 +37,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
-pub use party::{EVENTS, Night, OFFERS, PARTY_CUT_UP, PARTY_HOLES, Rule, Silly, Stage, points, standing, standings, total};
+pub use party::{EVENTS, HILL_ROUNDS, Night, hill_points, OFFERS, PARTY_CUT_UP, PARTY_HOLES, Rule, Silly, Stage, points, standing, standings, total};
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use social::{DANCES, Emote, GESTURES, Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
@@ -47,7 +47,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 32;
+pub const VERSION: u16 = 33;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -1123,6 +1123,11 @@ impl Setup {
         self.road == sim::Road::CutUp.index()
     }
 
+    /// Without an engine, a few rounds in a row, in whatever the server draws.
+    pub fn is_downhill(&self) -> bool {
+        self.road == sim::Road::Downhill.index()
+    }
+
     /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
     pub fn is_getaway(&self) -> bool {
         self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
@@ -1159,6 +1164,11 @@ impl Setup {
         }
         if self.is_cut_up() {
             return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, ..self };
+        }
+        if self.is_downhill() {
+            // Bumping into each other is half of it, and there is no time to mend anything.
+            let mode = if self.mode == Mode::Golf { Mode::Golf } else { Mode::Race };
+            return Self { mode, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), weather: 0, contact: true, balls: true, carts: true, ..self };
         }
         if self.is_getaway() {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.
@@ -1256,6 +1266,7 @@ mod tests {
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             night: Some(Night {
                 event: 4,
+                events: EVENTS as u8,
                 plan: [Event { mode: Mode::Race, road: 7 }; EVENTS],
                 stage: Stage::Picking { until: u64::MAX, picker: 255, offers: [Some(Rule::IceCream); OFFERS] },
             }),
