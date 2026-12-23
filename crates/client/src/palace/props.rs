@@ -476,7 +476,7 @@ fn charger(m: &mut Shape, p: Vec3, busy: bool) {
 
 /// The name of the place in letters as high as a house, straight ahead and above everything.
 fn hill_letters(m: &mut Shape) {
-    let (base, high) = (10.0, 10.5);
+    let (base, high) = (12.8, 10.5);
     let mut name = Shape::new();
     let wide = blocks(&mut name, "PUTT PALACE", high, v(-0.3, -0.35, -1.4), (TANGERINE, NAVY));
     // On its beam: capitals begin that far below the middle of their line.
