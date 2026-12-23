@@ -834,6 +834,19 @@ pub fn smile(way: Vec3, _: Rgb) -> Option<Rgb> {
     (eye || mouth).then_some(DARK)
 }
 
+/// The flag of the hole that it went into at once.
+pub fn ace(way: Vec3, _: Rgb) -> Option<Rgb> {
+    if way.z.abs() < 0.25 {
+        return None;
+    }
+    // The same way round from both sides.
+    let (x, y) = (way.x * way.z.signum(), way.y);
+    let cloth = (0.0..0.52).contains(&x) && (y - 0.34).abs() < 0.24 * (1.0 - x / 0.56);
+    let pole = (-0.07..0.02).contains(&x) && (-0.48..0.6).contains(&y);
+    let cup = (x + 0.025).hypot((y + 0.5) * 2.4) < 0.30;
+    if cloth { Some(0xF5B82E) } else if pole { Some(PAINT) } else { cup.then_some(DARK) }
+}
+
 pub fn eight(way: Vec3, _: Rgb) -> Option<Rgb> {
     if way.z.abs() < 0.3 {
         return None;

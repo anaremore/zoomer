@@ -156,7 +156,7 @@ fn lobby(
         requests.write(Request::SetReady(true));
         if auto.create {
             let mode = if auto.race { Mode::Race } else { Mode::Golf };
-            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, ..default() }));
+            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, contact: auto.road.contact(), ..default() }));
         }
     }
     if auto.create

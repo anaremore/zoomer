@@ -32,6 +32,7 @@ mod badge;
 mod boards;
 mod binds;
 mod bodywork;
+mod card;
 mod cargo;
 mod chat;
 mod courses;
@@ -112,6 +113,11 @@ pub struct Game {
     harm: sim::Harm,
     /// What was asked for. `world.weather` is what it turned out to be.
     weather: sim::Forecast,
+    /// Everybody is in a golf cart on the putting course.
+    carts: bool,
+    /// Whom we watch in mini golf after our own ball is in, and where the camera is for that.
+    pub spectates: Option<u8>,
+    pub spectated: Option<(u8, Vec3, Vec3)>,
     pub best: Option<f32>,
     pub bot: bool,
     pub paused: bool,
@@ -176,19 +182,22 @@ pub struct Game {
 
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, contact: _ } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, .. } = setup;
         Self {
             world: Course::with_mode(seed, SPACINGS[density].0, mode)
                 .with_road(road)
                 .with_harm(harm)
                 .with_weather(weather.decide(seed))
-                .with_car(car),
+                .with_car(setup.car(car)),
             seed,
             density,
             mode,
             road,
             harm,
             weather,
+            carts,
+            spectates: None,
+            spectated: None,
             best: None,
             bot,
             paused: false,
@@ -238,7 +247,10 @@ impl Game {
     }
 
     /// The car is only ever changed here, never in the middle of a round.
+    /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
+        let car = MatchSetup { road: self.road, carts: self.carts, ..default() }.car(car);
+        (self.spectates, self.spectated) = (None, None);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
@@ -318,7 +330,7 @@ impl Game {
             sim::Weather::Clear => sim::Forecast::Clear,
             sim::Weather::Rain => sim::Forecast::Rain,
         };
-        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false };
+        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, balls: true, carts: false };
         self.start(setup, None, s.car, false);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
@@ -345,6 +357,7 @@ impl Game {
         self.road = setup.road;
         self.harm = setup.harm;
         self.weather = setup.weather;
+        self.carts = setup.carts;
         self.seed = setup.seed;
         self.density = density;
         self.week = week;
@@ -606,7 +619,7 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices),
+            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,
@@ -701,7 +714,9 @@ fn menu_keys(
         } else if controls.newly(Action::Again) || again {
             game.restart(settings.car);
         }
-        if controls.newly(Action::NewTraffic) {
+        // There is no traffic on the putting course, and only golf.
+        let putts = game.world.putt.is_some();
+        if controls.newly(Action::NewTraffic) && !putts {
             game.seed = game.seed.wrapping_add(1);
             if game.week.take().is_some() {
                 // The seed of the week is nobody's to try others next to.
@@ -710,28 +725,32 @@ fn menu_keys(
             game.best = None;
             game.restart(settings.car);
         }
-        if controls.newly(Action::Traffic) {
+        if controls.newly(Action::Traffic) && !putts {
             game.density = (game.density + 1) % SPACINGS.len();
             game.best = None;
             game.restart(settings.car);
         }
-        if controls.newly(Action::Mode) {
+        if controls.newly(Action::Mode) && putts {
+            game.say("ALWAYS GOLF HERE", 1.2);
+        } else if controls.newly(Action::Mode) {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.best = None;
             game.restart(settings.car);
         }
         if controls.newly(Action::Course) {
-            game.road = Road::from_index((game.road.index() + 1) % Road::ALL.len() as u8);
+            game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
             game.best = None;
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
         }
-        if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC {
+        if controls.newly(Action::NewBall) && game.density == NO_TRAFFIC && !putts {
             game.world.drop_ball(70.0);
             (game.recorder, game.dropped) = (None, true);
         }
-        if controls.newly(Action::Car) {
+        if controls.newly(Action::Car) && putts && game.carts {
+            game.say("ONLY GOLF CARTS HERE", 1.5);
+        } else if controls.newly(Action::Car) {
             let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
             let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
             settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
@@ -790,7 +809,7 @@ fn advance(
                 &game.world,
                 game.tally,
                 counts.then_some(settings.style_points),
-                settings.worn().wear.blast().is_some() && !game.world.is_out(),
+                settings.worn().wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
             ));
             // Saved at once, so skipping or quitting loses nothing.
             if counts && game.world.style >= 1.0 {
@@ -874,6 +893,12 @@ fn advance(
             }
             Event::WallPass(_, points) if points > 40.0 => {
                 game.say(format!("WALL PASS  +{points:.0}"), 1.2);
+            }
+            Event::BallTraffic(speed) if game.world.putt.is_some() => {
+                if speed > 1.0 {
+                    game.bursts.push(Burst::BallTraffic);
+                    game.say("CLACK!", 0.8);
+                }
             }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);
@@ -973,8 +998,27 @@ fn advance(
                 let what = if tight { "THREADED IT" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" };
                 game.say(format!("{what}  +{points:.0}"), 0.8);
             }
+            Event::Sunk(hole, strokes) => {
+                let par = sim::putt::holes()[usize::from(hole)].par;
+                game.say(card::called(strokes, par), 2.2);
+                if strokes == 1 && !game.helped && !game.bot && game.watching.is_none() {
+                    settings.aces = settings.aces.saturating_add(1);
+                }
+                game.jolt(0.3);
+                game.bursts.push(Burst::Holed);
+            }
+            Event::GaveUp(_) => game.say("LET'S CALL IT TEN", 2.2),
+            Event::NextHole(hole) => {
+                let map = &sim::putt::holes()[usize::from(hole)];
+                game.say(format!("HOLE {}\n{}", hole + 1, map.name.to_uppercase()), 2.6);
+            }
+            Event::BallLost => {
+                const LINES: [&str; 3] = ["BALL OVERBOARD", "THAT IS A PIT", "ONCE MORE, WITH A BRIDGE"];
+                game.say(LINES[game.world.strokes as usize % LINES.len()], 1.6);
+            }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
             Event::Holed | Event::RoundOver | Event::Finished => {
+                let putts = game.world.putt.is_some();
                 // In a match the server says what is won: see `legends::claim`.
                 let alone = shared.is_none() && !game.bot && game.watching.is_none();
                 if alone && let Some(car) = game.world.earned() && settings.unlock(car) {
@@ -989,8 +1033,11 @@ fn advance(
                 if own && matches!(event, Event::Holed) && game.world.strokes == 1 {
                     settings.aces = settings.aces.saturating_add(1);
                 }
-                game.jolt(0.5);
-                game.bursts.push(Burst::Holed);
+                // The last ball went off when it dropped.
+                if !putts {
+                    game.jolt(0.5);
+                    game.bursts.push(Burst::Holed);
+                }
             }
             _ => {}
         }
@@ -1087,7 +1134,7 @@ mod tests {
             .insert_resource(input::Controls::new(false))
             .insert_resource(Game::new(default(), default(), false))
             .add_systems(Update, (advance, keep_recording).chain());
-        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain, contact: false };
+        let setup = MatchSetup { mode: Mode::Race, road: Road::CoastBends, seed: 6, density: 1, harm: default(), weather: sim::Forecast::Rain, ..default() };
         app.world_mut().resource_mut::<Game>().begin(setup, CarKind::Pickup, false);
         for i in 0..30_000 {
             let mut game = app.world_mut().resource_mut::<Game>();

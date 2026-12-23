@@ -9,7 +9,7 @@ mod keys;
 pub mod pages;
 pub mod reel;
 mod shots;
-mod ui;
+pub mod ui;
 
 use bevy::{
     app::AppExit,
@@ -67,6 +67,9 @@ pub enum Id {
     Harm,
     Weather,
     Contact,
+    /// Whether players hit each other's balls, and what everybody drives in mini golf.
+    Balls,
+    Carts,
     Road,
     Pattern,
     /// On the leaderboards: rounds played alone, or matches.
@@ -452,6 +455,10 @@ pub struct Menu {
     pub open: bool,
     /// Unattended run: ignore the real mouse and window focus.
     pub automated: bool,
+    /// Everybody is in a golf cart in what is set up here.
+    pub cart: bool,
+    /// Mode and traffic from before the putting course was chosen.
+    before_putts: Option<(Mode, usize)>,
     overlay: Option<Overlay>,
     /// Pages about friends, the last one in front, and what had focus before each.
     layers: Vec<(Layer, Option<Id>)>,
@@ -559,6 +566,8 @@ impl Menu {
             ringing: 0.0,
             outfit: None,
             locked: None,
+            cart: false,
+            before_putts: None,
             door: Door::default(),
             scroll: 0,
             record: None,
@@ -612,6 +621,9 @@ impl Menu {
 
     /// The car on the turntable, and whether it is still locked.
     pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
+        if self.cart {
+            return (CarKind::GolfCart, false);
+        }
         (self.locked.unwrap_or(settings.car), self.locked.is_some())
     }
 
@@ -970,11 +982,15 @@ impl Ctx<'_> {
             let next = (1..count as i32).find_map(|i| {
                 let mut next = *setup;
                 step(&mut next, by * i);
-                // What a course suggests is no reason to leave it out.
-                if !house.allows(&crate::net::to_wire(&next)) {
-                    next.contact ^= true;
-                }
-                house.allows(&crate::net::to_wire(&next)).then_some(next)
+                // What a course suggests is no reason to leave it out, and neither is what only it has.
+                let ways = [(false, false), (true, false), (false, true), (true, true)].into_iter().flat_map(|(a, b)| [(a, b, false), (a, b, true)]);
+                ways.map(|(contact, balls, carts)| MatchSetup {
+                    contact: next.contact ^ contact,
+                    balls: next.balls ^ balls,
+                    carts: next.carts ^ carts,
+                    ..next
+                })
+                .find(|s| house.allows(&crate::net::to_wire(s)))
             });
             *setup = next.unwrap_or(*setup);
         });
@@ -1062,11 +1078,24 @@ impl Ctx<'_> {
             Id::Mode => self.step_setup(by, 2, |s, _| {
                 s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             }),
-            Id::Road => self.step_setup(by, sim::Road::ALL.len(), |s, by| {
-                let next = (s.road.index() as i32 + by).rem_euclid(sim::Road::ALL.len() as i32);
-                s.road = sim::Road::from_index(next as u8);
-                s.contact = s.road.contact();
-            }),
+            Id::Road => {
+                let count = sim::Road::EVERY.len();
+                let was = self.chosen();
+                // The server knows that there is only golf and no traffic on the putting course. The
+                // next one after it gets back what there was before.
+                let back = self.menu.before_putts.filter(|_| was.is_putt());
+                self.step_setup(by, count, |s, by| {
+                    let next = (s.road.index() as i32 + by).rem_euclid(count as i32);
+                    s.road = sim::Road::from_index(next as u8);
+                    s.contact = s.road.contact();
+                    if let Some((mode, density)) = back.filter(|_| !s.is_putt()) {
+                        (s.mode, s.density) = (mode, density);
+                    }
+                });
+                if !was.is_putt() {
+                    self.menu.before_putts = Some((was.mode, was.density));
+                }
+            }
             Id::Density => {
                 let count = SPACINGS.len();
                 self.step_setup(by, count, |s, by| {
@@ -1082,6 +1111,8 @@ impl Ctx<'_> {
                 s.weather = sim::Forecast::from_index(next as u8);
             }),
             Id::Contact => self.step_setup(by, 2, |s, _| s.contact ^= true),
+            Id::Balls => self.step_setup(by, 2, |s, _| s.balls ^= true),
+            Id::Carts => self.step_setup(by, 2, |s, _| s.carts ^= true),
             // Alone there is also the traffic of the week, which comes first.
             Id::Pattern if self.page() == Some(Page::Setup) => {
                 let s = &mut *self.settings;
@@ -1305,7 +1336,7 @@ impl Ctx<'_> {
                 self.exit.write(AppExit::Success);
             }
             Id::Start => {
-                let week = self.boards.layout().filter(|_| self.settings.weekly);
+                let week = self.boards.layout().filter(|_| self.settings.weekly && !self.settings.solo.is_putt());
                 if week.is_none() && !self.settings.same_traffic {
                     self.settings.solo.seed = random_seed();
                 }
@@ -1676,6 +1707,10 @@ pub fn drive(
     mut idle: Local<f32>,
 ) {
     ctx.follow_session();
+    let cart = matches!(ctx.page(), Some(Page::Setup | Page::Room)) && ctx.chosen().is_putt() && ctx.chosen().carts;
+    if ctx.menu.cart != cart {
+        ctx.menu.cart = cart;
+    }
     // A friend's invitation leads there from wherever the player is.
     if let Some(way) = ctx.friends.way() {
         match way.pass {
