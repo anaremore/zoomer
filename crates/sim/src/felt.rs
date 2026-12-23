@@ -37,6 +37,8 @@ const SPARED: u32 = 5 * TICK_RATE;
 const LEAN: f32 = 0.6;
 /// How deep the wheels dip into the cup of a car that doesn't fall in.
 const DIP: f32 = 0.1;
+/// The share of its speed that water takes from a car in a second.
+const SPLASH: f32 = 0.25;
 /// Seconds to hold the button that puts the car behind the ball.
 const ASK: f32 = 0.8;
 /// As good as never moved by a car.
@@ -315,6 +317,10 @@ impl World {
             let (across, along) = hole.slope(b.x, b.s);
             b.vx -= GRAVITY * across * DT;
             b.vs -= GRAVITY * along * DT;
+        }
+        if let Some((wet, _)) = hole.wet(b.x, b.s, Some(ticks)) {
+            let keep = 1.0 - SPLASH * wet * DT;
+            (b.vx, b.vs) = (b.vx * keep, b.vs * keep);
         }
         if let Some(backwards) = round.sits {
             // Slides down until one end is on the bottom and the other leans against the wall that it came over.

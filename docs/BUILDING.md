@@ -29,7 +29,8 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   a change: turning, braking, lane changes, and whether a person who reacts as late as people do
   can hold a drift on a wheel, a gamepad and a keyboard. `-- coupe wheel drift` picks from that.
 - Putt Palace, the putting course: the holes, their physics and the round are in `crates/sim/src/putt.rs`, whose top
-  says what is what. `cargo run --release -p sim --example putt` draws the nine and tries thousands of shots at each.
+  says what is what. `cargo run --release -p sim --example putt` draws the nine and tries thousands of shots at each,
+  and `--example putt_cup` shows which balls drop into the cup and what the tide of hole 8 does.
   How hard they are for people is a question for the bots: `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`
   plays them with all three skills in some seconds, and says what took how many strokes and why. See `bots/putt/tests.rs`.
   It is not in `Road::ALL` until it is finished, so no menu has it: `cargo run -- --road 5`.
