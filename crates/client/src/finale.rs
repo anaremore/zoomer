@@ -160,7 +160,7 @@ impl Finale {
             let eye = at(w.road, x + out, 0.55, s + ahead);
             return (eye, at(w.road, car.x, fit.eye.y * 0.7, car.s), 50.0);
         }
-        if car.fall.caught() {
+        if w.road != sim::Road::PuttPalace && car.fall.caught() {
             // Down there with the ball. Nobody sees the driver, but everyone sees that.
             let t = ease(part(self.clock(), (CUT, LENGTH)));
             let eye = by_hole(w, 5.5 - 2.0 * t, 5.5, 2.0 * t - 7.5);

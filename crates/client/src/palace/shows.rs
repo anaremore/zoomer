@@ -11,7 +11,7 @@ use sim::{
 
 use super::{
     ground::{LAWN, WATER},
-    props::{duck, edges, peak, pencil, stand, throne},
+    props::{PEAK, duck, edges, peak, pencil, stand, throne},
     *,
 };
 use crate::{
@@ -26,7 +26,7 @@ use crate::{
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Startup, veil)
-        .add_systems(Update, (animate, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+        .add_systems(Update, (lights_up, animate, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.
@@ -77,8 +77,13 @@ struct Fan(usize, u32);
 #[derive(Resource)]
 struct Veil(Handle<Ghost>);
 
+/// And what beams of light are made of.
+#[derive(Resource)]
+struct Air(Handle<Ghost>);
+
 fn veil(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>) {
     commands.insert_resource(Veil(ghosts.add(Ghost::thinned(0.34))));
+    commands.insert_resource(Air(ghosts.add(Ghost::thinned(0.13))));
 }
 
 // ----------------------------------------------------------------------- Shapes
@@ -160,33 +165,54 @@ fn works(mover: &Mover, i: usize) -> Shape {
     m
 }
 
-const POLE: f32 = 9.0;
+const POLE: f32 = 10.5;
+/// Pieces of cloth in a flag, and how long each is.
+const FOLDS: usize = 6;
+const FOLD: f32 = 0.85;
 
 /// Stands in the cup, and has a propeller on its head for when somebody comes: see `Flag`.
 fn flag(i: usize) -> Shape {
     let mut m = Shape::new();
     for k in 0..9 {
         let y = POLE * k as f32 / 9.0;
-        m.rod(Vec3::Y * y, Vec3::Y * (y + POLE / 9.0), 0.11, 7, if k % 2 == 0 { WHITE } else { TANGERINE });
+        m.rod(Vec3::Y * y, Vec3::Y * (y + POLE / 9.0), 0.13, 7, if k % 2 == 0 { WHITE } else { TANGERINE });
     }
-    let (low, high) = (POLE - 2.9, POLE - 0.2);
-    m.glowing();
-    for front in [1.0, -1.0] {
-        // Both sides, in a few folds.
-        let p = |t: f32, y: f32| v(0.1 + t * 4.2, y, (t * 5.0).sin() * 0.32 + 0.02 * front);
-        for k in 0..6 {
-            let (a, b) = (k as f32 / 6.0, (k + 1) as f32 / 6.0);
-            super::ground::face(&mut m, [p(a, low), p(b, low), p(b, high), p(a, high)], Vec3::Z * front, LEMON);
-        }
-        let mut text = Shape::new();
-        words(&mut text, &(i + 1).to_string(), Vec3::ZERO, 2.0, 2.0, NAVY);
-        let turn = if front > 0.0 { 0.0 } else { PI };
-        m.add(&text, Transform::from_xyz(1.75, (low + high) / 2.0, 0.34 * front + 0.2).with_rotation(Quat::from_rotation_y(turn)));
+    // The number on a plate, to be read from both sides.
+    for turn in [0.0, PI] {
+        let mut it = Shape::new();
+        it.glowing();
+        it.disc(v(0.0, 0.0, 0.16), 1.3, NAVY).disc(v(0.0, 0.0, 0.18), 1.12, WHITE);
+        words(&mut it, &(i + 1).to_string(), v(0.0, 0.0, 0.2), 2.0, 1.5, NAVY);
+        m.add(&it, Transform::from_xyz(0.0, POLE - 1.3, 0.0).with_rotation(Quat::from_rotation_y(turn)));
     }
     m.lit();
     m.sphere(Vec3::Y * POLE, v(0.5, 0.42, 0.5), (5, 10), |_, k| [AQUA, WHITE][k % 2]);
     m
 }
+
+/// One piece of the cloth. It gets narrower towards its end.
+fn fold(k: usize) -> Shape {
+    let mut m = Shape::new();
+    let half = |k: usize| 1.65 * (1.0 - k as f32 / FOLDS as f32);
+    let (a, b) = (half(k), half(k + 1));
+    let color = if k % 2 == 0 { LEMON } else { 0xFFC02E };
+    let q = [v(0.0, -a, 0.0), v(FOLD, -b, 0.0), v(FOLD, b, 0.0), v(0.0, a, 0.0)];
+    m.glowing();
+    super::ground::face(&mut m, q, Vec3::Z, color);
+    super::ground::face(&mut m, q, Vec3::NEG_Z, color);
+    m
+}
+
+/// A piece of cloth in the wind, counted from the pole.
+#[derive(Component)]
+struct Cloth(usize);
+
+#[derive(Component)]
+struct Propeller;
+
+/// A beam into the night sky from beside the palace, and which one.
+#[derive(Component)]
+struct Beam(usize);
 
 fn propeller() -> Shape {
     let mut m = Shape::new();
@@ -303,6 +329,7 @@ fn towards(from: Vec3, to: Vec3) -> Transform {
 
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     let propeller = meshes.add(propeller().build());
+    let folds: Vec<_> = (0..FOLDS).map(|k| meshes.add(fold(k).build())).collect();
     let jet = {
         let mut m = Shape::new();
         m.glowing();
@@ -316,8 +343,14 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         }
         let (x, s) = hole.cup;
         let cup = at(x, hole.floor(x, s), s);
-        commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0)))
-            .with_child((Mesh3d(propeller.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.0, POLE + 0.35, 0.0), NotShadowCaster));
+        let mut pole = commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0)))
+            .with_child((Mesh3d(propeller.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.0, POLE + 0.35, 0.0), NotShadowCaster, Propeller))
+            .id();
+        for (k, mesh) in folds.iter().enumerate() {
+            let place = if k == 0 { v(0.12, POLE - 4.4, 0.0) } else { v(FOLD, 0.0, 0.0) };
+            let it = (Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(place), Cloth(k), ChildOf(pole));
+            pole = commands.spawn(it).id();
+        }
         // Three who came to watch.
         for k in 0..3u32 {
             let place = by_cup(hole, 2.0 + (k % 2) as f32 * 0.5, -2.4 + k as f32 * 2.2, false);
@@ -332,14 +365,14 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let mut toy = |shape: Shape, home: Transform, act: Act, phase: f32| {
             commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Toy { home, act, phase }));
         };
-        match i {
-            0 => {
+        match theme(hole) {
+            Theme::Plain => {
                 let mut ball = Shape::new();
                 ball.sphere(Vec3::Y * 1.2, Vec3::splat(1.2), (9, 16), |a, b| if (a + b) % 2 == 0 { WHITE } else { 0xE6E2D6 });
                 toy(ball, Transform::from_translation(by_cup(hole, 4.0, 1.0, true)), Act::Bounce, 0.0);
             }
-            1 => toy(piggy(), towards(by_cup(hole, 4.4, 0.0, true), cup), Act::Rock, 0.0),
-            2 => {
+            Theme::Bank => toy(piggy(), towards(by_cup(hole, 4.4, 0.0, true), cup), Act::Rock, 0.0),
+            Theme::Mill => {
                 for k in 0..3 {
                     let foot = by_cup(hole, 3.0 + (k % 2) as f32 * 1.4, -4.0 + k as f32 * 4.0, true);
                     let high = 3.4 + k as f32 * 0.7;
@@ -350,7 +383,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     toy(stick, Transform::from_translation(foot), Act::Spin(0.0), 0.0);
                 }
             }
-            3 => {
+            Theme::Gap => {
                 let Some(pit) = hole.pits.first() else { continue };
                 for k in 0..4 {
                     let mut m = Shape::new();
@@ -360,7 +393,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     toy(m, stand(x, WATER, s, rand(k, 92) * TAU), Act::Bob, k as f32 * 1.7);
                 }
             }
-            4 => {
+            Theme::Tunnel => {
                 for k in 0..3 {
                     let foot = by_cup(hole, 3.2 + (k % 2) as f32 * 1.8, -4.0 + k as f32 * 3.6, true);
                     let mut hill = Shape::new();
@@ -369,7 +402,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     toy(mole(), towards(foot, cup), Act::Peek(3.1), k as f32 * 1.9);
                 }
             }
-            6 => {
+            Theme::Casino => {
                 for (k, pit) in hole.pits.iter().enumerate() {
                     // As far as there is water for it.
                     let far = (pit.s.1 - pit.s.0 - 7.0).max(0.0);
@@ -378,7 +411,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     toy(croc_jaw(), home, Act::Snap(far), k as f32 * 3.0);
                 }
             }
-            7 => {
+            Theme::Bath => {
                 let mut drop = Shape::new();
                 drop.glowing().lathe(Vec3::ZERO, &[(0.0, -0.45), (0.34, -0.3), (0.42, 0.0), (0.2, 0.45), (0.0, 0.8)], 9, |_| 0xA9E4F2);
                 // Out of the tap in `props`.
@@ -389,15 +422,29 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                 let place = by_cup(hole, 6.0, -5.0, true);
                 toy(m, towards(place + Vec3::Y * 0.4, cup), Act::Rock, 0.4);
             }
-            8 => {
+            Theme::Castle => {
                 for k in 0..6 {
                     let near = k % 2 == 0;
                     let place = by_cup(hole, 1.7, 1.5 + (k / 2) as f32 * 2.4, near);
                     commands.spawn((tag.clone(), Mesh3d(jet.clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(place), NotShadowCaster, Toy { home: Transform::from_translation(place), act: Act::Jet, phase: k as f32 * 0.8 }));
                 }
             }
-            _ => {}
+            Theme::Volcano => {}
         }
+    }
+    let mut cone = Shape::new();
+    cone.glowing().column(Vec3::ZERO, 150.0, (1.2, 9.0), 14, 0xFFE9B0);
+    let cone = meshes.add(cone.build());
+    for k in 0..4 {
+        let home = throne() * Transform::from_xyz([-64.0, -30.0, 30.0, 64.0][k], 4.0, -14.0);
+        // They get their material from `lights_up`, as only that knows it.
+        commands.spawn((tag.clone(), Mesh3d(cone.clone()), Transform::from_translation(home.translation), Visibility::Hidden, NotShadowCaster, Beam(k)));
+    }
+}
+
+fn lights_up(mut commands: Commands, air: Res<Air>, new: Query<Entity, Added<Beam>>) {
+    for e in &new {
+        commands.entity(e).insert(MeshMaterial3d(air.0.clone()));
     }
 }
 
@@ -463,7 +510,9 @@ fn animate(
     mut works: Query<(&Works, &mut Transform), (Without<Toy>, Without<Flag>)>,
     mut toys: Query<(&Toy, &mut Transform), Without<Flag>>,
     mut flags: Query<(&mut Flag, &mut Transform, &Children), Without<Works>>,
-    mut blades: Query<&mut Transform, (Without<Flag>, Without<Works>, Without<Toy>)>,
+    mut blades: Query<&mut Transform, (With<Propeller>, Without<Flag>, Without<Works>, Without<Toy>)>,
+    mut cloth: Query<(&Cloth, &mut Transform), (Without<Propeller>, Without<Flag>, Without<Works>, Without<Toy>, Without<Beam>)>,
+    mut beams: Query<(&Beam, &mut Transform, &mut Visibility), (Without<Propeller>, Without<Flag>, Without<Works>, Without<Toy>)>,
 ) {
     let w = &game.world;
     if w.road != Road::PuttPalace {
@@ -483,6 +532,17 @@ fn animate(
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.05));
     for (toy, mut t) in &mut toys {
         *t = moved(toy, now);
+    }
+    for (it, mut t) in &mut cloth {
+        let k = it.0 as f32;
+        t.rotation = Quat::from_rotation_y((now * 5.2 - k * 1.05).sin() * (0.10 + 0.07 * k)) * Quat::from_rotation_z(-0.02 * k);
+    }
+    // They come on with the stars.
+    let dark = round.is_some_and(|r| r.hole + 3 >= HOLES);
+    for (it, mut t, mut v) in &mut beams {
+        let a = now * 0.23 + it.0 as f32 * 1.9;
+        t.rotation = Quat::from_rotation_z(a.sin() * 0.5) * Quat::from_rotation_x((a * 1.3).cos() * 0.35);
+        v.set_if_neq(if dark { Visibility::Inherited } else { Visibility::Hidden });
     }
     for (mut flag, mut t, children) in &mut flags {
         let hole = &holes[flag.0];
@@ -680,9 +740,12 @@ fn party(
     let dt = time.delta_secs().min(0.05);
     let holes = putt::holes();
     before.lava -= dt;
-    if before.lava < 0.0 && round.hole.abs_diff(5) <= 1 {
+    let volcano = holes.iter().position(|h| theme(h) == Theme::Volcano).filter(|i| round.hole.abs_diff(*i) <= 1);
+    if let Some(volcano) = volcano
+        && before.lava < 0.0
+    {
         before.lava = 3.4;
-        let crater = peak(&holes[5]).translation + Vec3::Y * 16.0;
+        let crater = peak(&holes[volcano]).translation + Vec3::Y * 16.0 * PEAK;
         for k in 0..26 {
             let (way, turn) = (air.any_way(), air.chance() * PI);
             let smoke = k % 4 == 0;

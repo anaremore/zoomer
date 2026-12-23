@@ -227,10 +227,53 @@ fn patch(m: &mut Shape, hole: &Hole, style: &Style, piece: &[Spot], paint: &impl
 }
 
 /// Water in the pits, and what is under it.
+/// How far a place is from the middle of a wall.
+pub fn distance(w: &putt::Wall, p: Spot) -> f32 {
+    let (dx, ds) = (w.b.0 - w.a.0, w.b.1 - w.a.1);
+    let t = (((p.0 - w.a.0) * dx + (p.1 - w.a.1) * ds) / (dx * dx + ds * ds)).clamp(0.0, 1.0);
+    (p.0 - w.a.0 - dx * t).hypot(p.1 - w.a.1 - ds * t)
+}
+
+/// Water that nobody takes for felt.
+const DEEP: Rgb = 0x1D3A6B;
+
 pub fn water(m: &mut Shape, hole: &Hole) {
     for p in &hole.pits {
-        m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), -PIT_DEPTH, 0x1C6F86);
-        m.sea().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), WATER, 0x25B4C8).lit();
+        m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), WATER, DEEP);
+        // A few lines of light on it, and dark all round where it is deep.
+        let (wide, long) = (p.x.1 - p.x.0, p.s.1 - p.s.0);
+        for k in 0..(wide * long / 9.0) as i32 {
+            let (half, x) = (0.5 + rand(k, 61) * 0.9, rand(k, 62));
+            let half = half.min(wide * 0.3);
+            let (x, s) = (p.x.0 + half + x * (wide - half * 2.0), p.s.0 + 0.5 + rand(k, 63) * (long - 1.0));
+            let c = |dx: f32, ds: f32| at(x + dx, WATER + 0.02, s + ds);
+            m.quad(c(-half, 0.0), c(0.0, -0.09), c(half, 0.0), c(0.0, 0.09), 0x4E86B8);
+        }
+        // Stripes on the felt say where it ends.
+        let mut edge = |from: Spot, to: Spot, out: Spot| {
+            let long = (to.0 - from.0).hypot(to.1 - from.1);
+            let n = (long / 0.9).round().max(1.0) as i32;
+            for k in 0..n {
+                let p = |t: f32, far: f32| {
+                    let t = (k as f32 + t) / n as f32;
+                    (from.0 + (to.0 - from.0) * t + out.0 * far, from.1 + (to.1 - from.1) * t + out.1 * far)
+                };
+                let middle = p(0.5, 0.3);
+                let walled = hole.walls.iter().any(|w| w.height > 0.0 && distance(w, middle) < WALL_HALF);
+                if !hole.inside(middle.0, middle.1) || walled || hole.pits.iter().any(|q| q.has(middle.0, middle.1)) {
+                    continue;
+                }
+                let q = |t: f32, far: f32| {
+                    let (x, s) = p(t, far);
+                    at(x, hole.floor(x, s) + 0.02, s)
+                };
+                face(m, [q(0.0, 0.02), q(1.0, 0.02), q(1.0, 0.55), q(0.0, 0.55)], Vec3::Y, if k % 2 == 0 { LEMON } else { NAVY });
+            }
+        };
+        edge((p.x.0, p.s.0), (p.x.1, p.s.0), (0.0, -1.0));
+        edge((p.x.0, p.s.1), (p.x.1, p.s.1), (0.0, 1.0));
+        edge((p.x.0, p.s.0), (p.x.0, p.s.1), (-1.0, 0.0));
+        edge((p.x.1, p.s.0), (p.x.1, p.s.1), (1.0, 0.0));
     }
 }
 
@@ -345,8 +388,11 @@ pub fn cup(m: &mut Shape, hole: &Hole) {
 }
 
 /// How wide the mown lawn is to each side, and the fields after it: how far out, and how high.
-const MOWN: f32 = 74.0;
-const FIELDS: [(f32, f32); 5] = [(MOWN, LAWN), (104.0, 1.6), (150.0, 7.0), (230.0, 14.0), (460.0, 30.0)];
+const MOWN: f32 = 100.0;
+const FIELDS: [(f32, f32); 5] = [(MOWN, LAWN), (128.0, 5.0), (175.0, 13.0), (250.0, 24.0), (460.0, 46.0)];
+/// On the left the land ends here, and further down there is sand before the sea.
+pub const SHORE: f32 = 52.0;
+const BEACH: [(f32, f32); 4] = [(SHORE, -1.0), (SHORE + 12.0, -2.2), (SHORE + 24.0, -3.4), (SHORE + 60.0, -6.0)];
 
 /// The lawn between two distances, with room for the holes in it.
 pub fn lawn(m: &mut Shape, from: f32, to: f32, hole: Option<&Hole>) {
@@ -361,29 +407,122 @@ pub fn lawn(m: &mut Shape, from: f32, to: f32, hole: Option<&Hole>) {
     }
     lines.sort_by(f32::total_cmp);
     lines.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
-    m.lit();
+    m.surface(Surface::Felt);
     for s in lines.windows(2) {
         let color = GRASS[((s[0] + s[1]) / 16.0).rem_euclid(2.0) as usize];
         let taken = hole.map_or(Vec::new(), |h| spans(h, (s[0], s[1])));
-        let mut left = (-MOWN, -MOWN);
+        let mut left = (-SHORE, -SHORE);
         for right in taken.iter().map(Some).chain([None]) {
             let to = right.map_or((MOWN, MOWN), |r| r[0]);
             m.quad(at(left.0, LAWN, s[0]), at(to.0, LAWN, s[0]), at(to.1, LAWN, s[1]), at(left.1, LAWN, s[1]), color);
             left = right.map_or(left, |r| r[1]);
         }
     }
-    for side in [-1.0, 1.0] {
-        for (i, w) in FIELDS.windows(2).enumerate() {
-            let ((a, low), (b, high)) = (w[0], w[1]);
-            let q = [at(side * a, low, from), at(side * b, high, from), at(side * b, high, to), at(side * a, low, to)];
-            face(m, q, Vec3::Y, FIELD[i % 3]);
-        }
+    m.lit();
+    for (i, w) in FIELDS.windows(2).enumerate() {
+        let ((a, low), (b, high)) = (w[0], w[1]);
+        face(m, [at(a, low, from), at(b, high, from), at(b, high, to), at(a, low, to)], Vec3::Y, FIELD[i % 3]);
+    }
+    face(m, [at(-SHORE, -1.2, from), at(-SHORE, LAWN, from), at(-SHORE, LAWN, to), at(-SHORE, -1.2, to)], Vec3::NEG_X, CREAM);
+    for (i, w) in BEACH.windows(2).enumerate() {
+        let ((a, high), (b, low)) = (w[0], w[1]);
+        face(m, [at(-a, high, from), at(-b, low, from), at(-b, low, to), at(-a, high, to)], Vec3::Y, [0xF2D9A6, 0xE9CB93, 0xD9B988][i]);
     }
 }
 
 /// How high it is next to the holes.
 pub fn field(x: f32) -> f32 {
-    let x = x.abs();
-    let on = FIELDS.windows(2).find(|w| x < w[1].0);
-    on.map_or(FIELDS[4].1, |w| w[0].1 + (w[1].1 - w[0].1) * ((x - w[0].0) / (w[1].0 - w[0].0)).max(0.0))
+    let (x, line) = if x < 0.0 { (-x, &BEACH[..]) } else { (x, &FIELDS[..]) };
+    if x < line[0].0 {
+        return LAWN;
+    }
+    let on = line.windows(2).find(|w| x < w[1].0);
+    on.map_or(line[line.len() - 1].1, |w| w[0].1 + (w[1].1 - w[0].1) * ((x - w[0].0) / (w[1].0 - w[0].0)).max(0.0))
+}
+
+/// Darker by a fifth.
+fn darker(color: Rgb) -> Rgb {
+    [16, 8, 0].into_iter().map(|shift| ((color >> shift & 0xFF) * 4 / 5) << shift).sum()
+}
+
+/// What makes the outer wall more than a board: a step of brick on the side of the lawn, a groove along the
+/// boards, posts with something on top, and a darker edge on the felt, all the way round.
+pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
+    for w in &hole.walls[..hole.outline] {
+        let (dx, ds) = (w.b.0 - w.a.0, w.b.1 - w.a.1);
+        let long = dx.hypot(ds);
+        let (dx, ds) = (dx / long, ds / long);
+        let middle = (w.a.0 + dx * long / 2.0, w.a.1 + ds * long / 2.0);
+        let sign = if hole.inside(middle.0 + ds * 0.9, middle.1 - dx * 0.9) { -1.0 } else { 1.0 };
+        // Away from the felt.
+        let (nx, ns) = (ds * sign, -dx * sign);
+        let out = v(nx, 0.0, -ns);
+        let spot = |along: f32, far: f32| (w.a.0 + dx * along + nx * far, w.a.1 + ds * along + ns * far);
+        let p = |along: f32, far: f32, y: f32| {
+            let (x, s) = spot(along, far);
+            at(x, y, s)
+        };
+        let n = (long / 1.15).round().max(1.0) as i32;
+        for k in 0..n {
+            let (a, b) = (k as f32 / n as f32 * long, (k + 1) as f32 / n as f32 * long);
+            let color = style.step[(rand(k, (middle.1 * 3.0) as i32) * 2.0) as usize % 2];
+            let far = WALL_HALF + 0.55;
+            face(m, [p(a + 0.03, WALL_HALF, 0.34), p(b - 0.03, WALL_HALF, 0.34), p(b - 0.03, far, 0.28), p(a + 0.03, far, 0.28)], Vec3::Y, color);
+            face(m, [p(a + 0.03, far, LAWN - 0.1), p(b - 0.03, far, LAWN - 0.1), p(b - 0.03, far, 0.28), p(a + 0.03, far, 0.28)], out, color);
+            face(m, [p(a, far - 0.06, LAWN - 0.1), p(b, far - 0.06, LAWN - 0.1), p(b, far - 0.06, 0.24), p(a, far - 0.06, 0.24)], out, CREAM);
+            // The edge of the felt.
+            let on = |along: f32, far: f32| {
+                let (x, s) = spot(along, -far);
+                at(x, hole.floor(x, s) + 0.012, s)
+            };
+            let q = [on(a, WALL_HALF), on(b, WALL_HALF), on(b, WALL_HALF + 0.55), on(a, WALL_HALF + 0.55)];
+            let flat = q.iter().map(|p| p.y).fold(f32::MIN, f32::max) - q.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            if flat < 0.9 {
+                m.surface(Surface::Felt);
+                face(m, q, Vec3::Y, darker(style.felt));
+                m.lit();
+            }
+            // Boards have a groove, and the sun has got at some of them.
+            let y = |along: f32| top(hole, w, true, (along / long).clamp(0.001, 0.999));
+            for side in [-1.0, 1.0] {
+                let far = side * (WALL_HALF + 0.012);
+                face(m, [p(a, far, y(a) - 0.64), p(b, far, y(b) - 0.64), p(b, far, y(b) - 0.58), p(a, far, y(a) - 0.58)], out * side, darker(darker(style.trim[1])));
+            }
+        }
+        let posts = (long / 15.0).ceil() as i32;
+        for k in 0..posts {
+            let along = k as f32 / posts as f32 * long;
+            let t = (along / long).clamp(0.001, 0.999);
+            let high = top(hole, w, true, t) + 0.22;
+            let place = p(along, 0.0, 0.0);
+            m.column(place.with_y(LAWN - 0.1), high - LAWN + 0.1, (0.46, 0.46), 8, style.cap);
+            m.column(place.with_y(high), 0.12, (0.58, 0.58), 8, style.trim[0]);
+            let top = place.with_y(high + 0.12);
+            match theme {
+                Theme::Volcano => {
+                    // Torches.
+                    m.lathe(top, &[(0.2, 0.0), (0.42, 0.6), (0.0, 0.5)], 8, |_| 0x5A3A2A);
+                    m.glowing();
+                    m.lathe(top + Vec3::Y * 0.45, &[(0.0, 0.0), (0.36, 0.25), (0.3, 0.6), (0.0, 1.35)], 7, |k| if k < 1 { 0xF58B3C } else { 0xFFC94A });
+                    m.lit();
+                }
+                Theme::Castle | Theme::Casino | Theme::Bath => {
+                    m.glowing().sphere(top + Vec3::Y * 0.34, Vec3::splat(0.38), (6, 10), |_, _| BULB).lit();
+                    m.column(top + Vec3::Y * 0.66, 0.16, (0.24, 0.05), 8, style.trim[0]);
+                }
+                _ => _ = m.sphere(top + Vec3::Y * 0.3, Vec3::splat(0.36), (6, 10), |_, _| style.trim[1]),
+            }
+        }
+    }
+    // Rings that say from far off where it goes, with little lamps in the felt.
+    for (r, color) in [((2.55, 2.85), LEMON), ((3.7, 3.88), WHITE)] {
+        ring(m, hole, hole.cup, r, 0.025, 40, |_| Some(color));
+    }
+    m.glowing();
+    for k in 0..16 {
+        let a = k as f32 / 16.0 * TAU;
+        let (x, s) = (hole.cup.0 + a.cos() * 2.2, hole.cup.1 + a.sin() * 2.2);
+        m.column(at(x, hole.floor(x, s), s), 0.05, (0.13, 0.1), 7, BULB);
+    }
+    m.lit();
 }

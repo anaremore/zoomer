@@ -241,8 +241,11 @@ fn take(
 fn hold(card: &Card, w: &mut sim::World) {
     let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
     if let Some([x, s, yaw]) = card.stand {
+        // Or there are lines as if it were fast.
+        w.boost = 0.0;
         w.car = sim::Car::new(w.car.kind);
         (w.car.x, w.car.s, w.car.yaw) = (x, hole.from + s, yaw);
+        w.car.fall.y = hole.floor(x, hole.from + s);
     }
     if let Some([x, s]) = card.lie {
         let s = hole.from + s;

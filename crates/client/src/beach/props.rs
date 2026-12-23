@@ -52,7 +52,7 @@ fn palms(plot: &mut Plot) {
 
 /// A seaside hotel: rounded ledges, ribbon windows and its name on the roof. The front is
 /// z = 0, and it goes back from there.
-fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
+pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), seed: i32) {
     let r = |n: i32| rand(seed * 17, n);
     let (wall, trim) = (any(&PASTEL, r(1)), any(&BRIGHT, r(2)));
     let half = wide / 2.0;
@@ -269,7 +269,7 @@ fn promenade(plot: &mut Plot) {
 }
 
 /// A big parasol stuck in the sand, tilted against the sun.
-fn parasol(m: &mut Shape, color: Rgb) {
+pub fn parasol(m: &mut Shape, color: Rgb) {
     const SIDES: i32 = 10;
     m.rod(v(0.0, -0.5, 0.0), v(0.0, 2.35, 0.0), 0.035, 5, WHITE);
     for i in 0..SIDES {

@@ -765,7 +765,7 @@ fn relight(
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     // Pieces with lamps have an ink of their own. Where evening falls during a round, they follow.
     if now.0 == Road::PuttPalace {
-        inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, mut ink)| ink.look = course.palette);
+        inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, ink)| ink.look = course.palette);
     }
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
@@ -1136,15 +1136,15 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
-    let (up, tilt) = stands(w.road, car.kind, car.x, car.s, car.heading());
-    Transform::from_translation(at(w.road, car.x, up + car.fall.y, car.s))
-        .with_rotation(lying(w.road, car.s, car.heading()) * tilt * lean(car) * dive(car.fall.y))
+    let (y, tilt) = if w.road == Road::PuttPalace {
+        palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
+    } else {
+        (car.fall.y, dive(car.fall.y))
+    };
+    Transform::from_translation(at(w.road, car.x, y, car.s))
+        .with_rotation(lying(w.road, car.s, car.heading()) * tilt * lean(car))
 }
 
-/// How high the ground lifts a car, and how it tilts it. Every road but the putting course is level across.
-pub fn stands(road: Road, kind: CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
-    if road == Road::PuttPalace { palace::standing(kind, x, s, yaw) } else { (0.0, Quat::IDENTITY) }
-}
 
 /// Nose first over the edge of the hole, and flat again at the bottom.
 pub fn dive(y: f32) -> Quat {
@@ -1399,8 +1399,13 @@ fn place(
         let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
-        t.translation = at(w.road, b.x, b.y, b.s);
-        t.rotation = lying(w.road, b.s, b.yaw) * dive(b.y);
+        let (y, tilt) = if w.road == Road::PuttPalace {
+            palace::riding(w.traffic.vehicles[body.0].kind.car(), sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw)
+        } else {
+            (b.y, dive(b.y))
+        };
+        t.translation = at(w.road, b.x, y, b.s);
+        t.rotation = lying(w.road, b.s, b.yaw) * tilt;
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
@@ -1745,7 +1750,7 @@ fn camera(
     let up = caddie.level(&game.world, dt);
     let mut eye = at(road, *x, up + height, car.s) + way * Vec3::Z * back;
     let mut aim = at(road, *x, up + target, car.s) + way * Vec3::NEG_Z * 14.0;
-    if car.fall.caught() {
+    if road != Road::PuttPalace && car.fall.caught() {
         // From up on the edge.
         eye += Vec3::Y * 2.5;
         aim = at(road, car.x, car.fall.y, car.s);

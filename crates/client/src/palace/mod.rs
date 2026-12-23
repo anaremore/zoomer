@@ -2,7 +2,7 @@
 //! the other, with a palace at the end of it.
 //!
 //! `ground` makes the holes themselves out of `sim::putt`, `props` is everything that stands beside
-//! them and on their walls, and `shows` is what moves. The numbers of a hole are never written
+//! them and on their walls, `park` is what lies around them, and `shows` is what moves. The numbers of a hole are never written
 //! down here: whatever is placed goes by its walls, pits, roofs, movers, tee and cup.
 //!
 //! The round begins on a sunny day, and at the last hole it is night: see `look`.
@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod ground;
+mod park;
 mod props;
 mod shows;
 
@@ -75,19 +76,53 @@ struct Style {
     cap: Rgb,
     /// Walls as high as a house.
     house: Rgb,
+    /// Bricks of the step around it.
+    step: [Rgb; 2],
 }
 
-/// Pink is for the ball and red for tail lights, and no felt comes near either.
-const STYLES: [Style; HOLES] = [
-    Style { felt: 0x3FA06A, trim: [TANGERINE, 0xE87A2E], cap: WHITE, house: CREAM },
-    Style { felt: 0x2E9A8C, trim: [LEMON, 0xF2BE35], cap: WHITE, house: CREAM },
-    Style { felt: 0x4C9F55, trim: [SKY_BLUE, 0x3F94C8], cap: WHITE, house: 0xF7EBD3 },
-    Style { felt: 0x3B8FA6, trim: [0xF2BE35, NAVY], cap: WHITE, house: CREAM },
-    Style { felt: 0x5A9E4A, trim: [LILAC, 0x927BC8], cap: WHITE, house: 0x6C5BA8 },
-    Style { felt: 0x3D8F63, trim: [0x8A5F45, 0x7A523C], cap: 0xE8C98F, house: TIMBER },
-    Style { felt: 0x2F8F7E, trim: [AQUA, 0x25ABA6], cap: WHITE, house: CREAM },
-    Style { felt: 0x3A86B4, trim: [WHITE, SKY_BLUE], cap: LEMON, house: CREAM },
-    Style { felt: 0x3E9C74, trim: [0x7C68BC, 0x6B57AC], cap: LEMON, house: 0xE9DDF2 },
+/// What a hole is about. It belongs to the hole, wherever in the round that comes, and goes by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Theme {
+    Plain,
+    Bank,
+    Mill,
+    Gap,
+    Tunnel,
+    Volcano,
+    Casino,
+    Bath,
+    Castle,
+}
+
+fn theme(hole: &Hole) -> Theme {
+    match hole.name {
+        "Bank Account" => Theme::Bank,
+        "Gone with the Windmill" => Theme::Mill,
+        "Mind the Gap" => Theme::Gap,
+        "Tunnel Vision" => Theme::Tunnel,
+        "Krakatee" => Theme::Volcano,
+        "Risky Business" => Theme::Casino,
+        "Down the Drain" => Theme::Bath,
+        "The Nineteenth Hole" => Theme::Castle,
+        _ => Theme::Plain,
+    }
+}
+
+fn style(hole: &Hole) -> &'static Style {
+    &STYLES[theme(hole) as usize]
+}
+
+/// In the order of `Theme`. Pink is for the ball and red for tail lights, and no felt comes near either.
+const STYLES: [Style; 9] = [
+    Style { felt: 0x3FA06A, trim: [TANGERINE, 0xE87A2E], cap: WHITE, house: CREAM, step: [0xF6E3C4, 0xEFD3AC] },
+    Style { felt: 0x37A07A, trim: [LEMON, 0xF2BE35], cap: WHITE, house: CREAM, step: [0xC9A24A, 0xDDB95E] },
+    Style { felt: 0x4C9F55, trim: [SKY_BLUE, 0x3F94C8], cap: WHITE, house: 0xF7EBD3, step: [0xC98A66, 0xBF7D5C] },
+    Style { felt: 0x86A83E, trim: [0xF2BE35, NAVY], cap: WHITE, house: 0x3D4F86, step: [0x5B6B9A, 0x6C7CAA] },
+    Style { felt: 0x5A9E4A, trim: [LILAC, 0x927BC8], cap: WHITE, house: 0x6C5BA8, step: [0xB7A2E0, 0xA48FD6] },
+    Style { felt: 0x3D8F63, trim: [0x8A5F45, 0x7A523C], cap: 0xE8C98F, house: TIMBER, step: [0x4C3B46, 0x5E4B5E] },
+    Style { felt: 0x3E9A50, trim: [AQUA, 0x25ABA6], cap: WHITE, house: 0x3D4F86, step: [0x46568F, 0x394A80] },
+    Style { felt: 0x5FBB95, trim: [WHITE, SKY_BLUE], cap: LEMON, house: CREAM, step: [0xDDF3EC, 0xBFE3E6] },
+    Style { felt: 0x3E9C74, trim: [0x7C68BC, 0x6B57AC], cap: LEMON, house: 0xE9DDF2, step: [0xCBB6E8, 0xB9A2DC] },
 ];
 
 // ---------------------------------------------------------------------- Light
@@ -139,8 +174,8 @@ fn between(a: &Palette, b: &Palette, t: f32) -> Palette {
     .with_sun(disc.x, disc.y, disc.z, disc.w)
 }
 
-/// Hills all round, and no sea.
-const LAND: Vec4 = Vec4::new(-0.9, 0.5, 0.5, 0.0);
+/// The sea on the left with an island or two, and hills on the right.
+const LAND: Vec4 = Vec4::new(-0.10, 0.55, 0.35, 0.0);
 
 fn day() -> CourseLook {
     let palette = Palette {
@@ -167,14 +202,14 @@ fn day() -> CourseLook {
         ..Palette::sunset()
     }
     .with_sun(0.5, 0.62, 0.9, 0.0);
-    CourseLook { palette, light_from: v(5.0, 8.5, 3.4), sea: false, water: crate::scene::SEA }
+    CourseLook { palette, light_from: v(5.0, 8.5, 3.4), sea: true, water: 0x2A9DB5 }
 }
 
 fn evening() -> CourseLook {
     let palette = Palette {
         haze: tone(0xF3C79A, 900.0),
         haze_sun: tone(0xFFDCA0, 0.4),
-        light: Vec4::new(1.08, 0.98, 0.82, 0.04),
+        light: Vec4::new(1.08, 0.98, 0.82, 0.0),
         shade: Vec4::new(0.46, 0.40, 0.66, 0.0),
         deep: Vec4::new(0.012, 0.008, 0.036, 0.0),
         bounce: Vec4::new(1.1, 0.8, 0.8, 0.0),
@@ -187,7 +222,7 @@ fn evening() -> CourseLook {
         ..Palette::sunset()
     }
     .with_sun(0.42, 0.24, 1.2, 0.0);
-    CourseLook { palette, light_from: v(6.5, 6.5, 2.6), sea: false, water: crate::scene::SEA }
+    CourseLook { palette, light_from: v(6.5, 6.5, 2.6), sea: true, water: 0x2A9DB5 }
 }
 
 fn dusk() -> CourseLook {
@@ -211,7 +246,7 @@ fn dusk() -> CourseLook {
         ..Palette::sunset()
     }
     .with_sun(0.36, 0.16, 1.0, 0.05);
-    CourseLook { palette, light_from: v(5.5, 7.0, 3.0), sea: false, water: crate::scene::SEA }
+    CourseLook { palette, light_from: v(5.5, 7.0, 3.0), sea: true, water: 0x2A9DB5 }
 }
 
 fn night() -> CourseLook {
@@ -223,7 +258,7 @@ fn night() -> CourseLook {
         ..night
     }
     .with_sun(0.30, 0.34, 0.9, 0.18);
-    CourseLook { palette, light_from: v(4.5, 7.5, 3.4), sea: false, water: crate::scene::SEA }
+    CourseLook { palette, light_from: v(4.5, 7.5, 3.4), sea: true, water: 0x2A9DB5 }
 }
 
 // ---------------------------------------------------------------------- Building
@@ -242,16 +277,18 @@ fn border(i: usize) -> f32 {
 const AFAR: [(f32, Less); 2] = [(260.0, Less::Faces(0.05)), (620.0, Less::Faces(0.6))];
 
 pub fn build() -> Vec<Piece> {
-    let mut pieces: Vec<Piece> = putt::holes().iter().enumerate().map(|(i, hole)| {
+    let mut pieces: Vec<Piece> = putt::holes().iter().enumerate().flat_map(|(i, hole)| {
         let mut m = Shape::new();
-        let style = &STYLES[i];
+        let style = style(hole);
         ground::lawn(&mut m, border(i), border(i + 1), Some(hole));
-        ground::felt(&mut m, hole, style, |x, s| props::felt_color(i, hole, x, s));
+        ground::felt(&mut m, hole, style, |x, s| props::felt_color(hole, x, s));
         ground::water(&mut m, hole);
         ground::walls(&mut m, hole, style);
+        ground::rims(&mut m, hole, style, theme(hole));
         ground::cup(&mut m, hole);
         let lamps = props::dress(&mut m, i, hole);
-        Piece { shape: m, lamps, afar: &AFAR }
+        // Next to each other, as pieces share their lamps with their neighbors.
+        [Piece { shape: m, lamps, afar: &AFAR }, park::build(i, hole, (border(i), border(i + 1)))]
     })
     .collect();
     let mut ends = Shape::new();
@@ -273,10 +310,12 @@ pub fn floor(x: f32, s: f32) -> f32 {
     if hole.inside(x, s) { hole.floor(x, s) } else { ground::field(x) }
 }
 
-/// How a car stands on the felt: how high up, and how it is tilted before it is turned. The rules
-/// may have it higher, in the air, but never lower.
+/// How a car stands on the felt: how high up, and how it is tilted before it is turned.
 pub fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     let hole = putt::hole_at(s);
+    if hole.pits.iter().any(|p| p.has(x, s)) {
+        return (hole.floor(x, s), Quat::IDENTITY);
+    }
     let spec = kind.spec();
     let (sin, cos) = yaw.sin_cos();
     // A car is on its way over the edge of a pit until the rules say that it fell.
@@ -289,6 +328,14 @@ pub fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     let pitch = ((a + b - c - d) / (4.0 * l)).atan();
     let roll = ((b + d - a - c) / (4.0 * w)).atan();
     ((a + b + c + d) / 4.0, Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll))
+}
+
+/// The same for a car whose height the rules know: it is level in the air.
+pub fn riding(kind: sim::CarKind, car: sim::Vec3, yaw: f32) -> (f32, Quat) {
+    let (up, tilt) = standing(kind, car.x, car.s, yaw);
+    let ground = putt::hole_at(car.s).floor(car.x, car.s);
+    let on = 1.0 - ((car.y - ground).abs() / 0.7).min(1.0);
+    (car.y + (up - ground) * on, Quat::IDENTITY.slerp(tilt, on))
 }
 
 /// The cup of the hole that is on, if this is the putting course.
@@ -352,7 +399,9 @@ impl View {
             self.up = 0.0;
             return 0.0;
         }
-        let up = standing(w.car.kind, w.car.x, w.car.s, w.car.heading()).0;
+        // Not down into a pit.
+        let hole = putt::hole_at(w.car.s);
+        let up = if hole.pits.iter().any(|p| p.has(w.car.x, w.car.s)) { w.car.fall.y.max(0.0) } else { w.car.fall.y };
         let share = if (up - self.up).abs() > 7.0 { 1.0 } else { (dt * 7.0).min(1.0) };
         self.up += (up - self.up) * share;
         self.up
