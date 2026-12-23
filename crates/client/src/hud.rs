@@ -430,6 +430,11 @@ fn text(
                 if settings.manual { gear } else { format!("{gear}   auto") }
             }
             Label::Score => format!("{:.1}", w.score()),
+            Label::Strokes if race && w.road.coasts() && online => {
+                let ahead = session.remotes.iter().filter(|r| r.car.s > w.car.s).count();
+                let place = ["1st", "2nd", "3rd", "4th"][ahead.min(3)];
+                format!("{place} of {}", session.remotes.len().max(ahead) + 1)
+            }
             Label::Strokes if race => {
                 let s = if w.near_misses == 1 { "" } else { "es" };
                 format!("race   {} near miss{s}", w.near_misses)

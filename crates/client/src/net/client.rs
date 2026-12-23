@@ -107,8 +107,8 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
         Request::PickRule(_) => true,
         Request::Countdown(on) => put(&mut room.counts, *on),
         Request::MakeHost(id) => put(&mut room.host, *id),
-        // What everybody drives there is up to the course.
-        Request::SetCar(car) => room.setup.is_putt() || me.is_none_or(|p| put(&mut p.car, *car)),
+        // What everybody drives there is up to the course, or was drawn.
+        Request::SetCar(car) => room.setup.is_putt() || room.night.is_some_and(|n| n.is_downhill()) || me.is_none_or(|p| put(&mut p.car, *car)),
         _ => true,
     }
 }
@@ -557,7 +557,11 @@ impl Client {
             Stage::Standings { until } | Stage::Picking { until, .. } | Stage::Reveal { until, .. } => Some(until),
             Stage::Playing | Stage::Over => None,
         });
-        session.night_left = until.and_then(|at| Some((at as f64 / 1e6 - self.clock.server_time(now, false)?).max(0.0) as f32));
+        let time = match &self.home {
+            Some(home) => Some(home.at(now)),
+            None => until.and_then(|_| self.clock.server_time(now, false)),
+        };
+        session.night_left = until.and_then(|at| Some((at as f64 / 1e6 - time?).max(0.0) as f32));
         if self.playing.as_ref().is_none_or(|m| m.over) {
             return begin;
         }

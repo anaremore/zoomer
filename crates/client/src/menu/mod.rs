@@ -1108,6 +1108,8 @@ impl Ctx<'_> {
                 // Whoever runs the match has begun it already, with everyone in their place.
                 self.go(Screen::Playing);
             }
+            // Down the hill alone. What there is to see before it are pages of the lobby.
+            Status::Between if self.session.alone && screen != Screen::Lobby => self.go(Screen::Lobby),
             // The match ended, or the connection did.
             _ if was == Status::Playing && screen == Screen::Playing => {
                 self.go(Screen::Lobby);
@@ -1738,7 +1740,8 @@ impl Ctx<'_> {
                 self.requests.write(Request::Leave);
                 self.go(Screen::Setup);
             }
-            Id::Leave if self.session.alone => {
+            Id::Leave if self.session.alone && (self.session.status != Status::Between || self.menu.sure == Some(id)) => {
+                self.menu.sure = None;
                 self.requests.write(Request::Leave);
                 self.go(Screen::MainMenu);
             }
@@ -1954,7 +1957,8 @@ impl Ctx<'_> {
             // Too easy to hit by accident, so the first press only points at it.
             Page::Main | Page::Hello => self.menu.focus = Some(Id::Quit),
             // The lobby is right behind them.
-            Page::Results if self.session.alone => {
+            Page::Results | Page::Between if self.session.alone && (page == Page::Results || self.menu.sure == Some(Id::Leave)) => {
+                self.menu.sure = None;
                 self.requests.write(Request::Leave);
                 self.go(Screen::Setup);
             }

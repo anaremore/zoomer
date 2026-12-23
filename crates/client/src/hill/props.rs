@@ -234,12 +234,12 @@ const SPONSORS: [(&str, Rgb, Rgb); 10] = [
 fn board(i: usize) -> Shape {
     let (line, color, ink) = SPONSORS[i % SPONSORS.len()];
     let mut m = Shape::new();
-    m.cube(v(0.0, 0.95, 0.0), v(9.0, 1.5, 0.14), color);
-    m.cube(v(0.0, 1.76, 0.0), v(9.2, 0.14, 0.24), WOOD);
-    for x in [-3.8, 0.0, 3.8] {
-        m.rod(v(x, -1.6, -0.2), v(x, 1.7, -0.2), 0.09, 5, WOOD);
+    m.cube(v(0.0, 2.35, 0.0), v(8.0, 1.7, 0.14), color);
+    m.cube(v(0.0, 3.26, 0.0), v(8.2, 0.14, 0.24), WOOD);
+    for x in [-3.4, 0.0, 3.4] {
+        m.rod(v(x, -1.8, -0.2), v(x, 3.2, -0.2), 0.09, 5, WOOD);
     }
-    text(&mut m, line, v(0.0, 0.95, 0.09), 0.95, 8.2, ink);
+    text(&mut m, line, v(0.0, 2.35, 0.09), 1.05, 7.3, ink);
     m
 }
 
@@ -428,7 +428,7 @@ pub fn build() -> Vec<Piece> {
         for k in 0..4 {
             let s = from + k as f32 * 26.0;
             let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-            all.add(&board(n), aside(side * 14.6, s, 0.35));
+            all.add(&board(n), aside(side * 15.4, s, 0.85));
             n += 1;
         }
     }
@@ -440,7 +440,7 @@ pub fn build() -> Vec<Piece> {
         }
         s += 17.0;
     }
-    for (i, s) in [-132.0f32, 8.0, 840.0, 1905.0, 2830.0, 2870.0, 2910.0, 2950.0].into_iter().enumerate() {
+    for (i, s) in [-132.0f32, -70.0, 840.0, 1905.0, 2830.0, 2870.0, 2910.0, 2950.0].into_iter().enumerate() {
         let sag = 1.2 + 0.3 * (i % 2) as f32;
         for (x, ds) in [(-14.8, 0.0), (14.8, 6.0)] {
             all.rod(at(ROAD, x, -1.0, s + ds), at(ROAD, x, 8.4, s + ds), 0.12, 5, WOOD);

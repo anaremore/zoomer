@@ -43,7 +43,8 @@ There is a giant golf ball on the highway. Hit it with your car, chase it throug
 the end of the road. Few strokes are good. So is being fast. Hitting a bus is neither.
 
 Or leave the ball at home and **race**. Or rob a bank: in **Getaway** one of you runs with the loot, the others are the
-police, and then somebody else is the robber.
+police, and then somebody else is the robber. Or take the engines out: **Downhill** is four rounds down a mountain, in whatever is drawn
+for you.
 
 ## Five courses
 

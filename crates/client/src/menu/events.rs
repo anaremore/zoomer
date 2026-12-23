@@ -74,7 +74,7 @@ pub fn rules_line(s: &MatchSetup) -> String {
         return format!("The best run wins, contact {}", if s.contact { "on" } else { "off" });
     }
     if s.is_downhill() {
-        return "Four rounds, everybody in something else, contact on".into();
+        return "Four rounds, cars are drawn, contact on".into();
     }
     let mut all = vec![match s.density {
         _ if s.is_putt() => if s.carts { "golf carts" } else { "any car" },

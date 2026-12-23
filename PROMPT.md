@@ -927,7 +927,10 @@ In this order, after the first release:
    - Small pieces for any of them: car transporters as ramps, half pipe walls, split roads, wind tunnels.
 3. Downhill, a third mode: no engine, only gravity, steering and brakes. Three to five short rounds down a steep
    road in cars drawn at random, each round with a twist. Getting down at all counts, and first counts more.
-   With contact on. Also as golf, where the ball rolls along.
+   With contact on. Also as golf, where the ball rolls along. Made: `Road::Downhill`, "Downhill Lie", which is no course
+   for the other modes. Four rounds of about 90 seconds on 700 m of height, the last one with double points. The server draws the
+   twists and what everybody rolls in, cars and motorcycles. Heavy ones roll a little better, close behind somebody there is
+   less wind, and straw bales cost speed. A twist is a rule like those of Party Night: `Rule::HILL`. Alone it is played against bots.
 
 ## Planned: motorcycles
 - Four to start with. A basic scooter that everybody has from the start, and three to unlock by something

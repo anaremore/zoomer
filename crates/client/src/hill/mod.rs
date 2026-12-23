@@ -72,8 +72,8 @@ pub fn hour(w: &World) -> usize {
 /// A clear morning in the mountains, or one on which nobody should drive.
 pub fn look(hour: usize) -> CourseLook {
     let day = Palette {
-        haze: tone(0xCFE6F2, 2600.0),
-        haze_sun: tone(0xFFF1D8, 0.35),
+        haze: tone(0xCBE3F1, 5200.0),
+        haze_sun: tone(0xEAF1EE, 0.15),
         light: Vec4::new(1.08, 1.04, 0.95, 0.0),
         shade: Vec4::new(0.46, 0.52, 0.76, 0.0),
         deep: Vec4::new(0.010, 0.016, 0.044, 0.0),
@@ -93,7 +93,7 @@ pub fn look(hour: usize) -> CourseLook {
         let fog = 0xD9E1E6;
         Palette {
             haze: tone(fog, 62.0),
-            haze_sun: tone(0xF3ECDD, 0.55),
+            haze_sun: tone(0xDEE4E7, 0.1),
             light: Vec4::new(0.92, 0.94, 0.96, 0.0),
             shade: Vec4::new(0.62, 0.66, 0.76, 0.0),
             bands: [tone(fog, 0.0), tone(fog, 0.05), tone(0xDDE5EA, 0.15), tone(0xE4EAEE, 0.30), tone(0xEAEFF2, 0.52)],

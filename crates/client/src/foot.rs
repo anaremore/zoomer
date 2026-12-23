@@ -621,6 +621,10 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         }
     }
     let Some(walker) = &w.foot else {
+        if w.road.coasts() {
+            let still = w.car.speed.abs() < 3.0 && w.clock > 6.0 && w.crashed <= 0.0;
+            return still.then(|| format!("Stuck?  {door}: somebody gives you a push"));
+        }
         let stuck = w.disabled() && w.crashed <= 0.0;
         return stuck.then(|| format!("Broken down.  {door}: get out and repair it"));
     };

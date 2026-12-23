@@ -158,6 +158,8 @@ pub fn warn(
     time: Res<Time>,
     // Steps of the round so far, where everybody was, whether a giant was beside us, and what is due of the foam.
     mut last: Local<(u32, [f32; sim::PLAYERS + 1], bool, f32)>,
+    // When the next loose part rattles, and whether the bottle was open.
+    mut loose: Local<(f32, bool)>,
 ) {
     let w = &game.world;
     if w.road != Road::Downhill {
@@ -208,6 +210,20 @@ pub fn warn(
         }
         *beside = near;
     }
+    // Without an engine one hears everything that isn't screwed on.
+    if w.car.speed > 14.0 && w.car.fall.y - w.road.floor(w.car.x, w.car.s) < 0.1 && w.crashed <= 0.0 && w.phase == sim::Phase::Playing {
+        loose.0 -= time.delta_secs() * w.car.speed / 40.0;
+        if loose.0 <= 0.0 {
+            loose.0 = 0.5 + 1.6 * air.chance();
+            play.write(Play(shots::clatter(false).placed(air.chance() - 0.5, 0.10 + 0.10 * air.chance())));
+        }
+    }
+    let open = w.car.boosting && w.twist == Some(Twist::FullTank);
+    if open && !std::mem::replace(&mut loose.1, open) {
+        play.write(Play(shots::pop()));
+        play.write(Play(shots::hiss()));
+    }
+    loose.1 = open;
     // What comes out of the bottle.
     if w.car.boosting && w.twist == Some(Twist::FullTank) {
         *foam += time.delta_secs().min(0.05) * 70.0;
