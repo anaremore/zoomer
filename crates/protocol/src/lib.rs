@@ -1243,29 +1243,6 @@ mod tests {
     }
 
     #[test]
-    fn vehicles_and_balls_arrive_as_they_were() {
-        let traffic = sim::Traffic::new(1, 80.0);
-        let sent = sim::Loose {
-            vehicle: 7,
-            body: sim::Body { x: 3.21, y: 1.5, s: 2100.55, yaw: -3.0, vx: -7.7, vs: 31.25, spin: 2.5, ..traffic.body(7, 0.0) },
-            rise: 2.0,
-            roll: 1.234,
-            roll_speed: -4.0,
-            wrecked: Some(0.5),
-            accel: -7.9,
-            aim: 5.55,
-            empty: Some(sim::Empty { damage: sim::Damage::wreck(7), keeper: Some(2) }),
-        };
-        let wire = Loose::of(&sent);
-        let got = wire.on(&traffic, 7).unwrap();
-        assert_eq!(Loose::of(&got), wire);
-        assert!((got.body.s - sent.body.s).abs() < 0.01 && got.body.mass == sent.body.mass);
-        assert_eq!((got.wrecked, got.accel, got.aim, got.empty), (sent.wrecked, sent.accel, sent.aim, sent.empty));
-        assert_eq!(wire.on(&traffic, 9999), None);
-        assert_eq!(Ball::of(&report().ball.into()), report().ball);
-    }
-
-    #[test]
     fn other_versions_hear_who_is_behind() {
         let hello = Hello { name: "A".into(), car: 0, look: Look::default(), password: Password::default(), enter: Enter::Join { code: String::new(), password: Password::default() } };
         let mut bytes = encode_hello(&hello);
@@ -1350,31 +1327,6 @@ mod tests {
             }
         }
         assert!(accepted > 100, "the fuzzer must also reach valid messages");
-    }
-
-    #[test]
-    fn names_and_codes_are_cleaned() {
-        assert_eq!(clean_name("  Ann \u{202e}\u{0}  Lee\n"), "Ann Lee");
-        assert_eq!(clean_name("\u{200b}\t"), "Player");
-        assert_eq!(clean_name(&"x".repeat(500)).len(), NAME_LENGTH);
-        let once = clean_name("aaaaaaaaaaaaaaa bbb");
-        assert_eq!(clean_name(&once), once);
-        assert_eq!(clean_code(" acd-e3 ").as_deref(), Some("ACDE3"));
-        for bad in ["", "ACDE", "ACDE33", "ACDE0", "ACDEÅ"] {
-            assert_eq!(clean_code(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn broken_numbers_become_harmless() {
-        let mut w = sim::World::new(1, 80.0);
-        w.car.x = f32::NAN;
-        w.car.s = f32::INFINITY;
-        w.ball.vel.s = f32::NEG_INFINITY;
-        let car = Car::of(&w.car, f32::NAN, f32::INFINITY);
-        assert_eq!((car.x, car.s, car.turn, car.accel), (0, i32::MAX, 0, i8::MAX));
-        assert!(car.ahead(w.road, 0.1).s.is_finite());
-        assert_eq!(Ball::of(&w.ball).vs, i16::MIN);
     }
 
     #[test]

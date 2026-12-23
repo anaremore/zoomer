@@ -3,10 +3,11 @@
 //! second for the first smoke. So everything that is seen only now and then is drawn right
 //! at the start, too small or too thin to see, while nobody drives yet.
 
-use bevy::{camera::visibility::NoFrustumCulling, prelude::*};
+use bevy::{camera::visibility::NoFrustumCulling, light::NotShadowCaster, prelude::*};
 
 use crate::{
     art::Shape,
+    crowd::{self, Lively},
     net::view::Ghost,
 };
 
@@ -35,9 +36,15 @@ fn lay_out(
     mut meshes: ResMut<Assets<Mesh>>,
     mut ghosts: ResMut<Assets<Ghost>>,
     mut air: ResMut<Assets<StandardMaterial>>,
+    mut lively: ResMut<Assets<Lively>>,
 ) {
     let mut speck = Shape::new();
     speck.cube(Vec3::ZERO, Vec3::splat(1e-3), 0x000000);
+    // The audience is only drawn from nearby. Its meshes also say who is who.
+    let guest = speck.build();
+    let nobody = vec![[0.0f32; 2]; guest.count_vertices()];
+    let guest = meshes.add(guest.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, nobody));
+    commands.spawn((Sample, Mesh3d(guest), MeshMaterial3d(lively.add(crowd::calm())), Transform::default(), NoFrustumCulling));
     let speck = meshes.add(speck.build());
     commands.spawn((
         Sample,
@@ -50,7 +57,8 @@ fn lay_out(
     let cone = meshes.add(Cone { radius: 1e-3, height: 1e-3 });
     for (mesh, alpha_mode) in [(&speck, AlphaMode::Add), (&speck, AlphaMode::Blend), (&cone, AlphaMode::Add)] {
         let thin = StandardMaterial { unlit: true, fog_enabled: alpha_mode == AlphaMode::Blend, alpha_mode, cull_mode: None, ..default() };
-        commands.spawn((Sample, Mesh3d(mesh.clone()), MeshMaterial3d(air.add(thin)), Transform::default(), NoFrustumCulling));
+        // Like the real ones, so no shadows are made ready for nothing.
+        commands.spawn((Sample, Mesh3d(mesh.clone()), MeshMaterial3d(air.add(thin)), Transform::default(), NoFrustumCulling, NotShadowCaster));
     }
 }
 

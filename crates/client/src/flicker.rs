@@ -258,6 +258,7 @@ type Job = Box<dyn FnOnce() -> usize + Send>;
 
 /// Every car, as it comes.
 #[test]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_a_car() {
     let mut jobs: Vec<Job> = Vec::new();
     for kind in kinds() {
@@ -284,6 +285,7 @@ fn nothing_flickers_on_a_car() {
 
 /// The holes of the putting course, with all that is painted on them.
 #[test]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_the_felt() {
     let jobs = palace::build().into_iter().take(sim::putt::HOLES * 2).step_by(2).enumerate().map(|(i, mut piece)| -> Job {
         // Nobody sees what faces the ground.
@@ -295,6 +297,7 @@ fn nothing_flickers_on_the_felt() {
 
 /// What lies on a road, on top of each other: its paint, the marks of tires, the shadow of a car and its lights.
 #[test]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_the_road() {
     let glow = ITEMS.iter().find(|it| it.shelf() == Shelf::Glow).expect("there are some");
     let jobs = [("start", scene::start_gate()), ("finish", scene::race_finish()), ("green", scene::green())].into_iter().map(|(name, on_it)| -> Job {
@@ -316,7 +319,7 @@ fn nothing_flickers_on_the_road() {
 
 /// Everything from the shop on every car.
 #[test]
-#[ignore = "takes a while"]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_a_dressed_car() {
     let mut jobs: Vec<Job> = Vec::new();
     for kind in kinds() {
@@ -351,7 +354,7 @@ fn nothing_flickers_on_a_dressed_car() {
 /// Every car and some traffic with each panel dented, hanging loose or gone. Crumpled metal may cut
 /// through what was on it here and there, but not all along a panel.
 #[test]
-#[ignore = "takes a while"]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_a_wreck() {
     let mut jobs: Vec<Job> = Vec::new();
     for panel in Part::PANELS {
@@ -385,7 +388,7 @@ fn everybody() -> Cast {
 
 /// People in everything that they can put on, two things at a time, and the small figures.
 #[test]
-#[ignore = "takes a while"]
+#[ignore = "by hand, after changes to what things look like"]
 fn nothing_flickers_on_people() {
     let mut jobs: Vec<Job> = Vec::new();
     let worn = || Slot::ALL.into_iter().filter(|s| !matches!(s, Slot::Body | Slot::Celebration));

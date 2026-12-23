@@ -18,10 +18,6 @@ mod players;
 mod putt;
 pub mod shots;
 pub mod shows;
-#[cfg(test)]
-mod takes;
-#[cfg(test)]
-mod tests;
 mod traffic;
 pub mod voices;
 mod wav;

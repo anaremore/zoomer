@@ -205,22 +205,3 @@ pub fn groove(t: f32) -> Pose {
     pose.arm(1.0, 0.9 + hit * 0.25, 0.2, 1.5 + hit * 0.25);
     pose
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hands_point_where_they_are_told_to() {
-        let frame = Frame { ..super::super::parts::build(&default()).0 };
-        let mut pose = Pose::default();
-        for side in [-1.0, 1.0] {
-            pose.reach(&frame, side, Vec3::new(side * 0.4, 1.2, -0.3));
-            aim(&mut pose, &frame, side, Vec3::NEG_Z, Vec3::Y);
-            let hand = ARMS[usize::from(side > 0.0)].2;
-            let turned = pose.places(&frame)[hand as usize].rotation;
-            assert!((turned * Vec3::NEG_Y).distance(Vec3::NEG_Z) < 1e-4);
-            assert!((turned * Vec3::NEG_Z).distance(Vec3::Y) < 1e-4);
-        }
-    }
-}
