@@ -2,7 +2,8 @@
 
 use super::{shore::{SIDEWALK, cove, deck, height, water}, *};
 use crate::{
-    people::{Character, rig},
+    crowd::{Holds, Seat, Way},
+    people::Character,
     place::{hang, lamp_post, palm, table},
     scene::{DARK, GLASS},
 };
@@ -247,25 +248,60 @@ fn promenade(plot: &mut Plot) {
         s += 17.5;
         i += 1;
     }
-    // People, all of whom have come to watch the golf.
+}
+
+/// People, all of whom have come to watch the golf, from the promenade, the sidewalk or their towel.
+pub fn crowd() -> Vec<Vec<Seat>> {
+    const WAYS: [Way; 6] = [Way::Wave, Way::Dance, Way::Any, Way::Wave, Way::Film, Way::Dance];
+    // One list for every piece of the road.
+    let mut all: Vec<Vec<Seat>> = (0..((TO - FROM) / PIECE) as usize).map(|_| Vec::new()).collect();
+    let mut put = |s: f32, it: Seat| all[((s - FROM) / PIECE) as usize].push(it);
+    // They look at the road, and a little towards whoever is coming.
+    let there = |side: Side, out: f32, y: f32, s: f32, turn: f32| {
+        let turn = (PI / 2.0 + turn) * if side == Side::Sea { 1.0 } else { -1.0 };
+        beyond(side, out, y, s) * Transform::from_rotation(Quat::from_rotation_y(turn))
+    };
+    let holds = |k: i32| match (rand(k, 57) * 8.0) as i32 {
+        0 | 1 => Holds::Cup,
+        2 => Holds::Fan,
+        _ => Holds::Nothing,
+    };
     for i in 0..44 {
         let who = Character::random(i as u32 * 41 + 11);
-        let t = i as f32 * 0.37;
-        let pose = match i % 5 {
-            0 => rig::wave(t),
-            1 => rig::fist_pump(t),
-            2 => rig::sprinkler(t),
-            3 => rig::slow_clap(t),
-            _ => rig::idle(t),
-        };
         let s = -150.0 + (i / 2) as f32 * 148.0 + (i % 2) as f32 * 1.4 + rand(i / 2, 55) * 60.0;
-        let figure = rig::figure(&who, &pose);
-        if i % 4 < 2 && deck(s) > 6.9 {
-            plot.put(&figure, Side::Sea, 1.5 + rand(i, 56) * 0.6, 0.06, s, -PI / 2.0 + 0.7 + PI);
-        } else {
-            plot.put(&figure, Side::Town, 1.5 + rand(i, 56) * 0.6, SIDEWALK, s, PI / 2.0 - 0.7 + PI);
+        let (side, y) = if i % 4 < 2 && deck(s) > 6.9 { (Side::Sea, 0.06) } else { (Side::Town, SIDEWALK) };
+        let way = WAYS[(i / 2 + i % 2 * 3) as usize % 6];
+        put(s, Seat::new(who, there(side, 1.5 + rand(i, 56) * 0.6, y, s, 0.4), way).with(holds(i)));
+    }
+    // More at the start, at the hole, and dancing where the boardwalk leaves the road.
+    for (n, (side, from, count)) in [
+        (Side::Town, sim::GRID - 12.0, 11), (Side::Sea, sim::GRID - 12.0, 11), (Side::Town, COURSE_LENGTH - 24.0, 11), (Side::Sea, COURSE_LENGTH - 24.0, 11),
+        (Side::Town, COVE - 62.0, 12),
+    ].into_iter().enumerate() {
+        for i in 0..count {
+            let k = (n as i32 + 1) * 100 + i;
+            let row = (i % 3 == 1) as i32 as f32;
+            let s = from + i as f32 * 1.05 + rand(k, 58) * 0.3;
+            let way = if n == 4 { [Way::Dance, Way::Dance, Way::Dance, Way::Wave][i as usize % 4] } else { WAYS[(i + n as i32) as usize % 6] };
+            let y = if side == Side::Sea { 0.06 } else { SIDEWALK };
+            put(s, Seat::new(Character::random(k as u32 * 29), there(side, 1.4 + row * 0.95 + rand(k, 59) * 0.3, y, s, 0.3 * rand(k, 60)), way).with(holds(k)));
         }
     }
+    // On the towels nearest to the road, feet first.
+    let mut last = f32::MIN;
+    for camp in (0..CAMPS).filter_map(Camp::new) {
+        if camp.out > deck(camp.s) + 13.0 || !camp.towels || !(-210.0..COURSE_LENGTH + 40.0).contains(&camp.s) || camp.s < last + 45.0 {
+            continue;
+        }
+        last = camp.s;
+        for k in 0..camp.count {
+            let on = camp.place() * Transform::from_xyz(1.0, 0.09, camp.row(k)).with_rotation(Quat::from_rotation_y(PI / 2.0));
+            let way = if rand(camp.seed + k, 61) < 0.85 { Way::Lie } else { continue };
+            put(camp.s, Seat::new(Character::random((camp.seed + k) as u32 * 17 + 3), on, way));
+        }
+    }
+    all.retain(|it| !it.is_empty());
+    all
 }
 
 /// A big parasol stuck in the sand, tilted against the sun.
@@ -339,17 +375,41 @@ fn castle(m: &mut Shape, seed: i32) {
     m.tri(v(0.0, 1.9, 0.0), v(0.0, 1.6, 0.0), v(0.4, 1.75, 0.0), c).tri(v(0.4, 1.75, 0.0), v(0.0, 1.6, 0.0), v(0.0, 1.9, 0.0), c);
 }
 
-fn beach(plot: &mut Plot) {
-    // Parasols with towels and loungers, in loose rows.
-    for i in 0..430 {
+const CAMPS: i32 = 430;
+
+/// A parasol with towels or loungers beside it.
+struct Camp {
+    seed: i32,
+    s: f32,
+    out: f32,
+    turn: f32,
+    count: i32,
+    towels: bool,
+}
+
+impl Camp {
+    fn new(i: i32) -> Option<Self> {
         let r = |n: i32| rand(i * 3 + 91, n);
         let s = BUSY.0 + 60.0 + i as f32 * 8.6 + r(1) * 5.0;
-        let (from, to) = (deck(s) + 4.0, water(s) - 7.0);
-        if cove(s) > 0.01 || s > BUSY.1 {
-            continue;
-        }
-        let out = mix(from, to, r(2));
-        let y = height(out, s);
+        let out = mix(deck(s) + 4.0, water(s) - 7.0, r(2));
+        let it = Self { seed: i * 3 + 91, s, out, turn: (r(15) - 0.5) * 0.5, count: 1 + (r(6) * 2.5) as i32, towels: r(12) > 0.5 };
+        (cove(s) <= 0.01 && s <= BUSY.1).then_some(it)
+    }
+
+    /// Where the parasol stands. The rest is beside it, away from the road.
+    fn place(&self) -> Transform {
+        beyond(Side::Sea, self.out, height(self.out, self.s), self.s) * Transform::from_rotation(Quat::from_rotation_y(self.turn))
+    }
+
+    fn row(&self, k: i32) -> f32 {
+        0.4 + k as f32 * 1.15
+    }
+}
+
+fn beach(plot: &mut Plot) {
+    // Parasols with towels and loungers, in loose rows.
+    for camp in (0..CAMPS).filter_map(Camp::new) {
+        let r = |n: i32| rand(camp.seed, n);
         let color = any(&BRIGHT, r(3));
         let mut m = Shape::new();
         if r(4) > 0.18 {
@@ -357,10 +417,10 @@ fn beach(plot: &mut Plot) {
             parasol(&mut shade, color);
             m.add(&shade, Transform::from_rotation(Quat::from_rotation_z(-0.14 - r(5) * 0.12)));
         }
-        for k in 0..1 + (r(6) * 2.5) as i32 {
-            let z = 0.4 + k as f32 * 1.15;
+        for k in 0..camp.count {
+            let z = camp.row(k);
             let cloth = any(&BRIGHT, r(7 + k));
-            if r(12) > 0.5 {
+            if camp.towels {
                 m.cube(v(0.9, 0.12, z), v(1.9, 0.05, 0.85), cloth);
                 m.cube(v(0.9, 0.15, z), v(0.3, 0.02, 0.87), WHITE);
             } else {
@@ -372,7 +432,7 @@ fn beach(plot: &mut Plot) {
                 }
             }
         }
-        plot.put(&m, Side::Sea, out, y, s, (r(15) - 0.5) * 0.5);
+        plot.at(camp.s).add(&m, camp.place());
     }
     for i in 0..27 {
         let s = BUSY.0 + 40.0 + i as f32 * 145.0;

@@ -23,9 +23,6 @@ use crate::{
 };
 
 mod bath;
-mod crowd;
-#[cfg(test)]
-mod flat;
 mod ground;
 mod park;
 mod props;
@@ -37,6 +34,7 @@ mod tee;
 pub use bath::level as tide;
 pub use ground::SHORE;
 
+pub use props::crowd;
 pub use shows::{liven, plugin};
 
 /// The scenery has noticed somebody, or does something worth hearing: see `audio::caddie`. Where is across and along.
