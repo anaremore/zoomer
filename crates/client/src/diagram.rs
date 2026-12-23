@@ -197,7 +197,7 @@ impl Plan {
                     Area::Panel(Part::Tail)
                 } else if at.y.abs() < half.y * 0.36 && at.x.abs() > sides[y] - strip {
                     Area::Panel(if at.x < 0.0 { Part::Left } else { Part::Right })
-                } else if at.y < front && at.x.abs() < sides[y] - strip * 0.8 {
+                } else if !slim && at.y < front && at.x.abs() < sides[y] - strip * 0.8 {
                     Area::Hood
                 } else {
                     Area::Body
@@ -229,9 +229,9 @@ impl Plan {
 
         let fit = garage::fit(kind);
         // Those whose wheels are part of the body have them where the rules say.
-        let axles = [fit.front.1.abs() * scale.y, half.y * 0.62];
-        let round = (fit.front.2 * scale.y).clamp(12.0 * FINE, 15.0 * FINE);
-        let wheel = Vec2::new(if slim { 3.6 } else { 6.5 } * FINE, round);
+        let axles = [fit.front.1.abs() * scale.y, crate::bikes::make(kind).map_or(half.y * 0.62, |m| m.rear.0 * scale.y)];
+        let round = if slim { 12.0 * FINE } else { (fit.front.2 * scale.y).clamp(12.0 * FINE, 15.0 * FINE) };
+        let wheel = Vec2::new(if slim { 5.0 } else { 6.5 } * FINE, round);
         Self { colors, areas, half, doors, slim, open, wheel, axles }
     }
 
@@ -258,9 +258,9 @@ impl Plan {
                 let out = if self.open { -self.wheel.x } else { 2.8 * FINE };
                 Vec2::new(if self.slim { 0.0 } else { x * (self.half.x + out) }, y)
             }
-            Part::Engine => Vec2::new(0.0, -self.half.y * if self.slim { 0.08 } else { 0.66 }),
-            Part::Steering => Vec2::new(0.0, -self.half.y * if self.slim { 0.42 } else { 0.24 }),
-            Part::Drivetrain => Vec2::new(0.0, self.half.y * if self.slim { 0.34 } else { 0.56 }),
+            Part::Engine => Vec2::new(0.0, -self.half.y * if self.slim { 0.02 } else { 0.66 }),
+            Part::Steering => Vec2::new(0.0, -self.half.y * if self.slim { 0.36 } else { 0.24 }),
+            Part::Drivetrain => Vec2::new(0.0, self.half.y * if self.slim { 0.32 } else { 0.56 }),
             Part::Nose => Vec2::new(0.0, -self.half.y + 4.0 * FINE),
             Part::Tail => Vec2::new(0.0, self.half.y - 4.0 * FINE),
             _ => Vec2::new(x * (self.doors - 4.0 * FINE), 0.0),
@@ -332,8 +332,16 @@ fn unturn(at: Vec2, angle: f32) -> Vec2 {
 }
 
 /// The signs on engine, steering and drivetrain, about as large as 1 in every direction.
-fn sign(part: Part, p: Vec2) -> f32 {
+fn sign(part: Part, p: Vec2, slim: bool) -> f32 {
     match part {
+        // Handlebars, with grips on them.
+        Part::Steering if slim => {
+            let q = Vec2::new(p.x.abs(), p.y);
+            rod(q, Vec2::new(0.0, -0.22), Vec2::new(0.42, -0.22), 0.09)
+                .min(rod(q, Vec2::new(0.42, -0.22), Vec2::new(0.66, 0.12), 0.09))
+                .min(rod(q, Vec2::new(0.66, 0.12), Vec2::new(0.78, 0.36), 0.16))
+                .min(rod(q, Vec2::new(0.0, -0.22), Vec2::new(0.0, 0.42), 0.13))
+        }
         // A block with a cap on top, a fan in front and a pipe behind.
         Part::Engine => slab(p - Vec2::new(0.02, 0.08), Vec2::new(0.44, 0.36), 0.08)
             .min(slab(p - Vec2::new(0.02, -0.46), Vec2::new(0.30, 0.09), 0.04))
@@ -379,13 +387,18 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
     };
 
     let bent = [0.0, 0.2, 0.42][damage.step(Part::Steering).min(2) as usize] * if damage.bent_left { -1.0 } else { 1.0 };
-    let wheels = |m: &mut Canvas| {
+    let wheels = |m: &mut Canvas, over: bool| {
         for tire in Part::TIRES {
             let right = tire.place().0 > 0.0;
             if !on(tire) || plan.slim && right {
                 continue;
             }
             let (front, step) = (tire.place().1 > 0.0, damage.step(tire));
+            // Nobody would see a broken one under a bike.
+            let above = plan.slim && (step > 0 || glows);
+            if above != over {
+                continue;
+            }
             let (middle, half) = (plan.spot(tire), plan.wheel);
             let turn = if front { bent } else { 0.0 };
             let burst = step >= 2;
@@ -397,6 +410,10 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
                 // One that loses air has a bite out of it.
                 let bite = if step == 1 { 4.2 * FINE - (p - Vec2::new(half.x * if right { 1.1 } else { -1.1 }, 0.0)).length() } else { -1e3 };
                 let far = slab(p, half - Vec2::new(rag.max(0.0), 0.0), half.x * 0.55).max(bite);
+                // On top of everything else it needs an edge.
+                if above && far > 0.0 {
+                    return Some((tone(INK), cover(far - 1.4 * FINE)));
+                }
                 if far > 0.5 {
                     return None;
                 }
@@ -409,7 +426,7 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
     };
     // They stick out from under the body, but the covers of an open racer must not hide them.
     if !plan.open {
-        wheels(&mut m);
+        wheels(&mut m, false);
     }
 
     let hurt = |panel: Part| damage.step(panel);
@@ -430,7 +447,7 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
         });
     }
     if plan.open {
-        wheels(&mut m);
+        wheels(&mut m, false);
     }
     for panel in Part::PANELS {
         let step = hurt(panel);
@@ -480,13 +497,15 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
         });
     }
 
+    wheels(&mut m, true);
+
     // Signs for what is inside. Nothing is there while all is well.
     for part in [Part::Steering, Part::Drivetrain, Part::Engine] {
         let step = damage.step(part);
         if !on(part) || step == 0 && !glows {
             continue;
         }
-        let (middle, size) = (plan.spot(part), if step >= 2 { 15.5 } else { 13.0 } * FINE);
+        let (middle, size) = (plan.spot(part), if plan.slim { 12.5 } else if step >= 2 { 15.5 } else { 13.0 } * FINE);
         let tilt = if part == Part::Steering { bent * 1.6 } else { 0.0 };
         m.paint(middle, Vec2::splat(size * 1.3), |at| {
             let p = at - middle;
@@ -497,7 +516,7 @@ pub fn draw(plan: &Plan, sheet: &Sheet) -> Vec<u8> {
             if glows {
                 return Some((color, cover(far)));
             }
-            let mark = cover(sign(part, unturn(p, tilt) / (size * 0.78)) * size * 0.78);
+            let mark = cover(sign(part, unturn(p, tilt) / (size * 0.78), plan.slim) * size * 0.78);
             if step >= 2 {
                 // Full, with a stroke through it.
                 let a = Vec2::new(0.62, -0.62) * size;
@@ -581,6 +600,7 @@ pub fn all(folder: &str) -> std::io::Result<()> {
         let planned = begun.elapsed();
         for (i, state) in states.iter().enumerate() {
             let damage = crate::wear::parse(state);
+            let damage = if kind.is_bike() { damage.on_two_wheels() } else { damage };
             let mending = (i == 6).then_some((Part::FrontLeft, 0.6));
             let data = draw(&plan, &Sheet { damage, mending, only: None });
             std::fs::write(format!("{folder}/{:02}-{i}.rgba", kind.index()), data)?;

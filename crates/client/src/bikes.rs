@@ -19,6 +19,18 @@ use crate::{
     scene::{ACCENT, CHROME, DARK, LAMP, PAINT, TAIL},
 };
 
+/// Where hands go when something on it is broken: on the right side, or in the middle.
+#[derive(Clone, Copy, Debug)]
+pub struct Bench {
+    pub engine: Vec3,
+    pub chain: Vec3,
+    pub side: Vec3,
+    pub nose: Vec3,
+    pub tail: Vec3,
+    /// How far ahead somebody stands who takes the handlebars with both hands.
+    pub ahead: f32,
+}
+
 /// Everything there is to know about one of them besides its shape.
 pub struct Make {
     pub paint: Rgb,
@@ -32,7 +44,7 @@ pub struct Make {
     /// Where the steering turns: a point on that line, and how far back it leans.
     head: (Vec3, f32),
     /// The right grip, on handlebars that point straight ahead.
-    grip: Vec3,
+    pub grip: Vec3,
     /// The dial, and how far it faces up.
     dial: (Vec3, f32),
     /// Where the rider sits, and where the right foot goes.
@@ -49,6 +61,7 @@ pub struct Make {
     pub scale: f32,
     /// What it lies on when it lies on its side: how far out and how high up those are.
     rests: [(f32, f32); 2],
+    pub bench: Bench,
     pub plate: Vec3,
     /// The glass of the right mirror.
     pub mirror: Vec3,
@@ -317,6 +330,14 @@ fn scooter() -> Make {
         scale: 0.86,
         // The end of the handlebars, and the edge of the floor.
         rests: [(0.36, 1.03), (0.21, 0.28)],
+        bench: Bench {
+            engine: v(0.15, 0.32, 0.30),
+            chain: v(0.13, 0.27, 0.50),
+            side: v(0.19, 0.52, 0.40),
+            nose: v(0.0, 0.50, -0.80),
+            tail: v(0.0, 0.64, 0.88),
+            ahead: -1.02,
+        },
         plate: PLATE,
         mirror: MIRROR + Vec3::Z * 0.0205,
         body: scooter_body,

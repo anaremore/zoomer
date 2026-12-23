@@ -372,9 +372,15 @@ impl World {
 
     /// Changes what is known about the damage of a car nobody sits in.
     pub fn mend(&mut self, vehicle: u32, damage: Damage) {
+        let two_wheels = self.is_bike(vehicle);
         let slot = self.slots.get(vehicle as usize).copied().unwrap_or(0) as usize;
         if let Some(e) = slot.checked_sub(1).and_then(|s| self.loose[s].empty.as_mut()) {
+            let better = Part::ALL.into_iter().any(|p| damage.level(p) < e.damage.level(p));
             e.damage = damage;
+            // Nobody repairs a bike that lies on the road: they have stood it on its wheels.
+            if better && two_wheels {
+                self.loose[slot - 1].roll = 0.0;
+            }
         }
     }
 

@@ -648,7 +648,7 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         let damage = &w.car.damage;
         let broken = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
         if let Some(part) = broken.max_by_key(|p| damage.level(*p)) {
-            lines.push(format!("Broken: {}. Repair it {}", wear::name(w.car.kind, part), wear::whereabouts(part)));
+            lines.push(format!("Broken: {}. Repair it {}", wear::name(w.car.kind, part), wear::whereabouts(w.car.kind, part)));
         }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))

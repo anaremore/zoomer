@@ -13,7 +13,7 @@ use sim::{CarKind, Damage, Kind, Part};
 use crate::{
     Game,
     art::{Rgb, Shape, scatter},
-    rides,
+    bikes, rides,
     rough::crew,
     scene::{CHROME, DARK, Look, PlayerCar, TrafficBody},
     shop::Wear,
@@ -350,7 +350,18 @@ pub fn parked(
 pub fn spot(kind: CarKind, part: Part) -> Vec3 {
     let spec = kind.spec();
     let (x, z) = part.place();
-    let x = if kind.is_bike() && part.is_tire() { 0.0 } else { x };
+    if let Some(make) = bikes::make(kind) {
+        let (b, side) = (make.bench, Vec3::new(x, 1.0, 1.0));
+        return match part {
+            Part::Engine => b.engine * side,
+            Part::Steering => make.grip * side,
+            Part::Drivetrain => b.chain * side,
+            Part::Nose => b.nose,
+            Part::Tail => b.tail,
+            Part::Left | Part::Right => b.side * side,
+            _ => Vec3::new(0.0, 0.15, if z > 0.0 { make.fit.front.1 } else { make.rear.0 }),
+        };
+    }
     let y = if part.is_tire() { 0.15 } else { (spec.height * 0.55).min(1.2) };
     Vec3::new(x * spec.half_width, y, -z * spec.half_length * if part == Part::Engine { 0.8 } else { 1.0 })
 }
@@ -379,8 +390,10 @@ pub fn name(kind: CarKind, part: Part) -> &'static str {
 }
 
 /// Where to stand to repair it.
-pub fn whereabouts(part: Part) -> &'static str {
+pub fn whereabouts(kind: CarKind, part: Part) -> &'static str {
     match part {
+        Part::Steering | Part::Nose if kind.is_bike() => "from the front",
+        Part::Engine | Part::Drivetrain if kind.is_bike() => "from the side",
         Part::Engine | Part::Steering | Part::Nose => "at the hood",
         Part::Drivetrain | Part::Tail => "at the back",
         Part::Left | Part::Right => "at the side",
