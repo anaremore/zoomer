@@ -246,6 +246,7 @@ pub fn road_chunk() -> Shape {
         road_slice(&mut m, (-(i as f32 + 1.0) * size, -(i as f32) * size));
     }
     road_details(&mut m);
+    m.as_ground();
     m
 }
 
@@ -1064,6 +1065,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     });
     let bends = bends.collect();
     let mut pieces = build();
+    pieces.iter_mut().for_each(|piece| _ = piece.shape.as_ground());
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
         let hole = along(road, COURSE_LENGTH);
         for piece in &mut pieces {

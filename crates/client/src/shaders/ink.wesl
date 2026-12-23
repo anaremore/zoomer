@@ -13,6 +13,7 @@ import bevy_pbr::render::{
 import bevy_pbr::prepass::utils::prepass_depth;
 import zoomer::shaders::living::{Living, from_balls, headlights, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
+import zoomer::shaders::ground::drawn;
 
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
 
@@ -260,6 +261,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             alive = Living(made.base * was, made.glow * was, made.share);
             paint = vec4<f32>(alive.base, 2.0);
         }
+    }
+    // What is painted on wet ground has the same number, but is brighter.
+    if abs(paint.a - 1.04) < 0.02 || (abs(paint.a - 5.0) < 0.1 && dot(paint.rgb, vec3<f32>(0.21, 0.72, 0.07)) < 0.30) {
+        paint = vec4<f32>(drawn(paint.rgb, world.xyz, normal, eye, distance), paint.a);
     }
     var color = paint.rgb;
 

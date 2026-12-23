@@ -29,6 +29,7 @@ use bevy::{
 pub fn plugin(app: &mut App) {
     load_shader_library!(app, "shaders/look.wesl");
     load_shader_library!(app, "shaders/living.wesl");
+    load_shader_library!(app, "shaders/ground.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
     load_shader_library!(app, "shaders/paper.wesl");
     load_shader_library!(app, "shaders/crowd.wesl");
@@ -555,6 +556,9 @@ fn joined(faces: &[Facet], low: Vec3, step: f32) -> Vec<Facet> {
 /// Paint without a shine: drawn as `Lit`, but still known as paint.
 pub const MATTE: f32 = 1.25;
 
+/// Ground that stays where it is: drawn as `Lit`, with the marks of `ground.wesl` on it.
+const GROUND: f32 = 1.04;
+
 fn is_paint(color: [f32; 4]) -> bool {
     color[3] == 2.0 || color[3] == MATTE || is_living(color[3])
 }
@@ -616,6 +620,14 @@ impl Shape {
     /// a car is not a black hole.
     pub fn indoors(&mut self) -> &mut Self {
         self.alpha = Some(0.85);
+        self
+    }
+
+    /// Has marks drawn on all wide faces that one could stand on. Only for what never moves, as they
+    /// belong to a place in the world. Lines on the road are narrower.
+    pub fn as_ground(&mut self) -> &mut Self {
+        let wide: Vec<bool> = self.faces().map(|f| f.colors[0][3] == 1.0 && f.way().y > 0.8 && f.width() > 0.62).collect();
+        self.colors.iter_mut().enumerate().filter(|(i, _)| wide[i / 3]).for_each(|(_, color)| color[3] = GROUND);
         self
     }
 
