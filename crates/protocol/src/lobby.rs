@@ -93,13 +93,13 @@ impl House {
         if setup.is_cut_up() {
             return has(self.modes, CUT_UP) && has(self.contact, setup.contact.into());
         }
-        has(self.modes, setup.mode as u8)
+        has(self.modes, place(setup.mode))
             && self.plays(setup.road)
             && (putt || has(self.traffic, setup.density))
             && has(self.damage, setup.damage)
             && has(self.weather, setup.weather)
             && has(self.contact, setup.contact.into())
-            && (setup.mode == Mode::Race || has(self.balls, setup.balls.into()))
+            && (setup.mode != Mode::Golf || has(self.balls, setup.balls.into()))
             && (!putt || has(self.cars, setup.carts.into()))
     }
 
@@ -109,7 +109,7 @@ impl House {
             return self.modes >> CUT_UP & 1 == 1;
         }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
-        self.modes >> mode as u8 & 1 == 1 && self.plays(event.road)
+        self.modes >> place(mode) & 1 == 1 && self.plays(event.road)
     }
 
     fn plays(&self, road: u8) -> bool {
@@ -119,7 +119,7 @@ impl House {
     /// What such a lobby starts with: the usual, or the first that is allowed.
     pub fn setup(&self, seed: u64) -> Setup {
         let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true };
-        let modes = [Mode::Golf, Mode::Race].into_iter();
+        let modes = [Mode::Golf, Mode::Race, Mode::Getaway].into_iter();
         let mut all = modes.flat_map(|mode| {
             sim::Road::EVERY.into_iter().map(sim::Road::index).flat_map(move |road| {
                 // The usual amounts first.
@@ -148,6 +148,15 @@ impl House {
 
 /// Its place among the modes in `House::modes`. In every other way it is a road.
 const CUT_UP: u8 = 2;
+
+/// The same for the others.
+fn place(mode: Mode) -> u8 {
+    match mode {
+        Mode::Golf => 0,
+        Mode::Race => 1,
+        Mode::Getaway => 3,
+    }
+}
 
 const _: () = assert!(sim::Road::MovieStudio as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);

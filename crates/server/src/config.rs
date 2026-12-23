@@ -123,7 +123,7 @@ pub struct Preset {
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
-const MODES: [&str; 3] = ["golf", "race", "cut up"];
+const MODES: [&str; 4] = ["golf", "race", "cut up", "getaway"];
 const OFF_ON: [&str; 2] = ["off", "on"];
 const CARS: [&str; 2] = ["any car", "golf carts"];
 
@@ -338,8 +338,8 @@ impl WrittenLobby {
         };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
-        let mode = if mode == 0 { Mode::Golf } else { Mode::Race };
-        if road == Road::PuttPalace && mode == Mode::Race {
+        let mode = [Mode::Golf, Mode::Race, Mode::Race, Mode::Getaway][mode];
+        if road == Road::PuttPalace && mode != Mode::Golf {
             return Err(format!("{} is only for golf", road.name()));
         }
         let traffic = choose("traffic", &self.traffic, &TRAFFIC)?;

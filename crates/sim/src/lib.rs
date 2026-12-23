@@ -9,6 +9,7 @@ mod bike;
 mod bodies;
 pub mod bot;
 mod car;
+pub mod chase;
 mod check;
 mod contact;
 pub mod cutup;
@@ -944,6 +945,8 @@ pub struct World {
     pub putt: Option<putt::Round>,
     /// The run on the endless road. Nothing else has one.
     pub cut: Option<cutup::Run>,
+    /// What there is to know about the chase, in a round of Getaway.
+    pub chase: Option<chase::Chase>,
     /// The jumps in the quarry or the film studio. Nothing else has one.
     pub quarry: Option<quarry::Flight>,
 }
@@ -981,6 +984,7 @@ impl World {
             evicted: Vec::new(),
             putt: None,
             cut: None,
+            chase: None,
             quarry: None,
             mode,
             road: Road::default(),
@@ -1035,7 +1039,7 @@ impl World {
             stroke_cooldown: 0.0,
             skip_cooldown: 0.0,
         };
-        world.hold_traffic();
+        world.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
         world.refresh_ahead();
         world
     }
@@ -1048,7 +1052,7 @@ impl World {
 
     /// Our place on the grid, which also says which car is ours.
     pub fn take_place(&mut self, slot: usize) {
-        (self.car.x, self.car.s) = grid(slot);
+        (self.car.x, self.car.s) = if self.chase.is_some() { chase::grid(slot) } else { grid(slot) };
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
@@ -1380,6 +1384,7 @@ impl World {
             return;
         }
         self.move_the_rest(events);
+        let from = self.car.s;
         // Whoever is done with a hole in a match stays out of every car.
         let stays = self.putt.is_some_and(|round| round.watching);
         let input = Input { door: input.door && !stays, fix: input.fix && !stays, ..input };
@@ -1461,6 +1466,10 @@ impl World {
         }
         if self.is_cut_up() {
             return;
+        }
+        if self.chase.is_some() {
+            // It is over when the referee says so.
+            return self.mind_chase(from, events);
         }
         if self.mode == Mode::Race {
             if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {
@@ -1575,6 +1584,10 @@ impl World {
         self.boost *= 0.5;
         self.car.boosting = false;
         events.push(Event::Crash);
+        let way = if self.car.velocity_s() < 0.0 { -1.0 } else { 1.0 };
+        if let Some(chase) = &mut self.chase {
+            chase.way = way;
+        }
         if self.cut.is_some_and(|run| !run.practice) {
             self.phase = Phase::Done;
         }
@@ -1588,7 +1601,10 @@ impl World {
             self.invulnerable = 2.0;
             return;
         }
-        let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
+        let back = match &self.chase {
+            Some(chase) => chase.way < 0.0,
+            None => self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0,
+        };
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         // The middle of the studio belongs to the films.
         let lanes = lanes.filter(|&i| self.road != Road::MovieStudio || lane_x(i).abs() > studio::FILM_LANE);
@@ -1598,6 +1614,7 @@ impl World {
         // Leave room for a run-up when the ball is close.
         let away = (self.ball.pos.s - self.car.s).abs();
         let speed = if self.mode == Mode::Golf { RESPAWN_SPEED.min(12.0 + away * 0.5) } else { RESPAWN_SPEED };
+        let speed = if self.chase.is_some() { chase::AFTER_CRASH } else { speed };
         let speed = if self.disabled() { 0.0 } else { speed };
         if self.traffic.hole && (self.car.s - COURSE_LENGTH).abs() < 45.0 {
             // With room to go round the hole this time.

@@ -1083,7 +1083,7 @@ pub fn spawn_world(
     liven(&mut commands, &mut meshes, &look.ink, Ground);
     crate::crowd::fill(&mut commands, &mut meshes, &Ground, &crowd());
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
-        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place)).id()
     };
     let finish = match finish {
         Some(_) => built.finish.map(|finish| meshes.add(finish)),
@@ -1091,11 +1091,14 @@ pub fn spawn_world(
         None => Some(look.finish.clone()),
     };
     if let Some(finish) = finish {
-        spawn(finish, along(road, COURSE_LENGTH));
+        let gate = spawn(finish, along(road, COURSE_LENGTH));
+        if mode == Mode::Race {
+            commands.entity(gate).insert(crate::getaway::FinishGate);
+        }
     }
     let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
     if gate {
-        spawn(look.start.clone(), start);
+        commands.spawn((Ground, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
     // Nobody waits for them on the endless road.
     for i in 0..if road == Road::CutUp { 0 } else { 3 } {

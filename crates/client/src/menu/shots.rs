@@ -72,17 +72,20 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "ends" | "courses")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "courses")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway")) {
         steps.extend(cut_up());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up")) {
+        steps.extend(getaway());
     }
     app.insert_resource(Script {
         folder,
@@ -2429,10 +2432,12 @@ fn cut_up() -> Vec<Step> {
         Check("Cut Up is the mode after the race, and brings its road", |w| settings(w).solo.is_cut_up() && game(w).world.is_cut_up()),
         Shot("cut-up-setup"),
         Key(KeyCode::ArrowRight),
-        Check("and after it everything is as it was", |w| {
+        Key(KeyCode::ArrowRight),
+        Check("and after it and Getaway everything is as it was", |w| {
             let s = settings(w).solo;
             (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
         }),
+        Key(KeyCode::ArrowLeft),
         Key(KeyCode::ArrowLeft),
         Click(Id::Start, 0.5),
         Release,
@@ -2471,6 +2476,55 @@ fn cut_up() -> Vec<Step> {
         Key(KeyCode::Escape),
         Key(KeyCode::Escape),
         Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+    ]
+}
+
+/// From the main menu and back.
+fn getaway() -> Vec<Step> {
+    const ENTER: Step = Key(KeyCode::Enter);
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::CoastBends, ..default() };
+            s.rivals = protocol::Bots { count: 3, skill: protocol::Skill::Normal };
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowLeft),
+        Check("Getaway is the last of the modes, on the same road", |w| {
+            let s = settings(w).solo;
+            s.is_getaway() && s.road == sim::Road::CoastBends
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Bots)),
+        Key(KeyCode::ArrowRight),
+        Check("how many there are and how good is kept", |w| settings(w).rivals == protocol::Bots { count: 1, skill: protocol::Skill::Hard }),
+        Key(KeyCode::ArrowLeft),
+        Wait(1.0),
+        Shot("getaway-setup"),
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(2.5),
+        Check("Start begins the first round, with us as the robber", |w| page(w).is_none() && game(w).world.is_robber()),
+        Shot("getaway"),
+        Key(KeyCode::Escape),
+        Wait(0.5),
+        Check("there is a pause at home, without starting again", |w| page(w) == Some(Page::Pause) && game(w).paused),
+        Shot("getaway-pause"),
+        Key(KeyCode::Escape),
+        Wait(14.0),
+        Check("the results come after the last round", |w| page(w) == Some(Page::Results)),
+        Wait(1.5),
+        Shot("getaway-results"),
+        ENTER,
+        Wait(0.5),
+        Check("and one press later it goes again", |w| page(w).is_none() && game(w).world.is_robber()),
+        Key(KeyCode::Escape),
+        Key(KeyCode::ArrowUp),
+        ENTER,
+        Check("back from the heist", |w| page(w) == Some(Page::Main) && game(w).bot && !w.resource::<Session>().alone),
+        Do(|w| w.resource_mut::<Settings>().solo = default()),
         Wait(0.5),
     ]
 }

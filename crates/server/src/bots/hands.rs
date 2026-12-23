@@ -92,7 +92,10 @@ impl Hands {
         }
         let car = &w.car;
         // Everything but driving down the road is hard enough as it is.
-        let flowing = w.foot.is_none() && w.crashed <= 0.0 && car.speed > 9.0 && sim::wrap(car.yaw + car.drift).abs() < 0.6;
+        let (heading, chase) = (sim::wrap(car.yaw + car.drift).abs(), w.chase.is_some());
+        let back = chase && heading > 2.0;
+        let straight = heading < 0.6 || chase && heading > std::f32::consts::PI - 0.6;
+        let flowing = w.foot.is_none() && w.crashed <= 0.0 && car.speed > 9.0 && straight;
         let thinks = tick >= self.next;
         if thinks {
             self.next = tick + every;
@@ -145,7 +148,7 @@ impl Hands {
         if t.daring < 1.0 {
             for i in 0..12 {
                 let ahead = i as f32 * 14.0;
-                let bend = w.road.curvature(car.s + ahead).abs();
+                let bend = w.road.curvature(if back { car.s - ahead } else { car.s + ahead }).abs();
                 if bend > 0.0 {
                     most = most.min((t.daring * 0.8 * spec.grip / bend + 2.0 * 7.0 * ahead).sqrt());
                 }

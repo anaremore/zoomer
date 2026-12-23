@@ -156,11 +156,12 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
 }
 
 /// Cut Up is a mode for whoever plays it, and a road in the rules.
-pub fn mode_name(road: sim::Road, mode: Mode) -> &'static str {
+pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
         _ if road == sim::Road::CutUp => "Cut Up",
-        Mode::Golf => "Golf",
-        Mode::Race => "Race",
+        protocol::Mode::Golf => "Golf",
+        protocol::Mode::Race => "Race",
+        protocol::Mode::Getaway => "Getaway",
     }
 }
 
@@ -168,6 +169,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
+        _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
     }
@@ -272,11 +274,18 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
         if s.is_cut_up() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
-    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.mode))))
+    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
     .kids([medium(mode_rule(s), 20.0, DIM).inset()]);
     // No traffic on the putting course, and no race.
     let round = round.kids([if s.is_cut_up() {
         what_pays()
+    } else if s.is_getaway() {
+        house_rules([
+            rows.choice(Id::Bots, "Others", &bots(v.settings.rivals)),
+            rows.choice(Id::Density, "Traffic", density_name(s)),
+            rows.choice(Id::Weather, "Weather", s.weather.name()),
+            low(fact("You start as", "The robber".into())),
+        ])
     } else if s.is_putt() {
         house_rules([
             rows.choice(Id::Carts, "Cars", carts_name(s)),
@@ -294,6 +303,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
+        _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),
     };
@@ -589,7 +599,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
     };
     let mut title = line(16.0).kids([
-        bold(format!("{}, {}", c.road.name(), mode_name(c.road, c.mode).to_lowercase()), 30.0, CREAM),
+        bold(format!("{}, {}", c.road.name(), mode_name(c.road, c.mode.into()).to_lowercase()), 30.0, CREAM),
         spring(),
         medium(count, 20.0, DIM),
     ]);
@@ -649,7 +659,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         choice(Id::Crowd, "Players", if c.friends { "Friends" } else { "Everyone" }),
         choice(Id::When, "From", when),
         choice(Id::Road, "Course", c.road.name()),
-        choice(Id::Mode, "Mode", mode_name(c.road, c.mode)),
+        choice(Id::Mode, "Mode", mode_name(c.road, c.mode.into())),
         choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]),
         choice(Id::Harm, "Damage", c.harm.name()),
         choice(Id::Weather, "Weather", weather),
@@ -843,7 +853,7 @@ fn lobbies(v: &View, rows: Rows) -> El {
             cell(22.0, lock),
             cell(340.0, bold(&l.name, 25.0, ink)),
             cell(140.0, medium(road.name(), 21.0, dim)),
-            cell(70.0, medium(mode_name(road, l.mode.into()), 21.0, dim)),
+            cell(70.0, medium(mode_name(road, l.mode), 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
             line(8.0).kids([medium(bots_name(l.bots), 18.0, dim), bold(format!("{}/{}", l.players, l.seats), 25.0, ink)]),
@@ -1088,9 +1098,13 @@ fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
 }
 
 pub fn wanted_bots(room: &Room) -> String {
-    match room.bots.count {
+    bots(room.bots)
+}
+
+fn bots(wanted: protocol::Bots) -> String {
+    match wanted.count {
         0 => "None".into(),
-        n => format!("{n}, {}", room.bots.skill.name()),
+        n => format!("{n}, {}", wanted.skill.name()),
     }
 }
 
@@ -1382,7 +1396,7 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
 
 fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
-    let (putts, endless) = (room.setup.is_putt(), room.setup.is_cut_up());
+    let (putts, endless, chase) = (room.setup.is_putt(), room.setup.is_cut_up(), room.setup.is_getaway());
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
     };
@@ -1408,8 +1422,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             cell(120.0, small("Style")),
             cell(150.0, small("Score")),
         ]
-    } else if endless {
-        vec![cell(190.0, small("Best run"))]
+    } else if endless || chase {
+        vec![cell(190.0, small(if chase { "Points" } else { "Best run" }))]
     } else {
         vec![cell(150.0, small("Time"))]
     };
@@ -1444,9 +1458,9 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
         let cells = match finished {
             None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, dim)],
-            None if endless => vec![medium("No points", 24.0, dim)],
+            None if endless || chase => vec![medium("No points", 24.0, dim)],
             None => vec![medium("Did not finish", 24.0, dim)],
-            Some(r) if endless => vec![cell(190.0, best(crate::finale::thousands(r.points)))],
+            Some(r) if endless || chase => vec![cell(190.0, best(crate::finale::thousands(r.points)))],
             Some(r) if golf => vec![
                 cell(120.0, value(format!("{:.1}", r.time))),
                 cell(120.0, value(r.strokes.to_string())),
@@ -1474,7 +1488,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let title = match winner {
         Some(p) if p.id == room.you => "YOU WIN!".into(),
         Some(p) => format!("{} wins", p.name).to_uppercase(),
-        None if endless => "NOBODY SCORED".into(),
+        None if endless || chase => "NOBODY SCORED".into(),
         None => "NOBODY FINISHED".into(),
     };
     let here = room.setup.road.legend();
@@ -1487,7 +1501,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         })
         .map(|text| medium(text, 24.0, ACCENT).inset())
         .collect();
-    if !putts && !endless && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
+    if !putts && !endless && !chase && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
         let hint = format!("Still out there: {}. Steal it, then finish in it", here.spec().name);
         prize.push(medium(hint, 24.0, DIM).inset());
     }
@@ -1496,7 +1510,13 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     // The room goes on behind this, and may be about something else by now.
     let now = v.room().unwrap_or(room);
     let mut actions = panel(520.0);
-    actions = if now.you == now.host {
+    actions = if v.session.alone {
+        actions.kids([
+            rows.button(Id::Again, "Again", 38.0),
+            rows.button(Id::Else, "Change the setup", 34.0),
+            rows.button(Id::Leave, "Main menu", 28.0),
+        ])
+    } else if now.you == now.host {
         actions.kids([
             rows.button(Id::Again, "Same again", 34.0),
             rows.button(Id::Else, "Pick something else", 34.0),
@@ -1514,7 +1534,14 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let people = || now.players.iter().filter(|p| !p.bot && p.connected);
     let back = people().filter(|p| !p.reading).count();
     let next = events::event_name(crate::net::to_wire(&now.setup).event());
-    let next = if now.setup.is_putt() == putts && now.setup.road == room.setup.road && now.setup.mode == room.setup.mode { String::new() } else { format!("Next: {next}.  ") };
+    let next = if now.setup.is_putt() == putts && now.setup.road == room.setup.road && now.setup.kind() == room.setup.kind() { String::new() } else { format!("Next: {next}.  ") };
+    if v.session.alone {
+        return vec![
+            bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
+            panel(width).kids([header]).kids(table).kids([space(2.0), medium("All rounds together. Crime paid for whoever is on top.", 20.0, DIM).inset()]),
+            actions,
+        ];
+    }
     actions = actions.kids([match countdown(v) {
         Some(left) => left,
         None if back > 0 && now.hosted() => medium(format!("{next}{back} of {} are back", people().count()), 20.0, ACCENT).inset(),
@@ -1534,6 +1561,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
                     "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
                 } else if endless {
                     "Everybody's best single run"
+                } else if chase {
+                    "All rounds together. Crime paid for whoever is on top."
                 } else {
                     "Seconds to the end of the road. Fastest wins."
                 },
@@ -1554,11 +1583,12 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
 }
 
 fn pause(v: &View, rows: Rows) -> Vec<El> {
-    let online = v.session.status == Status::Playing;
+    // Alone against bots everything can wait.
+    let online = v.session.status == Status::Playing && !v.session.alone;
     let looks_on = v.session.watching;
     let mut list = panel(520.0).kids([rows.button(Id::Resume, if looks_on { "Keep watching" } else { "Resume" }, 46.0)]);
     list = list.kids(looks_on.then(|| rows.button(Id::Unwatch, "Back to the lobby", 46.0)));
-    if !online && !v.watching {
+    if !online && !v.watching && !v.session.alone {
         list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
     }
     list = list.kids([

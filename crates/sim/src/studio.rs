@@ -277,7 +277,7 @@ impl World {
         self.ahead = vec![false; left];
         self.in_way = vec![(f32::MAX, f32::MIN); left];
         self.quarry = Some(quarry::Flight::default());
-        self.hold_traffic();
+        self.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
         self.refresh_ahead();
     }
 

@@ -263,6 +263,31 @@ fn serve(
                     plan.password = password.0.clone();
                 }
             }
+            // Four of them in the first round, and results after a while.
+            Request::Alone(setup, bots) => {
+                let you = Player { car: settings.car, name: settings.player_name.clone(), playing: true, ready: true, ..bot(0, "") };
+                let others = ["Inga Autobahn", "Gus", "Skip"].iter().enumerate().take(bots.count.into()).map(|(i, name)| Player { car: sim::CarKind::Police, playing: true, ..bot(i as u8 + 1, name) });
+                (session.alone, session.status, plan.wait) = (true, Status::Playing, 14.0);
+                session.room = Some(Room {
+                    code: "KTRW".into(),
+                    you: 0,
+                    host: 0,
+                    name: String::new(),
+                    locked: false,
+                    seats: 4,
+                    setup: *setup,
+                    players: std::iter::once(Player { bot: false, ..you }).chain(others).collect(),
+                    green: None,
+                    hear: default(),
+                    counts: false,
+                    heist: Some(protocol::Heist { round: 0, of: bots.count + 1, robber: 0 }),
+                    bots: *bots,
+                });
+                session.house.chat = false;
+                game.robber = 0;
+                game.begin(*setup, settings.car, false);
+                game.line_up(0);
+            }
             Request::SetReady(ready) => me.into_iter().for_each(|p| p.ready = *ready),
             Request::SetColor(color) => me.into_iter().for_each(|p| p.color = *color),
             Request::SetCar(car) => me.into_iter().for_each(|p| p.car = *car),
@@ -405,11 +430,13 @@ fn serve(
                     contact: setup.contact,
                     balls: setup.balls,
                     carts: setup.carts,
+                    chase: setup.is_getaway(),
                 },
                 players,
                 green: None,
                 hear: default(),
                 counts: false,
+                heist: None,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");
@@ -441,8 +468,8 @@ fn serve(
                     result(mode, 120.0, 7, 0, false),
                     result(mode, 88.2, 8, 0, true),
                 ];
-                let endless = room.setup.is_cut_up();
-                for ((p, r), points) in room.players.iter_mut().zip(results).zip([48_210, 112_640, 0, 73_905]) {
+                let endless = room.setup.is_cut_up() || room.setup.is_getaway();
+                for ((p, r), points) in room.players.iter_mut().zip(results).zip(if room.setup.is_getaway() { [341, 268, 0, 287] } else { [48_210, 112_640, 0, 73_905] }) {
                     p.result = if endless { r.map(|r| PlayerResult { points, won: None, ..r }) } else { r };
                 }
             }
