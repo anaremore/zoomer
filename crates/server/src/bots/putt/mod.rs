@@ -30,6 +30,8 @@ const LONG: u32 = 3 * TICK_RATE;
 /// The moments to hit that are compared where something moves: every so many steps, and how many.
 const MOMENT: u32 = 24;
 const MOMENTS: u32 = 90;
+/// How often it lets other cars go first for one stroke.
+const POLITE: u32 = 2;
 /// How long it waits for somebody who stands where it has to.
 const PATIENCE: u32 = 8 * TICK_RATE;
 
@@ -109,8 +111,9 @@ pub struct Putter {
     /// The step in which the hole began, to notice the next.
     hole: Option<(usize, u32)>,
     strokes: u32,
-    /// Where the ball last lay.
+    /// Where the ball last lay, and since when it has been lying.
     lay: Vec3,
+    lies: Option<u32>,
     ahead: Option<Ahead>,
     planner: Option<Planner>,
     /// The shots still worth trying, the best first.
@@ -129,6 +132,8 @@ pub struct Putter {
     held: (f32, u32),
     /// Since when somebody has been in the way.
     blocked: Option<u32>,
+    /// How often it let another car go first before this stroke.
+    polite: u32,
     /// Goes for somebody else's ball, for once.
     pub joke: bool,
     #[cfg(test)]
@@ -158,6 +163,7 @@ impl Putter {
             hole: None,
             strokes: 0,
             lay: Vec3::default(),
+            lies: None,
             ahead: None,
             planner: None,
             shots: Vec::new(),
@@ -169,6 +175,7 @@ impl Putter {
             stroll: ((0.0, 0.0), 0),
             held: (f32::MAX, 0),
             blocked: None,
+            polite: 0,
             joke: false,
             #[cfg(test)]
             log: Vec::new(),
@@ -219,7 +226,7 @@ impl Putter {
         if self.hole != Some((round.hole, round.since)) {
             self.hole = Some((round.hole, round.since));
             self.strokes = 0;
-            self.fails = 0;
+            (self.fails, self.polite) = (0, 0);
             self.think_again(w);
         }
         if round.done {
@@ -238,7 +245,7 @@ impl Putter {
         let shape = Shape::of(w.car.kind);
         if self.strokes != round.card[round.hole] {
             self.strokes = round.card[round.hole];
-            self.fails = 0;
+            (self.fails, self.polite) = (0, 0);
             self.note(w, || format!("stroke {}: ball {:?} going {:?}", round.card[round.hole], w.ball.pos, w.ball.vel));
             self.think_again(w);
         }
@@ -246,6 +253,7 @@ impl Putter {
         if lies {
             self.lay = w.ball.pos;
         }
+        self.lies = if lies { self.lies.or(Some(w.tick)) } else { None };
         if let Some(a) = &self.ahead
             && a.still
             && (lies || round.ticks(w.tick) > a.ticks + 60)
@@ -385,11 +393,12 @@ impl Putter {
                 pedals(car, -3.0, steer(car, shape, off * 0.9 - aside * 0.3, w.weather), climb(w, shape))
             }
             Doing::Line { .. } => self.line_up(w, people, lay, shape),
-            Doing::Run { swing, .. } if swing.hits_anybody(w, people, shape, 0.7) => {
+            Doing::Run { swing, .. } if swing.hits_anybody(w, people, shape, 0.6, self.polite < POLITE) => {
                 // Back to where it came from, and then once more.
                 let swing = *swing;
                 self.note(w, || "somebody in the way".into());
                 self.mark.1 = w.tick;
+                self.polite += 1;
                 self.doing = Doing::Back { swing, tried: 0, to: swing.shot.run_up(shape).max(swing.off_line(w, shape).0) };
                 Input { brake: 1.0, ..pedals(car, 0.0, 0.0, 0.0) }
             }
@@ -410,7 +419,9 @@ impl Putter {
     fn think(&mut self, w: &World, people: &[Body], lay: &'static Lay, shape: &Shape, every: u32) {
         let Some(round) = &w.putt else { return };
         let ticks = round.ticks(w.tick);
-        let ahead = self.ahead.get_or_insert(Ahead { ball: w.ball, ticks, rests: 0, still: false });
+        // Also where it would roll on by itself: a car or another ball may be holding it.
+        let still = self.lies.is_some_and(|since| w.tick > since + TICK_RATE / 2);
+        let ahead = self.ahead.get_or_insert(Ahead { ball: w.ball, ticks, rests: 0, still });
         if !ahead.still {
             for _ in 0..ROLLS {
                 let event = lay.hole.roll(&mut ahead.ball, Some(ahead.ticks), DT);
@@ -530,9 +541,10 @@ impl Putter {
             }
             let late = if lay.hole.movers.is_empty() { 0.0 } else { plan.late };
             if ticks as f32 >= plan.best.1 as f32 + late {
-                if swing.hits_anybody(w, people, shape, plan.takes as f32 * DT) {
+                if swing.hits_anybody(w, people, shape, (plan.takes as f32 * DT).min(1.5), self.polite < POLITE) {
                     // They may be gone in a moment. If not, it plays round them.
-                    if w.tick > *self.blocked.get_or_insert(w.tick) + 4 * TICK_RATE {
+                    if w.tick > *self.blocked.get_or_insert(w.tick) + 3 * TICK_RATE {
+                        self.polite += 1;
                         self.think_again(w);
                     }
                     return wait;
@@ -603,8 +615,9 @@ impl Swing {
         Input { boost: self.shot.boost && input.throttle > 0.5, ..input }
     }
 
-    /// Whether it would run into somebody within these seconds, on its way to the ball or a bit beyond.
-    fn hits_anybody(&self, w: &World, people: &[Body], shape: &Shape, seconds: f32) -> bool {
+    /// Whether it would run into somebody within these seconds, on its way to the ball or a bit beyond. `polite` if
+    /// it minds those who sit in cars as well: they only get a push.
+    fn hits_anybody(&self, w: &World, people: &[Body], shape: &Shape, seconds: f32, polite: bool) -> bool {
         let (before, _) = self.off_line(w, shape);
         let (sin, cos) = self.shot.heading.sin_cos();
         // Nobody on foot may get the ball in the face either.
@@ -613,7 +626,7 @@ impl Swing {
             let (ahead, aside) = (dx * sin + ds * cos, dx * cos - ds * sin);
             (0.0..shape.half_length + before.max(0.0) + 6.0).contains(&ahead) && aside.abs() < shape.half_width + 1.0
         };
-        let cars = w.solid_rivals().chain(w.loose.iter().map(|l| l.body));
+        let cars = w.solid_rivals().filter(|_| polite).chain(w.loose.iter().map(|l| l.body));
         people.iter().any(near)
             || cars.into_iter().any(|b| {
                 (0..=8).map(|i| i as f32 / 8.0).any(|part| {
