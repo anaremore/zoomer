@@ -35,7 +35,7 @@ impl Material for Reflection {
 }
 
 #[derive(Resource)]
-struct Behind(Handle<Image>, Handle<Reflection>);
+struct Behind(#[expect(dead_code, reason = "keeps the picture alive")] Handle<Image>, Handle<Reflection>);
 
 #[derive(Component)]
 struct Backwards;

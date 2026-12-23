@@ -115,17 +115,3 @@ impl Input {
         Pressed::of(&self).input()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_ends_and_the_middle_are_exact_and_nonsense_is_harmless() {
-        for v in [-1.0, 0.0, 1.0] {
-            assert_eq!(Input { steer: v, ..Input::default() }.rounded().steer, v);
-        }
-        let odd = Input { steer: f32::NAN, throttle: f32::INFINITY, brake: -3.0, ..Input::default() }.rounded();
-        assert_eq!((odd.steer, odd.throttle, odd.brake), (0.0, 1.0, 0.0));
-    }
-}

@@ -247,11 +247,6 @@ impl Jukebox {
         true
     }
 
-    /// How many tracks can be heard, and the latest to start.
-    #[cfg(test)]
-    pub fn playing(&self) -> (usize, Option<&Path>) {
-        (self.decks.len(), self.last.as_deref())
-    }
 }
 
 /// Half the width of the resampling filter, in source frames.

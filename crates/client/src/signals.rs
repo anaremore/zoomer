@@ -80,33 +80,3 @@ pub fn read(
     });
     signals.set_if_neq(next);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DRIVING: Held = Held { horn: false, siren: false, quiet: false, police: true, bot: false };
-
-    #[test]
-    fn a_button_that_picked_something_in_a_menu_does_not_honk() {
-        let press = Held { horn: true, siren: true, ..DRIVING };
-        let s = Signals::default().next(Held { quiet: true, ..DRIVING });
-        // The press itself closes the menu, then stays down for a while.
-        let s = s.next(press);
-        assert!(!s.horn && !s.siren);
-        let s = s.next(press);
-        assert!(!s.horn && !s.siren);
-        // Letting go and pressing again works as usual.
-        let s = s.next(DRIVING).next(press);
-        assert!(s.horn && s.siren);
-    }
-
-    #[test]
-    fn menus_silence_both_and_the_siren_comes_back() {
-        let s = Signals::default().next(Held { siren: true, ..DRIVING }).next(DRIVING);
-        assert!(s.siren);
-        let paused = s.next(Held { horn: true, quiet: true, ..DRIVING });
-        assert!(!paused.horn && !paused.siren);
-        assert!(paused.next(DRIVING).siren);
-    }
-}

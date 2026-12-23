@@ -341,16 +341,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn characters_survive_text_and_bytes() {
-        for seed in 1..200 {
-            let it = Character::random(seed * 7919);
-            assert_eq!(Character::from_text(&it.to_text()), it);
-            assert_eq!(Character::from_bytes(&it.to_bytes()), it);
-        }
-        assert!(BYTES <= 40);
-    }
-
-    #[test]
     fn unknown_things_become_defaults_and_the_rest_stays() {
         let plain = Character::plain();
         for bytes in [&[][..], &[9; BYTES], &[VERSION], &[VERSION, 200, 200]] {

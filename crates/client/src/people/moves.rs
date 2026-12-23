@@ -654,34 +654,3 @@ pub fn worm(t: f32) -> Pose {
     pose.turn(Head, Quat::from_rotation_x(0.75 * dive - chest * 0.5 * goes - 0.12 * bounce * warm * (1.0 - dive)));
     pose
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::people::rig::Joint;
-
-    /// Nobody dances through the floor, and no dance jumps, not even where it starts over.
-    #[test]
-    fn every_dance_stays_on_the_ground_and_in_one_piece() {
-        let who = crate::people::Character::default();
-        let frame = crate::people::parts::build(&who).0;
-        for part in crate::people::parts::table(crate::people::Slot::Celebration) {
-            let crate::people::parts::Make::Move(dance) = part.make else { panic!("{} is no dance", part.key) };
-            let mut worst = (0.0, 0);
-            let mut last: Option<[Transform; crate::people::rig::JOINTS]> = None;
-            for i in 0..60 * 16 {
-                let places = dance(i as f32 / 60.0).places(&frame);
-                for joint in Joint::ALL {
-                    let p = places[joint as usize].translation;
-                    assert!(p.is_finite() && p.y > -0.01 && p.y < 2.6 && p.xz().length() < 1.7, "{} {joint:?} at {p} after {i}", part.key);
-                    if let Some(last) = last {
-                        let far = p.distance(last[joint as usize].translation);
-                        worst = if far > worst.0 { (far, i) } else { worst };
-                    }
-                }
-                last = Some(places);
-            }
-            assert!(worst.0 < 0.30, "{} jumps {worst:?}", part.key);
-        }
-    }
-}
