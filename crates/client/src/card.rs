@@ -477,7 +477,8 @@ fn watched(
             ]),
             None => strip.kids([medium("The match is about to begin", 24.0, CREAM)]),
         };
-        let more = who.is_some() && session.remotes.len() > 1;
+        let others = if game.world.is_cut_up() { session.runners.len() } else { session.remotes.len() };
+        let more = who.is_some() && others > 1;
         strip = strip.kids(more.then(|| medium(format!("{}: the next one", names.hint(Action::Camera)), 21.0, DIM)));
         strip = strip.kids([medium(format!("{}: menu", names.menu()), 21.0, DIM)]);
         let full = Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(34), justify_content: JustifyContent::Center, ..default() };
@@ -497,6 +498,10 @@ fn watched(
 
 /// Whoever is done can watch the others: `Action::Camera` goes from one to the next, and back.
 fn spectate(session: Res<Session>, controls: Res<Controls>, time: Res<Time<Real>>, mut game: ResMut<Game>, mut lingers: Local<f32>) {
+    if game.world.is_cut_up() {
+        // See `highway::watch`.
+        return;
+    }
     let still = |game: &Game| -> Vec<u8> {
         let Some(room) = in_match(&session) else { return vec![] };
         if game.onlooker {

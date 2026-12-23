@@ -37,8 +37,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course has one of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "");
+    // Only the putting course and the endless road have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", cut: None", "").replace(", stream: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -63,7 +63,7 @@ struct Round {
     setup: Setup,
     /// Random input instead of the bot, for all that the bot never does.
     wild: bool,
-    /// Where it begins on the putting course.
+    /// Where it begins on the putting course. On the endless road, 1 is practice.
     hole: usize,
 }
 
@@ -99,12 +99,21 @@ fn rounds() -> Vec<Round> {
         let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, hole as u64 + 1);
         all.push(Round { setup: Setup { harm: harm(hole), weather: weather(hole), ..setup }, wild: true, hole });
     }
+    // So did the endless road. Crashes don't end practice, so that it gets round to the start again.
+    for n in 0..6 {
+        let car = CarKind::GARAGE[(n * 5 + 1) % CarKind::GARAGE.len()];
+        let setup = Setup { harm: Harm::Off, ..setup(Road::CutUp, Mode::Race, 2, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
+    }
     all
 }
 
 /// Plays a round and calls `look` after every step.
 fn play(round: Round, mut look: impl FnMut(&World)) {
     let mut w = round.setup.world();
+    if let Some(run) = &mut w.cut {
+        run.practice = round.hole == 1;
+    }
     let (mut input, mut events) = (Input::default(), Vec::new());
     let mut dice = Dice(round.setup.seed);
     while w.played < LONGEST * TICK_RATE && w.phase != Phase::Done {
@@ -202,7 +211,9 @@ fn same_on_every_computer() {
     if std::env::var_os("BLESS").is_some() {
         let new = expected.lines().next() != text.lines().next();
         // Another course at the end changes no round there was, and one that nobody can choose yet is on no leaderboard.
-        let hidden = |l: &&str| l.starts_with("PuttPalace") && !Road::ALL.contains(&Road::PuttPalace);
+        let hidden = |l: &&str| {
+            [Road::PuttPalace, Road::CutUp].iter().any(|r| l.starts_with(&format!("{r:?}")) && !Road::ALL.contains(r))
+        };
         let new = new || text.lines().filter(|l| !hidden(l)).eq(expected.lines().filter(|l| !hidden(l)));
         assert!(new || expected == text, "the rules changed: raise RULES in record.rs first");
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/proof.txt"), &text).unwrap();

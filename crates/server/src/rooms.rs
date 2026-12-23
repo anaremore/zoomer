@@ -1,6 +1,7 @@
 //! Rooms and the rules for who may do what. No sockets and no clock: time
 //! comes in as microseconds, so tests can play through hours in an instant.
 
+mod cutup;
 mod putt;
 
 use std::{
@@ -141,6 +142,9 @@ struct Seat {
     delay: Delay,
     idle: u32,
     pushed: u32,
+    /// Of Cut Up, and the traffic around them there.
+    run: cutup::Run,
+    around: Option<Box<Traffic>>,
     /// Of mini golf, and the car they have in this match, which there can be another than theirs.
     round: putt::Round,
     playing_in: CarKind,
@@ -1080,6 +1084,8 @@ impl Party {
             delay: Delay::default(),
             idle: 0,
             pushed: 0,
+            run: cutup::Run::default(),
+            around: None,
             round: putt::Round::default(),
             playing_in: car,
             heard: 0,
@@ -1124,6 +1130,7 @@ impl Party {
                 bot: s.bot.is_some(),
                 deaths: s.lives.deaths,
                 card: s.round.card,
+                best: s.run.finished(),
                 result: s.result,
             })
             .collect();
@@ -1309,6 +1316,7 @@ impl Party {
                 ride: seat.ride,
                 damage: protocol::Damage::default(),
                 deaths: 0,
+                run: protocol::Run::default(),
                 body: Body::Driving(Car::of(&car, 0.0, 0.0)),
             };
             let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
@@ -1321,6 +1329,7 @@ impl Party {
         self.contact = Contact::default();
         self.traffic = Some(traffic);
         self.first_tee();
+        self.first_run();
     }
 
     /// As good as new, for when everyone has left.
@@ -1333,7 +1342,7 @@ impl Party {
         (self.starts, self.card) = (None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts };
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts }.tidy();
             self.hear = p.hear;
             self.bots = p.bots;
         }
@@ -1384,6 +1393,7 @@ impl Party {
             (seat.playing, seat.watching) = (false, false);
             seat.result = None;
             seat.round = putt::Round::default();
+            (seat.run, seat.around) = Default::default();
         }
     }
 
@@ -1443,7 +1453,10 @@ impl Party {
             seat.outbox.results(card.clone());
         }
         let Some(seat) = self.seats.iter().find(|s| s.id == id && (s.playing || s.watching)) else { return };
-        let Some(traffic) = &self.traffic else { return };
+        if seat.watching && self.setup.is_cut_up() {
+            self.seats.iter().filter_map(|s| s.around.as_deref()).for_each(|around| seat.outbox.moves(&around.all()));
+        }
+        let Some(traffic) = seat.around.as_deref().or(self.traffic.as_ref()) else { return };
         seat.outbox.moves(&traffic.all());
         for other in self.seats.iter().filter(|s| s.playing && (s.result.is_none() || s.lives.is_out() && !s.gone)) {
             if self.setup.mode == Mode::Golf && other.result.is_none() {
@@ -1461,11 +1474,15 @@ impl Party {
             self.traffic = None;
             return;
         };
-        let Some(mut traffic) = self.traffic.take() else { return };
         let tick = tick_at(start, now);
-        let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
-        self.tell(&traffic.advance(tick, cars));
-        self.traffic = Some(traffic);
+        if self.setup.is_cut_up() {
+            self.drive_highway(tick);
+        } else {
+            let Some(mut traffic) = self.traffic.take() else { return };
+            let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
+            self.tell(&traffic.advance(tick, cars));
+            self.traffic = Some(traffic);
+        }
         // Elsewhere anybody can hit any ball.
         if self.setup.contact || self.setup.is_putt() && self.setup.balls {
             self.who_is_solid(tick);
@@ -1476,7 +1493,7 @@ impl Party {
     fn who_is_solid(&mut self, tick: u32) {
         let road = sim::Road::from_index(self.setup.road);
         let mut all: Vec<_> = self.seats.iter_mut().filter(|s| s.playing).map(|s| {
-            let there = s.lost.is_none() && !s.gone && s.result.is_none() && s.lives.is_alive() && s.sits() && !s.is_watching();
+            let there = s.lost.is_none() && !s.gone && s.result.is_none() && s.lives.is_alive() && s.sits() && !s.is_watching() && !s.run.is_over();
             crate::contact::Party {
                 id: s.id,
                 slot: s.slot,
@@ -1571,6 +1588,9 @@ impl Party {
     }
 
     fn shove(&mut self, id: u8, shove: &protocol::Shove) {
+        if self.setup.is_cut_up() {
+            return self.shove_on_highway(id, shove);
+        }
         let Some(seat) = self.seats.iter().find(|s| s.id == id) else { return };
         let Some(traffic) = &mut self.traffic else { return };
         let able = seat.result.is_none() && seat.sat(shove.tick) && seat.near(shove.loose.s, shove.tick);
@@ -1586,6 +1606,10 @@ impl Party {
     }
 
     fn state(&mut self, id: u8, mut state: State, now: u32) -> Result<(), Refusal> {
+        if self.setup.is_cut_up() {
+            return self.run(id, state, now);
+        }
+        state.run = protocol::Run::default();
         let road = sim::Road::from_index(self.setup.road);
         // Where nothing breaks, nobody dies either.
         let deadly = self.setup.damage != Harm::Off.index();
@@ -1873,8 +1897,8 @@ impl Party {
     fn finish(&mut self, id: u8, f: Finish, now: u32, config: &Config) -> Result<(), Refusal> {
         let mode = self.setup.mode;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
-        // There every hole is told by itself.
-        if self.is_putt() {
+        // There every hole is told by itself, and a highway without an end has no finish.
+        if self.is_putt() || self.setup.is_cut_up() {
             return Ok(());
         }
         let traffic = self.traffic.as_ref();
@@ -1915,7 +1939,7 @@ impl Party {
         let prize = traffic.and_then(|t| t.prize(seat.ride));
         let bot = seat.bot.is_some();
         let won = prize.filter(|_| !bot && seat.sits() && !seat.last.damage.0.is_stuck()).map(CarKind::index);
-        seat.result = Some(Score { finish: f, holed: true, won });
+        seat.result = Some(Score { finish: f, holed: true, won, points: 0 });
         // Bots let people play to the end.
         if deadline.is_none() && !bot {
             let limit = (micros(config.finish_limit) * TICK_RATE as u64 / 1_000_000) as u32;
@@ -1980,8 +2004,8 @@ impl Party {
             return;
         }
         let s = &self.setup;
-        // The putting course has no board yet.
-        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() {
+        // The putting course has no board yet, and neither has the endless highway.
+        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() {
             return;
         }
         let weather = sim::Forecast::from_index(s.weather).decide(s.seed);
@@ -2325,7 +2349,7 @@ impl Seat {
     /// The car as traffic sees it at a step of the match.
     fn obstacle(&self, road: sim::Road, tick: u32) -> Option<sim::Body> {
         let late = tick.saturating_sub(self.last.tick);
-        if !self.playing || self.gone || self.result.is_some() || self.is_watching() || matches!(self.last.body, Body::Ghost(_)) || (late > SILENT && tick > GO_TICK + SILENT) {
+        if !self.playing || self.gone || self.result.is_some() || self.run.is_cleared(tick) || self.is_watching() || matches!(self.last.body, Body::Ghost(_)) || (late > SILENT && tick > GO_TICK + SILENT) {
             return None;
         }
         self.body(road, tick)
@@ -2346,11 +2370,11 @@ impl Seat {
         Some(car.body())
     }
 
-    /// Out of time, or left: scored on what they had, but not holed.
+    /// Out of time, or left: scored on what they had, but not holed. In Cut Up that is how it always ends.
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(GO_TICK);
         let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0, helped: false };
-        self.result.get_or_insert(Score { finish, holed: false, won: None });
+        self.result.get_or_insert(Score { finish, holed: !self.gone && self.run.best() > 0, won: None, points: self.run.best() });
     }
 }
 
@@ -3098,7 +3122,7 @@ mod tests {
         assert_eq!(keeper(&t, vehicle), Some(0));
         let last = t.last(0);
         let car = Body::Driving(Car { x, s, ..Car::default() });
-        t.say(0, play(State { tick: last.tick + 1, ride: vehicle, damage: broken(&[]), deaths: 0, body: car })).unwrap();
+        t.say(0, play(State { tick: last.tick + 1, ride: vehicle, damage: broken(&[]), deaths: 0, run: protocol::Run::default(), body: car })).unwrap();
         assert_eq!((t.last(0).damage, t.seat(0).ride, t.seat(0).strikes), (flat_fixed, vehicle, 1));
     }
 
@@ -3501,22 +3525,41 @@ mod tests {
                 hired.try_iter().for_each(|h| crew.hire(h));
                 let rooms = std::cell::RefCell::new(&mut t.rooms);
                 let now = t.now;
-                crew.work(now, |key, message| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
+                let said = std::cell::RefCell::new(Vec::new());
+                let send = |key: &Key, message: ToServer| {
+                    if let ToServer::Play(Play { state: Some(state), .. }) = &message {
+                        said.borrow_mut().push((key.player, state.run));
+                    }
+                    rooms.borrow_mut().receive(now, key, message)
+                };
+                crew.work(now, send, |key| panic!("{key:?} gave up"));
                 let party = &t.rooms.rooms[&code];
                 let bots = || party.seats.iter().filter(|s| s.bot.is_some());
+                // What they really made in Cut Up is never taken for too much.
+                for (id, run) in said.into_inner() {
+                    let known = party.seats.iter().find(|s| s.id == id).unwrap().last.run;
+                    assert!(known.number != run.number || known.points >= run.points || !matches!(party.phase, Phase::Playing { .. }), "{run:?}, but {known:?}");
+                }
                 assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
                 if party.matches == 1 && bots().all(|s| s.result.is_some()) {
                     done = bots().map(|s| s.result.unwrap()).collect();
                     break;
                 }
+                // There it is over for everybody at once.
+                if let Some(card) = &party.card {
+                    done = card.players.iter().filter(|p| p.bot).map(|p| p.result.unwrap()).collect();
+                    break;
+                }
             }
             assert_eq!(done.len(), 3, "{mode:?} on {road} never ended");
-            println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as u32)).collect::<Vec<_>>());
-            assert!(done.iter().any(|r| r.holed && r.won.is_none() && r.finish.helped), "{mode:?} on {road}: {done:?}");
+            let cut_up = road == sim::Road::CutUp.index();
+            println!("{mode:?} {road} {skill:?}: {:?}", done.iter().map(|r| (r.holed, r.total(sim::Road::from_index(road)) as i32)).collect::<Vec<_>>());
+            assert!(done.iter().any(|r| r.holed && r.won.is_none() && (cut_up || r.finish.helped)), "{mode:?} on {road}: {done:?}");
         };
         // One course each is enough for the checks. ALL=1 after changes to the bots.
         let all = std::env::var("ALL").is_ok();
         std::thread::scope(|scope| {
+            scope.spawn(move || play(Mode::Race, sim::Road::CutUp.index(), Skill::Normal));
             for road in 0..sim::Road::ALL.len() as u8 {
                 let skill = Skill::ALL[road as usize % 3];
                 if all || road == 1 {
@@ -3527,6 +3570,39 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// In Cut Up the best run wins, so points and places are what anybody would lie about.
+    #[test]
+    fn nobody_makes_up_points_or_jumps_ahead_in_cut_up() {
+        let mut t = Table::new(2);
+        let setup = Setup { road: sim::Road::CutUp.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        let Phase::Playing { start, deadline: Some(end), .. } = t.room().phase else { panic!() };
+        assert_eq!(end, GO_TICK + protocol::CUT_UP);
+        let mut go = |t: &mut Table, tick: u32, s: i32, run: (u8, u32)| {
+            t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
+            t.rooms.tick(t.now);
+            let Body::Driving(car) = t.last(0).body else { panic!() };
+            let run = protocol::Run { number: run.0, points: run.1 };
+            let state = State { tick, run, body: Body::Driving(Car { s, ..car }), ..t.last(0) };
+            t.say(0, play(state)).unwrap();
+            (t.last(0).run.points, t.last(0).position(), t.seat(0).strikes)
+        };
+        let from = 500_00;
+        go(&mut t, GO_TICK - 24, from - 5_00, (0, 0));
+        for i in 0..20 {
+            go(&mut t, GO_TICK + 12 * i, from + 2_50 * i as i32, (0, 0));
+        }
+        let (points, s, strikes) = go(&mut t, GO_TICK + 240, from + 50_00, (0, 1_000_000));
+        assert!(points < 5_000 && s == from + 50_00 && strikes == 0, "{points} at {s}, {strikes}");
+        // Neither on the way nor with another run.
+        assert_eq!(go(&mut t, GO_TICK + 252, from + 900_00, (0, 0)).1, s);
+        assert_eq!(go(&mut t, GO_TICK + 480, from + 900_00, (1, 0)), (points, s, 2));
+        // Beside a friend, or where the last one ended.
+        assert_eq!(go(&mut t, GO_TICK + 492, from + 60_00, (1, 0)), (0, from + 60_00, 2));
+        assert!(t.room().players[0].best == points);
     }
 
     /// The same for mini golf: what is on the cards of three bots, hole by hole. The person may give

@@ -9,10 +9,11 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 
 use crate::{
     Game,
-    audio::GameEvent,
+    audio::{GameEvent, Play, shots},
     emotes::Emotes,
     epic::floor::Dancers,
     binds::{Action, Names},
+    doors::{entry, swing::{self, Doors}},
     legends, palace,
     net::{Session, Status, view::Haze},
     people::{
@@ -38,7 +39,7 @@ pub struct Figures;
 
 // ---------------------------------------------------------------- Robbed
 
-/// Seconds after the theft begins at which a driver flies out.
+/// From here on a driver flies. Until then they are pulled out, for as long as that takes.
 const OUT: f32 = 0.5;
 const UP: f32 = 2.1;
 const ANGRY: f32 = 3.0;
@@ -55,6 +56,10 @@ struct Victim {
     /// Which way they fly, and whether they have had their say.
     side: f32,
     said: bool,
+    /// Whether they get away on their feet, and too scared to complain.
+    runs: bool,
+    /// The way out of their seat, while somebody has hold of them, and how long that has been.
+    held: Option<(entry::Path, f32)>,
 }
 
 #[derive(Resource, Default)]
@@ -67,6 +72,8 @@ fn robbed(
     mut events: MessageReader<GameEvent>,
     mut barks: ResMut<Barks>,
     mut all: ResMut<Robbed>,
+    doors: Res<Doors>,
+    mut play: MessageWriter<Play>,
     mut before: Local<f32>,
 ) {
     if game.film.is_rolling() {
@@ -84,10 +91,12 @@ fn robbed(
         let thieves = w.foot.iter().chain(session.remotes.iter().filter_map(|r| r.foot.as_ref()));
         let thief = thieves.min_by(|p, q| p.gap(&b).total_cmp(&q.gap(&b)));
         let side = thief.map_or(-1.0, |t| if t.x < b.x { -1.0 } else { 1.0 });
+        let side = doors.thief(vehicle).map_or(side, |t| t.1);
         let (x, s) = sim::door(w.traffic.vehicles[vehicle as usize].kind, &b, side);
         let kind = w.traffic.vehicles[vehicle as usize].kind;
         let who = legends::drivers::person(kind.car()).filter(|_| matches!(kind, Kind::Legend(_)));
         let who = who.unwrap_or_else(|| Character::random(vehicle.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995));
+        let dice = vehicle.wrapping_mul(0x2c1b_3c6d) >> 13;
         all.0.retain(|v| v.vehicle != vehicle);
         all.0.push(Victim {
             vehicle,
@@ -96,6 +105,8 @@ fn robbed(
             walker: Walker::at(x - side * 0.4, s, 0.0),
             side,
             said: false,
+            runs: dice % 5 < 2,
+            held: swing::path(w, vehicle, &who, side, None).map(|path| (path, 0.0)),
         });
     }
     if game.paused {
@@ -103,19 +114,31 @@ fn robbed(
     }
     let dt = time.delta_secs().min(0.05);
     for v in &mut all.0 {
-        let had = v.since;
-        v.since += dt;
         let p = &mut v.walker;
-        if had < OUT {
-            // Stays with the car until then.
-            if let Some(b) = w.vehicle(v.vehicle as usize) {
-                p.s += b.vs * dt;
+        if let Some((path, since)) = &mut v.held {
+            // Without a thief, whoever that was has run off, and out they go all the same.
+            *since = doors.thief(v.vehicle).map_or(*since + dt, |t| t.0);
+            let Some(b) = w.vehicle(v.vehicle as usize).filter(|_| *since < entry::FLING) else {
+                (v.held, v.since) = (None, OUT);
+                continue;
+            };
+            let (at, (sin, cos)) = (path.let_go(), b.yaw.sin_cos());
+            (p.x, p.s) = (b.x + at.x * cos - at.z * sin, b.s - at.x * sin - at.z * cos);
+            let out = v.side * if v.runs { 3.4 } else { 4.4 };
+            (p.vx, p.vs) = (b.vx + out * cos, b.vs - out * sin);
+            (p.y, p.vy) = (0.05, if v.runs { 1.2 } else { 3.2 });
+            p.yaw = b.yaw - v.side * 1.3;
+            if *since + dt >= entry::FLING {
+                (v.held, v.since) = (None, OUT);
+                let away = (b.s - w.car.s).abs();
+                let shot = shots::thrown(if v.runs { 3.0 } else { 9.0 });
+                play.write(Play(shot.placed((b.x - w.car.x) / (3.0 + away * 0.3), 0.7 / (1.0 + away / 30.0))));
             }
-            if v.since >= OUT {
-                (p.vx, p.vy, p.vs) = (v.side * 4.2, 3.6, -1.5);
-                p.y = 0.7;
-                p.yaw = v.side * 1.9;
-            }
+            continue;
+        }
+        v.since += dt;
+        if v.runs {
+            flee(v, w, dt);
             continue;
         }
         if v.since < UP {
@@ -160,6 +183,32 @@ fn robbed(
     all.0.retain(|v| v.since < GONE && (v.walker.s - w.car.s).abs() < 400.0);
 }
 
+/// Stumbles off, turns round, and makes for the side of the road with both hands in the air.
+fn flee(v: &mut Victim, w: &sim::World, dt: f32) {
+    let (p, t) = (&mut v.walker, v.since - OUT);
+    p.act = Act::Free;
+    p.vy -= 9.81 * dt;
+    p.y = (p.y + p.vy * dt).max(0.0);
+    let edge = (HALF_ROAD - 0.6) * v.side;
+    let left = edge - p.x;
+    let (vx, vs) = if t < STUMBLES {
+        (p.vx * (1.0 - 1.5 * dt), p.vs * (1.0 - 1.5 * dt))
+    } else if left.abs() > 0.4 && t < 20.0 {
+        (left.clamp(-1.0, 1.0) * 3.2, -3.0)
+    } else {
+        (0.0, 0.0)
+    };
+    let share = (dt * 7.0).min(1.0);
+    (p.vx, p.vs) = (p.vx + (vx - p.vx) * share, p.vs + (vs - p.vs) * share);
+    let to = if p.pace() > 0.5 { p.vx.atan2(p.vs) } else { -v.side * 1.57 };
+    p.yaw = turn(p.yaw, to, dt);
+    (p.x, p.s) = (p.x + p.vx * dt, p.s + p.vs * dt);
+    p.x = w.road.keep_in(p.x, p.s, 0.4);
+}
+
+/// Seconds for which somebody who was let go looks for their balance.
+const STUMBLES: f32 = 0.7;
+
 fn turn(from: f32, to: f32, dt: f32) -> f32 {
     sim::wrap(from + sim::wrap(to - from) * (dt * 8.0).min(1.0))
 }
@@ -167,7 +216,7 @@ fn turn(from: f32, to: f32, dt: f32) -> f32 {
 // --------------------------------------------------------------- Figures
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Key {
+pub enum Key {
     Me,
     Player(u8),
     Victim(u32),
@@ -190,6 +239,10 @@ struct Seen {
     angry: Option<f32>,
     ghost: bool,
     ride: Option<Ride>,
+    /// Their limbs and their place, for whoever is busy with a door.
+    staged: Option<(Pose, Transform)>,
+    /// How long somebody has been running away with their hands up.
+    scared: Option<f32>,
 }
 
 /// What a ghost rides on, and how many others got there first.
@@ -216,9 +269,15 @@ struct Figure {
     still: f32,
     place: Transform,
     fresh: bool,
+    /// How they stood when they went for a door, and how much of that has gone.
+    before: Option<(Transform, Pose, f32)>,
+    /// The camera is in their head.
+    unseen: bool,
+    /// They stand beside the place where the rules have them, until they walk on.
+    aside: bool,
 }
 
-fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed) -> Vec<Seen> {
+fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbed, doors: &Doors) -> Vec<Seen> {
     let w = &game.world;
     // Whoever has hold of a car while its driver flies out of it.
     let robbing = |walker: &Walker| match walker.act {
@@ -244,7 +303,7 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
     if let Some(walker) = w.foot {
         let robbing = walker.robbing || robbing(&walker);
         let free = w.putt.is_some_and(|round| round.watching);
-        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me) });
+        all.push(Seen { free, key: Key::Me, who: settings.worn().driver, walker, robbing, angry: None, ghost: w.is_ghost(), ride: ride(w.life, w.me), staged: doors.pose(Key::Me), scared: None });
     }
     for r in session.remotes.iter().filter(|_| playing) {
         let Some(walker) = r.foot else { continue };
@@ -253,11 +312,19 @@ fn everybody(game: &Game, session: &Session, settings: &Settings, robbed: &Robbe
         let who = player.map_or(default(), |p| p.driver);
         let free = w.putt.is_some_and(|round| player.is_some_and(|p| usize::from(p.card.holes) > round.hole));
         let robbing = robbing(&walker);
-        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot) });
+        all.push(Seen { free, key: Key::Player(r.id), who, walker, robbing, angry: None, ghost: matches!(r.life, Life::Ghost { .. }), ride: ride(r.life, r.slot), staged: doors.pose(Key::Player(r.id)), scared: None });
     }
-    for v in robbed.0.iter().filter(|v| v.since >= OUT) {
-        let angry = (ANGRY..LEAVES).contains(&v.since).then_some(v.since - ANGRY);
-        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None });
+    for v in &robbed.0 {
+        let angry = (!v.runs && (ANGRY..LEAVES).contains(&v.since)).then_some(v.since - ANGRY);
+        let staged = v.held.as_ref().and_then(|(path, t)| {
+            let (pose, place) = path.driver(*t).0;
+            Some((pose, doors.car(v.vehicle)? * place))
+        });
+        if v.held.is_some() && staged.is_none() {
+            continue;
+        }
+        let scared = v.runs.then_some(v.since - OUT);
+        all.push(Seen { free: false, key: Key::Victim(v.vehicle), who: v.who, walker: v.walker, robbing: false, angry, ghost: false, ride: None, staged, scared });
     }
     all
 }
@@ -267,7 +334,7 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, emotes): (Res<Robbed>, Res<Emotes>),
+    (robbed, emotes, doors): (Res<Robbed>, Res<Emotes>, Res<Doors>),
     mut dancers: ResMut<Dancers>,
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
@@ -279,7 +346,7 @@ fn figures(
 ) {
     let road = game.world.road;
     let dt = if game.paused { 0.0 } else { time.delta_secs().min(0.05) };
-    let all = everybody(&game, &session, &settings, &robbed);
+    let all = everybody(&game, &session, &settings, &robbed, &doors);
     drawn.retain(|key, figure| {
         let stays = all.iter().any(|s| s.key == *key && s.who == figure.who && s.ghost == figure.ghost);
         if !stays {
@@ -304,10 +371,22 @@ fn figures(
                 rig::spawn(&mut commands, &mut meshes, &look.ink, &seen.who, spot, 0, None, false)
             };
             let place = Transform::IDENTITY;
-            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true }
+            Figure { ground: spot, person, who: seen.who, ghost: seen.ghost, perch: None, phase: 0.0, clock: 0.0, still: 0.0, place, fresh: true, before: None, unseen: false, aside: false }
         });
-        // They only exist from the next frame on.
-        let Ok(mut person) = people.get_mut(figure.person) else { continue };
+        // They only exist from the next frame on. Whoever goes through a door must not be seen anywhere else.
+        let Ok(mut person) = people.get_mut(figure.person) else {
+            if let Some((pose, there)) = seen.staged {
+                let there = Transform::from_matrix(ground.to_matrix().inverse() * there.to_matrix());
+                figure.place = there;
+                commands.entity(figure.person).insert(there).entry::<Person>().and_modify(move |mut p| p.pose = pose);
+            }
+            continue;
+        };
+        let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
+        if figure.unseen != unseen {
+            figure.unseen = unseen;
+            commands.entity(figure.ground).insert(if unseen { Visibility::Hidden } else { Visibility::default() });
+        }
         let pace = w.pace();
         figure.clock += dt;
         figure.phase += pace * dt / walk::step_length(pace) * std::f32::consts::PI;
@@ -356,13 +435,42 @@ fn figures(
         if let Some(t) = seen.angry {
             want = walk::shake_fist(t);
         }
+        if let Some(t) = seen.scared {
+            walk::panic(&mut want, t, t < STUMBLES);
+        }
         // Smooths over the change from one thing to the next. A tumble is too quick for that.
         let quick = if matches!(w.act, Act::Tumbling(_)) { 40.0 } else { 16.0 };
         let share = if figure.fresh { 1.0 } else { (dt * quick).min(1.0) };
+        if let Some((pose, there)) = seen.staged {
+            // Goes by the door and not by where the rules have them, so nothing may lag behind.
+            let there = Transform::from_matrix(ground.to_matrix().inverse() * there.to_matrix());
+            let (from, limbs, gone) = figure.before.get_or_insert((figure.place, person.pose, if figure.fresh { 1.0 } else { 0.0 }));
+            *gone = (*gone + dt / 0.14).min(1.0);
+            let t = *gone * *gone * (3.0 - 2.0 * *gone);
+            person.pose = limbs.blend(&pose, t);
+            figure.place = Transform {
+                translation: from.translation.lerp(there.translation, t),
+                rotation: from.rotation.slerp(there.rotation, t),
+                scale: from.scale.lerp(there.scale, t),
+            };
+            (figure.fresh, figure.aside) = (false, true);
+            if let Ok(mut t) = places.get_mut(figure.ground) {
+                *t = ground;
+            }
+            if let Ok(mut t) = places.get_mut(figure.person) {
+                *t = figure.place;
+            }
+            continue;
+        }
+        figure.before = None;
         figure.fresh = false;
         let pose: Pose = person.pose.blend(&want, share);
         person.pose = pose;
-        figure.place.translation = figure.place.translation.lerp(place.translation, share);
+        // From beside the door to where they are, as they walk, and not by sliding.
+        let steps = if figure.aside && w.act == Act::Free && !w.fixing { (dt * w.pace() * 1.4).min(1.0) } else { share };
+        let level = Vec3::new(steps, share, steps);
+        figure.place.translation += (place.translation - figure.place.translation) * level;
+        figure.aside &= figure.place.translation.xz().distance(place.translation.xz()) > 0.02;
         figure.place.rotation = figure.place.rotation.slerp(place.rotation, share);
         figure.place.scale = figure.place.scale.lerp(place.scale, share);
         if let Ok(mut t) = places.get_mut(figure.ground) {
@@ -384,6 +492,10 @@ pub struct View {
     reach: f32,
     /// What is left of the move from one way of looking to the other, 1..0.
     left: f32,
+    /// There is next to nothing between the two.
+    soon: bool,
+    /// They saw with their own eyes in the last frame on foot.
+    inside: bool,
     was: Transform,
     last: Transform,
 }
@@ -392,13 +504,23 @@ const BACK: f32 = 4.3;
 
 impl View {
     /// Moves the camera over from the car to the player and back, instead of cutting.
-    pub fn settle(&mut self, on: bool, now: Transform, dt: f32) -> Transform {
+    /// Those who drive `on_board`, from the seat, see with their own `eyes` how they get there, and out.
+    pub fn settle(&mut self, world: &sim::World, mut now: Transform, eyes: Option<(Transform, f32)>, on_board: bool, dt: f32) -> Transform {
+        let on = world.foot.is_some();
+        let begins = on_board && matches!(world.foot, Some(Walker { act: Act::Leaving(t), .. }) if t < 0.05);
+        if let Some((eyes, share)) = eyes.filter(|_| on).or(begins.then_some((self.last, 1.0))) {
+            now.translation = now.translation.lerp(eyes.translation, share);
+            now.rotation = now.rotation.slerp(eyes.rotation, share);
+            self.inside = share > 0.9;
+        }
+        let soon = on_board && self.inside;
+        self.inside &= on;
         if self.on != on {
             // A new round is a cut.
             let near = self.last.translation.distance(now.translation) < 40.0;
-            (self.on, self.left, self.was) = (on, if near { 1.0 } else { 0.0 }, self.last);
+            (self.on, self.left, self.was, self.soon) = (on, if near { 1.0 } else { 0.0 }, self.last, soon);
         }
-        self.left = (self.left - dt / 0.4).max(0.0);
+        self.left = (self.left - dt / if self.soon { 0.12 } else { 0.4 }).max(0.0);
         let t = 1.0 - self.left;
         let shown = Transform {
             translation: self.was.translation.lerp(now.translation, t * t * (3.0 - 2.0 * t)),

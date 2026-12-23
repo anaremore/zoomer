@@ -519,7 +519,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid || game.onlooker { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.onlooker || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
@@ -571,7 +571,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    (club, emotes): (Res<crate::rough::crew::Club>, Res<Emotes>),
+    (club, emotes, doors): (Res<crate::rough::crew::Club>, Res<Emotes>, Res<crate::doors::swing::Doors>),
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -594,6 +594,9 @@ fn drivers(
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {
                         (driver.act, driver.since) = shown.act();
+                    }
+                    if let Some((side, open)) = doors.closing(r.ride) {
+                        (driver.act, driver.since) = (seat::Act::Shut(side), open);
                     }
                 }
                 continue;
@@ -773,7 +776,7 @@ fn trails(
             mesh.0 = want.clone();
         }
         let size = sim::BALL_RADIUS * 0.62 * (1.0 - n as f32 / BITS as f32);
-        *t = trim::trail_place(*spot, past[n], size, eye.translation);
+        *t = trim::trail_place(*spot, past[n], size, eye.translation, true);
     }
 }
 

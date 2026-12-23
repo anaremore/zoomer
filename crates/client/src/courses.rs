@@ -45,7 +45,7 @@ use crate::{
     audio::Venue,
     beach, country,
     crowd::Seat,
-    palace, place, rain, rough, scene,
+    highway, palace, place, rain, rough, scene,
     scene::Ground,
     spiral,
     track::at,
@@ -193,6 +193,8 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
+        // Has no end, so it is laid piece by piece as one drives. See `highway`.
+        Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
 }
 
@@ -200,17 +202,30 @@ pub fn stage(road: Road) -> Stage {
 pub type Hour = (Road, Weather, usize);
 
 pub fn hour(w: &World) -> Hour {
-    (w.road, w.weather, if w.road == Road::PuttPalace { palace::hour(w) } else { 0 })
+    let hour = match w.road {
+        Road::PuttPalace => palace::hour(w),
+        Road::CutUp => highway::hour(w),
+        _ => 0,
+    };
+    (w.road, w.weather, hour)
 }
 
 /// The light, haze and sky at the moment.
 pub fn look((road, weather, hour): Hour) -> CourseLook {
-    let look = if road == Road::PuttPalace { palace::look(hour) } else { stage(road).look };
+    let look = match road {
+        Road::PuttPalace => palace::look(hour),
+        Road::CutUp => highway::look(hour),
+        _ => stage(road).look,
+    };
     look.under(weather)
 }
 
 pub fn music((road, _, hour): Hour) -> Venue {
-    if road == Road::PuttPalace && hour >= palace::EVENING { Venue::PuttEvening } else { stage(road).music }
+    match road {
+        Road::PuttPalace if hour >= palace::EVENING => Venue::PuttEvening,
+        Road::CutUp => highway::music(hour),
+        _ => stage(road).music,
+    }
 }
 
 /// A place seen from the hole: to the right of it, up, and further down the road. On the putting course it is
@@ -244,6 +259,7 @@ pub fn rumor(mut game: ResMut<Game>, mut told: Local<bool>) {
 pub fn floor(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
+        Road::CutUp => 0.0,
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),

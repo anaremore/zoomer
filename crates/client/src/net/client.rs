@@ -13,7 +13,7 @@ use identity::friends::{Code, shade};
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
-    CHAT_KEPT, Left, Player, PlayerResult, Request, Room, Said, Session, Status,
+    CHAT_KEPT, Left, Player, PlayerResult, Request, Room, Runner, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
     onlook,
@@ -522,6 +522,7 @@ impl Client {
         self.rivals.clear();
         self.seen_at = 0.0;
         session.remotes.clear();
+        session.runners.clear();
         session.time_left = None;
         // Never during a match, when the clock may only change gradually.
         let starts = self.room.as_ref().and_then(|r| r.starts);
@@ -548,6 +549,13 @@ impl Client {
                 let Some(track) = self.tracks.get_mut(&p.id) else { continue };
                 let finished = p.result.is_some_and(|r| r.holed);
                 let Some(mut remote) = track.at(tick, dt, road, finished) else { continue };
+                if road == Road::CutUp {
+                    let (points, going) = track.run();
+                    session.runners.push(Runner { id: p.id, s: remote.car.s, points, going: going && p.connected });
+                    if track.is_cleared(tick) {
+                        continue;
+                    }
+                }
                 let own = CarKind::from_index(p.car);
                 (remote.id, remote.slot) = (p.id, p.slot);
                 remote.kind = self.kinds.get(&p.id).copied().unwrap_or(own);
@@ -608,6 +616,10 @@ impl Client {
         self.playing.as_ref().is_some_and(|m| m.watches)
     }
 
+    pub fn best(&self) -> u32 {
+        self.me().map_or(0, |p| p.best)
+    }
+
     /// The car we are driving in this match.
     pub fn car(&self) -> CarKind {
         self.me().map_or(CarKind::default(), |p| CarKind::from_index(p.car))
@@ -661,11 +673,13 @@ impl Client {
                     watching: p.watching,
                     wins: p.wins,
                     card: p.card,
+                    best: p.best,
                     result: p.result.map(|r| PlayerResult {
                         time: r.seconds(),
                         strokes: r.finish.strokes as u32,
                         style_strokes: r.finish.style_strokes as u32,
                         score: r.total(road),
+                        points: r.points,
                         holed: r.holed,
                         won: r.won.map(CarKind::from_index),
                     }),
@@ -708,7 +722,8 @@ impl Client {
                 let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| r.setup.row(players.len()));
                 for &(id, slot, kind) in &players {
                     let place = row.map_or(sim::grid(slot), |r| r.car(0, slot));
-                    self.tracks.insert(id, Track::waiting(kind, place));
+                    let track = if setup.is_cut_up() { Track::rolling(kind, slot) } else { Track::waiting(kind, place) };
+                    self.tracks.insert(id, track);
                 }
                 // Whoever watches has no place of their own, and takes one that nobody drives from.
                 let here = |slot: usize| self.room.iter().flat_map(|r| &r.players).any(|p| p.playing && !p.has_left() && usize::from(p.slot) == slot);
@@ -773,9 +788,15 @@ impl Client {
                 Share::line_up(room, self.you, world);
             }
         }
+        // They count from the very start of the road, and may be read twice.
+        let base = world.base() as f32;
         world.cars.clone_from(&self.bodies);
+        world.cars.iter_mut().for_each(|b| b.s -= base);
         world.driven.clone_from(&self.driven);
-        world.see_rivals(self.seen_at, &self.rivals);
+        world.driven.iter_mut().for_each(|d| d.body.s -= base);
+        let mut rivals = self.rivals.clone();
+        rivals.iter_mut().for_each(|r| r.body.s -= base);
+        world.see_rivals(self.seen_at, &rivals);
         world.be_dead(deaths, events);
         if std::mem::take(&mut self.doubt) {
             world.doubt();
@@ -797,7 +818,8 @@ impl Client {
             self.news.pop_front();
         }
         for (&id, track) in &self.tracks {
-            let vehicle = track.ride().and_then(|r| world.traffic.vehicles.get(r as usize));
+            // Nobody gets out on the endless highway, where these are other numbers.
+            let vehicle = track.ride().filter(|_| !world.is_cut_up()).and_then(|r| world.traffic.vehicles.get(r as usize));
             if let Some(v) = vehicle {
                 self.kinds.insert(id, v.kind.car());
             }

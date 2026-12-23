@@ -158,6 +158,8 @@ pub struct Settings {
     pub driver: Character,
     /// Holes in one so far.
     pub aces: u32,
+    /// Points of the best run of Cut Up.
+    pub cut_up_best: u32,
     /// How far they are with what is earned: see `feats`.
     pub counts: Counts,
     /// The best of their rounds on every course.
@@ -256,6 +258,7 @@ impl Default for Settings {
             wear: Wear::default(),
             driver: Character::default(),
             aces: 0,
+            cut_up_best: 0,
             counts: default(),
             bests: default(),
             beaten: default(),
@@ -344,6 +347,15 @@ pub struct MatchSetup {
 impl MatchSetup {
     pub fn is_putt(&self) -> bool {
         self.road == sim::Road::PuttPalace
+    }
+
+    pub fn is_cut_up(&self) -> bool {
+        self.road == sim::Road::CutUp
+    }
+
+    /// Without what makes no sense where it is played.
+    pub fn tidy(self) -> Self {
+        if self.is_cut_up() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
     }
 
     /// For the settings file: everything but the traffic, which is another one each time.
@@ -494,7 +506,7 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
@@ -519,6 +531,7 @@ impl Settings {
             self.beaten.to_text(),
             self.fresh.join(" "),
             self.aces,
+            self.cut_up_best,
             self.rival.map(Character::to_text).unwrap_or_default(),
             self.master,
             self.music,
@@ -625,6 +638,7 @@ impl Settings {
                     s.muted = all.split_whitespace().filter_map(Code::read).take(MOST_MUTED).collect();
                 }
                 "holes_in_one" => set(&mut s.aces, plain.parse().ok()),
+                "cut_up_best" => set(&mut s.cut_up_best, plain.parse().ok()),
                 "rival" => {
                     s.rival = unquote(value).filter(|v| !v.trim().is_empty()).map(|v| Character::from_text(&v));
                 }
@@ -687,7 +701,8 @@ impl Settings {
                     }),
                 ),
                 "solo_course" => {
-                    set(&mut s.solo.road, plain.parse().ok().map(sim::Road::from_index));
+                    let road = plain.parse().ok().map(sim::Road::from_index);
+                    set(&mut s.solo.road, road);
                 }
                 "solo_traffic" => set(
                     &mut s.solo.density,
@@ -897,6 +912,7 @@ mod tests {
             wear: Wear::from_text("shark horn_goat"),
             driver: Character::random(77),
             aces: 12,
+            cut_up_best: 45_210,
             counts: Counts::from_text("cuts=37 from_the_future=4"),
             bests: Bests::from_text("7-1-golf-2=48000 7-1-race-2=23616"),
             beaten: Beaten::from_text(&format!("{}=2", identity::friends::Code([7; 16]))),

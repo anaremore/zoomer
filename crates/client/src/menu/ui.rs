@@ -217,7 +217,7 @@ pub struct Fonts {
     pub film: Handle<Image>,
     pub driver: Handle<Image>,
     /// By `Road::index`.
-    pub courses: [Handle<Image>; sim::Road::EVERY.len()],
+    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 1],
 }
 
 // ----------------------------------------------------------------- Pieces

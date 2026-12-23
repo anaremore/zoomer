@@ -21,7 +21,7 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 9] = [
+const EVENTS: [Event; 10] = [
     event(Golf, Road::PuttPalace),
     event(Golf, Road::LongDrive),
     event(Golf, Road::CoastBends),
@@ -31,6 +31,7 @@ const EVENTS: [Event; 9] = [
     event(Race, Road::CoastBends),
     event(Race, Road::MidnightSpiral),
     event(Race, Road::BeachBoulevard),
+    event(Race, Road::CutUp),
 ];
 
 /// Those that can be played on this server. No course is left without a card.
@@ -48,6 +49,7 @@ pub fn event_name(event: Event) -> String {
     let road = Road::from_index(event.road);
     match event.mode {
         _ if road == Road::PuttPalace => road.name().into(),
+        _ if road == Road::CutUp => pages::mode_name(road, Mode::Race).into(),
         Golf => format!("Golf on {}", road.name()),
         Race => format!("Race on {}", road.name()),
     }
@@ -55,6 +57,9 @@ pub fn event_name(event: Event) -> String {
 
 /// How it is played, in one line. What is as usual and nobody would ask about is left out.
 pub fn rules_line(s: &MatchSetup) -> String {
+    if s.is_cut_up() {
+        return format!("The best run wins, contact {}", if s.contact { "on" } else { "off" });
+    }
     let mut all = vec![match s.density {
         _ if s.is_putt() => if s.carts { "golf carts" } else { "any car" },
         0 => "light traffic",
@@ -101,13 +106,18 @@ fn fit(house: &House, wish: MatchSetup) -> Option<MatchSetup> {
 }
 
 /// The setup for another event. What was changed by hand stays, and everything else is what suits
-/// the course. `before` is from before the putting course, which has no traffic.
-pub fn pick(house: &House, was: MatchSetup, before: Option<(Mode, usize)>, event: Event) -> Option<MatchSetup> {
+/// the course. `before` is from before mini golf or Cut Up, where much of it has no meaning.
+pub fn pick(house: &House, was: MatchSetup, before: Option<MatchSetup>, event: Event) -> Option<MatchSetup> {
     let road = Road::from_index(event.road);
-    let density = if was.is_putt() { before.map_or(1, |b| b.1) } else { was.density };
+    let usual = before.unwrap_or_default();
+    let was = match () {
+        _ if was.is_cut_up() => MatchSetup { seed: was.seed, ..usual },
+        _ if was.is_putt() => MatchSetup { density: usual.density, ..was },
+        _ => was,
+    };
     let by_hand = was.contact != was.road.contact();
     let contact = if by_hand { was.contact } else { road.contact() };
-    fit(house, MatchSetup { mode: event.mode.into(), road, density, contact, ..was })
+    fit(house, MatchSetup { mode: event.mode.into(), road, contact, ..was })
 }
 
 /// Puts what is played now on top of the last ones.
@@ -220,27 +230,32 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
         let some = (0..count).filter(|i| bits >> i & 1 == 1).count() > 1;
         if host && some { rows.choice(id, label, value) } else { fact(label, value.into()) }
     };
+    let cut_up = s.is_cut_up();
     // On the putting course there is only golf, and no traffic.
-    let mut rules = vec![if s.is_putt() {
+    let mut rules = vec![if cut_up {
+        fact("Time", pages::cut_up_time())
+    } else if s.is_putt() {
         choice(Id::Carts, "Cars", pages::carts_name(s), house.cars, 2)
     } else {
         choice(Id::Density, "Traffic", pages::density_name(s), house.traffic, protocol::SPACINGS.len())
     }];
-    rules.extend((host && !s.is_putt()).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
-    rules.extend([
-        choice(Id::Harm, "Damage", s.harm.name(), house.damage, Harm::ALL.len()),
-        choice(Id::Weather, "Weather", s.weather.name(), house.weather, Forecast::ALL.len()),
-        choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact, 2),
-    ]);
+    rules.extend((host && !s.is_putt() && !cut_up).then(|| rows.choice(Id::Pattern, "Traffic each round", pages::pattern(v))));
+    if !cut_up {
+        rules.extend([
+            choice(Id::Harm, "Damage", s.harm.name(), house.damage, Harm::ALL.len()),
+            choice(Id::Weather, "Weather", s.weather.name(), house.weather, Forecast::ALL.len()),
+        ]);
+    }
+    rules.push(choice(Id::Contact, "Contact", pages::on_off(s.contact), house.contact, 2));
     rules.extend((s.mode == Mode::Golf).then(|| choice(Id::Balls, "Hit other balls", pages::on_off(s.balls), house.balls, 2)));
     let hear = if house.voice { pages::hear_name(room.hear) } else { "Off here" };
     let bots = pages::wanted_bots(room);
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len())),
+            low(if cut_up { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len()) }),
         ])
-        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.mode), house.modes, 2))))
+        .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.road, s.mode), house.modes, 3))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])
         .kids([low(if host && house.voice { rows.choice(Id::Hear, "Voices in the match", hear) } else { fact("Voices in the match", hear.into()) })])
         .kids(house.bots.then(|| low(if host { rows.choice(Id::Bots, "Bots", &bots) } else { fact("Bots", bots) })))

@@ -47,6 +47,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "courses/midnight-spiral.png");
     embedded_asset!(app, "courses/beach-boulevard.png");
     embedded_asset!(app, "courses/putt-palace.png");
+    embedded_asset!(app, "courses/cut-up.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),
@@ -190,6 +191,40 @@ impl Palette {
             ..Self::sunset()
         }
         .with_sun(-0.32, 0.30, 0.8, 0.16)
+    }
+
+    /// On the way to another one, 0..1.
+    pub fn mix(self, to: Self, share: f32) -> Self {
+        let mix = |a: Vec4, b: Vec4| a.lerp(b, share);
+        let all = |a: [Vec4; 3], b: [Vec4; 3]| std::array::from_fn(|i| mix(a[i], b[i]));
+        let disc = mix(self.disc, to.disc);
+        Self {
+            haze: mix(self.haze, to.haze),
+            haze_sun: mix(self.haze_sun, to.haze_sun),
+            light: mix(self.light, to.light),
+            shade: mix(self.shade, to.shade),
+            deep: mix(self.deep, to.deep),
+            bounce: mix(self.bounce, to.bounce),
+            leaf_shade: mix(self.leaf_shade, to.leaf_shade),
+            leaf_deep: mix(self.leaf_deep, to.leaf_deep),
+            leaf_glow: mix(self.leaf_glow, to.leaf_glow),
+            rim: mix(self.rim, to.rim),
+            shine: mix(self.shine, to.shine),
+            gloss: mix(self.gloss, to.gloss),
+            foam: mix(self.foam, to.foam),
+            glitter: mix(self.glitter, to.glitter),
+            bands: std::array::from_fn(|i| mix(self.bands[i], to.bands[i])),
+            rings: all(self.rings, to.rings),
+            cloud: mix(self.cloud, to.cloud),
+            cloud_under: mix(self.cloud_under, to.cloud_under),
+            hills: all(self.hills, to.hills),
+            land: mix(self.land, to.land),
+            windows: mix(self.windows, to.windows),
+            wet: mix(self.wet, to.wet),
+            rain: mix(self.rain, to.rain),
+            ..self
+        }
+        .with_sun(disc.x, disc.y, disc.z, disc.w)
     }
 
     /// Puts the sun or moon somewhere else: see `disc` for the numbers.
@@ -362,6 +397,10 @@ pub enum Surface {
     Mirror,
     /// Mown, with lines that say which way it slopes. Lit by lamps like `Wet`, but mirrors nothing.
     Felt,
+    /// Your own ball: round like everything else, but bright in any light, so it is never lost.
+    Ball,
+    /// The sides of a dimple in it, too small for a highlight of their own: that would only flicker.
+    Bowl,
 }
 
 impl Surface {
@@ -379,6 +418,8 @@ impl Surface {
             Surface::Gold => 9.0,
             Surface::Mirror => 10.0,
             Surface::Felt => 11.0,
+            Surface::Ball => 12.0,
+            Surface::Bowl => 13.0,
         }
     }
 }
@@ -527,6 +568,18 @@ impl Shape {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// How many corners there are so far. See `bend`.
+    pub fn count(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Shades all faces after the first `from` corners as if they looked where `way` says.
+    pub fn bend(&mut self, from: usize, way: impl Fn(Vec3) -> Vec3) {
+        for (normal, at) in self.normals.iter_mut().zip(&self.positions).skip(from) {
+            *normal = way(*at).normalize_or(*normal);
+        }
     }
 
     /// What following faces have in the last number of their color.

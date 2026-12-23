@@ -90,7 +90,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, watching: false, wins: [2, 1, 0, 12][usize::from(id) % 4], card: default(), best: 0, result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -115,7 +115,7 @@ const CARDS: [([u8; putt::HOLES], u32); 4] = [
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
     let (strokes, style_strokes) = if mode == Mode::Golf { (strokes, style) } else { (0, 0) };
     let score = time + (strokes - style_strokes) as f32 * sim::STROKE_SECONDS;
-    Some(PlayerResult { time, strokes, style_strokes, score, holed, won: None })
+    Some(PlayerResult { time, strokes, style_strokes, score, points: 0, holed, won: None })
 }
 
 /// What happens next, and when.
@@ -238,7 +238,7 @@ fn serve(
         let at = std::time::Instant::now();
         session.chat.push(Said { number, from, name, color, text: text.into(), phrase: false, at });
     };
-    plan.wait -= time.delta_secs();
+    plan.wait -= time.delta_secs().min(0.1);
     if !std::mem::replace(&mut plan.looked, true) {
         session.listing = listing();
     }
@@ -271,7 +271,8 @@ fn serve(
             }
             Request::Start => {
                 session.status = Status::Playing;
-                plan.wait = if menu.automated { 5.0 } else { 20.0 };
+                // The walk through the menus ends it itself, however long it takes.
+                plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
                 if let Some(room) = &mut session.room {
                     room.players.iter_mut().for_each(|p| (p.playing, p.card) = (true, default()));
                     if room.setup.is_putt() {
@@ -427,7 +428,7 @@ fn serve(
                         strokes.iter().for_each(|&n| card.write(n, n < 10, seconds * sim::TICK_RATE / 9));
                         p.card = card;
                         let (time, strokes) = (seconds as f32, card.total().into());
-                        p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, holed: true, won: None });
+                        p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, points: 0, holed: true, won: None });
                     }
                     over(session);
                     return;
@@ -440,8 +441,9 @@ fn serve(
                     result(mode, 120.0, 7, 0, false),
                     result(mode, 88.2, 8, 0, true),
                 ];
-                for (p, r) in room.players.iter_mut().zip(results) {
-                    p.result = r;
+                let endless = room.setup.is_cut_up();
+                for ((p, r), points) in room.players.iter_mut().zip(results).zip([48_210, 112_640, 0, 73_905]) {
+                    p.result = if endless { r.map(|r| PlayerResult { points, won: None, ..r }) } else { r };
                 }
             }
             over(session);

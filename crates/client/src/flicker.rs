@@ -274,6 +274,12 @@ fn nothing_flickers_on_a_car() {
             jobs.push(Box::new(move || look(&format!("{kind:?} {style}"), &rides::shape(kind, style), &Eyes::Around, 1.0)));
         }
     }
+    // And with a door wide open.
+    for (kind, side) in kinds().flat_map(|kind| [-1.0, 1.0].map(|side| (kind, side))) {
+        if let Some(m) = crate::doors::swing::wide_open(sim::Kind::Own(kind), 0, side) {
+            jobs.push(Box::new(move || look(&format!("{kind:?} open at {side}"), &m, &Eyes::Around, 1.0)));
+        }
+    }
     look_at_all(jobs);
 }
 

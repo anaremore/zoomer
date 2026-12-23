@@ -1,0 +1,175 @@
+//! Cut Up with friends: who is ahead, going again beside one of them, and watching them.
+//!
+//! Friends may be kilometers away, where there is neither road nor traffic of ours. So whoever
+//! watches goes along with them, unseen: see `sim::World::look_on`.
+
+use bevy::prelude::*;
+use sim::HALF_ROAD;
+
+use super::ROAD;
+use crate::{
+    Game,
+    binds::{Action, Labels, Names},
+    finale::thousands,
+    hud::{ACCENT, CREAM, DIM, PANEL},
+    input::Controls,
+    menu::{
+        Menu,
+        pages::player_color,
+        ui::{El, Fonts, bold, column, dot, line, medium, spring},
+    },
+    net::{Room, Runner, Session, Status},
+    scene::Draw,
+    settings::Settings,
+    track::at,
+};
+
+/// Seconds between two looks at the points of the others.
+const LOOK: f32 = 0.5;
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(Update, board.after(Draw));
+}
+
+fn in_match<'a>(game: &Game, session: &'a Session) -> Option<&'a Room> {
+    session.room.as_ref().filter(|_| session.status == Status::Playing && game.world.is_cut_up() && game.world.is_guided())
+}
+
+/// Whether a run that is over can be followed by another one in this match.
+pub fn may_go_again(game: &Game, session: &Session) -> bool {
+    in_match(game, session).is_some() && game.wreck.is_some() && session.time_left.is_none_or(|left| left > 0.0)
+}
+
+/// Where the nearest friend is who is still going.
+pub fn nearest(game: &Game, session: &Session) -> Option<f32> {
+    let here = game.world.car.s;
+    session.runners.iter().filter(|r| r.going).map(|r| r.s).min_by(|a, b| (a - here).abs().total_cmp(&(b - here).abs()))
+}
+
+/// Whoever is out can watch the others: `Action::Camera` goes from one to the next.
+pub fn watch(controls: Res<Controls>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
+    if !game.world.is_cut_up() {
+        return;
+    }
+    // Our world may just have got to another lap.
+    session.bypass_change_detection().rebase(&game.world);
+    let game = &mut *game;
+    if !may_go_again(game, &session) && !(game.onlooker && game.world.phase == sim::Phase::Done) {
+        return;
+    }
+    let going: Vec<u8> = session.runners.iter().filter(|r| r.going).map(|r| r.id).collect();
+    let seen = |id: u8| session.remotes.iter().find(|r| r.id == id);
+    if controls.newly(Action::Camera) && !game.hands_off && !going.is_empty() {
+        let after = game.spectates.and_then(|id| going.iter().position(|g| *g == id)).map_or(0, |i| i + 1);
+        game.spectates = Some(going[after % going.len()]);
+    }
+    if game.onlooker && game.spectates.is_none() {
+        game.spectates = going.first().copied().or(session.runners.first().map(|r| r.id));
+    }
+    let Some(mut who) = game.spectates else { return };
+    // Until the wreck is gone. Then on to somebody else, if there is anybody.
+    if !going.contains(&who) && seen(who).is_none() {
+        let Some(&other) = going.first() else { return };
+        (who, game.spectates) = (other, Some(other));
+    }
+    let shot = seen(who).map(|r| {
+        let x = |ahead: f32| (r.car.x + r.yaw.sin() * ahead).clamp(-HALF_ROAD + 0.6, HALF_ROAD - 0.6);
+        (who, at(ROAD, x(-8.5), 3.1, r.car.s - 8.5), at(ROAD, x(6.0), 1.0, r.car.s + 6.0))
+    });
+    let place = session.runners.iter().find(|r| r.id == who).map(|r| r.s);
+    if let Some(shot) = shot {
+        game.spectated = Some(shot);
+    }
+    if let Some(place) = place {
+        let before = game.world.base();
+        game.world.look_on(place);
+        // The picture is of the lap we are on by now.
+        let by = (before - game.world.base()) as f32 / sim::cutup::LAP;
+        if let Some((_, eye, aim)) = &mut game.spectated {
+            (*eye, *aim) = (*eye - super::back() * by, *aim - super::back() * by);
+        }
+        session.bypass_change_detection().rebase(&game.world);
+    }
+}
+
+fn paper() -> El {
+    let mut el = column(2.0).fill(PANEL).edge(ACCENT);
+    el.node.padding = UiRect::axes(px(16), px(8));
+    el.node.border = UiRect::left(px(6));
+    el
+}
+
+/// Everybody's best run, and the time that is left.
+fn standings(game: &Game, session: &Session, room: &Room) -> El {
+    let run = |id: u8| -> (u32, bool) {
+        if id == room.you {
+            return (game.world.points(), game.wreck.is_none());
+        }
+        session.runners.iter().find(|r| r.id == id).map_or((0, false), |r: &Runner| (r.points, r.going))
+    };
+    let mut all: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p, p.best.max(run(p.id).0), run(p.id).1)).collect();
+    all.sort_by_key(|(p, points, _)| (std::cmp::Reverse(*points), p.id));
+    let left = session.time_left.map_or(0, |t| t.ceil() as u32);
+    let ready = game.world.tick < sim::GO_TICK;
+    let clock = if ready { "Best run wins".into() } else { format!("{}:{:02}", left / 60, left % 60) };
+    let top = line(10.0).kids([medium(if ready { "" } else { "Best run wins" }, 19.0, DIM), spring(), bold(clock, 25.0, if left <= 30 && !ready { ACCENT } else { CREAM })]);
+    let rows = all.into_iter().map(|(p, points, going)| {
+        let ink = if going { CREAM } else { DIM };
+        let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() });
+        let size = if p.name.chars().count() > 11 { 15.0 } else { 21.0 };
+        let name = name.kids([if p.id == room.you { bold(&p.name, size, ACCENT) } else { medium(&p.name, size, ink) }]);
+        line(10.0).kids([dot(14.0, player_color(p.color)), name, spring(), medium(thousands(points), 21.0, ink)])
+    });
+    let mut el = paper().kids([top]).kids(rows);
+    el.node.width = px(300);
+    el
+}
+
+fn board(
+    mut commands: Commands,
+    (game, session, settings, controls, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Controls>, Res<Menu>),
+    (fonts, key_names, time): (Res<Fonts>, Res<Labels>, Res<Time<Real>>),
+    mut looked: Local<(f32, Option<u8>)>,
+    mut shown: Local<Option<(El, Entity)>>,
+) {
+    let room = in_match(&game, &session).filter(|_| !menu.open && game.intro().is_none());
+    // Any change lays the whole page out again, so not in every frame.
+    let now = time.elapsed_secs();
+    if room.is_some() && shown.is_some() && now < looked.0 + LOOK && looked.1 == game.spectates {
+        return;
+    }
+    *looked = (now, game.spectates);
+    let page = room.map(|room| {
+        let mut side = column(0.0);
+        (side.node.position_type, side.node.right, side.node.top) = (PositionType::Absolute, px(28), px(24));
+        // Whoever isn't in the match has a line of their own for it: see `card::watched`.
+        let watched = game.spectates.filter(|_| !game.onlooker).and_then(|id| room.players.iter().find(|p| p.id == id)).map(|p| {
+            let names = Names::new(&controls, &settings, &key_names);
+            let mut low = column(0.0);
+            (low.node.position_type, low.node.width, low.node.bottom) = (PositionType::Absolute, percent(100), px(34));
+            low.node.align_items = AlignItems::Center;
+            let mut hint = vec![medium(format!("{} to go again", again(&names)), 23.0, CREAM)];
+            if let Some(key) = names.one(Action::Camera).filter(|_| session.runners.iter().filter(|r| r.going).count() > 1) {
+                hint.push(medium(format!("{key} for the next"), 23.0, CREAM));
+            }
+            low.kids([paper().kids([line(26.0).kids([bold(format!("Watching {}", p.name), 25.0, ACCENT)]).kids(hint)])])
+        });
+        let full = Node { position_type: PositionType::Absolute, width: percent(100), height: percent(100), ..default() };
+        El::new(full).kids([side.kids([standings(&game, &session, room)])]).kids(watched)
+    });
+    if shown.as_ref().map(|s| &s.0) == page.as_ref() {
+        return;
+    }
+    if let Some((_, old)) = shown.take() {
+        commands.entity(old).despawn();
+    }
+    if let Some(page) = page {
+        let root = page.spawn(&mut commands, &fonts, None, 0.0);
+        *shown = Some((page, root));
+    }
+}
+
+/// The button for another run. In a match Enter opens the chat.
+pub fn again(names: &Names) -> String {
+    names.one(Action::Again).unwrap_or_else(|| names.confirm())
+}

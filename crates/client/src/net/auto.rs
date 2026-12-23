@@ -100,7 +100,7 @@ impl Auto {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, talk, obey, emote, pictures, faces).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, talk, obey, emote, pictures, faces, runs).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -373,6 +373,47 @@ fn faces(
     println!("net: sees {:?} {place} {far:.0} m away", shown.emote);
     commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/emote-{:02}-{place}-{far:.0}m.png", *taken)));
     (*last, *taken) = (now, *taken + 1);
+}
+
+/// In Cut Up: watches somebody for a while after every other wreck, and then goes again.
+fn runs(
+    mut commands: Commands,
+    auto: Res<Auto>,
+    canvas: Res<crate::offscreen::Canvas>,
+    session: Res<Session>,
+    mut game: ResMut<Game>,
+    mut taken: Local<Vec<String>>,
+    mut wrecks: Local<(u32, bool)>,
+) {
+    if !crate::highway::may_go_again(&game, &session) {
+        wrecks.1 = false;
+        return;
+    }
+    if !std::mem::replace(&mut wrecks.1, true) {
+        wrecks.0 += 1;
+        println!("net: run {} ends with {} points, the best was {}", wrecks.0, game.world.points(), session.own_best());
+    }
+    let age = game.wreck.map_or(0.0, |w| w.age);
+    let (near, watches) = (crate::highway::nearest(&game, &session), wrecks.0 % 2 == 1);
+    let mut what = (age > 2.0).then_some("card");
+    if watches && age > 2.5 {
+        if game.spectates.is_none() {
+            game.spectates = session.runners.iter().find(|r| r.going).map(|r| r.id);
+        }
+        what = [(3.0, "watch-a"), (5.5, "watch-b"), (8.0, "watch-c")].iter().rfind(|w| age > w.0 && game.spectated.is_some()).map(|w| w.1);
+    }
+    if let Some((what, dir)) = what.zip(auto.shots.as_ref()) {
+        let name = format!("run-{}-{what}", wrecks.0);
+        if !taken.contains(&name) {
+            println!("net: picture {name}, watches {:?} at {near:?} m, lap {}", game.spectates, game.world.base());
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{name}.png")));
+            taken.push(name);
+        }
+    }
+    if age > if watches { 9.0 } else { 2.5 } {
+        game.go_again(near);
+        println!("net: goes again at {:.0} m of lap {}, a friend was at {near:?}", game.world.car.s, game.world.base());
+    }
 }
 
 fn pictures(

@@ -45,7 +45,7 @@ pub struct House {
     pub voice: bool,
     pub chat: bool,
     /// For lobbies that players open: whether they can have a password, and what can
-    /// be played there. One bit for each mode, course, amount of traffic, `sim::Harm`
+    /// be played there. One bit for each mode with Cut Up as the third, course, amount of traffic, `sim::Harm`
     /// and `sim::Forecast`, and for contact off and on.
     pub passwords: bool,
     pub modes: u8,
@@ -90,6 +90,9 @@ impl House {
     pub fn allows(&self, setup: &Setup) -> bool {
         let (setup, putt) = (&setup.tidy(), setup.is_putt());
         let has = |bits: u8, index: u8| bits.checked_shr(index.into()).is_some_and(|b| b & 1 == 1);
+        if setup.is_cut_up() {
+            return has(self.modes, CUT_UP) && has(self.contact, setup.contact.into());
+        }
         has(self.modes, setup.mode as u8)
             && has(self.courses, setup.road)
             && (putt || has(self.traffic, setup.density))
@@ -102,6 +105,9 @@ impl House {
 
     /// Whether there is any way to play it there.
     pub fn offers(&self, event: Event) -> bool {
+        if event.road == sim::Road::CutUp.index() {
+            return self.modes >> CUT_UP & 1 == 1;
+        }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
         self.modes >> mode as u8 & 1 == 1 && self.courses.checked_shr(event.road.into()).is_some_and(|b| b & 1 == 1)
     }
@@ -126,7 +132,8 @@ impl House {
                 })
             })
         });
-        all.find(|s| self.allows(s)).unwrap_or(usual).tidy()
+        let highway = [false, true].map(|contact| Setup { road: sim::Road::CutUp.index(), contact, ..usual });
+        all.find(|s| self.allows(s)).or(highway.into_iter().find(|s| self.allows(s))).unwrap_or(usual).tidy()
     }
 
     pub(crate) fn is_sane(&self) -> bool {
@@ -134,6 +141,9 @@ impl House {
         text(&self.name, clean_lobby_name(&self.name)) && text(&self.welcome, clean_welcome(&self.welcome))
     }
 }
+
+/// Its place among the modes in `House::modes`. In every other way it is a road.
+const CUT_UP: u8 = 2;
 
 const _: () = assert!(sim::Road::EVERY.len() <= 8 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
@@ -206,7 +216,7 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
     let list: Lobbies = decode(after_header(bytes)?, MAX_LIST)?;
     let sane = |l: &Lobby| {
         clean_code(&l.code).as_deref() == Some(&l.code)
-            && (l.road as usize) < sim::Road::EVERY.len()
+            && sim::Road::is_known(l.road)
             && l.seats as usize <= MAX_PLAYERS
             && l.players.saturating_add(l.bots) <= l.seats
             && clean_lobby_name(&l.name).as_deref() == Some(&l.name)

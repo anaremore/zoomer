@@ -47,7 +47,8 @@ pub struct Arrivals(pub bool);
 
 pub fn expect(game: Res<Game>, settings: Res<Settings>, session: Res<Session>, mut any: ResMut<Arrivals>) {
     let theirs = session.room.iter().filter(|_| session.status == Status::Playing).flat_map(|r| &r.players);
-    let now = game.intro().is_some()
+    // Everybody rolls in fast in Cut Up.
+    let now = game.intro().is_some() && !game.world.is_cut_up()
         && (settings.worn().wear.entrance().is_some() || theirs.into_iter().any(|p| p.wear.entrance().is_some()));
     if any.0 != now {
         any.0 = now;

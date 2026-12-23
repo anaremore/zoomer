@@ -70,11 +70,31 @@ fn crumple(p: Vec3) -> Vec3 {
 
 /// The same car after what it has been through. `(half width, height, half length)`.
 pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
-    let (w, h, l) = size;
-    // Where its doors are. Open racers are much narrower than their wheels stand.
+    let mut m = bent(whole, size, damage, tires);
+    hang_all(&mut m, whole, size, damage);
+    m
+}
+
+/// Half the width of a car at its doors. Open racers are much narrower than their wheels stand.
+fn waist(whole: &Shape, (w, h, l): (f32, f32, f32)) -> f32 {
     let doors = whole.points().filter(|p| p.z.abs() < l * 0.3 && p.y > h * 0.2 && p.y < h * 0.5);
     let doors = doors.fold(0.0f32, |most, p| most.max(p.x.abs()));
-    let side = if doors > 0.1 && doors < w * 0.8 { doors } else { w };
+    if doors > 0.1 && doors < w * 0.8 { doors } else { w }
+}
+
+/// What came loose, but not off.
+pub fn hang_all(m: &mut Shape, whole: &Shape, size: (f32, f32, f32), damage: &Damage) {
+    let (side, (_, h, l)) = (waist(whole, size), size);
+    let half = Vec3::new(side, h, l);
+    for panel in Part::PANELS.into_iter().filter(|p| damage.step(*p) == 2) {
+        hang(m, panel, (side, h, l), whole.paint_at(|p| belongs(panel, p / half) > 0.6));
+    }
+}
+
+/// The same without what hangs from it.
+pub fn bent(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
+    let (w, h, l) = size;
+    let side = waist(whole, size);
     let half = Vec3::new(side, h, l);
     // Long vehicles have large panels, and nobody needs more detail in those.
     let size = (l * 0.1).clamp(0.22, 0.6);
@@ -127,9 +147,6 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
         let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half) > 0.45;
         (!on_the_road(p) && bent.iter().any(gone)).then_some(BARE)
     });
-    for (panel, _) in bent.iter().filter(|p| p.1 == 2) {
-        hang(&mut m, *panel, (side, h, l), whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
-    }
     m
 }
 

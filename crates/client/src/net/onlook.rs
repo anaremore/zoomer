@@ -35,7 +35,8 @@ pub fn next_hole(world: &mut World, room: &protocol::Room, you: u8) {
 
 /// Puts our car where the one is that we look at. Call it once the others are where they are now.
 pub fn ride_along(game: &mut Game, session: &Session) {
-    if !game.onlooker || game.world.phase != Phase::Done {
+    // Cut Up has a way of its own: see `highway::watch`.
+    if !game.onlooker || game.world.phase != Phase::Done || game.world.is_cut_up() {
         return;
     }
     let watched = game.spectates.and_then(|id| session.remotes.iter().find(|r| r.id == id));

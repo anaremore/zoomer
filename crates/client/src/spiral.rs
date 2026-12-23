@@ -485,7 +485,7 @@ fn windows(m: &mut Shape, wide: f32, y: (f32, f32), z: f32, seed: i32, share: f3
 
 /// A block whose front is at z = 0 and faces +z. `street` is set for those by the road,
 /// which have shops, and says from which side one comes along: -1 or 1 along x.
-fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, street: Option<f32>) {
+pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, street: Option<f32>) {
     let r = |i: i32| rand(seed, i);
     let wall = any(&WALLS, r(0));
     let low = if street.is_some() { 4.4 } else { 1.0 };
@@ -606,7 +606,7 @@ fn vending_machine(m: &mut Shape, color: Rgb, seed: i32) {
     m.cube(v(0.1, 0.35, 0.38), v(0.6, 0.22, 0.04), DARK);
 }
 
-fn street_lamp(m: &mut Shape, color: Rgb) {
+pub fn street_lamp(m: &mut Shape, color: Rgb) {
     m.rod(v(0.0, -0.2, 0.0), v(0.0, 7.6, 0.0), 0.10, 6, 0x6B6A96);
     m.rod(v(0.0, 7.6, 0.0), v(0.0, 8.0, 3.2), 0.07, 5, 0x6B6A96);
     m.cube(v(0.0, 8.0, 3.2), v(0.4, 0.16, 1.3), 0x6B6A96);

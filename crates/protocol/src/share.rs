@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use sim::{Event, Life, Mode, Road, TICK_RATE, World};
 
 use crate::{
-    Ball, Body, Bump, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Putted, Report, Room, Shove, State, Wreck,
+    Ball, Body, Bump, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Phase, Play, Putted, Report, Room, Run, Shove, State, Wreck,
 };
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
@@ -72,6 +72,14 @@ impl Share {
     /// What the room says about the match. In mini golf the server says when the next hole begins, and
     /// has the last word on the card. Call it before every step, or whenever anything changes.
     pub fn follow(&self, room: &Room, you: u8, world: &mut World) {
+        if world.is_cut_up() {
+            // A run that is still going then counts as it is.
+            let Phase::Playing { deadline: Some(end), .. } = room.phase else { return };
+            if world.tick >= end && world.phase == sim::Phase::Playing {
+                world.phase = sim::Phase::Done;
+            }
+            return;
+        }
         let putt = world.putt.is_some();
         for p in room.players.iter().filter(|p| p.playing && p.id != you) {
             world.set_hits(p.id, room.setup.balls && (!putt || self.is_quick(p.slot)));
@@ -148,11 +156,15 @@ impl Share {
             }
             match m.now {
                 Now::Loose(loose) => {
-                    if let Some(state) = loose.on(&world.traffic, m.vehicle) {
+                    if let Some(state) = loose.heard(m.vehicle, world) {
                         world.settle(state, now.saturating_add(m.ago));
                     }
                 }
-                Now::Rails(start) => world.rail(m.vehicle as u32, start as i64),
+                Now::Rails(start) => {
+                    if let Some(index) = world.tagged(m.vehicle) {
+                        world.rail(index as u32, start.saturating_sub(i64::from(world.base()) * sim::UNITS));
+                    }
+                }
                 Now::Driven => world.drive_off(m.vehicle as u32),
             }
         }
@@ -182,7 +194,7 @@ impl Share {
         let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
         let urgent = hit
             || !world.rivals.knocks.is_empty()
-            || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(v as u16)))
+            || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(world.tag(v as usize))))
             || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
         if world.tick - self.last_sent < every && !urgent {
             return None;
@@ -197,9 +209,9 @@ impl Share {
         let mut shoves = Vec::new();
         for v in std::mem::take(&mut world.shoved) {
             if let Some(l) = world.loose_at(v as usize) {
-                let vehicle = v as u16;
+                let (vehicle, loose) = Loose::told(l, world);
                 let mark = touch(Touched::Vehicle(vehicle));
-                shoves.push(Shove { mark, tick, vehicle, loose: Loose::of(l) });
+                shoves.push(Shove { mark, tick, vehicle, loose });
             }
         }
         let mut hits = Vec::new();
@@ -266,7 +278,8 @@ impl Motion {
 
     pub fn state(&self, w: &sim::World, signals: u8) -> State {
         let damage = Damage(w.car.damage);
-        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, body };
+        let run = w.cut.map_or(Run::default(), |run| Run { number: run.number, points: w.points() });
+        let state = |body| State { tick: w.tick, ride: w.ride as u16, damage, deaths: w.deaths, run, body };
         if let Some(walker) = &w.foot {
             let foot = Foot::of(walker);
             return state(match w.life {
@@ -290,13 +303,14 @@ impl Motion {
             accel = 0.0;
         }
         let mut car = Car::of(&w.car, turn, accel);
+        car.s += w.base() * 100;
         if leaning {
             car.spin = car.turn;
         }
         if done {
             (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
         }
-        if w.crashed > 0.0 {
+        if w.crashed > 0.0 || done && w.is_cut_up() {
             car.flags |= CRASHED;
         }
         car.flags |= signals;

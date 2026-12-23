@@ -515,8 +515,8 @@ pub struct Menu {
     pub automated: bool,
     /// Everybody is in a golf cart in what is set up here.
     pub cart: bool,
-    /// Mode and traffic from before the putting course was chosen.
-    before_putts: Option<(Mode, usize)>,
+    /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
+    usual: Option<MatchSetup>,
     overlay: Option<Overlay>,
     /// The end of a round played alone is on the screen.
     finish: bool,
@@ -634,10 +634,10 @@ impl Menu {
             ringing: 0.0,
             outfit: None,
             laying_out: false,
-            before: None,
+            usual: None,
             locked: None,
             cart: false,
-            before_putts: None,
+            before: None,
             door: Door::default(),
             scroll: 0,
             record: None,
@@ -864,11 +864,20 @@ fn setup(
         goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {
         game.begin(backdrop(settings.solo), settings.car, true);
+    }
+}
+
+impl Menu {
+    /// Keeps what was chosen until now, for the way back from a mode with rules of its own.
+    fn remember(&mut self, was: MatchSetup) {
+        if !was.is_putt() && !was.is_cut_up() {
+            self.usual = Some(was);
+        }
     }
 }
 
@@ -1139,13 +1148,11 @@ impl Ctx<'_> {
         let was = self.chosen();
         let new = match whole {
             Some(whole) => Some(MatchSetup { seed: was.seed, ..whole }),
-            None => events::pick(&self.house(), was, self.menu.before_putts, event),
+            None => events::pick(&self.house(), was, self.menu.usual, event),
         };
         let Some(new) = new else { return };
         self.edit_setup(|s| *s = new);
-        if !was.is_putt() {
-            self.menu.before_putts = Some((was.mode, was.density));
-        }
+        self.menu.remember(was);
         self.close_layer();
     }
 
@@ -1237,26 +1244,40 @@ impl Ctx<'_> {
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
             }
-            Id::Mode => self.step_setup(by, 2, |s, _| {
-                s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
-            }),
+            Id::Mode => {
+                let (was, usual) = (self.chosen(), self.menu.usual);
+                // The last one has a road of its own.
+                self.step_setup(by, 3, |s, by| {
+                    let now = if s.is_cut_up() { 2 } else { s.mode as i32 };
+                    let next = (now + by).rem_euclid(3);
+                    if next == 2 {
+                        s.road = sim::Road::CutUp;
+                        s.contact = s.road.contact();
+                    } else {
+                        if s.is_cut_up() {
+                            let road = MatchSetup { road: default(), contact: false, ..*s };
+                            *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
+                        }
+                        s.mode = if next == 0 { Mode::Golf } else { Mode::Race };
+                    }
+                });
+                self.menu.remember(was);
+            }
             Id::Road => {
                 let count = sim::Road::EVERY.len();
                 let was = self.chosen();
                 // The server knows that there is only golf and no traffic on the putting course. The
                 // next one after it gets back what there was before.
-                let back = self.menu.before_putts.filter(|_| was.is_putt());
+                let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
                     let next = (s.road.index() as i32 + by).rem_euclid(count as i32);
                     s.road = sim::Road::from_index(next as u8);
                     s.contact = s.road.contact();
-                    if let Some((mode, density)) = back.filter(|_| !s.is_putt()) {
-                        (s.mode, s.density) = (mode, density);
+                    if let Some(back) = back.filter(|_| !s.is_putt()) {
+                        (s.mode, s.density) = (back.mode, back.density);
                     }
                 });
-                if !was.is_putt() {
-                    self.menu.before_putts = Some((was.mode, was.density));
-                }
+                self.menu.remember(was);
             }
             Id::Density => {
                 let count = SPACINGS.len();
@@ -1653,7 +1674,7 @@ impl Ctx<'_> {
             Id::Resume => self.overlay(None, None),
             Id::Restart => {
                 let car = self.settings.car;
-                self.game.restart(car);
+                self.game.again(car);
                 self.overlay(None, None);
             }
             Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),
@@ -1674,8 +1695,9 @@ impl Ctx<'_> {
 
     /// A round alone, as it is set up.
     fn start(&mut self) {
-        let week = self.boards.layout().filter(|_| self.settings.weekly && !self.settings.solo.is_putt());
-        if week.is_none() && !self.settings.same_traffic {
+        let solo = self.settings.solo;
+        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_cut_up());
+        if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
         }
         let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
@@ -2038,7 +2060,7 @@ pub fn drive(
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
     // Another course or weather shows as soon as the player stops at it: laying one out takes a moment.
     let choosing = ctx.choosing();
-    let chosen = ctx.chosen();
+    let chosen = ctx.chosen().tidy();
     let shown = &ctx.game.world;
     let sky = match chosen.weather {
         sim::Forecast::Clear => shown.weather == sim::Weather::Clear,
