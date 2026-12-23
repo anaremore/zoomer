@@ -1,6 +1,6 @@
 //! How long the bot needs for a round of golf on each bike, over many rounds.
 //!
-//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry] [cars...]
+//!     cargo run --release -p sim --example bots -- [rounds of each kind] [race] [quarry | studio] [cars...]
 //!     cargo run --release -p sim --example bots -- trace CAR ROAD SEED
 
 use sim::{CarKind, DT, Event, Input, Mode, Phase, Road, World};
@@ -20,6 +20,9 @@ struct Round {
     on: [f32; 4],
     /// How they came off: walking, over a wheel, sliding, and hit while going there, turning or going back.
     falls: [u32; 6],
+    /// Through doors, under feet, stars, and bumps.
+    tricks: [u32; 4],
+    style: f32,
 }
 
 fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Round {
@@ -56,6 +59,11 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
                     }
                 }
                 Event::Died => r.died += 1,
+                Event::Stunt(trick, _) => r.tricks[*trick as usize] += 1,
+                Event::Bump(_) => {
+                    r.tricks[3] += 1;
+                    continue;
+                }
                 _ => continue,
             }
             if talks {
@@ -82,14 +90,15 @@ fn play(kind: CarKind, (road, mode): (Road, Mode), seed: u64, talks: bool) -> Ro
             println!("{} {:?} {:?} {:.1}", l.vehicle, l.body, l.empty.map(|e| e.keeper), l.roll);
         }
     }
-    Round { seconds: w.clock, strokes: w.strokes as u32, done: w.phase == Phase::Done, ..r }
+    Round { seconds: w.clock, strokes: w.strokes as u32, done: w.phase == Phase::Done, style: w.style, ..r }
 }
 
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
     let mut says = |what: &str| words.iter().position(|w| w == what).map(|i| words.remove(i)).is_some();
     let mode = if says("race") { Mode::Race } else { Mode::Golf };
-    let quarry = says("quarry");
+    let only = [("quarry", Road::QuarryDrop), ("studio", Road::MovieStudio)].into_iter().find(|(name, _)| says(name)).map(|(_, road)| road);
+    let everything = says("all");
     let car = |word: &str| CarKind::EVERY.into_iter().find(|k| format!("{k:?}").to_lowercase() == word);
     if words.first().is_some_and(|w| w == "trace") {
         let number = |i: usize| words.get(i).and_then(|w| w.parse::<u64>().ok()).unwrap_or(0);
@@ -99,9 +108,9 @@ fn main() {
     let rounds = words.first().and_then(|w| w.parse().ok()).unwrap_or(20);
     let mut kinds: Vec<CarKind> = words.iter().skip(1).filter_map(|w| car(w)).collect();
     if kinds.is_empty() {
-        kinds = CarKind::EVERY.into_iter().filter(|k| k.is_bike()).collect();
+        kinds = CarKind::EVERY.into_iter().filter(|k| everything || k.is_bike()).collect();
     }
-    let roads = Road::ALL.into_iter().filter(move |r| if quarry { *r == Road::QuarryDrop } else { !matches!(r, Road::PuttPalace | Road::CutUp | Road::QuarryDrop) });
+    let roads = Road::ALL.into_iter().filter(move |r| only.map_or(Road::LEGENDARY.contains(r), |road| *r == road));
     let boards: Vec<(CarKind, Road, u64)> =
         kinds.iter().flat_map(|k| roads.clone().flat_map(move |r| (1..=rounds).map(move |s| (*k, r, s)))).collect();
     let next = AtomicUsize::new(0);
@@ -139,6 +148,8 @@ fn main() {
         let falls = ["walking", "over a wheel", "sliding", "hit going there", "turning", "going back"];
         let falls: Vec<String> = falls.iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.falls[i] as f32))).collect();
         println!("{:<26} fell: {}", "", falls.join(", "));
+        let tricks: Vec<String> = ["doors", "feet", "stars", "bumps"].iter().enumerate().map(|(i, name)| format!("{name} {:.1}", mean(&|r| r.tricks[i] as f32))).collect();
+        println!("{:<26} {}, style {:.0}", "", tricks.join(", "), mean(&|r| r.style));
     };
     let each = all.len() / kinds.len();
     for (kind, (mine, played)) in kinds.iter().zip(all.chunks(each).zip(boards.chunks(each))) {

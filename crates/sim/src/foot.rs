@@ -570,7 +570,7 @@ impl World {
         let inside = |p: (f32, f32)| (road.keep_in(p.0, p.1, GIRTH), p.1);
         let far = |p: (f32, f32)| (p.0 - w.x).long_side(p.1 - w.s);
         // Nor by one that is in the rock beside a ledge.
-        let rock = |p: (f32, f32)| self.quarry.is_some() && quarry::floor(p.0, p.1) > w.y + quarry::STEP;
+        let rock = |p: (f32, f32)| self.road.hilly() && self.road.floor(p.0, p.1) > w.y + quarry::STEP;
         let cost = |p: (f32, f32)| far(p) + if inside(p) != p || rock(p) { 20.0 } else { 0.0 };
         let (left, right) = (door(kind, &b, -1.0), door(kind, &b, 1.0));
         let to = if cost(left) < cost(right) { left } else { right };

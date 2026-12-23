@@ -285,6 +285,12 @@ impl World {
                 force = ball.collide(v.x, v.s, v.vs, self.traffic.vehicles[i].kind).max(force);
             }
         }
+        if self.road == Road::MovieStudio {
+            let before = ball.pos;
+            let event = ball.step(self.road, DT);
+            let struck = studio::strike(ball, before, self.tick - ago);
+            return (if event == BallEvent::None && struck > 2.0 { BallEvent::Barrier } else { event }, force);
+        }
         if self.quarry.is_some() {
             self.blow_up(ball, self.tick - ago);
         }
