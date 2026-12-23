@@ -29,8 +29,8 @@ h-windmill  road=5 hole=3 bare after=2 clip=7 car=16 driver=1 any on=ball from=1
 h-tunnel    road=5 hole=5 bare after=2 clip=8 car=3 driver=0 on=ball from=0,1.2,-5,0,0.6,8,62
 h-volcano   road=5 hole=6 bare after=2 clip=8 car=3 driver=4 on=ball from=2.4,1.0,-5,0,0.9,8,58
 g-cop3      bots=3 chase road=0 car=1 driver=4 seed=2 after=24 clip=8 bare on=1 from=2.2,1.1,-6,0,1.0,30,60
-g-cop5      bots=3 chase road=2 car=1 driver=4 seed=2 after=45 clip=10 bare
-d-chase1    bots=3 chase road=2 car=6 driver=2 seed=2 after=34 clip=10 bare
+m-fall      race road=8 at=108 traffic=0 car=3 driver=2 x=0 bare after=0.3 clip=9 slow=6.3,8.5,0.5 from=-1.0,1.6,-4.6,0,3.4,20,72
+m-mole      race road=8 at=1165 traffic=0 car=1 driver=4 x=0 bare after=0.3 clip=5 slow=1.7,4,0.55 from=1.3,0.5,-5.5,0,8.5,20,86
 d-start     bots=3 road=0 car=1 driver=4 seed=4 after=0.5 clip=12
 g-start2    bots=3 road=4 car=0 driver=1 seed=4 bare after=0.5 clip=9
 g-worm      race road=4 at=600 act=stroll driver=3 does=dance:worm bare after=20.2 clip=7 on=foot from=1.6,0.7,5.5,0,0.7,-6,40
@@ -62,5 +62,5 @@ v-bus       race road=7 at=1480 bare car=5 driver=4 x=-4 after=0.3 clip=6 from=-
 v-ice       race road=7 at=2720 bare car=4 driver=1 x=-4 after=0.3 clip=6 from=5.5,-0.7,7,0,2.4,0,58
 v-volcano   road=5 hole=6 bare after=2 clip=8 car=3 driver=4 on=ball from=0.8,1.6,-5.4,0,1.9,8,72
 v-kraken    road=0 car=1 driver=4 wear=blast_kraken act=encore bare after=6.4 clip=5 spot=-4.5,1.2,3009,0.3,4.2,2999,70
-v-guitar    race road=2 at=900 act=stroll driver=4 does=dance:guitar bare after=20.4 clip=6 on=foot from=-0.5,0.7,4.2,0,1.3,-6,60
+v-mole      race road=8 at=1165 traffic=0 car=1 driver=4 x=0 bare after=0.3 clip=5 slow=1.7,4,0.55 from=0.8,0.6,-6.5,0,7,20,96
 v-end       race calm road=0 seed=6 traffic=0 car=1 driver=4 at=900 bare empty after=3 clip=6 from=0,1.5,-13,0,5.2,12,66
