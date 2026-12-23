@@ -32,7 +32,7 @@ fn play(skill: usize, seed: u64, kind: CarKind, slot: usize, only: Option<usize>
         }
         let doing = bot.doing();
         let began = Instant::now();
-        let input = bot.press(&w);
+        let input = bot.press(&w, &[]);
         let took = began.elapsed().as_secs_f64();
         r.cost += took;
         r.steps += 1;

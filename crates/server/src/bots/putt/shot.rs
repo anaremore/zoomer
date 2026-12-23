@@ -10,14 +10,16 @@ use super::{dice::Dice, lay::Lay, way::{Goal, Shape}};
 
 /// Steps of the rules to one of looking ahead, and the most seconds of that.
 const COARSE: u32 = 4;
+/// The same for a first look.
+const ROUGH: u32 = 8;
 const LONGEST: f32 = 14.0;
 /// How fast the car may be when it hits, m/s.
-const SPEEDS: [f32; 9] = [1.4, 2.4, 3.6, 5.2, 7.2, 9.5, 12.0, 15.0, 18.0];
+const SPEEDS: [f32; 9] = [1.2, 2.0, 3.0, 4.4, 6.0, 8.0, 10.5, 13.0, 15.5];
 /// The best this many of a first look get a second one.
 const PICKED: usize = 6;
 /// Strokes that a hit costs that makes the ball come back into the car, or run into something that nobody
 /// can tell where it sends it: another ball, or a car.
-const COMES_BACK: f32 = 0.7;
+const COMES_BACK: f32 = 0.3;
 const RUNS_INTO: f32 = 0.6;
 
 /// Where to hit the ball from.
@@ -41,13 +43,13 @@ impl Shot {
     }
 
     /// Room it takes to get this fast and be straight by then.
-    pub fn run_up(&self) -> f32 {
-        1.5 + self.speed * self.speed / 11.0
+    pub fn run_up(&self, shape: &Shape) -> f32 {
+        1.2 + shape.run_up(self.speed)
     }
 
     pub fn goal(&self, lay: &Lay, shape: &Shape) -> Goal {
         let (x, s) = self.stand(shape, 0.0);
-        let least = self.run_up();
+        let least = self.run_up(shape);
         let far = free(lay, shape, self, least + 7.0);
         Goal::Behind { x, s, heading: self.heading, near: least.min(far - 0.5).max(0.4), far: far.max(1.0) }
     }
@@ -103,23 +105,25 @@ pub struct Roll {
     ticks: Option<u32>,
     /// Where the car stands and which way it goes, for balls that come back.
     car: Option<(Spot, f32)>,
+    /// Steps of the rules at once.
+    pace: u32,
     done: u32,
     still: u32,
 }
 
 impl Roll {
     pub fn new(ball: Ball, ticks: Option<u32>, car: Option<(Spot, f32)>) -> Self {
-        Self { ball, from: ball.pos, ticks, car, done: 0, still: 0 }
+        Self { ball, from: ball.pos, ticks, car, pace: COARSE, done: 0, still: 0 }
     }
 
     /// Goes on until it is over or `steps` are used up. Then says how many strokes are left from where the
     /// ball ends: none if it went in.
     pub fn go_on(&mut self, lay: &Lay, clutter: &Clutter, steps: &mut u32) -> Option<f32> {
-        let dt = DT * COARSE as f32;
+        let dt = DT * self.pace as f32;
         while *steps > 0 {
             *steps -= 1;
             let ball = &mut self.ball;
-            let event = lay.hole.roll(ball, self.ticks.map(|t| t + self.done * COARSE), dt);
+            let event = lay.hole.roll(ball, self.ticks.map(|t| t + self.done * self.pace), dt);
             self.done += 1;
             let (x, s) = (ball.pos.x, ball.pos.s);
             match event {
@@ -129,14 +133,14 @@ impl Roll {
             }
             // On a slope it may only be turning round.
             self.still = if ball.vel.x.abs() + ball.vel.s.abs() < 0.12 { self.still + 1 } else { 0 };
-            if self.still > 8 {
+            if self.still * self.pace > 32 {
                 return Some(left_from(lay, x, s));
             }
             if clutter.meets(x, s) {
                 return Some(left_from(lay, x, s) + RUNS_INTO);
             }
             if let Some((car, heading)) = self.car
-                && self.done > 18
+                && self.done * self.pace > 72
             {
                 let ((sin, cos), (dx, ds)) = (heading.sin_cos(), (x - car.0, s - car.1));
                 if (dx * cos - ds * sin).abs() < 2.0 && (-2.5..5.0).contains(&(dx * sin + ds * cos)) {
@@ -224,7 +228,7 @@ impl Planner {
             if room < 1.5 {
                 continue;
             }
-            let speeds = SPEEDS.into_iter().map(|speed| Shot { speed, ..shot }).filter(|s| s.run_up() <= room);
+            let speeds = SPEEDS.into_iter().map(|speed| Shot { speed, ..shot }).filter(|s| s.run_up(&self.shape) <= room);
             self.todo.extend(speeds);
             return;
         }
@@ -242,7 +246,8 @@ impl Planner {
         let (a, f) = (self.eye.aim * 1.2, self.eye.force * 1.2);
         let (aim, speed) = [(0.0, 1.0), (a, 1.0), (-a, 1.0), (0.0, 1.0 + f), (0.0, 1.0 - f)][nth];
         let shot = shot.off(aim, speed);
-        Roll::new(self.hit(&shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading)))
+        let pace = if self.round == 0 { ROUGH } else { COARSE };
+        Roll { pace, ..Roll::new(self.hit(&shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading))) }
     }
 
     /// Thinks for so many steps of a ball. True once it knows enough.
@@ -258,8 +263,8 @@ impl Planner {
                     continue;
                 }
                 // A long way round takes time.
-                let stand = shot.stand(&self.shape, shot.run_up());
-                shot.worth = 1.0 + sum / times as f32 + (stand.0 - self.from.0).hypot(stand.1 - self.from.1) / 300.0;
+                let stand = shot.stand(&self.shape, shot.run_up(&self.shape));
+                shot.worth = 1.0 + sum / times as f32 + (stand.0 - self.from.0).hypot(stand.1 - self.from.1) / 150.0;
                 shot.worth += self.dice.around() * self.eye.blur;
                 self.seen.push(shot);
                 self.now = None;
@@ -293,7 +298,7 @@ impl Planner {
             self.todo.extend([(turn, 1.0), (-turn, 1.0), (0.0, 1.0 + press), (0.0, 1.0 - press)].map(|(a, f)| shot.off(a, f)));
         }
         let shape = self.shape;
-        self.todo.retain(|s| free(self.lay, &shape, s, 32.0) >= s.run_up().min(31.0));
+        self.todo.retain(|s| free(self.lay, &shape, s, 32.0) >= s.run_up(&shape).min(31.0));
         false
     }
 

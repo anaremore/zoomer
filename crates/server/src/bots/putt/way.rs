@@ -4,7 +4,7 @@
 
 use std::{cmp::Reverse, collections::BinaryHeap, f32::consts::TAU, sync::OnceLock};
 
-use sim::{BALL_RADIUS, Body, Car, CarKind, Input, Road, Weather, World, putt::Spot, wrap};
+use sim::{BALL_RADIUS, Body, Car, CarKind, Input, Road, Weather, World, TICK_RATE, putt::Spot, wrap};
 
 use super::lay::{Lay, flood};
 
@@ -17,6 +17,8 @@ const PIECE: f32 = 1.5;
 const MOST: usize = 12_000;
 /// Meters that changing between forward and back counts for.
 const SWITCH: f32 = 5.0;
+/// For hits faster than this it takes boost, m/s.
+pub const BOOSTED: f32 = 9.0;
 
 /// What a bot has to know about its car. Tried out, so that it is right whatever the car becomes.
 #[derive(Clone, Copy)]
@@ -28,16 +30,27 @@ pub struct Shape {
     /// One over the radius of its tightest turn, and the distance between its axles.
     tight: f32,
     base: f32,
+    /// How fast it gets going, m/s^2, without boost and with it.
+    pull: (f32, f32),
 }
 
 impl Shape {
     pub fn of(kind: CarKind) -> Self {
         static ALL: [OnceLock<Shape>; CarKind::EVERY.len()] = [const { OnceLock::new() }; CarKind::EVERY.len()];
         *ALL[kind.index() as usize].get_or_init(|| {
-            let mut w = World::new(1, 50.0).with_road(Road::PuttPalace).with_car(kind);
-            while w.phase != sim::Phase::Playing {
-                w.step(Input::default(), &mut Vec::new());
+            let mut fresh = World::new(1, 50.0).with_road(Road::PuttPalace).with_car(kind);
+            while fresh.phase != sim::Phase::Playing {
+                fresh.step(Input::default(), &mut Vec::new());
             }
+            let pull = [false, true].map(|boost| {
+                let mut w = fresh.clone();
+                (w.car.x, w.car.s, w.boost) = (5.0, 10.0, 1.0);
+                for _ in 0..TICK_RATE * 5 / 4 {
+                    w.step(Input { throttle: 1.0, boost, ..Input::default() }, &mut Vec::new());
+                }
+                w.car.speed / 1.25
+            });
+            let mut w = fresh;
             (w.car.x, w.car.s) = (0.0, 40.0);
             for _ in 0..360 {
                 w.car.x = 0.0;
@@ -52,8 +65,15 @@ impl Shape {
                 grip: spec.grip,
                 tight,
                 base: w.car.steered.tan() / tight,
+                pull: pull.into(),
             }
         })
+    }
+
+    /// How far it takes to get this fast.
+    pub fn run_up(&self, speed: f32) -> f32 {
+        let pull = if speed > BOOSTED { self.pull.1 } else { self.pull.0 };
+        speed * speed / (1.6 * pull.max(1.0))
     }
 
     /// The middles of three circles that cover the car, and how big they are.
