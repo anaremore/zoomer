@@ -107,13 +107,15 @@ pub struct Roll {
     car: Option<(Spot, f32)>,
     /// Steps of the rules at once.
     pace: u32,
+    /// Bounces off walls that can still be foreseen.
+    sees: u32,
     done: u32,
     still: u32,
 }
 
 impl Roll {
     pub fn new(ball: Ball, ticks: Option<u32>, car: Option<(Spot, f32)>) -> Self {
-        Self { ball, from: ball.pos, ticks, car, pace: COARSE, done: 0, still: 0 }
+        Self { ball, from: ball.pos, ticks, car, pace: COARSE, sees: u32::MAX, done: 0, still: 0 }
     }
 
     /// Goes on until it is over or `steps` are used up. Then says how many strokes are left from where the
@@ -128,6 +130,8 @@ impl Roll {
             let (x, s) = (ball.pos.x, ball.pos.s);
             match event {
                 BallEvent::Holed => return Some(0.0),
+                BallEvent::Barrier if self.sees == 0 => return Some(left_from(lay, x, s) + 0.4),
+                BallEvent::Barrier => self.sees -= 1,
                 BallEvent::Lost => return Some(left_from(lay, self.from.x, self.from.s) + 0.3),
                 _ => {}
             }
@@ -179,6 +183,8 @@ pub struct Eye {
     /// How far off their hits usually are: radians, and share of the speed.
     pub aim: f32,
     pub force: f32,
+    /// How many bounces they can see coming.
+    pub sees: u32,
     /// Strokes that they misjudge a shot by.
     pub blur: f32,
 }
@@ -247,7 +253,7 @@ impl Planner {
         let (aim, speed) = [(0.0, 1.0), (a, 1.0), (-a, 1.0), (0.0, 1.0 + f), (0.0, 1.0 - f)][nth];
         let shot = shot.off(aim, speed);
         let pace = if self.round == 0 { ROUGH } else { COARSE };
-        Roll { pace, ..Roll::new(self.hit(&shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading))) }
+        Roll { pace, sees: self.eye.sees, ..Roll::new(self.hit(&shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading))) }
     }
 
     /// Thinks for so many steps of a ball. True once it knows enough.

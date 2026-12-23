@@ -15,7 +15,7 @@ use sim::{Ball, Body, DT, Input, TICK_RATE, Vec3, World, putt::Spot, wrap};
 use dice::Dice;
 use lay::{Lay, lay};
 use shot::{Clutter, Eye, Planner, Roll, Shot};
-use way::{Goal, Mark, Search, BOOSTED, Shape, follow, pace, pedals, steer};
+use way::{Goal, Mark, Search, BOOSTED, Shape, climb, follow, pace, pedals, steer};
 
 /// Of thinking in one step: steps of a ball for planning, places to look at for a way, and steps of the ball
 /// that is rolling.
@@ -46,9 +46,9 @@ struct Traits {
 /// Found by trying, see `nine_holes`.
 fn traits(skill: Skill) -> Traits {
     match skill {
-        Skill::Easy => Traits { eye: Eye { aim: 0.05, force: 0.11, blur: 0.3 }, cruise: 7.5, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
-        Skill::Normal => Traits { eye: Eye { aim: 0.028, force: 0.075, blur: 0.15 }, cruise: 9.5, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
-        Skill::Hard => Traits { eye: Eye { aim: 0.016, force: 0.05, blur: 0.06 }, cruise: 12.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
+        Skill::Easy => Traits { eye: Eye { aim: 0.155, force: 0.12, sees: 1, blur: 0.3 }, cruise: 7.5, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
+        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.085, sees: 2, blur: 0.15 }, cruise: 9.5, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
+        Skill::Hard => Traits { eye: Eye { aim: 0.085, force: 0.05, sees: 4, blur: 0.06 }, cruise: 12.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
     }
 }
 
@@ -120,8 +120,16 @@ pub struct Putter {
 
 impl Putter {
     pub fn new(skill: Skill, seed: u32) -> Self {
+        #[allow(unused_mut)]
+        let mut traits = traits(skill);
+        #[cfg(test)]
+        for (name, v) in [("AIM", &mut traits.eye.aim), ("FORCE", &mut traits.eye.force)] {
+            if let Some(n) = std::env::var(name).ok().and_then(|n| n.parse().ok()) {
+                *v = n;
+            }
+        }
         Self {
-            traits: traits(skill),
+            traits,
             dice: Dice::new(seed),
             hole: None,
             strokes: 0,
@@ -182,7 +190,7 @@ impl Putter {
             self.think_again(w);
         }
         if round.done {
-            return if w.foot.is_some() { self.stroll(w) } else { pedals(&w.car, 0.0, 0.0) };
+            return if w.foot.is_some() { self.stroll(w) } else { pedals(&w.car, 0.0, 0.0, 0.0) };
         }
         // Repairs the car as on any other course, once it is worth it.
         if w.foot.is_some() || w.disabled() || w.car.damage.broken() > 1 && round.left(w.tick) > 50.0 {
@@ -191,7 +199,7 @@ impl Putter {
             }
             self.mark.1 = w.tick;
             let stands = w.car.speed.abs() < 1.0;
-            return if w.foot.is_some() { sim::bot::drive(w) } else { Input { door: stands, ..pedals(&w.car, 0.0, 0.0) } };
+            return if w.foot.is_some() { sim::bot::drive(w) } else { Input { door: stands, ..pedals(&w.car, 0.0, 0.0, 0.0) } };
         }
         let lay = lay(round.hole);
         let shape = Shape::of(w.car.kind);
@@ -264,17 +272,17 @@ impl Putter {
         match &mut self.doing {
             Doing::Think => {
                 self.think(w, people, lay, shape);
-                pedals(car, 0.0, 0.0)
+                pedals(car, 0.0, 0.0, 0.0)
             }
             Doing::Ask { until } => {
                 if w.tick >= *until {
                     self.think_again(w);
                     self.fails = 1;
                 }
-                Input { fix: true, ..pedals(car, 0.0, 0.0) }
+                Input { fix: true, ..pedals(car, 0.0, 0.0, 0.0) }
             }
             Doing::Shake { speed, steer, until } => {
-                let input = pedals(car, *speed, *steer);
+                let input = pedals(car, *speed, *steer, climb(w, shape));
                 if w.tick >= *until {
                     self.think_again(w);
                 }
@@ -291,14 +299,14 @@ impl Putter {
                 if far > 2.5 {
                     self.note(w, || "lost its way".into());
                     self.find_way(w);
-                    return pedals(car, 0.0, 0.0);
+                    return pedals(car, 0.0, 0.0, 0.0);
                 }
-                match follow(way, at, car, shape, self.held.0, w.weather) {
+                match follow(way, at, car, shape, self.held.0, w) {
                     Some(input) => input,
                     None => {
                         let shot = self.shots[0];
                         self.doing = Doing::Line { swing: Swing { shot, speed: shot.speed }, tried: 0, plan: None };
-                        pedals(car, 0.0, 0.0)
+                        pedals(car, 0.0, 0.0, 0.0)
                     }
                 }
             }
@@ -307,10 +315,10 @@ impl Putter {
                 let (before, aside) = swing.off_line(w, shape);
                 if before >= *to || w.tick > self.mark.1 + TICK_RATE {
                     self.doing = Doing::Line { swing, tried, plan: None };
-                    return pedals(car, 0.0, 0.0);
+                    return pedals(car, 0.0, 0.0, 0.0);
                 }
                 let off = wrap(car.heading() - swing.shot.heading);
-                pedals(car, -3.0, steer(car, shape, off * 0.9 - aside * 0.3, w.weather))
+                pedals(car, -3.0, steer(car, shape, off * 0.9 - aside * 0.3, w.weather), climb(w, shape))
             }
             Doing::Line { .. } => self.line_up(w, lay, shape),
             Doing::Run { swing, since } => {
@@ -402,7 +410,7 @@ impl Putter {
 
     /// Behind the ball: tries the hit in its head, and goes when the time is right.
     fn line_up(&mut self, w: &World, lay: &'static Lay, shape: &Shape) -> Input {
-        let wait = pedals(&w.car, 0.0, 0.0);
+        let wait = pedals(&w.car, 0.0, 0.0, 0.0);
         let Some(round) = &w.putt else { return wait };
         let ball_lies = w.ball.vel.x.hypot(w.ball.vel.s) < 0.01;
         if w.car.speed.abs() > 0.2 || !ball_lies {
@@ -422,7 +430,7 @@ impl Putter {
                 if worth + 0.05 < plan.best.0 {
                     plan.best = (worth, plan.began + wait);
                 }
-                return pedals(&w.car, 0.0, 0.0);
+                return pedals(&w.car, 0.0, 0.0, 0.0);
             }
             if ticks >= plan.best.1 {
                 self.doing = Doing::Run { swing: *swing, since: w.tick };
@@ -485,7 +493,7 @@ impl Swing {
         let off = wrap(w.car.heading() - self.shot.heading);
         // Faster on the way there if there is time to slow down again.
         let speed = (self.speed * self.speed + 2.0 * 3.0 * (before - 2.0).max(0.0)).sqrt().min(self.speed.max(5.0));
-        let input = pedals(&w.car, speed, steer(&w.car, shape, -aside * 0.3 - off * 0.95, w.weather));
+        let input = pedals(&w.car, speed, steer(&w.car, shape, -aside * 0.3 - off * 0.95, w.weather), climb(w, shape));
         Input { boost: self.speed > BOOSTED && input.throttle > 0.5, ..input }
     }
 

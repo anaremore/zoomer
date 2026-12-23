@@ -17,6 +17,9 @@ const PIECE: f32 = 1.5;
 const MOST: usize = 12_000;
 /// Meters that changing between forward and back counts for.
 const SWITCH: f32 = 5.0;
+/// What a slope of one up for each one along pulls with, m/s^2. If this is a little wrong, it drives up a little
+/// slower or faster than it wanted to.
+const HILL: f32 = 14.0;
 /// For hits faster than this it takes boost, m/s.
 pub const BOOSTED: f32 = 9.0;
 
@@ -368,7 +371,7 @@ pub fn pace(marks: &mut [Mark], shape: &Shape, cruise: f32) {
 
 /// Drives along a way. `at` is how far it has come, and `most` the speed it may have. Gives what to do,
 /// or nothing once it is there.
-pub fn follow(marks: &[Mark], at: &mut usize, car: &Car, shape: &Shape, most: f32, weather: Weather) -> Option<Input> {
+pub fn follow(marks: &[Mark], at: &mut usize, car: &Car, shape: &Shape, most: f32, w: &World) -> Option<Input> {
     let behind = |m: &Mark| {
         let (sin, cos) = m.heading.sin_cos();
         ((car.x - m.x) * sin + (car.s - m.s) * cos) * if m.back { -1.0 } else { 1.0 }
@@ -390,7 +393,7 @@ pub fn follow(marks: &[Mark], at: &mut usize, car: &Car, shape: &Shape, most: f3
     let way = if m.back { -1.0 } else { 1.0 };
     let off = wrap(car.heading() - m.heading + m.bend * ahead * way);
     let bend = m.bend - aside * 0.3 - off * 0.9 * way;
-    Some(pedals(car, speed * way, steer(car, shape, bend, weather)))
+    Some(pedals(car, speed * way, steer(car, shape, bend, w.weather), climb(w, shape)))
 }
 
 /// The wheel for a bend, whatever the speed.
@@ -400,8 +403,15 @@ pub fn steer(car: &Car, shape: &Shape, bend: f32, weather: Weather) -> f32 {
     car.steer_to(angle, &Input::default(), weather)
 }
 
-/// Gas and brake for a speed, below zero for backwards.
-pub fn pedals(car: &Car, want: f32, steer: f32) -> Input {
+/// Share of the gas that it takes to stand still on the hill it is on, below zero downhill.
+pub fn climb(w: &World, shape: &Shape) -> f32 {
+    let Some(round) = &w.putt else { return 0.0 };
+    let ((sin, cos), (across, along)) = (w.car.heading().sin_cos(), round.map().slope(w.car.x, w.car.s));
+    (across * sin + along * cos) * HILL / shape.pull.0
+}
+
+/// Gas and brake for a speed, below zero for backwards. `climb` is for the hill.
+pub fn pedals(car: &Car, want: f32, steer: f32, climb: f32) -> Input {
     let speed = car.speed * car.drift.cos();
     let mut input = Input { steer, ..Input::default() };
     if want.abs() < 0.05 {
@@ -414,12 +424,12 @@ pub fn pedals(car: &Car, want: f32, steer: f32) -> Input {
         }
     } else if want > 0.0 {
         if speed < want {
-            input.throttle = ((want - speed) * 0.6).clamp(0.13, 1.0);
+            input.throttle = ((want - speed) * 0.6 + climb).clamp(0.13, 1.0);
         } else if speed > want + 0.4 {
             input.brake = ((speed - want) * 0.4).min(1.0);
         }
     } else if speed > want {
-        input.brake = ((speed - want) * 0.6).clamp(0.13, 1.0);
+        input.brake = ((speed - want) * 0.6 - climb).clamp(0.13, 1.0);
     } else if speed < want - 0.4 && speed < -1.0 {
         input.throttle = ((want - speed) * 0.4).min(1.0);
     }
