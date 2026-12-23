@@ -392,7 +392,8 @@ impl Game {
         };
         // First, as it is what puts them beside the last cup right away.
         let mut out: Vec<ToServer> = self.share.putted(world, &self.events, true).map(ToServer::Putted).into_iter().collect();
-        if let Some(mut play) = self.share.play(world, mark, if honks { HORN } else { 0 }, hit || done) {
+        let end = if let Phase::Playing { deadline, .. } = room.phase { deadline } else { None };
+        if let Some(mut play) = self.share.play(world, mark, if honks { HORN } else { 0 }, hit || done, end) {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }

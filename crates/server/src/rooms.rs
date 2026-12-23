@@ -3411,7 +3411,7 @@ mod tests {
         t.start();
         let Phase::Playing { start, deadline: Some(end), .. } = t.room().phase else { panic!() };
         assert_eq!(end, GO_TICK + protocol::CUT_UP);
-        let mut go = |t: &mut Table, tick: u32, s: i32, run: (u8, u32)| {
+        let go = |t: &mut Table, tick: u32, s: i32, run: (u8, u32)| {
             t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
             t.rooms.tick(t.now);
             let Body::Driving(car) = t.last(0).body else { panic!() };
