@@ -93,6 +93,11 @@ impl Traffic {
         self.world.vehicle(vehicle as usize)
     }
 
+    /// The next hole of the putting course, where nothing is left standing about.
+    pub fn go_to_hole(&mut self, hole: u8, since: u32) {
+        self.world.go_to_hole(hole.into(), since);
+    }
+
     /// Whoever is getting into a vehicle.
     pub fn keeper(&self, vehicle: u16) -> Option<u8> {
         self.world.keeper(vehicle as u32)
@@ -261,7 +266,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true }
     }
 
     /// Follows the news like a player who doesn't touch anything.

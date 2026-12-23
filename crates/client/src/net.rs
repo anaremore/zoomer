@@ -67,6 +67,9 @@ pub struct Player {
     pub connected: bool,
     /// In this match. With `sim::LIVES` of them they are out.
     pub deaths: u8,
+    pub playing: bool,
+    /// What they have on the card of mini golf.
+    pub card: protocol::Card,
     pub result: Option<PlayerResult>,
 }
 
@@ -87,6 +90,8 @@ pub struct Room {
     pub you: u8,
     pub host: u8,
     pub setup: MatchSetup,
+    /// The hole of mini golf that is on, or comes next.
+    pub green: Option<protocol::Green>,
     pub players: Vec<Player>,
     /// Who hears whom during a match.
     pub hear: protocol::Hear,
@@ -182,6 +187,8 @@ pub struct Remote {
     pub damage: sim::Damage,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
+    /// We can hit their ball.
+    pub hits: bool,
     /// Our car can run into theirs right now.
     pub solid: bool,
 }

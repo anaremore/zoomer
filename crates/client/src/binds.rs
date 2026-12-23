@@ -53,6 +53,8 @@ pub enum Action {
     SwapPedals,
     /// Also works in the menus.
     Picture,
+    /// The scorecard of mini golf, for as long as it is held.
+    Card,
 }
 use Action::*;
 
@@ -76,11 +78,11 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 40] = [
+    pub const ALL: [Action; 41] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger, SwapPedals,
-        Picture,
+        Picture, Card,
     ];
 
     pub fn index(self) -> usize {
@@ -94,7 +96,7 @@ impl Action {
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
-            Help | Softer | Stronger | SwapPedals | Picture => Group::Rest,
+            Help | Softer | Stronger | SwapPedals | Picture | Card => Group::Rest,
         }
     }
 
@@ -137,6 +139,7 @@ impl Action {
             Stronger => "Wheel strength up",
             SwapPedals => "Swap the pedals",
             Picture => "Save a picture",
+            Card => "Scorecard (hold)",
         }
     }
 
@@ -178,6 +181,7 @@ impl Action {
             Stronger => "stronger",
             SwapPedals => "swap_pedals",
             Picture => "picture",
+            Card => "card",
         }
     }
 
@@ -185,7 +189,7 @@ impl Action {
     pub fn is_on(self, device: Device) -> bool {
         match device {
             Device::Keyboard => true,
-            _ if self == Picture => true,
+            _ if matches!(self, Picture | Card) => true,
             // Without letters there is nothing to chat with.
             _ if matches!(self.group(), Group::Alone | Group::Rest) || self == Chat => false,
             Device::Gamepad => true,
@@ -203,7 +207,7 @@ impl Action {
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
-            Help | Softer | Stronger | SwapPedals | Picture => everywhere,
+            Help | Softer | Stronger | SwapPedals | Picture | Card => everywhere,
         }
     }
 
@@ -260,6 +264,7 @@ impl Action {
                 Stronger => [key(BracketRight), None],
                 SwapPedals => [key(KeyP), None],
                 Picture => [key(F12), None],
+                Card => [key(KeyL), None],
             },
             Device::Gamepad => match self {
                 Gas => [axis(5, true), None],
@@ -279,6 +284,7 @@ impl Action {
                 Talk => [button(pad::RIGHT_STICK), None],
                 Phrase(0) => [button(pad::LEFT), None],
                 Phrase(1) => [button(pad::RIGHT), None],
+                Card => [button(pad::BACK), None],
                 _ => none,
             },
             // As a G29 has them. A G920 has all of these too, see `wheel::Rim`.
@@ -300,6 +306,7 @@ impl Action {
                 Siren => [button(3), None],
                 Door => [button(wheel::D_PAD), None],
                 Talk => [button(10), button(11)],
+                Card => [button(8), None],
                 _ => none,
             },
         }

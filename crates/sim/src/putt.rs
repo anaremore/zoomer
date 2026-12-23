@@ -47,8 +47,6 @@ use crate::{exact::Exact, *};
 pub const HOLES: usize = 9;
 /// More strokes than this don't count, and nobody gets to make them.
 pub const MOST_STROKES: u32 = 10;
-/// Whoever isn't done by then is written down for `MOST_STROKES`.
-pub const HOLE_TICKS: u32 = 90 * TICK_RATE;
 /// In a match, whoever is done is out of the car this long after the ball dropped, or right away after giving up.
 pub const ASIDE: u32 = TICK_RATE;
 /// Seconds for which touching the ball again is still the same stroke.
@@ -267,6 +265,12 @@ pub struct Hole {
 }
 
 impl Hole {
+    /// Steps there are for this hole: 90 s for par 2, and 30 more for each above that. Whoever isn't done by then is
+    /// written down for `MOST_STROKES`.
+    pub fn limit(&self) -> u32 {
+        (90 + 30 * self.par.saturating_sub(2)) * TICK_RATE
+    }
+
     /// How high the felt is above level.
     pub fn floor(&self, x: f32, s: f32) -> f32 {
         let pit = if self.pits.iter().any(|p| p.has(x, s)) { -PIT_DEPTH } else { 0.0 };
@@ -287,7 +291,7 @@ impl Hole {
     }
 
     /// Where the ball lies on the tee.
-    pub(crate) fn ball(&self) -> Ball {
+    pub fn ball(&self) -> Ball {
         let mut ball = Ball::resting_at(self.tee.0, self.tee.1);
         ball.pos.y += self.floor(self.tee.0, self.tee.1);
         ball
@@ -786,7 +790,7 @@ impl Round {
 
     /// Seconds left for this hole.
     pub fn left(&self, tick: u32) -> f32 {
-        HOLE_TICKS.saturating_sub(self.ticks(tick)) as f32 / TICK_RATE as f32
+        self.map().limit().saturating_sub(self.ticks(tick)) as f32 / TICK_RATE as f32
     }
 }
 
@@ -901,7 +905,7 @@ impl World {
             if let Some(r) = &mut self.putt {
                 r.spent += 1;
             }
-            if round.ticks(self.tick) >= HOLE_TICKS {
+            if round.ticks(self.tick) >= round.map().limit() {
                 self.write_down(round.hole, MOST_STROKES);
                 self.leave_hole(false, events);
             }
@@ -1014,7 +1018,7 @@ mod tests {
         // One stroke fewer is better, however long it took.
         let mut slower = w.clone();
         slower.putt.as_mut().unwrap().card[0] = 1;
-        slower.putt.as_mut().unwrap().spent = HOLES as u32 * HOLE_TICKS;
+        slower.putt.as_mut().unwrap().spent = holes().iter().map(Hole::limit).sum();
         assert!(slower.score() < w.score());
     }
 
