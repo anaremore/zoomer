@@ -189,6 +189,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let whole = hud;
     let hud = || ChildOf(dials);
     crate::parts::spawn(&mut commands, dials, medium.clone());
+    crate::hexed::spawn(&mut commands, dials, bold.clone(), medium.clone());
 
     commands.spawn((
         hud(),
@@ -419,7 +420,7 @@ fn text(
             Label::Gear if w.foot.is_some() => "on foot".into(),
             Label::Gear if w.disabled() => "broken down".into(),
             // A belt has no gears, and feet do the reversing.
-            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { "soda".into() } else { "no engine".into() },
+            Label::Gear if w.road.coasts() => if w.in_lee() { "in the slipstream".into() } else if rockets(w) { if w.boost > 0.0 { "soda" } else { "empty bottle" }.into() } else { "no engine".into() },
             Label::Gear if w.car.kind.is_bike() => if w.car.gear < 0 { "on foot, backwards".into() } else { String::new() },
             Label::Gear => {
                 let gear = match w.car.gear {

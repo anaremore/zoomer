@@ -76,12 +76,8 @@ fn theme(lap: i64) -> Theme {
 fn light(theme: Theme) -> CourseLook {
     match theme {
         Theme::Coast => CourseLook::sunset(),
-        Theme::City => {
-            let mut look = CourseLook::night();
-            // There is no ball here to be lost among the reflections.
-            look.palette.wet = crate::art::tone(0x4A3F96, 0.30);
-            look
-        }
+        // As dry as the mountain at night: pools of light under the lamps, and no reflections.
+        Theme::City => CourseLook::night(),
         Theme::Canyon => {
             use crate::art::tone;
             // The clear day of the beach, with warm dust in the air and red hills far away.

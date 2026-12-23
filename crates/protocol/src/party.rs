@@ -105,7 +105,7 @@ impl Rule {
             Self::IceCream => "The leader drives the ice cream van.",
             Self::Fore => "Giant golf balls roll down the hill, faster than you do.",
             Self::Oncoming => "Somebody told the traffic to come up this way.",
-            Self::Soda => "There is a shaken bottle of soda on the back. Boost to open it.",
+            Self::Soda => "One shaken bottle of soda on the back. Boost to open it, until it is empty.",
             Self::Mixed => "Everybody's steering is the wrong way round.",
             Self::Fog => "Thick fog. The road is in there somewhere.",
         }

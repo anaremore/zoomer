@@ -63,6 +63,7 @@ mod friends;
 mod garage;
 mod getaway;
 mod glide;
+mod hexed;
 mod highway;
 mod hill;
 mod hud;
@@ -739,7 +740,7 @@ fn main() -> AppExit {
             (scene::plugin, shade::plugin, flame::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
+            (hud::plugin, badge::plugin, feats::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,

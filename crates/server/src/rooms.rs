@@ -3233,6 +3233,52 @@ mod tests {
         protocol::Damage(damage)
     }
 
+    /// Left on its roof, a car stays there for everybody until somebody has heaved it back. Two are quicker.
+    #[test]
+    fn a_car_on_its_roof_is_turned_over_by_hand() {
+        let seconds = |helped: bool| {
+            let mut t = Table::new(2);
+            let road = sim::Road::MovieStudio.index();
+            t.say(0, ToServer::Setup(Setup { mode: Mode::Race, road, seed: 3, density: 0, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None })).unwrap();
+            t.start();
+            while t.last(0).tick < GO_TICK + 1000 {
+                (0..2).for_each(|who| t.drive(who, 1).unwrap());
+            }
+            let last = t.last(0);
+            let Body::Driving(car) = last.body else { panic!() };
+            let tilt = protocol::Tilt { roll: 3141, ..Default::default() };
+            let car = Car { speed: 0, tilt: Some(tilt), ..car };
+            let lies = State { tick: last.tick + 24, body: Body::Driving(car), ..last };
+            t.now += SECOND / 10;
+            t.say(0, play(lies)).unwrap();
+            assert_eq!(t.last(0), lies);
+            let over = |t: &Table| t.rooms.rooms.values().next().unwrap().traffic.as_ref().unwrap().is_overturned(lies.ride);
+            let mut works = 0;
+            for i in 0..60 {
+                t.now += SECOND / 4;
+                t.rooms.tick(t.now);
+                let act = if i == 0 { Act::Free } else { Act::Fixing };
+                let last = t.last(0);
+                t.say(0, play(foot(&last, last.tick + 60, car.x - 150, car.s, act))).unwrap();
+                assert!(matches!(t.last(0).body, Body::OnFoot(_)));
+                if helped && let Some(room) = t.rooms.rooms.values_mut().next() {
+                    // As if the other one had walked there.
+                    let there = foot(&room.seats[1].last, last.tick + 60, car.x - 150, car.s + 50, act);
+                    room.seats[1].last = there;
+                }
+                if i > 0 && !over(&t) {
+                    break;
+                }
+                assert!(i > 0 || over(&t));
+                works = i;
+            }
+            assert!(!over(&t));
+            works as f32 / 4.0
+        };
+        let (alone, together) = (seconds(false), seconds(true));
+        assert!((3.0..9.0).contains(&alone) && together < alone * 0.75, "{alone} s alone and {together} s together");
+    }
+
     #[test]
     fn repairs_take_their_time_and_a_hand_on_the_part() {
         let (mut t, vehicle, x, s) = around_a_car();

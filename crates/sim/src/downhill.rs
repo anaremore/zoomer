@@ -48,13 +48,17 @@ pub const BALES: [(f32, f32); 24] = [
 pub const BALE: f32 = 1.55;
 /// Whoever flies higher than this clears them.
 pub const BALE_HIGH: f32 = 1.3;
-/// Straw takes this share of the speed.
-const STRAW: f32 = 0.24;
+/// What a stack weighs (t), and the largest share of its speed that anybody loses to one.
+const STRAW: (f32, f32) = (0.32, 0.30);
+/// How much one side of a car is held back by it, rad/s at 40 m/s for all of a share.
+const CATCHES: f32 = 2.0;
 
 /// Feet push up to this speed, and that hard.
 const FEET: (f32, f32) = (4.0, 2.6);
 /// What a rocket made of soda adds, m/s^2.
 const SODA: f32 = 4.2;
+/// For how many seconds in all it does. There is one bottle, and nothing fills it up again.
+pub(crate) const BOTTLE: f32 = 5.0;
 /// The wind against a car of 1.4 tonnes, for every (m/s)^2. Without an engine, heavy things roll faster.
 const WIND: f32 = 0.00062;
 /// What is left of the wind close behind somebody, how close that is, and how far to the side.
@@ -155,6 +159,11 @@ impl World {
         Input { door: false, fix: false, manual: false, shift_up: false, shift_down: false, boost: soda, ..input }
     }
 
+    /// Whether a stack of straw is no longer where it stood.
+    pub fn is_strewn(&self, i: usize) -> bool {
+        self.strewn.is_some_and(|all| all & 1 << i != 0)
+    }
+
     /// Whether the player's car is close behind somebody, out of the wind.
     pub fn in_lee(&self) -> bool {
         let me = &self.car;
@@ -186,10 +195,29 @@ impl World {
             let (from, to) = (before + nose, self.car.s + nose);
             (from < s) != (to < s) && (self.car.x - x).abs() < BALE + half_width
         };
-        if low && self.car.speed > 3.0 && BALES.iter().find(met).is_some() {
-            self.slow_down(STRAW);
+        let there = |i: &usize| !self.is_strewn(*i);
+        if low && self.car.speed > 3.0 && let Some(i) = (0..BALES.len()).filter(there).find(|&i| met(&&BALES[i])) {
+            // The heavier, the less it notices. Who only clips a stack doesn't have to move all of it.
+            let off = BALES[i].0 - self.car.x;
+            let squarely = ((BALE + half_width - off.abs()) / half_width.min(BALE)).clamp(0.25, 1.0);
+            let share = (STRAW.0 / (STRAW.0 + spec.mass)).min(STRAW.1) * squarely;
+            if !self.car.kind.is_bike() {
+                self.car.spin += (off / BALE).clamp(-1.0, 1.0) * share * CATCHES * (self.car.speed / 40.0);
+            }
+            self.slow_down(share);
             self.miss_out();
-            events.push(Event::Bump(4.0));
+            self.strewn = Some(self.strewn.unwrap_or(0) | 1 << i);
+            events.push(Event::Bump(1.0 + 12.0 * share));
+        }
+        // Whoever comes behind somebody else finds the way clear.
+        let through = |b: Body| {
+            let floor = self.road.floor(b.x, b.s);
+            let met = |&(x, s): &(f32, f32)| (b.s - s).abs() < b.half_length && (b.x - x).abs() < BALE + b.half_width && b.y - floor < BALE_HIGH;
+            BALES.iter().position(met).map_or(0, |i| 1 << i)
+        };
+        let theirs = self.seen_rivals().map(through).fold(0, |all, one| all | one);
+        if theirs != 0 {
+            self.strewn = Some(self.strewn.unwrap_or(0) | theirs);
         }
         if self.twist == Some(Twist::Fore) && self.invulnerable <= 0.0 {
             self.meet_giants(events);
@@ -241,5 +269,17 @@ mod tests {
         for s in -225..2955 {
             assert!(Road::Downhill.climb(s as f32) <= 0.0, "up at {s}");
         }
+    }
+
+    /// Soda is for one good push, not for an engine: whoever never lets go of the button has none left soon.
+    #[test]
+    fn there_is_one_bottle() {
+        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill).with_twist(Some(Twist::FullTank));
+        let mut open = 0;
+        for _ in 0..40 * TICK_RATE {
+            w.step(Input { boost: true, ..crate::bot::drive(&w) }, &mut Vec::new());
+            open += u32::from(w.car.boosting);
+        }
+        assert!(w.car.s > 200.0 && open.abs_diff(5 * TICK_RATE) <= 2, "{open} steps, at {}", w.car.s);
     }
 }

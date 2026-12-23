@@ -62,7 +62,7 @@ pub struct Walker {
     pub robbing: bool,
 }
 
-/// The fastest that somebody thrown off a bike goes after landing against something, m/s. A
+/// The fastest that somebody who was thrown off goes after landing against something, m/s. A
 /// server believes no more than 38.
 const LANDS: f32 = 30.0;
 
@@ -610,8 +610,12 @@ impl World {
         for (body, height, own) in all {
             let down = matches!(w.act, Act::Tumbling(_) | Act::Rising(_));
             if down && w.safe > 0.0 {
-                if self.is_bike(self.ride) && !own && matches!(w.act, Act::Tumbling(_)) {
-                    w.stop_at(&body, height);
+                if !own && matches!(w.act, Act::Tumbling(_)) {
+                    // Heights count from the ground there, or on a hill nothing would be low enough to hit.
+                    let ground = self.ground(w.x, w.s);
+                    let mut after = Walker { y: w.y - ground, ..*w };
+                    after.stop_at(&Body { y: body.y - ground, ..body }, height);
+                    *w = Walker { y: w.y, ..after };
                 }
                 continue;
             }
@@ -654,6 +658,35 @@ impl World {
             let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d);
             if cross && (mixed >> 12) % often == 0 {
                 events.push(Event::Honk(l.vehicle));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Out of a fast car beside a truck: they land against it, and never go through.
+    #[test]
+    fn nobody_bails_out_into_a_truck() {
+        for (ahead, across, pace) in [(4.0, -3.0, 0.0), (12.0, -3.2, 10.0), (22.0, -3.4, 20.0)] {
+            let mut w = World::new(3, 100.0);
+            let mut events = Vec::new();
+            while w.phase != Phase::Playing {
+                w.step(Input::default(), &mut events);
+            }
+            let truck = w.traffic.vehicles.iter().position(|v| v.kind == Kind::Truck).unwrap();
+            (w.car.x, w.car.s, w.car.speed) = (2.0, 700.0, 30.0);
+            let (half_width, _, half_length) = Kind::Truck.size();
+            let body = Body { x: w.car.x + across, y: 0.0, s: w.car.s + ahead, yaw: 0.0, vx: 0.0, vs: pace, spin: 0.0, half_width, half_length, mass: Kind::Truck.mass() };
+            w.put(Loose { vehicle: truck as u32, body, rise: 0.0, roll: 0.0, roll_speed: 0.0, wrecked: None, accel: 0.0, aim: body.x, empty: None });
+            w.step(Input { door: true, ..Input::default() }, &mut events);
+            assert!(matches!(w.foot, Some(Walker { act: Act::Tumbling(_), .. })), "{ahead} m ahead");
+            for _ in 0..TICK_RATE * 3 / 2 {
+                w.step(Input::default(), &mut events);
+                let (Some(me), Some(b)) = (w.foot, w.vehicle(truck)) else { panic!("gone") };
+                assert!(me.gap(&b) > 0.0, "{ahead} m ahead: inside it at {:?}, {:?}", (me.x, me.s), me.act);
             }
         }
     }

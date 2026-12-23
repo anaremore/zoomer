@@ -40,7 +40,7 @@ fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
     // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "");
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", tumble: None", "").replace(", heavers: []", "").replace(", met: 0.0", "").replace(", moon: false", "").replace(", soda: None", "").replace(", strewn: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -392,7 +392,7 @@ fn same_on_every_computer() {
 /// where everything is a round somebody could put on a leaderboard.
 #[test]
 fn silly_rules_are_the_same_on_every_computer_too() {
-    const EXPECTED: [u64; 6] = [0x8f7e_227c_7a43_93f0, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0xec2d_b95b_6435_0e81, 0x5b78_222a_a91a_a091, 0x3364_ae23_cbeb_9eaa];
+    const EXPECTED: [u64; 6] = [0x8f7e_227c_7a43_93f0, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0xec2d_b95b_6435_0e81, 0x5b78_222a_a91a_a091, 0xfe25_3583_76ad_c45b];
     let clear = Weather::Clear;
     let all = [
         (Some(Twist::Moon), clear, Mode::Golf),
