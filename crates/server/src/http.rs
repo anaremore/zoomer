@@ -42,6 +42,8 @@ use crate::{
 };
 
 const MAX_REQUEST: usize = 8 * 1024;
+/// How long a server that stops waits for everyone to hang up. Nobody does in tests.
+const GOODBYE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(3) };
 const HANDSHAKE_TIME: Duration = Duration::from_secs(5);
 /// Messages per second, and how many may arrive at once after a hiccup.
 const MESSAGE_RATE: f64 = 250.0;
@@ -203,7 +205,7 @@ pub async fn run(
     looking.abort();
     server.rooms().close_all();
     let everyone = async { while tasks.join_next().await.is_some() {} };
-    let _ = timeout(Duration::from_secs(3), everyone).await;
+    let _ = timeout(GOODBYE, everyone).await;
     if let Some(boards) = &server.boards {
         boards.close();
     }

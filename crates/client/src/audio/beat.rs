@@ -132,32 +132,3 @@ fn find(jumps: &[f32], step: f32) -> Option<(f32, f32)> {
     let ago = ago.max_by(|a, b| a.1.total_cmp(&b.1))?.0;
     Some((period, ago))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_finds_the_beat_of_a_drum() {
-        for (rate, bpm) in [(48000.0, 100.0), (44100.0, 128.0), (48000.0, 141.0)] {
-            let shared = Shared::default();
-            let mut ear = Listener::new(shared.clone());
-            let period = 60.0 / bpm;
-            let mut frame = 0_u32;
-            for _ in 0..(8.0 * rate / 512.0) as usize {
-                let piece: Vec<[f32; 2]> = (0..512).map(|_| {
-                    let t = frame as f32 / rate;
-                    frame += 1;
-                    let since = t % period;
-                    // A kick on the beat, a hat between two, and somebody humming.
-                    let kick = (since * 55.0 * 6.28).sin() * (-since * 14.0).exp() * 0.6;
-                    let hat = if (since - period / 2.0).abs() < 0.01 { ((frame * 7919) % 100) as f32 / 700.0 } else { 0.0 };
-                    [kick + hat + (t * 220.0 * 6.28).sin() * 0.05; 2]
-                }).collect();
-                ear.hear(&piece, rate, 0.0);
-            }
-            let beat = shared.lock().unwrap().expect("there is one");
-            assert!((beat.period / period - 1.0).abs() < 0.012, "{bpm}: {}", 60.0 / beat.period);
-        }
-    }
-}

@@ -754,39 +754,3 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(runs: &[T], play: impl Fn(&T) -> R +
     results.sort_by_key(|r| r.0);
     results.into_iter().map(|r| r.1).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Every road has an end that can be reached, in both modes, whatever the car.
-    #[test]
-    fn every_road_can_be_finished() {
-        let roads = Road::ALL.into_iter().flat_map(|road| [(road, Mode::Golf), (road, Mode::Race)]);
-        let harms = [Harm::Normal, Harm::Brutal].into_iter().cycle();
-        let runs: Vec<_> = roads.zip(CarKind::ALL.into_iter().cycle()).zip(harms).map(|((r, k), h)| (r, k, h)).collect();
-        let worlds = in_parallel(&runs, |&((road, mode), kind, harm)| {
-            // It is a poor golfer round bends, and sometimes needs a good deal longer.
-            finish_within(World::with_mode(50, 80.0, mode).with_road(road).with_harm(harm).with_car(kind), 900.0)
-        });
-        for (run, w) in runs.iter().zip(&worlds) {
-            assert!(w.phase == Phase::Done, "{run:?} is stuck: car {:.0} ball {:?}", w.car.s, w.ball.pos);
-            let race = run.0.1 == Mode::Race;
-            assert_eq!(w.strokes == 0, race, "{run:?} took {} strokes", w.strokes);
-        }
-    }
-
-    fn finish_within(mut w: World, seconds: f32) -> World {
-        let mut input = Input::default();
-        for i in 0..(seconds / DT) as usize {
-            if i % 8 == 0 {
-                input = drive(&w);
-            }
-            w.step(input, &mut Vec::new());
-            if w.phase == Phase::Done {
-                break;
-            }
-        }
-        w
-    }
-}

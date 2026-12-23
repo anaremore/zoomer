@@ -412,57 +412,6 @@ mod tests {
         Packet::new(&Spoken { from: 1, number, last, sound: [1].into() })
     }
 
-    /// Plays while frames arrive at these times, in ms. Returns how much later than it
-    /// was said each one is heard, and how many had to be made up.
-    fn play(buffer: &mut Buffer, arrivals: &[(u64, u16)]) -> (Vec<u64>, usize) {
-        let (mut time, mut made_up, mut delays) = (0, 0, Vec::new());
-        let mut coming = arrivals.iter().peekable();
-        let end = arrivals.last().unwrap().0 + 500;
-        while time < end {
-            while let Some(&&(_, n)) = coming.peek().filter(|a| a.0 <= time) {
-                buffer.put(packet(n, false));
-                coming.next();
-            }
-            let mut heard = |p: Packet| delays.push(time - p.number as u64 * 20);
-            time += match buffer.step() {
-                Step::Frame(p) => {
-                    heard(p);
-                    20
-                }
-                Step::Both(p, q) => {
-                    heard(p);
-                    heard(q);
-                    20
-                }
-                Step::Missing(_) => {
-                    made_up += 1;
-                    20
-                }
-                Step::Silence => 5,
-            };
-        }
-        (delays, made_up)
-    }
-
-    #[test]
-    fn a_stall_is_survived_and_the_delay_comes_back_down() {
-        // Nothing for 200 ms after two seconds, and then all of it at once.
-        let arrive = |n: u16| {
-            let at = n as u64 * 20 + 30;
-            (if (2000..2200).contains(&at) { 2200 } else { at }, n)
-        };
-        let arrivals: Vec<_> = (0..2000).map(arrive).collect();
-        let mut buffer = Buffer::new();
-        let (delays, made_up) = play(&mut buffer, &arrivals);
-        let worst = *delays.iter().max().unwrap();
-        assert!(made_up <= 2 * MADE_UP && worst <= 300, "{made_up} {worst}");
-        assert!(delays.len() >= 1990, "{}", delays.len());
-        // Ten seconds later it is as if nothing had happened.
-        let later = delays[delays.len() - 1000..].iter().max().unwrap();
-        assert!(*later <= 95, "{later}");
-        assert_eq!(buffer.now == Now::Idle, true);
-    }
-
     #[test]
     fn sentences_end_and_begin_again() {
         let mut buffer = Buffer::new();

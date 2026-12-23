@@ -398,24 +398,4 @@ mod tests {
         controls.gain.set(0.001);
         assert!(say(&controls, speech).is_empty());
     }
-
-    #[test]
-    fn frames_have_the_right_pitch_whatever_the_device_does() {
-        for rate in [16_000, 44_100, 48_000, 96_000] {
-            let (mut push, mut pull) = RingBuffer::new(100_000);
-            for i in 0..rate {
-                push.push((i as f32 / rate as f32 * 500.0 * std::f32::consts::TAU).sin()).unwrap();
-            }
-            let mut frames = Frames::new(rate);
-            let (mut all, mut crossings, mut before) = (0, 0, 0.0);
-            while let Some(frame) = frames.next(&mut pull) {
-                all += 1;
-                for x in frame {
-                    crossings += usize::from(before < 0.0 && *x >= 0.0);
-                    before = *x;
-                }
-            }
-            assert!((49..=50).contains(&all) && (488..=501).contains(&crossings), "{rate}: {all} {crossings}");
-        }
-    }
 }

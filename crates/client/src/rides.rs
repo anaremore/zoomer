@@ -36,6 +36,8 @@ pub fn own_paint(kind: CarKind, color: u32) -> Rgb {
 
 /// A whole vehicle with its wheels, as it stands on the road.
 pub fn shape(kind: Kind, color: u32) -> Shape {
+    // So that one keeps what is on its roof when somebody takes it.
+    let color = style(kind, color);
     let paint = CAR_PAINTS[color as usize % CAR_PAINTS.len()];
     let trailers = crate::scene::TRAILERS;
     match kind {
