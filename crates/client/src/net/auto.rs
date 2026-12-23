@@ -9,6 +9,7 @@
 //! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
+//! - `--net-film "ROUND FROM TO"`: 24 pictures a second there of that round of Getaway, from one second to another, for a video.
 //! - `--net-talk`: chats, as people would.
 //! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
 //!   what it knows of friends whenever that changes. See `obey`. With `--player DIR`.
@@ -52,6 +53,7 @@ pub struct Auto {
     contact: bool,
     bots: u8,
     shots: Option<String>,
+    film: Option<(u8, f32, f32)>,
     talk: bool,
     voice: bool,
     emotes: Vec<crate::emotes::Choice>,
@@ -96,6 +98,10 @@ impl Auto {
             contact: has("--contact"),
             bots: value("--net-bots").and_then(|v| v.parse().ok()).unwrap_or(if alone { 3 } else { 0 }),
             shots: value("--net-shots"),
+            film: value("--net-film").and_then(|v| {
+                let mut parts = v.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
+                Some((parts.next()? as u8, parts.next()?, parts.next()?))
+            }),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
             emotes: value("--net-emotes").iter().flat_map(|v| v.split_whitespace()).filter_map(crate::emotes::Choice::from_text).collect(),
@@ -435,6 +441,7 @@ fn raids(
     session: Res<Session>,
     game: Res<Game>,
     mut taken: Local<(u8, Vec<&'static str>, u8, u32)>,
+    mut filmed: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let w = &game.world;
@@ -445,6 +452,15 @@ fn raids(
     if taken.0 != heist.round + 1 {
         *taken = (heist.round + 1, Vec::new(), chase.bags, 0);
         println!("net: round {} of {}, {} runs, we are {}", heist.round + 1, heist.of, heist.robber, if w.is_robber() { "the robber" } else { "police" });
+    }
+    // The world stands still for a moment when a round is over, but its steps go on.
+    let since = w.tick as f32 * sim::DT - sim::GO_TICK as f32 * sim::DT;
+    if let Some(((_, from, to), dir)) = auto.film.zip(auto.shots.as_ref()).filter(|(f, _)| f.0 == heist.round + 1 && (f.1..f.2).contains(&since)) {
+        let picture = ((since - from) * 24.0) as u32 + 1;
+        if picture > *filmed && from < to {
+            *filmed = picture;
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/film-{picture:05}.jpg")));
+        }
     }
     let here = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
     let far = |s: f32| (s - here.1).abs();

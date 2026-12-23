@@ -170,7 +170,7 @@ pub fn announce(game: &Game, session: &Session, names: Names, advice: Option<&st
         let turn = format!("Round {} of {}", heist.round + 1, heist.of);
         return Some(if round.robber {
             [Some("YOU ARE THE ROBBER".into()), Some(format!(
-                "{turn}. Five bags are in your trunk, and the police are right behind you.\nKeep moving until your van comes, then pull up beside it.\nStop near the police and you are busted.",
+                "{turn}. Five bags of loot are in your trunk.\nKeep moving until your van comes, then pull up beside it.\nStop near the police and you are busted.",
             ))]
         } else {
             let spikes = spikes.map_or(String::new(), |key| format!("\n{key} puts spikes on the road, once a round."));
@@ -184,14 +184,14 @@ pub fn announce(game: &Game, session: &Session, names: Names, advice: Option<&st
     }
     let detail = match advice {
         Some(advice) => advice.into(),
-        None if round.robber => run(&round),
+        None if round.robber => run(&round, names.one(Action::Door)),
         None => hunt(&round, spikes),
     };
     Some([None, Some(detail)])
 }
 
 /// What the robber should do now, if it isn't plain.
-fn run(round: &Round) -> String {
+fn run(round: &Round, door: Option<String>) -> String {
     let (chase, w) = (round.chase, &round.game.world);
     let here = round.here();
     let spikes = chase.spikes.filter(|s| !s.used).map(|s| (s, (s.s - here.1) * w.car.heading().cos().signum()));
@@ -208,7 +208,10 @@ fn run(round: &Round) -> String {
             if close && w.car.speed.abs() > PULL_UP { "Slower!".into() } else { format!("Brake, and pull up on the {side}") }
         }
         Some(_) if round.age() % (12 * TICK_RATE) < 4 * TICK_RATE => "Your van is waiting".into(),
-        None if round.age() < 5 * TICK_RATE => "Keep moving. Another car hides you for a while".into(),
+        None if round.age() < 5 * TICK_RATE => match door {
+            Some(key) => format!("Keep moving. {key} gets you out, and another car hides you"),
+            None => "Keep moving. Another car hides you for a while".into(),
+        },
         _ => String::new(),
     }
 }
@@ -244,8 +247,8 @@ fn verdict(round: &Round, ending: Ending) -> [String; 2] {
     };
     let mine = round.chase.points[usize::from(round.game.world.me) % sim::PLAYERS];
     let heist = round.room.heist.unwrap_or_default();
-    let next = if heist.round + 1 < heist.of { "Hats off, everybody. Next robber, please" } else { "That was the last round" };
-    [word.into(), format!("{what}  +{mine} points\n{next}")]
+    let next = if heist.round + 1 < heist.of { "Hats off, everybody. Next robber, please." } else { "That was the last round." };
+    [word.into(), format!("{what}\n+{mine} points. {next}")]
 }
 
 /// Everybody's points, round by round, and the time that is left.

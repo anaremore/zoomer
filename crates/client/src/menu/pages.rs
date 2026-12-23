@@ -303,7 +303,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
-        _ if s.is_getaway() => ("This is your getaway car. The police drive what they always drive".into(), ACCENT),
+        _ if s.is_getaway() => ("Your getaway car. The police bring their own".into(), ACCENT),
         Ok(yes) => (yes.into(), ACCENT),
         Err(no) => (no.into(), CREAM),
     };
