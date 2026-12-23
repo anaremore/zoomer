@@ -185,7 +185,7 @@ fn lobby(
         if game.world.clock > auto.tip && game.world.foot.is_none() {
             auto.tip = f32::MAX;
             let car = &mut game.world.car;
-            *car = car.clone().tilted(car.fall.y + 1.0, sim::Tilt { rolling: 3.2, ..default() });
+            *car = car.clone().tilted(car.fall.y + 0.3, sim::Tilt { roll: 3.0, ..default() });
         }
         let lying = (game.world.car.is_overturned(), game.world.is_overturned(game.world.ride), session.remotes.iter().filter(|r| r.lies).count(), game.world.loose.iter().filter(|l| game.world.is_overturned(l.vehicle)).count(), game.world.heavers.len());
         if lying != *lies {

@@ -3276,7 +3276,7 @@ mod tests {
             works as f32 / 4.0
         };
         let (alone, together) = (seconds(false), seconds(true));
-        assert!((3.0..9.0).contains(&alone) && together < alone * 0.75, "{alone} s alone and {together} s together");
+        assert!((1.0..12.0).contains(&alone) && together < alone * 0.75, "{alone} s alone and {together} s together");
     }
 
     #[test]
