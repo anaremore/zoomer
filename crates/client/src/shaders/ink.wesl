@@ -2,7 +2,8 @@
 // ink lines around things and printed dots in the shade.
 // Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing,
 // 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground, 6 to 9 = paint that moves, 10 = a
-// piece of mirror, 11 = felt. See `art::Surface`.
+// piece of mirror, 11 = felt, 12 = your own ball,
+// 13 = a dimple in it. See `art::Surface`.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions,
@@ -184,6 +185,22 @@ fn felt(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, distance: f32) -> 
     return mix(color, mark, arrow * smoothstep(0.012, 0.07, steep) * 0.7 * near * clear);
 }
 
+// Your own ball. It has the three tones and the printed dots of everything else, but in a light of
+// its own that comes from above, from the sun and a little from the eye: it must never be dark.
+fn ball(base: vec3<f32>, normal: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32>, distance: f32, gloss: f32) -> vec3<f32> {
+    let sun = view_bindings::lights.directional_lights[0].direction_to_light;
+    let lamp = normalize(sun + vec3<f32>(0.0, 0.9, 0.0) + eye * 0.6);
+    let facing = dot(normal, lamp);
+    let near = 1.0 - smoothstep(60.0, 160.0, distance);
+    let shade = base * vec3<f32>(0.62, 0.50, 0.70) + vec3<f32>(0.020, 0.0, 0.035);
+    var color = mix(shade, base, smoothstep(0.10, 0.14, facing));
+    color = mix(color, shade, dots(pixel, smoothstep(0.50, 0.12, facing) * 0.50) * near * 0.60);
+    // The sunny side, and one crisp highlight.
+    color = mix(color, base * 1.06 + vec3<f32>(0.10, 0.07, 0.04), step(0.80, facing) * 0.55);
+    let shine = dot(reflect(-eye, normal), lamp);
+    return mix(color, vec3<f32>(1.0, 0.93, 0.82), smoothstep(0.955, 0.965, shine) * 0.80 * gloss);
+}
+
 // How much of a vehicle has turned to gold, 0..64. See `epic::midas`.
 @if(!GHOST)
 fn golden(instance: u32) -> u32 {
@@ -223,6 +240,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         paint = vec4<f32>(mirror(paint.rgb, normal, eye), 0.0);
     }
 }
+    let is_ball = paint.a > 11.5;
+    if is_ball {
+        paint = vec4<f32>(ball(paint.rgb, normal, eye, in.position.xy, distance, step(paint.a, 12.5)), 0.0);
+    }
     let is_felt = paint.a > 10.5;
     if is_felt {
         paint = vec4<f32>(felt(paint.rgb, world.xyz, normal, distance), 1.0);
@@ -371,7 +392,7 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     color = mix(color, haze_color(-eye), stepped * glow_keep);
 
     // Ink around things. It gets lighter with distance and never touches what glows.
-    if paint.a > 0.75 && distance < 420.0 {
+    if (paint.a > 0.75 || is_ball) && distance < 420.0 {
         let line = edge(in.position, distance) * (1.0 - smoothstep(40.0, 420.0, distance)) * 0.86;
         color = mix(color, mix(INK, paint.rgb * 0.16, 0.45), line);
     }

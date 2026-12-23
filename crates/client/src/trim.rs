@@ -744,20 +744,21 @@ pub fn bolts(m: &mut Shape) {
 // ------------------------------------------------------------------- Balls
 
 /// A ball with the marks that were bought. Without any it is the usual one.
-pub fn ball(color: Rgb, glowing: bool, wear: Wear) -> Mesh {
-    let Some(Make::Ball(mark)) = wear.on(Shelf::Ball).map(|i| i.make) else {
-        return scene::ball_mesh(color, glowing);
+pub fn ball(color: Rgb, own: bool, wear: Wear) -> Mesh {
+    let Some(Make::Ball(draw)) = wear.on(Shelf::Ball).map(|i| i.make) else {
+        return scene::ball_mesh(color, own);
     };
-    if wear.has("ball_disco") {
-        return mirrors(color).build();
+    let mut m = Shape::new();
+    if own {
+        m.surface(Surface::Ball);
     }
-    marked(color, glowing, mark).build()
+    draw(&mut m, color);
+    m.build()
 }
 
 /// Rows of flat mirrors, most of them in the color of the ball, on something darker.
-fn mirrors(color: Rgb) -> Shape {
+pub fn disco(m: &mut Shape, color: Rgb) {
     const ROWS: usize = 11;
-    let mut m = Shape::new();
     m.glowing().sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS * 0.955), (ROWS, 20), |_, _| mix(color, 0x1A1030, 0.62));
     m.surface(Surface::Mirror);
     for row in 0..ROWS {
@@ -773,22 +774,66 @@ fn mirrors(color: Rgb) -> Shape {
             m.quad(p(0.44, -0.43), p(-0.44, -0.43), p(-0.44, 0.43), p(0.44, 0.43), tint);
         }
     }
-    m
 }
 
-const GRID: (usize, usize) = (30, 48);
+const GRID: (usize, usize) = (32, 52);
 
-fn marked(color: Rgb, glowing: bool, mark: fn(Vec3, Rgb) -> Option<Rgb>) -> Shape {
-    let mut m = Shape::new();
-    if glowing {
-        m.glowing();
+type Mark = dyn Fn(Vec3) -> Rgb;
+
+/// The faces are cut along the edge of every mark, so it is sharp from close by as well.
+pub fn marked(m: &mut Shape, color: Rgb, mark: fn(Vec3, Rgb) -> Option<Rgb>) {
+    let from = m.count();
+    let mark = move |way: Vec3| mark(way.normalize(), color).unwrap_or(color);
+    let point = |r: usize, s: usize| {
+        let (a, b) = (r as f32 / GRID.0 as f32 * PI, (s % GRID.1) as f32 / GRID.1 as f32 * TAU);
+        v(a.sin() * b.cos(), -a.cos(), -a.sin() * b.sin()) * BALL_RADIUS
+    };
+    for r in 0..GRID.0 {
+        for s in 0..GRID.1 {
+            if r > 0 {
+                cut(m, [point(r, s), point(r, s + 1), point(r + 1, s + 1)], &mark, 0);
+            }
+            if r + 1 < GRID.0 {
+                cut(m, [point(r, s), point(r + 1, s + 1), point(r + 1, s)], &mark, 0);
+            }
+        }
     }
-    m.sphere(Vec3::ZERO, Vec3::splat(BALL_RADIUS), GRID, |r, s| {
-        let a = (r as f32 + 0.5) / GRID.0 as f32 * PI;
-        let b = (s as f32 + 0.5) / GRID.1 as f32 * TAU;
-        mark(v(a.sin() * b.cos(), -a.cos(), -a.sin() * b.sin()), color).unwrap_or(color)
-    });
-    m
+    m.bend(from, |at| at);
+}
+
+fn cut(m: &mut Shape, at: [Vec3; 3], mark: &Mark, depth: u32) {
+    let middle = |i: usize| (at[i] + at[(i + 1) % 3]) / 2.0;
+    let (own, mid) = (at.map(mark), [middle(0), middle(1), middle(2)]);
+    let same = |colors: &[Rgb]| colors.iter().all(|c| *c == own[0]);
+    if same(&own) && same(&mid.map(mark)) {
+        m.tri(at[0], at[1], at[2], own[0]);
+        return;
+    }
+    // In the end there is a corner on one side of the edge and two on the other.
+    let alone = (0..3).find(|&i| own[(i + 1) % 3] == own[(i + 2) % 3]);
+    if depth < 2 || (alone.is_none() && depth < 5) {
+        for part in [[at[0], mid[0], mid[2]], [mid[0], at[1], mid[1]], [mid[2], mid[1], at[2]], mid] {
+            cut(m, part, mark, depth + 1);
+        }
+        return;
+    }
+    let i = alone.unwrap_or(0);
+    let (tip, b, c) = (at[i], at[(i + 1) % 3], at[(i + 2) % 3]);
+    let (ink, rest) = (own[i], own[(i + 1) % 3]);
+    if ink == rest {
+        m.tri(tip, b, c, ink);
+        return;
+    }
+    let edge = |far: Vec3| {
+        let (mut near, mut off) = (0.0, 1.0);
+        for _ in 0..8 {
+            let half = (near + off) / 2.0;
+            if mark(tip.lerp(far, half)) == ink { near = half } else { off = half }
+        }
+        tip.lerp(far, near)
+    };
+    let (d, e) = (edge(b), edge(c));
+    m.tri(tip, d, e, ink).quad(d, b, c, e, rest);
 }
 
 /// Points spread evenly over a ball.
@@ -799,58 +844,138 @@ fn spread(i: usize, count: usize) -> Vec3 {
     v(turn.cos() * r, y, turn.sin() * r)
 }
 
-pub fn dimples(way: Vec3, ball: Rgb) -> Option<Rgb> {
-    const COUNT: usize = 70;
-    let near = (0..COUNT).map(|i| spread(i, COUNT).dot(way)).fold(-1.0, f32::max);
-    (near > 0.13_f32.cos()).then_some(mix(0, ball, 0.68))
+/// Fewer and larger than on a real one, so they are still there from down the road.
+pub fn dimples(m: &mut Shape, ball: Rgb) {
+    const COUNT: usize = 92;
+    const AROUND: usize = 14;
+    marked(m, ball, |_, _| None);
+    let (side, floor) = (mix(ball, DARK, 0.26), mix(ball, DARK, 0.12));
+    let own = m.number();
+    for middle in (0..COUNT).map(|i| spread(i, COUNT)) {
+        let right = middle.any_orthonormal_vector();
+        let up = middle.cross(right);
+        // Just above the ball, whose faces are a little inside of it.
+        let p = |i: usize, r: f32| {
+            let (sin, cos) = (i as f32 / AROUND as f32 * TAU).sin_cos();
+            (middle * r.cos() + (right * cos + up * sin) * r.sin()) * BALL_RADIUS * 1.004
+        };
+        let from = m.count();
+        if own == Surface::Ball.number() {
+            m.surface(Surface::Bowl);
+        }
+        for i in 0..AROUND {
+            m.quad(p(i, 0.080), p(i, 0.138), p(i + 1, 0.138), p(i + 1, 0.080), side);
+        }
+        // The light falls into it as into a bowl.
+        m.bend(from, |at| at.normalize() * 1.6 - (at.normalize() - middle).normalize());
+        if own == Surface::Ball.number() {
+            m.surface(Surface::Ball);
+        }
+        let from = m.count();
+        for i in 0..AROUND {
+            m.tri(p(0, 0.0), p(i, 0.080), p(i + 1, 0.080), floor);
+        }
+        m.bend(from, |at| at);
+    }
 }
 
-/// Craters, with a bright rim.
+/// Craters, still hot at the bottom.
 pub fn comet(way: Vec3, ball: Rgb) -> Option<Rgb> {
     const COUNT: usize = 13;
     (0..COUNT).find_map(|i| {
-        let r = 0.17 + 0.19 * scatter(i as i32, 31);
+        let r = 0.19 + 0.19 * scatter(i as i32, 31);
         let far = spread(i, COUNT).dot(way).clamp(-1.0, 1.0).acos();
-        if far < r { Some(mix(0x3A0A2E, ball, 0.55)) } else { (far < r + 0.09).then_some(mix(ball, 0xFFF0C8, 0.55)) }
+        (far < r).then(|| if far < r * 0.55 { mix(ball, 0xFFB347, 0.8) } else { mix(0x3A0A2E, ball, 0.45) })
     })
 }
 
-/// Its marks are mirrors. See `mirrors`.
-pub fn disco(_: Vec3, _: Rgb) -> Option<Rgb> {
-    None
+/// Where a ball has twelve big stars and twenty small ones between them: the corners and the
+/// faces of a die with twenty sides.
+fn die() -> impl Iterator<Item = (Vec3, bool)> {
+    const GOLD: f32 = 1.618_034;
+    let signs = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)];
+    let round = |a: f32, b: f32| [v(0.0, a, b), v(a, b, 0.0), v(b, 0.0, a)];
+    let big = signs.into_iter().flat_map(move |(p, q)| round(p, q * GOLD)).map(|c| (c, true));
+    let small = signs.into_iter().flat_map(move |(p, q)| round(q * GOLD, p / GOLD).into_iter().chain([v(p, q, 1.0), v(p, q, -1.0)]));
+    // One of them looks at whoever looks at the ball.
+    let turn = Quat::from_rotation_arc(v(0.0, 1.0, GOLD).normalize(), Vec3::Z);
+    big.chain(small.map(|c| (c, false))).map(move |(c, big)| (turn * c.normalize(), big))
 }
 
 pub fn stars(way: Vec3, _: Rgb) -> Option<Rgb> {
-    const COUNT: usize = 11;
-    (0..COUNT).any(|i| {
-        let middle = spread(i, COUNT);
-        let (right, up) = middle.any_orthonormal_pair();
-        let (x, y) = (way.dot(right), way.dot(up));
-        if way.dot(middle) < 0.5 {
-            return false;
+    die().find_map(|(middle, big)| {
+        if way.dot(middle) < 0.8 {
+            return None;
         }
-        // From a point (0) to a dent (1) and back.
-        let around = ((y.atan2(x) / TAU * 5.0).rem_euclid(1.0) * 2.0 - 1.0).abs();
-        x.hypot(y) < 0.40 - 0.24 * (1.0 - around).powf(0.7)
+        let right = if middle.y.abs() > 0.95 { Vec3::X } else { Vec3::Y.cross(middle).normalize() };
+        let (x, y) = (way.dot(right), way.dot(middle.cross(right)));
+        // One half of one point is like all the others.
+        let a = (x.atan2(y) / TAU * 5.0 + 0.5).rem_euclid(1.0) - 0.5;
+        let (sin, cos) = (a.abs() * TAU / 5.0).sin_cos();
+        let (px, py) = (x.hypot(y) * cos, x.hypot(y) * sin);
+        let long = if big { 0.36 } else { 0.15 };
+        // How far outside the line from its tip to the dent beside it.
+        let dent = Vec2::from_angle(PI / 5.0) * long * 0.55;
+        let line = dent - Vec2::X * long;
+        let out = (Vec2::new(px, py) - Vec2::X * long).perp_dot(line) / line.length();
+        (out < 0.0).then_some(if big { PAINT } else { 0xFFD658 })
     })
-    .then_some(PAINT)
 }
 
-pub fn swirl(way: Vec3, _: Rgb) -> Option<Rgb> {
-    let turn = way.z.atan2(way.x) / TAU + way.y * 0.42;
-    ((turn * 5.0).rem_euclid(1.0) < 0.36).then_some(PAINT)
+/// Ribbons of candy that turn around the middle, the same from both sides. The faces follow
+/// the ribbons, so every edge is one clean line up to the middle.
+pub fn swirl(m: &mut Shape, ball: Rgb) {
+    const ARMS: usize = 4;
+    const ROWS: usize = 40;
+    let from = m.count();
+    let bands = [(0.0, 0.42, PAINT), (0.42, 0.56, mix(ball, DARK, 0.30)), (0.56, 1.0, ball)];
+    let p = |row: usize, turn: f32| {
+        let out = row as f32 / ROWS as f32 * PI;
+        let a = (turn - out * 1.35) / ARMS as f32 * TAU;
+        v(out.sin() * a.cos(), out.sin() * a.sin(), out.cos()) * BALL_RADIUS
+    };
+    for (arm, row) in (0..ARMS).flat_map(|arm| (0..ROWS).map(move |row| (arm as f32, row))) {
+        for (from, to, color) in bands {
+            let parts = ((to - from) / 0.1_f32).ceil();
+            for part in 0..parts as usize {
+                let at = |i: usize| arm + from + (to - from) * i as f32 / parts;
+                let (a, b) = (at(part), at(part + 1));
+                // All ribbons meet in one point at both ends.
+                if row > 0 {
+                    m.tri(p(row, a), p(row + 1, b), p(row, b), color);
+                }
+                if row + 1 < ROWS {
+                    m.tri(p(row, a), p(row + 1, a), p(row + 1, b), color);
+                }
+            }
+        }
+    }
+    m.bend(from, |at| at);
 }
 
-pub fn smile(way: Vec3, _: Rgb) -> Option<Rgb> {
+pub fn smile(way: Vec3, ball: Rgb) -> Option<Rgb> {
     // One on each side, so somebody is always smiling at you.
     if way.z.abs() < 0.25 {
         return None;
     }
-    let (x, y) = (way.x, way.y);
-    let eye = ((x.abs() - 0.30) / 0.12).hypot((y - 0.28) / 0.22) < 1.0;
-    let r = x.hypot(y - 0.02);
-    let mouth = y < -0.12 && (0.42..0.60).contains(&r);
-    (eye || mouth).then_some(DARK)
+    let (x, y) = (way.x * way.z.signum(), way.y);
+    let oval = |mx: f32, my: f32, w: f32, h: f32| ((x - mx) / w).hypot((y - my) / h) < 1.0;
+    for side in [-1.0, 1.0] {
+        if oval(side * 0.27 + 0.030, 0.38, 0.050, 0.070) {
+            return Some(PAINT);
+        }
+        if oval(side * 0.27, 0.29, 0.115, 0.20) {
+            return Some(DARK);
+        }
+        if oval(side * 0.57, 0.03, 0.125, 0.085) {
+            return Some(mix(ball, PAINT, 0.38));
+        }
+    }
+    // Laughing out loud: teeth on top, and a tongue.
+    if y < -0.08 && oval(0.0, -0.08, 0.48, 0.52) {
+        return Some(if y > -0.19 { PAINT } else if oval(0.0, -0.58, 0.27, 0.20) { 0xFF6F61 } else { DARK });
+    }
+    None
 }
 
 /// The flag of the hole that it went into at once.
@@ -860,22 +985,37 @@ pub fn ace(way: Vec3, _: Rgb) -> Option<Rgb> {
     }
     // The same way round from both sides.
     let (x, y) = (way.x * way.z.signum(), way.y);
-    let cloth = (0.0..0.52).contains(&x) && (y - 0.34).abs() < 0.24 * (1.0 - x / 0.56);
-    let pole = (-0.07..0.02).contains(&x) && (-0.48..0.6).contains(&y);
-    let cup = (x + 0.025).hypot((y + 0.5) * 2.4) < 0.30;
-    if cloth { Some(0xF5B82E) } else if pole { Some(PAINT) } else { cup.then_some(DARK) }
+    // The cloth waves a little.
+    let wave = 0.035 * (x * 11.0).sin();
+    let cloth = (0.0..0.58).contains(&x) && (y - 0.36 - wave).abs() < 0.25 * (1.0 - x / 0.62);
+    let pole = (-0.055..0.015).contains(&x) && (-0.50..0.66).contains(&y);
+    let knob = (x + 0.02).hypot(y - 0.68) < 0.062;
+    let green = |r: f32| (x + 0.02).hypot((y + 0.50) * 2.3) < r;
+    if pole || knob {
+        Some(PAINT)
+    } else if cloth {
+        Some(0xF5B82E)
+    } else if green(0.17) {
+        Some(DARK)
+    } else {
+        green(0.50).then_some(0x3F9A63)
+    }
 }
 
 pub fn eight(way: Vec3, _: Rgb) -> Option<Rgb> {
     if way.z.abs() < 0.3 {
         return None;
     }
-    let (x, y) = (way.x, way.y);
-    let loops = [(0.15, 0.13), (-0.14, 0.16)].iter().any(|(up, r)| (x.hypot(y - up) - r).abs() < 0.052);
-    if loops {
+    let (x, y) = (way.x * way.z.signum(), way.y);
+    let ring = |up: f32, r: f32, thick: f32| (x.hypot(y - up) - r).abs() < thick;
+    if ring(0.135, 0.108, 0.047) || ring(-0.125, 0.138, 0.052) {
         return Some(DARK);
     }
-    (x.hypot(y) < 0.50).then_some(PAINT)
+    match x.hypot(y) {
+        0.0..0.46 => Some(PAINT),
+        0.46..0.51 => Some(DARK),
+        _ => None,
+    }
 }
 
 // ------------------------------------------------------------------ Trails
@@ -887,20 +1027,31 @@ pub const PIECES: usize = 6;
 pub fn piece(which: usize, ball: Rgb, wear: Wear) -> Mesh {
     match wear.on(Shelf::Trail).map(|i| i.make) {
         Some(Make::Trail(draw)) => draw(which % PIECES, ball).build(),
-        _ => scene::puff(ball, true),
+        _ => streak(ball).build(),
     }
+}
+
+/// What everybody has: a ribbon of light, flat on the road, so it never hides ball or car.
+fn streak(color: Rgb) -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    for (wide, up, tint) in [(0.85, -0.93, color), (0.32, -0.90, mix(color, PAINT, 0.55))] {
+        m.quad(v(-wide, up, 0.6), v(wide, up, 0.6), v(wide, up, -0.6), v(-wide, up, -0.6), tint);
+    }
+    m
 }
 
 /// Where a bought piece goes, `size` large, for a ball that was at `past` and moved on
 /// `ahead`. It stays down on the road, or it would hide the ball from those who follow it,
-/// and it is gone before it gets to the camera.
-pub fn trail_place(past: Vec3, ahead: Vec3, size: f32, camera: Vec3) -> Transform {
+/// and it is gone before it gets to the camera. Without a bought one, each piece of the ribbon
+/// runs into the next.
+pub fn trail_place(past: Vec3, ahead: Vec3, size: f32, camera: Vec3, bought: bool) -> Transform {
     let near = ((camera.distance(past) - 11.0) / 9.0).clamp(0.0, 1.0);
     let size = size * near;
     let way = ahead - past;
     Transform::from_translation(past - Vec3::Y * (BALL_RADIUS - size).max(0.0))
         .with_rotation(Quat::from_rotation_y((-way.x).atan2(-way.z)))
-        .with_scale(Vec3::splat(size))
+        .with_scale(v(size, size, if bought { size } else { past.distance(ahead) }))
 }
 
 pub fn trail_stars(i: usize, _: Rgb) -> Shape {

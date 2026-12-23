@@ -362,6 +362,10 @@ pub enum Surface {
     Mirror,
     /// Mown, with lines that say which way it slopes. Lit by lamps like `Wet`, but mirrors nothing.
     Felt,
+    /// Your own ball: round like everything else, but bright in any light, so it is never lost.
+    Ball,
+    /// The sides of a dimple in it, too small for a highlight of their own: that would only flicker.
+    Bowl,
 }
 
 impl Surface {
@@ -379,6 +383,8 @@ impl Surface {
             Surface::Gold => 9.0,
             Surface::Mirror => 10.0,
             Surface::Felt => 11.0,
+            Surface::Ball => 12.0,
+            Surface::Bowl => 13.0,
         }
     }
 }
@@ -527,6 +533,18 @@ impl Shape {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// How many corners there are so far. See `bend`.
+    pub fn count(&self) -> usize {
+        self.positions.len()
+    }
+
+    /// Shades all faces after the first `from` corners as if they looked where `way` says.
+    pub fn bend(&mut self, from: usize, way: impl Fn(Vec3) -> Vec3) {
+        for (normal, at) in self.normals.iter_mut().zip(&self.positions).skip(from) {
+            *normal = way(*at).normalize_or(*normal);
+        }
     }
 
     /// What following faces have in the last number of their color.
