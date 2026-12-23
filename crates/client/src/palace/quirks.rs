@@ -7,7 +7,7 @@ use sim::{Mode, Road};
 use super::{
     ground::{LAWN, face},
     props::{edges, stand, white_ball},
-    shows::{by_cup, towards},
+    shows::{NEAR, Within, by_cup, towards},
     *,
 };
 use crate::{
@@ -108,7 +108,7 @@ pub fn act(
     game: Res<Game>,
     mut air: ResMut<Puffs>,
     mut heard: MessageWriter<Wonder>,
-    mut all: Query<(&mut Alive, &mut Transform)>,
+    mut all: Query<(&mut Alive, &InheritedVisibility, &mut Transform)>,
 ) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf && !game.paused) else { return };
@@ -116,7 +116,7 @@ pub fn act(
     let ball = at(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
     let me = w.foot.map_or(at(w.car.x, w.car.fall.y, w.car.s), |f| at(f.x, f.y, f.s));
     let flies = w.foot.is_none() && round.map().pits.iter().any(|p| p.has(w.car.x, w.car.s)) && w.car.fall.y > 0.3;
-    for (mut q, mut t) in &mut all {
+    for (mut q, _, mut t) in all.iter_mut().filter(|it| it.1.get()) {
         let here = q.it.hole == round.hole;
         let seen = here && match q.it.when {
             When::Near(place, reach) => [ball, me].iter().any(|p| (p.x - place.x).hypot(p.z - place.z) < reach),
@@ -287,7 +287,9 @@ fn lance() -> Shape {
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
     let mut add = |shape: Shape, it: Quirk| {
         let still = matches!(it.trick, Trick::Watch | Trick::Hop(_) | Trick::Salute(_));
-        let mut e = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), it.home, Alive { it, on: 0.0, left: 0.0, turn: 0.0 }));
+        // Some are as big as a house.
+        let near = Within(if matches!(it.trick, Trick::Watch) { NEAR * 2.0 } else { NEAR });
+        let mut e = commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), it.home, Alive { it, on: 0.0, left: 0.0, turn: 0.0 }, near));
         if !still {
             e.insert(NotShadowCaster);
         }

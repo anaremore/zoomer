@@ -941,9 +941,10 @@ fn tunnel(m: &mut Shape, hole: &Hole) {
 /// 6. Lava on the felt, and a larger volcano behind it that does something.
 fn volcano(m: &mut Shape, hole: &Hole) {
     for rise in &hole.rises {
-        let putt::Rise::Cone { middle, inner, outer, .. } = *rise else { continue };
+        let putt::Rise::Cone { middle, inner, outer, height } = *rise else { continue };
         m.surface(Surface::Felt);
-        for k in 0..7 {
+        // None into the crater, where the cup has to be seen.
+        for k in 0..if height > 0.0 { 7 } else { 0 } {
             let turn = (k as f32 + 0.35 * rand(k, 81)) / 7.0 * TAU;
             let long = inner + (outer - inner) * (0.45 + 0.5 * rand(k, 82));
             let n = 14;
@@ -959,7 +960,8 @@ fn volcano(m: &mut Shape, hole: &Hole) {
                 face(m, [p(j, -1.0), p(j, 1.0), p(j + 1, 1.0), p(j + 1, -1.0)], Vec3::Y, if j < 4 { 0xF5A62E } else { 0xE8822A });
             }
         }
-        ring(m, hole, middle, (inner - 0.5, inner + 0.25), 0.045, 40, |_| Some(0xF5A62E));
+        let edge = if height > 0.0 { inner } else { outer };
+        ring(m, hole, middle, (edge - 0.5, edge + 0.25), 0.045, 40, |_| Some(0xF5A62E));
         m.lit();
     }
     let place = peak(hole);

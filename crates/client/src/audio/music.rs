@@ -36,6 +36,7 @@ pub enum Folder {
     Street,
     Beach,
     Putt,
+    PuttEvening,
 }
 
 impl Folder {
@@ -50,12 +51,17 @@ impl Folder {
             Folder::Street => "street",
             Folder::Beach => "beach",
             Folder::Putt => "putt",
+            Folder::PuttEvening => "putt-evening",
         }
     }
 
     /// What plays as long as this one has no tracks.
     fn instead(self) -> Option<Folder> {
-        (self == Folder::Putt).then_some(Folder::Beach)
+        match self {
+            Folder::PuttEvening => Some(Folder::Putt),
+            Folder::Putt => Some(Folder::Beach),
+            _ => None,
+        }
     }
 }
 
@@ -156,18 +162,19 @@ impl Jukebox {
                 EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(extension))
             })
             .collect();
-        if let (true, Some(other)) = (found.is_empty(), folder.instead()) {
-            return self.scan(other);
-        }
         found.sort();
         found
     }
 
-    pub fn switch_to(&mut self, folder: Folder) {
+    pub fn switch_to(&mut self, mut folder: Folder) {
+        let mut files = self.scan(folder);
+        while let (true, Some(other)) = (files.is_empty(), folder.instead()) {
+            folder = other;
+            files = self.scan(folder);
+        }
         if self.folder == Some(folder) {
             return;
         }
-        let files = self.scan(folder);
         if matches!(folder, Folder::Results | Folder::Finish) && files.is_empty() {
             // Nothing special to play, so the course music carries on.
             return;

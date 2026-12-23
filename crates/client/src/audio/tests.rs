@@ -373,6 +373,13 @@ fn music_resamples_crossfades_and_moves_on() {
     write_track(root.join("putt/five.wav"), 330.0, 44_100, 3.0);
     jukebox.switch_to(Folder::Putt);
     assert_eq!(jukebox.playing().1, Some(root.join("putt/five.wav").as_path()));
+    play(&mut jukebox, 2.5);
+    jukebox.switch_to(Folder::PuttEvening);
+    assert_eq!(jukebox.playing().0, 1, "without evening tracks nothing changes");
+    jukebox.switch_to(Folder::City);
+    write_track(root.join("putt-evening/six.wav"), 220.0, 44_100, 3.0);
+    jukebox.switch_to(Folder::PuttEvening);
+    assert_eq!(jukebox.playing().1, Some(root.join("putt-evening/six.wav").as_path()));
     let _ = std::fs::remove_dir_all(root);
 }
 

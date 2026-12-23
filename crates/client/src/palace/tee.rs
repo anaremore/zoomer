@@ -49,7 +49,6 @@ pub fn paint(m: &mut Shape, hole: &Hole, style: &Style) {
     let felt = style.felt;
     let light = mix(felt, WHITE, 0.30);
     let dark = mix(felt, NAVY, 0.24);
-    let accent = mix(felt, style.trim[0], 0.72);
     m.surface(Surface::Felt);
     match theme {
         // Mown in broad stripes, with daisies that nobody had the heart to mow.

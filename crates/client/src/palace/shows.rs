@@ -27,7 +27,7 @@ use crate::{
 pub fn plugin(app: &mut App) {
     app.add_message::<Wonder>()
         .add_systems(Startup, veil)
-        .add_systems(Update, (lights_up, animate, gaze, quirks::act, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+        .add_systems(Update, (lights_up, nearby, animate, gaze, quirks::act, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.
@@ -76,7 +76,13 @@ enum Act {
 
 /// Somebody beside the cup of a hole.
 #[derive(Component)]
-struct Fan(usize, u32);
+struct Fan(u32);
+
+/// Only there while the camera is no further away than this along the course: there are hundreds of these.
+#[derive(Component)]
+pub struct Within(pub f32);
+
+pub const NEAR: f32 = 230.0;
 
 /// What things are made of while they stand before the car or the ball.
 #[derive(Resource)]
@@ -347,6 +353,12 @@ pub fn towards(from: Vec3, to: Vec3) -> Transform {
 pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
     around(commands, meshes, ink, &tag);
     quirks::liven(commands, meshes, ink, &tag);
+    // Three who came to watch. They go along from hole to hole.
+    for k in 0..3 {
+        let spot = commands.spawn((tag.clone(), Transform::default(), Visibility::default(), Fan(k))).id();
+        let person = rig::spawn(commands, meshes, ink, &Character::random(k * 13 + 3), spot, 0, None, false);
+        commands.entity(person).insert(Fan(k));
+    }
     let fire = meshes.add(flame().build());
     let propeller = meshes.add(propeller().build());
     let folds: Vec<_> = (0..FOLDS).map(|k| meshes.add(fold(k).build())).collect();
@@ -366,24 +378,13 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         commands.spawn((tag.clone(), Mesh3d(meshes.add(air.build())), MeshMaterial3d(ink.clone()), Transform::default(), NotShadowCaster));
         let (x, s) = hole.cup;
         let cup = at(x, hole.floor(x, s), s);
-        let mut pole = commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0)))
+        let mut pole = commands.spawn((tag.clone(), Mesh3d(meshes.add(flag(i).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(cup), Flag(i, 0.0), Within(NEAR)))
             .with_child((Mesh3d(propeller.clone()), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.0, POLE + 0.35, 0.0), NotShadowCaster, Propeller))
             .id();
         for (k, mesh) in folds.iter().enumerate() {
             let place = if k == 0 { v(0.12, POLE - 4.4, 0.0) } else { v(FOLD, 0.0, 0.0) };
             let it = (Mesh3d(mesh.clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(place), Cloth(k), ChildOf(pole));
             pole = commands.spawn(it).id();
-        }
-        // Three who came to watch.
-        for k in 0..3u32 {
-            let place = by_cup(hole, 2.0 + (k % 2) as f32 * 0.5, -2.4 + k as f32 * 2.2, false);
-            let mut home = towards(place, cup);
-            // People look along -z.
-            home.rotate_local_y(PI);
-            let spot = commands.spawn((tag.clone(), home, Visibility::default(), Fan(i, k))).id();
-            let who = Character::random(i as u32 * 71 + k * 13 + 3);
-            let person = rig::spawn(commands, meshes, ink, &who, spot, 0, None, false);
-            commands.entity(person).insert(Fan(i, k));
         }
         for (roof, side) in hole.roofs.iter().flat_map(|r| [(r, -1.0), (r, 1.0)]) {
             let mut m = Shape::new();
@@ -394,7 +395,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
             commands.spawn((tag.clone(), Mesh3d(meshes.add(m.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(c), Gaze(c, i)));
         }
         let mut toy = |shape: Shape, home: Transform, act: Act, phase: f32| {
-            commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Toy { home, act, phase }));
+            commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), home, Toy { home, act, phase }, Within(NEAR)));
         };
         match theme(hole) {
             Theme::Plain => {
@@ -468,12 +469,12 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
                     commands.spawn((tag.clone(), Mesh3d(meshes.add(bowl.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(at(x, LAWN, s))));
                     let home = Transform::from_translation(at(x, LAWN + 2.4, s));
                     let burns = Toy { home, act: Act::Flame(2.5), phase: k as f32 * 1.3 };
-                    commands.spawn((tag.clone(), Mesh3d(fire.clone()), MeshMaterial3d(ink.clone()), home, NotShadowCaster, burns));
+                    commands.spawn((tag.clone(), Mesh3d(fire.clone()), MeshMaterial3d(ink.clone()), home, NotShadowCaster, burns, Within(NEAR)));
                 }
                 for k in 0..6 {
                     let near = k % 2 == 0;
                     let place = by_cup(hole, 1.7, 1.5 + (k / 2) as f32 * 2.4, near);
-                    commands.spawn((tag.clone(), Mesh3d(jet.clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(place), NotShadowCaster, Toy { home: Transform::from_translation(place), act: Act::Jet, phase: k as f32 * 0.8 }));
+                    commands.spawn((tag.clone(), Mesh3d(jet.clone()), MeshMaterial3d(ink.clone()), Transform::from_translation(place), NotShadowCaster, Toy { home: Transform::from_translation(place), act: Act::Jet, phase: k as f32 * 0.8 }, Within(NEAR)));
                 }
             }
             Theme::Volcano => {}
@@ -540,7 +541,7 @@ fn around(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>,
     let mut k = 0;
     for (i, hole) in putt::holes().iter().enumerate() {
         let long = hole.to - hole.from;
-        for _ in 0..4 {
+        for _ in 0..3 {
             let s = hole.from + rand(k, 301) * long + 20.0;
             let middle = at(-30.0 - rand(k, 302) * 55.0, 11.0 + rand(k, 303) * 11.0, s);
             let drift = Drift::Glide { middle, wide: 9.0 + rand(k, 304) * 14.0, phase: k as f32 * 2.1 };
@@ -642,14 +643,24 @@ fn moved(toy: &Toy, t: f32) -> Transform {
     it
 }
 
+fn nearby(game: Res<Game>, eye: Single<&Transform, With<Eye>>, mut all: Query<(&Within, &Transform, &mut Visibility), Without<Eye>>) {
+    if game.world.road != Road::PuttPalace {
+        return;
+    }
+    for (near, at, mut v) in &mut all {
+        let here = (at.translation.z - eye.translation.z).abs() < near.0;
+        v.set_if_neq(if here { Visibility::Inherited } else { Visibility::Hidden });
+    }
+}
+
 fn animate(
     time: Res<Time>,
     game: Res<Game>,
     mut works: Query<(&Works, &mut Transform), (Without<Toy>, Without<Flag>)>,
-    mut toys: Query<(&Toy, &mut Transform), Without<Flag>>,
-    mut flags: Query<(&mut Flag, &mut Transform, &Children), Without<Works>>,
+    mut toys: Query<(&Toy, &InheritedVisibility, &mut Transform), Without<Flag>>,
+    mut flags: Query<(&mut Flag, &InheritedVisibility, &mut Transform, &Children), Without<Works>>,
     mut blades: Query<&mut Transform, (With<Propeller>, Without<Flag>, Without<Works>, Without<Toy>)>,
-    mut cloth: Query<(&Cloth, &mut Transform), (Without<Propeller>, Without<Flag>, Without<Works>, Without<Toy>, Without<Beam>)>,
+    mut cloth: Query<(&Cloth, &InheritedVisibility, &mut Transform), (Without<Propeller>, Without<Flag>, Without<Works>, Without<Toy>, Without<Beam>)>,
     mut beams: Query<(&Beam, &mut Transform, &mut Visibility), (Without<Propeller>, Without<Flag>, Without<Works>, Without<Toy>)>,
 ) {
     let w = &game.world;
@@ -668,10 +679,11 @@ fn animate(
         return;
     }
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.05));
-    for (toy, mut t) in &mut toys {
+    // What nobody sees stays as it is.
+    for (toy, _, mut t) in toys.iter_mut().filter(|it| it.1.get()) {
         *t = moved(toy, now);
     }
-    for (it, mut t) in &mut cloth {
+    for (it, _, mut t) in cloth.iter_mut().filter(|it| it.1.get()) {
         let k = it.0 as f32;
         t.rotation = Quat::from_rotation_y((now * 5.2 - k * 1.05).sin() * (0.10 + 0.07 * k)) * Quat::from_rotation_z(-0.02 * k);
     }
@@ -682,7 +694,7 @@ fn animate(
         t.rotation = Quat::from_rotation_z(a.sin() * 0.5) * Quat::from_rotation_x((a * 1.3).cos() * 0.35);
         v.set_if_neq(if dark { Visibility::Inherited } else { Visibility::Hidden });
     }
-    for (mut flag, mut t, children) in &mut flags {
+    for (mut flag, _, mut t, children) in flags.iter_mut().filter(|it| it.1.get()) {
         let hole = &holes[flag.0];
         let cup = at(hole.cup.0, hole.floor(hole.cup.0, hole.cup.1), hole.cup.1);
         // Out of the way of whoever comes near.
@@ -768,23 +780,27 @@ fn see_through(
 }
 
 /// People beside a cup clap, and go wild when a ball is in.
-fn cheer(time: Res<Time>, game: Res<Game>, mut spots: Query<(&Fan, &mut Visibility), Without<Person>>, mut people: Query<(&Fan, &mut Person)>) {
+fn cheer(time: Res<Time>, game: Res<Game>, mut spots: Query<(&Fan, &mut Transform), Without<Person>>, mut people: Query<(&Fan, &mut Person)>) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace) else { return };
-    for (fan, mut v) in &mut spots {
-        let near = fan.0.abs_diff(round.hole) <= 1;
-        v.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
+    let hole = round.map();
+    for (&Fan(k), mut spot) in &mut spots {
+        let place = by_cup(hole, 2.0 + (k % 2) as f32 * 0.5, -2.4 + k as f32 * 2.2, false);
+        let mut home = towards(place, at(hole.cup.0, 0.0, hole.cup.1));
+        // People look along -z.
+        home.rotate_local_y(PI);
+        spot.set_if_neq(home);
     }
     if game.paused {
         return;
     }
-    for (fan, mut person) in people.iter_mut().filter(|(fan, _)| fan.0 == round.hole) {
-        let t = time.elapsed_secs() + fan.1 as f32 * 1.37;
+    for (fan, mut person) in &mut people {
+        let t = time.elapsed_secs() + fan.0 as f32 * 1.37;
         let want = if round.sunk {
-            [rig::fist_pump, rig::sprinkler, rig::chicken][fan.1 as usize % 3](t)
+            [rig::fist_pump, rig::sprinkler, rig::chicken][fan.0 as usize % 3](t)
         } else {
             // One after the other they wave, or have had enough of standing still.
-            match ((t / 5.0) as u32 + fan.1) % 4 {
+            match ((t / 5.0) as u32 + fan.0) % 4 {
                 0 => rig::wave(t),
                 1 => rig::slow_clap(t),
                 _ => rig::idle(t),

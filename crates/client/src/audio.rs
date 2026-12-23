@@ -72,6 +72,7 @@ pub enum Venue {
     Street,
     Beach,
     Putt,
+    PuttEvening,
 }
 
 /// Where voices from the network go. Only the thread that receives them uses it.
@@ -241,6 +242,7 @@ fn describe(
             Venue::Street => Folder::Street,
             Venue::Beach => Folder::Beach,
             Venue::Putt => Folder::Putt,
+            Venue::PuttEvening => Folder::PuttEvening,
         },
     };
     if sound.folder != Some(folder) {
