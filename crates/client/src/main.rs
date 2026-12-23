@@ -649,7 +649,7 @@ fn main() -> AppExit {
         game.world.show_intro();
     }
     let resolution = WindowResolution::from(size);
-    let offscreen = automated && flag("--offscreen");
+    let offscreen = automated && (flag("--offscreen") || flag("--film"));
     let album = menu_shots.as_ref().map(|dir| std::path::Path::new(dir).join("pictures"));
     let only = value("--car").and(Some(settings.car));
 
@@ -754,7 +754,7 @@ fn main() -> AppExit {
         app.add_plugins(preview::Showroom(file, only, wear, hurt));
     }
     if let Some(list) = postcards {
-        postcards::plugin(&mut app, &list, value("--into").unwrap_or("pictures".into()), &value("--only").unwrap_or_default());
+        postcards::plugin(&mut app, &list, value("--into").unwrap_or("pictures".into()), &value("--only").unwrap_or_default(), flag("--film"));
     }
     let exit = app.run();
     after.act(exit.is_success());

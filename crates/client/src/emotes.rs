@@ -148,7 +148,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    fn new(emote: Emote, groove: &Groove, walks: bool) -> Self {
+    pub fn new(emote: Emote, groove: &Groove, walks: bool) -> Self {
         Self { emote, age: 0.0, start: groove.beat.round(), t: 0.0, walks }
     }
 

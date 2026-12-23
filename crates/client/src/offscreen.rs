@@ -24,9 +24,14 @@ use crate::scene::Eye;
 
 /// Where the game is drawn, if that is not its window.
 #[derive(Resource)]
-pub struct Canvas(Option<Handle<Image>>);
+pub struct Canvas(Option<Handle<Image>>, UVec2);
 
 impl Canvas {
+    /// Of that picture. Zero for the window.
+    pub fn size(&self) -> UVec2 {
+        self.1
+    }
+
     /// A picture of the whole game.
     pub fn shot(&self) -> Screenshot {
         self.0.clone().map_or_else(Screenshot::primary_window, Screenshot::image)
@@ -42,7 +47,7 @@ pub fn plugin(app: &mut App, size: Option<(u32, u32)>) {
         let image = Image::new_target_texture(w, h, TextureFormat::Rgba8UnormSrgb, None);
         app.world_mut().resource_mut::<Assets<Image>>().add(image)
     });
-    app.insert_resource(Canvas(image)).add_systems(PostStartup, aim);
+    app.insert_resource(Canvas(image, size.unwrap_or_default().into())).add_systems(PostStartup, aim);
 }
 
 /// Points the game's camera, and the menus drawn over it, at the picture.

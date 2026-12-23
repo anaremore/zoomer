@@ -83,6 +83,18 @@ struct Latest {
     changed: Notify,
 }
 
+/// The time in a film, where it goes by in even steps however long each picture takes. None as long as there is no film.
+static FILMED: Mutex<Option<Instant>> = Mutex::new(None);
+
+pub fn film(now: Instant) {
+    *FILMED.lock().unwrap() = Some(now);
+}
+
+/// What time it is for a server of our own.
+fn now() -> Instant {
+    FILMED.lock().unwrap().unwrap_or_else(Instant::now)
+}
+
 /// The time in a server of our own, which can stand still.
 #[derive(Default)]
 pub struct Pace(Mutex<(Duration, Option<Instant>)>);
@@ -99,7 +111,7 @@ impl Pace {
         if on == it.1.is_none() {
             return;
         }
-        let now = Instant::now();
+        let now = now();
         it.0 += it.1.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
         it.1 = (!on).then_some(now);
     }
@@ -125,7 +137,8 @@ fn keep_home(
     pace.pause(false);
     let (mut seen, mut heard, mut greeted) = (0, false, false);
     loop {
-        let now = (pace.at(Instant::now()) * 1e6) as u64;
+        let time = self::now();
+        let now = (pace.at(time) * 1e6) as u64;
         let mut done = home.work(now);
         loop {
             match inbox.try_recv() {
@@ -153,7 +166,7 @@ fn keep_home(
                     if let ToClient::News(news) = &message {
                         (seen, heard) = (news.number, true);
                     }
-                    let _ = tell.send(Event::Message(message, Instant::now()));
+                    let _ = tell.send(Event::Message(message, time));
                 }
                 Err(error) => return Some(Event::Ended(error.text().into())),
             }

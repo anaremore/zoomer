@@ -32,7 +32,21 @@ pub enum Mode {
     Speakers,
     /// Write what would be heard to a WAV file, and play nothing.
     Capture(PathBuf),
+    /// The same for films, a picture's worth at a time.
+    Film(mpsc::Receiver<Take>),
 }
+
+/// What the sound of a film has to do.
+pub enum Take {
+    /// Write into this file from now on.
+    Begin(PathBuf),
+    /// Go on for as long as one picture is on.
+    Picture,
+    End,
+}
+
+/// Pictures per second of films.
+pub const FILM_RATE: u32 = 60;
 
 /// The game's end of the line.
 pub struct Link {
@@ -129,6 +143,11 @@ pub fn start(mode: Mode, beat: beat::Shared) -> Option<(Link, Producer<Packet>)>
                 Mode::Capture(path) => {
                     if let Err(error) = capture(core, &path) {
                         warn!("could not write {}: {error}", path.display());
+                    }
+                }
+                Mode::Film(takes) => {
+                    if let Err(error) = film(core, &takes) {
+                        warn!("could not write the sound of a film: {error}");
                     }
                 }
             })
@@ -246,6 +265,31 @@ fn build<T: SizedSample + FromSample<f32>>(
         },
         None,
     )
+}
+
+/// Renders in step with the pictures, however long they take.
+fn film(mut core: Core, takes: &mpsc::Receiver<Take>) -> std::io::Result<()> {
+    let mut out: Option<(PathBuf, Vec<u8>)> = None;
+    for take in takes {
+        match take {
+            Take::Begin(path) => out = Some((path, Vec::new())),
+            Take::Picture => {
+                core.listen();
+                for _ in 0..DEFAULT_RATE / FILM_RATE {
+                    let sides = core.tick();
+                    if let Some((_, sound)) = &mut out {
+                        sound.extend(wav::frame(sides));
+                    }
+                }
+            }
+            Take::End => {
+                if let Some((path, sound)) = out.take() {
+                    std::fs::write(path, [&wav::header(DEFAULT_RATE, sound.len() as u32 / 4)[..], &sound].concat())?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Renders in real time, so events land when they really happened.

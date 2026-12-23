@@ -25,18 +25,29 @@
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
 //!   quarter of a second into the clip. The bot gets out and repairs what it can't drive with
-//! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
+//! - `act=intro|doom|stroll|encore`: the introduction, a deadly crash, a walk, or the last seconds of a good round
+//! - `bots=3`: a match against that many on a server of our own, and `chase` makes it Getaway. Their seconds
+//!   count from when it begins, with its introduction
+//! - `on=ball|foot|robber|1`: `from=` and `to=` are about the ball, whoever is on foot, the robber or one of the
+//!   others instead of the car. With `pans`, the eye of `spot=` stays where it is and follows them
+//! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
+//! - `does=wave`: what the driver does as it begins, as it is called in the settings file
+//! - `bare`: no words or signs at all, not even the one over the ball
+//!
+//! With `--film` clips are films with 60 pictures a second and sound, `NAME.mp4` and `NAME.wav`. That takes `ffmpeg`.
 
-use std::{str::FromStr, time::Duration};
+use std::{io::Write, process::{Child, Command, Stdio}, str::FromStr, sync::{Mutex, mpsc}, thread::JoinHandle, time::{Duration, Instant}};
 
-use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk, time::TimeUpdateStrategy};
+use bevy::{app::AppExit, prelude::*, render::view::screenshot::{ScreenshotCaptured, save_to_disk}, time::TimeUpdateStrategy};
 use sim::{CarKind, Event, Forecast, Harm, Life, Mode, Road};
 
 use crate::{
     Game, MatchSetup,
-    audio::GameEvent,
+    audio::{FILM_RATE, GameEvent, Take, Tape},
+    emotes::{Choice, Emotes, Shown},
+    epic::Groove,
     hud::Hud,
-    net::{Remote, Session},
+    net::{Remote, Request, Session, Status},
     offscreen::Canvas,
     people::cast,
     scene::Still,
@@ -46,9 +57,11 @@ use crate::{
     timing,
 };
 
-const RATE: u32 = 60;
-/// A clip has every third frame.
+const RATE: u32 = FILM_RATE;
+/// A clip has every third frame, unless it is a film.
 const EVERY: u32 = 3;
+/// Films take at least this long for a frame, so that a server of our own keeps up.
+const LEAST: Duration = Duration::from_millis(14);
 
 #[derive(Clone, Default)]
 struct Card {
@@ -86,6 +99,13 @@ struct Card {
     roll: Option<[f32; 4]>,
     rival: bool,
     time: u32,
+    bots: u8,
+    chase: bool,
+    on: String,
+    pans: bool,
+    slow: Option<[f32; 3]>,
+    does: String,
+    bare: bool,
     act: String,
     hurt: sim::Damage,
     struck: Option<sim::Damage>,
@@ -114,6 +134,13 @@ impl Card {
                 "any" => c.any = true,
                 "empty" => c.empty = true,
                 "talk" => c.talk = true,
+                "chase" => c.chase = true,
+                "pans" => c.pans = true,
+                "bare" => c.bare = true,
+                "bots" => c.bots = number(value)?,
+                "on" => c.on = value.into(),
+                "slow" => c.slow = numbers(value)?,
+                "does" => c.does = value.into(),
                 "brutal" => c.brutal = true,
                 "road" => c.road = number(value)?,
                 "seed" => c.seed = number(value)?,
@@ -160,19 +187,65 @@ struct Rack {
     life: Life,
     /// The game as another player has it.
     rival: Option<sim::World>,
+    /// Clips are films.
+    films: bool,
+    film: Option<Film>,
+    writers: Vec<JoinHandle<()>>,
+    /// When the last frame was.
+    last: Instant,
 }
 
-pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
+/// Hands pictures to `ffmpeg`, in order.
+struct Film {
+    pictures: mpsc::SyncSender<(u32, Vec<u8>)>,
+}
+
+impl Film {
+    fn begin(name: String, size: UVec2) -> (Self, JoinHandle<()>) {
+        let (pictures, waiting) = mpsc::sync_channel::<(u32, Vec<u8>)>(8);
+        let writer = std::thread::spawn(move || {
+            let mut ffmpeg = encoder(&name, size);
+            let mut pipe = ffmpeg.stdin.take().expect("it has one");
+            let (mut early, mut next) = (std::collections::BTreeMap::new(), 0);
+            for (n, picture) in waiting {
+                early.insert(n, picture);
+                while let Some(picture) = early.remove(&next) {
+                    next += 1;
+                    if let Err(e) = pipe.write_all(&picture) {
+                        panic!("ffmpeg does not take the pictures of {name}: {e}");
+                    }
+                }
+            }
+            drop(pipe);
+            println!("{name}: {next} pictures, {:?}", ffmpeg.wait());
+        });
+        (Self { pictures }, writer)
+    }
+}
+
+/// Nearly without loss, as it will be cut and saved again.
+fn encoder(name: &str, size: UVec2) -> Child {
+    let size = format!("{}x{}", size.x, size.y);
+    let from = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-r", "60", "-i", "-"];
+    let colors = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p";
+    let to = ["-vf", colors, "-c:v", "libx264", "-preset", "veryfast", "-crf", "11", "-g", "30", "-threads", "6"];
+    let marks = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+    Command::new("ffmpeg").args(from).args(to).args(marks).arg(name).stdin(Stdio::piped()).spawn().expect("films need ffmpeg")
+}
+
+pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool) {
     let text = std::fs::read_to_string(list).unwrap_or_else(|e| panic!("Could not read {list}: {e}"));
     let lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#') && l.starts_with(only));
     let cards = lines.map(Card::read).collect::<Result<Vec<_>, _>>().unwrap_or_else(|e| panic!("{list}: {e}"));
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None, films, film: None, writers: Vec::new(), last: Instant::now() })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
         .add_systems(Update, people)
+        .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
+        .add_systems(Last, hear)
         .add_systems(Update, guest.after(crate::net::Receive).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
 }
@@ -196,22 +269,68 @@ fn guest(rack: Res<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) 
     }
 }
 
+/// The sound of one more picture.
+fn hear(tape: Res<Tape>) {
+    if let Some(tape) = &tape.0 {
+        let _ = tape.send(Take::Picture);
+    }
+}
+
+/// Points the camera where the card says, once everything is where it is in this picture.
+fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResMut<Still>) {
+    let Some(card) = rack.cards.get(rack.now) else { return };
+    // What `take` counts is one ahead by now.
+    let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;
+    let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
+    let w = &game.world;
+    let car = || sim::Vec3 { x: w.car.x, y: if w.road == Road::QuarryDrop { w.car.fall.y } else { 0.0 }, s: w.car.s };
+    let other = |id: u8| session.remotes.iter().find(|r| r.id == id).map(|r| r.car);
+    let what = match &*card.on {
+        "ball" => w.ball.pos,
+        "foot" => w.foot.map_or_else(car, |f| sim::Vec3 { x: f.x, y: f.y, s: f.s }),
+        "robber" => w.chase.and_then(|c| other(c.robber)).unwrap_or_else(car),
+        nth => nth.parse::<usize>().ok().and_then(|n| session.remotes.get(n.checked_sub(1)?)).map_or_else(car, |r| r.car),
+    };
+    still.0 = match (card.spot, card.from) {
+        (Some([x, y, s, to_x, to_y, to_s, wide]), _) if card.pans => Some([x, y, s, what.x + to_x, what.y + to_y, what.s + to_s, wide]),
+        (Some(spot), _) => Some(spot),
+        (_, Some(from)) => {
+            let to = card.to.unwrap_or(from);
+            let [x, y, s, to_x, to_y, to_s, wide]: [f32; 7] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part);
+            Some([what.x + x, what.y + y, what.s + s, what.x + to_x, what.y + to_y, what.s + to_s, wide])
+        }
+        _ => None,
+    };
+}
+
 fn take(
     mut commands: Commands,
     mut rack: ResMut<Rack>,
     mut game: ResMut<Game>,
     mut settings: ResMut<Settings>,
-    mut still: ResMut<Still>,
     canvas: Res<Canvas>,
+    (time, tape, groove): (Res<Time<Real>>, Res<Tape>, Res<Groove>),
+    (mut pace, mut emotes, session): (ResMut<TimeUpdateStrategy>, ResMut<Emotes>, Res<Session>),
+    mut requests: MessageWriter<Request>,
     mut exit: MessageWriter<AppExit>,
     mut events: MessageWriter<GameEvent>,
 ) {
     let rack = &mut *rack;
+    if rack.films {
+        std::thread::sleep(LEAST.saturating_sub(rack.last.elapsed()));
+        rack.last = Instant::now();
+        crate::net::film(time.last_update().unwrap_or(rack.last));
+    }
+    // A match has to come about first.
+    let plays = rack.cards.get(rack.now).is_none_or(|c| c.bots == 0) || session.status == Status::Playing;
+    if rack.frame == 1 && !plays {
+        return;
+    }
     let frame = rack.frame;
     rack.frame += 1;
     let Some(card) = rack.cards.get(rack.now) else {
         // The last pictures are still being written.
-        if frame > 240 {
+        if frame > 240 && rack.writers.iter().all(JoinHandle::is_finished) {
             exit.write(AppExit::Success);
         }
         return;
@@ -223,6 +342,10 @@ fn take(
         settings.view = View::Chase.step(card.view);
         settings.effects = if card.calm { crate::Effects::Reduced } else { crate::Effects::Full };
         (settings.commentator, settings.drivers_talk) = (card.talk, card.talk);
+        if rack.films {
+            settings.music = 0.0;
+        }
+        emotes.me = None;
         let mut outfit = settings.outfit();
         card.wear.split_whitespace().filter_map(shop::find).for_each(|i| outfit.put_on(i));
         settings.set_outfit(outfit);
@@ -234,11 +357,26 @@ fn take(
             harm: if card.brutal { Harm::Brutal } else { Harm::Normal },
             weather: if card.rain { Forecast::Rain } else { Forecast::Clear },
             carts: !card.any,
+            chase: card.chase,
+            contact: card.bots > 0,
             ..default()
-        };
+        }
+        .tidy();
+        if card.bots > 0 {
+            let car = settings.car;
+            settings.car = setup.car(car);
+            requests.write(Request::Alone(setup, protocol::Bots { count: card.bots, skill: protocol::Skill::Normal }));
+            return;
+        }
+        if session.status != Status::Offline {
+            requests.write(Request::Leave);
+        }
         game.adrift = false;
         game.at = (card.at > 0.0).then_some(card.at);
-        game.begin(setup, settings.car, true);
+        match &*card.act {
+            "encore" => game.begin_encore(setup, settings.car),
+            _ => game.begin(setup, settings.car, true),
+        }
         // Crashes behind the menus have no replay.
         game.backdrop = card.act.is_empty();
         if card.at > 0.0 {
@@ -260,6 +398,9 @@ fn take(
             game.world.phase = sim::Phase::Playing;
             game.world.go_to_hole(card.hole - 1, 0);
         }
+    }
+    if card.bots > 0 {
+        game.bot = true;
     }
     let (begins, sent) = ((card.after * RATE as f32) as u32, card.drive.is_some() || card.roll.is_some());
     if card.rival {
@@ -313,13 +454,6 @@ fn take(
             events.write(GameEvent(event));
         }
     }
-    still.0 = card.spot.or(card.from.map(|from| {
-        let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
-        let to = card.to.unwrap_or(from);
-        let [x, y, s, to_x, to_y, to_s, wide]: [f32; 7] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part);
-        let car = &game.world.car;
-        [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
-    }));
     if card.time > 0 {
         // Out of the window first, which has to happen only once.
         if frame == 1 && rack.now == 0 {
@@ -336,7 +470,39 @@ fn take(
         return;
     }
     let ends = begins + (card.clip * RATE as f32) as u32;
-    if (begins..=ends).contains(&frame) && (frame - begins) % EVERY == 0 {
+    let film = rack.films && card.clip > 0.0;
+    let slow = card.slow.filter(|[from, to, _]| (*from..*to).contains(&(t - card.after))).map_or(1.0, |s| s[2]);
+    *pace = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(slow / RATE as f32));
+    if frame == begins && let Some(what) = Choice::from_text(&card.does).filter(|_| !card.does.is_empty()) {
+        // Whatever it is, they have it here. Nothing of this is saved.
+        let what = if let Choice::Dance(d) = what { protocol::Emote::Dance(d) } else { what.emote(&settings) };
+        emotes.me = Some(Shown::new(what, &groove, game.world.foot.is_some()));
+    }
+    if film && (begins..ends).contains(&frame) {
+        if frame == begins && let Some(tape) = &tape.0 {
+            let _ = tape.send(Take::Begin(format!("{}/{}.wav", rack.folder, card.name).into()));
+        }
+        let (n, name) = (frame - begins, format!("{}/{}.mp4", rack.folder, card.name));
+        let film = rack.film.get_or_insert_with(|| {
+            let (film, writer) = Film::begin(name, canvas.size());
+            rack.writers.push(writer);
+            film
+        });
+        let pictures = Mutex::new(film.pictures.clone());
+        commands.spawn(canvas.shot()).observe(move |shot: On<ScreenshotCaptured>| {
+            if let Some(data) = &shot.image.data {
+                let _ = pictures.lock().unwrap().send((n, data.clone()));
+            }
+        });
+    }
+    if film && frame == ends {
+        if let Some(tape) = &tape.0 {
+            let _ = tape.send(Take::End);
+        }
+        // Done as soon as the last of its pictures has come.
+        drop(rack.film.take());
+    }
+    if !film && (begins..=ends).contains(&frame) && (frame - begins) % EVERY == 0 {
         let name = match card.clip {
             0.0 => format!("{}/{}.png", rack.folder, card.name),
             _ => format!("{}/{}-{:03}.png", rack.folder, card.name, (frame - begins) / EVERY),
@@ -409,8 +575,12 @@ fn send(card: &Card, w: &mut sim::World) {
 }
 
 /// Nothing on the glass, where a picture is about the road.
-fn clear(rack: Res<Rack>, mut hud: Query<&mut Visibility, With<Hud>>) {
-    if rack.cards.get(rack.now).is_some_and(|c| !c.hud) {
+fn clear(rack: Res<Rack>, mut hud: Query<&mut Visibility, With<Hud>>, mut all: Query<&mut Visibility, (Or<(With<Node>, With<crate::scene::BallMarker>)>, Without<ChildOf>, Without<Hud>)>) {
+    let Some(card) = rack.cards.get(rack.now) else { return };
+    if !card.hud {
         hud.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
+    }
+    if card.bare {
+        all.iter_mut().for_each(|mut v| *v = Visibility::Hidden);
     }
 }
