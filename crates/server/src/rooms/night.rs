@@ -302,7 +302,7 @@ impl Party {
                 }
                 self.setup = silly.rule.bend(next, silly.leader);
                 self.set_stage(Stage::Playing);
-                self.begin_match(now);
+                self.set_off(now);
             }
             Stage::Playing | Stage::Over => return false,
         }

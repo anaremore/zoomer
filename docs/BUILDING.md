@@ -18,7 +18,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
-`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up,
+`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
 `--menu-part party` through an evening of Party Night,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
@@ -55,6 +55,12 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   It is in neither `Road::ALL` nor `Road::EVERY`, as it is a mode of its own and no course for the others:
   `cargo run -- --road 6 --race`.
   `--endless` keeps a run going after a crash, for looking at it and for measuring.
+- Getaway, one robber against police: the rules and the referee are in `crates/sim/src/chase.rs`, how bots drive it in
+  `bot/pursuit.rs`, and the rounds of a match in `crates/server/src/rooms/chase.rs`. What is on the screen and on the road
+  for it is in `crates/client/src/getaway`. Alone there is a server inside the game: `crates/server/src/home.rs`.
+  How fair it is: `RUNS=8 cargo test --release -p server --lib chases -- --ignored --nocapture` has bots play it on every
+  course and counts who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` (the robber's car) pick what to play.
+  `cargo run -- --net-alone --road 0 --net-shots DIR --net-rounds 2` plays rounds by itself, with pictures of what happens.
 - Quarry Drop: the ledges, jumps and blasts are the tables at the top of `crates/sim/src/quarry.rs`, where the height of
   everything is measured from the haul road beside the ledges. `cargo run --release -p sim --example quarry -- 3` has the
   bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.

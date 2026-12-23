@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod boards;
+mod chase;
 mod damage;
 mod foot;
 mod friends;
@@ -18,6 +19,7 @@ pub use boards::{
     Ask, Board, Desk, Listing, MAX_ASK, MAX_PROOF, MAX_REPLY, MAX_ROWS, Place, Query, Reply, Row, Unfit, Verdict, When,
     clean_address, decode_ask, decode_desk, decode_reply, encode_ask, encode_desk, encode_reply,
 };
+pub use chase::{Heist, Pursuit, Strip};
 pub use damage::Damage;
 pub use foot::{Act, Foot, Haunt, Wreck};
 pub use friends::{
@@ -45,7 +47,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 29;
+pub const VERSION: u16 = 30;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -223,6 +225,8 @@ pub enum ToServer {
     Watch(bool),
     /// Everybody the player has blocked, instead of those from before. See `identity::friends::shade`.
     Shun(Vec<Shade>),
+    /// The police want spikes on the road.
+    Spikes,
     /// Of the rules on offer for the next event of Party Night, from whoever is asked.
     PickRule(u8),
 }
@@ -341,6 +345,8 @@ pub struct News {
     pub quick: u8,
     /// Hits by others on the player's car.
     pub bumps: Vec<Bump>,
+    /// How the chase stands, if that has changed.
+    pub pursuit: Option<Pursuit>,
 }
 
 /// What the server decided about a vehicle.
@@ -393,6 +399,8 @@ impl Notice {
 pub enum Mode {
     Golf,
     Race,
+    /// One against all the others, on any course that has traffic. For the simulation it is a race.
+    Getaway,
 }
 
 impl From<sim::Mode> for Mode {
@@ -408,7 +416,7 @@ impl From<Mode> for sim::Mode {
     fn from(mode: Mode) -> Self {
         match mode {
             Mode::Golf => sim::Mode::Golf,
-            Mode::Race => sim::Mode::Race,
+            Mode::Race | Mode::Getaway => sim::Mode::Race,
         }
     }
 }
@@ -494,6 +502,8 @@ pub struct Room {
     pub starts: Option<u64>,
     /// During a match on the putting course.
     pub green: Option<Green>,
+    /// During a match of Getaway.
+    pub heist: Option<Heist>,
     /// During Party Night, and on the card at its end.
     pub night: Option<Night>,
 }
@@ -548,7 +558,8 @@ pub struct Player {
     pub deaths: u8,
     /// Of mini golf. Empty on the other courses.
     pub card: Card,
-    /// Of Cut Up: the best run so far, without the one that is still going.
+    /// Of Cut Up: the best run so far, without the one that is still going. In Getaway the points of
+    /// all rounds before this one.
     pub best: u32,
     /// Of Party Night, for each event so far.
     pub points: [u8; EVENTS],
@@ -574,7 +585,7 @@ pub struct Score {
     pub holed: bool,
     /// `sim::CarKind::index` of the special car they finished in, which is theirs now.
     pub won: Option<u8>,
-    /// Of the best run in Cut Up. Nothing anywhere else.
+    /// Of the best run in Cut Up, or of all rounds of Getaway. Nothing anywhere else.
     pub points: u32,
 }
 
@@ -593,20 +604,21 @@ impl Score {
     /// Whoever comes first in this order has won.
     pub fn order(&self, other: &Self, mode: Mode, road: sim::Road) -> std::cmp::Ordering {
         let score = match mode {
-            // Of all the races only Cut Up goes by points.
-            _ if mode == Mode::Golf || road == sim::Road::CutUp => self.total(road).total_cmp(&other.total(road)),
+            // Of all the races only Cut Up and Getaway go by points.
+            _ if matches!(mode, Mode::Golf | Mode::Getaway) || road == sim::Road::CutUp => self.total(road).total_cmp(&other.total(road)),
             _ => std::cmp::Ordering::Equal,
         };
         other.holed.cmp(&self.holed).then(score).then(self.finish.ticks.cmp(&other.finish.ticks))
     }
 
     /// Lowest wins. The same formula as `sim::World::score`.
+    /// Points win wherever there are any.
     pub fn total(&self, road: sim::Road) -> f32 {
         if road == sim::Road::PuttPalace {
             // Nobody has a hundred strokes or a thousand seconds.
             return self.finish.strokes as f32 * 1000.0 + self.seconds();
         }
-        if road == sim::Road::CutUp {
+        if road == sim::Road::CutUp || self.points > 0 {
             return -(self.points as f32);
         }
         let strokes = self.finish.strokes.saturating_sub(self.finish.style_strokes as u16);
@@ -1111,6 +1123,11 @@ impl Setup {
         self.road == sim::Road::CutUp.index()
     }
 
+    /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
+    pub fn is_getaway(&self) -> bool {
+        self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
+    }
+
     /// Whether everybody gets a golf cart, whatever they chose.
     pub fn in_carts(&self) -> bool {
         self.is_putt() && self.carts
@@ -1143,8 +1160,13 @@ impl Setup {
         if self.is_cut_up() {
             return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, ..self };
         }
+        if self.is_getaway() {
+            // Without anybody in the way, or with cars that go through each other, there is nothing to it.
+            return Self { density: self.density.min(2), damage: sim::Harm::Normal.index(), contact: true, balls: true, carts: true, ..self };
+        }
         if !self.is_putt() {
-            return self;
+            // Down a quarry nobody can turn round.
+            return Self { mode: if self.mode == Mode::Getaway { Mode::Race } else { self.mode }, ..self };
         }
         Self { mode: Mode::Golf, density: SPACINGS.len() as u8 - 1, ..self }
     }
@@ -1231,6 +1253,7 @@ mod tests {
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
+            heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             night: Some(Night {
                 event: 4,
                 plan: [Event { mode: Mode::Race, road: 7 }; EVENTS],
@@ -1332,6 +1355,14 @@ mod tests {
             solid: u8::MAX,
             quick: u8::MAX,
             bumps: vec![bump(); 6],
+            pursuit: Some(Pursuit {
+                van: Some(i32::MIN),
+                spikes: Some(Strip { s: i32::MIN, left: true, since: u32::MAX, used: true }),
+                place: (i16::MIN, i32::MIN),
+                unknown: u32::MAX,
+                points: [u16::MAX; 4],
+                ..Pursuit::default()
+            }),
         }
     }
 

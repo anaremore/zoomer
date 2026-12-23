@@ -44,6 +44,7 @@ impl Traffic {
         let world = World::host(setup.seed, setup.spacing(), sim::Road::from_index(setup.road), setup.mode.into())
             .with_harm(sim::Harm::from_index(setup.damage))
             .with_weather(setup.sky());
+        let world = if setup.is_getaway() { world.with_chase(protocol::NOBODY) } else { world };
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();

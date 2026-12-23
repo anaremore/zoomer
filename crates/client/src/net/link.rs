@@ -19,7 +19,7 @@ use tokio::{
     net::TcpStream,
     sync::{
         Notify,
-        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+        mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError, unbounded_channel},
     },
     time::{sleep, timeout},
 };
@@ -83,6 +83,88 @@ struct Latest {
     changed: Notify,
 }
 
+/// The time in a server of our own, which can stand still.
+#[derive(Default)]
+pub struct Pace(Mutex<(Duration, Option<Instant>)>);
+
+impl Pace {
+    /// Server time in seconds. 0 until it has begun.
+    pub fn at(&self, now: Instant) -> f64 {
+        let (before, since) = *self.0.lock().unwrap();
+        (before + since.map_or(Duration::ZERO, |s| now.saturating_duration_since(s))).as_secs_f64()
+    }
+
+    pub fn pause(&self, on: bool) {
+        let it = &mut *self.0.lock().unwrap();
+        if on == it.1.is_none() {
+            return;
+        }
+        let now = Instant::now();
+        it.0 += it.1.map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        it.1 = (!on).then_some(now);
+    }
+}
+
+/// How often a server of our own moves on.
+const AT_HOME: Duration = Duration::from_millis(8);
+
+/// Runs a server in here until the player leaves.
+fn keep_home(
+    hello: Hello,
+    setup: protocol::Setup,
+    bots: protocol::Bots,
+    pace: &Pace,
+    mut inbox: UnboundedReceiver<ToServer>,
+    latest: &Latest,
+    tell: &Sender<Event>,
+) -> Option<Event> {
+    let mut home = match server::Home::open(hello, setup, bots) {
+        Ok(home) => home,
+        Err(why) => return Some(Event::Refused(why)),
+    };
+    pace.pause(false);
+    let (mut seen, mut heard, mut greeted) = (0, false, false);
+    loop {
+        let now = (pace.at(Instant::now()) * 1e6) as u64;
+        let mut done = home.work(now);
+        loop {
+            match inbox.try_recv() {
+                Ok(message) => done = done.and(home.receive(now, message)),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return None,
+            }
+        }
+        {
+            let mut waiting = latest.waiting.lock().unwrap();
+            if heard || !waiting.is_empty() {
+                done = done.and(home.receive(now, ToServer::Play(waiting.take(seen))));
+                heard = false;
+            }
+        }
+        while let Some(bytes) = home.next() {
+            if !std::mem::replace(&mut greeted, true) {
+                let Ok(Greeting::Welcome { you, token, room, house }) = protocol::decode_greeting(&bytes) else { return None };
+                let _ = tell.send(Event::Welcome { you, token, room, house });
+                continue;
+            }
+            match protocol::decode_to_client(&bytes) {
+                Ok(ToClient::Closed(why)) => return Some(Event::Refused(why)),
+                Ok(message) => {
+                    if let ToClient::News(news) = &message {
+                        (seen, heard) = (news.number, true);
+                    }
+                    let _ = tell.send(Event::Message(message, Instant::now()));
+                }
+                Err(error) => return Some(Event::Ended(error.text().into())),
+            }
+        }
+        if let Err(why) = done {
+            return Some(Event::Refused(why));
+        }
+        std::thread::sleep(AT_HOME);
+    }
+}
+
 pub struct Link {
     messages: Option<UnboundedSender<ToServer>>,
     latest: Arc<Latest>,
@@ -114,6 +196,23 @@ impl Link {
                 };
                 if let Some(reason) = reason {
                     let _ = worker.tell.send(reason);
+                }
+            })
+            .expect("threads can be started");
+        Self { messages: Some(messages), latest, events: Mutex::new(events), thread }
+    }
+
+    /// To a server in this very game, for playing alone.
+    pub fn home(hello: Hello, setup: protocol::Setup, bots: protocol::Bots, pace: Arc<Pace>) -> Self {
+        let (messages, inbox) = unbounded_channel();
+        let (tell, events) = channel();
+        let latest = Arc::new(Latest::default());
+        let theirs = latest.clone();
+        let thread = std::thread::Builder::new()
+            .name("home".into())
+            .spawn(move || {
+                if let Some(end) = keep_home(hello, setup, bots, &pace, inbox, &theirs, &tell) {
+                    let _ = tell.send(end);
                 }
             })
             .expect("threads can be started");

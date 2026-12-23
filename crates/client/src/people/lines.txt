@@ -11,6 +11,9 @@
 # For the commentator: rumor (a legendary car is ahead), and in mini golf tee (the first
 # one), ace (a hole in one), sunk (any other) and ten (strokes or seconds ran out). For the drivers of those, whose
 # keys are in legends/drivers.rs: chased, dodge, hit, caught (gave up), escape and robbed.
+# For dispatch, the police radio in Getaway: heist (it begins), bag (one fell out), swap (another car),
+# lost (nobody sees them), spikes, flat (they worked), van (it came), close (nearly busted), busted,
+# away and outlasted (time was up).
 #
 # Joke about the driving, never about who somebody is. No real people or brands.
 
@@ -309,6 +312,51 @@ robbed: Who raised you?!
 robbed: That car has feelings!
 robbed: It pulls to the left! Serves you right!
 robbed*: Honestly? It was time for a change.
+
+# The police radio in Getaway.
+[dispatch]
+heist: All units: somebody robbed the pie shop. All the pies.
+heist: Suspect has five bags and no turn signals.
+heist: All units, the car wash has been robbed. It was spotless.
+heist: Somebody took the tip jar. All five of them.
+heist: Suspect is described as driving away.
+heist*: The bank is fine. They robbed the bake sale.
+bag: That was a bag! Do not stop to count it.
+bag: Loot on the road. Please drive around the evidence.
+bag: One bag down. The sarge says well done, sort of.
+bag: Money on the road. Nobody saw anything, right?
+bag*: Whoever eats the evidence does the paperwork.
+swap: They swapped cars. We are looking for, um, a car.
+swap: New car! What color? Anybody? Anybody at all?
+swap: Suspect is now somebody else. Look for bad parking.
+swap: A driver reports their car missing. And their lunch.
+lost: We lost them. Everybody look casual.
+lost: Suspect out of sight. Try the direction they went.
+lost: Who had eyes on them? Not all at once.
+lost: Nobody sees them. Has anybody tried a map?
+spikes: Spikes are down. Please remember where.
+spikes: Spikes on the road. All units, NOT that half.
+spikes: The pointy carpet is out.
+flat: That worked! They are running on rims.
+flat: Two tires fewer. Lovely work with the pointy carpet.
+flat: They found the spikes. With both front tires.
+van: There is a van with the engine on. It looks guilty.
+van: Somebody ordered a getaway van. It was not us.
+van: Suspicious van by the road. It says FLOWERS. No flowers.
+van: Their ride is here. Kindly be in the way.
+close: Nearly! Read faster!
+close: Stay on them! Page two of their rights!
+close: You have them! Do not wave, hold the wheel!
+busted: Got them! Somebody find the handcuffs. And the key.
+busted: Suspect in custody. The pies are safe.
+busted: Busted! Everybody back for soup.
+busted: Good work. The report is only forty pages.
+away: They got away in a van. We wrote down the color. White.
+away: Gone. On the bright side, less paperwork.
+away: They waved. That was the worst part.
+outlasted: Shift is over. We never saw them.
+outlasted: That is time, everybody. Tomorrow we bring more gas.
+outlasted: Dinner is getting cold. We know where they shop.
 
 # The drivers of the legendary cars. They run, they gloat, and then they get tired.
 [dogleg]

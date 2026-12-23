@@ -403,6 +403,7 @@ fn text(
     let part = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
     let part = part.map_or(String::new(), |n| format!("Event {} of {}   ", n.event + 1, protocol::EVENTS));
     let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
+    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
     for (label, mut text, seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
@@ -410,6 +411,8 @@ fn text(
             // The list of all buttons may be this high.
             Label::Party if helps => String::new(),
             Label::Party => party_line(&game, &session),
+            Label::Message if !(game.message.1 > 0.0 && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
+            Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
@@ -644,7 +647,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let putts = game.world.putt.is_some();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if (putts || game.world.is_cut_up()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -665,7 +668,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -737,10 +740,12 @@ fn visibility(
     let beside = ending.is_some() && !carded;
     // Everywhere else the card of `results` says it all.
     let told = ending.is_some() && !putts;
+    // What there is to do in Getaway, and how it went, has to be read at once.
+    let plain = !beside && !told && game.world.chase.is_some_and(|c| c.ending.is_some() || game.intro().is_some());
     let place = Node {
-        left: percent(if beside { 57.0 } else { 0.0 }),
-        width: percent(if beside { 39.0 } else { 100.0 }),
-        padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
+        left: percent(if beside { 57.0 } else if plain { 21.0 } else { 0.0 }),
+        width: percent(if beside { 39.0 } else if plain { 58.0 } else { 100.0 }),
+        padding: UiRect::vertical(px(if beside || plain { 14.0 } else { 0.0 })),
         display: if card.0 && !carded || told || game.wreck.is_some() && !game.paused { Display::None } else { Display::Flex },
         top: percent(match ending {
             _ if carded => 5.0,
@@ -753,7 +758,7 @@ fn visibility(
         ..announcement.clone()
     };
     announcement.set_if_neq(place);
-    plate.set_if_neq(BackgroundColor(if beside { PANEL } else { Color::NONE }));
+    plate.set_if_neq(BackgroundColor(if beside || plain { PANEL } else { Color::NONE }));
     let height = percent(share * 11.0);
     for mut bar in &mut bars {
         if bar.height != height {
@@ -778,7 +783,7 @@ fn panels(
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
     // Style takes no strokes off in mini golf.
-    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up());
+    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up() || game.world.chase.is_some());
     style.set_if_neq(show(!putts && !endless));
     combo.set_if_neq(show(game.world.combo > 1 && !putts && !endless));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));

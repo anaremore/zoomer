@@ -315,7 +315,14 @@ fn nothing_flickers_on_the_road() {
         m.take(|f| f.way().y < -0.9);
         Box::new(move || look(name, &m, &Eyes::Around, 1.0))
     });
-    look_at_all(jobs.collect::<Vec<_>>());
+    // What Getaway puts there.
+    let more = [("barrier", crate::getaway::barrier()), ("spikes", crate::getaway::spikes()), ("van", crate::getaway::lay_by())].into_iter().map(|(name, on_it)| -> Job {
+        let mut m = scene::road_chunk();
+        m.add(&on_it, Transform::from_xyz(if name == "spikes" { (sim::HALF_ROAD - 0.6) / 2.0 } else { 0.0 }, 0.0, -50.0));
+        m.take(|f| f.way().y < -0.9);
+        Box::new(move || look(name, &m, &Eyes::Around, 1.0))
+    });
+    look_at_all(jobs.chain(more).collect::<Vec<_>>());
 }
 
 /// Everything from the shop on every car.

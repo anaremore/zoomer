@@ -39,8 +39,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course, the quarry, bikes, the endless road and silly rules have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", moon: false", "");
+    // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", moon: false", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -137,6 +137,14 @@ fn rounds() -> Vec<Round> {
         let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, n as u8 / 3, car, n as u64 + 1) };
         all.push(Round { setup, wild: n % 3 == 2, hole: 0 });
     }
+    // On bikes too, down to the green.
+    for (i, car) in BIKES.into_iter().enumerate() {
+        for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+            let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+            let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::QuarryDrop, mode, (n % 3) as u8, car, seed) };
+            all.push(Round { setup, wild, hole: 0 });
+        }
+    }
     all
 }
 
@@ -187,6 +195,64 @@ fn play(round: Round, mut look: impl FnMut(&World)) {
     }
 }
 
+/// A round of Getaway, with everybody in a world of their own as in a match. Calls `look` after every step.
+pub(crate) fn play_chase(setup: Setup, cars: [CarKind; PLAYERS], mut look: impl FnMut(&[World], &chase::Case)) {
+    let mut worlds: Vec<World> = (0..PLAYERS).map(|slot| {
+        let mut w = Setup { car: cars[slot], ..setup }.world().with_chase(0).with_slot(slot);
+        w.guide(&[]);
+        w.patience = u32::MAX / 2;
+        w
+    }).collect();
+    let mut case = chase::Case::new(setup.seed as u32);
+    let mut inputs = [Input::default(); PLAYERS];
+    for tick in 1..=GO_TICK + chase::ROUND {
+        let rivals: Vec<Rival> = worlds.iter().map(|w| {
+            let solid = w.foot.is_none() && w.crashed <= 0.0 && w.invulnerable <= 0.0;
+            Rival { id: w.me, body: w.car.body(), kind: w.car.kind, lean: w.car.balance().lean, late: 0.05, solid }
+        }).collect();
+        for w in &mut worlds {
+            let me = w.me;
+            if tick % 8 == u32::from(me) {
+                inputs[me as usize] = bot::drive(w);
+            }
+            let others: Vec<Rival> = rivals.iter().filter(|r| r.id != me).copied().collect();
+            w.see_rivals(w.tick.into(), &others);
+            w.step(inputs[me as usize], &mut Vec::new());
+            inputs[me as usize].door = false;
+            // The first to ask gets it. Here nobody else does.
+            if let Some(walker) = w.foot && let Act::Entering(vehicle, _) = walker.act && w.keeper(vehicle).is_none() {
+                w.grab(vehicle, me, &walker);
+            }
+            for knock in std::mem::take(&mut w.rivals.knocks) {
+                if knock.on == 0 {
+                    case.knocked(tick, me, knock.push.0.long_side(knock.push.1) / rivals[0].body.mass);
+                }
+            }
+        }
+        if tick % 12 == 0 {
+            let all: Vec<chase::Someone> = worlds.iter().map(|w| chase::Someone {
+                slot: w.me,
+                body: w.car.body(),
+                on_foot: w.foot.is_some(),
+                ride: w.ride,
+                crashed: w.crashed > 0.0,
+                silent: false,
+            }).collect();
+            case.look(tick, Some(all[0]), &all[1..]);
+            if inputs[1..].iter().any(|i| i.lob) {
+                case.spike(tick);
+            }
+            for w in &mut worlds {
+                w.hear_of_chase(case.chase);
+            }
+        }
+        look(&worlds, &case);
+        if case.chase.ending.is_some() {
+            return;
+        }
+    }
+}
+
 /// The functions on their own, so that a difference in one of them is named.
 fn functions() -> String {
     type Function = fn(f32) -> f32;
@@ -233,11 +299,30 @@ fn line(round: Round) -> String {
     format!("{road:?}-{mode:?}-{density}-{car:?}-{harm:?}-{weather:?}-{who} {end} {whole:016x} {looks}")
 }
 
+/// The same for a round of Getaway, with all four worlds and the referee.
+fn chase_line(n: usize) -> String {
+    let cars = [CarKind::Coupe, CarKind::Pickup, CarKind::Rocket, CarKind::IceCream, CarKind::Muscle];
+    let (road, car, weather) = (Road::ALL[n], cars[n], weather(n));
+    let setup = Setup { harm: Harm::Normal, weather, ..setup(road, Mode::Race, (n % 3) as u8, car, n as u64 + 1) };
+    let (mut whole, mut looks, mut end) = (START, String::new(), String::new());
+    play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |all, case| {
+        let tick = all[0].tick;
+        if tick % EVERY == 0 || case.chase.ending.is_some() {
+            let h = all.iter().fold(hash(&format!("{case:?}"), START), |h, w| hash(&everything(w), h));
+            whole = (whole ^ h).wrapping_mul(0x100_0000_01b3);
+            write!(looks, "{:04x}", h >> 48).unwrap();
+        }
+        end = format!("{tick} {}", case.points()[0]);
+    });
+    format!("{road:?}-Getaway-{}-{car:?}-Normal-{weather:?}-bots {end} {whole:016x} {looks}", n % 3)
+}
+
 #[test]
 fn same_on_every_computer() {
     let system = format!("{} {}", std::env::consts::ARCH, std::env::consts::OS);
     let rounds = rounds();
-    let lines = bot::in_parallel(&rounds, |r| line(*r));
+    let mut lines = bot::in_parallel(&rounds, |r| line(*r));
+    lines.extend(bot::in_parallel(&(0..5).collect::<Vec<usize>>(), |n| chase_line(*n)));
     let text = format!("rules {RULES}\n{}{}\n", functions(), lines.join("\n"));
     let expected = EXPECTED.replace('\r', "");
     if std::env::var_os("BLESS").is_some() {
@@ -279,7 +364,7 @@ fn same_on_every_computer() {
         wrong == 0 && text.lines().count() == expected.lines().count(),
         "{wrong} lines differ on {system}, see above and the top of proof.rs"
     );
-    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", rounds.len());
+    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", lines.len());
 }
 
 /// The silly rules of Party Night, each for a minute and a half of play. They have no lines in the list,
@@ -329,3 +414,23 @@ fn trace() {
     });
 }
 
+
+/// What bots make of it, one line for every moment something happens.
+#[test]
+#[ignore = "to look at"]
+fn chase() {
+    let get = |name: &str, or: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(or);
+    let road = Road::ALL[get("ROAD", 0) as usize];
+    let car = CarKind::EVERY[get("CAR", 0) as usize];
+    let setup = Setup { harm: Harm::Normal, ..setup(road, Mode::Race, get("DENSITY", 1) as u8, car, get("SEED", 1)) };
+    play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |w, case| {
+        if w[0].tick % 240 == 0 && w[0].tick >= GO_TICK || case.chase.ending.is_some() {
+            let c = &case.chase;
+            print!("{:5.1} bar {:.2} bags {} van {:?} unk {} {:?}", w[0].tick as f32 / 240.0 - 10.0, c.bar, c.bags, c.van.map(|v| v as i32), c.unknown > w[0].tick, c.ending);
+            for w in w {
+                print!(" | {:4.0} {:5.1} {:4.0}{}{}{}", w.car.s, w.car.x, w.car.velocity_s(), if w.foot.is_some() { "F" } else { "" }, if w.crashed > 0.0 { "X" } else { "" }, if w.disabled() { "D" } else { "" });
+            }
+            println!(" {:?}", case.points());
+        }
+    });
+}

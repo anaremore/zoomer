@@ -27,6 +27,7 @@ use crate::{
     input::Controls,
     legends::{self, tricks},
     people::{Character, seat},
+    plate::Plate,
     preview,
     audio::Venue,
     rough::crew,
@@ -174,6 +175,8 @@ pub struct Look {
     pub paint: Option<Rgb>,
     /// What everyone's own car has on from the shop.
     pub wears: [Wear; sim::PLAYERS],
+    /// And what is written on its plate.
+    pub plates: [Plate; sim::PLAYERS],
     /// Pieces of straight road, shared along the course.
     road: Handle<Mesh>,
     scenery: Vec<Handle<Mesh>>,
@@ -188,6 +191,12 @@ pub struct Look {
 }
 
 impl Look {
+    /// The plate of a vehicle, whoever drives it.
+    pub fn plate(&self, w: &sim::World, vehicle: u32) -> Plate {
+        let slot = vehicle.checked_sub(w.own(0)).and_then(|slot| self.plates.get(slot as usize));
+        slot.copied().unwrap_or_else(|| crate::foot::plate_of(w, vehicle))
+    }
+
     /// A sky for another camera to carry around.
     pub fn sky(&self) -> impl Bundle {
         (
@@ -216,7 +225,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (relight, spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         );
 }
 
@@ -785,6 +794,7 @@ fn setup(
         ball: PINK,
         paint: None,
         wears: default(),
+        plates: default(),
         shown: None,
         own: [None; sim::PLAYERS],
     });
@@ -1069,7 +1079,7 @@ pub fn spawn_world(
     liven(&mut commands, &mut meshes, &look.ink, Ground);
     crate::crowd::fill(&mut commands, &mut meshes, &Ground, &crowd());
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
-        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place)).id()
     };
     let finish = match finish {
         Some(_) => built.finish.map(|finish| meshes.add(finish)),
@@ -1077,11 +1087,14 @@ pub fn spawn_world(
         None => Some(look.finish.clone()),
     };
     if let Some(finish) = finish {
-        spawn(finish, along(road, COURSE_LENGTH));
+        let gate = spawn(finish, along(road, COURSE_LENGTH));
+        if mode == Mode::Race {
+            commands.entity(gate).insert(crate::getaway::FinishGate);
+        }
     }
     let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
     if gate {
-        spawn(look.start.clone(), start);
+        commands.spawn((Ground, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
     // Nobody waits for them on the endless road.
     for i in 0..if road == Road::CutUp { 0 } else { 3 } {
@@ -1163,6 +1176,52 @@ fn spawn_traffic(
     }
 }
 
+/// Puts plates on the vehicles that somebody left. Legends always have theirs on.
+fn plates(
+    mut commands: Commands,
+    game: Res<Game>,
+    look: Res<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    bodies: Query<(Entity, &TrafficBody)>,
+    mut on: Local<HashMap<u32, (Entity, Entity, (Kind, Plate, Wear))>>,
+) {
+    let w = &game.world;
+    // Whoever gets in brings a plate of their own, and what is on the road anew has none.
+    on.retain(|&vehicle, (host, plate, _)| {
+        let left = w.loose_at(vehicle as usize).is_some_and(|l| l.empty.is_some());
+        let there = bodies.get(*host).is_ok_and(|(_, body)| body.0 as u32 == vehicle);
+        if !left && there {
+            commands.entity(*plate).despawn();
+        }
+        left && there
+    });
+    for vehicle in w.loose.iter().filter(|l| l.empty.is_some()).map(|l| l.vehicle) {
+        let kind = w.traffic.vehicles[vehicle as usize].kind;
+        if matches!(kind, Kind::Legend(_) | Kind::Dumper) {
+            continue;
+        }
+        let slot = vehicle.checked_sub(w.own(0)).and_then(|slot| look.wears.get(slot as usize));
+        let want = (kind, look.plate(w, vehicle), slot.map_or(default(), |wear| wear.of_car()));
+        if on.get(&vehicle).is_some_and(|had| had.2 == want) {
+            continue;
+        }
+        let Some((host, _)) = bodies.iter().find(|(_, body)| body.0 as u32 == vehicle) else { continue };
+        if let Some((_, old, _)) = on.remove(&vehicle) {
+            commands.entity(old).despawn();
+        }
+        let low = if crew::style(w, vehicle).is_some() { crew::LOWER } else { 0.0 };
+        let plate = commands
+            .spawn((
+                Mesh3d(meshes.add(want.1.shape(kind.car(), want.2).build())),
+                MeshMaterial3d(look.ink.clone()),
+                Transform::from_xyz(0.0, -low, 0.0),
+                ChildOf(host),
+            ))
+            .id();
+        on.insert(vehicle, (host, plate, want));
+    }
+}
+
 /// Rebuilds the player's car when they switch to another one, or change clothes.
 fn spawn_player(
     mut commands: Commands,
@@ -1171,14 +1230,14 @@ fn spawn_player(
     mut meshes: ResMut<Assets<Mesh>>,
     settings: Res<Settings>,
     old: Query<Entity, With<PlayerCar>>,
-    mut shown: Local<Option<(CarKind, Character, crate::plate::Plate, Option<Rgb>, u32, Wear)>>,
+    mut shown: Local<Option<(CarKind, Character, Plate, Option<Rgb>, u32, Wear)>>,
 ) {
     let (kind, who) = (game.world.car.kind, settings.worn().driver);
     let w = &game.world;
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;
-    let plate = if taken { crate::foot::plate_of(w, w.ride) } else { settings.plate };
+    let plate = if taken { look.plate(w, w.ride) } else { settings.plate };
     let which = if taken { w.ride } else { u32::MAX };
     // Another player's car keeps what they put on it, and traffic has nothing on.
     let wear = if taken {

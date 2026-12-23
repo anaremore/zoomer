@@ -1,6 +1,7 @@
 //! Rooms and the rules for who may do what. No sockets and no clock: time
 //! comes in as microseconds, so tests can play through hours in an instant.
 
+mod chase;
 mod cutup;
 mod night;
 mod putt;
@@ -148,6 +149,8 @@ struct Seat {
     /// Of Cut Up, and the traffic around them there.
     run: cutup::Run,
     around: Option<Box<Traffic>>,
+    /// Points of the rounds of Getaway before this one.
+    loot: u32,
     /// Of mini golf, and the car they have in this match, which there can be another than theirs.
     round: putt::Round,
     playing_in: CarKind,
@@ -216,6 +219,8 @@ struct Party {
     contact: Contact,
     /// The hole of the putting course that is on.
     green: Option<Green>,
+    /// The match of Getaway.
+    robbery: Option<chase::Robbery>,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -434,6 +439,7 @@ impl Rooms {
             traffic: None,
             contact: Contact::default(),
             green: None,
+            robbery: None,
             signed: None,
             next_id: 0,
             touched: now,
@@ -860,6 +866,13 @@ impl Rooms {
                 }
                 None
             }
+            ToServer::Spikes => {
+                let there = match phase {
+                    Phase::Playing { start, .. } => party.wants_spikes(key.player, tick_at(start, now)),
+                    _ => false,
+                };
+                (!there).then_some(Notice::NotNow)
+            }
             ToServer::Leave => {
                 party.leave(key.player, now);
                 None
@@ -1111,6 +1124,7 @@ impl Party {
             pushed: 0,
             run: cutup::Run::default(),
             around: None,
+            loot: 0,
             round: putt::Round::default(),
             playing_in: car,
             heard: 0,
@@ -1155,7 +1169,7 @@ impl Party {
                 bot: s.bot.is_some(),
                 deaths: s.lives.deaths,
                 card: s.round.card,
-                best: s.run.finished(),
+                best: if self.robbery.is_some() { s.loot } else { s.run.finished() },
                 points: s.points,
                 result: s.result,
             })
@@ -1173,6 +1187,7 @@ impl Party {
             bots: self.bots,
             starts: self.starts,
             green: self.green,
+            heist: self.robbery.as_ref().map(|r| r.heist),
             night: self.tonight.as_ref().map(night::Tonight::view),
         }
     }
@@ -1327,24 +1342,35 @@ impl Party {
 
     fn begin(&mut self, now: u64) {
         self.open_evening();
-        self.begin_match(now);
+        self.robbery = self.setup.is_getaway().then(chase::Robbery::default);
+        self.set_off(now);
     }
 
-    fn begin_match(&mut self, now: u64) {
+    /// A match, one event of an evening, or one round of Getaway. False if there is none left.
+    fn set_off(&mut self, now: u64) -> bool {
         self.starts = None;
+        for seat in &mut self.seats {
+            (seat.playing, seat.watching) = (!seat.away, false);
+        }
+        if !self.next_robber() {
+            return false;
+        }
         self.matches += 1;
         let mut traffic = Traffic::new(&self.setup);
         self.phase = Phase::Playing { number: self.matches, start: now + LEAD, deadline: None };
-        let (road, in_carts, silly) = (sim::Road::from_index(self.setup.road), self.setup.in_carts(), self.setup.silly);
+        let (road, getaway) = (sim::Road::from_index(self.setup.road), self.setup.is_getaway());
         self.card = None;
         for seat in &mut self.seats {
-            (seat.playing, seat.watching) = (!seat.away, false);
             (seat.reading, seat.showing, seat.suggests, seat.result) = (false, false, None, None);
         }
-        for (slot, seat) in self.seats.iter_mut().filter(|s| s.playing).enumerate() {
-            let given = silly.and_then(|s| s.car(seat.id));
-            seat.playing_in = if in_carts { CarKind::GolfCart } else { given.unwrap_or(seat.car) };
-            let car = sim::World::new(0, 1000.0).with_road(road).with_car(seat.playing_in).with_slot(slot).car;
+        let cars: Vec<CarKind> = self.seats.iter().map(|s| self.car_for(s)).collect();
+        let order = self.order();
+        for (seat, car) in self.seats.iter_mut().zip(cars).filter(|s| s.0.playing) {
+            let slot = order.iter().position(|id| *id == seat.id).unwrap_or(0);
+            seat.playing_in = car;
+            let world = sim::World::new(0, 1000.0).with_road(road);
+            let world = if getaway { world.with_chase(protocol::NOBODY) } else { world };
+            let car = world.with_car(seat.playing_in).with_slot(slot).car;
             if slot < sim::PLAYERS {
                 traffic = traffic.with_player(slot, seat.playing_in, seat.color as u32);
                 (seat.slot, seat.ride) = (slot as u8, traffic.own(slot));
@@ -1370,6 +1396,7 @@ impl Party {
         self.traffic = Some(traffic);
         self.first_tee();
         self.first_run();
+        true
     }
 
     /// As good as new, for when everyone has left.
@@ -1426,12 +1453,13 @@ impl Party {
     fn lobby(&mut self) {
         self.phase = Phase::Lobby;
         self.traffic = None;
-        self.green = None;
+        (self.green, self.robbery) = (None, None);
         self.seats.retain(|s| !s.gone);
         for seat in &mut self.seats {
             seat.ready = false;
             (seat.playing, seat.watching) = (false, false);
             seat.result = None;
+            seat.loot = 0;
             seat.round = putt::Round::default();
             (seat.run, seat.around) = Default::default();
         }
@@ -1508,6 +1536,7 @@ impl Party {
             }
         }
         seat.outbox.heard(seat.heard);
+        self.chase_so_far().into_iter().for_each(|p| seat.outbox.pursuit(p));
     }
 
     fn drive_traffic(&mut self, now: u64) {
@@ -1523,6 +1552,7 @@ impl Party {
             let cars = self.seats.iter().filter_map(|s| s.obstacle(traffic.road(), tick)).collect();
             self.tell(&traffic.advance(tick, cars));
             self.traffic = Some(traffic);
+            self.referee(tick);
         }
         // Elsewhere anybody can hit any ball.
         if self.setup.contact || self.setup.is_putt() && self.setup.balls {
@@ -1571,6 +1601,7 @@ impl Party {
             Ruling::Impossible => return self.seat(id).map_or(Ok(()), Seat::strike),
             Ruling::Counts => {}
         }
+        self.knocked(id, bump);
         for seat in self.seats.iter_mut().filter(|s| s.id == id || s.id == bump.with) {
             seat.pushed = bump.tick + PUSHED;
             if seat.id == bump.with {
@@ -1653,7 +1684,7 @@ impl Party {
         state.run = protocol::Run::default();
         let road = sim::Road::from_index(self.setup.road);
         // Where nothing breaks, nobody dies either.
-        let deadly = self.setup.damage != Harm::Off.index();
+        let deadly = self.setup.damage != Harm::Off.index() && !self.setup.is_getaway();
         let is_putt = self.is_putt();
         let hole = self.setup.mode == Mode::Golf && !is_putt;
         let Some(seat) = self.seat(id) else { return Ok(()) };
@@ -1940,7 +1971,7 @@ impl Party {
         let last_call = self.time_limits(config).1;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
         // There every hole is told by itself, and a highway without an end has no finish.
-        if self.is_putt() || self.setup.is_cut_up() {
+        if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() {
             return Ok(());
         }
         let traffic = self.traffic.as_ref();
@@ -1960,7 +1991,7 @@ impl Party {
         // Someone else may have hit the ball in, or hit it just as it dropped.
         let (ball, helped) = (seat.ball, seat.ball.number > 0);
         let scored = match mode {
-            Mode::Race => {
+            Mode::Race | Mode::Getaway => {
                 f.strokes == 0
                     && f.style_strokes == 0
                     && reach(seat.starts_from() as i32, seat.last.tick, seat.top_speed())
@@ -2061,7 +2092,7 @@ impl Party {
             return;
         }
         // The putting course has no board yet, and neither has the endless highway.
-        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() {
+        if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() {
             return;
         }
         let weather = s.sky();
@@ -2113,6 +2144,9 @@ impl Party {
         if self.is_putt() {
             // The holes have limits of their own.
             return self.keep_round(tick);
+        }
+        if self.robbery.is_some() {
+            return self.keep_chasing(tick, now);
         }
         let hurried = self.hurry(tick);
         let Phase::Playing { deadline, .. } = self.phase else { return true };
@@ -2439,7 +2473,7 @@ impl Seat {
     fn give_up(&mut self, tick: u32) {
         let ticks = tick.saturating_sub(GO_TICK);
         let finish = Finish { ticks, strokes: self.ball.strokes, style_strokes: 0, helped: false };
-        self.result.get_or_insert(Score { finish, holed: !self.gone && self.run.best() > 0, won: None, points: self.run.best() });
+        self.result.get_or_insert(Score { finish, holed: !self.gone && self.run.best() + self.loot > 0, won: None, points: self.run.best() + self.loot });
     }
 }
 
@@ -2580,6 +2614,10 @@ mod tests {
 
         fn room(&self) -> Room {
             self.rooms.rooms[&self.seats[0].0.code].view()
+        }
+
+        fn party(&self) -> &Party {
+            &self.rooms.rooms[&self.seats[0].0.code]
         }
 
         /// The scorecard, once the match is over.
@@ -3635,6 +3673,177 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// What a round of Getaway came to.
+    #[derive(Debug)]
+    struct Chased {
+        car: CarKind,
+        seconds: f32,
+        bags: u8,
+        ending: sim::chase::Ending,
+        points: [u16; 4],
+        strikes: u32,
+        swapped: bool,
+        spiked: bool,
+    }
+
+    /// A match of Getaway between bots only, on a road, with so many players.
+    fn chase_with_bots(road: u8, players: u8, skill: Skill, density: u8, car: Option<CarKind>, trace: bool) -> Vec<Chased> {
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Getaway, road, Bots { count: players - 1, skill }, Config::default());
+        t.rooms.rooms.get_mut(&code).unwrap().setup.density = density;
+        t.enter("A", join(&code, "")).unwrap();
+        let actor = random::<1>()[0] as usize % bots::CAST.len();
+        crew.hire(Hired { key: t.seats[0].0.clone(), outbox: t.seats[0].1.clone(), who: actor, skill });
+        t.rooms.rooms.get_mut(&code).unwrap().seats[0].car = bots::CAST[actor].car;
+        t.say(0, ToServer::Ready(true)).unwrap();
+        let (mut all, mut seen, mut spiked, mut doubts) = (Vec::new(), None, false, 0);
+        for frame in 0..60 * 60 * 20 {
+            t.now += SECOND / 60;
+            t.rooms.tick(t.now);
+            hired.try_iter().for_each(|h| crew.hire(h));
+            if let Some(car) = car {
+                t.rooms.rooms.get_mut(&code).unwrap().seats.iter_mut().for_each(|s| s.car = car);
+            }
+            let rooms = std::cell::RefCell::new(&mut t.rooms);
+            crew.work(t.now, |key, message| rooms.borrow_mut().receive(t.now, key, message), |key| panic!("{key:?} gave up"));
+            let party = &t.rooms.rooms[&code];
+            if trace && frame % 60 == 0 && let Some((c, tick)) = party.watch() && tick >= GO_TICK {
+                print!("{:5.1} bar {:.2} bags {} {} unk {} van {:?} sp {:?}", (tick - GO_TICK) as f32 / 240.0, c.bar, c.bags, if c.in_sight { "seen" } else { "    " }, c.unknown > tick, c.van, c.spikes.map(|s| (s.s as i32, s.used)));
+                let mut seats: Vec<_> = party.seats.iter().filter(|s| s.playing).collect();
+                seats.sort_by_key(|s| s.slot);
+                for s in seats {
+                    match s.last.body {
+                        Body::Driving(c) => print!(" | {:5} {:4} {:4}{}{}", c.s / 100, c.x / 100, (c.speed as f32 / 100.0 * (c.yaw as f32 / 1000.0).cos()) as i32, if c.flags & CRASHED != 0 { "X" } else { "" }, if s.last.damage.0.is_stuck() { "D" } else { "" }),
+                        b => print!(" | {:5} {:?}", s.position() / 100, if let Body::OnFoot(f) = b { f.act } else { Act::Free }),
+                    }
+                }
+                println!(" {:?}", c.points);
+            }
+            if let Some((c, tick)) = party.watch() {
+                spiked = c.spikes.is_some_and(|s| s.used) || spiked && tick > GO_TICK;
+            }
+            let strikes = party.seats.iter().map(|s| s.strikes).sum();
+            if strikes > doubts {
+                println!("strike: {:?}", party.seats.iter().filter(|s| s.strikes > 0).map(|s| (s.slot, s.ride, s.last, s.claimed)).collect::<Vec<_>>());
+            }
+            doubts = strikes;
+            if let Some((heist, ending, chase)) = party.verdict() {
+                if seen != Some(heist.round) {
+                    seen = Some(heist.round);
+                    let Phase::Playing { start, .. } = party.phase else { panic!() };
+                    let robber = party.seats.iter().find(|s| s.id == heist.robber).unwrap();
+                    let seconds = tick_at(start, t.now).saturating_sub(GO_TICK) as f32 / 240.0;
+                    all.push(Chased { car: robber.playing_in, seconds, bags: chase.bags, ending, points: chase.points, strikes: party.seats.iter().map(|s| s.strikes).sum(), swapped: chase.unknown > 0, spiked });
+                    if trace {
+                        println!("{:?}", all.last().unwrap());
+                    }
+                }
+            } else if party.card.is_some() {
+                return all;
+            }
+        }
+        panic!("it never ended: {all:?}");
+    }
+
+    /// How often who wins. `ROAD`, `PLAYERS`, `SKILL`, `DENSITY` and `KIND` pick what to play, `RUNS` how often,
+    /// and `TRACE=1` shows one match second by second.
+    #[test]
+    #[ignore = "takes a while"]
+    fn chases() {
+        let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
+        let trace = get("TRACE").is_some();
+        let runs = if trace { 1 } else { get("RUNS").unwrap_or(5) };
+        let mut jobs = Vec::new();
+        for road in get("ROAD").map_or((0..5).collect::<Vec<_>>(), |r| vec![r]) {
+            for _ in 0..runs {
+                jobs.push(road as u8);
+            }
+        }
+        let (next, done) = (std::sync::atomic::AtomicUsize::new(0), std::sync::Mutex::new(Vec::new()));
+        std::thread::scope(|scope| {
+            for _ in 0..if trace { 1 } else { get("THREADS").unwrap_or(8) } {
+                scope.spawn(|| {
+                    while let Some(&road) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        let skill = Skill::ALL[get("SKILL").unwrap_or(1)];
+                        let kind = get("KIND").map(|k| CarKind::EVERY[k]);
+                        let all = chase_with_bots(road, get("PLAYERS").unwrap_or(4) as u8, skill, get("DENSITY").unwrap_or(1) as u8, kind, trace);
+                        done.lock().unwrap().extend(all.into_iter().map(|c| (road, c)));
+                    }
+                });
+            }
+        });
+        let done = done.into_inner().unwrap();
+        let line = |name: String, of: Vec<&Chased>| {
+            use sim::chase::Ending::*;
+            let n = of.len().max(1) as f32;
+            let share = |e| of.iter().filter(|c| c.ending == e).count() as f32 / n * 100.0;
+            let mean = |f: &dyn Fn(&Chased) -> f32| of.iter().map(|c| f(c)).sum::<f32>() / n;
+            println!("{name:18} {:3} rounds: busted {:3.0}%, van {:3.0}%, time {:3.0}%, {:4.0} s, {:.1} bags, robber {:4.0}, police {:4.0} {:4.0} {:4.0}, swapped {:.0}%, spiked {:.0}%, strikes {}",
+                of.len(), share(Busted), share(Away), share(Outlasted), mean(&|c| c.seconds), mean(&|c| c.bags.into()),
+                mean(&|c| c.points[0].into()), mean(&|c| c.points[1].into()), mean(&|c| c.points[2].into()), mean(&|c| c.points[3].into()),
+                mean(&|c| f32::from(c.swapped)) * 100.0, mean(&|c| f32::from(c.spiked)) * 100.0,
+                of.iter().map(|c| c.strikes).sum::<u32>());
+        };
+        for road in 0..5 {
+            let of: Vec<_> = done.iter().filter(|d| d.0 == road).map(|d| &d.1).collect();
+            if !of.is_empty() {
+                line(sim::Road::from_index(road).name().into(), of);
+            }
+        }
+        for car in CarKind::EVERY {
+            let of: Vec<_> = done.iter().filter(|d| d.1.car == car).map(|d| &d.1).collect();
+            if !of.is_empty() {
+                line(format!("{car:?}"), of);
+            }
+        }
+        line("all".into(), done.iter().map(|d| &d.1).collect());
+    }
+
+    /// Whoever is caught would like to be somewhere else, or not to have heard of it.
+    #[test]
+    fn nobody_talks_their_way_out_of_a_bust() {
+        let mut t = Table::new(2);
+        let setup = Setup { mode: Mode::Getaway, ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let robber = usize::from(t.room().players[1].id == t.room().heist.unwrap().robber);
+        let (police, van) = (1 - robber, 1500_00);
+        let go = |t: &mut Table, tick: u32| {
+            t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
+            t.rooms.tick(t.now);
+        };
+        let stand = |t: &mut Table, who: usize, tick: u32, s: i32| {
+            let Body::Driving(car) = t.last(who).body else { panic!() };
+            t.say(who, play(State { tick, body: Body::Driving(Car { s, speed: 0, ..car }), ..t.last(who) })).unwrap();
+        };
+        let (mine, theirs) = (t.last(robber).position(), t.last(police).position());
+        let mut tick = GO_TICK;
+        while tick < GO_TICK + sim::chase::SPIKES_AT {
+            tick += 60;
+            go(&mut t, tick);
+            stand(&mut t, robber, tick, mine);
+            stand(&mut t, police, tick, theirs);
+        }
+        // Spikes are not for robbers.
+        t.say(robber, ToServer::Spikes).unwrap();
+        assert!(t.party().watch().unwrap().0.can_spike);
+        // The robber claims to be at a van far away, and says nothing any more after that.
+        for i in 0..200 {
+            tick += 12;
+            go(&mut t, tick);
+            stand(&mut t, police, tick, theirs + (i * 100).min(mine - theirs - 6_00));
+            if i < 3 {
+                stand(&mut t, robber, tick, van);
+            }
+            if t.party().verdict().is_some() {
+                break;
+            }
+        }
+        let (_, ending, chase) = t.party().verdict().expect("they stood right beside each other");
+        assert_eq!(ending, sim::chase::Ending::Busted);
+        assert!(t.last(robber).position() == mine && chase.points[1] > 100 && chase.points[0] < 30, "{chase:?}");
     }
 
     /// In Cut Up the best run wins, so points and places are what anybody would lie about.

@@ -371,6 +371,12 @@ impl Loose {
             return felt::rest(self, putt::hole_at(self.body.s), dt);
         }
         let b = &mut self.body;
+        let lost = self.empty.is_some() && vehicle.kind.car().is_bike() && b.vx.long_side(b.vs) < 0.5;
+        if lost && b.y <= -HOLE_DEPTH {
+            // Down there nobody could reach it. Their riders climb out, and take it with them.
+            (b.x, b.y) = ((HOLE_HALF_SIZE + 1.5).signed_like(b.x), 0.0);
+            (b.vx, b.vs, self.rise) = (0.0, 0.0, 0.0);
+        }
         let down = b.y < -LIP;
         let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { road.floor(b.x, b.s) };
         if down && self.wrecked.is_none() {
@@ -528,16 +534,16 @@ impl Traffic {
 
 impl World {
     /// Traffic waits behind the grid, bumper to bumper, until the start. Nobody may
-    /// drive through the cars lined up there.
-    pub(crate) fn hold_traffic(&mut self) {
+    /// drive through the cars lined up there. Whoever would be short of `from` joins the queue at `line`.
+    pub(crate) fn hold_traffic(&mut self, from: f32, line: f32) {
         for lane in LANES / 2..LANES {
             let mut waiting: Vec<(f32, usize)> = (0..self.traffic.vehicles.len())
                 .filter(|&i| self.traffic.vehicles[i].x == lane_x(lane))
                 .map(|i| (self.traffic.position(i, self.time), i))
-                .filter(|v| v.0 < GRID + 30.0)
+                .filter(|v| v.0 < from)
                 .collect();
             waiting.sort_by(|a, b| b.0.order(&a.0));
-            let mut line = GRID - ROW - 14.0;
+            let mut line = line;
             for (_, i) in waiting {
                 let slot = self.wake(i);
                 let body = &mut self.loose[slot].body;
