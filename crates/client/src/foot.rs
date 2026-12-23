@@ -10,12 +10,15 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 use crate::{
     Game,
     audio::GameEvent,
+    emotes::Emotes,
+    epic::floor::Dancers,
     binds::{Action, Names},
     legends,
     net::{Session, Status, view::Haze},
     people::{
-        Character, Dice,
+        Character, Dice, Slot,
         barks::{Barks, Moment, Who},
+        gestures,
         rig::{self, Person, Pose},
         seat, walk,
     },
@@ -26,8 +29,12 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Robbed>().add_systems(Update, (robbed, figures).chain().after(Draw));
+    app.init_resource::<Robbed>().add_systems(Update, (robbed, figures.in_set(Figures)).chain().after(Draw));
 }
+
+/// Everybody stands where they should.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Figures;
 
 // ---------------------------------------------------------------- Robbed
 
@@ -255,7 +262,8 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    robbed: Res<Robbed>,
+    (robbed, emotes): (Res<Robbed>, Res<Emotes>),
+    mut dancers: ResMut<Dancers>,
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
     time: Res<Time<Real>>,
@@ -274,6 +282,7 @@ fn figures(
         }
         stays
     });
+    dancers.0.clear();
     for seen in all {
         let w = &seen.walker;
         let ground = match seen.ride {
@@ -307,9 +316,35 @@ fn figures(
                 (place, want) = (there, sitting);
             }
         }
-        figure.still = if seen.free && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
+        let shown = match seen.key {
+            Key::Me => emotes.me.as_ref(),
+            Key::Player(id) => emotes.other(id),
+            Key::Victim(_) => None,
+        };
+        let shown = shown.filter(|_| w.act == Act::Free);
+        // The part of a dance that they are at, and which one.
+        let mut dance = None;
+        figure.still = if shown.is_none() && seen.free && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
         if figure.still > 1.2 {
-            want = rig::celebrate(&seen.who, figure.still - 1.2);
+            dance = Some((seen.who.pick(Slot::Celebration).part, figure.still - 1.2));
+        }
+        if let Some(shown) = shown {
+            let (t, busy) = (shown.time(), seen.ride.is_some() || pace > 0.3);
+            match (shown.gesture(), shown.emote) {
+                (Some(gesture), _) => {
+                    let show = gestures::stand(gesture, &person.frame, t);
+                    want = if busy { gestures::above(&want, &show) } else { show };
+                }
+                (None, protocol::Emote::Dance(which)) if !busy => dance = Some((which, t)),
+                _ if seen.ride.is_some() => want = gestures::above(&want, &gestures::groove(t)),
+                _ => {}
+            }
+        }
+        if let Some((which, t)) = dance {
+            want = rig::dance(which, t);
+            if Slot::Celebration.parts().get(usize::from(which)).is_some_and(|p| p.floor) {
+                dancers.0.push(ground);
+            }
         }
         if let Some(t) = seen.angry {
             want = walk::shake_fist(t);

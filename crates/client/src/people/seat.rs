@@ -8,12 +8,14 @@ use sim::CarKind;
 
 use super::{
     Character,
+    gestures::{self, Gesture},
     rig::{self, ARMS, Joint, Person, Pose},
 };
 use crate::{
     plate::Plate,
     Game,
     art::{Rgb, Shape},
+    emotes::Emotes,
     garage,
     scene::{CHROME, DARK},
     shop::Wear,
@@ -174,6 +176,10 @@ pub enum Act {
     Wave,
     /// Their own celebration, as far as the car leaves room for it.
     Taunt,
+    /// Something the player chose to say, with one hand and the head. The other one steers.
+    Gesture(Gesture),
+    /// A dance, as far as it goes with one hand on the wheel.
+    Groove,
 }
 
 /// What somebody does while the cars wait for the start, by seconds since the grid
@@ -241,8 +247,87 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -
                 now.hand(frame, side, seat.grip(side).lerp(want.clamp(low, high), settle));
             }
         }
+        Act::Gesture(which) => gesture(&mut now, frame, which, t),
+        Act::Groove => {
+            let show = gestures::groove(t);
+            for joint in [Joint::Torso, Joint::Head] {
+                now.pose.joints[joint as usize] = show.joints[joint as usize];
+            }
+            // Out of the window and up to the edge of the roof, on every beat.
+            let hit = (t * 2.0 * std::f32::consts::PI).cos();
+            let out = Vec3::new(seat.reach.0.x + 0.02, seat.reach.1.y - 0.04 + hit * 0.13, seat.wheel.z + 0.1);
+            now.hand(frame, -1.0, seat.grip(-1.0).lerp(out, settle));
+            now.hand(frame, 1.0, seat.grip(1.0));
+        }
     }
     now.pose
+}
+
+/// The left hand goes out of the window, where others can see it.
+fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
+    let (grip, out, up) = (now.grip(-1.0), now.reach.0.x, gestures::swing(t));
+    let (roof, wheel) = (now.reach.1.y, now.wheel);
+    let v = Vec3::new;
+    let (turn, nod) = (Quat::from_rotation_y, Quat::from_rotation_x);
+    let lean = Quat::from_rotation_z(0.12 * up.min(1.0));
+    match which {
+        Gesture::Wave => {
+            let sway = (t * 8.5).sin();
+            now.pose.turn(Joint::Head, turn(0.7 * up)).turn(Joint::Torso, lean);
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.04 + sway * 0.07, roof, wheel.z + 0.1 + sway * 0.12), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-0.2 + sway * 0.6, 1.0, sway * 0.4), v(0.4, 0.0, 1.0));
+        }
+        Gesture::ThumbsUp => {
+            let pump = (t * 6.5).sin().max(0.0) * 0.1;
+            now.pose.turn(Joint::Head, turn(0.5 * up)).turn(Joint::Torso, lean);
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.12, wheel.y + 0.2 + pump, wheel.z + 0.05), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-1.0, 0.1, -0.25), Vec3::Y);
+        }
+        Gesture::Clap => {
+            // On the outside of the door, as one hand is all there is.
+            let apart = (t * 2.6 * std::f32::consts::PI).sin().abs();
+            now.pose.turn(Joint::Head, turn(0.35) * nod(-0.05 + apart * 0.12)).turn(Joint::Torso, lean);
+            now.hand(frame, -1.0, grip.lerp(v(out + 0.12 - apart * 0.26, wheel.y - 0.12 + apart * 0.16, wheel.z + 0.12), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-0.5 * apart, -1.0 + apart * 0.6, -0.3), v(0.0, 0.2, -1.0));
+        }
+        Gesture::Laugh => {
+            let (shake, rock) = ((t * 21.0).sin(), (t * 2.6).sin());
+            now.pose.turn(Joint::Torso, nod(0.06 + rock * 0.12 + shake * 0.03));
+            now.pose.turn(Joint::Head, nod(0.38 + rock * 0.1 + shake * 0.09) * turn(rock * 0.25));
+            // Slaps the wheel.
+            let slap = (t * 7.0).sin().max(0.0) * 0.17;
+            now.hand(frame, -1.0, grip + Vec3::Y * slap);
+        }
+        Gesture::Point => {
+            let jab = (t * 5.0).sin().max(0.0).powi(3) * 0.12;
+            now.pose.turn(Joint::Torso, turn(-0.12) * lean).turn(Joint::Head, turn(0.12));
+            now.hand(frame, -1.0, grip.lerp(v(out, wheel.y + 0.2, wheel.z - 0.4 + jab), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-0.1, 0.1, -1.0), Vec3::Y);
+        }
+        Gesture::Facepalm => {
+            let shake = if t > 0.6 { ((t - 0.6) * 5.5).sin() * 0.25 } else { 0.0 };
+            now.pose.turn(Joint::Torso, nod(-0.08 * up)).turn(Joint::Head, turn(shake) * nod(-0.35 * up));
+            let head = now.pose.places(frame)[Joint::Head as usize].transform_point(v(-0.05, 0.2, -0.2));
+            let face = now.place.transform_point(head);
+            now.hand(frame, -1.0, grip.lerp(face, up.min(1.0)));
+            gestures::aim(&mut now.pose, frame, -1.0, v(0.7, 0.75, 0.1), v(0.3, 0.6, 0.6));
+        }
+        Gesture::Shrug => {
+            let up = up * (1.0 - ((t - 1.7) * 2.5).clamp(0.0, 1.0));
+            now.pose.turn(Joint::Head, Quat::from_rotation_z(0.28 * up) * turn(0.3 * up));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.1, wheel.y + 0.12, wheel.z + 0.05), up));
+            if up > 0.3 {
+                gestures::aim(&mut now.pose, frame, -1.0, v(-1.0, 0.3, -0.2), v(0.0, 0.2, 1.0));
+            }
+        }
+        Gesture::Fist => {
+            let shake = (t * 17.0).sin();
+            now.pose.turn(Joint::Torso, lean * nod(-0.08)).turn(Joint::Head, turn(0.45 * up) * nod(0.08 + shake * 0.03));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.03, roof - 0.02 + shake * 0.09, wheel.z - 0.02 + shake * 0.08), up));
+        }
+    }
+    let right = now.grip(1.0);
+    now.hand(frame, 1.0, right);
 }
 
 /// Someone at the wheel. Set `act` and `since` to have them do something.
@@ -268,7 +353,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, (follow_game, show_off, act).chain());
 }
 
-fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
+fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
     for mut driver in &mut me {
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
@@ -281,6 +366,9 @@ fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, mut me: Query<
         }
         (driver.act, driver.since) =
             if w.clock > 0.0 { (Act::Drive, w.clock) } else { on_grid(w.time) };
+        if let Some(shown) = &emotes.me {
+            (driver.act, driver.since) = shown.act();
+        }
     }
 }
 
@@ -306,7 +394,7 @@ fn act(
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
         let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since);
         // Smooths over the change from one act to the next. A dance has to be sharper.
-        let quick = if driver.act == Act::Taunt { 20.0 } else { 14.0 };
+        let quick = if matches!(driver.act, Act::Taunt | Act::Groove | Act::Gesture(_)) { 20.0 } else { 14.0 };
         person.pose = person.pose.blend(&want, (dt * quick).min(1.0));
         if me {
             let slides = game.world.phase == sim::Phase::Playing && game.world.car.is_drifting();

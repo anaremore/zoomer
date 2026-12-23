@@ -212,6 +212,8 @@ pub struct Session {
     pub time_left: Option<f32>,
     /// Oldest first.
     pub chat: Vec<Said>,
+    /// Who has begun or ended what since the last frame. `emotes` takes them out.
+    pub emoted: Vec<(u8, Option<protocol::Emote>)>,
     /// What the server we are on is called and allows.
     pub house: House,
     /// Only while the player looks for a game.
@@ -245,6 +247,8 @@ pub enum Request {
     Rematch,
     Leave,
     Say(protocol::Say),
+    /// Waves or dances. None ends it early.
+    Emote(Option<protocol::Emote>),
     /// Host only.
     SetHear(protocol::Hear),
     /// Host only.

@@ -8,6 +8,7 @@
 
 pub mod barks;
 pub mod cast;
+pub mod gestures;
 pub mod glasses;
 pub mod moves;
 pub mod parts;

@@ -20,6 +20,7 @@ use crate::{
     Game,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
+    emotes::{self, Emotes},
     garage,
     hud::ACCENT,
     menu::INK,
@@ -259,6 +260,7 @@ fn setup(
             GlobalZIndex(-1),
             Visibility::Hidden,
             children![
+                emotes::sign(i),
                 (
                     Bubble(i),
                     Node {
@@ -555,7 +557,7 @@ fn drivers(
     dressed: Res<Dressed>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<(Entity, &Car, &MeshMaterial3d<Ghost>)>,
-    club: Res<crate::rough::crew::Club>,
+    (club, emotes): (Res<crate::rough::crew::Club>, Res<Emotes>),
     mut drivers: Query<&mut seat::Driver>,
     mut shown: Local<[Option<(Entity, (CarKind, Rgb, Character, Plate, Wear))>; OTHERS]>,
 ) {
@@ -576,6 +578,9 @@ fn drivers(
                 if let Ok(mut driver) = drivers.get_mut(driver) {
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
+                    if let Some(shown) = emotes.other(r.id) {
+                        (driver.act, driver.since) = shown.act();
+                    }
                 }
                 continue;
             }
@@ -763,7 +768,7 @@ fn tags(
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut Visibility)>,
     mut plates: Query<(&NameBox, &mut BorderColor)>,
-    voice: Res<Voice>,
+    (voice, emotes): (Res<Voice>, Res<Emotes>),
     mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
     mut signs: Query<(&SolidSign, &mut Node, &mut BackgroundColor), (Without<Tag>, Without<Bubble>, Without<TalkIcon>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
@@ -783,7 +788,7 @@ fn tags(
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
             let spot = camera.world_to_viewport(&view, top).ok()?;
-            let near = if phrase.is_some() {
+            let near = if phrase.is_some() || emotes.picture(r.id).is_some() {
                 4.0
             } else if r.foot.is_some() || game.world.foot.is_some() {
                 3.0

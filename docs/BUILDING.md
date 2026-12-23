@@ -50,6 +50,10 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
   `cargo run -- --reel DIR --items "blast_kraken buddy_rex+bobble_goat" --scene end --moments "0.5 1 2"`
   takes pictures of them in motion. Scenes: `shop`, `end`, `line`, `drive`, `hood` and `cockpit`.
   With `--time` it prints how long frames take.
+- Emotes: the poses are in `crates/client/src/people/gestures.rs`, and at the wheel in `people/seat.rs`. The pictures
+  of them are drawn in `emotes/pictures.rs`. New ones and new dances also count in `protocol::GESTURES` and `DANCES`.
+  `cargo run -- --emotes DIR --moments "0.6 1.4"` takes pictures of all of them at the wheel, with `--on-foot` standing, and
+  with `--open` of the wheel. `--only "wave dance:robot"` picks some.
 - What goes with a car or a ball while it drives is there too: `smoke.rs`, `balls.rs`, `entrance.rs` and `midas.rs`.
   They work on `crowd.rs`, a list of who is in sight and what they have on. Anything in the air
   is a puff from `puffs.rs`, of which there are never more than a few hundred. Paint that moves is a surface

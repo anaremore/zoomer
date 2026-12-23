@@ -10,6 +10,8 @@
 //! - `--net-talk`: chats, as people would.
 //! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
 //!   what it knows of friends whenever that changes. See `obey`. With `--player DIR`.
+//! - `--net-emotes "WAIT NAME ..."`: does these one after the other, with so many seconds in
+//!   between, and says so. As they are called in the settings file.
 //! - `--net-voice`: talks too, with a made up voice. Never opens a microphone.
 
 use bevy::{
@@ -23,6 +25,7 @@ use sim::{CarKind, Mode, Phase, Road};
 use super::{Request, Session, Status};
 use crate::{
     Game,
+    emotes::{self, Choice, Emotes},
     settings::{MatchSetup, Screen, Settings},
 };
 
@@ -46,6 +49,8 @@ pub struct Auto {
     shots: Option<String>,
     talk: bool,
     voice: bool,
+    emotes: Vec<crate::emotes::Choice>,
+    pause: f32,
     orders: Option<std::sync::Mutex<std::sync::mpsc::Receiver<String>>>,
 }
 
@@ -85,6 +90,8 @@ impl Auto {
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
+            emotes: value("--net-emotes").iter().flat_map(|v| v.split_whitespace()).filter_map(crate::emotes::Choice::from_text).collect(),
+            pause: value("--net-emotes").and_then(|v| v.split_whitespace().next()?.parse().ok()).unwrap_or(5.0),
             orders: has("--net-orders").then(|| listen().into()),
         }
     }
@@ -93,7 +100,7 @@ impl Auto {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, talk, obey, pictures).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, talk, obey, emote, pictures, faces).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -274,6 +281,49 @@ fn talk(
         protocol::Say::Phrase(turn as u8 % protocol::PHRASES.len() as u8)
     };
     requests.write(Request::Say(say));
+}
+
+/// Gestures at the wheel and dances on foot.
+fn emote(
+    auto: Res<Auto>,
+    (game, session, time, groove): (Res<Game>, Res<Session>, Res<Time<Real>>, Res<crate::epic::Groove>),
+    settings: Res<Settings>,
+    mut emotes: ResMut<Emotes>,
+    mut requests: MessageWriter<Request>,
+    mut next: Local<(f32, [usize; 2])>,
+) {
+    let on_foot = game.world.foot.is_some();
+    let list: Vec<_> = auto.emotes.iter().filter(|c| matches!(c, Choice::Gesture(_)) != on_foot).collect();
+    let now = time.elapsed_secs();
+    if session.status != Status::Playing || list.is_empty() || now < next.0 + auto.pause {
+        return;
+    }
+    let turn = &mut next.1[usize::from(on_foot)];
+    let what = list[*turn % list.len()].emote(&settings);
+    if emotes::start(&mut emotes, what, &game, &groove, true, &mut requests) {
+        println!("net: shows {what:?} {}", if on_foot { "on foot" } else { "at the wheel" });
+        *turn += 1;
+        next.0 = now;
+    }
+}
+
+/// Of the others while they wave or dance.
+fn faces(
+    mut commands: Commands,
+    auto: Res<Auto>,
+    canvas: Res<crate::offscreen::Canvas>,
+    (session, emotes, time): (Res<Session>, Res<Emotes>, Res<Time<Real>>),
+    mut last: Local<f32>,
+    mut taken: Local<usize>,
+) {
+    let Some(dir) = &auto.shots else { return };
+    let now = time.elapsed_secs();
+    let at_it = session.remotes.iter().find_map(|r| Some((r, emotes.other(r.id)?))).filter(|(_, shown)| shown.time() > 1.0);
+    let Some((r, shown)) = at_it.filter(|_| *taken < 30 && now > *last + 2.0) else { return };
+    let place = if r.foot.is_some() { "foot" } else { "wheel" };
+    println!("net: sees {:?} {place}", shown.emote);
+    commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/emote-{}-{place}.png", *taken)));
+    (*last, *taken) = (now, *taken + 1);
 }
 
 fn pictures(
