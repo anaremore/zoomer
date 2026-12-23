@@ -459,7 +459,7 @@ fn raids(
         let picture = ((since - from) * 24.0) as u32 + 1;
         if picture > *filmed && from < to {
             *filmed = picture;
-            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/film-{picture:05}.jpg")));
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/film-{picture:05}.png")));
         }
     }
     let here = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
