@@ -99,6 +99,13 @@ Two windows, no hands: start a server, then
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice.
 
+## Sounds of Putt Palace
+
+    ZOOMER_WAVS=<folder> cargo test -p zoomer putt_palace_takes -- --ignored --nocapture
+
+writes each of them to a WAV, and half a minute of five holes with and without something like music.
+`audio/caddie.rs` decides what is heard by watching the balls, so the rules needn't report a knock.
+
 ## Pictures for the README
 
     scripts/pictures.sh             # all of them, in docs/pictures
