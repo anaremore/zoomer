@@ -7,6 +7,7 @@
 //! - `from=X,Z`: where they stand at first, in meters to the right and behind the middle of the car
 //! - `who=3`: one of the cast
 //! - `leaves=0.5`: they have had enough when it is that far
+//! - `hit=0.5`: a car sends them flying when it is that far
 //! - `rival`: another player does it, and we look on
 //! - `every`: a picture of every frame
 //! - `time`: no pictures, but how long frames take while they work, and then without a repair
@@ -17,7 +18,7 @@
 use std::time::Duration;
 
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk, time::TimeUpdateStrategy};
-use sim::{Body, CarKind, Input, Phase, Walker};
+use sim::{Act, Body, CarKind, Input, Phase, Walker};
 
 use super::Repairs;
 use crate::{
@@ -81,18 +82,28 @@ struct Onlooker {
     frame: u32,
 }
 
-/// Drives until it is near enough to see all of it.
+/// Waits a little behind them, wherever they go.
 fn keep_near(session: Res<Session>, mut game: ResMut<Game>) {
-    if let Some(r) = session.remotes.first() {
-        game.bot = game.world.car.s < r.foot.map_or(r.car.s, |f| f.s) - 20.0;
+    if let Some(r) = session.remotes.first().filter(|_| session.status == Status::Playing) {
+        let there = r.foot.map_or(r.car.s, |f| f.s) - 25.0;
+        game.bot = false;
+        let car = &mut game.world.car;
+        if (car.s - there).abs() > 15.0 && there > 0.0 {
+            (car.s, car.x) = (there, -5.0);
+        }
+        car.speed = 0.0;
     }
 }
 
-fn look_on(mut commands: Commands, mut it: ResMut<Onlooker>, session: Res<Session>, repairs: Res<Repairs>, mut still: ResMut<Still>, canvas: Res<Canvas>) {
+fn look_on(mut commands: Commands, mut it: ResMut<Onlooker>, (session, game): (Res<Session>, Res<Game>), repairs: Res<Repairs>, mut still: ResMut<Still>, canvas: Res<Canvas>) {
     let Some(r) = session.remotes.first() else { return };
     let (x, s) = r.foot.map_or((r.car.x, r.car.s), |f| (f.x, f.s));
     still.0 = Some([x - 3.0, 3.4, s - 4.4, x + 0.4, 0.7, s, 50.0]);
     it.frame += 1;
+    if let Some(f) = r.foot.filter(|f| f.fixing && it.frame.is_multiple_of(20)) {
+        let car = game.world.loose_at(r.ride as usize).map(|l| (l.body.x, l.body.s, l.empty.map(|e| e.damage)));
+        println!("repairs at {:.1} {:.1}, car {car:?}, we at {:.0}, job {}", f.x, f.s, game.world.car.s, repairs.jobs.contains_key(&Key::Player(r.id)));
+    }
     if it.frame.is_multiple_of(6) && it.taken < 300 && let Some(job) = repairs.jobs.get(&Key::Player(r.id)) {
         let name = format!("{}/other-{:03}.png", it.folder, it.taken);
         println!("{name}: {:?} {:.2}, busy {:?}", job.plan.part, job.shown, r.foot.map(|f| f.fixing));
@@ -149,6 +160,8 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
         let part = sim::Part::ALL.into_iter().max_by_key(|p| damage.level(*p)).unwrap_or(sim::Part::Engine);
         it.takes_long = sim::Part::ALL.into_iter().filter(|p| damage.step(*p) > 0).map(|p| p.fix_seconds(damage.level(p))).sum();
         let b = it.body;
+        // Not before the car is there, as `wear::parked` looks at it only when something changes.
+        let damage = if it.frame < 10 { default() } else { damage };
         w.abandon(own, b, damage);
         w.car.damage = damage;
         let place = wear::spot(w.car.kind, part);
@@ -171,8 +184,14 @@ fn press(it: Res<Rehearsal>, mut game: ResMut<Game>, mut controls: ResMut<Contro
     // For good: what was done goes back slowly after they let go.
     *bored = it.frame >= READY && (*bored || number(take, "leaves").is_some_and(|share| game.world.fixing >= share));
     let at_it = it.frame >= READY && !has(take, "rival") && !(has(take, "time") && it.frame > READY + TIMED);
+    if number(take, "hit").is_some_and(|share| game.world.fixing >= share) && !*bored {
+        *bored = true;
+        if let Some(w) = &mut game.world.foot {
+            (w.vx, w.vs, w.vy, w.act, w.fixing) = (-4.0, 2.0, 4.5, Act::Tumbling(0.0), false);
+        }
+    }
     let mut drive = Input { fix: at_it && !whole && !*bored, ..default() };
-    if *bored {
+    if *bored && number(take, "hit").is_none() {
         drive.walk = (-1.0, -0.4);
     }
     controls.drive = drive;
