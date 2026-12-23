@@ -31,6 +31,7 @@ use crate::{
     preview,
     audio::Venue,
     rough::crew,
+    shade,
     settings::{Settings, View},
     shop::{Shelf, Wear},
     trim,
@@ -99,8 +100,6 @@ struct RoadWheel {
     /// Where it goes when the car stands level.
     home: Vec3,
     steers: bool,
-    /// Turns as the car moves on.
-    rolls: bool,
 }
 /// The handlebars of a bike, in the bike's own space.
 #[derive(Component)]
@@ -1428,7 +1427,7 @@ fn spawn_player(
     };
     let lowrider = if taken { crew::ride(w, w.ride) } else { None };
     let low = if lowrider.is_some() { crew::LOWER } else { 0.0 };
-    let mut body = if let Some(lowrider) = lowrider {
+    let body = if let Some(lowrider) = lowrider {
         lowrider
     } else if rides::from_the_road(kind) && taken && !v.kind.is_legend() {
         rides::driven(v.kind, v.color)
@@ -1436,14 +1435,11 @@ fn spawn_player(
         trim::body(kind, paint, wear)
     };
     let bike = kind.is_bike();
-    let mut ground = bike.then(|| bikes::shade(kind));
-    if tricks::hops(kind) {
-        let (flat, rest) = tricks::flat(&body);
-        (ground, body) = (Some(flat), rest);
-    }
     for e in &old {
         commands.entity(e).despawn();
     }
+    let from_traffic = taken && rides::from_the_road(kind);
+    let under = shade::Of(if from_traffic { v.kind } else { Kind::Own(kind) }, v.color, wear);
     let fit = garage::fit(kind);
     let mut flame = Shape::new();
     flame.glowing().block((-0.12, 0.12), (0.12, 0.0, 0.5), (0.12, 0.0, 0.5), LAMP);
@@ -1456,6 +1452,7 @@ fn spawn_player(
     let car = commands
         .spawn((
             PlayerCar,
+            under,
             Mesh3d(meshes.add(body.build())),
             wear::Whole(body),
             MeshMaterial3d(look.ink.clone()),
@@ -1496,18 +1493,7 @@ fn spawn_player(
                     MeshMaterial3d(look.ink.clone()),
                     Transform::from_translation(home),
                     // A bike's back wheel comes second, and counts as the left one.
-                    RoadWheel { which: if bike { i * 2 } else { i }, home, steers: i < if bike { 1 } else { 2 }, rolls: true },
-                ));
-            }
-            // Stay flat on the road like the wheels: what was bought, and what a car that
-            // hops had there.
-            for light in trim::underglow(kind, wear).into_iter().chain(ground) {
-                car.spawn((
-                    Mesh3d(meshes.add(light.build())),
-                    MeshMaterial3d(look.ink.clone()),
-                    Transform::default(),
-                    NotShadowCaster,
-                    RoadWheel { which: usize::MAX, home: Vec3::ZERO, steers: false, rolls: false },
+                    RoadWheel { which: if bike { i * 2 } else { i }, home, steers: i < if bike { 1 } else { 2 } },
                 ));
             }
             if let Some(bars) = trim::bars(kind, paint, wear) {
@@ -1827,11 +1813,6 @@ fn place(
     let back = forward + w.car.spun;
     rolled.0[1] = (rolled.0[1] + back * passed / 0.35) % std::f32::consts::TAU;
     let kind = w.car.kind;
-    // Bikes lean with their wheels, but what lies on the road stays there.
-    let upright = Transform::from_isometry(Stance::of(&w.car).place(kind).to_isometry().inverse());
-    // One sees right under a bike that jumps, and there is no road for it to lie on.
-    let high = if kind.is_bike() { w.car.fall.y - w.ground(w.car.x, w.car.s) } else { 0.0 };
-    let dark = (1.0 - high / 0.5).clamp(0.0, 1.0);
     let handlebars = bikes::steer(kind, w.car.steered);
     bars.iter_mut().for_each(|mut t| *t = handlebars);
     let share = w.car.speed.abs() / kind.spec().boost_top_speed;
@@ -1839,12 +1820,6 @@ fn place(
     for (mut t, wheel) in &mut wheels {
         let steered = if wheel.steers { -w.car.steered } else { 0.0 };
         t.translation = level * wheel.home;
-        if !wheel.rolls {
-            t.rotation = level;
-            t.scale = Vec3::splat(dark);
-            *t = *t * upright;
-            continue;
-        }
         let turn = if kind.is_bike() && wheel.steers { handlebars.rotation } else { Quat::from_rotation_y(steered) };
         t.rotation = level
             * turn

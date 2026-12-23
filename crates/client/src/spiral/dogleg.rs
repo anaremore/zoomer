@@ -8,13 +8,14 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Rgb, Shape, Surface},
-    bodywork::{Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, v},
-    legends::underglow,
+    bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
+    legends::{Underglow, tubes},
     lettering::letters,
     scene::{CHROME, DARK, LAMP, TAIL},
 };
 
 pub const PEARL: Rgb = 0xF3F1FF;
+pub const LIGHT: Underglow = Underglow { half: (0.94, 2.24), colors: [GLOW, 0x5E8A3A, 0xE4FFA0] };
 /// Nothing else on the road is this color.
 pub const GLOW: Rgb = 0xB9F53C;
 
@@ -106,8 +107,6 @@ pub fn body(paint: Rgb) -> Shape {
     for x in [-0.42, 0.12] {
         m.rod(v(x, 0.87, -0.68), v(x + 0.36, 0.92, -0.55), 0.009, 4, RUBBER);
     }
-    grounded(&mut m, 0.93, 2.2);
-    // The light underneath, and the tubes it comes from.
-    underglow(&mut m, (0.94, 2.24), [GLOW, 0x5E8A3A, 0xE4FFA0]);
+    tubes(&mut m, &LIGHT);
     m
 }

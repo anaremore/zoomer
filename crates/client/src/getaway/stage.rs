@@ -14,6 +14,7 @@ use crate::{
     net::Session,
     rides,
     scene::{Draw, Look, arrow_mesh},
+    shade,
     track::{at, facing},
 };
 
@@ -104,7 +105,9 @@ pub fn spikes() -> Shape {
 pub fn lay_by() -> Shape {
     let mut m = Shape::new();
     m.cube(Vec3::new(PARKED + 0.35, -0.78, 0.0), Vec3::new(4.5, 1.6, 9.0), 0x8E879F);
-    m.add(&rides::shape(Kind::Van, 1), Transform::from_xyz(PARKED, 0.02, 0.0));
+    for it in [rides::shape(Kind::Van, 1), shade::shape(Kind::Van, default())] {
+        m.add(&it, Transform::from_xyz(PARKED, 0.02, 0.0));
+    }
     m.glowing();
     let (inner, outer) = (VAN_X - 5.5, HALF_ROAD - 0.3);
     for x in [inner, outer] {

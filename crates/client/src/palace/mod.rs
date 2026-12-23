@@ -463,7 +463,7 @@ pub fn is_down(w: &World) -> bool {
 }
 
 /// How a car stands on the felt: how high up, and how it is tilted before it is turned.
-fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
+pub fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     let hole = putt::hole_at(s);
     let spec = kind.spec();
     let (sin, cos) = yaw.sin_cos();

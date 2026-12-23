@@ -16,7 +16,6 @@ use sim::{CarKind, Damage, Part};
 
 use crate::{
     art::{Rgb, Shape, Surface},
-    bodywork::SHADE,
     garage,
 };
 
@@ -115,10 +114,6 @@ impl Plan {
         let mut kinds = vec![0u8; count];
         let sun = Vec3::new(-0.45, 0.8, -0.4);
         for face in whole.faces() {
-            // Not its shadow on the road.
-            if face.at.iter().all(|p| p.y < SHADE + 0.01) {
-                continue;
-            }
             let p = face.at.map(|p| MIDDLE + Vec2::new(p.x, p.z) * scale);
             let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
             // Nor what faces down, such as the lining of a roof.

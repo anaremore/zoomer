@@ -716,7 +716,10 @@ fn customs(m: &mut Shape) {
     neon(m, "BACK NINE CUSTOMS", v(0.0, h - 0.65, 0.23), 1.35, 18.0, LIME);
     neon(m, "WE MAKE IT LOWER.  THEN IT GOES HIGHER.", v(0.0, h - 1.42, 0.23), 0.5, 17.0, WARM);
     for (x, paint, up) in [(-5.6, 0x8C5F86, 0.0), (5.6, 0xD9902E, 0.9)] {
-        let car = super::crew::lowrider(paint, 2);
+        let mut car = super::crew::lowrider(paint, 2);
+        if up == 0.0 {
+            car.add(&crate::shade::shape(sim::Kind::Car, default()), Transform::IDENTITY);
+        }
         m.add(&car, Transform::from_xyz(x, up, -5.8).with_rotation(Quat::from_rotation_y(PI)));
         if up > 0.0 {
             for z in [-7.2, -4.4] {

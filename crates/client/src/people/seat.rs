@@ -3,7 +3,7 @@
 //!
 //! `spawn_car` makes a whole car of any kind with any character in it.
 
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster, prelude::*};
 use sim::CarKind;
 
 use super::{
@@ -21,6 +21,7 @@ use crate::{
     emotes::Emotes,
     garage,
     scene::{CHROME, DARK},
+    shade,
     shop::Wear,
     trim,
 };
@@ -701,6 +702,15 @@ pub fn spawn_car<M: Material>(
             RenderLayers::layer(layer),
         ))
         .id();
+    commands.spawn((
+        shade::OnStage,
+        Mesh3d(meshes.add(shade::shape(sim::Kind::Own(kind), wear).build())),
+        MeshMaterial3d(ink.clone()),
+        Transform::default(),
+        RenderLayers::layer(layer),
+        NotShadowCaster,
+        ChildOf(car),
+    ));
     let driver = spawn_driver(commands, meshes, ink, (kind, paint), who, (plate, wear), car, layer);
     (car, driver)
 }

@@ -13,6 +13,8 @@ use crate::{
     settings::PLAYER_COLORS,
 };
 
+/// How much larger the golf carts of the film studio are.
+pub const LARGER: f32 = 1.28;
 /// Every mix of 7 paints and 3 body shapes.
 pub const STYLES: u32 = 21;
 /// How many different ones there are of each in the film studio.
@@ -114,7 +116,7 @@ fn prop(kind: Kind, which: u32) -> Option<Shape> {
         (Kind::Car, _) => {
             let mut m = Shape::new();
             let cart = garage::with_front_wheels(CarKind::GolfCart, 0xF0B93E);
-            m.add(&cart, Transform::from_scale(Vec3::splat(1.28)));
+            m.add(&cart, Transform::from_scale(Vec3::splat(LARGER)));
             m
         }
         (Kind::Van, _) => {
@@ -287,7 +289,6 @@ fn woodie() -> Shape {
             m.add(&bodywork::steel(Vec3::ZERO, 0.36, 0.24, side, (CREAM, CHROME)), Transform::from_xyz(side * 0.80, 0.36, z));
         }
     }
-    bodywork::grounded(&mut m, 0.9, 2.42);
     m
 }
 

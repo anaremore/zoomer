@@ -561,7 +561,6 @@ pub fn coupe(paint: Rgb) -> Shape {
     for x in [-0.17, 0.17] {
         m.block_at(x, (1.281, 1.293), (0.095, 0.16, 0.66), (0.095, 0.16, 0.66), PAINT);
     }
-    grounded(&mut m, 0.9, 2.1);
     m
 }
 
@@ -680,7 +679,6 @@ pub fn saloon(paint: Rgb, body: u32, style: u32) -> Shape {
         }
     }
     wheels(&mut m, 0.80, &[-1.364, 1.364], 0.33);
-    grounded(&mut m, 0.86, 2.15);
     m
 }
 
@@ -782,7 +780,6 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
         m.block_at(0.2, (2.36, 2.58), (0.36, -0.9, 0.0), (0.34, -0.88, -0.02), 0x5C8FB8);
     }
     wheels(&mut m, 0.90, &[-1.62, 1.62], 0.36);
-    grounded(&mut m, 0.96, 2.62);
     m
 }
 
@@ -887,6 +884,5 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     }
     m.surface(Surface::Lit);
     wheels(&mut m, w - 0.14, &[-l + 1.2, -l + 3.4, l - 3.3, l - 2.2, l - 1.1], 0.5);
-    grounded(&mut m, 1.2, l * 0.98);
     m
 }
