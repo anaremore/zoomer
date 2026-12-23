@@ -148,7 +148,7 @@ pub enum Id {
     /// One of the colors of a part.
     Tint(Slot, usize),
     Randomize,
-    TakeBack,
+    AsBefore,
     /// Leads to the page with the wheel of emotes, and one of the places on it.
     OpenEmotes,
     Emote(usize),
@@ -530,6 +530,8 @@ pub struct Menu {
     ringing: f32,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
+    /// The picture still shows another course than the one that was chosen.
+    laying_out: bool,
     /// How the driver looked before the first surprise.
     before: Option<Character>,
     /// A car that is looked at but can't be picked yet.
@@ -600,6 +602,7 @@ impl Menu {
             asking: None,
             ringing: 0.0,
             outfit: None,
+            laying_out: false,
             before: None,
             locked: None,
             cart: false,
@@ -900,6 +903,7 @@ pub struct Ctx<'w> {
     labels: Res<'w, Labels>,
     controls: Res<'w, Controls>,
     voice: ResMut<'w, Voice>,
+    ahead: ResMut<'w, crate::scene::Ahead>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
     requests: MessageWriter<'w, Request>,
@@ -1382,7 +1386,7 @@ impl Ctx<'_> {
                     self.go(Screen::MainMenu);
                 }
             },
-            Id::TakeBack => {
+            Id::AsBefore => {
                 if let Some(before) = self.menu.before.take() {
                     self.settings.driver = before;
                     self.menu.outfit = Some(before);
@@ -1870,15 +1874,20 @@ pub fn drive(
         sim::Forecast::Rain => shown.weather == sim::Weather::Rain,
         sim::Forecast::Surprise => true,
     };
-    let other = choosing && ((shown.road, shown.mode) != (chosen.road, chosen.mode) || !sky);
+    let laid = (shown.road, shown.mode) == (chosen.road, chosen.mode);
+    let other = choosing && (!laid || !sky);
     if settling.0 != Some(chosen) {
         *settling = (Some(chosen), 0.0);
     }
     settling.1 += time.delta_secs();
     let other = other && settling.1 > SETTLED;
-    if (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing {
+    let wanted = (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing;
+    // The last one stays until this one is made.
+    let ready = !wanted || laid || ctx.ahead.is_ready(chosen.road, chosen.mode);
+    if wanted && ready {
         ctx.backdrop();
     }
+    ctx.menu.laying_out = choosing && !laid;
 
     let pressed: Vec<usize> = ctx
         .controls

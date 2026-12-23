@@ -308,7 +308,7 @@ impl Pedals {
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     chat: Res<Chat>,
     mut settings: ResMut<Settings>,
     mut c: ResMut<Controls>,

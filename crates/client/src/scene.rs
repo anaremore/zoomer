@@ -8,6 +8,7 @@ use bevy::{
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use sim::{
     wrap,
@@ -17,7 +18,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
+    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, calmly, scatter},
     courses::{self, Less, Stage},
     cup, palace, rides,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
@@ -199,6 +200,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<crew::Club>()
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
+        .init_resource::<Ahead>()
         .add_systems(Startup, setup)
         .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
@@ -835,64 +837,56 @@ fn lamps_on(game: Res<Game>, look: Res<Look>, mut ground: Query<(&Lamplit, &mut 
     }
 }
 
-/// Lays out the road and everything beside it when the course changes.
-fn spawn_world(
-    mut commands: Commands,
-    game: Res<Game>,
-    look: Res<Look>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut inks: ResMut<Assets<Ink>>,
-    old: Query<Entity, With<Ground>>,
-    mut shown: Local<Option<(Road, Mode, Weather)>>,
-) {
-    // Pieces with lamps have an ink of their own, which the weather changes too.
-    let now @ (road, mode, _) = (game.world.road, game.world.mode, game.world.weather);
-    if shown.replace(now) == Some(now) {
-        return;
-    }
-    for e in &old {
-        commands.entity(e).despawn();
-    }
-    let Stage { own, build, liven, crowd, finish, gate, .. } = courses::stage(road);
-    let course = courses::look(courses::hour(&game.world));
-    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
-        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
-    };
-    let place = |s: f32| {
-        Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
-    };
+/// What takes long about laying out a course: all shapes that are made for it alone.
+struct Built {
+    /// The road by its pieces, and what is beside it if that bends too. The rest is shared.
+    road: Vec<(i32, Mesh, Option<Mesh>)>,
+    pieces: Vec<BuiltPiece>,
+    finish: Option<Mesh>,
+}
+
+struct BuiltPiece {
+    lamps: Vec<Lamp>,
+    afar: &'static [(f32, Less)],
+    /// The whole of it, and simpler ones for further away. Each in one part or two, the second
+    /// for ground with lamps, with their heights.
+    versions: Vec<Vec<Option<(Mesh, f32)>>>,
+}
+
+fn along(road: Road, s: f32) -> Transform {
+    Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
+}
+
+/// The pieces of ordinary road, all along a course.
+fn chunks(own: std::ops::Range<f32>) -> impl Iterator<Item = (i32, f32)> {
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
-    for i in first..last {
-        let start = i as f32 * CHUNK;
-        if own.contains(&(start + 1.0)) {
-            continue;
-        }
-        let variant = (scatter(i, 77) * 12.0) as usize % 12;
+    (first..last).map(|i| (i, i as f32 * CHUNK)).filter(move |(_, start)| !own.contains(&(start + 1.0)))
+}
+
+/// Which of the shared pieces of scenery stands there.
+fn variant(i: i32) -> usize {
+    (scatter(i, 77) * 12.0) as usize % 12
+}
+
+fn build_course(road: Road, mode: Mode) -> Built {
+    let Stage { own, build, finish, .. } = courses::stage(road);
+    let bends = chunks(own.clone()).filter_map(|(i, start)| {
         // The road around the hole.
         let to_hole = COURSE_LENGTH - start;
         if mode == Mode::Golf && (to_hole == 0.0 || to_hole == CHUNK) {
             let mut around = road_chunk();
             around.punch(Vec3::Z * -to_hole, HOLE_HALF_SIZE);
-            spawn(meshes.add(bent(&around, road, start)), Transform::default());
-            spawn(look.scenery[variant].clone(), place(start));
-            continue;
+            return Some((i, bent(&around, road, start), None));
         }
-        if (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0) {
-            // Straights share a dozen meshes between them.
-            spawn(look.road.clone(), place(start));
-            spawn(look.scenery[variant].clone(), place(start));
-        } else {
-            spawn(meshes.add(bent(&road_chunk(), road, start)), Transform::default());
-            let scenery = bent(&scenery_chunk(variant as i32), road, start);
-            spawn(meshes.add(scenery), Transform::default());
-        }
-        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
-            spawn(look.sign.clone(), place(start));
-        }
-    }
+        // Straights share a dozen meshes between them.
+        let straight = (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0);
+        let bend = || (i, bent(&road_chunk(), road, start), Some(bent(&scenery_chunk(variant(i) as i32), road, start)));
+        (!straight).then(bend)
+    });
+    let bends = bends.collect();
     let mut pieces = build();
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
-        let hole = place(COURSE_LENGTH);
+        let hole = along(road, COURSE_LENGTH);
         for piece in &mut pieces {
             let (low, high) = piece.shape.bounds();
             let near = hole.translation.clamp(low, high).distance(hole.translation) < HOLE_HALF_SIZE * 1.5;
@@ -921,25 +915,112 @@ fn spawn_world(
         }
     }))
     .into_iter();
-    for (i, piece) in pieces.iter().enumerate() {
-        let ink = if piece.lamps.is_empty() {
+    let pieces = pieces.into_iter().map(|piece| BuiltPiece {
+        versions: built.by_ref().take(piece.afar.len() + 1).collect(),
+        lamps: piece.lamps,
+        afar: piece.afar,
+    });
+    let pieces = pieces.collect();
+    let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
+    Built { road: bends, pieces, finish }
+}
+
+/// The next course, made behind the menus while the last one is still there.
+#[derive(Resource, Default)]
+pub struct Ahead(Option<(Road, Mode, Task<Built>)>);
+
+impl Ahead {
+    /// Whether it can be laid out without anybody waiting. Begins to make it if nobody has.
+    pub fn is_ready(&mut self, road: Road, mode: Mode) -> bool {
+        if self.0.as_ref().is_none_or(|(r, m, _)| (*r, *m) != (road, mode)) {
+            let work = async move { calmly(|| build_course(road, mode)) };
+            self.0 = Some((road, mode, AsyncComputeTaskPool::get().spawn(work)));
+        }
+        self.0.as_ref().is_some_and(|(.., task)| task.is_finished())
+    }
+
+    fn take(&mut self, road: Road, mode: Mode) -> Built {
+        match self.0.take() {
+            Some((r, m, task)) if (r, m) == (road, mode) => block_on(task),
+            _ => build_course(road, mode),
+        }
+    }
+}
+
+/// Lays out the road and everything beside it when the course changes.
+fn spawn_world(
+    mut commands: Commands,
+    game: Res<Game>,
+    look: Res<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
+    old: Query<Entity, With<Ground>>,
+    mut ahead: ResMut<Ahead>,
+    mut shown: Local<Option<(Road, Mode)>>,
+    mut lit: Local<Vec<(Handle<Ink>, Vec<Lamp>)>>,
+    mut sky: Local<Option<Weather>>,
+) {
+    let now @ (road, mode) = (game.world.road, game.world.mode);
+    let course = courses::look(courses::hour(&game.world));
+    // Pieces with lamps have an ink of their own, which the weather changes too.
+    let turned = sky.replace(game.world.weather) != Some(game.world.weather);
+    if shown.replace(now) == Some(now) {
+        for (ink, lamps) in lit.iter().filter(|_| turned) {
+            if let Some(mut ink) = inks.get_mut(ink) {
+                *ink = Ink::new(course.palette, lamps);
+            }
+        }
+        return;
+    }
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    lit.clear();
+    let Stage { own, liven, crowd, finish, gate, .. } = courses::stage(road);
+    let built = ahead.take(road, mode);
+    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+    };
+    let mut bends = built.road.into_iter().peekable();
+    for (i, start) in chunks(own) {
+        let shared = (look.scenery[variant(i)].clone(), along(road, start));
+        match bends.next_if(|b| b.0 == i) {
+            Some((_, bend, beside)) => {
+                spawn(meshes.add(bend), Transform::default());
+                let (mesh, place) = beside.map_or(shared, |mesh| (meshes.add(mesh), Transform::default()));
+                spawn(mesh, place);
+            }
+            None => {
+                spawn(look.road.clone(), shared.1);
+                spawn(shared.0, shared.1);
+            }
+        }
+        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
+            spawn(look.sign.clone(), along(road, start));
+        }
+    }
+    let mut pieces = built.pieces;
+    for i in 0..pieces.len() {
+        let ink = if pieces[i].lamps.is_empty() {
             look.ink.clone()
         } else {
             // Its own lamps first, then those of its neighbors.
-            let around = [i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
+            let around = [i, i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
             let mut lamps: Vec<Lamp> = Vec::new();
-            for lamp in [piece].into_iter().chain(around).flat_map(|p| &p.lamps) {
+            for lamp in around.flat_map(|p| &p.lamps) {
                 if lamps.len() < LAMPS && !lamps.contains(lamp) {
                     lamps.push(*lamp);
                 }
             }
-            inks.add(Ink::new(course.palette, &lamps))
+            let ink = inks.add(Ink::new(course.palette, &lamps));
+            lit.push((ink.clone(), lamps));
+            ink
         };
-        let versions: Vec<Vec<_>> = (0..=piece.afar.len())
-            .map(|_| {
-                let parts = built.next().expect("one for each");
-                parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect()
-            })
+        let versions = std::mem::take(&mut pieces[i].versions);
+        let piece = &pieces[i];
+        let versions: Vec<Vec<_>> = versions
+            .into_iter()
+            .map(|parts| parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect())
             .collect();
         for (i, version) in versions.iter().enumerate() {
             let from = if i == 0 { 0.0 } else { piece.afar[i - 1].0 };
@@ -971,15 +1052,15 @@ fn spawn_world(
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = match finish.map(|finish| finish(mode)) {
-        Some(finish) => (!finish.is_empty()).then(|| meshes.add(finish.build())),
+    let finish = match finish {
+        Some(_) => built.finish.map(|finish| meshes.add(finish)),
         None if mode == Mode::Race => Some(look.race_finish.clone()),
         None => Some(look.finish.clone()),
     };
     if let Some(finish) = finish {
-        spawn(finish, place(COURSE_LENGTH));
+        spawn(finish, along(road, COURSE_LENGTH));
     }
-    let start = if gate { place(sim::GRID + START_GATE) } else { palace::start() };
+    let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
     if gate {
         spawn(look.start.clone(), start);
     }

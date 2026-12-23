@@ -1,6 +1,7 @@
 //! The connection itself, on its own thread, so the game never waits for it.
 
 use std::{
+    collections::VecDeque,
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, Sender, channel},

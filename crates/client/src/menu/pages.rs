@@ -58,7 +58,7 @@ pub fn build(v: &View) -> El {
     let content = match v.page {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
-        Page::Driver => driver(v.settings, rows),
+        Page::Driver => driver(v.settings, v.menu.before, rows),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
@@ -183,7 +183,7 @@ fn density_name(setup: &MatchSetup) -> &'static str {
 }
 
 /// The film of the course, with a map of it in the corner.
-fn course_picture(setup: &MatchSetup, height: f32) -> El {
+fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
     let share = height / flyover::SIZE.1;
     let size = Vec2::new(190.0, 62.0) * share.max(0.8);
     let spot = |p: Vec2, wide: f32, color: Color| {
@@ -206,6 +206,14 @@ fn course_picture(setup: &MatchSetup, height: f32) -> El {
     .fill(PANEL)
     .kids(line.iter().map(|p| spot(*p, 5.0, CREAM)))
     .kids(ends.map(|(p, wide, color)| spot(p, wide, color)));
+    let mut note = El::new(Node {
+        position_type: PositionType::Absolute,
+        left: px(10),
+        bottom: px(10),
+        padding: UiRect::axes(px(12), px(4)),
+        ..default()
+    });
+    note = note.fill(PANEL).kids([medium("Laying out the course", 18.0, CREAM)]);
     let mut el = El::new(Node {
         width: px(flyover::SIZE.0 * share),
         height: px(height),
@@ -214,7 +222,7 @@ fn course_picture(setup: &MatchSetup, height: f32) -> El {
         ..default()
     });
     el.film = true;
-    el.kids([map])
+    el.kids([map]).kids(waits.then_some(note))
 }
 
 /// What the course is like, in one line.
@@ -249,7 +257,7 @@ fn house_rules(rules: impl IntoIterator<Item = El>) -> El {
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
-        course_picture(s, flyover::SIZE.1),
+        course_picture(s, flyover::SIZE.1, v.menu.laying_out),
         rows.choice(Id::Road, "Course", s.road.name()),
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
@@ -395,7 +403,7 @@ impl El {
 }
 
 /// Pick somebody ready-made, or change them piece by piece.
-fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
+fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: Rows) -> Vec<El> {
     let who = &settings.driver;
     let person = &cast::CAST[who.voice as usize];
     let own = cast::ready_made(who).is_none();
@@ -438,7 +446,7 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
         rows.button(Id::OpenEmotes, "Emotes", 30.0),
         rows.button(Id::Randomize, "Surprise me", 30.0),
     ]);
-    portrait = portrait.kids(v.menu.before.map(|_| rows.button(Id::TakeBack, "As I was before", 30.0)));
+    portrait = portrait.kids(before.map(|_| rows.button(Id::AsBefore, "As I was before", 30.0)));
     portrait = portrait.kids([rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([clothes, portrait]);
     both.node.align_items = AlignItems::Stretch;
@@ -870,7 +878,7 @@ fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
     let mut all = vec![
         heading("NEW LOBBY"),
         panel(760.0).kids(fields).kids([
-            medium("Everyone on the server sees the lobby in the list.", 20.0, DIM).inset(),
+            medium("Everyone on the server sees the lobby and its name in the list.", 20.0, DIM).inset(),
             space(10.0),
             rows.button(Id::Create, "Open the lobby", 46.0),
             rows.button(Id::Back, "Back", 30.0),
@@ -1997,7 +2005,7 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         if s.open_mic {
             "Set the bar above so that only your voice gets past it.".into()
         } else {
-            format!("Hold {} to talk.", v.names.hint(Action::Talk))
+            format!("Hold {} to talk. Until then nothing is sent, though the microphone is on.", v.names.hint(Action::Talk))
         }
     });
     all.push(medium(help, 20.0, DIM).wrap(850.0).inset());

@@ -515,7 +515,7 @@ fn beside(
         commands.entity(old).despawn();
     }
     if let Some(page) = page {
-        let root = page.spawn(&mut commands, &fonts, None);
+        let root = page.spawn(&mut commands, &fonts, None, 0.0);
         *shown = Some((page, root));
     }
 }
