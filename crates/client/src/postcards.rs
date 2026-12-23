@@ -12,6 +12,7 @@
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
 //! - `spot=X,Y,S,X,Y,S,WIDE`: the same for a camera that stays where it is, across and along the road
 //! - `sees=drift|cut|crash|holed`: people hear of that half a second after the picture or clip begins
+//! - `empty`: nobody stands beside the road, to see what they cost
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
@@ -53,6 +54,7 @@ struct Card {
     rain: bool,
     hud: bool,
     calm: bool,
+    empty: bool,
     talk: bool,
     brutal: bool,
     road: u8,
@@ -102,6 +104,7 @@ impl Card {
                 "hud" => c.hud = true,
                 "rival" => c.rival = true,
                 "calm" => c.calm = true,
+                "empty" => c.empty = true,
                 "talk" => c.talk = true,
                 "brutal" => c.brutal = true,
                 "road" => c.road = number(value)?,
@@ -158,8 +161,17 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
     app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
+        .add_systems(Update, people)
         .add_systems(Update, guest.after(crate::net::Receive).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+}
+
+/// Hides those beside the road if the card says so.
+fn people(rack: Res<Rack>, mut all: Query<&mut Visibility, With<crate::crowd::Stand>>) {
+    let hides = rack.cards.get(rack.now).is_some_and(|c| c.empty);
+    for mut it in &mut all {
+        it.set_if_neq(if hides { Visibility::Hidden } else { Visibility::Inherited });
+    }
 }
 
 /// The other player, whom the connection would have cleared away.

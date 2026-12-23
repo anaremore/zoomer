@@ -217,7 +217,7 @@ impl Rows {
 
 /// The people of one place, still without their material, and the number of the first.
 #[derive(Component)]
-struct Stand(usize, Vec<Guest>);
+pub struct Stand(usize, Vec<Guest>);
 
 fn rand(a: i32, b: i32) -> f32 {
     scatter(a * 13 + 7, b * 5 + 43)
