@@ -467,7 +467,7 @@ fn picture(v: &View, open: Shelf) -> El {
     let mut show = panel(620.0).kids([
         picture,
         bold(name, 28.0, CREAM).inset(),
-        medium(blurb, 20.0, DIM).inset(),
+        medium(blurb, 20.0, DIM).wrap(550.0).inset(),
         medium(hint, 20.0, ACCENT).wrap(550.0).inset(),
     ]);
     let locked = tried.filter(|i| !s.has(i)).and_then(feats::behind);

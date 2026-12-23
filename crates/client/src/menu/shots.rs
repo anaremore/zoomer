@@ -2155,6 +2155,8 @@ fn script() -> Vec<Step> {
         Check("back to driving", |w| page(w).is_none() && !game(w).paused),
         // Over the line, then again with a gamepad.
         Do(|w| {
+            // The matches before this have paid some.
+            w.resource_mut::<Settings>().style_points = 0;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
             g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0, ..default() };
