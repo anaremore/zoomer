@@ -1391,6 +1391,8 @@ impl Party {
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
             (seat.idle, seat.pushed) = (0, 0);
+            // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
+            (seat.run, seat.around) = Default::default();
         }
         self.contact = Contact::default();
         self.traffic = Some(traffic);
@@ -4146,6 +4148,9 @@ mod tests {
             let now = t.room().night.map(|n| (n.event, std::mem::discriminant(&n.stage)));
             if now != before {
                 println!("{:4} s: {:?} {:?}", (t.now - since) / SECOND, t.room().night, t.points());
+                // Whoever didn't get to the end of a race has nothing there, whatever they had in Cut Up.
+                let cut_up = t.room().setup.is_cut_up();
+                assert!(cut_up || t.rooms.rooms[&code].seats.iter().all(|s| s.result.is_none_or(|r| r.points == 0)));
                 (before, since) = (now, t.now);
             }
             if matches!(t.room().night, Some(protocol::Night { stage: Stage::Picking { picker, .. }, .. }) if picker == t.seats[0].0.player) {
