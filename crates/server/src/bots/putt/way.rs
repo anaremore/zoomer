@@ -4,7 +4,7 @@
 
 use std::{cmp::Reverse, collections::BinaryHeap, f32::consts::TAU, sync::OnceLock};
 
-use sim::{BALL_RADIUS, Body, Car, CarKind, Input, Road, Weather, World, TICK_RATE, putt::Spot, wrap};
+use sim::{BALL_RADIUS, Body, Car, CarKind, Input, Road, Weather, World, TICK_RATE, putt::{CUP_RADIUS, Spot}, wrap};
 
 use super::lay::{Lay, flood};
 
@@ -93,7 +93,10 @@ impl Shape {
             let roof = lay.hole.roofs.iter().any(|r| self.height > r.under - 0.1 && r.area.has(p.0, p.1));
             if roof { -1.0 } else { lay.room(p.0, p.1) - size }
         };
-        spots.iter().map(low).fold(f32::MAX, f32::min)
+        // With its middle over the cup it would fall in.
+        let cup = (x - lay.hole.cup.0).hypot(s - lay.hole.cup.1) - CUP_RADIUS - 0.4;
+        let falls = self.half_width.hypot(self.half_length) < CUP_RADIUS;
+        spots.iter().map(low).fold(if falls { cup } else { f32::MAX }, f32::min)
     }
 
     /// From the bodywork to the middle of a ball.
