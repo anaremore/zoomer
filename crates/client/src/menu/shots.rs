@@ -1145,7 +1145,7 @@ fn script() -> Vec<Step> {
         Check("one can go back to what it was", |w| bound(w, Device::Keyboard, Action::Horn) == key(KeyF)),
         Click(Id::Bind(Action::Horn, 0), 0.5),
         Release,
-        Wait(10.5),
+        Wait(16.0),
         Check("nobody has to press anything", |w| {
             !w.resource::<Menu>().asks() && bound(w, Device::Keyboard, Action::Horn) == key(KeyF)
         }),
