@@ -36,7 +36,7 @@ pub use lobby::{
 };
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
-pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
+pub use social::{DANCES, Emote, GESTURES, Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
     Voice, decode_listen, decode_voice, encode_listen, encode_voice,
@@ -198,6 +198,8 @@ pub enum ToServer {
     Hear(Hear),
     /// Host only: computer opponents.
     Bots(Bots),
+    /// Waves, dances, and so on. None ends it early.
+    Emote(Option<Emote>),
 }
 
 /// What a player did, many times per second. Everything in it replaces what was
@@ -264,6 +266,8 @@ pub enum ToClient {
     Notice(Notice),
     Closed(Refusal),
     Chat(Line),
+    /// What another player shows with their body from now on.
+    Emote { from: u8, emote: Option<Emote> },
 }
 
 /// What the others did and what traffic is up to. Like `Play`, the latest only.
@@ -895,6 +899,7 @@ pub fn decode_to_client(bytes: &[u8]) -> Result<ToClient, Error> {
     match &message {
         ToClient::Room(room) if !room.is_sane() => Err(Error::Malformed),
         ToClient::Chat(line) if !line.is_sane() => Err(Error::Malformed),
+        ToClient::Emote { emote: Some(emote), .. } if !emote.is_known() => Err(Error::Malformed),
         _ => Ok(message),
     }
 }
@@ -1238,6 +1243,7 @@ mod tests {
             encode(&ToClient::News(news())),
             encode(&ToClient::Chat(Line { say: Say::Text("Zoë: 你好 🙂".into()), ..line() })),
             encode(&ToServer::Say(Say::Text("Zoë: 你好 🙂".into()))),
+            encode(&ToClient::Emote { from: 1, emote: Some(Emote::Dance(4)) }),
             encode_wish(&Wish::Ties { name: "Bob".into(), hidden: false, ties: vec![[7; 16]; 3] }),
             encode_wish(&Wish::At(At::Seat { code: "ACDE3".into(), token: [1; 16] })),
             encode_word(&Word::Here { tie: [7; 16], who: [8; 16], name: "Zoë".into(), place: spot() }),
