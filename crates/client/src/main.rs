@@ -981,7 +981,7 @@ fn advance(
             }
             Event::Flew(seconds, points, clean) => {
                 game.chain.drift = true;
-                game.tally.drift += points;
+                game.tally.air += points;
                 let how = if clean { "CLEAN LANDING" } else { "AIR" };
                 game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
             }

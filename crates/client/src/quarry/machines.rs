@@ -77,7 +77,7 @@ fn truck(sides: f32) -> Shape {
     }
     m.quad(v(-1.5, 2.0, back), v(1.5, 2.0, back), v(1.5, 1.85, front + 0.5), v(-1.5, 1.85, front + 0.5), SHADE);
     m.quad(v(1.5, 2.1, back), v(-1.5, 2.1, back), v(-1.5, 1.75, front + 0.5), v(1.5, 1.75, front + 0.5), DARK);
-    m.block((1.8, sides), (1.55, front + 0.3, front + 0.55), (w, front - 0.05, front + 0.2), YELLOW);
+    m.block((1.8, sides - 0.05), (1.55, front + 0.3, front + 0.55), (w, front - 0.05, front + 0.2), YELLOW);
     m.lit();
     m
 }

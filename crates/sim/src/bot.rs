@@ -71,7 +71,9 @@ pub fn drive(w: &World) -> Input {
     let past = car.s + spec.half_length - w.ball.pos.s;
     let turned = wrap(car.heading()).abs();
 
-    if golf && past > 0.0 && let Some(input) = climb_back(w) {
+    // Down on the haul road, with the ball up on the ledge beside it.
+    let below = w.quarry.is_some() && car.x > quarry::SIDE && car.fall.y < quarry::floor(quarry::SIDE - 0.1, car.s) - 0.6;
+    if golf && (past > 0.0 || below) && let Some(input) = climb_back(w) {
         return input;
     }
 
@@ -107,7 +109,7 @@ pub fn drive(w: &World) -> Input {
     let rate = sideways(car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
     let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
-    if car.x > HALF_ROAD {
+    if car.x > HALF_ROAD || w.quarry.is_some() {
         bend *= w.road.gain(car.x, car.s);
     }
     let steer = car.steer_for(way * rate + bend * car.speed, w.weather);
@@ -156,8 +158,12 @@ fn climb_back(w: &World) -> Option<Input> {
     let slow = car.speed < 3.0;
     // Up against the barrier or the rock.
     let nose = car.x + car.heading().sine() * car.kind.spec().half_length;
-    let stuck = nose > quarry::EDGE - 0.8 || on_haul && nose < quarry::SIDE + 0.8;
-    if slow && w.touched <= 0.0 && (stuck || blocked(w, 1.0, 2.0)) || car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
+    let front = car.s + car.heading().cosine() * (car.kind.spec().half_length + 0.8);
+    let cliff = quarry::floor(nose, front) > car.fall.y + 0.6;
+    let stuck = cliff || nose > quarry::EDGE - 0.8 || on_haul && nose < quarry::SIDE + 0.8;
+    let caught = stuck || w.touched > 0.0 || blocked(w, 1.0, 2.0);
+    // Back and forth, as a bus is nearly as long as the haul road is wide.
+    if slow && caught && w.tick / TICK_RATE % 3 == 0 || !caught && car.gear < 0 && car.speed < -0.5 && off.abs() > 1.2 {
         // Backs off a little, turning on the way.
         return Some(Input { brake: 0.6, steer: -off.sign(), ..Input::default() });
     }

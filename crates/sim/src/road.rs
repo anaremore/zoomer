@@ -211,7 +211,7 @@ impl Road {
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
             Road::CutUp => 0,
-            Road::QuarryDrop => 17,
+            Road::QuarryDrop => 13,
         }
     }
 
@@ -223,7 +223,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
             Road::PuttPalace | Road::CutUp => 360.0,
-            Road::QuarryDrop => 180.0,
+            Road::QuarryDrop => 150.0,
         }
     }
 
