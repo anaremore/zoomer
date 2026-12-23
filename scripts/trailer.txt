@@ -1,0 +1,66 @@
+# The takes of the trailer, in the order they first come up. crates/client/src/postcards.rs says what the words mean, and
+#   zoomer --postcards scripts/trailer.txt --into <folder> --film --size 1920x1080 [--only NAME]
+# films them: 60 pictures a second in an mp4, and the sound beside it in a wav. The upright ones at the end, v-, want
+# --size 1080x1920. A place that is new still has haze in its first take, so a first one is for nothing.
+warm        race road=0 after=1
+k-hook      road=0 seed=3 at=540 ball=178 car=1 driver=4 traffic=3 calm bare after=0.05 clip=7 on=ball from=-2.2,0.2,6.2,0.55,0.85,-8,32
+f-flyfront  road=0 seed=9 at=600 ball=60 car=2 driver=3 traffic=2 bare after=0.3 clip=7 on=ball from=-2.5,0.9,8,0,0.9,-8,52
+f-fly       road=0 seed=3 at=600 ball=60 car=0 driver=1 bare after=0.3 clip=8 on=ball from=3.4,1.0,-6,0,0.8,8,60 to=-3.4,1.8,-6,0,0.8,8,60
+f-side      road=0 seed=3 at=600 ball=60 car=1 driver=4 bare after=0.05 clip=5 on=ball from=7,0.8,-2,0,1.0,0,40
+f-high      road=4 seed=5 at=1700 ball=60 car=6 driver=2 traffic=2 bare after=0.3 clip=7 on=ball from=0,9,-14,0,0,8,55
+f-bus       road=4 seed=7 at=600 ball=60 car=5 driver=4 bare after=0.3 clip=6 from=3.4,0.6,7.5,-0.6,1.4,0,54
+c-near2     race road=6 car=17 driver=3 at=1500 bare after=4 clip=9 from=1.6,0.7,-3.6,-0.2,1.2,8,70
+c-hud       race road=6 car=1 driver=3 at=700 hud after=9 clip=9
+h-putter    race road=6 car=16 driver=1 at=1500 bare after=4 clip=9 from=1.3,0.6,-2.8,-0.2,1.1,8,58
+e-near1     race road=6 car=0 driver=4 at=700 bare after=4 clip=9 from=-2.3,0.45,-3.7,0.3,0.9,8,64
+c-drift1    race calm road=1 seed=3 traffic=0 at=1150 bare after=2 clip=3 car=1 driver=2 x=-1.8 slide=0.6 from=3.8,0.7,6,-0.3,0.8,0,56 to=-3.8,0.7,6,-0.3,0.8,0,56
+h-shank     race road=6 car=18 driver=2 at=2200 bare after=4 clip=9 from=-1.4,0.6,2.8,0.1,1.0,-2,52
+e-near4     race road=6 car=1 driver=3 at=3200 bare after=4 clip=9 view=2
+c-rain      race road=1 seed=11 at=1450 bare after=3 clip=5 car=0 driver=1 x=-1.8 rain from=2.9,0.6,-6,-0.4,1.1,6,60
+b-crash1    race road=0 seed=6 traffic=2 brutal act=doom bare after=6.9 clip=9
+d-slowcrash race road=0 seed=6 traffic=2 brutal act=doom bare after=9.9 clip=9 slow=1.9,8,0.4
+d-slowcrash2 race road=1 seed=8 traffic=2 brutal act=doom bare car=4 driver=1 after=10.7 clip=8 slow=0.45,8,0.35
+h-bikejump  race road=7 at=440 bare car=19 driver=3 x=-4 after=0.3 clip=6 from=4.2,-0.4,4.6,0,1.0,0,36
+h-carjump   race road=7 at=440 bare car=1 driver=4 x=-4 after=0.3 clip=6 from=5.0,-0.6,6,0,0.7,0,40
+h-cartjump  race road=7 at=990 bare car=3 driver=2 x=-4 after=0.3 clip=6 from=-6,-0.6,5.5,0,1.0,0,34
+h-icejump   race road=7 at=2720 bare car=4 driver=1 x=-4 after=0.3 clip=6 from=6.5,-0.7,7,0,1.5,0,38
+h-truckjump race road=7 at=1480 bare car=5 driver=4 x=-4 after=0.3 clip=6 from=-7,-0.6,9,0,1.4,0,42
+h-windmill  road=5 hole=3 bare after=2 clip=7 car=16 driver=1 any on=ball from=1.6,0.7,-4.4,0,0.9,8,62
+h-tunnel    road=5 hole=5 bare after=2 clip=8 car=3 driver=0 on=ball from=0,1.2,-5,0,0.6,8,62
+h-volcano   road=5 hole=6 bare after=2 clip=8 car=3 driver=4 on=ball from=2.4,1.0,-5,0,0.9,8,58
+g-cop3      bots=3 chase road=0 car=1 driver=4 seed=2 after=24 clip=8 bare on=1 from=2.2,1.1,-6,0,1.0,30,60
+g-cop5      bots=3 chase road=2 car=1 driver=4 seed=2 after=45 clip=10 bare
+d-chase1    bots=3 chase road=2 car=6 driver=2 seed=2 after=34 clip=10 bare
+d-start     bots=3 road=0 car=1 driver=4 seed=4 after=0.5 clip=12
+g-start2    bots=3 road=4 car=0 driver=1 seed=4 bare after=0.5 clip=9
+g-worm      race road=4 at=600 act=stroll driver=3 does=dance:worm bare after=20.2 clip=7 on=foot from=1.6,0.7,5.5,0,0.7,-6,40
+l-calm2     road=0 car=1 driver=4 wear=blast_kraken act=encore bare calm after=5.35 clip=8 slow=0,8,0.28 on=ball from=-2.6,0.35,3.4,0.2,0.6,-3,44
+k-kraken2   road=0 car=1 driver=4 wear=blast_kraken act=encore bare after=6.4 clip=6 spot=-5.5,0.9,3008,0.6,3.4,2999,54
+h-doom7     race road=2 seed=12 traffic=2 brutal act=doom bare car=1 driver=4 after=6 clip=11
+h-bikefront race road=7 at=1930 bare car=19 driver=4 x=-4 after=0.3 clip=6 from=1.6,0.2,3.6,-0.1,1.1,0,50
+h-doom5     race road=4 seed=5 traffic=2 brutal act=doom bare car=3 driver=4 after=6 clip=11
+l-cone      race road=4 car=17 driver=0 wear=hat_cone at=700 bare after=4 clip=7 from=1.5,0.9,3.2,-0.1,1.3,-2,48
+e-beach     race road=4 at=560 bare after=3 clip=5 car=4 driver=1 from=4.5,0.9,7,-0.4,1.2,0,50 to=4.5,0.9,-7,-0.4,1.2,0,50
+b-crash2    race road=4 seed=2 traffic=2 brutal act=doom bare car=2 driver=4 after=6.5 clip=9
+c-near3     race road=6 car=18 driver=2 at=2600 bare after=4 clip=9 from=-1.9,0.8,4.6,0.2,1.0,-3,62
+l-chicken   race road=4 at=900 act=stroll driver=1 does=dance:chicken bare after=20.4 clip=7 on=foot from=1.0,0.8,4.4,0,0.9,-6,44
+l-ufo       road=4 car=0 driver=3 wear=blast_ufo act=encore bare after=3.9 clip=4 spot=4.5,1.2,2992.5,-0.5,5.0,3001,62
+h-doom6     race road=0 seed=9 traffic=2 brutal act=doom bare car=16 driver=1 after=6 clip=11
+l-guitar    race road=2 at=900 act=stroll driver=4 does=dance:guitar bare after=20.4 clip=7 on=foot from=-1.0,0.6,4.4,0,1.0,-6,44
+l-end       race calm road=0 seed=6 traffic=0 car=1 driver=4 at=900 bare empty after=3 clip=14 from=0,1.5,-13,0,5.2,12,46
+g-encore3   road=4 car=0 driver=3 wear=blast_ufo act=encore bare after=3 clip=14
+
+# For telephones
+v-warm      road=0 seed=3 at=540 ball=178 car=1 driver=4 traffic=3 calm bare after=0.05 clip=7 on=ball from=-1.2,0.2,6.2,0.25,1.25,-8,50
+v-hook      road=0 seed=3 at=540 ball=178 car=1 driver=4 traffic=3 calm bare after=0.05 clip=7 on=ball from=-1.2,0.2,6.2,0.25,1.25,-8,50
+v-side      road=0 seed=3 at=600 ball=60 car=1 driver=4 bare after=0.05 clip=4 on=ball from=7,0.9,-2,0,1.7,0,56
+v-fly       road=0 seed=3 at=600 ball=60 car=0 driver=1 bare after=0.3 clip=7 on=ball from=1.8,1.2,-6,0,1.5,8,76 to=-1.8,1.8,-6,0,1.5,8,76
+v-cone      race road=4 car=17 driver=0 wear=hat_cone at=700 bare after=4 clip=6 from=0.9,0.9,3.6,0,1.7,-2,62
+v-putter    race road=6 car=16 driver=1 at=1500 bare after=4 clip=8 from=0.8,0.8,-3.2,0,1.6,8,74
+v-crash     race road=0 seed=6 traffic=2 brutal act=doom bare after=9.9 clip=6 slow=1.9,8,0.4
+v-bus       race road=7 at=1480 bare car=5 driver=4 x=-4 after=0.3 clip=6 from=-6,-0.6,11,0,2.4,0,60
+v-ice       race road=7 at=2720 bare car=4 driver=1 x=-4 after=0.3 clip=6 from=5.5,-0.7,7,0,2.4,0,58
+v-volcano   road=5 hole=6 bare after=2 clip=8 car=3 driver=4 on=ball from=0.8,1.6,-5.4,0,1.9,8,72
+v-kraken    road=0 car=1 driver=4 wear=blast_kraken act=encore bare after=6.4 clip=5 spot=-4.5,1.2,3009,0.3,4.2,2999,70
+v-guitar    race road=2 at=900 act=stroll driver=4 does=dance:guitar bare after=20.4 clip=6 on=foot from=-0.5,0.7,4.2,0,1.3,-6,60
+v-end       race calm road=0 seed=6 traffic=0 car=1 driver=4 at=900 bare empty after=3 clip=6 from=0,1.5,-13,0,5.2,12,66

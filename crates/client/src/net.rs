@@ -27,7 +27,7 @@ use crate::{
 };
 pub use auto::Auto;
 pub use client::{from_wire, to_wire};
-pub use link::{dial, is_readable, known_as};
+pub use link::{dial, film, is_readable, known_as};
 pub use office::{Job, News, Office};
 pub use visit::{Errand, Tidings, Visit};
 use browse::Browser;

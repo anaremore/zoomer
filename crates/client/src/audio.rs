@@ -41,6 +41,7 @@ pub use dsp::Noise;
 use mixer::{Command, Drive, State, Volumes};
 use music::Folder;
 use output::{Link, Mode};
+pub use output::{FILM_RATE, Take};
 use shots::Shot;
 use traffic::Near;
 pub use caddie::gladness;
@@ -93,6 +94,10 @@ pub struct Ears {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Play(pub Shot);
 
+/// Where the sound of a film is made. Empty unless there is one.
+#[derive(Resource)]
+pub struct FilmTape(pub Option<std::sync::mpsc::SyncSender<Take>>);
+
 #[derive(Resource)]
 struct Sound {
     /// Missing in automated runs, which stay silent.
@@ -120,8 +125,14 @@ struct Sound {
 pub fn plugin(app: &mut App) {
     let args: Vec<String> = std::env::args().collect();
     // `--audio-wav <file>` writes the sound to a file instead of playing it.
+    let mut tape = None;
     let mode = if let Some(i) = args.iter().position(|a| a == "--audio-wav") {
         args.get(i + 1).map(|path| Mode::Capture(path.into()))
+    } else if args.iter().any(|a| a == "--film") {
+        // It waits for the sound of every picture, so nothing comes late.
+        let (send, takes) = std::sync::mpsc::sync_channel(0);
+        tape = Some(send);
+        Some(Mode::Film(takes))
     } else if args.iter().any(|a| ["--screenshots", "--along", "--menu-shots", "--clips", "--net-create", "--net-join", "--net-alone"].contains(&a.as_str())) {
         None
     } else {
@@ -130,6 +141,7 @@ pub fn plugin(app: &mut App) {
     let beat = beat::Shared::default();
     let (link, ear) = mode.and_then(|mode| output::start(mode, beat.clone())).unzip();
     app.insert_resource(Ears { voices: ear.map(|e| Arc::new(Mutex::new(e))), beat });
+    app.insert_resource(FilmTape(tape));
     app.add_message::<GameEvent>()
         .add_message::<UiSound>()
         .add_message::<Play>()

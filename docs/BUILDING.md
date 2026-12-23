@@ -178,6 +178,9 @@ writes each of them to a WAV, and half a minute of five holes with and without s
 `crates/client/src/postcards.rs` explains. After a
 change to how the game looks, run it again and look at them before you commit. It needs ffmpeg, and Python with Pillow.
 
+With `--film` the same cards become films with sound, however slow the computer is. `scripts/trailer.txt` has those of the
+trailer, and how to film them.
+
 ## Downloads for a release
 
 1. Raise `version` in `Cargo.toml`, run `cargo check` for the lockfile, and get both on `main`.
