@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use identity::{Identity, friends::Code};
 use protocol::{Invitation, Tie, Way, Who, Wish, Word};
-use sim::{CarKind, Mode, Phase};
+use sim::{CarKind, Mode, Phase, putt};
 
 use super::Menu;
 use crate::{
@@ -103,6 +103,14 @@ fn wear(id: u8) -> Wear {
     let all = ["flames golden glow_amber plate_night", "lilac halftone donut ball_stars trail_confetti", "cow whitewall"];
     all.get(id as usize).map_or(default(), |keys| Wear::from_text(keys))
 }
+
+/// How the players do at mini golf, and in how many seconds.
+const CARDS: [([u8; putt::HOLES], u32); 4] = [
+    ([2, 3, 1, 3, 4, 2, 3, 5, 4], 301),
+    ([3, 2, 4, 10, 3, 3, 6, 4, 10], 412),
+    ([2, 1, 3, 4, 5, 3, 2, 4, 3], 288),
+    ([4, 5, 3, 10, 6, 4, 5, 7, 10], 530),
+];
 
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
     let (strokes, style_strokes) = if mode == Mode::Golf { (strokes, style) } else { (0, 0) };
@@ -251,6 +259,13 @@ fn serve(
             Request::Start => {
                 session.status = Status::Playing;
                 plan.wait = if menu.automated { 5.0 } else { 20.0 };
+                if let Some(room) = &mut session.room {
+                    room.players.iter_mut().for_each(|p| (p.playing, p.card) = (true, default()));
+                    if room.setup.is_putt() {
+                        room.green = Some(protocol::Green { hole: 0, since: sim::GO_TICK });
+                        plan.wait = 120.0;
+                    }
+                }
             }
             Request::Rematch => {
                 session.status = Status::Lobby;
@@ -366,6 +381,17 @@ fn serve(
             if let Some(room) = &mut session.room {
                 if !room.hosted() {
                     room.players.iter_mut().for_each(|p| p.ready = p.id != room.you);
+                }
+                if room.setup.is_putt() {
+                    for (p, (strokes, seconds)) in room.players.iter_mut().zip(CARDS) {
+                        let mut card = protocol::Card::default();
+                        strokes.iter().for_each(|&n| card.write(n, n < 10, seconds * sim::TICK_RATE / 9));
+                        p.card = card;
+                        let (time, strokes) = (seconds as f32, card.total().into());
+                        p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, holed: true, won: None });
+                    }
+                    session.status = Status::Results;
+                    return;
                 }
                 let mode = room.setup.mode;
                 let won = (mode == Mode::Race).then(|| room.setup.road.legend());
