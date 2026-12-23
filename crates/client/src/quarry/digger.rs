@@ -282,7 +282,7 @@ pub fn house() -> Shape {
         let edge = (0..=n).map(|i| {
             let a = i as f32 / n as f32 * PI;
             let (sin, cos) = a.sin_cos();
-            v(cos.signum() * cos.abs().powf(0.45) * w, y, 2.2 + sin.powf(0.6) * (w - 1.06))
+            v(cos.signum() * cos.abs().powf(0.45) * w, y, 2.2 + sin.max(0.0).powf(0.6) * (w - 1.06))
         });
         edge.collect()
     };

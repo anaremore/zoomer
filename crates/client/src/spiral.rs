@@ -483,6 +483,88 @@ fn windows(m: &mut Shape, wide: f32, y: (f32, f32), z: f32, seed: i32, share: f3
     }
 }
 
+/// What keeps the front of a house by the road from being flat: ledges, posts or balconies, boxes that cool it,
+/// and a shop that one could walk into.
+fn front(m: &mut Shape, (w, h, low): (f32, f32, f32), floors: i32, seed: i32) {
+    let r = |i: i32| rand(seed, i + 300);
+    let trim = CONCRETE[usize::from(r(0) < 0.5)];
+    let level = |f: i32| low + f as f32 * 3.2;
+    let style = (r(1) * 3.0) as i32;
+    for f in 0..floors {
+        let y = level(f) + 0.42;
+        match style {
+            0 => {
+                m.cube(v(0.0, y, 0.16), v(w - 0.9, 0.26, 0.32), trim);
+            }
+            1 if f % 2 == 1 => {
+                // A balcony, with somebody's washing on some.
+                m.cube(v(0.0, y, 0.45), v(w * 0.62, 0.16, 0.9), trim);
+                m.cube(v(0.0, y + 1.0, 0.86), v(w * 0.62, 0.09, 0.09), CHROME);
+                let bars = (w * 0.62 / 0.9) as i32;
+                for i in 0..=bars {
+                    m.cube(v((i as f32 / bars as f32 - 0.5) * w * 0.61, y + 0.52, 0.86), v(0.08, 0.96, 0.07), CHROME);
+                }
+                if r(20 + f) < 0.4 {
+                    let c = any(&[0xE8DCC8, 0x5C8FB8, 0xC65A3A, 0x2F9E78], r(40 + f));
+                    m.cube(v((r(60 + f) - 0.5) * w * 0.35, y + 0.66, 0.93), v(1.3, 0.8, 0.05), c);
+                }
+            }
+            _ => {}
+        }
+    }
+    if style == 2 {
+        let posts = (w / 4.6).round().max(2.0) as i32;
+        for i in 0..=posts {
+            let x = (i as f32 / posts as f32 - 0.5) * (w - 0.5);
+            m.cube(v(x, (low + h) / 2.0 + 0.1, 0.17), v(0.46, h - low - 0.4, 0.34), trim);
+        }
+    }
+    for i in 0..(floors * 2 / 3).clamp(2, 6) {
+        // Under a window, and not where a balcony is.
+        let f = (r(80 + i) * floors as f32) as i32 / 2 * 2;
+        let (x, y) = ((r(90 + i) - 0.5) * (w - 3.2), level(f) + if style == 0 { 0.95 } else { 0.45 });
+        m.cube(v(x, y, 0.40), v(1.15, 0.78, 0.55), 0x8C89B4);
+        let mut fan = Shape::new();
+        fan.lathe(Vec3::ZERO, &[(0.30, 0.0), (0.0, 0.0)], 8, |_| DARK);
+        m.add(&fan, Transform::from_xyz(x - 0.18, y, 0.70).with_rotation(Quat::from_rotation_x(PI / 2.0)));
+    }
+    // The shop stands on a step between two posts, with a pipe down one of them.
+    m.cube(v(0.0, 0.18, 0.16), v(w - 0.2, 0.36, 0.32), trim);
+    for side in [-1.0, 1.0] {
+        m.cube(v(side * (w / 2.0 - 0.28), 1.75, 0.18), v(0.5, 3.0, 0.36), trim);
+    }
+    m.rod(v(w / 2.0 - 0.10, 4.3, 0.12), v(w / 2.0 - 0.10, h, 0.12), 0.09, 5, CHROME);
+    let door = (r(2) - 0.5) * (w - 5.0);
+    m.cube(v(door, 1.52, 0.24), v(1.9, 2.6, 0.24), DARK);
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        let (a, b) = (door + side * 0.44 - 0.36, door + side * 0.44 + 0.36);
+        m.quad(v(a, 0.42, 0.38), v(b, 0.42, 0.38), v(b, 2.6, 0.38), v(a, 2.6, 0.38), 0xFFE9BE);
+        m.surface(Surface::Lit).cube(v(door + side * 0.13, 1.4, 0.42), v(0.05, 0.5, 0.05), DARK).glowing();
+    }
+    m.surface(Surface::Lit);
+    // Short curtains over the door, or an awning over the window.
+    let cloth = any(&[0xB8483C, 0x2F6E9E, 0x2F9E78, 0xD98F1F], r(3));
+    if r(4) < 0.55 {
+        for i in 0..4 {
+            let x = door - 0.93 + i as f32 * 0.47;
+            m.cube(v(x + 0.225, 2.44, 0.52), v(0.42, 0.72, 0.05), if i % 2 == 0 { cloth } else { 0xE8DCC8 });
+        }
+        m.cube(v(door, 2.83, 0.52), v(2.1, 0.07, 0.07), DARK);
+    } else {
+        let bays = ((w - 1.2) / 1.1) as i32;
+        let wide = (w - 1.2) / bays as f32;
+        for i in 0..bays {
+            let (a, b) = (-w / 2.0 + 0.6 + i as f32 * wide, -w / 2.0 + 0.6 + (i + 1) as f32 * wide);
+            let c = if i % 2 == 0 { cloth } else { 0xE8DCC8 };
+            let (up, out) = ((3.18, 0.42), (2.72, 1.25));
+            m.quad(v(a, out.0, out.1), v(b, out.0, out.1), v(b, up.0, up.1), v(a, up.0, up.1), c);
+            m.quad(v(b, out.0, out.1), v(a, out.0, out.1), v(a, up.0, up.1), v(b, up.0, up.1), DARK);
+            m.quad(v(a, out.0 - 0.26, out.1), v(b, out.0 - 0.26, out.1), v(b, out.0, out.1), v(a, out.0, out.1), c);
+        }
+    }
+}
+
 /// A block whose front is at z = 0 and faces +z. `street` is set for those by the road,
 /// which have shops, and says from which side one comes along: -1 or 1 along x.
 pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, street: Option<f32>) {
@@ -509,6 +591,7 @@ pub fn building(m: &mut Shape, (w, d, floors): (f32, f32, i32), seed: i32, stree
         m.glowing().sphere(v(0.0, h + 9.0, -d / 2.0), Vec3::splat(0.4), (4, 6), |_, _| AMBER).surface(Surface::Lit);
     }
     let Some(from) = street else { return };
+    front(m, (w, h, low), floors, seed);
     // The shop on the ground floor: a bright window, a sign over it and things for sale.
     let color = any(&NEON, r(10));
     let inside = any(&[0xFFE3A8, 0xDDF3FF, 0xFFD08C], r(11));

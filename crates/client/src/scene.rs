@@ -35,6 +35,7 @@ use crate::{
     shop::{Shelf, Wear},
     trim,
     signals::Signals,
+    steel::{footing, hazard, lattice},
     track::{at, facing, heading, lying, on_road},
     wear,
 };
@@ -418,6 +419,84 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
     }
 }
 
+/// An umbrella pine for the first row, where one sees what holds it up. About as many faces as three plain ones.
+fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
+    let r = |i: i32| scatter(seed, i + 400);
+    let lean = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * size;
+    let fork = base + Vec3::Y * 4.0 * size + lean * 0.6;
+    let top = base + Vec3::Y * 5.6 * size + lean;
+    m.rod(base - Vec3::Y, base + Vec3::Y * 1.9 * size, 0.29 * size, 6, TRUNK);
+    m.rod(base + Vec3::Y * 1.75 * size, fork, 0.23 * size, 6, TRUNK);
+    for i in 0..5 {
+        let way = Quat::from_rotation_y(i as f32 * 1.257 + r(2) * 3.0) * Vec3::X;
+        let out = (1.7 + r(i + 10) * 0.7) * size;
+        let c = top + way * out + Vec3::Y * (0.1 + r(i + 20) * 0.45) * size;
+        m.rod(fork - Vec3::Y * 0.2 * size, c, 0.09 * size, 4, TRUNK);
+        let from = m.count();
+        let wide = (1.75 + r(i + 30) * 0.45) * size;
+        m.sphere(c, Vec3::new(wide, (0.72 + r(i + 40) * 0.2) * size, wide), (4, 8), |row, _| if row < 2 { PINE } else { PINE_LIGHT });
+        // Rounder light on it than its faces have, as on the trees of the other courses.
+        m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
+    }
+    let c = top + Vec3::Y * 0.75 * size;
+    let from = m.count();
+    m.sphere(c, Vec3::new(1.9, 0.85, 1.8) * size, (4, 8), |_, _| PINE_LIGHT);
+    m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
+}
+
+/// A white house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
+fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
+    let r = |i: i32| scatter(seed, i + 500);
+    let v = Vec3::new;
+    let paint = [TEAL, PINE, 0x5C8FB8, ROOF][(r(0) * 3.99) as usize];
+    m.block_at(p.x, (p.y, p.y + h), (w, p.z - d, p.z + d), (w, p.z - d, p.z + d), WALL);
+    // A darker foot, and the edge that the roof lies on.
+    m.block_at(p.x, (p.y, p.y + 0.9), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), (w + 0.12, p.z - d - 0.12, p.z + d + 0.12), CONCRETE);
+    let (lo, hi) = (p.y + h, p.y + h + 1.7);
+    m.block_at(p.x, (lo - 0.22, lo), (w + 0.35, p.z - d - 0.35, p.z + d + 0.35), (w + 0.5, p.z - d - 0.5, p.z + d + 0.5), PAINT);
+    m.block_at(p.x, (lo, hi), (w + 0.6, p.z - d - 0.6, p.z + d + 0.6), (0.15, p.z - d - 0.4, p.z + d + 0.4), ROOF);
+    // Rows of tiles, as ribs down the side that is seen from the road.
+    let ribs = 7;
+    for i in 0..ribs {
+        let z = p.z + (i as f32 / (ribs - 1) as f32 - 0.5) * 2.0 * (d + 0.3);
+        m.rod(v(p.x - w - 0.6, lo + 0.02, z), v(p.x - 0.15, hi + 0.02, z), 0.11, 4, 0xA94A32);
+    }
+    m.cube(v(p.x, hi + 0.04, p.z), v(0.5, 0.2, d * 2.0 + 0.9), 0xA94A32);
+    // The chimney, with a lid on it.
+    let c = v(p.x - w * 0.45, lo + 1.3, p.z - d * 0.4);
+    m.cube(c, v(0.8, 2.4, 0.8), WALL);
+    m.cube(c + Vec3::Y * 1.3, v(1.1, 0.22, 1.1), ROOF);
+    let mut window = |at: Vec3, front: bool| {
+        // Along the wall, and out of it.
+        let (along, out) = if front { (Vec3::X, Vec3::Z) } else { (Vec3::Z, Vec3::NEG_X) };
+        let size = |a: f32, y: f32, o: f32| (along * a + out * o).abs() + Vec3::Y * y;
+        m.cube(at + out * 0.04, size(1.1, 1.5, 0.12), PAINT);
+        m.cube(at + out * 0.10, size(0.8, 1.2, 0.12), GLASS);
+        m.cube(at + out * 0.16, size(0.09, 1.2, 0.10), PAINT);
+        m.cube(at + out * 0.16 - Vec3::Y * 0.8, size(1.4, 0.14, 0.32), CONCRETE);
+        for side in [-1.0, 1.0] {
+            m.cube(at + along * side * 0.86 + out * 0.09, size(0.52, 1.44, 0.14), paint);
+        }
+    };
+    let rows = if h > 5.4 { 2 } else { 1 };
+    for row in 0..rows {
+        let y = if rows == 1 { h * 0.62 } else { 2.0 + row as f32 * 2.7 };
+        for k in [-0.5, 0.5] {
+            window(v(p.x - w, p.y + y, p.z + d * k), false);
+            if row > 0 || k > 0.0 || rows == 1 {
+                window(v(p.x + w * k, p.y + y, p.z + d), true);
+            }
+        }
+    }
+    if rows == 2 {
+        // The door, under a little roof of its own.
+        let at = v(p.x - w * 0.5, p.y + 1.55, p.z + d);
+        m.cube(at, v(1.5, 2.6, 0.16), PAINT);
+        m.cube(at - Vec3::Y * 0.08, v(1.15, 2.4, 0.28), paint);
+        m.block_at(at.x, (at.y + 1.45, at.y + 1.62), (1.1, at.z, at.z + 1.0), (1.1, at.z, at.z + 0.7), ROOF);
+    }
+}
+
 /// Trees, rocks and houses beside one stretch of road, all in one mesh.
 fn scenery_chunk(seed: i32) -> Shape {
     let mut m = Shape::new();
@@ -426,7 +505,11 @@ fn scenery_chunk(seed: i32) -> Shape {
     for i in 0..3 {
         let z = -(i as f32 * 33.0 + r(i) * 12.0);
         let x = 17.5 + r(i + 10) * 5.0;
-        tree(&mut m, Vec3::new(x, -0.05, z), 1.0 + r(i + 20) * 0.5, (r(i + 30) * 1.7) as usize);
+        let (at, size) = (Vec3::new(x, -0.05, z), 1.0 + r(i + 20) * 0.5);
+        match (r(i + 30) * 1.7) as usize {
+            0 => near_pine(&mut m, at, size, seed * 7 + i),
+            kind => tree(&mut m, at, size, kind),
+        }
         if r(i + 40) > 0.45 {
             let x = -(15.5 + r(i + 50) * 3.0);
             tree(&mut m, Vec3::new(x, -0.05, z - 14.0), 0.8 + r(i + 60) * 0.5, 2);
@@ -440,7 +523,7 @@ fn scenery_chunk(seed: i32) -> Shape {
     }
     if r(200) > 0.72 {
         // Pine on the beach side, framing the sun.
-        tree(&mut m, Vec3::new(-17.0, -0.05, -r(201) * 80.0), 1.35, 0);
+        near_pine(&mut m, Vec3::new(-17.0, -0.05, -r(201) * 80.0), 1.35, seed * 7 + 5);
     }
     for i in 0..3 {
         let c = Vec3::new(-36.0 - r(i + 210) * 40.0, -3.4, -r(i + 220) * CHUNK);
@@ -452,13 +535,7 @@ fn scenery_chunk(seed: i32) -> Shape {
             let x = 48.0 + r(i + 310) * 60.0;
             let p = Vec3::new(x, ground(x) - 0.4, -(15.0 + r(i + 320) * 70.0));
             let (w, h, d) = (3.2 + r(i + 330) * 2.0, 4.0 + r(i + 340) * 3.0, 4.0);
-            m.block_at(p.x, (p.y, p.y + h), (w, p.z - d, p.z + d), (w, p.z - d, p.z + d), WALL);
-            let (lo, hi) = (p.y + h, p.y + h + 1.7);
-            m.block_at(p.x, (lo, hi), (w + 0.4, p.z - d - 0.4, p.z + d + 0.4), (0.15, p.z - d - 0.4, p.z + d + 0.4), ROOF);
-            for k in [-0.5, 0.5] {
-                m.cube(Vec3::new(p.x - w, p.y + h * 0.6, p.z + d * k), Vec3::new(0.08, 1.2, 0.8), GLASS);
-                m.cube(Vec3::new(p.x + w * k, p.y + h * 0.6, p.z + d), Vec3::new(0.8, 1.2, 0.08), GLASS);
-            }
+            house(&mut m, p, (w, h, d), seed * 5 + i);
         }
     }
     m
@@ -469,9 +546,19 @@ fn gantry() -> Mesh {
     let mut m = Shape::new();
     let x = HALF_ROAD + 0.9;
     for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * x, 3.6, 0.0), Vec3::new(0.35, 7.2, 0.35), DARK);
+        m.cube(Vec3::new(side * x, 3.9, 0.0), Vec3::new(0.35, 7.8, 0.35), DARK);
+        m.cube(Vec3::new(side * x, 7.85, 0.0), Vec3::new(0.55, 0.16, 0.55), ACCENT);
+        footing(&mut m, Vec3::new(side * x, 0.0, 0.0), 0.34, 0.8, CONCRETE);
+        // Braces in the corners.
+        m.rod(Vec3::new(side * x, 5.2, 0.0), Vec3::new(side * (x - 1.3), 6.6, 0.0), 0.08, 4, DARK);
     }
-    m.cube(Vec3::new(0.0, 7.0, 0.0), Vec3::new(x * 2.0, 0.3, 0.3), DARK);
+    lattice(&mut m, (-x, x), Vec2::new(7.0, -0.1), (0.9, 0.5), DARK);
+    // Lamps that shine on the sign.
+    for i in [-3.0, -1.0, 1.0, 3.0] {
+        m.rod(Vec3::new(i, 8.2, 0.2), Vec3::new(i, 8.62, 0.95), 0.05, 4, DARK);
+        m.cube(Vec3::new(i, 8.64, 1.0), Vec3::new(0.7, 0.14, 0.26), DARK);
+        m.glowing().cube(Vec3::new(i, 8.55, 1.0), Vec3::new(0.6, 0.06, 0.18), LAMP).lit();
+    }
     m.cube(Vec3::new(0.0, 7.0, 0.3), Vec3::new(8.6, 2.2, 0.15), PINE);
     m.cube(Vec3::new(0.0, 7.0, 0.27), Vec3::new(8.9, 2.5, 0.12), PAINT);
     for i in -1..=1 {
@@ -546,12 +633,59 @@ pub fn lamp_at(i: usize) -> Vec3 {
 pub fn start_gate() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (0.0, HALF_ROAD + 0.8);
-    m.cube(Vec3::new(right, 3.4, 0.0), Vec3::new(0.4, 6.8, 0.4), DARK);
-    m.cube(Vec3::new(left, 3.4, 0.0), Vec3::new(0.22, 6.8, 0.22), DARK);
-    m.cube(Vec3::new((left + right) / 2.0, 6.7, 0.0), Vec3::new(right - left + 0.4, 0.3, 0.3), DARK);
+    m.cube(Vec3::new(right, 3.6, 0.0), Vec3::new(0.4, 7.2, 0.4), DARK);
+    m.cube(Vec3::new(left, 3.6, 0.0), Vec3::new(0.22, 7.2, 0.22), DARK);
+    lattice(&mut m, (left, right), Vec2::new(6.95, 0.0), (0.5, 0.3), DARK);
+    footing(&mut m, Vec3::new(right, 0.0, 0.0), 0.36, 0.7, PAINT);
+    // Nobody makes more room for the one in the middle of the road.
+    m.cube(Vec3::new(left, 0.25, 0.0), Vec3::new(0.28, 0.5, 0.28), PAINT);
+    for (x, wide) in [(right, 0.46), (left, 0.27)] {
+        for y in [1.3, 2.0, 2.7] {
+            m.cube(Vec3::new(x, y, 0.0), Vec3::new(wide, 0.35, wide), ACCENT);
+        }
+        m.cube(Vec3::new(x, 7.28, 0.0), Vec3::new(wide + 0.2, 0.14, wide + 0.2), ACCENT);
+        // A flag on each, which says where the start is from the very back.
+        m.rod(Vec3::new(x, 7.3, 0.0), Vec3::new(x, 9.0, 0.0), 0.05, 5, CHROME);
+        for row in 0..3 {
+            for i in 0..4 {
+                let (a, b) = (x + 0.05 + i as f32 * 0.36, 8.95 - row as f32 * 0.32);
+                let color = if (i + row) % 2 == 0 { PAINT } else { DARK };
+                // It hangs in soft folds.
+                let z = |i: i32| [0.0, 0.10, 0.03, -0.08, 0.02][i as usize];
+                let p = |k: i32, y: f32| Vec3::new(a + k as f32 * 0.36, y, z(i + k));
+                m.quad(p(0, b - 0.32), p(1, b - 0.32), p(1, b), p(0, b), color);
+                m.quad(p(1, b - 0.32), p(0, b - 0.32), p(0, b), p(1, b), color);
+            }
+        }
+    }
+    // The lamps hang from the beam in a box with a pale edge, each under a hood of its own.
+    for x in [-2.0, 2.0] {
+        m.rod(Vec3::new(LANE_WIDTH + x, 6.4, 0.0), Vec3::new(LANE_WIDTH + x, 6.75, 0.0), 0.08, 5, CHROME);
+    }
+    m.cube(Vec3::new(LANE_WIDTH, 5.6, -0.03), Vec3::new(5.76, 1.86, 0.2), PAINT);
     m.cube(Vec3::new(LANE_WIDTH, 5.6, 0.0), Vec3::new(5.6, 1.7, 0.2), DARK);
+    for side in [-1.0, 1.0] {
+        hazard(&mut m, Vec3::new(LANE_WIDTH + side * 2.62, 5.6, 0.10), 0.0, (0.26, 1.6));
+    }
     for i in 0..3 {
         m.disc(lamp_at(i), 0.62, 0x3B3156);
+        let steps = 10;
+        let p = |k: i32, r: f32, z: f32| {
+            let a = (k as f32 / steps as f32 * 1.24 - 0.12) * std::f32::consts::PI;
+            lamp_at(i as usize) + Vec3::new(a.cos() * r, a.sin() * r, z)
+        };
+        for k in 0..steps {
+            m.quad(p(k, 0.76, -0.02), p(k, 0.76, 0.42), p(k + 1, 0.76, 0.42), p(k + 1, 0.76, -0.02), 0x4B3F70);
+            m.quad(p(k, 0.67, 0.42), p(k, 0.67, -0.02), p(k + 1, 0.67, -0.02), p(k + 1, 0.67, 0.42), 0x3B3156);
+            m.quad(p(k, 0.67, 0.42), p(k + 1, 0.67, 0.42), p(k + 1, 0.76, 0.42), p(k, 0.76, 0.42), 0x6B5C92);
+        }
+    }
+    // Whoever is late hears about it from here.
+    for (y, turn) in [(5.9, 0.35), (5.2, 0.1)] {
+        let mut horn = Shape::new();
+        horn.lathe(Vec3::ZERO, &[(0.08, -0.35), (0.10, 0.0), (0.34, 0.42), (0.28, 0.40), (0.0, 0.1)], 10, |i| if i < 2 { PAINT } else { DARK });
+        let way = Quat::from_rotation_y(-turn) * Quat::from_rotation_x(1.75);
+        m.add(&horn, Transform::from_xyz(right - 0.35, y, 0.32).with_rotation(way));
     }
     // A checkered strip across the lanes that go your way.
     let size = 0.6;
@@ -577,6 +711,8 @@ pub fn start_gate() -> Shape {
 pub fn race_finish() -> Shape {
     let mut m = Shape::new();
     let size = HALF_ROAD / 10.0;
+    // The bottom and the top of the banner.
+    let (low, high) = (7.2 - size / 2.0, 7.2 + size * 2.5);
     for i in 0..20 {
         let x = -HALF_ROAD + i as f32 * size;
         for row in 0..3 {
@@ -588,8 +724,37 @@ pub fn race_finish() -> Shape {
         }
     }
     for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 5.0, 0.0), Vec3::new(0.7, 10.0, 0.7), DARK);
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 10.2, 0.0), Vec3::new(1.0, 0.5, 1.0), ACCENT);
+        let x = side * (HALF_ROAD + 0.8);
+        m.cube(Vec3::new(x, 5.6, 0.0), Vec3::new(0.7, 11.2, 0.7), DARK);
+        m.cube(Vec3::new(x, 11.4, 0.0), Vec3::new(1.0, 0.5, 1.0), ACCENT);
+        footing(&mut m, Vec3::new(x, 0.0, 0.0), 0.52, 0.9, PAINT);
+        for y in [1.7, 2.7, 3.7] {
+            m.cube(Vec3::new(x, y, 0.0), Vec3::new(0.76, 0.5, 0.76), ACCENT);
+        }
+        m.rod(Vec3::new(x, 4.9, 0.0), Vec3::new(x - side * 1.5, low - 0.1, 0.0), 0.10, 5, DARK);
+        // A pennant on top of each.
+        m.rod(Vec3::new(x, 11.6, 0.0), Vec3::new(x, 14.0, 0.0), 0.07, 5, CHROME);
+        let q = [Vec3::new(x, 12.7, 0.0), Vec3::new(x + 2.0, 13.3, 0.12), Vec3::new(x, 13.9, 0.0)];
+        m.tri(q[0], q[1], q[2], ACCENT).tri(q[1], q[0], q[2], ACCENT);
+    }
+    // The banner hangs in a frame with bulbs along it.
+    for y in [low - 0.1, high + 0.1] {
+        m.cube(Vec3::new(0.0, y, 0.0), Vec3::new(HALF_ROAD * 2.0 + 1.0, 0.2, 0.5), DARK);
+        m.glowing();
+        for i in 0..21 {
+            let x = (i as f32 - 10.0) * HALF_ROAD / 10.3;
+            m.sphere(Vec3::new(x, y, 0.30), Vec3::splat(0.13), (4, 6), |_, _| LAMP);
+        }
+        m.lit();
+    }
+    for (z, turn) in [(0.30, 0.0), (-0.30, std::f32::consts::PI)] {
+        let mut sign = Shape::new();
+        sign.cube(Vec3::Z * -0.09, Vec3::new(7.2, 2.2, 0.18), ACCENT);
+        sign.cube(Vec3::Z * -0.04, Vec3::new(6.8, 1.8, 0.18), DARK);
+        let mut words = Shape::new();
+        crate::lettering::letters(&mut words, "FINISH", 1.5, PAINT);
+        sign.add(&words, Transform::from_xyz(0.0, 0.0, 0.08));
+        m.add(&sign, Transform::from_xyz(0.0, (low + high) / 2.0, z).with_rotation(Quat::from_rotation_y(turn)));
     }
     m
 }

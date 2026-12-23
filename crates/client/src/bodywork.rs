@@ -700,12 +700,56 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     hull.seam(&mut m, -1.0, (0.05, 1.0));
     hull.seam(&mut m, 0.2, (0.05, 1.0));
     hull.band(&mut m, (0.38, 0.56), 0.07, |z| z.abs() > 2.3, CHROME);
+    hull.band(&mut m, (0.44, 0.50), 0.082, |z| z.abs() > 2.3, RUBBER);
+    // A line of another color around it, the rail of the sliding door, and handles.
+    let around = |z: f32| z.abs() < 1.1 || z.abs() > 2.15;
+    hull.band(&mut m, (0.74, 0.80), 0.012, around, if style % 2 == 0 { ACCENT } else { PAINT });
+    hull.band(&mut m, (1.0, 1.03), 0.014, |z| (0.25..2.1).contains(&z), SEAL);
+    for z in [-1.18, 0.02] {
+        m.cube(hull.on_side(z, 0.80) + Vec3::X * 0.012, v(0.035, 0.035, 0.17), CHROME);
+    }
     mirror(&mut m, v(0.93, 1.36, -2.08), SEAL);
     lamp(&mut m, v(0.62, 0.84, -2.65), 0.13, true, LAMP);
+    // Lamps at the back, three in a frame.
+    m.cube(v(0.80, 0.90, 2.64), v(0.21, 0.42, 0.06), SEAL);
     m.glowing();
-    m.cube(v(0.80, 0.90, 2.65), v(0.16, 0.36, 0.06), TAIL);
+    m.cube(v(0.80, 0.99, 2.66), v(0.16, 0.19, 0.06), TAIL);
+    m.cube(v(0.80, 0.825, 2.66), v(0.16, 0.09, 0.06), 0xFFB040);
+    m.cube(v(0.80, 0.735, 2.66), v(0.16, 0.05, 0.06), LAMP);
+    m.cube(v(0.62, 0.645, -2.665), v(0.20, 0.06, 0.04), 0xFFB040);
     m.surface(Surface::Lit);
+    // The gap around the tailgate, and its hinges.
+    m.cube(v(0.665, 0.84, 2.658), v(0.022, 0.52, 0.03), SEAL);
+    m.cube(v(0.33, 0.585, 2.658), v(0.68, 0.022, 0.03), SEAL);
+    m.cube(v(0.45, 2.285, 2.49), v(0.12, 0.06, 0.10), SEAL);
+    m.rod(v(0.55, 2.24, 2.0), v(0.55, 2.34, 2.0), 0.02, 4, CHROME);
+    m.rod(v(0.55, 2.24, -1.2), v(0.55, 2.34, -1.2), 0.02, 4, CHROME);
     m.mirrored();
+    m.cube(v(0.0, 0.92, 2.67), v(0.34, 0.05, 0.05), CHROME);
+    m.cube(v(0.0, 1.01, 2.66), v(0.60, 0.03, 0.03), CHROME);
+    m.rod(v(0.04, 1.23, 2.64), v(0.52, 1.36, 2.63), 0.013, 4, RUBBER);
+    // A mouth under the badge, and wipers.
+    m.cube(v(0.0, 0.62, -2.655), v(0.86, 0.09, 0.05), RUBBER);
+    for i in 0..7 {
+        m.cube(v(-0.36 + i as f32 * 0.12, 0.62, -2.685), v(0.02, 0.085, 0.02), CHROME);
+    }
+    for x in [-0.50, 0.08] {
+        m.rod(v(x, 1.22, -2.535), v(x + 0.40, 1.36, -2.47), 0.012, 4, RUBBER);
+    }
+    m.rod(v(0.6, 0.30, 2.45), v(0.6, 0.30, 2.72), 0.045, 8, CHROME);
+    for z in [-1.2, 0.4, 2.0] {
+        m.rod(v(-0.58, 2.325, z), v(0.58, 2.325, z), 0.02, 4, CHROME);
+    }
+    if style % 3 == 1 {
+        // The ladder to what is on the roof.
+        for x in [0.42, 0.66] {
+            m.rod(v(x, 1.06, 2.70), v(x, 2.36, 2.60), 0.018, 5, CHROME);
+        }
+        for i in 0..5 {
+            let t = i as f32 / 5.0 + 0.1;
+            m.rod(v(0.42, 1.06 + t * 1.3, 2.70 - t * 0.1), v(0.66, 1.06 + t * 1.3, 2.70 - t * 0.1), 0.015, 4, CHROME);
+        }
+    }
     // A round badge on the nose, spare wheel on some.
     let mut badge = Shape::new();
     badge.lathe(Vec3::ZERO, &[(0.21, 0.0), (0.2, 0.03), (0.0, 0.03)], 18, |i| if i == 0 { CHROME } else { PAINT });
