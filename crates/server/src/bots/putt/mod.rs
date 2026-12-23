@@ -53,9 +53,9 @@ struct Traits {
 /// Found by trying, see `nine_holes`.
 fn traits(skill: Skill) -> Traits {
     match skill {
-        Skill::Easy => Traits { eye: Eye { aim: 0.15, force: 0.14, sees: 0, blur: 0.4 }, learns: 0.75, cruise: 9.0, pause: (0.5, 1.4), timing: 0.22, fussy: 0.06, cheeky: 0.0 },
-        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.1, sees: 1, blur: 0.6 }, learns: 0.75, cruise: 11.0, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03, cheeky: 0.0 },
-        Skill::Hard => Traits { eye: Eye { aim: 0.09, force: 0.08, sees: 1, blur: 0.4 }, learns: 0.75, cruise: 13.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012, cheeky: 0.07 },
+        Skill::Easy => Traits { eye: Eye { aim: 0.15, force: 0.14, sees: 0, blur: 0.4 }, learns: 0.75, cruise: 10.0, pause: (0.5, 1.4), timing: 0.22, fussy: 0.06, cheeky: 0.0 },
+        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.1, sees: 1, blur: 0.6 }, learns: 0.75, cruise: 13.0, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03, cheeky: 0.0 },
+        Skill::Hard => Traits { eye: Eye { aim: 0.09, force: 0.08, sees: 1, blur: 0.4 }, learns: 0.75, cruise: 16.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012, cheeky: 0.07 },
     }
 }
 
@@ -345,9 +345,14 @@ impl Putter {
                         self.mark.1 = self.mark.1.max(w.tick.saturating_sub(TICK_RATE));
                         let since = *self.blocked.get_or_insert(w.tick);
                         if w.tick > since + TICK_RATE * 3 / 2 && w.car.speed.abs() < 0.5 {
-                            // It won't go away, so round it.
+                            // It won't go away, so round it. If that doesn't help either, it asks for help.
                             self.blocked = Some(w.tick);
-                            self.find_way(w);
+                            self.fails += 1;
+                            if self.fails > 3 {
+                                self.shake(w);
+                            } else {
+                                self.find_way(w);
+                            }
                             return pedals(car, 0.0, 0.0, 0.0);
                         }
                     } else {
@@ -380,11 +385,12 @@ impl Putter {
                 pedals(car, -3.0, steer(car, shape, off * 0.9 - aside * 0.3, w.weather), climb(w, shape))
             }
             Doing::Line { .. } => self.line_up(w, people, lay, shape),
-            Doing::Run { swing, .. } if swing.hits_anybody(w, people, shape) => {
+            Doing::Run { swing, .. } if swing.hits_anybody(w, people, shape, 0.7) => {
+                // Back to where it came from, and then once more.
+                let swing = *swing;
                 self.note(w, || "somebody in the way".into());
-                if w.car.speed.abs() < 0.2 {
-                    self.think_again(w);
-                }
+                self.mark.1 = w.tick;
+                self.doing = Doing::Back { swing, tried: 0, to: swing.shot.run_up(shape).max(swing.off_line(w, shape).0) };
                 Input { brake: 1.0, ..pedals(car, 0.0, 0.0, 0.0) }
             }
             Doing::Run { swing, since } => {
@@ -524,7 +530,7 @@ impl Putter {
             }
             let late = if lay.hole.movers.is_empty() { 0.0 } else { plan.late };
             if ticks as f32 >= plan.best.1 as f32 + late {
-                if swing.hits_anybody(w, people, shape) {
+                if swing.hits_anybody(w, people, shape, plan.takes as f32 * DT) {
                     // They may be gone in a moment. If not, it plays round them.
                     if w.tick > *self.blocked.get_or_insert(w.tick) + 4 * TICK_RATE {
                         self.think_again(w);
@@ -597,15 +603,25 @@ impl Swing {
         Input { boost: self.shot.boost && input.throttle > 0.5, ..input }
     }
 
-    /// Whether somebody is in front of the car, up to a bit behind the ball.
-    fn hits_anybody(&self, w: &World, people: &[Body], shape: &Shape) -> bool {
+    /// Whether it would run into somebody within these seconds, on its way to the ball or a bit beyond.
+    fn hits_anybody(&self, w: &World, people: &[Body], shape: &Shape, seconds: f32) -> bool {
         let (before, _) = self.off_line(w, shape);
         let (sin, cos) = self.shot.heading.sin_cos();
-        bodies(w, people).any(|b| {
+        // Nobody on foot may get the ball in the face either.
+        let near = |b: &Body| {
             let (dx, ds) = (b.x + b.vx * 0.5 - w.car.x, b.s + b.vs * 0.5 - w.car.s);
-            let (ahead, aside, size) = (dx * sin + ds * cos, dx * cos - ds * sin, b.half_width.max(b.half_length * 0.7));
-            (0.0..shape.half_length + before.max(0.0) + 5.0 + size).contains(&ahead) && aside.abs() < shape.half_width + size + 0.2
-        })
+            let (ahead, aside) = (dx * sin + ds * cos, dx * cos - ds * sin);
+            (0.0..shape.half_length + before.max(0.0) + 6.0).contains(&ahead) && aside.abs() < shape.half_width + 1.0
+        };
+        let cars = w.solid_rivals().chain(w.loose.iter().map(|l| l.body));
+        people.iter().any(near)
+            || cars.into_iter().any(|b| {
+                (0..=8).map(|i| i as f32 / 8.0).any(|part| {
+                    let (time, far) = (seconds * part, (before * part * part + w.car.speed * seconds * part).min(before));
+                    let there = Body { x: b.x + b.vx * time, s: b.s + b.vs * time, ..b };
+                    shape.from_car(w.car.x + sin * far, w.car.s + cos * far, self.shot.heading, &there) < 0.05
+                })
+            })
     }
 
     /// What will come of it: steps until it touches the ball, and the ball after that.
@@ -626,10 +642,10 @@ impl Swing {
     }
 }
 
-/// What lies and stands about on the course right now.
+/// What lies and stands about on the course for longer. Whoever drives will be gone by the time of the hit.
 fn clutter(w: &World, people: &[Body]) -> Clutter {
     let balls = w.guests.iter().filter(|g| !g.ball.teed && !g.holed && !g.watching).map(|g| (g.ball.pos.x, g.ball.pos.s)).collect();
-    Clutter { balls, bodies: standing(w, people) }
+    Clutter { balls, bodies: w.loose.iter().map(|l| l.body).chain(people.iter().copied()).filter(is_still).collect() }
 }
 
 /// The nearest ball of somebody else that it could knock away, on the way to the cup.
@@ -648,7 +664,11 @@ fn bodies(w: &World, people: &[Body]) -> impl Iterator<Item = Body> {
 }
 
 fn standing(w: &World, people: &[Body]) -> Vec<Body> {
-    bodies(w, people).filter(|b| b.vx.hypot(b.vs) < 1.0).collect()
+    bodies(w, people).filter(is_still).collect()
+}
+
+fn is_still(b: &Body) -> bool {
+    b.vx.hypot(b.vs) < 1.0
 }
 
 fn search(w: &World, people: &[Body], lay: &'static Lay, goal: Goal, ball: Option<Vec3>) -> Search {

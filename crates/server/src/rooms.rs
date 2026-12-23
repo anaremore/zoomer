@@ -1295,7 +1295,8 @@ impl Party {
             return Ok(());
         }
         let seat = self.seat(id).expect("found above");
-        let fine = if back { seat.comes_back(&state, now, road) } else { seat.believes(&state, now, road) };
+        let put_back = is_putt && seat.is_put_back(&state, now);
+        let fine = if back { seat.comes_back(&state, now, road) } else { put_back || seat.believes(&state, now, road) };
         if !fine || !self.changes_places(id, &mut state, back) {
             let seat = self.seat(id).expect("found above");
             return seat.strike();
@@ -1418,9 +1419,9 @@ impl Party {
             (true, Body::Driving(_)) if state.ride != seat.ride => return false,
             (true, Body::Driving(car)) => {
                 let before = seat.last.damage;
-                // Nobody crashes without a dent, apart from into the hole.
+                // Nobody crashes without a dent, apart from into the hole, or a pit.
                 let crashed = |b: &Body| matches!(b, Body::Driving(c) if c.flags & CRASHED != 0);
-                let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00;
+                let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00 || self.setup.is_putt();
                 let dented = unbreakable || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
                 if crashed(&state.body) && !crashed(&seat.last.body) && !dented && !hole {
                     seat.strikes += 1;
@@ -3659,13 +3660,14 @@ mod tests {
         assert!(cards.iter().any(|c| c.strokes.iter().any(|s| *s < 10)), "{cards:?}");
     }
 
-    /// Whole rounds against each other, `ANY=1` in cars of their own:
+    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own:
     /// `cargo test --release -p server --lib rounds_of_mini_golf -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn rounds_of_mini_golf() {
+        let rounds = std::env::var("ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(6);
         std::thread::scope(|scope| {
-            for i in 0..6 {
+            for i in 0..rounds {
                 scope.spawn(move || {
                     let skill = Skill::ALL[i % 3];
                     for card in putt_with_bots(skill, std::env::var("ANY").is_err(), false) {

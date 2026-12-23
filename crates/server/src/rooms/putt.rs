@@ -16,7 +16,7 @@ const LOOK: u32 = 6 * TICK_RATE;
 const PATIENCE: u32 = 20 * TICK_RATE;
 /// Without a stroke, a ball never gets faster than this at once, in cm/s: moving walls push it a
 /// little, and it rolls downhill.
-const NUDGE: i64 = 14_00;
+const NUDGE: i64 = 22_00;
 /// No ball is faster here, in cm/s, however hard it is hit.
 const FASTEST: i64 = 70_00;
 /// For this long after a stroke the car may still be pushing it.
@@ -221,11 +221,30 @@ impl Seat {
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
-            // Nobody else can hit it on its tee. It rolls away without a stroke if a car leans on it.
-            && (new.ball.teed || new.strokes > total || self.is_watching() || speed(&new.ball) <= NUDGE)
+            // Nobody else can hit it on its tee. Without a stroke it only rolls away if a car leans on it.
+            && (new.ball.teed || new.strokes > total || self.is_watching() || !old.ball.teed || speed(&new.ball) <= NUDGE)
             && (!more || sat)
             && speed(&new.ball) <= FASTEST
             && (free || speed(&new.ball) <= speed(&old.ball) + NUDGE)
+    }
+
+    /// Whether the game has just put them somewhere else: behind their ball when they asked for that, or back on
+    /// their place at the tee, out of a pit.
+    pub(super) fn is_put_back(&mut self, new: &State, now: u32) -> bool {
+        let (x, s, pace): (i32, i32, i64) = match new.body {
+            Body::Driving(c) => (c.x.into(), c.s, i64::from(c.speed).abs()),
+            Body::OnFoot(f) => (f.x.into(), f.s, f.pace()),
+            _ => return false,
+        };
+        let near = |to: (f32, f32), far: f32| (x as f32 / 100.0 - to.0).hypot(s as f32 / 100.0 - to.1) < far;
+        let (ball, place) = (&self.ball.ball, map(self.round.hole).places[usize::from(self.slot) % sim::PLAYERS]);
+        let there = near((f32::from(ball.x) / 100.0, ball.s as f32 / 100.0), 18.0) || near(place, 5.0);
+        let on_time = new.tick > self.last.tick && new.tick <= now.saturating_add(EARLY_TICKS);
+        let is = there && on_time && pace < 3_00;
+        if is {
+            self.lead = 0;
+        }
+        is
     }
 
     /// Nobody seems to be playing here.
