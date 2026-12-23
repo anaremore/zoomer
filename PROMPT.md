@@ -323,7 +323,7 @@ and vans aside, and trucks stop nearly everyone. Paint and other cosmetics come 
   view. Cars that are solid now don't fade, and have a filled box beside the name instead of an empty one.
 - Mini golf (`Road::PuttPalace`): the server says which hole is on and since which step, and has the last word on
   the cards. Both are part of the room, which is always sent whole, so no single message matters and whoever comes
-  back knows how it stands. Everybody plays the same hole with a ball of their own. Ten strokes or 90 seconds end
+  back knows how it stands. Everybody plays the same hole with a ball of their own. Ten strokes or its time (`Hole::limit`) end
   it. Whoever is done is on foot until the next one. Fewest strokes wins, and time only breaks a tie.
   `Road::ALL` are the courses for a drive, with records and legendary cars, and `Road::EVERY` all that can be chosen.
 - Hitting others' balls is an option of the lobby, on unless somebody turns it off. In mini golf that only works

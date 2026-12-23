@@ -1925,8 +1925,8 @@ fn mini_golf() -> Vec<Step> {
         ROAD,
         LEFT,
         Check("left of the first course are the nine holes, for golf without traffic", |w| {
-            let s = settings(w).solo;
-            s.road == sim::Road::PuttPalace && s.mode == Mode::Golf && s.density == crate::NO_TRAFFIC && s.carts
+            let (s, g) = (settings(w).solo, &game(w).world);
+            s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
         Check("where everybody has a golf cart, and keeps the car of their choice", |w| {
             settings(w).car != CarKind::GolfCart && game(w).world.car.kind == CarKind::GolfCart
@@ -1943,7 +1943,7 @@ fn mini_golf() -> Vec<Step> {
         ROAD,
         RIGHT,
         Check("and the next course has its own rules again", |w| {
-            settings(w).solo.density != crate::NO_TRAFFIC && game(w).world.car.kind == settings(w).car
+            game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
         }),
         ROAD,
         LEFT,
@@ -2032,6 +2032,13 @@ fn mini_golf() -> Vec<Step> {
         }),
         Wait(1.5),
         Shot("putt-waiting"),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF)),
+        Wait(0.2),
+        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        Check("whoever is done can say that they are ready", |w| {
+            w.resource::<Session>().room.iter().flat_map(|r| &r.players).any(|p| p.id == 0 && p.card.eager)
+        }),
+        Shot("putt-ready"),
         Do(|w| {
             putts(w, &[2, 1, 3]);
             let mut session = w.resource_mut::<Session>();

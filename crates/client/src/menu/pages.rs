@@ -144,7 +144,7 @@ fn mode_name(mode: Mode) -> &'static str {
 
 fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
-        _ if setup.is_putt() => "Ten strokes or 90 seconds end a hole.",
+        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
     }
