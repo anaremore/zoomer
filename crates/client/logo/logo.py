@@ -45,11 +45,10 @@ def edge(draw, points, closed, half, sharp):
         far = math.hypot(bx - ax, by - ay) or 1
         x, y = (by - ay) / far * half, (ax - bx) / far * half
         draw.polygon([(ax + x, ay + y), (bx + x, by + y), (bx - x, by - y), (ax - x, ay - y)], fill=255)
-        if not sharp:
-            # Not at the ends of the line, where it would stick out into the next color.
-            if closed or i:
-                draw.ellipse((ax - half, ay - half, ax + half, ay + half), fill=255)
-        elif closed or i + 2 < n:
+        # Not at the ends of the line, where it would stick out into the next color.
+        if closed or i:
+            draw.ellipse((ax - half, ay - half, ax + half, ay + half), fill=255)
+        if sharp and (closed or i + 2 < n):
             cx, cy = points[(i + 2) % n]
             on = math.hypot(cx - bx, cy - by) or 1
             u, v = ((bx - ax) / far, (by - ay) / far), ((cx - bx) / on, (cy - by) / on)
@@ -94,7 +93,7 @@ def draw(size, at, scale, groups=None, file=HERE / 'logo.svg', bolder=1.0):
                 # Sharp corners reach further than the line is wide.
                 paint(out, look['stroke'], lines, half * (12 if sharp else 1), lambda d, _, *line: edge(d, *line, half, sharp))
     # Without this the edges would get darker where the picture ends.
-    return out.convert('RGBa').resize(size, Image.LANCZOS).convert('RGBA')
+    return out.convert('RGBa').reduce(SMOOTH).convert('RGBA')
 
 
 def whole(wide):
@@ -103,4 +102,5 @@ def whole(wide):
 
 
 if __name__ == '__main__':
-    whole(1600).save(sys.argv[1], optimize=True)
+    # So few colors fit into a palette, which is a quarter of the size.
+    whole(1600).quantize(256, Image.Quantize.FASTOCTREE).save(sys.argv[1], optimize=True)
