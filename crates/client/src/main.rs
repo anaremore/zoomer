@@ -926,9 +926,14 @@ fn advance(
                 game.say("CRASH", 0.9);
             }
             Event::FellIn => {
-                const LINES: [&str; 4] =
+                const HOLE: [&str; 4] =
                     ["THAT'S FOR THE BALL", "HOLE IN ONE CAR", "WRONG SIZE BALL", "MIND THE HOLE"];
-                game.say(LINES[game.world.crashes as usize % LINES.len()], 1.6);
+                const WATER: [&str; 4] = ["SPLASH!", "WATER HAZARD", "NOT A BOAT", "ANYONE GOT A TOWEL?"];
+                let w = &game.world;
+                let wet = w.putt.is_some_and(|r| r.map().pits.iter().any(|p| p.has(w.car.x, w.car.s)));
+                // Nothing counts as a crash on the putting course, so there the clock picks.
+                let pick = if w.putt.is_some() { w.tick } else { w.crashes } as usize;
+                game.say(if wet { WATER } else { HOLE }[pick % 4], 1.6);
                 if game.world.road == Road::PuttPalace {
                     game.jolt(0.8);
                 }
