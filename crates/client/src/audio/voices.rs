@@ -306,8 +306,9 @@ fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
     let losses = [1.0 / (1500.0 + 10_500.0 / (1.0 + distance / 60.0)), p.shut / 4500.0, behind / 6000.0];
     Aim {
         plain: 0.0,
-        near: gain * near * (1.0 - radio),
-        radio: gain * radio,
+        // Halfway both are there, and together about as loud as one.
+        near: gain * near * (1.0 - radio).sqrt(),
+        radio: gain * radio.sqrt(),
         side: p.right / distance,
         pitch: doppler(approach, 1.0),
         top: losses.iter().map(|x| x * x).sum::<f32>().sqrt().recip(),
@@ -397,9 +398,9 @@ impl Radio {
     fn tick(&mut self, input: f32, talks: bool) -> f32 {
         // Now and then something crackles, but only while somebody talks.
         let n = self.noise.tick();
-        let crackle = if talks && n.abs() > 0.9994 { n * 0.05 } else { 0.0 };
+        let crackle = if talks && n.abs() > 0.9998 { n * 0.03 } else { 0.0 };
         let low = self.low.tick(input);
-        let thin = self.high.tick(input - low.low - low.band + crackle).low * 2.2;
+        let thin = self.high.tick(input - low.low - low.band + crackle).low * 1.5;
         thin / (1.0 + 0.55 * thin.abs()) * self.gain.tick()
     }
 }
@@ -725,7 +726,7 @@ mod tests {
             let place = Some(Place { right: 3.0, ahead, moves: (0.0, moves), ..Place::default() });
             aim(&Speaker { id: 0, gain: 1.0, place }, VoiceEffects::Headphones).pitch
         };
-        assert!(pitch(40.0, -30.0) > 1.05 && pitch(-40.0, 30.0) < 0.95);
-        assert!(pitch(-40.0, -30.0) < 0.95 && pitch(40.0, 0.0) == 1.0);
+        assert!(pitch(40.0, -30.0) > 1.05 && pitch(-40.0, 30.0) > 1.05);
+        assert!(pitch(40.0, 30.0) < 0.95 && pitch(-40.0, -30.0) < 0.95 && pitch(40.0, 0.0) == 1.0);
     }
 }

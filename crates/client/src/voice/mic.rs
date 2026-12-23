@@ -468,7 +468,7 @@ mod tests {
                 let (_, gain, sound) = say(n, if pause { 0.0005 } else { quiet });
                 assert!(!pause || gain == last, "it moved in silence");
                 last = gain;
-                if n == 395 - 25 {
+                if n == 345 {
                     ends.push(spoken(&sound));
                 }
             }

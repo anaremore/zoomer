@@ -267,7 +267,7 @@ fn describe(
     link.send(Command::State(State {
         drive,
         near: nearest(w),
-        others: ear.others(w.road, &session),
+        others: ear.others(&game, &session),
         speakers: ear.speakers(&game, &session, &voice),
         voice_effects: settings.voice_effects,
         volumes: Volumes {

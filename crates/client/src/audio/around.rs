@@ -81,10 +81,17 @@ impl Ear {
     }
 
     /// The other players' cars.
-    pub fn others(&self, road: sim::Road, session: &Session) -> [Option<Other>; OTHERS] {
+    pub fn others(&self, game: &Game, session: &Session) -> [Option<Other>; OTHERS] {
+        let w = &game.world;
+        let hidden = w.chase.filter(|c| !c.in_sight && !game.onlooker).map(|c| c.robber);
         std::array::from_fn(|i| {
             let r = session.remotes.get(i)?;
-            let (place, moves) = self.place(road, r);
+            let (place, moves) = if hidden == Some(r.id) {
+                // Looking around must not tell whether the robber is in front of us or behind.
+                (Vec2::new(r.car.x, r.car.s) - self.spot, Vec2::new(0.0, r.car_speed - w.car.speed))
+            } else {
+                self.place(w.road, r)
+            };
             let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
             Some(Other {
                 id: r.id,
@@ -214,6 +221,7 @@ mod tests {
         let mut w = sim::World::with_mode(1, 30.0, sim::Mode::Race).with_road(Road::CutUp);
         let roofs = |w: &sim::World| [100.0, 2000.0, 3900.0, sim::cutup::LAP + 100.0].map(|s| roof(w, s));
         assert_eq!(roofs(&w), [0.0, 0.0, 1.0, 1.0], "the first lap begins in the open");
+        w.phase = sim::Phase::Done;
         w.look_on(sim::cutup::LAP * 1.5);
         assert_eq!((w.base() > 0, roofs(&w)), (true, [1.0, 0.0, 1.0, 1.0]));
     }
