@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// Of the whole card, and of what is on it.
-const WIDE: f32 = 572.0;
+pub const WIDE: f32 = 572.0;
 const EDGE: f32 = 6.0;
 const PAD: f32 = 26.0;
 const INNER: f32 = WIDE - EDGE - 2.0 * PAD;
@@ -392,7 +392,6 @@ fn style(s: &Style, cut: f32) -> El {
     let mut bank = medium("", 21.0, DIM);
     bank.act = Some(Act::Bank);
     let mut whole = column(4.0).kids([line(12.0).kids([count, spring()]).kids(s.saved.then_some(bank))]);
-    // With a single kind there is nothing to take apart.
     let parts = s.parts.iter().map(|p| chip(medium(p, 19.0, CREAM), EMPTY));
     whole = whole.kids((!s.parts.is_empty()).then(|| pieces(6.0).kids(parts)));
     act(whole, Act::Rise(cut + STYLE))
@@ -481,11 +480,12 @@ pub fn card(s: &Sheet, focus: Option<Id>) -> El {
     let side = El::new(Node {
         position_type: PositionType::Absolute,
         right: percent(4),
-        top: percent(3),
+        // In the sky until the film cuts to the driver, whom it must not cover.
+        top: percent(if s.full { 3.0 } else { 13.0 }),
         bottom: percent(12.5),
         flex_direction: FlexDirection::Column,
         // It grows upwards, so late news never move a button away from under somebody's finger.
-        justify_content: if s.full { JustifyContent::End } else { JustifyContent::Center },
+        justify_content: if s.full { JustifyContent::End } else { JustifyContent::Start },
         ..default()
     });
     whole.kids([side.kids([card])])

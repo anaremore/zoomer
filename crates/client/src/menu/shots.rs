@@ -216,6 +216,8 @@ fn ends_with(w: &mut World, end: End) {
         None => g.begin(setup, car, false),
     }
     g.world.skip_intro();
+    // Or it would begin anew now.
+    g.fixed_start = false;
     (g.world.car.s, g.world.car.speed) = (sim::COURSE_LENGTH - 2.0, 45.0);
     g.world.played = end.time * sim::TICK_RATE + 96;
     g.world.clock = g.world.played as f32 / sim::TICK_RATE as f32;
@@ -2059,9 +2061,8 @@ fn ends() -> Vec<Step> {
         Check("and the next one goes again", |w| page(w).is_none()),
         Do(|w| ends_with(w, End::default())),
         Wait(0.3),
-        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyR)),
+        Key(KeyR),
         Check("R goes again at any time", |w| game(w).world.phase != Phase::Done),
-        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
         // The first one ever.
         Do(|w| ends_with(w, End { road: sim::Road::RoughSide, fate: Fate::Kept, tip: true, ..default() })),
         Wait(6.0),
