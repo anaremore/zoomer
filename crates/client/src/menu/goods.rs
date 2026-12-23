@@ -19,7 +19,7 @@ use crate::{
     net::Request,
     people::stage,
     preview,
-    settings::{MatchSetup, Settings},
+    settings::{MatchSetup, Settings, car_key},
     shop::{self, Aisle, ITEMS, Item, Make, Shelf},
 };
 
@@ -51,6 +51,14 @@ impl Filter {
             Filter::Afford => !settings.has(item) && item.price > 0 && item.price <= settings.style_points,
         }
     }
+
+    fn takes_bike(self, bike: CarKind, settings: &Settings) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Mine => settings.owns(bike),
+            Filter::Afford => !settings.owns(bike) && shop::price(bike).is_some_and(|p| p <= settings.style_points),
+        }
+    }
 }
 
 /// One line of the list: what a group is called, or a thing by its place in `ITEMS`.
@@ -58,11 +66,16 @@ impl Filter {
 pub enum Line {
     Group(Shelf),
     Thing(usize),
+    Bike(CarKind),
 }
 
 impl Line {
     pub fn id(self) -> Option<Id> {
-        if let Line::Thing(i) = self { Some(Id::Goods(i)) } else { None }
+        match self {
+            Line::Group(_) => None,
+            Line::Thing(i) => Some(Id::Goods(i)),
+            Line::Bike(bike) => Some(Id::Bike(bike)),
+        }
     }
 }
 
@@ -77,13 +90,20 @@ impl Menu {
         self.stock.clear();
         for shelf in self.aisle.shelves() {
             let things = ITEMS.iter().enumerate().filter(|(_, i)| i.shelf() == shelf && self.filter.takes(i, settings));
-            let things: Vec<_> = things.map(|(i, _)| Line::Thing(i)).collect();
+            let mut things: Vec<_> = things.map(|(i, _)| Line::Thing(i)).collect();
+            if shelf == Shelf::Bikes {
+                things.extend(shop::BIKES.into_iter().filter(|b| self.filter.takes_bike(*b, settings)).map(Line::Bike));
+            }
             if !things.is_empty() {
                 self.stock.push(Line::Group(shelf));
                 self.stock.extend(things);
             }
         }
         self.scroll = 0;
+        // There is always one to look at, if there is one.
+        let bikes = self.stock.iter().filter_map(|l| if let Line::Bike(b) = l { Some(*b) } else { None });
+        let bikes: Vec<_> = bikes.collect();
+        self.ride = self.ride.filter(|b| bikes.contains(b)).or(bikes.first().copied());
     }
 
     fn open_aisle(&mut self, aisle: Aisle, settings: &Settings) {
@@ -94,9 +114,9 @@ impl Menu {
     }
 
     /// The first thing of every group on the open tab.
-    fn groups(&self) -> Vec<usize> {
+    fn groups(&self) -> Vec<(Shelf, Id)> {
         let pairs = self.stock.windows(2);
-        pairs.filter_map(|p| if let [Line::Group(_), Line::Thing(i)] = p { Some(*i) } else { None }).collect()
+        pairs.filter_map(|p| if let [Line::Group(shelf), thing] = p { Some((*shelf, thing.id()?)) } else { None }).collect()
     }
 
     /// What is on this shelf now, for scripts that go straight to something.
@@ -125,8 +145,8 @@ impl Ctx<'_> {
         let new = self.settings.fresh.iter().find_map(|key| shop::find(key));
         self.menu.filter = Filter::All;
         let aisle = new.map_or(self.menu.aisle, |i| i.shelf().aisle());
-        self.menu.open_aisle(aisle, &self.settings);
         self.go(Screen::Shop);
+        self.menu.open_aisle(aisle, &self.settings);
     }
 
     pub(super) fn open_aisle(&mut self, aisle: Aisle) {
@@ -145,7 +165,7 @@ impl Ctx<'_> {
         self.open_aisle(Aisle::ALL[(at + by).rem_euclid(count) as usize]);
         let first = self.menu.groups().first().copied();
         let to = match self.menu.focus {
-            Some(Id::Goods(_) | Id::TryOut) => first.map_or(Id::Aisle(self.menu.aisle), Id::Goods),
+            Some(Id::Goods(_) | Id::Bike(_) | Id::TryOut) => first.map_or(Id::Aisle(self.menu.aisle), |(_, id)| id),
             Some(Id::Aisle(_)) | None => Id::Aisle(self.menu.aisle),
             Some(other) => other,
         };
@@ -157,30 +177,33 @@ impl Ctx<'_> {
 
     /// From a thing to the group after or before its own, and on to the next tab.
     pub(super) fn next_group(&mut self, by: i32) {
-        let here = |menu: &Menu| menu.groups().iter().position(|i| ITEMS[*i].shelf() == menu.shelf);
+        let here = |menu: &Menu| menu.groups().iter().position(|(shelf, _)| *shelf == menu.shelf);
         let to = here(&self.menu).and_then(|at| at.checked_add_signed(by as isize)).and_then(|at| self.menu.groups().get(at).copied());
-        if let Some(to) = to {
-            return self.focus(Id::Goods(to));
+        if let Some((_, to)) = to {
+            return self.focus(to);
         }
         // The filter may have left nothing on some of them.
         for _ in Aisle::ALL {
             self.turn(by);
             let groups = self.menu.groups();
-            if let Some(to) = if by < 0 { groups.last() } else { groups.first() } {
-                return self.focus(Id::Goods(*to));
+            if let Some((_, to)) = if by < 0 { groups.last() } else { groups.first() } {
+                return self.focus(*to);
             }
         }
     }
 
     /// Drives a round with it on. What only shows at the end starts right before it.
     pub(super) fn try_out(&mut self) {
+        if let Some(bike) = self.menu.ride {
+            return self.test_ride(bike);
+        }
         let Some(item) = self.menu.tried() else { return };
         self.sounds.write(UiSound::Confirm);
         let (mut setup, car) = (self.settings.solo, self.settings.car);
         setup.seed = random_seed();
-        // Cut Up has no ball, no end and no entrance to show them with.
+        // Cut Up has no ball, no end and no entrance to show them with. The other two need a referee.
         let shows = matches!(item.shelf(), Shelf::Blast | Shelf::Moves | Shelf::Ball | Shelf::Trail | Shelf::Entrance);
-        if setup.is_cut_up() && shows {
+        if setup.is_cut_up() && shows || setup.is_getaway() || setup.is_downhill() {
             setup = MatchSetup { road: default(), seed: setup.seed, ..default() };
         }
         match item.shelf() {
@@ -197,10 +220,32 @@ impl Ctx<'_> {
         self.settings.trial = Some(item.key);
     }
 
+    /// A round on a bike that may not be theirs. It never ends up on a leaderboard, so Cut Up, where
+    /// every run may, is left out, and so are the modes that need a referee.
+    fn test_ride(&mut self, bike: CarKind) {
+        self.sounds.write(UiSound::Confirm);
+        let solo = self.settings.solo;
+        let setup = if solo.is_apart() { default() } else { solo };
+        self.game.begin(MatchSetup { seed: random_seed(), ..setup }, bike, false);
+        self.go(Screen::Playing);
+        self.settings.trial = Some(car_key(bike));
+    }
+
     /// Back in front of what was tried on.
     pub(super) fn back_to_shop(&mut self) {
+        let bike = shop::BIKES.into_iter().find(|b| self.settings.trial == Some(car_key(*b)));
         self.go(Screen::Shop);
-        self.menu.focus = self.menu.looked.map(Id::Goods);
+        self.menu.ride = bike;
+        self.menu.focus = bike.map(Id::Bike).or(self.menu.looked.map(Id::Goods));
+    }
+
+    /// Gets into a car that is theirs.
+    pub(super) fn take(&mut self, car: CarKind) {
+        self.settings.car = car;
+        if self.lobby().is_some() {
+            self.requests.write(Request::SetCar(car));
+        }
+        self.sounds.write(UiSound::Confirm);
     }
 
     /// Buys the car on the turntable, once they are sure.
@@ -211,11 +256,7 @@ impl Ctx<'_> {
             self.sounds.write(UiSound::Move);
         } else if self.settings.pay_for(car) {
             (self.menu.asking, self.menu.locked) = (None, None);
-            self.settings.car = car;
-            if self.lobby().is_some() {
-                self.requests.write(Request::SetCar(car));
-            }
-            self.sounds.write(UiSound::Confirm);
+            self.take(car);
         } else {
             self.sounds.write(UiSound::Back);
         }
@@ -253,6 +294,8 @@ pub fn new(focused: bool) -> El {
     tag("NEW", fill, ink)
 }
 
+const BIKES: &str = "To ride on any course, in place of a car.";
+
 pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let (s, menu, open) = (v.settings, v.menu, v.menu.shelf);
     let fresh = |item: &Item| s.fresh.iter().any(|f| f == item.key);
@@ -281,6 +324,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let shown = menu.stock.iter().skip(menu.scroll).take(ROWS).map(|l| match l {
         Line::Group(shelf) => group(s, *shelf),
         Line::Thing(i) => thing(v, rows, *i, fresh(&ITEMS[*i])),
+        Line::Bike(b) => bike(v, rows, *b),
     });
     let mut goods = column(0.0);
     goods.node.flex_grow = 1.0;
@@ -294,11 +338,11 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let list = panel(800.0).kids([
         line(10.0).kids([goods, bar(menu)]),
         spring(),
-        medium("Only looks and sounds. Nothing in here makes you any faster.", 20.0, DIM).inset(),
-        if menu.tried().is_some() {
+        medium(if open == Shelf::Bikes { BIKES } else { "Only looks and sounds. Nothing in here makes you any faster." }, 20.0, DIM).inset(),
+        if menu.tried().is_some() || menu.ride.is_some() {
             let key = if v.pad.is_some() { "X" } else { "T" };
             rows.row(Id::TryOut, 45.0).kids([
-                bold("Try it for free", 30.0, rows.ink(Id::TryOut, CREAM)),
+                bold(if menu.ride.is_some() { "Take it for a free ride" } else { "Try it for free" }, 30.0, rows.ink(Id::TryOut, CREAM)),
                 spring(),
                 medium(key, 25.0, rows.ink(Id::TryOut, DIM)),
             ])
@@ -318,7 +362,10 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
 
 /// The heading of a group.
 fn group(s: &Settings, shelf: Shelf) -> El {
-    let (all, own) = (shelf.items().count(), shelf.items().filter(|i| s.has(i)).count());
+    let (all, own) = match shelf {
+        Shelf::Bikes => (shop::BIKES.len(), shop::BIKES.into_iter().filter(|b| s.owns(*b)).count()),
+        _ => (shelf.items().count(), shelf.items().filter(|i| s.has(i)).count()),
+    };
     let count = if own == 0 { String::new() } else { format!("{own} of {all} yours") };
     let mut el = line(16.0).kids([bold(shelf.name(), 23.0, ACCENT), spring(), medium(count, 18.0, DIM)]);
     el.node = Node {
@@ -353,6 +400,18 @@ fn thing(v: &View, rows: Rows, i: usize, fresh: bool) -> El {
     }
 }
 
+fn bike(v: &View, rows: Rows, bike: CarKind) -> El {
+    let (s, id, price) = (v.settings, Id::Bike(bike), shop::price(bike).unwrap_or(0));
+    let ink = |normal| rows.ink(id, normal);
+    let (word, color) = match () {
+        _ if s.car == bike && s.owns(bike) => ("Yours, and in use".into(), ACCENT),
+        _ if s.owns(bike) => ("Yours".into(), CREAM),
+        _ if v.menu.asking == Some(usize::from(bike.index())) => (format!("Buy for {}?", thousands(price)), CREAM),
+        _ => (thousands(price), if s.style_points >= price { CREAM } else { DIM }),
+    };
+    rows.row(id, HIGH).kids([medium(bike.spec().name, 26.0, ink(CREAM)), spring(), bold(word, 24.0, ink(color))])
+}
+
 fn progress(feat: &Feat, s: &Settings) -> String {
     format!("{} / {}", feat.done(s), feat.goal)
 }
@@ -383,8 +442,17 @@ fn picture(v: &View, open: Shelf) -> El {
     });
     (picture.driver, picture.goods) = (on_driver, !on_driver);
     let tried = v.menu.tried();
-    let (name, blurb) = tried.map_or((open.name(), about(open)), |i| (i.name, i.blurb));
+    let (name, blurb) = match v.menu.ride {
+        Some(bike) => (bike.spec().name, bike.spec().blurb),
+        None => tried.map_or((open.name(), about(open)), |i| (i.name, i.blurb)),
+    };
     let hint = match (tried, s.car) {
+        _ if let Some(bike) = v.menu.ride => match shop::price(bike) {
+            _ if s.owns(bike) && s.car == bike => "You are riding it.".into(),
+            _ if s.owns(bike) => "Yours. Choose it to ride it.".into(),
+            Some(price) => pay(s, v.menu.asking.is_some(), price),
+            None => String::new(),
+        },
         (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
         (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
         (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels.".into(),
@@ -414,7 +482,6 @@ fn picture(v: &View, open: Shelf) -> El {
 
 /// What choosing this does now, or what to do for it.
 fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
-    let price = thousands(item.price);
     if s.has(item) {
         let on = s.outfit().has_on(item);
         return if on { "You have it on. Choose it to take it off." } else { "Yours. Choose it to put it on." }.into();
@@ -422,7 +489,13 @@ fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
     if let Some(feat) = feats::behind(item) {
         return format!("To earn it: {}.", feat.text);
     }
-    match item.price.checked_sub(s.style_points) {
+    pay(s, asked, item.price)
+}
+
+fn pay(s: &Settings, asked: bool, price: u32) -> String {
+    let short = price.checked_sub(s.style_points);
+    let price = thousands(price);
+    match short {
         Some(short) if short > 0 => format!("{} points to go. Near misses, cuts and slides pay.", thousands(short)),
         _ if asked => format!("Choose it again to pay {price}."),
         _ => format!("Choose it to buy it for {price}."),
@@ -448,6 +521,7 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Buddy => "Company for the roof of any car you drive",
         Shelf::Smoke => "From your back wheels in every slide",
         Shelf::Entrance => "How you get to the grid, before every round",
+        Shelf::Bikes => "Two wheels, and a rider who hangs on",
         Shelf::Blast => "What happens when your ball drops, or at the line of a race",
     }
 }

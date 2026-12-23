@@ -88,6 +88,7 @@ mod place;
 mod plate;
 mod podium;
 mod preview;
+mod purse;
 mod quarry;
 #[cfg(target_os = "macos")]
 mod quit;
@@ -205,6 +206,8 @@ pub struct Game {
     /// How black and white the world is, 0..1, as a ghost sees it.
     pub grey: f32,
     pub tally: finale::Tally,
+    /// What the mode itself pays, on top of that.
+    pub purse: purse::Purse,
     pub chain: finale::Chain,
     /// The bot had the wheel for a while, so the points are not the player's.
     helped: bool,
@@ -290,6 +293,7 @@ impl Game {
             glide: default(),
             grey: 0.0,
             tally: default(),
+            purse: default(),
             chain: default(),
             helped: false,
             backdrop: false,
@@ -343,6 +347,7 @@ impl Game {
         self.earned.clear();
         self.leftover = 0.0;
         (self.finale, self.wreck, self.tally, self.helped, self.guest) = (None, None, default(), false, None);
+        self.purse = default();
         (self.film, self.grey) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
@@ -835,7 +840,7 @@ fn menu_keys(
                 f.age = f.length();
             }
         } else if controls.newly(Action::Again) || endless && again {
-            game.again(settings.car);
+            game.again(settings.drives());
         }
         // There is no traffic on the putting course, and only golf. On the endless road nothing can be changed.
         let putts = game.world.putt.is_some();
@@ -845,21 +850,21 @@ fn menu_keys(
                 // The seed of the week is nobody's to try others next to.
                 game.seed = 1 + game.seed % 9999;
             }
-            game.restart(settings.car);
+            game.restart(settings.drives());
         }
         if controls.newly(Action::Traffic) && !putts && !endless {
             game.density = (game.density + 1) % SPACINGS.len();
-            game.restart(settings.car);
+            game.restart(settings.drives());
         }
         if controls.newly(Action::Mode) && putts {
             game.say("ALWAYS GOLF HERE", 1.2);
         } else if controls.newly(Action::Mode) && !endless {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
-            game.restart(settings.car);
+            game.restart(settings.drives());
         }
         if controls.newly(Action::Course) && !endless {
             game.road = results::next_course(game.road);
-            game.restart(settings.car);
+            game.restart(settings.drives());
             let name = game.road.name();
             game.say(name, 1.5);
         }
@@ -934,16 +939,18 @@ fn advance(
             game.rolled += dt * game.pace();
         } else if game.finale.is_none() {
             let counts = !game.helped && !game.is_watching();
+            game.purse.paid = true;
+            let style = game.world.style + game.purse.total();
             game.finale = Some(finale::Finale::new(
                 &game.world,
                 game.tally,
+                &game.purse,
                 counts.then_some(settings.style_points),
                 settings.worn().wear.blast().is_some() && !game.world.is_out() && game.world.putt.is_none(),
             ));
             // Saved at once, so skipping or quitting loses nothing.
-            if counts && game.world.style >= 1.0 {
-                settings.style_points =
-                    settings.style_points.saturating_add(game.world.style as u32);
+            if counts && style >= 1.0 {
+                settings.style_points = settings.style_points.saturating_add(style as u32);
             }
             game.leftover = 0.0;
         }
@@ -1019,8 +1026,24 @@ fn advance(
             online.stepped(&mut game.world, &events[before..]);
         }
     }
+    let said = game.purse.sees(&game.world, dt);
+    if let Some((text, seconds)) = said {
+        game.say(text, seconds);
+    }
+    // Nobody crosses a line at the end of a chase, so it is paid out as soon as it is over.
+    if game.world.chase.is_some_and(|c| c.ending.is_some()) && !game.purse.paid && !game.backdrop && !game.onlooker {
+        game.purse.paid = true;
+        if !game.helped && !game.is_watching() {
+            let style = game.world.style + game.purse.total();
+            settings.style_points = settings.style_points.saturating_add(style as u32);
+        }
+    }
     for event in events {
         forward.write(audio::GameEvent(event));
+        if !game.purse.paid {
+            let g = &mut *game;
+            _ = g.purse.hears(&g.world, &event);
+        }
         match event {
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));

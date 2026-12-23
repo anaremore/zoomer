@@ -7,6 +7,7 @@ use sim::{COURSE_LENGTH, Mode, Road, World};
 use crate::{
     courses::by_hole,
     garage,
+    purse::Purse,
     scene::pose,
     track::at,
 };
@@ -62,6 +63,9 @@ impl Chain {
     }
 }
 
+/// More kinds of it than there ever are in one mode.
+const KINDS: usize = 8;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Finale {
     /// Real seconds since the end.
@@ -70,6 +74,8 @@ pub struct Finale {
     from: (f32, f32, f32),
     style: f32,
     tally: Tally,
+    /// What the mode paid on top: see `purse`.
+    extras: [(&'static str, f32); KINDS],
     /// What the player had saved up before this round, or nothing when it doesn't count.
     before: Option<u32>,
     /// There is a hole explosion to look at. See `epic`.
@@ -81,9 +87,10 @@ pub struct Finale {
 }
 
 impl Finale {
-    pub fn new(w: &World, tally: Tally, before: Option<u32>, show: bool) -> Self {
+    pub fn new(w: &World, tally: Tally, purse: &Purse, before: Option<u32>, show: bool) -> Self {
         let from = (w.car.x, w.car.s, w.car.speed.abs());
-        Self { age: 0.0, from, style: w.style, tally, before, show, credits: w.road == Road::MovieStudio, short: w.putt.is_some() && w.is_guided() }
+        let extras = std::array::from_fn(|i| purse.items().get(i).copied().unwrap_or_default());
+        Self { age: 0.0, from, style: w.style + purse.total(), tally, extras, before, show, credits: w.road == Road::MovieStudio, short: w.putt.is_some() && w.is_guided() }
     }
 
     fn wait(&self) -> f32 {
@@ -147,7 +154,11 @@ impl Finale {
     /// What earned them.
     pub fn parts(&self) -> Vec<(&'static str, u32)> {
         let Tally { near, cut, drift, air, stunts } = self.tally;
-        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("air", air), ("stunts", stunts), ("other", self.style - near - cut - drift - air - stunts)];
+        let all = [("near misses", near), ("cutting up", cut), ("drifts", drift), ("air", air), ("stunts", stunts)];
+        let known: f32 = all.iter().chain(&self.extras).map(|p| p.1).sum();
+        let mut all: Vec<_> = all.into_iter().chain(self.extras).chain([("other", self.style - known)]).collect();
+        // What earned the most comes first.
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
         all.into_iter().filter(|(_, points)| *points >= 1.0).map(|(name, points)| (name, points as u32)).collect()
     }
 
@@ -300,7 +311,7 @@ mod tests {
         w.phase = Phase::Done;
         w.style = 1261.0;
         (w.car.s, w.car.speed) = (COURSE_LENGTH, 60.0);
-        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0, stunts: 0.0 }, before, false);
+        let finale = Finale::new(&w, Tally { near: 900.0, cut: 0.0, drift: 361.0, air: 0.0, stunts: 0.0 }, &Purse::default(), before, false);
         (w, finale)
     }
 

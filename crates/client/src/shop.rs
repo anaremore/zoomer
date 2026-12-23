@@ -25,10 +25,11 @@ pub enum Aisle {
     Extras,
     Driver,
     Ball,
+    Bikes,
 }
 
 impl Aisle {
-    pub const ALL: [Aisle; 4] = [Aisle::Car, Aisle::Extras, Aisle::Driver, Aisle::Ball];
+    pub const ALL: [Aisle; 5] = [Aisle::Car, Aisle::Extras, Aisle::Driver, Aisle::Ball, Aisle::Bikes];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -36,6 +37,7 @@ impl Aisle {
             Aisle::Extras => "Extras",
             Aisle::Driver => "Driver",
             Aisle::Ball => "Ball",
+            Aisle::Bikes => "Bikes",
         }
     }
 
@@ -70,6 +72,8 @@ pub enum Shelf {
     Clothes,
     Glasses,
     Moves,
+    /// To ride, and not to wear: see `BIKES`.
+    Bikes,
 }
 
 impl Shelf {
@@ -84,11 +88,12 @@ impl Shelf {
             Shelf::Horn | Shelf::Bobble | Shelf::Buddy | Shelf::Smoke | Shelf::Entrance => Aisle::Extras,
             Shelf::Clothes | Shelf::Glasses | Shelf::Moves => Aisle::Driver,
             Shelf::Ball | Shelf::Trail | Shelf::Blast => Aisle::Ball,
+            Shelf::Bikes => Aisle::Bikes,
         }
     }
 
     /// In the order of the shop.
-    pub const ALL: [Shelf; 17] = [
+    pub const ALL: [Shelf; 18] = [
         Shelf::Paint,
         Shelf::Finish,
         Shelf::Stripes,
@@ -106,6 +111,7 @@ impl Shelf {
         Shelf::Ball,
         Shelf::Trail,
         Shelf::Blast,
+        Shelf::Bikes,
     ];
 
     /// Those that a `Wear` has a place for, in the order they are sent in.
@@ -145,6 +151,7 @@ impl Shelf {
             Shelf::Bobble => "Dash",
             Shelf::Smoke => "Tire smoke",
             Shelf::Entrance => "Entrance",
+            Shelf::Bikes => "Bikes",
         }
     }
 
@@ -192,6 +199,14 @@ pub fn price(car: CarKind) -> Option<u32> {
         CarKind::Rocket => Some(40_000),
         _ => None,
     }
+}
+
+/// The bikes with a price, the cheapest first.
+pub const BIKES: [CarKind; 3] = [CarKind::Cruiser, CarKind::DirtBike, CarKind::Rocket];
+
+/// What is being tried, by what `Settings::trial` calls it.
+pub fn tried(key: &str) -> Option<&'static str> {
+    find(key).map(|i| i.name).or_else(|| Some(BIKES.into_iter().find(|b| crate::settings::car_key(*b) == key)?.spec().name))
 }
 
 pub struct Item {

@@ -248,7 +248,7 @@ pub fn sheet(game: &Game, settings: &Settings, boards: Option<&Boards>, names: N
     let race = w.mode == Mode::Race;
     let strokes = w.net_strokes();
     let whose = game.shows().map(|who| format!("{who}'s round"));
-    let whose = whose.or_else(|| Some(format!("Trying {}", shop::find(settings.trial?)?.name)));
+    let whose = whose.or_else(|| Some(format!("Trying {}", shop::tried(settings.trial?)?)));
     let boards = boards.filter(|_| !online);
     let mark = game.mark.filter(|_| !online && whose.is_none());
     let mut parts: Vec<String> = finale.parts().into_iter().map(|(name, points)| format!("{name} {}", thousands(points))).collect();
