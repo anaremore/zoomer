@@ -1261,6 +1261,26 @@ mod tests {
         assert_eq!(((w.car.x, w.car.s), w.ball.pos, w.guests[0].ball.pos), (row.car(2, 1), row.ball(2, 1).pos, row.ball(2, 0).pos));
     }
 
+    #[test]
+    fn a_ball_lost_from_the_tee_comes_back_to_its_own_place() {
+        let mut w = palace();
+        w.guide(&[7]);
+        let row = Row::new(3, 2, true);
+        w.line_up(row, &[(7, 0)]);
+        w.go_to_hole(3, w.tick + 1);
+        w.step(Input::default(), &mut Vec::new());
+        let pit = w.putt.unwrap().map().pits[0];
+        w.count_putt(w.ball);
+        w.ball = Ball { teed: false, vel: Vec3::default(), ..Ball::resting_at(-4.0, (pit.s.0 + pit.s.1) / 2.0) };
+        let mut events = Vec::new();
+        for _ in 0..6 * TICK_RATE {
+            w.step(Input::default(), &mut events);
+        }
+        assert!(events.iter().any(|e| matches!(e, Event::BallLost)));
+        let tee = row.ball(3, 1).pos;
+        assert!((w.ball.pos.x - tee.x).abs() < 0.01 && (w.ball.pos.s - tee.s).abs() < 0.01, "{:?}", w.ball.pos);
+    }
+
     /// The row has to fit on every tee, with the longest car there is and with the widest, and to be fair.
     #[test]
     fn everybody_has_a_place_of_their_own_on_every_tee() {

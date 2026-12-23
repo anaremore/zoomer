@@ -245,12 +245,12 @@ impl Party {
 
 impl Seat {
     /// Their ball on the tee of a hole.
-    fn teed(&self, hole: u8) -> protocol::Ball {
+    pub(super) fn teed(&self, hole: u8) -> protocol::Ball {
         protocol::Ball::of(&self.round.row.ball(hole.into(), self.slot.into()))
     }
 
     /// Their car behind it.
-    fn parked(&self, hole: u8) -> Car {
+    pub(super) fn parked(&self, hole: u8) -> Car {
         let mut car = sim::Car::new(self.playing_in);
         (car.x, car.s) = self.round.row.car(hole.into(), self.slot.into());
         Car::of(&car, 0.0, 0.0)

@@ -2344,6 +2344,23 @@ mod tests {
         assert!(t.room().players.iter().all(|p| p.car == CarKind::GolfCart.index()));
         for hole in 0..sim::putt::HOLES as u8 {
             assert_eq!(t.green().hole, hole);
+            // Whoever comes back with a new world finds their ball and car where the server has them.
+            for who in 0..3 {
+                let (room, you) = (t.room(), t.seat(who).id);
+                let slot = t.seat(who).slot;
+                let mut w = sim::World::with_mode(room.setup.seed, 100.0, sim::Mode::Golf).with_road(sim::Road::PuttPalace);
+                w = w.with_car(CarKind::GolfCart).with_slot(slot.into());
+                protocol::Share::line_up(&room, you, &mut w);
+                protocol::Share::default().follow(&room, you, &mut w);
+                w.tick = t.green().since;
+                w.skip_intro();
+                (0..2 * TICK_RATE).any(|_| {
+                    w.step(sim::Input::default(), &mut Vec::new());
+                    w.putt.unwrap().hole == usize::from(hole)
+                });
+                assert_eq!(protocol::Ball::of(&w.ball), t.seat(who).teed(hole), "{who} at tee {}", hole + 1);
+                assert_eq!(Car::of(&w.car, 0.0, 0.0), t.seat(who).parked(hole));
+            }
             let now = t.until(5.0);
             t.putt(0, now, 2, 1.0).unwrap();
             t.sunk(0, now + 10, 2).unwrap();
