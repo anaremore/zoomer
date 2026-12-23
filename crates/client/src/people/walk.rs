@@ -143,7 +143,8 @@ fn stand(pose: &mut Pose, frame: &Frame) {
     pose.hips.y -= foot(Joint::FootL).min(foot(Joint::FootR)) - ANKLE - pose.hips.y.max(0.0);
 }
 
-/// What somebody looks like right now. `phase` is how far they are in their stride,
+/// What somebody looks like right now, with `w.y` counted from the ground under them.
+/// `phase` is how far they are in their stride,
 /// `t` any clock, and `robbing` whether the car they get into has somebody in it.
 /// The transform goes from the character's own space to where the walker stands.
 pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Pose, Transform) {
