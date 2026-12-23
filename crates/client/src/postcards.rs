@@ -32,7 +32,7 @@
 //!   others instead of the car. With `pans`, the eye of `spot=` stays where it is and follows them
 //! - `slow=1,2.5,0.3`: from one second of the clip to another, time goes by that fast
 //! - `does=wave`: what the driver does as it begins, as it is called in the settings file
-//! - `bare`: no words or signs at all, not even the one over the ball
+//! - `bare`: no words or signs at all, not even the one over the ball. `clear`: no smoke, to see what tires leave
 //! - `rule=black-ice`: with this silly rule of Party Night
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
@@ -119,6 +119,7 @@ struct Card {
     slow: Option<[f32; 3]>,
     does: String,
     bare: bool,
+    clear: bool,
     act: String,
     hurt: sim::Damage,
     struck: Option<sim::Damage>,
@@ -180,6 +181,7 @@ impl Card {
                 "chase" => c.chase = true,
                 "pans" => c.pans = true,
                 "bare" => c.bare = true,
+                "clear" => c.clear = true,
                 "bots" => c.bots = number(value)?,
                 "on" => c.on = value.into(),
                 "slow" => c.slow = numbers(value)?,
@@ -304,6 +306,7 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str, films: bool
         .add_systems(First, take)
         .add_systems(Update, people)
         .add_systems(Update, look.after(crate::glide::show).before(crate::scene::Draw))
+        .add_systems(Update, air.after(crate::epic::smoke::tires).before(crate::epic::puffs::Drawn))
         .add_systems(Last, hear)
         .add_systems(Update, guest.after(crate::net::Receive).after(crate::glide::show).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
@@ -822,6 +825,13 @@ fn send(card: &Card, w: &mut sim::World) {
             vel: sim::Vec3 { x: vx, y: 0.0, s: vs },
             ..sim::Ball::default()
         };
+    }
+}
+
+/// Without smoke, if the card says so.
+fn air(rack: Res<Rack>, mut puffs: ResMut<crate::epic::puffs::Puffs>) {
+    if rack.cards.get(rack.now).is_some_and(|c| c.clear) {
+        puffs.clear();
     }
 }
 
