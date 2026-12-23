@@ -220,7 +220,7 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyF, KeyP, KeyS, KeyT, Tab as TabKey,
+        Escape, KeyB, KeyF, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -1283,9 +1283,8 @@ fn script() -> Vec<Step> {
         Release,
         Check("vibration can be turned off", |w| settings(w).vibration == 0.0),
         Key(BracketLeft),
-        Key(KeyP),
         Check("driving shortcuts are off in menus", |w| {
-            settings(w).wheel_strength == wheel::limiter::MAX_FORCE && !settings(w).swap_pedals
+            settings(w).wheel_strength == wheel::limiter::MAX_FORCE
         }),
         Click(Id::Tab(Tab::Player), 0.5),
         Release,

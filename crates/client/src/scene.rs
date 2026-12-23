@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use bevy::{
     camera::{ShadowLodOrigin, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
+    light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
 };
@@ -200,6 +200,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
         .add_systems(Startup, setup)
+        .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
@@ -585,12 +586,36 @@ pub fn puff(color: Rgb, glowing: bool) -> Mesh {
 
 // ------------------------------------------------------------------ Setup
 
+/// The light that throws the shadows.
+#[derive(Component)]
+struct Sun;
+
+/// How far shadows reach. Everything in them is drawn once more for each step.
+fn cascades(lighter: bool) -> CascadeShadowConfig {
+    let (num_cascades, maximum_distance) = if lighter { (2, 110.0) } else { (4, 260.0) };
+    CascadeShadowConfigBuilder { num_cascades, first_cascade_far_bound: 25.0, maximum_distance, ..default() }.build()
+}
+
+fn shadows(
+    settings: Res<Settings>,
+    mut sun: Single<&mut CascadeShadowConfig, With<Sun>>,
+    mut map: ResMut<DirectionalLightShadowMap>,
+    mut lighter: Local<bool>,
+) {
+    if *lighter != settings.lighter {
+        *lighter = settings.lighter;
+        **sun = cascades(*lighter);
+        map.size = if *lighter { 1024 } else { 2048 };
+    }
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
     mut skies: ResMut<Assets<Sky>>,
     mut gizmos: ResMut<GizmoConfigStore>,
+    settings: Res<Settings>,
 ) {
     gizmos.config_mut::<DefaultGizmoConfigGroup>().0.line.width = 7.0;
     let ink = inks.add(Ink::default());
@@ -663,12 +688,8 @@ fn setup(
         // Also lights the car in the menus.
         RenderLayers::from_layers(&[0, preview::LAYER, SHADE]),
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 25.0,
-            maximum_distance: 260.0,
-            ..default()
-        }
-        .build(),
+        cascades(settings.lighter),
+        Sun,
         Transform::from_xyz(-7.0, 5.5, 2.2).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky::default()));

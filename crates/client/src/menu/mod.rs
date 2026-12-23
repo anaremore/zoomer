@@ -126,6 +126,8 @@ pub enum Id {
     Knob(Knob),
     Fullscreen,
     Vsync,
+    Lighter,
+    Quick,
     Motion,
     Units,
     SwapPedals,
@@ -145,6 +147,7 @@ pub enum Id {
     /// One of the colors of a part.
     Tint(Slot, usize),
     Randomize,
+    TakeBack,
     /// Leads to the page with the wheel of emotes, and one of the places on it.
     OpenEmotes,
     Emote(usize),
@@ -352,6 +355,13 @@ pub enum Page {
     Update,
 }
 
+/// Moving pictures on a page.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shows {
+    pub film: bool,
+    pub car: bool,
+}
+
 impl Page {
     fn first_focus(self, menu: &Menu, items: &[Id]) -> Id {
         match self {
@@ -511,6 +521,8 @@ pub struct Menu {
     ringing: f32,
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
+    /// How the driver looked before the first surprise.
+    before: Option<Character>,
     /// A car that is looked at but can't be picked yet.
     locked: Option<CarKind>,
     door: Door,
@@ -536,6 +548,9 @@ pub struct Menu {
     order: Vec<Id>,
     /// The page whose items are on screen now.
     drawn: Option<Page>,
+    /// The page has the film of the course, or the car on its turntable. They cost as much as
+    /// another view of the road, so nobody films what nobody sees.
+    pub shows: Shows,
     last_status: Status,
     /// `--bot`: let the computer play solo rounds too.
     bot: bool,
@@ -575,6 +590,7 @@ impl Menu {
             asking: None,
             ringing: 0.0,
             outfit: None,
+            before: None,
             locked: None,
             cart: false,
             before_putts: None,
@@ -590,6 +606,7 @@ impl Menu {
             plate: String::new(),
             pressed: None,
             drawn: None,
+            shows: Shows::default(),
             last_status: Status::Offline,
             bot,
             fake_cursor: None,
@@ -1225,6 +1242,8 @@ impl Ctx<'_> {
             }
             Id::Fullscreen => self.settings.fullscreen ^= true,
             Id::Vsync => self.settings.vsync ^= true,
+            Id::Lighter => self.settings.lighter ^= true,
+            Id::Quick => self.settings.quick ^= true,
             Id::Units => {
                 self.settings.units = match self.settings.units {
                     Units::Standard => Units::Metric,
@@ -1326,7 +1345,10 @@ impl Ctx<'_> {
             Id::NotNow => self.back(),
             // Not in automated runs, which leave the computer alone.
             Id::OpenPage if !self.menu.automated => ::update::open_page(),
-            Id::OpenDriver => self.go(Screen::Driver),
+            Id::OpenDriver => {
+                self.menu.before = None;
+                self.go(Screen::Driver);
+            }
             Id::OpenEmotes => self.open_layer(Layer::Emotes),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
@@ -1348,7 +1370,15 @@ impl Ctx<'_> {
                     self.go(Screen::MainMenu);
                 }
             },
+            Id::TakeBack => {
+                if let Some(before) = self.menu.before.take() {
+                    self.settings.driver = before;
+                    self.menu.outfit = Some(before);
+                    self.menu.focus = Some(Id::Randomize);
+                }
+            }
             Id::Randomize => {
+                self.menu.before.get_or_insert(self.settings.driver);
                 self.settings.driver = Character::random(Dice::new().next());
                 self.menu.outfit = Some(self.settings.driver);
             }
@@ -1470,7 +1500,12 @@ impl Ctx<'_> {
                 self.overlay(None, None);
             }
             Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),
+            // The others go on without them, so not by accident.
+            Id::QuitToMenu if self.session.status == Status::Playing && self.menu.sure != Some(id) => {
+                self.menu.sure = Some(id);
+            }
             Id::QuitToMenu => {
+                self.menu.sure = None;
                 if self.session.status != Status::Offline {
                     self.requests.write(Request::Leave);
                 }
@@ -1716,6 +1751,28 @@ fn neighbor(items: &[Item], from: Id, direction: Move) -> Option<Id> {
         .find(|id| !(is_tab(from) && is_tab(*id)) && !matches!(id, Id::Tint(..)))
 }
 
+/// How long somebody has to stay with a course before it is laid out behind the menus.
+const SETTLED: f32 = 0.35;
+
+/// A direction that is held on a gamepad or a wheel counts again and again, as keys do, and
+/// faster after a while.
+fn again(mut pressed: Vec<usize>, down: &[usize], held: &mut (Option<usize>, f32), dt: f32) -> Vec<usize> {
+    let way = |b: &usize| matches!(wheel_move(*b), Some(Move::Up | Move::Down | Move::Left | Move::Right));
+    if let Some(new) = pressed.iter().copied().find(way) {
+        *held = (Some(new), 0.0);
+        return pressed;
+    }
+    let Some(button) = held.0.filter(|b| down.contains(b)) else {
+        *held = (None, 0.0);
+        return pressed;
+    };
+    let turns = |t: f32| if t < 0.4 { 0 } else if t < 1.6 { 1 + ((t - 0.4) * 9.0) as u32 } else { 11 + ((t - 1.6) * 30.0) as u32 };
+    let before = turns(held.1);
+    held.1 += dt;
+    pressed.extend((before..turns(held.1)).map(|_| button));
+    pressed
+}
+
 /// Turns this frame's input into menu actions. Runs before anything that drives.
 pub fn drive(
     mut ctx: Ctx,
@@ -1729,6 +1786,8 @@ pub fn drive(
     mut wheel_before: Local<Vec<usize>>,
     mut cursor_before: Local<Option<Vec2>>,
     mut idle: Local<f32>,
+    mut settling: Local<(Option<MatchSetup>, f32)>,
+    mut holding: Local<(Option<usize>, f32)>,
 ) {
     ctx.follow_session();
     let cart = matches!(ctx.page(), Some(Page::Setup | Page::Room)) && ctx.chosen().is_putt() && ctx.chosen().carts;
@@ -1760,7 +1819,7 @@ pub fn drive(
     // Keep the show behind the menus going.
     let finished = ctx.game.bot && ctx.game.world.phase == Phase::Done;
     *idle = if finished && ctx.menu.open { *idle + time.delta_secs() } else { 0.0 };
-    // Choosing another course or weather shows it at once.
+    // Another course or weather shows as soon as the player stops at it: laying one out takes a moment.
     let choosing = matches!(ctx.page(), Some(Page::Setup | Page::Room));
     let chosen = ctx.chosen();
     let shown = &ctx.game.world;
@@ -1770,6 +1829,11 @@ pub fn drive(
         sim::Forecast::Surprise => true,
     };
     let other = choosing && ((shown.road, shown.mode) != (chosen.road, chosen.mode) || !sky);
+    if settling.0 != Some(chosen) {
+        *settling = (Some(chosen), 0.0);
+    }
+    settling.1 += time.delta_secs();
+    let other = other && settling.1 > SETTLED;
     if (*idle > 3.0 || other) && *ctx.screen.get() != Screen::Playing {
         ctx.backdrop();
     }
@@ -1783,6 +1847,7 @@ pub fn drive(
         .filter(|b| !wheel_before.contains(b))
         .chain(ctx.menu.fake_button.take())
         .collect();
+    let pressed = again(pressed, &ctx.controls.wheel.buttons, &mut holding, time.delta_secs().min(0.05));
     wheel_before.clone_from(&ctx.controls.wheel.buttons);
     let cursor = if ctx.menu.automated {
         ctx.menu.fake_cursor
@@ -1919,6 +1984,8 @@ fn point(
 ) {
     let over = items.iter().find(|i| i.area.contains(at)).map(|i| i.id);
     let clicked = mouse.just_pressed(MouseButton::Left);
+    // A nudge of the mouse doesn't take the keyboard from somebody who types.
+    let moved = moved && ctx.menu.typing().is_none();
     if ctx.menu.pressed.is_none() && (moved || clicked) {
         if let Some(id) = over {
             ctx.focus(id);
@@ -2077,15 +2144,15 @@ pub fn draw(
     voice: Res<Voice>,
     (controls, labels): (Res<Controls>, Res<Labels>),
     screen: Res<State<Screen>>,
-    fonts: Res<Fonts>,
-    mut shown: Local<Option<(El, Entity)>>,
+    (fonts, scale): (Res<Fonts>, Res<UiScale>),
+    mut shown: Local<Option<(El, Entity, f32)>>,
 ) {
     let page = menu.page(*screen.get(), session.status);
     let Some(page) = page else {
-        if let Some((_, root)) = shown.take() {
+        if let Some((_, root, _)) = shown.take() {
             commands.entity(root).despawn();
         }
-        menu.drawn = None;
+        (menu.drawn, menu.shows) = (None, Shows::default());
         return;
     };
     let (all, fit) = list(Some(page), &menu, &session, &boards, &friends);
@@ -2123,14 +2190,17 @@ pub fn draw(
     }
     menu.order = items;
     menu.drawn = Some(page);
-    if shown.as_ref().is_some_and(|(old, _)| *old == el) {
+    menu.shows = Shows { film: el.any(|e| e.film), car: el.any(|e| e.car) };
+    // Small letters stay readable in a small window, as far as there is room for them.
+    let least = (13.5 / scale.0).min(18.0);
+    if shown.as_ref().is_some_and(|(old, _, size)| *old == el && *size == least) {
         return;
     }
-    if let Some((_, old)) = shown.take() {
+    if let Some((_, old, _)) = shown.take() {
         commands.entity(old).despawn();
     }
-    let root = el.spawn(&mut commands, &fonts, None);
-    *shown = Some((el, root));
+    let root = el.spawn(&mut commands, &fonts, None, least);
+    *shown = Some((el, root, least));
 }
 
 /// Moves the live input display and blinks the text cursor.
@@ -2142,16 +2212,33 @@ fn live(
     mut parts: Query<(&Spot, &mut Node, Option<&mut Text>)>,
 ) {
     let raw = &controls.raw;
+    // Any change makes the whole page get laid out again, so only steps that can be seen.
+    let share = |v: f32| percent((v * 250.0).round() * 0.4);
     for (spot, mut node, text) in &mut parts {
         let Spot::Live(part) = spot else { continue };
         match part {
-            Live::Steer => node.left = percent(50.0 + raw.steer * 50.0),
-            Live::Gas => node.width = percent(raw.throttle * 100.0),
-            Live::Voice => node.width = percent(voice.level() * 100.0),
-            Live::Brake => node.width = percent(raw.brake * 100.0),
+            Live::Steer => {
+                let left = share(0.5 + raw.steer * 0.5);
+                if node.left != left {
+                    node.left = left;
+                }
+            }
+            Live::Gas | Live::Brake | Live::Voice => {
+                let width = share(match part {
+                    Live::Gas => raw.throttle,
+                    Live::Brake => raw.brake,
+                    _ => voice.level(),
+                });
+                if node.width != width {
+                    node.width = width;
+                }
+            }
             Live::Caret => {
                 let on = time.elapsed_secs().fract() < 0.6;
-                node.height = px(if on { 28 } else { 0 });
+                let height = px(if on { 28 } else { 0 });
+                if node.height != height {
+                    node.height = height;
+                }
             }
             Live::Buttons => {
                 let mut all: Vec<String> = Vec::new();

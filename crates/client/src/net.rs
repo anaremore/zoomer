@@ -26,7 +26,7 @@ use crate::{
 };
 pub use auto::Auto;
 pub use client::to_wire;
-pub use link::{dial, known_as};
+pub use link::{dial, is_readable, known_as};
 pub use office::{Job, News, Office};
 pub use visit::{Errand, Tidings, Visit};
 use browse::Browser;
@@ -269,6 +269,8 @@ pub struct Due {
     /// How many of them the player steers. After a long hitch the car coasts
     /// through the rest instead of repeating an old input.
     pub steered: u32,
+    /// How far the clock is from the step before the last one to that, 0..1, for the picture.
+    pub part: f32,
 }
 
 /// Steps per frame at most. After a hitch longer than this many steps the
@@ -299,10 +301,12 @@ impl Online {
         if !self.0.owns(tick) {
             return None;
         }
-        let target = self.0.tick(frame)? as u32;
+        let clock = self.0.tick(frame)?;
+        let target = clock as u32;
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
         let steered = if self.0.in_play(tick) { steps.min(MAX_STEERED) } else { 0 };
-        Some(Due { steps, steered })
+        let part = (clock - f64::from(tick + steps)).clamp(0.0, 1.0) as f32;
+        Some(Due { steps, steered, part })
     }
 
     /// Brings the world up to date with what others did. Call before stepping it.

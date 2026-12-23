@@ -429,8 +429,9 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
         spring(),
         rows.button(Id::OpenEmotes, "Emotes", 30.0),
         rows.button(Id::Randomize, "Surprise me", 30.0),
-        rows.button(Id::Back, "Back", 30.0),
     ]);
+    portrait = portrait.kids(v.menu.before.map(|_| rows.button(Id::TakeBack, "As I was before", 30.0)));
+    portrait = portrait.kids([rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([clothes, portrait]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("DRIVER"), both]
@@ -609,7 +610,7 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
     let who = &v.settings.driver;
     let name = cast::ready_made(who).map_or("Your own", |i| cast::CAST[i].name);
     let note = match v.menu.missing(v.settings) {
-        Some(Id::Name) => "Everyone sees your name, on the course and on the scoreboard.",
+        Some(Id::Name) => "Others see your name on the course, and on the public leaderboards.",
         Some(_) => "And something for the license plate. Up to 8 letters and numbers.",
         None => "You can change all of this later, and dress your driver.",
     };
@@ -620,6 +621,7 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Randomize, "Surprise me", 30.0),
         space(8.0),
         medium(note, 21.0, DIM).inset(),
+        medium("The game asks GitHub for newer versions. The settings turn that off.", 18.0, DIM).inset(),
         spring(),
         rows.button(Id::Meet, "Let's go", 46.0),
         rows.button(Id::Quit, "Quit", 30.0),
@@ -689,6 +691,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     let mut both = line(22.0).kids([lobbies(v, rows), own]);
     both.node.align_items = AlignItems::Stretch;
     let mut all = vec![heading("MULTIPLAYER"), both];
+    all.extend(crate::net::is_readable(&v.settings.server).then(|| medium(READABLE, 22.0, PINK).inset()));
     all.extend(problem(v.session));
     all
 }
@@ -711,12 +714,16 @@ pub fn padlock(color: Color) -> El {
         .kids([El::new(shackle).edge(color), El::new(part(0.0, 11.0, 20.0, 13.0)).fill(color)])
 }
 
+/// Of a server whose address begins with `ws://`.
+const READABLE: &str = "Not encrypted: others on the way there can read passwords and chat, and hear voices.";
+
 /// Which server to play on. The game knows none by itself.
 fn host(v: &View, rows: Rows) -> Vec<El> {
     let typed = &v.menu.host;
     let fits = crate::net::known_as(typed).is_some();
     let (word, ink) = match typed.is_empty() {
         true => ("Ask the friend you want to play with. Anybody can run a server.", DIM),
+        false if crate::net::is_readable(typed) => (READABLE, PINK),
         false if fits => ("Lobbies, friends and leaderboards are all on this server.", DIM),
         false => ("That doesn't look like an address.", PINK),
     };
@@ -1432,7 +1439,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();
@@ -1827,6 +1834,8 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Video => vec![
             rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
+            rows.choice(Id::Lighter, "Lighter picture, for slow computers", on_off(s.lighter)),
+            rows.choice(Id::Quick, "Quicker response, from the next start", on_off(s.quick)),
             rows.choice(Id::Motion, "Motion blur, shake and speed lines", &capital(s.effects.name())),
             rows.choice(Id::View, "Camera", s.view.name()),
             knob(Knob::Fov, "Field of view"),

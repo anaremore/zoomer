@@ -199,6 +199,10 @@ pub struct Settings {
     pub units: Units,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// Shorter and coarser shadows and a slower mirror, for slow computers.
+    pub lighter: bool,
+    /// Pictures don't wait in line, which takes a computer with time to spare.
+    pub quick: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
     pub wheel_strength: f32,
     /// How hard a real wheel goes back to straight by itself, at any speed. 0 leaves it to the tires.
@@ -271,6 +275,8 @@ impl Default for Settings {
             units: Units::Standard,
             fullscreen: false,
             vsync: true,
+            lighter: false,
+            quick: false,
             wheel_strength: 0.5,
             wheel_centering: 0.4,
             wheel_range: 180.0,
@@ -458,7 +464,7 @@ impl Settings {
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
@@ -495,6 +501,8 @@ impl Settings {
             self.units.key(),
             self.fullscreen,
             self.vsync,
+            self.lighter,
+            self.quick,
             self.wheel_strength,
             self.wheel_centering,
             self.wheel_range,
@@ -606,6 +614,8 @@ impl Settings {
                 ),
                 "fullscreen" => set(&mut s.fullscreen, switch),
                 "vsync" => set(&mut s.vsync, switch),
+                "lighter_picture" => set(&mut s.lighter, switch),
+                "quick_response" => set(&mut s.quick, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
@@ -865,6 +875,8 @@ mod tests {
             units: Units::Metric,
             fullscreen: true,
             vsync: false,
+            lighter: true,
+            quick: true,
             wheel_strength: 0.35,
             wheel_centering: 0.65,
             wheel_range: 270.0,

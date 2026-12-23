@@ -324,6 +324,12 @@ async fn closed(inbox: &mut UnboundedReceiver<ToServer>) {
     while inbox.recv().await.is_some() {}
 }
 
+/// This computer, or one in the same home.
+fn is_near(host: &str) -> bool {
+    let at_home = |ip: std::net::Ipv4Addr| ip.is_private() || ip.is_loopback() || ip.is_link_local();
+    host == "localhost" || host.parse().is_ok_and(at_home) || host == "::1"
+}
+
 /// Fills in what people leave out: `example.com` becomes `wss://example.com/play`. A server at home
 /// has no certificate, and the port that every server has if nobody says: `192.168.1.5` becomes
 /// `ws://192.168.1.5:8080/play`.
@@ -331,8 +337,7 @@ fn address(server: &str) -> Option<(Uri, String, u16)> {
     let server = server.trim();
     let (scheme, rest) = server.split_once("://").unwrap_or(("", server));
     let host = rest.split(['/', ':']).next()?;
-    let at_home = |ip: std::net::Ipv4Addr| ip.is_private() || ip.is_loopback() || ip.is_link_local();
-    let local = host == "localhost" || host.parse().is_ok_and(at_home);
+    let local = is_near(host);
     let secure = match scheme.to_ascii_lowercase().as_str() {
         "wss" | "https" => true,
         "ws" | "http" => false,
@@ -351,6 +356,12 @@ fn address(server: &str) -> Option<(Uri, String, u16)> {
     let host = uri.host()?.trim_matches(['[', ']']).to_owned();
     let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
     Some((uri, host, port))
+}
+
+/// Whether others on the way to this server can read along, as the player asked for that by
+/// typing `ws://`. Within the same home nobody is on the way.
+pub fn is_readable(server: &str) -> bool {
+    address(server).is_some_and(|(uri, host, _)| uri.scheme_str() == Some("ws") && !is_near(&host))
 }
 
 /// How a server is called when a player signs that they are there: as they dialled it.
@@ -374,6 +385,30 @@ fn unreachable() -> End {
     End::Lost("Can't reach the server. Check its address and your internet connection.".into())
 }
 
+/// A server can have several addresses, and one that leads nowhere may take long to say so. So
+/// after a moment the next one is tried as well, and whichever answers first is taken.
+async fn reach(host: &str, port: u16) -> Option<TcpStream> {
+    let mut waiting: VecDeque<_> = tokio::net::lookup_host((host, port)).await.ok()?.collect();
+    // The other kind of address second.
+    if let Some(other) = waiting.iter().position(|a| a.is_ipv4() != waiting[0].is_ipv4()) {
+        waiting.swap(other, 1);
+    }
+    let mut tries = tokio::task::JoinSet::new();
+    loop {
+        if let Some(next) = waiting.pop_front() {
+            tries.spawn(TcpStream::connect(next));
+        }
+        let patience = if waiting.is_empty() { CONNECT_TIME } else { Duration::from_millis(300) };
+        match timeout(patience, tries.join_next()).await {
+            Ok(Some(Ok(Ok(stream)))) => return Some(stream),
+            // Nothing left to wait for.
+            Ok(None) if waiting.is_empty() => return None,
+            Err(_) if waiting.is_empty() => return None,
+            _ => {}
+        }
+    }
+}
+
 /// Opens a connection to one of the server's doors: `play` is in the address in
 /// the settings, and the others are next to it.
 pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, End> {
@@ -385,7 +420,7 @@ pub async fn dial(server: &str, door: &str, largest: usize) -> Result<Socket, En
         return Err(End::Final("The server address in the settings isn't valid.".into()));
     };
     let attempt = async {
-        let stream = TcpStream::connect((host.as_str(), port)).await.map_err(|_| unreachable())?;
+        let stream = reach(&host, port).await.ok_or_else(unreachable)?;
         let _ = stream.set_nodelay(true);
         let limits = WebSocketConfig::default()
             .read_buffer_size(8192)
@@ -445,6 +480,8 @@ mod tests {
         assert_eq!(full("localhost:9000"), is("ws://localhost:9000/play", 9000));
         // Nothing goes over the internet unencrypted unless somebody asks for it.
         assert_eq!(full("8.8.8.8"), is("wss://8.8.8.8/play", 443));
+        assert!(is_readable("ws://golf.example.com:8080") && is_readable("http://8.8.8.8"));
+        assert!(!["golf.example.com", "192.168.1.5", "ws://localhost:9000", ""].into_iter().any(is_readable));
         for typed in ["", "golf:x", "golf:99999", "ftp://golf", "two words"] {
             assert_eq!(full(typed), None, "{typed}");
         }

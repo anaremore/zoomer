@@ -128,7 +128,7 @@ fn show(
     (mut shown, mut on_table): (Local<Option<Shown>>, ResMut<OnTable>),
 ) {
     let shelf = match screen.get() {
-        Screen::Setup | Screen::Lobby => None,
+        Screen::Setup | Screen::Lobby if menu.shows.car => None,
         // The driver has a stage of their own.
         Screen::Shop if !menu.shelf().on_driver() => Some(menu.shelf()),
         _ => {

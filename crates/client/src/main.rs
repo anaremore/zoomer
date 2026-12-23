@@ -48,6 +48,7 @@ mod flyover;
 mod foot;
 mod friends;
 mod garage;
+mod glide;
 mod hud;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;
@@ -155,6 +156,8 @@ pub struct Game {
     pub guest: Option<f32>,
     /// The last seconds, to show a deadly crash again.
     pub film: film::Film,
+    /// What lies between two steps, for the picture.
+    glide: glide::Glide,
     /// How black and white the world is, 0..1, as a ghost sees it.
     pub grey: f32,
     pub tally: finale::Tally,
@@ -224,6 +227,7 @@ impl Game {
             finale: None,
             guest: None,
             film: default(),
+            glide: default(),
             grey: 0.0,
             tally: default(),
             chain: default(),
@@ -601,6 +605,7 @@ fn main() -> AppExit {
                         skip_taskbar: hidden,
                         mode: menu::window_mode(&settings),
                         present_mode: menu::present_mode(&settings),
+                        desired_maximum_frame_latency: settings.quick.then_some(std::num::NonZero::<u32>::MIN),
                         ..default()
                     }),
                     ..default()
@@ -668,12 +673,12 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show)
+            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show, glide::show)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
         )
-        .add_systems(Last, film::put_back)
+        .add_systems(Last, (film::put_back, glide::put_back))
         .add_systems(PreUpdate, binds::Labels::learn.after(bevy::input::InputSystems))
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
@@ -843,9 +848,13 @@ fn advance(
         }
         while game.rolled >= sim::DT {
             game.rolled -= sim::DT;
+            if game.rolled < sim::DT {
+                game.glide.mark(&game.world);
+            }
             let drive = finale::coast(&game.world);
             game.world.roll_on(drive, &mut events);
         }
+        game.glide.part = game.rolled / sim::DT;
         // Whatever bumps into each other now is only for show.
         events.clear();
     }
@@ -857,15 +866,21 @@ fn advance(
         game.leftover += dt;
         let steps = (game.leftover / sim::DT) as u32;
         game.leftover -= steps as f32 * sim::DT;
-        net::Due { steps, steered: steps }
+        net::Due { steps, steered: steps, part: game.leftover / sim::DT }
     });
     if game.world.combo == 0 {
         game.chain = default();
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
+    if game.world.phase != Phase::Done {
+        game.glide.part = due.part;
+    }
     for i in 0..due.steps {
         let before = events.len();
+        if i + 1 == due.steps && game.world.phase != Phase::Done {
+            game.glide.mark(&game.world);
+        }
         let drive = match &mut game.actor {
             _ if i >= due.steered => default(),
             Some(actor) => actor.drive(&mut game.world),

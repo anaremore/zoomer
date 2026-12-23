@@ -322,14 +322,15 @@ pub fn read(
     c.sort(&keys, &settings);
     let pressed = |b: usize| c.wheel.buttons.contains(&b) && !c.before.contains(&b);
     if !game.hands_off {
+        let before = settings.wheel_strength;
         if c.newly(Action::Stronger) {
             settings.wheel_strength = (settings.wheel_strength + 0.05).min(MAX_FORCE);
         }
         if c.newly(Action::Softer) {
             settings.wheel_strength = (settings.wheel_strength - 0.05).max(0.0);
         }
-        if c.newly(Action::SwapPedals) {
-            settings.swap_pedals = !settings.swap_pedals;
+        if settings.wheel_strength != before {
+            game.say(format!("WHEEL {:.0}%", settings.wheel_strength * 100.0), 1.0);
         }
         // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
         if c.newly(Action::Camera) && !game.world.putt.is_some_and(|r| r.watching) {

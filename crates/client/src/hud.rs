@@ -336,7 +336,7 @@ fn text(
     session: Res<Session>,
     (controls, key_names): (Res<Controls>, Res<Labels>),
     boards: Option<Res<crate::boards::Boards>>,
-    mut labels: Query<(&Label, &mut Text)>,
+    mut labels: Query<(&Label, &mut Text, &InheritedVisibility)>,
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -380,8 +380,10 @@ fn text(
     let near_hole = !race && COURSE_LENGTH - w.ball.pos.s < 400.0;
     let prize = crate::legends::prize(&game, &settings);
     let waits = crate::card::waiting(&game, &session, names);
-    for (label, mut text) in &mut labels {
+    for (label, mut text, seen) in &mut labels {
         let new = match label {
+            // Long, and hardly ever on the screen.
+            Label::Help if !seen.get() => continue,
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
@@ -626,8 +628,8 @@ fn bars(
             Bar::Style => (w.style / STYLE_PER_STROKE).fract(),
             Bar::Combo => w.combo_left / COMBO_SECONDS,
         };
-        let width = percent(v.clamp(0.0, 1.0) * 100.0);
-        // Any change makes the whole page get laid out again.
+        // Any change makes the whole page get laid out again, so only steps that can be seen.
+        let width = percent((v.clamp(0.0, 1.0) * 250.0).round() * 0.4);
         if node.width != width {
             node.width = width;
         }
@@ -639,7 +641,7 @@ fn bars(
             Pin::Ball if w.mode == Mode::Race => w.car.s,
             Pin::Ball => w.ball.pos.s,
         };
-        let left = percent((s / COURSE_LENGTH).clamp(0.0, 1.0) * 100.0);
+        let left = percent(((s / COURSE_LENGTH).clamp(0.0, 1.0) * 1250.0).round() * 0.08);
         if node.left != left {
             node.left = left;
         }

@@ -100,6 +100,8 @@ struct Seat {
     last: State,
     /// Their ball, as far as we know, and who hit it last if not the owner.
     ball: Report,
+    /// How much further it got than it can have flown, in cm. See `lead`.
+    ball_lead: i64,
     hit_by: Option<u8>,
     strikes: u32,
     lives: Lives,
@@ -189,10 +191,14 @@ struct Party {
     results_end: Option<u64>,
     /// Where results go that are kept.
     tray: Option<Arc<Tray>>,
+    /// Nobody was here since it was made ready for guests.
+    fresh: bool,
+    /// What everyone was told last about the room, and on which connections.
+    told: Option<(Room, Vec<u64>)>,
 }
 
 pub struct Rooms {
-    config: Config,
+    config: Arc<Config>,
     house: House,
     rooms: HashMap<String, Party>,
     connections: u64,
@@ -254,7 +260,7 @@ pub fn is_password(right: &Password, guess: &Password) -> bool {
 
 impl Rooms {
     pub fn new(config: Config) -> Self {
-        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config, tray: None, passes: Vec::new(), crew: None };
+        let mut rooms = Self { rooms: HashMap::new(), connections: 0, house: config.house(), config: Arc::new(config), tray: None, passes: Vec::new(), crew: None };
         for preset in rooms.config.lobbies.clone() {
             let (name, password) = (preset.name.clone(), preset.password.clone());
             rooms.open(name, password, Some(preset), 0);
@@ -358,6 +364,8 @@ impl Rooms {
             starts: None,
             results_end: None,
             tray: self.tray.clone(),
+            fresh: true,
+            told: None,
         };
         party.reset();
         self.rooms.insert(code.clone(), party);
@@ -705,7 +713,9 @@ impl Rooms {
             }
         } else {
             party.announce();
-            self.drop_empty();
+            if party.is_empty() {
+                self.drop_empty();
+            }
         }
         Ok(())
     }
@@ -803,8 +813,9 @@ impl Rooms {
 
     fn drop_empty(&mut self) {
         self.rooms.retain(|_, party| {
-            let empty = party.seats.iter().all(|s| s.gone || s.bot.is_some());
-            if empty && party.preset.is_some() {
+            let empty = party.is_empty();
+            // Once is enough, until somebody comes in again.
+            if empty && party.preset.is_some() && !(party.fresh && party.seats.is_empty()) {
                 party.reset();
             }
             !empty || party.preset.is_some()
@@ -854,6 +865,7 @@ impl Party {
     }
 
     fn sit(&mut self, name: &str, car: CarKind, look: Look, outbox: Arc<Outbox>, connection: u64) -> u8 {
+        self.fresh = false;
         // A lobby that never closes comes round to the same numbers again.
         while self.next_id == NOBODY || self.seats.iter().any(|s| s.id == self.next_id) {
             self.next_id = self.next_id.wrapping_add(1);
@@ -888,6 +900,7 @@ impl Party {
             gone: false,
             last: State::default(),
             ball: Report::default(),
+            ball_lead: 0,
             hit_by: None,
             strikes: 0,
             lives: Lives::default(),
@@ -1005,8 +1018,20 @@ impl Party {
         }
     }
 
-    fn announce(&self) {
+    /// Nobody is here who plays, or could come back.
+    fn is_empty(&self) -> bool {
+        self.seats.iter().all(|s| s.gone || s.bot.is_some())
+    }
+
+    /// Tells everyone how the room is, unless they know: somebody who says the same again and
+    /// again would have it sent to all of them each time.
+    fn announce(&mut self) {
         let view = self.view();
+        let here: Vec<u64> = self.seats.iter().filter(|s| !s.gone && s.lost.is_none()).map(|s| s.connection).collect();
+        if self.told.as_ref().is_some_and(|(room, who)| *room == view && *who == here) {
+            return;
+        }
+        self.told = Some((view.clone(), here));
         for seat in self.seats.iter().filter(|s| !s.gone && s.lost.is_none()) {
             seat.outbox.room(view.clone());
         }
@@ -1051,7 +1076,7 @@ impl Party {
             };
             let ball = protocol::Ball::of(&sim::Ball::resting_at(sim::TEE_X, 0.0));
             seat.ball = Report { ball, ..Report::default() };
-            seat.hit_by = None;
+            (seat.ball_lead, seat.hit_by) = (0, None);
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
             (seat.idle, seat.pushed) = (0, 0);
@@ -1064,6 +1089,7 @@ impl Party {
     /// As good as new, for when everyone has left.
     fn reset(&mut self) {
         self.seats.clear();
+        (self.fresh, self.told) = (true, None);
         self.chat.clear();
         (self.starts, self.results_end) = (None, None);
         self.lobby();
@@ -1318,6 +1344,7 @@ impl Party {
         // Where nothing breaks, nobody dies either.
         let deadly = self.setup.damage != Harm::Off.index();
         let is_putt = self.is_putt();
+        let hole = self.setup.mode == Mode::Golf && !is_putt;
         let Some(seat) = self.seat(id) else { return Ok(()) };
         let before = seat.strikes;
         let done = seat.result.is_some() && !seat.lives.is_out();
@@ -1328,7 +1355,7 @@ impl Party {
         let Some((lives, back)) = seat.lives.after(seat.last.tick, &state).filter(|l| !done || l.0.is_alive()) else {
             return if seat.lives.is_unheard(&state) { Ok(()) } else { seat.strike() };
         };
-        if !done && deadly && !is_putt && state.tick > seat.pushed && is_deadly(&seat.last, &state) && seat.believes(&state, now, road) {
+        if !done && deadly && !is_putt && state.tick > seat.pushed && is_deadly(&seat.last, &state) && seat.believes(&state, now, road, hole) {
             // They will hear of it with the room.
             seat.lives.die(state.tick);
             self.announce();
@@ -1342,7 +1369,7 @@ impl Party {
         }
         let seat = self.seat(id).expect("found above");
         let put_back = is_putt && seat.is_put_back(&state, now);
-        let fine = if back { seat.comes_back(&state, now, road) } else { put_back || seat.believes(&state, now, road) };
+        let fine = if back { seat.comes_back(&state, now, road) } else { put_back || seat.believes(&state, now, road, hole) };
         if !fine || !self.changes_places(id, &mut state, back) {
             let seat = self.seat(id).expect("found above");
             return seat.strike();
@@ -1535,7 +1562,9 @@ impl Party {
         let steps = (report.tick - seat.ball.tick.min(report.tick)) as i64;
         let moved = (report.ball.s as i64 - seat.ball.ball.s as i64).abs();
         // One that is lost on the putting course is back where it was hit from.
-        let reaches = if is_putt { seat.may_putt(&report) } else { moved <= MAX_BALL_SPEED * steps / TICK_RATE as i64 + 20_00 };
+        // Small steps too far add up here as well.
+        let lead = (seat.ball_lead + moved - MAX_BALL_SPEED * steps / TICK_RATE as i64).max(0);
+        let reaches = if is_putt { seat.may_putt(&report) } else { lead <= 20_00 };
         if !golf
             || report.tick > now.saturating_add(EARLY_TICKS)
             || report.strokes < seat.ball.strokes
@@ -1554,6 +1583,7 @@ impl Party {
             seat.hit_by = None;
         }
         seat.ball = report;
+        seat.ball_lead = if is_putt { 0 } else { lead };
         seat.note_putt(struck);
         self.players().filter(|s| s.id != id).for_each(|s| s.outbox.ball(id, report));
         Ok(())
@@ -1921,7 +1951,8 @@ impl Seat {
     }
 
     /// Whether the game could have got them from their last position to this one.
-    fn believes(&mut self, new: &State, now: u32, road: sim::Road) -> bool {
+    /// `hole`: there is one at the end, which cars are put back from.
+    fn believes(&mut self, new: &State, now: u32, road: sim::Road, hole: bool) -> bool {
         let mut rides = false;
         let to = match new.body {
             Body::OnFoot(foot) | Body::Dying(foot, _) => Some(foot),
@@ -1934,7 +1965,9 @@ impl Seat {
         let Some(to) = to else {
             // What they get into may be faster than what they had.
             let top = if self.sits() { self.top_speed() } else { MAX_CAR_SPEED };
-            return plausible(&self.last, new, now, top, road);
+            let Some(lead) = plausible(&self.last, new, now, top, road, hole, self.lead) else { return false };
+            self.lead = lead;
+            return true;
         };
         let before = match self.last.body {
             Body::Driving(car) => (car.speed as i64).abs(),
@@ -2050,24 +2083,33 @@ fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
         && [b.vx, b.vy, b.vs].iter().all(|v| (*v as i64).abs() <= MAX_BALL_SPEED)
 }
 
-/// Whether the game could have got from one position to the other.
-fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Road) -> bool {
+/// Whether the game could have got from one position to the other, and if so how much further
+/// it is by now than it can have driven, in cm. Small steps too far add up, or somebody who says
+/// where they are often enough would be as fast as they like.
+fn plausible(last: &State, new: &State, now: u32, top_speed: i64, road: sim::Road, hole: bool, lead: i64) -> Option<i64> {
     if new.tick <= last.tick || new.tick > now.saturating_add(EARLY_TICKS) {
-        return false;
+        return None;
     }
     let steps = (new.tick - last.tick) as i64;
-    let Body::Driving(to) = new.body else { return false };
+    let Body::Driving(to) = new.body else { return None };
     let moved = (to.s as i64 - last.position() as i64).abs();
     // Nobody leaves the grid before the start.
     let along = gained(top_speed, last, new, road);
-    let most = if new.tick < GO_TICK { 50 } else { along * steps / TICK_RATE as i64 + 10_00 };
+    let driven = along * steps / TICK_RATE as i64;
+    let (ahead, most) = if new.tick < GO_TICK { (moved, 50) } else { ((lead + moved - driven).max(0), 12_00) };
     // Out of the hole, and back a little to go round it.
     let from_end = |s: i64| (s - COURSE_LENGTH as i64 * 100).abs();
-    let pulled_out = from_end(last.position() as i64) <= 4_00 && from_end(to.s as i64) <= 50_00;
-    on_course(road, to.x, to.s)
+    let (before, after) = (from_end(last.position() as i64), from_end(to.s as i64));
+    let pulled_out = before <= 4_00 && after <= 50_00;
+    // After a crash close to it as well: see `World::respawn`. The wreck may have slid a little.
+    let crashed = |body: &Body| matches!(body, Body::Driving(c) if c.flags & CRASHED != 0);
+    let again = hole && crashed(&last.body) && !crashed(&new.body) && before <= 47_00 && (after - 45_00).abs() <= 2_00 + driven;
+    let put_back = pulled_out || again;
+    let fine = on_course(road, to.x, to.s)
         && (to.speed as i64).abs() <= top_speed
         && (-265_00..=3500_00).contains(&to.s)
-        && (moved <= most || pulled_out)
+        && (ahead <= most || put_back);
+    fine.then_some(if new.tick < GO_TICK || put_back { 0 } else { ahead })
 }
 
 #[cfg(test)]
@@ -2546,11 +2588,46 @@ mod tests {
             tick += 24;
             let x = road.boardwalk(s).map_or(10.0, |b| b.0);
             let new = at(tick, x, s);
-            assert!(plausible(&last, &new, tick, top, road), "at {s}");
-            assert!(!plausible(&last, &at(tick, x + 5.0, s), tick, top, road), "in the sea at {s}");
-            assert!(s > sim::COVE_END - 80.0 || x < 14.0 || !plausible(&last, &new, tick, top, sim::Road::LongDrive));
+            assert!(plausible(&last, &new, tick, top, road, false, 0).is_some(), "at {s}");
+            assert!(plausible(&last, &at(tick, x + 5.0, s), tick, top, road, false, 0).is_none(), "in the sea at {s}");
+            assert!(s > sim::COVE_END - 80.0 || x < 14.0 || plausible(&last, &new, tick, top, sim::Road::LongDrive, false, 0).is_none());
             last = new;
         }
+    }
+
+    /// Whoever crashes close to the hole is put back 45 m from it. Everything else that goes too far
+    /// at once, or a little too far again and again, is refused.
+    #[test]
+    fn cars_can_only_jump_away_from_the_hole() {
+        let end = COURSE_LENGTH as i32 * 100;
+        let at = |tick: u32, s: i32, flags: u8| State {
+            tick: GO_TICK + tick,
+            body: Body::Driving(Car { x: 5_00, s, speed: 10_00, flags, ..Car::default() }),
+            ..State::default()
+        };
+        let road = sim::Road::LongDrive;
+        let ok = |a: &State, b: &State, hole| plausible(a, b, b.tick, 95_00, road, hole, 0).is_some();
+        for from in [3_00, 8_00, 15_00, 25_00, 40_00] {
+            for to in [-45_00, 45_00] {
+                let crashed = at(1000, end - from, CRASHED);
+                assert!(ok(&crashed, &at(1004, end + to, 0), true), "{from} {to}");
+                assert!(from < 4_00 || !ok(&crashed, &at(1004, end + 45_00, 0), false), "no hole in a race");
+                assert!(from < 4_00 || !ok(&at(1000, end - from, 0), &at(1004, end + 45_00, 0), true), "no crash");
+            }
+        }
+        assert!(!ok(&at(1000, end - 300_00, CRASHED), &at(1004, end - 45_00, 0), true));
+
+        let hop = |far: i32| {
+            let (mut last, mut lead) = (at(1000, 100_00, 0), 0);
+            (1..200).all(|i| {
+                let new = at(1000 + i, 100_00 + i as i32 * far, 0);
+                let next = plausible(&last, &new, new.tick, 95_00, road, false, lead);
+                (last, lead) = (new, next.unwrap_or(0));
+                next.is_some()
+            })
+        };
+        // In cm per step, so 91 and 192 m/s.
+        assert!(hop(38) && !hop(80));
     }
 
     #[test]
@@ -2722,7 +2799,7 @@ mod tests {
                 let step = (car.s - last.position()).clamp(-9_00, 9_00);
                 let Body::Driving(mine) = last.body else { panic!() };
                 let body = Body::Driving(Car { s: mine.s + step, speed: 0, ..mine });
-                last = State { tick: last.tick + 1, body, ..last };
+                last = State { tick: last.tick + 40, body, ..last };
                 t.say(who, play(last)).unwrap();
                 assert_eq!(t.last(who), last);
             }
@@ -3299,7 +3376,7 @@ mod tests {
         }
         assert_eq!((names(&t), t.rooms.list().may_create), (vec!["Coast".into(), "Club".into()], true));
 
-        let config = Config { may_create: false, ..t.rooms.config.clone() };
+        let config = Config { may_create: false, ..(*t.rooms.config).clone() };
         let mut t = Table { rooms: Rooms::new(config), now: SECOND, seats: vec![], password: Password::default() };
         assert_eq!(t.enter("Ann", create("", "")), Err(Refusal::NoCreating));
         // Hundreds of lobbies still make one list.
@@ -3313,7 +3390,7 @@ mod tests {
 
     #[test]
     fn a_locked_server_shows_and_opens_nothing_without_its_password() {
-        let config = Config { password: Password("open sesame".into()), ..owned().rooms.config };
+        let config = Config { password: Password("open sesame".into()), ..(*owned().rooms.config).clone() };
         let config = config.read(r#"{"name": "Garage", "welcome": "Hi", "password": "open sesame",
             "lobbies": [{"name": "Club", "course": "Long Drive", "password": "Tee"}]}"#).unwrap();
         let mut t = Table { rooms: Rooms::new(config), now: SECOND, seats: vec![], password: Password::default() };

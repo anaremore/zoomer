@@ -3,7 +3,7 @@
 //!
 //! Nothing here knows an address of anybody.
 
-use std::path::Path;
+use std::{cell::RefCell, collections::HashMap, path::Path, sync::Arc};
 
 use identity::{
     Id,
@@ -126,7 +126,17 @@ pub enum Added {
 
 pub struct Store {
     db: Connection,
+    /// Boards that were looked at since anything last changed, and what the file was then.
+    seen: RefCell<(State, HashMap<Asked, Ranked>)>,
 }
+
+type Asked = (i64, When, Option<u8>);
+type Ranked = Arc<Vec<(Id, Row)>>;
+/// Counts what we changed, and what another program did.
+type State = (u64, i64);
+
+/// Boards kept at once.
+const SEEN: usize = 16;
 
 /// All that makes a board, in one number. Newer rules sort after older ones.
 fn pack(b: &Board) -> i64 {
@@ -216,7 +226,7 @@ impl Store {
             0 => return Err(Trouble::Broken("this file belongs to another program".into())),
             _ => return Err(Trouble::Broken("this file was made by a newer server".into())),
         }
-        Ok(Self { db })
+        Ok(Self { db, seen: RefCell::default() })
     }
 
     /// The layout of this week, made up now if it has just begun.
@@ -278,10 +288,25 @@ impl Store {
         Ok(Added::Counts { best, week: place(When::Week(week))?, always: place(When::Always)? })
     }
 
+    /// The same board is asked for again and again, and hardly ever changes in between.
+    fn ranked(&self, board: i64, when: When, car: Option<u8>) -> Result<Ranked> {
+        let now = (self.db.total_changes(), self.db.pragma_query_value(None, "data_version", |r| r.get(0))?);
+        let (state, seen) = &mut *self.seen.borrow_mut();
+        if *state != now || seen.len() >= SEEN {
+            (*state, *seen) = (now, HashMap::new());
+        }
+        if let Some(all) = seen.get(&(board, when, car)) {
+            return Ok(all.clone());
+        }
+        let all = Arc::new(Self::ranking(&self.db, board, when, car)?);
+        seen.insert((board, when, car), all.clone());
+        Ok(all)
+    }
+
     /// With `query.friends`, only of those and of whoever asks. Which row is that of a
     /// friend who hides their name is not for us to say, so that one isn't there.
     pub fn listing(&self, query: &Query, friends: &[Who]) -> Result<Listing> {
-        let mut all = Self::ranking(&self.db, pack(&query.board), query.when, query.car)?;
+        let mut all = self.ranked(pack(&query.board), query.when, query.car)?.to_vec();
         if query.friends {
             all.retain(|(id, row)| Some(id.0) == query.me || (!row.name.is_empty() && friends.contains(&id.code().0)));
             for (rank, (_, row)) in (1..).zip(&mut all) {

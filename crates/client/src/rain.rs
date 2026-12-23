@@ -198,7 +198,7 @@ struct Wet {
 }
 
 fn fall(
-    game: Res<Game>,
+    (game, time): (Res<Game>, Res<Time<Real>>),
     settings: Res<Settings>,
     session: Res<Session>,
     sky: Res<Sky>,
@@ -221,7 +221,7 @@ fn fall(
     let outside = !view.on_board() || game.intro().is_some() || game.ending().is_some() || w.foot.is_some();
     // Where the camera is along the road, near enough.
     let covered = is_covered(w.road, w.car.s);
-    *open += (f32::from(!covered) - *open) * 0.12;
+    *open += (f32::from(!covered) - *open) * (1.0 - (-9.0 * time.delta_secs()).exp());
 
     // Drops that land, though not on what the menus show. Only a change is sent to the
     // graphics card again.

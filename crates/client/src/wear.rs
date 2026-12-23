@@ -4,7 +4,10 @@
 
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy::{
+    prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+};
 use sim::{CarKind, Damage, Kind, Part};
 
 use crate::{
@@ -209,8 +212,15 @@ pub fn own(
     mut meshes: ResMut<Assets<Mesh>>,
     mut car: Query<(Entity, &Whole, &mut Mesh3d), With<PlayerCar>>,
     mut shown: Local<Option<(Entity, u16)>>,
+    mut work: Local<Option<(Entity, Task<Mesh>)>>,
 ) {
     let (Ok((entity, whole, mut mesh)), car) = (car.single_mut(), &game.world.car) else { return };
+    if let Some(done) = work.as_mut().and_then(|(of, task)| Some((*of, block_on(poll_once(task))?))) {
+        *work = None;
+        if done.0 == entity {
+            mesh.0 = meshes.add(done.1);
+        }
+    }
     let tires = rides::from_the_road(car.kind);
     let now = (entity, looks(&car.damage, tires));
     let before = shown.replace(now);
@@ -220,8 +230,11 @@ pub fn own(
     }
     let spec = car.kind.spec();
     let size = (spec.half_width, spec.height, spec.half_length);
-    let new = if now.1 == 0 { whole.0.build() } else { batter(&whole.0, size, &car.damage, tires).build() };
-    mesh.0 = meshes.add(new);
+    // Not while the picture waits: a dent may come a moment after the bang. Newer damage
+    // takes the place of what isn't done yet.
+    let (whole, damage) = (whole.0.clone(), car.damage);
+    let build = async move { if now.1 == 0 { whole.build() } else { batter(&whole, size, &damage, tires).build() } };
+    *work = Some((entity, AsyncComputeTaskPool::get().spawn(build)));
 }
 
 /// Cars that somebody left on the road.

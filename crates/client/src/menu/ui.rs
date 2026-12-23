@@ -110,13 +110,18 @@ impl El {
         self.kids.iter().for_each(|k| k.items(found));
     }
 
+    pub fn any(&self, is: fn(&El) -> bool) -> bool {
+        is(self) || self.kids.iter().any(|k| k.any(is))
+    }
+
     #[cfg(test)]
     pub fn all_text(&self) -> String {
         let own = self.words.as_ref().map_or(String::new(), |w| format!("{}|", w.text));
         self.kids.iter().fold(own, |all, k| all + &k.all_text())
     }
 
-    pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>) -> Entity {
+    /// No letters are smaller than `least`.
+    pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
         let mut e =
             commands.spawn((self.node.clone(), BackgroundColor(self.fill), BorderColor::all(self.edge)));
         if let Some(parent) = parent {
@@ -142,7 +147,7 @@ impl El {
                 Text::new(w.text.clone()),
                 TextFont {
                     font: if w.heavy { fonts.bold.clone() } else { fonts.medium.clone() }.into(),
-                    font_size: FontSize::Px(w.size),
+                    font_size: FontSize::Px(w.size.max(least)),
                     ..default()
                 },
                 TextColor(w.color),
@@ -156,7 +161,7 @@ impl El {
         }
         let id = e.id();
         for kid in &self.kids {
-            kid.spawn(commands, fonts, Some(id));
+            kid.spawn(commands, fonts, Some(id), least);
         }
         id
     }
