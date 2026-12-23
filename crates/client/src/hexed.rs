@@ -72,7 +72,7 @@ pub fn spawn(commands: &mut Commands, parent: Entity, bold: Handle<Font>, medium
         let head = move || {
             let edge = Node { width: px(17), height: px(17), border: UiRect::new(px(0), px(5), px(5), px(0)), ..default() };
             // The corner of a square, turned to that side.
-            let turn = if side > 0.0 { -FRAC_PI_4 } else { PI - FRAC_PI_4 };
+            let turn = if side > 0.0 { FRAC_PI_4 } else { PI + FRAC_PI_4 };
             (Head(side), edge, BorderColor::all(CREAM), UiTransform::from_rotation(Rot2::radians(turn)))
         };
         (Way, Node::default(), children![head(), head()])
