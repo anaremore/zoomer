@@ -15,7 +15,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Rgb, Shape, Surface},
-    bodywork::{RUBBER, SEAL, Top, curve, v},
+    bodywork::{RUBBER, SEAL, SHADE, Top, curve, v},
     garage::Fit,
     lettering::letters,
     net::Session,
@@ -177,8 +177,8 @@ pub fn underglow(m: &mut Shape, half: (f32, f32), colors: [Rgb; 3]) {
     let ring = |grow: (f32, f32), y: f32| Top::ring((half.0 + grow.0, -half.1 - grow.1, half.1 + grow.1), y, 0.45);
     let mut it = Shape::new();
     it.glowing();
-    it.skin(&[ring((0.18, 0.13), 0.018), ring((-0.14, -0.24), 0.018)], |_, _| Some(colors[0]));
-    it.skin(&[ring((0.27, 0.17), 0.015), ring((0.18, 0.13), 0.015)], |_, _| Some(colors[1]));
+    it.skin(&[ring((0.18, 0.13), SHADE + 0.0045), ring((-0.14, -0.24), SHADE + 0.0045)], |_, _| Some(colors[0]));
+    it.skin(&[ring((0.27, 0.17), SHADE + 0.0045), ring((0.18, 0.13), SHADE + 0.0045)], |_, _| Some(colors[1]));
     it.cube(v(half.0 - 0.01, 0.125, 0.0), v(0.04, 0.03, half.1 * 0.8), colors[2]);
     it.mirrored();
     m.add(&it, Transform::IDENTITY);
