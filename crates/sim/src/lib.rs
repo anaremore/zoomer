@@ -1481,7 +1481,9 @@ impl World {
                 self.fly_out(blow, events);
                 return;
             }
-            if self.wrecks(lost) && self.putt.is_none() {
+            // How hard it was for two of the same weight, or a heavy car could plow through all of a run.
+            let felt = if self.is_cut_up() { lost.max((lost + gained) / 2.0) } else { lost };
+            if self.wrecks(felt) && self.putt.is_none() {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
                 events.push(Event::Rammed(gained));

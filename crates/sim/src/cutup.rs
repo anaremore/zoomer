@@ -405,6 +405,21 @@ mod tests {
         assert_eq!(laps, 3);
     }
 
+    /// Heavy cars shrug off a hit that would stop a small one.
+    #[test]
+    fn a_bad_crash_ends_the_run_in_any_car() {
+        for car in CarKind::ALL {
+            let mut w = start(2).with_car(car);
+            let small = |i: &usize| w.traffic.vehicles[*i].kind == Kind::Car && w.traffic.position(*i, 0.0) > 100.0;
+            let i = (0..LANES * PLACES).find(small).unwrap();
+            (w.car.x, w.car.s, w.car.speed) = (w.traffic.vehicles[i].x, w.traffic.position(i, 0.0) - 9.0, 65.0);
+            for _ in 0..TICK_RATE {
+                w.step(Input::default(), &mut Vec::new());
+            }
+            assert_eq!(w.phase, Phase::Done, "{car:?}");
+        }
+    }
+
     /// How far and how long the bot gets, for setting how hard it is.
     #[test]
     fn runs_end_in_a_crash_and_can_be_replayed() {
