@@ -150,6 +150,17 @@ fn green(b: &Bot) -> protocol::Green {
     b.room().green.unwrap()
 }
 
+/// How close two of them were at the same hole.
+fn closest(places: &HashMap<(usize, u8), (f32, f32)>) -> f32 {
+    let mut least = f32::MAX;
+    for (a, p) in places {
+        for (_, q) in places.iter().filter(|(b, _)| b.0 == a.0 && b.1 > a.1) {
+            least = least.min((p.0 - q.0).hypot(p.1 - q.1));
+        }
+    }
+    least
+}
+
 /// Nine holes, all the same on every card in the end. On the way somebody goes for a walk when a hole
 /// is over, and somebody loses the connection while they play and again over the change of a hole.
 fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
@@ -165,7 +176,9 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
     let (mut starts, mut walked, mut aside) = (vec![0; players], false, 0);
     let mut tees: HashMap<(usize, usize), u32> = HashMap::new();
     // Where each of them stood first after a hole.
-    let mut stood: HashMap<(usize, usize), (f32, f32)> = HashMap::new();
+    let mut stood: HashMap<(usize, u8), (f32, f32)> = HashMap::new();
+    // Where the balls of all lay on the tees, as everybody saw them: hole and player.
+    let mut lay: HashMap<(usize, u8), (f32, f32)> = HashMap::new();
     run(&mut bots, 900, |b| {
         for (i, bot) in b.iter().enumerate() {
             let fine = bot.session.reconnecting || bot.session.error.is_none();
@@ -176,9 +189,14 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
                 tees.insert((i, r.hole), r.since);
                 assert!(w.foot.is_none() && w.ride == w.own(w.me as usize) && w.ball.teed, "{i} isn't at tee {}", r.hole + 1);
             }
+            let balls = w.guests.iter().map(|g| (g.id, g.ball)).chain([(bot.room().you, w.ball)]);
+            for (id, ball) in balls.filter(|b| b.1.teed) {
+                let (x, s) = *lay.entry((r.hole, id)).or_insert((ball.pos.x, ball.pos.s));
+                assert!((ball.pos.x - x).hypot(ball.pos.s - s) < 0.02, "{i} sees the ball of {id} elsewhere at tee {}", r.hole + 1);
+            }
             walked |= i == 1 && r.hole == 1 && w.foot.is_some() && !r.done;
             if let Some(foot) = w.foot.as_ref().filter(|_| r.watching && r.sunk) {
-                stood.entry((r.hole, i)).or_insert((foot.x, foot.s));
+                stood.entry((r.hole, i as u8)).or_insert((foot.x, foot.s));
             }
             aside += (r.watching && w.foot.is_some()) as u32;
         }
@@ -215,13 +233,10 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
         let since: Vec<_> = (0..players).filter_map(|i| tees.get(&(i, hole))).collect();
         assert!(since.len() == players && since.iter().all(|s| *s == since[0]), "hole {}: {since:?}", hole + 1);
     }
-    let mut closest = f32::MAX;
-    for (a, p) in &stood {
-        for (_, q) in stood.iter().filter(|(b, _)| b.0 == a.0 && b.1 > a.1) {
-            closest = closest.min((p.0 - q.0).hypot(p.1 - q.1));
-        }
-    }
-    assert!(closest > 1.4, "{closest} m apart beside the cup");
+    let (beside, on_tee) = (closest(&stood), closest(&lay));
+    assert!(beside > 1.4, "{beside} m apart beside the cup");
+    assert_eq!(lay.len(), putt::HOLES * cards.len(), "balls on tees");
+    assert!(on_tee > 2.3, "{on_tee} m apart on the tee");
     assert!(walked && aside > 0 && cuts.is_empty());
     println!("{trouble:?}: {players} players and {computers} bots, nine holes in {took} s");
 }
