@@ -18,7 +18,7 @@ use sim::{
 use crate::{
     art::{Lamp, Palette, Rgb, Shape, Surface, build_all, scatter, tone},
     courses::{CourseLook, Less, Piece},
-    lettering::letters,
+    lettering::{blocks, letters},
     settings::Units,
 };
 

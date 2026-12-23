@@ -477,12 +477,10 @@ fn charger(m: &mut Shape, p: Vec3, busy: bool) {
 /// The name of the place in letters as high as a house, straight ahead and above everything.
 fn hill_letters(m: &mut Shape) {
     let (base, high) = (10.0, 10.5);
-    let mut wide = 0.0;
-    for k in (0..6).rev() {
-        let mut layer = Shape::new();
-        wide = letters(&mut layer, "PUTT PALACE", high, if k == 0 { TANGERINE } else { NAVY });
-        m.add(&layer, Transform::from_xyz(-0.06 * k as f32, base + high / 2.0 - 0.07 * k as f32, -0.28 * k as f32));
-    }
+    let mut name = Shape::new();
+    let wide = blocks(&mut name, "PUTT PALACE", high, v(-0.3, -0.35, -1.4), (TANGERINE, NAVY));
+    // On its beam: capitals begin that far below the middle of their line.
+    m.add(&name, Transform::from_xyz(0.0, base - 0.2 + high * 0.225, 0.0));
     let half = wide / 2.0;
     m.cube(v(0.0, base - 0.5, -0.7), v(wide + 2.0, 0.6, 1.8), WHITE);
     m.cube(v(0.0, base - 0.5, 0.22), v(wide + 2.0, 0.24, 0.06), TANGERINE);
@@ -587,24 +585,25 @@ fn windmill(m: &mut Shape, hole: &Hole) {
     m.cube(at(0.0, (LINTEL + high) / 2.0, s), v(half * 2.0, high - LINTEL, WALL_HALF * 2.0), style.house);
     for front in [1.0, -1.0] {
         // Flat things on the plaster, towards the tee or away from it.
-        let z = -s + front * (WALL_HALF + 0.04);
+        let z = |layer: i32| -s + front * (WALL_HALF + 0.04 + 0.03 * layer as f32);
         let out = Vec3::Z * front;
-        let mut board = |a: Vec2, b: Vec2, wide: f32, color: Rgb| {
+        // What overlaps lies in layers: bricks, beams, windows, their panes, and the frame of the door.
+        let mut board = |layer: i32, a: Vec2, b: Vec2, wide: f32, color: Rgb| {
             let side = (b - a).perp().normalize_or(Vec2::X) * wide / 2.0;
-            let p = |q: Vec2| q.extend(z);
+            let p = |q: Vec2| q.extend(z(layer));
             face(m, [p(a - side), p(b - side), p(b + side), p(a + side)], out, color);
         };
         let q = Vec2::new;
         for y in [4.2, 7.9, high - 0.2] {
-            board(q(left, y), q(-half, y), 0.34, brown);
-            board(q(half, y), q(right, y), 0.34, brown);
+            board(1, q(left, y), q(-half, y), 0.34, brown);
+            board(1, q(half, y), q(right, y), 0.34, brown);
         }
-        board(q(-half, high - 0.2), q(half, high - 0.2), 0.34, brown);
+        board(1, q(-half, high - 0.2), q(half, high - 0.2), 0.34, brown);
         for x in [left + 0.2, (left - half) / 2.0, (right + half) / 2.0, right - 0.2] {
-            board(q(x, 4.2), q(x, high), 0.34, brown);
+            board(1, q(x, 4.2), q(x, high), 0.34, brown);
         }
         for (a, b) in [(left, (left - half) / 2.0), (right, (right + half) / 2.0)] {
-            board(q(a, 8.0), q(b, high - 0.4), 0.26, brown);
+            board(1, q(a, 8.0), q(b, high - 0.4), 0.26, brown);
         }
         // Bricks at the bottom.
         for row in 0..5 {
@@ -615,27 +614,27 @@ fn windmill(m: &mut Shape, hole: &Hole) {
                     let x = a + (k as f32 + 0.5) * w;
                     let y = 0.35 + row as f32 * 0.72;
                     let color = any(&[0xC98A66, 0xBF7D5C, 0xD39A74], rand(row * 7 + k, front as i32 + 5));
-                    board(q(x - w / 2.0 + 0.05, y), q(x + w / 2.0 - 0.05, y), 0.64, color);
+                    board(0, q(x - w / 2.0 + 0.05, y), q(x + w / 2.0 - 0.05, y), 0.64, color);
                 }
             }
         }
         // The frame of the door.
         for side in [-1.0, 1.0] {
-            board(q(side * (half + 0.25), 0.0), q(side * (half + 0.25), LINTEL + 0.4), 0.5, WHITE);
+            board(4, q(side * (half + 0.25), 0.0), q(side * (half + 0.25), LINTEL + 0.4), 0.5, WHITE);
         }
-        board(q(-half - 0.5, LINTEL + 0.3), q(half + 0.5, LINTEL + 0.3), 0.6, WHITE);
+        board(4, q(-half - 0.5, LINTEL + 0.3), q(half + 0.5, LINTEL + 0.3), 0.6, WHITE);
         // Windows with the lights on.
-        for x in [(left - half) / 2.0 + 1.5, (right + half) / 2.0 - 1.5, (left - half) / 2.0 - 1.5, (right + half) / 2.0 + 1.5] {
-            board(q(x, 5.1), q(x, 7.1), 1.5, WHITE);
+        for x in [(left - half) / 2.0 + 1.3, (right + half) / 2.0 - 1.3, (left - half) / 2.0 - 1.3, (right + half) / 2.0 + 1.3] {
+            board(2, q(x, 5.1), q(x, 7.1), 1.5, WHITE);
             for side in [-1.0, 1.0] {
-                board(q(x + side * 1.08, 5.1), q(x + side * 1.08, 7.1), 0.62, SKY_BLUE);
+                board(2, q(x + side * 0.95, 5.1), q(x + side * 0.95, 7.1), 0.4, SKY_BLUE);
             }
         }
     }
     for front in [1.0, -1.0] {
-        let z = -s + front * (WALL_HALF + 0.06);
+        let z = -s + front * (WALL_HALF + 0.13);
         m.glowing();
-        for x in [(left - half) / 2.0 + 1.5, (right + half) / 2.0 - 1.5, (left - half) / 2.0 - 1.5, (right + half) / 2.0 + 1.5] {
+        for x in [(left - half) / 2.0 + 1.3, (right + half) / 2.0 - 1.3, (left - half) / 2.0 - 1.3, (right + half) / 2.0 + 1.3] {
             for (dx, dy) in [(-0.33, 5.6), (0.33, 5.6), (-0.33, 6.55), (0.33, 6.55)] {
                 face(m, [v(x + dx - 0.27, dy - 0.4, z), v(x + dx + 0.27, dy - 0.4, z), v(x + dx + 0.27, dy + 0.4, z), v(x + dx - 0.27, dy + 0.4, z)], Vec3::Z * front, 0xFFD98C);
             }
