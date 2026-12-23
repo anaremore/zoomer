@@ -281,24 +281,28 @@ impl Game {
 
     /// Takes over what the server and the others say, at step `tick`.
     fn settle(&mut self, room: &Room, me: &Player, tick: u32, states: &HashMap<u8, State>, news: &mut VecDeque<News>) {
-        let world = &mut self.world;
+        let (world, share) = (&mut self.world, &self.share);
         world.cars.clear();
         world.driven.clear();
+        let mut rivals = Vec::new();
         for p in room.players.iter().filter(|p| p.playing && p.id != me.id) {
             let Some(state) = states.get(&p.id) else { continue };
             let late = tick.saturating_sub(state.tick);
-            let Body::Driving(car) = state.body else { continue };
+            let Body::Driving(data) = state.body else { continue };
             if late > STALE {
                 continue;
             }
-            let pose = car.ahead(world.road, late as f32 * sim::DT);
+            let pose = data.ahead(world.road, late as f32 * sim::DT);
             let kind = world.traffic.vehicles.get(state.ride as usize).map_or(CarKind::from_index(p.car), |v| v.kind.car());
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
             car.drift = sim::wrap(pose.heading - pose.yaw);
+            let solid = share.is_solid(p.slot) && data.flags & CRASHED == 0 && Share::is_certain(late.into());
+            rivals.push(sim::Rival { id: p.id, body: car.body(), solid });
             world.cars.push(car.body());
             world.driven.push(sim::Driven { vehicle: state.ride as u32, slot: p.slot, body: car.body() });
         }
+        world.see_rivals(tick.into(), &rivals);
         world.be_dead(me.deaths, &mut self.events);
         world.guests.retain(|g| room.players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while news.front().is_some_and(|n| self.share.settle(n, me.id, world)) {

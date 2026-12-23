@@ -9,6 +9,7 @@ mod bodies;
 pub mod bot;
 mod car;
 mod check;
+mod contact;
 mod damage;
 pub mod exact;
 mod foot;
@@ -30,6 +31,7 @@ use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
+pub use contact::{HARDEST_SHOVE, Knock, Rival, Rivals, SAME_SHOVE, SHELTER, SHOVE_REST};
 pub use damage::{Blow, Damage, Harm, LONGEST_FIX, PARTS, Part, QUICKEST_FIX, WORST};
 pub use hops::{Deck, Plate};
 pub use foot::{Act, ENTER_SECONDS, JOG, REACH, RUN, SLOW_ENOUGH, Walker, door};
@@ -723,6 +725,10 @@ pub enum Event {
     /// Two other vehicles ran into each other: one of them, and how hard.
     Pileup(u32, f32),
     Scrape,
+    /// Another player's car hit ours, and how much speed that changed in m/s. Hurts nobody.
+    Shoved(f32),
+    /// It leans on ours, and they slide along each other this fast in m/s.
+    Rub(f32),
     /// Near miss: how close (m) and the style points earned.
     NearMiss(f32, f32),
     /// Cut up traffic: changed lanes this many seconds before running into somebody, whether
@@ -872,6 +878,8 @@ pub struct World {
     pub life: Life,
     /// How many times the player has died this round.
     pub deaths: u8,
+    /// The other players' cars, as far as they can be touched.
+    pub rivals: Rivals,
     /// What the other players drive, for ghosts to ride on.
     pub driven: Vec<Driven>,
     /// The vehicle the player drives, or drove last. Everyone's own car has a number
@@ -913,6 +921,7 @@ impl World {
             foot: None,
             life: Life::Alive,
             deaths: 0,
+            rivals: Rivals::default(),
             driven: Vec::new(),
             ride,
             me: 0,
@@ -1339,6 +1348,9 @@ impl World {
                 self.fall_in(events);
                 self.score_drift(events);
             }
+        }
+        if self.role == Role::Guided {
+            self.against_rivals(events);
         }
         if self.mode == Mode::Race {
             if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {

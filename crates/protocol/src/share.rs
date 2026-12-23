@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use sim::{Life, Mode, Road, TICK_RATE, World};
 
 use crate::{
-    Ball, Body, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Report, Shove, State, Wreck,
+    Ball, Body, Bump, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Report, Shove, State, Wreck,
 };
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
@@ -39,6 +39,8 @@ pub struct Share {
     /// What we touched and the server hasn't answered yet: mark and step. Until
     /// then, what it says about these is out of date.
     unanswered: HashMap<Touched, (u16, u32)>,
+    /// Whose cars are solid for us, a bit for each place on the grid.
+    solid: u8,
 }
 
 impl Share {
@@ -46,6 +48,12 @@ impl Share {
     pub fn start_over(&mut self) {
         self.unanswered.clear();
         self.ball_news = true;
+        self.solid = 0;
+    }
+
+    /// Whether our car can touch the one of the player in this place on the grid.
+    pub fn is_solid(&self, slot: u8) -> bool {
+        self.solid.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// Whether to believe news about something we may have touched since.
@@ -53,11 +61,20 @@ impl Share {
         !self.unanswered.contains_key(&about)
     }
 
+    /// Whether we heard about a car recently enough to run into it, so many steps ago.
+    pub fn is_certain(late: f64) -> bool {
+        late < (TICK_RATE * 7 / 20) as f64
+    }
+
     /// Changes our world to match. False if it is about a step we haven't reached.
     pub fn settle(&mut self, news: &News, you: u8, world: &mut World) -> bool {
         let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick);
         if latest > world.tick && latest - world.tick < TICK_RATE {
             return false;
+        }
+        self.solid = news.solid;
+        for bump in &news.bumps {
+            world.shoved_by(bump.with, bump.tick, bump.push());
         }
         let ago = |tick: u32| world.tick.saturating_sub(tick);
         let (now, tick) = (ago(news.tick), world.tick);
@@ -101,6 +118,7 @@ impl Share {
         // The first touch goes out at once.
         let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
         let urgent = hit
+            || !world.rivals.knocks.is_empty()
             || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(v as u16)))
             || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
         if world.tick - self.last_sent < every && !urgent {
@@ -129,6 +147,12 @@ impl Share {
                 hits.push(Hit { mark: touch(Touched::Ball(owner)), owner, report });
             }
         }
+        let bumps = std::mem::take(&mut world.rivals.knocks);
+        let bumps = bumps.iter().map(|knock| {
+            *mark = mark.wrapping_add(1);
+            (*mark, Bump::of(knock))
+        });
+        let bumps = bumps.collect();
         let report = Report {
             tick,
             number: self.taken,
@@ -143,7 +167,7 @@ impl Share {
             (self.ball, self.ball_news) = (ball, false);
         }
         let state = Some(self.motion.state(world, signals));
-        Some(Play { seen: 0, state, ball, shoves, hits })
+        Some(Play { seen: 0, state, ball, shoves, hits, bumps })
     }
 }
 
@@ -193,7 +217,19 @@ impl Motion {
         }
         // A finished player's world stands still.
         let done = w.phase == sim::Phase::Done;
-        let mut car = Car::of(&w.car, self.turn, self.accel);
+        let (mut turn, mut accel) = (self.turn, self.accel);
+        let leaning = w.is_leaning();
+        if leaning {
+            // Straight on along the road. If both games guessed ahead how the other one gives way,
+            // each would give way to that in turn, and the cars would tremble.
+            let bend = w.road.curvature(w.car.s);
+            turn = bend * w.car.velocity_s() / (1.0 - bend * w.car.x);
+            accel = 0.0;
+        }
+        let mut car = Car::of(&w.car, turn, accel);
+        if leaning {
+            car.spin = car.turn;
+        }
         if done {
             (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
         }

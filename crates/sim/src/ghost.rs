@@ -77,6 +77,9 @@ impl World {
     /// Whether the driver is thrown out of a car that went this fast before a hit that cost
     /// it `lost`, both to the right and down the road.
     pub(crate) fn throws_out(&self, before: (f32, f32), lost: f32) -> bool {
+        if self.is_sheltered() {
+            return false;
+        }
         let now = self.car.body();
         let pace = before.0.long_side(before.1);
         // Being shoved on, or aside, is not being stopped.

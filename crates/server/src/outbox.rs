@@ -9,7 +9,7 @@ use std::{
 };
 
 use protocol::{
-    Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
+    Bump, Greeting, Line, MOVES_AT_ONCE, Move, News, Notice, Refusal, Report, Room, State, ToClient, encode,
 };
 use tokio::sync::Notify;
 
@@ -24,6 +24,8 @@ const NEWS_EVERY: Duration = Duration::from_millis(8);
 const MAX_IN_FLIGHT: u16 = 64;
 /// Lines of chat kept for a player who isn't getting any, and for who joins later.
 pub const CHAT_KEPT: usize = 20;
+/// Hits by other players kept for one who isn't getting any.
+const BUMPS_KEPT: usize = 6;
 
 #[derive(Default)]
 pub struct Outbox {
@@ -41,6 +43,10 @@ struct Waiting {
     states: Vec<(u8, State)>,
     balls: Vec<(u8, Report)>,
     moves: Vec<traffic::News>,
+    bumps: VecDeque<Bump>,
+    solid: u8,
+    /// `solid` has changed since it was last sent.
+    changes: bool,
     heard: u16,
     /// `heard` is news too. The one before it was `told`.
     answer: bool,
@@ -112,6 +118,24 @@ impl Outbox {
         }
     }
 
+    /// Whose cars are solid for the player.
+    pub fn solid(&self, slots: u8) {
+        self.put(|w| {
+            w.changes |= w.solid != slots;
+            w.solid = slots;
+        });
+    }
+
+    pub fn bump(&self, bump: Bump) {
+        self.put(|w| {
+            // By then the first ones are too old to matter.
+            if w.bumps.len() >= BUMPS_KEPT {
+                w.bumps.pop_front();
+            }
+            w.bumps.push_back(bump);
+        });
+    }
+
     /// The player's shoves and hits up to this one have been dealt with. Say so
     /// after what came of them.
     pub fn heard(&self, mark: u16) {
@@ -160,7 +184,7 @@ impl Outbox {
             pong
         } else if let Some(line) = w.chat.pop_front() {
             ToClient::Chat(line)
-        } else if !w.answer && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
+        } else if !w.answer && !w.changes && w.bumps.is_empty() && w.states.is_empty() && w.balls.is_empty() && w.moves.is_empty()
             || w.sent.wrapping_sub(w.confirmed) >= MAX_IN_FLIGHT
         {
             return Due::Wait(None);
@@ -170,6 +194,7 @@ impl Outbox {
                 return Due::Wait(Some(NEWS_EVERY - since));
             }
             w.last_news = Some(now);
+            w.changes = false;
             w.sent = w.sent.wrapping_add(1);
             let some = w.moves.len().min(MOVES_AT_ONCE);
             let moves: Vec<_> = w.moves.drain(..some).collect();
@@ -182,6 +207,8 @@ impl Outbox {
                 cars: std::mem::take(&mut w.states),
                 balls: std::mem::take(&mut w.balls),
                 tick,
+                solid: w.solid,
+                bumps: w.bumps.drain(..).collect(),
                 moves: moves
                     .iter()
                     .map(|&(vehicle, at, now)| Move { vehicle, ago: tick - at, now })
