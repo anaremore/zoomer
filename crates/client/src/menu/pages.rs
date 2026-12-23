@@ -1230,7 +1230,8 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, 106.0, false));
+    // A line about the golf carts needs some of the room.
+    .kids(car_picker(v, rows, if room.setup.is_putt() && room.setup.carts { 72.0 } else { 106.0 }, false));
     options = options.kids([space(4.0)]).kids(events::next_up(room, v.menu.laying_out, rows)).kids([space(4.0)]);
     let counts = v.session.starts_in.is_some();
     options = options.kids([if !host {

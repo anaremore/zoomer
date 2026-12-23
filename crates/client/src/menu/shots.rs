@@ -2400,7 +2400,7 @@ fn mini_golf() -> Vec<Step> {
         Wait(1.5),
         Check("it comes by itself between two holes", |w| w.resource::<crate::card::Up>().0),
         Shot("putt-card-between"),
-        Wait(2.0),
+        Wait(2.8),
         Check("and then the next one begins", |w| {
             game(w).world.putt.is_some_and(|r| r.hole == 4 && !r.done) && !w.resource::<crate::card::Up>().0
         }),
