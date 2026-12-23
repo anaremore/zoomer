@@ -899,6 +899,8 @@ impl Ctx<'_> {
         self.menu.asking = None;
         self.menu.board = None;
         self.menu.layers.clear();
+        // Or it is drawn once more, and takes the focus with it.
+        self.menu.finish = false;
         self.door(Door::List);
         // Whatever was tried on goes back.
         self.settings.trial = None;

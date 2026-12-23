@@ -1125,7 +1125,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, if host || room.bots.count > 0 { 70.0 } else { 106.0 }, false));
+    .kids(car_picker(v, rows, if host || room.bots.count > 0 || s.mode == Mode::Golf { 70.0 } else { 106.0 }, false));
     let hear = || fact("Voices in the match", if house.voice { hear_name(room.hear) } else { "Off here" }.into());
     options = if host {
         // Where the server leaves no choice, there is nothing to step through.
@@ -1174,7 +1174,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         .kids((room.bots.count > 0).then(|| low(fact("Bots", wanted_bots(room)))))
     };
     // There is no room for both.
-    if !(host && house.bots) {
+    if !(host && house.bots || room.bots.count > 0) {
         options = options.kids([medium(mode_rule(s), 20.0, DIM).inset()]);
     }
     options = options.kids([space(8.0)]);

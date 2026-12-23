@@ -1960,6 +1960,8 @@ fn script() -> Vec<Step> {
             (g.world.combo, g.world.combo_left) = (28, 3.0);
             (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
         }),
+        // The news of what was unlocked slides in.
+        Wait(0.5),
         Shot("hud-widest"),
         Wait(0.6),
         Check("a long combo earns something", |w| settings(w).bought.iter().any(|b| b == "eyes_shield")),
@@ -2137,7 +2139,8 @@ fn ends() -> Vec<Step> {
         Wait(0.5),
         Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
         Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
-        Wait(6.0),
+        // A show around the hole makes the film longer.
+        Wait(8.5),
         Click(Id::NextCourse, 0.5),
         Release,
         Wait(0.5),
