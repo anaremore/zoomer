@@ -66,6 +66,15 @@ struct Watched {
     high: bool,
 }
 
+/// The slot machine while its reels turn.
+struct Slot {
+    at: Spot,
+    turning: u8,
+    /// Seconds until the next click, and since they began.
+    click: f32,
+    since: f32,
+}
+
 /// What a ball is worth, once it lies still.
 struct Reward {
     shots: Vec<Shot>,
@@ -86,7 +95,9 @@ pub struct Caddie {
     knocks: f32,
     clacks: f32,
     sighs: f32,
-    wonders: [f32; Marvel::COUNT],
+    /// What of the scenery was heard a moment ago, and for how long it has to be quiet.
+    wonders: Vec<(Marvel, f32)>,
+    slot: Option<Slot>,
     /// Seconds until a gull has something to say.
     gull: f32,
     cheer: f32,
@@ -178,9 +189,11 @@ impl Caddie {
             self.stuck.clear();
             self.reward = None;
         }
-        for rest in self.wonders.iter_mut().chain([&mut self.knocks, &mut self.clacks, &mut self.sighs]) {
+        for rest in [&mut self.knocks, &mut self.clacks, &mut self.sighs] {
             *rest -= dt;
         }
+        self.wonders.iter_mut().for_each(|w| w.1 -= dt);
+        self.wonders.retain(|w| w.1 > 0.0);
         self.cheer *= (-dt / 1.5).exp();
         let mut i = 0;
         while i < self.later.len() {
@@ -197,6 +210,9 @@ impl Caddie {
         self.paper(scene, out);
         for wonder in wonders {
             self.wonder(scene, wonder, rng, out);
+        }
+        if let Some(work) = green.works.last_mut() {
+            self.reels(scene, work, rng, out);
         }
 
         // The hours of `palace::look`: the gulls go to sleep, and the crickets wake up.
@@ -619,11 +635,15 @@ impl Caddie {
     /// The surprises of the scenery, which has noticed somebody.
     fn wonder(&mut self, scene: &Scene, wonder: &Wonder, rng: &mut Noise, out: &mut Vec<Shot>) {
         let (kind, (x, s)) = (wonder.kind, wonder.at);
-        let rest = &mut self.wonders[kind as usize];
-        if *rest > 0.0 {
+        if self.wonders.iter().any(|w| w.0 == kind) {
             return;
         }
-        *rest = WONDER_REST;
+        let rest = match kind {
+            Marvel::Rocket => rng.range(0.35, 0.8),
+            Marvel::Stop(_) => 0.2,
+            _ => WONDER_REST,
+        };
+        self.wonders.push((kind, rest));
         let (pan, gain) = place(scene, x, s, 26.0);
         let mut play = |shot: Shot, much: f32| out.push(shot.vary(rng, 0.05).placed(pan, gain * much));
         match kind {
@@ -637,11 +657,40 @@ impl Caddie {
             Marvel::Lances => play(sounds::lances(), 0.8),
             Marvel::Eruption => play(sounds::eruption(), 0.75),
             Marvel::Rocket => {
-                *rest = rng.range(0.35, 0.8);
                 let far = rng.range(0.16, 0.30);
                 out.push(sounds::rocket(rng).placed(pan, far));
             }
+            Marvel::Lever => play(sounds::lever(), 1.0),
+            Marvel::Spin => self.slot = Some(Slot { at: (x, s), turning: 3, click: 0.0, since: 0.0 }),
+            Marvel::Stop(k) => {
+                play(sounds::stop(k.into()), 1.0);
+                if let Some(slot) = &mut self.slot {
+                    slot.turning = 2u8.saturating_sub(k);
+                }
+            }
+            Marvel::NearMiss => play(sounds::near_miss(), 1.0),
+            Marvel::Win => {
+                out.extend(sounds::jackpot(rng).map(|s| s.placed(pan, gain)));
+                self.cheer = self.cheer.max(0.40);
+            }
         }
+    }
+
+    /// The whir and the clicking of the reels, less with each that stops.
+    fn reels(&mut self, scene: &Scene, work: &mut Work, rng: &mut Noise, out: &mut Vec<Shot>) {
+        let Some(slot) = self.slot.as_mut().filter(|slot| slot.turning > 0 && slot.since < 9.0) else {
+            self.slot = None;
+            return;
+        };
+        let (pan, gain) = place(scene, slot.at.0, slot.at.1, 26.0);
+        let much = f32::from(slot.turning) / 3.0;
+        slot.since += scene.dt;
+        slot.click -= scene.dt;
+        if slot.click <= 0.0 {
+            slot.click = 0.05 + 0.03 * (1.0 - much);
+            out.push(sounds::ratchet().vary(rng, 0.10).placed(pan, gain * (0.35 + 0.35 * much)));
+        }
+        *work = Work { hum: 0.7 * much, whoosh: 0.35 * much, color: 1250.0 + 350.0 * much, pan, gain, ..Work::default() };
     }
 }
 

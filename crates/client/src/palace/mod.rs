@@ -37,6 +37,7 @@ pub struct Wonder {
     pub at: (f32, f32),
 }
 
+#[allow(dead_code)] // The slot machine is still being built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marvel {
     Coin,
@@ -49,10 +50,16 @@ pub enum Marvel {
     Lances,
     Eruption,
     Rocket,
+    /// The slot machine: somebody pulls its lever, the reels begin to turn, each of them stops (0 to 2), and what comes of
+    /// it. It whirs from `Spin` to the last `Stop`.
+    Lever,
+    Spin,
+    Stop(u8),
+    NearMiss,
+    Win,
 }
 
 impl Marvel {
-    pub const COUNT: usize = Marvel::Rocket as usize + 1;
 
     fn at(self, place: Vec3) -> Wonder {
         Wonder { kind: self, at: (place.x, -place.z) }

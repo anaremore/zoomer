@@ -552,6 +552,52 @@ pub fn reels() -> [Shot; 2] {
     ]
 }
 
+/// The long lever of the slot machine comes down, and its spring winds up something.
+pub fn lever() -> Shot {
+    let tooth = |k: f32| noise(0.10, 1900.0 + 140.0 * k, 1.8, 0.007).at(0.05 + 0.034 * k);
+    Shot::new([
+        warm(0.12, 175.0, 0.07).slide(240.0, 0.10).attack(0.02),
+        tooth(0.0), tooth(1.0), tooth(2.0),
+        tone(0.52, 132.0, 0.10).slide(66.0, 0.04).at(0.19),
+        warm(0.26, 318.0, 0.06).slide(236.0, 0.04).at(0.19),
+        noise(0.36, 1150.0, 0.8, 0.026).at(0.19),
+        tone(0.08, 743.0, 0.17).at(0.19),
+    ])
+}
+
+/// A reel stops, the first, the second or the third. Each is higher, and everybody holds their breath.
+pub fn stop(k: usize) -> Shot {
+    let f = [E5, GS5, B5][k.min(2)];
+    Shot::new([
+        tone(0.34, 145.0, 0.06).slide(84.0, 0.03),
+        noise(0.28, 1500.0, 0.9, 0.013),
+        warm(0.15, f, 0.10).attack(0.003),
+        tone(0.06, f * 2.76, 0.045).attack(0.002),
+    ])
+}
+
+/// Two of three. Well.
+pub fn near_miss() -> Shot {
+    let voice = |amp, f: f32, at| warm(amp, f, 0.15).slide(f * 0.76, 0.24).at(at).attack(0.05);
+    Shot::new([
+        voice(0.075, 392.0, 0.0), voice(0.060, 311.1, 0.03), voice(0.040, 784.0, 0.02),
+        warm(0.12, B4, 0.05).at(0.42).attack(0.004), warm(0.12, FS4, 0.05).at(0.54).attack(0.004), warm(0.13, E4, 0.13).at(0.66).attack(0.004),
+    ])
+}
+
+/// All three the same: its bell goes off, and coins fall into the tray.
+pub fn jackpot(rng: &mut Noise) -> [Shot; 4] {
+    let mut at = 0.35;
+    let bells = |amp: f32, up: f32, long: f32| std::array::from_fn::<_, 8, _>(|k| tone(amp, [GS5, E6][k % 2] * up, long).at(k as f32 * 0.105).attack(0.002));
+    let mut coins = |amp: f32| {
+        Shot::new(std::array::from_fn::<_, 8, _>(|k| {
+            at += rng.range(0.055, 0.120);
+            tone(amp * rng.range(0.6, 1.0), [2637.0, 3136.0, 2960.0, 3520.0][k % 4] * rng.range(0.97, 1.03), rng.range(0.03, 0.09)).at(at).attack(0.0015)
+        }))
+    };
+    [Shot::new(bells(0.15, 1.0, 0.085)).important(0.15), Shot::new(bells(0.045, 2.76, 0.03)), coins(0.085), coins(0.070)]
+}
+
 /// Rubber, as every duck.
 pub fn duck(rng: &mut Noise) -> Shot {
     let f = rng.range(0.92, 1.10);
