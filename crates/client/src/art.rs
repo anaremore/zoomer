@@ -520,6 +520,11 @@ impl Shape {
         Self::default()
     }
 
+    /// What following faces have in the last number of their color.
+    pub fn number(&self) -> f32 {
+        self.alpha.unwrap_or(1.0)
+    }
+
     /// Following faces ignore light and shadow.
     pub fn glowing(&mut self) -> &mut Self {
         self.alpha = Some(0.0);

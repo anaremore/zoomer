@@ -17,7 +17,7 @@ use sim::CarKind;
 use crate::{
     art::{Facet, Shape},
     epic::{self, doll::{Cast, Feel}},
-    garage,
+    garage, palace,
     people::{Character, Slot, cast, rig, seat},
     plate::Plate,
     rides,
@@ -30,6 +30,8 @@ const APART: f32 = 0.0008;
 const SLOPE: f32 = 2.5e-6;
 /// How large a pixel is, as a share of how far away it is.
 const PIXEL: f32 = 0.65e-3;
+/// The cosine of how much two faces lean against each other at most. Those that lean more only meet in a line.
+const ALIKE: f32 = 0.9986;
 const CELL: f32 = 0.25;
 
 struct Face {
@@ -170,7 +172,7 @@ fn fights(shape: &Shape, eyes: &Eyes, least: f32) -> Vec<Fight> {
             for &k in &cell_faces[n + 1..] {
                 let b = &all[k as usize];
                 // Each pair counts in only one of the cells that both are in.
-                if a.color == b.color || a.normal.dot(b.normal) < 0.94 || a.low.cmpgt(b.high).any() || b.low.cmpgt(a.high).any() {
+                if a.color == b.color || a.normal.dot(b.normal) < ALIKE || a.low.cmpgt(b.high).any() || b.low.cmpgt(a.high).any() {
                     continue;
                 }
                 let Some((area, middle, gap)) = overlap(a, b) else { continue };
@@ -270,6 +272,17 @@ fn nothing_flickers_on_a_car() {
         }
     }
     look_at_all(jobs);
+}
+
+/// The holes of the putting course, with all that is painted on them.
+#[test]
+fn nothing_flickers_on_the_felt() {
+    let jobs = palace::build().into_iter().take(sim::putt::HOLES * 2).step_by(2).enumerate().map(|(i, mut piece)| -> Job {
+        // Nobody sees what faces the ground.
+        piece.shape.take(|f| f.way().y < -0.9);
+        Box::new(move || look(&format!("hole {}", i + 1), &piece.shape, &Eyes::Around, 30.0))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
 }
 
 /// Everything from the shop on every car.
