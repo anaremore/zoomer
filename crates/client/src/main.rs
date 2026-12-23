@@ -92,6 +92,7 @@ mod track;
 mod trim;
 mod update;
 mod voice;
+mod warm;
 mod wear;
 
 use bevy::{
@@ -660,6 +661,7 @@ fn main() -> AppExit {
             (threads::plugin, update::plugin),
             (
                 timing::plugin,
+                warm::plugin,
                 #[cfg(target_os = "macos")]
                 quit::plugin,
             ),

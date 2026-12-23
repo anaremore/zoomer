@@ -198,7 +198,7 @@ struct Wet {
 }
 
 fn fall(
-    (game, time): (Res<Game>, Res<Time<Real>>),
+    (game, time, warming): (Res<Game>, Res<Time<Real>>, Res<crate::warm::Warming>),
     settings: Res<Settings>,
     session: Res<Session>,
     sky: Res<Sky>,
@@ -211,6 +211,12 @@ fn fall(
     mut before: Local<(Vec3, f32)>,
 ) {
     let w = &game.world;
+    if w.weather != Weather::Rain && warming.is_on() {
+        // There is nothing in it yet.
+        drops.set_if_neq(Visibility::Inherited);
+        plumes.iter_mut().take(1).for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Inherited));
+        return;
+    }
     if w.weather != Weather::Rain {
         drops.set_if_neq(Visibility::Hidden);
         plumes.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));

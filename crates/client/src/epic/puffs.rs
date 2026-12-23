@@ -216,7 +216,7 @@ fn sheet(puffs: &[(Puff, f32)], eye: Vec3) -> Mesh {
 
 fn draw(
     time: Res<Time<Real>>,
-    game: Res<Game>,
+    (game, warming): (Res<Game>, Res<crate::warm::Warming>),
     mut puffs: ResMut<Puffs>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut papers: ResMut<Assets<Paper>>,
@@ -253,6 +253,9 @@ fn draw(
             _ => eye.translation,
         };
         let mine: Vec<_> = puffs.list.iter().filter(|p| p.0.shop == sheet.0).copied().collect();
+        if mine.is_empty() && warming.is_on() {
+            continue;
+        }
         if mine.is_empty() {
             visible.set_if_neq(Visibility::Hidden);
             continue;

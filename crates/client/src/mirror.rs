@@ -120,6 +120,7 @@ fn hang(
 fn look(
     game: Res<Game>,
     settings: Res<Settings>,
+    warming: Res<crate::warm::Warming>,
     mut camera: Single<(&mut Camera, &mut Transform), With<Backwards>>,
     mut panes: Query<&mut Visibility, With<Glass>>,
     mut odd: Local<bool>,
@@ -130,7 +131,7 @@ fn look(
     let (camera, place) = &mut *camera;
     // It shows the whole world once more. Slow computers do that for every other picture.
     *odd = !*odd && settings.lighter;
-    let now = on && !*odd;
+    let now = on && !*odd || warming.is_on();
     if camera.is_active != now {
         camera.is_active = now;
     }
