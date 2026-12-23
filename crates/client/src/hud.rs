@@ -295,12 +295,14 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextShadow { offset: Vec2::splat(4.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
-                write(Label::Detail, false, 30.0, CREAM),
                 Backed,
                 Node { padding: UiRect::axes(px(14), px(4)), ..default() },
                 BackgroundColor(Color::NONE),
-                TextLayout::justify(Justify::Center),
-                TextShadow { offset: Vec2::splat(2.5), color: Color::srgb(0.14, 0.11, 0.23) },
+                children![(
+                    write(Label::Detail, false, 30.0, CREAM),
+                    TextLayout::justify(Justify::Center),
+                    TextShadow { offset: Vec2::splat(2.5), color: Color::srgb(0.14, 0.11, 0.23) },
+                )],
             ),
             (
                 write(Label::Payout, true, 46.0, ACCENT),
@@ -546,10 +548,11 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     })
 }
 
-fn back(game: Res<Game>, mut texts: Query<(&Text, &mut BackgroundColor), With<Backed>>) {
+fn back(game: Res<Game>, texts: Query<&Text>, mut backs: Query<(&Children, &mut BackgroundColor), With<Backed>>) {
     let golf = game.world.putt.is_some() && !game.paused;
-    for (text, mut color) in &mut texts {
-        let new = if golf && !text.is_empty() { PANEL.with_alpha(0.7) } else { Color::NONE };
+    for (inside, mut color) in &mut backs {
+        let says = texts.iter_many(inside).any(|text| !text.is_empty());
+        let new = if golf && says { PANEL.with_alpha(0.7) } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }
 }
