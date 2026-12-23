@@ -1,6 +1,6 @@
 //! The encoder that every Mac has, through AVFoundation.
 
-use std::{path::Path, ptr::NonNull, time::Duration};
+use std::{collections::VecDeque, path::Path, ptr::NonNull, time::{Duration, Instant}};
 
 use objc2::{Message, rc::{Retained, autoreleasepool}, runtime::AnyObject};
 use objc2_av_foundation::{
@@ -14,7 +14,7 @@ use objc2_core_audio_types::{AudioStreamBasicDescription, kAudioFormatFlagIsPack
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::{CMAudioFormatDescriptionCreate, CMBlockBuffer, CMFormatDescription, CMSampleBuffer, CMSampleTimingInfo, CMTime, kCMBlockBufferAssureMemoryNowFlag, kCMTimeInvalid};
 use objc2_core_video::{
-    CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+    CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
     CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVPixelBufferHeightKey, kCVPixelBufferPixelFormatTypeKey,
     kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
 };
@@ -25,6 +25,12 @@ use crate::audio::tape::RATE;
 
 type Settings = NSDictionary<NSString, AnyObject>;
 
+/// Pictures that may wait for the encoder. Each takes up 4 MB. It wants about a second of
+/// sound ahead of them, so there are up to 25.
+const WAITING: usize = 60;
+/// An encoder that takes nothing for so long never will again.
+const PATIENCE: Duration = Duration::from_secs(10);
+
 pub struct Writer {
     writer: Retained<AVAssetWriter>,
     video: Retained<AVAssetWriterInput>,
@@ -33,6 +39,10 @@ pub struct Writer {
     format: CFRetained<CMFormatDescription>,
     pictures: i64,
     heard: i64,
+    /// What the encoder didn't take yet. It lays pictures and sound into the file by turns, and takes
+    /// no more of one before it has enough of the other, so to wait for only one of them is to wait forever.
+    seen: VecDeque<(CFRetained<CVPixelBuffer>, CMTime)>,
+    sounds: VecDeque<CFRetained<CMSampleBuffer>>,
 }
 
 fn number(n: u32) -> Retained<AnyObject> {
@@ -128,7 +138,7 @@ impl Writer {
             let status = CMAudioFormatDescriptionCreate(None, NonNull::from(&mut plain), 0, std::ptr::null(), 0, std::ptr::null(), None, NonNull::from(&mut format));
             let format = NonNull::new(format.cast_mut()).filter(|_| status == 0).ok_or_else(|| format!("no format for sound: {status}"))?;
             let format = CFRetained::from_raw(format);
-            let it = Self { writer, video, audio, pixels, format, pictures: 0, heard: 0 };
+            let it = Self { writer, video, audio, pixels, format, pictures: 0, heard: 0, seen: VecDeque::new(), sounds: VecDeque::new() };
             if !it.writer.startWriting() {
                 return Err(it.problem());
             }
@@ -142,25 +152,41 @@ impl Writer {
         unsafe { self.writer.error() }.map_or_else(|| "macOS didn't say why".into(), |e| e.to_string())
     }
 
-    /// Until it takes more. To push it would end the game.
-    fn wait(&self, input: &AVAssetWriterInput) -> Result<(), String> {
-        for _ in 0..5000 {
-            // SAFETY: plain questions.
+    /// Hands over whatever it takes, until no more than so many pictures and sounds are left.
+    /// To push it would end the game.
+    fn pass(&mut self, pictures: usize, sounds: usize) -> Result<(), String> {
+        let mut since = Instant::now();
+        loop {
+            let before = self.seen.len() + self.sounds.len();
+            // SAFETY: it is asked before it is given anything, and only this thread gives it something.
             unsafe {
                 if self.writer.status() != AVAssetWriterStatus::Writing {
                     return Err(self.problem());
                 }
-                if input.isReadyForMoreMediaData() {
-                    return Ok(());
+                if self.video.isReadyForMoreMediaData() && let Some((picture, at)) = self.seen.pop_front()
+                    && !self.pixels.appendPixelBuffer_withPresentationTime(&picture, at)
+                {
+                    return Err(self.problem());
+                }
+                if self.audio.isReadyForMoreMediaData() && let Some(sound) = self.sounds.pop_front()
+                    && !self.audio.appendSampleBuffer(&sound)
+                {
+                    return Err(self.problem());
                 }
             }
-            std::thread::sleep(Duration::from_millis(2));
+            if self.seen.len() + self.sounds.len() < before {
+                since = Instant::now();
+            } else if self.seen.len() <= pictures && self.sounds.len() <= sounds {
+                return Ok(());
+            } else if since.elapsed() > PATIENCE {
+                return Err("the encoder has stopped".into());
+            } else {
+                std::thread::sleep(Duration::from_millis(2));
+            }
         }
-        Err("the encoder has stopped".into())
     }
 
     fn see(&mut self, picture: &Picture) -> Result<(), String> {
-        self.wait(&self.video)?;
         // SAFETY: the buffer is locked while it is written to, and only rows that it has are.
         unsafe {
             let pool = self.pixels.pixelBufferPool().ok_or("no room for pictures")?;
@@ -183,16 +209,13 @@ impl Writer {
                 }
             }
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
-            if !self.pixels.appendPixelBuffer_withPresentationTime(&buffer, CMTime::new(self.pictures, FPS as i32)) {
-                return Err(self.problem());
-            }
+            self.seen.push_back((buffer, CMTime::new(self.pictures, FPS as i32)));
         }
         self.pictures += 1;
         Ok(())
     }
 
     fn hear(&mut self, sound: &[[i16; 2]]) -> Result<(), String> {
-        self.wait(&self.audio)?;
         let bytes = size_of_val(sound);
         let Some(first) = NonNull::new(sound.as_ptr().cast_mut()).filter(|_| bytes > 0) else { return Ok(()) };
         // SAFETY: the buffer has room for all of it, and makes a copy.
@@ -215,9 +238,7 @@ impl Writer {
             let (size, mut sample) = (4usize, std::ptr::null_mut());
             let status = CMSampleBuffer::create_ready(None, Some(&block), Some(&self.format), sound.len() as _, 1, &timing, 1, &size, NonNull::from(&mut sample));
             let sample = NonNull::new(sample).filter(|_| status == 0).ok_or_else(|| format!("no sample of sound: {status}"))?;
-            if !self.audio.appendSampleBuffer(&CFRetained::from_raw(sample)) {
-                return Err(self.problem());
-            }
+            self.sounds.push_back(CFRetained::from_raw(sample));
         }
         self.heard += sound.len() as i64;
         Ok(())
@@ -228,15 +249,19 @@ impl Encoder for Writer {
     fn add(&mut self, picture: &Picture, sound: &[[i16; 2]]) -> Result<(), String> {
         autoreleasepool(|_| {
             self.see(picture)?;
-            self.hear(sound)
+            self.hear(sound)?;
+            self.pass(WAITING, usize::MAX)
         })
     }
 
-    fn finish(self: Box<Self>) -> Result<(), String> {
+    fn finish(mut self: Box<Self>) -> Result<(), String> {
         // SAFETY: nothing is added after this. It may wait, for this thread has nothing else to do.
         autoreleasepool(|_| unsafe {
-            self.video.markAsFinished();
+            // The last pictures wait for more sound until it is said that there is none.
+            self.pass(usize::MAX, 0)?;
             self.audio.markAsFinished();
+            self.pass(0, 0)?;
+            self.video.markAsFinished();
             #[allow(deprecated)]
             let done = self.writer.finishWriting();
             if done && self.writer.status() == AVAssetWriterStatus::Completed { Ok(()) } else { Err(self.problem()) }
