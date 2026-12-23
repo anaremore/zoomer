@@ -7,6 +7,7 @@
 
 mod cast;
 mod hands;
+mod putt;
 
 use std::{
     collections::{HashMap, VecDeque},

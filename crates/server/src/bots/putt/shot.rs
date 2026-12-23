@@ -1,0 +1,287 @@
+//! Which way to hit the ball, and how hard. The bot rolls it ahead for a few hundred shots, from walls and
+//! over ramps as it may come, and takes the one that leaves the fewest strokes even if it isn't hit well.
+//! What a hit does to the ball it asks the rules, so nothing here has to change with them.
+
+use std::f32::consts::TAU;
+
+use sim::{BALL_RADIUS, Ball, BallEvent, Body, Car, CarKind, DT, Road, Vec3, putt::Spot, upcoming_hit, wrap};
+
+use super::{dice::Dice, lay::Lay, way::{Goal, Shape}};
+
+/// Steps of the rules to one of looking ahead, and the most seconds of that.
+const COARSE: u32 = 4;
+const LONGEST: f32 = 14.0;
+/// How fast the car may be when it hits, m/s.
+const SPEEDS: [f32; 9] = [1.4, 2.4, 3.6, 5.2, 7.2, 9.5, 12.0, 15.0, 18.0];
+/// The best this many of a first look get a second one.
+const PICKED: usize = 6;
+/// Strokes that a hit costs that makes the ball come back into the car, or run into something that nobody
+/// can tell where it sends it: another ball, or a car.
+const COMES_BACK: f32 = 0.7;
+const RUNS_INTO: f32 = 0.6;
+
+/// Where to hit the ball from.
+#[derive(Clone, Copy, Debug)]
+pub struct Shot {
+    /// Where the ball lies.
+    pub ball: Spot,
+    /// Which way the car points, how fast it goes, and how far to its right the ball is.
+    pub heading: f32,
+    pub speed: f32,
+    pub offset: f32,
+    /// Strokes from here to the cup, this one included.
+    pub worth: f32,
+}
+
+impl Shot {
+    /// The middle of the car when it touches the ball, or so far before.
+    pub fn stand(&self, shape: &Shape, before: f32) -> Spot {
+        let ((sin, cos), back) = (self.heading.sin_cos(), shape.half_length + BALL_RADIUS + before);
+        (self.ball.0 - cos * self.offset - sin * back, self.ball.1 + sin * self.offset - cos * back)
+    }
+
+    /// Room it takes to get this fast and be straight by then.
+    pub fn run_up(&self) -> f32 {
+        1.5 + self.speed * self.speed / 11.0
+    }
+
+    pub fn goal(&self, lay: &Lay, shape: &Shape) -> Goal {
+        let (x, s) = self.stand(shape, 0.0);
+        let least = self.run_up();
+        let far = free(lay, shape, self, least + 7.0);
+        Goal::Behind { x, s, heading: self.heading, near: least.min(far - 0.5).max(0.4), far: far.max(1.0) }
+    }
+
+    /// Off by so much, for whoever does not hit it as they meant to.
+    pub fn off(&self, aim: f32, speed: f32) -> Self {
+        Self { heading: wrap(self.heading + aim), speed: self.speed * speed, ..*self }
+    }
+}
+
+/// How far the car can stand back behind the ball, up to `most`. Below zero if it can't even touch it.
+fn free(lay: &Lay, shape: &Shape, shot: &Shot, most: f32) -> f32 {
+    let mut far = 0.0;
+    while far <= most {
+        let (x, s) = shot.stand(shape, far);
+        if shape.spare(lay, x, s, shot.heading) < 0.0 {
+            return far - 0.5;
+        }
+        far += 0.5;
+    }
+    most
+}
+
+/// How the ball leaves a car of this kind, across and along the way that it points.
+pub fn struck(kind: CarKind, speed: f32, offset: f32) -> Spot {
+    let ball = Ball { teed: false, ..Ball::resting_at(offset, 40.0) };
+    let s = ball.pos.s - kind.spec().half_length - BALL_RADIUS - 0.03;
+    let mut car = Car::new(kind);
+    (car.x, car.s, car.speed) = (0.0, s, speed);
+    let after = upcoming_hit(&car, &ball, Road::PuttPalace, false, 1.0);
+    after.map_or((0.0, 0.0), |b| (b.vel.x, b.vel.s))
+}
+
+/// Strokes that it takes from a place where the ball lies, by looking at it.
+pub fn left_from(lay: &Lay, x: f32, s: f32) -> f32 {
+    let far = lay.to_go(x, s);
+    let straight = lay.sees((x, s), lay.hole.cup);
+    let mut left = if straight { 1.05 + (far / 70.0).min(0.7) } else { 1.9 + far / 90.0 };
+    if lay.to_wall(x, s) < BALL_RADIUS + 0.5 {
+        left += 0.2;
+    }
+    if lay.under_roof(x, s) {
+        left += 5.0;
+    }
+    left
+}
+
+/// Rolls a ball to its end, and says how many strokes are left from there: none if it went in. `ticks` is how long after the hole began, if what moves should be there.
+/// `car` is where the car stands and which way it goes, for balls that come back.
+pub fn roll(lay: &Lay, mut ball: Ball, ticks: Option<u32>, car: Option<(Spot, f32)>, clutter: &Clutter) -> f32 {
+    let from = ball.pos;
+    let dt = DT * COARSE as f32;
+    let mut still = 0;
+    for i in 0..(LONGEST / dt) as u32 {
+        match lay.hole.roll(&mut ball, ticks.map(|t| t + i * COARSE), dt) {
+            BallEvent::Holed => return 0.0,
+            BallEvent::Lost => return left_from(lay, from.x, from.s) + 0.3,
+            _ => {}
+        }
+        // On a slope it may only be turning round.
+        still = if ball.vel.x.abs() + ball.vel.s.abs() < 0.12 { still + 1 } else { 0 };
+        if still > 8 {
+            return left_from(lay, ball.pos.x, ball.pos.s);
+        }
+        if clutter.meets(ball.pos.x, ball.pos.s) {
+            return left_from(lay, ball.pos.x, ball.pos.s) + RUNS_INTO;
+        }
+        if let Some(((x, s), heading)) = car
+            && i > 18
+        {
+            let (sin, cos) = heading.sin_cos();
+            let (dx, ds) = (ball.pos.x - x, ball.pos.s - s);
+            if (dx * cos - ds * sin).abs() < 2.0 && (-2.5..5.0).contains(&(dx * sin + ds * cos)) {
+                return left_from(lay, ball.pos.x, ball.pos.s) + COMES_BACK;
+            }
+        }
+    }
+    left_from(lay, ball.pos.x, ball.pos.s) + 0.5
+}
+
+/// What lies and stands about: the balls of others, and cars and people.
+#[derive(Clone, Default)]
+pub struct Clutter {
+    pub balls: Vec<Spot>,
+    pub bodies: Vec<Body>,
+}
+
+impl Clutter {
+    fn meets(&self, x: f32, s: f32) -> bool {
+        let close = |b: &Body| {
+            let ((sin, cos), (dx, ds)) = (b.yaw.sin_cos(), (x - b.x, s - b.s));
+            let (right, ahead) = ((dx * cos - ds * sin).abs(), (dx * sin + ds * cos).abs());
+            (right - b.half_width).max(0.0).hypot((ahead - b.half_length).max(0.0)) < BALL_RADIUS
+        };
+        self.balls.iter().any(|b| (b.0 - x).hypot(b.1 - s) < 2.0 * BALL_RADIUS) || self.bodies.iter().any(close)
+    }
+}
+
+/// How well somebody plays, as far as planning goes.
+#[derive(Clone, Copy)]
+pub struct Eye {
+    /// How far off their hits usually are: radians, and share of the speed.
+    pub aim: f32,
+    pub force: f32,
+    /// Strokes that they misjudge a shot by.
+    pub blur: f32,
+}
+
+/// Thinks about a shot, a little at a time.
+pub struct Planner {
+    lay: &'static Lay,
+    kind: CarKind,
+    shape: Shape,
+    pub ball: Vec3,
+    eye: Eye,
+    clutter: Clutter,
+    /// Where the car is now, as shorter ways are better.
+    from: Spot,
+    /// Still to look at, and what came out.
+    todo: Vec<Shot>,
+    seen: Vec<Shot>,
+    /// How often the best were looked at more closely.
+    round: usize,
+    dice: Dice,
+}
+
+impl Planner {
+    pub fn new(lay: &'static Lay, kind: CarKind, ball: Vec3, from: Spot, eye: Eye, clutter: Clutter, mut dice: Dice) -> Self {
+        let mut p = Self { lay, kind, shape: Shape::of(kind), ball, eye, clutter, from, todo: Vec::new(), seen: Vec::new(), round: 0, dice };
+        let here = (ball.x, ball.s);
+        let to = |p: Spot| (p.0 - here.0).atan2(p.1 - here.1);
+        let mut headings: Vec<f32> = (0..36).map(|i| (i as f32 + dice.share()) / 36.0 * TAU).collect();
+        // The cup, what the way round passes, and right beside them.
+        let cup = to(lay.hole.cup);
+        headings.extend([-0.06, -0.03, 0.0, 0.03, 0.06].map(|a| cup + a));
+        headings.extend(lay.hole.route.iter().filter(|r| (r.0 - here.0).hypot(r.1 - here.1) > 6.0).map(|r| to(*r)));
+        p.dice = dice;
+        for heading in headings {
+            p.consider(wrap(heading));
+        }
+        p
+    }
+
+    /// All speeds that there is room for, that way.
+    fn consider(&mut self, heading: f32) {
+        // Beside a wall the car can't get right behind it.
+        for offset in [0.0, 0.3, -0.3, 0.6, -0.6] {
+            let shot = Shot { ball: (self.ball.x, self.ball.s), heading, speed: 0.0, offset, worth: f32::MAX };
+            let room = free(self.lay, &self.shape, &shot, 32.0);
+            if room < 1.5 {
+                continue;
+            }
+            let speeds = SPEEDS.into_iter().map(|speed| Shot { speed, ..shot }).filter(|s| s.run_up() <= room);
+            self.todo.extend(speeds);
+            return;
+        }
+    }
+
+    /// The ball right after this hit.
+    pub fn hit(&self, shot: &Shot) -> Ball {
+        let ((across, along), (sin, cos)) = (struck(self.kind, shot.speed, shot.offset), shot.heading.sin_cos());
+        let vel = Vec3 { x: across * cos + along * sin, y: 0.0, s: along * cos - across * sin };
+        Ball { pos: self.ball, vel, ..Ball::default() }
+    }
+
+    fn try_once(&self, shot: &Shot) -> f32 {
+        1.0 + roll(self.lay, self.hit(shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading)), &self.clutter)
+    }
+
+    /// With all that can go wrong.
+    fn try_well(&self, shot: &Shot) -> f32 {
+        let (a, f) = (self.eye.aim * 1.2, self.eye.force * 1.2);
+        let ways = [(0.0, 1.0), (a, 1.0), (-a, 1.0), (0.0, 1.0 + f), (0.0, 1.0 - f)];
+        ways.iter().map(|&(aim, speed)| self.try_once(&shot.off(aim, speed))).sum::<f32>() / ways.len() as f32
+    }
+
+    /// Thinks for about so many shots. True once it knows enough.
+    pub fn think(&mut self, shots: usize) -> bool {
+        let mut left = shots as i32;
+        while left > 0 {
+            let Some(mut shot) = self.todo.pop() else {
+                if self.next_round() {
+                    return true;
+                }
+                continue;
+            };
+            if self.round == 0 {
+                left -= 1;
+                shot.worth = self.try_once(&shot);
+            } else {
+                left -= 5;
+                shot.worth = self.try_well(&shot);
+            }
+            // A long way round takes time.
+            let stand = shot.stand(&self.shape, shot.run_up());
+            shot.worth += (stand.0 - self.from.0).hypot(stand.1 - self.from.1) / 300.0;
+            shot.worth += self.dice.around() * self.eye.blur;
+            self.seen.push(shot);
+        }
+        false
+    }
+
+    /// Picks what to look at more closely. True when that has been done often enough.
+    fn next_round(&mut self) -> bool {
+        let best = self.best();
+        self.round += 1;
+        let (turn, press) = match self.round {
+            1 => {
+                self.todo = best;
+                self.seen.clear();
+                return self.todo.is_empty();
+            }
+            2 => (0.05, 0.12),
+            3 => (0.02, 0.05),
+            _ => return true,
+        };
+        for shot in best.iter().take(2) {
+            self.todo.extend([(turn, 1.0), (-turn, 1.0), (0.0, 1.0 + press), (0.0, 1.0 - press)].map(|(a, f)| shot.off(a, f)));
+        }
+        let shape = self.shape;
+        self.todo.retain(|s| free(self.lay, &shape, s, 32.0) >= s.run_up().min(31.0));
+        false
+    }
+
+    /// The best ones that differ, the first the best.
+    pub fn best(&mut self) -> Vec<Shot> {
+        self.seen.sort_by(|a, b| a.worth.total_cmp(&b.worth));
+        let mut best: Vec<Shot> = Vec::new();
+        for s in &self.seen {
+            let like = |b: &Shot| wrap(b.heading - s.heading).abs() < 0.08 && (b.speed / s.speed - 1.0).abs() < 0.2;
+            if best.len() < PICKED && !best.iter().any(like) {
+                best.push(*s);
+            }
+        }
+        best
+    }
+}

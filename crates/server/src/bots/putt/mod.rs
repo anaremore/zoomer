@@ -1,0 +1,507 @@
+//! How a bot plays Putt Palace. It picks a shot (`shot`), finds a way for the car to stand behind the ball
+//! (`way`), tries the hit in its head with the rules themselves, waits for the right moment and goes.
+//! It only ever presses pedals and turns the wheel.
+//!
+//! All of the thinking is done a little in every step, as the server has no time for more.
+
+mod dice;
+mod lay;
+mod shot;
+mod way;
+
+use protocol::Skill;
+use sim::{Ball, Body, DT, Input, TICK_RATE, Vec3, World, putt::Spot, wrap};
+
+use dice::Dice;
+use lay::{Lay, lay};
+use shot::{Clutter, Eye, Planner, Shot, roll};
+use way::{Goal, Mark, Search, Shape, follow, pace, pedals, steer};
+
+/// Of thinking in one step: shots to roll ahead, places to look at for a way, and steps of the ball.
+const SHOTS: usize = 1;
+const PLACES: usize = 40;
+const ROLLS: u32 = 40;
+/// A ball this far from where it was expected needs a new plan.
+const ELSEWHERE: f32 = 0.12;
+/// The moments to hit that are compared where something moves: every so many steps, and how many.
+const MOMENT: u32 = 24;
+const MOMENTS: u32 = 90;
+
+#[derive(Clone, Copy)]
+struct Traits {
+    eye: Eye,
+    /// How fast it drives about, m/s.
+    cruise: f32,
+    /// Seconds it takes over the ball, the least and the most.
+    pause: (f32, f32),
+    /// How far off it is when it waits for something that moves, in seconds.
+    timing: f32,
+    /// How far off the line it still goes for it, in radians.
+    fussy: f32,
+}
+
+/// Found by trying, see `nine_holes`.
+fn traits(skill: Skill) -> Traits {
+    match skill {
+        Skill::Easy => Traits { eye: Eye { aim: 0.05, force: 0.14, blur: 0.35 }, cruise: 7.5, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
+        Skill::Normal => Traits { eye: Eye { aim: 0.025, force: 0.08, blur: 0.12 }, cruise: 9.5, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
+        Skill::Hard => Traits { eye: Eye { aim: 0.008, force: 0.025, blur: 0.02 }, cruise: 12.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
+    }
+}
+
+/// The ball, rolled ahead to where it will lie.
+struct Ahead {
+    ball: Ball,
+    ticks: u32,
+    still: bool,
+}
+
+/// The hit itself: towards the ball along a line, with a speed at the end.
+#[derive(Clone, Copy)]
+struct Swing {
+    shot: Shot,
+    speed: f32,
+}
+
+enum Doing {
+    /// Comes to a stop and thinks: where the ball will be, how to hit it, how to get there.
+    Think,
+    Drive { way: Vec<Mark>, at: usize },
+    /// Stands behind the ball.
+    Line { swing: Swing, tried: u32, plan: Option<Moment> },
+    /// Backs up for more room to get straight.
+    Back { swing: Swing, tried: u32, to: f32 },
+    Run { swing: Swing, since: u32 },
+    /// Pushes itself free: which way and until when.
+    Shake { speed: f32, steer: f32, until: u32 },
+}
+
+/// Waiting for the best moment to go.
+struct Moment {
+    /// The step it was tried in, how long it takes to the ball, and the ball after that.
+    began: u32,
+    takes: u32,
+    ball: Ball,
+    looked: u32,
+    /// The best so far: strokes left, and when to go.
+    best: (f32, u32),
+}
+
+pub struct Putter {
+    traits: Traits,
+    dice: Dice,
+    /// The step in which the hole began, to notice the next.
+    hole: Option<(usize, u32)>,
+    strokes: u32,
+    ahead: Option<Ahead>,
+    planner: Option<Planner>,
+    /// The shots still worth trying, the best first.
+    shots: Vec<Shot>,
+    search: Option<(Search, Spot)>,
+    doing: Doing,
+    /// Since when it has been thinking.
+    thinks: u32,
+    /// Where the car was when it last got anywhere, and when.
+    mark: (Spot, u32),
+    /// How often it has given up on something since the last hit.
+    fails: u32,
+    /// The speed that what is in the way leaves, and until when that holds.
+    held: (f32, u32),
+    #[cfg(test)]
+    pub log: Vec<String>,
+}
+
+impl Putter {
+    pub fn new(skill: Skill, seed: u32) -> Self {
+        Self {
+            traits: traits(skill),
+            dice: Dice::new(seed),
+            hole: None,
+            strokes: 0,
+            ahead: None,
+            planner: None,
+            shots: Vec::new(),
+            search: None,
+            doing: Doing::Think,
+            thinks: 0,
+            mark: ((0.0, 0.0), 0),
+            fails: 0,
+            held: (f32::MAX, 0),
+            #[cfg(test)]
+            log: Vec::new(),
+        }
+    }
+
+    /// Notes for whoever looks at why it did something.
+    fn note(&mut self, _w: &World, _what: impl FnOnce() -> String) {
+        #[cfg(test)]
+        self.log.push(format!("{:6.1} s ({:.1}, {:.1}) {}", _w.clock, _w.car.x, _w.car.s, _what()));
+    }
+
+    fn think_again(&mut self, w: &World) {
+        (self.ahead, self.planner, self.search) = (None, None, None);
+        self.shots.clear();
+        (self.doing, self.thinks) = (Doing::Think, w.tick);
+        self.mark = ((w.car.x, w.car.s), w.tick);
+    }
+
+    /// For the next step.
+    pub fn press(&mut self, w: &World) -> Input {
+        let Some(round) = &w.putt else { return Input::default() };
+        if w.phase != sim::Phase::Playing || w.crashed > 0.0 {
+            self.hole = None;
+            return Input::default();
+        }
+        if self.hole != Some((round.hole, round.since)) {
+            self.hole = Some((round.hole, round.since));
+            self.strokes = 0;
+            self.fails = 0;
+            self.think_again(w);
+        }
+        if round.done {
+            return pedals(&w.car, 0.0, 0.0);
+        }
+        let lay = lay(round.hole);
+        let shape = Shape::of(w.car.kind);
+        if self.strokes != round.card[round.hole] {
+            self.strokes = round.card[round.hole];
+            self.fails = 0;
+            self.note(w, || format!("stroke {}: ball {:?} going {:?}", round.card[round.hole], w.ball.pos, w.ball.vel));
+            self.think_again(w);
+        }
+        let lies = w.ball.vel.x.hypot(w.ball.vel.s) < 0.05;
+        if let Some(a) = &self.ahead
+            && a.still
+            && (lies || round.ticks(w.tick) > a.ticks + 60)
+            && (a.ball.pos.x - w.ball.pos.x).hypot(a.ball.pos.s - w.ball.pos.s) > ELSEWHERE
+        {
+            // It came to lie somewhere else, or somebody knocked it away.
+            self.note(w, || format!("ball at {:?} instead", w.ball.pos));
+            self.think_again(w);
+        }
+        // Standing about without a reason.
+        let here = (w.car.x, w.car.s);
+        if (here.0 - self.mark.0.0).hypot(here.1 - self.mark.0.1) > 0.7 {
+            self.mark = (here, w.tick);
+        }
+        let waits = matches!(self.doing, Doing::Shake { .. } | Doing::Line { .. });
+        if waits {
+            self.mark.1 = w.tick;
+        } else if w.tick > self.mark.1 + if matches!(self.doing, Doing::Think) { 5 } else { 2 } * TICK_RATE {
+            self.shake(w);
+        }
+        self.act(w, lay, &shape)
+    }
+
+    /// Gets out of wherever it is caught.
+    fn shake(&mut self, w: &World) {
+        self.fails += 1;
+        self.note(w, || "stuck".into());
+        let back = self.dice.share() < 0.5;
+        let steer = self.dice.share() * 2.0 - 1.0;
+        self.think_again(w);
+        self.doing = Doing::Shake { speed: if back { -4.0 } else { 4.0 }, steer, until: w.tick + TICK_RATE * 3 / 4 };
+    }
+
+    fn act(&mut self, w: &World, lay: &'static Lay, shape: &Shape) -> Input {
+        let car = &w.car;
+        match &mut self.doing {
+            Doing::Think => {
+                self.think(w, lay, shape);
+                pedals(car, 0.0, 0.0)
+            }
+            Doing::Shake { speed, steer, until } => {
+                let input = pedals(car, *speed, *steer);
+                if w.tick >= *until {
+                    self.think_again(w);
+                }
+                input
+            }
+            Doing::Drive { way, at } => {
+                if w.tick >= self.held.1 {
+                    self.held = (room_to_go(w, shape, way, *at, self.traits.cruise), w.tick + 12);
+                    if self.held.0 < 0.1 {
+                        self.mark.1 = self.mark.1.max(w.tick.saturating_sub(TICK_RATE));
+                    }
+                }
+                let far = way.get(*at).map_or(0.0, |m| (m.x - car.x).hypot(m.s - car.s));
+                if far > 2.5 {
+                    self.note(w, || "lost its way".into());
+                    self.find_way(w);
+                    return pedals(car, 0.0, 0.0);
+                }
+                match follow(way, at, car, shape, self.held.0, w.weather) {
+                    Some(input) => input,
+                    None => {
+                        let shot = self.shots[0];
+                        self.doing = Doing::Line { swing: Swing { shot, speed: shot.speed }, tried: 0, plan: None };
+                        pedals(car, 0.0, 0.0)
+                    }
+                }
+            }
+            Doing::Back { swing, tried, to } => {
+                let (swing, tried) = (*swing, *tried);
+                let (before, aside) = swing.off_line(w, shape);
+                if before >= *to || w.tick > self.mark.1 + TICK_RATE {
+                    self.doing = Doing::Line { swing, tried, plan: None };
+                    return pedals(car, 0.0, 0.0);
+                }
+                let off = wrap(car.heading() - swing.shot.heading);
+                pedals(car, -3.0, steer(car, shape, off * 0.9 - aside * 0.3, w.weather))
+            }
+            Doing::Line { .. } => self.line_up(w, lay, shape),
+            Doing::Run { swing, since } => {
+                let (swing, late) = (*swing, w.tick > *since + 7 * TICK_RATE);
+                let (before, _) = swing.off_line(w, shape);
+                if before < -1.0 || late {
+                    self.fails += 1;
+                    self.note(w, || "missed the ball".into());
+                    self.think_again(w);
+                }
+                swing.input(w, shape)
+            }
+        }
+    }
+
+    /// A little of whatever has to be known next.
+    fn think(&mut self, w: &World, lay: &'static Lay, shape: &Shape) {
+        let Some(round) = &w.putt else { return };
+        let ticks = round.ticks(w.tick);
+        let ahead = self.ahead.get_or_insert(Ahead { ball: w.ball, ticks, still: false });
+        if !ahead.still {
+            for _ in 0..ROLLS {
+                let event = lay.hole.roll(&mut ahead.ball, Some(ahead.ticks), DT);
+                ahead.ticks += 1;
+                let moves = ahead.ball.vel.x.abs() + ahead.ball.vel.s.abs() > 0.01;
+                let ends = matches!(event, sim::BallEvent::Holed | sim::BallEvent::Lost);
+                if !moves || ends || ahead.ticks > ticks + 25 * TICK_RATE {
+                    ahead.still = true;
+                    break;
+                }
+            }
+            return;
+        }
+        if self.shots.is_empty() {
+            let (ball, eye, dice) = (ahead.ball.pos, self.traits.eye, &mut self.dice);
+            let planner = self.planner.get_or_insert_with(|| {
+                dice.share();
+                Planner::new(lay, w.car.kind, ball, (w.car.x, w.car.s), eye, clutter(w), *dice)
+            });
+            if !planner.think(SHOTS) {
+                return;
+            }
+            let best = planner.best();
+            self.planner = None;
+            if best.is_empty() {
+                self.note(w, || "no way to hit it".into());
+                self.shake(w);
+                return;
+            }
+            let (aim, force) = (self.dice.around() * eye.aim, 1.0 + self.dice.around() * eye.force);
+            self.shots = best.iter().map(|s| s.off(aim, force)).collect();
+            self.note(w, || format!("wants {:?}", best[0]));
+        }
+        if self.search.is_none() {
+            // Not before the car stands, or it wouldn't start from there.
+            if w.car.speed.abs() > 0.8 {
+                return;
+            }
+            let goal = self.shots[0].goal(lay, shape);
+            self.search = Some((search(w, lay, goal, self.ahead.as_ref().map(|a| a.ball.pos)), (w.car.x, w.car.s)));
+        }
+        let Some((search, _)) = &mut self.search else { return };
+        match search.go_on(PLACES) {
+            None => {}
+            Some(Some(mut way)) => {
+                pace(&mut way, shape, self.traits.cruise);
+                self.search = None;
+                self.held.1 = 0;
+                self.doing = Doing::Drive { way, at: 0 };
+            }
+            Some(None) => {
+                self.search = None;
+                self.shots.remove(0);
+                self.note(w, || "no way there".into());
+                if self.shots.is_empty() {
+                    self.shake(w);
+                }
+            }
+        }
+    }
+
+    /// Looks for another way to the same place.
+    fn find_way(&mut self, w: &World) {
+        self.search = None;
+        (self.doing, self.thinks) = (Doing::Think, w.tick);
+        self.mark = ((w.car.x, w.car.s), w.tick);
+    }
+
+    /// Behind the ball: tries the hit in its head, and goes when the time is right.
+    fn line_up(&mut self, w: &World, lay: &'static Lay, shape: &Shape) -> Input {
+        let wait = pedals(&w.car, 0.0, 0.0);
+        let Some(round) = &w.putt else { return wait };
+        let ball_lies = w.ball.vel.x.hypot(w.ball.vel.s) < 0.01;
+        if w.car.speed.abs() > 0.2 || !ball_lies {
+            return wait;
+        }
+        let (ticks, traits) = (round.ticks(w.tick), self.traits);
+        let hurry = round.left(w.tick) < 25.0;
+        let Doing::Line { swing, tried, plan } = &mut self.doing else { return wait };
+        if let Some(plan) = plan {
+            if plan.looked < MOMENTS && !lay.hole.movers.is_empty() {
+                let wait = plan.looked * MOMENT;
+                let left = roll(lay, plan.ball, Some(plan.began + plan.takes + wait), None, &Clutter::default());
+                let worth = left + wait as f32 * DT * 0.03;
+                plan.looked += 1;
+                if worth + 0.05 < plan.best.0 {
+                    plan.best = (worth, plan.began + wait);
+                }
+                return pedals(&w.car, 0.0, 0.0);
+            }
+            if ticks >= plan.best.1 {
+                self.doing = Doing::Run { swing: *swing, since: w.tick };
+                self.mark = ((w.car.x, w.car.s), w.tick);
+            }
+            return wait;
+        }
+        // The speed of the hit is right after a try or two. Being off the line takes moving the car.
+        let (tried_now, mut swing) = (*tried, *swing);
+        let mut found = None;
+        let wanted = shot::struck(w.car.kind, swing.shot.speed, swing.shot.offset);
+        for _ in 0..2 {
+            let Some((takes, ball)) = swing.rehearse(w, shape) else { break };
+            let (fast, want) = (ball.vel.x.hypot(ball.vel.s), wanted.0.hypot(wanted.1));
+            let off = wrap(ball.vel.x.atan2(ball.vel.s) - swing.shot.heading - wanted.0.atan2(wanted.1));
+            found = Some((takes, ball, off));
+            if (fast / want - 1.0).abs() < 0.02 {
+                break;
+            }
+            swing.speed *= (want / fast.max(0.1)).clamp(0.6, 1.6);
+        }
+        let good = found.is_some_and(|f| f.2.abs() < traits.fussy);
+        if !good && tried_now < 2 && !hurry {
+            let (before, _) = swing.off_line(w, shape);
+            let to = before + 3.0;
+            let (x, s) = swing.shot.stand(shape, to + 0.5);
+            if shape.spare(lay, x, s, swing.shot.heading) > 0.0 {
+                self.doing = Doing::Back { swing, tried: tried_now + 1, to };
+                self.mark.1 = w.tick;
+                return wait;
+            }
+        }
+        let Some((takes, ball, off)) = found else {
+            self.fails += 1;
+            self.note(w, || "can't hit it from here".into());
+            self.think_again(w);
+            return wait;
+        };
+        self.note(w, || format!("ready, {:.1} degrees off", off.to_degrees()));
+        let pause = traits.pause.0 + (traits.pause.1 - traits.pause.0) * self.dice.share();
+        let pause = if hurry { 0.0 } else { pause + self.dice.around() * traits.timing };
+        let began = ticks + (pause.max(0.0) * TICK_RATE as f32) as u32;
+        let plan = Moment { began, takes, ball, looked: 0, best: (f32::MAX, began) };
+        self.doing = Doing::Line { swing, tried: tried_now, plan: Some(plan) };
+        wait
+    }
+}
+
+impl Swing {
+    /// How far it still is to the ball along the line, and how far right of the line the car is.
+    fn off_line(&self, w: &World, shape: &Shape) -> (f32, f32) {
+        let (x, s) = self.shot.stand(shape, 0.0);
+        let (sin, cos) = self.shot.heading.sin_cos();
+        let (dx, ds) = (w.car.x - x, w.car.s - s);
+        (-(dx * sin + ds * cos), dx * cos - ds * sin)
+    }
+
+    fn input(&self, w: &World, shape: &Shape) -> Input {
+        let (before, aside) = self.off_line(w, shape);
+        let off = wrap(w.car.heading() - self.shot.heading);
+        // Faster on the way there if there is time to slow down again.
+        let speed = (self.speed * self.speed + 2.0 * 3.0 * (before - 2.0).max(0.0)).sqrt().min(self.speed.max(5.0));
+        pedals(&w.car, speed, steer(&w.car, shape, -aside * 0.3 - off * 0.95, w.weather))
+    }
+
+    /// What will come of it: steps until it touches the ball, and the ball after that.
+    fn rehearse(&self, w: &World, shape: &Shape) -> Option<(u32, Ball)> {
+        let mut w = w.clone();
+        w.cars.clear();
+        w.guests.clear();
+        let (strokes, mut events) = (w.strokes, Vec::new());
+        for ticks in 1..6 * TICK_RATE {
+            let input = self.input(&w, shape);
+            w.step(input, &mut events);
+            if w.strokes > strokes {
+                return Some((ticks, w.ball));
+            }
+        }
+        None
+    }
+}
+
+/// Cars and people in the way, with a little less room than they take for those that move on.
+fn clutter(w: &World) -> Clutter {
+    let balls = w.guests.iter().filter(|g| !g.ball.teed && !g.holed).map(|g| (g.ball.pos.x, g.ball.pos.s)).collect();
+    Clutter { balls, bodies: standing(w) }
+}
+
+fn standing(w: &World) -> Vec<Body> {
+    w.cars.iter().filter(|b| b.vx.hypot(b.vs) < 1.0).copied().collect()
+}
+
+fn search(w: &World, lay: &'static Lay, goal: Goal, ball: Option<Vec3>) -> Search {
+    let mut balls = vec![ball.map_or((w.ball.pos.x, w.ball.pos.s), |b| (b.x, b.s))];
+    balls.extend(clutter(w).balls);
+    Search::new(lay, &w.car, goal, balls, standing(w))
+}
+
+/// How fast it can go along its way with all that moves about: what is as good as `cruise`, or slowly, or
+/// not at all, whichever takes longest until something hits it.
+fn room_to_go(w: &World, shape: &Shape, way: &[Mark], at: usize, cruise: f32) -> f32 {
+    let Some(round) = &w.putt else { return cruise };
+    let (hole, ticks) = (round.map(), round.ticks(w.tick));
+    let ball = w.ball;
+    let rolls = ball.vel.x.hypot(ball.vel.s) > 0.3;
+    if hole.movers.is_empty() && w.cars.is_empty() && !rolls {
+        return cruise;
+    }
+    let hit = |x: f32, s: f32, heading: f32, time: f32| {
+        let y = hole.floor(x, s);
+        let ((sin, cos), end) = (heading.sin_cos(), shape.half_length - shape.half_width);
+        let movers = hole.movers.iter().any(|m| {
+            let pose = m.pose(ticks + (time * TICK_RATE as f32) as u32);
+            [-1.0, 0.0, 1.0].iter().any(|e| {
+                let p = pose.local(Vec3 { x: x + sin * end * e, y: y + shape.height * 0.6, s: s + cos * end * e });
+                let gap = ((p.x.abs() - m.half.x).max(0.0), (p.y.abs() - m.half.y - shape.height * 0.4).max(0.0), (p.s.abs() - m.half.s).max(0.0));
+                gap.1 <= 0.0 && gap.0.hypot(gap.2) < shape.half_width + 0.35
+            })
+        });
+        let cars = w.cars.iter().any(|c| {
+            let there = Body { x: c.x + c.vx * time, s: c.s + c.vs * time, ..*c };
+            c.vx.hypot(c.vs) > 1.0 && time < 1.5 && shape.from_car(x, s, heading, &there) < 0.3
+        });
+        let own = rolls && time < 1.2 && shape.from_ball(x, s, heading, (ball.pos.x + ball.vel.x * time, ball.pos.s + ball.vel.s * time)) < 1.1;
+        movers || cars || own
+    };
+    let mut best = (0.0, cruise);
+    for speed in [cruise, 2.5, 0.0] {
+        let (mut i, mut far, mut time) = (at as f32, w.car.speed.abs(), 0.0);
+        while time < 2.6 {
+            // It takes a while to get faster or slower.
+            far += (speed.min(cruise) - far).clamp(-1.0, 0.7);
+            let m = way[(i as usize).min(way.len() - 1)];
+            if hit(m.x, m.s, m.heading, time) {
+                break;
+            }
+            i += far * 0.15 / 0.5;
+            time += 0.15;
+        }
+        if time > best.0 + 0.1 {
+            best = (time, speed);
+        }
+    }
+    best.1
+}
+
+#[cfg(test)]
+mod tests;
