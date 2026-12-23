@@ -6,7 +6,7 @@
 //! - `out`, `in` or `steal`
 //! - `right`: from the side without the wheel
 //! - `front`, `back`, `far`, `top`, `inside` or `player`: where the camera is. Without it, square to the door
-//! - `hurt` or `torn`: what happened to that door before
+//! - `hurt`, `torn` or `gone`: what happened to that door before
 //! - `off`: they run or drive off as soon as they can
 //! - `every`: a picture of every frame
 //! - `roll`: the car isn't quite standing yet
@@ -123,9 +123,9 @@ fn prepare(mut it: ResMut<Rehearsal>, mut game: ResMut<Game>, mut settings: ResM
         w.drop_ball(400.0);
     }
     let mut damage = Damage::default();
-    if has(&take, "hurt") || has(&take, "torn") {
+    if let Some(level) = [("hurt", 35), ("torn", 60), ("gone", 100)].iter().find(|h| has(&take, h.0)).map(|h| h.1) {
         let part = if has(&take, "right") { Part::Right } else { Part::Left };
-        damage.set(part, if has(&take, "torn") { 255 } else { 90 });
+        damage.set(part, level);
     }
     // Everything stays where it is until it begins.
     if it.frame < READY {

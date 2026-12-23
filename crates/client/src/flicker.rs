@@ -276,6 +276,18 @@ fn nothing_flickers_on_a_car() {
     look_at_all(jobs);
 }
 
+/// Every kind of door, wide open.
+#[test]
+fn nothing_flickers_behind_a_door() {
+    let own = kinds().map(sim::Kind::Own);
+    let all = own.chain([sim::Kind::Car, sim::Kind::Van, sim::Kind::Truck, sim::Kind::Taxi]);
+    let jobs = all.flat_map(|kind| [-1.0, 1.0].map(|side| (kind, side))).filter_map(|(kind, side)| -> Option<Job> {
+        let m = crate::doors::swing::wide_open(kind, 0, side)?;
+        Some(Box::new(move || look(&format!("{kind:?} open at {side}"), &m, &Eyes::Around, 1.0)))
+    });
+    look_at_all(jobs.collect::<Vec<_>>());
+}
+
 /// The holes of the putting course, with all that is painted on them.
 #[test]
 fn nothing_flickers_on_the_felt() {

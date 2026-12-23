@@ -75,6 +75,7 @@ struct Rig {
     closed: Handle<Mesh>,
     open: Handle<Mesh>,
     leaves: Vec<Entity>,
+    hinge: f32,
     others: Vec<Entity>,
     hidden: Vec<Entity>,
 }
@@ -307,7 +308,7 @@ fn recipe(w: &World, look: &Look, vehicle: u32, side: f32, remote: bool) -> Opti
 }
 
 impl Recipe {
-    fn make(self) -> Made<Mesh> {
+    fn make(self) -> Made<Shape> {
         let Want { kind, color, wear, remote, .. } = self.want;
         let car = kind.car();
         let paint = rides::own_paint(car, color);
@@ -351,28 +352,55 @@ impl Recipe {
             inside.add(&seat::vacant(car, usual, if on_the_road { Wear::default() } else { wear }), Transform::from_xyz(0.0, -low, 0.0));
         }
         Made {
-            standing: stands.rest.build(),
-            driven: drives.rest.build(),
-            leaves: if lost { Vec::new() } else { drives.leaves.iter().map(Shape::build).collect() },
-            frame: frame.build(),
-            inside: inside.build(),
+            standing: stands.rest,
+            driven: drives.rest,
+            leaves: if lost { Vec::new() } else { drives.leaves },
+            frame,
+            inside,
             hinge: drives.hinge,
         }
     }
 }
 
-impl Doors {
-    /// Has a cut made, unless there is one.
-    fn order(&mut self, it: Recipe) {
-        if self.works.iter().any(|(want, _)| *want == it.want) {
-            return;
-        }
-        while self.works.len() >= KEPT {
-            self.works.remove(0);
-        }
-        let want = it.want;
-        self.works.push((want, Work::Busy(AsyncComputeTaskPool::get().spawn(async move { it.make() }))));
+/// A car with its door wide open, for the test that looks for flickering.
+#[cfg(test)]
+pub fn wide_open(kind: Kind, color: u32, side: f32) -> Option<Shape> {
+    let door = super::door(kind.car(), false)?;
+    let want = Want { vehicle: 0, left: side < 0.0, remote: false, looks: 0, wear: Wear::default(), color, kind };
+    let made = Recipe { want, door, club: None, damage: Damage::default() }.make();
+    let mut m = made.standing;
+    for part in [&made.frame, &made.inside] {
+        m.add(part, default());
     }
+    for (leaf, place) in made.leaves.iter().zip(door.leaves(side, made.hinge, 1.0)) {
+        m.add(leaf, place);
+    }
+    Some(m)
+}
+
+impl<T> Made<T> {
+    fn map<U>(self, mut by: impl FnMut(T) -> U) -> Made<U> {
+        Made {
+            standing: by(self.standing),
+            driven: by(self.driven),
+            leaves: self.leaves.into_iter().map(&mut by).collect(),
+            frame: by(self.frame),
+            inside: by(self.inside),
+            hinge: self.hinge,
+        }
+    }
+}
+
+/// Has a cut made, unless there is one.
+fn order(works: &mut Vec<(Want, Work)>, it: Recipe) {
+    if works.iter().any(|(want, _)| *want == it.want) {
+        return;
+    }
+    if works.len() >= KEPT {
+        works.remove(0);
+    }
+    let (want, pool) = (it.want, AsyncComputeTaskPool::get());
+    works.push((want, Work::Busy(pool.spawn(async move { it.make().map(|shape| shape.build()) }))));
 }
 
 type Cars<'w, 's> = Query<
@@ -415,7 +443,7 @@ fn hang(
             None => (w.car.speed.abs() < sim::SLOW_ENOUGH + 3.0 && w.clock > 1.0).then_some((w.ride, -1.0)),
         };
         if let Some(it) = soon.and_then(|(vehicle, side)| recipe(w, &look, vehicle, side, false)) {
-            doors.order(it);
+            order(&mut doors.works, it);
         }
     }
     if doors.moves.is_empty() && doors.swings.is_empty() && doors.evicted.is_empty() {
@@ -424,15 +452,7 @@ fn hang(
     }
     for (_, work) in &mut doors.works {
         if let Work::Busy(task) = work && let Some(made) = block_on(poll_once(task)) {
-            let mut add = |mesh: Mesh| meshes.add(mesh);
-            *work = Work::Done(Made {
-                standing: add(made.standing),
-                driven: add(made.driven),
-                leaves: made.leaves.into_iter().map(&mut add).collect(),
-                frame: add(made.frame),
-                inside: add(made.inside),
-                hinge: made.hinge,
-            });
+            *work = Work::Done(made.map(|mesh| meshes.add(mesh)));
         }
     }
     // Who holds which door.
@@ -491,7 +511,7 @@ fn hang(
         }
         let Some((entity, stands, remote)) = host else { continue };
         let Some(it) = recipe(w, &look, vehicle, swing.side, remote) else { continue };
-        let (want, door) = (it.want, it.door);
+        let (want, door, club) = (it.want, it.door, it.club.is_some());
         if swing.rig.as_ref().is_some_and(|r| r.on != entity) {
             take_down(&mut commands, &mut cars, swing.rig.take());
         }
@@ -501,21 +521,17 @@ fn hang(
         let close = || doors.works.iter().find_map(|(w, work)| if let Work::Done(made) = work { (Want { remote, ..*w } == want).then_some(made) } else { None });
         if !current && let Some(made) = made.or_else(|| close().filter(|_| swing.rig.is_none())) {
             take_down(&mut commands, &mut cars, swing.rig.take());
-            swing.rig = set_up(&mut commands, &mut cars, &look, made, want, entity, stands, door.leaves(swing.side, made.hinge, swing.share));
+            swing.rig = set_up(&mut commands, &mut cars, &look, made, want, entity, (stands, club), door.leaves(swing.side, made.hinge, swing.share));
         }
-        if made.is_none() && !doors.works.iter().any(|(w, _)| *w == want) {
-            while doors.works.len() >= KEPT {
-                doors.works.remove(0);
-            }
-            doors.works.push((want, Work::Busy(AsyncComputeTaskPool::get().spawn(async move { it.make() }))));
+        if made.is_none() {
+            order(&mut doors.works, it);
         }
         let Some(rig) = &mut swing.rig else { continue };
         if let Ok((_, mut mesh, ..)) = cars.get_mut(entity) && mesh.0 != rig.open {
             // Others say every now and then what it looks like. That holds again once it is shut.
             rig.closed = std::mem::replace(&mut mesh.0, rig.open.clone());
         }
-        let hinge = doors.works.iter().find_map(|(w, work)| if let Work::Done(made) = work { (*w == rig.want).then_some(made.hinge) } else { None });
-        let places = door.leaves(swing.side, hinge.unwrap_or(want.kind.size().0 - 0.05), swing.share);
+        let places = door.leaves(swing.side, rig.hinge, swing.share);
         for (leaf, place) in rig.leaves.iter().zip(places) {
             if let Ok(mut t) = leaves.get_mut(*leaf) {
                 *t = place;
@@ -554,7 +570,7 @@ fn set_up(
     made: &Made<Handle<Mesh>>,
     want: Want,
     on: Entity,
-    stands: bool,
+    (stands, club): (bool, bool),
     places: [Transform; 2],
 ) -> Option<Rig> {
     let (_, mut mesh, .., ghost, children, star) = cars.get_mut(on).ok()?;
@@ -574,17 +590,20 @@ fn set_up(
     if stands {
         if star.is_none() {
             others.push(spawn(&made.inside, default()));
-            // The body of a lowrider, which hops on its own.
-            hidden.extend(children.iter().flat_map(|c| c.iter()));
+            if club {
+                // Their bodies, which hop on their own.
+                hidden.extend(children.iter().flat_map(|c| c.iter()));
+            }
         } else if let Some((shell, inside)) = star.and_then(Star::shell) {
             hidden.push(shell);
-            commands.entity(inside).insert(Visibility::Visible);
+            commands.entity(inside).try_insert(Visibility::Visible);
         }
         for &entity in &hidden {
-            commands.entity(entity).insert(Visibility::Hidden);
+            // What the last rig left behind may be among them, and is as good as gone.
+            commands.entity(entity).try_insert(Visibility::Hidden);
         }
     }
-    Some(Rig { want, on, closed, open, leaves, others, hidden })
+    Some(Rig { want, on, closed, open, leaves, hinge: made.hinge, others, hidden })
 }
 
 /// The car is as it was.
