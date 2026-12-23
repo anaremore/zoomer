@@ -97,7 +97,7 @@ fn view(film: usize, wide: f32, high: f32, seed: i32) -> Shape {
                     // Snow down to a ragged line.
                     let low = |at: f32| edge(at.clamp(a, b));
                     let (l, rr) = ((x - top * 0.26).max(a), (x + top * 0.26).min(b));
-                    fan(m, &[(x, top), (l, low(l)), ((l + x) / 2.0, top * 0.76), (x, top * 0.64), ((rr + x) / 2.0, top * 0.77), (rr, low(rr))], z + 0.002, 0xFFFFFF);
+                    fan(m, &[(x, top), (l, low(l)), ((l + x) / 2.0, top * 0.76), (x, top * 0.64), ((rr + x) / 2.0, top * 0.77), (rr, low(rr))], z + 0.02, 0xFFFFFF);
                 }
             }
             for i in 0..(w / 2.6) as i32 {

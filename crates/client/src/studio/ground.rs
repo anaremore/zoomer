@@ -185,7 +185,7 @@ fn ramps() -> Shape {
             let mid = (w[0] + w[1]) / 2.0;
             for c in across.windows(2) {
                 // Just above the sides of the road, which go on underneath.
-                let p = |x: f32, s: f32| at(ROAD, x, floor(x, s) + 0.01, s);
+                let p = |x: f32, s: f32| at(ROAD, x, floor(x, s) + 0.02, s);
                 let x = (c[0] + c[1]) / 2.0;
                 let steep = x.abs() > SIDES.0;
                 let color = match i {
@@ -256,7 +256,7 @@ fn barriers(from: f32, to: f32) -> Shape {
         for side in [-1.0f32, 1.0] {
             let mut it = Shape::new();
             if inside {
-                it.cube(v(0.0, 0.45, 0.0), v(0.4, 0.9, 5.05), if k % 2 == 0 { DARK } else { 0xF2C744 });
+                it.cube(v(0.0, 0.45, 0.0), v(0.4, 0.9, 5.0), if k % 2 == 0 { DARK } else { 0xF2C744 });
             } else {
                 match film {
                     1 => {

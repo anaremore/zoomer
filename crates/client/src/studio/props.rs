@@ -371,7 +371,7 @@ pub fn gantry(high: f32, colors: &[Rgb]) -> Shape {
 /// A pointed tree cut out of boards, with a second one across it.
 pub fn flat_tree(high: f32, color: Rgb, snow: Option<Rgb>) -> Shape {
     let mut one = Shape::new();
-    one.cube(v(0.0, high * 0.08, 0.0), v(high * 0.06, high * 0.16, 0.08), WOOD);
+    one.cube(v(0.0, high * 0.08, 0.0), v(high * 0.06, high * 0.16, 0.05), WOOD);
     for i in 0..3 {
         let (y, w) = (high * (0.14 + i as f32 * 0.24), high * (0.30 - i as f32 * 0.075));
         let top = y + high * 0.38;
