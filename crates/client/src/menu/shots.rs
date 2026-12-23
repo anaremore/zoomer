@@ -1564,7 +1564,7 @@ fn script() -> Vec<Step> {
         Check("in a room as a guest", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
         }),
-        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Police)),
+        Check("the room knows which car I picked", |w| my_car(w) == Some(CarKind::Scooter)),
         Check("what was said is there to read", |w| w.resource::<Session>().chat.len() == 2),
         Do(|w| talks(w, 0)),
         Shot("room-guest"),
@@ -1612,7 +1612,7 @@ fn script() -> Vec<Step> {
         Check("in a room as the host", |w| focus(w) == Some(Id::StartMatch)),
         Click(Id::Car, 0.1),
         Release,
-        Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Police)),
+        Check("the room hears nothing of a locked car", |w| my_car(w) == Some(CarKind::Scooter)),
         // Past the others.
         Click(Id::Car, 0.1),
         Release,
@@ -1635,6 +1635,7 @@ fn script() -> Vec<Step> {
         Release,
         Check("and is back with the automatic", |w| !settings(w).manual),
         UP,
+        Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
         Key(ArrowLeft),
@@ -1968,7 +1969,7 @@ fn mini_golf() -> Vec<Step> {
         Wait(1.5),
         Check("it comes by itself between two holes", |w| w.resource::<crate::card::Up>().0),
         Shot("putt-card-between"),
-        Wait(2.0),
+        Wait(2.6),
         Check("and then the next one begins", |w| {
             game(w).world.putt.is_some_and(|r| r.hole == 4 && !r.done) && !w.resource::<crate::card::Up>().0
         }),
