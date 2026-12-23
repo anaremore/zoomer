@@ -104,6 +104,10 @@ fn same_plane(road: Road) {
     for (i, f) in all.iter().enumerate() {
         let low = f.at[0].min(f.at[1]).min(f.at[2]) - APART;
         let high = f.at[0].max(f.at[1]).max(f.at[2]) + APART;
+        // The bottom of a valley has more cells than fit into memory, and nothing lies in it.
+        if (high - low).max_element() > 1000.0 {
+            continue;
+        }
         let (a, b) = ((low / CELL).floor().as_ivec3(), (high / CELL).floor().as_ivec3());
         for x in a.x..=b.x {
             for y in a.y..=b.y {

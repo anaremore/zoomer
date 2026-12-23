@@ -59,7 +59,11 @@ pub fn build() -> Vec<Piece> {
 }
 
 pub fn finish(mode: Mode) -> crate::art::Shape {
-    if mode == Mode::Golf { scene::green(-HALF_ROAD - 1.5) } else { scene::race_finish() }
+    let flat = if mode == Mode::Golf { scene::green(-HALF_ROAD - 1.5) } else { scene::race_finish() };
+    let mut m = crate::art::Shape::new();
+    // The road is still coming out of its last dip there, and would show through.
+    m.add(&flat, Transform::from_xyz(0.0, 0.03, 0.0));
+    m
 }
 
 // ------------------------------------------------------------------ Light

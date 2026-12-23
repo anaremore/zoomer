@@ -124,7 +124,9 @@ impl Hands {
             self.stray = ((self.roll() * 2.0 - 1.0) * t.wander, tick + 60 + (self.roll() * 120.0) as u32);
         }
         if tick >= self.boosts.1 {
-            self.boosts = (self.roll() < t.boost, tick + 3 * TICK_RATE);
+            // Down the hill it is all there is to push with.
+            let share = if w.is_downhill() { t.pace } else { t.boost };
+            self.boosts = (self.roll() < share, tick + 3 * TICK_RATE);
         }
         if tick >= self.lapse.1 {
             let wait = t.lapse_every * (0.4 + 1.2 * self.roll());
