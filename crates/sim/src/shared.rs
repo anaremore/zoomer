@@ -82,6 +82,10 @@ fn gap(before: Vec3, after: Vec3) -> Vec3 {
 }
 
 impl Traffic {
+    pub(crate) fn start_of(&self, speed: f32, s: f32, time: f32) -> i64 {
+        if self.stream.is_some() { cutup::Stream::start_for(speed, s, time) } else { Self::start_for(speed, s, time) }
+    }
+
     /// The `start` of a vehicle that is at `s` now.
     pub(crate) fn start_for(speed: f32, s: f32, time: f32) -> i64 {
         let time = (time as f64 * UNITS as f64).round();

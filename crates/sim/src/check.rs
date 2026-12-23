@@ -135,6 +135,11 @@ pub fn possible(setup: &Setup, claim: &Outcome, changes_cars: bool) -> Result<()
             None => Err(Refused::TooFast),
         };
     }
+    if setup.road == Road::CutUp {
+        // Far more than anybody earns. Everything else takes a replay.
+        let points = claim.points();
+        return if points <= 5_000 + ticks.saturating_mul(40) { Ok(()) } else { Err(Refused::Strokes) };
+    }
     let fine = match setup.mode {
         Mode::Race => strokes == 0 && style_strokes == 0,
         Mode::Golf => strokes > 0 && u32::from(style_strokes) <= MAX_STYLE_STROKES,

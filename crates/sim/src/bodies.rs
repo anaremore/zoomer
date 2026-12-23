@@ -609,11 +609,12 @@ impl World {
             let flowing = b.vs / v.speed > 0.6;
             let free = !held.contains(&l.vehicle);
             if free && (cruising || (distant && flowing && l.wrecked.is_none())) {
-                self.traffic.vehicles[index].start = Traffic::start_for(v.speed, b.s, time);
+                self.traffic.vehicles[index].start = self.traffic.start_of(v.speed, b.s, time);
                 self.railed.push(l.vehicle);
                 return false;
             }
-            if l.is_gone() || (distant && l.wrecked.is_some()) {
+            // On the endless road they are left behind, and somebody else takes their place.
+            if self.traffic.stream.is_none() && (l.is_gone() || (distant && l.wrecked.is_some())) {
                 let s = self.traffic.position(index, time);
                 let free = (0..self.traffic.vehicles.len()).all(|i| {
                     i == index
@@ -907,10 +908,11 @@ impl World {
         };
         // The way back needs only be clear beside us and just ahead.
         let edge = HALF_ROAD - size.0 - 0.3;
+        let one_way = self.traffic.stream.is_some();
         [0.0, 2.3, -2.3, LANE_WIDTH, -LANE_WIDTH]
             .into_iter()
             .map(|d| v.x + d)
-            .filter(|x| x * way > size.0 + 0.2 && x.abs() < edge && !blocked(*x) && free(*x))
+            .filter(|x| (one_way || x * way > size.0 + 0.2) && x.abs() < edge && !blocked(*x) && free(*x))
             .min_by(|a, c| {
                 let cost = |x: f32| (x - v.x).abs() + 0.5 * (x - now).abs();
                 cost(*a).order(&cost(*c))
