@@ -330,6 +330,8 @@ impl World {
         let spared = self.tick < round.spared;
         let carries = |b: &Body| hole.carries(b, spared);
         let ground = carries(&was);
+        // Nobody comes off a bike here, it is all slow and there is a hole to be played.
+        let input = if self.car.kind.is_bike() { Input { help: Help::Relaxed, ..input } } else { input };
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
         let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
         if long > AXLES && self.car.fall.y <= ground + 0.1 {
@@ -939,7 +941,7 @@ mod tests {
     /// flat and on top of the volcano.
     #[test]
     fn a_cart_falls_into_the_cup_and_gets_out_of_it() {
-        for (hole, kind) in [(0, CarKind::GolfCart), (5, CarKind::GolfCart), (0, CarKind::Bus)] {
+        for (hole, kind) in [(0, CarKind::GolfCart), (5, CarKind::GolfCart), (3, CarKind::Scooter), (0, CarKind::Bus)] {
             let mut w = World::with_mode(3, 50.0, Mode::Golf).with_road(Road::PuttPalace).with_car(kind);
             let (mut events, gas) = (Vec::new(), Input { throttle: 0.4, ..Input::default() });
             while w.phase != Phase::Playing || w.putt.unwrap().hole != hole {
@@ -957,7 +959,7 @@ mod tests {
                 }
             }
             let fell = events.contains(&Event::FellIn);
-            assert_eq!(fell, kind == CarKind::GolfCart, "{hole} {kind:?} {:?}", w.car);
+            assert_eq!(fell, kind != CarKind::Bus, "{hole} {kind:?} {:?}", w.car);
             if !fell {
                 continue;
             }
@@ -981,7 +983,7 @@ mod tests {
     /// and the button gets every car behind its ball.
     #[test]
     fn nothing_ever_gets_out_of_a_hole() {
-        let kinds = [CarKind::GolfCart, CarKind::Bus, CarKind::Bogetta, CarKind::Truck];
+        let kinds = [CarKind::GolfCart, CarKind::Bus, CarKind::Bogetta, CarKind::Truck, CarKind::Scooter];
         let runs: Vec<_> = (0..putt::HOLES).flat_map(|hole| kinds.map(|kind| (hole, kind))).collect();
         bot::in_parallel(&runs, |&(hole, kind)| {
             let mut dice = Dice(hole as u64 * 16 + kind.index() as u64);

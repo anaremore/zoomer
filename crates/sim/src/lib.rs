@@ -5,6 +5,7 @@
 //! is distance along the road, all in meters. Speeds are in m/s. Heights and speeds
 //! upwards are measured from the road's surface, also where it climbs.
 
+mod bike;
 mod bodies;
 pub mod bot;
 mod car;
@@ -29,6 +30,7 @@ mod squeeze;
 mod weather;
 
 use exact::Exact;
+pub use bike::{Balance, Cycle, LYING, THROWS_OFF};
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;
@@ -73,6 +75,9 @@ pub const CRASH_SECONDS: f32 = 1.4;
 const PLAYER_WEIGHT: f32 = 1.4;
 /// Passing closer than this counts as a near miss.
 const NEAR_MISS_GAP: f32 = 1.3;
+/// Between two lanes a bike has 0.6 m to spare on either side, and could stay there for good.
+/// So the middle pays it nothing, and it has to go as near to somebody as a car would.
+const NEAR_ON_A_BIKE: f32 = 0.55;
 /// Whoever changes lanes this many seconds before running into somebody cuts up traffic.
 const CUT_SECONDS: f32 = 1.0;
 /// With somebody else this close (m) in the new lane, it was a gap between two.
@@ -1048,7 +1053,7 @@ impl World {
 
     /// Picks the car, before play starts.
     pub fn with_car(mut self, kind: CarKind) -> Self {
-        self.car.kind = kind;
+        (self.car.kind, self.car.bike) = (kind, None);
         let slot = self.me as usize;
         self.with_player(slot, kind, 0)
     }
@@ -1095,7 +1100,7 @@ impl World {
         self.near_misses += 1;
         self.combo += 1;
         self.combo_left = COMBO_SECONDS;
-        let close = 1.0 - gap / NEAR_MISS_GAP;
+        let close = 1.0 - gap / if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP };
         // Squeezing past oncoming traffic pays the most.
         let fast = (closing / 40.0).min(2.6);
         let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
@@ -1346,11 +1351,16 @@ impl World {
                 self.wear(blow, events);
                 if self.throws_out((before.vx, before.vs), lost) {
                     self.fly_out(blow, events);
+                } else if self.throws_off(lost) {
+                    self.throw_off(blow, events);
                 } else if lost > self.car.kind.spec().crash_speed {
                     self.crash(events);
                 } else {
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
+            }
+            if self.foot.is_none() && self.car.balance().lost {
+                self.lose_it(events);
             }
             if self.foot.is_none() {
                 self.car_against_traffic(events);
@@ -1405,7 +1415,7 @@ impl World {
                         let tight = self.is_between(i, half_width);
                         self.cut_up(1.0 - left / CUT_SECONDS, tight, closing, events);
                     }
-                    if gap < NEAR_MISS_GAP {
+                    if gap < if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP } {
                         self.near_miss(gap, closing, events);
                     }
                 }
@@ -1438,6 +1448,10 @@ impl World {
             self.wear(blow, events);
             if self.throws_out(before, lost) {
                 self.fly_out(blow, events);
+                return;
+            }
+            if self.throws_off(lost) {
+                self.throw_off(blow, events);
                 return;
             }
             if lost > spec.crash_speed && self.putt.is_none() {

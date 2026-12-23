@@ -279,11 +279,17 @@ impl World {
         self.renumber();
     }
 
+    pub fn is_bike(&self, vehicle: u32) -> bool {
+        self.traffic.vehicles.get(vehicle as usize).is_some_and(|v| v.kind.car().is_bike())
+    }
+
     /// Whether someone standing at `(x, s)` can get into it at all.
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
         let upright = self.loose_at(index).is_none_or(|l| {
-            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0
+            let stands = l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0;
+            // Anybody can pick up a bike.
+            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && (stands || l.body.y <= 0.01 && self.is_bike(vehicle))
         });
         upright
             && self.vehicle(index).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
@@ -300,11 +306,13 @@ impl World {
         if empty.is_some_and(|e| e.keeper.is_some_and(|k| k != who)) {
             return false;
         }
+        let two_wheels = self.is_bike(vehicle);
         let slot = self.wake(index);
         let l = &mut self.loose[slot];
         if empty.is_none() {
             // Wrecks still go, for a while.
             let damage = if l.wrecked.is_some() && self.harm != Harm::Off { Damage::wreck(vehicle) } else { Damage::default() };
+            let damage = if two_wheels { damage.on_two_wheels() } else { damage };
             l.empty = Some(Empty { damage, keeper: None });
             self.evicted.push(vehicle);
         }

@@ -2,7 +2,7 @@
 //! is simply the best. Measure that with the bot after changing one:
 //! `cargo run --release -p sim --example balance`.
 
-use crate::Kind;
+use crate::{Kind, bike::Cycle};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CarKind {
@@ -30,6 +30,8 @@ pub enum CarKind {
     Bogetta,
     /// The one from the Rough Side.
     ShotCaller,
+    /// The first on two wheels.
+    Scooter,
 }
 
 /// How a car drives and hits. Speeds are m/s, sizes are meters.
@@ -71,6 +73,9 @@ pub struct CarSpec {
     pub crash_speed: f32,
     /// Has to be unlocked: take one from the road and finish a round in it.
     pub special: bool,
+    /// What a bike has on top of that. What cars have for sliding on four wheels means
+    /// nothing to it: see `bike.rs`.
+    pub cycle: Option<Cycle>,
 }
 
 impl CarSpec {
@@ -81,7 +86,7 @@ impl CarSpec {
 }
 
 impl CarKind {
-    pub const ALL: [CarKind; 7] = [
+    pub const ALL: [CarKind; 8] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -89,10 +94,11 @@ impl CarKind {
         CarKind::IceCream,
         CarKind::Bus,
         CarKind::Police,
+        CarKind::Scooter,
     ];
 
     /// Those that can stand in the garage: the ones above, and then the special ones.
-    pub const GARAGE: [CarKind; 13] = [
+    pub const GARAGE: [CarKind; 14] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -100,6 +106,7 @@ impl CarKind {
         CarKind::IceCream,
         CarKind::Bus,
         CarKind::Police,
+        CarKind::Scooter,
         CarKind::Taxi,
         CarKind::Dogleg,
         CarKind::Woodie,
@@ -109,7 +116,7 @@ impl CarKind {
     ];
 
     /// Everything that can be driven, in the order of `index`. Only grows at the end.
-    pub const EVERY: [CarKind; 16] = [
+    pub const EVERY: [CarKind; 17] = [
         CarKind::Coupe,
         CarKind::Muscle,
         CarKind::Pickup,
@@ -126,7 +133,12 @@ impl CarKind {
         CarKind::Albatross,
         CarKind::Bogetta,
         CarKind::ShotCaller,
+        CarKind::Scooter,
     ];
+
+    pub fn is_bike(self) -> bool {
+        matches!(self, CarKind::Scooter)
+    }
 
     /// Position in `GARAGE`, for those that can stand in it.
     pub fn spot(self) -> Option<usize> {
@@ -164,6 +176,7 @@ impl CarKind {
             mass: 1.4,
             crash_speed: 20.0,
             special: false,
+            cycle: None,
         };
         match self {
             CarKind::Coupe => coupe,
@@ -266,6 +279,28 @@ impl CarKind {
                 diff: 0.70,
                 springs: 10.0,
                 crash_speed: 22.0,
+                ..coupe
+            },
+            CarKind::Scooter => CarSpec {
+                name: "Putter",
+                blurb: "Two wheels and no doors. Fits where cars don't",
+                half_width: 0.36,
+                height: 1.6,
+                half_length: 0.95,
+                top_speed: 62.0,
+                boost_top_speed: 84.0,
+                push: 20.0,
+                grip: 14.5,
+                front: 0.45,
+                balance: 1.10,
+                hold: 0.72,
+                punch: 1.35,
+                diff: 1.0,
+                springs: 12.0,
+                power: 0.94,
+                mass: 0.22,
+                crash_speed: 16.0,
+                cycle: Some(Cycle { base: 1.32, nimble: 8.5, steady: 55.0, stoppie: 11.0, wheelie: 10.5 }),
                 ..coupe
             },
             // The sizes of these are those of the traffic they come from: see `Kind`.

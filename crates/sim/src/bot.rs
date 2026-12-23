@@ -100,7 +100,7 @@ pub fn drive(w: &World) -> Input {
     let way = if back { -1.0 } else { 1.0 };
 
     let (line, pedal) = plan(w, way, golf && !back);
-    let rate = sideways(car.speed.max(3.0), car.velocity_x(), car.x, line)
+    let rate = sideways(car.kind, car.speed.max(3.0), car.velocity_x(), car.x, line)
         / car.speed.max(3.0);
     let mut bend = w.road.curvature(car.s + way * car.speed * 0.1) * way;
     if car.x > HALF_ROAD {
@@ -238,8 +238,13 @@ fn around(car: &Body, me: &Walker, part: Part) -> (f32, f32) {
     on_road(spots[best.map_or(start, |b| b.1)])
 }
 
-/// Sideways acceleration that brings the car onto a line and settles it there.
-fn sideways(speed: f32, vx: f32, x: f32, line: f32) -> f32 {
+/// Sideways acceleration that brings the car onto a line and settles it there. A bike has to
+/// lean first, so there is no hurrying it.
+fn sideways(kind: CarKind, speed: f32, vx: f32, x: f32, line: f32) -> f32 {
+    if kind.is_bike() {
+        let most = (speed * 0.4).min(7.0);
+        return ((((line - x) * 0.75).clamp(-most, most) - vx) * 2.2).clamp(-8.0, 8.0);
+    }
     let most = (speed * 0.4).min(8.0);
     let want = ((line - x) * 1.1).clamp(-most, most);
     ((want - vx) * 3.5).clamp(-7.0, 7.0)
@@ -376,7 +381,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
         pull -= w.road.under(x, car.s + s, spec.half_width).drag(v);
         let before = (x, s);
         v = (v + pull * TICK).max(1.0);
-        vx += sideways(v, vx, x, line) * TICK;
+        vx += sideways(car.kind, v, vx, x, line) * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
 
@@ -409,7 +414,8 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 continue;
             }
             let (dx, ds) = (o.x + o.vx * now - x, o.s + o.vs * now - s);
-            let (long, wide) = (o.half_length + spec.half_length + 0.6, o.half_width + spec.half_width + 0.25);
+            let bike = car.kind.is_bike();
+            let (long, wide) = (o.half_length + spec.half_length + 0.6, o.half_width + spec.half_width + if bike { 0.5 } else { 0.25 });
             if ds.abs() < long && dx.abs() < wide {
                 // Too close already, but getting away from it.
                 let (dx0, ds0) = (o.x - car.x, o.s);
@@ -420,7 +426,10 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
                 let lost = (v - o.vs).max(0.0) * share;
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
-                let pain = if was_beside {
+                let pain = if bike && lost > THROWS_OFF {
+                    // Off the bike, and maybe all the way back to the start.
+                    if lost > 30.0 { 20.0 } else { 9.0 }
+                } else if was_beside {
                     1.2
                 } else if lost > spec.crash_speed {
                     5.0

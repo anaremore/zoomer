@@ -392,6 +392,10 @@ impl Loose {
             // Comes to rest on its wheels or its roof.
             let half = if kept { TAU } else { PI };
             let rest = (self.roll / half).round() * half;
+            // A bike that has gone over lies on its side.
+            let over = wrap(self.roll);
+            let lies = vehicle.kind.car().is_bike() && over.abs() > 0.5;
+            let rest = if lies { bike::LYING.signed_like(over) } else { rest };
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
             let (sin, cos) = b.yaw.sine_cosine();
@@ -400,7 +404,10 @@ impl Loose {
             let on_roof = rest.wrapped(TAU) > 1.0;
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
-                let drag = if on_roof {
+                let drag = if lies {
+                    // On its handlebars and pedals, so that it doesn't get far without its rider.
+                    11.0
+                } else if on_roof {
                     5.0
                 } else if self.empty.is_some() && forward.abs() < 3.0 {
                     // Whole, and out of gear: it can be pushed.
