@@ -551,7 +551,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
 fn back(game: Res<Game>, texts: Query<&Text>, mut backs: Query<(&Children, &mut BackgroundColor), With<Backed>>) {
     let golf = game.world.putt.is_some() && !game.paused;
     for (inside, mut color) in &mut backs {
-        let says = texts.iter_many(inside).any(|text| !text.is_empty());
+        let says = texts.iter_many(inside).flatten().any(|text| !text.is_empty());
         let new = if golf && says { PANEL.with_alpha(0.7) } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }

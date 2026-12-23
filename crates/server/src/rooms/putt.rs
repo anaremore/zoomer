@@ -278,7 +278,13 @@ impl Seat {
         let near = |to: (f32, f32), far: f32| (x as f32 / 100.0 - to.0).hypot(s as f32 / 100.0 - to.1) < far;
         let (ball, place) = (&self.ball.ball, map(self.round.hole).places[usize::from(self.slot) % sim::PLAYERS]);
         let ball = (f32::from(ball.x) / 100.0, ball.s as f32 / 100.0);
-        let there = near(ball, 18.0) || near(place, 5.0) || near(map(self.round.hole).cup, 7.0);
+        let cup = map(self.round.hole).cup;
+        // Only a car that sat in the cup is put beside it.
+        let fell = match self.last.body {
+            Body::Driving(c) => (f32::from(c.x) / 100.0 - cup.0).hypot(c.s as f32 / 100.0 - cup.1) < putt::CUP_RADIUS + 1.0,
+            _ => false,
+        };
+        let there = near(ball, 18.0) || near(place, 5.0) || fell && near(cup, 7.0);
         let on_time = new.tick > self.last.tick && new.tick <= now.saturating_add(EARLY_TICKS);
         let is = there && on_time && pace < 3_00;
         if is {

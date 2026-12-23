@@ -608,7 +608,8 @@ impl World {
             return;
         }
         let ours = self.foot.is_none() && round.sits.is_some();
-        if !ours && !self.solid_rivals().any(|b| hole.holds(&b)) {
+        // Nobody can touch a car that just fell in, but the ball doesn't go through it.
+        if !ours && !self.seen_rivals().any(|b| hole.holds(&b)) {
             return;
         }
         let n = (dx / away, ds / away);
