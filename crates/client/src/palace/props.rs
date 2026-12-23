@@ -148,7 +148,8 @@ pub fn flowers(m: &mut Shape, wide: f32, seed: i32) {
     for i in 0..(wide * 9.0) as i32 {
         let (x, z) = ((rand(seed, i) * 2.0 - 1.0) * wide * 0.86, (rand(seed, i + 90) - 0.5) * 1.5);
         let up = 0.30 * (1.0 - (x / wide).powi(2)).max(0.0).sqrt() + 0.22 + rand(seed, i + 50) * 0.18;
-        m.sphere(v(x, up, z), v(0.17, 0.13, 0.17), (3, 6), |_, _| any(&[LEMON, WHITE, TANGERINE, LILAC], rand(seed, i + 200)));
+        let r = 0.16 + rand(seed, i + 130) * 0.02;
+        m.sphere(v(x, up, z), v(r, 0.13, r), (3, 6), |_, _| any(&[LEMON, WHITE, TANGERINE, LILAC], rand(seed, i + 200)));
     }
 }
 

@@ -33,6 +33,8 @@ const PIXEL: f32 = 0.65e-3;
 /// The cosine of how much two faces lean against each other at most. Those that lean more only meet in a line.
 const ALIKE: f32 = 0.9986;
 const CELL: f32 = 0.25;
+/// What is right before the driver and tiny is looked at like this, as nobody ever sees it from afar.
+const LARGER: f32 = 4.0;
 
 struct Face {
     at: [Vec3; 3],
@@ -305,9 +307,12 @@ fn nothing_flickers_on_a_dressed_car() {
                 }),
                 Shelf::Bobble => Box::new(move || {
                     let small = on.wear.bobble().expect("it is one").figure(&everybody(), &Feel::default());
-                    let (mut m, eyes) = inside(kind, Wear::default(), &Character::default());
+                    let (mut m, _) = inside(kind, Wear::default(), &Character::default());
                     m.add(&small, epic::dash(kind, true));
-                    look(&format!("{kind:?} {} inside", item.key), &m, &eyes, 0.05)
+                    let mut large = Shape::new();
+                    large.add(&m, Transform::from_scale(Vec3::splat(LARGER)));
+                    let eyes = Eyes::At(vec![garage::fit(kind).eye * LARGER]);
+                    look(&format!("{kind:?} {} inside", item.key), &large, &eyes, 0.5)
                 }),
                 _ => continue,
             });
@@ -347,11 +352,13 @@ fn nothing_flickers_on_people() {
     for item in &ITEMS {
         let wear = wearing(item).wear;
         let Some(doll) = wear.buddy().or(wear.bobble()) else { continue };
-        let least = if wear.buddy().is_some() { 0.5 } else { 0.03 };
+        let size = if wear.buddy().is_some() { 1.0 } else { LARGER };
         for i in 0..8 {
             jobs.push(Box::new(move || {
                 let feel = epic::rehearsal(i as f32 * 1.7, i as f32 * 0.8, false);
-                look(&format!("{} {i}", item.key), &doll.figure(&everybody(), &feel), &Eyes::Around, least)
+                let mut figure = Shape::new();
+                figure.add(&doll.figure(&everybody(), &feel), Transform::from_scale(Vec3::splat(size)));
+                look(&format!("{} {i}", item.key), &figure, &Eyes::Around, 0.5)
             }));
         }
     }

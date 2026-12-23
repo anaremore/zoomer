@@ -345,7 +345,7 @@ fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     let s = room.scale;
     let hips = seat.place.transform_point(Vec3::Y * 0.8);
     let (x, z) = (hips.x, garage::fit(kind).eye.z + 0.14);
-    let shoulder = seat.wheel.y + 0.05;
+    let shoulder = seat.wheel.y + 0.045;
     let sit = shoulder - 0.44 * s;
     if kind != CarKind::GolfCart {
         let rows = if kind == CarKind::Bus { 7 } else { 1 };

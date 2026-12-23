@@ -267,7 +267,7 @@ static FACES: [Part; 5] = [
     part("scowl", "Scowl", ["brown", ""], |kit, color, _| {
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
-            slab(kit.head(), side, [p(0.012, 0.243, -0.155), p(0.088, 0.272, -0.135), p(0.086, 0.297, -0.135), p(0.012, 0.268, -0.155)], color);
+            slab(kit.head(), side, [p(0.012, 0.243, -0.153), p(0.088, 0.272, -0.133), p(0.086, 0.297, -0.133), p(0.012, 0.268, -0.153)], color);
         }
     }),
 ];
@@ -278,7 +278,7 @@ static HATS: [Part; 11] = [
         let m = kit.head();
         loft(m, &[(0.27, 0.142, 0.152, 0.0), (0.325, 0.136, 0.146, 0.0)], 14, |_, _| color);
         loft(m, &[(0.283, 0.145, 0.155, 0.0), (0.298, 0.144, 0.154, 0.0)], 14, |_, _| trim);
-        brim(m, 0.272, 0.27, color);
+        brim(m, 0.270, 0.27, color);
     }),
     part("bucket", "Bucket hat", ["amber", "teal"], |kit, color, trim| {
         let m = kit.head();
@@ -316,10 +316,10 @@ static HATS: [Part; 11] = [
     .covers(Cover::All),
     part("flat_cap", "Flat cap", ["olive", "brown"], |kit, color, button| {
         let m = kit.head();
-        let top = [(0.278, 0.142, 0.155, 0.0), (0.325, 0.172, 0.19, -0.012), (0.372, 0.13, 0.145, 0.0)];
+        let top = [(0.278, 0.142, 0.155, 0.0), (0.325, 0.172, 0.19, -0.012), (0.380, 0.13, 0.145, 0.0)];
         loft(m, &top, 12, |_, _| color);
         brim(m, 0.276, 0.225, dim(color, 0.85));
-        m.sphere(v(0.0, 0.376, 0.0), v(0.02, 0.012, 0.02), (4, 6), |_, _| button);
+        m.sphere(v(0.0, 0.384, 0.0), v(0.02, 0.012, 0.02), (4, 6), |_, _| button);
     })
     .covers(Cover::All),
     // From the shop, like everything else that `shop::ITEMS` names.
@@ -380,7 +380,7 @@ static GLASSES: [Part; 17] = [
         for side in [-1.0, 1.0] {
             let p = |x: f32, y: f32, z: f32| v(side * x, y, z);
             let m = kit.head();
-            let drop = |x: f32, y: f32| [p(0.012, 0.21 - y, -0.158), p(0.075 + x, 0.18 - y, -0.142), p(0.098 + x, 0.25 + y, -0.13), p(0.01, 0.25 + y, -0.158)];
+            let drop = |x: f32, y: f32| [p(0.012 - x / 2.0, 0.21 - y, -0.158), p(0.075 + x, 0.18 - y, -0.142), p(0.098 + x, 0.25 + y, -0.13), p(0.01 - x / 2.0, 0.25 + y, -0.158)];
             slab(m, side, drop(0.004, 0.007), frame);
             m.glowing();
             slab(m, side, drop(-0.006, -0.003).map(|q| q - Vec3::Z * 0.008), lens);
@@ -396,14 +396,14 @@ static GLASSES: [Part; 17] = [
     }),
     part("eye_patch", "Eye patch", ["black", ""], |kit, color, _| {
         let m = kit.head();
-        m.cube(v(-0.05, 0.224, -0.142), v(0.066, 0.06, 0.03), color);
+        m.cube(v(-0.05, 0.224, -0.142), v(0.066, 0.063, 0.03), color);
         loft(m, &[(0.243, 0.133, 0.148, 0.0), (0.256, 0.133, 0.148, 0.0)], 14, |_, _| color);
     }),
     part("goggles", "Goggles", ["orange", "sky"], |kit, strap, lens| {
         let m = kit.head();
         loft(m, &[(0.208, 0.134, 0.147, 0.0), (0.246, 0.134, 0.147, 0.0)], 14, |_, _| strap);
-        m.block((0.185, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
-        m.glowing().cube(v(0.0, 0.228, -0.17), v(0.19, 0.056, 0.012), lens).lit();
+        m.block((0.182, 0.27), (0.112, -0.168, -0.1), (0.112, -0.168, -0.1), strap);
+        m.glowing().cube(v(0.0, 0.228, -0.172), v(0.19, 0.056, 0.012), lens).lit();
     }),
     part("three_d", "3D glasses", ["cream", ""], glasses::three_d),
     part("huge", "Way too big", ["orange", "teal"], glasses::huge),
@@ -424,7 +424,7 @@ static TOPS: [Part; 8] = [
         kit.sleeves(0.72, color);
         for (arm, .., side) in ARMS {
             let (r, y) = (kit.frame.arm_radius + 0.02, -kit.frame.arm * 0.72);
-            tube(kit.limb(arm), (y, y + 0.03), (r, r), trim);
+            tube(kit.limb(arm), (y - 0.003, y + 0.03), (r, r), trim);
             // The two points of the collar.
             let y = kit.frame.torso;
             let z = -kit.frame.chest.1 * 0.72;
@@ -467,7 +467,7 @@ static TOPS: [Part; 8] = [
         kit.long_sleeves(color);
         let (len, r) = (kit.frame.forearm, kit.frame.arm_radius);
         for (_, forearm, _, side) in ARMS {
-            tube(kit.limb(forearm), (-len * 0.98, -len * 0.88), (r + 0.008, r + 0.008), front);
+            tube(kit.limb(forearm), (-len, -len * 0.88), (r + 0.008, r + 0.008), front);
             for t in [0.58, 0.68, 0.78, 0.88] {
                 kit.badge(side * 0.058, t, (0.032, 0.062), dim(color, 0.7));
             }
@@ -519,7 +519,7 @@ static TOPS: [Part; 8] = [
         kit.bow_tie(stripe);
         let (r, y) = (kit.frame.arm_radius + 0.02, -kit.frame.arm * 0.72);
         for (arm, ..) in ARMS {
-            tube(kit.limb(arm), (y, y + 0.04), (r, r), stripe);
+            tube(kit.limb(arm), (y - 0.003, y + 0.04), (r, r), stripe);
         }
     }),
     part("racer", "Racing suit", ["amber", "navy"], |kit, color, stripe| {
@@ -533,7 +533,7 @@ static TOPS: [Part; 8] = [
         kit.long_sleeves(color);
         let (arm_long, long, r) = (kit.frame.arm, kit.frame.forearm, kit.frame.arm_radius);
         for (arm, forearm, _, side) in ARMS {
-            kit.limb(arm).cube(v(side * (r + 0.012), -arm_long * 0.5, 0.0), v(0.02, arm_long, 0.045), stripe);
+            kit.limb(arm).cube(v(side * (r + 0.012), -arm_long * 0.5, 0.0), v(0.02, arm_long * 0.98, 0.045), stripe);
             kit.limb(forearm).cube(v(side * (r + 0.003), -long * 0.45, 0.0), v(0.02, long * 0.85, 0.045), stripe);
             tube(kit.limb(forearm), (-long * 0.95, -long * 0.84), (r + 0.006, r + 0.006), stripe);
         }
@@ -566,7 +566,7 @@ static TOPS: [Part; 8] = [
         let m = kit.limb(Joint::Hips);
         let rings = [(-0.27, w.0 + 0.075, w.1 + 0.085, 0.0), (-0.1, w.0 + 0.045, w.1 + 0.05, 0.0), (0.05, w.0 + 0.024, w.1 + 0.024, 0.0)];
         loft(m, &rings, 14, |_, _| color);
-        loft(m, &[(0.02, w.0 + 0.034, w.1 + 0.034, 0.0), (0.065, w.0 + 0.034, w.1 + 0.034, 0.0)], 14, |_, _| trim);
+        loft(m, &[(0.02, w.0 + 0.042, w.1 + 0.042, 0.0), (0.065, w.0 + 0.042, w.1 + 0.042, 0.0)], 14, |_, _| trim);
         m.cube(v(0.03, -0.05, -w.1 - 0.062), v(0.03, 0.17, 0.02), trim);
         m.cube(v(-0.03, -0.03, -w.1 - 0.058), v(0.03, 0.13, 0.02), trim);
     })
@@ -588,8 +588,8 @@ static BOTTOMS: [Part; 5] = [
             let rings: Vec<Ring> = (0..7)
                 .map(|i| {
                     let t = i as f32 / 6.0;
-                    let r = r * (0.6 + t * 0.28);
-                    (-shin + t * (shin - 0.1), r, r, 0.0)
+                    let r = r * (0.66 + t * 0.32);
+                    (-shin + 0.002 + t * (shin - 0.1), r, r, 0.0)
                 })
                 .collect();
             loft(kit.limb(calf), &rings, 9, |row, side| {
@@ -616,7 +616,7 @@ static BOTTOMS: [Part; 5] = [
         let (thigh, shin, r) = (kit.frame.thigh, kit.frame.shin, kit.frame.leg_radius);
         for (leg, calf, _, side) in LEGS {
             kit.limb(leg).cube(v(side * (r + 0.01), -thigh / 2.0, 0.0), v(0.02, thigh * 0.98, 0.035), stripe);
-            kit.limb(calf).cube(v(side * (r * 0.92 + 0.008), -shin / 2.0, 0.0), v(0.02, shin * 0.96, 0.035), stripe);
+            kit.limb(calf).cube(v(side * (r * 0.92 + 0.012), -shin / 2.0, 0.0), v(0.02, shin * 0.96, 0.035), stripe);
         }
     }),
 ];
@@ -631,8 +631,8 @@ static SHOES: [Part; 6] = [
     part("sandals", "Socks and sandals", ["brown", "cream"], |kit, leather, sock| {
         let (shin, r) = (kit.frame.shin, kit.frame.leg_radius);
         for (_, calf, foot, _) in LEGS {
-            tube(kit.limb(calf), (-shin, -shin * 0.5), (r * 0.66, r * 0.9), sock);
-            tube(kit.limb(calf), (-shin * 0.58, -shin * 0.48), (r * 0.94, r * 0.96), dim(sock, 0.85));
+            tube(kit.limb(calf), (-shin, -shin * 0.5), (r * 0.70, r * 0.92), sock);
+            tube(kit.limb(calf), (-shin * 0.58, -shin * 0.48), (r * 1.02, r * 1.04), dim(sock, 0.85));
             let m = kit.limb(foot);
             shoe(m, sock, leather);
             m.block((-0.066, -0.016), (0.053, -0.155, -0.115), (0.043, -0.145, -0.11), leather);
@@ -894,13 +894,15 @@ impl Kit {
             m.cube(v(side * 0.05, 0.224, -0.131), v(0.036, 0.04, 0.014), WHITE);
             m.cube(v(side * 0.047, 0.223, -0.138), v(0.02, 0.032, 0.01), 0x241D3A);
         }
+        // Limbs end a little early, so that nothing that is worn ends in the same plane.
+        const SHORT: f32 = 0.004;
         for (arm, forearm, hand, side) in ARMS {
             let r = f.arm_radius;
             let m = self.limb(arm);
-            tube(m, (-f.arm, 0.0), (r * 0.88, r), skin);
+            tube(m, (SHORT - f.arm, 0.0), (r * 0.88, r), skin);
             m.sphere(Vec3::ZERO, Vec3::splat(r), (4, 8), |_, _| skin);
             let m = self.limb(forearm);
-            tube(m, (-f.forearm, 0.0), (r * 0.66, r * 0.88), skin);
+            tube(m, (SHORT - f.forearm, 0.0), (r * 0.66, r * 0.88), skin);
             m.sphere(Vec3::ZERO, Vec3::splat(r * 0.9), (4, 8), |_, _| skin);
             // Palms face in and thumbs point forward.
             let m = self.limb(hand);
@@ -909,9 +911,9 @@ impl Kit {
         }
         for (thigh, shin, ..) in LEGS {
             let r = f.leg_radius;
-            tube(self.limb(thigh), (-f.thigh, 0.0), (r * 0.82, r), skin);
+            tube(self.limb(thigh), (SHORT - f.thigh, 0.0), (r * 0.82, r), skin);
             let m = self.limb(shin);
-            let calf = [(-f.shin, 0.55), (-f.shin * 0.75, 0.62), (-f.shin * 0.3, 0.88), (0.0, 0.82)];
+            let calf = [(SHORT - f.shin, 0.55), (-f.shin * 0.75, 0.62), (-f.shin * 0.3, 0.88), (0.0, 0.82)];
             let calf = calf.map(|(y, k)| (y, r * k, r * k, 0.0));
             loft(m, &calf, 9, |_, _| skin);
             m.sphere(Vec3::ZERO, Vec3::splat(r * 0.84), (4, 8), |_, _| skin);
