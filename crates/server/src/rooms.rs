@@ -1295,7 +1295,8 @@ impl Party {
             return Ok(());
         }
         let seat = self.seat(id).expect("found above");
-        let fine = if back { seat.comes_back(&state, now, road) } else { seat.believes(&state, now, road) };
+        let put_back = is_putt && seat.is_put_back(&state, now);
+        let fine = if back { seat.comes_back(&state, now, road) } else { put_back || seat.believes(&state, now, road) };
         if !fine || !self.changes_places(id, &mut state, back) {
             let seat = self.seat(id).expect("found above");
             return seat.strike();
@@ -1418,9 +1419,9 @@ impl Party {
             (true, Body::Driving(_)) if state.ride != seat.ride => return false,
             (true, Body::Driving(car)) => {
                 let before = seat.last.damage;
-                // Nobody crashes without a dent, apart from into the hole.
+                // Nobody crashes without a dent, apart from into the hole, or a pit.
                 let crashed = |b: &Body| matches!(b, Body::Driving(c) if c.flags & CRASHED != 0);
-                let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00;
+                let hole = (car.s as i64 - COURSE_LENGTH as i64 * 100).abs() < 15_00 || self.setup.is_putt();
                 let dented = unbreakable || state.damage != before || Part::ALL.iter().any(|p| before.0.level(*p) == WORST);
                 if crashed(&state.body) && !crashed(&seat.last.body) && !dented && !hole {
                     seat.strikes += 1;
@@ -1896,7 +1897,9 @@ impl Seat {
         };
         let limit = if rides { MAX_CAR_SPEED } else { to.limit(before) };
         let steps = new.tick.saturating_sub(self.last.tick) as i64;
-        let moved = (to.s as i64 - self.position()).abs();
+        // Out of the car after a hole of mini golf they are beside the cup at once.
+        let aside = self.is_watching() && self.sits();
+        let moved = if aside { 0 } else { (to.s as i64 - self.position()).abs() };
         // Small steps too far add up, so running faster than possible doesn't work.
         let limit_along = gained(limit.max(before), &self.last, new, road);
         let lead = (self.lead + moved - limit_along * steps / TICK_RATE as i64).max(0);
@@ -1904,7 +1907,7 @@ impl Seat {
             && new.tick <= now.saturating_add(EARLY_TICKS)
             && new.tick >= GO_TICK
             && on_course(road, to.x, to.s)
-            && (-3_00..=30_00).contains(&to.y)
+            && (lowest(road, -3_00)..=30_00).contains(&to.y)
             && (-265_00..=3500_00).contains(&to.s)
             && to.pace() <= limit
             && lead <= 12_00;
@@ -1987,9 +1990,14 @@ fn gained(speed: i64, last: &State, new: &State, road: sim::Road) -> i64 {
     (speed as f32 * gain(last).max(gain(new)).max(1.0)) as i64
 }
 
+/// How deep something can be, in cm. The putting course has cups, pits and holes that lead downhill.
+fn lowest(road: sim::Road, usual: i16) -> i16 {
+    if road == sim::Road::PuttPalace { -12_00 } else { usual }
+}
+
 fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
     on_course(road, b.x, b.s)
-        && (0..=200_00).contains(&b.y)
+        && (lowest(road, 0)..=200_00).contains(&b.y)
         && (-195_00..=3035_00).contains(&b.s)
         && b.curl.unsigned_abs() <= 10_00
         && [b.vx, b.vy, b.vs].iter().all(|v| (*v as i64).abs() <= MAX_BALL_SPEED)
@@ -3599,6 +3607,73 @@ mod tests {
                 if all || road == 0 {
                     scope.spawn(move || play(Mode::Golf, road, skill));
                 }
+            }
+        });
+    }
+
+    /// The same for mini golf: what is on the cards of three bots, hole by hole. The person gives up on
+    /// every hole at once if they are in a `hurry`, so that the bots have little time.
+    fn putt_with_bots(skill: Skill, carts: bool, hurry: bool) -> Vec<protocol::Card> {
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, sim::Road::PuttPalace.index(), Bots { count: 3, skill }, Config::default());
+        t.enter("A", join(&code, "")).unwrap();
+        t.rooms.rooms.get_mut(&code).unwrap().setup.carts = carts;
+        t.say(0, ToServer::Ready(true)).unwrap();
+        let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
+        for _ in 0..60 * 1000 {
+            t.now += SECOND / 60;
+            t.rooms.tick(t.now);
+            hired.try_iter().for_each(|h| crew.hire(h));
+            let rooms = std::cell::RefCell::new(&mut t.rooms);
+            let (now, began) = (t.now, std::time::Instant::now());
+            let send = |key: &Key, message: ToServer| {
+                if let ToServer::Say(what) = &message {
+                    println!("{skill:?} {} s, {} says {what:?}", now / SECOND, key.player);
+                }
+                rooms.borrow_mut().receive(now, key, message)
+            };
+            crew.work(now, send, |key| panic!("{key:?} gave up"));
+            let took = began.elapsed().as_secs_f64();
+            (busy, worst, frames) = (busy + took, worst.max(took), frames + 1);
+            // Nobody is sent away for only watching.
+            t.rooms.rooms.get_mut(&code).unwrap().seats.iter_mut().for_each(|s| s.touched = now);
+            let party = &t.rooms.rooms[&code];
+            let bots: Vec<&Seat> = party.seats.iter().filter(|s| s.bot.is_some()).collect();
+            assert!(bots.iter().all(|s| s.strikes == 0), "{:?}", bots.iter().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
+            if party.matches == 1 && bots.iter().all(|s| s.result.is_some()) {
+                println!("{skill:?}: {:.2}% of a processor for three, longest frame {:.1} ms", busy / frames as f64 * 6000.0, worst * 1e3);
+                return bots.iter().map(|s| s.round.card).collect();
+            }
+            let (Some(green), Phase::Playing { start, .. }) = (party.green, party.phase) else { continue };
+            let tick = tick_at(start, t.now);
+            if hurry && green.hole >= said && tick > green.since + TICK_RATE {
+                said = green.hole + 1;
+                t.say(0, ToServer::Putted(protocol::Putted { hole: green.hole, strokes: 10, tick, sunk: false, helped: false })).unwrap();
+            }
+        }
+        panic!("never ended");
+    }
+
+    #[test]
+    fn bots_play_mini_golf_and_never_look_like_cheats() {
+        let cards = putt_with_bots(Skill::Hard, true, true);
+        assert!(cards.iter().all(|c| usize::from(c.holes) == sim::putt::HOLES));
+        assert!(cards.iter().any(|c| c.strokes.iter().any(|s| *s < 10)), "{cards:?}");
+    }
+
+    /// Whole rounds against each other, `ROUNDS=30` for more of them, `ANY=1` in cars of their own:
+    /// `cargo test --release -p server --lib rounds_of_mini_golf -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn rounds_of_mini_golf() {
+        let rounds = std::env::var("ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(6);
+        std::thread::scope(|scope| {
+            for i in 0..rounds {
+                scope.spawn(move || {
+                    let skill = Skill::ALL[i % 3];
+                    for card in putt_with_bots(skill, std::env::var("ANY").is_err(), false) {
+                        println!("{skill:?} {:?} = {}, {} s", card.strokes, card.total(), card.spent / TICK_RATE);
+                    }
+                });
             }
         });
     }
