@@ -59,7 +59,7 @@ const PAUSE: u32 = 5 * TICK_RATE / 2;
 pub const CUP_RADIUS: f32 = 1.7;
 pub const CUP_DEPTH: f32 = 2.0;
 /// The ball skips over the cup above this speed.
-pub const CUP_MAX_SPEED: f32 = 12.0;
+pub const CUP_MAX_SPEED: f32 = 10.0;
 /// Half the thickness of a wall.
 pub const WALL_HALF: f32 = 0.3;
 /// As high as walls are that have nothing else to be.
@@ -597,7 +597,7 @@ fn windmill() -> Hole {
     let blade = |i: u32| Mover {
         half: at(0.9, 4.0, 0.25),
         motion: Motion::Mill { hub: at(0.0, 9.0, mill - 1.2), arm: 4.6 },
-        period: 10 * TICK_RATE,
+        period: 12 * TICK_RATE,
         phase: i as f32 / 4.0,
     };
     Hole {
@@ -605,8 +605,11 @@ fn windmill() -> Hole {
         route: vec![(0.0, TEE_S), (0.0, mill - 8.0), (0.0, mill + 3.0), (0.0, 101.0)],
         ..hole("Gone with the Windmill", "Wait for the gap between two blades", 3,
             &[(-w, 0.0), (w, 0.0), (w, 114.0), (-w, 114.0)], (0.0, 101.0))
-            .wall(12.0, &[(-w, mill), (-3.2, mill)])
-            .wall(12.0, &[(3.2, mill), (w, mill)])
+            .wall(12.0, &[(-w, mill), (-3.6, mill)])
+            .wall(12.0, &[(3.6, mill), (w, mill)])
+            // Leads those in that come beside the door.
+            .wall(WALL, &[(-w, mill - 9.0), (-3.6, mill)])
+            .wall(WALL, &[(3.6, mill), (w, mill - 9.0)])
     }
 }
 
@@ -614,40 +617,43 @@ fn windmill() -> Hole {
 fn gap() -> Hole {
     let w = TEE_HALF;
     Hole {
-        rises: vec![ramp(area(-w, 2.5, 58.0, 72.0), 0.0, 2.2)],
-        pits: vec![area(-w, 2.5, 72.0, 83.0)],
-        route: vec![(0.0, TEE_S), (5.75, 50.0), (5.75, 90.0), (0.0, 118.0)],
+        rises: vec![ramp(area(-w, 1.5, 58.0, 72.0), 0.0, 2.2)],
+        pits: vec![area(-w, 1.5, 72.0, 83.0)],
+        route: vec![(0.0, TEE_S), (5.25, 50.0), (5.25, 90.0), (0.0, 118.0)],
         ..hole("Mind the Gap", "Over the ramp at 45 km/h, or round it on the right", 3,
             &[(-w, 0.0), (w, 0.0), (w, 130.0), (-w, 130.0)], (0.0, 118.0))
             // Keeps the ball on the ramp, and off the side of it.
-            .wall(3.3, &[(2.5, 58.0), (2.5, 72.0)])
+            .wall(3.3, &[(1.5, 58.0), (1.5, 72.0)])
     }
 }
 
 /// 5. Through a tunnel that only the ball fits into, or with the car round the outside.
 fn tunnel() -> Hole {
     let (w, right) = (TEE_HALF, 17.0);
-    let (near, far, half) = (64.0, 104.0, 1.5);
+    let (near, far, half) = (62.0, 94.0, 1.5);
     Hole {
         roofs: vec![Roof { area: area(-w, 5.0, near, far), under: 2.0, top: 5.0 }],
-        route: vec![(0.0, TEE_S), (11.0, 58.0), (11.0, 110.0), (0.0, 130.0)],
+        route: vec![(0.0, TEE_S), (11.0, 56.0), (11.0, 100.0), (0.0, 120.0)],
         ..hole("Tunnel Vision", "The ball fits through. The car goes round", 3,
-            &[(-w, 0.0), (w, 0.0), (w, 40.0), (right, 52.0), (right, 116.0), (w, 128.0), (w, 142.0), (-w, 142.0)], (0.0, 130.0))
+            &[(-w, 0.0), (w, 0.0), (w, 38.0), (right, 50.0), (right, 106.0), (w, 118.0), (w, 132.0), (-w, 132.0)], (0.0, 120.0))
             // Its mouth is a little wider, and so forgives a little.
-            .wall(5.0, &[(-w, near), (-half - 1.0, near), (-half, near + 4.0), (-half, far), (-w, far)])
-            .wall(5.0, &[(5.0, near), (half + 1.0, near), (half, near + 4.0), (half, far), (5.0, far), (5.0, near)])
+            .wall(5.0, &[(-w, near), (-half - 1.8, near), (-half, near + 6.0), (-half, far), (-w, far)])
+            .wall(5.0, &[(5.0, near), (half + 1.8, near), (half, near + 6.0), (half, far), (5.0, far), (5.0, near)])
     }
 }
 
-/// 6. Up a volcano and to a stop on top. Too slow and it rolls back down, too fast and it is over.
+/// 6. Up a volcano in two steps. All the way at once, or first onto the terrace. Too slow and it rolls back down, too
+/// fast and it is over.
 fn volcano() -> Hole {
-    let (w, middle) = (TEE_HALF, 88.0);
+    let (w, middle) = (TEE_HALF, 78.0);
     let outline = [
-        (-w, 0.0), (w, 0.0), (w, 56.0), (30.0, 74.0), (30.0, 102.0), (12.0, 120.0), (-12.0, 120.0), (-30.0, 102.0),
-        (-30.0, 74.0), (-w, 56.0),
+        (-w, 0.0), (w, 0.0), (w, 46.0), (30.0, 64.0), (30.0, 92.0), (12.0, 110.0), (-12.0, 110.0), (-30.0, 92.0),
+        (-30.0, 64.0), (-w, 46.0),
     ];
+    let cone = |inner: f32, outer: f32, height: f32| Rise::Cone { middle: (0.0, middle), inner, outer, height };
     Hole {
-        rises: vec![Rise::Cone { middle: (0.0, middle), inner: 5.0, outer: 21.0, height: 3.8 }],
+        // The crater keeps what only just gets there.
+        rises: vec![cone(17.0, 23.0, 1.7), cone(5.0, 11.0, 1.7), cone(CUP_RADIUS, 4.5, -0.35)],
         ..hole("Krakatee", "Just enough to reach the top", 3, &outline, (0.0, middle))
     }
 }
@@ -659,7 +665,7 @@ fn plank() -> Hole {
     let outline = [(-w, 0.0), (w, 0.0), (w, 34.0), (33.0, 34.0), (33.0, 124.0), (-w, 124.0)];
     Hole {
         rises: vec![bank(48.0, 58.0, 0.0, 1.5), bank(58.0, 100.0, 1.5, 1.5), bank(100.0, 110.0, 1.5, 0.0)],
-        pits: vec![area(-w, -3.0, near, far), area(3.0, w, near, far)],
+        pits: vec![area(-w, -3.4, near, far), area(3.4, w, near, far)],
         movers: vec![Mover {
             half: at(1.6, 1.2, 1.0),
             motion: Motion::Slide { from: at(-5.5, 1.2, 80.0), to: at(5.5, 1.2, 80.0) },
@@ -686,26 +692,27 @@ fn drain() -> Hole {
     }
     Hole {
         // Down there it is level, so the ball has to come in on the right line.
-        rises: vec![Rise::Cone { middle, inner: 7.0, outer: radius, height: -5.2 }],
-        ..hole("Down the Drain", "Send it round the edge and let it come in", 3, &outline, middle)
+        rises: vec![Rise::Cone { middle, inner: 13.0, outer: radius, height: -4.2 }],
+        ..hole("Down the Drain", "Send it round the edge and let it come in", 2, &outline, middle)
     }
 }
 
 /// 9. A gate, a sweeping arm, a raised tier and a small bowl at the end.
 fn nineteenth() -> Hole {
-    let (w, wide) = (TEE_HALF, 13.0);
-    let (gate, hub, up, edge) = (52.0, 88.0, 112.0, 140.0);
+    // So wide that everything gets past the arm.
+    let (w, wide) = (TEE_HALF, 16.0);
+    let (gate, hub, up, edge) = (52.0, 86.0, 106.0, 132.0);
     Hole {
         rises: vec![
             ramp(area(-wide, wide, up, up + 14.0), 0.0, 2.6),
             ramp(area(-wide, 5.0, up + 14.0, edge), 2.6, 2.6),
             // The way down for cars, and for those who play it safe.
             ramp(area(5.0, wide, up + 14.0, edge), 2.6, 0.0),
-            Rise::Cone { middle: (0.0, 164.0), inner: CUP_RADIUS, outer: 13.0, height: -2.6 },
+            Rise::Cone { middle: (0.0, 154.0), inner: CUP_RADIUS, outer: 5.5, height: -1.2 },
         ],
         movers: vec![
             Mover {
-                half: at(3.4, 2.0, 0.3),
+                half: at(4.0, 2.0, 0.3),
                 motion: Motion::Lift { at: at(0.0, 2.0, gate), by: 4.5 },
                 period: 7 * TICK_RATE,
                 phase: 0.0,
@@ -713,16 +720,18 @@ fn nineteenth() -> Hole {
             Mover {
                 half: at(0.4, 0.6, 4.6),
                 motion: Motion::Sweep { hub: at(0.0, 0.8, hub), arm: 4.6 },
-                period: 6 * TICK_RATE,
+                period: 7 * TICK_RATE,
                 phase: 0.0,
             },
         ],
         cliffs: vec![Wall { a: (-wide, edge), b: (5.0, edge), height: 2.6 }],
-        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 60.0), (10.0, 80.0), (9.0, 126.0), (9.0, 146.0), (0.0, 164.0)],
+        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 60.0), (12.5, 80.0), (12.5, 100.0), (10.5, 120.0), (10.5, 138.0), (0.0, 154.0)],
         ..hole("The Nineteenth Hole", "Gate, arm, ramp, drop. Good luck", 4,
-            &[(-w, 0.0), (w, 0.0), (w, 56.0), (wide, 66.0), (wide, 182.0), (-wide, 182.0), (-wide, 66.0), (-w, 56.0)], (0.0, 164.0))
-            .wall(5.0, &[(-w, gate), (-3.6, gate)])
-            .wall(5.0, &[(3.6, gate), (w, gate)])
+            &[(-w, 0.0), (w, 0.0), (w, 56.0), (wide, 68.0), (wide, 172.0), (-wide, 172.0), (-wide, 68.0), (-w, 56.0)], (0.0, 154.0))
+            .wall(5.0, &[(-w, gate), (-4.2, gate)])
+            .wall(5.0, &[(4.2, gate), (w, gate)])
+            .wall(WALL, &[(-w, gate - 7.0), (-4.2, gate)])
+            .wall(WALL, &[(4.2, gate), (w, gate - 7.0)])
             .wall(WALL, &[(5.0, up + 14.0), (5.0, edge)])
     }
 }
