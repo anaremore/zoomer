@@ -19,10 +19,15 @@
 //! - `roofs`: slabs overhead, as over a tunnel.
 //! - `movers`: boxes that move. `Mover::pose(ticks)` says where one is, `ticks` steps after the hole
 //!   began (`Round::ticks`), and that is all there is to know: nothing ever stops or shifts them.
-//! - `tee`, `cup`: the middle of each. The cup is a round hole of `CUP_RADIUS`, whose edge is at the height of
-//!   the floor. `places` is where the four cars start, facing along the road.
+//! - `tee`, `cup`: the middle of each. The cup is a round hole of `CUP_RADIUS` and `CUP_DEPTH`, whose edge is at the height
+//!   of the floor. `floor` knows nothing of it. Ball and cars really fall in. `places` is where the four cars start, facing along the road.
 //! - `route`: points a car can drive through from the tee to the cup, for the long way round. The straight
 //!   line between two of them is clear of walls and pits, but not of movers.
+//!
+//! **In the cup.** The ball counts as in (`Event::Sunk`) as soon as its middle is below the rim, for from there it never gets
+//! out again. It rattles on until it lies still. Cars that fit, by `Hole::takes`, fall in when their middle is over it, sit there
+//! for two seconds and are put beside it. While one does, no ball goes in. The same car is spared for some seconds then.
+//! `Hole::lie` says how a car leans there, on a slope and in a pit, for whoever draws it.
 //!
 //! How cars drive here, and hit the ball, is in `felt.rs`. `Hole::aim` says where to play to.
 //!
@@ -47,8 +52,6 @@ use crate::{exact::Exact, *};
 pub const HOLES: usize = 9;
 /// More strokes than this don't count, and nobody gets to make them.
 pub const MOST_STROKES: u32 = 10;
-/// Whoever isn't done by then is written down for `MOST_STROKES`.
-pub const HOLE_TICKS: u32 = 90 * TICK_RATE;
 /// In a match, whoever is done is out of the car this long after the ball dropped, or right away after giving up.
 pub const ASIDE: u32 = TICK_RATE;
 /// Seconds for which touching the ball again is still the same stroke.
@@ -56,10 +59,13 @@ pub(crate) const STROKE_EVERY: f32 = 0.4;
 /// Alone, the next hole starts this long after the ball dropped.
 pub(crate) const PAUSE: u32 = 5 * TICK_RATE / 2;
 
-pub const CUP_RADIUS: f32 = 1.7;
+/// Wide enough for a golf cart to fall in, see `felt.rs`.
+pub const CUP_RADIUS: f32 = 2.0;
 pub const CUP_DEPTH: f32 = 2.0;
-/// The ball skips over the cup above this speed.
-pub const CUP_MAX_SPEED: f32 = 10.0;
+/// What a ball keeps of its speed straight into the rim or the wall of the cup.
+const BACK_CUP: f32 = 0.4;
+/// A ball in a pit is put back this long after it fell in.
+const LOST_FOR: u32 = 5 * TICK_RATE / 4;
 /// Half the thickness of a wall.
 pub const WALL_HALF: f32 = 0.3;
 /// As high as walls are that have nothing else to be.
@@ -80,7 +86,7 @@ const BOUNCE: f32 = 0.35;
 const EDGE: f32 = 0.25;
 /// The felt curls up a little along walls and pits: a slow ball rolls away from them until it is this far off, so that
 /// a car gets behind it. Under a roof, or on top of it, it rolls on to the nearer end.
-const CURL: f32 = 3.0;
+const CURL: f32 = 4.5;
 /// How fast it does that, m/s, and how quickly it gets to that.
 const CREEP: f32 = 1.4;
 const CURL_PULL: f32 = 2.0;
@@ -267,6 +273,12 @@ pub struct Hole {
 }
 
 impl Hole {
+    /// Steps there are for this hole: 90 s for par 2, and 30 more for each above that. Whoever isn't done by then is
+    /// written down for `MOST_STROKES`.
+    pub fn limit(&self) -> u32 {
+        (90 + 30 * self.par.saturating_sub(2)) * TICK_RATE
+    }
+
     /// How high the felt is above level.
     pub fn floor(&self, x: f32, s: f32) -> f32 {
         let pit = if self.pits.iter().any(|p| p.has(x, s)) { -PIT_DEPTH } else { 0.0 };
@@ -287,7 +299,7 @@ impl Hole {
     }
 
     /// Where the ball lies on the tee.
-    pub(crate) fn ball(&self) -> Ball {
+    pub fn ball(&self) -> Ball {
         let mut ball = Ball::resting_at(self.tee.0, self.tee.1);
         ball.pos.y += self.floor(self.tee.0, self.tee.1);
         ball
@@ -344,7 +356,11 @@ impl Hole {
         }
         let mut event = BallEvent::None;
         let was = ball.pos;
-        if was.y <= self.floor(was.x, was.s) + BALL_RADIUS + 0.02 {
+        let rim = self.floor(self.cup.0, self.cup.1);
+        let from_cup = |p: Vec3| (p.x - self.cup.0).long_side(p.s - self.cup.1);
+        let was_over = from_cup(was) < CUP_RADIUS;
+        let on = if was_over { rim - CUP_DEPTH } else { self.floor(was.x, was.s) };
+        if was.y <= on + BALL_RADIUS + 0.02 {
             let (across, along) = self.slope(was.x, was.s);
             ball.vel.x -= GRAVITY * across * dt;
             ball.vel.s -= GRAVITY * along * dt;
@@ -352,7 +368,7 @@ impl Hole {
             let keep = 1.0 - (FELT * dt / speed.max(FELT * dt));
             ball.vel.x *= keep;
             ball.vel.s *= keep;
-            if speed < CREEP && let Some(way) = self.curl(was) {
+            if speed < CREEP && !was_over && let Some(way) = self.curl(was) {
                 ball.vel.x += way.0 * (FELT + CURL_PULL) * dt;
                 ball.vel.s += way.1 * (FELT + CURL_PULL) * dt;
             }
@@ -367,7 +383,7 @@ impl Hole {
         let low = was.y - BALL_RADIUS + EDGE;
         let steep = (self.slope(ball.pos.x, ball.pos.s), ball.vel.x.long_side(ball.vel.s) * dt);
         let climbs = (steep.0.0.abs() + steep.0.1.abs()) * steep.1;
-        if self.floor(ball.pos.x, ball.pos.s) > low.max(ball.pos.y - BALL_RADIUS) + climbs {
+        if !was_over && self.floor(ball.pos.x, ball.pos.s) > low.max(ball.pos.y - BALL_RADIUS) + climbs {
             let (over, on) = (self.floor(ball.pos.x, was.s) > low, self.floor(was.x, ball.pos.s) > low);
             if over || !on {
                 (ball.pos.x, ball.vel.x) = (was.x, -ball.vel.x * BACK);
@@ -385,7 +401,9 @@ impl Hole {
             event = self.off_wall(ball, wall, i < self.outline).unwrap_or(event);
         }
 
-        let floor = self.floor(ball.pos.x, ball.pos.s) + BALL_RADIUS;
+        self.off_cup(ball, rim);
+        let over = from_cup(ball.pos) < CUP_RADIUS;
+        let floor = BALL_RADIUS + if over { rim - CUP_DEPTH } else { self.floor(ball.pos.x, ball.pos.s) };
         if ball.pos.y <= floor {
             ball.pos.y = floor;
             // Up a ramp it rises as fast as the ramp does, and leaves it like that at the end.
@@ -409,12 +427,45 @@ impl Hole {
         if self.pits.iter().any(|p| p.has(ball.pos.x, ball.pos.s)) && ball.pos.y < BALL_RADIUS - PIT_DEPTH / 2.0 {
             return BallEvent::Lost;
         }
-        let away = (ball.pos.x - self.cup.0).long_side(ball.pos.s - self.cup.1);
-        if away < CUP_RADIUS && ball.pos.y < self.floor(self.cup.0, self.cup.1) + BALL_RADIUS + 0.4 {
-            let speed = ball.vel.x.long_side(ball.vel.s);
-            return if speed < CUP_MAX_SPEED { BallEvent::Holed } else { BallEvent::Skipped };
+        let rises = ball.vel.y.max(0.0);
+        if over && ball.pos.y + rises * rises / (2.0 * GRAVITY) < rim {
+            // The wall only sends it back, and the floor not high enough: from here it never gets out.
+            return BallEvent::Holed;
+        }
+        if was_over && !over && ball.pos.y < rim + BALL_RADIUS + 0.4 {
+            return BallEvent::Skipped;
         }
         event
+    }
+
+    /// The ball against the rim of the cup while its middle is above that, and against the wall below it.
+    fn off_cup(&self, ball: &mut Ball, rim: f32) {
+        let (dx, ds) = (ball.pos.x - self.cup.0, ball.pos.s - self.cup.1);
+        let away = dx.long_side(ds);
+        if !(1e-3..CUP_RADIUS).contains(&away) {
+            return;
+        }
+        let out = (dx / away, ds / away);
+        // From the nearest place on the rim or the wall to the middle of the ball.
+        let (inward, up) = (CUP_RADIUS - away, (ball.pos.y - rim).max(0.0));
+        let gap = inward.long_side(up);
+        if gap >= BALL_RADIUS {
+            return;
+        }
+        let (n, m) = if gap > 1e-3 { (inward / gap, up / gap) } else { (1.0, 0.0) };
+        let deep = BALL_RADIUS - gap;
+        ball.pos.x -= out.0 * n * deep;
+        ball.pos.s -= out.1 * n * deep;
+        ball.pos.y += m * deep;
+        let outward = ball.vel.x * out.0 + ball.vel.s * out.1;
+        let meeting = outward * n - ball.vel.y * m;
+        if meeting > 0.0 {
+            // Slowly over the edge it doesn't bounce at all.
+            let back = meeting * if meeting > 1.0 { 1.0 + BACK_CUP } else { 1.0 };
+            ball.vel.x -= out.0 * n * back;
+            ball.vel.s -= out.1 * n * back;
+            ball.vel.y += m * back;
+        }
     }
 
     /// `closed` for a wall that nothing gets over, however high it flies.
@@ -630,15 +681,18 @@ fn gap() -> Hole {
 /// 5. Through a tunnel that only the ball fits into, or with the car round the outside.
 fn tunnel() -> Hole {
     let (w, right) = (TEE_HALF, 17.0);
-    let (near, far, half) = (62.0, 94.0, 1.5);
+    let (near, far, half) = (54.0, 82.0, 1.5);
+    // How far in the roof begins. Before it cars get at a ball that stopped short.
+    let under = near + 14.0;
     Hole {
-        roofs: vec![Roof { area: area(-w, 5.0, near, far), under: 2.0, top: 5.0 }],
-        route: vec![(0.0, TEE_S), (11.0, 56.0), (11.0, 100.0), (0.0, 120.0)],
-        ..hole("Tunnel Vision", "The ball fits through. The car goes round", 3,
-            &[(-w, 0.0), (w, 0.0), (w, 38.0), (right, 50.0), (right, 106.0), (w, 118.0), (w, 132.0), (-w, 132.0)], (0.0, 120.0))
-            // Its mouth is a little wider, and so forgives a little.
-            .wall(5.0, &[(-w, near), (-half - 1.8, near), (-half, near + 6.0), (-half, far), (-w, far)])
-            .wall(5.0, &[(5.0, near), (half + 1.8, near), (half, near + 6.0), (half, far), (5.0, far), (5.0, near)])
+        roofs: vec![Roof { area: area(-w, 5.0, under, far), under: 2.0, top: 5.0 }],
+        route: vec![(0.0, TEE_S), (11.0, 48.0), (11.0, 88.0), (0.0, 105.0)],
+        ..hole("Tunnel Vision", "The ball fits through. The car goes round", 4,
+            &[(-w, 0.0), (w, 0.0), (w, 34.0), (right, 46.0), (right, 94.0), (w, 106.0), (w, 118.0), (-w, 118.0)], (0.0, 105.0))
+            // Its mouth is wide and gets narrow slowly. Steeper walls would throw the ball back out.
+            .wall(5.0, &[(-w, near), (-4.5, near), (-half, under), (-half, far), (-w, far)])
+            .wall(5.0, &[(5.0, near), (4.5, near), (half, under), (half, far), (5.0, far), (5.0, near)])
+            .wall(WALL, &[(-w, near - 8.0), (-4.5, near)])
     }
 }
 
@@ -654,7 +708,7 @@ fn volcano() -> Hole {
     Hole {
         // The crater keeps what only just gets there.
         rises: vec![cone(17.0, 23.0, 1.7), cone(5.0, 11.0, 1.7), cone(CUP_RADIUS, 4.5, -0.35)],
-        ..hole("Krakatee", "Just enough to reach the top", 3, &outline, (0.0, middle))
+        ..hole("Krakatee", "Just enough to reach the top", 4, &outline, (0.0, middle))
     }
 }
 
@@ -701,19 +755,21 @@ fn drain() -> Hole {
 fn nineteenth() -> Hole {
     // So wide that everything gets past the arm.
     let (w, wide) = (TEE_HALF, 16.0);
-    let (gate, hub, up, edge) = (52.0, 86.0, 106.0, 132.0);
+    let (gate, hub, up, edge) = (48.0, 78.0, 98.0, 126.0);
+    // Just so flat that a ball too slow for it stays on it, and doesn't come back down.
+    let top = up + 16.0;
     Hole {
         rises: vec![
-            ramp(area(-wide, wide, up, up + 14.0), 0.0, 2.6),
-            ramp(area(-wide, 5.0, up + 14.0, edge), 2.6, 2.6),
+            ramp(area(-wide, wide, up, top), 0.0, 2.6),
+            ramp(area(-wide, 5.0, top, edge), 2.6, 2.6),
             // The way down for cars, and for those who play it safe.
-            ramp(area(5.0, wide, up + 14.0, edge), 2.6, 0.0),
-            Rise::Cone { middle: (0.0, 154.0), inner: CUP_RADIUS, outer: 5.5, height: -1.2 },
+            ramp(area(5.0, wide, top, edge), 2.6, 0.0),
+            Rise::Cone { middle: (0.0, 148.0), inner: CUP_RADIUS, outer: 5.5, height: -1.2 },
         ],
         movers: vec![
             Mover {
                 half: at(4.0, 2.0, 0.3),
-                motion: Motion::Lift { at: at(0.0, 2.0, gate), by: 4.5 },
+                motion: Motion::Lift { at: at(0.0, 2.0, gate), by: 5.2 },
                 period: 7 * TICK_RATE,
                 phase: 0.0,
             },
@@ -725,14 +781,14 @@ fn nineteenth() -> Hole {
             },
         ],
         cliffs: vec![Wall { a: (-wide, edge), b: (5.0, edge), height: 2.6 }],
-        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 60.0), (12.5, 80.0), (12.5, 100.0), (10.5, 120.0), (10.5, 138.0), (0.0, 154.0)],
+        route: vec![(0.0, TEE_S), (0.0, gate - 8.0), (0.0, 56.0), (12.5, 72.0), (12.5, 94.0), (10.5, 114.0), (10.5, 132.0), (0.0, 148.0)],
         ..hole("The Nineteenth Hole", "Gate, arm, ramp, drop. Good luck", 4,
-            &[(-w, 0.0), (w, 0.0), (w, 56.0), (wide, 68.0), (wide, 172.0), (-wide, 172.0), (-wide, 68.0), (-w, 56.0)], (0.0, 154.0))
+            &[(-w, 0.0), (w, 0.0), (w, 52.0), (wide, 62.0), (wide, 166.0), (-wide, 166.0), (-wide, 62.0), (-w, 52.0)], (0.0, 148.0))
             .wall(5.0, &[(-w, gate), (-4.2, gate)])
             .wall(5.0, &[(4.2, gate), (w, gate)])
             .wall(WALL, &[(-w, gate - 7.0), (-4.2, gate)])
             .wall(WALL, &[(4.2, gate), (w, gate - 7.0)])
-            .wall(WALL, &[(5.0, up + 14.0), (5.0, edge)])
+            .wall(WALL, &[(5.0, top), (5.0, edge)])
     }
 }
 
@@ -763,12 +819,21 @@ pub struct Round {
     pub id: u8,
     /// Where the ball was hit from, and goes back to when it is lost.
     from: Vec3,
+    /// When that will be, while it lies in a pit.
+    lost: Option<u32>,
+    /// The car sits in the cup, and whether it went in backwards.
+    pub(crate) sits: Option<bool>,
+    /// It doesn't fall in again before this step.
+    pub(crate) spared: u32,
 }
 
 impl Round {
     fn new() -> Self {
         let from = holes()[0].ball().pos;
-        Self { hole: 0, since: 0, card: [0; HOLES], done: false, sunk: false, watching: false, aside: None, next: None, spent: 0, id: 0, from }
+        Self {
+            hole: 0, since: 0, card: [0; HOLES], done: false, sunk: false, watching: false, aside: None, next: None, spent: 0, id: 0,
+            from, lost: None, sits: None, spared: 0,
+        }
     }
 
     pub fn map(&self) -> &'static Hole {
@@ -784,9 +849,14 @@ impl Round {
         self.card.iter().sum()
     }
 
+    /// Whether the ball lies in a pit, from where it is put back in a moment.
+    pub fn is_lost(&self) -> bool {
+        self.lost.is_some()
+    }
+
     /// Seconds left for this hole.
     pub fn left(&self, tick: u32) -> f32 {
-        HOLE_TICKS.saturating_sub(self.ticks(tick)) as f32 / TICK_RATE as f32
+        self.map().limit().saturating_sub(self.ticks(tick)) as f32 / TICK_RATE as f32
     }
 }
 
@@ -888,7 +958,10 @@ impl World {
                 }
             }
             if let Some(r) = &mut self.putt {
-                *r = Round { hole, since: tick, done: false, sunk: false, watching: false, aside: None, next: None, ..*r };
+                *r = Round {
+                    hole, since: tick, done: false, sunk: false, watching: false, aside: None, next: None, lost: None, sits: None,
+                    spared: 0, ..*r
+                };
             }
             self.tee_up();
             events.push(Event::NextHole(hole as u8));
@@ -901,7 +974,7 @@ impl World {
             if let Some(r) = &mut self.putt {
                 r.spent += 1;
             }
-            if round.ticks(self.tick) >= HOLE_TICKS {
+            if round.ticks(self.tick) >= round.map().limit() {
                 self.write_down(round.hole, MOST_STROKES);
                 self.leave_hole(false, events);
             }
@@ -921,22 +994,26 @@ impl World {
 
     /// After the ball has moved.
     pub(crate) fn putted(&mut self, event: BallEvent, events: &mut Vec<Event>) {
-        let Some(round) = self.putt else { return };
+        let Some(round) = &mut self.putt else { return };
         match event {
-            BallEvent::Holed if !round.done => {
-                let (hole, cup) = (round.map(), round.map().cup);
-                let y = hole.floor(cup.0, cup.1) - CUP_DEPTH + BALL_RADIUS;
-                self.ball = Ball { pos: Vec3 { x: cup.0, y, s: cup.1 }, ..Ball::default() };
-                self.leave_hole(true, events);
-            }
-            BallEvent::Lost => {
-                self.ball = Ball { pos: round.from, ..Ball::default() };
-                events.push(Event::BallLost);
-            }
+            BallEvent::Holed if !round.done => self.leave_hole(true, events),
+            BallEvent::Lost => match round.lost {
+                // Everybody gets to see it down there first.
+                None => {
+                    round.lost = Some(self.tick + LOST_FOR);
+                    events.push(Event::BallLost);
+                }
+                Some(at) if self.tick >= at => {
+                    round.lost = None;
+                    self.ball = Ball { pos: round.from, ..Ball::default() };
+                }
+                Some(_) => {}
+            },
             // The last stroke gets to run out, for the look of it. It is worth the same.
             _ if !round.done && round.card[round.hole] >= MOST_STROKES => {
                 let v = self.ball.vel;
-                if v.x.long_side(v.s) < 0.1 {
+                // Over the cup it is about to drop.
+                if v.x.long_side(v.s) < 0.1 && !round.map().over_cup(self.ball.pos.x, self.ball.pos.s) {
                     self.leave_hole(false, events);
                 }
             }
@@ -975,7 +1052,7 @@ mod tests {
         w
     }
 
-    /// Lets the ball roll slowly into the cup, after so many strokes.
+    /// Drops the ball into the cup, after so many strokes, until it counts.
     fn sink(w: &mut World, strokes: u32) -> Vec<Event> {
         for _ in 0..strokes {
             w.count_putt(w.ball);
@@ -983,7 +1060,12 @@ mod tests {
         let hole = w.putt.unwrap().map();
         w.ball = Ball { pos: Vec3 { x: hole.cup.0, y: hole.floor(hole.cup.0, hole.cup.1) + BALL_RADIUS, s: hole.cup.1 }, ..Ball::default() };
         let mut events = Vec::new();
-        w.step(Input::default(), &mut events);
+        for _ in 0..TICK_RATE / 2 {
+            w.step(Input::default(), &mut events);
+            if events.iter().any(|e| matches!(e, Event::Sunk(..))) {
+                break;
+            }
+        }
         events
     }
 
@@ -1014,7 +1096,7 @@ mod tests {
         // One stroke fewer is better, however long it took.
         let mut slower = w.clone();
         slower.putt.as_mut().unwrap().card[0] = 1;
-        slower.putt.as_mut().unwrap().spent = HOLES as u32 * HOLE_TICKS;
+        slower.putt.as_mut().unwrap().spent = holes().iter().map(Hole::limit).sum();
         assert!(slower.score() < w.score());
     }
 

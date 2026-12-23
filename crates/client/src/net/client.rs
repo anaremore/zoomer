@@ -60,6 +60,9 @@ pub struct Client {
     kinds: HashMap<u8, CarKind>,
     bodies: Vec<sim::Body>,
     driven: Vec<sim::Driven>,
+    /// Those that can be run into, and the step at which they were there.
+    rivals: Vec<sim::Rival>,
+    seen_at: f64,
 }
 
 /// The match our world belongs to. Lasts until everyone is back in the lobby.
@@ -82,7 +85,7 @@ struct Match {
     /// Our world has been told that it isn't alone.
     guided: bool,
     /// The others' balls as they were in the last frame.
-    shown: Vec<(u8, Vec3, f32)>,
+    shown: Vec<(u8, Vec3, f32, bool)>,
 }
 
 impl Match {
@@ -100,6 +103,9 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
         damage: setup.harm.index(),
         weather: setup.weather.index(),
+        contact: setup.contact,
+        balls: setup.balls,
+        carts: setup.carts,
     }
 }
 
@@ -165,6 +171,8 @@ impl Default for Client {
             kinds: HashMap::new(),
             bodies: Vec::new(),
             driven: Vec::new(),
+            rivals: Vec::new(),
+            seen_at: 0.0,
         }
     }
 }
@@ -301,6 +309,8 @@ impl Client {
                     {
                         self.send(ToServer::Finish(finish));
                     }
+                    let putted = self.playing.as_ref().zip(self.room.as_ref()).and_then(|(m, r)| m.share.unheard(r, you));
+                    putted.into_iter().for_each(|p| self.send(ToServer::Putted(p)));
                 }
                 Event::Message(message, at) => match message {
                     ToClient::Pong { sent, server } => {
@@ -366,6 +376,8 @@ impl Client {
 
         self.bodies.clear();
         self.driven.clear();
+        self.rivals.clear();
+        self.seen_at = 0.0;
         session.remotes.clear();
         session.time_left = None;
         // Never during a match, when the clock may only change gradually.
@@ -381,6 +393,7 @@ impl Client {
             let left = |d: u32| ((d as f64 - tick) / TICK_RATE as f64).max(0.0) as f32;
             session.time_left = m.deadline.map(left);
         }
+        self.seen_at = tick;
         let road = self.road();
         let (mut oldest, mut count) = (0.0, 0.0);
         if let Some(room) = &self.room {
@@ -392,17 +405,20 @@ impl Client {
                 (remote.id, remote.slot) = (p.id, p.slot);
                 remote.kind = self.kinds.get(&p.id).copied().unwrap_or(own);
                 let ball = self.playing.iter().flat_map(|m| &m.shown).find(|b| b.0 == p.id);
-                if let Some(&(_, place, speed)) = ball {
-                    (remote.ball, remote.ball_speed) = (place, speed);
+                if let Some(&(_, place, speed, hits)) = ball {
+                    (remote.ball, remote.ball_speed, remote.hits) = (place, speed, hits);
                 }
                 if !finished {
                     (oldest, count) = (oldest + track.age(tick), count + 1.0);
                 }
                 if remote.foot.is_none() {
+                    let certain = !finished && !remote.crashed && Share::is_certain(track.age(tick));
                     let mut car = sim::Car::new(remote.kind);
                     (car.x, car.s, car.speed) = (remote.car.x, remote.car.s, remote.car_speed);
                     (car.yaw, car.drift) = (remote.yaw, remote.drift);
                     self.bodies.push(car.body());
+                    let solid = certain && self.playing.as_ref().is_some_and(|m| m.share.is_solid(p.slot));
+                    self.rivals.push(sim::Rival { id: p.id, body: car.body(), late: track.age(tick) as f32 * sim::DT, solid });
                     self.driven.push(sim::Driven { vehicle: remote.ride, slot: p.slot, body: car.body() });
                 }
                 session.remotes.push(remote);
@@ -446,7 +462,11 @@ impl Client {
             density: room.setup.density as usize,
             harm: sim::Harm::from_index(room.setup.damage),
             weather: sim::Forecast::from_index(room.setup.weather),
+            contact: room.setup.contact,
+            balls: room.setup.balls,
+            carts: room.setup.carts,
         };
+        let road = setup.road;
         session.room = Some(Room {
             code: room.code.clone(),
             name: room.name.clone(),
@@ -457,6 +477,7 @@ impl Client {
             hear: room.hear,
             bots: room.bots,
             setup,
+            green: room.green,
             players: room
                 .players
                 .iter()
@@ -475,11 +496,13 @@ impl Client {
                     ready: p.ready,
                     connected: p.connected,
                     deaths: p.deaths,
+                    playing: p.playing,
+                    card: p.card,
                     result: p.result.map(|r| PlayerResult {
                         time: r.seconds(),
                         strokes: r.finish.strokes as u32,
                         style_strokes: r.finish.style_strokes as u32,
-                        score: r.total(),
+                        score: r.total(road),
                         holed: r.holed,
                         won: r.won.map(CarKind::from_index),
                     }),
@@ -510,7 +533,7 @@ impl Client {
                 let players: Vec<(u8, usize, CarKind)> =
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
                 for &(id, slot, kind) in &players {
-                    self.tracks.insert(id, Track::waiting(kind, slot));
+                    self.tracks.insert(id, Track::waiting(kind, slot, road));
                 }
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let cars = playing.map(|p| (p.slot.into(), CarKind::from_index(p.car), p.color)).collect();
@@ -577,6 +600,7 @@ impl Client {
         }
         world.cars.clone_from(&self.bodies);
         world.driven.clone_from(&self.driven);
+        world.see_rivals(self.seen_at, &self.rivals);
         world.be_dead(deaths, events);
         if std::mem::take(&mut self.doubt) {
             world.doubt();
@@ -584,6 +608,9 @@ impl Client {
         world.patience = ((0.4 + 2.0 * self.clock.ping_ms() / 1000.0) * TICK_RATE as f32) as u32;
         // The balls of those who are done are gone.
         let players = self.room.as_ref().map_or(&[][..], |r| &r.players);
+        if let Some(room) = &self.room {
+            m.share.follow(room, self.you, world);
+        }
         world.guests.retain(|g| players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while let Some(news) = self.news.front() {
             if !m.share.settle(news, self.you, world) {
@@ -598,7 +625,7 @@ impl Client {
             }
         }
         let speed = |v: Vec3| v.s.hypot(v.x).hypot(v.y);
-        m.shown = world.guests.iter().map(|g| (g.id, g.shown(), speed(g.ball.vel))).collect();
+        m.shown = world.guests.iter().map(|g| (g.id, g.shown(), speed(g.ball.vel), g.hits)).collect();
     }
 
     /// Call after every step of the world.
@@ -614,12 +641,16 @@ impl Client {
         }
         let hit = events.iter().any(|e| matches!(e, sim::Event::Hit(_)));
         m.share.ball_news |= events.iter().any(|e| matches!(e, sim::Event::BallTraffic(_)));
-        let done = events.iter().any(|e| matches!(e, sim::Event::Holed | sim::Event::RoundOver | sim::Event::Finished));
+        let done = events.iter().any(|e| matches!(e, sim::Event::Holed | sim::Event::Sunk(..) | sim::Event::RoundOver | sim::Event::Finished));
         let ended = m.finish.is_some_and(|(tick, _)| world.tick > tick + SEND_AFTER_END);
         if !ended && let Some(play) = m.share.play(world, &mut self.mark, self.signals, hit || done) {
             link.play(play);
         }
-        if done {
+        if let Some(putted) = m.share.putted(world, events, self.helped) {
+            link.send(ToServer::Putted(putted));
+        }
+        // In mini golf the card says it all.
+        if done && world.putt.is_none() {
             let finish = Finish {
                 ticks: world.played,
                 strokes: world.strokes as u16,

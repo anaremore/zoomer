@@ -7,6 +7,7 @@
 
 mod cast;
 mod hands;
+mod putt;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -20,6 +21,7 @@ use sim::{CarKind, Event, GO_TICK, Mode, TICK_RATE, World};
 
 pub use cast::CAST;
 use hands::Hands;
+use putt::Putter;
 
 use crate::{
     outbox::{Due, Outbox},
@@ -169,6 +171,9 @@ struct Game {
     world: World,
     share: Share,
     hands: Hands,
+    /// On the putting course instead of `hands`, and those on foot there who still play.
+    putter: Option<Putter>,
+    people: Vec<sim::Body>,
     mouth: Mouth,
     events: Vec<Event>,
     finished: Option<u32>,
@@ -267,12 +272,15 @@ impl Game {
         world.patience = 2 * TICK_RATE / 5;
         let seed = (s.seed as u32).wrapping_mul(2_654_435_761) ^ number.wrapping_mul(977) ^ me.id as u32 * 7919;
         let golf = world.mode == Mode::Golf;
+        let putter = world.putt.map(|_| Putter::new(skill, world.car.kind, seed));
         Self {
             number,
             start,
             world,
             share: Share::default(),
             hands: Hands::new(skill, golf, seed, me.slot as u32 * 7),
+            putter,
+            people: Vec::new(),
             mouth: Mouth::new(who, seed),
             events: Vec::new(),
             finished: None,
@@ -281,25 +289,35 @@ impl Game {
 
     /// Takes over what the server and the others say, at step `tick`.
     fn settle(&mut self, room: &Room, me: &Player, tick: u32, states: &HashMap<u8, State>, news: &mut VecDeque<News>) {
-        let world = &mut self.world;
+        let (world, share) = (&mut self.world, &self.share);
         world.cars.clear();
         world.driven.clear();
+        let mut rivals = Vec::new();
+        self.people.clear();
         for p in room.players.iter().filter(|p| p.playing && p.id != me.id) {
             let Some(state) = states.get(&p.id) else { continue };
             let late = tick.saturating_sub(state.tick);
-            let Body::Driving(car) = state.body else { continue };
+            let watches = room.green.is_some_and(|g| p.card.holes > g.hole);
+            if let Body::OnFoot(foot) = state.body && self.putter.is_some() && !watches {
+                self.people.push(foot.ahead(world.road, late as f32 * sim::DT).body());
+            }
+            let Body::Driving(data) = state.body else { continue };
             if late > STALE {
                 continue;
             }
-            let pose = car.ahead(world.road, late as f32 * sim::DT);
+            let pose = data.ahead(world.road, late as f32 * sim::DT);
             let kind = world.traffic.vehicles.get(state.ride as usize).map_or(CarKind::from_index(p.car), |v| v.kind.car());
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
             car.drift = sim::wrap(pose.heading - pose.yaw);
+            let solid = share.is_solid(p.slot) && data.flags & CRASHED == 0 && Share::is_certain(late.into());
+            rivals.push(sim::Rival { id: p.id, body: car.body(), late: late as f32 * sim::DT, solid });
             world.cars.push(car.body());
             world.driven.push(sim::Driven { vehicle: state.ride as u32, slot: p.slot, body: car.body() });
         }
+        world.see_rivals(tick.into(), &rivals);
         world.be_dead(me.deaths, &mut self.events);
+        share.follow(room, me.id, world);
         world.guests.retain(|g| room.players.iter().any(|p| p.id == g.id && p.playing && p.result.is_none()));
         while news.front().is_some_and(|n| self.share.settle(n, me.id, world)) {
             news.pop_front();
@@ -312,7 +330,15 @@ impl Game {
         let me = world.car.s;
         let people = room.players.iter().filter(|p| p.playing && !p.bot && p.connected && p.result.is_none());
         let first = people.filter_map(|p| states.get(&p.id)).map(|s| s.position() as f32 / 100.0).reduce(f32::max);
-        let input = self.hands.press(world, every, first.map(|s| me - s)).0;
+        let input = match &mut self.putter {
+            Some(putter) => {
+                // Whoever is done waits for them.
+                let done = |p: &Player| p.playing && !p.bot && p.connected && room.green.is_some_and(|g| p.card.holes > g.hole);
+                putter.hurry = room.players.iter().any(done);
+                putter.press(world, &self.people, every)
+            }
+            None => self.hands.press(world, every, first.map(|s| me - s)).0,
+        };
         self.events.clear();
         world.step(input, &mut self.events);
         self.share.motion.step(&world.car, world.road);
@@ -320,20 +346,27 @@ impl Game {
         let hit = is(|e| matches!(e, Event::Hit(_)));
         let done = is(|e| matches!(e, Event::Holed | Event::RoundOver | Event::Finished));
         self.share.ball_news |= is(|e| matches!(e, Event::BallTraffic(_)));
-        let (say, honks) = self.mouth.look(room, you, world, states, &self.events);
-        let mut out = Vec::new();
+        let (say, honks) = match &self.putter {
+            Some(putter) => self.mouth.look_putt(room, you, world, putter, &self.events),
+            None => self.mouth.look(room, you, world, states, &self.events),
+        };
+        // First, as it is what puts them beside the last cup right away.
+        let mut out: Vec<ToServer> = self.share.putted(world, &self.events, true).map(ToServer::Putted).into_iter().collect();
         if let Some(mut play) = self.share.play(world, mark, if honks { HORN } else { 0 }, hit || done) {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }
         if done && self.finished.is_none() {
             self.finished = Some(world.tick);
-            out.push(ToServer::Finish(Finish {
-                ticks: world.played,
-                strokes: world.strokes as u16,
-                style_strokes: world.style_strokes() as u8,
-                helped: true,
-            }));
+            // The server adds up the cards of mini golf itself.
+            if self.putter.is_none() {
+                out.push(ToServer::Finish(Finish {
+                    ticks: world.played,
+                    strokes: world.strokes as u16,
+                    style_strokes: world.style_strokes() as u8,
+                    helped: true,
+                }));
+            }
         }
         out.extend(say.map(|phrase| ToServer::Say(Say::Phrase(phrase))));
         out
@@ -352,13 +385,15 @@ struct Mouth {
     horn: (u32, u32),
     /// Who was ahead of us at the last look.
     ahead: HashMap<u8, bool>,
+    /// How many holes of mini golf everybody was done with.
+    holes: HashMap<u8, u8>,
 }
 
 impl Mouth {
     fn new(who: usize, seed: u32) -> Self {
         let actor = &CAST[who];
         let dice = seed.rotate_left(9) | 1;
-        Self { chatty: actor.chatty, noisy: actor.noisy, dice, last: None, quiet: GO_TICK, horn: (0, 0), ahead: HashMap::new() }
+        Self { chatty: actor.chatty, noisy: actor.noisy, dice, last: None, quiet: GO_TICK, horn: (0, 0), ahead: HashMap::new(), holes: HashMap::new() }
     }
 
     fn chance(&mut self, of: f32) -> bool {
@@ -407,14 +442,56 @@ impl Mouth {
                 self.horn = (w.tick + long, w.tick + 6 * TICK_RATE);
             }
         }
-        // Mostly it keeps its thoughts to itself, and then for a while.
+        (self.speak(w, say), w.tick < self.horn.0)
+    }
+
+    /// The same for mini golf.
+    fn look_putt(&mut self, room: &Room, you: u8, w: &World, putter: &Putter, events: &[Event]) -> (Option<u8>, bool) {
+        let mut say = None;
+        if w.tick < GO_TICK {
+            return (None, false);
+        }
+        for event in events {
+            match event {
+                Event::Sunk(_, 1) => say = Some(WATCH_THIS),
+                Event::HitOther(_) => say = Some(if putter.joke || self.chance(0.3) { HA_HA } else { SORRY }),
+                Event::Shoved(speed) if *speed > 3.0 => say = Some(OUT_OF_MY_WAY),
+                _ => {}
+            }
+        }
+        if w.tick % 60 == you as u32 % 60 {
+            let round = w.putt.filter(|r| !r.done);
+            let playing = || room.players.iter().filter(|p| p.playing && p.id != you && p.result.is_none());
+            for p in playing() {
+                let (now, was) = (p.card.holes, self.holes.insert(p.id, p.card.holes));
+                let Some(hole) = now.checked_sub(1).map(usize::from).filter(|_| was.is_some_and(|w| w < now)) else { continue };
+                if p.card.sunk && u32::from(p.card.strokes[hole]) < sim::putt::holes()[hole].par {
+                    say = say.or(Some(NICE_SHOT));
+                } else if !p.card.sunk && self.chance(0.5) {
+                    say = say.or(Some(HA_HA));
+                }
+            }
+            // The last one on the hole.
+            if round.is_some_and(|r| r.ticks(w.tick) > 30 * TICK_RATE && playing().all(|p| usize::from(p.card.holes) > r.hole)) {
+                say = say.or(Some(WAIT_FOR_ME));
+            }
+            if putter.is_blocked(w) && w.tick >= self.horn.1 && self.chance(self.noisy * 0.5) {
+                self.horn = (w.tick + 60, w.tick + 8 * TICK_RATE);
+                say = say.or(Some(OUT_OF_MY_WAY));
+            }
+        }
+        (self.speak(w, say), w.tick < self.horn.0 && w.foot.is_none())
+    }
+
+    /// Mostly it keeps its thoughts to itself, and then for a while.
+    fn speak(&mut self, w: &World, say: Option<u8>) -> Option<u8> {
         let say = say.filter(|s| w.tick >= self.quiet && self.last != Some(*s));
         if say.is_some() {
             self.last = say;
             let speaks = self.chance(self.chatty * 0.6);
             self.quiet = w.tick + if speaks { QUIET } else { QUIET / 3 };
-            return (say.filter(|_| speaks), w.tick < self.horn.0);
+            return say.filter(|_| speaks);
         }
-        (None, w.tick < self.horn.0)
+        None
     }
 }

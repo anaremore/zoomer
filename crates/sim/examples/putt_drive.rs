@@ -372,7 +372,8 @@ fn play(kind: CarKind, number: usize, seed: u64) -> Played {
             still = if pace(w.ball.vel) < 0.1 && w.ball.vel.y.abs() < 0.1 && w.crashed <= 0.0 { still + 1 } else { 0 };
         }
         let round = w.putt.unwrap();
-        if round.done {
+        // Too many places from which nothing works are as good as giving up.
+        if round.done || failed.len() > 6 {
             let seconds = (w.tick - since) as f32 * DT;
             return Played { strokes: round.card[number], seconds, sunk: round.sunk, waits };
         }

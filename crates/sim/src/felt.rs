@@ -6,7 +6,7 @@
 
 use crate::{
     exact::Exact,
-    putt::{Hole, Motion, Mover, PIT_DEPTH, Spot, WALL_HALF},
+    putt::{CUP_DEPTH, CUP_RADIUS, Hole, Motion, Mover, PIT_DEPTH, Spot, WALL_HALF},
     *,
 };
 
@@ -30,6 +30,13 @@ const KERB: f32 = 0.5;
 const AWAY: f32 = 0.08;
 /// Seconds in a pit.
 const IN_PIT: f32 = 1.2;
+/// Seconds in the cup, and for how long after that the same car stays out of it, so that nobody sits on it for good.
+const IN_CUP: f32 = 2.0;
+const SPARED: u32 = 5 * TICK_RATE;
+/// How far a car leans in there, with one end on the bottom and the other against the wall (radians).
+const LEAN: f32 = 0.6;
+/// How deep the wheels dip into the cup of a car that doesn't fall in.
+const DIP: f32 = 0.1;
 /// Seconds to hold the button that puts the car behind the ball.
 const ASK: f32 = 0.8;
 /// As good as never moved by a car.
@@ -132,6 +139,73 @@ impl Hole {
     }
 }
 
+impl Hole {
+    /// Whether a car of this size falls into the cup: when it does so lying flat.
+    pub fn takes(&self, car: &Body) -> bool {
+        car.half_width.long_side(car.half_length) < CUP_RADIUS - 0.1
+    }
+
+    pub(crate) fn over_cup(&self, x: f32, s: f32) -> bool {
+        (x - self.cup.0).long_side(s - self.cup.1) < CUP_RADIUS
+    }
+
+    fn rim(&self) -> f32 {
+        self.floor(self.cup.0, self.cup.1)
+    }
+
+    /// How deep a car sits in the cup, and how far its middle is from that of the cup then.
+    fn seat(car: &Body) -> (f32, f32) {
+        let (sin, cos) = LEAN.sine_cosine();
+        (CUP_DEPTH - car.half_length * sin, (CUP_RADIUS - 0.1 - car.half_length * cos).max(0.1))
+    }
+
+    /// What carries a car here: the floor, or the bottom of the cup once its middle is over that, unless it is `spared`.
+    fn carries(&self, car: &Body, spared: bool) -> f32 {
+        if !spared && self.over_cup(car.x, car.s) && self.takes(car) {
+            return self.rim() - Self::seat(car).0;
+        }
+        let ((sin, cos), axle) = (car.yaw.sine_cosine(), car.half_length * 0.62);
+        let hangs = (spared || !self.takes(car)) && [-axle, axle].iter().any(|a| self.over_cup(car.x + sin * a, car.s + cos * a));
+        self.floor(car.x, car.s) - if hangs { DIP } else { 0.0 }
+    }
+
+    /// Moves another player's car up or down for a step, for whoever draws it: nobody sends how high they are.
+    pub fn settle(&self, fall: &mut Fall, car: &Body) {
+        let low = if self.holds(car) { self.carries(car, false) } else { self.floor(car.x, car.s) };
+        fall.rise -= GRAVITY * DT;
+        fall.y += fall.rise * DT;
+        if fall.y <= low {
+            *fall = Fall { y: low, rise: 0.0 };
+        }
+    }
+
+    /// Whether a car sits in the cup, for all that can be told from where it is.
+    pub fn holds(&self, car: &Body) -> bool {
+        self.over_cup(car.x, car.s) && self.takes(car) && car.vx.long_side(car.vs) < 3.0
+    }
+
+    /// How a car lies where it is: its nose up and its right side up, in radians. With the slope, with an end over the rim of the
+    /// cup or down in it, and falling into a pit.
+    pub fn lie(&self, car: &Body) -> (f32, f32) {
+        let (sin, cos) = car.yaw.sine_cosine();
+        if car.y < -0.05 && self.pits.iter().any(|p| p.has(car.x, car.s)) {
+            let deep = (-car.y / PIT_DEPTH).min(1.0);
+            return (-2.4 * deep * (1.0 - deep) - 0.15 * deep, 0.9 * deep * (1.0 - deep) + 0.1 * deep);
+        }
+        let (across, along) = self.slope(car.x, car.s);
+        let (up, side) = ((across * sin + along * cos).angle_over(1.0), (across * cos - along * sin).angle_over(1.0));
+        let (dx, ds) = (car.x - self.cup.0, car.s - self.cup.1);
+        let (before, beside) = (dx * sin + ds * cos, dx * cos - ds * sin);
+        if !self.takes(car) || beside.abs() > CUP_RADIUS || before.abs() > CUP_RADIUS + car.half_length {
+            return (up, side);
+        }
+        let (depth, off) = Self::seat(car);
+        let hangs = ((CUP_RADIUS + car.half_length - before.abs()) / car.half_length).min(1.0) * 0.12;
+        let sunk = ((self.rim() - car.y) / depth).clamp(0.0, 1.0) * LEAN;
+        (up + hangs.max(sunk) * (before / off).clamp(-1.0, 1.0), side)
+    }
+}
+
 /// What a car does to a ball on felt, and how fast it met the ball by its own doing: `None` where they don't touch.
 /// Small speeds count for more than on the road, and big ones for less.
 pub(crate) fn hit(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
@@ -209,7 +283,7 @@ impl World {
             self.crashed -= DT;
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
-                self.respawn();
+                if self.putt.is_some_and(|round| round.sits.is_some()) { self.climb_out() } else { self.respawn() }
             }
         }
     }
@@ -219,9 +293,12 @@ impl World {
         let Some(round) = self.putt else { return };
         let (hole, ticks) = (round.map(), round.ticks(self.tick));
         let was = self.car.body();
+        let spared = self.tick < round.spared;
+        let carries = |b: &Body| hole.carries(b, spared);
+        let ground = carries(&was);
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
         let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
-        if long > AXLES && self.car.fall.y <= hole.floor(was.x, was.s) + 0.1 {
+        if long > AXLES && self.car.fall.y <= ground + 0.1 {
             let share = ((ALL_STEER.1 - forward.abs()) / (ALL_STEER.1 - ALL_STEER.0)).clamp(0.0, 1.0);
             let (sin, cos) = self.car.steered.sine_cosine();
             self.car.yaw = wrap(self.car.yaw + forward * sin / cos * (1.0 / AXLES - 1.0 / long) * share * DT);
@@ -229,7 +306,7 @@ impl World {
         let mut b = self.car.body();
         let mut fall = self.car.fall;
 
-        if fall.y > hole.floor(was.x, was.s) + 0.1 {
+        if fall.y > ground + 0.1 {
             // Tires do nothing in the air.
             (b.vx, b.vs) = (was.vx, was.vs);
             b.spin = was.spin;
@@ -239,13 +316,22 @@ impl World {
             b.vx -= GRAVITY * across * DT;
             b.vs -= GRAVITY * along * DT;
         }
-        if hole.floor(b.x, b.s) > fall.y + KERB {
+        if let Some(backwards) = round.sits {
+            // Slides down until one end is on the bottom and the other leans against the wall that it came over.
+            let (sin, cos) = b.yaw.sine_cosine();
+            let off = Hole::seat(&b).1 * if backwards { 1.0 } else { -1.0 };
+            let (dx, ds) = (hole.cup.0 + sin * off - was.x, hole.cup.1 + cos * off - was.s);
+            let pull = (4.0 / dx.long_side(ds).max(1e-3)).min(8.0);
+            (b.vx, b.vs, b.spin) = (dx * pull, ds * pull, 0.0);
+            (b.x, b.s) = (was.x + b.vx * DT, was.s + b.vs * DT);
+        }
+        if carries(&b) > fall.y + KERB {
             // The side of a pit, from down there.
             (b.x, b.s, b.vx, b.vs) = (was.x, was.s, 0.0, 0.0);
         }
         fall.rise -= GRAVITY * DT;
         fall.y += fall.rise * DT;
-        let floor = hole.floor(b.x, b.s);
+        let floor = carries(&b);
         if fall.y <= floor {
             let (across, along) = hole.slope(b.x, b.s);
             let climb = across * b.vx + along * b.vs;
@@ -281,6 +367,57 @@ impl World {
             self.crashed = IN_PIT;
             events.push(Event::FellIn);
         }
+        if self.crashed <= 0.0 && !spared && fall.y < hole.rim() - KERB && hole.over_cup(b.x, b.s) && hole.takes(&b) {
+            self.crashed = IN_CUP;
+            events.push(Event::FellIn);
+            let ball = &mut self.ball;
+            if hole.over_cup(ball.pos.x, ball.pos.s) && ball.pos.y < hole.rim() + 2.0 * BALL_RADIUS && !ball.teed {
+                // It goes in with the car, under it.
+                ball.pos.y = ball.pos.y.min(hole.rim() - 0.01);
+                ball.vel = Vec3::default();
+            }
+            if let Some(round) = &mut self.putt {
+                round.sits = Some(forward < -0.3);
+            }
+        }
+    }
+
+    /// Out of the cup and beside it, facing the ball if that is still in play.
+    fn climb_out(&mut self) {
+        let Some(round) = &mut self.putt else { return };
+        (round.sits, round.spared) = (None, self.tick + SPARED);
+        let (round, spec, ball) = (*round, self.car.kind.spec(), self.ball.pos);
+        let (hole, plays) = (round.map(), !round.done);
+        let way = if plays { (ball.x - hole.cup.0).angle_over(ball.s - hole.cup.1) } else { self.car.yaw };
+        let away = CUP_RADIUS + spec.half_length + 0.7;
+        for turn in [0.0_f32, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, std::f32::consts::PI] {
+            let (sin, cos) = (way + turn).sine_cosine();
+            let (x, s) = (hole.cup.0 + sin * away, hole.cup.1 + cos * away);
+            let yaw = if plays { (ball.x - x).angle_over(ball.s - s) } else { wrap(way + turn) };
+            let near = (ball.x - x).long_side(ball.s - s) < spec.half_length + BALL_RADIUS + 0.5;
+            if !(plays && near) && self.stand(x, s, yaw) {
+                self.invulnerable = 1.0;
+                return;
+            }
+        }
+        self.respawn();
+    }
+
+    /// Puts the car there, at rest, if it has room.
+    fn stand(&mut self, x: f32, s: f32, yaw: f32) -> bool {
+        let Some(round) = self.putt else { return false };
+        let (hole, spec) = (round.map(), self.car.kind.spec());
+        let mut car = Car { x, s, yaw, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
+        car.fall.y = hole.floor(x, s);
+        let mut b = car.body();
+        b.half_width += 0.2;
+        b.half_length += 0.2;
+        let free = hole.inside(x, s) && !hole.over_cup(x, s) && !hole.pits.iter().any(|p| p.has(x, s))
+            && !hole.solids(&b, spec.height, Some(round.ticks(self.tick))).any(|other| b.touches(&other).is_some());
+        if free {
+            self.car = car;
+        }
+        free
     }
 
     /// Whoever is stuck, or tired of turning round, holds the button for repairs, and is put behind the ball. It costs no
@@ -311,16 +448,11 @@ impl World {
                 let (sin, cos) = yaw.sine_cosine();
                 let away = spec.half_length + BALL_RADIUS + room;
                 let (x, s) = (ball.x - sin * away, ball.s - cos * away);
-                let mut car = Car { x, s, yaw, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
-                car.fall.y = hole.floor(x, s);
-                let body = car.body();
-                let free = |mut b: Body| {
-                    b.half_width += 0.2;
-                    b.half_length += 0.2;
-                    !hole.solids(&b, spec.height, Some(round.ticks(self.tick))).any(|other| b.touches(&other).is_some())
-                };
-                if hole.inside(x, s) && hole.is_clear((x, s), (ball.x, ball.s)) && free(body) {
-                    self.car = car;
+                // Not with the cup in between, where it would fall in.
+                let (to, over) = (hole.cup.0 - x, hole.cup.1 - s);
+                let (along, aside) = (to * sin + over * cos, to * cos - over * sin);
+                let falls = (0.0..away).contains(&along) && aside.abs() < CUP_RADIUS;
+                if !falls && hole.is_clear((x, s), (ball.x, ball.s)) && self.stand(x, s, yaw) {
                     return;
                 }
             }
@@ -388,6 +520,12 @@ impl Walker {
             self.vx -= n.0 * into * 1.3;
             self.vs -= n.1 * into * 1.3;
         }
+        let (dx, ds) = (self.x - hole.cup.0, self.s - hole.cup.1);
+        let away = dx.long_side(ds).max(1e-3);
+        if away < CUP_RADIUS && self.y < hole.rim() + 0.1 {
+            // Nobody walks into the cup.
+            (self.x, self.s) = (hole.cup.0 + dx / away * CUP_RADIUS, hole.cup.1 + ds / away * CUP_RADIUS);
+        }
         let floor = hole.floor(self.x, self.s);
         // Down a slope they keep their feet on the ground.
         let walks = matches!(self.act, Act::Free | Act::Leaving(_)) && self.vy <= 0.0 && self.y < floor + 0.1;
@@ -406,7 +544,7 @@ pub(crate) fn rest(l: &mut Loose, hole: &Hole, dt: f32) {
     let b = &mut l.body;
     l.rise -= GRAVITY * dt;
     b.y += l.rise * dt;
-    let ground = hole.floor(b.x, b.s);
+    let ground = hole.carries(b, false);
     if b.y <= ground + 0.02 {
         let (sin, cos) = b.yaw.sine_cosine();
         let (mut forward, mut side) = (b.vx * sin + b.vs * cos, b.vx * cos - b.vs * sin);
@@ -424,10 +562,10 @@ pub(crate) fn rest(l: &mut Loose, hole: &Hole, dt: f32) {
     b.yaw = wrap(b.yaw + b.spin * dt);
     b.x += b.vx * dt;
     b.s += b.vs * dt;
-    if hole.floor(b.x, b.s) > b.y + KERB {
+    if hole.carries(b, false) > b.y + KERB {
         (b.x, b.s, b.vx, b.vs) = (was.x, was.s, 0.0, 0.0);
     }
-    let ground = hole.floor(b.x, b.s);
+    let ground = hole.carries(b, false);
     if b.y <= ground {
         let (across, along) = hole.slope(b.x, b.s);
         (b.y, l.rise) = (ground, across * b.vx + along * b.vs);
@@ -443,6 +581,38 @@ impl World {
     /// How high the ground is under somebody: 0 on every road.
     pub fn ground(&self, x: f32, s: f32) -> f32 {
         self.putt.map_or(0.0, |round| round.map().floor(x, s))
+    }
+
+    /// The same under another player's car, of which we only know where it is.
+    pub(crate) fn ground_of(&self, car: &Body) -> f32 {
+        let Some(round) = self.putt else { return 0.0 };
+        let hole = round.map();
+        // Down there nobody runs into it.
+        if hole.holds(car) { hole.rim() - CUP_DEPTH } else { hole.floor(car.x, car.s) }
+    }
+
+    /// The ball against a car that sits in the cup, ours or another player's: it fills it.
+    pub(crate) fn off_sitter(&self, ball: &mut Ball) {
+        let Some(round) = &self.putt else { return };
+        let (hole, reach) = (round.map(), CUP_RADIUS + 0.2);
+        let (dx, ds) = (ball.pos.x - hole.cup.0, ball.pos.s - hole.cup.1);
+        let (away, up) = (dx.long_side(ds).max(1e-3), ball.pos.y - hole.rim());
+        // One that is in already stays in.
+        if away > reach || !(0.0..1.5).contains(&up) {
+            return;
+        }
+        let ours = self.foot.is_none() && round.sits.is_some();
+        if !ours && !self.solid_rivals().any(|b| hole.holds(&b)) {
+            return;
+        }
+        let n = (dx / away, ds / away);
+        let deep = (reach - away).min(AWAY);
+        (ball.pos.x, ball.pos.s) = (ball.pos.x + n.0 * deep, ball.pos.s + n.1 * deep);
+        let meeting = -(ball.vel.x * n.0 + ball.vel.s * n.1);
+        if meeting > 0.0 {
+            ball.vel.x += n.0 * meeting * (1.0 + OFF_CAR);
+            ball.vel.s += n.1 * meeting * (1.0 + OFF_CAR);
+        }
     }
 
     /// Whether somebody can stand there who gets out of a car.
@@ -467,7 +637,7 @@ impl World {
         }
     }
 
-    /// Movers push the cars that nobody sits in, and those in a pit go back to their places.
+    /// Movers push the cars that nobody sits in, and those in a pit or in the cup go back to their places.
     pub(crate) fn shove_empty(&mut self) {
         let Some(round) = self.putt else { return };
         let (hole, ticks) = (round.map(), round.ticks(self.tick));
@@ -481,7 +651,8 @@ impl World {
                     b.collide(&mut other, contact.eased(AWAY));
                 }
             }
-            if b.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(b.x, b.s)) {
+            let sits = hole.over_cup(b.x, b.s) && hole.takes(b) && b.y <= hole.carries(b, false) + 0.02;
+            if sits || b.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(b.x, b.s)) {
                 let (x, s) = hole.places[l.vehicle.saturating_sub(first) as usize % PLAYERS];
                 *b = Body { x, y: hole.floor(x, s), s, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, ..*b };
                 l.rise = 0.0;
@@ -493,7 +664,7 @@ impl World {
     /// car was.
     pub(crate) fn step_aside(&mut self) {
         let Some(round) = &mut self.putt else { return };
-        round.watching = true;
+        (round.watching, round.sits) = (true, None);
         let (hole, sunk) = (round.map(), round.sunk);
         if self.foot.is_none() {
             let (body, damage) = (self.car.body(), self.car.damage);
@@ -705,6 +876,48 @@ mod tests {
     use super::*;
     use crate::record::tests::Dice;
 
+    /// Slowly over the cup: a cart falls in, blocks it for the ball, and is soon out again. A bus only bumps over it. On the
+    /// flat and on top of the volcano.
+    #[test]
+    fn a_cart_falls_into_the_cup_and_gets_out_of_it() {
+        for (hole, kind) in [(0, CarKind::GolfCart), (5, CarKind::GolfCart), (0, CarKind::Bus)] {
+            let mut w = World::with_mode(3, 50.0, Mode::Golf).with_road(Road::PuttPalace).with_car(kind);
+            let (mut events, gas) = (Vec::new(), Input { throttle: 0.4, ..Input::default() });
+            while w.phase != Phase::Playing || w.putt.unwrap().hole != hole {
+                w.go_to_hole(hole, w.tick + 1);
+                w.step(Input::default(), &mut events);
+            }
+            let map = w.putt.unwrap().map();
+            let away = CUP_RADIUS + kind.spec().half_length;
+            assert!(w.stand(map.cup.0, map.cup.1 - away, 0.0));
+            events.clear();
+            for _ in 0..3 * TICK_RATE {
+                w.step(if w.car.speed < 3.0 { gas } else { Input::default() }, &mut events);
+                if w.crashed > 0.0 && w.crashed < IN_CUP - 0.5 {
+                    break;
+                }
+            }
+            let fell = events.contains(&Event::FellIn);
+            assert_eq!(fell, kind == CarKind::GolfCart, "{hole} {kind:?} {:?}", w.car);
+            if !fell {
+                continue;
+            }
+            assert!(w.car.fall.y < map.rim() - 1.0 && map.holds(&w.car.body()));
+            // Straight at the cup, slowly enough to drop.
+            let (x, s) = (map.cup.0 + 4.0, map.cup.1);
+            w.ball = Ball { teed: false, vel: Vec3 { x: -4.5, y: 0.0, s: 0.0 }, ..Ball::resting_at(x, s) };
+            w.ball.pos.y += map.floor(x, s);
+            for _ in 0..2 * TICK_RATE {
+                w.step(Input::default(), &mut events);
+            }
+            let round = w.putt.unwrap();
+            assert!(!round.done && w.crashed <= 0.0 && round.card[hole] == 0 && w.car.damage.is_whole(), "{hole} {} {round:?} {:?}", w.crashed, w.ball);
+            assert!(!map.over_cup(w.car.x, w.car.s) && w.car.fall.y > map.rim() - KERB, "{:?}", w.car);
+            let to_ball = (w.ball.pos.x - w.car.x).angle_over(w.ball.pos.s - w.car.s);
+            assert!(wrap(w.car.yaw - to_ball).abs() < 0.6, "it faces the ball");
+        }
+    }
+
     /// Whatever anybody does, in any car and out of it, alone or in a match: nothing leaves the hole or falls through it,
     /// and the button gets every car behind its ball.
     #[test]
@@ -763,7 +976,10 @@ mod tests {
                     continue;
                 }
                 let map = round.map();
-                let low = |x: f32, s: f32| if map.pits.iter().any(|p| p.has(x, s)) { -PIT_DEPTH - 0.1 } else { map.floor(x, s) - 0.7 };
+                let low = |x: f32, s: f32| match map.floor(x, s) {
+                    _ if map.pits.iter().any(|p| p.has(x, s)) => -PIT_DEPTH - 0.1,
+                    floor => floor - if map.over_cup(x, s) { CUP_DEPTH + 0.1 } else { 0.7 },
+                };
                 let fine = |x: f32, y: f32, s: f32| map.inside(x, s) && y >= low(x, s) && y < 40.0;
                 assert!(fine(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s), "hole {} {kind:?} step {tick}: {:?}", hole + 1, w.ball);
                 match &w.foot {

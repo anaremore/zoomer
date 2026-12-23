@@ -308,11 +308,28 @@ pub struct MatchSetup {
     pub density: usize,
     pub harm: sim::Harm,
     pub weather: sim::Forecast,
+    /// Whether the cars of players push each other. Means nothing alone.
+    pub contact: bool,
+    /// Whether players hit each other's balls in golf. Means nothing alone either.
+    pub balls: bool,
+    /// Whether everybody is in a golf cart, which is for mini golf only.
+    pub carts: bool,
+}
+
+impl MatchSetup {
+    pub fn is_putt(&self) -> bool {
+        self.road == sim::Road::PuttPalace
+    }
+
+    /// What somebody who has chosen this car drives here. The choice itself stays as it is.
+    pub fn car(&self, chosen: CarKind) -> CarKind {
+        if self.is_putt() && self.carts { CarKind::GolfCart } else { chosen }
+    }
 }
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default() }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true }
     }
 }
 
@@ -437,7 +454,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -487,6 +504,7 @@ impl Settings {
             self.solo.harm.index(),
             self.solo.weather.index(),
             self.solo.seed,
+            self.solo.carts,
             self.weekly,
             self.same_traffic,
             SHOWN[self.shown as usize].1,
@@ -609,6 +627,7 @@ impl Settings {
                 ),
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
+                "solo_golf_carts" => set(&mut s.solo.carts, switch),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "weekly_traffic" => set(&mut s.weekly, switch),
                 "leaderboards" => {
@@ -849,12 +868,15 @@ mod tests {
             handling: Help::Relaxed,
             server: "wss://golf.example/play".into(),
             solo: MatchSetup {
+                balls: true,
+                carts: false,
                 mode: sim::Mode::Race,
                 road: sim::Road::CoastBends,
                 seed: 4821,
                 density: 2,
                 harm: sim::Harm::Brutal,
                 weather: sim::Forecast::Surprise,
+                contact: false,
             },
             weekly: false,
             same_traffic: true,

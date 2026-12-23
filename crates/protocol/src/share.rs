@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use sim::{Life, Mode, Road, TICK_RATE, World};
+use sim::{Event, Life, Mode, Road, TICK_RATE, World};
 
 use crate::{
-    Ball, Body, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Report, Shove, State, Wreck,
+    Ball, Body, Bump, CRASHED, Car, Damage, Foot, Haunt, Hit, Loose, News, Now, Play, Putted, Report, Room, Shove, State, Wreck,
 };
 
 /// Steps between updates: 60 per second, and fewer while waiting on the grid.
@@ -39,6 +39,12 @@ pub struct Share {
     /// What we touched and the server hasn't answered yet: mark and step. Until
     /// then, what it says about these is out of date.
     unanswered: HashMap<Touched, (u16, u32)>,
+    /// Whose cars are solid for us, a bit for each place on the grid.
+    solid: u8,
+    /// The same for those whose connection is good enough to hit their ball in mini golf.
+    quick: u8,
+    /// The last hole we said we are done with.
+    putted: Option<Putted>,
 }
 
 impl Share {
@@ -46,6 +52,61 @@ impl Share {
     pub fn start_over(&mut self) {
         self.unanswered.clear();
         self.ball_news = true;
+        (self.solid, self.quick) = (0, 0);
+    }
+
+    /// Whether our car and ball can touch the ball of the player in this place on the grid, on the
+    /// putting course.
+    pub fn is_quick(&self, slot: u8) -> bool {
+        self.quick.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
+    }
+
+    /// What the room says about the match. In mini golf the server says when the next hole begins, and
+    /// has the last word on the card. Call it before every step, or whenever anything changes.
+    pub fn follow(&self, room: &Room, you: u8, world: &mut World) {
+        let putt = world.putt.is_some();
+        for p in room.players.iter().filter(|p| p.playing && p.id != you) {
+            world.set_hits(p.id, room.setup.balls && (!putt || self.is_quick(p.slot)));
+        }
+        let (Some(green), Some(round)) = (room.green, &mut world.putt) else { return };
+        round.id = you;
+        let hole = round.hole;
+        world.go_to_hole(green.hole.into(), green.since);
+        for p in room.players.iter().filter(|p| p.playing && p.id != you && usize::from(p.card.holes) > hole) {
+            if world.guests.iter().any(|g| g.id == p.id && !g.watching) {
+                world.guest_done(p.id, world.own(p.slot.into()));
+            }
+        }
+        let card = room.players.iter().find(|p| p.id == you).map(|p| p.card);
+        let (Some(round), Some(card)) = (&mut world.putt, card) else { return };
+        let over = round.hole + usize::from(round.done);
+        for hole in 0..over.min(card.holes.into()) {
+            round.card[hole] = card.strokes[hole].into();
+        }
+        world.strokes = round.total();
+    }
+
+    /// What the server has to know when we are done with a hole.
+    pub fn putted(&mut self, world: &World, events: &[Event], helped: bool) -> Option<Putted> {
+        let done = events.iter().find_map(|e| match *e {
+            Event::Sunk(hole, strokes) => Some((hole, strokes, true)),
+            Event::GaveUp(hole) => Some((hole, sim::putt::MOST_STROKES, false)),
+            _ => None,
+        });
+        let (hole, strokes, sunk) = done?;
+        self.putted = Some(Putted { hole, strokes: strokes.min(255) as u8, tick: world.tick, sunk, helped });
+        self.putted
+    }
+
+    /// The same again, if the server hasn't heard it.
+    pub fn unheard(&self, room: &Room, you: u8) -> Option<Putted> {
+        let holes = room.players.iter().find(|p| p.id == you)?.card.holes;
+        self.putted.filter(|p| room.green.is_some_and(|g| g.hole == p.hole) && holes <= p.hole)
+    }
+
+    /// Whether our car can touch the one of the player in this place on the grid.
+    pub fn is_solid(&self, slot: u8) -> bool {
+        self.solid.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
     }
 
     /// Whether to believe news about something we may have touched since.
@@ -53,11 +114,20 @@ impl Share {
         !self.unanswered.contains_key(&about)
     }
 
+    /// Whether we heard about a car recently enough to run into it, so many steps ago.
+    pub fn is_certain(late: f64) -> bool {
+        late < (TICK_RATE * 7 / 20) as f64
+    }
+
     /// Changes our world to match. False if it is about a step we haven't reached.
     pub fn settle(&mut self, news: &News, you: u8, world: &mut World) -> bool {
         let latest = news.balls.iter().map(|b| b.1.tick).max().unwrap_or(0).max(news.tick);
         if latest > world.tick && latest - world.tick < TICK_RATE {
             return false;
+        }
+        (self.solid, self.quick) = (news.solid, news.quick);
+        for bump in &news.bumps {
+            world.shoved_by(bump.with, bump.tick, bump.push());
         }
         let ago = |tick: u32| world.tick.saturating_sub(tick);
         let (now, tick) = (ago(news.tick), world.tick);
@@ -78,7 +148,9 @@ impl Share {
                 Now::Driven => world.drive_off(m.vehicle as u32),
             }
         }
-        for &(owner, report) in &news.balls {
+        // Nothing about a hole that is over.
+        let since = world.putt.filter(|r| r.hole > 0).map_or(0, |r| r.since);
+        for &(owner, report) in news.balls.iter().filter(|b| b.1.tick >= since) {
             let steps = world.tick.saturating_sub(report.tick);
             if owner == you {
                 if (report.number.wrapping_sub(self.taken) as i16) > 0 {
@@ -101,6 +173,7 @@ impl Share {
         // The first touch goes out at once.
         let fresh = |t: Touched| self.unanswered.get(&t).is_none_or(|u| world.tick - u.1 > TICK_RATE / 10);
         let urgent = hit
+            || !world.rivals.knocks.is_empty()
             || world.shoved.iter().any(|&v| fresh(Touched::Vehicle(v as u16)))
             || world.struck.iter().any(|&id| fresh(Touched::Ball(id)));
         if world.tick - self.last_sent < every && !urgent {
@@ -129,6 +202,12 @@ impl Share {
                 hits.push(Hit { mark: touch(Touched::Ball(owner)), owner, report });
             }
         }
+        let bumps = std::mem::take(&mut world.rivals.knocks);
+        let bumps = bumps.iter().map(|knock| {
+            *mark = mark.wrapping_add(1);
+            (*mark, Bump::of(knock))
+        });
+        let bumps = bumps.collect();
         let report = Report {
             tick,
             number: self.taken,
@@ -143,7 +222,7 @@ impl Share {
             (self.ball, self.ball_news) = (ball, false);
         }
         let state = Some(self.motion.state(world, signals));
-        Some(Play { seen: 0, state, ball, shoves, hits })
+        Some(Play { seen: 0, state, ball, shoves, hits, bumps })
     }
 }
 
@@ -193,7 +272,19 @@ impl Motion {
         }
         // A finished player's world stands still.
         let done = w.phase == sim::Phase::Done;
-        let mut car = Car::of(&w.car, self.turn, self.accel);
+        let (mut turn, mut accel) = (self.turn, self.accel);
+        let leaning = w.is_leaning();
+        if leaning {
+            // Straight on along the road. If both games guessed ahead how the other one gives way,
+            // each would give way to that in turn, and the cars would tremble.
+            let bend = w.road.curvature(w.car.s);
+            turn = bend * w.car.velocity_s() / (1.0 - bend * w.car.x);
+            accel = 0.0;
+        }
+        let mut car = Car::of(&w.car, turn, accel);
+        if leaning {
+            car.spin = car.turn;
+        }
         if done {
             (car.speed, car.turn, car.spin, car.accel, car.flags) = (0, 0, 0, 0, 0);
         }

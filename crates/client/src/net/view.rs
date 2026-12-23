@@ -115,6 +115,10 @@ struct TagText(usize);
 /// Shown while that player talks.
 #[derive(Component)]
 struct TalkIcon(usize);
+/// Where cars can touch: filled while this one is solid for us, and empty while we would drive
+/// through it.
+#[derive(Component)]
+struct SolidSign(usize);
 /// A ready-made phrase over the car, and its words.
 #[derive(Component)]
 struct Bubble(usize);
@@ -294,6 +298,11 @@ fn setup(
                         TalkIcon(i),
                         Node { display: Display::None, ..default() },
                         children![crate::voice::icon(ACCENT)],
+                    ), (
+                        SolidSign(i),
+                        Node { width: px(11), height: px(11), border: UiRect::all(px(2)), display: Display::None, ..default() },
+                        BackgroundColor(Color::NONE),
+                        BorderColor::all(ACCENT),
                     ), (
                         TagText(i),
                         Text::new(""),
@@ -505,7 +514,9 @@ fn cars(
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
-        let solid = smooth(2.0, 20.0, distance).max(grid) * if r.crashed { 0.7 } else { 1.0 };
+        // What can be run into is there to be seen.
+        let near = if r.solid { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         // Out of the garage in their own color, or taken from the road as it was.
@@ -683,6 +694,12 @@ fn balls(
         // Fainter near your own ball, so yours is always the one that stands out.
         let solid = smooth(6.0, 40.0, camera.translation.distance(place))
             * (0.25 + 0.65 * smooth(3.0, 25.0, own.distance(place)));
+        // On the small holes balls are always close, and one that is solid for us has to look like it.
+        let solid = match game.world.putt {
+            Some(_) => if guest.hits { 1.0 } else { 0.4 },
+            None if guest.hits => solid,
+            None => solid * 0.6,
+        };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);
         let color = color_of(&session, guest.id);
@@ -760,6 +777,7 @@ fn tags(
     mut plates: Query<(&NameBox, &mut BorderColor)>,
     voice: Res<Voice>,
     mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
+    mut signs: Query<(&SolidSign, &mut Node, &mut BackgroundColor), (Without<Tag>, Without<Bubble>, Without<TalkIcon>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
     mut words: Query<(&BubbleText, &mut Text), Without<TagText>>,
@@ -808,6 +826,14 @@ fn tags(
             if node.display != display {
                 node.display = display;
             }
+        }
+        let contact = session.room.as_ref().is_some_and(|r| r.setup.contact) && r.foot.is_none();
+        for (_, mut node, mut fill) in signs.iter_mut().filter(|s| s.0.0 == tag.0) {
+            let display = if contact { Display::Flex } else { Display::None };
+            if node.display != display {
+                node.display = display;
+            }
+            fill.set_if_neq(BackgroundColor(if r.solid { ACCENT } else { Color::NONE }));
         }
         if let Some(line) = phrase {
             for (_, mut text) in words.iter_mut().filter(|t| t.0.0 == tag.0) {

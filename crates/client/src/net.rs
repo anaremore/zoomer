@@ -67,6 +67,9 @@ pub struct Player {
     pub connected: bool,
     /// In this match. With `sim::LIVES` of them they are out.
     pub deaths: u8,
+    pub playing: bool,
+    /// What they have on the card of mini golf.
+    pub card: protocol::Card,
     pub result: Option<PlayerResult>,
 }
 
@@ -87,6 +90,8 @@ pub struct Room {
     pub you: u8,
     pub host: u8,
     pub setup: MatchSetup,
+    /// The hole of mini golf that is on, or comes next.
+    pub green: Option<protocol::Green>,
     pub players: Vec<Player>,
     /// Who hears whom during a match.
     pub hear: protocol::Hear,
@@ -182,6 +187,10 @@ pub struct Remote {
     pub damage: sim::Damage,
     pub ball: sim::Vec3,
     pub ball_speed: f32,
+    /// We can hit their ball.
+    pub hits: bool,
+    /// Our car can run into theirs right now.
+    pub solid: bool,
 }
 
 #[derive(Resource, Default)]
@@ -345,6 +354,13 @@ fn receive(
         // Everyone sees the introduction, in step with the server's clock.
         game.line_up(online.0.slot());
         screen.set(Screen::Playing);
+    }
+    for r in &mut session.remotes {
+        // Where our own shove has already put them.
+        let off = game.world.rival_offset(r.id);
+        r.solid = off.is_some();
+        let (x, s) = off.unwrap_or_default();
+        (r.car.x, r.car.s) = (r.car.x + x, r.car.s + s);
     }
     // The list only costs the server something while somebody looks at it.
     if *shown.get() == Screen::Lobby && session.status == Status::Offline && !settings.server.is_empty() {

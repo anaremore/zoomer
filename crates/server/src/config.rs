@@ -116,6 +116,10 @@ pub struct Preset {
     pub damage: u8,
     /// `sim::Forecast::index`.
     pub weather: u8,
+    pub contact: bool,
+    pub balls: bool,
+    /// Golf carts for everybody, on the putting course.
+    pub carts: bool,
     pub hear: Hear,
     pub seats: u8,
     pub bots: Bots,
@@ -123,6 +127,8 @@ pub struct Preset {
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
 const MODES: [&str; 2] = ["golf", "race"];
+const OFF_ON: [&str; 2] = ["off", "on"];
+const CARS: [&str; 2] = ["any car", "golf carts"];
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -147,6 +153,9 @@ struct Written {
     traffic: Option<Vec<String>>,
     damage: Option<Vec<String>>,
     weather: Option<Vec<String>>,
+    contact: Option<Vec<String>>,
+    hit_balls: Option<Vec<String>>,
+    putt_cars: Option<Vec<String>>,
     voice: Option<bool>,
     chat: Option<bool>,
     idle_minutes: Option<u64>,
@@ -169,6 +178,10 @@ struct WrittenLobby {
     damage: String,
     #[serde(default = "clear")]
     weather: String,
+    /// Up to the course, unless it is said.
+    contact: Option<String>,
+    hit_balls: Option<String>,
+    putt_cars: Option<String>,
     voice: Option<String>,
     #[serde(default, deserialize_with = "secret")]
     password: Option<String>,
@@ -290,7 +303,7 @@ fn address(written: &str) -> Result<String, String> {
 
 impl WrittenLobby {
     fn read(&self, voice: bool, seats: usize) -> Result<Preset, String> {
-        let courses = Road::ALL.map(Road::name);
+        let courses = Road::EVERY.map(Road::name);
         let hears = ["everyone", "nearby", "off"];
         let hear = self.voice.as_ref().map(|v| choose("voice", v, &hears)).transpose()?;
         if !voice && hear.is_some_and(|h| h != 2) {
@@ -307,13 +320,25 @@ impl WrittenLobby {
         if self.count == 0 || self.count > MAX_LISTED {
             return Err(format!("count must be from 1 to {MAX_LISTED}"));
         }
+        let road = Road::EVERY[choose("course", &self.course, &courses)?];
+        let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
+        let contact = word("contact", &self.contact, &OFF_ON)?;
+        let mode = [Mode::Golf, Mode::Race][choose("mode", &self.mode, &MODES)?];
+        if road == Road::PuttPalace && mode == Mode::Race {
+            return Err(format!("{} is only for golf", road.name()));
+        }
+        let traffic = choose("traffic", &self.traffic, &TRAFFIC)?;
         Ok(Preset {
             name: String::new(),
-            road: Road::ALL[choose("course", &self.course, &courses)?].index(),
-            mode: [Mode::Golf, Mode::Race][choose("mode", &self.mode, &MODES)?],
-            density: choose("traffic", &self.traffic, &TRAFFIC)? as u8,
+            road: road.index(),
+            mode,
+            // Mini golf never has any.
+            density: if road == Road::PuttPalace { TRAFFIC.len() - 1 } else { traffic } as u8,
             damage: choose("damage", &self.damage, &Harm::ALL.map(Harm::name))? as u8,
             weather: choose("weather", &self.weather, &Forecast::ALL.map(Forecast::name))? as u8,
+            contact: contact.map_or(road.contact(), |c| c == 1),
+            balls: word("hit_balls", &self.hit_balls, &OFF_ON)? != Some(0),
+            carts: word("putt_cars", &self.putt_cars, &CARS)? != Some(0),
             hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,
@@ -327,7 +352,7 @@ impl Config {
     pub fn read(mut self, json: &str) -> Result<Self, String> {
         let written: Written = serde_json::from_str(json.trim_start_matches('\u{feff}'))
             .map_err(|e| format!("this is not valid: {e}"))?;
-        let courses = Road::ALL.map(Road::name);
+        let courses = Road::EVERY.map(Road::name);
         self.house = House {
             name: text("name", written.name, LOBBY_NAME_LENGTH, clean_lobby_name)?,
             welcome: text("welcome", written.welcome, WELCOME_LENGTH, clean_welcome)?,
@@ -340,6 +365,9 @@ impl Config {
             traffic: bits("traffic", "traffic", written.traffic, &TRAFFIC)?,
             damage: bits("damage", "damage", written.damage, &Harm::ALL.map(Harm::name))?,
             weather: bits("weather", "weather", written.weather, &Forecast::ALL.map(Forecast::name))?,
+            contact: bits("contact", "contact", written.contact, &OFF_ON)?,
+            balls: bits("hit_balls", "hit_balls", written.hit_balls, &OFF_ON)?,
+            cars: bits("putt_cars", "putt_cars", written.putt_cars, &CARS)?,
             ..self.house
         };
         self.password = password(written.password).map_err(|e| format!("\"password\": {e}"))?;
@@ -428,10 +456,10 @@ mod tests {
             r#"{"name": "Bruno's garage", "welcome": "Be nice. Race on Fridays!", "password": "open sesame",
                 "listed": false, "max_players": 40, "max_player_lobbies": 5, "players_per_lobby": 3,
                 "max_per_address": 6, "player_passwords": false, "courses": ["coast bends"],
-                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "weather": ["clear", "surprise me"], "voice": false, "chat": false,
+                "modes": ["race"], "traffic": ["Light", "heavy"], "damage": ["off", "normal"], "weather": ["clear", "surprise me"], "contact": ["off"], "hit_balls": ["on"], "putt_cars": ["golf carts"], "voice": false, "chat": false,
                 "idle_minutes": 10, "reconnect_seconds": 60, "match_minutes": 5, "results_seconds": 20,
-                "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off"},
-                            {"name": "Three", "course": "Long Drive"}]}"#,
+                "lobbies": [{"name": "Two", "course": "Long Drive", "players_per_lobby": 2, "voice": "off", "contact": "on"},
+                            {"name": "Three", "course": "putt palace", "traffic": "heavy", "hit_balls": "off", "putt_cars": "any car"}]}"#,
         )
         .unwrap();
         let house = House {
@@ -445,6 +473,9 @@ mod tests {
             traffic: 0b101,
             damage: 0b011,
             weather: 0b101,
+            contact: 0b01,
+            balls: 0b10,
+            cars: 0b10,
             bots: true,
             reconnect: 60,
         };
@@ -455,6 +486,9 @@ mod tests {
         assert_eq!([c.idle, c.reconnect, c.match_limit, c.results].map(|d| d.as_secs()), [600, 60, 300, 20]);
         assert!(c.lobbies.iter().all(|l| l.hear == Hear::Off));
         assert_eq!([c.lobbies[0].seats, c.lobbies[1].seats], [2, 3]);
+        assert_eq!([c.lobbies[0].contact, c.lobbies[1].contact], [true, true]);
+        let of = |i: usize| (c.lobbies[i].density, c.lobbies[i].balls, c.lobbies[i].carts);
+        assert_eq!([of(0), of(1)], [(1, true, true), (3, false, false)]);
     }
 
     #[test]

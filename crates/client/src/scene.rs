@@ -1821,6 +1821,10 @@ fn camera(
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }
+    if let Some((_, eye, aim)) = game.spectated {
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = 54.0;
+    }
     if let Some((eye, aim, wide)) = game.film.shot() {
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
