@@ -266,6 +266,26 @@ pub fn tune(kind: CarKind) -> Tune {
             heft: 0.65,
             ..coupe
         },
+        // One small cylinder and a belt, which lets it rev as it pulls away and stay there.
+        CarKind::Scooter => Tune {
+            idle: 1350.0,
+            redline: 9200.0,
+            gears: &[62.0],
+            shift: 0.1,
+            banks: &[0],
+            uneven: 0.35,
+            bite: 1.35,
+            pipes: [0.0021, 0.0024],
+            bright: 1.3,
+            chest: (230.0, 0.55),
+            throat: (760.0, 1.0),
+            breath: 1.5,
+            crackle: 0.8,
+            gear_whine: 0.7,
+            level: 0.85,
+            heft: 0.0,
+            ..coupe
+        },
         CarKind::GolfCart => Tune {
             electric: true,
             idle: 150.0,

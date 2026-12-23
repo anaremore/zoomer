@@ -73,6 +73,8 @@ fn horn(kind: CarKind) -> Horn {
             level: 1.15,
             ..coupe
         },
+        // Even smaller than it looks.
+        CarKind::Scooter => Horn { notes: [622.3, 0.0, 0.0], bite: 4.6, bright: 3000.0, release: 0.02, sag: 0.03, level: 1.1, ..coupe },
         // It means well.
         CarKind::Bogetta => Horn {
             manner: Manner::Beeps(0.09, 0.15),

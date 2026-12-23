@@ -29,6 +29,7 @@ mod audio;
 mod awake;
 mod beach;
 mod badge;
+mod bikes;
 mod boards;
 mod binds;
 mod bodywork;

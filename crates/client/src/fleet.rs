@@ -24,7 +24,7 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
         CarKind::Coupe => Some(&crate::bodywork::COUPE),
         CarKind::Muscle => Some(&MUSCLE),
         CarKind::Pickup => Some(&PICKUP),
-        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => None,
+        CarKind::GolfCart | CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie | CarKind::Scooter => None,
         CarKind::IceCream => Some(&ICE_CREAM),
         CarKind::Bus => Some(&BUS),
         CarKind::Police => Some(&POLICE),
@@ -37,7 +37,7 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
 // --------------------------------------------------------------------- Parts
 
 /// A box with round corners from above and soft edges on top.
-fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
+pub fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
     let mut it = Shape::new();
     let edge = (half.y * 0.5).min(0.05);
     let ring = |inset: f32, y: f32| {

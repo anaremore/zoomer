@@ -15,7 +15,7 @@ use sim::CarKind;
 
 use crate::{
     Game, garage,
-    scene::{self, Draw, PlayerCar},
+    scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
 };
 
@@ -101,12 +101,15 @@ fn hang(
     behind: Res<Behind>,
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<Entity, Added<PlayerCar>>,
+    // Those of a bike turn with the handlebars.
+    bars: Query<(Entity, &ChildOf), With<Bars>>,
 ) {
     for car in &cars {
+        let on = bars.iter().find(|b| b.1.parent() == car).map_or(car, |b| b.0);
         for (at, size, (from, to)) in garage::mirrors(game.world.car.kind) {
             commands.spawn((
                 Glass,
-                ChildOf(car),
+                ChildOf(on),
                 Mesh3d(meshes.add(pane(size, from, to))),
                 MeshMaterial3d(behind.1.clone()),
                 Transform::from_translation(at),

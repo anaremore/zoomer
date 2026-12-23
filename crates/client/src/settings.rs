@@ -356,6 +356,7 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::Albatross => "albatross",
         CarKind::Bogetta => "bogetta",
         CarKind::ShotCaller => "shot_caller",
+        CarKind::Scooter => "scooter",
         // These can't be picked, only driven.
         CarKind::Sedan => "sedan",
         CarKind::Van => "van",

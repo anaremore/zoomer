@@ -638,10 +638,11 @@ fn wheels(
             t.scale = Vec3::ZERO;
             continue;
         };
-        let (down, size) = wear::flat(&r.damage, wheel.1).unwrap_or((0.0, Vec3::ONE));
+        let bike = r.kind.is_bike();
+        let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         t.translation = *home - Vec3::Y * home.y * down;
-        let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
+        let steered = if wheel.1 < if bike { 1 } else { 2 } { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
         if mesh.0 != *want {
             mesh.0 = want.clone();

@@ -604,7 +604,12 @@ impl Felt {
 fn aligning(car: &sim::Car, input: &Input, weather: sim::Weather, range: f32) -> (f32, f32) {
     let at = |angle: f32| car.steer_to(angle, input, weather) * range;
     let goes = car.natural();
-    let (rests, now) = (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered));
+    let (rests, now) = if car.kind.is_bike() {
+        // Handlebars ask for a lean, and push back against it until the bike is upright.
+        (0.0, input.steer * range)
+    } else {
+        (at(goes.signum() * (goes.abs() - STRAIGHT).max(0.0)), at(car.steered))
+    };
     let off = (rests - now).abs();
     // Close to the middle the two cancel out, and it is as stiff as it gets.
     let stiffness = if off < 3.0 { 1.0 } else { (70.0 * ALIGN * car.align.abs() / off).min(1.0) };
@@ -701,10 +706,10 @@ mod tests {
 
     /// Holds a wheel like a G29 turned for a tenth of a second, and lets go. Its widest angle, in degrees, in the
     /// last seconds of six, and how far the car slides then.
-    fn let_go(speed: f32, gear: i8, from: f32, strength: f32) -> (f32, f32) {
+    fn let_go(kind: sim::CarKind, speed: f32, gear: i8, from: f32, strength: f32) -> (f32, f32) {
         let settings = Settings { wheel_range: 180.0, wheel_centering: 1.0, ..default() };
         let mut g = Game::new(default(), default(), false);
-        g.world = sim::World::with_mode(1, 100_000.0, sim::Mode::Race);
+        g.world = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_car(kind);
         (g.hands_off, g.world.phase) = (false, Phase::Playing);
         (g.world.car.s, g.world.car.speed, g.world.car.gear) = (700.0, speed, gear);
         let (mut felt, mut limiter) = (Felt::default(), wheel::limiter::Limiter::new(true));
@@ -750,9 +755,13 @@ mod tests {
     #[test]
     fn a_wheel_let_go_of_calms_down() {
         for strength in [0.4, 0.7, 1.0] {
-            for (speed, gear, from) in [(45.0, 5, 40.0), (67.0, 5, 40.0), (85.0, 5, 20.0), (5.0, 1, 90.0)] {
-                let (widest, drift) = let_go(speed, gear, from, strength);
-                println!("{strength} at {speed}: {widest}");
+            let (car, bike) = (sim::CarKind::default(), sim::CarKind::Scooter);
+            for (kind, speed, gear, from) in [
+                (car, 45.0, 5, 40.0), (car, 67.0, 5, 40.0), (car, 85.0, 5, 20.0), (car, 5.0, 1, 90.0),
+                (bike, 20.0, 1, 40.0), (bike, 45.0, 1, 40.0), (bike, 60.0, 1, 30.0), (bike, 5.0, 1, 90.0),
+            ] {
+                let (widest, drift) = let_go(kind, speed, gear, from, strength);
+                println!("{strength} {kind:?} at {speed}: {widest}");
                 let calm = if speed < 20.0 { 8.0 } else { from * 0.5 };
                 assert!(widest < calm && drift < 0.1, "at {speed} m/s and {strength} it is still at {widest} degrees");
             }

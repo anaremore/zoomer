@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
-    bodywork, cargo, fleet, legends,
+    bikes, bodywork, cargo, fleet, legends,
     art::{Rgb, Shape},
     people::Arms,
     rides,
@@ -34,9 +34,12 @@ pub fn fit(kind: CarKind) -> Fit {
     if let Some(make) = legends::make(kind) {
         return make.fit;
     }
+    if let Some(make) = bikes::make(kind) {
+        return make.fit;
+    }
     match kind {
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => rides::fit(kind),
-        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => unreachable!("made above"),
+        CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller | CarKind::Scooter => unreachable!("made above"),
         CarKind::Coupe => Fit {
             front: (0.84, -l * 0.62, 0.34),
             exhaust: Vec3::new(0.42, 0.27, l + 0.1),
@@ -100,6 +103,7 @@ pub fn fit(kind: CarKind) -> Fit {
 pub fn paint(kind: CarKind) -> Rgb {
     match kind {
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or(PAINT, |m| m.paint),
+        CarKind::Scooter => bikes::make(kind).map_or(PAINT, |m| m.paint),
         CarKind::Coupe => TEAL,
         CarKind::Muscle => 0x4456B0,
         CarKind::Pickup => 0xD9662F,
@@ -127,6 +131,7 @@ pub fn with_front_wheels(kind: CarKind, paint: Rgb) -> Shape {
 fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     match kind {
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map_or_else(default, |m| m.rear),
+        CarKind::Scooter => bikes::make(kind).map_or_else(default, |m| (0.0, m.rear.0, m.rear.1, m.rear.2)),
         CarKind::Coupe => (0.86, 1.364, 0.36, 0.30),
         CarKind::Muscle => (0.88, 1.488, 0.39, 0.34),
         CarKind::Police => (0.88, 1.488, 0.36, 0.26),
@@ -141,13 +146,17 @@ fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
 }
 
 /// The wheels that are not part of the body, each around its own middle: the front ones
-/// first, left before right.
+/// first, left before right. Bikes have one of each.
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {
     let (x, z, radius) = fit(kind).front;
     let width = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
     let mut wheels = Vec::new();
     if rides::from_the_road(kind) {
         return wheels;
+    }
+    if let Some(make) = bikes::make(kind) {
+        let wheel = |z: f32, radius: f32| (v(0.0, radius, z), bikes::wheel(radius, make.rear.2, PAINT));
+        return vec![wheel(z, radius), wheel(make.rear.0, make.rear.1)];
     }
     let special = legends::make(kind);
     for (x, z, radius, width) in [(x, z, radius, width), rear(kind)] {
@@ -197,6 +206,9 @@ pub fn pillars(m: &mut Shape, kind: CarKind, paint: Rgb) {
 /// The car with everything tied on, but without its front wheels.
 pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
     let mut m = body(kind, paint);
+    if let Some(bars) = bikes::bars(kind, paint) {
+        m.add(&bars, Transform::IDENTITY);
+    }
     cargo::load(&mut m, kind);
     m
 }
@@ -205,6 +217,7 @@ pub fn loaded(kind: CarKind, paint: Rgb) -> Shape {
 pub fn body(kind: CarKind, paint: Rgb) -> Shape {
     match kind {
         CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => legends::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
+        CarKind::Scooter => bikes::make(kind).map(|m| (m.body)(paint)).unwrap_or_default(),
         CarKind::Coupe => bodywork::coupe(paint),
         CarKind::Muscle => fleet::muscle(paint),
         CarKind::Pickup => fleet::pickup(paint),
@@ -242,7 +255,7 @@ pub fn bag(m: &mut Shape, base: Vec3, color: Rgb) {
 
 /// Nothing over the driver's head but the sky.
 pub fn roofless(kind: CarKind) -> bool {
-    kind == CarKind::GolfCart || legends::make(kind).is_some_and(|m| m.open)
+    kind == CarKind::GolfCart || kind.is_bike() || legends::make(kind).is_some_and(|m| m.open)
 }
 
 /// Where the gauges are, measured from the driver's eyes: revs, then speed.
@@ -306,6 +319,10 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
 pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
     if kind == CarKind::GolfCart {
         return Vec::new();
+    }
+    if let Some(make) = bikes::make(kind) {
+        let glass = |side: f32, part| (make.mirror * v(side, 1.0, 1.0), Vec2::new(0.13, 0.082), part);
+        return vec![glass(-1.0, (0.0, 0.5)), glass(1.0, (0.5, 1.0))];
     }
     let (w, h, l) = size(kind);
     let eye = fit(kind).eye;

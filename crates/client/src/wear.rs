@@ -38,10 +38,12 @@ fn smooth(from: f32, to: f32, v: f32) -> f32 {
 
 /// How much a point belongs to a panel, 0..1. `at` counts in half sizes of the car,
 /// with the front at -1.
-fn belongs(panel: Part, at: Vec3) -> f32 {
+fn belongs(panel: Part, at: Vec3, slim: bool) -> f32 {
     // Bumpers and doors, not the roof.
     let low = 1.0 - smooth(0.62, 0.95, at.y);
     low * match panel {
+        // The nose of a bike is the shield in front of the legs.
+        Part::Nose if slim => smooth(0.30, 0.46, -at.z),
         Part::Nose => smooth(0.62, 0.98, -at.z),
         Part::Tail => smooth(0.66, 0.98, at.z),
         _ => {
@@ -68,6 +70,8 @@ fn crumple(p: Vec3) -> Vec3 {
 /// The same car after what it has been through. `(half width, height, half length)`.
 pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool) -> Shape {
     let (w, h, l) = size;
+    // Bikes have nothing that hangs loose, and their wheels are in the middle.
+    let slim = w < 0.5;
     // Where its doors are. Open racers are much narrower than their wheels stand.
     let doors = whole.points().filter(|p| p.z.abs() < l * 0.3 && p.y > h * 0.2 && p.y < h * 0.5);
     let doors = doors.fold(0.0f32, |most, p| most.max(p.x.abs()));
@@ -87,7 +91,7 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
         let at = p / half;
         let mut to = p;
         for &(panel, step) in &bent {
-            let much = belongs(panel, at);
+            let much = belongs(panel, at, slim);
             if much <= 0.0 {
                 continue;
             }
@@ -106,10 +110,10 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
         }
         for tire in &flat {
             let (x, z) = tire.place();
-            let wheel = p.x / w * x > 0.62 && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
+            let wheel = if slim { p.x.abs() < 0.08 } else { p.x / w * x > 0.62 } && (at.z + z).abs() * l < 0.62 && p.y < 0.62 && p.y < h * 0.5;
             if wheel {
                 to.y *= 0.8;
-                to.x += x * 0.05 * (1.0 - p.y / 0.62);
+                to.x += if slim { p.x * 0.3 } else { x * 0.05 * (1.0 - p.y / 0.62) };
             }
         }
         to.y = to.y.max(p.y.min(0.06));
@@ -117,12 +121,12 @@ pub fn batter(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool
     });
     m.repaint(|p| {
         // Nothing is behind a door that stands open, either.
-        let bare = |panel: Part, step: u8| step == 3 || step == 2 && matches!(panel, Part::Left | Part::Right);
-        let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half) > 0.45;
+        let bare = |panel: Part, step: u8| step == 3 || step == 2 && !slim && matches!(panel, Part::Left | Part::Right);
+        let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half, slim) > 0.45;
         (!on_the_road(p) && bent.iter().any(gone)).then_some(BARE)
     });
-    for (panel, _) in bent.iter().filter(|p| p.1 == 2) {
-        hang(&mut m, *panel, (side, h, l), whole.paint_at(|p| belongs(*panel, p / half) > 0.6));
+    for (panel, _) in bent.iter().filter(|p| p.1 == 2 && !slim) {
+        hang(&mut m, *panel, (side, h, l), whole.paint_at(|p| belongs(*panel, p / half, slim) > 0.6));
     }
     m
 }
@@ -286,13 +290,20 @@ pub fn parked(
 pub fn spot(kind: CarKind, part: Part) -> Vec3 {
     let spec = kind.spec();
     let (x, z) = part.place();
+    let x = if kind.is_bike() && part.is_tire() { 0.0 } else { x };
     let y = if part.is_tire() { 0.15 } else { (spec.height * 0.55).min(1.2) };
     Vec3::new(x * spec.half_width, y, -z * spec.half_length * if part == Part::Engine { 0.8 } else { 1.0 })
 }
 
 /// What to call a part.
-pub fn name(part: Part) -> &'static str {
+pub fn name(kind: CarKind, part: Part) -> &'static str {
     match part {
+        Part::FrontLeft | Part::FrontRight if kind.is_bike() => "front tire",
+        Part::RearLeft | Part::RearRight if kind.is_bike() => "rear tire",
+        Part::Nose if kind.is_bike() => "front fender",
+        Part::Tail if kind.is_bike() => "tail",
+        Part::Drivetrain if kind.is_bike() => "drive belt",
+        Part::Steering if kind.is_bike() => "handlebars",
         Part::FrontLeft => "front left tire",
         Part::FrontRight => "front right tire",
         Part::RearLeft => "rear left tire",

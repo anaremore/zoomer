@@ -517,6 +517,8 @@ fn one_shots(
             Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}
             Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
+            // No doors to slam.
+            Event::GotOut(_) | Event::GotIn if w.car.kind.is_bike() => play(shots::hop().vary(rng, 0.08)),
             Event::GotOut(_) | Event::Refused => play(shots::door(false).vary(rng, 0.05)),
             Event::GotIn => play(shots::door(true).vary(rng, 0.05)),
             Event::Evicted(vehicle) => {

@@ -25,9 +25,23 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, show.after(Draw));
 }
 
-/// Left, top, width and height of a part in the diagram, front at the top.
-fn outline(part: Part) -> [f32; 4] {
-    match part {
+/// Left, top, width and height of a part in the diagram, front at the top. Bikes have fewer.
+fn outline(part: Part, bike: bool) -> Option<[f32; 4]> {
+    if bike {
+        return Some(match part {
+            Part::FrontLeft => [34.0, 4.0, 10.0, 28.0],
+            Part::RearLeft => [34.0, 90.0, 10.0, 28.0],
+            Part::Steering => [12.0, 35.0, 54.0, 6.0],
+            Part::Engine => [30.0, 46.0, 18.0, 20.0],
+            Part::Drivetrain => [36.0, 69.0, 6.0, 18.0],
+            Part::Nose => [25.0, 0.0, 28.0, 3.0],
+            Part::Tail => [25.0, 121.0, 28.0, 4.0],
+            Part::Left => [21.0, 46.0, 5.0, 40.0],
+            Part::Right => [52.0, 46.0, 5.0, 40.0],
+            Part::FrontRight | Part::RearRight => return None,
+        });
+    }
+    Some(match part {
         Part::FrontLeft => [0.0, 20.0, 11.0, 26.0],
         Part::FrontRight => [67.0, 20.0, 11.0, 26.0],
         Part::RearLeft => [0.0, 82.0, 11.0, 26.0],
@@ -39,7 +53,7 @@ fn outline(part: Part) -> [f32; 4] {
         Part::Tail => [15.0, 118.0, 48.0, 7.0],
         Part::Left => [15.0, 50.0, 6.0, 28.0],
         Part::Right => [57.0, 50.0, 6.0, 28.0],
-    }
+    })
 }
 
 pub fn spawn(commands: &mut Commands, parent: Entity, font: Handle<Font>) {
@@ -61,7 +75,7 @@ pub fn spawn(commands: &mut Commands, parent: Entity, font: Handle<Font>) {
         .with_children(|panel| {
             panel.spawn(Node { width: px(78), height: px(125), ..default() }).with_children(|car| {
                 for part in Part::ALL {
-                    let [left, top, width, height] = outline(part).map(px);
+                    let [left, top, width, height] = outline(part, false).unwrap_or_default().map(px);
                     let place = Node { position_type: PositionType::Absolute, left, top, width, height, ..default() };
                     car.spawn((Light(part), place, BackgroundColor(FINE)));
                 }
@@ -102,26 +116,32 @@ fn summary(damage: &Damage) -> String {
 
 fn show(
     game: Res<Game>,
-    mut shown: Local<(Damage, bool, bool)>,
+    mut shown: Local<(Damage, bool, bool, bool)>,
     mut diagram: Single<&mut Visibility, With<Diagram>>,
     mut words: Single<&mut Text, With<Trouble>>,
-    mut lights: Query<(&Light, &mut BackgroundColor)>,
+    mut lights: Query<(&Light, &mut BackgroundColor, &mut Node)>,
 ) {
-    let damage = game.world.car.damage;
+    let (damage, bike) = (game.world.car.damage, game.world.car.kind.is_bike());
     let bright = (game.world.time * 5.0).sin() > -0.4;
     // Dents alone don't matter to anyone who is driving.
     let alive = game.world.life == sim::Life::Alive;
     let on = alive && damage.needs_work() && (damage.needs_mechanic() || game.world.foot.is_some());
-    if *shown == (damage, bright, on) {
+    if *shown == (damage, bright, on, bike) {
         return;
     }
     let same = shown.0 == damage;
-    *shown = (damage, bright, on);
+    let changed = shown.3 != bike;
+    *shown = (damage, bright, on, bike);
+    for (light, _, mut node) in lights.iter_mut().filter(|_| changed) {
+        let place = outline(light.0, bike);
+        node.display = if place.is_some() { Display::Flex } else { Display::None };
+        [node.left, node.top, node.width, node.height] = place.unwrap_or_default().map(px);
+    }
     diagram.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
     if !damage.needs_work() {
         return;
     }
-    for (light, mut color) in &mut lights {
+    for (light, mut color, _) in &mut lights {
         let part = light.0;
         let new = match damage.step(part) {
             0 => FINE,
