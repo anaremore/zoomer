@@ -28,13 +28,26 @@ pub struct Guest {
     pub ball: Ball,
     /// In the hole, as far as we can tell. It waits there for its owner's word.
     pub holed: bool,
+    /// On the putting course: done with this hole, on foot until the next one and with no car on the course. See
+    /// `World::guest_done`, and `putt::Round::watching` for ourselves.
+    pub watching: bool,
+    /// Whether our car and ball touch it, now and as soon as they are clear of it: see `World::set_hits`.
+    pub(crate) hits: bool,
+    pub(crate) wants_hits: bool,
+    /// Our ball has been clear of it, and bumps into it from now on.
+    pub(crate) solid: bool,
     nudge: Vec3,
 }
 
 impl Guest {
     /// On its tee.
     pub fn new(id: u8) -> Self {
-        Self { id, ball: Ball::resting_at(TEE_X, 0.0), holed: false, nudge: Vec3::default() }
+        Self { id, ball: Ball::resting_at(TEE_X, 0.0), holed: false, watching: false, hits: true, wants_hits: true, solid: false, nudge: Vec3::default() }
+    }
+
+    /// The same player at the next hole.
+    pub(crate) fn on_next_tee(&self) -> Self {
+        Self { hits: self.hits, wants_hits: self.wants_hits, ..Self::new(self.id) }
     }
 
     /// Where to draw it.
@@ -89,7 +102,11 @@ impl World {
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         if self.tick >= self.go {
+            if self.phase != Phase::Playing && let Some(round) = &mut self.putt {
+                round.since = self.tick;
+            }
             self.phase = Phase::Playing;
+            self.keep_round(events);
             self.move_the_rest(events);
         }
     }
@@ -236,6 +253,9 @@ impl World {
     /// Returns what happened and how hard traffic hit it.
     pub(crate) fn roll(&self, ball: &mut Ball, near: &[u32], ago: u32) -> (BallEvent, f32) {
         if let Some(round) = &self.putt {
+            if !ball.teed {
+                self.off_empty(ball);
+            }
             return (round.map().roll(ball, Some(round.ticks(self.tick - ago)), DT), 0.0);
         }
         let mut force = 0.0;
@@ -289,7 +309,7 @@ impl World {
         let holed = self.catch_up(&mut ball, steps_ago);
         if let Some(guest) = self.guests.iter_mut().find(|g| g.id == id) {
             let nudge = gap(guest.shown(), ball.pos);
-            *guest = Guest { id, ball, holed, nudge };
+            *guest = Guest { ball, holed, nudge, ..*guest };
         }
     }
 
@@ -298,7 +318,7 @@ impl World {
     pub(crate) fn strike_guests(&mut self, lob: bool, events: &mut Vec<Event>) {
         for i in 0..self.guests.len() {
             let guest = &mut self.guests[i];
-            if guest.ball.teed || guest.holed {
+            if guest.ball.teed || guest.holed || guest.watching || !guest.hits {
                 continue;
             }
             let Some((after, meeting)) = hit(&self.car, &guest.ball, self.road, lob) else { continue };
