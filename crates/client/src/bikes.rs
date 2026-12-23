@@ -1,6 +1,9 @@
 //! Bikes: their shapes, how they lean, and how somebody rides them. Forward is -z and the
 //! ground is y = 0, as for the cars in `garage.rs`. How they handle is in `sim::bike`.
 
+mod cruiser;
+mod rocket;
+
 use bevy::prelude::*;
 use sim::{Car, CarKind};
 use std::f32::consts::PI;
@@ -21,6 +24,10 @@ pub struct Make {
     pub fit: Fit,
     /// The z, radius and width of the back wheel. The front one is in `fit`.
     pub rear: (f32, f32, f32),
+    /// The width of that one.
+    pub slim: f32,
+    /// Either of them around its own middle, from its radius and width.
+    pub wheel: fn(f32, f32) -> Shape,
     /// Where the steering turns: a point on that line, and how far back it leans.
     head: (Vec3, f32),
     /// The right grip, on handlebars that point straight ahead.
@@ -33,10 +40,14 @@ pub struct Make {
     /// Where a buddy stands behind the rider, and a smaller one in front.
     pub pillion: Vec3,
     pub mascot: Vec3,
-    /// How much of the way down onto the tank the rider goes at speed.
+    /// How far forward the rider always leans, and how much of the way down onto the tank they go
+    /// at speed.
+    leans: f32,
     tucks: f32,
     /// The size of people on it.
     pub scale: f32,
+    /// What it lies on when it lies on its side: how far out and how high up those are.
+    rests: [(f32, f32); 2],
     pub plate: Vec3,
     /// The glass of the right mirror.
     pub mirror: Vec3,
@@ -48,6 +59,8 @@ pub struct Make {
 pub fn make(kind: CarKind) -> Option<Make> {
     match kind {
         CarKind::Scooter => Some(scooter()),
+        CarKind::Cruiser => Some(cruiser::make()),
+        CarKind::Rocket => Some(rocket::make()),
         _ => None,
     }
 }
@@ -93,10 +106,9 @@ impl Stance {
 }
 
 /// How far a bike that lies on its side has to come up to lie on the road and not in it.
-pub fn lifted(roll: f32) -> f32 {
+pub fn lifted(kind: CarKind, roll: f32) -> f32 {
     let (sin, cos) = (roll.sin().abs(), roll.cos());
-    // The end of the handlebars, and the edge of the floor.
-    [(0.36, 1.03), (0.21, 0.28)].iter().fold(0.0, |most: f32, (x, y)| most.max(x * sin - y * cos))
+    make(kind).map_or([(0.0, 0.0); 2], |m| m.rests).iter().fold(0.0, |most: f32, (x, y)| most.max(x * sin - y * cos))
 }
 
 /// Turns whatever is on the handlebars, in the bike's own space.
@@ -175,7 +187,7 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
     let grips = [-1.0, 1.0].map(|side| {
         from_bike.transform_point3(steer(kind, stance.steered).transform_point(grip(kind, side)))
     });
-    let mut forward = 0.10 + tuck * 0.62 + stance.pitch.max(0.0) * 0.6;
+    let mut forward = 0.10 + make.leans + tuck * (0.62 - make.leans * 0.4) + stance.pitch.max(0.0) * 0.6;
     // And as far forward as it takes to get hold of both ends of the handlebars.
     let arms = (frame.arm + frame.forearm + 0.05) * 0.97;
     for _ in 0..16 {
@@ -213,21 +225,21 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
 // -------------------------------------------------------------------- Parts
 
 /// One wheel around its own middle, the same from both sides. The axle runs along x.
-pub fn wheel(radius: f32, width: f32, dish: Rgb) -> Shape {
+fn wheel(radius: f32, width: f32, [rim, wall, dish]: [Rgb; 3]) -> Shape {
     let (r, w) = (radius, width / 2.0);
     let mut it = Shape::new();
     it.lathe(
         Vec3::ZERO,
         &[(r * 0.66, -w * 0.8), (r * 0.80, -w), (r * 0.93, -w * 0.82), (r, -w * 0.3), (r, w * 0.3), (r * 0.93, w * 0.82), (r * 0.80, w), (r * 0.66, w * 0.8)],
         28,
-        |i| if i == 0 || i == 6 { PAINT } else { RUBBER },
+        |i| if i == 0 || i == 6 { wall } else { RUBBER },
     );
     let mut face = Shape::new();
     face.lathe(
         Vec3::ZERO,
         &[(r * 0.67, w * 0.72), (r * 0.64, w * 0.92), (r * 0.58, w * 0.86), (r * 0.50, w * 0.55), (r * 0.26, w * 0.80)],
         24,
-        |i| if i < 2 { CHROME } else { dish },
+        |i| if i < 2 { rim } else { dish },
     );
     face.lathe(Vec3::ZERO, &[(r * 0.27, w * 0.74), (r * 0.25, w * 1.0), (r * 0.10, w * 1.14), (0.0, w * 1.16)], 14, |_| CHROME);
     for i in 0..5 {
@@ -289,6 +301,8 @@ fn scooter() -> Make {
             hood: v(0.0, 1.16, -0.62),
         },
         rear: (REAR.0, REAR.1, 0.12),
+        slim: 0.12,
+        wheel: |radius, width| wheel(radius, width, [CHROME, PAINT, PAINT]),
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
@@ -296,10 +310,13 @@ fn scooter() -> Make {
         peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
         pillion: v(0.0, 0.825, 0.66),
         mascot: v(0.0, 0.525, -0.68),
+        leans: 0.0,
         tucks: 0.75,
         scale: 0.86,
+        // The end of the handlebars, and the edge of the floor.
+        rests: [(0.36, 1.03), (0.21, 0.28)],
         plate: PLATE,
-        mirror: MIRROR + Vec3::Z * 0.0155,
+        mirror: MIRROR + Vec3::Z * 0.0205,
         body: scooter_body,
         bars: scooter_bars,
     }

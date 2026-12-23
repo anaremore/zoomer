@@ -176,7 +176,7 @@ mod tests {
             let (soonest, _) = quickest(&s, false);
             let golf = s.mode == Mode::Golf;
             println!("{:?} {:?} {:?}: at least {:.1} s", s.road, s.mode, s.car, soonest as f32 / TICK_RATE as f32);
-            assert!(soonest > if golf { 15 } else { 28 } * TICK_RATE, "{s:?} {soonest}");
+            assert!(soonest > if golf { 15 } else { 25 } * TICK_RATE, "{s:?} {soonest}");
             let strokes = u16::from(golf);
             assert_eq!(claiming(s, soonest, strokes, 0).check(), Ok(()));
             assert_eq!(claiming(s, soonest - 1, strokes, 0).check(), Err(Refused::TooFast));
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn the_quickest_drive_is_within_the_limits() {
         // The fastest and the slowest.
-        let runs: Vec<_> = all().filter(|s| s.mode == Mode::Race && matches!(s.car, CarKind::Muscle | CarKind::Bus)).collect();
+        let runs: Vec<_> = all().filter(|s| s.mode == Mode::Race && matches!(s.car, CarKind::Rocket | CarKind::Muscle | CarKind::Bus)).collect();
         bot::in_parallel(&runs, |s| {
             let (soonest, _) = quickest(s, false);
             let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(s.road).with_car(s.car);

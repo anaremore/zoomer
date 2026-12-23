@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use bike::Solid;
 use exact::Exact;
-pub use bike::{Balance, Cycle, LYING, THROWS_OFF, reach};
+pub use bike::{Balance, Cycle, LYING, reach};
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
 pub use check::possible;

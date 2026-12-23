@@ -19,9 +19,14 @@ pub struct Cycle {
     /// that has halved (m/s). The spinning wheels hold it up.
     pub nimble: f32,
     pub steady: f32,
+    /// The back tire alone does the pulling. How much of its grip that takes, with the weight
+    /// that it gets for it: less for a fat one.
+    pub pulls: f32,
     /// Braking and pulling harder than these lifts the back or the front wheel, m/s^2.
     pub stoppie: f32,
     pub wheelie: f32,
+    /// Losing more speed than this in one hit throws the rider off, m/s. It dents any car.
+    pub clings: f32,
 }
 
 /// How a bike is balanced.
@@ -55,10 +60,6 @@ const BARS: (f32, f32) = (3.0, 7.0);
 const PIVOT: (f32, f32) = (10.0, 17.0);
 /// Of the grip, what keys and thumbs leave alone at speed.
 const CAREFUL: f32 = 0.18;
-/// Losing more speed than this in one hit throws the rider off, m/s. It dents any car.
-pub const THROWS_OFF: f32 = 7.0;
-/// The back tire alone does the pulling, with some more weight on it for that.
-const PULLS: f32 = 1.6;
 /// How a bike lies on its side, in radians.
 pub const LYING: f32 = 1.38;
 
@@ -198,11 +199,11 @@ impl Car {
                 gas * limp.power * through * (0.9 * full / pace.max(1.0)).min(punch * spec.grip * 0.5)
             };
             if self.gear > 0 {
-                drive = drive.min(if aid.rear < 9.0 { spare(aid.rear) / PULLS } else { f32::MAX }) * eases(b.pitch);
+                drive = drive.min(if aid.rear < 9.0 { spare(aid.rear) / cycle.pulls } else { f32::MAX }) * eases(b.pitch);
             }
         }
         let asks_front = sideways.long_side(stop) / front;
-        let asks_rear = sideways.long_side(drive * PULLS) / rear;
+        let asks_rear = sideways.long_side(drive * cycle.pulls) / rear;
         let rolls = (pace / 4.0).min(1.0);
         self.grip_used = asks_front.min(1.0) * rolls;
 
@@ -341,7 +342,8 @@ impl Solid {
         let (wide, high) = (b.half_width, sin.abs());
         let handlebars = if ridden { 0.75 } else { 1.10 };
         let body = slab(0.72 * wide * cos, 0.72 * wide * cos + handlebars * high, b.half_length);
-        let rider = ridden.then(|| slab(0.89 * wide * cos - 0.45 * high, 0.89 * wide * cos + 1.30 * high, 0.40));
+        let shoulders = kind.spec().height - 0.30;
+        let rider = ridden.then(|| slab(0.89 * wide * cos - 0.45 * high, 0.89 * wide * cos + shoulders * high, 0.40));
         Self { body, bike: true, rider }
     }
 
@@ -430,7 +432,7 @@ impl World {
     /// Whether a hit throws the rider off, who has nothing to hold on to but the handlebars.
     /// Nobody is fast enough for that on the putting course.
     pub(crate) fn throws_off(&self, lost: f32) -> bool {
-        self.car.kind.is_bike() && self.putt.is_none() && lost > THROWS_OFF
+        self.putt.is_none() && self.car.kind.spec().cycle.is_some_and(|c| lost > c.clings)
     }
 
     /// The rider has lost it without any help from others.

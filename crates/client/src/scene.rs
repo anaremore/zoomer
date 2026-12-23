@@ -1645,7 +1645,7 @@ fn place(
             let (sin, cos) = l.roll.sin_cos();
             let height = w.traffic.vehicles[body.0].kind.size().1;
             t.translation.y += if w.is_bike(body.0 as u32) {
-                bikes::lifted(l.roll)
+                bikes::lifted(w.traffic.vehicles[body.0].kind.car(), l.roll)
             } else {
                 sin.abs() * b.half_width + (-cos).max(0.0) * height
             };

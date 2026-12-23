@@ -9,6 +9,8 @@
 //! A new shelf goes at the end of `Shelf::WORN`. What is on those after the first `BYTES` is sent
 //! behind everything else, so versions of the game that don't know them never notice.
 
+use sim::CarKind;
+
 use crate::{
     art::{Rgb, Surface},
     epic::{blasts::{self, Blast}, bobbles, buddies, doll::Doll, entrance::{self, Entrance}, smoke::Smoke},
@@ -179,6 +181,16 @@ pub enum Make {
     Entrance(&'static Entrance),
     /// The key of a part in `people::parts`.
     Part(Slot, &'static str),
+}
+
+/// What the garage asks for a car, in style points. Everything else in there is free from the start
+/// or can only be stolen.
+pub fn price(car: CarKind) -> Option<u32> {
+    match car {
+        CarKind::Cruiser => Some(12_000),
+        CarKind::Rocket => Some(40_000),
+        _ => None,
+    }
 }
 
 pub struct Item {

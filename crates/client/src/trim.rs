@@ -361,6 +361,8 @@ pub fn number(p: &mut Painter) {
         CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
         CarKind::Scooter => (Vec2::new(0.40, 0.55), 0.115),
+        CarKind::Cruiser => (Vec2::new(-0.24, 0.82), 0.075),
+        CarKind::Rocket => (Vec2::new(-0.50, 0.79), 0.085),
         _ => (p.at(0.5, 0.52), p.tall() * 0.44),
     };
     for side in [-1, 1] {

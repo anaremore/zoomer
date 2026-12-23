@@ -1225,6 +1225,7 @@ impl Ctx<'_> {
                 let car = CarKind::GARAGE[(now + by).rem_euclid(count) as usize];
                 // Special cars can be admired from the first day.
                 self.menu.locked = (!self.settings.owns(car)).then_some(car);
+                self.menu.asking = None;
                 if self.menu.locked.is_some() {
                     return true;
                 }
@@ -1407,6 +1408,9 @@ impl Ctx<'_> {
         }
         if let Id::Goods(which) = id {
             return self.choose(which);
+        }
+        if let (Id::Car, Some(car)) = (id, self.menu.locked.filter(|c| shop::price(*c).is_some())) {
+            return self.buy_car(car);
         }
         if let Id::Person(id) = id {
             if matches!(self.page(), Some(Page::Room | Page::Results | Page::Pause)) {

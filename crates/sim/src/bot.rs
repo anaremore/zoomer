@@ -45,6 +45,13 @@ struct Other {
 }
 
 pub fn drive(w: &World) -> Input {
+    let input = decide(w);
+    // The further a bike leans, the less its brakes may do.
+    let upright = (1.25 - w.car.balance().lean.abs() * 1.5).clamp(0.15, 1.0);
+    Input { brake: input.brake * upright, ..input }
+}
+
+fn decide(w: &World) -> Input {
     if let Some(walker) = &w.foot {
         return match w.life {
             Life::Alive => walk(w, walker),
@@ -434,7 +441,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], line: f32, pedal: Pedal,
                 let share = o.mass / (o.mass + spec.mass * 1.4) * 1.15;
                 let lost = (v - o.vs).max(0.0) * share;
                 let was_beside = (o.s + o.vs * (now - TICK) - before.1).abs() < o.half_length + spec.half_length;
-                let pain = if bike && lost > THROWS_OFF {
+                let pain = if spec.cycle.is_some_and(|c| lost > c.clings) {
                     // Off the bike, and maybe all the way back to the start.
                     if lost > 30.0 { 60.0 } else { 9.0 }
                 } else if was_beside {

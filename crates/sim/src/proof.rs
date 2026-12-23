@@ -82,7 +82,7 @@ const CARS: [CarKind; 13] = [
     CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::GolfCart, CarKind::IceCream, CarKind::Bus, CarKind::Police,
     CarKind::Taxi, CarKind::Dogleg, CarKind::Woodie, CarKind::Albatross, CarKind::Bogetta, CarKind::ShotCaller,
 ];
-const BIKES: [CarKind; 1] = [CarKind::Scooter];
+const BIKES: [CarKind; 3] = [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket];
 
 fn rounds() -> Vec<Round> {
     let mut all = Vec::new();

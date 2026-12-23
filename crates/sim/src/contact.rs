@@ -24,8 +24,10 @@ const HIT_AGAIN: f32 = 4.0;
 pub const HARDEST_SHOVE: f32 = 10.0;
 /// And how fast it can set a car spinning, in rad/s.
 const TWIST: f32 = 0.8;
-/// A change of speed by this much throws somebody off a bike, m/s. Only a car can do that.
-const TOPPLES: f32 = 7.5;
+/// Whether being knocked so hard by somebody throws the rider off. Only a car can do that.
+fn topples(kind: CarKind, by: (f32, f32)) -> bool {
+    kind.spec().cycle.is_some_and(|c| by.0.long_side(by.1) > c.clings + 0.5)
+}
 /// Steps before the same two cars can hit each other again. Until then they only lean.
 pub const SHOVE_REST: u32 = TICK_RATE / 2;
 /// Two games see the same hit less than this many steps apart. Has to stay at or below half of
@@ -269,7 +271,7 @@ impl World {
         let before = mine;
         let some = TAKE_IN * DT;
         if all.owed != (0.0, 0.0) {
-            if kind.is_bike() && all.owed.0.long_side(all.owed.1) > TOPPLES {
+            if topples(kind, all.owed) {
                 knocked = std::mem::take(&mut all.owed);
             }
             (mine.vx, mine.vs) = (mine.vx + all.owed.0 * some, mine.vs + all.owed.1 * some);
@@ -318,7 +320,7 @@ impl World {
                 all.knocks.push(Knock { tick: self.tick, on: o.seen.id, push });
                 all.shelter = SHELTER;
                 events.push(Event::Shoved(me.0.long_side(me.1)));
-                if kind.is_bike() && me.0.long_side(me.1) > TOPPLES {
+                if topples(kind, me) {
                     knocked = me;
                 }
                 // Too much for one hit: rather through each other than on and on.

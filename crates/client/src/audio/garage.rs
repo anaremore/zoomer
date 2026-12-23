@@ -286,6 +286,47 @@ pub fn tune(kind: CarKind) -> Tune {
             heft: 0.0,
             ..coupe
         },
+        // Two enormous cylinders that take turns, but not evenly.
+        CarKind::Cruiser => Tune {
+            idle: 780.0,
+            redline: 4700.0,
+            gears: &[18.0, 32.0, 48.0, 66.0, 90.0],
+            shift: 0.20,
+            banks: &[0, 1],
+            uneven: 1.9,
+            bite: 1.5,
+            pipes: [0.0066, 0.0088],
+            bright: 0.62,
+            chest: (74.0, 1.7),
+            throat: (240.0, 0.8),
+            breath: 0.9,
+            knock: 0.12,
+            crackle: 1.6,
+            gear_whine: 0.3,
+            level: 1.12,
+            heft: 0.2,
+            ..coupe
+        },
+        // Four tiny ones, as fast as they can.
+        CarKind::Rocket => Tune {
+            idle: 1500.0,
+            redline: 14_000.0,
+            gears: &[33.0, 48.0, 62.0, 76.0, 90.0, 112.0],
+            shift: 0.045,
+            banks: &[0, 0, 0, 0],
+            uneven: 0.4,
+            bite: 1.35,
+            pipes: [0.0024, 0.0027],
+            bright: 1.55,
+            chest: (180.0, 0.45),
+            throat: (900.0, 1.1),
+            breath: 1.4,
+            crackle: 1.7,
+            gear_whine: 0.9,
+            level: 0.95,
+            heft: 0.0,
+            ..coupe
+        },
         CarKind::GolfCart => Tune {
             electric: true,
             idle: 150.0,

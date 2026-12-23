@@ -16,6 +16,7 @@ use crate::{
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY},
     input::pad,
+    net::Request,
     people::stage,
     preview,
     settings::{MatchSetup, Settings},
@@ -195,6 +196,24 @@ impl Ctx<'_> {
     pub(super) fn back_to_shop(&mut self) {
         self.go(Screen::Shop);
         self.menu.focus = self.menu.looked.map(Id::Goods);
+    }
+
+    /// Buys the car on the turntable, once they are sure.
+    pub(super) fn buy_car(&mut self, car: CarKind) {
+        let which = Some(usize::from(car.index()));
+        if self.menu.asking != which && shop::price(car).is_some_and(|p| p <= self.settings.style_points) {
+            self.menu.asking = which;
+            self.sounds.write(UiSound::Move);
+        } else if self.settings.pay_for(car) {
+            (self.menu.asking, self.menu.locked) = (None, None);
+            self.settings.car = car;
+            if self.lobby().is_some() {
+                self.requests.write(Request::SetCar(car));
+            }
+            self.sounds.write(UiSound::Confirm);
+        } else {
+            self.sounds.write(UiSound::Back);
+        }
     }
 
     /// Buys a thing, puts it on or takes it off, whichever comes next.

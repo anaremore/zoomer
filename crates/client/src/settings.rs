@@ -401,6 +401,8 @@ fn car_key(car: CarKind) -> &'static str {
         CarKind::Bogetta => "bogetta",
         CarKind::ShotCaller => "shot_caller",
         CarKind::Scooter => "scooter",
+        CarKind::Cruiser => "cruiser",
+        CarKind::Rocket => "rocket",
         // These can't be picked, only driven.
         CarKind::Sedan => "sedan",
         CarKind::Van => "van",
@@ -421,6 +423,13 @@ impl Settings {
             self.unlocked.push(car);
         }
         new
+    }
+
+    /// Pays for a car with style points. Returns false, and takes nothing, if they can't.
+    pub fn pay_for(&mut self, car: CarKind) -> bool {
+        let Some(price) = shop::price(car).filter(|p| *p <= self.style_points && !self.owns(car)) else { return false };
+        self.style_points -= price;
+        self.unlock(car)
     }
 
     /// Whether something from the shop is theirs.
