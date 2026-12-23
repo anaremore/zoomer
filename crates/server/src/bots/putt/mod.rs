@@ -26,8 +26,6 @@ const ROLLS: u32 = 40;
 const ELSEWHERE: f32 = 0.12;
 /// Steps after which it plays the best shot it has thought of so far.
 const LONG: u32 = 3 * TICK_RATE;
-/// Each stroke on a hole is off by this share of the one before.
-const LEARNS: f32 = 0.68;
 /// The moments to hit that are compared where something moves: every so many steps, and how many.
 const MOMENT: u32 = 24;
 const MOMENTS: u32 = 90;
@@ -35,6 +33,8 @@ const MOMENTS: u32 = 90;
 #[derive(Clone, Copy)]
 struct Traits {
     eye: Eye,
+    /// Each stroke on a hole is off by this share of the one before.
+    learns: f32,
     /// How fast it drives about, m/s.
     cruise: f32,
     /// Seconds it takes over the ball, the least and the most.
@@ -48,9 +48,9 @@ struct Traits {
 /// Found by trying, see `nine_holes`.
 fn traits(skill: Skill) -> Traits {
     match skill {
-        Skill::Easy => Traits { eye: Eye { aim: 0.155, force: 0.12, sees: 1, blur: 0.3 }, cruise: 9.0, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
-        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.085, sees: 2, blur: 0.15 }, cruise: 11.0, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
-        Skill::Hard => Traits { eye: Eye { aim: 0.085, force: 0.05, sees: 4, blur: 0.06 }, cruise: 13.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
+        Skill::Easy => Traits { eye: Eye { aim: 0.15, force: 0.14, sees: 0, blur: 0.4 }, learns: 0.75, cruise: 9.0, pause: (0.5, 1.4), timing: 0.25, fussy: 0.06 },
+        Skill::Normal => Traits { eye: Eye { aim: 0.12, force: 0.1, sees: 1, blur: 0.6 }, learns: 0.75, cruise: 11.0, pause: (0.3, 0.8), timing: 0.1, fussy: 0.03 },
+        Skill::Hard => Traits { eye: Eye { aim: 0.09, force: 0.08, sees: 1, blur: 0.4 }, learns: 0.75, cruise: 13.0, pause: (0.1, 0.3), timing: 0.03, fussy: 0.012 },
     }
 }
 
@@ -129,10 +129,14 @@ impl Putter {
         #[allow(unused_mut)]
         let mut traits = traits(skill);
         #[cfg(test)]
-        for (name, v) in [("AIM", &mut traits.eye.aim), ("FORCE", &mut traits.eye.force)] {
+        for (name, v) in [("AIM", &mut traits.eye.aim), ("FORCE", &mut traits.eye.force), ("BLUR", &mut traits.eye.blur), ("LEARN", &mut traits.learns)] {
             if let Some(n) = std::env::var(name).ok().and_then(|n| n.parse().ok()) {
                 *v = n;
             }
+        }
+        #[cfg(test)]
+        if let Some(n) = std::env::var("SEES").ok().and_then(|n| n.parse().ok()) {
+            traits.eye.sees = n;
         }
         Self {
             traits,
@@ -370,7 +374,7 @@ impl Putter {
         }
         if self.shots.is_empty() {
             // Who has tried a few times knows better how it goes.
-            let (mut eye, learnt) = (self.traits.eye, LEARNS.powi(self.strokes as i32));
+            let (mut eye, learnt) = (self.traits.eye, self.traits.learns.powi(self.strokes as i32));
             (eye.aim, eye.force) = (eye.aim * learnt, eye.force * learnt);
             let (ball, dice) = (ahead.ball.pos, &mut self.dice);
             let planner = self.planner.get_or_insert_with(|| {
