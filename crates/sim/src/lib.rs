@@ -88,7 +88,7 @@ pub const ROUGH: f32 = 11.3;
 const GUTTER: f32 = 11.4;
 
 pub const BALL_RADIUS: f32 = 0.8;
-const GRAVITY: f32 = 14.0;
+pub const GRAVITY: f32 = 14.0;
 const ROLL_SLOWDOWN: f32 = 7.0;
 const AIR_SLOWDOWN: f32 = 2.0;
 /// The same in sand, where it hardly bounces either.

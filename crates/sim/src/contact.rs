@@ -234,7 +234,8 @@ impl World {
             && self.foot.is_none()
             && self.crashed <= 0.0
             && self.invulnerable <= 0.0
-            && !self.car.fall.caught()
+            // The putting course goes down below level, and that is no hole.
+            && (self.putt.is_some() || !self.car.fall.caught())
     }
 
     /// Our own share of all contact with other players during one step.
@@ -266,7 +267,10 @@ impl World {
                 o.met = false;
                 continue;
             }
-            let theirs = o.body(seconds);
+            let mut theirs = o.body(seconds);
+            if self.putt.is_some() {
+                theirs.y = self.ground(theirs.x, theirs.s);
+            }
             let Some(contact) = mine.touches(&theirs) else {
                 o.met = true;
                 continue;
