@@ -207,10 +207,14 @@ impl Party {
         };
         let known = seat.ball.strokes.saturating_sub(seat.round.card.total());
         let spent = p.tick.saturating_sub(green.since);
+        // We may hear of it again after a lost connection. The ball has rattled on in the cup since, but nobody has hit it.
+        let (ball, cup) = (&seat.ball.ball, map(green.hole).cup);
+        let lies = (f32::from(ball.x) / 100.0 - cup.0).hypot(ball.s as f32 / 100.0 - cup.1) < putt::CUP_RADIUS;
+        let again = !p.sunk || lies && p.tick.saturating_add(EARLY_TICKS) >= seat.round.struck;
         let on_time = p.tick >= green.since
             && p.tick <= now.saturating_add(EARLY_TICKS)
             && spent <= limit(green.hole) + TICK_RATE / 10
-            && p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick;
+            && (again || p.tick.saturating_add(EARLY_TICKS) >= seat.ball.tick);
         // Somebody else may have knocked it in before they ever hit it. That counts as one.
         let least = u16::from(seat.ball.ball.teed || known > 0);
         let counted = (least..=MOST_STROKES as u16).contains(&p.strokes.into()) && u16::from(p.strokes) >= known;

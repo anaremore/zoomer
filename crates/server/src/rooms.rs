@@ -2433,6 +2433,13 @@ mod tests {
         };
         assert!(!kicked(|t, now| t.putt(0, now, 3, 1.0).and_then(|_| t.sunk(0, now, 3))));
         assert!(kicked(|t, now| t.putt(0, now, 3, 1.0).and_then(|_| t.sunk(0, now, 1))), "fewer strokes than we saw");
+        fn later(t: &mut Table, now: u32, short: f32) -> Result<(), Refusal> {
+            t.putt(0, now - 480, 3, 1.0)?;
+            t.putt(0, now, 3, short)
+        }
+        assert!(!kicked(|t, now| later(t, now, 0.5).and_then(|_| t.sunk(0, now - 470, 3))), "said again, with the ball in the cup");
+        assert!(kicked(|t, now| later(t, now, 0.5).and_then(|_| t.sunk(0, now - 900, 3))), "before the last stroke");
+        assert!(kicked(|t, now| later(t, now, 4.0).and_then(|_| t.sunk(0, now - 470, 3))), "and it lies beside it");
         assert!(kicked(|t, now| t.putt(0, now, 1, 60.0).and_then(|_| t.sunk(0, now + 24, 1))), "far from the cup");
         assert!(kicked(|t, now| t.sunk(0, now - 79 * TICK_RATE / 10, 1)), "faster than any ball");
         assert!(kicked(|t, now| t.sunk(0, now, 0)));

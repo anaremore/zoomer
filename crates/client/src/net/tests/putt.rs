@@ -164,6 +164,8 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
     let (mut down, mut cuts): (Option<Instant>, _) = (None, vec![(2, 1500, false), (4, 9000, true)]);
     let (mut starts, mut walked, mut aside) = (vec![0; players], false, 0);
     let mut tees: HashMap<(usize, usize), u32> = HashMap::new();
+    // Where each of them stood first after a hole.
+    let mut stood: HashMap<(usize, usize), (f32, f32)> = HashMap::new();
     run(&mut bots, 900, |b| {
         for (i, bot) in b.iter().enumerate() {
             let fine = bot.session.reconnecting || bot.session.error.is_none();
@@ -175,6 +177,9 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
                 assert!(w.foot.is_none() && w.ride == w.own(w.me as usize) && w.ball.teed, "{i} isn't at tee {}", r.hole + 1);
             }
             walked |= i == 1 && r.hole == 1 && w.foot.is_some() && !r.done;
+            if let Some(foot) = w.foot.as_ref().filter(|_| r.watching && r.sunk) {
+                stood.entry((r.hole, i)).or_insert((foot.x, foot.s));
+            }
             aside += (r.watching && w.foot.is_some()) as u32;
         }
         // The last one loses the connection now and then.
@@ -210,6 +215,13 @@ fn nine_holes(players: usize, computers: u8, trouble: Trouble) {
         let since: Vec<_> = (0..players).filter_map(|i| tees.get(&(i, hole))).collect();
         assert!(since.len() == players && since.iter().all(|s| *s == since[0]), "hole {}: {since:?}", hole + 1);
     }
+    let mut closest = f32::MAX;
+    for (a, p) in &stood {
+        for (_, q) in stood.iter().filter(|(b, _)| b.0 == a.0 && b.1 > a.1) {
+            closest = closest.min((p.0 - q.0).hypot(p.1 - q.1));
+        }
+    }
+    assert!(closest > 1.4, "{closest} m apart beside the cup");
     assert!(walked && aside > 0 && cuts.is_empty());
     println!("{trouble:?}: {players} players and {computers} bots, nine holes in {took} s");
 }
