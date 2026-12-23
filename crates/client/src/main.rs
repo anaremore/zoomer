@@ -36,9 +36,13 @@ mod caddie;
 mod card;
 mod cargo;
 mod chat;
+mod country;
 mod courses;
+mod crowd;
 mod cup;
 mod film;
+#[cfg(test)]
+mod flat;
 mod epic;
 mod feats;
 mod finale;
@@ -637,7 +641,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin, palace::plugin),
+            (foot::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),

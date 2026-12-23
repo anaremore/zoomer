@@ -11,6 +11,7 @@ use crate::{
     art::Ink,
     audio::GameEvent,
     bodywork::{self, Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, plate},
+    crowd::{Rows, Seat, Way},
     people::{
         Character,
         barks::{Barks, Moment, Who},
@@ -312,36 +313,22 @@ fn crew(i: usize) -> Character {
     Character::from_text(CREW[i % CREW.len()])
 }
 
-/// One arm folded under the other, chin up.
-fn unimpressed(it: &Character) -> Pose {
-    let frame = parts::build(it).0;
-    let mut pose = rig::idle(1.0);
-    let y = frame.thigh + frame.shin + frame.torso * 0.60;
-    for side in [-1.0, 1.0] {
-        pose.reach(&frame, side, v(-side * 0.13, y + side * 0.035, -frame.chest.1 - 0.12));
+/// Somebody of the club, with a chain, because of course.
+fn member(i: usize, way: Way, at: Transform) -> Seat {
+    let who = crew(i);
+    let frame = parts::build(&who).0;
+    let mut chain = Shape::new();
+    chain.ring(v(0.0, frame.torso - 0.20, -frame.chest.1 - 0.035), 0.05, 0.02, GOLD);
+    let mut eyes = Shape::new();
+    match way {
+        Way::Spy => binoculars(&mut eyes, v(0.0, 0.22, -0.23)),
+        Way::Call => {
+            eyes.cube(v(0.17, 0.20, -0.04), v(0.02, 0.17, 0.08), DARK);
+            eyes.glowing().cube(v(0.158, 0.20, -0.04), v(0.004, 0.14, 0.065), CYAN).lit();
+        }
+        _ => {}
     }
-    pose.turn(Joint::Head, Quat::from_rotation_x(0.16));
-    pose
-}
-
-/// Where the ear is, for phones: right hand up beside the head.
-fn on_the_phone(it: &Character) -> (Pose, Vec3) {
-    let frame = parts::build(it).0;
-    let mut pose = rig::idle(2.4);
-    let ear = v(0.17, frame.thigh + frame.shin + frame.torso + 0.26, -0.04);
-    pose.reach(&frame, 1.0, ear + v(0.05, -0.06, 0.0));
-    (pose, ear)
-}
-
-/// Both hands up at the eyes, looking down the road.
-fn watching(it: &Character) -> (Pose, Vec3) {
-    let frame = parts::build(it).0;
-    let mut pose = rig::idle(0.0);
-    let eyes = v(0.0, frame.thigh + frame.shin + frame.torso + 0.27, -0.25);
-    for side in [-1.0, 1.0] {
-        pose.reach(&frame, side, eyes + v(side * 0.09, -0.03, 0.0));
-    }
-    (pose, eyes)
+    Seat::new(who, at, way).wearing(Joint::Torso, chain).wearing(Joint::Head, eyes)
 }
 
 fn binoculars(m: &mut Shape, at: Vec3) {
@@ -351,31 +338,44 @@ fn binoculars(m: &mut Shape, at: Vec3) {
     }
 }
 
-/// Someone who stands there for good, with something in their hands.
-fn statue(plot: &mut Plot, i: usize, act: usize, x: f32, y: f32, s: f32, turn: f32) {
-    let who = crew(i);
-    let mut m = match act {
-        0 => rig::figure(&who, &unimpressed(&who)),
-        1 => {
-            let (pose, ear) = on_the_phone(&who);
-            let mut m = rig::figure(&who, &pose);
-            m.cube(ear, v(0.02, 0.17, 0.08), DARK);
-            m.glowing().cube(ear - Vec3::X * 0.012, v(0.004, 0.14, 0.065), CYAN).lit();
-            m
-        }
-        2 => {
-            let (pose, eyes) = watching(&who);
-            let mut m = rig::figure(&who, &pose);
-            binoculars(&mut m, eyes);
-            m
-        }
-        _ => rig::figure(&who, &rig::idle(i as f32)),
+/// Everybody who watches the street, and those at the start and at the hole who came to be seen.
+pub fn crowd() -> Vec<Vec<Seat>> {
+    const WAYS: [Way; 7] = [Way::Nod, Way::Film, Way::Any, Way::Nod, Way::Film, Way::Dance, Way::Any];
+    let people = |list: &[(f32, f32, f32, Way, f32)], first: usize| -> Vec<Seat> {
+        list.iter().enumerate().map(|(n, &(x, y, s, way, turn))| member(first + n, way, stand(x, y, s, turn))).collect()
     };
-    // Chains, because of course.
-    let frame = parts::build(&who).0;
-    let neck = frame.thigh + frame.shin + frame.torso;
-    m.ring(v(0.0, neck - 0.20, -frame.chest.1 - 0.035), 0.05, 0.02, GOLD);
-    plot.put(&m, x, y, s, turn);
+    let (left, right) = (-FRAC_PI_2, FRAC_PI_2);
+    let mut all = vec![
+        // On the sidewalk in front of the garage, and one on its roof.
+        people(&[
+            (17.9, 0.14, 2589.6, Way::Nod, right + 0.35), (17.2, 0.14, 2591.0, Way::Call, right - 0.3), (18.4, 0.14, 2598.2, Way::Nod, right - 0.2),
+            (17.4, 0.14, 2599.6, Way::Film, right + 0.6), (16.4, 0.14, 2607.6, Way::Call, right + 0.5), (17.6, 0.14, 2608.8, Way::Nod, right + 0.1),
+            (18.3, 0.14, 2610.2, Way::Film, right - 0.5), (20.4, 6.36, 2591.0, Way::Spy, PI - 0.4),
+        ], 0),
+        // Lookouts on the freeway, and one on a bucket at the first block.
+        people(&[(-15.4, 9.0, 1561.1, Way::Spy, PI), (15.6, 9.0, 1561.1, Way::Spy, PI + 0.3)], 5),
+        people(&[(17.0, 0.55, 262.0, Way::Spy, PI - 0.6), (17.4, 0.14, 262.8, Way::Call, right + 0.8)], 8),
+        people(&[(-17.2, 0.14, 1713.0, Way::Spy, PI + 0.5)], 9),
+        // More of them at the other corners, minding the cars.
+        people(&[
+            (-16.2, 0.14, 2546.0, Way::Nod, left + 0.2), (-17.4, 0.14, 2547.2, Way::Call, left - 0.4), (-16.8, 0.14, 2573.0, Way::Film, left),
+            (-15.6, 0.14, 2574.4, Way::Nod, left - 0.3),
+        ], 2),
+        people(&[
+            (17.0, 0.14, 2142.0, Way::Nod, right + 0.3), (17.9, 0.14, 2143.2, Way::Call, right - 0.2), (-16.8, 0.14, 2118.5, Way::Film, left + 0.2),
+        ], 5),
+        people(&[(17.2, 0.14, 1212.0, Way::Nod, right + 0.4), (16.6, 0.14, 1213.4, Way::Film, right - 0.3)], 8),
+    ];
+    let rows = Rows { road: ROAD, x: 14.4, y: 0.14, deep: 0.95, apart: 1.4, ways: &WAYS };
+    for (side, s, count, seed) in [(-1.0, sim::GRID - 14.0, 10, 3), (1.0, sim::GRID - 14.0, 10, 4), (-1.0, 2972.0, 9, 5), (1.0, 2972.0, 9, 6)] {
+        all.push(rows.fill(side, s, count, seed));
+    }
+    // In line for tacos.
+    all.push((0..4).map(|i| {
+        let way = [Way::Any, Way::Nod, Way::Any, Way::Film][i as usize];
+        Seat::new(Character::random(i * 71 + 9), stand(16.6 - (i % 2) as f32 * 0.2, 0.14, 1057.0 + i as f32 * 1.1, right + 0.4 * i as f32 - 0.6), way)
+    }).collect());
+    all
 }
 
 // ------------------------------------------------------------ Where they are
@@ -383,11 +383,6 @@ fn statue(plot: &mut Plot, i: usize, act: usize, x: f32, y: f32, s: f32, turn: f
 /// The corner by their garage: a flatbed trailer with a putting green on it.
 const GREEN: (f32, f32) = (17.2, 2560.0);
 const GREEN_HIGH: f32 = 1.15;
-
-/// Turned from facing along the road to facing the road from `side`.
-fn to_road(side: f32) -> f32 {
-    side * FRAC_PI_2
-}
 
 fn trailer() -> Shape {
     let mut m = Shape::new();
@@ -454,31 +449,9 @@ fn boombox() -> Shape {
 
 pub(super) fn build(plot: &mut Plot) {
     plot.put(&trailer(), GREEN.0, 0.0, GREEN.1, 0.0);
-    // On the sidewalk in front of the garage.
-    for (n, (x, s, act, turn)) in [
-        (17.9, 2589.6, 0, 0.35), (17.2, 2591.0, 1, -0.3), (18.4, 2598.2, 0, -0.2), (17.4, 2599.6, 3, 0.6),
-        (16.4, 2607.6, 1, 0.5), (17.6, 2608.8, 0, 0.1), (18.3, 2610.2, 3, -0.5),
-    ].into_iter().enumerate() {
-        statue(plot, n, act, x, 0.14, s, to_road(1.0) + turn);
-    }
-    // Lookouts on the freeway, on the garage, and one on a bucket at the first block.
-    for (n, (x, y, s, turn)) in [
-        (-15.4, 9.0, 1561.1, PI), (15.6, 9.0, 1561.1, PI + 0.3),
-        (20.4, 6.36, 2591.0, PI - 0.4), (17.0, 0.55, 262.0, PI - 0.6), (-17.2, 0.14, 1713.0, PI + 0.5),
-    ].into_iter().enumerate() {
-        statue(plot, n + 5, 2, x, y, s, turn);
-    }
     let mut bucket = Shape::new();
     bucket.lathe(Vec3::ZERO, &[(0.24, 0.0), (0.19, 0.41), (0.0, 0.41)], 12, |_| CREAM);
     plot.put(&bucket, 17.0, 0.14, 262.0, 0.0);
-    // More of them at the other corners, minding the cars.
-    for (n, (x, s, act, turn)) in [
-        (-16.2, 2546.0, 0, 0.2), (-17.4, 2547.2, 1, -0.4), (-16.8, 2573.0, 0, 0.0),
-        (17.0, 2142.0, 0, 0.3), (17.9, 2143.2, 1, -0.2), (-16.8, 2118.5, 3, 0.2),
-        (17.2, 1212.0, 0, 0.4), (16.6, 1213.4, 3, -0.3), (17.4, 262.8, 1, 0.8),
-    ].into_iter().enumerate() {
-        statue(plot, n + 2, act, x, 0.14, s, to_road(x.signum()) + turn);
-    }
     // Parked at the curb with nothing to prove.
     for (n, (x, s)) in [(17.6, 1222.0), (-17.4, 2585.0), (17.4, 2154.0)].into_iter().enumerate() {
         plot.put(&lowrider(CANDY[n + 1], n as u32 + 1), x, 0.14, s, if x > 0.0 { 0.0 } else { PI });

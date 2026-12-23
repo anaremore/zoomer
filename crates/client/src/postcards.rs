@@ -10,6 +10,8 @@
 //! - `after=6`: seconds to drive before the picture, and `clip=3`: seconds of film instead of one picture
 //! - `from=X,Y,S,X,Y,S,WIDE`: where the camera is, how far right of the car, up and ahead of it, what it
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
+//! - `spot=X,Y,S,X,Y,S,WIDE`: the same for a camera that stays where it is, across and along the road
+//! - `sees=drift|cut|crash|holed`: people hear of that half a second after the picture or clip begins
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
@@ -24,10 +26,11 @@
 use std::{str::FromStr, time::Duration};
 
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk, time::TimeUpdateStrategy};
-use sim::{CarKind, Forecast, Harm, Life, Mode, Road};
+use sim::{CarKind, Event, Forecast, Harm, Life, Mode, Road};
 
 use crate::{
     Game, MatchSetup,
+    audio::GameEvent,
     hud::Hud,
     net::{Remote, Session},
     offscreen::Canvas,
@@ -64,6 +67,8 @@ struct Card {
     clip: f32,
     from: Option<[f32; 7]>,
     to: Option<[f32; 7]>,
+    spot: Option<[f32; 7]>,
+    sees: String,
     ball: f32,
     x: Option<f32>,
     slide: f32,
@@ -110,6 +115,8 @@ impl Card {
                 "after" => c.after = number(value)?,
                 "clip" => c.clip = number(value)?,
                 "from" => c.from = numbers(value)?,
+                "spot" => c.spot = numbers(value)?,
+                "sees" => c.sees = value.into(),
                 "to" => c.to = numbers(value)?,
                 "ball" => c.ball = number(value)?,
                 "x" => c.x = Some(number(value)?),
@@ -174,6 +181,7 @@ fn take(
     mut still: ResMut<Still>,
     canvas: Res<Canvas>,
     mut exit: MessageWriter<AppExit>,
+    mut events: MessageWriter<GameEvent>,
 ) {
     let rack = &mut *rack;
     let frame = rack.frame;
@@ -265,13 +273,25 @@ fn take(
         let car = &mut game.world.car;
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
     }
-    still.0 = card.from.map(|from| {
+    if frame == begins + RATE / 2 {
+        let event = match card.sees.as_str() {
+            "drift" => Some(Event::Drift(3.0, 800.0)),
+            "cut" => Some(Event::CutUp(0.2, true, 150.0)),
+            "crash" => Some(Event::Crash),
+            "holed" => Some(Event::Holed),
+            _ => None,
+        };
+        if let Some(event) = event {
+            events.write(GameEvent(event));
+        }
+    }
+    still.0 = card.spot.or(card.from.map(|from| {
         let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
         let to = card.to.unwrap_or(from);
         let [x, y, s, to_x, to_y, to_s, wide]: [f32; 7] = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * part);
         let car = &game.world.car;
         [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
-    });
+    }));
     if card.time > 0 {
         // Out of the window first, which has to happen only once.
         if frame == 1 && rack.now == 0 {

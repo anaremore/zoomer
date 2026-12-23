@@ -5,10 +5,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy::{ecs::world::CommandQueue, mesh::{Indices, VertexAttributeValues}, prelude::*};
-use sim::putt;
+use sim::Road;
 
-use super::{build, liven};
-use crate::{art::Ink, scene::Ground};
+use crate::{art::Ink, courses, scene::{self, Ground}, track::{at, facing}};
 
 /// How far apart two planes are at most, in meters, and the smallest overlap that counts, in square meters.
 const APART: f32 = 0.005;
@@ -58,15 +57,31 @@ fn overlap(a: &Face, b: &Face) -> (f32, Vec3) {
     (area, left.iter().sum::<Vec3>() / left.len() as f32)
 }
 
-#[test]
-#[ignore = "only prints a list"]
-fn same_plane() {
+macro_rules! courses {
+    ($($name:ident $road:ident),*) => {
+        $(#[test]
+        #[ignore = "only prints a list"]
+        fn $name() {
+            same_plane(Road::$road);
+        })*
+    };
+}
+courses!(long LongDrive, coast CoastBends, rough RoughSide, spiral MidnightSpiral, beach BeachBoulevard, palace PuttPalace);
+
+fn same_plane(road: Road) {
     let mut all = Vec::new();
+    let courses::Stage { build, liven, .. } = courses::stage(road);
     let pieces = build();
     for (i, piece) in pieces.iter().enumerate() {
         faces(&piece.shape.build(), Transform::IDENTITY, i, &mut all);
     }
+    if road != Road::PuttPalace {
+        for (i, mesh) in scene::ordinary(road).iter().enumerate() {
+            faces(mesh, Transform::IDENTITY, 9000 + i, &mut all);
+        }
+    }
     let mut world = World::new();
+    world.init_resource::<Assets<StandardMaterial>>();
     let mut meshes = Assets::<Mesh>::default();
     let mut queue = CommandQueue::default();
     liven(&mut Commands::new(&mut queue, &world), &mut meshes, &Handle::default(), Ground);
@@ -118,17 +133,19 @@ fn same_plane() {
                 if area < LEAST || gap > APART {
                     continue;
                 }
-                let hole = putt::holes().iter().position(|h| (h.from..h.to).contains(&-middle.z)).map_or(0, |h| h + 1);
+                let far = |s: &i32| (at(road, 0.0, 0.0, *s as f32).distance(middle) * 100.0) as i32;
+                // The putting course is straight.
+                let s = if road == Road::PuttPalace { -middle.z as i32 } else { (-40..460).map(|i| i * 10).min_by_key(far).unwrap_or(0) };
                 let (of, colors) = ((a.of.min(b.of), a.of.max(b.of)), (key(a.color).min(key(b.color)), key(a.color).max(key(b.color))));
-                let it = list.entry((hole, of.0, of.1, colors.0, colors.1, (middle / 3.0).round().as_ivec3().to_array())).or_insert((0, 0.0, middle, a.normal, gap));
+                let it = list.entry((s as usize & 0xffff, of.0, of.1, colors.0, colors.1, (middle / 3.0).round().as_ivec3().to_array())).or_insert((0, 0.0, middle, a.normal, gap));
                 it.0 += 1;
                 it.1 += area;
             }
         }
     }
     let total: usize = list.values().map(|it| it.0).sum();
-    for ((hole, a, b, c, d, _), (n, area, at, normal, gap)) in &list {
-        println!("hole {hole} mesh {a}/{b} n={n} {area:.2}m2 at {:.1},{:.1},{:.1} faces {:.1},{:.1},{:.1} gap {:.1}mm {c:?} {d:?}", at.x, at.y, -at.z, normal.x, normal.y, normal.z, gap * 1000.0);
+    for ((s, a, b, c, d, _), (n, area, at, normal, gap)) in &list {
+        println!("s {s} x {:.1} mesh {a}/{b} n={n} {area:.2}m2 at {:.1},{:.1},{:.1} faces {:.1},{:.1},{:.1} gap {:.1}mm {c:?} {d:?}", if road == Road::PuttPalace { at.x } else { (facing(road, *s as f32, 0.0).inverse() * (*at - crate::track::at(road, 0.0, 0.0, *s as f32))).x }, at.x, at.y, -at.z, normal.x, normal.y, normal.z, gap * 1000.0);
     }
     println!("{total} pairs in {} places, {} faces, {} pieces", list.len(), all.len(), pieces.len());
 }

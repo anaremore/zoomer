@@ -10,8 +10,9 @@ use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface, scatter},
     courses::{Less, Piece},
+    crowd::{Holds, Seat, Way, beside},
     lettering::letters,
-    people::{Character, rig},
+    people::Character,
     scene::{ACCENT, CHROME, DARK, GLASS, Ground, LAMP, PAINT, TEAL, ground},
     track::{at, facing},
 };
@@ -324,7 +325,7 @@ fn house(m: &mut Shape, (w, d, floors): (f32, f32, usize), seed: i32) {
             if floor == 0 && i == across / 2 {
                 // The front door.
                 m.cube(v(x, 1.05, d / 2.0), v(1.3, 2.3, 0.1), COPING);
-                m.cube(v(x, 1.0, d / 2.0 + 0.03), v(1.02, 2.1, 0.1), shutter);
+                m.cube(v(x, 1.0, d / 2.0 + 0.03), v(1.02, 2.1, 0.13), shutter);
                 m.cube(v(x + 0.32, 1.0, d / 2.0 + 0.1), v(0.07, 0.07, 0.06), ACCENT);
                 m.cube(v(x, -0.1, d / 2.0 + 0.4), v(1.6, 0.24, 0.8), COPING);
                 continue;
@@ -853,7 +854,7 @@ fn land(plot: &mut Plot) {
                 let size = v(0.16, 0.22 + 0.16 * r(1), 0.5 + 0.5 * r(2));
                 stone.cube(Vec3::ZERO, size, any(&STONE, r(3)));
                 let y = base + (0.2 + r(4) * (wall - 0.5)) * k;
-                plot.put(&stone, x - 0.02, y, s + r(5) * 2.0, 0.0);
+                plot.put(&stone, x - 0.07 * r(6), y, s + r(5) * 2.0, 0.0);
             }
             let (top, next) = (hill(x + 0.2, s), hill(x + 0.2, s + 2.0));
             let q = |x: f32, y: f32, s: f32| at(ROAD, x, y, s);
@@ -1082,20 +1083,6 @@ fn water_side(plot: &mut Plot) {
         }
         plot.put(&it, QUAY_EDGE + 0.8, 0.15, s, 0.0);
     }
-    // The golf gallery: they have come to watch.
-    for i in 0..14 {
-        let who = Character::random(i as u32 * 37 + 5);
-        let t = i as f32 * 0.37;
-        let pose = match i % 4 {
-            0 => rig::wave(t),
-            1 => rig::slow_clap(t),
-            2 => rig::fist_pump(t),
-            _ => rig::idle(t),
-        };
-        let s = [1262.0, 1318.0, 1391.0, 1436.0][i as usize % 4] + (i / 4) as f32 * 1.1;
-        // They look at the road, and a little towards whoever is coming.
-        plot.put(&rig::figure(&who, &pose), -14.5 - rand(i, 8) * 0.7, 0.12, s, -PI / 2.0 - 0.7 + PI);
-    }
     // A jetty.
     for (s, long) in [(1290.0, 24.0), (1405.0, 17.0)] {
         let mut it = Shape::new();
@@ -1135,6 +1122,26 @@ fn water_side(plot: &mut Plot) {
         agave(&mut it, 0.8 + rand(i, 42) * 0.7, i);
         plot.put(&it, mix(-14.4, -18.4, rand(i, 43)), 0.3, s, 0.0);
     }
+}
+
+/// The golf gallery on the quay, guests of the café, and the families at both ends of the road.
+pub fn crowd() -> Vec<Vec<Seat>> {
+    let gallery = |k: i32| {
+        (0..6)
+            .map(|i| {
+                let n = i * 4 + k;
+                let s = [1262.0, 1318.0, 1391.0, 1436.0][k as usize] + (i / 2) as f32 * 1.25 + (i % 2) as f32 * 0.5;
+                // They look at the road, and a little towards whoever is coming.
+                let place = beside(ROAD, -14.5 - (i % 2) as f32 * 0.95 - rand(n, 8) * 0.3, 0.12, s, 0.5 * rand(n, 9));
+                let way = [Way::Wave, Way::Any, Way::Film, Way::Wave, Way::Any][(i + k) as usize % 5];
+                let holds = [Holds::Nothing, Holds::Nothing, Holds::Cup][(n % 3) as usize];
+                Seat::new(Character::random(n as u32 * 37 + 5), place, way).with(holds)
+            })
+            .collect()
+    };
+    let mut all = crate::country::crowd(ROAD, 29);
+    all.extend((0..4).map(gallery));
+    all
 }
 
 fn signs(plot: &mut Plot) {

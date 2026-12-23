@@ -12,10 +12,11 @@
 //!    `track::facing`. It runs once, when the course is chosen.
 //! 4. `liven`: spawns what moves. Put the `Ground` it is given on every entity, and it goes
 //!    when the course does. Animate it in a system of your own, see `place::drift`.
-//! 5. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
+//! 5. `crowd`: people who stand about and watch, and how each of them passes the time.
+//! 6. `finish`: what stands at the hole or the finish line. `None` for the ordinary green
 //!    and banner.
-//! 6. `music`: which folder of songs is played there.
-//! 7. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start` says.
+//! 7. `music`: which folder of songs is played there.
+//! 8. `gate`: whether the ordinary start gate stands there. The lamps hang where `scene::start` says.
 //!
 //! A course that builds the road at the hole itself gets the hole cut out of its flat ground
 //! in golf; its `finish` still has to call `cup::inside`.
@@ -42,7 +43,9 @@ use crate::{
     Game,
     art::{Ink, Lamp, Palette, Rgb, Shape},
     audio::Venue,
-    beach, palace, place, rain, rough, scene,
+    beach, country,
+    crowd::Seat,
+    palace, place, rain, rough, scene,
     scene::Ground,
     spiral,
     track::at,
@@ -117,6 +120,8 @@ pub struct Stage {
     pub own: Range<f32>,
     pub build: fn() -> Vec<Piece>,
     pub liven: fn(&mut Commands, &mut Assets<Mesh>, &Handle<Ink>, Ground),
+    /// Who watches, one list for each place. See `crowd`.
+    pub crowd: fn() -> Vec<Vec<Seat>>,
     /// Built around the hole: z = 0 is the hole, -z further down the road.
     pub finish: Option<fn(Mode) -> Shape>,
     pub gate: bool,
@@ -131,6 +136,7 @@ impl Stage {
             own: 0.0..0.0,
             build: Vec::new,
             liven: |_, _, _, _| {},
+            crowd: Vec::new,
             finish: None,
             gate: true,
         }
@@ -139,11 +145,12 @@ impl Stage {
 
 pub fn stage(road: Road) -> Stage {
     match road {
-        Road::LongDrive => Stage::plain(),
+        Road::LongDrive => Stage { build: country::build, crowd: country::fans, ..Stage::plain() },
         Road::CoastBends => Stage {
             own: place::FROM..place::TO,
             build: place::build,
             liven: place::liven,
+            crowd: place::crowd,
             ..Stage::plain()
         },
         Road::RoughSide => Stage {
@@ -152,6 +159,7 @@ pub fn stage(road: Road) -> Stage {
             own: rough::FROM..rough::TO,
             build: rough::build,
             liven: rough::crew::liven,
+            crowd: rough::crew::crowd,
             finish: Some(rough::finish),
             ..Stage::plain()
         },
@@ -161,6 +169,7 @@ pub fn stage(road: Road) -> Stage {
             own: spiral::OWN,
             build: spiral::build,
             liven: spiral::liven,
+            crowd: spiral::crowd,
             finish: Some(spiral::finish),
             ..Stage::plain()
         },
@@ -170,6 +179,7 @@ pub fn stage(road: Road) -> Stage {
             own: beach::FROM..beach::TO,
             build: beach::build,
             liven: beach::liven,
+            crowd: beach::props::crowd,
             ..Stage::plain()
         },
         Road::PuttPalace => Stage {
@@ -178,6 +188,7 @@ pub fn stage(road: Road) -> Stage {
             own: palace::FROM..palace::TO,
             build: palace::build,
             liven: palace::liven,
+            crowd: palace::crowd,
             // Every hole has its own cup and flag.
             finish: Some(|_| Shape::new()),
             gate: false,
