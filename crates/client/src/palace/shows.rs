@@ -25,7 +25,8 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, veil)
+    app.add_message::<Wonder>()
+        .add_systems(Startup, veil)
         .add_systems(Update, (lights_up, animate, gaze, quirks::act, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
 
@@ -855,6 +856,7 @@ fn party(
     game: Res<Game>,
     session: Res<Session>,
     mut air: ResMut<Puffs>,
+    mut heard: MessageWriter<Wonder>,
     mut events: MessageReader<GameEvent>,
     mut before: Local<Before>,
 ) {
@@ -913,6 +915,7 @@ fn party(
     {
         before.lava = 3.4;
         let crater = peak(&holes[volcano]).translation + Vec3::Y * 16.0 * PEAK;
+        heard.write(Marvel::Eruption.at(crater));
         for k in 0..26 {
             let (way, turn) = (air.any_way(), air.chance() * PI);
             let smoke = k % 4 == 0;
@@ -942,6 +945,7 @@ fn party(
         } else {
             throne().translation + v(side * (62.0 + air.chance() * 22.0), 74.0 + air.chance() * 22.0, 8.0)
         };
+        heard.write(Marvel::Rocket.at(middle));
         let size = if wild { 1.2 } else { 3.4 };
         let color = any(&PAPER, air.chance() * 0.5 + 0.5);
         for _ in 0..60 {

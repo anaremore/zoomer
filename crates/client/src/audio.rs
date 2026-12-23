@@ -5,16 +5,21 @@
 
 mod ambience;
 mod beat;
+mod caddie;
 mod dsp;
 mod engine;
 mod garage;
+mod green;
 mod horn;
 mod mixer;
 mod music;
 mod output;
 mod players;
+mod putt;
 pub mod shots;
 pub mod shows;
+#[cfg(test)]
+mod takes;
 #[cfg(test)]
 mod tests;
 mod traffic;
@@ -29,7 +34,7 @@ use sim::{CarKind, Event, Kind, Phase};
 
 use crate::{
     Game, input,
-    net::{Session, Status},
+    net::{Remote, Session, Status},
     settings::{Screen, Settings},
     signals::Signals,
     voice::Voice,
@@ -84,6 +89,14 @@ pub struct Ears {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Play(pub Shot);
 
+/// Where we listen at Putt Palace, which way is to the right, and how fast that place moves.
+#[derive(Clone, Copy, Default)]
+struct Post {
+    at: (f32, f32),
+    right: (f32, f32),
+    speed: (f32, f32),
+}
+
 #[derive(Resource)]
 struct Sound {
     /// Missing in automated runs, which stay silent.
@@ -105,6 +118,9 @@ struct Sound {
     boosting: bool,
     /// Falls away after finishing, when the rules stop the car dead.
     coasting: f32,
+    /// All that goes on for longer at Putt Palace, and where we listen there: see `caddie`.
+    green: green::Green,
+    ear: Post,
 }
 
 pub fn plugin(app: &mut App) {
@@ -137,8 +153,56 @@ pub fn plugin(app: &mut App) {
             chime: 0.0,
             boosting: false,
             coasting: 0.0,
+            green: default(),
+            ear: default(),
         })
-        .add_systems(PostUpdate, (describe, one_shots).chain());
+        .add_systems(PostUpdate, (attend, describe, one_shots).chain());
+}
+
+/// Has the caddie listen, on the one course that has one.
+fn attend(
+    (game, session, card): (Res<Game>, Res<Session>, Res<crate::card::Up>),
+    time: Res<Time<Real>>,
+    screen: Res<bevy::prelude::State<Screen>>,
+    eye: Query<&Transform, With<crate::scene::Eye>>,
+    mut events: MessageReader<GameEvent>,
+    mut wonders: MessageReader<crate::palace::Wonder>,
+    mut play: MessageWriter<Play>,
+    mut sound: ResMut<Sound>,
+    mut caddie: Local<caddie::Caddie>,
+) {
+    let w = &game.world;
+    if sound.link.is_none() || w.putt.is_none() || *screen.get() != Screen::Playing {
+        events.clear();
+        wonders.clear();
+        caddie.rest();
+        sound.green = default();
+        return;
+    }
+    if game.paused {
+        return;
+    }
+    let right = eye.iter().next().map_or(Vec3::X, |t| t.right().as_vec3());
+    let right = Vec2::new(right.x, -right.z).normalize_or(Vec2::X);
+    // With whomever we watch.
+    let watched = game.spectates.and_then(|id| session.remotes.iter().find(|r| r.id == id));
+    let (at, speed) = match watched {
+        Some(r) => ((r.car.x, r.car.s), (r.car_speed * r.yaw.sin(), r.car_speed * r.yaw.cos())),
+        None => ((w.car.x, w.car.s), (w.car.velocity_x(), w.car.velocity_s())),
+    };
+    sound.ear = Post { at, right: right.into(), speed };
+    let cars: Vec<_> = session.remotes.iter().filter(|r| r.foot.is_none()).map(|r| (r.id, r.car)).collect();
+    let won = session.room.as_ref().filter(|_| session.status == Status::Results).map(|room| {
+        let first = crate::menu::pages::ranking(&room.players, room.setup.mode).first().map(|p| p.id);
+        first == Some(room.you)
+    });
+    let scene = caddie::Scene { world: w, cars: &cars, ear: at, right: right.into(), card: card.0, won, dt: time.delta_secs().min(0.05) };
+    let events: Vec<Event> = events.read().map(|e| e.0).collect();
+    let wonders: Vec<_> = wonders.read().copied().collect();
+    let mut shots = Vec::new();
+    let Sound { rng, green, .. } = &mut *sound;
+    *green = caddie.listen(&scene, &events, &wonders, rng, &mut shots);
+    play.write_batch(shots.into_iter().map(Play));
 }
 
 /// Tells the mixer what the world sounds like right now.
@@ -206,7 +270,7 @@ fn describe(
     link.send(Command::State(State {
         drive,
         near: nearest(w),
-        others: others(w, &session, sound.coasting),
+        others: if w.putt.is_some() { around(&session, &sound.ear) } else { others(w, &session, sound.coasting) },
         speakers: speakers(w, &session, &voice, sound.coasting),
         volumes: Volumes {
             master: settings.master,
@@ -220,13 +284,20 @@ fn describe(
         angry: temper.honking(),
         tried: menu.tried_horn(),
         muffled: game.paused || (!playing && folder != Folder::Menu),
+        green: sound.green,
     }));
 }
 
 /// The other players, as heard from this car.
 fn others(w: &sim::World, session: &Session, speed: f32) -> [Option<Other>; players::OTHERS] {
+    others_by(session, |r| (r.car.x - w.car.x, r.car.s - w.car.s, speed - r.car_speed))
+}
+
+/// The other players, with how far to the right and ahead they are, and how fast that shrinks.
+fn others_by(session: &Session, place: impl Fn(&Remote) -> (f32, f32, f32)) -> [Option<Other>; players::OTHERS] {
     std::array::from_fn(|i| {
         let r = session.remotes.get(i)?;
+        let (dx, ds, closing) = place(r);
         let player = session.room.iter().flat_map(|room| &room.players).find(|p| p.id == r.id);
         Some(Other {
             id: r.id,
@@ -237,10 +308,22 @@ fn others(w: &sim::World, session: &Session, speed: f32) -> [Option<Other>; play
             crashed: r.crashed,
             horn: r.horn,
             siren: r.siren,
-            dx: r.car.x - w.car.x,
-            ds: r.car.s - w.car.s,
-            closing: speed - r.car_speed,
+            dx,
+            ds,
+            closing,
         })
+    })
+}
+
+/// The same where cars turn all the way round, and nobody has a road ahead of them.
+fn around(session: &Session, ear: &Post) -> [Option<Other>; players::OTHERS] {
+    let forward = (-ear.right.1, ear.right.0);
+    let split = |x: f32, s: f32| (x * ear.right.0 + s * ear.right.1, x * forward.0 + s * forward.1);
+    others_by(session, |r| {
+        let (sin, cos) = r.yaw.sin_cos();
+        let (dx, ds) = split(r.car.x - ear.at.0, r.car.s - ear.at.1);
+        let closing = split(ear.speed.0 - r.car_speed * sin, ear.speed.1 - r.car_speed * cos).1;
+        (dx, ds, closing)
     })
 }
 
@@ -392,7 +475,7 @@ fn one_shots(
     };
 
     for &GameEvent(event) in events.read() {
-        if !heard {
+        if !heard || w.putt.is_some() && caddie::takes(&event) {
             continue;
         }
         match event {
@@ -426,10 +509,10 @@ fn one_shots(
             Event::CutUp(..) => play(shots::near_miss(w.combo, 1.0).vary(rng, 0.004)),
             Event::StyleStroke => play(shots::style_stroke()),
             Event::Drift(..) | Event::WallPass(..) => play(shots::style_stroke()),
-            Event::TooFast | Event::GaveUp(_) | Event::BallLost => play(shots::too_fast()),
-            Event::Holed | Event::Sunk(..) => shots::holed().into_iter().for_each(&mut play),
-            Event::NextHole(_) => {}
-            Event::Finished | Event::RoundOver => shots::finished().into_iter().for_each(&mut play),
+            Event::TooFast => play(shots::too_fast()),
+            Event::Holed => shots::holed().into_iter().for_each(&mut play),
+            Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}
+            Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
             Event::GotOut(_) | Event::Refused => play(shots::door(false).vary(rng, 0.05)),
             Event::GotIn => play(shots::door(true).vary(rng, 0.05)),

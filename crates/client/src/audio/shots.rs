@@ -125,12 +125,25 @@ impl Shot {
     pub fn placed(self, pan: f32, gain: f32) -> Self {
         Self { pan, gain: self.gain * gain, ..self }
     }
+
+    /// It happens to somebody else, so nothing makes room for it.
+    pub(super) fn aside(self) -> Self {
+        Self { duck: 0.0, ..self }
+    }
+
+    /// All of it so many seconds later.
+    pub(super) fn later(mut self, seconds: f32) -> Self {
+        for layer in self.layers.iter_mut().flatten() {
+            layer.delay += seconds;
+        }
+        self
+    }
 }
 
 // ---------------------------------------------------------------- Sounds
 
 /// Notes of a major pentatonic scale, which never clash with each other.
-fn scale(root: f32, step: u32) -> f32 {
+pub(super) fn scale(root: f32, step: u32) -> f32 {
     const STEPS: [f32; 5] = [0.0, 2.0, 4.0, 7.0, 9.0];
     let semitones = STEPS[step as usize % 5] + 12.0 * (step / 5) as f32;
     root * 2f32.powf(semitones / 12.0)

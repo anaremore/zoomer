@@ -88,7 +88,28 @@ pub fn burst(air: &mut Puffs, from: Vec3, n: usize, up: f32, wide: f32, colors: 
     }
 }
 
-pub fn act(time: Res<Time>, game: Res<Game>, mut air: ResMut<Puffs>, mut all: Query<(&mut Alive, &mut Transform)>) {
+/// What is heard when it wakes up.
+fn cry(it: &Quirk) -> Option<Marvel> {
+    Some(match (theme(&putt::holes()[it.hole]), it.trick) {
+        (Theme::Bank, _) => Marvel::Coin,
+        (Theme::Mill, Trick::Rise(_)) => Marvel::Mouse,
+        (Theme::Gap, Trick::Hop(_)) => Marvel::Judges,
+        (Theme::Tunnel, _) => Marvel::Brows,
+        (Theme::Volcano, _) => Marvel::Drums,
+        (Theme::Casino, _) => Marvel::Reels,
+        (Theme::Bath, Trick::Hop(_)) => Marvel::Duck,
+        (Theme::Castle, Trick::Salute(angle)) if angle > 0.0 => Marvel::Lances,
+        _ => return None,
+    })
+}
+
+pub fn act(
+    time: Res<Time>,
+    game: Res<Game>,
+    mut air: ResMut<Puffs>,
+    mut heard: MessageWriter<Wonder>,
+    mut all: Query<(&mut Alive, &mut Transform)>,
+) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf && !game.paused) else { return };
     let (now, dt) = (time.elapsed_secs(), time.delta_secs().min(0.05));
@@ -104,6 +125,9 @@ pub fn act(time: Res<Time>, game: Res<Game>, mut air: ResMut<Puffs>, mut all: Qu
         };
         q.left = if seen { if matches!(q.it.when, When::Flight) { 4.0 } else { 0.8 } } else { q.left - dt };
         let wants = f32::from(q.left > 0.0);
+        if wants > 0.0 && q.on < 0.02 && let Some(cry) = cry(&q.it) {
+            heard.write(cry.at(q.it.home.translation));
+        }
         if wants > 0.0 && q.on < 0.02 && let Some((colors, up)) = q.it.burst {
             burst(&mut air, q.it.home.translation + Vec3::Y * up, 26, 9.0, 3.0, colors);
         }

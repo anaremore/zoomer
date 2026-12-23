@@ -30,6 +30,35 @@ mod tee;
 
 pub use shows::{liven, plugin};
 
+/// The scenery has noticed somebody, or does something worth hearing: see `audio::caddie`. Where is across and along.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Wonder {
+    pub kind: Marvel,
+    pub at: (f32, f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marvel {
+    Coin,
+    Mouse,
+    Judges,
+    Brows,
+    Drums,
+    Reels,
+    Duck,
+    Lances,
+    Eruption,
+    Rocket,
+}
+
+impl Marvel {
+    pub const COUNT: usize = Marvel::Rocket as usize + 1;
+
+    fn at(self, place: Vec3) -> Wonder {
+        Wonder { kind: self, at: (place.x, -place.z) }
+    }
+}
+
 /// All of the road belongs to it, and there is none.
 pub const FROM: f32 = -1000.0;
 pub const TO: f32 = 5000.0;

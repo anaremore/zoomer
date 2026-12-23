@@ -15,13 +15,13 @@ use super::{
     wav,
 };
 
-const RATE: f32 = 48_000.0;
+pub(super) const RATE: f32 = 48_000.0;
 /// Frames between updates from the game, at 60 per second.
-const FRAME: usize = 800;
+pub(super) const FRAME: usize = 800;
 
-type Take = Vec<[f32; 2]>;
+pub(super) type Take = Vec<[f32; 2]>;
 
-struct Report {
+pub(super) struct Report {
     peak: f32,
     rms: f32,
     dc: f32,
@@ -68,7 +68,7 @@ fn worst(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     if b.0 > a.0 { b } else { a }
 }
 
-fn show(name: &str, take: &Take) -> Report {
+pub(super) fn show(name: &str, take: &Take) -> Report {
     let r = measure(take);
     println!(
         "{name:<22} peak {:.3}  rms {:6.1} dB  dc {:.6}  click {:4.1} at {:5.2} s  centroid {:5.0} Hz",
@@ -118,7 +118,7 @@ fn centroid(take: &Take) -> f32 {
     bands.iter().map(|(f, e)| f * f * e).sum::<f32>() / total.max(1e-12)
 }
 
-fn full() -> Volumes {
+pub(super) fn full() -> Volumes {
     Volumes { master: 1.0, music: 1.0, engine: 1.0, sfx: 1.0, voice: 1.0 }
 }
 

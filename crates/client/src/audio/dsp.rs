@@ -85,6 +85,10 @@ impl Ramp {
         self.value += self.step;
         self.value
     }
+
+    pub fn now(&self) -> f32 {
+        self.value
+    }
 }
 
 /// State-variable filter that stays stable while its frequency moves.
