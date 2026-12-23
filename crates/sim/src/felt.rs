@@ -10,15 +10,20 @@ use crate::{
     *,
 };
 
-/// Share of the gas that gets through. The way to the ball decides how hard it is hit, so it has to take
-/// some way to get going. Boost gives all of it, for whoever wants to.
-const GAS: f32 = 0.5;
+/// The way to the ball decides how hard it is hit, so it has to take some way to get going: of the gas gets through
+/// what gives about this push (see `CarSpec::push`). That is half for a golf cart and all of it for a truck, so that
+/// they all come up the slopes and hit about alike. Boost gives all of it, for whoever wants to.
+const GAS: f32 = 10.0;
 /// Beyond this (m/s) the car won't go by itself, nor with boost, nor backwards.
 const FASTEST: f32 = 18.0;
 const FASTEST_BOOST: f32 = 28.0;
 const FASTEST_BACK: f32 = 8.0;
 /// The gas eases off over this much before that.
 const EASE_OFF: f32 = 4.0;
+/// Nothing turns as if its axles were further apart than this (m), or a bus would never get behind its ball: long ones
+/// steer with the back wheels too. All of it up to the first speed (m/s), and none from the second on.
+pub const AXLES: f32 = 2.9;
+const ALL_STEER: (f32, f32) = (5.0, 11.0);
 /// A wheel climbs an edge up to this high.
 const KERB: f32 = 0.5;
 /// Overlaps are undone no faster than this many meters a step, so that nothing jumps.
@@ -166,7 +171,8 @@ impl World {
         let boost = input.boost && self.boost > 0.0;
         let most = if boost { FASTEST_BOOST } else { FASTEST };
         let share = |left: f32| (left / EASE_OFF).clamp(0.0, 1.0);
-        let (on, back) = (if boost { 1.0 } else { GAS } * share(most - speed), GAS * share(FASTEST_BACK + speed));
+        let gas = (GAS / self.car.kind.spec().push).min(1.0);
+        let (on, back) = (if boost { 1.0 } else { gas } * share(most - speed), gas * share(FASTEST_BACK + speed));
         let mut input = input;
         // Backing up on the brake swaps the pedals.
         if self.car.gear < 0 {
@@ -196,7 +202,10 @@ impl World {
             self.boost = (self.boost - 0.22 * DT).max(0.0);
         }
         self.feel(input, boosting, events);
-        if self.crashed > 0.0 {
+        if self.crashed <= 0.0 {
+            // Those that somebody got out of.
+            self.car_against_traffic(events);
+        } else {
             self.crashed -= DT;
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
@@ -211,6 +220,12 @@ impl World {
         let (hole, ticks) = (round.map(), round.ticks(self.tick));
         let was = self.car.body();
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
+        let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
+        if long > AXLES && self.car.fall.y <= hole.floor(was.x, was.s) + 0.1 {
+            let share = ((ALL_STEER.1 - forward.abs()) / (ALL_STEER.1 - ALL_STEER.0)).clamp(0.0, 1.0);
+            let (sin, cos) = self.car.steered.sine_cosine();
+            self.car.yaw = wrap(self.car.yaw + forward * sin / cos * (1.0 / AXLES - 1.0 / long) * share * DT);
+        }
         let mut b = self.car.body();
         let mut fall = self.car.fall;
 
