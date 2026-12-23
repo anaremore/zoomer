@@ -5,9 +5,10 @@ use std::collections::{HashMap, VecDeque};
 use bevy::{
     camera::{ShadowLodOrigin, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
-    light::{CascadeShadowConfigBuilder, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
+    light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
+    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use sim::{
     wrap,
@@ -17,7 +18,7 @@ use sim::{
 
 use crate::{
     Burst, Game,
-    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
+    art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, calmly, scatter},
     courses::{self, Less, Stage},
     cup, palace, rides,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
@@ -202,7 +203,9 @@ pub fn plugin(app: &mut App) {
         .init_resource::<crew::Club>()
         .init_resource::<crew::Temper>()
         .init_resource::<wear::Yard>()
+        .init_resource::<Ahead>()
         .add_systems(Startup, setup)
+        .add_systems(Update, shadows)
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
@@ -220,7 +223,7 @@ const SLICES: usize = 20;
 
 /// 100 m of road with verges and railings, centered on x = 0 and running from
 /// z = 0 to z = -100. The same mesh is reused along the straights.
-fn road_chunk() -> Shape {
+pub fn road_chunk() -> Shape {
     let mut m = Shape::new();
     for i in 0..SLICES {
         let size = CHUNK / SLICES as f32;
@@ -324,6 +327,25 @@ fn bent(shape: &Shape, road: Road, start: f32) -> Mesh {
         let y = if x != p.x && x > 24.0 { ground(x) } else { p.y };
         at(road, x, y, s)
     })
+}
+
+/// Everything that stands along the ordinary parts of a road, for a look at all of it.
+#[cfg(test)]
+pub fn ordinary(road: Road) -> Vec<Mesh> {
+    let own = courses::stage(road).own;
+    let pieces = (-3..34).map(|i| i as f32 * CHUNK).filter(|s| !own.contains(&(s + 1.0)));
+    let mut all: Vec<Mesh> = pieces
+        .flat_map(|s| {
+            let mut whole = road_chunk();
+            whole.add(&scenery_chunk((scatter((s / CHUNK) as i32, 77) * 12.0) as i32 % 12), Transform::IDENTITY);
+            [bent(&whole, road, s)]
+        })
+        .collect();
+    let there = |s: f32| Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0));
+    let finish = courses::stage(road).finish.map_or_else(finish, |finish| finish(Mode::Golf).build());
+    all.push(finish.transformed_by(there(COURSE_LENGTH)));
+    all.push(start_gate().build().transformed_by(there(sim::GRID + START_GATE)));
+    all
 }
 
 /// Height of the fields made by `road_chunk`.
@@ -455,7 +477,7 @@ fn finish() -> Mesh {
         m.cube(Vec3::new(x, 7.6, back + 0.42), Vec3::new(1.6, 4.2, 0.06), ACCENT);
     }
     for side in [-1.0, 1.0] {
-        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.8, back), Vec3::new(0.7, 9.8, 0.9), DARK);
+        m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 4.85, back), Vec3::new(0.7, 9.9, 0.9), DARK);
     }
     m.build()
 }
@@ -505,7 +527,7 @@ pub fn lamp_at(i: usize) -> Vec3 {
 
 /// The start: a beam with lamps over your side of the road, a line to wait behind and
 /// a box for each car.
-fn start_gate() -> Mesh {
+pub fn start_gate() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (0.0, HALF_ROAD + 0.8);
     m.cube(Vec3::new(right, 3.4, 0.0), Vec3::new(0.4, 6.8, 0.4), DARK);
@@ -532,11 +554,11 @@ fn start_gate() -> Mesh {
             m.floor((x + side, x + side + 0.1), (front, front + 1.6), 0.018, PAINT);
         }
     }
-    m.build()
+    m
 }
 
 /// The end of a race: a checkered line under a checkered banner.
-fn race_finish() -> Mesh {
+pub fn race_finish() -> Shape {
     let mut m = Shape::new();
     let size = HALF_ROAD / 10.0;
     for i in 0..20 {
@@ -553,7 +575,7 @@ fn race_finish() -> Mesh {
         m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 5.0, 0.0), Vec3::new(0.7, 10.0, 0.7), DARK);
         m.cube(Vec3::new(side * (HALF_ROAD + 0.8), 10.2, 0.0), Vec3::new(1.0, 0.5, 1.0), ACCENT);
     }
-    m.build()
+    m
 }
 
 /// Bright panels with a cream band, so you can see it spin. Only your own ball glows.
@@ -588,12 +610,36 @@ pub fn puff(color: Rgb, glowing: bool) -> Mesh {
 
 // ------------------------------------------------------------------ Setup
 
+/// The light that throws the shadows.
+#[derive(Component)]
+struct Sun;
+
+/// How far shadows reach. Everything in them is drawn once more for each step.
+fn cascades(lighter: bool) -> CascadeShadowConfig {
+    let (num_cascades, maximum_distance) = if lighter { (2, 110.0) } else { (4, 260.0) };
+    CascadeShadowConfigBuilder { num_cascades, first_cascade_far_bound: 25.0, maximum_distance, ..default() }.build()
+}
+
+fn shadows(
+    settings: Res<Settings>,
+    mut sun: Single<&mut CascadeShadowConfig, With<Sun>>,
+    mut map: ResMut<DirectionalLightShadowMap>,
+    mut lighter: Local<bool>,
+) {
+    if *lighter != settings.lighter {
+        *lighter = settings.lighter;
+        **sun = cascades(*lighter);
+        map.size = if *lighter { 1024 } else { 2048 };
+    }
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut inks: ResMut<Assets<Ink>>,
     mut skies: ResMut<Assets<Sky>>,
     mut gizmos: ResMut<GizmoConfigStore>,
+    settings: Res<Settings>,
 ) {
     gizmos.config_mut::<DefaultGizmoConfigGroup>().0.line.width = 7.0;
     let ink = inks.add(Ink::default());
@@ -668,12 +714,8 @@ fn setup(
         // Also lights the car in the menus.
         RenderLayers::from_layers(&[0, preview::LAYER, SHADE]),
         DirectionalLight { shadow_maps_enabled: true, ..default() },
-        CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 25.0,
-            maximum_distance: 260.0,
-            ..default()
-        }
-        .build(),
+        cascades(settings.lighter),
+        Sun,
         Transform::from_xyz(-7.0, 5.5, 2.2).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     let sky = (meshes.add(Sphere::new(2800.0).mesh().uv(48, 24)), skies.add(Sky::default()));
@@ -718,8 +760,8 @@ fn setup(
         scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
         sign: meshes.add(gantry()),
         finish: meshes.add(finish()),
-        race_finish: meshes.add(race_finish()),
-        start: meshes.add(start_gate()),
+        race_finish: meshes.add(race_finish().build()),
+        start: meshes.add(start_gate().build()),
         lamps: [ACCENT, 0x4FE08A].map(|color| {
             let mut lamp = Shape::new();
             lamp.glowing().disc(Vec3::ZERO, 0.52, color);
@@ -800,64 +842,58 @@ fn lamps_on(game: Res<Game>, look: Res<Look>, mut ground: Query<(&Lamplit, &mut 
     }
 }
 
-/// Lays out the road and everything beside it when the course changes.
-pub fn spawn_world(
-    mut commands: Commands,
-    game: Res<Game>,
-    look: Res<Look>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut inks: ResMut<Assets<Ink>>,
-    old: Query<Entity, With<Ground>>,
-    mut shown: Local<Option<(Road, Mode, Weather)>>,
-) {
-    // Pieces with lamps have an ink of their own, which the weather changes too.
-    let now @ (road, mode, _) = (game.world.road, game.world.mode, game.world.weather);
-    if shown.replace(now) == Some(now) {
-        return;
-    }
-    for e in &old {
-        commands.entity(e).despawn();
-    }
-    let Stage { own, build, liven, finish, gate, .. } = courses::stage(road);
-    let course = courses::look(courses::hour(&game.world));
-    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
-        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
-    };
-    let place = |s: f32| {
-        Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
-    };
+/// What takes long about laying out a course: all shapes that are made for it alone.
+struct Built {
+    /// The road by its pieces, and what is beside it if that bends too. The rest is shared.
+    road: Vec<(i32, Mesh, Option<Mesh>)>,
+    pieces: Vec<BuiltPiece>,
+    finish: Option<Mesh>,
+    /// What an endless road begins with.
+    highway: Vec<(i64, crate::highway::Built)>,
+}
+
+struct BuiltPiece {
+    lamps: Vec<Lamp>,
+    afar: &'static [(f32, Less)],
+    /// The whole of it, and simpler ones for further away. Each in one part or two, the second
+    /// for ground with lamps, with their heights.
+    versions: Vec<Vec<Option<(Mesh, f32)>>>,
+}
+
+fn along(road: Road, s: f32) -> Transform {
+    Transform::from_translation(at(road, 0.0, 0.0, s)).with_rotation(facing(road, s, 0.0))
+}
+
+/// The pieces of ordinary road, all along a course.
+fn chunks(own: std::ops::Range<f32>) -> impl Iterator<Item = (i32, f32)> {
     let (first, last) = (-10, (COURSE_LENGTH / CHUNK) as i32 + 16);
-    for i in first..last {
-        let start = i as f32 * CHUNK;
-        if own.contains(&(start + 1.0)) {
-            continue;
-        }
-        let variant = (scatter(i, 77) * 12.0) as usize % 12;
+    (first..last).map(|i| (i, i as f32 * CHUNK)).filter(move |(_, start)| !own.contains(&(start + 1.0)))
+}
+
+/// Which of the shared pieces of scenery stands there.
+fn variant(i: i32) -> usize {
+    (scatter(i, 77) * 12.0) as usize % 12
+}
+
+fn build_course(road: Road, mode: Mode) -> Built {
+    let Stage { own, build, finish, .. } = courses::stage(road);
+    let bends = chunks(own.clone()).filter_map(|(i, start)| {
         // The road around the hole.
         let to_hole = COURSE_LENGTH - start;
         if mode == Mode::Golf && (to_hole == 0.0 || to_hole == CHUNK) {
             let mut around = road_chunk();
             around.punch(Vec3::Z * -to_hole, HOLE_HALF_SIZE);
-            spawn(meshes.add(bent(&around, road, start)), Transform::default());
-            spawn(look.scenery[variant].clone(), place(start));
-            continue;
+            return Some((i, bent(&around, road, start), None));
         }
-        if (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0) {
-            // Straights share a dozen meshes between them.
-            spawn(look.road.clone(), place(start));
-            spawn(look.scenery[variant].clone(), place(start));
-        } else {
-            spawn(meshes.add(bent(&road_chunk(), road, start)), Transform::default());
-            let scenery = bent(&scenery_chunk(variant as i32), road, start);
-            spawn(meshes.add(scenery), Transform::default());
-        }
-        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
-            spawn(look.sign.clone(), place(start));
-        }
-    }
+        // Straights share a dozen meshes between them.
+        let straight = (0..=10).all(|k| road.curvature(start + k as f32 * 10.0) == 0.0);
+        let bend = || (i, bent(&road_chunk(), road, start), Some(bent(&scenery_chunk(variant(i) as i32), road, start)));
+        (!straight).then(bend)
+    });
+    let bends = bends.collect();
     let mut pieces = build();
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
-        let hole = place(COURSE_LENGTH);
+        let hole = along(road, COURSE_LENGTH);
         for piece in &mut pieces {
             let (low, high) = piece.shape.bounds();
             let near = hole.translation.clamp(low, high).distance(hole.translation) < HOLE_HALF_SIZE * 1.5;
@@ -886,25 +922,115 @@ pub fn spawn_world(
         }
     }))
     .into_iter();
-    for (i, piece) in pieces.iter().enumerate() {
-        let ink = if piece.lamps.is_empty() {
+    let pieces = pieces.into_iter().map(|piece| BuiltPiece {
+        versions: built.by_ref().take(piece.afar.len() + 1).collect(),
+        lamps: piece.lamps,
+        afar: piece.afar,
+    });
+    let pieces = pieces.collect();
+    let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
+    let highway = if road == Road::CutUp { crate::highway::prepare() } else { vec![] };
+    Built { road: bends, pieces, finish, highway }
+}
+
+/// The next course, made behind the menus while the last one is still there.
+#[derive(Resource, Default)]
+pub struct Ahead(Option<(Road, Mode, Task<Built>)>);
+
+impl Ahead {
+    /// Whether it can be laid out without anybody waiting. Begins to make it if nobody has.
+    pub fn is_ready(&mut self, road: Road, mode: Mode) -> bool {
+        if self.0.as_ref().is_none_or(|(r, m, _)| (*r, *m) != (road, mode)) {
+            let work = async move { calmly(|| build_course(road, mode)) };
+            self.0 = Some((road, mode, AsyncComputeTaskPool::get().spawn(work)));
+        }
+        self.0.as_ref().is_some_and(|(.., task)| task.is_finished())
+    }
+
+    fn take(&mut self, road: Road, mode: Mode) -> Built {
+        match self.0.take() {
+            Some((r, m, task)) if (r, m) == (road, mode) => block_on(task),
+            _ => build_course(road, mode),
+        }
+    }
+}
+
+/// Lays out the road and everything beside it when the course changes.
+pub fn spawn_world(
+    mut commands: Commands,
+    game: Res<Game>,
+    look: Res<Look>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut inks: ResMut<Assets<Ink>>,
+    old: Query<Entity, With<Ground>>,
+    mut ahead: ResMut<Ahead>,
+    mut shown: Local<Option<(Road, Mode)>>,
+    mut lit: Local<Vec<(Handle<Ink>, Vec<Lamp>)>>,
+    mut sky: Local<Option<Weather>>,
+    mut highway: ResMut<crate::highway::Scenery>,
+) {
+    let now @ (road, mode) = (game.world.road, game.world.mode);
+    let course = courses::look(courses::hour(&game.world));
+    // Pieces with lamps have an ink of their own, which the weather changes too.
+    let turned = sky.replace(game.world.weather) != Some(game.world.weather);
+    if shown.replace(now) == Some(now) {
+        for (ink, lamps) in lit.iter().filter(|_| turned) {
+            if let Some(mut ink) = inks.get_mut(ink) {
+                *ink = Ink::new(course.palette, lamps);
+            }
+        }
+        return;
+    }
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    lit.clear();
+    let Stage { own, liven, crowd, finish, gate, .. } = courses::stage(road);
+    let built = ahead.take(road, mode);
+    highway.begin_with(built.highway);
+    let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
+        commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
+    };
+    let mut bends = built.road.into_iter().peekable();
+    for (i, start) in chunks(own) {
+        let shared = (look.scenery[variant(i)].clone(), along(road, start));
+        match bends.next_if(|b| b.0 == i) {
+            Some((_, bend, beside)) => {
+                spawn(meshes.add(bend), Transform::default());
+                let (mesh, place) = beside.map_or(shared, |mesh| (meshes.add(mesh), Transform::default()));
+                spawn(mesh, place);
+            }
+            None => {
+                spawn(look.road.clone(), shared.1);
+                spawn(shared.0, shared.1);
+            }
+        }
+        if i.rem_euclid(6) == 3 && (start - COURSE_LENGTH).abs() > 150.0 {
+            spawn(look.sign.clone(), along(road, start));
+        }
+    }
+    let mut pieces = built.pieces;
+    for i in 0..pieces.len() {
+        let ink = if pieces[i].lamps.is_empty() {
             look.ink.clone()
         } else {
             // Its own lamps first, then those of its neighbors.
-            let around = [i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
+            let around = [i, i + 1, i.wrapping_sub(1)].into_iter().filter_map(|i| pieces.get(i));
             let mut lamps: Vec<Lamp> = Vec::new();
-            for lamp in [piece].into_iter().chain(around).flat_map(|p| &p.lamps) {
+            for lamp in around.flat_map(|p| &p.lamps) {
                 if lamps.len() < LAMPS && !lamps.contains(lamp) {
                     lamps.push(*lamp);
                 }
             }
-            inks.add(Ink::new(course.palette, &lamps))
+            let ink = inks.add(Ink::new(course.palette, &lamps));
+            lit.push((ink.clone(), lamps));
+            ink
         };
-        let versions: Vec<Vec<_>> = (0..=piece.afar.len())
-            .map(|_| {
-                let parts = built.next().expect("one for each");
-                parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect()
-            })
+        let versions = std::mem::take(&mut pieces[i].versions);
+        let piece = &pieces[i];
+        let versions: Vec<Vec<_>> = versions
+            .into_iter()
+            .map(|parts| parts.into_iter().map(|part| part.map(|(mesh, height)| (meshes.add(mesh), height))).collect())
             .collect();
         for (i, version) in versions.iter().enumerate() {
             let from = if i == 0 { 0.0 } else { piece.afar[i - 1].0 };
@@ -932,18 +1058,19 @@ pub fn spawn_world(
         }
     }
     liven(&mut commands, &mut meshes, &look.ink, Ground);
+    crate::crowd::fill(&mut commands, &mut meshes, &Ground, &crowd());
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = match finish.map(|finish| finish(mode)) {
-        Some(finish) => (!finish.is_empty()).then(|| meshes.add(finish.build())),
+    let finish = match finish {
+        Some(_) => built.finish.map(|finish| meshes.add(finish)),
         None if mode == Mode::Race => Some(look.race_finish.clone()),
         None => Some(look.finish.clone()),
     };
     if let Some(finish) = finish {
-        spawn(finish, place(COURSE_LENGTH));
+        spawn(finish, along(road, COURSE_LENGTH));
     }
-    let start = if gate { place(sim::GRID + START_GATE) } else { palace::start() };
+    let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
     if gate {
         spawn(look.start.clone(), start);
     }
@@ -1294,6 +1421,9 @@ fn inside(
     }
 }
 
+/// How high the marks of tires lie over a road.
+pub const MARK: f32 = 0.022;
+
 /// Sliding back tires leave black lines behind.
 fn marks(
     game: Res<Game>,
@@ -1315,7 +1445,7 @@ fn marks(
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
         let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
         let place = if w.road == Road::PuttPalace { place.with_y(palace::floor(place.x, -place.z)) } else { place };
-        place + Vec3::Y * 0.022
+        place + Vec3::Y * MARK
     });
     if fresh {
         *last = None;
@@ -1353,7 +1483,7 @@ fn marks(
         t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
         if putts {
             t.look_to(along, up);
-            t.translation += up * 0.022;
+            t.translation += up * MARK;
         }
         t.scale = Vec3::new(1.0, 1.0, along.length() + 0.08);
     }
@@ -1934,5 +2064,23 @@ fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmo
     let color = if end == BallEvent::Holed { Color::srgb(0.1, 1.0, 0.4) } else { Srgba::rgb_u8((look.ball >> 16) as u8, (look.ball >> 8) as u8, look.ball as u8).into() };
     for pair in path.chunks_exact(2) {
         gizmos.line(place(pair[0]), place(pair[1]), color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test --release -p zoomer courses_take -- --ignored --nocapture`
+    #[test]
+    #[ignore = "only prints how long courses take to make"]
+    fn courses_take() {
+        for road in (0..6).map(Road::from_index) {
+            for quietly in [false, true] {
+                let start = std::time::Instant::now();
+                let built = if quietly { calmly(|| build_course(road, Mode::Golf)) } else { build_course(road, Mode::Golf) };
+                println!("{road:?}: {:?}, quietly: {quietly}, {} pieces", start.elapsed(), built.pieces.len());
+            }
+        }
     }
 }

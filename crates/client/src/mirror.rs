@@ -120,18 +120,20 @@ fn hang(
 fn look(
     game: Res<Game>,
     settings: Res<Settings>,
+    warming: Res<crate::warm::Warming>,
     mut camera: Single<(&mut Camera, &mut Transform), With<Backwards>>,
     mut panes: Query<&mut Visibility, With<Glass>>,
+    mut odd: Local<bool>,
 ) {
     let kind = game.world.car.kind;
-    let on = matches!(settings.view, View::Cockpit | View::Dash)
-        && game.intro().is_none()
-        && game.world.foot.is_none()
-        && game.ending().is_none()
+    let on = matches!(scene::view(&game, &settings), View::Cockpit | View::Dash)
         && kind != CarKind::GolfCart;
     let (camera, place) = &mut *camera;
-    if camera.is_active != on {
-        camera.is_active = on;
+    // It shows the whole world once more. Slow computers do that for every other picture.
+    *odd = !*odd && settings.lighter;
+    let now = on && !*odd || warming.is_on();
+    if camera.is_active != now {
+        camera.is_active = now;
     }
     for mut pane in &mut panes {
         pane.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });

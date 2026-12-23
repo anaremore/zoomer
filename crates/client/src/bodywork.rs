@@ -139,11 +139,16 @@ impl Hull {
         m.skin(&rows, |_, _| Some(paint));
 
         // The lid, from the tail forward, with the cabin left out.
-        let edge: Vec<Vec3> = path
+        let mut edge: Vec<Vec3> = path
             .iter()
             .filter(|p| p.0 >= self.half.0 - self.corners.0.max(self.corners.1) - 1e-3)
             .map(|&p| self.side(p, 1.0))
             .collect();
+        // Both ends bend in towards the middle. The lid stops before that, or it would be folded.
+        let last = (0..edge.len()).max_by(|&a, &b| edge[a].z.total_cmp(&edge[b].z)).unwrap_or(0);
+        edge.drain(..last);
+        let first = (0..edge.len()).min_by(|&a, &b| edge[a].z.total_cmp(&edge[b].z)).unwrap_or(0);
+        edge.truncate(first + 1);
         let hole = self.hole.unwrap_or((self.half.0 * 0.8, 9.0, -9.0));
         let lid: Vec<Vec<Vec3>> = edge
             .iter()
@@ -228,7 +233,7 @@ impl Hull {
     pub fn seam(&self, m: &mut Shape, z: f32, t: (f32, f32)) {
         for k in 0..6 {
             let at = |i: usize| t.0 + (t.1 - t.0) * i as f32 / 6.0;
-            let p = |z: f32, i: usize| self.side((self.half.0, z), at(i)) + Vec3::X * 0.004;
+            let p = |z: f32, i: usize| self.side((self.half.0, z), at(i)) + Vec3::X * 0.010;
             m.quad(p(z + 0.009, k), p(z - 0.009, k), p(z - 0.009, k + 1), p(z + 0.009, k + 1), SEAL);
         }
     }
@@ -337,14 +342,18 @@ impl Top {
         let (w, front, back) = self.high;
         let grow = |by: f32, y: f32| Self::ring((w + by, front - by, back + by), y, 0.16);
         let y = self.y.1;
+        // A short roof has a short top, or its last rings would be folded over each other.
+        let long = (back - front) / 2.0;
+        let flat = (w * 0.6).min(long * 0.8);
+        let tip = (long - flat).min(0.3);
         let rows = [
             grow(0.0, y - 0.055),
             grow(0.03, y - 0.05),
             grow(0.028, y - 0.035),
             grow(-0.02, y - 0.015),
             grow(-0.16, y - 0.002),
-            grow(-w * 0.6, y + 0.008),
-            Self::ring((0.01, (front + back) / 2.0 - 0.3, (front + back) / 2.0 + 0.3), y + 0.01, 0.01),
+            grow(-flat, y + 0.008),
+            Self::ring((0.001, (front + back) / 2.0 - tip, (front + back) / 2.0 + tip), y + 0.01, 0.001),
         ];
         m.surface(Surface::Paint).skin(&rows, |_, _| Some(paint));
     }
@@ -423,10 +432,13 @@ fn wheels(m: &mut Shape, x: f32, zs: &[f32], radius: f32) {
     }
 }
 
+/// How high the dark patch under a car lies: over everything that is painted on a road and what tires leave there.
+pub const SHADE: f32 = 0.027;
+
 /// The soft dark patch where a car meets the road.
 pub fn grounded(m: &mut Shape, w: f32, l: f32) {
     let mut patch = Shape::new();
-    let half = [Top::ring((w, -l, l), 0.013, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), 0.013, 0.01)];
+    let half = [Top::ring((w, -l, l), SHADE, 0.4), Top::ring((0.01, -l * 0.5, l * 0.5), SHADE, 0.01)];
     patch.glowing().skin(&half, |_, _| Some(0x251C3C));
     patch.mirrored();
     m.add(&patch, Transform::IDENTITY);
@@ -684,7 +696,7 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     top.roof(&mut m, PAINT);
     m.surface(Surface::Lit);
     // The wall between the tops of the windows and the roof.
-    hull.band(&mut m, (1.10, 1.17), 0.02, |_| true, PAINT);
+    hull.band(&mut m, (1.10, 1.185), 0.02, |_| true, PAINT);
     hull.seam(&mut m, -1.0, (0.05, 1.0));
     hull.seam(&mut m, 0.2, (0.05, 1.0));
     hull.band(&mut m, (0.38, 0.56), 0.07, |z| z.abs() > 2.3, CHROME);
@@ -770,18 +782,18 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
                 m.cube(v(side * (w + 0.008), y, z), v(0.03, tall, 0.06), body);
             }
         }
-        m.cube(v(side * (w + 0.005), 2.36, (front + back) / 2.0), v(0.03, 1.30, long - 0.24), stripe);
+        m.cube(v(side * (w + 0.015), 2.36, (front + back) / 2.0), v(0.03, 1.30, long - 0.24), stripe);
         for y in [1.12, h - 0.04] {
-            m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long), CHROME);
+            m.cube(v(side * w, y, (front + back) / 2.0), v(0.06, 0.1, long + 0.02), CHROME);
         }
         let (name, line) = HAULERS[style as usize % HAULERS.len()];
         let turn = Quat::from_rotation_y(side * PI / 2.0);
         let mut words = Shape::new();
         letters(&mut words, name, 0.72, body);
-        m.add(&words, Transform::from_xyz(side * (w + 0.024), 2.52, (front + back) / 2.0).with_rotation(turn));
+        m.add(&words, Transform::from_xyz(side * (w + 0.040), 2.52, (front + back) / 2.0).with_rotation(turn));
         let mut words = Shape::new();
         letters(&mut words, line, 0.26, PAINT);
-        m.add(&words, Transform::from_xyz(side * (w + 0.024), 1.93, (front + back) / 2.0).with_rotation(turn));
+        m.add(&words, Transform::from_xyz(side * (w + 0.040), 1.93, (front + back) / 2.0).with_rotation(turn));
         // A guard rail, mud flaps and tank.
         m.cube(v(side * (w - 0.06), 0.72, 1.2), v(0.05, 0.08, 4.6), CHROME);
         m.cube(v(side * (w - 0.22), 0.36, l - 0.52), v(0.42, 0.5, 0.03), RUBBER);
@@ -790,11 +802,11 @@ pub fn truck(paint: Rgb, (body, stripe): (Rgb, Rgb), style: u32) -> Shape {
     }
     // The back doors, with bars, a warning and the name again.
     m.cube(v(0.0, 2.42, l + 0.01), v(w * 1.9, 2.5, 0.03), body);
-    m.cube(v(0.0, 2.42, l + 0.03), v(0.03, 2.5, 0.02), SEAL);
-    m.cube(v(0.0, 2.72, l + 0.03), v(w * 1.8, 0.80, 0.02), stripe);
+    m.cube(v(0.0, 2.42, l + 0.025), v(0.03, 2.49, 0.02), SEAL);
+    m.cube(v(0.0, 2.72, l + 0.04), v(w * 1.8, 0.80, 0.02), stripe);
     let mut words = Shape::new();
     letters(&mut words, HAULERS[style as usize % HAULERS.len()].0, 0.40, body);
-    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.045));
+    m.add(&words, Transform::from_xyz(0.0, 2.72, l + 0.058));
     let mut words = Shape::new();
     letters(&mut words, ["PLAYING THROUGH", "HONK IF PAR", "CADDIE ON BOARD"][style as usize % 3], 0.17, DARK);
     m.add(&words, Transform::from_xyz(0.0, 1.62, l + 0.03));

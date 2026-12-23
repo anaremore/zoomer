@@ -609,7 +609,8 @@ impl World {
             let flowing = b.vs / v.speed > 0.6;
             let free = !held.contains(&l.vehicle);
             if free && (cruising || (distant && flowing && l.wrecked.is_none())) {
-                self.traffic.vehicles[index].start = self.traffic.start_of(v.speed, b.s, time);
+                let start = self.traffic.start_of(v.speed, b.s, time);
+                self.traffic.change(index).start = start;
                 self.railed.push(l.vehicle);
                 return false;
             }

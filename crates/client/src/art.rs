@@ -1,6 +1,9 @@
 //! Shared look: the three custom shaders and a tiny low-poly mesh builder.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::{
+    cell::Cell,
+    collections::{HashMap, HashSet, hash_map::Entry},
+};
 
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
@@ -20,7 +23,7 @@ use bevy::{
         },
     },
     shader::{ShaderRef, load_shader_library},
-    tasks::{ComputeTaskPool, TaskPool},
+    tasks::{AsyncComputeTaskPool, ComputeTaskPool, TaskPool},
 };
 
 pub fn plugin(app: &mut App) {
@@ -38,6 +41,12 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/print.wesl");
     embedded_asset!(app, "fonts/Kanit-BoldItalic.ttf");
     embedded_asset!(app, "fonts/Kanit-MediumItalic.ttf");
+    embedded_asset!(app, "courses/long-drive.png");
+    embedded_asset!(app, "courses/coast-bends.png");
+    embedded_asset!(app, "courses/rough-side.png");
+    embedded_asset!(app, "courses/midnight-spiral.png");
+    embedded_asset!(app, "courses/beach-boulevard.png");
+    embedded_asset!(app, "courses/putt-palace.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),
@@ -552,6 +561,11 @@ impl Shape {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// What following faces have in the last number of their color.
+    pub fn number(&self) -> f32 {
+        self.alpha.unwrap_or(1.0)
     }
 
     /// Following faces ignore light and shadow.
@@ -1257,7 +1271,8 @@ impl Shape {
         let positions: Vec<Vec3> = kept.iter().map(|&i| self.positions[i]).collect();
         let normals: Vec<Vec3> = kept.iter().map(|&i| self.normals[i]).collect();
         let colors: Vec<[f32; 4]> = kept.iter().map(|&i| self.colors[i]).collect();
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        // Once the graphics card has it, nobody here reads it again.
+        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
@@ -1265,9 +1280,24 @@ impl Shape {
     }
 }
 
+thread_local!(static CALM: Cell<bool> = const { Cell::new(false) });
+
+/// Does something large while the game goes on: it leaves most cores alone.
+pub fn calmly<T>(work: impl FnOnce() -> T) -> T {
+    let before = CALM.replace(true);
+    let done = work();
+    CALM.set(before);
+    done
+}
+
 /// Makes meshes on all cores at once, and returns them in order.
 pub fn build_all<T: Send + 'static>(jobs: impl IntoIterator<Item = impl FnOnce() -> T + Send>) -> Vec<T> {
-    ComputeTaskPool::get_or_init(TaskPool::default).scope(|scope| {
+    // Those threads also draw the game, so nothing may keep them busy behind its back.
+    let pool = match CALM.get() {
+        true => &**AsyncComputeTaskPool::get_or_init(TaskPool::default),
+        false => &**ComputeTaskPool::get_or_init(TaskPool::default),
+    };
+    pool.scope(|scope| {
         for job in jobs {
             scope.spawn(async move { job() });
         }

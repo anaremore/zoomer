@@ -18,6 +18,8 @@ use crate::{
 
 const COLORS: [Rgb; 5] = [0xF5B82E, 0x2FBFB0, 0xC3A6D8, 0xFBEBCF, 0xF08A4B];
 const DARK: Rgb = 0x2B2347;
+/// Over the light and the shadow under a car.
+pub const HIGH: f32 = 0.042;
 /// Pictures that take turns, one for every beat.
 const TURNS: usize = 4;
 
@@ -47,7 +49,7 @@ fn color(x: i32, z: i32, turn: usize) -> Rgb {
     if on { COLORS[(x * 3 + z * 7 + turn as i32 * 2).rem_euclid(5) as usize] } else { DARK }
 }
 
-fn under_the_car(turn: usize) -> Mesh {
+pub fn under_the_car(turn: usize) -> Shape {
     let mut m = Shape::new();
     m.glowing();
     let size = 1.12;
@@ -61,7 +63,7 @@ fn under_the_car(turn: usize) -> Mesh {
             m.floor((x0, x0 + size * 0.92), (z0, z0 + size * 0.92), 0.0, color(x, z, turn));
         }
     }
-    m.build()
+    m
 }
 
 fn on_stage(turn: usize) -> Mesh {
@@ -84,7 +86,7 @@ fn on_stage(turn: usize) -> Mesh {
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut inks: ResMut<Assets<Ink>>) {
     let feet = (0..FEET).map(|i| (false, Some(i)));
     for (shop, feet) in [(false, None), (true, None)].into_iter().chain(feet) {
-        let turns: [_; TURNS] = std::array::from_fn(|i| meshes.add(if shop || feet.is_some() { on_stage(i) } else { under_the_car(i) }));
+        let turns: [_; TURNS] = std::array::from_fn(|i| meshes.add(if shop || feet.is_some() { on_stage(i) } else { under_the_car(i).build() }));
         let mut it = commands.spawn((
             Mesh3d(turns[0].clone()),
             Lights { turns, shop, feet, open: 0.0 },
@@ -130,8 +132,8 @@ fn light(
         }
         let place = if let Some(i) = it.feet {
             // Larger than on the stage, where the camera is close.
-            dancers.0[i] * Transform::from_xyz(0.0, 0.03, 0.0).with_scale(Vec3::splat(1.35))
-        } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, 0.035, 0.0) };
+            dancers.0[i] * Transform::from_xyz(0.0, HIGH, 0.0).with_scale(Vec3::splat(1.35))
+        } else if it.shop { Transform::from_translation(stage::PLACE + Vec3::Y * 0.006) } else { **car * Transform::from_xyz(0.0, HIGH, 0.0) };
         let grown = 1.0 - (1.0 - it.open).powi(3);
         *at = place.with_scale(place.scale * Vec3::new(grown, 1.0, grown).max(Vec3::splat(0.01)));
         let turn = groove.beat.max(0.0) as usize % TURNS;

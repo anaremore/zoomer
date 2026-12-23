@@ -2,7 +2,7 @@
 //! know where they are. This decides about the others, and works out what has to
 //! be said about them: only what players could not have guessed themselves.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use protocol::{Loose, Now, Setup, Shove};
 use sim::{Body, CarKind, DT, Part, TICK_RATE, Walker, World};
@@ -31,7 +31,7 @@ struct Told {
 
 pub struct Traffic {
     world: World,
-    told: HashMap<u16, Told>,
+    told: BTreeMap<u16, Told>,
     /// Where everyone would be on the rails if nothing had happened.
     original: Vec<i64>,
 }

@@ -134,7 +134,7 @@ struct Part {
     flat: bool,
 }
 
-struct Built {
+pub struct Built {
     /// The simplest first: those are what is seen of it when it turns up.
     parts: VecDeque<Part>,
     lamps: Vec<Lamp>,
@@ -159,13 +159,26 @@ struct Laid {
 }
 
 #[derive(Resource, Default)]
-struct Scenery {
+pub struct Scenery {
     laid: BTreeMap<i64, Laid>,
     /// The chunk that is being built.
     task: Option<(i64, Task<Built>)>,
     /// What a run starts with.
     start: BTreeMap<i64, (Vec<Ready>, Vec<Lamp>)>,
+    /// The same before the graphics card has it.
+    prepared: Vec<(i64, Built)>,
     laps: i64,
+}
+
+impl Scenery {
+    pub fn begin_with(&mut self, prepared: Vec<(i64, Built)>) {
+        self.prepared = prepared;
+    }
+}
+
+/// What every run starts with. Takes a while, so it is made before anybody waits for it.
+pub fn prepare() -> Vec<(i64, Built)> {
+    START.zip(build_all(START.map(|n| move || make(n)))).collect()
 }
 
 fn make(n: i64) -> Built {
@@ -238,12 +251,9 @@ fn lay(
         }
         stays
     });
-    // The first time there is nothing yet, and the game waits for it as for any other course.
-    if scenery.start.is_empty() {
-        for (n, built) in START.zip(build_all(START.map(|n| move || make(n)))) {
-            let ready = built.parts.into_iter().map(|part| hand_over(part, &mut meshes)).collect();
-            scenery.start.insert(n, (ready, built.lamps));
-        }
+    for (n, built) in scenery.prepared.drain(..) {
+        let ready = built.parts.into_iter().map(|part| hand_over(part, &mut meshes)).collect();
+        scenery.start.insert(n, (ready, built.lamps));
     }
     let mut spawn = |n: i64, lamps: Vec<Lamp>, commands: &mut Commands| {
         let place = Transform::from_translation(shift(n, laps));

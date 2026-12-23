@@ -71,8 +71,14 @@ pub fn add(app: &mut App, folder: String) {
     }
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("rest" | "cut-up")) {
+    // The ends of rounds are also a part of their own, to have a quick look at them in every size.
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses")) {
+        steps.extend(ends());
+    }
+    if part.as_deref() == Some("courses") {
+        steps.extend(courses());
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
         steps.extend(mini_golf());
     }
     if part.as_deref() != Some("putt") {
@@ -180,6 +186,105 @@ fn show_driver(w: &mut World, car: u8) {
     g.world.style = 900.0;
     g.world.phase = Phase::Done;
 }
+
+/// What came of a round that ended just now.
+struct End {
+    mode: Mode,
+    road: sim::Road,
+    /// Seconds, and how much slower the best one before was.
+    time: u32,
+    before: Option<f32>,
+    strokes: u32,
+    style: [f32; 3],
+    fate: crate::boards::Fate,
+    /// Who is above us on the board, and by how many seconds.
+    above: Option<(u32, &'static str, f32)>,
+    prize: Option<CarKind>,
+    tip: bool,
+}
+
+impl Default for End {
+    fn default() -> Self {
+        Self { mode: Mode::Race, road: sim::Road::LongDrive, time: 98, before: None, strokes: 0, style: [2300.0, 0.0, 1886.0], fate: default(), above: None, prize: None, tip: false }
+    }
+}
+
+/// Plays the end of such a round, from the line on, as if it were this week's traffic.
+fn ends_with(w: &mut World, end: End) {
+    w.resource_mut::<Settings>().style_points = 40_620;
+    let week = w.resource::<Boards>().layout();
+    let car = settings(w).car;
+    let mut g = w.resource_mut::<Game>();
+    let setup = crate::MatchSetup { mode: end.mode, road: end.road, ..default() };
+    match week {
+        Some(week) => g.begin_week(setup, week, car, false),
+        None => g.begin(setup, car, false),
+    }
+    g.world.skip_intro();
+    // Or it would begin anew now.
+    g.fixed_start = false;
+    (g.world.car.s, g.world.car.speed) = (sim::COURSE_LENGTH - 2.0, 45.0);
+    g.world.played = end.time * sim::TICK_RATE + 96;
+    g.world.clock = g.world.played as f32 / sim::TICK_RATE as f32;
+    g.world.strokes = end.strokes;
+    g.world.style = end.style.iter().sum();
+    g.tally = crate::finale::Tally { near: end.style[0], cut: end.style[1], drift: end.style[2] };
+    if end.mode == Mode::Golf {
+        g.world.ball.pos = sim::Vec3 { x: 1.0, y: sim::BALL_RADIUS, s: sim::COURSE_LENGTH - 3.0 };
+        g.world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 14.0 };
+        g.world.car.s -= 12.0;
+    }
+    g.world.phase = Phase::Done;
+    let ticks = crate::bests::ticks(&g.world);
+    let steps = |seconds: f32| (seconds * sim::TICK_RATE as f32) as i32;
+    g.mark = Some(crate::results::Mark { before: end.before.map(|by| ticks.saturating_add_signed(steps(by))) });
+    (g.prize, g.tip) = (end.prize, end.tip);
+    let above = end.above.map(|(rank, name, by)| (rank, name.to_owned(), ticks.saturating_add_signed(-steps(by))));
+    w.resource_mut::<Boards>().pretend_end(end.fate, above);
+}
+
+fn counts(best: bool, week: (u32, u32), always: (u32, u32)) -> crate::boards::Fate {
+    crate::boards::Fate::Said(protocol::Verdict::Counts { best, week: Some(week), always: Some(always) })
+}
+
+/// Any text on the screen that runs over the edge of the screen, or of the box that it is in.
+fn spilled(w: &World) -> Vec<String> {
+    use bevy::{text::TextLayoutInfo, ui::ComputedUiRenderTargetInfo};
+    type Seen<'a> = (Entity, &'a Text, &'a TextLayoutInfo, &'a ComputedNode, &'a UiGlobalTransform, &'a InheritedVisibility, &'a ComputedUiRenderTargetInfo);
+    let Some(mut texts) = w.try_query::<Seen>() else { return vec![] };
+    let mut found = Vec::new();
+    for (entity, text, laid, node, at, seen, target) in texts.iter(w) {
+        // What is turned on purpose, like the ribbon of a badge, is left out.
+        if text.trim().is_empty() || !seen.get() || node.size.x < 1.0 || at.matrix2.x_axis.y.abs() > 1e-3 {
+            continue;
+        }
+        let corner = at.translation - node.size / 2.0;
+        let words = Rect::from_corners(corner, corner + node.size.max(laid.size));
+        let inside = |area: Rect| {
+            let area = area.inflate(2.5);
+            words.min.x >= area.min.x && words.max.x <= area.max.x && words.min.y >= area.min.y - 6.0 && words.max.y <= area.max.y + 6.0
+        };
+        let mut fine = inside(Rect::from_corners(Vec2::ZERO, target.physical_size().as_vec2()));
+        let mut up = w.get::<ChildOf>(entity).map(|c| c.0);
+        while let Some(e) = up {
+            // Cut off on purpose.
+            if w.get::<Node>(e).is_some_and(|n| n.overflow != Overflow::visible()) {
+                fine = true;
+                break;
+            }
+            let filled = w.get::<BackgroundColor>(e).is_some_and(|b| b.0.alpha() > 0.05);
+            if filled && let (Some(node), Some(at)) = (w.get::<ComputedNode>(e), w.get::<UiGlobalTransform>(e)) {
+                fine &= inside(Rect::from_center_size(at.translation, node.size));
+            }
+            up = w.get::<ChildOf>(e).map(|c| c.0);
+        }
+        if !fine {
+            found.push(text.0.clone());
+        }
+    }
+    found
+}
+
 fn let_go(w: &mut World) {
     w.resource_mut::<Controls>().wheel.buttons.clear();
 }
@@ -223,7 +328,7 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
 fn script() -> Vec<Step> {
     use KeyCode::{
         ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Backspace, BracketLeft, BracketRight, Enter,
-        Escape, KeyB, KeyF, KeyP, KeyS, KeyT, Tab as TabKey,
+        Escape, KeyB, KeyF, KeyS, KeyT, Tab as TabKey,
     };
     const UP: Step = Key(ArrowUp);
     const DOWN: Step = Key(ArrowDown);
@@ -327,6 +432,15 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Setup) && focus(w) == Some(Id::Start)
         }),
         Shot("setup-golf"),
+        DOWN,
+        ENTER,
+        Check("the events are there for solo play too", |w| {
+            page(w) == Some(Page::Events) && focus(w) == Some(Id::Event(protocol::Event { mode: protocol::Mode::Golf, road: 0 }))
+        }),
+        Shot("events-solo"),
+        ESC,
+        Check("and Esc leads back", |w| page(w) == Some(Page::Setup) && focus(w) == Some(Id::Events)),
+        UP,
         UP,
         Check("the gearbox is automatic until one asks", |w| focus(w) == Some(Id::Manual) && !settings(w).manual),
         RIGHT,
@@ -360,6 +474,7 @@ fn script() -> Vec<Step> {
         Shot("setup-rain"),
         RIGHT,
         RIGHT,
+        Wait(1.0),
         Check("and is clear again", |w| game(w).world.weather == sim::Weather::Clear),
         UP,
         RIGHT,
@@ -387,6 +502,8 @@ fn script() -> Vec<Step> {
         UP,
         RIGHT,
         Check("the road bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
+        // It is laid out once somebody stays with it, in the background.
+        Wait(3.5),
         Check("the course behind the menu is the chosen one", |w| {
             game(w).world.road == sim::Road::from_index(1) && game(w).world.mode == Mode::Race
         }),
@@ -397,12 +514,14 @@ fn script() -> Vec<Step> {
         Wait(17.0),
         Shot("setup-finish"),
         RIGHT,
+        Wait(3.5),
         Check("the third road goes through town by night", |w| {
             game(w).world.road == sim::Road::RoughSide
         }),
         Wait(5.0),
         Shot("setup-rough"),
         RIGHT,
+        Wait(6.0),
         Check("the fourth goes up and down", |w| {
             game(w).world.road == sim::Road::MidnightSpiral
         }),
@@ -413,6 +532,7 @@ fn script() -> Vec<Step> {
         Wait(9.0),
         Shot("setup-spiral-mountain"),
         RIGHT,
+        Wait(3.5),
         Check("the beach is a course too", |w| game(w).world.road == sim::Road::BeachBoulevard),
         Wait(4.0),
         Shot("setup-beach"),
@@ -615,7 +735,7 @@ fn script() -> Vec<Step> {
         Check("back in the lobby", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::OpenFriends)),
         Click(Id::Person(0), 0.5),
         Release,
-        Check("choosing a player leads to more about them", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Ask)),
+        Check("choosing a player leads to more about them", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
         Shot("person"),
         Click(Id::Block, 0.2),
         Release,
@@ -1158,11 +1278,15 @@ fn script() -> Vec<Step> {
         DOWN,
         DOWN,
         DOWN,
+        DOWN,
+        DOWN,
         ENTER,
         Check("motion is reduced", |w| settings(w).effects == crate::Effects::Reduced),
         Shot("settings-video"),
         ENTER,
         ENTER,
+        UP,
+        UP,
         UP,
         UP,
         UP,
@@ -1287,9 +1411,8 @@ fn script() -> Vec<Step> {
         Release,
         Check("vibration can be turned off", |w| settings(w).vibration == 0.0),
         Key(BracketLeft),
-        Key(KeyP),
         Check("driving shortcuts are off in menus", |w| {
-            settings(w).wheel_strength == wheel::limiter::MAX_FORCE && !settings(w).swap_pedals
+            settings(w).wheel_strength == wheel::limiter::MAX_FORCE
         }),
         Click(Id::Tab(Tab::Player), 0.5),
         Release,
@@ -1312,7 +1435,10 @@ fn script() -> Vec<Step> {
         UP,
         UP,
         UP,
-        Do(|w| w.resource_mut::<Settings>().server.clear()),
+        Do(|w| {
+            w.resource_mut::<Settings>().server.clear();
+            w.resource_mut::<Session>().left = None;
+        }),
         ENTER,
         Check("without a server the game asks for one", |w| {
             page(w) == Some(Page::Host) && focus(w) == Some(Id::Host) && settings(w).server.is_empty()
@@ -1458,6 +1584,15 @@ fn script() -> Vec<Step> {
         Click(Id::Create, 0.5),
         Release,
         Wait(1.2),
+        Click(Id::Events, 0.5),
+        Release,
+        Check("only races are to choose from here", |w| {
+            page(w) == Some(Page::Events) && matches!(focus(w), Some(Id::Event(e)) if e.mode == protocol::Mode::Race)
+        }),
+        Shot("events-race-only"),
+        ESC,
+        Click(Id::OpenRules, 0.5),
+        Release,
         Click(Id::Density, 0.9),
         Release,
         Check("light traffic comes after medium where heavy is not allowed", |w| {
@@ -1468,8 +1603,10 @@ fn script() -> Vec<Step> {
         Check("no damage comes after normal where brutal is not allowed", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.harm == sim::Harm::Off)
         }),
+        Shot("rules-of-the-house"),
+        ESC,
         Key(KeyT),
-        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::Harm)),
+        Check("there is no chat", |w| page(w) == Some(Page::Room) && focus(w) == Some(Id::OpenRules)),
         Shot("room-rules"),
         // As full as this page gets.
         Do(|w| {
@@ -1544,9 +1681,9 @@ fn script() -> Vec<Step> {
         ESC,
         ESC,
         // One of the server's own, which starts by itself.
-        Check("back at the lobby I came from", |w| focus(w) == Some(Id::Lobby(*b"DDDDD"))),
-        UP,
-        ENTER,
+        Check("back at the lobby I came from", |w| focus(w) == Some(Id::Rejoin)),
+        Click(Id::Lobby(*b"CCCCC"), 0.5),
+        Release,
         Wait(1.2),
         Check("nobody is the host here", |w| {
             page(w) == Some(Page::Room) && focus(w) == Some(Id::Ready)
@@ -1565,6 +1702,18 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Results) && focus(w) == Some(Id::Ready)
         }),
         Shot("results-permanent"),
+        ESC,
+        Check("the lobby is right behind the results", |w| page(w) == Some(Page::Room)),
+        ESC,
+        ESC,
+        Check("and the way back into it is on top", |w| page(w) == Some(Page::Door) && focus(w) == Some(Id::Rejoin)),
+        Shot("door-rejoin"),
+        Click(Id::Rejoin, 0.2),
+        Release,
+        Wait(1.2),
+        Check("one click and we are back", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.code == "CCCCC") && page(w) == Some(Page::Room)
+        }),
         ESC,
         ESC,
         Click(Id::Code, 0.1),
@@ -1592,12 +1741,46 @@ fn script() -> Vec<Step> {
         Shot("room-guest"),
         Click(Id::Person(1), 0.5),
         Release,
-        Shot("person-voice"),
-        Click(Id::Person(1), 0.2),
-        Release,
-        Check("a player can be muted", |w| w.resource::<Voice>().gain(1) == 0.0),
+        Check("every player has a menu", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
+        Shot("player-menu-guest"),
+        Pad(pad::A),
+        Check("a player can be muted, for good", |w| {
+            let quiet = w.resource::<Session>().chat.iter().all(|l| l.from != 1);
+            quiet && w.resource::<Voice>().gain(1) == 0.0 && settings(w).muted == [fake::code(1)]
+        }),
+        Shot("player-menu-muted"),
         ESC,
-        UP,
+        Shot("room-muted"),
+        Click(Id::Person(1), 0.5),
+        Release,
+        ENTER,
+        Check("and heard again", |w| w.resource::<Voice>().gain(1) == 1.0 && settings(w).muted.is_empty()),
+        ESC,
+        // What they would like to play.
+        Click(Id::Events, 0.5),
+        Release,
+        Check("a guest sees all events", |w| page(w) == Some(Page::Events) && matches!(focus(w), Some(Id::Event(_)))),
+        Do(|w| {
+            let wish = protocol::Event { mode: protocol::Mode::Race, road: sim::Road::CoastBends.index() };
+            let mut session = w.resource_mut::<Session>();
+            session.room.iter_mut().flat_map(|r| &mut r.players).filter(|p| p.id != 2).for_each(|p| p.suggests = Some(wish));
+        }),
+        Pad(pad::RIGHT),
+        Pad(pad::A),
+        Check("and suggests one", |w| {
+            let room = w.resource::<Session>().room.as_ref();
+            page(w) == Some(Page::Events) && room.is_some_and(|r| r.players[2].suggests.is_some())
+        }),
+        Shot("events-guest"),
+        ESC,
+        Click(Id::OpenRules, 0.5),
+        Release,
+        Check("the rules are there to read", |w| page(w) == Some(Page::Rules) && focus(w) == Some(Id::Back)),
+        Shot("rules-guest"),
+        ESC,
+        Click(Id::Person(0), 0.5),
+        Release,
+        ESC,
         RIGHT,
         RIGHT,
         Check("left and right change how loud they are", |w| w.resource::<Voice>().gain(0) == 1.5),
@@ -1612,7 +1795,8 @@ fn script() -> Vec<Step> {
             last.is_some_and(|l| l.text == "tea? or beer" && l.from == 2) && focus(w) == Some(Id::Say)
         }),
         ENTER,
-        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 3),
+        // Without the line of whoever was muted for a while.
+        Check("nothing is not sent", |w| w.resource::<Session>().chat.len() == 2),
         DOWN,
         UP,
         Click(Id::Ready, 0.5),
@@ -1666,6 +1850,31 @@ fn script() -> Vec<Step> {
         Key(ArrowLeft),
         Key(ArrowLeft),
         Check("somebody new in a place is not muted", |w| w.resource::<Voice>().gain(1) == 1.0),
+        Click(Id::Person(1), 0.5),
+        Release,
+        Shot("player-menu-host"),
+        Click(Id::LetGo, 0.2),
+        Release,
+        Check("nobody is removed by one click", |w| {
+            page(w) == Some(Page::Person) && w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.len() == 3)
+        }),
+        Shot("player-menu-sure"),
+        ESC,
+        Do(|w| w.resource_mut::<Session>().room.iter_mut().for_each(|r| (r.players[1].ready, r.players[2].suggests) = (false, Some(protocol::Event { mode: protocol::Mode::Golf, road: 0 })))),
+        Wait(0.2),
+        Check("most are ready, so the host can count down", |w| focus(w).is_some_and(|f| f != Id::StartMatch)),
+        Shot("room-countdown-offer"),
+        Click(Id::Countdown, 0.2),
+        Release,
+        Wait(1.0),
+        Check("everybody sees the seconds", |w| w.resource::<Session>().starts_in.is_some_and(|s| s < 9.5)),
+        Shot("room-countdown"),
+        Click(Id::Countdown, 0.2),
+        Release,
+        Check("and the host can stop it", |w| w.resource::<Session>().starts_in.is_none() && page(w) == Some(Page::Room)),
+        Do(|w| w.resource_mut::<Session>().room.iter_mut().for_each(|r| r.players[1].ready = true)),
+        Click(Id::OpenRules, 0.5),
+        Release,
         Click(Id::Hear, 0.9),
         Release,
         Check("the host picks who hears whom", |w| {
@@ -1697,7 +1906,13 @@ fn script() -> Vec<Step> {
         Click(Id::Pattern, 0.9),
         Release,
         Check("the host wants other traffic each time", |w| !settings(w).same_traffic),
+        Shot("rules-host"),
+        ESC,
         Shot("room-host"),
+        Click(Id::Events, 0.5),
+        Release,
+        Shot("events-host"),
+        ESC,
         Click(Id::StartMatch, 0.5),
         Release,
         Check("so this match has its own", |w| {
@@ -1714,6 +1929,11 @@ fn script() -> Vec<Step> {
             page(w) == Some(Page::Pause) && !game(w).paused && game(w).hands_off
         }),
         Shot("pause-online"),
+        Click(Id::Person(1), 0.5),
+        Release,
+        Check("the menu of a player is there in a match too", |w| page(w) == Some(Page::Person) && focus(w) == Some(Id::Mute)),
+        Shot("player-menu-pause"),
+        ESC,
         ESC,
         Key(KeyCode::Digit2),
         Check("one key says something ready-made", |w| {
@@ -1756,18 +1976,39 @@ fn script() -> Vec<Step> {
         Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("move_swing"))),
         Wait(1.0),
         Shot("results-golf"),
-        Click(Id::Rematch, 0.2),
+        Check("a match that was played is kept", |w| settings(w).recent.len() == 1),
+        Click(Id::Else, 0.2),
         Release,
-        Check("rematch returns to the room", |w| {
-            page(w) == Some(Page::Room) && w.resource::<Session>().status == Status::Lobby
+        Check("something else leads to the events", |w| {
+            page(w) == Some(Page::Events) && w.resource::<Session>().status == Status::Lobby
         }),
-        Click(Id::Mode, 0.5),
+        Shot("events-after-match"),
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: sim::Road::MidnightSpiral.index() }), 0.5),
         Release,
+        Check("one click picks course and mode", |w| {
+            let room = w.resource::<Session>().room.as_ref();
+            page(w) == Some(Page::Room) && room.is_some_and(|r| (r.setup.mode, r.setup.road) == (Mode::Race, sim::Road::MidnightSpiral))
+        }),
+        Shot("room-others-at-results"),
+        Click(Id::Events, 0.5),
+        Release,
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Race, road: 0 }), 0.5),
+        Release,
+        Wait(4.0),
+        Check("everybody is back from the results", |w| {
+            w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),
         Wait(5.5),
         Shot("results-race"),
+        Click(Id::Again, 0.2),
+        Release,
+        Check("the same again makes the host ready in the lobby", |w| {
+            let room = w.resource::<Session>().room.as_ref();
+            page(w) == Some(Page::Room) && room.is_some_and(|r| r.players[0].ready && r.setup.mode == Mode::Race)
+        }),
         Key(KeyCode::F12),
         Wait(1.5),
         Shot("picture-saved"),
@@ -1835,9 +2076,8 @@ fn script() -> Vec<Step> {
         }),
         Do(let_go),
         Shot("finish-line"),
-        Wait(1.4),
-        Shot("finish-driver"),
         Check("points that the bot drove for are not saved", |w| settings(w).style_points == 0),
+        Wait(0.6),
         Do(press_a),
         Check("A skips the slow motion", |w| {
             game(w).world.phase == Phase::Done
@@ -1874,12 +2114,15 @@ fn script() -> Vec<Step> {
         // The longest texts that come up.
         Do(|w| {
             w.resource_mut::<Settings>().units = crate::settings::Units::Metric;
+            let kind = crate::bests::Kind::of(&game(w).world, game(w).density);
+            w.resource_mut::<Settings>().bests.note(kind, 45_312);
             let mut g = w.resource_mut::<Game>();
-            g.best = Some(188.8);
             (g.world.style, g.world.strokes) = (28_888.0, 28);
             (g.world.combo, g.world.combo_left) = (28, 3.0);
             (g.world.car.speed, g.world.played) = (88.0, 188 * sim::TICK_RATE);
         }),
+        // The news of what was unlocked slides in.
+        Wait(0.5),
         Shot("hud-widest"),
         Wait(0.6),
         Check("a long combo earns something", |w| settings(w).bought.iter().any(|b| b == "eyes_shield")),
@@ -1915,6 +2158,7 @@ fn script() -> Vec<Step> {
         // On a busy computer it may still be running, and A would only skip the rest.
         Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = f.length())),
         Wait(0.5),
+        Pad(pad::A),
         Do(press_a),
         Check("A plays again", |w| {
             game(w).world.phase != Phase::Done && w.resource::<Controls>().device == Device::Gamepad
@@ -1926,6 +2170,180 @@ fn script() -> Vec<Step> {
         Check("quit to menu", |w| page(w) == Some(Page::Main) && game(w).bot),
         Wait(0.5),
     ]
+}
+
+/// Every way in which a round played alone can end, from the main menu and back.
+fn ends() -> Vec<Step> {
+    use KeyCode::{ArrowDown, ArrowRight, ArrowUp, Enter, Escape, KeyR, KeyW};
+    use crate::boards::Fate;
+    use protocol::{Unfit, Verdict};
+    const READY: fn(&World) -> bool = |w| page(w) == Some(Page::Finish) && crate::results::is_ready(game(w)) && focus(w) == Some(Id::Restart);
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            (s.server, s.solo, s.units) = ("golf.example.com".into(), crate::MatchSetup::default(), default());
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(0.5),
+        // A race, better than ever.
+        Do(|w| ends_with(w, End { before: Some(2.4), fate: counts(true, (4, 41), (12, 230)), above: Some((3, "Mika", 1.8)), ..default() })),
+        Wait(0.75),
+        Shot("end-line"),
+        Wait(0.6),
+        Shot("end-cut"),
+        Wait(5.0),
+        Check("the end of a round has buttons, and Go again comes first", READY),
+        Check("and nothing is paused behind them", |w| !w.resource::<Menu>().open && !game(w).paused),
+        Shot("end-race-best"),
+        Key(ArrowDown),
+        Check("down is the next course", |w| focus(w) == Some(Id::NextCourse)),
+        Pad(pad::DOWN),
+        Pad(pad::RIGHT),
+        Check("beside the leaderboard is the menu", |w| focus(w) == Some(Id::QuitToMenu)),
+        Shot("end-focus"),
+        // The dial of a wheel.
+        Pad(22),
+        Pad(22),
+        Pad(22),
+        Check("and up again with a wheel", |w| focus(w) == Some(Id::Restart)),
+        Pad(23),
+        Check("one press goes again", |w| page(w).is_none() && game(w).world.phase != Phase::Done && game(w).mark.is_none()),
+        // Skipped.
+        Do(|w| ends_with(w, End { before: Some(-3.1), fate: counts(false, (4, 41), (12, 230)), above: Some((3, "Mika", 6.4)), style: [0.0, 0.0, 640.0], ..default() })),
+        Wait(0.9),
+        Key(Enter),
+        Check("a press while the film runs brings everything", READY),
+        Shot("end-race-slower"),
+        Key(KeyW),
+        Key(ArrowDown),
+        Check("around the end and back", |w| focus(w) == Some(Id::Restart)),
+        Key(Enter),
+        Check("and the next one goes again", |w| page(w).is_none()),
+        Do(|w| ends_with(w, End::default())),
+        Wait(0.3),
+        Key(KeyR),
+        Check("R goes again at any time", |w| game(w).world.phase != Phase::Done),
+        // The first one ever.
+        Do(|w| ends_with(w, End { road: sim::Road::RoughSide, fate: Fate::Kept, tip: true, ..default() })),
+        Wait(6.0),
+        Shot("end-first"),
+        Do(|w| ends_with(w, End { before: Some(-0.4), fate: Fate::Kept, style: [812.0, 0.0, 0.0], ..default() })),
+        Wait(6.0),
+        Shot("end-waiting"),
+        Do(|w| ends_with(w, End { road: sim::Road::RoughSide, before: Some(-12.6), prize: Some(CarKind::ShotCaller), fate: Fate::Said(Verdict::Waiting(3)), ..default() })),
+        Wait(6.0),
+        Shot("end-car-won"),
+        Do(|w| w.resource_mut::<crate::feats::News>().0.extend(shop::find("blast_kraken"))),
+        Wait(0.5),
+        Check("what was unlocked is on the card", |w| game(w).earned.len() == 1 && w.resource::<crate::feats::News>().0.is_empty()),
+        Shot("end-unlocked"),
+        Do(|w| ends_with(w, End { mode: Mode::Golf, time: 143, strokes: 11, before: Some(4.0), style: [2600.0, 1400.0, 1300.0], ..default() })),
+        Wait(1.2),
+        Shot("end-golf-hole"),
+        Wait(5.0),
+        Shot("end-golf"),
+        // Everything as long as it gets.
+        Do(|w| {
+            ends_with(w, End {
+                mode: Mode::Golf,
+                road: sim::Road::RoughSide,
+                time: 888,
+                strokes: 88,
+                before: Some(-288.8),
+                style: [88_888.0, 88_888.0, 88_888.0],
+                fate: counts(true, (288, 300), (997, 1000)),
+                above: Some((287, "WWWWWWWWWWWWWWWW", 288.8)),
+                prize: Some(CarKind::ShotCaller),
+                ..default()
+            });
+            let longest = shop::ITEMS.iter().max_by_key(|i| i.name.len());
+            w.resource_mut::<Game>().earned.extend(longest.into_iter().chain(shop::find("shark")));
+            w.resource_mut::<Settings>().style_points = 88_888_888;
+        }),
+        Wait(6.0),
+        Shot("end-longest"),
+        Do(|w| {
+            ends_with(w, End {
+                mode: Mode::Golf,
+                road: sim::Road::RoughSide,
+                time: 888,
+                strokes: 88,
+                before: Some(288.8),
+                style: [88_888.0, 88_888.0, 88_888.0],
+                fate: Fate::Said(Verdict::Refused(Unfit::Untrue)),
+                above: Some((287, "WWWWWWWWWWWWWWWW", 288.8)),
+                tip: true,
+                ..default()
+            });
+        }),
+        Wait(6.0),
+        Shot("end-longest-tip"),
+        // Escape, and on from there.
+        Key(Escape),
+        Check("Escape is the pause menu", |w| page(w) == Some(Page::Pause)),
+        Key(Escape),
+        Check("and back to the buttons", READY),
+        Key(ArrowDown),
+        Key(Enter),
+        Wait(0.5),
+        Check("the next course starts at once, with all else the same", |w| {
+            let g = game(w);
+            page(w).is_none() && g.road == sim::Road::MidnightSpiral && g.mode == Mode::Golf && !g.bot && settings(w).solo.road == g.road
+        }),
+        Do(|w| ends_with(w, End { road: sim::Road::BeachBoulevard, ..default() })),
+        Wait(6.0),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("after the last one come the nine holes", |w| page(w).is_none() && game(w).world.putt.is_some()),
+        Do(|w| w.resource_mut::<Game>().world.phase = Phase::Done),
+        // A show around the hole makes the film longer.
+        Wait(8.5),
+        Click(Id::NextCourse, 0.5),
+        Release,
+        Wait(0.5),
+        Check("and then the first, as it was before", |w| {
+            game(w).road == sim::Road::LongDrive && game(w).mode == Mode::Race && game(w).density == 1
+        }),
+        Do(|w| ends_with(w, End::default())),
+        Wait(6.0),
+        Click(Id::ThisBoard, 0.5),
+        Release,
+        Wait(0.5),
+        Check("the leaderboard is the one of this round", |w| {
+            let c = w.resource::<Boards>().choice;
+            page(w) == Some(Page::Records) && c.mode == Mode::Race && c.road == sim::Road::LongDrive && c.density == 1
+        }),
+        Key(Escape),
+        Check("and home from there", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Key(ArrowUp),
+        Key(ArrowRight),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Solo)),
+        Wait(0.5),
+    ]
+}
+
+/// The page for solo play with every course, at three places along each. The pictures on the cards of the events are cut from these.
+fn courses() -> Vec<Step> {
+    macro_rules! course {
+        ($road:ident, $name:literal) => {
+            [Do(|w| {
+                let mut s = w.resource_mut::<Settings>();
+                s.solo = crate::MatchSetup { road: sim::Road::$road, ..default() };
+            }), Wait(4.0), Shot(concat!($name, "-1")), Wait(6.0), Shot(concat!($name, "-2")), Wait(6.0), Shot(concat!($name, "-3"))]
+        };
+    }
+    let mut steps = vec![Click(Id::Solo, 0.5), Release];
+    steps.extend(course!(LongDrive, "long-drive"));
+    steps.extend(course!(CoastBends, "coast-bends"));
+    steps.extend(course!(RoughSide, "rough-side"));
+    steps.extend(course!(MidnightSpiral, "midnight-spiral"));
+    steps.extend(course!(BeachBoulevard, "beach-boulevard"));
+    steps.extend(course!(PuttPalace, "putt-palace"));
+    steps
 }
 
 /// From the main menu and back.
@@ -1993,6 +2411,8 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         LEFT,
+        // It is laid out once somebody stays with it.
+        Wait(3.5),
         Check("left of the first course are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
@@ -2011,6 +2431,7 @@ fn mini_golf() -> Vec<Step> {
         Release,
         ROAD,
         RIGHT,
+        Wait(3.5),
         Check("and the next course has its own rules again", |w| {
             game(w).world.traffic.vehicles.len() > sim::PLAYERS && game(w).world.car.kind == settings(w).car
         }),
@@ -2037,7 +2458,7 @@ fn mini_golf() -> Vec<Step> {
         Wait(1.5),
         Check("it comes by itself between two holes", |w| w.resource::<crate::card::Up>().0),
         Shot("putt-card-between"),
-        Wait(2.0),
+        Wait(2.8),
         Check("and then the next one begins", |w| {
             game(w).world.putt.is_some_and(|r| r.hole == 4 && !r.done) && !w.resource::<crate::card::Up>().0
         }),
@@ -2055,6 +2476,10 @@ fn mini_golf() -> Vec<Step> {
             game(w).world.phase == Phase::Done && w.resource::<crate::card::Up>().0
         }),
         Shot("putt-end"),
+        Check("with buttons under it", |w| page(w) == Some(Page::Finish) && focus(w) == Some(Id::Restart)),
+        RIGHT,
+        RIGHT,
+        Check("side by side", |w| focus(w) == Some(Id::QuitToMenu)),
         ESC,
         UP,
         ENTER,
@@ -2067,12 +2492,17 @@ fn mini_golf() -> Vec<Step> {
         Click(Id::Create, 0.5),
         Release,
         Wait(1.2),
-        ROAD,
-        LEFT,
+        Click(Id::Events, 0.5),
+        Release,
+        Click(Id::Event(protocol::Event { mode: protocol::Mode::Golf, road: sim::Road::PuttPalace.index() }), 0.5),
+        Release,
         Check("a lobby can play the nine holes", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_putt() && r.setup.carts && r.setup.balls && r.setup.contact)
         }),
         Shot("putt-room"),
+        Click(Id::OpenRules, 0.5),
+        Release,
+        Shot("putt-rules"),
         Click(Id::Balls, 0.95),
         Release,
         Check("and leave each other's balls alone", |w| {
@@ -2080,6 +2510,7 @@ fn mini_golf() -> Vec<Step> {
         }),
         Click(Id::Balls, 0.95),
         Release,
+        ESC,
         Click(Id::StartMatch, 0.5),
         Release,
         Wait(0.5),
@@ -2188,6 +2619,10 @@ fn run(world: &mut World) {
         Do(what) => what(world),
         Release => mouse(world, ButtonState::Released),
         Shot(name) => {
+            for text in spilled(world) {
+                println!("FAIL  {name}: over the edge: {text:?}");
+                world.resource_mut::<Script>().failures += 1;
+            }
             let mut script = world.resource_mut::<Script>();
             script.wait = 0.4;
             let path = format!("{}/{name}.png", script.folder);

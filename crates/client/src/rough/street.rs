@@ -136,9 +136,10 @@ fn walks(plot: &mut Plot) {
         for side in [-1.0_f32, 1.0] {
             // The inside of a bend runs out of room before its middle.
             let far = if bend > 0.0 { (0.85 / bend).min(420.0) } else { 420.0 };
-            for x in [(18.9, 60.0_f32.min(far)), (60.0_f32.min(far), far)] {
+            // Far out, the ground of one bend lies in that of another: there it has only one color.
+            for (x, striped) in [((18.9, 60.0_f32.min(far)), true), ((60.0_f32.min(far), far), false)] {
                 let x = (side * x.0, side * x.1);
-                plot.strip((x.0.min(x.1), x.0.max(x.1)), (-0.04, -0.04), s, if (i / 3) % 2 == 0 { LOT } else { 0x554A64 });
+                plot.strip((x.0.min(x.1), x.0.max(x.1)), (-0.04, -0.04), s, if striped && (i / 3) % 2 == 1 { 0x554A64 } else { LOT });
             }
         }
     }
@@ -549,7 +550,7 @@ fn freeway(plot: &mut Plot, deck: &sim::Deck) {
     for end in [-1.0, 1.0] {
         let z = end * (half - 0.2);
         m.cube(v(0.0, deck.top + 0.45, z), v(long, 0.95, 0.35), CONCRETE[2]);
-        m.cube(v(0.0, deck.top - 0.12, z + end * 0.12), v(long, 0.24, 0.4), CONCRETE[1]);
+        m.cube(v(0.0, deck.top - 0.1, z + end * 0.12), v(long, 0.24, 0.4), CONCRETE[1]);
         for i in 0..14 {
             let x = -123.0 + i as f32 * 19.0;
             m.rod(v(x, deck.top + 0.9, z), v(x, deck.top + 8.0, z), 0.08, 5, STEEL);
@@ -707,7 +708,7 @@ fn car_wash() -> Shape {
                 m.cube(v(side * (half + 0.5 + k as f32), 0.45 + i as f32 * 0.72, 0.02), v(0.96, 0.68, 0.08), color);
             }
         }
-        m.glowing().cube(v(side * (half + 0.05), 3.6, -deep / 2.0), v(0.1, 0.25, deep - 2.0), CYAN).lit();
+        m.glowing().cube(v(side * (half + 0.02), 3.6, -deep / 2.0), v(0.1, 0.25, deep - 2.0), CYAN).lit();
         // Brushes just inside.
         for z in [-5.0, -9.0] {
             let c = v(side * (half - 1.6), 0.3, z);
@@ -755,7 +756,7 @@ fn car_wash() -> Shape {
     m.rod(v(x, 0.0, -2.0), v(x, 30.0, -2.0), 0.45, 9, STEEL);
     m.rod(v(x + 1.6, 0.0, -2.0), v(x + 1.6, 24.0, -2.0), 0.3, 8, STEEL);
     m.cube(v(x, 27.0, -1.5), v(9.0, 6.4, 0.6), DARK);
-    m.cube(v(x, 27.0, -1.55), v(9.6, 7.0, 0.5), GOLD);
+    m.cube(v(x, 27.0, -1.55), v(9.6, 7.0, 0.42), GOLD);
     neon(&mut m, "19", v(x, 27.3, -1.17), 6.6, 8.0, CYAN);
     neon(&mut m, "WASH", v(x, 24.6, -1.17), 1.3, 7.0, AMBER);
     m.lathe(v(x, 31.0, -1.8), &[(0.35, 0.0), (0.3, 1.6), (1.1, 2.4), (0.0, 2.5)], 14, |_| GOLD);

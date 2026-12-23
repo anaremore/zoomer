@@ -181,7 +181,8 @@ fn lobby(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `again`, `leave`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race COURSE`, `back`, `again`,
+/// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
 /// same lobby, `remove`, `block`, `unblock`, `invite`, `take` their invitation, `follow`.
@@ -192,7 +193,7 @@ fn obey(
     mut friends: ResMut<crate::friends::Friends>,
     mut requests: MessageWriter<Request>,
     mut exit: MessageWriter<AppExit>,
-    mut printed: Local<String>,
+    (mut printed, mut lobby_printed): (Local<String>, Local<String>),
 ) {
     let Some(orders) = &auto.orders else { return };
     let password = |p: Option<&str>| protocol::Password(p.unwrap_or("").into());
@@ -210,7 +211,29 @@ fn obey(
             })),
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
             ("start", _) => drop(requests.write(Request::Start)),
-            ("again", _) => drop(requests.write(Request::Rematch)),
+            ("back", _) => drop(requests.write(Request::Back)),
+            ("again", _) => {
+                requests.write(Request::Back);
+                requests.write(Request::SetReady(true));
+            }
+            ("play", _) => {
+                // The mode and the number of a course.
+                let road = Road::from_index(second.and_then(|n| n.parse().ok()).unwrap_or(0));
+                let mode = if first == "race" { Mode::Race } else { Mode::Golf };
+                let wish = crate::net::to_wire(&MatchSetup { mode, road, ..default() });
+                match session.room.as_ref().filter(|r| r.you == r.host) {
+                    Some(r) => drop(requests.write(Request::SetSetup(MatchSetup { mode, road, ..r.setup }))),
+                    None => drop(requests.write(Request::Suggest(Some(wish.event())))),
+                }
+            }
+            ("count", _) => drop(requests.write(Request::Countdown(rest != "off"))),
+            ("out" | "host", _) => {
+                let id = session.room.iter().flat_map(|r| &r.players).find(|p| p.name == rest).map(|p| p.id);
+                let ask = if order == "out" { Request::Remove } else { Request::MakeHost };
+                if let Some(id) = id {
+                    requests.write(ask(id));
+                }
+            }
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
             ("hide", _) => settings.hidden = rest == "on",
@@ -244,6 +267,20 @@ fn obey(
     if *printed != now {
         println!("friends: {now}");
         *printed = now;
+    }
+    // What the lobby looks like from here.
+    let lobby = session.room.as_ref().map_or("none".into(), |r| {
+        let people = r.players.iter().map(|p| {
+            let marks = [(p.id == r.host, "host"), (p.ready, "ready"), (p.reading, "reading"), (p.away, "away"), (!p.connected, "lost"), (p.playing, "playing")];
+            let marks: Vec<&str> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
+            format!("{}({})", p.name, marks.join(" "))
+        });
+        let wishes = r.players.iter().filter(|p| p.suggests.is_some()).count();
+        format!("{:?} {:?} {:?} {} wishes {wishes} counts {}", session.status, r.setup.mode, r.setup.road, people.collect::<Vec<_>>().join(" "), r.counts)
+    });
+    if *lobby_printed != lobby {
+        println!("lobby: {lobby}");
+        *lobby_printed = lobby;
     }
 }
 
@@ -351,12 +388,13 @@ fn pictures(
     let results = session.status == Status::Results;
     if results && done.is_none() {
         *done = Some(now);
-        for p in session.room.iter().flat_map(|r| &r.players) {
+        for p in session.played().iter().flat_map(|r| &r.players) {
             println!("net: result {} {:?}", p.name, p.result);
         }
     }
     let ended = done.is_some_and(|t| now - t > 1.5);
-    if ended && done.is_some_and(|t| now - t > 4.0) {
+    // Whoever takes orders is told when to go.
+    if ended && auto.orders.is_none() && done.is_some_and(|t| now - t > 4.0) {
         exit.write(AppExit::Success);
     }
     let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };

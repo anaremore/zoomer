@@ -181,7 +181,7 @@ impl Talker {
         self.number = self.number.wrapping_add(1);
         match self.encoder.encode_vec_float(frame, MAX_SPOKEN) {
             Ok(sound) if !sound.is_empty() => {
-                say(Spoken { from: 0, number: self.number, last, sound });
+                say(Spoken { from: 0, number: self.number, last, sound: sound.into() });
             }
             _ => {}
         }

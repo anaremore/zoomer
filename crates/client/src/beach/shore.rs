@@ -234,11 +234,11 @@ fn town(plot: &mut Plot, i: i32, s: (f32, f32)) {
             plot.at(part.0 + 0.1).quad(q[0], q[1], q[2], q[3], TILE[1]);
         }
     }
-    plot.sheet(Town, (6.4, 11.4), (SIDEWALK, SIDEWALK), s, LAWN[(i.div_euclid(2)).rem_euclid(2) as usize]);
+    plot.sheet(Town, (6.4, 11.4), (SIDEWALK - 0.012, SIDEWALK - 0.012), s, LAWN[(i.div_euclid(2)).rem_euclid(2) as usize]);
     plot.sheet(Town, (11.4, 34.0), (SIDEWALK, SIDEWALK), s, 0xEADCC6);
     if i % 4 == 0 {
         let long = (s.0, s.0 + 4.0 * STEP);
-        for (out, y, color) in [((34.0, 90.0), (0.12, 0.6), LAWN[1]), ((90.0, 170.0), (0.6, 5.0), 0x8CCB79), ((170.0, 420.0), (5.0, 16.0), 0x79BD78)] {
+        for (out, y, color) in [((34.0, 90.0), (0.09, 0.6), LAWN[1]), ((90.0, 170.0), (0.6, 5.0), 0x8CCB79), ((170.0, 420.0), (5.0, 16.0), 0x79BD78)] {
             plot.sheet(Town, out, y, long, color);
         }
     }

@@ -50,7 +50,6 @@ pub enum Action {
     Help,
     Softer,
     Stronger,
-    SwapPedals,
     /// Also works in the menus.
     Picture,
     /// The scorecard of mini golf, for as long as it is held.
@@ -80,10 +79,10 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 42] = [
+    pub const ALL: [Action; 41] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
-        Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger, SwapPedals,
+        Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
         Picture, Card, Emote,
     ];
 
@@ -98,7 +97,7 @@ impl Action {
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
-            Help | Softer | Stronger | SwapPedals | Picture | Card | Emote => Group::Rest,
+            Help | Softer | Stronger | Picture | Card | Emote => Group::Rest,
         }
     }
 
@@ -139,7 +138,6 @@ impl Action {
             Help => "Show the controls",
             Softer => "Wheel strength down",
             Stronger => "Wheel strength up",
-            SwapPedals => "Swap the pedals",
             Picture => "Save a picture",
             Card => "Scorecard (hold)",
             Emote => "Emotes (hold)",
@@ -182,7 +180,6 @@ impl Action {
             Help => "help",
             Softer => "softer",
             Stronger => "stronger",
-            SwapPedals => "swap_pedals",
             Picture => "picture",
             Card => "card",
             Emote => "emote",
@@ -211,7 +208,7 @@ impl Action {
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
-            Help | Softer | Stronger | SwapPedals | Picture | Card | Emote => everywhere,
+            Help | Softer | Stronger | Picture | Card | Emote => everywhere,
         }
     }
 
@@ -267,7 +264,6 @@ impl Action {
                 Action::Help => [key(KeyH), None],
                 Softer => [key(BracketLeft), None],
                 Stronger => [key(BracketRight), None],
-                SwapPedals => [key(KeyP), None],
                 Picture => [key(F12), None],
                 Card => [key(KeyL), None],
                 Emote => [key(Backquote), key(KeyJ)],

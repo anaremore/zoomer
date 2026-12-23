@@ -128,7 +128,7 @@ pub static HULA: Doll = Doll {
             }
             it.lathe(v(0.0, 0.0, -0.005), &[(0.0045, 0.0045), (0.0, 0.0045)], 10, |_| DARK);
             it.cube(v(0.0, 0.002, -0.037), v(0.005, 0.005, 0.034), 0x6B3A24);
-            it.cube(v(0.0, 0.002, -0.057), v(0.009, 0.005, 0.010), 0x9A5630);
+            it.cube(v(0.0, 0.002, -0.057), v(0.009, 0.006, 0.010), 0x9A5630);
             it.cube(v(0.0, 0.0052, -0.028), v(0.0028, 0.0006, 0.052), CREAM);
             // Its strings to the front, its neck up to the left.
             let turn = Quat::from_rotation_z(0.42) * Quat::from_rotation_y(PI / 2.0) * Quat::from_rotation_x(0.0);
@@ -504,7 +504,7 @@ pub static RIVAL: Doll = Doll {
         root(0.0, 0.0, 0.0, |m, cast| {
             puck(m, 0.045, 0x5B5B86, 0x7F86B0);
             // Standing in a puddle.
-            m.lathe(v(0.004, 0.0132, -0.012), &[(0.026, 0.0), (0.0, 0.0006)], 14, |_| 0x9CC4DC);
+            m.lathe(v(0.004, 0.0134, -0.012), &[(0.026, 0.0), (0.0, 0.0006)], 14, |_| 0x9CC4DC);
             let mut pose = Pose::default();
             pose.crouch(0.22);
             pose.turn(Joint::Torso, Quat::from_rotation_x(-0.30));

@@ -9,6 +9,8 @@
 //! stream, the closer together they are and the faster, and nobody ever comes up to the one
 //! ahead. Only those near the player are there at all, in a fixed number of places.
 
+use std::sync::Arc;
+
 use crate::{exact::Exact, *};
 
 /// The road repeats after this.
@@ -166,15 +168,16 @@ impl World {
         // As random as the seed, and the same for everyone.
         let seed = self.traffic.vehicles.iter().fold(7, |h: u64, v| h.rotate_left(5) ^ v.start as u64);
         let stream = Stream::new(seed);
-        let own = self.traffic.vehicles.split_off(self.traffic.vehicles.len() - PLAYERS);
+        let own = self.traffic.vehicles[self.traffic.vehicles.len() - PLAYERS..].to_vec();
         self.traffic.hole = false;
-        self.traffic.vehicles = vec![own[0]; LANES * PLACES];
+        let mut vehicles = vec![own[0]; LANES * PLACES];
         for lane in 0..LANES {
             for n in stream.first[lane]..stream.first[lane] + PLACES as i64 {
-                self.traffic.vehicles[Stream::place(lane, n)] = stream.get(lane, n);
+                vehicles[Stream::place(lane, n)] = stream.get(lane, n);
             }
         }
-        self.traffic.vehicles.extend(own);
+        vehicles.extend(own);
+        self.traffic.vehicles = vehicles.into();
         self.traffic.stream = Some(stream);
         self.loose.clear();
         let all = self.traffic.vehicles.len();
@@ -213,7 +216,7 @@ impl World {
             for l in &mut self.loose {
                 l.body.s += by;
             }
-            for v in &mut self.traffic.vehicles {
+            for v in Arc::make_mut(&mut self.traffic.vehicles) {
                 v.start += by as i64 * UNITS;
             }
             if let Some(stream) = &mut self.traffic.stream {
@@ -257,7 +260,7 @@ impl World {
 
     /// Somebody else takes this place in the traffic.
     fn replace(&mut self, place: usize, v: Vehicle) {
-        self.traffic.vehicles[place] = v;
+        *self.traffic.change(place) = v;
         if self.slots[place] > 0 {
             self.loose.remove(self.slots[place] as usize - 1);
             self.renumber();

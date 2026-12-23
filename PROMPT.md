@@ -83,6 +83,14 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 - The finish makes a point of the style being banked: the round's points count up large
   during the close pass, split into near misses, drifts and the rest, then drop into the
   player's saved total. In golf it also shows the strokes they took off.
+- Alone, the result is a card on the right (`results.rs`), never over the driver's face, in the order of
+  what matters: the result, large; how it compares with the player's best; one next goal (the place above on the board, else
+  the target of the course, else nothing); the style; at most two lines of news; and what to do next as real
+  buttons, "Go again" first. A number that isn't known is never shown. Text on it always wraps inside the card.
+- Personal bests last: one for each course, mode, amount of traffic and version of the rules, in the settings
+  file. Rounds with the bot, replays, things tried on and altered starts don't count.
+- The tip about a course's legendary car shows after the first finish there and then after every fifth, and
+  never next to better news.
 - Before the countdown a 7 second cinematic shows the cars: along the front bumpers,
   down the side, then down over the waiting traffic to behind the player's car.
   Solo players can skip it. Restarting skips it. Online it always plays, in step for
@@ -809,7 +817,7 @@ below). Sharing between servers is still a plan.
 - "Players" on the page switches between everyone and friends. The game sends the codes of its
   friends with that question, and the server forgets them after the answer. Friends who hide
   their name are left out, or a list of one friend would say whose hidden result it is.
-- A place on a board shows as a badge at the finish and beside the results of a match, not as text. The higher
+- A place on a board shows as a badge at the finish and beside the results of a match, and small on the card of a round alone. The higher
   the place, the more it shines: gold with a crown and confetti for the first, then silver, bronze, pink up to
   the tenth, and a plain one below. All time counts for the first three, else the week.
 

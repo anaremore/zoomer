@@ -24,7 +24,7 @@
 2. Windows may warn you while the game is still new: **More info**, where it names Austin Naremore as the publisher,
    then **Run anyway**. A Mac always stops it once, as Apple hasn't checked it: **Done**, then System Settings, Privacy & Security, scroll down, **Open Anyway**.
    Or on a Mac paste this into Terminal, which puts the game into Applications without any warning
-   ([what it does](scripts/get-mac.sh)):
+   ([what it does](scripts/get-mac.sh)). It trusts what this page on GitHub offers, without Apple's or your own second look:
    ```sh
    curl -fsSL https://raw.githubusercontent.com/anaremore/zoomer/main/scripts/get-mac.sh | sh
    ```
@@ -103,6 +103,7 @@ Everything can be changed in Settings, Buttons. **F12** saves a picture.
 ## More
 
 - [Playing](docs/PLAYING.md): on foot, friends, voice chat, your own music, where things are saved
+- [Your privacy](docs/PRIVACY.md): what the game sends, to whom, and what others can see
 - [Running a server](docs/SERVER.md): settings, lobbies that are always there, bots, leaderboards
 - [Building it](docs/BUILDING.md): what is where, tests, pictures, releases
 - [PROMPT.md](PROMPT.md): the full design

@@ -264,7 +264,9 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     // The dashboard runs from door to door, wherever the driver sits.
     let (w, middle) = (spec.half_width * if open { 0.8 } else { 0.9 }, -eye.x);
     m.block_at(middle, (-0.62, -0.27), (w, -1.02, -0.70), (w, -1.06, -0.66), DARK);
-    m.block_at(middle, (-0.27, -0.25), (w, -1.08, -0.65), (w, -1.08, -0.67), TOP);
+    // Where there is no windshield frame to hide it, it ends where the hood does.
+    let front = hollow(kind).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
+    m.block_at(middle, (-0.27, -0.25), (w, front, -0.65), (w, front, -0.67), TOP);
     m.cube(v(middle, -0.33, -0.655), v(w * 1.96, 0.025, 0.02), paint);
     // Hooded gauges.
     m.block((-0.26, -0.095), (0.21, -0.98, -0.71), (0.19, -0.92, -0.69), TOP);

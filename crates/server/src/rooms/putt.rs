@@ -76,8 +76,8 @@ impl Party {
     pub(super) fn first_tee(&mut self) {
         self.signed = None;
         self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
-        let row = self.setup.row(self.seats.len());
-        for seat in &mut self.seats {
+        let row = self.setup.row(self.seats.iter().filter(|s| s.playing).count());
+        for seat in self.seats.iter_mut().filter(|s| s.playing) {
             seat.round = Round { row, ..Round::default() };
             if self.green.is_some() {
                 (seat.ball.tick, seat.ball.ball) = (GO_TICK, seat.teed(0));

@@ -12,7 +12,7 @@ use protocol::{
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 
 use super::{
-    CHAT_KEPT, Player, PlayerResult, Request, Room, Said, Session, Status,
+    CHAT_KEPT, Left, Player, PlayerResult, Request, Room, Said, Session, Status,
     clock::Clock,
     link::{Event, Link},
     track::Track,
@@ -30,6 +30,8 @@ use crate::{
 const SEND_AFTER_END: u32 = TICK_RATE / 2;
 pub struct Client {
     link: Option<Link>,
+    /// The address of the server.
+    server: String,
     /// Code of the room we want to join.
     asked: Option<String>,
     token: Option<protocol::Token>,
@@ -69,6 +71,8 @@ pub struct Client {
 
 /// What is asked for in a lobby shows without the server's word for this long.
 const HOPE: Duration = Duration::from_millis(1500);
+/// Seconds that the host counts down.
+const COUNTDOWN: f32 = 10.0;
 
 /// Changes the room as the server will. Returns whether it was like that already.
 fn grant(wish: &Request, room: &mut Room) -> bool {
@@ -78,6 +82,11 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
         same
     }
     let you = room.you;
+    if let Request::Remove(id) = wish {
+        let before = room.players.len();
+        room.players.retain(|p| p.id != *id);
+        return room.players.len() == before;
+    }
     let me = room.players.iter_mut().find(|p| p.id == you);
     match wish {
         Request::SetSetup(setup) => put(&mut room.setup, from_wire(&to_wire(setup).tidy())),
@@ -85,6 +94,10 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
         Request::SetBots(bots) => put(&mut room.bots, *bots),
         Request::SetReady(ready) => me.is_none_or(|p| put(&mut p.ready, *ready)),
         Request::SetColor(color) => me.is_none_or(|p| put(&mut p.color, *color)),
+        Request::Back => me.is_none_or(|p| put(&mut p.reading, false)),
+        Request::Suggest(event) => me.is_none_or(|p| put(&mut p.suggests, *event)),
+        Request::Countdown(on) => put(&mut room.counts, *on),
+        Request::MakeHost(id) => put(&mut room.host, *id),
         // What everybody drives there is up to the course.
         Request::SetCar(car) => room.setup.is_putt() || me.is_none_or(|p| put(&mut p.car, *car)),
         _ => true,
@@ -136,7 +149,7 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
 }
 
 /// As the menus and our world know it.
-fn from_wire(setup: &protocol::Setup) -> MatchSetup {
+pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
     MatchSetup {
         mode: setup.mode.into(),
         road: Road::from_index(setup.road),
@@ -192,6 +205,7 @@ impl Default for Client {
         let base = Instant::now();
         Self {
             link: None,
+            server: String::new(),
             asked: None,
             token: None,
             pass: None,
@@ -262,7 +276,16 @@ impl Client {
                 return self.send(ToServer::Setup(to_wire(setup)));
             }
             Request::Start => return self.send(ToServer::Start),
-            Request::Rematch => return self.send(ToServer::Rematch),
+            Request::Back => {
+                if session.card.is_some() {
+                    self.back(session);
+                }
+                return self.send(ToServer::Back);
+            }
+            Request::Suggest(event) => return self.send(ToServer::Suggest(*event)),
+            Request::Countdown(on) => return self.send(ToServer::Countdown(*on)),
+            Request::Remove(id) => return self.send(ToServer::Remove(*id)),
+            Request::MakeHost(id) => return self.send(ToServer::MakeHost(*id)),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
@@ -279,17 +302,30 @@ impl Client {
             enter,
         };
         self.link = Some(Link::open(&me.server, hello, self.base));
+        self.server = me.server.clone();
         session.status = Status::Connecting;
     }
 
     fn reset(&mut self, session: &mut Session) {
+        if let Some(room) = &session.room {
+            session.left = Some(Left { server: std::mem::take(&mut self.server), code: room.code.clone(), name: room.name.clone() });
+        }
         // Dropping the old link leaves its room.
         *self = Self { pass: self.pass.take(), ..Self::default() };
         *session = Session {
             error: session.error.take(),
             listing: std::mem::take(&mut session.listing),
+            left: session.left.take(),
             ..Session::default()
         };
+    }
+
+    /// Done with the match and its results.
+    fn back(&mut self, session: &mut Session) {
+        session.status = Status::Lobby;
+        session.card = None;
+        self.playing = None;
+        self.tracks.clear();
     }
 
     /// What the player said to get into this server.
@@ -370,6 +406,13 @@ impl Client {
                         self.clock.sample(sent, server, at);
                         session.ping_ms = self.clock.ping_ms();
                     }
+                    ToClient::Results(card) => {
+                        session.status = Status::Results;
+                        session.card = Some(self.shown(&card));
+                        if let Some(m) = &mut self.playing {
+                            m.over = true;
+                        }
+                    }
                     ToClient::Room(room) => begin = self.enter(room, session).or(begin),
                     ToClient::News(mut news) => {
                         if let Some(tick) = self.tick(at) {
@@ -422,6 +465,9 @@ impl Client {
                     session.error = Some(why.text().into());
                     let asked = self.asked.take();
                     self.reset(session);
+                    if matches!(why, Refusal::LetGo | Refusal::NoEntry) {
+                        session.left = None;
+                    }
                     if why == Refusal::ServerLocked {
                         self.pass = None;
                     }
@@ -441,9 +487,12 @@ impl Client {
         session.time_left = None;
         // Never during a match, when the clock may only change gradually.
         let starts = self.room.as_ref().and_then(|r| r.starts);
-        session.starts_in = starts.and_then(|at| {
+        let starts_in = starts.and_then(|at| {
             Some((at as f64 / 1e6 - self.clock.server_time(now, false)?).max(0.0) as f32)
         });
+        // Before the server's word on it, all of them are left.
+        let counts = session.room.as_ref().is_some_and(|r| r.counts);
+        session.starts_in = counts.then(|| starts_in.unwrap_or(COUNTDOWN));
         if self.playing.as_ref().is_none_or(|m| m.over) {
             return begin;
         }
@@ -523,8 +572,15 @@ impl Client {
     /// Shows the room as the server has it, but for what we have asked for a moment ago.
     fn show_room(&mut self, session: &mut Session) {
         let Some(room) = &self.room else { return };
+        let mut room = self.shown(room);
+        self.wishes.retain(|(wish, at)| at.elapsed() < HOPE && !grant(wish, &mut room));
+        session.room = Some(room);
+    }
+
+    /// A room as the menus know it.
+    fn shown(&self, room: &protocol::Room) -> Room {
         let (setup, road) = (from_wire(&room.setup), Road::from_index(room.setup.road));
-        session.room = Some(Room {
+        Room {
             code: room.code.clone(),
             name: room.name.clone(),
             locked: room.locked,
@@ -533,6 +589,7 @@ impl Client {
             host: room.host,
             hear: room.hear,
             bots: room.bots,
+            counts: room.starts.is_some(),
             setup,
             green: room.green,
             players: room
@@ -552,6 +609,9 @@ impl Client {
                     bot: p.bot,
                     ready: p.ready,
                     connected: p.connected,
+                    away: p.away,
+                    reading: p.reading,
+                    suggests: p.suggests,
                     deaths: p.deaths,
                     playing: p.playing,
                     card: p.card,
@@ -565,9 +625,6 @@ impl Client {
                     }),
                 })
                 .collect(),
-        });
-        if let Some(room) = &mut session.room {
-            self.wishes.retain(|(wish, at)| at.elapsed() < HOPE && !grant(wish, room));
         }
     }
 
@@ -578,14 +635,16 @@ impl Client {
         let in_match = self.me().is_some_and(|p| p.playing);
         session.waiting = false;
         match phase {
-            Phase::Lobby => {
-                session.status = Status::Lobby;
-                self.playing = None;
-                self.tracks.clear();
+            // As long as the results are up, it goes on behind them.
+            Phase::Lobby | Phase::Results => {
+                if session.card.is_none() || !self.me().is_some_and(|p| p.reading) {
+                    self.back(session);
+                }
                 None
             }
             Phase::Playing { number, start, deadline } if in_match => {
                 session.status = Status::Playing;
+                session.card = None;
                 if let Some(m) = self.playing.as_mut().filter(|m| m.number == number) {
                     m.deadline = deadline;
                     return None;
@@ -620,15 +679,8 @@ impl Client {
                 Some(setup)
             }
             Phase::Playing { .. } => {
-                session.status = Status::Lobby;
+                self.back(session);
                 session.waiting = true;
-                None
-            }
-            Phase::Results => {
-                session.status = Status::Results;
-                if let Some(m) = &mut self.playing {
-                    m.over = true;
-                }
                 None
             }
         }

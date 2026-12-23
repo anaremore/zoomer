@@ -23,9 +23,6 @@ use crate::{
 };
 
 mod bath;
-mod crowd;
-#[cfg(test)]
-mod flat;
 mod ground;
 mod park;
 mod props;
@@ -37,6 +34,7 @@ mod tee;
 pub use bath::level as tide;
 pub use ground::SHORE;
 
+pub use props::crowd;
 pub use shows::{liven, plugin};
 
 /// The scenery has noticed somebody, or does something worth hearing: see `audio::caddie`. Where is across and along.
@@ -448,7 +446,8 @@ pub fn mark(w: &World, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
     if best.0 == best.1 {
         return None;
     }
-    let ground = |p: Vec3| p.with_y(floor(p.x, -p.z));
+    let hole = putt::hole_at(-from.z);
+    let ground = |p: Vec3| p.with_y(if hole.inside(p.x, -p.z) { ground::shown(hole, p.x, -p.z) } else { floor(p.x, -p.z) });
     let [a, b] = [along(best.0), along(best.1)].map(ground);
     let middle = (a + b) / 2.0;
     let [x, z] = [Vec3::X, Vec3::Z].map(|d| ground(middle + d * 0.15) - ground(middle - d * 0.15));
