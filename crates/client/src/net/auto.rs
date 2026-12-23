@@ -506,7 +506,7 @@ fn raids(
             commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{}-{who}-{name}.png", heist.round + 1)));
         }
     }
-    if taken.3 > 0 && w.tick > taken.3 + 3 * sim::TICK_RATE && heist.round + 1 >= auto.rounds {
+    if !auto.clips && taken.3 > 0 && w.tick > taken.3 + 3 * sim::TICK_RATE && heist.round + 1 >= auto.rounds {
         exit.write(AppExit::Success);
     }
 }

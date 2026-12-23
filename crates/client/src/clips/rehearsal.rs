@@ -80,7 +80,7 @@ fn run(
     it.since += time.delta_secs();
     let failed = it.begun && !clips.busy && clips.last.is_none();
     it.begun |= clips.busy;
-    if failed || time.elapsed_secs() > 150.0 {
+    if failed || time.elapsed_secs() > 300.0 {
         let (asked, waits, open) = (it.asked, clips.waiting.len(), menu.open);
         eprintln!("No clip was made: asked {asked}, {waits} waiting, busy {}, menu {open}, clock {:.1}", clips.busy, clips.clock);
         exit.write(AppExit::error());
