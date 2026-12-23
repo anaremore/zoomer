@@ -60,15 +60,34 @@ pub fn pace(age: f32) -> f32 {
     0.26 * (1.0 - t * t * (3.0 - 2.0 * t))
 }
 
+/// Where the camera is on the road, as `x` and `s`.
+fn stand(car: &sim::Car, age: f32) -> (f32, f32) {
+    // From the side with more room.
+    let side = if car.x > 0.0 { -1.0 } else { 1.0 };
+    let turn = 0.35 + 0.75 * (1.0 - (-age * 0.7).exp());
+    ((car.x + side * turn.sin() * 7.5).clamp(-HALF_ROAD + 0.6, HALF_ROAD - 0.6), car.s - turn.cos() * 7.5)
+}
+
+/// The traffic goes on after a crash, and nobody may drive through the picture.
+pub fn in_the_way(game: &Game, b: &sim::Body, wreck: bool) -> bool {
+    let Some(end) = game.wreck else { return false };
+    let car = &game.world.car;
+    let eye = stand(car, end.age);
+    // What was hit is part of the picture, unless the camera would be inside of it.
+    let reach = if wreck { 3 } else { 8 };
+    (0..=reach).any(|i| {
+        let t = i as f32 / 10.0;
+        let (x, s) = (eye.0 + (car.x - eye.0) * t, eye.1 + (car.s - eye.1) * t);
+        (x - b.x).abs() < b.half_width + 0.8 && (s - b.s).abs() < b.half_length + 1.2
+    })
+}
+
 /// The camera leaves its place behind the car and comes round to its side.
 pub fn shot(game: &Game, age: f32, last: (Vec3, Vec3, f32)) -> (Vec3, Vec3, f32) {
     let car = &game.world.car;
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    // From the side with more room.
-    let side = if car.x > 0.0 { -1.0 } else { 1.0 };
-    let turn = 0.35 + 0.75 * (1.0 - (-age * 0.7).exp());
-    let x = (car.x + side * turn.sin() * 7.5).clamp(-HALF_ROAD + 0.6, HALF_ROAD - 0.6);
-    let eye = at(ROAD, x, 1.9, car.s - turn.cos() * 7.5);
+    let (x, s) = stand(car, age);
+    let eye = at(ROAD, x, 1.9, s);
     let to = at(ROAD, car.x, 0.8, car.s);
     // The card is on the right, so the car goes to the left of the middle.
     let right = (to - eye).cross(Vec3::Y).normalize_or_zero();

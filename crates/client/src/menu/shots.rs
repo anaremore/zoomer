@@ -427,6 +427,7 @@ fn script() -> Vec<Step> {
         Key(KeyS),
         Key(KeyS),
         Key(KeyS),
+        Key(KeyS),
         ENTER,
         Check("the leaderboards open on what I play", |w| {
             let c = w.resource::<Boards>().choice;
@@ -1782,6 +1783,7 @@ fn script() -> Vec<Step> {
         ESC,
         Check("all the way back", |w| page(w) == Some(Page::Main)),
         // Solo play and pause.
+        UP,
         UP,
         ENTER,
         ENTER,

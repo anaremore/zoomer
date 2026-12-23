@@ -36,7 +36,7 @@ use crate::{
     track::at,
 };
 
-pub use show::{AGAIN, Wreck, pace, shot};
+pub use show::{AGAIN, Wreck, in_the_way, pace, shot};
 
 const ROAD: Road = Road::CutUp;
 /// Meters of road in a chunk, and how many make a lap.
