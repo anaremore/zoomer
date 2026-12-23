@@ -230,8 +230,8 @@ signing tool, `scripts/smoke.sh` and GitHub refuse them.
   The version comes from `Cargo.toml`.
   The first time takes a while: it builds in a folder of its own, `target/app`, so that the program
   doesn't name the folders of whoever built it.
-- `MUSIC=music scripts/mac-app.sh` puts the tracks of that folder inside. Without them the game
-  also looks for a folder `music` next to the app.
+- The songs in `music` are inside the program, as they are in every copy for players (`--features player`).
+  Any other build reads them from that folder.
 - It is signed ad hoc, without a certificate from Apple. So macOS stops a downloaded copy the first time:
   open it once, then allow it under System Settings, Privacy & Security.
 - `crates/client/icon/icon.py` draws all the icons.

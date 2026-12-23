@@ -1,10 +1,11 @@
-//! Plays the owner's tracks from the `music` folder. Missing folders, missing
-//! files and files that cannot be read all just mean silence.
+//! Plays the songs of the game, or a player's own from a `music` folder instead of them. Missing
+//! folders, missing files and files that cannot be read all just mean silence.
 
 use std::{
     f32::consts::{FRAC_PI_2, PI},
     fs::File,
-    path::{Path, PathBuf},
+    io::Cursor,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -19,10 +20,31 @@ use symphonia::core::{
     codecs::audio::{AudioDecoder, AudioDecoderOptions},
     errors::Error,
     formats::{FormatReader, TrackType, probe::Hint},
-    io::MediaSourceStream,
+    io::{MediaSource, MediaSourceStream},
 };
 
 use super::{beat, dsp::Noise};
+
+/// Folder and name, and what is in the file.
+type Song = (&'static str, &'static [u8]);
+// `SONGS`: the ones in the program itself. See `build.rs`.
+include!(concat!(env!("OUT_DIR"), "/songs.rs"));
+
+/// Where a track comes from.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    File(PathBuf),
+    Inside(&'static str, &'static [u8]),
+}
+
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Source::File(path) => path.display().fmt(f),
+            Source::Inside(name, _) => name.fmt(f),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Folder {
@@ -92,13 +114,12 @@ fn default_roots() -> Vec<PathBuf> {
     let beside = program.as_ref().and_then(|p| Some(p.parent()?.join("music")));
     // In `Zoomer.app` the program is in Contents/MacOS, where only programs may be.
     let app = program.as_ref().and_then(|p| p.parent()?.parent()).filter(|p| p.ends_with("Contents"));
-    let inside = app.map(|p| p.join("Resources/music"));
     let next_to = app.and_then(|p| Some(p.parent()?.parent()?.join("music")));
     let here = std::env::current_dir().ok().map(|p| p.join("music"));
     // Survives an update of the game.
     let own = crate::settings::own_folder().map(|p| p.join("music"));
     let mut roots: Vec<PathBuf> = Vec::new();
-    for root in [own, beside, inside, next_to, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
+    for root in [own, beside, next_to, here].into_iter().flatten().filter_map(|p| p.canonicalize().ok()) {
         if !roots.contains(&root) {
             roots.push(root);
         }
@@ -109,7 +130,7 @@ fn default_roots() -> Vec<PathBuf> {
 /// The music thread. Gets what to play, and what the course would have. Keeps the queue to the mixer full until the game ends.
 pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
-    let mut jukebox = Jukebox::new(default_roots(), seed);
+    let mut jukebox = Jukebox::new(default_roots(), SONGS, seed);
     let mut chunk = [[0.0; 2]; 512];
     let mut listener = beat::Listener::new(beat);
     let room = out.slots();
@@ -141,10 +162,11 @@ pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rat
 /// Picks tracks and blends between them.
 pub struct Jukebox {
     roots: Vec<PathBuf>,
+    inside: &'static [Song],
     folder: Option<Folder>,
     /// Still to play before the folder is shuffled again.
-    bag: Vec<PathBuf>,
-    last: Option<PathBuf>,
+    bag: Vec<Source>,
+    last: Option<Source>,
     /// The current track is last. Earlier ones are fading out.
     decks: Vec<Deck>,
     rng: Noise,
@@ -157,9 +179,10 @@ struct Deck {
 }
 
 impl Jukebox {
-    pub fn new(roots: Vec<PathBuf>, seed: u32) -> Self {
+    pub fn new(roots: Vec<PathBuf>, inside: &'static [Song], seed: u32) -> Self {
         Self {
             roots,
+            inside,
             folder: None,
             bag: Vec::new(),
             last: None,
@@ -168,20 +191,31 @@ impl Jukebox {
         }
     }
 
-    fn scan(&self, folder: Folder) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = self
+    fn scan(&self, folder: Folder) -> Vec<Source> {
+        let mut found: Vec<Source> = folder.names().iter().flat_map(|name| self.scan_one(name)).collect();
+        found.sort();
+        found
+    }
+
+    /// Whoever puts their own tracks into a folder hears only those there.
+    fn scan_one(&self, name: &str) -> Vec<Source> {
+        let own: Vec<Source> = self
             .roots
             .iter()
-            .flat_map(|root| folder.names().iter().filter_map(move |name| std::fs::read_dir(root.join(name)).ok()))
+            .filter_map(|root| std::fs::read_dir(root.join(name)).ok())
             .flatten()
             .filter_map(|entry| Some(entry.ok()?.path()))
             .filter(|path| {
                 let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 EXTENSIONS.iter().any(|e| e.eq_ignore_ascii_case(extension))
             })
+            .map(Source::File)
             .collect();
-        found.sort();
-        found
+        if !own.is_empty() {
+            return own;
+        }
+        let here = |song: &&Song| song.0.split_once('/').is_some_and(|(folder, _)| folder == name);
+        self.inside.iter().filter(here).map(|(name, bytes)| Source::Inside(name, bytes)).collect()
     }
 
     pub fn switch_to(&mut self, mut folder: Folder, course: Folder) {
@@ -229,15 +263,15 @@ impl Jukebox {
                 self.bag.rotate_right(1);
             }
         }
-        while let Some(path) = self.bag.pop() {
-            match Track::open(&path) {
+        while let Some(source) = self.bag.pop() {
+            match Track::open(&source) {
                 Ok(track) => {
-                    info!("music: {}", path.display());
-                    self.last = Some(path);
+                    info!("music: {source}");
+                    self.last = Some(source);
                     self.decks.push(Deck { track, fade, leaving: false });
                     return;
                 }
-                Err(error) => warn!("skipping {}: {error}", path.display()),
+                Err(error) => warn!("skipping {source}: {error}"),
             }
         }
     }
@@ -295,11 +329,14 @@ struct Track {
 }
 
 impl Track {
-    fn open(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(|e| e.to_string())?;
-        let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    fn open(source: &Source) -> Result<Self, String> {
+        let (bytes, name): (Box<dyn MediaSource>, PathBuf) = match source {
+            Source::File(path) => (Box::new(File::open(path).map_err(|e| e.to_string())?), path.clone()),
+            Source::Inside(name, bytes) => (Box::new(Cursor::new(*bytes)), name.into()),
+        };
+        let stream = MediaSourceStream::new(bytes, Default::default());
         let mut hint = Hint::new();
-        if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
+        if let Some(extension) = name.extension().and_then(|e| e.to_str()) {
             hint.with_extension(extension);
         }
         let reader = symphonia::default::get_probe()
@@ -424,4 +461,22 @@ fn make_filter(cutoff: f32) -> Vec<[f32; REACH * 2]> {
             weights
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_tracks_take_the_place_of_the_songs_of_the_game() {
+        let root = std::env::temp_dir().join(format!("zoomer-music-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("beach")).unwrap();
+        let own = root.join("beach/mine.ogg");
+        std::fs::write(&own, b"x").unwrap();
+        let jukebox = Jukebox::new(vec![root.clone()], &[("beach/ours.ogg", b"y"), ("menu/ours.ogg", b"z")], 1);
+        let (beach, menu) = (jukebox.scan(Folder::Beach), jukebox.scan(Folder::Menu));
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(beach, [Source::File(own)]);
+        assert_eq!(menu, [Source::Inside("menu/ours.ogg", b"z")]);
+    }
 }

@@ -1907,6 +1907,23 @@ fn person(v: &View, rows: Rows) -> Vec<El> {
 // --------------------------------------------------------------- Settings
 
 /// A newer version of the game: what it brings, how far along it is, and what went wrong.
+/// What goes on while an update downloads, more or less. The next one every few percent.
+const PACKING: [&str; 13] = [
+    "Pumping up the giant pink ball",
+    "Teaching traffic to signal. It isn't listening",
+    "Tuning the engines, and then the songs",
+    "Asking the bus to stay in its lane",
+    "Polishing dents back in",
+    "Raking the sand traps",
+    "Untangling the conveyor belts",
+    "Negotiating with the police about the last round",
+    "Looking for the hole. It was here yesterday",
+    "Convincing the Putter that it is a motorcycle",
+    "Hiding the evidence from the parking lot",
+    "Putting the ramps back where they landed",
+    "Folding everybody into the car",
+];
+
 fn update(v: &View, rows: Rows) -> Vec<El> {
     const WIDTH: f32 = 860.0;
     let lead = |text: String| bold(text, 32.0, CREAM).inset();
@@ -1943,7 +1960,10 @@ fn update(v: &View, rows: Rows) -> Vec<El> {
             let bar = El::new(Node { height: px(16), margin: UiRect::axes(px(16), px(8)), ..default() }).fill(EMPTY).kids([
                 El::new(Node { width: percent_of(*percent), height: percent_of(100), ..default() }).fill(ACCENT),
             ]);
-            let word = if *percent < 100 { format!("{percent}%") } else { "Unpacking and checking it".into() };
+            let word = match PACKING.get(usize::from(*percent) * PACKING.len() / 100) {
+                Some(joke) => format!("{percent}%  {joke}"),
+                None => "Unpacking it, and checking that it is really ours".into(),
+            };
             body.kids([
                 lead(format!("Getting Zoomer {version}")),
                 bar,
