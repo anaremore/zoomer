@@ -74,8 +74,6 @@ pub const TRAILERS: [(Rgb, Rgb); 4] =
     [(0xF3E3C8, 0xE0733C), (0x5C8FB8, 0xF3E3C8), (0xEDB23F, 0x4F7F62), (0xC9D6C8, 0x8C5F86)];
 
 const CHUNK: f32 = 100.0;
-/// Black lines left on the road by sliding tires.
-const MARKS: usize = 360;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
 const BLUR_SAMPLES: u32 = 6;
@@ -123,8 +121,6 @@ enum Inside {
 /// Lies or flies about in the world, and has to come along where the endless road starts over.
 #[derive(Component)]
 pub struct OnRoad;
-#[derive(Component)]
-struct Mark(usize);
 /// A lamp over the start: which one, and whether it is the green one.
 #[derive(Component)]
 struct StartLamp(usize, bool);
@@ -227,7 +223,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(PostUpdate, aim.after(TransformSystems::Propagate))
         .add_systems(
             Update,
-            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, marks, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
+            (spawn_world, (spawn_traffic, lamps_on).chain(), (legends::drivers::seat_them, legends::drivers::act).chain(), spawn_player, (wear::own, wear::parked, plates), place, inside, start_lamps, strobe, crate::place::drift, (crew::animate, crew::take_offence, crate::spiral::animate, crate::beach::animate, quarry::shows::animate, quarry::shows::warn, (studio::shows::warn, studio::shows::animate, studio::credits::bill, studio::credits::run, crate::hill::shows::warn, crate::hill::shows::animate).chain(), courses::rumor).chain(), trail, burst, camera, aim_line).chain().in_set(Draw),
         )
         // Where the light changes along the way, it goes by where the camera is by now.
         .add_systems(Update, relight.after(Draw).after(crate::flyover::fly));
@@ -858,20 +854,6 @@ fn setup(
             Visibility::Hidden,
             NotShadowCaster,
             TrailDot(i),
-        ));
-    }
-    let mut mark = Shape::new();
-    mark.glowing().floor((-0.12, 0.12), (-0.5, 0.5), 0.0, 0x2C2440);
-    let mark = meshes.add(mark.build());
-    for i in 0..MARKS {
-        commands.spawn((
-            Mesh3d(mark.clone()),
-            MeshMaterial3d(ink.clone()),
-            Transform::from_scale(Vec3::ZERO),
-            Visibility::Hidden,
-            NotShadowCaster,
-            Mark(i),
-            OnRoad,
         ));
     }
     for _ in 0..SHARDS {
@@ -1678,82 +1660,6 @@ fn inside(
 
 /// How high the marks of tires lie over a road.
 pub const MARK: f32 = 0.022;
-
-/// Sliding back tires leave black lines behind.
-fn marks(
-    game: Res<Game>,
-    mut marks: Query<(&Mark, &mut Transform, &mut Visibility)>,
-    // Which comes next, where the last one ended, and when and where the car was.
-    mut state: Local<(usize, Option<[Vec3; 2]>, f32, Vec3)>,
-) {
-    let w = &game.world;
-    if game.film.is_replay() {
-        return;
-    }
-    let (next, last, time, was) = &mut *state;
-    let fresh = w.time < *time;
-    let passed = w.time - *time;
-    *time = w.time;
-    let spec = w.car.kind.spec();
-    let body = pose(w);
-    let bike = w.car.kind.is_bike();
-    let now = [-1.0, 1.0].map(|side| {
-        let across = if bike { 0.0 } else { spec.half_width - 0.1 };
-        let wheel = Vec3::new(side * across, 0.0, spec.half_length * 0.62);
-        let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
-        let place = match w.road {
-            Road::PuttPalace => place.with_y(palace::floor(place.x, -place.z)),
-            road if road.hilly() => {
-                let (x, s) = on_road(w.road, place, w.car.s);
-                at(w.road, x, road.floor(x, s), s)
-            }
-            _ => place,
-        };
-        place + Vec3::Y * MARK
-    });
-    if fresh {
-        *last = None;
-        marks.iter_mut().for_each(|(.., mut v)| _ = v.set_if_neq(Visibility::Hidden));
-    }
-    let putts = w.road == Road::PuttPalace;
-    // Put back somewhere, in the air, or down in the cup.
-    let moved = body.translation.distance(std::mem::replace(was, body.translation));
-    let off = putts && (moved > w.car.speed.abs() * passed * 2.0 + 0.3 || (w.car.fall.y - palace::floor(w.car.x, w.car.s)).abs() > 0.15)
-        || w.road.hilly() && w.car.fall.y > w.road.floor(w.car.x, w.car.s) + 0.1;
-    if off || w.car.wheelspin < 0.35 || w.car.speed.abs() < 1.0 {
-        *last = None;
-        return;
-    }
-    let from = *last.get_or_insert(now);
-    let gap = from[0].distance(now[0]);
-    if gap < 0.7 {
-        return;
-    }
-    *last = Some(now);
-    if gap > 8.0 {
-        return;
-    }
-    let slots = [*next, *next + 1];
-    *next = (*next + 2) % MARKS;
-    for (mark, mut t, mut v) in &mut marks {
-        let Some(side) = slots.iter().position(|s| *s == mark.0) else { continue };
-        // One line for bikes, and a thin one.
-        let piece = if bike && side == 1 { None } else if putts { palace::mark(w, from[side], now[side]) } else { Some((from[side], now[side], Vec3::Y)) };
-        let Some((from, to, up)) = piece else {
-            v.set_if_neq(Visibility::Hidden);
-            continue;
-        };
-        v.set_if_neq(Visibility::Inherited);
-        let along = to - from;
-        t.translation = (to + from) / 2.0;
-        t.rotation = Quat::from_rotation_arc(Vec3::NEG_Z, along.normalize_or(Vec3::NEG_Z));
-        if putts {
-            t.look_to(along, up);
-            t.translation += up * MARK;
-        }
-        t.scale = Vec3::new(if bike { 0.45 } else { 1.0 }, 1.0, along.length() + 0.08);
-    }
-}
 
 fn place(
     game: Res<Game>,

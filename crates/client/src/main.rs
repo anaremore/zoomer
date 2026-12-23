@@ -100,6 +100,7 @@ mod settings;
 mod shade;
 mod shop;
 mod signals;
+mod skids;
 mod spiral;
 mod steel;
 mod stroll;
@@ -735,7 +736,7 @@ fn main() -> AppExit {
         .add_plugins((
             art::plugin,
             audio::plugin,
-            (scene::plugin, shade::plugin, flame::plugin, rain::plugin),
+            (scene::plugin, skids::plugin, shade::plugin, flame::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
