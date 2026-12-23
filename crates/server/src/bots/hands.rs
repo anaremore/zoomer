@@ -133,7 +133,9 @@ impl Hands {
         let mut input = self.now;
         let step = t.wrists * sim::DT;
         // Looks away: the wheel stays where it is.
-        let aim = if dreams { self.steer } else { input.steer + self.stray.0 };
+        // And with everything the wrong way round it now and then mixes up left and right, like anybody.
+        let mixed = if w.twist == Some(sim::Twist::Mirror) { -0.35 } else { 1.0 };
+        let aim = if dreams { self.steer * mixed } else { input.steer + self.stray.0 };
         self.steer += (aim - self.steer).clamp(-step, step);
         input.steer = self.steer.clamp(-1.0, 1.0);
 

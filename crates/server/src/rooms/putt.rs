@@ -75,17 +75,19 @@ impl Party {
     /// Everybody is behind the first tee.
     pub(super) fn first_tee(&mut self) {
         self.signed = None;
-        self.green = self.is_putt().then(|| Green { hole: 0, since: GO_TICK, until: GO_TICK + limit(0) });
+        let first = self.setup.holes().0 as u8;
+        self.green = self.is_putt().then(|| Green { hole: first, since: GO_TICK, until: GO_TICK + limit(first) });
         let row = self.setup.row(self.seats.iter().filter(|s| s.playing).count());
         for seat in self.seats.iter_mut().filter(|s| s.playing) {
-            seat.round = Round { row, ..Round::default() };
+            // A part of the course: what comes before counts for nothing.
+            seat.round = Round { row, hole: first, card: Card { holes: first, ..Card::default() }, ..Round::default() };
             if self.green.is_some() {
-                (seat.ball.tick, seat.ball.ball) = (GO_TICK, seat.teed(0));
-                seat.last.body = Body::Driving(seat.parked(0));
+                (seat.ball.tick, seat.ball.ball) = (GO_TICK, seat.teed(first));
+                seat.last.body = Body::Driving(seat.parked(first));
             }
         }
         if let Some(traffic) = &mut self.traffic {
-            traffic.line_up(row);
+            traffic.line_up(row, first.into());
         }
     }
 
@@ -95,7 +97,7 @@ impl Party {
         let Some(green) = self.green else { return true };
         let behind = self.seats.iter().any(|s| s.id == id && s.round.hole < green.hole);
         if tick < green.since {
-            return behind || green.hole == 0;
+            return behind || usize::from(green.hole) == self.setup.holes().0;
         }
         if behind {
             self.go_on(id, green);
@@ -145,10 +147,11 @@ impl Party {
         late.into_iter().for_each(|id| self.go_on(id, green));
 
         let is_out = |s: &&mut Seat| s.playing && s.result.is_none() && s.round.card.holes <= green.hole;
-        let last = green.since.saturating_add(limit(green.hole));
         // Nobody waits for long for those who aren't there. If nobody is, there is no hurry either.
         let people = || self.seats.iter().filter(|s| s.playing && s.bot.is_none() && !s.gone && s.round.done.is_some());
         let done = people().filter_map(|s| s.round.done).max();
+        let first = people().filter_map(|s| s.round.done).min();
+        let last = green.since.saturating_add(limit(green.hole)).min(self.last_putt(green.since, first));
         let eager = people().filter(|s| s.lost.is_none()).all(|s| s.round.card.eager).then(|| people().filter(|s| s.round.card.eager).map(|s| s.round.eager).max()).flatten();
         let ends = done.map(|at| at.saturating_add(PATIENCE).min(eager.map_or(u32::MAX, |at| at.saturating_add(SOON))));
         let hurry = ends.filter(|_| self.seats.iter_mut().filter(is_out).all(|s| s.bot.is_some() || s.is_away()));
@@ -168,7 +171,7 @@ impl Party {
             return changed;
         }
         let next = green.hole + 1;
-        if usize::from(next) < HOLES {
+        if usize::from(next) < self.setup.holes().1 {
             let since = tick + LOOK + putt::encore(green.hole.into());
             self.green = Some(Green { hole: next, since, until: since + limit(next) });
         } else {
@@ -178,9 +181,10 @@ impl Party {
         true
     }
 
-    /// Whoever has played all nine has a result.
+    /// Whoever has played all of them has a result.
     fn sign_cards(&mut self) {
-        for seat in self.seats.iter_mut().filter(|s| s.playing && usize::from(s.round.card.holes) == HOLES) {
+        let all = self.setup.holes().1;
+        for seat in self.seats.iter_mut().filter(|s| s.playing && usize::from(s.round.card.holes) == all) {
             let (card, helped) = (seat.round.card, seat.round.helped);
             let finish = Finish { ticks: card.spent, strokes: card.total(), style_strokes: 0, helped };
             seat.result.get_or_insert(Score { finish, holed: true, won: None, points: 0 });

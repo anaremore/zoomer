@@ -4,7 +4,7 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use protocol::{
-    Bots, Hear, House, LOBBY_NAME_LENGTH, MAX_BOTS, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
+    Bots, Evening, Hear, House, LOBBY_NAME_LENGTH, MAX_BOTS, MAX_LISTED, MAX_PLAYERS, Mode, NAME_LENGTH, PASSWORD_LENGTH, Password, SPACINGS,
     Skill, WELCOME_LENGTH, clean_lobby_name, clean_welcome,
 };
 use serde::{Deserialize, Deserializer};
@@ -117,13 +117,15 @@ pub struct Preset {
     pub balls: bool,
     /// Golf carts for everybody, on the putting course.
     pub carts: bool,
+    /// Whether it is Party Night, whatever the course.
+    pub evening: Evening,
     pub hear: Hear,
     pub seats: u8,
     pub bots: Bots,
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
-const MODES: [&str; 3] = ["golf", "race", "cut up"];
+const MODES: [&str; 4] = ["golf", "race", "cut up", "party night"];
 const OFF_ON: [&str; 2] = ["off", "on"];
 const CARS: [&str; 2] = ["any car", "golf carts"];
 
@@ -324,16 +326,20 @@ impl WrittenLobby {
             return Err(format!("count must be from 1 to {MAX_LISTED}"));
         }
         let mode = choose("mode", &self.mode, &MODES)?;
+        let party = mode == 3;
         let road = if mode == 2 {
             // It has a road of its own.
             Road::CutUp
+        } else if party {
+            // A bit of everything.
+            Road::default()
         } else {
             let course = self.course.as_ref().ok_or("missing field `course`")?;
             Road::EVERY[choose("course", course, &courses)?]
         };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
-        let mode = if mode == 0 { Mode::Golf } else { Mode::Race };
+        let mode = if mode == 0 || party { Mode::Golf } else { Mode::Race };
         if road == Road::PuttPalace && mode == Mode::Race {
             return Err(format!("{} is only for golf", road.name()));
         }
@@ -346,9 +352,10 @@ impl WrittenLobby {
             density: if road == Road::PuttPalace { TRAFFIC.len() - 1 } else { traffic } as u8,
             damage: choose("damage", &self.damage, &Harm::ALL.map(Harm::name))? as u8,
             weather: choose("weather", &self.weather, &Forecast::ALL.map(Forecast::name))? as u8,
-            contact: contact.map_or(road.contact(), |c| c == 1),
+            contact: contact.map_or(!party && road.contact(), |c| c == 1),
             balls: word("hit_balls", &self.hit_balls, &OFF_ON)? != Some(0),
             carts: word("putt_cars", &self.putt_cars, &CARS)? != Some(0),
+            evening: if party { Evening::Whole } else { Evening::None },
             hear: [Hear::Everyone, Hear::Nearby, Hear::Off][hear.unwrap_or(if voice { 0 } else { 2 })],
             password: password(self.password.clone())?,
             seats: players as u8,

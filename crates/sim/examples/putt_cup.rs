@@ -12,7 +12,7 @@ fn main() {
         print!("{speed:<24.0}");
         for aside in asides {
             let pos = Vec3 { x: hole.cup.0 + aside, y: BALL_RADIUS, s: hole.cup.1 - (2.0_f32 * 2.0 - aside * aside).sqrt() - 0.01 };
-            let mut ball = Ball { pos, vel: Vec3 { x: 0.0, y: 0.0, s: speed }, teed: false, curl: 0.0 };
+            let mut ball = Ball { pos, vel: Vec3 { x: 0.0, y: 0.0, s: speed }, teed: false, curl: 0.0, moon: false };
             let (mut edge, mut counts, mut skips, mut lies) = (None, None, false, 0);
             for tick in 0..6 * 240 {
                 let event = hole.roll(&mut ball, None, DT);

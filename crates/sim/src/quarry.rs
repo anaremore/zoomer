@@ -300,6 +300,7 @@ pub(crate) fn roll(ball: &mut Ball, dt: f32) -> BallEvent {
     if ball.teed {
         return event;
     }
+    let gravity = ball.gravity();
     let (pos, vel) = (&mut ball.pos, &mut ball.vel);
     let bend = road.curvature(pos.s);
     let along = vel.s / (1.0 - bend * pos.x);
@@ -330,7 +331,7 @@ pub(crate) fn roll(ball: &mut Ball, dt: f32) -> BallEvent {
     } else {
         let slowdown = AIR_SLOWDOWN * dt;
         vel.s -= vel.s.clamp(-slowdown, slowdown);
-        vel.y -= (GRAVITY + road.crest(pos.s) * along * along) * dt;
+        vel.y -= (gravity + road.crest(pos.s) * along * along) * dt;
     }
     vel.x += ball.curl * dt;
     ball.curl *= 1.0 - 0.9 * dt;

@@ -124,6 +124,9 @@ impl World {
     pub fn guide(&mut self, others: &[u8]) {
         self.role = Role::Guided;
         self.guests = others.iter().map(|&id| Guest::new(id)).collect();
+        for guest in &mut self.guests {
+            guest.ball.moon = self.ball.moon;
+        }
         self.tee_guests();
         self.start_together();
         // The queue behind the grid is the same everywhere.
@@ -311,6 +314,7 @@ impl World {
             return;
         }
         let before = self.ball_shown();
+        ball.moon = self.ball.moon;
         // If this ends in the hole, the next step will notice.
         self.catch_up(&mut ball, steps_ago);
         self.ball = ball;
@@ -324,6 +328,7 @@ impl World {
 
     /// Takes in how another player's ball was some steps ago.
     pub fn settle_guest(&mut self, id: u8, mut ball: Ball, steps_ago: u32) {
+        ball.moon = self.ball.moon;
         let holed = self.catch_up(&mut ball, steps_ago);
         if let Some(guest) = self.guests.iter_mut().find(|g| g.id == id) {
             let nudge = gap(guest.shown(), ball.pos);

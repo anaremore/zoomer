@@ -1053,10 +1053,10 @@ impl World {
     }
 
     /// Gives everybody in a match a place of their own on the tees, before play starts. `others` are the players of
-    /// `guide`, with their places on the grid.
-    pub fn line_up(&mut self, row: Row, others: &[(u8, u8)]) {
+    /// `guide`, with their places on the grid. `first` is the hole it begins with.
+    pub fn line_up(&mut self, row: Row, first: usize, others: &[(u8, u8)]) {
         let Some(round) = &mut self.putt else { return };
-        round.row = row;
+        (round.row, round.hole) = (row, first.min(HOLES - 1));
         for guest in &mut self.guests {
             guest.slot = others.iter().find(|o| o.0 == guest.id).map_or(0, |o| o.1);
         }
@@ -1221,7 +1221,7 @@ mod tests {
         let mut w = palace();
         w.guide(&[7]);
         let row = Row::new(3, 2, true);
-        w.line_up(row, &[(7, 0)]);
+        w.line_up(row, 0, &[(7, 0)]);
         assert_eq!((w.ball.pos, w.guests[0].ball.pos), (row.ball(0, 1).pos, row.ball(0, 0).pos));
         sink(&mut w, 3);
         for _ in 0..2 * PAUSE {

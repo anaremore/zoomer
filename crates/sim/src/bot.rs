@@ -48,7 +48,9 @@ pub fn drive(w: &World) -> Input {
     let input = decide(w);
     // The further a bike leans, the less its brakes may do.
     let upright = (1.25 - w.car.balance().lean.abs() * 1.5).clamp(0.15, 1.0);
-    Input { brake: input.brake * upright, ..input }
+    // It knows when left is right.
+    let steer = if w.twist == Some(Twist::Mirror) { -input.steer } else { input.steer };
+    Input { brake: input.brake * upright, steer, ..input }
 }
 
 fn decide(w: &World) -> Input {

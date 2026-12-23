@@ -41,10 +41,9 @@ pub struct Traffic {
 
 impl Traffic {
     pub fn new(setup: &Setup) -> Self {
-        let spacing = protocol::SPACINGS[setup.density as usize];
-        let world = World::host(setup.seed, spacing, sim::Road::from_index(setup.road), setup.mode.into())
+        let world = World::host(setup.seed, setup.spacing(), sim::Road::from_index(setup.road), setup.mode.into())
             .with_harm(sim::Harm::from_index(setup.damage))
-            .with_weather(sim::Forecast::from_index(setup.weather).decide(setup.seed));
+            .with_weather(setup.sky());
         // Everyone's world starts with the same queue behind the grid.
         let told = world.loose.iter().map(|&l| (l.vehicle as u16, Told { state: l, at: 0 })).collect();
         let original = world.traffic.vehicles.iter().map(|v| v.start).collect();
@@ -89,8 +88,8 @@ impl Traffic {
     }
 
     /// The places on the tees of the putting course.
-    pub fn line_up(&mut self, row: sim::putt::Row) {
-        self.world.line_up(row, &[]);
+    pub fn line_up(&mut self, row: sim::putt::Row, first: usize) {
+        self.world.line_up(row, first, &[]);
     }
 
     /// The number of a player's own car.
@@ -295,7 +294,7 @@ mod tests {
     use protocol::Mode;
 
     fn setup() -> Setup {
-        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true }
+        Setup { mode: Mode::Race, road: 1, seed: 4, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None }
     }
 
     /// Follows the news like a player who doesn't touch anything.

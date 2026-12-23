@@ -25,6 +25,7 @@ pub use friends::{
     decode_porch, decode_wish, decode_word, encode_porch, encode_wish, encode_word,
 };
 mod lobby;
+mod party;
 mod putt;
 mod share;
 mod social;
@@ -34,6 +35,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
+pub use party::{EVENTS, Night, OFFERS, PARTY_CUT_UP, PARTY_HOLES, Rule, Silly, Stage, points, standing, standings, total};
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use social::{DANCES, Emote, GESTURES, Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
@@ -43,7 +45,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 28;
+pub const VERSION: u16 = 29;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -221,6 +223,8 @@ pub enum ToServer {
     Watch(bool),
     /// Everybody the player has blocked, instead of those from before. See `identity::friends::shade`.
     Shun(Vec<Shade>),
+    /// Of the rules on offer for the next event of Party Night, from whoever is asked.
+    PickRule(u8),
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -238,8 +242,11 @@ pub struct Event {
 }
 
 impl Event {
+    /// Party Night, which has a bit of everything. No road has this number.
+    pub const PARTY: Event = Event { mode: Mode::Golf, road: u8::MAX };
+
     pub fn is_valid(&self) -> bool {
-        sim::Road::is_known(self.road)
+        sim::Road::is_known(self.road) || *self == Self::PARTY
     }
 }
 
@@ -423,6 +430,20 @@ pub struct Setup {
     pub balls: bool,
     /// Whether everybody drives a golf cart. Only on the putting course.
     pub carts: bool,
+    pub evening: Evening,
+    /// In such an event. Only the server says so.
+    pub silly: Option<Silly>,
+}
+
+/// What it has to do with Party Night.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Evening {
+    #[default]
+    None,
+    /// It is a whole one, for which the rest of the setup counts wherever it can.
+    Whole,
+    /// It is one event of it, and shorter than usual. Only the server says so.
+    Part,
 }
 
 /// How well a computer opponent drives.
@@ -473,6 +494,8 @@ pub struct Room {
     pub starts: Option<u64>,
     /// During a match on the putting course.
     pub green: Option<Green>,
+    /// During Party Night, and on the card at its end.
+    pub night: Option<Night>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -488,6 +511,8 @@ pub enum Phase {
     },
     /// Only in `ToClient::Results`.
     Results,
+    /// After an event of Party Night, with another to come.
+    Between,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -525,6 +550,8 @@ pub struct Player {
     pub card: Card,
     /// Of Cut Up: the best run so far, without the one that is still going.
     pub best: u32,
+    /// Of Party Night, for each event so far.
+    pub points: [u8; EVENTS],
     pub result: Option<Score>,
 }
 
@@ -767,6 +794,7 @@ impl From<Ball> for sim::Ball {
             vel: sim::Vec3 { x: m(b.vx), y: m(b.vy), s: m(b.vs) },
             curl: m(b.curl),
             teed: b.teed,
+            moon: false,
         }
     }
 }
@@ -1036,6 +1064,7 @@ impl Room {
             && self.players.len() <= 2 * MAX_PLAYERS
             && self.bots.count <= MAX_BOTS
             && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
+            && self.night.is_none_or(|n| n.is_sane())
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1045,7 +1074,7 @@ impl Room {
 
 impl Setup {
     pub fn event(&self) -> Event {
-        Event { mode: self.mode, road: self.road }
+        if self.is_party() { Event::PARTY } else { Event { mode: self.mode, road: self.road } }
     }
 
     pub fn is_valid(&self) -> bool {
@@ -1053,6 +1082,23 @@ impl Setup {
             && sim::Road::is_known(self.road)
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Forecast::ALL.len()
+    }
+
+    /// A whole evening of Party Night.
+    pub fn is_party(&self) -> bool {
+        self.evening == Evening::Whole
+    }
+
+    /// The holes of mini golf that are played: the first, and the one after the last. As a part of an evening it
+    /// is a third of them.
+    pub fn holes(&self) -> (usize, usize) {
+        let first = self.seed as usize % (sim::putt::HOLES / PARTY_HOLES) * PARTY_HOLES;
+        if self.evening == Evening::Part { (first, first + PARTY_HOLES) } else { (0, sim::putt::HOLES) }
+    }
+
+    /// How long Cut Up goes on, in steps.
+    pub fn cut_up(&self) -> u32 {
+        if self.evening == Evening::Part { PARTY_CUT_UP } else { CUT_UP }
     }
 
     /// On the putting course.
@@ -1070,6 +1116,19 @@ impl Setup {
         self.is_putt() && self.carts
     }
 
+    /// Meters between vehicles in a lane.
+    pub fn spacing(&self) -> f32 {
+        self.silly.and_then(Silly::spacing).unwrap_or(SPACINGS[usize::from(self.density).min(SPACINGS.len() - 1)])
+    }
+
+    /// What it turns out to be like out there.
+    pub fn sky(&self) -> sim::Weather {
+        if self.silly.is_some_and(|s| s.rule == Rule::Ice) {
+            return sim::Weather::Ice;
+        }
+        sim::Forecast::from_index(self.weather).decide(self.seed)
+    }
+
     /// Who has which place on the tees of a match of so many, on the putting course.
     pub fn row(&self, players: usize) -> sim::putt::Row {
         sim::putt::Row::new(self.seed, players, self.in_carts())
@@ -1078,6 +1137,9 @@ impl Setup {
     /// The same without what makes no sense: mini golf is never a race, and has no traffic. The
     /// endless highway has the traffic it has, in clear weather, and there one crash is enough.
     pub fn tidy(self) -> Self {
+        if self.is_party() {
+            return Self { mode: Mode::Golf, road: 0, silly: None, ..self };
+        }
         if self.is_cut_up() {
             return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, ..self };
         }
@@ -1131,7 +1193,7 @@ mod tests {
             name: "Å".repeat(LOBBY_NAME_LENGTH),
             locked: true,
             host: 0,
-            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true },
+            setup: Setup { mode: Mode::Golf, road: 1, seed: u64::MAX, density: 2, damage: 2, weather: 2, contact: true, balls: true, carts: true, evening: Evening::Part, silly: Some(Silly { rule: Rule::IceCream, leader: 255 }) },
             phase: Phase::Playing { number: u32::MAX, start: u64::MAX, deadline: Some(u32::MAX) },
             // Four who play and leave, and as many who take their seats.
             players: (0..8)
@@ -1155,6 +1217,7 @@ mod tests {
                     deaths: 255,
                     card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
                     best: u32::MAX,
+                    points: [255; EVENTS],
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
@@ -1168,6 +1231,11 @@ mod tests {
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
+            night: Some(Night {
+                event: 4,
+                plan: [Event { mode: Mode::Race, road: 7 }; EVENTS],
+                stage: Stage::Picking { until: u64::MAX, picker: 255, offers: [Some(Rule::IceCream); OFFERS] },
+            }),
         }
     }
 
@@ -1367,7 +1435,7 @@ mod tests {
             encode_knock(&Password("abc".into())),
             encode_lobbies(&Lobbies { lobbies: vec![Lobby { code: "ACDE3".into(), name: "Coast".into(), mode: Mode::Golf, road: 1, players: 2, bots: 1, seats: 3, playing: false, locked: true, permanent: false }; 3], house: house(), may_create: true, ..Lobbies::default() }),
             encode(&ToServer::Play(play())),
-            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true })),
+            encode(&ToServer::Setup(Setup { mode: Mode::Race, road: 0, seed: 5, density: 1, damage: 0, weather: 0, contact: false, balls: true, carts: true, evening: Evening::None, silly: None })),
             encode(&ToClient::Room(room())),
             encode(&ToClient::Results(room())),
             encode(&ToServer::Suggest(Some(Event { mode: Mode::Race, road: 1 }))),

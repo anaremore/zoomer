@@ -113,7 +113,7 @@ impl Party {
             return;
         }
         if let Phase::Playing { deadline, .. } = &mut self.phase {
-            *deadline = Some(GO_TICK + protocol::CUT_UP);
+            *deadline = Some(GO_TICK + self.setup.cut_up());
         }
         for seat in self.seats.iter_mut().filter(|s| s.playing) {
             seat.last.body = Body::Driving(rolling(seat.slot, 0));
