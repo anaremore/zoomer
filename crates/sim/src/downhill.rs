@@ -55,6 +55,8 @@ const STRAW: f32 = 0.24;
 const FEET: (f32, f32) = (4.0, 2.6);
 /// What a rocket made of soda adds, m/s^2.
 const SODA: f32 = 4.2;
+/// For how many seconds in all it does. There is one bottle, and nothing fills it up again.
+pub(crate) const BOTTLE: f32 = 5.0;
 /// The wind against a car of 1.4 tonnes, for every (m/s)^2. Without an engine, heavy things roll faster.
 const WIND: f32 = 0.00062;
 /// What is left of the wind close behind somebody, how close that is, and how far to the side.
@@ -241,5 +243,17 @@ mod tests {
         for s in -225..2955 {
             assert!(Road::Downhill.climb(s as f32) <= 0.0, "up at {s}");
         }
+    }
+
+    /// Soda is for one good push, not for an engine: whoever never lets go of the button has none left soon.
+    #[test]
+    fn there_is_one_bottle() {
+        let mut w = World::with_mode(1, crate::SPACINGS[crate::NO_TRAFFIC as usize], Mode::Race).with_road(Road::Downhill).with_twist(Some(Twist::FullTank));
+        let mut open = 0;
+        for _ in 0..40 * TICK_RATE {
+            w.step(Input { boost: true, ..crate::bot::drive(&w) }, &mut Vec::new());
+            open += u32::from(w.car.boosting);
+        }
+        assert!(w.car.s > 200.0 && open.abs_diff(5 * TICK_RATE) <= 2, "{open} steps, at {}", w.car.s);
     }
 }
