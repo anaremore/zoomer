@@ -62,6 +62,10 @@ pub struct Walker {
     pub robbing: bool,
 }
 
+/// The fastest that somebody thrown off a bike goes after landing against something, m/s. A
+/// server believes no more than 38.
+const LANDS: f32 = 30.0;
+
 impl Walker {
     pub fn at(x: f32, s: f32, yaw: f32) -> Self {
         Self {
@@ -169,8 +173,6 @@ impl Walker {
         (right.abs() - b.half_width).max(0.0).long_side((forward.abs() - b.half_length).max(0.0))
     }
 
-    /// Keeps bodywork out of people. Returns how fast it came at them if that was
-    /// enough to knock them over.
     /// Somebody who was just thrown off lands against something instead of flying through it, and
     /// isn't hurt any more by that.
     fn stop_at(&mut self, b: &Body, height: f32) {
@@ -183,9 +185,14 @@ impl Walker {
             let closing = ((b.vx - self.vx) * n.0 + (b.vs - self.vs) * n.1).max(0.0);
             (self.x, self.s) = (out.x, out.s);
             (self.vx, self.vs) = (self.vx + n.0 * closing, self.vs + n.1 * closing);
+            // Something fast from behind takes nobody along at its own speed.
+            let slower = (LANDS / self.vx.long_side(self.vs).max(0.1)).min(1.0);
+            (self.vx, self.vs) = (self.vx * slower, self.vs * slower);
         }
     }
 
+    /// Keeps bodywork out of people. Returns how fast it came at them if that was
+    /// enough to knock them over.
     pub(crate) fn meet(&mut self, b: &Body, height: f32) -> Option<f32> {
         if self.y > b.y + height || b.y > 1.6 {
             return None;
@@ -575,7 +582,7 @@ impl World {
         for (body, height, own) in all {
             let down = matches!(w.act, Act::Tumbling(_) | Act::Rising(_));
             if down && w.safe > 0.0 {
-                if self.is_bike(self.ride) && !own {
+                if self.is_bike(self.ride) && !own && matches!(w.act, Act::Tumbling(_)) {
                     w.stop_at(&body, height);
                 }
                 continue;
