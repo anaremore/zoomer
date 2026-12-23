@@ -91,9 +91,19 @@ impl Lay {
             };
             let pit = |p: &putt::Area| (p.x.0 - x).max(x - p.x.1).max(0.0).hypot((p.s.0 - s).max(s - p.s.1).max(0.0));
             let pits = hole.pits.iter().map(pit).fold(f32::MAX, f32::min);
-            let step = steps.iter().map(|p| (p.0 - x).hypot(p.1 - s)).fold(f32::MAX, f32::min);
             lay.walls.push(wall);
-            lay.room.push(wall.min(pits).min(step));
+            lay.room.push(wall.min(pits));
+        }
+        // Further away than this, nobody asks how far a step is.
+        let near = (4.0 / CELL) as usize;
+        for (x, s) in steps {
+            let at = lay.cell(x, s);
+            for row in (at / wide).saturating_sub(near)..(at / wide + near).min(long) {
+                for i in row * wide + (at % wide).saturating_sub(near)..row * wide + (at % wide + near).min(wide) {
+                    let p = place(i);
+                    lay.room[i] = lay.room[i].min((p.0 - x).hypot(p.1 - s));
+                }
+            }
         }
         let cup = lay.cell(hole.cup.0, hole.cup.1);
         let open = |i: usize| {

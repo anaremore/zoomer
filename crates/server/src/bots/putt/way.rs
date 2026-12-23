@@ -14,7 +14,7 @@ const TURNS: usize = 24;
 const CELL: f32 = 1.0;
 const PIECE: f32 = 1.5;
 /// Looks at so many places before it gives up.
-const MOST: usize = 30_000;
+const MOST: usize = 12_000;
 /// Meters that changing between forward and back counts for.
 const SWITCH: f32 = 5.0;
 
@@ -103,15 +103,22 @@ pub enum Goal {
 }
 
 impl Goal {
-    fn reached(&self, x: f32, s: f32, turned: f32) -> bool {
+    /// Behind it, to the right of the line, and turned off it.
+    fn off(&self, x: f32, s: f32, turned: f32) -> (f32, f32, f32) {
         match *self {
-            Goal::Behind { x: gx, s: gs, heading, near, far } => {
-                let (sin, cos) = heading.sin_cos();
-                let (dx, ds) = (x - gx, s - gs);
-                let behind = -(dx * sin + ds * cos);
-                (near..=far).contains(&behind) && (dx * cos - ds * sin).abs() < 0.4 && wrap(turned - heading).abs() < 0.2
+            Goal::Behind { x: gx, s: gs, heading, .. } => {
+                let ((sin, cos), (dx, ds)) = (heading.sin_cos(), (x - gx, s - gs));
+                (-(dx * sin + ds * cos), dx * cos - ds * sin, wrap(turned - heading))
             }
-            Goal::Near(p) => (x - p.0).hypot(s - p.1) < 2.0,
+            Goal::Near(p) => (0.0, (x - p.0).hypot(s - p.1), 0.0),
+        }
+    }
+
+    fn reached(&self, x: f32, s: f32, turned: f32) -> bool {
+        let (behind, aside, off) = self.off(x, s, turned);
+        match *self {
+            Goal::Behind { near, far, .. } => (near..=far).contains(&behind) && aside.abs() < 0.2 && off.abs() < 0.1,
+            Goal::Near(_) => aside < 2.0,
         }
     }
 
@@ -125,7 +132,7 @@ impl Goal {
 }
 
 #[derive(Clone, Copy)]
-struct Node {
+pub struct Node {
     x: f32,
     s: f32,
     heading: f32,
@@ -159,7 +166,7 @@ pub struct Search {
     wide: usize,
     /// How far it is from each place, for a car that could turn on the spot.
     guess: Vec<f32>,
-    nodes: Vec<Node>,
+    pub nodes: Vec<Node>,
     best: Vec<f32>,
     heap: BinaryHeap<Reverse<(u32, u32)>>,
     /// Room that there was at the start, to spare and to ball and cars. It may begin in a tight spot.
@@ -226,7 +233,7 @@ impl Search {
     }
 
     /// How far it still is, about.
-    fn rest(&self, n: &Node) -> f32 {
+    pub fn rest(&self, n: &Node) -> f32 {
         let turn = self.goal.heading().map_or(0.0, |h| wrap(h - n.heading).abs() / self.shape.tight);
         self.guess[self.cell(n.x, n.s)].max(turn)
     }
@@ -238,6 +245,16 @@ impl Search {
             let n = self.nodes[i as usize];
             if self.goal.reached(n.x, n.s, n.heading) {
                 return Some(Some(self.trace(i)));
+            }
+            // The pieces hardly ever end just where it should stand, so from close by it steers onto the line.
+            if i % 4 == 0 && self.guess[self.cell(n.x, n.s)] < 14.0 {
+                for back in [n.back, !n.back] {
+                    if let Some(last) = self.join(&n, back) {
+                        let mut way = self.trace(i);
+                        way.extend(last);
+                        return Some(Some(way));
+                    }
+                }
             }
             if self.nodes.len() > MOST {
                 return Some(None);
@@ -268,6 +285,25 @@ impl Search {
                     self.nodes.push(next);
                 }
             }
+        }
+        None
+    }
+
+    fn join(&self, n: &Node, back: bool) -> Option<Vec<Mark>> {
+        let Goal::Behind { near, far, .. } = self.goal else { return None };
+        let (mut at, mut marks, way) = ((n.x, n.s, n.heading), Vec::new(), if back { -1.0 } else { 1.0 });
+        for _ in 0..40 {
+            if self.goal.reached(at.0, at.1, at.2) {
+                return Some(marks);
+            }
+            let (behind, aside, off) = self.goal.off(at.0, at.1, at.2);
+            if back && behind > far || !back && behind < near || off.abs() > 1.6 {
+                return None;
+            }
+            let bend = (-aside * 0.3 - off * 0.95 * way).clamp(-0.85 * self.shape.tight, 0.85 * self.shape.tight);
+            at = moved(at, bend, way * PIECE / 3.0);
+            self.price(at.0, at.1, at.2)?;
+            marks.push(Mark { x: at.0, s: at.1, heading: at.2, bend, back, most: 0.0 });
         }
         None
     }

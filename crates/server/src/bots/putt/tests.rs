@@ -13,7 +13,7 @@ struct Round {
     /// Seconds of thinking for all steps together, and the longest steps.
     cost: f64,
     steps: u32,
-    worst: Vec<f64>,
+    worst: Vec<(f64, &'static str)>,
 }
 
 fn play(skill: usize, seed: u64, kind: CarKind, slot: usize, only: Option<usize>) -> (Round, Vec<String>) {
@@ -30,12 +30,13 @@ fn play(skill: usize, seed: u64, kind: CarKind, slot: usize, only: Option<usize>
                 break;
             }
         }
+        let doing = bot.doing();
         let began = Instant::now();
         let input = bot.press(&w);
         let took = began.elapsed().as_secs_f64();
         r.cost += took;
         r.steps += 1;
-        r.worst.push(took);
+        r.worst.push((took, doing));
         for l in bot.log.drain(..) {
             log.push(format!("hole {} {l}", round.hole + 1));
         }
@@ -62,7 +63,7 @@ fn play(skill: usize, seed: u64, kind: CarKind, slot: usize, only: Option<usize>
         }
     }
     r.card = w.putt.unwrap().card;
-    r.worst.sort_by(|a, b| b.total_cmp(a));
+    r.worst.sort_by(|a, b| b.0.total_cmp(&a.0));
     r.worst.truncate(20);
     (r, log)
 }
@@ -115,14 +116,39 @@ fn nine_holes() {
         }
         let mut totals: Vec<u32> = rounds.iter().map(|r| r.card.iter().sum()).collect();
         totals.sort();
-        let worst = rounds.iter().map(|r| r.worst[0]).fold(0.0, f64::max);
-        let tenth = rounds.iter().map(|r| r.worst[9]).fold(0.0, f64::max);
+        let worst = rounds.iter().map(|r| r.worst[0]).fold((0.0, ""), |a, b| if b.0 > a.0 { b } else { a });
+        let tenth = rounds.iter().map(|r| r.worst[9]).fold((0.0, ""), |a, b| if b.0 > a.0 { b } else { a });
         let cost = rounds.iter().map(|r| r.cost).sum::<f64>() / rounds.iter().map(|r| r.steps as f64).sum::<f64>();
         println!(
-            "all nine: {} to {}, middle {}; crashes {}; {:.1} us per step ({:.2}% of a core), worst {:.2} ms, tenth worst {:.2} ms",
+            "all nine: {} to {}, middle {}; crashes {}; {:.1} us per step ({:.2}% of a core), worst {:.2} ms {}, tenth worst {:.2} ms {}",
             totals[0], totals[totals.len() - 1], totals[totals.len() / 2], rounds.iter().map(|r| r.crashes).sum::<u32>(),
-            cost * 1e6, cost * 240.0 * 100.0, worst * 1e3, tenth * 1e3
+            cost * 1e6, cost * 240.0 * 100.0, worst.0 * 1e3, worst.1, tenth.0 * 1e3, tenth.1
         );
         assert!(rounds.iter().all(|r| r.card.iter().all(|c| *c <= MOST_STROKES)));
+    }
+}
+
+#[test]
+#[ignore]
+fn ways() {
+    let cases = [
+        (2, (2.5, 331.5, 0.0), Shot { ball: (-4.62, 264.0), heading: 0.065, speed: 7.4, offset: 0.0, worth: 0.0 }),
+        (2, (-4.9, 333.3, 0.0), Shot { ball: (1.716, 309.6), heading: 0.607, speed: 7.1, offset: 0.0, worth: 0.0 }),
+        (2, (-0.6, 263.6, 0.0), Shot { ball: (-3.22, 337.25), heading: 2.25, speed: 4.2, offset: 0.0, worth: 0.0 }),
+        (3, (-7.4, 517.0, 0.0), Shot { ball: (6.277, 466.2), heading: -0.139, speed: 9.0, offset: 0.0, worth: 0.0 }),
+        (0, (-7.4, 60.0, 0.5), Shot { ball: (0.0, 30.0), heading: 0.0, speed: 5.0, offset: 0.0, worth: 0.0 }),
+        (6, (0.0, 1014.0, 0.5), Shot { ball: (0.0, 926.0), heading: 0.0, speed: 5.0, offset: 0.0, worth: 0.0 }),
+    ];
+    for (hole, (x, s, heading), shot) in cases {
+        let mut car = sim::Car::new(CarKind::GolfCart);
+        (car.x, car.s, car.yaw) = (x, s, heading);
+        let shape = Shape::of(car.kind);
+        let goal = shot.goal(lay(hole), &shape);
+        let began = Instant::now();
+        let mut search = Search::new(lay(hole), &car, goal, vec![shot.ball], Vec::new());
+        let first = began.elapsed().as_secs_f64() * 1e3;
+        let way = search.go_on(1_000_000).unwrap();
+        println!("hole {} {goal:?}: way {:?}, {} nodes, {first:.2} + {:.2} ms, closest {:.1}", hole + 1, way.map(|w| w.len() / 2), search.nodes.len(), began.elapsed().as_secs_f64() * 1e3 - first,
+            search.nodes.iter().map(|n| search.rest(n)).fold(f32::MAX, f32::min));
     }
 }

@@ -95,37 +95,60 @@ pub fn left_from(lay: &Lay, x: f32, s: f32) -> f32 {
     left
 }
 
-/// Rolls a ball to its end, and says how many strokes are left from there: none if it went in. `ticks` is how long after the hole began, if what moves should be there.
-/// `car` is where the car stands and which way it goes, for balls that come back.
-pub fn roll(lay: &Lay, mut ball: Ball, ticks: Option<u32>, car: Option<(Spot, f32)>, clutter: &Clutter) -> f32 {
-    let from = ball.pos;
-    let dt = DT * COARSE as f32;
-    let mut still = 0;
-    for i in 0..(LONGEST / dt) as u32 {
-        match lay.hole.roll(&mut ball, ticks.map(|t| t + i * COARSE), dt) {
-            BallEvent::Holed => return 0.0,
-            BallEvent::Lost => return left_from(lay, from.x, from.s) + 0.3,
-            _ => {}
-        }
-        // On a slope it may only be turning round.
-        still = if ball.vel.x.abs() + ball.vel.s.abs() < 0.12 { still + 1 } else { 0 };
-        if still > 8 {
-            return left_from(lay, ball.pos.x, ball.pos.s);
-        }
-        if clutter.meets(ball.pos.x, ball.pos.s) {
-            return left_from(lay, ball.pos.x, ball.pos.s) + RUNS_INTO;
-        }
-        if let Some(((x, s), heading)) = car
-            && i > 18
-        {
-            let (sin, cos) = heading.sin_cos();
-            let (dx, ds) = (ball.pos.x - x, ball.pos.s - s);
-            if (dx * cos - ds * sin).abs() < 2.0 && (-2.5..5.0).contains(&(dx * sin + ds * cos)) {
-                return left_from(lay, ball.pos.x, ball.pos.s) + COMES_BACK;
+/// A ball on its way, looked at a bit at a time.
+pub struct Roll {
+    ball: Ball,
+    from: Vec3,
+    /// How long after the hole began, if what moves should be there.
+    ticks: Option<u32>,
+    /// Where the car stands and which way it goes, for balls that come back.
+    car: Option<(Spot, f32)>,
+    done: u32,
+    still: u32,
+}
+
+impl Roll {
+    pub fn new(ball: Ball, ticks: Option<u32>, car: Option<(Spot, f32)>) -> Self {
+        Self { ball, from: ball.pos, ticks, car, done: 0, still: 0 }
+    }
+
+    /// Goes on until it is over or `steps` are used up. Then says how many strokes are left from where the
+    /// ball ends: none if it went in.
+    pub fn go_on(&mut self, lay: &Lay, clutter: &Clutter, steps: &mut u32) -> Option<f32> {
+        let dt = DT * COARSE as f32;
+        while *steps > 0 {
+            *steps -= 1;
+            let ball = &mut self.ball;
+            let event = lay.hole.roll(ball, self.ticks.map(|t| t + self.done * COARSE), dt);
+            self.done += 1;
+            let (x, s) = (ball.pos.x, ball.pos.s);
+            match event {
+                BallEvent::Holed => return Some(0.0),
+                BallEvent::Lost => return Some(left_from(lay, self.from.x, self.from.s) + 0.3),
+                _ => {}
+            }
+            // On a slope it may only be turning round.
+            self.still = if ball.vel.x.abs() + ball.vel.s.abs() < 0.12 { self.still + 1 } else { 0 };
+            if self.still > 8 {
+                return Some(left_from(lay, x, s));
+            }
+            if clutter.meets(x, s) {
+                return Some(left_from(lay, x, s) + RUNS_INTO);
+            }
+            if let Some((car, heading)) = self.car
+                && self.done > 18
+            {
+                let ((sin, cos), (dx, ds)) = (heading.sin_cos(), (x - car.0, s - car.1));
+                if (dx * cos - ds * sin).abs() < 2.0 && (-2.5..5.0).contains(&(dx * sin + ds * cos)) {
+                    return Some(left_from(lay, x, s) + COMES_BACK);
+                }
+            }
+            if self.done as f32 * dt > LONGEST {
+                return Some(left_from(lay, x, s) + 0.5);
             }
         }
+        None
     }
-    left_from(lay, ball.pos.x, ball.pos.s) + 0.5
 }
 
 /// What lies and stands about: the balls of others, and cars and people.
@@ -166,9 +189,12 @@ pub struct Planner {
     clutter: Clutter,
     /// Where the car is now, as shorter ways are better.
     from: Spot,
-    /// Still to look at, and what came out.
+    /// Which ways to look at yet, which shots, and what came out.
+    headings: Vec<f32>,
     todo: Vec<Shot>,
     seen: Vec<Shot>,
+    /// The one it is at: how often it was rolled, what came out together, and the ball on its way.
+    now: Option<(Shot, usize, f32, Roll)>,
     /// How often the best were looked at more closely.
     round: usize,
     dice: Dice,
@@ -176,7 +202,6 @@ pub struct Planner {
 
 impl Planner {
     pub fn new(lay: &'static Lay, kind: CarKind, ball: Vec3, from: Spot, eye: Eye, clutter: Clutter, mut dice: Dice) -> Self {
-        let mut p = Self { lay, kind, shape: Shape::of(kind), ball, eye, clutter, from, todo: Vec::new(), seen: Vec::new(), round: 0, dice };
         let here = (ball.x, ball.s);
         let to = |p: Spot| (p.0 - here.0).atan2(p.1 - here.1);
         let mut headings: Vec<f32> = (0..36).map(|i| (i as f32 + dice.share()) / 36.0 * TAU).collect();
@@ -184,18 +209,17 @@ impl Planner {
         let cup = to(lay.hole.cup);
         headings.extend([-0.06, -0.03, 0.0, 0.03, 0.06].map(|a| cup + a));
         headings.extend(lay.hole.route.iter().filter(|r| (r.0 - here.0).hypot(r.1 - here.1) > 6.0).map(|r| to(*r)));
-        p.dice = dice;
-        for heading in headings {
-            p.consider(wrap(heading));
+        Self {
+            lay, kind, shape: Shape::of(kind), ball, eye, clutter, from, headings, dice,
+            todo: Vec::new(), seen: Vec::new(), now: None, round: 0,
         }
-        p
     }
 
     /// All speeds that there is room for, that way.
     fn consider(&mut self, heading: f32) {
         // Beside a wall the car can't get right behind it.
         for offset in [0.0, 0.3, -0.3, 0.6, -0.6] {
-            let shot = Shot { ball: (self.ball.x, self.ball.s), heading, speed: 0.0, offset, worth: f32::MAX };
+            let shot = Shot { ball: (self.ball.x, self.ball.s), heading: wrap(heading), speed: 0.0, offset, worth: f32::MAX };
             let room = free(self.lay, &self.shape, &shot, 32.0);
             if room < 1.5 {
                 continue;
@@ -207,45 +231,46 @@ impl Planner {
     }
 
     /// The ball right after this hit.
-    pub fn hit(&self, shot: &Shot) -> Ball {
+    fn hit(&self, shot: &Shot) -> Ball {
         let ((across, along), (sin, cos)) = (struck(self.kind, shot.speed, shot.offset), shot.heading.sin_cos());
         let vel = Vec3 { x: across * cos + along * sin, y: 0.0, s: along * cos - across * sin };
         Ball { pos: self.ball, vel, ..Ball::default() }
     }
 
-    fn try_once(&self, shot: &Shot) -> f32 {
-        1.0 + roll(self.lay, self.hit(shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading)), &self.clutter)
-    }
-
-    /// With all that can go wrong.
-    fn try_well(&self, shot: &Shot) -> f32 {
+    /// The ball for a shot that is a little off, the first time not at all.
+    fn begin(&self, shot: &Shot, nth: usize) -> Roll {
         let (a, f) = (self.eye.aim * 1.2, self.eye.force * 1.2);
-        let ways = [(0.0, 1.0), (a, 1.0), (-a, 1.0), (0.0, 1.0 + f), (0.0, 1.0 - f)];
-        ways.iter().map(|&(aim, speed)| self.try_once(&shot.off(aim, speed))).sum::<f32>() / ways.len() as f32
+        let (aim, speed) = [(0.0, 1.0), (a, 1.0), (-a, 1.0), (0.0, 1.0 + f), (0.0, 1.0 - f)][nth];
+        let shot = shot.off(aim, speed);
+        Roll::new(self.hit(&shot), None, Some((shot.stand(&self.shape, 0.0), shot.heading)))
     }
 
-    /// Thinks for about so many shots. True once it knows enough.
-    pub fn think(&mut self, shots: usize) -> bool {
-        let mut left = shots as i32;
-        while left > 0 {
-            let Some(mut shot) = self.todo.pop() else {
-                if self.next_round() {
-                    return true;
+    /// Thinks for so many steps of a ball. True once it knows enough.
+    pub fn think(&mut self, mut steps: u32) -> bool {
+        while steps > 0 {
+            if let Some((shot, nth, sum, roll)) = &mut self.now {
+                let Some(left) = roll.go_on(self.lay, &self.clutter, &mut steps) else { return false };
+                let (mut shot, nth, sum) = (*shot, *nth + 1, *sum + left);
+                // At first one look is enough, and then it counts what can go wrong.
+                let times = if self.round == 0 { 1 } else { 5 };
+                if nth < times {
+                    self.now = Some((shot, nth, sum, self.begin(&shot, nth)));
+                    continue;
                 }
-                continue;
-            };
-            if self.round == 0 {
-                left -= 1;
-                shot.worth = self.try_once(&shot);
-            } else {
-                left -= 5;
-                shot.worth = self.try_well(&shot);
+                // A long way round takes time.
+                let stand = shot.stand(&self.shape, shot.run_up());
+                shot.worth = 1.0 + sum / times as f32 + (stand.0 - self.from.0).hypot(stand.1 - self.from.1) / 300.0;
+                shot.worth += self.dice.around() * self.eye.blur;
+                self.seen.push(shot);
+                self.now = None;
+            } else if let Some(shot) = self.todo.pop() {
+                self.now = Some((shot, 0, 0.0, self.begin(&shot, 0)));
+            } else if let Some(heading) = self.headings.pop() {
+                self.consider(heading);
+                steps = steps.saturating_sub(20);
+            } else if self.next_round() {
+                return true;
             }
-            // A long way round takes time.
-            let stand = shot.stand(&self.shape, shot.run_up());
-            shot.worth += (stand.0 - self.from.0).hypot(stand.1 - self.from.1) / 300.0;
-            shot.worth += self.dice.around() * self.eye.blur;
-            self.seen.push(shot);
         }
         false
     }

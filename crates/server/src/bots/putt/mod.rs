@@ -14,11 +14,12 @@ use sim::{Ball, Body, DT, Input, TICK_RATE, Vec3, World, putt::Spot, wrap};
 
 use dice::Dice;
 use lay::{Lay, lay};
-use shot::{Clutter, Eye, Planner, Shot, roll};
+use shot::{Clutter, Eye, Planner, Roll, Shot};
 use way::{Goal, Mark, Search, Shape, follow, pace, pedals, steer};
 
-/// Of thinking in one step: shots to roll ahead, places to look at for a way, and steps of the ball.
-const SHOTS: usize = 1;
+/// Of thinking in one step: steps of a ball for planning, places to look at for a way, and steps of the ball
+/// that is rolling.
+const STEPS: u32 = 250;
 const PLACES: usize = 40;
 const ROLLS: u32 = 40;
 /// A ball this far from where it was expected needs a new plan.
@@ -136,6 +137,20 @@ impl Putter {
     fn note(&mut self, _w: &World, _what: impl FnOnce() -> String) {
         #[cfg(test)]
         self.log.push(format!("{:6.1} s ({:.1}, {:.1}) {}", _w.clock, _w.car.x, _w.car.s, _what()));
+    }
+
+    #[cfg(test)]
+    fn doing(&self) -> &'static str {
+        match &self.doing {
+            Doing::Think if self.ahead.as_ref().is_none_or(|a| !a.still) => "rolling",
+            Doing::Think if self.shots.is_empty() => "choosing a shot",
+            Doing::Think if self.search.is_none() => "beginning to search",
+            Doing::Think => "searching",
+            Doing::Drive { .. } => "driving",
+            Doing::Line { plan: None, .. } => "rehearsing",
+            Doing::Line { .. } => "waiting",
+            _ => "hitting",
+        }
     }
 
     fn think_again(&mut self, w: &World) {
@@ -287,13 +302,13 @@ impl Putter {
                 dice.share();
                 Planner::new(lay, w.car.kind, ball, (w.car.x, w.car.s), eye, clutter(w), *dice)
             });
-            if !planner.think(SHOTS) {
+            if !planner.think(STEPS) {
                 return;
             }
             let best = planner.best();
             self.planner = None;
             if best.is_empty() {
-                self.note(w, || "no way to hit it".into());
+                self.note(w, || format!("no way to hit it at {ball:?}"));
                 self.shake(w);
                 return;
             }
@@ -320,8 +335,8 @@ impl Putter {
             }
             Some(None) => {
                 self.search = None;
-                self.shots.remove(0);
-                self.note(w, || "no way there".into());
+                let shot = self.shots.remove(0);
+                self.note(w, || format!("no way there: {shot:?}"));
                 if self.shots.is_empty() {
                     self.shake(w);
                 }
@@ -350,7 +365,9 @@ impl Putter {
         if let Some(plan) = plan {
             if plan.looked < MOMENTS && !lay.hole.movers.is_empty() {
                 let wait = plan.looked * MOMENT;
-                let left = roll(lay, plan.ball, Some(plan.began + plan.takes + wait), None, &Clutter::default());
+                let mut steps = u32::MAX;
+                let mut ball = Roll::new(plan.ball, Some(plan.began + plan.takes + wait), None);
+                let left = ball.go_on(lay, &Clutter::default(), &mut steps).unwrap_or(9.0);
                 let worth = left + wait as f32 * DT * 0.03;
                 plan.looked += 1;
                 if worth + 0.05 < plan.best.0 {
