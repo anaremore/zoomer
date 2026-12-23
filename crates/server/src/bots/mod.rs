@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protocol::{Body, CRASHED, Finish, HORN, News, Phase, Player, Refusal, Room, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
+use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
 use sim::{CarKind, Event, GO_TICK, Mode, TICK_RATE, World};
 
 pub use cast::CAST;
@@ -64,6 +64,9 @@ const WATCH_THIS: u8 = 2;
 const OUT_OF_MY_WAY: u8 = 3;
 const WAIT_FOR_ME: u8 = 4;
 const HA_HA: u8 = 5;
+/// The same of `protocol::GESTURES`, as the game shows them.
+const WAVE: Emote = Emote::Gesture(0);
+const CLAP: Emote = Emote::Gesture(2);
 
 /// Everyone who drives, and how hard they may think.
 pub struct Crew {
@@ -207,6 +210,9 @@ impl Driver {
                     self.seen = news.number;
                     self.states.extend(news.cars.drain(..));
                     self.news.push_back(news);
+                }
+                Due::Message(ToClient::Emote { from, emote: Some(WAVE) }) => {
+                    self.game.iter_mut().for_each(|g| g.mouth.waved = Some(from));
                 }
                 Due::Greeting(_) | Due::Message(_) => {}
             }
@@ -370,6 +376,7 @@ impl Game {
             }
         }
         out.extend(say.map(|phrase| ToServer::Say(Say::Phrase(phrase))));
+        out.extend(self.mouth.nod(room, you, world, states).map(|e| ToServer::Emote(Some(e))));
         out
     }
 }
@@ -388,13 +395,34 @@ struct Mouth {
     ahead: HashMap<u8, bool>,
     /// How many holes of mini golf everybody was done with.
     holes: HashMap<u8, u8>,
+    /// Somebody has just waved.
+    waved: Option<u8>,
+    /// How many balls everybody has holed, in golf of either kind.
+    holed: HashMap<u8, u8>,
+    /// The wave or applause that is on its way, and the step at which it comes.
+    nod: Option<(u32, Emote)>,
+    /// None before this step.
+    calm: u32,
 }
 
 impl Mouth {
     fn new(who: usize, seed: u32) -> Self {
         let actor = &CAST[who];
         let dice = seed.rotate_left(9) | 1;
-        Self { chatty: actor.chatty, noisy: actor.noisy, dice, last: None, quiet: GO_TICK, horn: (0, 0), ahead: HashMap::new(), holes: HashMap::new() }
+        Self {
+            chatty: actor.chatty,
+            noisy: actor.noisy,
+            dice,
+            last: None,
+            quiet: GO_TICK,
+            horn: (0, 0),
+            ahead: HashMap::new(),
+            holes: HashMap::new(),
+            waved: None,
+            holed: HashMap::new(),
+            nod: None,
+            calm: 0,
+        }
     }
 
     fn chance(&mut self, of: f32) -> bool {
@@ -482,6 +510,32 @@ impl Mouth {
             }
         }
         (self.speak(w, say), w.tick < self.horn.0 && w.foot.is_none())
+    }
+
+    /// Waves back at whoever is close, and sometimes claps when somebody has holed out. It takes
+    /// a moment, as it does with people, and not all of them do it at once.
+    fn nod(&mut self, room: &Room, you: u8, w: &World, states: &HashMap<u8, State>) -> Option<Emote> {
+        let me = w.foot.as_ref().map_or(w.car.s, |f| f.s);
+        let near = |id: u8, reach: f32| states.get(&id).is_some_and(|s| (s.position() as f32 / 100.0 - me).abs() < reach);
+        let mut what = None;
+        if self.waved.take().is_some_and(|from| near(from, 35.0)) && self.chance(0.75) {
+            what = Some(WAVE);
+        }
+        if w.tick % 60 == you as u32 % 60 {
+            for p in room.players.iter().filter(|p| p.playing && p.id != you) {
+                let balls = if p.card.sunk { p.card.holes } else { u8::from(p.result.is_some_and(|r| r.holed)) };
+                let was = self.holed.insert(p.id, balls);
+                if was.is_some_and(|was| was < balls) && near(p.id, 60.0) && self.chance(0.35) {
+                    what = Some(CLAP);
+                }
+            }
+        }
+        if let Some(what) = what.filter(|_| w.tick >= self.calm) {
+            let wait = if self.chance(0.5) { TICK_RATE / 2 } else { TICK_RATE };
+            self.nod = Some((w.tick + wait, what));
+            self.calm = w.tick + 15 * TICK_RATE;
+        }
+        self.nod.take_if(|n| w.tick >= n.0).map(|n| n.1)
     }
 
     /// Mostly it keeps its thoughts to itself, and then for a while.

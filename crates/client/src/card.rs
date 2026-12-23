@@ -13,6 +13,7 @@ use sim::{
 use crate::{
     Game,
     binds::{Action, Names},
+    emotes::{Emotes, Picker},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     input::Controls,
     menu::{
@@ -27,6 +28,8 @@ use crate::{
 
 /// Seconds after the last ball dropped until the card covers it, the sparkle and the audience.
 const SEE_IT_DROP: f32 = 2.5;
+/// Seconds the whole card stays between two holes before it makes room for others who dance.
+const READ_IT: f32 = 3.0;
 /// The time on a hole is on the screen once there is no more of it than this, in seconds.
 const HURRY: f32 = 30.0;
 
@@ -253,17 +256,21 @@ pub struct Up(pub bool);
 #[derive(Default)]
 struct Since(Option<(usize, f32)>);
 
+/// Seconds after the last ball dropped until the card comes up. Alone it is under the slot machine, but with more
+/// players on it there is no room for both.
+fn covers(hole: usize, alone: bool) -> f32 {
+    SEE_IT_DROP + if alone { 0.0 } else { putt::encore(hole) as f32 / TICK_RATE as f32 }
+}
+
 fn is_up(game: &Game, alone: bool, held: bool, waited: f32) -> bool {
     let Some(round) = &game.world.putt else { return false };
     let quiet = !game.film.is_rolling() && game.intro().is_none();
     let over = game.world.phase == Phase::Done && !game.world.is_guided() && game.finale.is_some_and(|f| f.is_over());
-    // Alone the card comes up under the slot machine, but with more players on it there is no room for both.
-    let encore = if alone { 0.0 } else { putt::encore(round.hole) as f32 / TICK_RATE as f32 };
-    quiet && (held || over || round.done && round.next.is_some() && waited > SEE_IT_DROP + encore)
+    quiet && (held || over || round.done && round.next.is_some() && waited > covers(round.hole, alone))
 }
 
-/// The card with what is said over and under it.
-fn card(game: &Game, session: &Session, settings: &Settings) -> El {
+/// The card with what is said over and under it, or only the first line of it.
+fn card(game: &Game, session: &Session, settings: &Settings, brief: bool) -> El {
     let Some(round) = &game.world.putt else { return El::new(default()) };
     let all = lines(game, session, settings);
     let over = game.world.phase == Phase::Done;
@@ -276,6 +283,11 @@ fn card(game: &Game, session: &Session, settings: &Settings) -> El {
         None if over => ("ALL NINE HOLES".into(), String::new()),
         None => (format!("Hole {}, {}", round.hole + 1, round.map().name), format!("Par {}", round.map().par)),
     };
+    if brief {
+        let mut strip = sheet().kids([line(20.0).kids([bold(title, 26.0, CREAM), spring(), medium(more, 23.0, ACCENT)])]);
+        (strip.node.width, strip.node.padding) = (px(620), UiRect::axes(px(16), px(6)));
+        return strip;
+    }
     let me = all.iter().find(|l| l.you).map_or(0, |l| l.strokes[..holes].iter().sum());
     let so_far = if holes == 0 { String::new() } else { format!("You are {}", against_par(me, par_of(holes)).replace("even par", "at par")) };
     let mut under = line(20.0).kids([medium(so_far, 21.0, ACCENT), spring(), legend()]);
@@ -349,7 +361,7 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
         .collect();
     let strokes = round.card[round.hole];
     let say = if !round.sunk { "That makes ten".into() } else if strokes == 1 { "In the hole in one".into() } else { format!("In the hole in {strokes}") };
-    let mut text = if round.watching && game.world.phase != Phase::Done { "Stretch your legs. Stand still to dance".into() } else { String::new() };
+    let mut text = if round.watching && game.world.phase != Phase::Done { format!("Stretch your legs. Stand still to dance, or hold {} for more", names.hint(Action::Emote)) } else { String::new() };
     if !left.is_empty() {
         let who = match &left[..] {
             [one] => format!("{one} is still playing"),
@@ -390,8 +402,8 @@ pub fn plugin(app: &mut App) {
 fn draw(
     mut commands: Commands,
     (game, session, settings, controls, menu): (Res<Game>, Res<Session>, Res<Settings>, Res<Controls>, Res<Menu>),
-    fonts: Res<Fonts>,
-    time: Res<Time<Real>>,
+    (fonts, time): (Res<Fonts>, Res<Time<Real>>),
+    (emotes, picker): (Res<Emotes>, Res<Picker>),
     mut up: ResMut<Up>,
     mut since: Local<Since>,
     mut shown: Local<Option<(El, Entity)>>,
@@ -400,7 +412,13 @@ fn draw(
     since.0 = coming.map(|hole| (hole, since.0.filter(|s| s.0 == hole).map_or(0.0, |s| s.1 + time.delta_secs())));
     let visible = game.world.putt.is_some() && !menu.open;
     let held = controls.holds(Action::Card) && !game.hands_off;
-    let now = visible && is_up(&game, in_match(&session).is_none(), held, since.0.map_or(0.0, |s| s.1));
+    let waited = since.0.map_or(0.0, |s| s.1);
+    let alone = in_match(&session).is_none();
+    let now = visible && is_up(&game, alone, held, waited);
+    // Whoever dances beside the cup until it goes on is not to do so behind the card.
+    let read = game.world.putt.is_some_and(|round| waited > covers(round.hole, alone) + READ_IT);
+    let dances = emotes.me.is_some() || picker.is_open() || read && emotes.is_party();
+    let brief = dances && !held && coming.is_some() && game.world.phase != Phase::Done;
     if up.0 != now {
         up.0 = now;
     }
@@ -412,8 +430,9 @@ fn draw(
             let wins = !held && session.remotes.is_empty() && crate::palace::wins(&game.world).is_some();
             let mut middle = column(0.0);
             (middle.node.position_type, middle.node.width) = (PositionType::Absolute, percent(100));
-            (middle.node.top, middle.node.align_items) = (percent(if game.world.phase == Phase::Done { 40.0 } else if wins { 62.0 } else { 26.0 }), AlignItems::Center);
-            all = all.kids([middle.kids([card(&game, &session, &settings)])]);
+            let below = if game.world.phase == Phase::Done { 40.0 } else if wins { 62.0 } else { 26.0 };
+            (middle.node.top, middle.node.align_items) = (if brief { px(62) } else { percent(below) }, AlignItems::Center);
+            all = all.kids([middle.kids([card(&game, &session, &settings, brief)])]);
         }
         let quiet = game.intro().is_none() && !game.film.is_rolling() && game.ending().is_none();
         if quiet && game.world.phase != Phase::Done || in_match(&session).is_some() && quiet {

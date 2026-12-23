@@ -284,6 +284,8 @@ fn serve(
                 }
             }
             Request::Say(words) => say(session, you, words.text()),
+            // Everybody else would see it.
+            Request::Emote(_) => {}
             Request::SetHear(hear) => session.room.iter_mut().for_each(|r| r.hear = *hear),
             Request::SetBots(bots) => {
                 if let Some(room) = &mut session.room {

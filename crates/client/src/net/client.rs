@@ -264,6 +264,7 @@ impl Client {
             Request::Start => return self.send(ToServer::Start),
             Request::Rematch => return self.send(ToServer::Rematch),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
+            Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
@@ -388,6 +389,7 @@ impl Client {
                         self.show_room(session);
                     }
                     ToClient::Closed(_) => {}
+                    ToClient::Emote { from, emote } => session.emoted.push((from, emote)),
                     ToClient::Chat(line) => {
                         // After a lost connection the server repeats the last lines.
                         let last = session.chat.last().map(|l| l.number);
