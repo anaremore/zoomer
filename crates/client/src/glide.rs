@@ -15,6 +15,8 @@ const JUMP: f32 = 2.0;
 struct Pose {
     tick: u32,
     time: f32,
+    /// On the endless road everything is put back by a lap now and then.
+    laps: i64,
     /// x, s, yaw, drift, steered, and how far down a hole.
     car: [f32; 6],
     pull: (f32, f32),
@@ -49,6 +51,7 @@ impl Pose {
     /// Into the same memory every time.
     fn take(&mut self, w: &World) {
         (self.tick, self.time) = (w.tick, w.time);
+        self.laps = w.cut.map_or(0, |run| i64::from(run.laps));
         let c = &w.car;
         self.car = [c.x, c.s, c.yaw, c.drift, c.steered, c.fall.y];
         self.pull = c.pull;
@@ -80,7 +83,10 @@ impl Pose {
     /// Moves this back towards where everything was a step before.
     fn blend(&mut self, before: &Pose, t: f32) {
         self.time = mix(before.time, self.time, t);
-        let (a, b) = (&before.car, &mut self.car);
+        let back = (before.laps - self.laps) as f32 * sim::cutup::LAP;
+        let mut a = before.car;
+        a[1] += back;
+        let b = &mut self.car;
         if (b[0] - a[0]).hypot(b[1] - a[1]) < JUMP {
             *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), turn(a[2], b[2], t), turn(a[3], b[3], t), mix(a[4], b[4], t), mix(a[5], b[5], t)];
             self.pull = (mix(before.pull.0, self.pull.0, t), mix(before.pull.1, self.pull.1, t));
@@ -100,6 +106,8 @@ impl Pose {
             fly(&a.1, &mut b.1);
         }
         for ((_, a), (_, b)) in before.loose.iter().zip(&mut self.loose).filter(|(a, b)| a.0 == b.0) {
+            let mut a = *a;
+            a[2] += back;
             if (b[0] - a[0]).hypot(b[2] - a[2]) < JUMP {
                 *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t), turn(a[3], b[3], t), mix(a[4], b[4], t)];
             }

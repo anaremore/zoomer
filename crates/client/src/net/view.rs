@@ -519,7 +519,7 @@ fn cars(
         // Whole on the grid, where nobody has to see past them yet.
         let grid = 1.0 - game.world.clock / 1.5;
         // What can be run into is there to be seen.
-        let near = if r.solid { 1.0 } else { smooth(2.0, 20.0, distance) };
+        let near = if r.solid || game.spectates == Some(r.id) { 1.0 } else { smooth(2.0, 20.0, distance) };
         let solid = near.max(grid) * if r.crashed { 0.7 } else { 1.0 };
         visible.set_if_neq(if solid > 0.03 { Visibility::Inherited } else { Visibility::Hidden });
         thin(&mut ghosts, material, solid);

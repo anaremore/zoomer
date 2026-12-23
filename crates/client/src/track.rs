@@ -3,7 +3,7 @@
 use std::sync::LazyLock;
 
 use bevy::prelude::*;
-use sim::Road;
+use sim::{Road, cutup::LAP};
 
 const FROM: f32 = -1600.0;
 const TO: f32 = 5400.0;
@@ -11,7 +11,7 @@ const STEP: f32 = 2.0;
 
 /// The middle of each road, sampled every `STEP` meters: x, z and heading.
 static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
-    Road::EVERY.map(|road| {
+    Road::EVERY.into_iter().chain([Road::CutUp]).map(|road| {
         let count = ((TO - FROM) / STEP) as usize;
         let (mut x, mut z, mut heading) = (0.0_f64, -(FROM as f64), 0.0_f64);
         let mut points = Vec::with_capacity(count + 1);
@@ -27,11 +27,19 @@ static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
         }
         points
     })
-    .into()
+    .collect()
 });
 
 /// The middle of the road and its heading, which is positive to the right.
 fn middle(road: Road, s: f32) -> (Vec2, f32) {
+    // Every lap begins where the last one ended, with the same heading.
+    let laps = if road == Road::CutUp { (s / LAP).floor() } else { 0.0 };
+    if laps != 0.0 {
+        let points = &TRACKS[road.index() as usize];
+        let on = |s: f32| points[((s - FROM) / STEP) as usize].xy();
+        let (p, heading) = middle(road, s - laps * LAP);
+        return (p + (on(LAP) - on(0.0)) * laps, heading);
+    }
     let points = &TRACKS[road.index() as usize];
     let t = ((s - FROM) / STEP).clamp(0.0, (points.len() - 2) as f32);
     let (a, b) = (points[t as usize], points[t as usize + 1]);

@@ -629,7 +629,7 @@ impl Car {
 
         self.x += self.velocity_x() * dt;
         self.s += self.velocity_s() / (1.0 - bend * self.x) * dt;
-        self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
+        self.s = self.s.clamp(ROAD_START, road.end());
         let mut body = self.body();
         let (lost, at) = body.off_walls(road)?;
         self.take(&body);

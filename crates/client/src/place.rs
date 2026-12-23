@@ -127,7 +127,7 @@ impl Plot {
 
 // ----------------------------------------------------------------------- Plants
 
-fn umbrella_pine(m: &mut Shape, size: f32, seed: i32) {
+pub fn umbrella_pine(m: &mut Shape, size: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     let lean = v((r(0) - 0.5) * 1.6, 0.0, (r(1) - 0.5) * 1.2) * size;
     let (a, b) = (v(0.0, -0.6, 0.0), v(0.0, 3.2 * size, 0.0) + lean * 0.35);
@@ -151,7 +151,7 @@ fn umbrella_pine(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Lit);
 }
 
-fn cypress(m: &mut Shape, size: f32, seed: i32) {
+pub fn cypress(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Lit);
     m.rod(v(0.0, -0.5, 0.0), v(0.0, 1.0, 0.0), 0.16 * size, 6, TRUNK);
     m.surface(Surface::Leaves);
@@ -166,7 +166,7 @@ fn cypress(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Lit);
 }
 
-fn olive(m: &mut Shape, size: f32, seed: i32) {
+pub fn olive(m: &mut Shape, size: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     m.surface(Surface::Lit);
     let fork = v(0.15, 1.3, 0.0) * size;
@@ -181,7 +181,7 @@ fn olive(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Lit);
 }
 
-fn bush(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
+pub fn bush(m: &mut Shape, at: Vec3, size: f32, seed: i32, color: Rgb) {
     m.surface(Surface::Leaves);
     m.sphere(at, v(1.0, 0.75, 1.0) * size * (0.8 + 0.4 * rand(seed, 0)), (5, 7), |_, _| color);
     m.surface(Surface::Lit);
@@ -234,7 +234,7 @@ pub fn palm(m: &mut Shape, size: f32, seed: i32) {
     m.blob(top - Vec3::Y * 0.2 * size, Vec3::splat(0.36 * size), 0.1, seed, 0xC98B3A);
 }
 
-fn agave(m: &mut Shape, size: f32, seed: i32) {
+pub fn agave(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Leaves);
     for i in 0..9 {
         let turn = Quat::from_rotation_y(i as f32 / 9.0 * TAU + rand(seed, i));
@@ -246,14 +246,14 @@ fn agave(m: &mut Shape, size: f32, seed: i32) {
     m.surface(Surface::Lit);
 }
 
-fn rock(m: &mut Shape, at: Vec3, size: Vec3, seed: i32) {
+pub fn rock(m: &mut Shape, at: Vec3, size: Vec3, seed: i32) {
     m.blob(at, size, 0.55, seed, any(&ROCK, rand(seed, 3)));
 }
 
 // -------------------------------------------------------------------- Buildings
 
 /// A house facing +z, standing on y = 0 with a deep base for sloping ground.
-fn house(m: &mut Shape, (w, d, floors): (f32, f32, usize), seed: i32) {
+pub fn house(m: &mut Shape, (w, d, floors): (f32, f32, usize), seed: i32) {
     let r = |i: i32| rand(seed, i);
     let (wall, shutter, tile) = (any(&PLASTER, r(0)), any(&SHUTTER, r(1)), any(&TILE, r(2)));
     let h = floors as f32 * 2.7 + 0.5;
@@ -421,7 +421,7 @@ fn church(m: &mut Shape) {
 
 /// The old aqueduct. It spans the whole road with one arch, climbs into the hill on the
 /// right and ends in a ruin over the sea.
-fn aqueduct(m: &mut Shape, floor: impl Fn(f32) -> f32) {
+pub fn aqueduct(m: &mut Shape, floor: impl Fn(f32) -> f32) {
     const DEPTH: f32 = 1.9;
     let deck = 19.5;
     // Middle, half width, and where the curve starts, for each opening.
@@ -545,7 +545,7 @@ fn aqueduct(m: &mut Shape, floor: impl Fn(f32) -> f32) {
     m.add(&tree, Transform::from_xyz(-29.5, top(-29.5), 0.0));
 }
 
-fn lighthouse(m: &mut Shape) {
+pub fn lighthouse(m: &mut Shape) {
     for i in 0..15 {
         let a = i as f32 / 15.0 * TAU;
         let out = 5.0 + rand(i, 5) * 4.0;
@@ -678,7 +678,7 @@ pub fn table(m: &mut Shape, color: Rgb) {
 }
 
 /// A billboard on legs, facing +z, with two floodlights.
-fn billboard(m: &mut Shape, back: Rgb, ink: Rgb, lines: [(&str, f32, f32); 3]) {
+pub fn billboard(m: &mut Shape, back: Rgb, ink: Rgb, lines: [(&str, f32, f32); 3]) {
     let (w, h, y) = (9.4, 4.2, 4.3);
     m.cube(v(0.0, y, 0.0), v(w + 0.4, h + 0.4, 0.22), PAINT);
     m.cube(v(0.0, y, 0.08), v(w, h, 0.12), back);

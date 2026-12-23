@@ -3,7 +3,7 @@
 //! `--bot` lets the computer play. `--race` starts in race mode and
 //! `--car <0-6>` picks the car, `--driver <0-5>` who drives it, `--road <0-4>` the road, `--view <0-4>` the camera, and `--practice` starts
 //! on an empty road. `--screenshots <dir>` saves a few pictures, from `--intro` on if given, while the
-//! bot plays, then exits. `--menu-shots <dir>` walks through every
+//! bot plays, then exits. With `--clip <n>` as well it saves n of them 24 times a second of play, for a video. `--menu-shots <dir>` walks through every
 //! menu with the keyboard and mouse, checks it and saves a picture of each.
 //! `--at <meters>` starts there, and `--look x,y,s,x,y,s,degrees` holds the camera at the
 //! first place looking at the second, for pictures.
@@ -56,6 +56,7 @@ mod foot;
 mod friends;
 mod garage;
 mod glide;
+mod highway;
 mod hud;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;
@@ -165,6 +166,10 @@ pub struct Game {
     caddie: caddie::Caddie,
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
+    /// The end of a run of Cut Up, instead of that.
+    pub wreck: Option<highway::Wreck>,
+    /// Crashes don't end those runs, for measurements and pictures.
+    endless: bool,
     /// We are done and wait, and somebody else sets something off at the hole: seconds
     /// since then. The camera has a look.
     pub guest: Option<f32>,
@@ -241,6 +246,8 @@ impl Game {
             actor: None,
             caddie: default(),
             finale: None,
+            wreck: None,
+            endless: false,
             guest: None,
             film: default(),
             glide: default(),
@@ -294,7 +301,7 @@ impl Game {
         (self.mark, self.tip) = (None, false);
         self.earned.clear();
         self.leftover = 0.0;
-        (self.finale, self.tally, self.helped, self.guest) = (None, default(), false, None);
+        (self.finale, self.wreck, self.tally, self.helped, self.guest) = (None, None, default(), false, None);
         (self.film, self.grey) = (default(), 0.0);
         let setup = sim::Setup {
             road: self.road,
@@ -307,10 +314,15 @@ impl Game {
         };
         let counts = self.at.is_none() && self.hurt.is_whole() && self.actor.is_none() && !self.backdrop;
         // The putting course has no leaderboards until it is finished.
-        let counts = counts && Road::ALL.contains(&self.road);
+        let counts = counts && (Road::ALL.contains(&self.road) || self.road == Road::CutUp && !self.endless);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
+        if let Some(run) = &mut self.world.cut {
+            run.practice = self.endless;
+        }
         if let Some(s) = self.at {
-            if self.road == Road::PuttPalace {
+            if self.road == Road::CutUp {
+                self.world.car.s = s;
+            } else if self.road == Road::PuttPalace {
                 // Every hole begins at its tee.
                 let hole = sim::putt::holes().iter().position(|h| s < h.to).unwrap_or(0);
                 self.world.go_to_hole(hole, 0);
@@ -323,6 +335,22 @@ impl Game {
         if self.encore {
             self.nearly_there();
         }
+    }
+
+    /// Another run in the same match of Cut Up.
+    fn go_again(&mut self, near: Option<f32>) {
+        self.world.go_again(near);
+        (self.wreck, self.spectates, self.spectated, self.rolled) = (None, None, None, 0.0);
+        (self.tally, self.message) = (default(), default());
+        self.glide.mark(&self.world);
+    }
+
+    /// Once more. On the endless road the traffic is another one every time.
+    pub fn again(&mut self, car: CarKind) {
+        if self.road == Road::CutUp {
+            self.seed = self.seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407) >> 1;
+        }
+        self.restart(car);
     }
 
     /// Fast along an empty road, with a ball in front that is sure to drop.
@@ -385,6 +413,7 @@ impl Game {
     }
 
     fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool) {
+        let setup = setup.tidy();
         let density = setup.density.min(SPACINGS.len() - 1);
         self.mode = setup.mode;
         self.road = setup.road;
@@ -399,7 +428,7 @@ impl Game {
         self.backdrop = bot;
         self.restart(car);
         // Only the first time: nobody wants to watch it again after a restart.
-        if !bot && density != NO_TRAFFIC {
+        if !bot && density != NO_TRAFFIC && setup.road != Road::CutUp {
             self.world.show_intro();
             self.fixed_start = self.week.is_some();
         }
@@ -409,6 +438,9 @@ impl Game {
     pub fn pace(&self) -> f32 {
         match &self.finale {
             _ if self.paused => 0.0,
+            // The traffic of a match doesn't slow down for anybody.
+            _ if self.wreck.is_some() && self.world.is_guided() => if self.spectates.is_some() { 0.0 } else { 1.0 },
+            _ if let Some(wreck) = self.wreck => highway::pace(wreck.age),
             Some(f) if self.world.phase == Phase::Done => f.pace(self.world.mode),
             _ => 1.0,
         }
@@ -484,7 +516,7 @@ impl Effects {
 }
 
 #[derive(Resource)]
-struct Screenshots(Option<String>);
+struct Screenshots(Option<String>, Option<u32>);
 
 /// Returns an error to the shell when `--menu-shots` finds a problem.
 fn main() -> AppExit {
@@ -582,9 +614,10 @@ fn main() -> AppExit {
     let hurt = value("--hurt").map_or(default(), |h| wear::parse(&h));
     let mut game = Game::new(setup, settings.car, bot);
     game.actor = flag("--stroll").then(|| if flag("--doom") { stroll::Actor::doomed() } else { default() });
+    game.endless = flag("--endless");
     game.at = value("--at").and_then(|s| s.parse().ok());
     game.hurt = hurt;
-    if game.at.is_some() || records.file.is_some() || !hurt.is_whole() {
+    if game.at.is_some() || game.endless || records.file.is_some() || !hurt.is_whole() {
         game.restart(settings.car);
     }
     let still = value("--look").and_then(|v| {
@@ -643,7 +676,7 @@ fn main() -> AppExit {
         .insert_resource(input::Controls::new(!automated))
         .insert_resource(binds::Labels::new())
         .insert_resource(stroll::Album(flag("--stroll").then(|| screenshots.clone().or(value("--net-shots"))).flatten()))
-        .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll"))))
+        .insert_resource(Screenshots(screenshots.filter(|_| !flag("--stroll")), value("--clip").and_then(|n| n.parse().ok())))
         .insert_resource(scene::Still(still))
         .insert_resource(auto)
         .init_resource::<net::Online>()
@@ -660,7 +693,7 @@ fn main() -> AppExit {
             (foot::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
-            (threads::plugin, update::plugin),
+            (threads::plugin, update::plugin, highway::plugin),
             (
                 timing::plugin,
                 warm::plugin,
@@ -688,7 +721,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show, glide::show)
+            (menu::drive, menu_keys, input::read, input::look_around, (advance, highway::watch).chain(), input::feedback, menu::draw, film::show, glide::show)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
@@ -724,7 +757,9 @@ fn menu_keys(
     // pressed while crossing the line must not start over.
     let done = !menu.open && game.world.phase == Phase::Done;
     *finished = if done { *finished + time.delta_secs() } else { 0.0 };
-    let again = focused && controls.confirm && *finished > 0.8;
+    let endless = game.world.is_cut_up();
+    let keyed = endless && keys.just_pressed(KeyCode::Enter);
+    let again = focused && (controls.confirm || keyed) && *finished > if endless { highway::AGAIN } else { 0.8 };
     let solo = session.status != net::Status::Playing;
     if game.is_watching() {
         // Nothing of it can be changed. Any of the usual buttons leads back at the end.
@@ -744,12 +779,12 @@ fn menu_keys(
             if let Some(f) = &mut game.finale {
                 f.age = f.length();
             }
-        } else if controls.newly(Action::Again) {
-            game.restart(settings.car);
+        } else if controls.newly(Action::Again) || endless && again {
+            game.again(settings.car);
         }
-        // There is no traffic on the putting course, and only golf.
+        // There is no traffic on the putting course, and only golf. On the endless road nothing can be changed.
         let putts = game.world.putt.is_some();
-        if controls.newly(Action::NewTraffic) && !putts {
+        if controls.newly(Action::NewTraffic) && !putts && !endless {
             game.seed = game.seed.wrapping_add(1);
             if game.week.take().is_some() {
                 // The seed of the week is nobody's to try others next to.
@@ -757,17 +792,17 @@ fn menu_keys(
             }
             game.restart(settings.car);
         }
-        if controls.newly(Action::Traffic) && !putts {
+        if controls.newly(Action::Traffic) && !putts && !endless {
             game.density = (game.density + 1) % SPACINGS.len();
             game.restart(settings.car);
         }
         if controls.newly(Action::Mode) && putts {
             game.say("ALWAYS GOLF HERE", 1.2);
-        } else if controls.newly(Action::Mode) {
+        } else if controls.newly(Action::Mode) && !endless {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
             game.restart(settings.car);
         }
-        if controls.newly(Action::Course) {
+        if controls.newly(Action::Course) && !endless {
             game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
             game.restart(settings.car);
             let name = game.road.name();
@@ -789,6 +824,9 @@ fn menu_keys(
         if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
+    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && *finished > highway::AGAIN) {
+        let near = highway::nearest(&game, &session);
+        game.go_again(near);
     }
     // The rules know when this ends the replay. In a match Enter opens the chat.
     let skips = !game.is_watching() && (controls.confirm || solo && keys.just_pressed(KeyCode::Enter));
@@ -831,7 +869,14 @@ fn advance(
     online.helped(game.helped);
     let mut events = Vec::new();
     if game.world.phase == Phase::Done && !game.backdrop {
-        if game.finale.is_none() {
+        if game.world.is_cut_up() {
+            let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
+            let best = game.world.is_guided().then(|| online.best());
+            let world = &game.world;
+            let wreck = game.wreck.get_or_insert_with(|| highway::Wreck::new(world, &mut settings, counts, best));
+            wreck.age += dt;
+            game.rolled += dt * game.pace();
+        } else if game.finale.is_none() {
             let counts = !game.helped && !game.is_watching();
             game.finale = Some(finale::Finale::new(
                 &game.world,
@@ -881,12 +926,14 @@ fn advance(
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
-    if game.world.phase != Phase::Done {
+    // Whoever watches others in Cut Up looks at the traffic of a match that goes on.
+    let glides = game.world.phase != Phase::Done || game.spectates.is_some() && game.world.is_cut_up();
+    if glides {
         game.glide.part = due.part;
     }
     for i in 0..due.steps {
         let before = events.len();
-        if i + 1 == due.steps && game.world.phase != Phase::Done {
+        if i + 1 == due.steps && glides {
             game.glide.mark(&game.world);
         }
         let drive = match &mut game.actor {
@@ -1093,6 +1140,10 @@ fn advance(
             _ => {}
         }
     }
+    if game.world.is_cut_up() && game.wreck.is_none() {
+        // It has a line of its own for all this.
+        game.message.1 = 0.0;
+    }
     debug_assert!(
         game.world.phase != Phase::Done || game.mode == Mode::Race || game.world.ball.pos.s > 0.0
     );
@@ -1131,6 +1182,17 @@ fn take_screenshots(
     use bevy::render::view::screenshot::save_to_disk;
     const COUNT: usize = 8;
     let Some(dir) = &shots.0 else { return };
+    if let Some(count) = shots.1 {
+        // With `--steady` there are 120 frames in a second.
+        *late += u32::from(game.at.is_none() || time.elapsed_secs() > 3.0);
+        let (n, between) = (*late / 5, *late % 5);
+        if n < count && *late > 0 && between == 0 {
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/shot{n}.png")));
+        } else if n > count + 20 {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
     let now = time.elapsed_secs();
     // Frames since the last picture, which is when `--time` starts to measure.
     *late = if *taken < COUNT { 0 } else { *late + 1 };

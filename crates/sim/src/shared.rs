@@ -61,7 +61,7 @@ impl Guest {
 /// Offset between where a vehicle is and where it was last drawn.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Nudge {
-    vehicle: u32,
+    pub(crate) vehicle: u32,
     x: f32,
     s: f32,
     yaw: f32,
@@ -82,6 +82,10 @@ fn gap(before: Vec3, after: Vec3) -> Vec3 {
 }
 
 impl Traffic {
+    pub(crate) fn start_of(&self, speed: f32, s: f32, time: f32) -> i64 {
+        self.stream.as_ref().map_or_else(|| Self::start_for(speed, s, time), |stream| stream.start_for(speed, s, time))
+    }
+
     /// The `start` of a vehicle that is at `s` now.
     pub(crate) fn start_for(speed: f32, s: f32, time: f32) -> i64 {
         let time = (time as f64 * UNITS as f64).round();
@@ -96,6 +100,7 @@ impl World {
         let mut world = Self::with_mode(seed, spacing, mode).with_road(road);
         world.role = Role::Host;
         world.show_intro();
+        world.start_together();
         world
     }
 
@@ -109,6 +114,7 @@ impl World {
             }
             self.phase = Phase::Playing;
             self.keep_round(events);
+            self.flow();
             self.move_the_rest(events);
         }
     }
@@ -119,6 +125,7 @@ impl World {
         self.role = Role::Guided;
         self.guests = others.iter().map(|&id| Guest::new(id)).collect();
         self.tee_guests();
+        self.start_together();
         // The queue behind the grid is the same everywhere.
         self.confirmed = self.slots.iter().map(|s| *s > 0).collect();
     }
@@ -241,7 +248,8 @@ impl World {
         }
         self.taken[index] = false;
         let before = self.shown(index);
-        self.traffic.change(index).start = start.rem_euclid(LOOP_LENGTH as i64 * UNITS);
+        let start = if self.is_cut_up() { start } else { start.rem_euclid(LOOP_LENGTH as i64 * UNITS) };
+        self.traffic.change(index).start = start;
         self.loose.retain(|l| l.vehicle != vehicle);
         if self.role == Role::Guided {
             self.confirmed[index] = false;
