@@ -227,6 +227,8 @@ fn night(
     }
     stage.2 += 1;
     if let Some(dir) = auto.shots.as_ref().filter(|_| step == 0 || name == "over") {
+        // Whoever came late has made none yet.
+        let _ = std::fs::create_dir_all(dir);
         commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/night-{key}-{step}.png")));
     }
     match night.stage {

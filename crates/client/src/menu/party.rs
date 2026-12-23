@@ -297,7 +297,10 @@ pub fn ceremony(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     wheel = wheel.kids(cheers);
     let left = column(10.0).kids([picture, wheel]);
     let side = WIDE - podium::SIZE.0 - 22.0;
-    let right = column(14.0).kids([panel(side).kids(table(room, 0..0, 300.0, 62.0)), what_next(v, room, rows, side)]);
+    // The table alone wouldn't say why.
+    let level = matches!(all[..], [(0, a), (place, b), ..] if place > 0 && total(&a.points) == total(&b.points));
+    let why = level.then(|| line(8.0).kids([medium("Level on points, so the latest event counts", 19.0, DIM)]));
+    let right = column(14.0).kids([panel(side).kids(table(room, 0..0, 300.0, 62.0)).kids(why), what_next(v, room, rows, side)]);
     let mut both = line(22.0).kids([left, right]);
     both.node.align_items = AlignItems::Start;
     vec![title(text), both]
