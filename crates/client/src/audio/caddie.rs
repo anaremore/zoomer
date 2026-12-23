@@ -11,7 +11,7 @@ use sim::{
 
 use super::{
     dsp::{Noise, finite, smoothstep},
-    green::{BALLS, Green, Rolling, WORKS, Work},
+    green::{BALLS, Green, Rolling, WORKS, Water, Work},
     putt::{self as sounds, Stuff},
     shots::Shot,
 };
@@ -25,6 +25,8 @@ pub struct Scene<'a> {
     /// Where we listen from, and which way is to the right.
     pub ear: Spot,
     pub right: Spot,
+    /// How high the water stands on this hole, if any does.
+    pub tide: Option<f32>,
     /// The scorecard is on the screen.
     pub card: bool,
     /// The match is over, and whether we won it.
@@ -84,6 +86,16 @@ struct Reward {
     since: f32,
 }
 
+/// The water that comes and goes.
+#[derive(Clone, Copy)]
+struct Tide {
+    level: f32,
+    /// The lowest and the highest that it was seen, and how fast it changes, in m/s.
+    low: f32,
+    high: f32,
+    flow: f32,
+}
+
 #[derive(Default)]
 pub struct Caddie {
     balls: Vec<Watched>,
@@ -98,6 +110,9 @@ pub struct Caddie {
     /// What of the scenery was heard a moment ago, and for how long it has to be quiet.
     wonders: Vec<(Marvel, f32)>,
     slot: Option<Slot>,
+    tide: Option<Tide>,
+    /// Who is in the water, as `OURS` or their number and whether it is their car, and seconds until it splashes again.
+    wet: Vec<(u8, bool, f32)>,
     /// Seconds until a gull has something to say.
     gull: f32,
     cheer: f32,
@@ -187,6 +202,8 @@ impl Caddie {
             (self.hole, self.ticks, self.sinking, self.hurry) = (Some(round.hole), ticks, false, 0);
             self.balls.clear();
             self.stuck.clear();
+            self.wet.clear();
+            self.tide = None;
             self.reward = None;
         }
         for rest in [&mut self.knocks, &mut self.clacks, &mut self.sighs] {
@@ -204,6 +221,7 @@ impl Caddie {
         self.tell(events, rng, out);
         let mut green = Green { balls: self.watch(scene, hole, ticks, events, rng, out), ..Green::default() };
         green.works = self.machines(scene, hole, ticks, rng, out);
+        green.water = self.water(scene, hole, rng, out);
         self.pay(dt, out);
         self.car(scene, hole, events, rng, out);
         self.clock(scene, out);
@@ -543,6 +561,47 @@ impl Caddie {
             *work = Work { rumble: 0.55 + 0.25 * (clock * 0.9).sin() + 0.15 * (clock * 2.3).sin(), pan, gain, ..Work::default() };
         }
         works
+    }
+
+    /// Water that rises and runs off again through the cup, and whoever goes through it.
+    fn water(&mut self, scene: &Scene, hole: &Hole, rng: &mut Noise, out: &mut Vec<Shot>) -> Water {
+        let Some(level) = scene.tide.map(finite) else { return Water::default() };
+        let t = self.tide.get_or_insert(Tide { level, low: level, high: level, flow: 0.0 });
+        let flow = (level - t.level) / scene.dt.max(1e-3);
+        *t = Tide { level, low: t.low.min(level), high: t.high.max(level), flow: t.flow + (flow - t.flow) * 0.15 };
+        // The first time round nobody knows yet how high it comes.
+        let full = ((level - t.low) / (t.high - t.low).max(0.15)).clamp(0.0, 1.0);
+        let (pan, gain) = place(scene, hole.cup.0, hole.cup.1, 22.0);
+        // It gurgles most just before it is gone.
+        let runs = smoothstep(0.02, 0.35, -t.flow);
+        let water = Water { lap: full.sqrt() * (0.6 + 0.4 * smoothstep(0.0, 0.3, t.flow)), drain: runs * (1.0 - 0.6 * full), pan, gain };
+
+        let w = scene.world;
+        let car = w.foot.is_none().then_some((OURS, true, Vec3 { x: w.car.x, y: w.car.fall.y, s: w.car.s }, w.car.speed.abs()));
+        // How fast the others drive isn't known here. As fast as one does on a green.
+        let others = scene.cars.iter().map(|c| (c.0, true, c.1, 4.0));
+        let balls = self.balls.iter().filter(|b| !b.inside && !b.holed).map(|b| {
+            (b.id, false, Vec3 { y: b.ball.pos.y - BALL_RADIUS, ..b.ball.pos }, speed(&b.ball))
+        });
+        let mut wet = Vec::new();
+        for (id, is_car, at, fast) in car.into_iter().chain(others).chain(balls) {
+            if at.y > level - 0.05 || full < 0.05 {
+                continue;
+            }
+            let before = self.wet.iter().find(|w| w.0 == id && w.1 == is_car).map(|w| w.2 - scene.dt);
+            let mut rest = before.unwrap_or(0.0);
+            // Others who only stand in it would splash all the time.
+            if rest <= 0.0 && fast > 1.0 && (before.is_none() || id == OURS) {
+                let (pan, gain) = if is_car && id == OURS { (0.0, 1.0) } else { place(scene, at.x, at.s, 24.0) };
+                // The first is the loudest, and after that it only wades.
+                let much = gain * if before.is_none() { 1.0 } else { 0.42 } * if id == OURS { 1.0 } else { 0.6 };
+                out.push(sounds::plash(is_car, fast).vary(rng, 0.10).placed(pan, much));
+                rest = rng.range(0.22, 0.38);
+            }
+            wet.push((id, is_car, rest));
+        }
+        self.wet = wet;
+        water
     }
 
     /// Our own car over a pit, and in it, and anybody's in the cup.

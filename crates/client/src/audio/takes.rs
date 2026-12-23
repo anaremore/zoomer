@@ -10,7 +10,7 @@ use sim::{
 use super::{
     caddie::{Caddie, Scene},
     dsp::Noise,
-    green::{Green, Rolling, Work},
+    green::{Green, Rolling, Water, Work},
     mixer::{Command, Drive, Mixer, State, Volumes},
     putt::{self as sounds, Stuff},
     shots::{self, Shot},
@@ -128,7 +128,7 @@ fn dropped(speed: f32, beside: f32) -> Take {
                 (round.done, round.sunk) = (true, true);
             }
             w.ball = Ball { pos: Vec3 { x: edge.0 + p.x, y: p.y, s: edge.1 + p.s }, vel: v, teed: false, ..Ball::default() };
-            let scene = Scene { world: &w, cars: &[], ear: (edge.0, edge.1 - 12.0), right: (1.0, 0.0), card: false, won: None, dt: 1.0 / 60.0 };
+            let scene = Scene { world: &w, cars: &[], ear: (edge.0, edge.1 - 12.0), right: (1.0, 0.0), tide: None, card: false, won: None, dt: 1.0 / 60.0 };
             let mut shots = Vec::new();
             let green = caddie.listen(&scene, &events, &[], &mut rng, &mut shots);
             mixer.apply(&Command::State(still(Green { murmur: 0.0, ..green })));
@@ -157,11 +157,19 @@ impl Band {
         let chord: f32 = bar.iter().map(|f| (std::f32::consts::TAU * f * t).sin()).sum();
         let x = self.slow[0] * 1.6 + self.slow[1] * 0.8 + self.slow[2] * 0.25 * (0.4 + beat) + chord * 0.045
             + (std::f32::consts::TAU * 55.0 * t).sin() * 0.13 * beat;
-        [x * 0.9, x * 0.9]
+        [x * 1.4, x * 1.4]
     }
 }
 
-fn hole(number: usize, seconds: f32, music: bool) -> Take {
+/// Hole 8 as it is meant to be, until the rules have it: up, and off again.
+fn tide(w: &World) -> Option<f32> {
+    let round = w.putt.filter(|r| r.hole == 7)?;
+    let t = (round.ticks(w.tick) as f32 / sim::TICK_RATE as f32 / 9.0).fract();
+    Some(-4.6 + 1.3 * (t * std::f32::consts::PI).sin().powi(2))
+}
+
+/// At the tee of a hole.
+fn tee(number: usize) -> (World, Vec<Event>) {
     let mut w = World::with_mode(5, 50.0, Mode::Golf).with_road(Road::PuttPalace);
     let mut events = Vec::new();
     while w.phase != Phase::Playing {
@@ -172,6 +180,19 @@ fn hole(number: usize, seconds: f32, music: bool) -> Take {
         w.step(Input::default(), &mut events);
         events.retain(|e| matches!(e, Event::NextHole(_)));
     }
+    (w, events)
+}
+
+/// The last putt of a hole, from nine meters away and as good as in.
+fn last_putt(w: &mut World, events: &mut Vec<Event>) {
+    let hole = w.putt.unwrap().map();
+    let (x, s) = (hole.cup.0, hole.cup.1 - 9.0);
+    w.ball = Ball { pos: Vec3 { x, y: hole.floor(x, s) + BALL_RADIUS, s }, vel: Vec3 { x: 0.0, y: 0.0, s: 7.6 }, teed: false, ..Ball::default() };
+    events.push(Event::Hit(3.0));
+}
+
+fn hole(number: usize, seconds: f32, music: bool) -> Take {
+    let (mut w, mut events) = tee(number);
     let (mut caddie, mut rng, mut player) = (Caddie::default(), Noise::new(4), Player { fast: 3.0, waits: 0 });
     let (mut mixer, mut band) = (Mixer::new(RATE), Band { noise: Noise::new(8), slow: [0.0; 3] });
     let (mut feed, mut song) = rtrb::RingBuffer::new(64);
@@ -179,12 +200,15 @@ fn hole(number: usize, seconds: f32, music: bool) -> Take {
     let mut said = Vec::new();
     for i in 0..(seconds * RATE) as usize {
         if i % FRAME == 0 {
+            if i == ((seconds - 9.0) * 60.0) as usize * FRAME && w.putt.is_some_and(|r| !r.done) {
+                last_putt(&mut w, &mut events);
+            }
             for _ in 0..4 {
                 let input = player.press(&w);
                 w.step(input, &mut events);
             }
             let (sin, cos) = w.car.yaw.sin_cos();
-            let scene = Scene { world: &w, cars: &[], ear: (w.car.x, w.car.s), right: (cos, -sin), card: false, won: None, dt: 1.0 / 60.0 };
+            let scene = Scene { world: &w, cars: &[], ear: (w.car.x, w.car.s), right: (cos, -sin), tide: tide(&w), card: false, won: None, dt: 1.0 / 60.0 };
             let mut shots = Vec::new();
             let green = caddie.listen(&scene, &events, &[], &mut rng, &mut shots);
             for e in events.drain(..).filter(|e| !matches!(e, Event::Scrape | Event::Struck(_))) {
@@ -196,7 +220,7 @@ fn hole(number: usize, seconds: f32, music: bool) -> Take {
             let throttle = player.press(&w).throttle;
             let drive = Drive { car: sim::CarKind::GolfCart, speed: w.car.speed.abs(), throttle, ..Drive::default() };
             // As everybody has them who never touched them.
-            let volumes = Volumes { master: 0.8, music: if music { 0.7 } else { 0.0 }, engine: 0.7, sfx: 0.8, voice: 1.0 };
+            let volumes = Volumes { master: 0.8, music: if music { 0.6 } else { 0.0 }, engine: 0.7, sfx: 0.9, voice: 1.0 };
             mixer.apply(&Command::State(State { drive, volumes, world: true, sea: true, green, ..State::default() }));
             shots.iter().for_each(|s| mixer.apply(&Command::Shot(*s)));
         }
@@ -240,6 +264,8 @@ fn putt_palace_takes_of_sounds() {
         ("pit_falling_car", 1.0, vec![sounds::falling(true)]),
         ("pit_splash_car", 1.5, vec![sounds::splash(true)]),
         ("ball_back_again", 0.6, vec![sounds::back_again()]),
+        ("water_plash_ball", 0.8, vec![sounds::plash(false, 6.0)]),
+        ("water_plash_car", 0.8, vec![sounds::plash(true, 7.0)]),
         ("mill_creak", 0.7, vec![sounds::creak(&mut rng)]),
         ("die_tock", 0.5, vec![sounds::tock()]),
         ("gate_ratchet", 0.3, vec![sounds::ratchet()]),
@@ -297,7 +323,9 @@ fn putt_palace_takes_of_sounds() {
     show("arm_motor", &take(4.0, &[], |_| work(Work { hum: 0.55, whoosh: 0.12, color: 330.0, ..Work::default() })));
     show("park_guests", &take(6.0, &[], |_| Green { murmur: 1.0, ..Green::default() }));
     show("park_crickets", &take(6.0, &[], |_| Green { crickets: 1.0, ..Green::default() }));
-
+    let water = |lap, drain| Green { water: Water { lap, drain, pan: 0.0, gain: 1.0 }, ..Green::default() };
+    show("water_laps", &take(6.0, &[], |_| water(1.0, 0.0)));
+    show("water_drains", &take(4.0, &[], |t| water(1.0 - t / 4.0, (t / 1.5).min(1.0))));
 }
 
 #[test]
@@ -309,12 +337,20 @@ fn putt_palace_takes_of_the_cup() {
 
 }
 
+fn mix(number: usize, seconds: f32) {
+    std::thread::scope(|s| {
+        for (music, name) in [(false, ""), (true, "_with_music")] {
+            s.spawn(move || show(&format!("mix_hole_{}{name}", number + 1), &hole(number, seconds, music)));
+        }
+    });
+}
+
 #[test]
 #[ignore = "for listening and measuring"]
 fn putt_palace_takes_of_holes() {
-    for (number, seconds) in [(2, 30.0), (4, 30.0), (8, 40.0)] {
-        for music in [false, true] {
-            show(&format!("mix_hole_{}{}", number + 1, if music { "_with_music" } else { "" }), &hole(number, seconds, music));
+    std::thread::scope(|s| {
+        for (number, seconds) in [(0, 30.0), (2, 30.0), (4, 30.0), (7, 30.0), (8, 40.0)] {
+            s.spawn(move || mix(number, seconds));
         }
-    }
+    });
 }

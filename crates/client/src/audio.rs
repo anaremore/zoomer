@@ -196,7 +196,7 @@ fn attend(
         let first = crate::menu::pages::ranking(&room.players, room.setup.mode).first().map(|p| p.id);
         first == Some(room.you)
     });
-    let scene = caddie::Scene { world: w, cars: &cars, ear: at, right: right.into(), card: card.0, won, dt: time.delta_secs().min(0.05) };
+    let scene = caddie::Scene { world: w, cars: &cars, ear: at, right: right.into(), tide: None, card: card.0, won, dt: time.delta_secs().min(0.05) };
     let events: Vec<Event> = events.read().map(|e| e.0).collect();
     let wonders: Vec<_> = wonders.read().copied().collect();
     let mut shots = Vec::new();

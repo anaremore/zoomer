@@ -38,10 +38,22 @@ pub struct Work {
     pub gain: f32,
 }
 
+/// Water that comes and goes, 0..1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Water {
+    /// How much of it there is to lap at the edges.
+    pub lap: f32,
+    /// How fast it runs off through the drain.
+    pub drain: f32,
+    pub pan: f32,
+    pub gain: f32,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Green {
     pub balls: [Rolling; BALLS],
     pub works: [Work; WORKS],
+    pub water: Water,
     /// Guests who talk, and how glad they are.
     pub murmur: f32,
     pub cheer: f32,
@@ -97,6 +109,32 @@ struct Talker {
     sides: [f32; 2],
 }
 
+/// A bubble rings as it comes up, higher and higher.
+#[derive(Default)]
+struct Bubble {
+    tone: Sine,
+    freq: f32,
+    level: f32,
+    /// It begins softly.
+    age: f32,
+}
+
+struct Pool {
+    noise: Noise,
+    lap: [Svf; 2],
+    swell: [Smooth; 2],
+    /// Seconds until the next little wave, on each side.
+    left: [f32; 2],
+    wave: [f32; 2],
+    laps: [Ramp; 2],
+    drain: Smooth,
+    much: Smooth,
+    bubbles: [Bubble; 5],
+    next: usize,
+    sides: [Ramp; 2],
+    gain: [Smooth; 2],
+}
+
 struct Cricket {
     tone: Sine,
     freq: f32,
@@ -111,6 +149,7 @@ pub struct Greens {
     state: Green,
     balls: [Roller; BALLS],
     works: [Machine; WORKS],
+    pool: Pool,
     talkers: [Talker; 6],
     crickets: [Cricket; 3],
     noise: Noise,
@@ -162,6 +201,20 @@ impl Greens {
                 smooth: std::array::from_fn(|_| Smooth::new(0.0, 0.05, ticks)),
                 levels: Default::default(),
             }),
+            pool: Pool {
+                noise: Noise::new(345),
+                lap: std::array::from_fn(|_| Svf::new(600.0, 0.8, rate)),
+                swell: std::array::from_fn(|_| Smooth::new(0.0, 0.16, ticks)),
+                left: [0.0, 0.6],
+                wave: [0.0; 2],
+                laps: Default::default(),
+                drain: Smooth::new(0.0, 0.25, ticks),
+                much: Smooth::new(0.0, 0.25, ticks),
+                bubbles: Default::default(),
+                next: 0,
+                sides: Default::default(),
+                gain: std::array::from_fn(|_| Smooth::new(0.0, 0.05, ticks)),
+            },
             talkers: std::array::from_fn(|i| {
                 let voice = [104.0, 196.0, 122.0, 228.0, 141.0, 251.0][i];
                 Talker {
@@ -210,6 +263,7 @@ impl Greens {
             works: green.works.map(|w| Work {
                 rumble: ok(w.rumble), hum: ok(w.hum), whoosh: ok(w.whoosh), color: finite(w.color).clamp(60.0, 4000.0), pan: side(w.pan), gain: ok(w.gain),
             }),
+            water: Water { lap: ok(green.water.lap), drain: ok(green.water.drain), pan: side(green.water.pan), gain: ok(green.water.gain) },
             murmur: ok(green.murmur),
             cheer: ok(green.cheer),
             crickets: ok(green.crickets),
@@ -258,10 +312,34 @@ impl Greens {
             let color = m.color.tick(if now.color > 60.0 { now.color } else { 400.0 });
             m.air.set(color, 1.1, self.rate);
             let sides = pan(now.pan);
-            let wanted = [now.rumble * 0.42, now.hum * 0.050, now.whoosh * 0.30, sides[0] * now.gain, sides[1] * now.gain];
+            let wanted = [now.rumble * 0.60, now.hum * 0.075, now.whoosh * 0.42, sides[0] * now.gain, sides[1] * now.gain];
             for ((ramp, smooth), wanted) in m.levels.iter_mut().zip(&mut m.smooth).zip(wanted) {
                 ramp.aim(smooth.tick(wanted));
             }
+        }
+
+        let p = &mut self.pool;
+        let (lap, drain) = (p.much.tick(s.water.lap), p.drain.tick(s.water.drain));
+        for (k, side) in pan(s.water.pan).into_iter().enumerate() {
+            p.left[k] -= dt;
+            if p.left[k] <= 0.0 {
+                // One little wave, and the next one is another.
+                p.left[k] = self.noise.range(0.45, 1.15);
+                p.wave[k] = self.noise.range(0.35, 1.0);
+            }
+            p.wave[k] *= 1.0 - dt / 0.22;
+            let swell = p.swell[k].tick(p.wave[k]);
+            p.laps[k].aim((lap * (0.10 + swell) + drain * 0.10) * 0.24);
+            p.lap[k].set(430.0 + 750.0 * swell + 260.0 * drain, 0.8, self.rate);
+            p.sides[k].aim(p.gain[k].tick(side * s.water.gain) * std::f32::consts::SQRT_2);
+        }
+        // Some for the waves, and a throat full of them for the drain.
+        if self.noise.range(0.0, 1.0) < (lap * 1.2 + drain * 17.0) * dt {
+            let deep = self.noise.range(0.0, 1.0) < drain * 1.5;
+            let freq = if deep { self.noise.range(170.0, 390.0) } else { self.noise.range(520.0, 1050.0) };
+            let level = self.noise.range(0.4, 1.0) * if deep { 0.060 * drain.sqrt() } else { 0.026 * lap };
+            p.bubbles[p.next] = Bubble { tone: Sine::default(), freq, level, age: 0.0 };
+            p.next = (p.next + 1) % p.bubbles.len();
         }
 
         let (murmur, cheer) = (self.murmur.tick(s.murmur), self.cheer.tick(s.cheer));
@@ -277,12 +355,12 @@ impl Greens {
             let up = 1.0 + 1.1 * cheer;
             t.pitch.tick(t.voice * t.now.1 * up);
             let level = t.level.tick(t.now.0);
-            t.out.aim(level * (murmur * 0.030 + cheer * 0.085));
+            t.out.aim(level * (murmur * 0.048 + cheer * 0.085));
             t.mouth[0].set(lerp(330.0, 720.0, t.vowel) * (1.0 + 0.35 * cheer), 4.0, self.rate);
             t.mouth[1].set(lerp(1750.0, 980.0, t.vowel), 5.0, self.rate);
         }
         self.crowd_level.aim(cheer);
-        self.song_level.aim(self.song.tick(s.crickets) * 0.0105);
+        self.song_level.aim(self.song.tick(s.crickets) * 0.0130);
         for c in &mut self.crickets {
             if c.age > c.every {
                 c.age = 0.0;
@@ -325,6 +403,21 @@ impl Greens {
             let sound = m.low.tick(n).low * rumble + motor * hum + m.air.tick(n).band * air;
             out[0] += sound * left;
             out[1] += sound * right;
+        }
+        let p = &mut self.pool;
+        let near = p.sides.each_mut().map(Ramp::tick);
+        if near[0] + near[1] > 1e-6 {
+            let mut plop = 0.0;
+            for b in p.bubbles.iter_mut().filter(|b| b.level > 1e-6) {
+                b.age += 1.0 / self.rate;
+                plop += b.tone.tick(b.freq, self.rate) * b.level * (b.age / 0.006).min(1.0);
+                b.freq *= 1.0 + 7.0 / self.rate;
+                b.level *= 1.0 - 1.0 / (0.045 * self.rate);
+            }
+            for k in 0..2 {
+                let n = p.noise.tick();
+                out[k] += (p.lap[k].tick(n).band * p.laps[k].tick() + plop) * near[k];
+            }
         }
         for t in &mut self.talkers {
             let level = t.out.tick();

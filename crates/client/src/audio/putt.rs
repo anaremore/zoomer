@@ -161,10 +161,10 @@ pub fn lip(speed: f32) -> Shot {
 pub fn bottom(speed: f32) -> Shot {
     let p = (speed / 7.0).clamp(0.03, 1.0).sqrt();
     Shot::new([
-        tone(0.78 * p, 152.0, 0.13).slide(74.0, 0.045),
-        warm(0.30 * p, 236.0, 0.16).slide(222.0, 0.1),
-        tone(0.13 * p, 473.0, 0.20),
-        noise(0.40 * p, 820.0, 0.7, 0.026),
+        tone(0.68 * p, 152.0, 0.12).slide(78.0, 0.045),
+        warm(0.36 * p, 236.0, 0.16).slide(222.0, 0.1),
+        tone(0.17 * p, 473.0, 0.20),
+        noise(0.42 * p, 820.0, 0.7, 0.026),
         noise(0.16 * p, 2600.0, 0.9, 0.010),
     ])
     .important(0.5 * p)
@@ -175,9 +175,10 @@ pub fn side(speed: f32, high: bool) -> Shot {
     let p = (speed / 5.0).clamp(0.02, 1.0).sqrt();
     let up = if high { 1.13 } else { 1.0 };
     Shot::new([
-        warm(0.40 * p, 565.0 * up, 0.030).slide(505.0 * up, 0.02),
-        tone(0.10 * p, 236.0, 0.06),
-        noise(0.34 * p, 1750.0 * up, 1.0, 0.0085),
+        warm(0.62 * p, 565.0 * up, 0.032).slide(505.0 * up, 0.02),
+        tone(0.15 * p, 1420.0 * up, 0.016),
+        tone(0.16 * p, 236.0, 0.06),
+        noise(0.50 * p, 1750.0 * up, 1.0, 0.0085),
     ])
     .important(0.15 * p)
 }
@@ -364,6 +365,18 @@ pub fn splash(car: bool) -> Shot {
     ])
     .important(if car { 0.4 } else { 0.3 })
     .placed(0.0, 0.85)
+}
+
+/// Through water that is only ankle deep, a ball or a car, at `speed` m/s.
+pub fn plash(car: bool, speed: f32) -> Shot {
+    let p = (speed / 9.0).clamp(0.08, 1.0).sqrt() * if car { 1.0 } else { 0.75 };
+    let low = if car { 0.75 } else { 1.0 };
+    Shot::new([
+        noise(0.32 * p, 900.0 * low, 0.6, 0.06).slide(1900.0 * low, 0.08).attack(0.012),
+        noise(0.10 * p, 3400.0 * low, 0.8, 0.10).at(0.04).attack(0.03),
+        tone(0.11 * p, 420.0 * low, 0.030).slide(800.0 * low, 0.04).at(0.09).attack(0.006),
+        tone(0.08 * p, 590.0 * low, 0.028).slide(1100.0 * low, 0.04).at(0.17).attack(0.006),
+    ])
 }
 
 /// The ball is back where it was hit from.
@@ -558,9 +571,9 @@ pub fn lever() -> Shot {
     Shot::new([
         warm(0.12, 175.0, 0.07).slide(240.0, 0.10).attack(0.02),
         tooth(0.0), tooth(1.0), tooth(2.0),
-        tone(0.52, 132.0, 0.10).slide(66.0, 0.04).at(0.19),
-        warm(0.26, 318.0, 0.06).slide(236.0, 0.04).at(0.19),
-        noise(0.36, 1150.0, 0.8, 0.026).at(0.19),
+        tone(0.30, 132.0, 0.08).slide(72.0, 0.04).at(0.19),
+        warm(0.18, 318.0, 0.06).slide(236.0, 0.04).at(0.19),
+        noise(0.22, 1150.0, 0.8, 0.026).at(0.19),
         tone(0.08, 743.0, 0.17).at(0.19),
     ])
 }
