@@ -1341,7 +1341,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (front, middle) = (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0);
+    let (front, middle) = if road == Road::CutUp { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
     let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
     // The driver's face, and a point this far from it: right, up and ahead.
     let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);
@@ -1511,9 +1511,11 @@ fn place(
     let w = &game.world;
     let (transform, visible) = &mut *car;
     **transform = pose(w) * hop.now;
-    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
+    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
         && !view(&game, &settings).on_board();
-    **visible = if w.foot.is_some() || blink && (w.time * 12.0) as i32 % 2 == 0 {
+    // Whoever watches others in Cut Up goes along with them.
+    let away = w.is_cut_up() && game.spectates.is_some();
+    **visible = if w.foot.is_some() || away || blink && (w.time * 12.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited

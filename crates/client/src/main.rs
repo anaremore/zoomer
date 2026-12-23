@@ -337,6 +337,14 @@ impl Game {
         }
     }
 
+    /// Another run in the same match of Cut Up.
+    fn go_again(&mut self, near: Option<f32>) {
+        self.world.go_again(near);
+        (self.wreck, self.spectates, self.spectated, self.rolled) = (None, None, None, 0.0);
+        (self.tally, self.message) = (default(), default());
+        self.glide.mark(&self.world);
+    }
+
     /// Once more. On the endless road the traffic is another one every time.
     pub fn again(&mut self, car: CarKind) {
         if self.road == Road::CutUp {
@@ -374,12 +382,6 @@ impl Game {
         self.start(setup, None, car, bot);
     }
 
-    /// A run on the endless road. What can be chosen elsewhere is always the same there.
-    pub fn begin_cut_up(&mut self, seed: u64, car: CarKind) {
-        let setup = MatchSetup { mode: Mode::Race, road: Road::CutUp, seed, density: 2, harm: sim::Harm::Off, weather: sim::Forecast::Clear, carts: false, ..default() };
-        self.begin(setup, car, false);
-    }
-
     /// With the traffic of a week, for its leaderboards.
     pub fn begin_week(&mut self, setup: MatchSetup, week: identity::boards::Week, car: CarKind, bot: bool) {
         let seed = week.seed(setup.road, setup.mode, setup.density as u8);
@@ -411,6 +413,7 @@ impl Game {
     }
 
     fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool) {
+        let setup = setup.tidy();
         let density = setup.density.min(SPACINGS.len() - 1);
         self.mode = setup.mode;
         self.road = setup.road;
@@ -435,6 +438,8 @@ impl Game {
     pub fn pace(&self) -> f32 {
         match &self.finale {
             _ if self.paused => 0.0,
+            // The traffic of a match doesn't slow down for anybody.
+            _ if self.wreck.is_some() && self.world.is_guided() => if self.spectates.is_some() { 0.0 } else { 1.0 },
             _ if let Some(wreck) = self.wreck => highway::pace(wreck.age),
             Some(f) if self.world.phase == Phase::Done => f.pace(self.world.mode),
             _ => 1.0,
@@ -716,7 +721,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show, glide::show)
+            (menu::drive, menu_keys, input::read, input::look_around, (advance, highway::watch).chain(), input::feedback, menu::draw, film::show, glide::show)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
@@ -819,6 +824,9 @@ fn menu_keys(
         if controls.newly(Action::Bot) {
             game.bot = !game.bot;
         }
+    } else if !menu.open && highway::may_go_again(&game, &session) && (controls.newly(Action::Again) || focused && controls.confirm && *finished > highway::AGAIN) {
+        let near = highway::nearest(&game, &session);
+        game.go_again(near);
     }
     // The rules know when this ends the replay. In a match Enter opens the chat.
     let skips = !game.is_watching() && (controls.confirm || solo && keys.just_pressed(KeyCode::Enter));
@@ -863,10 +871,11 @@ fn advance(
     if game.world.phase == Phase::Done && !game.backdrop {
         if game.world.is_cut_up() {
             let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
-            let points = game.world.points();
-            let wreck = game.wreck.get_or_insert_with(|| highway::Wreck::new(points, &mut settings, counts));
-            game.rolled += dt * highway::pace(wreck.age);
+            let best = game.world.is_guided().then(|| online.best());
+            let world = &game.world;
+            let wreck = game.wreck.get_or_insert_with(|| highway::Wreck::new(world, &mut settings, counts, best));
             wreck.age += dt;
+            game.rolled += dt * game.pace();
         } else if game.finale.is_none() {
             let counts = !game.helped && !game.is_watching();
             game.finale = Some(finale::Finale::new(
@@ -917,12 +926,14 @@ fn advance(
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
-    if game.world.phase != Phase::Done {
+    // Whoever watches others in Cut Up looks at the traffic of a match that goes on.
+    let glides = game.world.phase != Phase::Done || game.spectates.is_some() && game.world.is_cut_up();
+    if glides {
         game.glide.part = due.part;
     }
     for i in 0..due.steps {
         let before = events.len();
-        if i + 1 == due.steps && game.world.phase != Phase::Done {
+        if i + 1 == due.steps && glides {
             game.glide.mark(&game.world);
         }
         let drive = match &mut game.actor {

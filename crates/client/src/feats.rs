@@ -560,7 +560,8 @@ mod tests {
             reading: false,
             suggests: None,
             card: default(),
-            result: Some(PlayerResult { time: 200.0 + f32::from(id), strokes: 9, style_strokes: 0, score: f32::from(id), holed: true, won: None }),
+            best: 0,
+            result: Some(PlayerResult { time: 200.0 + f32::from(id), strokes: 9, style_strokes: 0, score: f32::from(id), points: 0, holed: true, won: None }),
         };
         let (code, name) = default();
         let (hear, bots) = default();

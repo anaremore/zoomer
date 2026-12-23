@@ -24,13 +24,16 @@ const TOO_LATE: u32 = 3 * TICK_RATE;
 pub type News = (u16, u32, Now);
 
 /// What players believe about a vehicle, played forward like they do.
+#[derive(Clone)]
 struct Told {
     state: sim::Loose,
     at: u32,
 }
 
+#[derive(Clone)]
 pub struct Traffic {
     world: World,
+    /// By their tags, as in all that goes out. Only on the endless highway these aren't their places.
     told: BTreeMap<u16, Told>,
     /// Where everyone would be on the rails if nothing had happened.
     original: Vec<i64>,
@@ -53,18 +56,30 @@ impl Traffic {
     }
 
     fn tell(&mut self, state: &sim::Loose) -> News {
-        let (vehicle, tick) = (state.vehicle as u16, self.world.tick);
-        let wire = Loose::of(state);
-        if let Some(state) = wire.on(&self.world.traffic, vehicle) {
+        let ((vehicle, wire), tick) = (Loose::told(state, &self.world), self.world.tick);
+        if let Some(state) = wire.heard(vehicle, &self.world) {
             self.told.insert(vehicle, Told { state, at: tick });
         }
         (vehicle, tick, Now::Loose(wire))
     }
 
-    fn rails(&self, vehicle: u16) -> News {
-        // Always within one loop of the road, which fits.
-        let start = self.world.traffic.vehicles[vehicle as usize].start as u32;
-        (vehicle, self.world.tick, Now::Rails(start))
+    fn rails(&self, index: usize) -> News {
+        let start = self.world.traffic.vehicles[index].start + i64::from(self.world.base()) * sim::UNITS;
+        (self.world.tag(index), self.world.tick, Now::Rails(start))
+    }
+
+    /// On the endless highway: which part of it this is about, by where a player is from its very start.
+    pub fn follow(&mut self, s: f32) {
+        self.world.car.s = s - self.world.base() as f32;
+    }
+
+    /// Those that a player went by, between two places at two steps: how fast each of them went, and
+    /// how much room there was at most, if the player was at `x`.
+    pub fn passed(&self, from: (f32, u32), to: (f32, u32), x: f32) -> Vec<(f32, f32)> {
+        let base = self.world.base() as f32;
+        let ahead = |v: &Body, (s, tick): (f32, u32)| v.s - v.vs * (self.world.tick as f32 - tick as f32) * DT > s - base;
+        let all = (0..self.world.traffic.vehicles.len()).filter_map(|i| self.world.vehicle(i));
+        all.filter(|v| ahead(v, from) != ahead(v, to)).map(|v| (v.vs, (v.x - x).abs() - v.half_width)).collect()
     }
 
     /// Whose car is what. The slot is the place on the grid.
@@ -158,22 +173,30 @@ impl Traffic {
     /// Moves everything up to a step. `cars` are the players', who get braked for.
     pub fn advance(&mut self, tick: u32, cars: Vec<Body>) -> Vec<News> {
         self.world.cars = cars;
+        let base = self.world.base() as f32;
+        self.world.cars.iter_mut().for_each(|c| c.s -= base);
         let mut news = Vec::new();
         let mut events = Vec::new();
         while self.world.tick < tick {
+            let base = self.world.base();
             self.world.step_traffic(&mut events);
             events.clear();
+            let back = (base - self.world.base()) as f32;
             if self.world.tick >= sim::GO_TICK {
-                for (&vehicle, told) in &mut self.told {
+                self.told.retain(|&vehicle, told| {
+                    // Left behind for good on the endless highway.
+                    let Some(index) = self.world.tagged(vehicle) else { return false };
+                    told.state.body.s += back;
                     if !told.state.is_gone() {
-                        let v = self.world.traffic.vehicles[vehicle as usize];
+                        let v = self.world.traffic.vehicles[index];
                         told.state.step(&v, self.world.road, self.world.traffic.hole, DT);
                     }
-                }
+                    true
+                });
             }
             for vehicle in std::mem::take(&mut self.world.railed) {
-                self.told.remove(&(vehicle as u16));
-                news.push(self.rails(vehicle as u16));
+                self.told.remove(&self.world.tag(vehicle as usize));
+                news.push(self.rails(vehicle as usize));
             }
         }
         let surprises: Vec<sim::Loose> =
@@ -183,7 +206,7 @@ impl Traffic {
     }
 
     fn is_news(&self, now: &sim::Loose) -> bool {
-        let Some(Told { state: old, at }) = self.told.get(&(now.vehicle as u16)) else { return true };
+        let Some(Told { state: old, at }) = self.told.get(&self.world.tag(now.vehicle as usize)) else { return true };
         if now.is_gone() || old.is_gone() {
             return now.is_gone() != old.is_gone() && now.wrecked.is_none();
         }
@@ -209,10 +232,10 @@ impl Traffic {
     /// Takes in a player's collision, if it can be true. Either way returns what
     /// the vehicle is doing now, for whoever needs to know.
     pub fn shove(&mut self, shove: &Shove) -> (bool, Option<News>) {
-        let Some(state) = shove.loose.on(&self.world.traffic, shove.vehicle) else {
+        let Some(state) = shove.loose.heard(shove.vehicle, &self.world) else {
             return (false, None);
         };
-        let (index, tick) = (shove.vehicle as usize, self.world.tick);
+        let (index, tick) = (state.vehicle as usize, self.world.tick);
         // Players' clocks may be a little ahead of ours.
         let ago = tick.saturating_sub(shove.tick);
         let since = (tick as f32 - shove.tick as f32) * DT;
@@ -248,10 +271,11 @@ impl Traffic {
 
     /// What one vehicle is doing.
     fn about(&self, vehicle: u16) -> Option<News> {
-        Some(match self.world.loose_at(vehicle as usize) {
-            Some(l) => (vehicle, self.world.tick, Now::Loose(Loose::of(l))),
-            None if self.world.is_absent(vehicle as usize) => (vehicle, self.world.tick, Now::Driven),
-            None => self.rails(vehicle),
+        let index = self.world.tagged(vehicle)?;
+        Some(match self.world.loose_at(index) {
+            Some(l) => (vehicle, self.world.tick, Now::Loose(Loose::told(l, &self.world).1)),
+            None if self.world.is_absent(index) => (vehicle, self.world.tick, Now::Driven),
+            None => self.rails(index),
         })
     }
 
@@ -259,9 +283,9 @@ impl Traffic {
     /// has missed a part.
     pub fn all(&self) -> Vec<News> {
         let moved = |&i: &usize| {
-            self.world.loose_at(i).is_some() || self.world.is_absent(i) || self.world.traffic.vehicles[i].start != self.original[i]
+            self.world.loose_at(i).is_some() || self.world.is_absent(i) || self.world.traffic.vehicles[i].start != self.world.first_start(i).unwrap_or(self.original[i])
         };
-        (0..self.original.len()).filter(moved).filter_map(|i| self.about(i as u16)).collect()
+        (0..self.original.len()).filter(moved).filter_map(|i| self.about(self.world.tag(i))).collect()
     }
 }
 

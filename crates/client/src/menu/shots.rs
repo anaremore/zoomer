@@ -81,7 +81,7 @@ pub fn add(app: &mut App, folder: String) {
     } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
         steps.extend(mini_golf());
     }
-    if part.as_deref() != Some("putt") {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses")) {
         steps.extend(cut_up());
     }
     app.insert_resource(Script {
@@ -544,7 +544,6 @@ fn script() -> Vec<Step> {
         Check("and back to the bends", |w| settings(w).solo.road == sim::Road::from_index(1)),
         ESC,
         // Leaderboards.
-        Key(KeyS),
         Key(KeyS),
         Key(KeyS),
         Key(KeyS),
@@ -2025,7 +2024,6 @@ fn script() -> Vec<Step> {
         Check("all the way back", |w| page(w) == Some(Page::Main)),
         // Solo play and pause.
         UP,
-        UP,
         ENTER,
         ENTER,
         Check("solo starts", |w| page(w).is_none() && !game(w).paused && !game(w).hands_off),
@@ -2343,6 +2341,7 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(MidnightSpiral, "midnight-spiral"));
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
+    steps.extend(course!(CutUp, "cut-up"));
     steps
 }
 
@@ -2350,10 +2349,28 @@ fn courses() -> Vec<Step> {
 fn cut_up() -> Vec<Step> {
     const ENTER: Step = Key(KeyCode::Enter);
     vec![
-        Do(|w| w.resource_mut::<Settings>().cut_up_best = 0),
-        Click(Id::CutUp, 0.5),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.cut_up_best = 0;
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, weather: sim::Forecast::Rain, density: 0, ..default() };
+        }),
+        Click(Id::Solo, 0.5),
         Release,
-        Check("one click and the run is on", |w| {
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowRight),
+        Key(KeyCode::ArrowRight),
+        Wait(4.0),
+        Check("Cut Up is the mode after the race, and brings its road", |w| settings(w).solo.is_cut_up() && game(w).world.is_cut_up()),
+        Shot("cut-up-setup"),
+        Key(KeyCode::ArrowRight),
+        Check("and after it everything is as it was", |w| {
+            let s = settings(w).solo;
+            (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
+        }),
+        Key(KeyCode::ArrowLeft),
+        Click(Id::Start, 0.5),
+        Release,
+        Check("Start begins the run at once", |w| {
             let g = game(w);
             page(w).is_none() && g.world.is_cut_up() && !g.bot && g.world.phase == Phase::Playing
         }),
@@ -2377,9 +2394,18 @@ fn cut_up() -> Vec<Step> {
         Key(KeyCode::Escape),
         Key(KeyCode::ArrowUp),
         ENTER,
-        Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Click(Id::Solo, 0.5),
+        Release,
         Wait(0.5),
         Shot("cut-up-best"),
+        Click(Id::Events, 0.5),
+        Release,
+        Wait(0.5),
+        Shot("cut-up-events"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::Escape),
+        Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
     ]
 }
 

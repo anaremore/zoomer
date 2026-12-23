@@ -26,7 +26,7 @@ pub enum Road {
     BeachBoulevard,
     /// Nine small holes on felt: see `putt.rs`. Never with traffic, and never a race.
     PuttPalace,
-    /// The endless highway: see `cutup.rs`. Not in `EVERY`, as no match can be set to it yet.
+    /// The endless highway: see `cutup.rs`. Not in `EVERY`, as it is chosen as a mode.
     CutUp,
 }
 
@@ -133,6 +133,10 @@ impl Road {
         self as u8
     }
 
+    pub fn is_known(index: u8) -> bool {
+        usize::from(index) < Self::EVERY.len() || index == Road::CutUp.index()
+    }
+
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
         if index == Road::CutUp.index() {
@@ -162,7 +166,7 @@ impl Road {
             Road::MidnightSpiral => "Midnight Spiral",
             Road::BeachBoulevard => "Beach Boulevard",
             Road::PuttPalace => "Putt Palace",
-            Road::CutUp => "Cut Up",
+            Road::CutUp => "Endless Highway",
         }
     }
 
@@ -174,7 +178,7 @@ impl Road {
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
-            Road::CutUp => "Weave through endless traffic. One bad crash and it is over",
+            Road::CutUp => "From the coast to the city, with ever more traffic",
         }
     }
 

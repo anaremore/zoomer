@@ -8,6 +8,10 @@
 //! starts and how fast it goes follows from the seed and nothing else. The further along the
 //! stream, the closer together they are and the faster, and nobody ever comes up to the one
 //! ahead. Only those near the player are there at all, in a fixed number of places.
+//!
+//! In a match everybody has places of their own for the same stream, as they may be far apart.
+//! So what they tell each other counts from the very start of the road, see `World::base`, and
+//! vehicles go by their number in the stream, see `World::tag`.
 
 use std::sync::Arc;
 
@@ -40,6 +44,14 @@ const FASTER: f64 = 8.0;
 const SPEEDS: [f32; LANES] = [34.0, 32.0, 30.0, 28.0, 26.0, 24.0];
 /// Free road at the start.
 const CLEAR: f64 = 110.0;
+/// In a match everybody rolls up side by side, and play begins here. They come from the start of the road.
+const RUN_UP: f32 = START_SPEED * (GO_TICK / TICK_RATE) as f32;
+/// How far each of them is behind the one before, so that four don't fill the road.
+const STAGGER: f32 = 7.0;
+/// Whoever goes again in a match starts this far behind a friend who is still driving.
+const REJOIN: f32 = 45.0;
+/// The own cars of the players have these numbers in a match.
+const OWN: u16 = 0xff00;
 
 /// Passing closer than this on both sides, this soon after each other, is threading.
 const THREAD: (f32, f32) = (2.3, 0.4);
@@ -57,6 +69,10 @@ const FRAIL: f32 = 0.45;
 pub struct Run {
     /// How often the road has started over.
     pub laps: u32,
+    /// How many runs there were before this one, in a match.
+    pub number: u8,
+    /// Where it began, in meters from the very start of the road.
+    from: f64,
     pub threads: u32,
     pub overtakes: u32,
     /// The longest combo.
@@ -83,6 +99,15 @@ pub struct Stream {
     /// For each lane, the number of the vehicle furthest back.
     first: [i64; LANES],
     laps: i64,
+    /// In a match, the steps until play begins. Until then traffic is still on its way to where it
+    /// is at the start, and nobody comes from behind the players.
+    delay: u32,
+}
+
+/// Where the player in this place on the grid is at a step before play begins, in a match.
+pub fn rolls_up(slot: usize, tick: u32) -> (f32, f32) {
+    let s = START_SPEED * tick as f32 / TICK_RATE as f32 - slot as f32 * STAGGER;
+    (lane_x([2, 3, 1, 4][slot % PLAYERS]), s)
 }
 
 /// The n-th vehicle of a lane, with its start counted from the very beginning of the road.
@@ -116,14 +141,28 @@ fn vehicle(seed: u64, lane: usize, n: i64) -> Vehicle {
 
 impl Stream {
     fn new(seed: u64) -> Self {
-        Self { seed, first: [-2; LANES], laps: 0 }
+        Self { seed, first: [-2; LANES], laps: 0, delay: 0 }
     }
 
     /// The vehicle with this number, as seen from the start of this lap.
     fn get(&self, lane: usize, n: i64) -> Vehicle {
         let mut v = vehicle(self.seed, lane, n);
         v.start -= self.laps * LAP as i64 * UNITS;
+        if self.delay > 0 {
+            v.start += RUN_UP as i64 * UNITS;
+        }
         v
+    }
+
+    /// The first there is of each lane.
+    fn least(&self) -> i64 {
+        if self.delay > 0 { 0 } else { i64::MIN }
+    }
+
+    /// The number of the vehicle in this place.
+    fn number(&self, lane: usize, place: usize) -> i64 {
+        let first = self.first[lane];
+        first + (place as i64 - first).rem_euclid(PLACES as i64)
     }
 
     fn place(lane: usize, n: i64) -> usize {
@@ -131,18 +170,18 @@ impl Stream {
     }
 
     /// Whole steps, as seconds lose their last digits in a long run.
-    fn units(time: f32) -> f64 {
-        (f64::from(time) * f64::from(TICK_RATE)).round() * (UNITS / i64::from(TICK_RATE)) as f64
+    fn units(&self, time: f32) -> f64 {
+        ((f64::from(time) * f64::from(TICK_RATE)).round() - f64::from(self.delay)) * (UNITS / i64::from(TICK_RATE)) as f64
     }
 
-    pub(crate) fn position(v: &Vehicle, time: f32) -> f32 {
-        let moved = v.start + (f64::from(v.speed) * Self::units(time)).round() as i64;
+    pub(crate) fn position(&self, v: &Vehicle, time: f32) -> f32 {
+        let moved = v.start + (f64::from(v.speed) * self.units(time)).round() as i64;
         (moved as f64 / UNITS as f64) as f32
     }
 
     /// The `start` of a vehicle that is at `s` now.
-    pub(crate) fn start_for(speed: f32, s: f32, time: f32) -> i64 {
-        (f64::from(s) * UNITS as f64).round() as i64 - (f64::from(speed) * Self::units(time)).round() as i64
+    pub(crate) fn start_for(&self, speed: f32, s: f32, time: f32) -> i64 {
+        (f64::from(s) * UNITS as f64).round() as i64 - (f64::from(speed) * self.units(time)).round() as i64
     }
 }
 
@@ -160,6 +199,133 @@ impl World {
     /// How far the car has come since the start of the run, in meters.
     pub fn driven_so_far(&self) -> f64 {
         self.cut.map_or(0.0, |run| f64::from(run.laps) * f64::from(LAP)) + f64::from(self.car.s)
+    }
+
+    /// The same since this run began, which in a match may be anywhere.
+    pub fn driven_in_run(&self) -> f64 {
+        (self.driven_so_far() - self.cut.map_or(0.0, |run| run.from)).max(0.0)
+    }
+
+    /// Meters from the very start of the road to the start of this lap.
+    pub fn base(&self) -> i32 {
+        self.cut.map_or(0, |run| run.laps as i32 * LAP as i32)
+    }
+
+    /// What a vehicle is called in a match. Where everybody has the same places, that is its place.
+    pub fn tag(&self, index: usize) -> u16 {
+        let Some(stream) = &self.traffic.stream else { return index as u16 };
+        if index >= LANES * PLACES {
+            return OWN + (index - LANES * PLACES) as u16;
+        }
+        let (lane, place) = (index / PLACES, index % PLACES);
+        (lane as i64 + stream.number(lane, place) * LANES as i64) as u16
+    }
+
+    /// The place of a vehicle by its tag, if it has one here at the moment.
+    pub fn tagged(&self, tag: u16) -> Option<usize> {
+        let Some(stream) = &self.traffic.stream else {
+            return Some(usize::from(tag)).filter(|&i| i < self.traffic.vehicles.len());
+        };
+        if tag >= OWN {
+            return Some(LANES * PLACES + usize::from(tag - OWN)).filter(|&i| i < self.traffic.vehicles.len());
+        }
+        let (lane, n) = (usize::from(tag) % LANES, i64::from(tag) / LANES as i64);
+        (stream.first[lane]..stream.first[lane] + PLACES as i64).contains(&n).then(|| Stream::place(lane, n))
+    }
+
+    /// The `start` that this vehicle has if nobody ever touched it.
+    pub fn first_start(&self, index: usize) -> Option<i64> {
+        let stream = self.traffic.stream.as_ref().filter(|_| index < LANES * PLACES)?;
+        let lane = index / PLACES;
+        Some(stream.get(lane, stream.number(lane, index % PLACES)).start)
+    }
+
+    /// Everybody in a match sets off together, at the step at which all matches begin.
+    pub(crate) fn start_together(&mut self) {
+        let Some(stream) = &mut self.traffic.stream else { return };
+        stream.delay = GO_TICK;
+        if let Some(run) = &mut self.cut {
+            run.from = f64::from(RUN_UP);
+        }
+        self.show_intro();
+        self.roll_up();
+        self.lay_traffic();
+    }
+
+    /// Side by side at the same speed, wherever the wheel is, until play begins.
+    pub(crate) fn roll_up(&mut self) {
+        let (x, s) = rolls_up(self.me.into(), self.tick);
+        self.car = Car { x, s, speed: START_SPEED, gear: 3, ..Car::new(self.car.kind) };
+    }
+
+    /// Everything around us as it is by now if nobody has touched it.
+    fn lay_traffic(&mut self) {
+        let Some(mut stream) = self.traffic.stream else { return };
+        let gone = |stream: &Stream, lane: usize, n: i64| stream.position(&stream.get(lane, n), self.time) < self.car.s - BEHIND;
+        for lane in 0..LANES {
+            // None overtakes another, so half of what is left can be ruled out each time.
+            let (mut from, mut to) = (0, 1);
+            while gone(&stream, lane, to) {
+                (from, to) = (to, to * 2);
+            }
+            while from < to {
+                let middle = (from + to) / 2;
+                (from, to) = if gone(&stream, lane, middle) { (middle + 1, to) } else { (from, middle) };
+            }
+            stream.first[lane] = from;
+        }
+        self.traffic.stream = Some(stream);
+        self.loose.clear();
+        self.renumber();
+        for lane in 0..LANES {
+            for n in stream.first[lane]..stream.first[lane] + PLACES as i64 {
+                self.replace(Stream::place(lane, n), stream.get(lane, n));
+            }
+        }
+    }
+
+    /// Another run in the same match, right away: behind a friend who is at `near`, as seen from here, or
+    /// else where the last one ended.
+    pub fn go_again(&mut self, near: Option<f32>) {
+        let Some(run) = self.cut.filter(|_| self.phase == Phase::Done) else { return };
+        let to = near.map_or(self.car.s, |s| s - REJOIN).max(-(self.base() as f32));
+        self.cut = Some(Run { laps: run.laps, number: run.number.wrapping_add(1), sides: [f32::MIN; 2], practice: run.practice, ..Run::default() });
+        self.go_to(to);
+        self.car = Car { s: self.car.s, speed: START_SPEED, gear: 3, ..Car::new(self.car.kind) };
+        let from = self.driven_so_far();
+        self.cut.iter_mut().for_each(|run| run.from = from);
+        let free = |a: &usize, b: &usize| self.room_ahead(*a, false).order(&self.room_ahead(*b, false));
+        self.car.x = lane_x((0..LANES).max_by(free).unwrap_or(2));
+        self.phase = Phase::Playing;
+        (self.played, self.clock) = (0, 0.0);
+        (self.crashed, self.invulnerable, self.touched) = (0.0, 2.0, 0.0);
+        (self.style, self.boost) = (0.0, 0.5);
+        (self.near_misses, self.cuts, self.crashes) = (0, 0, 0);
+        self.end_combo();
+        self.drop_drift();
+        self.in_way.fill((f32::MAX, f32::MIN));
+        self.refresh_ahead();
+    }
+
+    /// Goes along with a friend after a run is over, to watch them. They are at `near`, as seen from here.
+    pub fn look_on(&mut self, near: f32) {
+        if self.is_cut_up() && self.phase == Phase::Done {
+            self.go_to(near.max(-(self.base() as f32)));
+            // Nothing of the wreck comes along.
+            (self.crashed, self.car.speed) = (0.0, 0.0);
+        }
+    }
+
+    /// Puts the car at `s`, with the traffic that is there by now.
+    fn go_to(&mut self, s: f32) {
+        let far = (s - self.car.s).abs() > 100.0;
+        self.car.s = s;
+        while self.car.s >= LAP || self.car.s < BEFORE && self.cut.is_some_and(|run| run.laps > 0) {
+            self.move_back(if self.car.s >= LAP { -LAP } else { LAP });
+        }
+        if far {
+            self.lay_traffic();
+        }
     }
 
     pub(crate) fn open_cut(&mut self) {
@@ -200,32 +366,41 @@ impl World {
     /// Puts everything back by a lap where the road starts over, and lets traffic from behind
     /// turn up ahead.
     pub(crate) fn flow(&mut self) {
-        let Some(run) = &mut self.cut else { return };
+        let Some(run) = &self.cut else { return };
         let by = if self.car.s >= LAP {
-            run.laps += 1;
             -LAP
         } else if self.car.s < BEFORE && run.laps > 0 {
-            run.laps -= 1;
             LAP
         } else {
             0.0
         };
         if by != 0.0 {
-            // All of these have digits to spare for this, so nothing is lost.
-            self.car.s += by;
-            for l in &mut self.loose {
-                l.body.s += by;
-            }
-            for v in Arc::make_mut(&mut self.traffic.vehicles) {
-                v.start += by as i64 * UNITS;
-            }
-            if let Some(stream) = &mut self.traffic.stream {
-                stream.laps -= (by / LAP) as i64;
-            }
+            self.move_back(by);
         }
         if by != 0.0 || self.tick % 24 == 1 {
             self.recycle();
         }
+    }
+
+    /// Everything there is, by a lap.
+    fn move_back(&mut self, by: f32) {
+        let Some(run) = &mut self.cut else { return };
+        run.laps = run.laps.saturating_add_signed(-(by / LAP) as i32);
+        // All of these have digits to spare for this, so nothing is lost.
+        self.car.s += by;
+        for l in &mut self.loose {
+            l.body.s += by;
+        }
+        for v in Arc::make_mut(&mut self.traffic.vehicles) {
+            v.start += by as i64 * UNITS;
+        }
+        if let Some(stream) = &mut self.traffic.stream {
+            stream.laps -= (by / LAP) as i64;
+        }
+        // The other players in a match.
+        self.cars.iter_mut().for_each(|b| b.s += by);
+        self.driven.iter_mut().for_each(|d| d.body.s += by);
+        self.rivals.move_by(by);
     }
 
     fn recycle(&mut self) {
@@ -243,8 +418,11 @@ impl World {
                     self.replace(place, stream.get(lane, first + PLACES as i64));
                     continue;
                 }
+                if first <= stream.least() {
+                    break;
+                }
                 let before = stream.get(lane, first - 1);
-                if Stream::position(&before, self.time) > here - BACK_AGAIN {
+                if stream.position(&before, self.time) > here - BACK_AGAIN {
                     let place = Stream::place(lane, first - 1);
                     if self.vehicle(place).is_none_or(|b| b.s > here + 600.0) {
                         stream.first[lane] -= 1;
@@ -266,6 +444,10 @@ impl World {
             self.renumber();
         }
         (self.woken[place], self.stuck[place]) = (0, 0);
+        if let Some(confirmed) = self.confirmed.get_mut(place) {
+            *confirmed = false;
+        }
+        self.nudges.retain(|n| n.vehicle as usize != place);
         self.in_way[place] = (f32::MAX, f32::MIN);
         self.ahead[place] = self.traffic.position(place, self.time) > self.car.s;
         // Whoever was here is on none of these lists any more.

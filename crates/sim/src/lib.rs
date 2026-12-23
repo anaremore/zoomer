@@ -252,7 +252,7 @@ pub struct Vehicle {
 
 /// Traffic positions are whole numbers of 1/61440 m, and time is rounded to
 /// 1/61440 s, so they are exact, never drift and match on every platform.
-const UNITS: i64 = TICK_RATE as i64 * 256;
+pub const UNITS: i64 = TICK_RATE as i64 * 256;
 
 /// Traffic is a pure function of seed and time, which is what lets every
 /// player see the same road without sending vehicles over the network.
@@ -353,8 +353,8 @@ impl Traffic {
 
     pub fn position(&self, index: usize, time: f32) -> f32 {
         let v = &self.vehicles[index];
-        if self.stream.is_some() {
-            return cutup::Stream::position(v, time);
+        if let Some(stream) = &self.stream {
+            return stream.position(v, time);
         }
         let time = (time as f64 * UNITS as f64).round();
         let moved = v.start + (v.speed as f64 * time).round() as i64;
@@ -1289,6 +1289,10 @@ impl World {
         match self.phase {
             Phase::Ready(_) if self.tick < self.go => {
                 self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
+                if self.is_cut_up() {
+                    self.roll_up();
+                    return;
+                }
                 self.car.launch_control(input, DT);
                 self.car.point(&input);
                 self.refresh_ahead();
@@ -1304,6 +1308,7 @@ impl World {
             Phase::Done => {
                 if self.role == Role::Guided {
                     // The match goes on for the others.
+                    self.flow();
                     self.move_the_rest(events);
                 }
                 if self.putt.is_some() {

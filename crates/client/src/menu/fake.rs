@@ -90,7 +90,7 @@ fn friends(mut friends: ResMut<Friends>, settings: Res<Settings>, mut known: Loc
 }
 
 fn player(id: u8, name: &str, ready: bool) -> Player {
-    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, card: default(), result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
+    Player { id, who: Some(code(id)), name: name.into(), color: id, car: CarKind::from_index(id * 2 + 1), driver: crate::people::cast::look(id as usize), plate: default(), wear: wear(id), bot: false, ready, connected: true, away: false, reading: false, suggests: None, deaths: 0, playing: false, card: default(), best: 0, result: None, cuts: u32::from(id) * 37, rival: Some(crate::people::cast::look(id as usize + 3)) }
 }
 
 /// A computer opponent.
@@ -115,7 +115,7 @@ const CARDS: [([u8; putt::HOLES], u32); 4] = [
 fn result(mode: Mode, time: f32, strokes: u32, style: u32, holed: bool) -> Option<PlayerResult> {
     let (strokes, style_strokes) = if mode == Mode::Golf { (strokes, style) } else { (0, 0) };
     let score = time + (strokes - style_strokes) as f32 * sim::STROKE_SECONDS;
-    Some(PlayerResult { time, strokes, style_strokes, score, holed, won: None })
+    Some(PlayerResult { time, strokes, style_strokes, score, points: 0, holed, won: None })
 }
 
 /// What happens next, and when.
@@ -419,7 +419,7 @@ fn serve(
                         strokes.iter().for_each(|&n| card.write(n, n < 10, seconds * sim::TICK_RATE / 9));
                         p.card = card;
                         let (time, strokes) = (seconds as f32, card.total().into());
-                        p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, holed: true, won: None });
+                        p.result = Some(PlayerResult { time, strokes, style_strokes: 0, score: time, points: 0, holed: true, won: None });
                     }
                     over(session);
                     return;
@@ -432,8 +432,9 @@ fn serve(
                     result(mode, 120.0, 7, 0, false),
                     result(mode, 88.2, 8, 0, true),
                 ];
-                for (p, r) in room.players.iter_mut().zip(results) {
-                    p.result = r;
+                let endless = room.setup.is_cut_up();
+                for ((p, r), points) in room.players.iter_mut().zip(results).zip([48_210, 112_640, 0, 73_905]) {
+                    p.result = if endless { r.map(|r| PlayerResult { points, won: None, ..r }) } else { r };
                 }
             }
             over(session);

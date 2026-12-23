@@ -7,7 +7,7 @@
 use bevy::{prelude::*, text::FontSize};
 use sim::{COMBO_SECONDS, Event, HALF_ROAD, cutup::{MOST_TIMES, Run, STEP}};
 
-use super::ROAD;
+use super::{ROAD, watch};
 use crate::{
     Game,
     audio::GameEvent,
@@ -16,6 +16,7 @@ use crate::{
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
     input::{Controls, Device},
     menu::{Menu, ui::INK},
+    net::Session,
     scene::Draw,
     settings::Settings,
     track::at,
@@ -39,18 +40,24 @@ pub struct Wreck {
     /// The best one before it, if it counts.
     before: Option<u32>,
     style: u32,
+    /// The match ended, and not the run.
+    late: bool,
 }
 
 impl Wreck {
-    /// Saves what there is to save at once, so that quitting loses nothing.
-    pub fn new(points: u32, settings: &mut Settings, counts: bool) -> Self {
-        let before = counts.then_some(settings.cut_up_best);
+    /// Saves what there is to save at once, so that quitting loses nothing. `best`: of the runs
+    /// before it in a match, which start anywhere and so are nothing to compare with those alone.
+    pub fn new(w: &sim::World, settings: &mut Settings, counts: bool, best: Option<u32>) -> Self {
+        let points = w.points();
+        let before = counts.then_some(best.unwrap_or(settings.cut_up_best));
         let style = if counts { points / STYLE } else { 0 };
         if counts {
-            settings.cut_up_best = settings.cut_up_best.max(points);
+            if best.is_none() {
+                settings.cut_up_best = settings.cut_up_best.max(points);
+            }
             settings.style_points = settings.style_points.saturating_add(style);
         }
-        Self { age: 0.0, points, before, style }
+        Self { age: 0.0, points, before, style, late: best.is_some() && w.crashes == 0 }
     }
 }
 
@@ -70,7 +77,7 @@ fn stand(car: &sim::Car, age: f32) -> (f32, f32) {
 
 /// The traffic goes on after a crash, and nobody may drive through the picture.
 pub fn in_the_way(game: &Game, b: &sim::Body, wreck: bool) -> bool {
-    let Some(end) = game.wreck else { return false };
+    let Some(end) = game.wreck.filter(|_| game.spectates.is_none()) else { return false };
     let car = &game.world.car;
     let eye = stand(car, end.age);
     // What was hit is part of the picture, unless the camera would be inside of it.
@@ -197,7 +204,14 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
 }
 
 /// Puts what happened into one line.
-fn hear(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, mut events: MessageReader<GameEvent>, mut feed: ResMut<Feed>) {
+fn hear(
+    time: Res<Time<Real>>,
+    game: Res<Game>,
+    settings: Res<Settings>,
+    session: Res<Session>,
+    mut events: MessageReader<GameEvent>,
+    mut feed: ResMut<Feed>,
+) {
     let w = &game.world;
     if !w.is_cut_up() {
         events.clear();
@@ -236,7 +250,7 @@ fn hear(time: Res<Time<Real>>, game: Res<Game>, settings: Res<Settings>, mut eve
         feed.pop = feed.pop.max((points / 900.0).clamp(0.25, 1.0));
     }
     feed.combo = w.combo;
-    let best = settings.cut_up_best;
+    let best = if w.is_guided() { session.own_best() } else { settings.cut_up_best };
     if !feed.beaten && best > 0 && w.points() > best && w.phase == sim::Phase::Playing {
         (feed.beaten, feed.latest) = (true, (0.0, "NEW BEST", -1.2));
     }
@@ -301,13 +315,14 @@ fn card(
     mut commands: Commands,
     game: Res<Game>,
     menu: Res<Menu>,
+    session: Res<Session>,
     settings: Res<Settings>,
     controls: Res<Controls>,
     key_names: Res<Labels>,
     assets: Res<AssetServer>,
     old: Query<Entity, With<Card>>,
 ) {
-    let wreck = game.wreck.filter(|it| it.age >= CARD.0 && !menu.open);
+    let wreck = game.wreck.filter(|it| it.age >= CARD.0 && !menu.open && game.spectates.is_none());
     let Some(wreck) = wreck else {
         old.iter().for_each(|e| commands.entity(e).despawn());
         return;
@@ -320,6 +335,12 @@ fn card(
     let names = Names::new(&controls, &settings, &key_names);
     let (confirm, again) = (names.confirm(), names.one(Action::Again));
     let hint = match (controls.device, again) {
+        _ if wreck.late => "That was the last one".into(),
+        _ if w.is_guided() => {
+            let others = session.runners.iter().any(|r| r.going);
+            let watch = names.one(Action::Camera).filter(|_| others).map_or(String::new(), |key| format!("      {key} to watch"));
+            format!("{} to go again{watch}", watch::again(&names))
+        }
         (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      Esc for the menu"),
         (Device::Keyboard, None) => format!("{confirm} to go again      Esc for the menu"),
         _ => format!("{confirm} to go again      {} for the menu", names.menu()),
@@ -330,6 +351,7 @@ fn card(
         v.kind == sim::Kind::Truck && w.vehicle(i).is_some_and(|b| (b.s - w.car.s).abs() < 14.0 && (b.x - w.car.x).abs() < 3.6)
     });
     let pick = if truck { 2 } else { [0, 1, 3, 4][wreck.points as usize % 4] };
+    let headline = if wreck.late { "TIME'S UP" } else { HEADLINES[pick] };
     let (new, compared) = match wreck.before {
         _ if game.is_watching() => (false, format!("{}'s run", game.shows().unwrap_or("Somebody"))),
         None => (false, "The computer drove".into()),
@@ -337,9 +359,9 @@ fn card(
         Some(best) if wreck.points > best => (true, format!("{} better", thousands(wreck.points - best))),
         Some(best) => (false, format!("Your best is {}", thousands(best))),
     };
-    let (minutes, seconds) = (w.time as u32 / 60, w.time as u32 % 60);
+    let (minutes, seconds) = (w.clock as u32 / 60, w.clock as u32 % 60);
     let facts = [
-        ("Distance", settings.units.course(w.driven_so_far() as f32)),
+        ("Distance", settings.units.course(w.driven_in_run() as f32)),
         ("Time", format!("{minutes}:{seconds:02}")),
         ("Best multiplier", format!("x{}", Run::times(run.best_combo))),
         ("Near misses", thousands(w.near_misses)),
@@ -356,7 +378,7 @@ fn card(
         ..default()
     };
     commands.spawn((Card, node, BackgroundColor(PANEL), BorderColor::all(ACCENT), UiTransform::default())).with_children(|all| {
-        all.spawn(fonts.write(HEADLINES[pick], true, 36.0, CREAM));
+        all.spawn(fonts.write(headline, true, 36.0, CREAM));
         // Its line is much taller than its digits.
         let tight = Node { margin: UiRect::new(px(0), px(0), px(-20), px(-14)), ..default() };
         all.spawn((Counting, fonts.write("0", true, 98.0, CREAM), shadow(4.0), tight));

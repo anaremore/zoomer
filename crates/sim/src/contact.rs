@@ -150,6 +150,12 @@ pub struct Rivals {
     pub knocks: Vec<Knock>,
 }
 
+impl Rivals {
+    pub(crate) fn move_by(&mut self, by: f32) {
+        self.others.iter_mut().for_each(|o| o.seen.body.s += by);
+    }
+}
+
 impl World {
     /// Where the other players' cars are at step `at`, and which of them we can touch.
     pub fn see_rivals(&mut self, at: f64, rivals: &[Rival]) {

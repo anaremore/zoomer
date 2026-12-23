@@ -349,6 +349,15 @@ impl MatchSetup {
         self.road == sim::Road::PuttPalace
     }
 
+    pub fn is_cut_up(&self) -> bool {
+        self.road == sim::Road::CutUp
+    }
+
+    /// Without what makes no sense where it is played.
+    pub fn tidy(self) -> Self {
+        if self.is_cut_up() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
+    }
+
     /// For the settings file: everything but the traffic, which is another one each time.
     fn to_text(self) -> String {
         let race = if self.mode == sim::Mode::Race { "race" } else { "golf" };
@@ -693,7 +702,7 @@ impl Settings {
                 ),
                 "solo_course" => {
                     let road = plain.parse().ok().map(sim::Road::from_index);
-                    set(&mut s.solo.road, road.filter(|r| sim::Road::EVERY.contains(r)));
+                    set(&mut s.solo.road, road);
                 }
                 "solo_traffic" => set(
                     &mut s.solo.density,

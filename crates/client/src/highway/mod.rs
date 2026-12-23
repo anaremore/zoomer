@@ -14,6 +14,7 @@
 
 mod build;
 mod show;
+mod watch;
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -37,6 +38,7 @@ use crate::{
 };
 
 pub use show::{AGAIN, Wreck, in_the_way, pace, shot};
+pub use watch::{may_go_again, nearest, watch};
 
 const ROAD: Road = Road::CutUp;
 /// Meters of road in a chunk, and how many make a lap.
@@ -102,6 +104,11 @@ pub fn music(hour: usize) -> Venue {
     }
 }
 
+/// Whether there is a roof over the road, or will be in a moment.
+pub fn is_inside(s: f32) -> bool {
+    s > TUNNEL.0 - 40.0 || (0.0..TUNNEL.1 + 40.0).contains(&s)
+}
+
 /// From the end of a lap to its start.
 fn back() -> Vec3 {
     at(ROAD, 0.0, 0.0, 0.0) - at(ROAD, 0.0, 0.0, LAP)
@@ -115,7 +122,7 @@ fn shift(n: i64, laps: i64) -> Vec3 {
 pub fn plugin(app: &mut App) {
     app.init_resource::<Scenery>()
         .add_systems(Update, (lay, repaint).chain().after(spawn_world).in_set(Draw))
-        .add_plugins(show::plugin);
+        .add_plugins((show::plugin, watch::plugin));
 }
 
 // ------------------------------------------------------------------ Chunks
