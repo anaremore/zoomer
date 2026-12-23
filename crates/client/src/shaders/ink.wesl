@@ -14,6 +14,7 @@ import bevy_pbr::prepass::utils::prepass_depth;
 import zoomer::shaders::living::{Living, from_balls, headlights, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
 import zoomer::shaders::ground::drawn;
+import zoomer::shaders::leaves::bunches;
 
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
 
@@ -287,10 +288,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let view = view_bindings::view.view_from_world;
         let view_z = dot(vec4<f32>(view[0].z, view[1].z, view[2].z, view[3].z), world);
         let sun = view_bindings::lights.directional_lights[0].direction_to_light;
-        let facing = dot(normal, sun);
+        var facing = dot(normal, sun);
         let is_paint = paint.a > 1.5 && paint.a < 2.5;
         let is_glass = paint.a > 2.5 && paint.a < 3.5;
         let is_leaves = paint.a > 3.5 && paint.a < 4.5;
+        if is_leaves {
+            facing += bunches(world.xyz, distance);
+        }
         // Inside a car there is light everywhere.
         let indoors = paint.a < 0.95;
         // Whatever faces away from the sun is dark without asking the shadow map. Only

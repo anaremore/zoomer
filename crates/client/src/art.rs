@@ -30,6 +30,7 @@ pub fn plugin(app: &mut App) {
     load_shader_library!(app, "shaders/look.wesl");
     load_shader_library!(app, "shaders/living.wesl");
     load_shader_library!(app, "shaders/ground.wesl");
+    load_shader_library!(app, "shaders/leaves.wesl");
     embedded_asset!(app, "shaders/ink.wesl");
     load_shader_library!(app, "shaders/paper.wesl");
     load_shader_library!(app, "shaders/crowd.wesl");
