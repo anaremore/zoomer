@@ -975,7 +975,7 @@ impl Shape {
     /// enough. Those are made of slivers, but all of them together can be read from there.
     pub fn from_afar(&self, least: f32) -> Shape {
         let faces: Vec<Facet> = self.faces().filter(|f| f.span().length() > 1e-6).collect();
-        let mut less = Shape::new();
+        let mut runs: Vec<(&[Facet], Option<Vec3>)> = Vec::new();
         let mut from = 0;
         while from < faces.len() {
             // A line of words is added in one go, in one color and one plane.
@@ -994,15 +994,21 @@ impl Shape {
                 to += 1;
             }
             let run = &faces[from..to];
-            let words = run.len() > 6 && {
+            let words = {
                 let corners = || run.iter().flat_map(|f| f.at);
                 let (low, high) = corners().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
                 let mut size = (high - low).to_array();
                 size.sort_by(f32::total_cmp);
-                size[1] >= least.sqrt() * 1.2
+                (run.len() > 6 && size[1] >= least.sqrt() * 2.0).then_some(high - low)
             };
-            run.iter().filter(|f| words || f.span().length() / 2.0 >= least).for_each(|f| less.put(f));
+            runs.push((run, words));
             from = to;
+        }
+        let mut less = Shape::new();
+        for (i, &(run, words)) in runs.iter().enumerate() {
+            // The shadow that words throw on their sign comes right before them, and is too narrow to be seen.
+            let shadow = words.zip(runs.get(i + 1)).is_some_and(|(size, next)| next.0.len() == run.len() && next.1.is_some_and(|n| n.distance(size) < 0.01));
+            run.iter().filter(|f| words.is_some() && !shadow || f.span().length() / 2.0 >= least).for_each(|f| less.put(f));
         }
         less
     }

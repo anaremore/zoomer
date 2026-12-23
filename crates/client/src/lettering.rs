@@ -72,13 +72,15 @@ impl Face {
 const DETAIL: f32 = 44.0;
 /// How far a straight piece may be from the curve it stands for, in the same pixels.
 const ROUND: f32 = 0.12;
+/// How much lower a corner may be put to be level with another one, on signs.
+const LEVEL: f32 = 0.55;
 
 /// Straight pieces round everything that is ink, with y going up from the baseline, and how wide the line is.
 fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
     let (plain, more) = face.font();
     let font = plain.as_scaled(DETAIL * more);
     // Signs are never as near as what is written on cars.
-    let round = if face == Face::Kanit { ROUND } else { ROUND * 3.5 };
+    let round = if face == Face::Kanit { ROUND } else { ROUND * 5.0 };
     let scale = DETAIL * more / plain.height_unscaled();
     let (mut x, mut last, mut all) = (0.0, None, Vec::new());
     for c in text.chars() {
@@ -129,7 +131,17 @@ fn straightened(edges: &[(Vec2, Vec2)], round: f32) -> Vec<(Vec2, Vec2)> {
         skipped.clear();
         done.push((a, b));
     }
-    done
+    // Every height with a corner costs a slice, so those that are nearly the same become one.
+    let mut heights: Vec<f32> = done.iter().map(|e| e.0.y).collect();
+    heights.sort_by(f32::total_cmp);
+    let mut levels: Vec<f32> = Vec::new();
+    for y in heights {
+        if levels.last().is_none_or(|l| y - l > LEVEL) {
+            levels.push(y);
+        }
+    }
+    let level = |p: Vec2| Vec2::new(p.x, levels[levels.partition_point(|l| *l <= p.y).max(1) - 1]);
+    done.iter().map(|&(a, b)| (level(a), level(b))).collect()
 }
 
 /// A slice of a letter between two heights, with its left and right side at both.
