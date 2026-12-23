@@ -61,9 +61,3 @@ pub struct Putted {
     /// The computer drove for some of the time.
     pub helped: bool,
 }
-
-/// What ranks a round of mini golf: strokes, and then time. Fits any that is possible.
-pub fn putt_score(strokes: u16, ticks: u32) -> u32 {
-    const STROKE: u32 = 1_000_000;
-    u32::from(strokes) * STROKE + ticks.min(STROKE - 1)
-}

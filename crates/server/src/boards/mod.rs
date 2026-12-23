@@ -429,10 +429,14 @@ impl Clerk {
             damage: harm.index(),
             weather: weather.index(),
         };
+        // In mini golf only the golf cart counts.
+        if !board.is_valid() || road == sim::Road::PuttPalace && car != sim::CarKind::GolfCart {
+            return refuse(Unfit::Garbage);
+        }
         // On an empty road two players can really drive the same round, to the last input.
         let whose = if density == sim::NO_TRAFFIC { &player.0[..] } else { &[] };
         let digest = digest_of(&[body, whose]);
-        let (number, score) = (week.number, recording.claim.score());
+        let (number, score) = (week.number, board.score(&recording.claim));
         let known = self.with(|s| s.is_worth_it(&board, number, car.index(), player, score, &digest)).ok_or(Verdict::Later)?;
         if let Some(known) = known {
             return Err(said(known));
@@ -489,7 +493,7 @@ pub fn tend(args: &[String]) -> Result<String, String> {
                 );
                 for r in rows {
                     let tag: String = r.tag.iter().map(|b| format!("{b:02x}")).collect();
-                    let score = f64::from(Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes }.score()) / f64::from(sim::TICK_RATE);
+                    let score = f64::from(b.score(&Outcome { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes })) / f64::from(sim::TICK_RATE);
                     text += &format!("  {:>3}. {score:>8.2}  {:<16} #{tag}  record {}\n", r.rank, r.name, r.number);
                 }
             }

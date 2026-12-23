@@ -53,6 +53,12 @@ impl Setup {
             .with_car(self.car)
     }
 
+    /// Longest round of this that can be recorded. Nine holes to the last second take longer than any road, and are
+    /// played again much faster.
+    fn most_ticks(&self) -> u32 {
+        if self.road == Road::PuttPalace { 20 * 60 * TICK_RATE } else { MOST_TICKS }
+    }
+
     /// As it is written down. The putting course only knows golf without traffic, whatever was asked for.
     fn plain(self) -> Self {
         match self.road {
@@ -144,7 +150,7 @@ impl Recording {
         let mut before = Change { tick: 0, to: Pressed::default() };
         (COUNTDOWN_TICKS..=GO_TICK).contains(&self.go)
             && self.claim.ticks > 0
-            && self.end() <= MOST_TICKS
+            && self.end() <= self.setup.most_ticks()
             && usize::from(self.setup.density) < SPACINGS.len()
             && self.setup == self.setup.plain()
             && CarKind::GARAGE.contains(&self.setup.car)
@@ -469,7 +475,7 @@ impl Recorder {
         if !pressed && (wanted == self.now || self.tick < self.next) {
             return self.now.input();
         }
-        if self.tick <= MOST_TICKS {
+        if self.tick <= self.setup.most_ticks() {
             self.changes.push(Change { tick: self.tick, to: wanted });
         }
         self.next = self.tick + INPUT_EVERY;
@@ -574,7 +580,7 @@ pub(crate) mod tests {
         let mut hands = shake.map(|shake| Hands::new(setup.seed, shake));
         let (mut wanted, mut drive) = (Input::default(), Input::default());
         let (mut frame, mut events) = (0, Vec::new());
-        while world.phase != Phase::Done && world.tick < MOST_TICKS {
+        while world.phase != Phase::Done && world.tick < setup.most_ticks() {
             if world.tick == 500 {
                 world.skip_intro();
             }

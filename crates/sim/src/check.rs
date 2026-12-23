@@ -130,7 +130,7 @@ pub fn possible(setup: &Setup, claim: &Outcome, changes_cars: bool) -> Result<()
         let strokes = (holes..=holes * putt::MOST_STROKES).contains(&strokes.into()) && style_strokes == 0;
         return match ticks.checked_sub(waits + holes * TICK_RATE) {
             _ if !strokes => Err(Refused::Strokes),
-            Some(_) if ticks <= waits + holes * (putt::HOLE_TICKS + 1) => Ok(()),
+            Some(_) if ticks <= waits + putt::holes().iter().map(|h| h.limit() + 1).sum::<u32>() => Ok(()),
             Some(_) => Err(Refused::TooLong),
             None => Err(Refused::TooFast),
         };

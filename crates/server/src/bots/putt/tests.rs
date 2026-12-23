@@ -164,7 +164,7 @@ fn nine_holes() {
     let done = done.into_inner().unwrap();
     for &skill in &skills {
         println!("\n{}, {seeds} rounds{:36}strokes lost to{:21}seconds spent on", Skill::ALL[skill].name(), "", "");
-        print!("hole                     par strokes spread  ace  10th  90 s |");
+        print!("hole                     par strokes spread  ace  10th  late |");
         LOSSES.iter().for_each(|l| print!("{l:>6}"));
         print!(" |");
         WHAT.iter().for_each(|l| print!("{l:>6}"));
@@ -174,10 +174,11 @@ fn nine_holes() {
             let mean = |f: &dyn Fn(&Try) -> f32| tries.iter().map(|t| f(t)).sum::<f32>() / tries.len() as f32;
             let strokes = mean(&|t| t.strokes as f32);
             let spread = mean(&|t| (t.strokes as f32 - strokes).powi(2)).sqrt();
+            let late = holes()[h].limit() as f32 * DT - 0.1;
             let share = |f: &dyn Fn(&Try) -> bool| 100.0 * mean(&|t| f32::from(f(t)));
             print!(
                 "{} {:22} {:3} {strokes:7.2} {spread:6.2} {:3.0}% {:4.0}% {:4.0}% |", h + 1, holes()[h].name, holes()[h].par,
-                share(&|t| t.sunk && t.strokes == 1), share(&|t| !t.sunk && t.time < 89.9), share(&|t| !t.sunk && t.time >= 89.9),
+                share(&|t| t.sunk && t.strokes == 1), share(&|t| !t.sunk && t.time < late), share(&|t| !t.sunk && t.time >= late),
             );
             (0..LOSSES.len()).for_each(|i| print!("{:6.2}", mean(&|t| t.losses[i] as f32)));
             print!(" |");

@@ -250,7 +250,7 @@ fn describe(
         link.play_from(folder);
     }
 
-    let pedals = if game.bot { sim::bot::drive(w) } else { controls.drive };
+    let pedals = if game.bot && w.putt.is_none() { sim::bot::drive(w) } else { controls.drive };
     sound.coasting =
         if done { sound.coasting * (-1.2 * time.delta_secs()).exp() } else { w.car.speed };
     let drive = Drive {

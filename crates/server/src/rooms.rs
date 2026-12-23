@@ -2396,6 +2396,31 @@ mod tests {
     }
 
     #[test]
+    fn mini_golf_goes_on_at_once_without_those_who_leave() {
+        let mut t = Table::palace(3);
+        let now = t.until(5.0);
+        for who in [1, 2] {
+            t.putt(who, now, 2, 1.0).unwrap();
+            t.sunk(who, now + 10, 2).unwrap();
+        }
+        // The host was the last one still playing.
+        t.say(0, ToServer::Leave).unwrap();
+        t.now += SECOND;
+        t.rooms.tick(t.now);
+        t.seats.remove(0);
+        assert_eq!((t.green().hole, t.room().players[0].connected), (1, false));
+        assert_ne!(t.room().host, t.room().players[0].id);
+        // Of the two left, one is done and the other one goes.
+        let now = t.until(5.0);
+        t.putt(0, now, 1, 1.0).unwrap();
+        t.sunk(0, now + 10, 1).unwrap();
+        t.say(1, ToServer::Leave).unwrap();
+        t.now += SECOND;
+        t.rooms.tick(t.now);
+        assert_eq!((t.green().hole, t.room().players[1].card.total()), (2, 3));
+    }
+
+    #[test]
     fn mini_golf_does_not_believe_everything() {
         let kicked = |change: fn(&mut Table, u32) -> Result<(), Refusal>| {
             let mut t = Table::palace(2);

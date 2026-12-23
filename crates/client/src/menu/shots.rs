@@ -197,8 +197,8 @@ fn putts(w: &mut World, strokes: &[u32]) {
 fn late(w: &mut World, seconds: u32) {
     let world = &mut w.resource_mut::<Game>().world;
     let now = world.tick;
-    world.tick += sim::putt::HOLE_TICKS;
     if let Some(round) = &mut world.putt {
+        world.tick += round.map().limit();
         round.since = now + seconds * sim::TICK_RATE;
     }
 }
@@ -210,7 +210,7 @@ fn drop_in(w: &mut World, strokes: &[u32; 9]) {
     let Some(round) = &mut world.putt else { return };
     (round.card, round.hole, round.since) = (*strokes, 8, tick);
     let (hole, cup) = (round.map(), round.map().cup);
-    let floor = hole.floor(cup.0, cup.1);
+    let floor = hole.floor(cup.0, cup.1 - 4.0);
     world.ball = sim::Ball { teed: false, ..sim::Ball::resting_at(cup.0, cup.1 - 4.0) };
     world.ball.pos.y = floor + sim::BALL_RADIUS;
     world.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 6.0 };
@@ -2032,9 +2032,7 @@ fn mini_golf() -> Vec<Step> {
         }),
         Wait(1.5),
         Shot("putt-waiting"),
-        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyF)),
-        Wait(0.2),
-        Do(|w| w.resource_mut::<ButtonInput<KeyCode>>().release_all()),
+        Key(KeyCode::KeyC),
         Check("whoever is done can say that they are ready", |w| {
             w.resource::<Session>().room.iter().flat_map(|r| &r.players).any(|p| p.id == 0 && p.card.eager)
         }),

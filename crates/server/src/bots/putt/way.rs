@@ -57,7 +57,10 @@ impl Shape {
                 w.car.x = 0.0;
                 w.step(Input { steer: 1.0, throttle: ((3.0 - w.car.speed) * 0.5).clamp(0.0, 1.0), ..Input::default() }, &mut Vec::new());
             }
-            let tight = (w.car.spin / w.car.speed.max(1.0)).max(0.05);
+            // Not from `spin`: at a crawl long cars turn faster than that, with the back wheels too.
+            let before = w.car.heading();
+            w.step(Input { steer: 1.0, throttle: 0.2, ..Input::default() }, &mut Vec::new());
+            let tight = (wrap(w.car.heading() - before) / sim::DT / w.car.speed.max(1.0)).max(0.05);
             let spec = kind.spec();
             Self {
                 half_width: spec.half_width,
