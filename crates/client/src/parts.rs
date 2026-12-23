@@ -6,6 +6,7 @@ use sim::{Damage, Part};
 
 use crate::{
     Game,
+    clips::Told,
     hud::{ACCENT, CREAM, PANEL},
     scene::Draw,
 };
@@ -22,7 +23,7 @@ struct Trouble;
 struct Light(Part);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, show.after(Draw));
+    app.add_systems(Update, show.after(Draw).in_set(Told));
 }
 
 /// Left, top, width and height of a part in the diagram, front at the top.

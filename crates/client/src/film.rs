@@ -18,17 +18,18 @@ use crate::{
 /// real thing.
 pub const BEGINS: f32 = 2.3;
 /// What the film shows, in seconds from the crash.
-const FROM: f32 = -1.5;
+pub const FROM: f32 = -1.5;
 const SLOW: (f32, f32) = (-0.2, 0.6);
-const TO: f32 = 1.6;
+pub const TO: f32 = 1.6;
 /// How fast it goes around the crash, and after it.
 const PACE: (f32, f32) = (0.35, 0.9);
 /// Steps between two pictures of the film. The rest is blended.
 const EVERY: u32 = TICK_RATE / 60;
 
-struct Frame {
-    world: World,
-    remotes: Vec<Remote>,
+#[derive(Clone)]
+pub struct Frame {
+    pub world: World,
+    pub remotes: Vec<Remote>,
 }
 
 /// Eye, what it looks at, and how wide.
@@ -46,6 +47,10 @@ pub struct Film {
     shown: f32,
     /// The crash itself is in this picture.
     pub struck: bool,
+    /// A clip is being drawn, which has more in it than this film: see `clips`.
+    clip: bool,
+    /// The camera is about to be somewhere else, and must not glide there.
+    pub cut: bool,
 }
 
 impl Film {
@@ -55,7 +60,21 @@ impl Film {
     }
 
     pub fn is_rolling(&self) -> bool {
-        self.shot.is_some()
+        self.shot.is_some() || self.clip
+    }
+
+    /// It jumps back and forth in time, so nothing that adds up over time goes by it.
+    pub fn is_replay(&self) -> bool {
+        self.is_rolling() && !self.clip
+    }
+
+    pub fn is_clip(&self) -> bool {
+        self.clip
+    }
+
+    /// For a picture of a clip. Without a shot the camera follows the car.
+    pub fn for_clip(shot: Option<Shot>, cut: bool) -> Self {
+        Self { shot, clip: true, cut, ..default() }
     }
 
     fn keep(&mut self, world: &World, remotes: &[Remote]) {
@@ -103,7 +122,7 @@ fn reel(t: f32) -> f32 {
     }
 }
 
-fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
+pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     let mix = |a: f32, b: f32| a + (b - a) * t;
     let turn = |a: f32, b: f32| a + wrap(b - a) * t;
     let place = |a: &mut sim::Vec3, b: &sim::Vec3| {
@@ -150,7 +169,7 @@ fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
 pub fn show(mut game: ResMut<Game>, mut session: ResMut<Session>, settings: Res<Settings>) {
     let game = &mut *game;
     let film = &mut game.film;
-    (film.shot, film.struck) = (None, false);
+    (film.shot, film.struck, film.cut) = (None, false, false);
     if game.backdrop || game.world.phase != Phase::Playing {
         return;
     }
@@ -210,7 +229,7 @@ const ANGLES: [Angle; 5] = [Angle::Side, Angle::Low, Angle::High, Angle::Behind,
 /// How often something may be in the way, of the about 30 looks that `hidden` takes.
 const GLIMPSES: usize = 3;
 
-struct Stand {
+pub struct Stand {
     angle: Angle,
     /// Of the angles that stand still.
     eye: sim::Vec3,
@@ -223,7 +242,7 @@ struct Stand {
 
 impl Stand {
     /// Not the same as the `last` one if there is a choice, and only those that see it all.
-    fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool, last: Option<Angle>) -> Self {
+    pub fn choose(frames: &VecDeque<Frame>, since: u32, calm: bool, last: Option<Angle>) -> Self {
         let side = Self::beside(frames, since, calm);
         if calm {
             return side;
@@ -298,7 +317,7 @@ impl Stand {
         sim::Vec3 { x: w.road.keep_in(x, s, 0.7), y, s }
     }
 
-    fn shot(&self, w: &World, t: f32) -> Shot {
+    pub fn shot(&self, w: &World, t: f32) -> Shot {
         let eye = self.eye(w, t);
         let eye = at(w.road, eye.x, eye.y, eye.s);
         if let Some(aim) = self.fixed {

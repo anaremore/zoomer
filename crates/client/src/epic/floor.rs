@@ -9,6 +9,7 @@ use super::Groove;
 use crate::{
     Game,
     art::{Ink, Rgb, Shape},
+    clips::Cast,
     menu::Menu,
     people::{Slot, stage},
     preview,
@@ -24,7 +25,7 @@ pub const HIGH: f32 = 0.042;
 const TURNS: usize = 4;
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Dancers>().add_systems(Startup, setup).add_systems(Update, light.after(Draw).after(crate::foot::Figures));
+    app.init_resource::<Dancers>().add_systems(Startup, setup).add_systems(Update, light.after(Draw).after(crate::foot::Figures).in_set(Cast));
 }
 
 /// Where somebody on foot dances who brings their own floor. `foot` writes them down.

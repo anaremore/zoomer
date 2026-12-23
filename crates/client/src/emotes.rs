@@ -16,6 +16,7 @@ use crate::{
     Game,
     audio::UiSound,
     binds::Action,
+    clips::Told,
     epic::Groove,
     hud::{ACCENT, CREAM, DIM, PANEL},
     input::{self, Controls, Device},
@@ -45,8 +46,8 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Pictures>()
         .add_systems(Startup, setup)
         // The button is read before, and the view moves after it.
-        .add_systems(Update, (pick.after(input::read).before(input::look_around), run.after(pick).before(Draw)))
-        .add_systems(Update, (wheel, signs).after(Draw));
+        .add_systems(Update, (pick.after(input::read).before(input::look_around), run.after(pick).before(Draw).before(crate::clips::begin)))
+        .add_systems(Update, (wheel, signs).after(Draw).in_set(Told));
     rehearsal::plugin(app);
 }
 
@@ -188,7 +189,7 @@ impl Shown {
     }
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Clone, Default)]
 pub struct Emotes {
     pub me: Option<Shown>,
     others: Vec<(u8, Shown)>,

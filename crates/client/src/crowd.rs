@@ -20,6 +20,7 @@ use crate::{
     Game,
     art::{Ink, Shape, build_all, scatter},
     audio::{GameEvent, gladness},
+    clips::Cast,
     palace,
     people::{Character, rig::{self, Joint}},
     scene::{Ground, Look},
@@ -175,7 +176,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Lively>::default())
         .insert_resource(Mood { kind: Kind::Calm, age: 0.0, much: 0.0 })
         .add_systems(Startup, gather)
-        .add_systems(Update, (dress, feel).chain().after(crate::scene::Draw));
+        .add_systems(Update, (dress, feel).chain().after(crate::scene::Draw).in_set(Cast));
 }
 
 /// Somewhere beside the road, looking at it and turned that much towards whoever is coming.

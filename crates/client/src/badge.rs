@@ -8,6 +8,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game, audio,
     boards::Boards,
+    clips::Told,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     menu::Menu,
     net::{Session, Status},
@@ -79,7 +80,7 @@ struct Rays(f32);
 struct Bit(Vec2, f32);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, (come_and_go, animate).chain().after(Draw));
+    app.add_systems(Update, (come_and_go, animate).chain().after(Draw).in_set(Told));
 }
 
 /// Something in the middle of the badge, across from (0, 0).

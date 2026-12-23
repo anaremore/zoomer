@@ -19,6 +19,7 @@ use sim::{Road, Weather};
 use crate::{
     Game,
     art::{Ink, Palette, scatter},
+    clips::Cast,
     net::Session,
     scene,
     settings::Settings,
@@ -36,7 +37,7 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "shaders/rain.wesl");
     app.add_plugins(MaterialPlugin::<Air>::default())
         .add_systems(Startup, setup)
-        .add_systems(Update, fall.after(scene::Draw));
+        .add_systems(Update, fall.after(scene::Draw).in_set(Cast));
 }
 
 /// The colors of a course when it rains. They stay its own, with less light in them.

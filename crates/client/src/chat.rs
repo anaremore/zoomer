@@ -64,7 +64,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Chat>()
         .add_systems(Startup, setup)
         .add_systems(PreUpdate, read.after(InputSystems))
-        .add_systems(Update, (show, click).after(crate::scene::Draw));
+        .add_systems(Update, (show, click).after(crate::scene::Draw).in_set(crate::clips::Told));
 }
 
 /// The keys that the player chose for something.

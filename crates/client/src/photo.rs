@@ -39,9 +39,18 @@ struct Album {
 #[derive(Component)]
 struct Note(f32);
 
+pub fn usual_folder() -> Option<PathBuf> {
+    dirs::picture_dir().or_else(dirs::home_dir).map(|p| p.join("Zoomer"))
+}
+
+/// A letter may be meant for what somebody is writing. F12 never is.
+pub fn is_for_text(writes: bool, typed: &ButtonInput<KeyCode>) -> bool {
+    writes && typed.get_just_pressed().any(|k| !FUNCTION_KEYS.contains(k))
+}
+
 /// `folder` is for automated runs, which leave the player's pictures alone.
 pub fn plugin(app: &mut App, automated: bool, folder: Option<PathBuf>) {
-    let folder = if automated { folder } else { dirs::picture_dir().or_else(dirs::home_dir).map(|p| p.join("Zoomer")) };
+    let folder = if automated { folder } else { usual_folder() };
     let (done, saved) = channel();
     app.insert_resource(Album { folder, done, saved: Mutex::new(saved) }).add_systems(Update, (tell, take).chain().after(crate::input::read));
 }
@@ -58,9 +67,7 @@ fn take(
     if !controls.newly(Action::Picture) || menu.asks() {
         return;
     }
-    // A letter may be meant for what somebody is writing. F12 never is.
-    let writes = chat.busy || menu.typing().is_some();
-    if writes && typed.get_just_pressed().any(|k| !FUNCTION_KEYS.contains(k)) {
+    if is_for_text(chat.busy || menu.typing().is_some(), &typed) {
         return;
     }
     let Some(folder) = album.folder.clone() else { return };
@@ -126,15 +133,22 @@ fn tell(
     let Some(last) = album.saved.lock().ok().and_then(|saved| saved.try_iter().last()) else { return };
     notes.iter().for_each(|(entity, _)| commands.entity(entity).try_despawn());
     let text = match last {
-        Ok(path) => {
-            let name = |p: Option<&Path>| p.and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
-            let folder = path.parent();
-            format!("Picture saved: {} / {} / {}", name(folder.and_then(Path::parent)), name(folder), name(Some(&path)))
-        }
+        Ok(path) => format!("Picture saved: {}", short(&path)),
         Err(_) => "The picture could not be saved".into(),
     };
-    commands.spawn((
-        Note(SHOWN_FOR),
+    commands.spawn((Note(SHOWN_FOR), note(&assets, text)));
+}
+
+/// Where a file is, without all that comes before.
+pub fn short(path: &Path) -> String {
+    let name = |p: Option<&Path>| p.and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or_default();
+    let folder = path.parent();
+    format!("{} / {} / {}", name(folder.and_then(Path::parent)), name(folder), name(Some(path)))
+}
+
+/// A line at the top of the screen.
+pub fn note(assets: &AssetServer, text: String) -> impl Bundle {
+    (
         GlobalZIndex(6),
         Node { position_type: PositionType::Absolute, width: percent(100), top: px(6), justify_content: JustifyContent::Center, ..default() },
         children![(
@@ -148,5 +162,5 @@ fn tell(
                 TextColor(CREAM),
             )],
         )],
-    ));
+    )
 }

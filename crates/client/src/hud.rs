@@ -10,6 +10,7 @@ use crate::{
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
+    clips::Told,
     input::{Controls, Device},
     legends::Prize,
     menu::Menu,
@@ -106,7 +107,7 @@ pub fn against_par(strokes: u32, par: u32) -> String {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility).after(Draw));
+    app.add_systems(Startup, setup).add_systems(Update, (text, back.after(text), bars, arrows, panels, visibility).after(Draw).in_set(Told));
 }
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {

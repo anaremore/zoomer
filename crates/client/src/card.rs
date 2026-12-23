@@ -13,6 +13,7 @@ use sim::{
 use crate::{
     Game,
     binds::{Action, Names},
+    clips::Told,
     emotes::{Emotes, Picker},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     input::Controls,
@@ -395,8 +396,8 @@ fn go_on(session: Res<Session>, controls: Res<Controls>, game: Res<Game>, mut re
 pub fn plugin(app: &mut App) {
     app.init_resource::<Up>()
         .add_systems(Update, go_on.after(crate::advance))
-        .add_systems(Update, spectate.after(crate::advance).before(Draw))
-        .add_systems(Update, draw.after(Draw));
+        .add_systems(Update, spectate.after(crate::advance).before(Draw).before(crate::clips::begin))
+        .add_systems(Update, draw.after(Draw).in_set(Told));
 }
 
 fn draw(

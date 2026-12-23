@@ -18,6 +18,7 @@ use crate::{
     Game,
     art::Ink,
     audio::GameEvent,
+    clips::Cast,
     crowd,
     epic::puffs::{self, Puff, Puffs},
     net::{Session, view::Ghost},
@@ -28,7 +29,7 @@ use crate::{
 pub fn plugin(app: &mut App) {
     app.add_message::<Wonder>()
         .add_systems(Startup, veil)
-        .add_systems(Update, (lights_up, speeds, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
+        .add_systems(Update, (lights_up, speeds, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn).in_set(Cast));
 }
 
 /// Something of the rules: which hole, counted from 0, which of its movers, and whether it is thinned at the moment.

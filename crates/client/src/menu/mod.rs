@@ -209,6 +209,7 @@ pub enum Id {
     Notices,
     Resume,
     Restart,
+    SaveClip,
     QuitToMenu,
     /// At the end of a round: the course after this one, and the leaderboard that it was for.
     NextCourse,
@@ -509,6 +510,8 @@ pub struct Menu {
     pub open: bool,
     /// Unattended run: ignore the real mouse and window focus.
     pub automated: bool,
+    /// Somebody chose to. `clips` takes it from here.
+    pub saves_clip: bool,
     /// Everybody is in a golf cart in what is set up here.
     pub cart: bool,
     /// What was chosen before mini golf or Cut Up, where much of it has no meaning.
@@ -558,7 +561,7 @@ pub struct Menu {
     /// The last look the player put together, to come back to after a ready-made one.
     outfit: Option<Character>,
     /// The picture still shows another course than the one that was chosen.
-    laying_out: bool,
+    pub laying_out: bool,
     /// How the driver looked before the first surprise.
     before: Option<Character>,
     /// A car that is looked at but can't be picked yet.
@@ -630,6 +633,7 @@ impl Menu {
             ringing: 0.0,
             outfit: None,
             laying_out: false,
+            saves_clip: false,
             usual: None,
             locked: None,
             cart: false,
@@ -836,7 +840,7 @@ impl Plugin for MenuPlugin {
         }
         app.insert_resource(menu)
         .add_systems(Startup, setup)
-        .add_systems(Update, (live.after(draw), fit, video));
+        .add_systems(Update, (live.after(draw), fit, video).in_set(crate::clips::Told));
         if let Some(folder) = &self.shots {
             shots::add(app, folder.clone());
         }
@@ -1663,6 +1667,7 @@ impl Ctx<'_> {
             Id::Filter(filter) => self.set_filter(filter),
             Id::TryOut => self.try_out(),
             Id::Resume => self.overlay(None, None),
+            Id::SaveClip => self.menu.saves_clip = true,
             Id::Restart => {
                 let car = self.settings.car;
                 self.game.again(car);

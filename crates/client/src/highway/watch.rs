@@ -10,6 +10,7 @@ use super::ROAD;
 use crate::{
     Game,
     binds::{Action, Labels, Names},
+    clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, PANEL},
     input::Controls,
@@ -28,7 +29,7 @@ use crate::{
 const LOOK: f32 = 0.5;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, board.after(Draw));
+    app.add_systems(Update, board.after(Draw).in_set(Told));
 }
 
 fn in_match<'a>(game: &Game, session: &'a Session) -> Option<&'a Room> {

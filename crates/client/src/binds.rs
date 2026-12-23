@@ -50,8 +50,10 @@ pub enum Action {
     Help,
     Softer,
     Stronger,
-    /// Also works in the menus.
+    /// Also works in the menus, like the next.
     Picture,
+    /// The last seconds as a short video: see `clips`.
+    Clip,
     /// The scorecard of mini golf, for as long as it is held.
     Card,
     /// The wheel of emotes, for as long as it is held. A tap does the last one again.
@@ -79,11 +81,11 @@ pub enum Group {
 }
 
 impl Action {
-    pub const ALL: [Action; 41] = [
+    pub const ALL: [Action; 42] = [
         Gas, Brake, Left, Right, Handbrake, Boost, Lob, GearDown, GearUp, Camera, LookLeft, LookRight, LookBack, Horn, Siren,
         Door, Run, Jump, Fix, Chat, Talk, Phrase(0), Phrase(1), Phrase(2), Phrase(3), Phrase(4), Phrase(5), Again, NewTraffic,
         Traffic, Mode, Course, Car, Bot, NewBall, Help, Softer, Stronger,
-        Picture, Card, Emote,
+        Picture, Clip, Card, Emote,
     ];
 
     pub fn index(self) -> usize {
@@ -97,7 +99,7 @@ impl Action {
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
-            Help | Softer | Stronger | Picture | Card | Emote => Group::Rest,
+            Help | Softer | Stronger | Picture | Clip | Card | Emote => Group::Rest,
         }
     }
 
@@ -139,6 +141,7 @@ impl Action {
             Softer => "Wheel strength down",
             Stronger => "Wheel strength up",
             Picture => "Save a picture",
+            Clip => "Save a clip",
             Card => "Scorecard (hold)",
             Emote => "Emotes (hold)",
         }
@@ -181,6 +184,7 @@ impl Action {
             Softer => "softer",
             Stronger => "stronger",
             Picture => "picture",
+            Clip => "clip",
             Card => "card",
             Emote => "emote",
         }
@@ -190,7 +194,7 @@ impl Action {
     pub fn is_on(self, device: Device) -> bool {
         match device {
             Device::Keyboard => true,
-            _ if matches!(self, Picture | Card | Emote) => true,
+            _ if matches!(self, Picture | Clip | Card | Emote) => true,
             // Without letters there is nothing to chat with.
             _ if matches!(self.group(), Group::Alone | Group::Rest) || self == Chat => false,
             Device::Gamepad => true,
@@ -208,7 +212,7 @@ impl Action {
             Run | Jump | Fix => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
-            Help | Softer | Stronger | Picture | Card | Emote => everywhere,
+            Help | Softer | Stronger | Picture | Clip | Card | Emote => everywhere,
         }
     }
 
@@ -265,6 +269,7 @@ impl Action {
                 Softer => [key(BracketLeft), None],
                 Stronger => [key(BracketRight), None],
                 Picture => [key(F12), None],
+                Action::Clip => [key(F10), None],
                 Card => [key(KeyL), None],
                 Emote => [key(Backquote), key(KeyJ)],
             },
@@ -287,6 +292,8 @@ impl Action {
                 Phrase(0) => [button(pad::LEFT), None],
                 Phrase(1) => [button(pad::RIGHT), None],
                 Card => [button(pad::BACK), None],
+                // What the makers have put there for this, on the newer ones. Older ones have nothing left.
+                Clip => [button(pad::SHARE), button(pad::TOUCHPAD)],
                 // The thumb that has it steers nothing, and chooses with the same stick.
                 Emote => [button(pad::RIGHT_STICK), None],
                 _ => none,
@@ -311,8 +318,9 @@ impl Action {
                 Door => [button(wheel::D_PAD), None],
                 Talk => [button(10), button(11)],
                 Card => [button(8), None],
-                // Plus, next to the thumb.
+                // Plus, next to the thumb, and minus on its other side.
                 Emote => [button(19), None],
+                Clip => [button(20), None],
                 _ => none,
             },
         }

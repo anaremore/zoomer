@@ -31,6 +31,7 @@ use crate::{
     Game,
     art::Ink,
     audio::{Ears, GameEvent, Play, shows as sounds},
+    clips,
     courses, feats, garage,
     net::{MAX_PLAYERS, Session, Status, view},
     people::seat,
@@ -51,14 +52,14 @@ pub fn plugin(app: &mut App) {
         .init_resource::<entrance::Arrivals>()
         .init_resource::<crowd::Crowd>()
         .init_resource::<smoke::Hatchery>()
-        .add_systems(Update, ((relight, settle_down).chain(), remember_rival, entrance::expect.before(Draw)))
+        .add_systems(Update, ((relight, settle_down).chain(), remember_rival, entrance::expect.before(Draw)).in_set(clips::Cast))
         .add_systems(
             Update,
             (entrance::arrive, crowd::gather, (smoke::tires, smoke::dragons, balls::shine, midas::touch)).chain()
-                .after(Draw).after(view::Remotes).before(puffs::Drawn),
+                .after(Draw).after(view::Remotes).before(puffs::Drawn).in_set(clips::Cast),
         )
-        .add_systems(Update, keep_time.before(Draw))
-        .add_systems(Update, ((mine, theirs), doll::act).chain().after(entrance::arrive));
+        .add_systems(Update, keep_time.before(Draw).in_set(clips::Cast))
+        .add_systems(Update, ((mine, theirs), doll::act).chain().after(entrance::arrive).in_set(clips::Cast));
     puffs::plugin(app);
     shows::plugin(app);
     floor::plugin(app);

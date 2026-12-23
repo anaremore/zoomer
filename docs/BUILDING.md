@@ -26,6 +26,9 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 
+`--clips DIR` makes a clip in a hidden run and exits, for example with `--bot`, `--stroll --doom` or `--road 5`.
+`crates/client/src/clips/rehearsal.rs` says how to choose the moment. `ffprobe FILE` tells what is in it.
+
 ## What is where
 
 - `crates/sim`: game rules, with no rendering. Tuning values are at the top.
@@ -73,6 +76,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   of them are drawn in `emotes/pictures.rs`. New ones and new dances also count in `protocol::GESTURES` and `DANCES`.
   `cargo run -- --emotes DIR --moments "0.6 1.4"` takes pictures of all of them at the wheel, with `--on-foot` standing, and
   with `--open` of the wheel. `--only "wave dance:robot"` picks some.
+- Clips are in `crates/client/src/clips`. The last seconds of the world are kept (`keep`), and drawn again from there
+  while nobody drives (`draw.rs`), with sound that is mixed anew (`audio/tape.rs`). What counts as a moment, what it
+  is called and how it is filmed is in `cut.rs`. The encoders are those of the system: Media Foundation on Windows,
+  AVFoundation on macOS, an installed `ffmpeg` on Linux. Whatever draws the world must be in the set `Cast`, and what
+  is laid over it in `Told`, or it shows the wrong one while a clip is made.
 - Car doors are in `crates/client/src/doors`. A door is cut out of the finished shape of a car, with its paint and
   dents, and only while somebody uses it (`swing.rs`). A new car needs a line in the table of `door` in `mod.rs`: where
   the seams are, and which kind of door it has. How people get in and out is in `entry.rs`, as places over time.

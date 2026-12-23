@@ -10,6 +10,7 @@ use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, 
 use crate::{
     Game,
     audio::{GameEvent, Play, shots},
+    clips::Cast,
     emotes::Emotes,
     epic::floor::Dancers,
     binds::{Action, Names},
@@ -30,7 +31,7 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Robbed>().add_systems(Update, (robbed, figures.in_set(Figures)).chain().after(Draw));
+    app.init_resource::<Robbed>().add_systems(Update, (robbed, figures.in_set(Figures)).chain().after(Draw).in_set(Cast));
 }
 
 /// Everybody stands where they should.
@@ -76,7 +77,7 @@ fn robbed(
     mut play: MessageWriter<Play>,
     mut before: Local<f32>,
 ) {
-    if game.film.is_rolling() {
+    if game.film.is_replay() {
         return;
     }
     let w = &game.world;

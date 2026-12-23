@@ -20,6 +20,13 @@ Controls.
 **F12** saves a picture of the game in the folder `Zoomer` among your pictures, in the menus too. On most Mac
 keyboards that is fn and F12. Like everything else it can be changed in Settings, Buttons.
 
+**F10** saves the last 10 seconds as a short video in the same folder, small enough for any chat. So wait for it to
+happen, then press. On a gamepad it is Share or the touchpad, if yours has one, and on a wheel the minus button.
+The video is made at the next quiet moment: in the pause, on the results or in the menus. A note says when it is
+there, and the same key then shows you the file. The results card also has "Save a clip", which is the best moment of
+the round. Clips have the sound of the game, but never anybody's voice, chat or name.
+On Linux they are proper videos if `ffmpeg` is installed, and small GIFs without sound if not.
+
 ## On foot
 
 Out of the car: **C**, the wheel's arrow pad up, or D-pad down on a gamepad gets you out

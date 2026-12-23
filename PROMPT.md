@@ -101,6 +101,9 @@ My wheel: Logitech G29 (900 degrees, three pedals, paddle shifters). Friends' wh
 ## Input
 - F12, unless the player chose something else, saves a picture of the game as it is on screen, in the folder "Zoomer" among the player's own
   pictures. They are numbered, and none is ever overwritten.
+- F10, unless the player chose something else, saves the last 10 seconds as a video in the same folder. It is drawn anew when
+  nobody drives, so it never costs a frame: the ordinary view, slow motion from outside for the moment itself, and a title
+  at the end. No names, no chat, and never a voice.
 - Keyboard, gamepad, and steering wheel, hot-swappable mid-race. All controls are
   rebindable, with a live input display in settings.
 - Settings, Buttons lists everything there is to do, each kind of device apart, with up to two

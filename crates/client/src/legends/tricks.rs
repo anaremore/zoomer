@@ -9,6 +9,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     Game,
     art::{Ink, Rgb, Shape, Surface},
+    clips::Cast,
     garage,
     input::Controls,
     scene::{self, Look, PAINT, PlayerCar, TrafficBody},
@@ -193,6 +194,6 @@ pub fn brake(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Hop>()
         .add_systems(PostStartup, pack)
-        .add_systems(Update, own.after(crate::signals::read).before(scene::Draw))
-        .add_systems(Update, brake.after(scene::Draw));
+        .add_systems(Update, own.after(crate::signals::read).before(scene::Draw).in_set(Cast))
+        .add_systems(Update, brake.after(scene::Draw).in_set(Cast));
 }

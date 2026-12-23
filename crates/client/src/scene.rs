@@ -1171,7 +1171,9 @@ fn spawn_player(
     // Taken from somebody else: it keeps its own paint and plate.
     let v = w.traffic.vehicles[w.ride as usize];
     let taken = w.ride != w.own(w.me as usize) && v.kind.car() == kind;
-    let plate = if taken { crate::foot::plate_of(w, w.ride) } else { settings.plate };
+    // Whatever somebody has written on theirs, a clip is for anybody to see.
+    let own = || if game.film.is_clip() { crate::plate::Plate::new("ZOOMER") } else { settings.plate };
+    let plate = if taken { crate::foot::plate_of(w, w.ride) } else { own() };
     let which = if taken { w.ride } else { u32::MAX };
     // Another player's car keeps what they put on it, and traffic has nothing on.
     let wear = if taken {
@@ -1434,7 +1436,7 @@ fn marks(
     mut state: Local<(usize, Option<[Vec3; 2]>, f32, Vec3)>,
 ) {
     let w = &game.world;
-    if game.film.is_rolling() {
+    if game.film.is_replay() {
         return;
     }
     let (next, last, time, was) = &mut *state;
@@ -1654,7 +1656,7 @@ fn trail(
     eye: Single<&Transform, (With<Eye>, Without<TrailDot>)>,
     mut dots: Query<(&TrailDot, &mut Transform, &mut Visibility)>,
 ) {
-    if game.film.is_rolling() {
+    if game.film.is_replay() {
         return;
     }
     let w = &game.world;
@@ -1907,8 +1909,11 @@ fn camera(
     let dt = time.delta_secs().min(0.05);
     let (x, fov, look, glance) = &mut *smooth;
     let road = game.world.road;
+    if game.film.cut {
+        (*foot, *caddie, *fov) = default();
+    }
     // Follow smoothly, but jump when a respawn changes lanes.
-    let step = if (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
+    let step = if game.film.cut || (car.x - *x).abs() > 3.0 { 1.0 } else { (dt * 9.0).min(1.0) };
     *x += (car.x - *x) * step;
     let effects = settings.effects.strength();
     // From the driver's seat things rush past by themselves.
@@ -1936,7 +1941,7 @@ fn camera(
     let into_bend = wrap(heading(road, car.s + 14.0 * car.yaw.cos()) - heading(road, car.s));
     let want = follow(car) + into_bend * car.yaw.cos().abs();
     let quick = 6.0 + car.spin.abs() * 1.5;
-    *look = wrap(*look + wrap(want - *look) * (dt * quick).min(1.0));
+    *look = wrap(*look + wrap(want - *look) * if game.film.cut { 1.0 } else { (dt * quick).min(1.0) });
     let way = lying(road, car.s, *look);
     // The car pulls away from the camera, and comes closer under the brakes, as its weight moves.
     let back = back + (car.pull.0 * 0.014).clamp(-0.25, 0.25) * effects;
@@ -2048,7 +2053,7 @@ fn camera(
     blur.samples = if effects > 0.0 && !jumped { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
-    let rush = if game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some() { 0.0 } else { rush };
+    let rush = if game.ending().is_some() || game.film.shot().is_some() || game.world.foot.is_some() { 0.0 } else { rush };
     let flash = ((game.shake - 0.6) * 1.5).clamp(0.0, 1.0) * effects;
     print.settings = Vec4::new(rush, t % 100.0, flash, effects);
     print.grey = game.grey;
@@ -2058,7 +2063,7 @@ fn camera(
 /// Shows where the ball will go if you hit it as you are driving now.
 fn aim_line(game: Res<Game>, look: Res<Look>, controls: Res<Controls>, mut gizmos: Gizmos) {
     let w = &game.world;
-    if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 {
+    if w.mode == Mode::Race || w.phase == Phase::Done || w.crashed > 0.0 || game.film.is_rolling() {
         return;
     }
     let place = |p: sim::Vec3| at(w.road, p.x, p.y, p.s);

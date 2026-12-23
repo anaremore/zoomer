@@ -280,7 +280,7 @@ struct Words;
 pub fn plugin(app: &mut App) {
     app.insert_resource(Barks::new(Dice::new()))
         .add_systems(Startup, setup)
-        .add_systems(Update, (listen, caption).chain().after(crate::scene::Draw));
+        .add_systems(Update, (listen, caption).chain().after(crate::scene::Draw).in_set(crate::clips::Told));
 }
 
 /// What `listen` remembers from one frame to the next.
