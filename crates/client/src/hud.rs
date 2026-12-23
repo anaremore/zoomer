@@ -600,7 +600,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let putts = game.world.putt.is_some();
     let shown = |a: &Action| match a.group() {
         _ if *a == Action::Card => putts,
-        _ if (putts || game.world.is_cut_up()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
+        _ if (putts || game.world.is_cut_up() || game.world.chase.is_some()) && matches!(a, Action::Traffic | Action::NewTraffic | Action::Mode | Action::NewBall) => false,
         Group::Others => online,
         Group::Alone => !online,
         _ => true,
@@ -621,7 +621,7 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };
-        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
+        let traffic = if putts { "\nMini golf".into() } else if game.world.is_cut_up() { "\nCut Up".into() } else if game.world.chase.is_some() { "\nGetaway".into() } else { format!("\n{mode}, traffic: {}", SPACINGS[game.density].1) };
         text += &format!("{traffic}{}", if game.bot { ", the bot drives" } else { "" });
     }
     text
@@ -693,10 +693,12 @@ fn visibility(
     let beside = ending.is_some() && !carded;
     // Everywhere else the card of `results` says it all.
     let told = ending.is_some() && !putts;
+    // What there is to do in Getaway, and how it went, has to be read at once.
+    let plain = !beside && !told && game.world.chase.is_some_and(|c| c.ending.is_some() || game.intro().is_some());
     let place = Node {
-        left: percent(if beside { 57.0 } else { 0.0 }),
-        width: percent(if beside { 39.0 } else { 100.0 }),
-        padding: UiRect::vertical(px(if beside { 14.0 } else { 0.0 })),
+        left: percent(if beside { 57.0 } else if plain { 21.0 } else { 0.0 }),
+        width: percent(if beside { 39.0 } else if plain { 58.0 } else { 100.0 }),
+        padding: UiRect::vertical(px(if beside || plain { 14.0 } else { 0.0 })),
         display: if card.0 && !carded || told || game.wreck.is_some() && !game.paused { Display::None } else { Display::Flex },
         top: percent(match ending {
             _ if carded => 5.0,
@@ -709,7 +711,7 @@ fn visibility(
         ..announcement.clone()
     };
     announcement.set_if_neq(place);
-    plate.set_if_neq(BackgroundColor(if beside { PANEL } else { Color::NONE }));
+    plate.set_if_neq(BackgroundColor(if beside || plain { PANEL } else { Color::NONE }));
     let height = percent(share * 11.0);
     for mut bar in &mut bars {
         if bar.height != height {

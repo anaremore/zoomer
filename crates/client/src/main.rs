@@ -1084,7 +1084,9 @@ fn advance(
             Event::GotIn => {
                 let kind = game.world.car.kind;
                 let w = &game.world;
-                if w.earned().is_some() {
+                if w.chase.is_some() {
+                    game.say("JUST BORROWED", 1.4);
+                } else if w.earned().is_some() {
                     game.say(format!("{}!\nFinish in it to keep it", kind.spec().name.to_uppercase()), 2.5);
                 } else if w.prize(w.ride).is_some() {
                     game.say(legends::DEAD, 2.2);

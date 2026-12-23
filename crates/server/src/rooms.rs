@@ -2423,6 +2423,10 @@ mod tests {
             self.rooms.rooms[&self.seats[0].0.code].view()
         }
 
+        fn party(&self) -> &Party {
+            &self.rooms.rooms[&self.seats[0].0.code]
+        }
+
         /// The scorecard, once the match is over.
         fn over(&self) -> Option<&Room> {
             self.rooms.rooms[&self.seats[0].0.code].card.as_ref()
@@ -3564,6 +3568,52 @@ mod tests {
             }
         }
         line("all".into(), done.iter().map(|d| &d.1).collect());
+    }
+
+    /// Whoever is caught would like to be somewhere else, or not to have heard of it.
+    #[test]
+    fn nobody_talks_their_way_out_of_a_bust() {
+        let mut t = Table::new(2);
+        let setup = Setup { mode: Mode::Getaway, ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        t.start();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        let robber = usize::from(t.room().players[1].id == t.room().heist.unwrap().robber);
+        let (police, van) = (1 - robber, 1500_00);
+        let mut go = |t: &mut Table, tick: u32| {
+            t.now = start + (u64::from(tick) * SECOND).div_ceil(u64::from(TICK_RATE));
+            t.rooms.tick(t.now);
+        };
+        let stand = |t: &mut Table, who: usize, tick: u32, s: i32| {
+            let Body::Driving(car) = t.last(who).body else { panic!() };
+            t.say(who, play(State { tick, body: Body::Driving(Car { s, speed: 0, ..car }), ..t.last(who) })).unwrap();
+        };
+        let (mine, theirs) = (t.last(robber).position(), t.last(police).position());
+        let mut tick = GO_TICK;
+        while tick < GO_TICK + sim::chase::SPIKES_AT {
+            tick += 60;
+            go(&mut t, tick);
+            stand(&mut t, robber, tick, mine);
+            stand(&mut t, police, tick, theirs);
+        }
+        // Spikes are not for robbers.
+        t.say(robber, ToServer::Spikes).unwrap();
+        assert!(t.party().watch().unwrap().0.can_spike);
+        // The robber claims to be at a van far away, and says nothing any more after that.
+        for i in 0..200 {
+            tick += 12;
+            go(&mut t, tick);
+            stand(&mut t, police, tick, theirs + (i * 100).min(mine - theirs - 6_00));
+            if i < 3 {
+                stand(&mut t, robber, tick, van);
+            }
+            if t.party().verdict().is_some() {
+                break;
+            }
+        }
+        let (_, ending, chase) = t.party().verdict().expect("they stood right beside each other");
+        assert_eq!(ending, sim::chase::Ending::Busted);
+        assert!(t.last(robber).position() == mine && chase.points[1] > 100 && chase.points[0] < 30, "{chase:?}");
     }
 
     /// In Cut Up the best run wins, so points and places are what anybody would lie about.

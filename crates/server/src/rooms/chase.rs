@@ -10,6 +10,8 @@ use super::*;
 
 /// Steps between two looks.
 const LOOK: u32 = TICK_RATE / 20;
+/// Steps without a word after which the robber counts as caught in a corner.
+const SILENT: u32 = 3 * TICK_RATE;
 /// How long everybody gets to see how a round ended.
 const AFTERWARDS: u32 = 5 * TICK_RATE;
 /// Rounds in a match, even if people come and go.
@@ -81,6 +83,7 @@ impl Party {
                 on_foot: !s.sits(),
                 ride: s.ride.into(),
                 crashed: matches!(s.last.body, Body::Driving(c) if c.flags & CRASHED != 0),
+                silent: tick > s.last.tick.max(GO_TICK) + SILENT,
             })
         };
         let there = || self.seats.iter().filter(|s| s.playing && !s.gone);

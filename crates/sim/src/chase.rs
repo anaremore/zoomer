@@ -164,6 +164,8 @@ pub struct Someone {
     pub ride: u32,
     /// In the middle of a crash.
     pub crashed: bool,
+    /// Nothing was heard of them for a while. Or whoever is about to be caught would go quiet, and be far away later.
+    pub silent: bool,
 }
 
 fn apart(a: &Body, b: &Body) -> f32 {
@@ -287,6 +289,9 @@ impl Case {
         let many = Self::many(police);
         let (rights, slow, near) = (RIGHTS[many], SLOW[many], if many == 0 { NEAR_ALONE } else { NEAR });
         let within = |far: f32| police.iter().filter(|p| apart(&p.body, me) < far).count();
+        if robber.silent {
+            return 1.0 / rights;
+        }
         // Whoever they don't recognize isn't arrested either.
         if self.tick < self.chase.unknown {
             return -1.0 / FORGET;

@@ -219,6 +219,7 @@ pub(crate) fn play_chase(setup: Setup, cars: [CarKind; PLAYERS], mut look: impl 
                 on_foot: w.foot.is_some(),
                 ride: w.ride,
                 crashed: w.crashed > 0.0,
+                silent: false,
             }).collect();
             case.look(tick, Some(all[0]), &all[1..]);
             if inputs[1..].iter().any(|i| i.lob) {
@@ -281,11 +282,30 @@ fn line(round: Round) -> String {
     format!("{road:?}-{mode:?}-{density}-{car:?}-{harm:?}-{weather:?}-{who} {end} {whole:016x} {looks}")
 }
 
+/// The same for a round of Getaway, with all four worlds and the referee.
+fn chase_line(n: usize) -> String {
+    let cars = [CarKind::Coupe, CarKind::Pickup, CarKind::Rocket, CarKind::IceCream, CarKind::Muscle];
+    let (road, car, weather) = (Road::ALL[n], cars[n], weather(n));
+    let setup = Setup { harm: Harm::Normal, weather, ..setup(road, Mode::Race, (n % 3) as u8, car, n as u64 + 1) };
+    let (mut whole, mut looks, mut end) = (START, String::new(), String::new());
+    play_chase(setup, [car, CarKind::Police, CarKind::Police, CarKind::Police], |all, case| {
+        let tick = all[0].tick;
+        if tick % EVERY == 0 || case.chase.ending.is_some() {
+            let h = all.iter().fold(hash(&format!("{case:?}"), START), |h, w| hash(&everything(w), h));
+            whole = (whole ^ h).wrapping_mul(0x100_0000_01b3);
+            write!(looks, "{:04x}", h >> 48).unwrap();
+        }
+        end = format!("{tick} {}", case.points()[0]);
+    });
+    format!("{road:?}-Getaway-{}-{car:?}-Normal-{weather:?}-bots {end} {whole:016x} {looks}", n % 3)
+}
+
 #[test]
 fn same_on_every_computer() {
     let system = format!("{} {}", std::env::consts::ARCH, std::env::consts::OS);
     let rounds = rounds();
-    let lines = bot::in_parallel(&rounds, |r| line(*r));
+    let mut lines = bot::in_parallel(&rounds, |r| line(*r));
+    lines.extend(bot::in_parallel(&(0..5).collect::<Vec<usize>>(), |n| chase_line(*n)));
     let text = format!("rules {RULES}\n{}{}\n", functions(), lines.join("\n"));
     let expected = EXPECTED.replace('\r', "");
     if std::env::var_os("BLESS").is_some() {
@@ -327,7 +347,7 @@ fn same_on_every_computer() {
         wrong == 0 && text.lines().count() == expected.lines().count(),
         "{wrong} lines differ on {system}, see above and the top of proof.rs"
     );
-    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", rounds.len());
+    println!("{} rounds and {steps} steps are the same on {system}, to the last bit", lines.len());
 }
 
 #[test]

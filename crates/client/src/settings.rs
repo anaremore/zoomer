@@ -548,7 +548,7 @@ impl Settings {
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
-             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
+             solo_mode = \"{}\"\nsolo_course = {}\nsolo_traffic = {}\nsolo_damage = {}\nsolo_weather = {}\nsolo_seed = {}\nsolo_golf_carts = {}\nsolo_rivals = {}\nsolo_skill = \"{}\"\nplayed_last = \"{}\"\nmuted = \"{}\"\nweekly_traffic = {}\nsame_traffic = {}\nleaderboards = \"{}\"\nlook_for_updates = {}\nupdate_not_now = {}\n\
              keys_keyboard = \"{}\"\nkeys_gamepad = \"{}\"\nkeys_wheel = \"{}\"\n",
             self.introduced,
             quote(&self.player_name),
@@ -605,6 +605,8 @@ impl Settings {
             self.solo.weather.index(),
             self.solo.seed,
             self.solo.carts,
+            self.rivals.count,
+            self.rivals.skill.name(),
             self.recent.iter().map(|s| s.to_text()).collect::<Vec<_>>().join(" "),
             self.muted.iter().map(Code::to_string).collect::<Vec<_>>().join(" "),
             self.weekly,
@@ -748,6 +750,8 @@ impl Settings {
                 "solo_damage" => set(&mut s.solo.harm, plain.parse().ok().map(sim::Harm::from_index)),
                 "solo_weather" => set(&mut s.solo.weather, plain.parse().ok().map(sim::Forecast::from_index)),
                 "solo_golf_carts" => set(&mut s.solo.carts, switch),
+                "solo_rivals" => set(&mut s.rivals.count, plain.parse().ok().filter(|n| (1..=protocol::MAX_BOTS).contains(n))),
+                "solo_skill" => set(&mut s.rivals.skill, protocol::Skill::ALL.into_iter().find(|s| unquote(value).as_deref() == Some(s.name()))),
                 "solo_seed" => set(&mut s.solo.seed, plain.parse().ok()),
                 "weekly_traffic" => set(&mut s.weekly, switch),
                 "leaderboards" => {
@@ -1005,7 +1009,9 @@ mod tests {
                 harm: sim::Harm::Brutal,
                 weather: sim::Forecast::Surprise,
                 contact: false,
+                chase: false,
             },
+            rivals: protocol::Bots { count: 2, skill: protocol::Skill::Hard },
             weekly: false,
             same_traffic: true,
             shown: Shown::Hidden,

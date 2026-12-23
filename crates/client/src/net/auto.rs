@@ -6,6 +6,8 @@
 //! - `--net-join CODE`: joins and gets ready. `first` takes the first lobby of the list.
 //! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`, `--contact`
 //!   `--road N` and `--net-bots N` for the host.
+//! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
+//!   after so many. `--getaway` makes it Getaway for the host of a lobby.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-talk`: chats, as people would.
 //! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
@@ -42,6 +44,9 @@ pub struct Auto {
     car: Option<CarKind>,
     players: usize,
     race: bool,
+    getaway: bool,
+    alone: bool,
+    rounds: u8,
     road: Road,
     weather: sim::Forecast,
     contact: bool,
@@ -73,9 +78,9 @@ impl Auto {
         let value = |flag: &str| {
             args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
         };
-        let (create, join) = (has("--net-create"), value("--net-join"));
+        let (create, join, alone) = (has("--net-create"), value("--net-join"), has("--net-alone"));
         Self {
-            on: create || join.is_some() || has("--net-orders"),
+            on: create || alone || join.is_some() || has("--net-orders"),
             create,
             join,
             server: value("--net-server"),
@@ -83,10 +88,13 @@ impl Auto {
             car: value("--net-car").and_then(|v| v.parse().ok()).map(CarKind::from_index),
             players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
             race: has("--race"),
+            getaway: alone || has("--getaway"),
+            alone,
+            rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
             road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
             weather: if has("--rain") { sim::Forecast::Rain } else { default() },
             contact: has("--contact"),
-            bots: value("--net-bots").and_then(|v| v.parse().ok()).unwrap_or(0),
+            bots: value("--net-bots").and_then(|v| v.parse().ok()).unwrap_or(if alone { 3 } else { 0 }),
             shots: value("--net-shots"),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
@@ -95,12 +103,19 @@ impl Auto {
             orders: has("--net-orders").then(|| listen().into()),
         }
     }
+
+    /// What the host plays.
+    fn setup(&self) -> MatchSetup {
+        let mode = if self.race || self.getaway { Mode::Race } else { Mode::Golf };
+        let contact = self.contact || self.road.contact();
+        MatchSetup { mode, road: self.road, seed: 2, density: 1, weather: self.weather, contact, chase: self.getaway, ..default() }.tidy()
+    }
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, talk, obey, emote, pictures, faces, runs).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, talk, obey, emote, pictures, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -124,7 +139,10 @@ fn enter(
     if let Some(car) = auto.car {
         settings.car = car;
     }
-    if auto.create {
+    if auto.alone {
+        let setup = auto.setup();
+        requests.write(Request::Alone(setup, protocol::Bots { count: auto.bots, skill: protocol::Skill::Normal }));
+    } else if auto.create {
         requests.write(Request::Create);
     } else if let Some(code) = auto.join.as_ref().filter(|code| *code != "first") {
         requests.write(Request::Join(code.clone()));
@@ -145,7 +163,7 @@ fn lobby(
     }
     if session.status == Status::Playing {
         // Joined bots set off a little later, or everyone would drive the same line.
-        game.bot = auto.create || game.world.clock > 0.5;
+        game.bot = auto.create || auto.alone || game.world.clock > 0.5;
         if let Some(actor) = &mut game.actor {
             actor.late = u32::from(!auto.create) * 4;
         }
@@ -166,8 +184,7 @@ fn lobby(
         println!("net: room {}", room.code);
         requests.write(Request::SetReady(true));
         if auto.create {
-            let mode = if auto.race { Mode::Race } else { Mode::Golf };
-            requests.write(Request::SetSetup(MatchSetup { mode, road: auto.road, seed: 2, density: 1, weather: auto.weather, contact: auto.contact || auto.road.contact(), ..default() }));
+            requests.write(Request::SetSetup(auto.setup()));
             requests.write(Request::SetBots(protocol::Bots { count: auto.bots, skill: protocol::Skill::Normal }));
         }
     }
@@ -181,7 +198,7 @@ fn lobby(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race COURSE`, `back`, `again`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
@@ -219,10 +236,10 @@ fn obey(
             ("play", _) => {
                 // The mode and the number of a course.
                 let road = Road::from_index(second.and_then(|n| n.parse().ok()).unwrap_or(0));
-                let mode = if first == "race" { Mode::Race } else { Mode::Golf };
-                let wish = crate::net::to_wire(&MatchSetup { mode, road, ..default() });
+                let (mode, chase) = (if first == "golf" { Mode::Golf } else { Mode::Race }, first == "getaway");
+                let wish = crate::net::to_wire(&MatchSetup { mode, road, chase, ..default() }.tidy());
                 match session.room.as_ref().filter(|r| r.you == r.host) {
-                    Some(r) => drop(requests.write(Request::SetSetup(MatchSetup { mode, road, ..r.setup }))),
+                    Some(r) => drop(requests.write(Request::SetSetup(MatchSetup { mode, road, chase, ..r.setup }.tidy()))),
                     None => drop(requests.write(Request::Suggest(Some(wish.event())))),
                 }
             }
@@ -410,6 +427,65 @@ fn runs(
     }
 }
 
+/// The moments of Getaway, each once a round, and what became of it.
+fn raids(
+    mut commands: Commands,
+    auto: Res<Auto>,
+    canvas: Res<crate::offscreen::Canvas>,
+    session: Res<Session>,
+    game: Res<Game>,
+    mut taken: Local<(u8, Vec<&'static str>, u8, u32)>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let w = &game.world;
+    let (Some(chase), Some(heist)) = (w.chase, session.played().and_then(|r| r.heist)) else { return };
+    if session.status != Status::Playing {
+        return;
+    }
+    if taken.0 != heist.round + 1 {
+        *taken = (heist.round + 1, Vec::new(), chase.bags, 0);
+        println!("net: round {} of {}, {} runs, we are {}", heist.round + 1, heist.of, heist.robber, if w.is_robber() { "the robber" } else { "police" });
+    }
+    let here = w.foot.map_or((w.car.x, w.car.s), |f| (f.x, f.s));
+    let far = |s: f32| (s - here.1).abs();
+    let robber = if w.is_robber() { 0.0 } else { session.remotes.iter().find(|r| r.id == chase.robber).map_or(f32::MAX, |r| far(r.car.s)) };
+    let near = session.remotes.iter().map(|r| (r.car.x - here.0).hypot(r.car.s - here.1)).fold(f32::MAX, f32::min);
+    if chase.ending.is_some() && taken.3 == 0 {
+        println!("net: {:?} after {:.0} s, bags {}, points {:?}", chase.ending, w.clock, chase.bags, chase.points);
+        taken.3 = w.tick;
+    }
+    let left = (sim::GO_TICK as f32 - w.tick as f32) * sim::DT;
+    let moments = [
+        ("intro", left < 7.5 && left > 4.0),
+        ("countdown", left < 1.5 && left > 0.0),
+        ("go", w.clock > 1.5),
+        ("bag", chase.bags < taken.2 && robber < 40.0),
+        ("close", near < 12.0 && w.clock > 6.0),
+        ("bar", chase.bar > 0.3 && robber < 30.0),
+        ("nearly", chase.bar > 0.8 && robber < 30.0),
+        ("spikes", chase.spikes.is_some_and(|s| !s.used && far(s.s) < 60.0)),
+        ("swap", chase.unknown > w.tick),
+        ("lost", !chase.in_sight && w.clock > 8.0),
+        ("van", chase.van.is_some_and(|s| far(s) < 45.0)),
+        ("end", taken.3 > 0 && w.tick > taken.3 + sim::TICK_RATE),
+    ];
+    taken.2 = chase.bags;
+    for (name, _) in moments.into_iter().filter(|m| m.1) {
+        if taken.1.contains(&name) {
+            continue;
+        }
+        taken.1.push(name);
+        let who = if w.is_robber() { "robber" } else { "police" };
+        println!("net: {name} at {:.1} s, nearest {near:.0} m", w.clock);
+        if let Some(dir) = &auto.shots {
+            commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/{}-{who}-{name}.png", heist.round + 1)));
+        }
+    }
+    if taken.3 > 0 && w.tick > taken.3 + 3 * sim::TICK_RATE && heist.round + 1 >= auto.rounds {
+        exit.write(AppExit::Success);
+    }
+}
+
 fn pictures(
     mut commands: Commands,
     auto: Res<Auto>,
@@ -484,7 +560,7 @@ fn pictures(
         ..70.0 => 4.0,
         _ => 14.0,
     };
-    let due = playing && w.putt.is_none() && now - *last > every;
+    let due = playing && w.putt.is_none() && w.chase.is_none() && now - *last > every;
     if (due && *taken < PICTURES) || (ended && *taken < 100) {
         *last = now;
         let name = if ended { "end".into() } else { taken.to_string() };
