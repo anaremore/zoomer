@@ -13,8 +13,9 @@ use crate::{exact::Exact, *};
 
 /// Bags in the trunk at the start.
 pub const BAGS: u8 = 5;
-/// Seconds after go: the van comes, and it is all over.
-pub const VAN_AT: u32 = 55 * TICK_RATE;
+/// Steps after go until the van comes for a robber with one, two or three of the police behind, and until
+/// it is all over. Fewer of them have it harder, so they get more time and more room for it.
+pub const VAN_AT: [u32; 3] = [72 * TICK_RATE, 62 * TICK_RATE, 55 * TICK_RATE];
 pub const ROUND: u32 = 130 * TICK_RATE;
 /// The robber's place on the grid. The police fill the others.
 pub const ROBBER: usize = 0;
@@ -24,14 +25,15 @@ const LEAD: f32 = 70.0;
 pub const ENDS: (f32, f32) = (-245.0, COURSE_LENGTH + 60.0);
 
 /// Whoever is slower than this has as good as stopped.
-const SLOW: f32 = 6.0;
+const SLOW: [f32; 3] = [10.0, 7.0, 6.0];
 /// With police on two sides this is slow enough.
 const BOXED: f32 = 17.0;
 /// How near the police have to be for that, between the middles of the cars.
 pub const NEAR: f32 = 13.0;
+const NEAR_ALONE: f32 = 17.0;
 const TOUCHING: f32 = 8.0;
-/// Seconds it takes to fill the bar, and to empty it.
-const RIGHTS: f32 = 2.6;
+/// Seconds it takes them to fill the bar, and it to empty again.
+const RIGHTS: [f32; 3] = [1.7, 2.1, 2.6];
 const FORGET: f32 = 3.0;
 /// The police see this far, and get a tip over the radio this often about somebody they don't see.
 pub const SIGHT: f32 = 230.0;
@@ -261,7 +263,7 @@ impl Case {
             self.points[slot] += more;
         }
 
-        if self.chase.van.is_none() && tick >= GO_TICK + VAN_AT {
+        if self.chase.van.is_none() && tick >= GO_TICK + VAN_AT[Self::many(police)] {
             self.chase.van = Some(self.van_for(me.s, police));
         }
         if self.chase.bar >= 1.0 {
@@ -273,19 +275,26 @@ impl Case {
         }
     }
 
+    /// How many of the police there are, as a place in the lists above.
+    fn many(police: &[Someone]) -> usize {
+        police.len().clamp(1, 3) - 1
+    }
+
     /// How fast the bar fills just now, per second, or empties.
     fn grip(&self, robber: &Someone, police: &[Someone]) -> f32 {
         let me = &robber.body;
         let pace = me.vx.long_side(me.vs);
+        let many = Self::many(police);
+        let (rights, slow, near) = (RIGHTS[many], SLOW[many], if many == 0 { NEAR_ALONE } else { NEAR });
         let within = |far: f32| police.iter().filter(|p| apart(&p.body, me) < far).count();
         // Whoever they don't recognize isn't arrested either.
         if self.tick < self.chase.unknown {
             return -1.0 / FORGET;
         }
-        if within(NEAR) > 0 && (robber.on_foot || pace < SLOW) {
-            1.0 / RIGHTS
+        if within(near) > 0 && (robber.on_foot || pace < slow) {
+            1.0 / rights
         } else if within(TOUCHING) > 1 && pace < BOXED {
-            0.5 / RIGHTS
+            0.5 / rights
         } else {
             -1.0 / FORGET
         }

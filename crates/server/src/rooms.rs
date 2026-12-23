@@ -3450,6 +3450,8 @@ mod tests {
         ending: sim::chase::Ending,
         points: [u16; 4],
         strikes: u32,
+        swapped: bool,
+        spiked: bool,
     }
 
     /// A match of Getaway between bots only, on a road, with so many players.
@@ -3461,7 +3463,7 @@ mod tests {
         crew.hire(Hired { key: t.seats[0].0.clone(), outbox: t.seats[0].1.clone(), who: actor, skill });
         t.rooms.rooms.get_mut(&code).unwrap().seats[0].car = bots::CAST[actor].car;
         t.say(0, ToServer::Ready(true)).unwrap();
-        let (mut all, mut seen) = (Vec::new(), None);
+        let (mut all, mut seen, mut spiked, mut doubts) = (Vec::new(), None, false, 0);
         for frame in 0..60 * 60 * 20 {
             t.now += SECOND / 60;
             t.rooms.tick(t.now);
@@ -3484,13 +3486,21 @@ mod tests {
                 }
                 println!(" {:?}", c.points);
             }
+            if let Some((c, tick)) = party.watch() {
+                spiked = c.spikes.is_some_and(|s| s.used) || spiked && tick > GO_TICK;
+            }
+            let strikes = party.seats.iter().map(|s| s.strikes).sum();
+            if strikes > doubts {
+                println!("strike: {:?}", party.seats.iter().filter(|s| s.strikes > 0).map(|s| (s.slot, s.ride, s.last, s.claimed)).collect::<Vec<_>>());
+            }
+            doubts = strikes;
             if let Some((heist, ending, chase)) = party.verdict() {
                 if seen != Some(heist.round) {
                     seen = Some(heist.round);
                     let Phase::Playing { start, .. } = party.phase else { panic!() };
                     let robber = party.seats.iter().find(|s| s.id == heist.robber).unwrap();
                     let seconds = tick_at(start, t.now).saturating_sub(GO_TICK) as f32 / 240.0;
-                    all.push(Chased { car: robber.playing_in, seconds, bags: chase.bags, ending, points: chase.points, strikes: party.seats.iter().map(|s| s.strikes).sum() });
+                    all.push(Chased { car: robber.playing_in, seconds, bags: chase.bags, ending, points: chase.points, strikes: party.seats.iter().map(|s| s.strikes).sum(), swapped: chase.unknown > 0, spiked });
                     if trace {
                         println!("{:?}", all.last().unwrap());
                     }
@@ -3535,9 +3545,10 @@ mod tests {
             let n = of.len().max(1) as f32;
             let share = |e| of.iter().filter(|c| c.ending == e).count() as f32 / n * 100.0;
             let mean = |f: &dyn Fn(&Chased) -> f32| of.iter().map(|c| f(c)).sum::<f32>() / n;
-            println!("{name:18} {:3} rounds: busted {:3.0}%, van {:3.0}%, time {:3.0}%, {:4.0} s, {:.1} bags, robber {:4.0}, police {:4.0} {:4.0} {:4.0}, strikes {}",
+            println!("{name:18} {:3} rounds: busted {:3.0}%, van {:3.0}%, time {:3.0}%, {:4.0} s, {:.1} bags, robber {:4.0}, police {:4.0} {:4.0} {:4.0}, swapped {:.0}%, spiked {:.0}%, strikes {}",
                 of.len(), share(Busted), share(Away), share(Outlasted), mean(&|c| c.seconds), mean(&|c| c.bags.into()),
                 mean(&|c| c.points[0].into()), mean(&|c| c.points[1].into()), mean(&|c| c.points[2].into()), mean(&|c| c.points[3].into()),
+                mean(&|c| f32::from(c.swapped)) * 100.0, mean(&|c| f32::from(c.spiked)) * 100.0,
                 of.iter().map(|c| c.strikes).sum::<u32>());
         };
         for road in 0..5 {
