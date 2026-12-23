@@ -75,6 +75,8 @@ const BOUNCE: (f32, f32) = (0.12, 0.18);
 const SCRAPE: f32 = 0.72;
 /// More tilted than this no wheel springs or grips any more, and it is only something to lie on.
 const WHEELS: f32 = 0.45;
+/// How hard one that stands on an edge starts to go over the way it leans, rad/s^2.
+const TOPPLES: f32 = 1.5;
 /// How soon a car stops rocking on its bodywork, 1/s.
 const ROCKS: f32 = 1.6;
 /// Bodywork gives way, so that only this share of a hit turns the car over, and never faster than this, rad/s.
@@ -158,6 +160,21 @@ struct Touch {
     metal: bool,
     came: f32,
     push: f32,
+}
+
+/// How far to the right and ahead the ground that a car lies on begins, from under the middle of its weight. Nothing if
+/// that is in between.
+fn off_support(on: &[Touch]) -> (f32, f32) {
+    let n = on.len().max(1) as f32;
+    let mut p = on.iter().fold((0.0, 0.0), |p, c| (p.0 + c.at.0 / n, p.1 + c.at.2 / n));
+    for _ in 0..8 {
+        let toward = |c: &Touch| c.at.0 * p.0 + c.at.2 * p.1;
+        let Some(c) = on.iter().min_by(|a, b| toward(a).order(&toward(b))) else { break };
+        let d = (c.at.0 - p.0, c.at.2 - p.1);
+        let share = (-(p.0 * d.0 + p.1 * d.1) / (d.0 * d.0 + d.1 * d.1).max(1e-6)).clamp(0.0, 1.0);
+        p = (p.0 + d.0 * share, p.1 + d.1 * share);
+    }
+    p
 }
 
 /// Everything that moves in a step.
@@ -483,11 +500,25 @@ impl Car {
             (m.rolling, m.pitching) = (m.rolling * (1.0 - ROCKS * dt), m.pitching * (1.0 - ROCKS * dt));
         }
 
-        // On all sides of the middle, or it would come to rest on an edge.
-        let stands = |by: fn(&Touch) -> f32| metal.iter().any(|c| by(c) > 0.04) && metal.iter().any(|c| by(c) < -0.04);
         let slow = m.side.long_side(m.forward) < 0.35 && m.rolling.abs().max(m.pitching.abs()) < 0.4 && m.spin.abs() < 0.4;
-        if up < 0.6 && slow && stands(|c| c.arm) && stands(|c| c.at.2) {
-            m = Motion { side: 0.0, forward: 0.0, rise: 0.0, rolling: 0.0, pitching: 0.0, spin: 0.0 };
+        if up < 0.6 && slow && !metal.is_empty() {
+            let off = off_support(metal);
+            if metal.len() > 2 && off.0.long_side(off.1) < 0.04 {
+                m = Motion { side: 0.0, forward: 0.0, rise: 0.0, rolling: 0.0, pitching: 0.0, spin: 0.0 };
+            } else {
+                // Nothing balances on an edge for long.
+                m.rolling -= off.0.sign() * t.tilt.pitch.cosine() * f32::from(off.0.abs() > 0.02) * TOPPLES * dt;
+                m.pitching += off.1.sign() * TOPPLES * dt;
+                let (sin, cos) = t.tilt.pitch.sine_cosine();
+                if cos < 0.2 {
+                    // Straight up on its nose or tail, rolling and turning are the same. So that it can fall whichever
+                    // way it leans, one takes the place of the other until it leans that way by its pitch alone.
+                    let flat = if t.tilt.roll.cosine() > 0.0 { 0.0 } else { PI };
+                    let turn = wrap(flat - t.tilt.roll).clamp(-2.0 * dt, 2.0 * dt);
+                    t.tilt.roll = wrap(t.tilt.roll + turn);
+                    b.yaw = wrap(b.yaw + turn * sin.sign());
+                }
+            }
         }
 
         t.high += deep * 0.4 + m.rise * dt;
@@ -536,7 +567,7 @@ pub(crate) fn rock(roll: &mut f32, speed: &mut f32, dt: f32) {
     let tilted = wrap(*roll);
     let rest = if tilted.abs() < OVER { 0.0 } else if tilted.abs() < 0.75 * PI { FRAC_PI_2.signed_like(tilted) } else { PI.signed_like(tilted) };
     let off = tilted - rest;
-    if off.abs() < 0.02 && speed.abs() < 0.3 {
+    if off.abs() < 0.02 && speed.abs() < 0.2 {
         (*roll, *speed) = (rest, 0.0);
         return;
     }
@@ -577,16 +608,16 @@ impl World {
         if !self.road.hilly() || mine.is_none() && self.heavers.is_empty() {
             return;
         }
+        let who = |w: &Self, i: usize| if i == 0 { mine } else { Some(w.heavers[i - 1]) }.and_then(|h| w.to_heave(&h));
         for i in 0..=self.heavers.len() {
-            let who = if i == 0 { mine } else { Some(self.heavers[i - 1]) };
-            let Some(vehicle) = who.and_then(|w| self.to_heave(&w)) else { continue };
+            let Some(vehicle) = who(self, i) else { continue };
+            let all = (0..=self.heavers.len()).filter(|&k| who(self, k) == Some(vehicle)).count();
             let slot = self.wake(vehicle as usize);
             let l = &mut self.loose[slot];
-            let strong = (HEAVE.0 * (1.4 / l.body.mass).sqrt()).clamp(HEAVE.1, HEAVE.0 * 1.3);
-            // Against the weight of the car as well, and never faster than they can push.
+            let strong = (HEAVE.0 * (1.4 / l.body.mass).sqrt()).clamp(HEAVE.1, HEAVE.0 * 1.3) * all.min(4) as f32;
+            // A little of it is lost to the weight of the car in every step.
             let way = -wrap(l.roll).sign();
-            let pace = l.roll_speed * way;
-            l.roll_speed = way * pace.max((pace + (FALLS + 6.0) * DT).min(strong * (i + 1) as f32));
+            l.roll_speed = way * (l.roll_speed * way).max(strong);
         }
     }
 
@@ -623,6 +654,80 @@ impl World {
         let rests = (now / FRAC_PI_2 + 0.02).floor() * FRAC_PI_2;
         if l.empty.is_some() && !self.is_bike(l.vehicle) && (now - rests).abs() < 1e-4 && wrap(before).abs() - rests > 1e-4 {
             events.push(Event::Heaved(l.vehicle, rests == 0.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cars() -> impl Iterator<Item = CarKind> {
+        CarKind::GARAGE.into_iter().filter(|k| !k.is_bike())
+    }
+
+    fn step(car: &mut Car, road: Road) {
+        car.step(Input { handbrake: true, ..Input::default() }, false, road, Harm::Off, Weather::Clear, DT);
+    }
+
+    /// However it is dropped, a car comes to rest on something, neither in the ground nor above it, and then lies still.
+    #[test]
+    fn every_car_comes_to_rest() {
+        let road = Road::QuarryDrop;
+        for kind in cars() {
+            for i in 0..12 {
+                let turn = i as f32 * 0.55;
+                let tilt = Tilt { roll: wrap(turn), pitch: (turn * 0.7).sine(), rolling: 3.0 - turn, pitching: turn - 2.0 };
+                let mut car = Car { x: 0.0, s: 1350.0, speed: 14.0, fall: Fall { y: 3.0, rise: 0.0 }, ..Car::new(kind) };
+                car.tumble = Some(Tumble { tilt, high: 3.0 + rests(&kind.spec(), tilt.up()), ..Tumble::default() });
+                (0..10 * TICK_RATE).for_each(|_| step(&mut car, road));
+                let was = (car.x, car.s, car.fall.y, car.tumble.map(|t| t.tilt.roll));
+                assert!(car.speed.abs() < 0.3 && car.fall.y.abs() < 0.8, "{kind:?} dropped at {turn}: {was:?} at {} m/s, {:?}", car.speed, car.tumble);
+                (0..TICK_RATE).for_each(|_| step(&mut car, road));
+                let off = wrap(was.3.unwrap_or(0.0) - car.tumble.map_or(0.0, |t| t.tilt.roll)).abs();
+                assert!(off < 0.02 && (was.2 - car.fall.y).abs() < 0.02, "{kind:?} dropped at {turn} still moves: {off}");
+            }
+        }
+    }
+
+    /// Straight over the ramp every car lands on its wheels.
+    #[test]
+    fn a_straight_jump_ends_on_the_wheels() {
+        for kind in cars() {
+            for speed in [15.0, 25.0, 35.0, 45.0] {
+                let mut car = Car { x: 0.0, s: 830.0, speed, gear: 3, ..Car::new(kind) };
+                let mut flew = false;
+                for _ in 0..4 * TICK_RATE {
+                    car.step(Input::default(), false, Road::Downhill, Harm::Off, Weather::Clear, DT);
+                    flew |= car.grounded() <= 0.0;
+                    assert!(car.tumble.is_none_or(|t| t.tilt.up() > 0.8 && !t.scrapes), "{kind:?} at {speed}: {:?}", car.tumble);
+                }
+                assert!(flew, "{kind:?} at {speed} never left the ground");
+            }
+        }
+    }
+
+    /// Anybody gets any car back onto its wheels, and two of them sooner.
+    #[test]
+    fn a_car_on_its_roof_can_be_turned_over() {
+        for kind in cars() {
+            let seconds = |friends: usize| {
+                let mut w = World::new(1, 100_000.0).with_road(Road::QuarryDrop).with_car(kind);
+                w.phase = Phase::Playing;
+                let body = Body { x: 0.0, s: 1350.0, yaw: 0.4, ..w.car.body() };
+                w.foot = Some(Walker::at(0.0, 1350.0 - body.half_length - 0.9, 0.0));
+                w.abandon(w.ride, body, Damage::default());
+                w.leave_tumbling(w.ride, Tilt { roll: PI, ..Tilt::default() }, 0.0);
+                assert!(w.at_hand() != Some(w.ride) && w.is_overturned(w.ride));
+                w.heavers = vec![Walker { fixing: true, ..w.foot.unwrap() }; friends];
+                let done = (0..20 * TICK_RATE).find(|_| {
+                    w.step(Input { fix: true, ..Input::default() }, &mut Vec::new());
+                    !w.is_overturned(w.ride)
+                });
+                done.unwrap_or_else(|| panic!("{kind:?} stays on its roof")) as f32 / TICK_RATE as f32
+            };
+            let (alone, together) = (seconds(0), seconds(1));
+            assert!((1.0..12.0).contains(&alone) && together < alone * 0.75, "{kind:?}: {alone} s alone, {together} s together");
         }
     }
 }

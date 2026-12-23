@@ -79,6 +79,9 @@ fn races(road: Road, cars: &[CarKind], rounds: u64) {
             if w.phase != Phase::Done {
                 late += 1;
                 println!("    seed {seed} is stuck at {:.0}, {:.1} across", w.car.s, w.car.x);
+                if let Some(walker) = &w.foot {
+                    println!("      {walker:?}\n      {:?} {:?}", w.loose_at(w.ride as usize), w.car.damage);
+                }
             }
             spent += w.clock;
             worst = worst.max(w.clock);

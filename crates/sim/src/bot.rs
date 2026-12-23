@@ -267,10 +267,19 @@ fn wants_out(w: &World) -> bool {
     if w.crashed > 0.0 || w.phase != Phase::Playing {
         return false;
     }
+    if w.car.is_overturned() {
+        return true;
+    }
     let broken = w.car.damage.broken();
     let left = COURSE_LENGTH - w.car.s;
     let pays = broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0;
     w.disabled() || pays && !boxed_in(w, &w.car.body())
+}
+
+/// Seconds that a car should lose by going over a place where one side of it is higher up than the other.
+fn tips(road: Road, x: f32, s: f32, half_width: f32) -> f32 {
+    let bank = (road.floor(x + half_width, s) - road.floor(x - half_width, s)).abs() / (2.0 * half_width);
+    ((bank - 0.12) * 12.0).clamp(0.0, 4.0)
 }
 
 /// Whether somebody stands right up against a car, so that there may be no way round it.
@@ -287,6 +296,15 @@ fn boxed_in(w: &World, car: &Body) -> bool {
 /// Repairs the car and gets back in.
 fn walk(w: &World, me: &Walker) -> Input {
     let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
+    if w.to_heave(me).is_some() {
+        return Input { fix: true, ..Input::default() };
+    }
+    if w.is_overturned(w.ride) {
+        // Back onto its wheels first.
+        let (x, s) = (car.x - me.x, car.s - me.s);
+        let long = x.long_side(s).max(1.0);
+        return Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() };
+    }
     // Looks don't matter to it. Falling off a bike happens too often to mend every dent.
     let damage = &w.car.damage;
     let bike = w.car.kind.is_bike();
@@ -564,6 +582,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
     // The pull of the lean that it has. Another one takes a while.
     let mut leans = bike::Cycle::pull_of(car.balance().lean);
     let hills = w.quarry.is_some();
+    let mut tipped = 0.0_f32;
     // Up to here it flies.
     let high = car.fall.y - w.road.floor(car.x, car.s);
     let mut lands = if hills && high > 0.3 { quarry::flight(car.fall.y, car.fall.rise, v, w.road.gravity(car.s)) } else { 0.0 };
@@ -596,6 +615,9 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
+        if hills && s >= lands && !car.kind.is_bike() {
+            tipped = tipped.max(tips(w.road, x, car.s + s * way, spec.half_width));
+        }
         if hills && s >= lands {
             let (from, to) = (car.s + before.1 * way, car.s + s * way);
             let far = match &spec.cycle {
@@ -603,6 +625,9 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 None => quarry::leaps(w.road, x, from, to, v),
             };
             if let Some(far) = far {
+                if let Some(lip) = w.road.over_lip(x, from, to).filter(|_| !car.kind.is_bike()) {
+                    tipped = tipped.max(tips(w.road, x, lip, spec.half_width));
+                }
                 lands = s + far;
             } else {
                 let edge = w.road.floor(x, to) - w.road.floor(before.0, from);
@@ -677,11 +702,11 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 // The further off, the more chance to think of something better.
                 cost += pain / (1.0 + now * 0.35);
                 v = (v - if was_beside { 2.0 } else { lost }).max(1.0);
-                return cost + now + the_rest(w, balls, step, s, v, x, way);
+                return cost + tipped + now + the_rest(w, balls, step, s, v, x, way);
             }
         }
     }
-    cost + now + the_rest(w, balls, STEPS, s, v, x, way)
+    cost + tipped + now + the_rest(w, balls, STEPS, s, v, x, way)
 }
 
 /// Seconds that a bike should lose right after a shot from this place at this speed, because of
