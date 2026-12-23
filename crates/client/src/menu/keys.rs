@@ -13,6 +13,7 @@ use crate::{
     binds::{Action, DEVICES, Group, Moved, Names, OPTIONS_BUTTON, Press},
     hud::{ACCENT, CREAM, DIM, EMPTY},
     input::{Controls, Device, pad, pad_axis},
+    prompts::{Look, key, mark},
 };
 
 /// Seconds to press something. After that everything stays as it was, so nobody gets stuck
@@ -203,8 +204,8 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
             (Device::Wheel, Action::Right) => "Turn the wheel to the right".into(),
             (_, a) => format!("Press the new {what} for: {}", a.name(device)),
         };
-        let away = has.map_or(String::new(), |p| format!("   {} again takes it away.", names.press(device, p)));
-        (format!("{}{how}.{away}   Esc leaves it as it is.", if v.menu.news.is_empty() { String::new() } else { format!("{}  ", v.menu.news) }), ACCENT)
+        let away = has.map_or(String::new(), |p| format!("   {} again takes it away.", names.marked(device, p)));
+        (format!("{}{how}.{away}   {} leaves it as it is.", if v.menu.news.is_empty() { String::new() } else { format!("{}  ", v.menu.news) }, key("Esc")), ACCENT)
     } else if !v.menu.news.is_empty() {
         (v.menu.news.clone(), CREAM)
     } else {
@@ -213,7 +214,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
             Device::Keyboard if cfg!(windows) && v.settings.bound(device, Action::Boost).iter().flatten().any(shift) => {
                 "If five quick boosts make Windows ask about Sticky Keys, say no there, or give Boost another key."
             }
-            Device::Keyboard => "Look around with the right mouse button. Enter always opens the chat too.",
+            Device::Keyboard => &format!("{} Look around. {} always opens the chat too.", mark(Look::RightMouse, "Right mouse button"), key("Enter")),
             Device::Gamepad => "The stick that doesn't steer looks around.",
             Device::Wheel if v.settings.manual => "Paddles that shift do only that with a manual gearbox.",
             Device::Wheel => "Paddles that shift do so with a manual gearbox, under Controls.",
@@ -246,7 +247,9 @@ fn row(v: &View, rows: Rows, names: Names, action: Action, [label, cell, again]:
         let waits = v.menu.ask.as_ref().is_some_and(|a| a.action == action && a.slot == i);
         let text = match press {
             _ if waits => "...".into(),
-            Some(p) => names.press(device, p),
+            // Pedals have names too long to be drawn as buttons here.
+            Some(p @ Press::Axis(..)) if device == Device::Wheel => names.press(device, p),
+            Some(p) => names.marked(device, p),
             None => "-".into(),
         };
         let ink = if press.is_some() || waits { CREAM } else { DIM };

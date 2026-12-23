@@ -17,6 +17,7 @@ use crate::{
     input::{Controls, Device},
     menu::Menu,
     net::{Request, Said, Session, Status},
+    prompts::{Marked, Style, key},
     settings::{PLAYER_COLORS, Settings},
 };
 
@@ -205,7 +206,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 Node { width: px(480), border: UiRect::left(px(6)), ..paper() },
                 BackgroundColor(PANEL.with_alpha(1.0)),
                 BorderColor::all(ACCENT),
-                children![(DraftText, Text::new(""), font("Kanit-MediumItalic", 22.0), TextColor(CREAM))],
+                children![(DraftText, Marked::new("", Style { size: 22.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }))],
             ));
         });
 }
@@ -230,7 +231,7 @@ fn show(
     mut names: Query<(&Row, &mut Text, &mut TextColor), Without<DraftText>>,
     mut words: Query<(&Words, &mut TextSpan, &mut TextColor), Without<Text>>,
     mut draft: Single<&mut Node, With<Draft>>,
-    mut draft_text: Single<(&mut Text, &mut TextColor), (With<DraftText>, Without<Row>)>,
+    mut draft_text: Single<&mut Marked, With<DraftText>>,
 ) {
     let on = session.status == Status::Playing && !menu.open;
     column.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
@@ -267,14 +268,14 @@ fn show(
         draft.display = display;
     }
     let (new, color) = if chat.text.is_empty() {
-        ("Enter to send, Esc to close".into(), DIM)
+        (format!("{} to send, {} to close", key("Enter"), key("Esc")), DIM)
     } else {
         let caret = if time.elapsed_secs().fract() < 0.6 { "|" } else { "" };
         (format!("{}{caret}", chat.text), CREAM)
     };
-    if draft_text.0.0 != new {
-        draft_text.0.0 = new;
-        draft_text.1.0 = color;
+    if draft_text.text != new {
+        draft_text.text = new;
+        draft_text.style.color = color;
     }
 }
 

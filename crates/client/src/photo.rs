@@ -16,6 +16,7 @@ use crate::{
     binds::Action,
     chat::Chat,
     hud::{ACCENT, CREAM, PANEL},
+    prompts::{Marked, Style},
     input::Controls,
     menu::Menu,
     offscreen::Canvas,
@@ -120,7 +121,6 @@ fn free_name(folder: &Path) -> Result<PathBuf, String> {
 fn tell(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    assets: Res<AssetServer>,
     album: Res<Album>,
     mut notes: Query<(Entity, &mut Note)>,
 ) {
@@ -136,7 +136,7 @@ fn tell(
         Ok(path) => format!("Picture saved: {}", short(&path)),
         Err(_) => "The picture could not be saved".into(),
     };
-    commands.spawn((Note(SHOWN_FOR), note(&assets, text)));
+    commands.spawn((Note(SHOWN_FOR), note(text)));
 }
 
 /// Where a file is, without all that comes before.
@@ -147,7 +147,7 @@ pub fn short(path: &Path) -> String {
 }
 
 /// A line at the top of the screen.
-pub fn note(assets: &AssetServer, text: String) -> impl Bundle {
+pub fn note(text: String) -> impl Bundle {
     (
         GlobalZIndex(6),
         Node { position_type: PositionType::Absolute, width: percent(100), top: px(6), justify_content: JustifyContent::Center, ..default() },
@@ -155,12 +155,7 @@ pub fn note(assets: &AssetServer, text: String) -> impl Bundle {
             Node { padding: UiRect::axes(px(14), px(2)), border: UiRect::left(px(5)), ..default() },
             BackgroundColor(PANEL.with_alpha(1.0)),
             BorderColor::all(ACCENT),
-            children![(
-                Text::new(text),
-                TextFont { font: assets.load("embedded://zoomer/fonts/Kanit-MediumItalic.ttf").into(), font_size: FontSize::Px(20.0), ..default() },
-                TextLayout::no_wrap(),
-                TextColor(CREAM),
-            )],
+            children![Marked::new(text, Style { size: 20.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: false })],
         )],
     )
 }

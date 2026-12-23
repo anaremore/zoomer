@@ -17,6 +17,7 @@ use crate::{
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
     input::{Controls, Device},
     menu::{Menu, ui::INK},
+    prompts::{Marked, Style},
     net::Session,
     scene::Draw,
     settings::Settings,
@@ -343,8 +344,7 @@ fn card(
             let watch = names.one(Action::Camera).filter(|_| others).map_or(String::new(), |key| format!("      {key} to watch"));
             format!("{} to go again{watch}", watch::again(&names))
         }
-        (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      Esc for the menu"),
-        (Device::Keyboard, None) => format!("{confirm} to go again      Esc for the menu"),
+        (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      {} for the menu", names.menu()),
         _ => format!("{confirm} to go again      {} for the menu", names.menu()),
     };
     const HEADLINES: [&str; 5] = ["WRECKED", "OUT OF ROOM", "THAT WAS A TRUCK", "NO GAP THERE", "CALL A TOW"];
@@ -407,7 +407,7 @@ fn card(
             });
         }
         all.spawn(rule());
-        all.spawn(fonts.write(hint, false, 23.0, CREAM));
+        all.spawn(Marked::new(hint, Style { size: 23.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }));
     });
 }
 

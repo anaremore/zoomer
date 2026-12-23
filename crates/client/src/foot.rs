@@ -766,10 +766,10 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
                 _ => format!("Back in your car at zero    {lives} lives left"),
             };
             let act = match (on, w.passing()) {
-                (Some(_), _) => format!("\n{door}: hop off"),
+                (Some(_), _) => format!("\n{door} Hop off"),
                 (None, Some(v)) => {
                     let what = w.traffic.vehicles[v as usize].kind;
-                    format!("\n{door}: hop on {}", name(what, v == w.own(w.me as usize)))
+                    format!("\n{door} Hop on {}", name(what, v == w.own(w.me as usize)))
                 }
                 _ => String::new(),
             };
@@ -779,10 +779,10 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
     let Some(walker) = &w.foot else {
         if w.road.coasts() {
             let still = w.car.speed.abs() < 3.0 && w.clock > 6.0 && w.crashed <= 0.0;
-            return still.then(|| format!("Stuck?  {door}: somebody gives you a push"));
+            return still.then(|| format!("Stuck?  {door} Somebody gives you a push"));
         }
         let stuck = w.disabled() && w.crashed <= 0.0;
-        return stuck.then(|| format!("Broken down.  {door}: get out and repair it"));
+        return stuck.then(|| format!("Broken down.  {door} Get out and repair it"));
     };
     if walker.fixing {
         let part = w.mending.map_or("car", |p| wear::name(w.car.kind, p));
@@ -798,12 +798,12 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
     if let Some(vehicle) = w.at_hand() {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
-        let verb = if w.has_driver(vehicle) { "steal" } else if w.is_bike(vehicle) { "get on" } else { "get into" };
-        lines.push(format!("{door}: {verb} {}", name(what, mine)));
+        let verb = if w.has_driver(vehicle) { "Steal" } else if w.is_bike(vehicle) { "Get on" } else { "Get into" };
+        lines.push(format!("{door} {verb} {}", name(what, mine)));
     }
     if let Some(part) = w.work_at_hand() {
         let seconds = part.fix_seconds(w.car.damage.level(part));
-        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(w.car.kind, part)));
+        lines.push(format!("Hold {fix} to repair the {}  ({seconds:.1} s)", wear::name(w.car.kind, part)));
     } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
         // Somewhere else on the car, worst first.
         let damage = &w.car.damage;

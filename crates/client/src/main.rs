@@ -17,6 +17,8 @@
 //! `--offscreen` draws into a picture instead of the window, for a screen that is asleep.
 //! `--stroll` with `--screenshots` or `--net-shots` has a bot get out, walk, steal and repair,
 //! and with `--doom` as well it has the worst of crashes.
+//! `--prompts <dir>` takes pictures of the keys and buttons to press, and `--hands xbox` has a hidden run
+//! believe in a gamepad: see `prompts::rehearsal`.
 //! `--trial-update`, in a copy built for it, looks for a pretend update, takes it and starts again.
 //! `--player <dir>` keeps a player's key and rounds for the leaderboards there, which
 //! automated runs otherwise do without.
@@ -88,6 +90,7 @@ mod place;
 mod plate;
 mod podium;
 mod preview;
+mod prompts;
 mod purse;
 mod quarry;
 #[cfg(target_os = "macos")]
@@ -603,7 +606,7 @@ fn main() -> AppExit {
     let along = flag("--along");
     let postcards = value("--postcards");
     let auto = net::Auto::new(&args);
-    let bot = screenshots.is_some() || postcards.is_some() || (along && !auto.on) || flag("--bot") || flag("--emotes") || flag("--doors") || flag("--repairs");
+    let bot = screenshots.is_some() || postcards.is_some() || (along && !auto.on) || flag("--bot") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--prompts");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let showroom = value("--showroom");
@@ -612,7 +615,7 @@ fn main() -> AppExit {
     #[cfg(not(feature = "trial"))]
     let trial = false;
     let clips = clips::rehearsal_folder();
-    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
+    let automated = trial || clips.is_some() || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others") || flag("--prompts") || flag("--hands");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -745,7 +748,7 @@ fn main() -> AppExit {
             (scene::plugin, skids::plugin, shade::plugin, flame::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
+            (hud::plugin, badge::plugin, feats::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,
