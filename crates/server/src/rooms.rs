@@ -2487,6 +2487,12 @@ mod tests {
         t.now += 2 * SECOND;
         t.say(0, ToServer::Play(Play { ball: Some(fast), ..Play::default() })).unwrap();
         assert_eq!(t.ball(0), rests, "a stroke that was not counted");
+        // Beside the cup is only who was in it.
+        let (cup, tick) = (sim::putt::holes()[0].cup, t.last(1).tick + 24);
+        let beside = |s: &State, x: f32| State { tick, body: Body::Driving(Car { x: ((cup.0 + x) * 100.0) as i16, s: (cup.1 * 100.0) as i32, ..Car::default() }), ..*s };
+        let start = t.last(1);
+        t.say(1, play(beside(&start, 5.0))).unwrap();
+        assert_eq!(t.last(1), start, "a jump to the cup");
         // On foot nobody hits anything.
         let last = t.last(0);
         t.say(0, play(foot(&last, last.tick + 60, 0, last.position(), Act::Free))).unwrap();
@@ -3736,7 +3742,8 @@ mod tests {
         }
         t.say(0, ToServer::Ready(true)).unwrap();
         let (mut said, mut busy, mut worst, mut frames) = (0, 0.0, 0.0f64, 0);
-        for _ in 0..60 * 1000 {
+        // As long as somebody takes who never plays.
+        for _ in 0..60 * 1300 {
             t.now += SECOND / 60;
             t.rooms.tick(t.now);
             hired.try_iter().for_each(|h| crew.hire(h));

@@ -89,13 +89,13 @@ pub struct Line {
 }
 
 /// What a line does to everything that goes through it: ms of delay each way, up to so many
-/// more by chance, and ms of silence every 9 s.
+/// more by chance, ms of silence every 9 s, and percent that get lost and are sent again.
 #[derive(Clone, Copy, Debug)]
-pub struct Trouble(u64, u64, u64);
+pub struct Trouble(u64, u64, u64, u64);
 
 impl Line {
     pub fn new(server: SocketAddr, seed: u64) -> Self {
-        Self::with(server, seed, Trouble(50, 25, 700))
+        Self::with(server, seed, Trouble(50, 25, 700, 0))
     }
 
     fn with(server: SocketAddr, seed: u64, trouble: Trouble) -> Self {
@@ -136,7 +136,7 @@ impl Line {
 
 }
 
-fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter, silence): Trouble) {
+fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter, silence, loss): Trouble) {
     let (push, line) = mpsc::channel::<(Instant, Vec<u8>)>();
     spawn(move || {
         for (due, data) in line {
@@ -159,6 +159,10 @@ fn pump(mut from: TcpStream, mut to: TcpStream, seed: u64, Trouble(delay, jitter
             noise ^= noise >> 7;
             noise ^= noise << 17;
             let mut due = Instant::now() + ms(delay) + Duration::from_micros(noise % (jitter * 1000).max(1));
+            // What gets lost comes again after a round trip, and everything behind it waits for that.
+            if (noise >> 32) % 100 < loss {
+                due += ms(20 + 2 * delay);
+            }
             // The silence comes at a different time on every line.
             let phase = (began.elapsed().as_millis() as u64 + seed * 1700) % 9000;
             if phase < silence {
@@ -242,7 +246,7 @@ impl Bot {
             return Default::default();
         }
         if let Some(putter) = &mut self.putter {
-            return putter.press(world);
+            return putter.shove(world, self.session.remotes.first().map(|r| r.car)).unwrap_or_else(|| putter.press(world));
         }
         if let Some(script) = self.script {
             return script(world, &self.session);
@@ -962,8 +966,8 @@ fn bump(trouble: [Trouble; 2], seconds: f32) -> Vec<Bumped> {
 fn measure_contact() {
     let same = |t| [t, t];
     let all = [
-        same(Trouble(1, 0, 0)), same(Trouble(25, 5, 0)), same(Trouble(40, 10, 0)), same(Trouble(50, 25, 0)),
-        [Trouble(5, 0, 0), Trouble(60, 15, 0)], same(Trouble(70, 10, 0)), same(Trouble(40, 10, 700)), same(Trouble(120, 40, 0)),
+        same(Trouble(1, 0, 0, 0)), same(Trouble(25, 5, 0, 0)), same(Trouble(40, 10, 0, 0)), same(Trouble(50, 25, 0, 0)),
+        [Trouble(5, 0, 0, 0), Trouble(60, 15, 0, 0)], same(Trouble(70, 10, 0, 0)), same(Trouble(40, 10, 700, 0)), same(Trouble(120, 40, 0, 0)),
     ];
     let runs = all.map(|t| std::thread::spawn(move || bump(t, 28.0)));
     runs.into_iter().for_each(|r| drop(r.join().unwrap()));
@@ -975,7 +979,7 @@ fn two_who_push_each_other_agree_about_it() {
     // A computer that is busy with something else is late, and then the cars rightly pass through
     // each other. That says nothing about contact, so they get another go.
     let solid = |b: &Bumped, part: f32| b.solid.iter().all(|s| *s > part);
-    let tries = (0..3).map(|_| bump([Trouble(30, 10, 0), Trouble(45, 10, 0)], 23.0));
+    let tries = (0..3).map(|_| bump([Trouble(30, 10, 0, 0), Trouble(45, 10, 0, 0)], 23.0));
     let all = { tries }.find(|all| solid(&all[1], 0.5) && solid(&all[4], 0.99)).expect("never solid");
     let [_, behind, _, _, leaning] = &all[..] else { panic!() };
     let [[a], [b]] = [&behind.shoves[0][..], &behind.shoves[1][..]] else { panic!("{behind:?}") };

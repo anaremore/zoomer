@@ -10,7 +10,7 @@ mod shot;
 mod way;
 
 use protocol::Skill;
-use sim::{Ball, Body, CarKind, DT, Input, TICK_RATE, Vec3, World, putt::{HOLES, Spot}, wrap};
+use sim::{BALL_RADIUS, Ball, Body, CarKind, DT, Input, TICK_RATE, Vec3, World, putt::{HOLES, Spot}, wrap};
 
 use super::THINK;
 use dice::Dice;
@@ -25,6 +25,8 @@ const PLACES: usize = 40;
 const ROLLS: u32 = 40;
 /// A ball this far from where it was expected needs a new plan.
 const ELSEWHERE: f32 = 0.12;
+/// The same in water, which moves it back and forth all the time.
+const DRIFTS: f32 = 4.0;
 /// Steps after which it plays the best shot it has thought of so far.
 const LONG: u32 = 3 * TICK_RATE;
 /// The moments to hit that are compared where something moves: every so many steps, and how many.
@@ -269,7 +271,7 @@ impl Putter {
         if let Some(a) = &self.ahead
             && a.still
             && (lies || round.ticks(w.tick) > a.ticks + 60)
-            && (a.ball.pos.x - w.ball.pos.x).hypot(a.ball.pos.s - w.ball.pos.s) > ELSEWHERE
+            && (a.ball.pos.x - w.ball.pos.x).hypot(a.ball.pos.s - w.ball.pos.s) > if drifts(w) { DRIFTS } else { ELSEWHERE }
         {
             // It came to lie somewhere else, or somebody knocked it away.
             self.note(w, || format!("ball at {:?} instead", w.ball.pos));
@@ -546,8 +548,16 @@ impl Putter {
         let (ticks, traits) = (round.ticks(w.tick), self.traits);
         let hurry = self.hurry || round.left(w.tick) < 25.0;
         let Doing::Line { swing, tried, plan } = &mut self.doing else { return wait };
+        let (then, now, cup) = (swing.shot.ball, (w.ball.pos.x, w.ball.pos.s), lay.hole.cup);
+        if (now.0 - then.0).hypot(now.1 - then.1) > ELSEWHERE / 2.0 && drifts(w) {
+            // The same shot from where it is now.
+            let way = |p: Spot| (cup.0 - p.0).atan2(cup.1 - p.1);
+            (swing.shot.ball, swing.shot.heading) = (now, wrap(swing.shot.heading + way(now) - way(then)));
+            *plan = None;
+        }
         if let Some(plan) = plan {
-            if plan.looked < MOMENTS && !lay.hole.movers.is_empty() {
+            let waits = !lay.hole.movers.is_empty();
+            if plan.looked < MOMENTS && waits {
                 let wait = plan.looked * MOMENT;
                 let mut steps = u32::MAX;
                 let mut ball = Roll::new(plan.ball, Some(plan.began + plan.takes + wait), None);
@@ -559,7 +569,7 @@ impl Putter {
                 }
                 return pedals(&w.car, 0.0, 0.0, 0.0);
             }
-            let late = if lay.hole.movers.is_empty() { 0.0 } else { plan.late };
+            let late = if waits { plan.late } else { 0.0 };
             if ticks as f32 >= plan.best.1 as f32 + late {
                 if swing.hits_anybody(w, people, shape, (plan.takes as f32 * DT).min(1.5), self.polite < POLITE) {
                     // They may be gone in a moment. If not, it plays round them.
@@ -680,6 +690,12 @@ impl Swing {
         }
         None
     }
+}
+
+/// Whether the ball lies in water.
+fn drifts(w: &World) -> bool {
+    let ball = w.ball.pos;
+    w.putt.as_ref().is_some_and(|round| round.map().water.is_some_and(|water| water.high > ball.y - BALL_RADIUS))
 }
 
 /// What lies and stands about on the course for longer. Whoever drives will be gone by the time of the hit.

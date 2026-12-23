@@ -17,6 +17,8 @@ struct Try {
     quiet: f32,
     sunk: bool,
     crashes: u32,
+    /// Times the car fell into the cup.
+    falls: u32,
     /// How often it ran into the person on foot, faster than at a walk.
     hurt: u32,
     losses: [u32; LOSSES.len()],
@@ -99,6 +101,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
             match e {
                 Event::Sunk(..) => r.sunk = true,
                 Event::Crash => r.crashes += 1,
+                Event::FellIn if map.holds(&w.car.body()) => r.falls += 1,
                 Event::BallLost => loss = 0,
                 Event::BallBarrier => {
                     let hits = |m: &sim::putt::Mover| {
@@ -128,7 +131,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
 /// and time, and what the bots cost the server:
 /// `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`,
 /// with `SEEDS` for more rounds than 24, `HOLE` for only one, `SKILL` 0 to 2 for one, `ANY=1` for all
-/// sorts of cars and not only golf carts, `BUSY=1` with an empty car and somebody on foot in the way, and
+/// sorts of cars and not only golf carts, `KIND` for one of `CarKind::EVERY`, `BUSY=1` with an empty car and somebody on foot in the way, and
 /// `LOG=1` to see what they do.
 ///
 /// Every stroke that didn't end in the cup counts for the first of these that happened to it: into a pit,
@@ -139,7 +142,8 @@ fn nine_holes() {
     let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse::<usize>().ok());
     let (seeds, only, log) = (number("SEEDS").unwrap_or(24), number("HOLE").map(|h| h - 1), number("LOG").is_some());
     let any = [CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::IceCream, CarKind::Police, CarKind::Bogetta, CarKind::Bus];
-    let kinds = if number("ANY").is_some() { &any[..] } else { &[CarKind::GolfCart] };
+    let one = [number("KIND").map_or(CarKind::GolfCart, |k| CarKind::EVERY[k])];
+    let kinds = if number("ANY").is_some() { &any[..] } else { &one[..] };
     let skills: Vec<usize> = (0..3).filter(|s| number("SKILL").is_none_or(|n| n == *s)).collect();
     let all_holes: Vec<usize> = (0..HOLES).filter(|h| only.is_none_or(|o| o == *h)).collect();
     let mut runs = Vec::new();
@@ -192,9 +196,9 @@ fn nine_holes() {
         let (worst, tenth) = (longest(0), longest(9));
         let cost = tries().map(|d| d.1.cost).sum::<f64>() / tries().map(|d| d.1.steps as f64).sum::<f64>();
         println!(
-            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes, {} people hit",
+            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes, {} falls into the cup, {} people hit",
             totals.iter().sum::<u32>() as f32 / seeds as f32, totals[0], totals[seeds - 1], totals[seeds / 4], totals[seeds * 3 / 4],
-            tries().map(|d| d.1.crashes).sum::<u32>(), tries().map(|d| d.1.hurt).sum::<u32>()
+            tries().map(|d| d.1.crashes).sum::<u32>(), tries().map(|d| d.1.falls).sum::<u32>(), tries().map(|d| d.1.hurt).sum::<u32>()
         );
         println!(
             "{:.1} us per step ({:.2}% of a core), longest {:.2} ms {}, tenth longest of a hole {:.2} ms {}",

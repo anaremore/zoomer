@@ -173,6 +173,12 @@ impl World {
         self.rivals.others.iter().filter(|o| o.met).map(move |o| o.body(seconds))
     }
 
+    /// All cars around us that we heard of a moment ago, also those that nobody can touch just now.
+    pub(crate) fn seen_rivals(&self) -> impl Iterator<Item = Body> + '_ {
+        let seconds = self.rival_seconds();
+        self.rivals.others.iter().filter(|o| o.seen.late < 1.0).map(move |o| o.body(seconds))
+    }
+
     /// How far our own guess has moved this car from where the news puts it, for drawing. None
     /// if it can't be touched.
     pub fn rival_offset(&self, id: u8) -> Option<(f32, f32)> {
@@ -269,7 +275,7 @@ impl World {
             }
             let mut theirs = o.body(seconds);
             if self.putt.is_some() {
-                theirs.y = self.ground(theirs.x, theirs.s);
+                theirs.y = self.ground_of(&theirs);
             }
             let Some(contact) = mine.touches(&theirs) else {
                 o.met = true;
