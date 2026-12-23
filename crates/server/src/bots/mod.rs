@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SIREN, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
+use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SIREN, Say, Share, Skill, State, ToClient, ToServer};
 use sim::{CarKind, Event, GO_TICK, Mode, TICK_RATE, World};
 
 pub use cast::CAST;
@@ -265,17 +265,17 @@ impl Driver {
 impl Game {
     fn new(room: &Room, me: &Player, number: u32, start: u64, who: usize, skill: Skill) -> Self {
         let s = &room.setup;
-        let weather = sim::Forecast::from_index(s.weather).decide(s.seed);
-        let mut world = World::with_mode(s.seed, SPACINGS[s.density as usize], s.mode.into())
+        let mut world = World::with_mode(s.seed, s.spacing(), s.mode.into())
             .with_road(sim::Road::from_index(s.road))
             .with_harm(sim::Harm::from_index(s.damage))
-            .with_weather(weather);
+            .with_weather(s.sky());
         if let Some(heist) = &room.heist {
             world = world.with_chase(heist.robber);
         }
         world = world
             .with_car(CarKind::from_index(me.car))
-            .with_slot(me.slot.into());
+            .with_slot(me.slot.into())
+            .with_twist(s.silly.and_then(|silly| silly.twist(me.id)));
         world.show_intro();
         let playing = || room.players.iter().filter(|p| p.playing);
         let others: Vec<u8> = playing().map(|p| p.id).filter(|&id| id != me.id).collect();

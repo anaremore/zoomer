@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Event, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_TO_SERVER, Mode, SPACINGS, Setup, after_header, clean_code,
+    Error, Evening, Event, LOBBY_NAME_LENGTH, MAX_PLAYERS, MAX_TO_SERVER, Mode, SPACINGS, Setup, after_header, clean_code,
     decode, tidy, with_header,
 };
 
@@ -45,7 +45,7 @@ pub struct House {
     pub voice: bool,
     pub chat: bool,
     /// For lobbies that players open: whether they can have a password, and what can
-    /// be played there. One bit for each mode with Cut Up as the third, course, amount of traffic, `sim::Harm`
+    /// be played there. One bit for each mode with Cut Up as the third and Party Night as the fourth, course, amount of traffic, `sim::Harm`
     /// and `sim::Forecast`, and for contact off and on.
     pub passwords: bool,
     pub modes: u8,
@@ -93,6 +93,14 @@ impl House {
         if setup.is_cut_up() {
             return has(self.modes, CUT_UP) && has(self.contact, setup.contact.into());
         }
+        if setup.is_party() {
+            return self.offers(Event::PARTY)
+                && has(self.traffic, setup.density)
+                && has(self.damage, setup.damage)
+                && has(self.weather, setup.weather)
+                && has(self.contact, setup.contact.into())
+                && has(self.balls, setup.balls.into());
+        }
         has(self.modes, place(setup.mode))
             && has(self.courses, setup.road)
             && (putt || has(self.traffic, setup.density))
@@ -105,6 +113,9 @@ impl House {
 
     /// Whether there is any way to play it there.
     pub fn offers(&self, event: Event) -> bool {
+        if event == Event::PARTY {
+            return self.modes >> PARTY & 1 == 1 && !self.events().is_empty();
+        }
         if event.road == sim::Road::CutUp.index() {
             return self.modes >> CUT_UP & 1 == 1;
         }
@@ -112,9 +123,17 @@ impl House {
         self.modes >> place(mode) & 1 == 1 && self.courses.checked_shr(event.road.into()).is_some_and(|b| b & 1 == 1)
     }
 
+    /// All there is to play, one after the other or as parts of Party Night.
+    pub fn events(&self) -> Vec<Event> {
+        let race = sim::Road::EVERY.into_iter().filter(|r| *r != sim::Road::PuttPalace).map(|r| (Mode::Race, r));
+        let golf = sim::Road::EVERY.into_iter().map(|r| (Mode::Golf, r));
+        let all = golf.chain(race).chain([(Mode::Race, sim::Road::CutUp)]);
+        all.map(|(mode, road)| Event { mode, road: road.index() }).filter(|e| self.offers(*e)).collect()
+    }
+
     /// What such a lobby starts with: the usual, or the first that is allowed.
     pub fn setup(&self, seed: u64) -> Setup {
-        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true };
+        let usual = Setup { mode: Mode::Golf, road: 0, seed, density: 1, damage: 1, weather: 0, contact: sim::Road::default().contact(), balls: true, carts: true, evening: Evening::None, silly: None };
         let modes = [Mode::Golf, Mode::Race, Mode::Getaway].into_iter();
         let mut all = modes.flat_map(|mode| {
             sim::Road::EVERY.into_iter().map(sim::Road::index).flat_map(move |road| {
@@ -125,7 +144,7 @@ impl House {
                             (0..8).map(move |other| {
                                 let contact = sim::Road::from_index(road).contact() != (other & 1 != 0);
                                 let (balls, carts) = (other & 2 == 0, other & 4 == 0);
-                                Setup { mode, road, seed, density, damage, weather, contact, balls, carts }
+                                Setup { mode, road, seed, density, damage, weather, contact, balls, carts, evening: Evening::None, silly: None }
                             })
                         })
                     })
@@ -144,6 +163,7 @@ impl House {
 
 /// Its place among the modes in `House::modes`. In every other way it is a road.
 const CUT_UP: u8 = 2;
+const PARTY: u8 = 4;
 
 /// The same for the others.
 fn place(mode: Mode) -> u8 {
@@ -186,7 +206,7 @@ pub struct Lobby {
     pub code: String,
     pub name: String,
     pub mode: Mode,
-    /// `sim::Road::index`.
+    /// `sim::Road::index`, or as in `Event::PARTY`.
     pub road: u8,
     /// People, without the bots.
     pub players: u8,
@@ -225,7 +245,7 @@ pub fn decode_lobbies(bytes: &[u8]) -> Result<Lobbies, Error> {
     let list: Lobbies = decode(after_header(bytes)?, MAX_LIST)?;
     let sane = |l: &Lobby| {
         clean_code(&l.code).as_deref() == Some(&l.code)
-            && sim::Road::is_known(l.road)
+            && Event { mode: l.mode, road: l.road }.is_valid()
             && l.seats as usize <= MAX_PLAYERS
             && l.players.saturating_add(l.bots) <= l.seats
             && clean_lobby_name(&l.name).as_deref() == Some(&l.name)

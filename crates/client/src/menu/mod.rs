@@ -8,6 +8,7 @@ pub mod fake;
 mod goods;
 mod keys;
 pub mod pages;
+mod party;
 pub mod reel;
 mod shots;
 pub mod ui;
@@ -126,6 +127,9 @@ pub enum Id {
     Again,
     Else,
     ToLobby,
+    /// One of the rules on offer during Party Night, and an emote for everybody at its end.
+    Rule(u8),
+    Cheer(u8),
     /// Leads to the page with the events, one of them there, and one of the last setups.
     Events,
     Event(protocol::Event),
@@ -369,6 +373,8 @@ pub enum Page {
     /// A keyboard on the screen, in front of any other page.
     Board,
     Room,
+    /// Party Night, between two events.
+    Between,
     Results,
     Settings,
     Pause,
@@ -411,6 +417,7 @@ impl Page {
             Page::Locked => Id::Password,
             Page::Board => Id::Key('g'),
             Page::Connecting => Id::Leave,
+            Page::Between => items.iter().copied().find(|i| matches!(i, Id::Ready | Id::Rule(_))).unwrap_or(Id::Leave),
             Page::Results => [Id::Again, Id::Ready].into_iter().find(|i| items.contains(i)).unwrap_or(Id::ToLobby),
             Page::Room if items.contains(&Id::Watch) => Id::Watch,
             Page::Room if items.contains(&Id::StartMatch) => Id::StartMatch,
@@ -524,6 +531,8 @@ pub struct Menu {
     layers: Vec<(Layer, Option<Id>)>,
     /// Seconds for which nothing is taken in, as the page came up by itself.
     deaf: f32,
+    /// How far Party Night was, to notice when it goes on.
+    night: Option<(u8, std::mem::Discriminant<protocol::Stage>)>,
     /// Seconds since anything was pressed.
     still: f32,
     /// Chosen once there. The second time does it.
@@ -611,6 +620,7 @@ impl Menu {
             finish: false,
             layers: Vec::new(),
             deaf: 0.0,
+            night: None,
             still: 0.0,
             sure: None,
             friend_code: String::new(),
@@ -816,6 +826,7 @@ impl Menu {
                 Status::Connecting => Page::Connecting,
                 // `Playing` only lasts a frame here, until the screen changes.
                 Status::Lobby | Status::Playing => Page::Room,
+                Status::Between => Page::Between,
                 Status::Results => Page::Results,
             },
         })
@@ -855,6 +866,7 @@ fn setup(
     preview: Res<crate::preview::Preview>,
     film: Res<crate::flyover::Film>,
     portrait: Res<Portrait>,
+    podium: Res<crate::podium::Picture>,
     mut game: ResMut<Game>,
 ) {
     commands.insert_resource(Fonts {
@@ -864,6 +876,7 @@ fn setup(
         goods: preview.1.clone(),
         film: film.0.clone(),
         driver: portrait.0.clone(),
+        podium: podium.0.clone(),
         courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
@@ -876,7 +889,7 @@ impl Menu {
     /// Keeps what was chosen until now, for the way back from a mode with rules of its own.
     fn remember(&mut self, was: MatchSetup) {
         if !was.is_putt() && !was.is_cut_up() && !was.is_getaway() {
-            self.usual = Some(was);
+            self.usual = Some(MatchSetup { evening: default(), ..was });
         }
     }
 }
@@ -954,6 +967,7 @@ pub struct Ctx<'w> {
     labels: Res<'w, Labels>,
     controls: Res<'w, Controls>,
     voice: ResMut<'w, Voice>,
+    podium: ResMut<'w, crate::podium::Shows>,
     ahead: ResMut<'w, crate::scene::Ahead>,
     screen: Res<'w, State<Screen>>,
     next: ResMut<'w, NextState<Screen>>,
@@ -969,7 +983,12 @@ impl Ctx<'_> {
 
     fn backdrop(&mut self) {
         let car = self.settings.car;
-        let chosen = self.chosen();
+        let mut chosen = self.chosen();
+        // Between two events it is the next one already, so that it is laid out once it begins.
+        let night = self.session.room.as_ref().and_then(|r| r.night).filter(|_| self.session.status == Status::Between);
+        if let Some(event) = night.and_then(|n| n.next()) {
+            (chosen.mode, chosen.road) = (event.mode.into(), sim::Road::from_index(event.road));
+        }
         self.game.begin(backdrop(chosen), car, true);
     }
 
@@ -1054,7 +1073,13 @@ impl Ctx<'_> {
         if now == Status::Playing
             && let Some(room) = self.session.room.as_ref().filter(|r| r.hosted())
         {
-            events::remember(&mut self.settings.recent, room.setup);
+            // An evening as a whole, and only once.
+            let whole = MatchSetup { evening: protocol::Evening::Whole, silly: None, ..room.setup };
+            match room.night {
+                Some(night) if night.event == 0 => events::remember(&mut self.settings.recent, whole.tidy()),
+                Some(_) => {}
+                None => events::remember(&mut self.settings.recent, room.setup),
+            }
         }
         if !matches!(now, Status::Lobby) {
             // There is no next match to choose here any more.
@@ -1084,12 +1109,22 @@ impl Ctx<'_> {
                 }
             }
             _ => {
-                if now == Status::Lobby && was == Status::Connecting {
+                if matches!(now, Status::Lobby | Status::Between) && was == Status::Connecting {
                     // The room doesn't know yet what this player drives.
                     self.requests.write(Request::SetCar(self.settings.car));
                 }
                 self.menu.focus = None;
             }
+        }
+    }
+
+    /// The pages between two events change by themselves. A press that was meant for the last one, or for
+    /// the car, must not pick a rule.
+    fn follow_night(&mut self) {
+        let between = self.session.status == Status::Between;
+        let night = self.session.room.as_ref().and_then(|r| r.night).filter(|_| between).map(|n| (n.event, std::mem::discriminant(&n.stage)));
+        if std::mem::replace(&mut self.menu.night, night) != night && between {
+            (self.menu.focus, self.menu.deaf) = (None, 0.6);
         }
     }
 
@@ -1247,19 +1282,25 @@ impl Ctx<'_> {
             }
             Id::Mode => {
                 let (was, usual) = (self.chosen(), self.menu.usual);
-                // The last one has a road of its own.
-                self.step_setup(by, 4, |s, by| {
-                    let now = if s.is_cut_up() { 2 } else if s.is_getaway() { 3 } else { s.mode as i32 };
-                    let next = (now + by).rem_euclid(4);
+                // Nobody has a party alone.
+                let count = if self.lobby().is_some() { 5 } else { 4 };
+                // Cut Up has a road of its own, and a party has all of them.
+                self.step_setup(by, count as usize, |s, by| {
+                    let now = if s.is_party() { 4 } else if s.is_cut_up() { 2 } else if s.is_getaway() { 3 } else { s.mode as i32 };
+                    let next = (now + by).rem_euclid(count);
+                    s.evening = default();
                     if s.is_cut_up() || s.is_getaway() {
                         let road = MatchSetup { road: default(), contact: false, chase: false, ..*s };
                         *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
+                    }
+                    if next == 4 {
+                        (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
                     }
                     if next == 2 {
                         s.road = sim::Road::CutUp;
                         s.contact = s.road.contact();
                     }
-                    s.mode = if next == 0 { Mode::Golf } else { Mode::Race };
+                    s.mode = if next == 0 || next == 4 { Mode::Golf } else { Mode::Race };
                     s.chase = next == 3;
                     if s.chase && !sim::Road::LEGENDARY.contains(&s.road) {
                         s.road = default();
@@ -1687,6 +1728,12 @@ impl Ctx<'_> {
                 self.menu.layers.clear();
                 self.open_events();
             }
+            Id::Rule(which) => drop(self.requests.write(Request::PickRule(which))),
+            Id::Cheer(which) => {
+                if let Some(choice) = self.settings.emotes.get(usize::from(which)) {
+                    self.podium.cheer(choice.emote(&self.settings), &self.session, &mut self.requests);
+                }
+            }
             Id::Watch => drop(self.requests.write(Request::Watch(true))),
             Id::Unwatch => {
                 self.overlay(None, None);
@@ -1888,10 +1935,10 @@ impl Ctx<'_> {
                 self.go(Screen::Setup);
             }
             Page::Results => drop(self.requests.write(Request::Back)),
-            Page::Room if self.menu.focus != Some(Id::Leave) => {
+            Page::Room | Page::Between if self.menu.focus != Some(Id::Leave) => {
                 self.menu.focus = Some(Id::Leave);
             }
-            Page::Room | Page::Connecting => {
+            Page::Room | Page::Between | Page::Connecting => {
                 self.requests.write(Request::Leave);
             }
             Page::Settings if self.menu.overlay.is_some() => {
@@ -2065,6 +2112,7 @@ pub fn drive(
     mut holding: Local<(Option<usize>, f32)>,
 ) {
     ctx.follow_session();
+    ctx.follow_night();
     let over = *ctx.screen.get() == Screen::Playing && results::is_up(&ctx.game, &ctx.session);
     if ctx.menu.finish != over {
         // Whatever had focus before the round means nothing now.

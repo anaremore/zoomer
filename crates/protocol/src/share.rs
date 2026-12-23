@@ -66,7 +66,7 @@ impl Share {
         // Whoever leaves stays in the list, so this never changes.
         let playing: Vec<_> = room.players.iter().filter(|p| p.playing).map(|p| (p.id, p.slot)).collect();
         let others: Vec<_> = playing.iter().copied().filter(|p| p.0 != you).collect();
-        world.line_up(room.setup.row(playing.len()), &others);
+        world.line_up(room.setup.row(playing.len()), room.setup.holes().0, &others);
     }
 
     /// What the room says about the match. In mini golf the server says when the next hole begins, and

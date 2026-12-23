@@ -8,7 +8,7 @@ use std::{
 };
 
 use protocol::{
-    Enter, Finish, Hear, Hello, Look, MAX_SHUNNED, NOBODY, News, Password, Phase, Refusal, Shade, Share, ToClient, ToServer,
+    Enter, Finish, Hear, Hello, Look, MAX_SHUNNED, NOBODY, News, Password, Phase, Refusal, Shade, Share, Stage, ToClient, ToServer,
 };
 use identity::friends::{Code, shade};
 use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
@@ -103,6 +103,8 @@ fn grant(wish: &Request, room: &mut Room) -> bool {
         Request::SetColor(color) => me.is_none_or(|p| put(&mut p.color, *color)),
         Request::Back => me.is_none_or(|p| put(&mut p.reading, false)),
         Request::Suggest(event) => me.is_none_or(|p| put(&mut p.suggests, *event)),
+        // Already what the server says once it is picked, so nothing jumps back.
+        Request::PickRule(_) => true,
         Request::Countdown(on) => put(&mut room.counts, *on),
         Request::MakeHost(id) => put(&mut room.host, *id),
         // What everybody drives there is up to the course.
@@ -172,6 +174,8 @@ pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
         contact: setup.contact,
         balls: setup.balls,
         carts: setup.carts,
+        evening: setup.evening,
+        silly: setup.silly,
     }
 }
 
@@ -187,6 +191,8 @@ pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
         contact: setup.contact,
         balls: setup.balls,
         carts: setup.carts,
+        evening: setup.evening,
+        silly: setup.silly,
         chase: setup.is_getaway(),
     }
 }
@@ -320,6 +326,7 @@ impl Client {
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::Emote(emote) => return self.send(ToServer::Emote(*emote)),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
+            Request::PickRule(which) => return self.send(ToServer::PickRule(*which)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
             Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
@@ -360,7 +367,9 @@ impl Client {
 
     /// Done with the match and its results.
     fn back(&mut self, session: &mut Session) {
-        session.status = Status::Lobby;
+        // Party Night goes on by itself, so there is no lobby in between.
+        let between = self.room.as_ref().is_some_and(|r| r.phase == Phase::Between);
+        session.status = if between { Status::Between } else { Status::Lobby };
         session.card = None;
         self.playing = None;
         self.tracks.clear();
@@ -544,6 +553,11 @@ impl Client {
         // Before the server's word on it, all of them are left.
         let counts = session.room.as_ref().is_some_and(|r| r.counts);
         session.starts_in = counts.then(|| starts_in.unwrap_or(COUNTDOWN));
+        let until = self.room.as_ref().and_then(|r| match r.night?.stage {
+            Stage::Standings { until } | Stage::Picking { until, .. } | Stage::Reveal { until, .. } => Some(until),
+            Stage::Playing | Stage::Over => None,
+        });
+        session.night_left = until.and_then(|at| Some((at as f64 / 1e6 - self.clock.server_time(now, false)?).max(0.0) as f32));
         if self.playing.as_ref().is_none_or(|m| m.over) {
             return begin;
         }
@@ -638,6 +652,11 @@ impl Client {
         }
     }
 
+    /// Who we are in the room, by number.
+    pub fn you(&self) -> u8 {
+        self.you
+    }
+
     fn me(&self) -> Option<&protocol::Player> {
         self.room.as_ref()?.players.iter().find(|p| p.id == self.you)
     }
@@ -680,6 +699,7 @@ impl Client {
             heist: room.heist,
             setup,
             green: room.green,
+            night: room.night,
             players: room
                 .players
                 .iter()
@@ -706,6 +726,7 @@ impl Client {
                     wins: p.wins,
                     card: p.card,
                     best: p.best,
+                    points: p.points,
                     result: p.result.map(|r| PlayerResult {
                         time: r.seconds(),
                         strokes: r.finish.strokes as u32,
@@ -732,7 +753,7 @@ impl Client {
         (session.waiting, session.watching) = (false, watches && matches!(phase, Phase::Playing { .. }));
         match phase {
             // As long as the results are up, it goes on behind them.
-            Phase::Lobby | Phase::Results => {
+            Phase::Lobby | Phase::Results | Phase::Between => {
                 if session.card.is_none() || !self.me().is_some_and(|p| p.reading) {
                     self.back(session);
                 }
@@ -751,10 +772,10 @@ impl Client {
                 let playing = self.room.iter().flat_map(|r| &r.players).filter(|p| p.playing);
                 let players: Vec<(u8, usize, CarKind)> =
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
-                let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| r.setup.row(players.len()));
+                let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| (r.setup.row(players.len()), r.setup.holes().0));
                 for &(id, slot, kind) in &players {
                     let usual = if setup.is_getaway() { sim::chase::grid(slot) } else { sim::grid(slot) };
-                    let place = row.map_or(usual, |r| r.car(0, slot));
+                    let place = row.map_or(usual, |(r, first)| r.car(first, slot));
                     let track = if setup.is_cut_up() { Track::rolling(kind, slot) } else { Track::waiting(kind, place) };
                     self.tracks.insert(id, track);
                 }

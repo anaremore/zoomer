@@ -385,6 +385,8 @@ pub struct Ball {
     pub curl: f32,
     /// Waiting for its first hit: it stays put and traffic leaves it alone.
     pub teed: bool,
+    /// Falls as slowly as on the moon. See `Twist::Moon`.
+    pub moon: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -400,11 +402,16 @@ pub enum BallEvent {
 
 impl Ball {
     pub fn resting_at(x: f32, s: f32) -> Self {
-        Self { pos: Vec3 { x, y: BALL_RADIUS, s }, vel: Vec3::default(), curl: 0.0, teed: true }
+        Self { pos: Vec3 { x, y: BALL_RADIUS, s }, vel: Vec3::default(), curl: 0.0, teed: true, moon: false }
     }
 
     pub fn on_ground(&self) -> bool {
         self.pos.y <= BALL_RADIUS + 0.02
+    }
+
+    /// What pulls it down while it is in the air.
+    pub(crate) fn gravity(&self) -> f32 {
+        if self.moon { GRAVITY * MOON } else { GRAVITY }
     }
 
     fn step(&mut self, road: Road, dt: f32) -> BallEvent {
@@ -467,7 +474,7 @@ impl Ball {
             }
         }
         if !grounded {
-            self.vel.y -= GRAVITY * dt;
+            self.vel.y -= self.gravity() * dt;
         }
         self.vel.x += self.curl * dt;
         self.curl *= 1.0 - 0.9 * dt;
@@ -663,7 +670,7 @@ pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
         y: ball.pos.y + normal[1] * depth,
         s: ball.pos.s + ds,
     };
-    Some((Ball { pos, vel: Vec3 { x: vx, y: v[1], s: vs }, curl, teed: false }, meeting.max(0.0)))
+    Some((Ball { pos, vel: Vec3 { x: vx, y: v[1], s: vs }, curl, teed: false, moon: ball.moon }, meeting.max(0.0)))
 }
 
 /// The same with what the ground makes of it.
@@ -828,6 +835,23 @@ pub enum Mode {
     Race,
 }
 
+/// How a round can be sillier than usual. For everybody in it, except the mirror. Rounds with one
+/// are for no leaderboard, and a recording knows nothing of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Twist {
+    /// Balls fly as they would on the moon.
+    Moon,
+    /// The boost never runs out.
+    FullTank,
+    /// Only the handbrake works.
+    NoBrakes,
+    /// Left is right.
+    Mirror,
+}
+
+/// Share of the usual gravity for a ball on the moon.
+const MOON: f32 = 0.4;
+
 #[derive(Clone, Debug)]
 pub struct World {
     pub mode: Mode,
@@ -943,6 +967,8 @@ pub struct World {
     pub chase: Option<chase::Chase>,
     /// The jumps in the quarry. Nothing else has one.
     pub quarry: Option<quarry::Flight>,
+    /// What is different about this round. Nearly always nothing.
+    pub twist: Option<Twist>,
 }
 
 impl World {
@@ -980,6 +1006,7 @@ impl World {
             cut: None,
             chase: None,
             quarry: None,
+            twist: None,
             mode,
             road: Road::default(),
             harm: Harm::default(),
@@ -1098,6 +1125,31 @@ impl World {
     pub fn with_weather(mut self, weather: Weather) -> Self {
         self.weather = weather;
         self
+    }
+
+    /// Bends the rules of the round, before play starts.
+    pub fn with_twist(mut self, twist: Option<Twist>) -> Self {
+        self.set_twist(twist);
+        self
+    }
+
+    /// The same for a world that is there already, once everybody is in their place.
+    pub fn set_twist(&mut self, twist: Option<Twist>) {
+        self.twist = twist;
+        self.ball.moon = twist == Some(Twist::Moon);
+        for guest in &mut self.guests {
+            guest.ball.moon = self.ball.moon;
+        }
+    }
+
+    /// What a twist makes of the player's hands and feet.
+    fn twisted(&self, input: Input) -> Input {
+        match self.twist {
+            Some(Twist::Mirror) => Input { steer: -input.steer, ..input },
+            // At walking pace the pedal is for reversing, or nobody would ever get away from a wall.
+            Some(Twist::NoBrakes) if self.car.speed * self.car.drift.cosine() > 2.5 => Input { brake: 0.0, ..input },
+            _ => input,
+        }
     }
 
     /// Picks the car, before play starts.
@@ -1265,7 +1317,7 @@ impl World {
         if self.phase != Phase::Done {
             return;
         }
-        let input = input.rounded();
+        let input = self.twisted(input.rounded());
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1316,7 +1368,7 @@ impl World {
 
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
         // What is saved of a round has to be what it was played with.
-        let input = input.rounded();
+        let input = self.twisted(input.rounded());
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
@@ -1371,6 +1423,9 @@ impl World {
             self.combo = 0;
         }
 
+        if self.twist == Some(Twist::FullTank) {
+            self.boost = 1.0;
+        }
         self.keep_round(events);
         if self.phase == Phase::Done {
             return;
@@ -1640,7 +1695,7 @@ impl World {
     pub fn drop_ball(&mut self, ahead: f32) {
         let way = if self.car.yaw.cosine() < 0.0 { -1.0 } else { 1.0 };
         let s = (self.car.s + way * ahead).clamp(ROAD_START + 5.0, COURSE_LENGTH - 80.0);
-        self.ball = Ball::resting_at(self.car.x, s);
+        self.ball = Ball { moon: self.ball.moon, ..Ball::resting_at(self.car.x, s) };
         self.phase = Phase::Playing;
         self.crashed = 0.0;
     }

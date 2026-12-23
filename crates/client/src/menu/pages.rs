@@ -7,7 +7,7 @@ use sim::{CarKind, CarSpec, Help, Mode};
 use wheel::Telemetry;
 
 use super::{
-    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id,
+    BOARD_ROWS, FRIEND_ROWS, Id, Knob, LIST_ROWS, Menu, Page, Tab, events, goods, lobby_id, party,
     ui::{El, INK, Live, Rows, Spot, bold, column, dot, line, medium, panel, space, spring, talking},
 };
 use crate::{
@@ -78,7 +78,8 @@ pub fn build(v: &View) -> El {
         Page::Board => board(v, rows),
         Page::Connecting => connecting(v, rows),
         Page::Room => v.session.room.as_ref().map_or(vec![], |r| room(v, r, rows)),
-        Page::Results => v.session.played().map_or(vec![], |r| results(v, r, rows)),
+        Page::Results => v.session.played().map_or(vec![], |r| if r.is_ceremony() { party::ceremony(v, r, rows) } else { results(v, r, rows) }),
+        Page::Between => v.room().map_or(vec![], |r| party::page(v, r, rows)),
         Page::Events => events::page(v, rows),
         Page::Rules => events::rules(v, rows),
         Page::Settings => settings(v, rows),
@@ -167,6 +168,7 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
 
 pub fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
+        _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
@@ -196,6 +198,11 @@ pub fn density_name(setup: &MatchSetup) -> &'static str {
 /// The film of the course, with a map of it in the corner.
 pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
     let share = height / flyover::SIZE.1;
+    if setup.is_party() {
+        let mut el = party::collage(flyover::SIZE.0 * share, height);
+        el.node.align_self = AlignSelf::Center;
+        return el;
+    }
     let size = Vec2::new(190.0, 62.0) * share.max(0.8);
     let spot = |p: Vec2, wide: f32, color: Color| {
         let mut el = dot(wide, color);
@@ -848,12 +855,14 @@ fn lobbies(v: &View, rows: Rows) -> El {
             _ => "Waiting",
         };
         let road = sim::Road::from_index(l.road);
+        let is_party = protocol::Event { mode: l.mode, road: l.road } == protocol::Event::PARTY;
+        let (what, how) = if is_party { ("Party Night", "") } else { (road.name(), mode_name(road, l.mode.into())) };
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         Some(rows.row(id, 52.0).kids([
             cell(22.0, lock),
             cell(340.0, bold(&l.name, 25.0, ink)),
-            cell(140.0, medium(road.name(), 21.0, dim)),
-            cell(70.0, medium(mode_name(road, l.mode), 21.0, dim)),
+            cell(140.0, medium(what, 21.0, dim)),
+            cell(70.0, medium(how, 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
             line(8.0).kids([medium(bots_name(l.bots), 18.0, dim), bold(format!("{}/{}", l.players, l.seats), 25.0, ink)]),
@@ -1322,6 +1331,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             let when = match () {
                 _ if v.session.waiting => "You play in the next one, once this match is over",
                 _ if host && !can_start(room) && can_count_down(room) => "Whoever isn't ready by then plays anyway",
+                _ if host && alone && house.bots => "Wait for a friend, or add bots under Rules",
                 _ if host && alone => "You need at least one more player",
                 _ if host => "",
                 _ if room.hosted() => "The host starts the match",
@@ -1392,6 +1402,45 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
         (a, b) => b.is_some().cmp(&a.is_some()),
     });
     sorted
+}
+
+/// Below the results of a match: what to do now.
+pub fn what_next(v: &View, room: &Room, rows: Rows, width: f32) -> El {
+    // The room goes on behind this, and may be about something else by now.
+    let now = v.room().unwrap_or(room);
+    let mut actions = panel(width);
+    if v.session.alone {
+        return actions.kids([
+            rows.button(Id::Again, "Again", 38.0),
+            rows.button(Id::Else, "Change the setup", 34.0),
+            rows.button(Id::Leave, "Main menu", 28.0),
+        ]);
+    }
+    actions = if now.you == now.host {
+        actions.kids([
+            rows.button(Id::Again, "Same again", 34.0),
+            rows.button(Id::Else, "Pick something else", 34.0),
+            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
+        ])
+    } else if !now.hosted() {
+        let ready = now.players.iter().any(|p| p.id == now.you && p.ready);
+        actions.kids([
+            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 38.0),
+            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
+        ])
+    } else {
+        actions.kids([rows.button(Id::ToLobby, "Back to the lobby", 38.0)])
+    };
+    let people = || now.players.iter().filter(|p| !p.bot && p.connected);
+    let back = people().filter(|p| !p.reading).count();
+    let next = events::event_name(crate::net::to_wire(&now.setup).event());
+    let next = if room.is_ceremony() && now.setup.is_party() || now.setup.road == room.setup.road && now.setup.kind() == room.setup.kind() && !now.setup.is_party() { String::new() } else { format!("Next: {next}.  ") };
+    actions.kids([match countdown(v) {
+        Some(left) => left,
+        None if back > 0 && now.hosted() => medium(format!("{next}{back} of {} are back", people().count()), 20.0, ACCENT).inset(),
+        None if !now.hosted() => medium("Goes on when everyone wants to", 20.0, DIM).inset(),
+        None => medium("Take your time. Nobody is waiting yet", 20.0, DIM).inset(),
+    }])
 }
 
 fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
@@ -1480,7 +1529,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let id = Id::Person(p.id);
         let time = p.result.map_or(String::new(), |r| format!("{}:{:02}", r.time as u32 / 60, r.time as u32 % 60));
         let line = card::Line { name: p.name.clone(), color: Some(p.color), you: p.id == room.you, strokes: p.card.strokes.map(u32::from), note: time, gone: p.result.is_none() };
-        let row = card::player(&line, rows.ink(id, CREAM));
+        let row = card::player(card::ALL, &line, rows.ink(id, CREAM));
         let row = if p.id == room.you || p.bot { row } else { row.spot(Spot::Item(id)) };
         row.fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(if p.id == room.you { 0.9 } else { 0.4 }) })
     });
@@ -1507,34 +1556,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     }
     // Wide enough for the longest name in the widest letters.
     let width = if golf { 1240.0 } else { 860.0 };
-    // The room goes on behind this, and may be about something else by now.
-    let now = v.room().unwrap_or(room);
-    let mut actions = panel(520.0);
-    actions = if v.session.alone {
-        actions.kids([
-            rows.button(Id::Again, "Again", 38.0),
-            rows.button(Id::Else, "Change the setup", 34.0),
-            rows.button(Id::Leave, "Main menu", 28.0),
-        ])
-    } else if now.you == now.host {
-        actions.kids([
-            rows.button(Id::Again, "Same again", 34.0),
-            rows.button(Id::Else, "Pick something else", 34.0),
-            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
-        ])
-    } else if !now.hosted() {
-        let ready = now.players.iter().any(|p| p.id == now.you && p.ready);
-        actions.kids([
-            rows.button(Id::Ready, if ready { "Wait, not yet" } else { "Play again" }, 38.0),
-            rows.button(Id::ToLobby, "Back to the lobby", 28.0),
-        ])
-    } else {
-        actions.kids([rows.button(Id::ToLobby, "Back to the lobby", 38.0)])
-    };
-    let people = || now.players.iter().filter(|p| !p.bot && p.connected);
-    let back = people().filter(|p| !p.reading).count();
-    let next = events::event_name(crate::net::to_wire(&now.setup).event());
-    let next = if now.setup.is_putt() == putts && now.setup.road == room.setup.road && now.setup.kind() == room.setup.kind() { String::new() } else { format!("Next: {next}.  ") };
+    let actions = what_next(v, room, rows, 520.0);
     if v.session.alone {
         return vec![
             bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
@@ -1542,18 +1564,12 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             actions,
         ];
     }
-    actions = actions.kids([match countdown(v) {
-        Some(left) => left,
-        None if back > 0 && now.hosted() => medium(format!("{next}{back} of {} are back", people().count()), 20.0, ACCENT).inset(),
-        None if !now.hosted() => medium("Goes on when everyone wants to", 20.0, DIM).inset(),
-        None => medium("Take your time. Nobody is waiting yet", 20.0, DIM).inset(),
-    }]);
     vec![
         bold(&title, if title.chars().count() > 14 { 70.0 } else { 88.0 }, CREAM).shadow(5.0),
         if putts {
             let mut under = line(20.0).kids([medium("Fewest strokes wins. With as many, the faster one does.", 20.0, DIM), spring(), card::legend()]);
             under.node.padding = UiRect::axes(px(16), px(4));
-            panel(card::WIDE + 40.0).kids(card::head(None, "Time")).kids(cards).kids([under])
+            panel(card::WIDE + 40.0).kids(card::head(card::ALL, None, "Time")).kids(cards).kids([under])
         } else { panel(width).kids([header]).kids(table).kids([
             space(2.0),
             medium(

@@ -246,7 +246,9 @@ fn run(
         (emotes.me, emotes.others) = (None, Vec::new());
     }
     emotes.round = round;
-    if !session.emoted.is_empty() {
+    // At the end of Party Night they are seen on the podium: see there.
+    let ceremony = session.status == Status::Results && session.card.as_ref().is_some_and(|c| c.is_ceremony());
+    if !session.emoted.is_empty() && !ceremony {
         for (id, emote) in std::mem::take(&mut session.emoted) {
             emotes.others.retain(|o| o.0 != id);
             let there = session.remotes.iter().find(|r| r.id == id).filter(|_| online);

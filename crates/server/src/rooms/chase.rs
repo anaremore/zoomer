@@ -63,7 +63,7 @@ impl Party {
         match &self.robbery {
             Some(robbery) if robbery.heist.robber != seat.id => CarKind::Police,
             _ if self.setup.in_carts() => CarKind::GolfCart,
-            _ => seat.car,
+            _ => self.setup.silly.and_then(|s| s.car(seat.id)).unwrap_or(seat.car),
         }
     }
 

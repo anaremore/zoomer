@@ -80,6 +80,28 @@ pub fn over(clear: Palette) -> Palette {
     p
 }
 
+/// The colors of a course on a very cold day, with ice on its ground.
+pub fn freeze(clear: Palette) -> Palette {
+    let mut p = clear;
+    let cold = |c: Vec4, share: f32| {
+        let c3 = c.truncate();
+        let own = c3.dot(Vec3::new(0.21, 0.72, 0.07));
+        c3.lerp(own * Vec3::new(0.80, 1.02, 1.26), share).extend(c.w)
+    };
+    for band in &mut p.bands {
+        *band = cold(*band, 0.55);
+    }
+    for c in [&mut p.haze, &mut p.haze_sun, &mut p.cloud, &mut p.cloud_under, &mut p.foam] {
+        *c = cold(*c, 0.55);
+    }
+    for c in p.hills.iter_mut() {
+        *c = cold(*c, 0.45);
+    }
+    p.light = cold(p.light, 0.5);
+    p.rain = Vec4::Z;
+    p
+}
+
 /// Whether there is something over the road that keeps the rain off.
 fn is_covered(road: Road, s: f32) -> bool {
     road.ceiling(s).is_some() || road.decks().iter().any(|d| (d.from..d.to).contains(&s))

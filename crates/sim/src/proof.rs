@@ -39,8 +39,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course, the quarry, bikes, the endless road and chases have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "");
+    // Only the putting course, the quarry, bikes, the endless road, chases and silly rules have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", chase: None", "").replace(", stream: None", "").replace(", quarry: None", "").replace(", twist: None", "").replace(", moon: false", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -365,6 +365,38 @@ fn same_on_every_computer() {
         "{wrong} lines differ on {system}, see above and the top of proof.rs"
     );
     println!("{} rounds and {steps} steps are the same on {system}, to the last bit", lines.len());
+}
+
+/// The silly rules of Party Night, each for a minute and a half of play. They have no lines in the list,
+/// where everything is a round somebody could put on a leaderboard.
+#[test]
+fn silly_rules_are_the_same_on_every_computer_too() {
+    const EXPECTED: [u64; 5] = [0x21e0_6256_51a9_e0ca, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0x77a5_02e6_95f5_a7c0, 0x3666_0cec_083e_a41c];
+    let clear = Weather::Clear;
+    let all = [
+        (Some(Twist::Moon), clear, Mode::Golf),
+        (Some(Twist::FullTank), clear, Mode::Race),
+        (Some(Twist::NoBrakes), clear, Mode::Race),
+        (Some(Twist::Mirror), clear, Mode::Golf),
+        (None, Weather::Ice, Mode::Golf),
+    ];
+    let play = |(twist, weather, mode): (Option<Twist>, Weather, Mode)| {
+        let mut w = Setup { weather, ..setup(Road::CoastBends, mode, 1, CarKind::Coupe, 7) }.world().with_twist(twist);
+        let (mut input, mut hash_of_all) = (Input::default(), START);
+        while w.played < 90 * TICK_RATE && w.phase != Phase::Done {
+            if w.tick % 8 == 0 {
+                input = bot::drive(&w);
+            }
+            w.step(input, &mut Vec::new());
+            if w.tick % EVERY == 0 {
+                hash_of_all = (hash_of_all ^ hash(&everything(&w), START)).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+        println!("{twist:?} {weather:?}: {:.0} m, {} strokes, {} crashes", w.car.s, w.strokes, w.crashes);
+        hash_of_all
+    };
+    let ours: Vec<u64> = bot::in_parallel(&all, |a| play(*a));
+    assert_eq!(ours, EXPECTED, "{ours:#x?}");
 }
 
 #[test]

@@ -19,6 +19,7 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up, `--menu-part getaway` through Getaway,
+`--menu-part party` through an evening of Party Night,
 and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--menu-shots DIR --menu-part courses --size 2560x1440` photographs every course, and `python scripts/course_cards.py DIR`
@@ -138,7 +139,8 @@ Two windows, no hands: start a server, then
 `zoomer --net-create --net-server ws://127.0.0.1:8080` prints a room code for
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
-such as `--net-voice` to talk with a made up voice.
+such as `--net-voice` to talk with a made up voice. With `--party` on both it is a whole Party Night
+of about 13 minutes, and the lines beginning with `night:` have to be the same in both.
 
 ## Sounds of Putt Palace
 

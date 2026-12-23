@@ -38,7 +38,7 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (T
     if let Some(players) = std::env::var("PLAYERS").ok().and_then(|n| n.parse().ok()) {
         w = w.with_slot(seed % players);
         let row = sim::putt::Row::new(seed as u64, players, kind == CarKind::GolfCart);
-        w.line_up(row, &[]);
+        w.line_up(row, 0, &[]);
     }
     let mut bot = Putter::new(Skill::ALL[skill], kind, (seed * 77 + hole * 1009) as u32);
     let mut r = Try { skill, hole, ..Try::default() };

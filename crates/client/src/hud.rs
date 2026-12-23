@@ -43,6 +43,8 @@ enum Label {
     Banked,
     Next,
     Help,
+    /// The event of Party Night, and its silly rule.
+    Party,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -87,7 +89,11 @@ struct Announcement;
 
 /// Has something dark behind it in mini golf, where signs and flags stand behind the words.
 #[derive(Component)]
-struct Backed;
+struct Backed {
+    /// Only on a golf course: elsewhere there's no backdrop.
+    golf: bool,
+}
+
 /// Everything that is out of the way during the introduction.
 #[derive(Component)]
 struct Dials;
@@ -305,7 +311,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextShadow { offset: Vec2::splat(4.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
             (
-                Backed,
+                Backed { golf: true },
                 Node { padding: UiRect::axes(px(14), px(4)), ..fits.clone() },
                 BackgroundColor(Color::NONE),
                 children![(
@@ -336,6 +342,17 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 TextShadow { offset: Vec2::splat(2.0), color: Color::srgb(0.14, 0.11, 0.23) },
             ),
         ],
+    ));
+    commands.spawn((
+        hud(),
+        Node { position_type: PositionType::Absolute, left: px(28), top: px(149), ..default() },
+        children![(
+            // Right below the panel of the hole, and above what the others say.
+            Backed { golf: false },
+            Node { padding: UiRect::axes(px(16), px(3)), ..default() },
+            BackgroundColor(Color::NONE),
+            children![write(Label::Party, true, 22.0, ACCENT)],
+        )],
     ));
     commands.spawn((
         hud(),
@@ -383,11 +400,17 @@ fn text(
         _ => String::new(),
     };
     let waits = crate::card::waiting(&game, &session, names);
+    let part = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
+    let part = part.map_or(String::new(), |n| format!("Event {} of {}   ", n.event + 1, protocol::EVENTS));
+    let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
     let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
     for (label, mut text, seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
             Label::Help if !seen.get() => continue,
+            // The list of all buttons may be this high.
+            Label::Party if helps => String::new(),
+            Label::Party => party_line(&game, &session),
             Label::Message if !(game.message.1 > 0.0 && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
             Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
@@ -449,14 +472,19 @@ fn text(
             },
             Label::Detail => match w.phase {
                 _ if game.paused => "Click the window to keep playing".into(),
+                // Said again right before it starts, when everybody looks.
+                Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
-                    format!("Cut Up   {} minutes   {}", protocol::CUT_UP / 60 / sim::TICK_RATE, w.car.kind.spec().name)
+                    let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
+                    format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
                 }
                 Phase::Ready(_) if game.intro().is_some() => {
                     let length = units.course(COURSE_LENGTH);
                     if w.putt.is_some() {
                         let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
-                        format!("Mini golf   nine holes, par {}   {}{skip}", w.road.par(), w.car.kind.spec().name)
+                        let (first, end) = game.holes();
+                        let which = if end - first == sim::putt::HOLES { format!("nine holes, par {}", w.road.par()) } else { format!("holes {} to {end}", first + 1) };
+                        format!("{part}Mini golf   {which}   {}{skip}", w.car.kind.spec().name)
                     } else {
                     let what = if race { "Race".into() } else { format!("Golf   par {}", w.road.par()) };
                     let skip = if online { String::new() } else { format!("\n{confirm} to skip") };
@@ -465,7 +493,7 @@ fn text(
                         Some(_) => "\nFor this week's leaderboards",
                         _ => "\nJust for fun, not for the leaderboards",
                     };
-                    format!("{what}   {length}   {}{counts}{skip}", w.car.kind.spec().name)
+                    format!("{part}{what}   {length}   {}{counts}{skip}", w.car.kind.spec().name)
                     }
                 }
                 Phase::Ready(_) if whose.is_some() => whose.clone().unwrap_or_default(),
@@ -518,9 +546,12 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     let w = &game.world;
     let round = w.putt.as_ref()?;
     let (map, strokes) = (round.map(), round.card[round.hole]);
-    let holes = round.hole + usize::from(round.done);
-    let par: u32 = sim::putt::holes()[..holes].iter().map(|h| h.par).sum();
-    let total: u32 = round.card[..holes].iter().sum();
+    // An evening plays only some of the nine.
+    let (first, end) = game.holes();
+    let all = end - first == sim::putt::HOLES;
+    let holes = first.min(round.hole)..round.hole + usize::from(round.done);
+    let par: u32 = sim::putt::holes()[holes.clone()].iter().map(|h| h.par).sum();
+    let total: u32 = round.card[holes.clone()].iter().sum();
     let playing = w.phase == Phase::Playing && !game.film.is_rolling() && !game.paused;
     let quiet = playing && game.message.1 <= 0.0;
     // The first seconds of a hole say what it is about.
@@ -531,7 +562,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
             let s = if strokes == 1 { "" } else { "s" };
             format!("{strokes} stroke{s}   par {}", map.par)
         }
-        Label::Target if game.shows().is_none() => match holes {
+        Label::Target if game.shows().is_none() => match holes.len() {
             0 => map.name.into(),
             _ => format!("{total} so far, {}", crate::card::against_par(total, par)),
         },
@@ -544,7 +575,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
         }
         Label::Message if quiet && let Some([say, _]) = waits => say.clone(),
         Label::Message if w.phase == Phase::Done && !game.paused => match w.is_guided() {
-            true => waits.map_or("ALL NINE!".into(), |[say, _]| say.clone()),
+            true => waits.map_or(if all { "ALL NINE!" } else { "ALL IN!" }.into(), |[say, _]| say.clone()),
             false => format!("{} STROKES", round.total()),
         },
         Label::Detail if (playing || w.phase == Phase::Done) && let Some([_, text]) = waits => text.clone(),
@@ -552,7 +583,11 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
             let time = round.spent / sim::TICK_RATE;
             format!("{} in {}:{:02}", crate::card::against_par(round.total(), sim::putt::par()), time / 60, time % 60)
         }
-        Label::Detail if matches!(w.phase, Phase::Ready(_)) && game.intro().is_none() && !game.paused => "Nine holes. Fewest strokes wins".into(),
+        Label::Detail if matches!(w.phase, Phase::Ready(_)) && game.intro().is_none() && !game.paused => match game.silly {
+            Some(silly) => silly.rule.text().into(),
+            None if all => "Nine holes. Fewest strokes wins".into(),
+            None => format!("Holes {} to {end}. Fewest strokes win", first + 1),
+        },
         Label::Detail if playing && !matches!(w.life, Life::Dying(_)) => match advice {
             Some(advice) => advice.into(),
             None if fresh => crate::palace::hint(map, units),
@@ -563,11 +598,11 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     })
 }
 
-fn back(game: Res<Game>, texts: Query<&Text>, mut backs: Query<(&Children, &mut BackgroundColor), With<Backed>>) {
-    let golf = game.world.putt.is_some() && !game.paused;
-    for (inside, mut color) in &mut backs {
+fn back(game: Res<Game>, texts: Query<&Text>, mut backs: Query<(&Children, &Backed, &mut BackgroundColor)>) {
+    let golf = game.world.putt.is_some();
+    for (inside, backed, mut color) in &mut backs {
         let says = texts.iter_many(inside).flatten().any(|text| !text.is_empty());
-        let new = if golf && says { PANEL.with_alpha(0.7) } else { Color::NONE };
+        let new = if says && !game.paused && (golf || !backed.golf) { PANEL.with_alpha(0.7) } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }
 }
@@ -590,6 +625,18 @@ fn arrows(game: Res<Game>, mut arrows: Query<(&Arrow, &mut Node, &mut UiTransfor
         // As it is drawn, it points up and to the right.
         let angle = (to.0 - x).atan2(to.1 - s) - yaw - std::f32::consts::FRAC_PI_4;
         turn.set_if_neq(UiTransform::from_rotation(Rot2::radians(angle)));
+    }
+}
+
+/// Which event of Party Night this is, and what is different about it.
+fn party_line(game: &Game, session: &Session) -> String {
+    let night = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing);
+    let Some(night) = night else { return String::new() };
+    let event = format!("Event {} of {}", night.event + 1, protocol::EVENTS);
+    match game.silly {
+        Some(silly) => format!("{event}   {}", silly.rule.name()),
+        None if night.is_last() => format!("{event}   Double points"),
+        None => event,
     }
 }
 

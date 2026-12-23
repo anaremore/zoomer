@@ -664,7 +664,9 @@ fn effect(game: &Game, input: &Input, settings: &Settings) -> Effect {
     } else {
         // Next to nothing at parking speed, where only the spring to the middle is left.
         let weight = 0.15 + 0.85 * (w.car.speed.abs() / 45.0).min(1.0);
-        let (rests, stiffness) = aligning(&w.car, input, w.weather, settings.wheel_range);
+        // Where left is right, the front wheels pull the other way as well.
+        let way = if w.twist == Some(sim::Twist::Mirror) { -1.0 } else { 1.0 };
+        let (rests, stiffness) = aligning(&w.car, &Input { steer: input.steer * way, ..*input }, w.weather, settings.wheel_range);
         // In a slide the wheel belongs in the countersteer, so the spring lets it go there. A tight turn at
         // walking pace looks the same to the tires, but isn't one.
         let slides = ((rests.abs() - 5.0) / 25.0).clamp(0.0, 1.0) * ((w.car.speed.abs() - 8.0) / 8.0).clamp(0.0, 1.0);
@@ -672,7 +674,7 @@ fn effect(game: &Game, input: &Input, settings: &Settings) -> Effect {
             stiffness: weight * stiffness,
             // Flat tires and bent steering tug at it as well. This only moves where it wants
             // to be: how hard it may pull is up to the limiter, as always.
-            center: (rests + w.car.damage.tug(w.harm) * TUG).clamp(-FURTHEST, FURTHEST),
+            center: (way * (rests + w.car.damage.tug(w.harm) * TUG)).clamp(-FURTHEST, FURTHEST),
             middle: settings.wheel_centering * (1.0 - slides),
             vibration: 0.05 * (w.car.speed.abs() / 70.0).min(1.0) + game.scraping * 0.8 + flapping(w),
         }

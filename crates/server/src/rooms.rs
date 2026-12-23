@@ -3,6 +3,7 @@
 
 mod chase;
 mod cutup;
+mod night;
 mod putt;
 
 use std::{
@@ -104,6 +105,8 @@ struct Seat {
     watching: bool,
     /// Matches won in this lobby.
     wins: u8,
+    /// Of Party Night.
+    points: [u8; protocol::EVENTS],
     /// Whom they have blocked, and who of those is here.
     shuns: Vec<Shade>,
     shunned: Vec<u8>,
@@ -202,7 +205,13 @@ struct Party {
     /// `NOBODY` if there is a `preset`.
     host: u8,
     setup: Setup,
+    /// What may be played here.
+    house: House,
+    /// Party Night, while it is on.
+    tonight: Option<night::Tonight>,
     phase: Phase,
+    /// Server time, as of the last tick or message.
+    now: u64,
     seats: Vec<Seat>,
     matches: u32,
     /// Of the current match.
@@ -372,7 +381,7 @@ impl Rooms {
         let spot = Spot::Room {
             code: party.code.clone(),
             name: party.name.clone(),
-            playing: matches!(party.phase, Phase::Playing { .. }),
+            playing: party.is_busy(),
             locked: !party.password.0.is_empty(),
             players: party.people() as u8,
             seats: party.capacity,
@@ -418,9 +427,13 @@ impl Rooms {
             host: if preset.is_some() { NOBODY } else { 0 },
             capacity: preset.as_ref().map_or(self.config.seats, |p| p.seats),
             bots: preset.as_ref().map_or(Bots::default(), |p| p.bots),
+            // What is always there can be anything, whatever players may choose.
+            house: if preset.is_some() { House::default() } else { self.house.clone() },
             preset,
             setup: self.house.setup(new_seed()),
+            tonight: None,
             phase: Phase::Lobby,
+            now,
             seats: Vec::new(),
             matches: 0,
             traffic: None,
@@ -452,7 +465,7 @@ impl Rooms {
     pub fn list(&self) -> Lobbies {
         let mut all: Vec<&Party> = self.rooms.values().collect();
         all.sort_by_key(|p| {
-            let playing = matches!(p.phase, Phase::Playing { .. });
+            let playing = p.is_busy();
             let few = (p.capacity as usize).saturating_sub(p.people());
             let rank = if p.preset.is_some() { (false, false, 0) } else { (few == 0, playing, few) };
             (p.preset.is_none(), rank, p.order)
@@ -461,12 +474,12 @@ impl Rooms {
         let lobby = |p: &&Party| Lobby {
             code: p.code.clone(),
             name: p.name.clone(),
-            mode: p.setup.mode,
-            road: p.setup.road,
+            mode: p.event().mode,
+            road: p.event().road,
             players: p.people() as u8,
             bots: p.bots_here() as u8,
             seats: p.capacity,
-            playing: matches!(p.phase, Phase::Playing { .. }),
+            playing: p.is_busy(),
             locked: !p.password.0.is_empty(),
             permanent: p.preset.is_some(),
         };
@@ -576,8 +589,10 @@ impl Rooms {
                         return Err(Refusal::WrongPassword);
                     }
                 }
-                party.make_room();
-                (code, party.sit(&hello.name, car, hello.look, outbox, connection))
+                let left = party.make_room();
+                let id = party.sit(&hello.name, car, hello.look, outbox, connection);
+                party.takes_over(id, left);
+                (code, id)
             }
             Enter::Invited { code, pass } => {
                 let found = self.passes.iter().position(|p| p.until > now && p.code == code && bool::from(p.token.ct_eq(&pass)));
@@ -590,8 +605,9 @@ impl Rooms {
                 } else if is_full {
                     return Err(Refusal::ServerFull);
                 }
-                party.make_room();
+                let left = party.make_room();
                 let id = party.sit(&hello.name, car, hello.look, outbox, connection);
+                party.takes_over(id, left);
                 party.meet(id, pass.who);
                 (code, id)
             }
@@ -630,6 +646,7 @@ impl Rooms {
     /// An error means the connection must be closed.
     pub fn receive(&mut self, now: u64, key: &Key, message: ToServer) -> Result<(), Refusal> {
         let party = self.rooms.get_mut(&key.code).ok_or(Refusal::Expired)?;
+        party.now = now;
         let (config, house) = (&self.config, &self.house);
         let is_host = party.host == key.player;
         let phase = party.phase;
@@ -673,16 +690,19 @@ impl Rooms {
             _ if bot => {}
             _ => party.touched = now,
         }
-        let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_));
+        let asks = matches!(message, ToServer::Suggest(_) | ToServer::Countdown(true) | ToServer::Remove(_) | ToServer::MakeHost(_) | ToServer::Watch(_) | ToServer::Shun(_) | ToServer::PickRule(_));
         let refused = match message {
             _ if asks && seat.asks_too_much(now) => Some(Notice::TooChatty),
             ToServer::Ready(ready) => {
                 // Without a host, being ready at the results asks for another match.
                 if phase == Phase::Lobby && (party.preset.is_some() || !seat.reading) {
                     seat.ready = ready;
+                } else if phase == Phase::Between {
+                    party.has_seen(key.player, ready, now);
                 }
                 None
             }
+            ToServer::PickRule(which) => party.pick_rule(key.player, which, now),
             ToServer::Back => {
                 seat.reading = false;
                 None
@@ -731,7 +751,9 @@ impl Rooms {
                 } else if !house.allows(&setup) {
                     Some(Notice::NotHere)
                 } else {
-                    party.setup = setup.tidy();
+                    // Events of an evening and silly rules are up to us.
+                    let evening = if setup.is_party() { setup.evening } else { protocol::Evening::None };
+                    party.setup = Setup { evening, silly: None, ..setup }.tidy();
                     None
                 }
             }
@@ -935,6 +957,7 @@ impl Rooms {
             crew: self.crew.as_ref(),
         };
         for party in self.rooms.values_mut() {
+            party.now = now;
             let expired: Vec<u8> = party
                 .seats
                 .iter()
@@ -946,21 +969,21 @@ impl Rooms {
             }
             party.drive_traffic(now);
             let ended = party.check_time(now, &config);
-            let missed = party.look_around(now, &config);
+            let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
             if !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
             let idle = now.saturating_sub(party.touched) >= micros(config.idle);
-            if idle && party.preset.is_none() && !matches!(party.phase, Phase::Playing { .. }) {
+            if idle && party.preset.is_none() && !party.is_busy() {
                 for seat in party.seats.drain(..) {
                     seat.outbox.close(Refusal::Idle);
                 }
             }
         }
         self.drop_empty();
-        self.rooms.values().any(|p| matches!(p.phase, Phase::Playing { .. }))
+        self.rooms.values().any(Party::is_busy)
     }
 
     fn drop_empty(&mut self) {
@@ -1023,6 +1046,7 @@ impl Party {
             seat.friend = Some(who);
             seat.wins = seat.wins.saturating_add(before);
         }
+        self.give_back(id, who);
         self.who_shuns_whom();
     }
 
@@ -1073,6 +1097,7 @@ impl Party {
             playing: false,
             watching: false,
             wins: 0,
+            points: Default::default(),
             shuns: Vec::new(),
             shunned: Vec::new(),
             reading: false,
@@ -1145,6 +1170,7 @@ impl Party {
                 deaths: s.lives.deaths,
                 card: s.round.card,
                 best: if self.robbery.is_some() { s.loot } else { s.run.finished() },
+                points: s.points,
                 result: s.result,
             })
             .collect();
@@ -1162,7 +1188,13 @@ impl Party {
             starts: self.starts,
             green: self.green,
             heist: self.robbery.as_ref().map(|r| r.heist),
+            night: self.tonight.as_ref().map(night::Tonight::view),
         }
+    }
+
+    /// What is played here, for those who are still looking.
+    fn event(&self) -> Event {
+        if self.tonight.is_some() { Event::PARTY } else { self.setup.event() }
     }
 
     /// What they drive in this match, or in the next one.
@@ -1202,7 +1234,9 @@ impl Party {
     /// it is left out. An end always gets through: there is only one for each start.
     fn emote(&mut self, id: u8, emote: Option<Emote>, now: u64) {
         let playing = matches!(self.phase, Phase::Playing { .. });
-        let Some(seat) = self.seat(id).filter(|s| playing && s.playing) else { return };
+        // The winners of an evening are celebrated for as long as anybody looks.
+        let ceremony = self.card.as_ref().is_some_and(|c| c.night.is_some());
+        let Some(seat) = self.seat(id).filter(|s| playing && s.playing || ceremony && s.reading) else { return };
         if emote.is_some_and(|e| !e.is_known()) || emote.is_none() && !seat.showing {
             return;
         }
@@ -1307,11 +1341,12 @@ impl Party {
     }
 
     fn begin(&mut self, now: u64) {
+        self.open_evening();
         self.robbery = self.setup.is_getaway().then(chase::Robbery::default);
         self.set_off(now);
     }
 
-    /// A match, or one round of Getaway. False if there is none left.
+    /// A match, one event of an evening, or one round of Getaway. False if there is none left.
     fn set_off(&mut self, now: u64) -> bool {
         self.starts = None;
         for seat in &mut self.seats {
@@ -1356,6 +1391,8 @@ impl Party {
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
             (seat.idle, seat.pushed) = (0, 0);
+            // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
+            (seat.run, seat.around) = Default::default();
         }
         self.contact = Contact::default();
         self.traffic = Some(traffic);
@@ -1371,10 +1408,10 @@ impl Party {
         self.chat.clear();
         self.barred.clear();
         self.wins.clear();
-        (self.starts, self.card) = (None, None);
+        (self.starts, self.card, self.tonight) = (None, None, None);
         self.lobby();
         if let Some(p) = &self.preset {
-            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts }.tidy();
+            self.setup = Setup { mode: p.mode, road: p.road, seed: new_seed(), density: p.density, damage: p.damage, weather: p.weather, contact: p.contact, balls: p.balls, carts: p.carts, evening: p.evening, silly: None }.tidy();
             self.hear = p.hear;
             self.bots = p.bots;
         }
@@ -1385,7 +1422,7 @@ impl Party {
     /// would have to wait for the whole match. Returns whether anything changed.
     fn run_itself(&mut self, now: u64, config: &Config, agency: &mut Agency) -> bool {
         let before = (self.starts, self.phase, self.seats.len());
-        if matches!(self.phase, Phase::Playing { .. }) {
+        if self.is_busy() {
             return false;
         }
         // Somebody who went away would keep everyone from playing.
@@ -1446,7 +1483,8 @@ impl Party {
                 self.seats[at].give_up(tick_at(start, now));
             }
         } else {
-            self.seats.remove(at);
+            let seat = self.seats.remove(at);
+            self.keep_points(seat.friend, seat.points);
         }
         if self.host == id {
             // The connected player who has been here longest, or else anyone.
@@ -1932,6 +1970,7 @@ impl Party {
 
     fn finish(&mut self, id: u8, f: Finish, now: u32, config: &Config) -> Result<(), Refusal> {
         let mode = self.setup.mode;
+        let last_call = self.time_limits(config).1;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
         // There every hole is told by itself, and a highway without an end has no finish.
         if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() {
@@ -1978,7 +2017,7 @@ impl Party {
         seat.result = Some(Score { finish: f, holed: true, won, points: 0 });
         // Bots let people play to the end.
         if deadline.is_none() && !bot {
-            let limit = (micros(config.finish_limit) * TICK_RATE as u64 / 1_000_000) as u32;
+            let limit = last_call;
             let deadline = Some(finished_at.saturating_add(limit));
             self.phase = Phase::Playing { number, start, deadline };
         }
@@ -1991,20 +2030,28 @@ impl Party {
     fn end_if_done(&mut self) {
         let playing = matches!(self.phase, Phase::Playing { .. });
         if playing && self.seats.iter().all(|s| !s.playing || s.result.is_some()) {
+            if self.tonight.is_some() {
+                return self.event_over();
+            }
             self.phase = Phase::Results;
             self.keep_results();
             self.count_win();
-            let card = self.view();
             // Whoever watched wants to know as well.
-            for seat in self.seats.iter_mut().filter(|s| (s.playing || s.watching) && s.bot.is_none() && !s.gone) {
-                seat.reading = true;
-                if seat.lost.is_none() {
-                    seat.outbox.results(card.clone());
-                }
-            }
-            self.card = Some(card);
+            self.show_card(|s| s.playing || s.watching);
             self.lobby();
         }
+    }
+
+    /// The scorecard for those who had anything to do with it.
+    fn show_card(&mut self, whose: impl Fn(&Seat) -> bool) {
+        let card = self.view();
+        for seat in self.seats.iter_mut().filter(|s| whose(s) && s.bot.is_none() && !s.gone) {
+            seat.reading = true;
+            if seat.lost.is_none() {
+                seat.outbox.results(card.clone());
+            }
+        }
+        self.card = Some(card);
     }
 
     /// One more for whoever came first, also if they have left since. Nobody wins alone.
@@ -2015,9 +2062,12 @@ impl Party {
         }
         let scores = self.seats.iter().filter(|s| s.playing).filter_map(|s| s.result.filter(|r| r.holed));
         let Some(best) = scores.min_by(|a, b| a.order(b, mode, road)) else { return };
-        let first = |s: &&mut Seat| s.playing && s.result.is_some_and(|r| r.holed && r.order(&best, mode, road).is_eq());
+        self.count_wins(|s| s.playing && s.result.is_some_and(|r| r.holed && r.order(&best, mode, road).is_eq()));
+    }
+
+    fn count_wins(&mut self, first: impl Fn(&Seat) -> bool) {
         let mut left = Vec::new();
-        for seat in self.seats.iter_mut().filter(first) {
+        for seat in self.seats.iter_mut().filter(|s| first(s)) {
             seat.wins = seat.wins.saturating_add(1);
             left.extend(seat.friend.filter(|_| seat.gone));
         }
@@ -2040,11 +2090,14 @@ impl Party {
             return;
         }
         let s = &self.setup;
+        if s.evening != protocol::Evening::None || s.silly.is_some() {
+            return;
+        }
         // The putting course has no board yet, and neither has the endless highway.
         if usize::from(s.density) >= sim::SPACINGS.len() || s.is_putt() || s.is_cut_up() || s.is_getaway() {
             return;
         }
-        let weather = sim::Forecast::from_index(s.weather).decide(s.seed);
+        let weather = s.sky();
         let cars = || self.seats.iter().filter(|s| s.playing).map(|s| s.car);
         for seat in self.seats.iter().filter(|s| s.playing) {
             let (Some(Score { finish, holed: true, .. }), Some((player, card))) = (seat.result, &seat.who) else { continue };
@@ -2099,7 +2152,7 @@ impl Party {
         }
         let hurried = self.hurry(tick);
         let Phase::Playing { deadline, .. } = self.phase else { return true };
-        let longest = GO_TICK + (micros(config.match_limit) * TICK_RATE as u64 / 1_000_000) as u32;
+        let longest = GO_TICK + self.time_limits(config).0;
         let end = deadline.unwrap_or(longest);
         if tick < end.saturating_add(GRACE_TICKS) {
             return hurried;
@@ -2163,16 +2216,25 @@ impl Party {
     }
 
     /// A bot gives its seat to somebody who comes in, also during a match if it has to:
-    /// first one that isn't driving, then whoever is last.
-    fn make_room(&mut self) {
+    /// first one that isn't driving, then whoever is last. Returns what it had in Party Night.
+    fn make_room(&mut self) -> [u8; protocol::EVENTS] {
         if self.seats.iter().filter(|s| !s.gone).count() < self.capacity as usize {
-            return;
+            return Default::default();
         }
         let bots = self.seats.iter().enumerate().filter(|(_, s)| s.bot.is_some());
         let least = bots.min_by_key(|(_, s)| (s.playing, s.result.is_none(), s.position())).map(|(i, _)| i);
         if let Some(at) = least {
-            self.seats.remove(at);
+            let points = self.seats.remove(at).points;
             self.end_if_done();
+            return points;
+        }
+        Default::default()
+    }
+
+    /// Whoever comes late to Party Night goes on with the points of the bot that made room.
+    fn takes_over(&mut self, id: u8, points: [u8; protocol::EVENTS]) {
+        if let Some(seat) = self.seat(id) {
+            seat.points = points;
         }
     }
 
@@ -2575,7 +2637,7 @@ mod tests {
         }
 
         fn setup(&mut self, mode: Mode) {
-            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true })).unwrap();
+            self.say(0, ToServer::Setup(Setup { mode, road: 0, seed: 3, density: 2, damage: 1, weather: 0, contact: false, balls: true, carts: true, evening: Default::default(), silly: None })).unwrap();
         }
 
         /// Moves a player down the road at a believable speed, `seconds` long.
@@ -3546,7 +3608,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, evening: Default::default(), hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();
@@ -3884,5 +3946,219 @@ mod tests {
                 });
             }
         });
+    }
+
+    impl Table {
+        /// An evening that has just begun.
+        fn evening(players: usize) -> Self {
+            let mut t = Self::new(players);
+            let setup = Setup { evening: protocol::Evening::Whole, silly: Some(protocol::Silly { rule: Rule::Ice, leader: 0 }), ..t.room().setup };
+            t.say(0, ToServer::Setup(setup)).unwrap();
+            assert_eq!((t.room().setup.event(), t.room().setup.silly), (Event::PARTY, None), "players don't choose the rules");
+            t.start();
+            t
+        }
+
+        fn stage(&self) -> Stage {
+            self.room().night.expect("an evening").stage
+        }
+
+        /// The event ends, with these in this order. Everybody else doesn't get to the end.
+        fn event(&mut self, order: &[usize]) {
+            let code = self.seats[0].0.code.clone();
+            let ids: Vec<u8> = order.iter().map(|&who| self.seats[who].0.player).collect();
+            let party = self.rooms.rooms.get_mut(&code).unwrap();
+            for seat in party.seats.iter_mut().filter(|s| s.playing) {
+                let place = ids.iter().position(|id| *id == seat.id);
+                let nth = place.unwrap_or(9) as u32;
+                let finish = Finish { ticks: 9000 + nth, strokes: 3, style_strokes: 0, helped: false };
+                seat.result = Some(Score { finish, holed: place.is_some(), won: None, points: 900 - nth });
+            }
+            party.end_if_done();
+        }
+
+        fn points(&self) -> Vec<u8> {
+            self.room().players.iter().map(|p| protocol::total(&p.points)).collect()
+        }
+
+        /// To where somebody picks, with nobody in a hurry.
+        fn picking(&mut self) -> (u8, Vec<Rule>) {
+            self.wait(9.5);
+            let Stage::Picking { picker, offers, .. } = self.stage() else { panic!("{:?}", self.stage()) };
+            (picker, offers.into_iter().flatten().collect())
+        }
+    }
+
+    use protocol::{Rule, Stage};
+
+    #[test]
+    fn an_evening_has_points_and_whoever_is_last_picks_the_next_rule() {
+        let mut t = Table::evening(3);
+        let tray = Arc::new(Tray::default());
+        t.rooms.rooms.values_mut().for_each(|p| p.tray = Some(tray.clone()));
+        assert_eq!((t.room().night.unwrap().event, t.room().setup.silly), (0, None));
+        t.event(&[0, 1, 2]);
+        assert_eq!((t.points(), t.room().phase), (vec![5, 3, 2], Phase::Between));
+        // Nobody can change anything now, or pick before it is time.
+        for message in [ToServer::Setup(t.room().setup), ToServer::Start, ToServer::PickRule(0)] {
+            t.say(0, message).unwrap();
+            assert_eq!(t.notice(0), Some(Notice::NotNow));
+        }
+        (0..3).for_each(|who| t.say(who, ToServer::Ready(true)).unwrap());
+        let Stage::Picking { picker: 2, offers, .. } = t.stage() else { panic!("{:?}", t.stage()) };
+        let offers: Vec<Rule> = offers.into_iter().flatten().collect();
+        let next = t.room().night.unwrap().next().unwrap();
+        let fits = |r: &Rule| r.suits(&Setup { mode: next.mode, road: next.road, carts: false, evening: protocol::Evening::Part, ..t.room().setup });
+        assert!(offers.len() == 3 && offers.iter().all(fits) && offers.iter().filter(|r| r.is_for_leader()).count() < 2, "{offers:?}");
+        for (who, which) in [(0, 0), (1, 1), (2, 3), (2, 255)] {
+            t.say(who, ToServer::PickRule(which)).unwrap();
+            assert_eq!(t.notice(who), Some(Notice::NotNow), "{who} picks {which}");
+        }
+        t.say(2, ToServer::PickRule(1)).unwrap();
+        assert!(matches!(t.stage(), Stage::Reveal { silly, by: 2, .. } if silly.rule == offers[1] && silly.leader == 0));
+        t.wait(5.0);
+        let room = t.room();
+        assert!(matches!(room.phase, Phase::Playing { .. }) && room.setup.silly.unwrap().rule == offers[1] && room.setup.event() == next);
+
+        // Level on points, whoever did better last is ahead. Both that are level at the end of it share a place.
+        t.event(&[1, 0, 2]);
+        assert_eq!(t.points(), [8, 8, 4]);
+        let order: Vec<u8> = protocol::standings(&t.room().players, |p| &p.points).iter().map(|p| p.1.id).collect();
+        assert_eq!(order, [1, 0, 2]);
+        // Whoever takes too long has it picked for them, and never what was there before.
+        assert_eq!(t.picking().0, 2);
+        t.wait(12.5);
+        assert!(matches!(t.stage(), Stage::Reveal { silly, by: NOBODY, .. } if silly.leader == 1 && silly.rule != offers[1]));
+        t.wait(5.0);
+
+        t.event(&[1, 2]);
+        t.picking();
+        t.wait(18.0);
+        t.event(&[2, 1, 0]);
+        t.picking();
+        t.wait(18.0);
+        assert_eq!((t.points(), t.room().night.unwrap().event), (vec![12, 16, 12], 4));
+        // Everything is still possible: the last one is worth twice as much.
+        t.event(&[2, 0, 1]);
+        let card = t.over().unwrap();
+        assert_eq!((card.night.unwrap().stage, card.players.iter().map(|p| protocol::total(&p.points)).collect::<Vec<_>>()), (Stage::Over, vec![18, 20, 22]));
+        let room = t.room();
+        assert_eq!((room.phase, room.setup.event(), room.night), (Phase::Lobby, Event::PARTY, None));
+        assert_eq!(room.players.iter().map(|p| (p.wins, protocol::total(&p.points))).collect::<Vec<_>>(), [(0, 0), (0, 0), (1, 0)]);
+        assert!(tray.take().is_empty(), "none of it is for a leaderboard");
+    }
+
+    #[test]
+    fn an_evening_goes_on_without_those_who_leave_and_they_can_come_back() {
+        let mut t = Table::evening(4);
+        let code = t.room().code;
+        let token = t.seat(3).token;
+        t.rooms.recognize(&code, &token, [3; 16], t.now);
+        t.event(&[3, 0, 1, 2]);
+        assert_eq!(t.picking().0, t.seats[2].0.player);
+        // The one who picks is gone, so the next to last does, with some time for it.
+        t.say(2, ToServer::Leave).unwrap();
+        t.wait(0.25);
+        assert!(matches!(t.stage(), Stage::Picking { picker, .. } if picker == t.seats[1].0.player));
+        // Whoever is first leaves in the middle of an event, and so does the host.
+        t.say(1, ToServer::PickRule(0)).unwrap();
+        t.wait(5.0);
+        t.say(3, ToServer::Leave).unwrap();
+        t.say(0, ToServer::Leave).unwrap();
+        assert_eq!(t.room().host, t.seats[1].0.player);
+        // Somebody new watches, and somebody comes back. Both are in the next event.
+        let new = t.enter("New", join(&code, "")).unwrap();
+        t.say(new, ToServer::Watch(true)).unwrap();
+        let back = t.enter("P3", join(&code, "")).unwrap();
+        let token = t.seat(back).token;
+        t.rooms.recognize(&code, &token, [3; 16], t.now);
+        t.event(&[1]);
+        assert_eq!(t.room().players.iter().map(|p| (p.name.as_str(), protocol::total(&p.points))).collect::<Vec<_>>(), [("P1", 7), ("New", 0), ("P3", 5)]);
+        assert_eq!(t.picking().0, t.seats[new].0.player);
+        t.say(new, ToServer::PickRule(0)).unwrap();
+        t.wait(5.0);
+        assert!(t.room().players.iter().all(|p| p.playing));
+        // With only one left there is nobody to beat: that is the end of it.
+        t.event(&[1, new, back]);
+        t.say(new, ToServer::Leave).unwrap();
+        t.say(back, ToServer::Leave).unwrap();
+        t.wait(0.25);
+        let room = &t.rooms.rooms[&code];
+        assert!(room.phase == Phase::Lobby && room.card.as_ref().unwrap().night.unwrap().stage == Stage::Over);
+        assert_eq!(room.seats[0].wins, 0, "nobody wins alone");
+    }
+
+    /// One frame of a room, and of all its bots.
+    fn step(t: &mut Table, crew: &mut crate::bots::Crew, hired: &std::sync::mpsc::Receiver<Hired>) {
+        t.now += SECOND / 60;
+        t.rooms.tick(t.now);
+        hired.try_iter().for_each(|h| crew.hire(h));
+        let rooms = std::cell::RefCell::new(&mut t.rooms);
+        let now = t.now;
+        crew.work(now, |key: &Key, message: ToServer| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
+    }
+
+    /// What bots do under every silly rule has to pass all checks: a game that keeps to the rule must never
+    /// look like a cheat.
+    #[test]
+    fn silly_rules_never_look_like_cheats() {
+        let play = |rule: Rule, mode: Mode, road: sim::Road| {
+            let (mut t, mut crew, hired, code) = with_bots(mode, road.index(), Bots { count: 3, skill: Skill::Normal }, Config::default());
+            t.enter("A", join(&code, "")).unwrap();
+            let setup = &mut t.rooms.rooms.get_mut(&code).unwrap().setup;
+            (setup.contact, setup.carts) = (false, false);
+            assert!(rule.suits(setup), "{rule:?} on {road:?}");
+            *setup = rule.bend(*setup, 1);
+            t.say(0, ToServer::Ready(true)).unwrap();
+            for _ in 0..60 * 110 {
+                step(&mut t, &mut crew, &hired);
+                let party = &t.rooms.rooms[&code];
+                assert!(party.seats.iter().all(|s| s.strikes == 0), "{rule:?} on {road:?}: {:?}", party.seats.iter().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
+            }
+            let party = &t.rooms.rooms[&code];
+            println!("{rule:?} {mode:?} on {road:?}: {:?}", party.seats.iter().filter(|s| s.bot.is_some()).map(|s| (s.playing_in, s.position() / 100, s.ball.strokes, s.lives.deaths, s.run.best())).collect::<Vec<_>>());
+        };
+        use sim::Road::*;
+        std::thread::scope(|scope| {
+            for rule in Rule::ALL {
+                let (mode, road) = match rule {
+                    Rule::Carts => (Mode::Golf, PuttPalace),
+                    Rule::MoonBall => (Mode::Golf, QuarryDrop),
+                    Rule::Bus | Rule::FullTank => (Mode::Race, CutUp),
+                    Rule::Mirror | Rule::RushHour => (Mode::Golf, CoastBends),
+                    _ => (Mode::Race, RoughSide),
+                };
+                scope.spawn(move || play(rule, mode, road));
+            }
+        });
+    }
+
+    /// A whole evening of three bots, with one person who does nothing but pick when asked.
+    #[test]
+    fn bots_play_a_whole_evening() {
+        let (mut t, mut crew, hired, code) = with_bots(Mode::Golf, 0, Bots { count: 3, skill: Skill::Normal }, Config::default());
+        t.enter("A", join(&code, "")).unwrap();
+        t.rooms.rooms.get_mut(&code).unwrap().setup.evening = protocol::Evening::Whole;
+        t.say(0, ToServer::Ready(true)).unwrap();
+        let (mut before, mut since) = (None, t.now);
+        while t.over().is_none() {
+            step(&mut t, &mut crew, &hired);
+            assert!(t.rooms.rooms[&code].seats.iter().all(|s| s.strikes == 0));
+            assert!(t.now < 18 * 60 * SECOND, "{:?}, with somebody who never moves", t.room().night);
+            let now = t.room().night.map(|n| (n.event, std::mem::discriminant(&n.stage)));
+            if now != before {
+                println!("{:4} s: {:?} {:?}", (t.now - since) / SECOND, t.room().night, t.points());
+                // Whoever didn't get to the end of a race has nothing there, whatever they had in Cut Up.
+                let cut_up = t.room().setup.is_cut_up();
+                assert!(cut_up || t.rooms.rooms[&code].seats.iter().all(|s| s.result.is_none_or(|r| r.points == 0)));
+                (before, since) = (now, t.now);
+            }
+            if matches!(t.room().night, Some(protocol::Night { stage: Stage::Picking { picker, .. }, .. }) if picker == t.seats[0].0.player) {
+                t.say(0, ToServer::PickRule(0)).unwrap();
+            }
+        }
+        let card = t.over().unwrap();
+        assert!(card.night.unwrap().stage == Stage::Over);
+        println!("{} s, {:?}", t.now / SECOND, card.players.iter().map(|p| (&p.name, p.points)).collect::<Vec<_>>());
     }
 }

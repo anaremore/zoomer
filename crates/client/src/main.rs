@@ -81,6 +81,7 @@ mod photo;
 mod postcards;
 mod place;
 mod plate;
+mod podium;
 mod preview;
 mod quarry;
 #[cfg(target_os = "macos")]
@@ -136,6 +137,9 @@ pub struct Game {
     weather: sim::Forecast,
     /// Everybody is in a golf cart on the putting course.
     carts: bool,
+    /// Whether it is an event of Party Night, and the silly rule there.
+    pub evening: protocol::Evening,
+    pub silly: Option<protocol::Silly>,
     /// Getaway, and who runs in this round of it.
     pub chase: bool,
     pub robber: u8,
@@ -223,15 +227,21 @@ pub struct Game {
     rolled: f32,
 }
 
+/// The world that this setup asks for, like the one of the server.
+fn course(setup: &MatchSetup, car: CarKind) -> Course {
+    let known = net::to_wire(setup);
+    Course::with_mode(setup.seed, known.spacing(), setup.mode)
+        .with_road(setup.road)
+        .with_harm(setup.harm)
+        .with_weather(known.sky())
+        .with_car(car)
+}
+
 impl Game {
     fn new(setup: MatchSetup, car: CarKind, bot: bool) -> Self {
-        let MatchSetup { mode, road, seed, density, harm, weather, carts, chase, .. } = setup;
+        let MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = setup;
         Self {
-            world: Course::with_mode(seed, SPACINGS[density].0, mode)
-                .with_road(road)
-                .with_harm(harm)
-                .with_weather(weather.decide(seed))
-                .with_car(setup.car(car)),
+            world: course(&setup, setup.car(car)),
             seed,
             density,
             mode,
@@ -239,6 +249,8 @@ impl Game {
             harm,
             weather,
             carts,
+            evening,
+            silly,
             chase,
             robber: protocol::NOBODY,
             called: false,
@@ -288,6 +300,11 @@ impl Game {
         }
     }
 
+    /// The holes of mini golf that are played: the first, and the one after the last.
+    pub fn holes(&self) -> (usize, usize) {
+        net::to_wire(&MatchSetup { seed: self.seed, evening: self.evening, ..default() }).holes()
+    }
+
     /// The slow motion at the end has the camera. In a match only until it is over, so
     /// that the others can be watched after it.
     pub fn ending(&self) -> Option<&finale::Finale> {
@@ -303,17 +320,15 @@ impl Game {
     /// The car is only ever changed here, never in the middle of a round.
     /// On the putting course that may be the golf cart, whatever was chosen.
     fn restart(&mut self, car: CarKind) {
-        let car = MatchSetup { road: self.road, carts: self.carts, ..default() }.car(car);
         (self.spectates, self.spectated, self.onlooker) = (None, None, false);
         if let Some(week) = self.week {
             self.seed = week.seed(self.road, self.mode, self.density as u8);
         }
         (self.watching, self.fixed_start, self.dropped) = (None, false, false);
-        let world = Course::with_mode(self.seed, SPACINGS[self.density].0, self.mode)
-            .with_road(self.road)
-            .with_harm(self.harm)
-            .with_weather(self.weather.decide(self.seed))
-            .with_car(car);
+        let &mut Self { mode, road, seed, density, harm, weather, carts, evening, silly, chase, .. } = self;
+        let setup = MatchSetup { mode, road, seed, density, harm, weather, carts, evening, silly, chase, ..default() };
+        let car = setup.car(car);
+        let world = course(&setup, car);
         self.world = if self.chase { world.with_chase(self.robber) } else { world };
         self.message = (String::new(), 0.0);
         self.prize = None;
@@ -413,8 +428,10 @@ impl Game {
         let weather = match s.weather {
             sim::Weather::Clear => sim::Forecast::Clear,
             sim::Weather::Rain => sim::Forecast::Rain,
+            // Never on the leaderboards.
+            sim::Weather::Ice => sim::Forecast::Clear,
         };
-        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, balls: true, carts: false, chase: false };
+        let setup = MatchSetup { mode: s.mode, road: s.road, seed: s.seed, density: s.density.into(), harm: s.harm, weather, contact: false, carts: false, ..default() };
         self.start(setup, None, s.car, false);
         // From the start of the countdown, like the round itself.
         self.restart(s.car);
@@ -438,7 +455,7 @@ impl Game {
         self.road = setup.road;
         self.harm = setup.harm;
         self.weather = setup.weather;
-        (self.carts, self.chase) = (setup.carts, setup.chase);
+        (self.carts, self.chase, self.evening, self.silly) = (setup.carts, setup.chase, setup.evening, setup.silly);
         self.seed = setup.seed;
         self.density = density;
         self.week = week;
@@ -484,6 +501,11 @@ impl Game {
         self.kick = size;
         self.shake = self.shake.max(size);
     }
+}
+
+/// The bot of the menus and of tests knows which way its wheel turns.
+fn mirrored(input: sim::Input, w: &Course) -> sim::Input {
+    if w.twist == Some(sim::Twist::Mirror) { sim::Input { steer: -input.steer, ..input } } else { input }
 }
 
 struct Watching {
@@ -575,7 +597,7 @@ fn main() -> AppExit {
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
-    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
+    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--party") || flag("--emotes") || flag("--doors") || flag("--repairs") || flag("--repairs-of-others");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -709,7 +731,7 @@ fn main() -> AppExit {
             cargo::plugin,
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
-            people::plugin,
+            (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,
             (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, mend::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
@@ -950,7 +972,7 @@ fn advance(
         game.chain = default();
     }
     let g = &mut *game;
-    let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
+    let bot = g.bot.then(|| if g.world.putt.is_some() { mirrored(g.caddie.press(&g.world), &g.world) } else { sim::bot::drive(&g.world) });
     // Everything goes on for whoever only watches, and for whoever is out in Cut Up and looks at the others.
     let glides = game.world.phase != Phase::Done || game.onlooker || game.spectates.is_some() && game.world.is_cut_up();
     if glides {

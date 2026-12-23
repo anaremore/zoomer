@@ -714,7 +714,7 @@ pub fn run(
         b.ask(Job::Prove { code: place.0, token: place.1, card });
     }
     let proven = b.seat.as_ref().is_some_and(|s| s.1 == Some(true));
-    let room = session.played().filter(|_| session.status == Status::Results && proven);
+    let room = session.played().filter(|r| session.status == Status::Results && proven && r.night.is_none());
     let done = room.and_then(|r| Some((r.setup, r.players.iter().find(|p| p.id == r.you)?.result?)));
     match done.filter(|(_, r)| r.holed) {
         Some((s, r)) if b.ranked.is_none() => {

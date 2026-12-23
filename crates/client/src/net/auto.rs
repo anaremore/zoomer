@@ -6,6 +6,8 @@
 //! - `--net-join CODE`: joins and gets ready. `first` takes the first lobby of the list.
 //! - `--net-server ADDRESS`, `--net-name NAME`, `--net-car N`, and `--race`, `--contact`
 //!   `--road N` and `--net-bots N` for the host.
+//! - `--party`: the host plays a whole Party Night. Everybody goes on when they can, and picks a rule
+//!   when asked. With `--net-shots` it takes pictures of all of it.
 //! - `--net-alone`: starts a round of Getaway at home instead, against `--net-bots N` (3). `--net-rounds N` ends it
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
@@ -45,6 +47,7 @@ pub struct Auto {
     car: Option<CarKind>,
     players: usize,
     race: bool,
+    party: bool,
     getaway: bool,
     alone: bool,
     rounds: u8,
@@ -90,6 +93,7 @@ impl Auto {
             car: value("--net-car").and_then(|v| v.parse().ok()).map(CarKind::from_index),
             players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
             race: has("--race"),
+            party: has("--party"),
             getaway: alone || has("--getaway"),
             alone,
             rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
@@ -114,14 +118,15 @@ impl Auto {
     fn setup(&self) -> MatchSetup {
         let mode = if self.race || self.getaway { Mode::Race } else { Mode::Golf };
         let contact = self.contact || self.road.contact();
-        MatchSetup { mode, road: self.road, seed: 2, density: 1, weather: self.weather, contact, chase: self.getaway, ..default() }.tidy()
+        let evening = if self.party { protocol::Evening::Whole } else { default() };
+        MatchSetup { mode, road: self.road, seed: 2, density: 1, weather: self.weather, contact, chase: self.getaway, evening, ..default() }.tidy()
     }
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Auto>().add_systems(Startup, enter).add_systems(
         Update,
-        (lobby, talk, obey, emote, pictures, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
+        (lobby, night, talk, obey, emote, pictures, faces, runs, raids).before(super::Receive).run_if(|auto: Res<Auto>| auto.on),
     );
 }
 
@@ -201,6 +206,64 @@ fn lobby(
     {
         *stage = 2;
         requests.write(Request::Start);
+    }
+}
+
+/// Between the events of Party Night, and at its end.
+fn night(
+    mut commands: Commands,
+    auto: Res<Auto>,
+    canvas: Res<crate::offscreen::Canvas>,
+    (session, time, settings): (Res<Session>, Res<Time<Real>>, Res<Settings>),
+    mut podium: ResMut<crate::podium::Shows>,
+    mut requests: MessageWriter<Request>,
+    mut stage: Local<(String, f32, u8)>,
+) {
+    use protocol::Stage;
+    let Some(room) = session.played().filter(|_| matches!(session.status, Status::Between | Status::Results)) else {
+        stage.0.clear();
+        return;
+    };
+    let Some(night) = room.night else { return };
+    let name = match night.stage {
+        Stage::Standings { .. } => "standings",
+        Stage::Picking { .. } => "picking",
+        Stage::Reveal { .. } => "reveal",
+        Stage::Over => "over",
+        Stage::Playing => return,
+    };
+    let (key, now) = (format!("{}-{name}", night.event), time.elapsed_secs());
+    if stage.0 != key {
+        *stage = (key.clone(), now, 0);
+        // Without times, so that two copies of the game can be compared.
+        let what = match night.stage {
+            Stage::Picking { picker, offers, .. } => format!("{picker} of {offers:?}"),
+            Stage::Reveal { silly, by, .. } => format!("{silly:?} by {by}"),
+            _ => room.standings().iter().map(|(place, p)| format!("{}. {} {:?}", place + 1, p.name, p.points)).collect::<Vec<_>>().join(", "),
+        };
+        println!("night: {key} {what}");
+    }
+    let (age, step) = (now - stage.1, stage.2);
+    // When to do something, and which picture to take.
+    let steps: &[f32] = if name == "over" { &[1.0, 3.0, 5.5, 8.0] } else { &[1.0, 2.2] };
+    if !steps.get(usize::from(step)).is_some_and(|at| age > *at) {
+        return;
+    }
+    stage.2 += 1;
+    if let Some(dir) = auto.shots.as_ref().filter(|_| step == 0 || name == "over") {
+        // Whoever came late has made none yet.
+        let _ = std::fs::create_dir_all(dir);
+        commands.spawn(canvas.shot()).observe(save_to_disk(format!("{dir}/night-{key}-{step}.png")));
+    }
+    match night.stage {
+        Stage::Standings { .. } if step == 1 => drop(requests.write(Request::SetReady(true))),
+        Stage::Picking { picker, offers, .. } if step == 1 && picker == room.you => {
+            let some = offers.iter().flatten().count().max(1);
+            requests.write(Request::PickRule(night.event % some as u8));
+        }
+        Stage::Over if step == 1 && !auto.create => podium.cheer(settings.emotes[1].emote(&settings), &session, &mut requests),
+        Stage::Over if step == 2 && auto.create => podium.cheer(settings.emotes[0].emote(&settings), &session, &mut requests),
+        _ => {}
     }
 }
 
@@ -520,7 +583,7 @@ fn pictures(
     mut cheers: Local<Vec<(u8, f32, u8)>>,
     mut last: Local<f32>,
     mut green: Local<Vec<String>>,
-    mut done: Local<Option<f32>>,
+    (mut done, mut event): (Local<Option<f32>>, Local<Option<u8>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let now = time.elapsed_secs();
@@ -531,12 +594,24 @@ fn pictures(
             println!("net: result {} {:?}", p.name, p.result);
         }
     }
-    let ended = done.is_some_and(|t| now - t > 1.5);
+    // A ceremony takes a little longer.
+    let patience = if session.card.as_ref().is_some_and(|c| c.is_ceremony()) { 7.0 } else { 0.0 };
+    let ended = done.is_some_and(|t| now - t > 1.5 + patience);
     // Whoever takes orders is told when to go.
-    if ended && auto.orders.is_none() && done.is_some_and(|t| now - t > 4.0) {
+    if ended && auto.orders.is_none() && done.is_some_and(|t| now - t > 4.0 + patience) {
         exit.write(AppExit::Success);
     }
     let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };
+    // Every event of Party Night has a folder of its own.
+    let night = session.room.as_ref().and_then(|r| r.night).filter(|_| session.status == Status::Playing).map(|n| n.event);
+    if night.is_some() && *event != night {
+        *event = night;
+        (*taken, *early) = (0, 0);
+        green.clear();
+        cheers.clear();
+        let _ = std::fs::create_dir_all(format!("{dir}/event-{}", night.unwrap_or(0) + 1));
+    }
+    let dir = &event.map_or(dir.clone(), |n| format!("{dir}/event-{}", n + 1));
     // Mostly when another car is right ahead or in view.
     let w = &game.world;
     if let Some(round) = w.putt.filter(|_| w.tick > sim::GO_TICK && session.status == Status::Playing) {

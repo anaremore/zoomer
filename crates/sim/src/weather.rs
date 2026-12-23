@@ -11,6 +11,8 @@ pub enum Weather {
     #[default]
     Clear,
     Rain,
+    /// Only as a silly rule of Party Night, so it is in none of the lists.
+    Ice,
 }
 
 /// What was asked for in the menus.
@@ -32,7 +34,7 @@ impl Weather {
 
     /// Share of the grip of a dry road.
     pub fn grip(self) -> f32 {
-        [1.0, 0.87][self as usize]
+        [1.0, 0.87, 0.62][self as usize]
     }
 
     /// How a car is in this weather. The steering help and the bot go by it too.

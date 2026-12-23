@@ -232,6 +232,13 @@ impl Putter {
     /// For the next step. `people` are those on foot who still play, and `every` is how sparing it has to be with
     /// thinking, as for `Hands`.
     pub fn press(&mut self, w: &World, people: &[Body], every: u32) -> Input {
+        let input = self.wish(w, people, every);
+        // It knows when left is right.
+        let mirrored = w.twist == Some(sim::Twist::Mirror) && w.foot.is_none();
+        if mirrored { Input { steer: -input.steer, ..input } } else { input }
+    }
+
+    fn wish(&mut self, w: &World, people: &[Body], every: u32) -> Input {
         let Some(round) = &w.putt else { return Input::default() };
         if w.phase != sim::Phase::Playing || w.crashed > 0.0 {
             self.hole = None;
@@ -676,7 +683,8 @@ impl Swing {
 
     /// What will come of it: steps until it touches the ball, and the ball after that.
     fn rehearse(&self, w: &World, shape: &Shape) -> Option<(u32, Ball)> {
-        let mut w = w.clone();
+        // It looks ahead with its hands the right way round.
+        let mut w = w.clone().with_twist(None);
         w.cars.clear();
         w.guests.clear();
         w.see_rivals(w.tick.into(), &[]);

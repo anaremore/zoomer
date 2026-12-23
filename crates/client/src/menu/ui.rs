@@ -36,7 +36,7 @@ pub enum Live {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Words {
     text: String,
-    size: f32,
+    pub size: f32,
     heavy: bool,
     color: Color,
     shadow: f32,
@@ -62,12 +62,14 @@ pub struct El {
     pub driver: bool,
     /// Shows a still picture of this course.
     pub course: Option<sim::Road>,
+    /// Shows the podium of Party Night.
+    pub podium: bool,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, podium: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -128,7 +130,7 @@ impl El {
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.podium))
         };
         bare(self) == bare(other)
             && self.node == other.node
@@ -179,6 +181,9 @@ impl El {
         if self.driver {
             e.insert(ImageNode::new(fonts.driver.clone()));
         }
+        if self.podium {
+            e.insert(ImageNode::new(fonts.podium.clone()));
+        }
         if let Some(road) = self.course {
             e.insert(ImageNode::new(fonts.courses[road as usize].clone()));
         }
@@ -216,6 +221,7 @@ pub struct Fonts {
     /// The film of the course being chosen.
     pub film: Handle<Image>,
     pub driver: Handle<Image>,
+    pub podium: Handle<Image>,
     /// By `Road::index`.
     pub courses: [Handle<Image>; sim::Road::EVERY.len() + 1],
 }

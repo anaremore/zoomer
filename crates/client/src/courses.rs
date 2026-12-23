@@ -80,6 +80,7 @@ impl CourseLook {
         match weather {
             Weather::Clear => self,
             Weather::Rain => Self { palette: rain::over(self.palette), ..self },
+            Weather::Ice => Self { palette: rain::freeze(self.palette), ..self },
         }
     }
 }

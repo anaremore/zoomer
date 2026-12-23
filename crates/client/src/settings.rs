@@ -345,11 +345,20 @@ pub struct MatchSetup {
     pub balls: bool,
     /// Whether everybody is in a golf cart, which is for mini golf only.
     pub carts: bool,
+    /// A whole Party Night, or one event of it.
+    pub evening: protocol::Evening,
+    /// The rule that makes such an event sillier. Only the server says so.
+    pub silly: Option<protocol::Silly>,
     /// Getaway: a race for one, with all the others after them. `mode` is that of a race.
     pub chase: bool,
 }
 
 impl MatchSetup {
+    /// Party Night: five events, of which nobody knows yet what they are.
+    pub fn is_party(&self) -> bool {
+        self.evening == protocol::Evening::Whole
+    }
+
     pub fn is_putt(&self) -> bool {
         self.road == sim::Road::PuttPalace
     }
@@ -369,7 +378,7 @@ impl MatchSetup {
 
     /// Without what makes no sense where it is played.
     pub fn tidy(self) -> Self {
-        if self.is_cut_up() || self.chase { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
+        if self.is_cut_up() || self.chase || self.is_party() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
     }
 
     /// For the settings file: everything but the traffic, which is another one each time.
@@ -382,6 +391,7 @@ impl MatchSetup {
 
     fn mode_key(&self) -> &'static str {
         match self.mode {
+            _ if self.is_party() => "party",
             _ if self.chase => "getaway",
             sim::Mode::Race => "race",
             sim::Mode::Golf => "golf",
@@ -390,16 +400,17 @@ impl MatchSetup {
 
     fn from_text(text: &str) -> Option<Self> {
         let (mode, rest) = text.split_once('-')?;
+        let evening = if mode == "party" { protocol::Evening::Whole } else { default() };
         let mode = match mode {
             "race" => protocol::Mode::Race,
-            "golf" => protocol::Mode::Golf,
+            "golf" | "party" => protocol::Mode::Golf,
             "getaway" => protocol::Mode::Getaway,
             _ => return None,
         };
         let numbers: Vec<u8> = rest.split('-').map(|n| n.parse().ok()).collect::<Option<_>>()?;
         let [road, density, damage, weather, contact, balls, carts] = numbers[..] else { return None };
         let on = |n: u8| n != 0;
-        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts) };
+        let setup = protocol::Setup { mode, road, seed: 1, density, damage, weather, contact: on(contact), balls: on(balls), carts: on(carts), evening, silly: None };
         setup.is_valid().then(|| crate::net::from_wire(&setup))
     }
 
@@ -411,7 +422,7 @@ impl MatchSetup {
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, chase: false }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true, evening: default(), silly: None, chase: false }
     }
 }
 
@@ -1000,6 +1011,8 @@ mod tests {
             handling: Help::Relaxed,
             server: "wss://golf.example/play".into(),
             solo: MatchSetup {
+                evening: default(),
+                silly: None,
                 balls: true,
                 carts: false,
                 mode: sim::Mode::Race,
