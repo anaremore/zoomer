@@ -129,7 +129,7 @@ impl Walker {
             self.x = inside;
             self.vx *= -0.3;
         }
-        self.s = self.s.clamp(ROAD_START, COURSE_LENGTH + 500.0);
+        self.s = self.s.clamp(ROAD_START, road.end());
     }
 
     /// Walks, runs or stops the way the player wants to.

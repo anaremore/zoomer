@@ -56,13 +56,15 @@ impl Setup {
     /// Longest round of this that can be recorded. Nine holes to the last second take longer than any road, and are
     /// played again much faster.
     fn most_ticks(&self) -> u32 {
-        if self.road == Road::PuttPalace { 20 * 60 * TICK_RATE } else { MOST_TICKS }
+        if matches!(self.road, Road::PuttPalace | Road::CutUp) { 20 * 60 * TICK_RATE } else { MOST_TICKS }
     }
 
     /// As it is written down. The putting course only knows golf without traffic, whatever was asked for.
     fn plain(self) -> Self {
         match self.road {
             Road::PuttPalace => Self { mode: Mode::Golf, density: NO_TRAFFIC, ..self },
+            // The density only stirs the seed there. The traffic is that of the endless road.
+            Road::CutUp => Self { mode: Mode::Race, density: 2, harm: Harm::Off, weather: Weather::Clear, ..self },
             _ => self,
         }
     }
@@ -72,6 +74,8 @@ impl Setup {
     pub fn score(&self, outcome: &Outcome) -> u32 {
         match self.road {
             Road::PuttPalace => u32::from(outcome.strokes).saturating_mul(1_000_000).saturating_add(outcome.ticks),
+            // The most points are best.
+            Road::CutUp => u32::MAX - outcome.points(),
             _ => outcome.score(),
         }
     }
@@ -88,11 +92,21 @@ pub struct Outcome {
 
 impl Outcome {
     pub fn of(world: &World) -> Self {
+        if world.is_cut_up() {
+            // Points take the place of strokes, which there are none of.
+            let points = world.points();
+            return Self { ticks: world.played, strokes: points as u16, style_strokes: (points >> 16) as u8 };
+        }
         Self {
             ticks: world.played,
             strokes: world.strokes.min(u32::from(u16::MAX)) as u16,
             style_strokes: world.style_strokes() as u8,
         }
+    }
+
+    /// Points of a run on the endless road.
+    pub fn points(&self) -> u32 {
+        u32::from(self.style_strokes) << 16 | u32::from(self.strokes)
     }
 
     /// What ranks it, in steps: the lowest is best. The same formula as `World::score`.
@@ -148,7 +162,9 @@ impl Recording {
     /// `Recorder` and `decode` give.
     pub(crate) fn is_sound(&self) -> bool {
         let mut before = Change { tick: 0, to: Pressed::default() };
-        (COUNTDOWN_TICKS..=GO_TICK).contains(&self.go)
+        // An endless run starts rolling.
+        let start = if self.setup.road == Road::CutUp { 1..=1 } else { COUNTDOWN_TICKS..=GO_TICK };
+        start.contains(&self.go)
             && self.claim.ticks > 0
             && self.end() <= self.setup.most_ticks()
             && usize::from(self.setup.density) < SPACINGS.len()
@@ -210,7 +226,7 @@ impl Recording {
         let rules = u16::from_le_bytes(head.take()?);
         let [road, mode, density, car] = head.take()?;
         let mut setup = Setup {
-            road: *Road::EVERY.get(usize::from(road)).ok_or(Refused::Garbage)?,
+            road: Some(Road::from_index(road)).filter(|r| r.index() == road).ok_or(Refused::Garbage)?,
             mode: *[Mode::Golf, Mode::Race].get(usize::from(mode)).ok_or(Refused::Garbage)?,
             density,
             car: *CarKind::EVERY.get(usize::from(car)).ok_or(Refused::Garbage)?,

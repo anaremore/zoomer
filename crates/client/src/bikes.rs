@@ -35,7 +35,7 @@ pub struct Make {
     /// The dial, and how far it faces up.
     dial: (Vec3, f32),
     /// Where the rider sits, and where the right foot goes.
-    seat: Vec3,
+    pub seat: Vec3,
     peg: Vec3,
     /// Where a buddy stands behind the rider, and a smaller one in front.
     pub pillion: Vec3,

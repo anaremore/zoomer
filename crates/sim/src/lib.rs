@@ -11,6 +11,7 @@ pub mod bot;
 mod car;
 mod check;
 mod contact;
+pub mod cutup;
 mod damage;
 pub mod exact;
 mod felt;
@@ -257,7 +258,7 @@ pub struct Vehicle {
 
 /// Traffic positions are whole numbers of 1/61440 m, and time is rounded to
 /// 1/61440 s, so they are exact, never drift and match on every platform.
-const UNITS: i64 = TICK_RATE as i64 * 256;
+pub const UNITS: i64 = TICK_RATE as i64 * 256;
 
 /// Traffic is a pure function of seed and time, which is what lets every
 /// player see the same road without sending vehicles over the network.
@@ -267,6 +268,8 @@ pub struct Traffic {
     pub vehicles: Arc<Vec<Vehicle>>,
     /// Whether there is a hole in the road to go round.
     pub hole: bool,
+    /// Traffic that never comes round again, on the endless road.
+    pub stream: Option<cutup::Stream>,
 }
 
 const LOOP_START: f32 = -900.0;
@@ -326,7 +329,7 @@ impl Traffic {
         if let Some(i) = taxi {
             vehicles[i].kind = Kind::Taxi;
         }
-        Self { vehicles: Arc::new(vehicles), hole: false }
+        Self { vehicles: Arc::new(vehicles), hole: false, stream: None }
     }
 
     fn change(&mut self, index: usize) -> &mut Vehicle {
@@ -356,6 +359,9 @@ impl Traffic {
 
     pub fn position(&self, index: usize, time: f32) -> f32 {
         let v = &self.vehicles[index];
+        if let Some(stream) = &self.stream {
+            return stream.position(v, time);
+        }
         let time = (time as f64 * UNITS as f64).round();
         let moved = v.start + (v.speed as f64 * time).round() as i64;
         let along = moved.rem_euclid(LOOP_LENGTH as i64 * UNITS);
@@ -747,6 +753,10 @@ pub enum Event {
     /// Cut up traffic: changed lanes this many seconds before running into somebody, whether
     /// into a gap between two, and the style points earned.
     CutUp(f32, bool, f32),
+    /// Between two others, close to both, and the points earned. Only on the endless road, like the next.
+    Threaded(f32),
+    /// Went by somebody in the next lane a lot faster than them, and the points earned.
+    Overtook(f32),
     /// Finished a drift cleanly: seconds and style points.
     Drift(f32, f32),
     /// Slid along a wall without touching it: how close (m) and style points.
@@ -910,6 +920,8 @@ pub struct World {
     pub(crate) evicted: Vec<u32>,
     /// The round over nine holes, on the putting course. Nothing else has one.
     pub putt: Option<putt::Round>,
+    /// The run on the endless road. Nothing else has one.
+    pub cut: Option<cutup::Run>,
 }
 
 impl World {
@@ -944,6 +956,7 @@ impl World {
             taken: vec![false; traffic.vehicles.len()],
             evicted: Vec::new(),
             putt: None,
+            cut: None,
             mode,
             road: Road::default(),
             harm: Harm::default(),
@@ -1043,6 +1056,8 @@ impl World {
         self.road = road;
         if road == Road::PuttPalace {
             self.open_putt();
+        } else if road == Road::CutUp {
+            self.open_cut();
         } else {
             self.traffic.invite(road);
         }
@@ -1050,7 +1065,8 @@ impl World {
     }
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
-        self.harm = harm;
+        // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it.
+        self.harm = if self.is_cut_up() { Harm::Off } else { harm };
         self
     }
 
@@ -1088,6 +1104,10 @@ impl World {
             // Strokes are all that counts, and time only breaks a tie.
             return round.total() as f32 * 1000.0 + round.spent as f32 / TICK_RATE as f32;
         }
+        if self.is_cut_up() {
+            // The most points win.
+            return -(self.points() as f32);
+        }
         self.clock + self.net_strokes() as f32 * STROKE_SECONDS
     }
 
@@ -1111,7 +1131,7 @@ impl World {
         let close = 1.0 - gap / if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP };
         // Squeezing past oncoming traffic pays the most.
         let fast = (closing / 40.0).min(2.6);
-        let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
+        let streak = self.streak();
         // Sliding past sideways is worth a good deal more.
         let sideways = 1.0 + self.car.drift.abs();
         let points = 100.0 * (0.5 + close) * fast * streak * sideways;
@@ -1126,7 +1146,7 @@ impl World {
         self.combo += 1;
         self.combo_left = COMBO_SECONDS;
         let fast = (closing / 40.0).min(2.0);
-        let streak = 1.0 + 0.25 * (self.combo - 1).min(8) as f32;
+        let streak = self.streak();
         let points = 80.0 * (0.4 + late) * fast * streak * if tight { 1.5 } else { 1.0 };
         self.boost = (self.boost + (0.03 + 0.05 * late) * fast).min(1.0);
         events.push(Event::CutUp((1.0 - late) * CUT_SECONDS, tight, points));
@@ -1145,7 +1165,8 @@ impl World {
 
     fn earn(&mut self, points: f32, events: &mut Vec<Event>) {
         let before = self.style_strokes();
-        self.style += points;
+        // A long run would lose fractions in the rounding.
+        self.style += if self.is_cut_up() { points.round() } else { points };
         if self.style_strokes() > before {
             events.push(Event::StyleStroke);
         }
@@ -1223,11 +1244,17 @@ impl World {
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
+            self.flow();
             self.move_the_rest(events);
         }
         if self.foot.is_none() {
             if self.putt.is_some() {
                 self.feel(input, false, events);
+            } else if self.crashed > 0.0 {
+                // The end of a run is a crash, and that goes on until everything has come to rest.
+                let locked = Input { handbrake: true, ..Input::default() };
+                self.car.step(locked, false, self.road, self.harm, self.weather, DT);
+                self.car_against_traffic(events);
             } else {
                 self.car.step(input, false, self.road, self.harm, self.weather, DT);
                 self.fall_in(events);
@@ -1268,6 +1295,10 @@ impl World {
         match self.phase {
             Phase::Ready(_) if self.tick < self.go => {
                 self.phase = Phase::Ready((self.go - self.tick) as f32 / TICK_RATE as f32);
+                if self.is_cut_up() {
+                    self.roll_up();
+                    return;
+                }
                 self.car.launch_control(input, DT);
                 self.car.point(&input);
                 self.refresh_ahead();
@@ -1283,6 +1314,7 @@ impl World {
             Phase::Done => {
                 if self.role == Role::Guided {
                     // The match goes on for the others.
+                    self.flow();
                     self.move_the_rest(events);
                 }
                 if self.putt.is_some() {
@@ -1305,7 +1337,10 @@ impl World {
         ] {
             *t = (*t - DT).max(0.0);
         }
-        if self.combo_left <= 0.0 {
+        if self.is_cut_up() {
+            self.keep_going();
+            self.flow();
+        } else if self.combo_left <= 0.0 {
             self.combo = 0;
         }
 
@@ -1317,6 +1352,8 @@ impl World {
         // Whoever is done with a hole in a match stays out of every car.
         let stays = self.putt.is_some_and(|round| round.watching);
         let input = Input { door: input.door && !stays, fix: input.fix && !stays, ..input };
+        // Nobody gets out in the middle of a motorway.
+        let input = if self.is_cut_up() { Input { door: false, fix: false, ..input } } else { input };
         if self.foot.is_some() {
             match self.life {
                 Life::Alive => self.on_foot(input, events),
@@ -1361,9 +1398,12 @@ impl World {
                     self.fly_out(blow, events);
                 } else if self.throws_off(lost) {
                     self.throw_off(blow, events);
-                } else if lost > self.car.kind.spec().crash_speed {
+                } else if self.wrecks(lost) {
                     self.crash(events);
                 } else {
+                    if self.is_cut_up() {
+                        self.end_combo();
+                    }
                     events.push(if lost > 1.5 { Event::Bump(lost) } else { Event::Scrape });
                 }
             }
@@ -1380,6 +1420,9 @@ impl World {
         }
         if self.role == Role::Guided {
             self.against_rivals(events);
+        }
+        if self.is_cut_up() {
+            return;
         }
         if self.mode == Mode::Race {
             if self.car.s >= COURSE_LENGTH && self.life == Life::Alive {
@@ -1426,6 +1469,9 @@ impl World {
                     if gap < if self.car.kind.is_bike() { NEAR_ON_A_BIKE } else { NEAR_MISS_GAP } {
                         self.near_miss(gap, closing, events);
                     }
+                    if was_ahead {
+                        self.passed(theirs.x > self.car.x, gap, closing, events);
+                    }
                 }
             }
             if self.invulnerable > 0.0 {
@@ -1467,7 +1513,9 @@ impl World {
                 self.throw_off(blow, events);
                 return;
             }
-            if lost > spec.crash_speed && self.putt.is_none() {
+            // How hard it was for two of the same weight, or a heavy car could plow through all of a run.
+            let felt = if self.is_cut_up() { lost.max((lost + gained) / 2.0) } else { lost };
+            if self.wrecks(felt) && self.putt.is_none() {
                 self.crash(events);
             } else if gained > 9.0 && gained > 1.5 * lost && fresh {
                 events.push(Event::Rammed(gained));
@@ -1479,12 +1527,15 @@ impl World {
         }
     }
 
-    fn crash(&mut self, events: &mut Vec<Event>) {
+    pub(crate) fn crash(&mut self, events: &mut Vec<Event>) {
         self.crashed = CRASH_SECONDS;
         self.crashes += 1;
         self.boost *= 0.5;
         self.car.boosting = false;
         events.push(Event::Crash);
+        if self.cut.is_some_and(|run| !run.practice) {
+            self.phase = Phase::Done;
+        }
     }
 
     /// Back on the road, facing the ball, in a clear lane that goes that way.

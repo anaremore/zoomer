@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, exact::Exact, putt};
+use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, exact::Exact, putt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -26,6 +26,8 @@ pub enum Road {
     BeachBoulevard,
     /// Nine small holes on felt: see `putt.rs`. Never with traffic, and never a race.
     PuttPalace,
+    /// The endless highway: see `cutup.rs`. Not in `EVERY`, as it is chosen as a mode.
+    CutUp,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -72,9 +74,22 @@ const SPIRAL: [Bend; 9] = [
     (2420.8, 2595.7, 62.0),
     (2635.7, 2784.5, -85.0),
 ];
+/// One lap of the endless highway: wide sweeps that add up to no turn at all, as its end has
+/// to fit its start.
+const HIGHWAY: [Bend; 5] = [
+    (300.0, 900.0, 1400.0),
+    (1100.0, 1800.0, -1200.0),
+    (2000.0, 2500.0, 1500.0),
+    (2700.0, 3300.0, -1300.0),
+    (3400.0, 3850.0, HIGHWAY_LAST),
+];
+const HIGHWAY_LAST: f32 = 1483.5463;
 /// Start, end and how much higher the end is (m).
 type Climb = (f32, f32, f32);
 const SPIRAL_CLIMBS: [Climb; 2] = [(664.0, 1484.0, 29.0), (1545.0, 2830.0, -86.0)];
+/// These add up to nothing too.
+const HIGHWAY_CLIMBS: [Climb; 4] =
+    [(150.0, 950.0, 7.0), (1000.0, 1900.0, -9.0), (2100.0, 2900.0, 6.0), (3000.0, 3800.0, -4.0)];
 /// Where the ball runs on the smooth concrete of the spiral.
 const SMOOTH: (f32, f32) = (690.0, 1460.0);
 /// Where the upper deck of the spiral hangs over the lower one, and how high.
@@ -118,8 +133,15 @@ impl Road {
         self as u8
     }
 
+    pub fn is_known(index: u8) -> bool {
+        usize::from(index) < Self::EVERY.len() || index == Road::CutUp.index()
+    }
+
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
+        if index == Road::CutUp.index() {
+            return Road::CutUp;
+        }
         Self::EVERY.get(index as usize).copied().unwrap_or_default()
     }
 
@@ -132,7 +154,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // Nobody else drives here, so it is one that everybody has anyway.
-            Road::PuttPalace => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp => CarKind::Coupe,
         }
     }
 
@@ -144,6 +166,7 @@ impl Road {
             Road::MidnightSpiral => "Midnight Spiral",
             Road::BeachBoulevard => "Beach Boulevard",
             Road::PuttPalace => "Putt Palace",
+            Road::CutUp => "Endless Highway",
         }
     }
 
@@ -155,6 +178,7 @@ impl Road {
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
             Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
+            Road::CutUp => "Coast, city and canyon, with ever more traffic",
         }
     }
 
@@ -172,6 +196,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
+            Road::CutUp => 0,
         }
     }
 
@@ -182,7 +207,7 @@ impl Road {
             Road::MidnightSpiral => 195.0,
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
-            Road::PuttPalace => 360.0,
+            Road::PuttPalace | Road::CutUp => 360.0,
         }
     }
 
@@ -194,7 +219,9 @@ impl Road {
             Road::RoughSide => &ROUGH,
             Road::MidnightSpiral => &SPIRAL,
             Road::BeachBoulevard => &BEACH,
+            Road::CutUp => &HIGHWAY,
         };
+        let s = self.lap(s);
         for &(start, end, radius) in bends {
             if s > start && s < end {
                 let t = ((s - start).min(end - s) / EASE).min(1.0);
@@ -208,11 +235,23 @@ impl Road {
         match self {
             Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
+            Road::CutUp => &HIGHWAY_CLIMBS,
         }
+    }
+
+    /// The endless road starts over after every lap.
+    fn lap(self, s: f32) -> f32 {
+        if self == Road::CutUp { s.wrapped(LAP) } else { s }
+    }
+
+    /// Nothing gets any further than this.
+    pub fn end(self) -> f32 {
+        COURSE_LENGTH + if self == Road::CutUp { LAP } else { 500.0 }
     }
 
     /// Height of the road above the start, in meters.
     pub fn elevation(self, s: f32) -> f32 {
+        let s = self.lap(s);
         // How far into an easing the climb has come, as a share of `EASE`.
         let eased = |t: f32| t * t * t - t * t * t * t / 2.0;
         let mut height = 0.0;
@@ -229,6 +268,7 @@ impl Road {
 
     /// Slope: meters up for each meter along.
     pub fn climb(self, s: f32) -> f32 {
+        let s = self.lap(s);
         for &(start, end, rise) in self.climbs() {
             if s > start && s < end {
                 let t = ((s - start).min(end - s) / EASE).min(1.0);
@@ -240,6 +280,7 @@ impl Road {
 
     /// How fast the slope changes: positive in a dip, negative over a crest.
     pub fn crest(self, s: f32) -> f32 {
+        let s = self.lap(s);
         for &(start, end, rise) in self.climbs() {
             if s > start && s < end {
                 let (from, to) = (s - start, end - s);

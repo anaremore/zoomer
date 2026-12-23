@@ -77,6 +77,8 @@ pub struct Player {
     pub playing: bool,
     /// What they have on the card of mini golf.
     pub card: protocol::Card,
+    /// In Cut Up, the best run of this match that is over.
+    pub best: u32,
     pub result: Option<PlayerResult>,
 }
 
@@ -86,6 +88,8 @@ pub struct PlayerResult {
     pub strokes: u32,
     pub style_strokes: u32,
     pub score: f32,
+    /// Of the best run in Cut Up.
+    pub points: u32,
     pub holed: bool,
     /// The special car they finished in, which the server says is theirs.
     pub won: Option<sim::CarKind>,
@@ -223,6 +227,20 @@ impl Remote {
     }
 }
 
+/// How it goes for one of the others in Cut Up, however far away they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Runner {
+    pub id: u8,
+    /// Where they are, as seen from our lap of the road.
+    pub s: f32,
+    /// Of the run they are on, or were on last.
+    pub points: u32,
+    pub going: bool,
+}
+
+/// Others who are further away than this on the endless highway are not drawn.
+const IN_SIGHT: f32 = 1300.0;
+
 #[derive(Resource, Default)]
 pub struct Session {
     pub status: Status,
@@ -232,6 +250,10 @@ pub struct Session {
     /// Where we could go back to, once we are out of it.
     pub left: Option<Left>,
     pub remotes: Vec<Remote>,
+    /// Everybody else in a match of Cut Up.
+    pub runners: Vec<Runner>,
+    /// What our world called `World::base` when it was last asked. The places of the others count from there.
+    pub base: i32,
     /// Shown to the player, in plain words.
     pub error: Option<String>,
     pub ping_ms: f32,
@@ -259,6 +281,20 @@ pub struct Session {
 }
 
 impl Session {
+    /// Our best run of Cut Up in this match, among those that are over.
+    pub fn own_best(&self) -> u32 {
+        self.room.as_ref().and_then(|r| r.players.iter().find(|p| p.id == r.you)).map_or(0, |p| p.best)
+    }
+
+    /// Follows our world to another lap. Call whenever it may have moved.
+    pub fn rebase(&mut self, world: &sim::World) {
+        let by = (std::mem::replace(&mut self.base, world.base()) - self.base) as f32;
+        if by != 0.0 {
+            self.remotes.iter_mut().for_each(|r| r.car.s += by);
+            self.runners.iter_mut().for_each(|r| r.s += by);
+        }
+    }
+
     /// The room as it was in the match on the screen, also once that is over.
     pub fn played(&self) -> Option<&Room> {
         self.card.as_ref().filter(|_| self.status == Status::Results).or(self.room.as_ref())
@@ -338,6 +374,11 @@ impl Online {
         self.0.password(server)
     }
 
+    /// Our best run of Cut Up in this match, among those that are over.
+    pub fn best(&self) -> u32 {
+        self.0.best()
+    }
+
     /// The computer drove for some of this match, so it is for no leaderboard.
     pub fn helped(&mut self, yes: bool) {
         self.0.helped = yes;
@@ -414,6 +455,13 @@ fn receive(
         game.line_up(online.0.slot());
         online.0.line_up(&mut game.world);
         screen.set(Screen::Playing);
+    }
+    // They were heard counting from the very start of the road.
+    session.base = 0;
+    session.rebase(&game.world);
+    if game.world.is_cut_up() {
+        let here = game.world.car.s;
+        session.remotes.retain(|r| (r.car.s - here).abs() < IN_SIGHT);
     }
     for r in &mut session.remotes {
         // Where our own shove has already put them.

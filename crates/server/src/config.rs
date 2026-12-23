@@ -123,7 +123,7 @@ pub struct Preset {
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
-const MODES: [&str; 2] = ["golf", "race"];
+const MODES: [&str; 3] = ["golf", "race", "cut up"];
 const OFF_ON: [&str; 2] = ["off", "on"];
 const CARS: [&str; 2] = ["any car", "golf carts"];
 
@@ -166,7 +166,7 @@ struct Written {
 #[serde(deny_unknown_fields)]
 struct WrittenLobby {
     name: String,
-    course: String,
+    course: Option<String>,
     #[serde(default = "golf")]
     mode: String,
     #[serde(default = "medium")]
@@ -317,10 +317,17 @@ impl WrittenLobby {
         if self.count == 0 || self.count > MAX_LISTED {
             return Err(format!("count must be from 1 to {MAX_LISTED}"));
         }
-        let road = Road::EVERY[choose("course", &self.course, &courses)?];
+        let mode = choose("mode", &self.mode, &MODES)?;
+        let road = if mode == 2 {
+            // It has a road of its own.
+            Road::CutUp
+        } else {
+            let course = self.course.as_ref().ok_or("missing field `course`")?;
+            Road::EVERY[choose("course", course, &courses)?]
+        };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
-        let mode = [Mode::Golf, Mode::Race][choose("mode", &self.mode, &MODES)?];
+        let mode = if mode == 0 { Mode::Golf } else { Mode::Race };
         if road == Road::PuttPalace && mode == Mode::Race {
             return Err(format!("{} is only for golf", road.name()));
         }

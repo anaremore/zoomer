@@ -120,6 +120,9 @@ enum Inside {
     /// Sits where the camera goes, so it is only there from outside.
     Driver,
 }
+/// Lies or flies about in the world, and has to come along where the endless road starts over.
+#[derive(Component)]
+pub struct OnRoad;
 #[derive(Component)]
 struct Mark(usize);
 /// A lamp over the start: which one, and whether it is the green one.
@@ -691,6 +694,7 @@ fn setup(
             Visibility::Hidden,
             NotShadowCaster,
             Mark(i),
+            OnRoad,
         ));
     }
     for _ in 0..SHARDS {
@@ -701,6 +705,7 @@ fn setup(
             Visibility::Hidden,
             NotShadowCaster,
             Shard::default(),
+            OnRoad,
         ));
     }
 
@@ -817,7 +822,7 @@ fn relight(
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
     // Pieces with lamps have an ink of their own. Where evening falls during a round, they follow.
-    if now.0 == Road::PuttPalace {
+    if matches!(now.0, Road::PuttPalace | Road::CutUp) {
         inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, ink)| ink.look = course.palette);
     }
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
@@ -852,6 +857,8 @@ struct Built {
     road: Vec<(i32, Mesh, Option<Mesh>)>,
     pieces: Vec<BuiltPiece>,
     finish: Option<Mesh>,
+    /// What an endless road begins with.
+    highway: Vec<(i64, crate::highway::Built)>,
 }
 
 struct BuiltPiece {
@@ -931,7 +938,8 @@ fn build_course(road: Road, mode: Mode) -> Built {
     });
     let pieces = pieces.collect();
     let finish = finish.map(|finish| finish(mode)).filter(|f| !f.is_empty()).map(|f| f.build());
-    Built { road: bends, pieces, finish }
+    let highway = if road == Road::CutUp { crate::highway::prepare() } else { vec![] };
+    Built { road: bends, pieces, finish, highway }
 }
 
 /// The next course, made behind the menus while the last one is still there.
@@ -957,7 +965,7 @@ impl Ahead {
 }
 
 /// Lays out the road and everything beside it when the course changes.
-fn spawn_world(
+pub fn spawn_world(
     mut commands: Commands,
     game: Res<Game>,
     look: Res<Look>,
@@ -968,6 +976,7 @@ fn spawn_world(
     mut shown: Local<Option<(Road, Mode)>>,
     mut lit: Local<Vec<(Handle<Ink>, Vec<Lamp>)>>,
     mut sky: Local<Option<Weather>>,
+    mut highway: ResMut<crate::highway::Scenery>,
 ) {
     let now @ (road, mode) = (game.world.road, game.world.mode);
     let course = courses::look(courses::hour(&game.world));
@@ -987,6 +996,7 @@ fn spawn_world(
     lit.clear();
     let Stage { own, liven, crowd, finish, gate, .. } = courses::stage(road);
     let built = ahead.take(road, mode);
+    highway.begin_with(built.highway);
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
@@ -1073,7 +1083,8 @@ fn spawn_world(
     if gate {
         spawn(look.start.clone(), start);
     }
-    for i in 0..3 {
+    // Nobody waits for them on the endless road.
+    for i in 0..if road == Road::CutUp { 0 } else { 3 } {
         for (green, mesh) in look.lamps.iter().enumerate() {
             commands.spawn((
                 Ground,
@@ -1122,7 +1133,9 @@ fn spawn_traffic(
             body.0 = mesh.clone();
         }
     }
-    let key = (game.world.road, game.seed, game.density);
+    // On the endless road others take their places all the time: see `highway::repaint`.
+    let seed = if game.world.is_cut_up() { 0 } else { game.seed };
+    let key = (game.world.road, seed, game.density);
     if look.shown == Some(key) {
         return;
     }
@@ -1371,7 +1384,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
     let done = 1.0 - (left / sim::INTRO).clamp(0.0, 1.0);
     let part = |from: f32, to: f32| ((done - from) / (to - from)).clamp(0.0, 1.0);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
-    let (front, middle) = (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0);
+    let (front, middle) = if road == Road::CutUp { (car.s, 0.0) } else { (sim::GRID, sim::TEE_X + LANE_WIDTH / 2.0) };
     let spot = |x: f32, y: f32, ahead: f32| at(road, x, y, front + ahead);
     // The driver's face, and a point this far from it: right, up and ahead.
     let (spec, seat) = (car.kind.spec(), garage::fit(car.kind).eye);
@@ -1409,7 +1422,7 @@ fn intro_shot(road: Road, car: &sim::Car, left: f32, last: (Vec3, Vec3), arrival
 
 /// During the introduction everyone looks at the cars from outside.
 pub fn view(game: &Game, settings: &Settings) -> View {
-    let chase = game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
+    let chase = game.wreck.is_some() || game.intro().is_some() || game.ending().is_some() || game.guest.is_some() || game.film.is_rolling() || game.world.foot.is_some();
     if chase { View::Chase } else { settings.view }
 }
 
@@ -1531,6 +1544,7 @@ fn marks(
 
 fn place(
     game: Res<Game>,
+    doors: Res<crate::doors::swing::Doors>,
     settings: Res<Settings>,
     mut car: Single<
         (&mut Transform, &mut Visibility),
@@ -1553,9 +1567,11 @@ fn place(
     let w = &game.world;
     let (transform, visible) = &mut *car;
     **transform = pose(w) * hop.now;
-    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && w.clock > 5.0
+    let blink = w.phase == Phase::Playing && w.invulnerable > 0.3 && (w.clock > 5.0 || w.cut.is_some_and(|run| run.number > 0))
         && !view(&game, &settings).on_board();
-    **visible = if w.foot.is_some() || blink && (w.time * 12.0) as i32 % 2 == 0 {
+    // Whoever watches others in Cut Up goes along with them.
+    let away = w.is_cut_up() && game.spectates.is_some();
+    **visible = if w.foot.is_some() || away || blink && (w.time * 12.0) as i32 % 2 == 0 {
         Visibility::Hidden
     } else {
         Visibility::Inherited
@@ -1631,7 +1647,8 @@ fn place(
     marker.rotation = Quat::from_rotation_y(w.time * 2.0);
 
     for (body, mut t, mut v) in &mut traffic {
-        let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
+        let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)))
+            .filter(|b| !crate::highway::in_the_way(&game, b, w.loose_at(body.0).is_some()));
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
         let (y, tilt) = if w.road == Road::PuttPalace {
@@ -1644,14 +1661,16 @@ fn place(
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
-            let (sin, cos) = l.roll.sin_cos();
+            let bike = w.is_bike(body.0 as u32);
+            let roll = if bike { l.roll * (1.0 - doors.picked_up(body.0 as u32)) } else { l.roll };
+            let (sin, cos) = roll.sin_cos();
             let height = w.traffic.vehicles[body.0].kind.size().1;
-            t.translation.y += if w.is_bike(body.0 as u32) {
-                bikes::lifted(w.traffic.vehicles[body.0].kind.car(), l.roll)
+            t.translation.y += if bike {
+                bikes::lifted(w.traffic.vehicles[body.0].kind.car(), roll)
             } else {
                 sin.abs() * b.half_width + (-cos).max(0.0) * height
             };
-            t.rotation *= Quat::from_rotation_z(-l.roll);
+            t.rotation *= Quat::from_rotation_z(-roll);
             // Shrinks away when the wreck is cleared.
             let left = l.wrecked.map_or(1.0, |s| (sim::Loose::CLEARED - s) / 0.3);
             t.scale = Vec3::splat(left.clamp(0.0, 1.0));
@@ -1942,7 +1961,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals): (Res<Still>, Res<Arrivals>),
+    (still, arrivals, doors): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>),
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -1950,7 +1969,7 @@ fn camera(
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
     mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
-    (mut foot, mut caddie): (Local<crate::foot::View>, Local<palace::View>),
+    (mut foot, mut caddie, mut last): (Local<crate::foot::View>, Local<palace::View>, Local<Vec3>),
 ) {
     let car = &game.world.car;
     let view = view(&game, &settings);
@@ -2049,7 +2068,8 @@ fn camera(
         **transform = foot.behind(&game.world, walker, controls.orbit, dt);
         transform.translation += jitter * 0.4;
     }
-    **transform = foot.settle(game.world.foot.is_some(), **transform, dt);
+    let eyes = doors.eyes().filter(|_| settings.view.on_board());
+    **transform = foot.settle(&game.world, **transform, eyes, settings.view.on_board(), dt);
     let mut fov = *fov;
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = if road == Road::PuttPalace {
@@ -2062,6 +2082,11 @@ fn camera(
     }
     if let Some(finale) = game.ending() {
         let (eye, aim, wide) = finale.shot(&game.world);
+        **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        fov = wide;
+    }
+    if let Some(wreck) = game.wreck {
+        let (eye, aim, wide) = crate::highway::shot(&game, wreck.age, (eye, aim, fov));
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }
@@ -2093,7 +2118,10 @@ fn camera(
     }
     blur.shutter_angle = 0.7 * effects;
     // With effects off there is nothing to look up.
-    blur.samples = if effects > 0.0 { BLUR_SAMPLES } else { 0 };
+    // Nor is there when the camera is suddenly somewhere else, which would smear all of the picture.
+    let jumped = last.distance(transform.translation) > 12.0;
+    *last = transform.translation;
+    blur.samples = if effects > 0.0 && !jumped { BLUR_SAMPLES } else { 0 };
     let rush = ((car.speed - 42.0) / 45.0).clamp(0.0, 1.0) + if car.boosting { 0.4 } else { 0.0 };
     // No speed lines over the slow motion.
     let rush = if game.ending().is_some() || game.film.is_rolling() || game.world.foot.is_some() { 0.0 } else { rush };

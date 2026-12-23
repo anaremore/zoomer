@@ -333,7 +333,7 @@ pub fn read(
             game.say(format!("WHEEL {:.0}%", settings.wheel_strength * 100.0), 1.0);
         }
         // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
-        if c.newly(Action::Camera) && !game.world.putt.is_some_and(|r| r.watching) {
+        if c.newly(Action::Camera) && !game.world.putt.is_some_and(|r| r.watching) && game.wreck.is_none() {
             settings.view = settings.view.step(1);
         }
     }

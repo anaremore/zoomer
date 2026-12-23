@@ -449,6 +449,10 @@ impl World {
     /// Off the bike and along the road, while it slides on by itself. Nobody dies of it, and
     /// the bike can be picked up and ridden on.
     pub(crate) fn throw_off(&mut self, blow: Blow, events: &mut Vec<Event>) {
+        // On the endless road nobody is ever on foot. A fall ends the run like any bad crash.
+        if self.is_cut_up() {
+            return self.crash(events);
+        }
         let (body, balance) = (self.car.body(), self.car.balance());
         let (sin, cos) = body.yaw.sine_cosine();
         // The bike lost its speed, but not whoever was sitting on it.

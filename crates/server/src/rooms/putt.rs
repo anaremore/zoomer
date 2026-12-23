@@ -183,7 +183,7 @@ impl Party {
         for seat in self.seats.iter_mut().filter(|s| s.playing && usize::from(s.round.card.holes) == HOLES) {
             let (card, helped) = (seat.round.card, seat.round.helped);
             let finish = Finish { ticks: card.spent, strokes: card.total(), style_strokes: 0, helped };
-            seat.result.get_or_insert(Score { finish, holed: true, won: None });
+            seat.result.get_or_insert(Score { finish, holed: true, won: None, points: 0 });
         }
     }
 

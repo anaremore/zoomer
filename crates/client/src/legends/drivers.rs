@@ -114,6 +114,13 @@ pub struct Star {
     hopper: Option<Hopper>,
 }
 
+impl Star {
+    /// The body of one that hops, which is drawn on its own, and what is inside that.
+    pub fn shell(&self) -> Option<(Entity, Entity)> {
+        self.hopper.as_ref().map(|h| (h.body, self.inside))
+    }
+}
+
 /// Seats a driver in every legendary car that has just been put on the road.
 pub fn seat_them(
     mut commands: Commands,

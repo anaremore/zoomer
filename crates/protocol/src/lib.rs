@@ -43,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 24;
+pub const VERSION: u16 = 25;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -61,6 +61,8 @@ pub const COLORS: u8 = 4;
 /// Average distance between vehicles in a lane, for each `Setup::density`. The last
 /// is an empty road.
 pub const SPACINGS: [f32; 4] = [130.0, 80.0, 50.0, 100_000.0];
+/// How long a match on the endless highway goes on, in steps.
+pub const CUT_UP: u32 = 5 * 60 * TICK_RATE;
 pub const NAME_LENGTH: usize = 16;
 pub const LOBBY_NAME_LENGTH: usize = 24;
 pub const CODE_LENGTH: usize = 5;
@@ -227,7 +229,7 @@ pub struct Event {
 
 impl Event {
     pub fn is_valid(&self) -> bool {
-        (self.road as usize) < sim::Road::EVERY.len()
+        sim::Road::is_known(self.road)
     }
 }
 
@@ -336,8 +338,8 @@ pub struct Move {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Now {
     Loose(Loose),
-    /// Back on the rails, with this `sim::Vehicle::start`.
-    Rails(u32),
+    /// Back on the rails, with this `sim::Vehicle::start`, counted from the very start of the road.
+    Rails(i64),
     /// Some player drives it, so it is wherever that player is.
     Driven,
 }
@@ -507,6 +509,8 @@ pub struct Player {
     pub deaths: u8,
     /// Of mini golf. Empty on the other courses.
     pub card: Card,
+    /// Of Cut Up: the best run so far, without the one that is still going.
+    pub best: u32,
     pub result: Option<Score>,
 }
 
@@ -529,6 +533,8 @@ pub struct Score {
     pub holed: bool,
     /// `sim::CarKind::index` of the special car they finished in, which is theirs now.
     pub won: Option<u8>,
+    /// Of the best run in Cut Up. Nothing anywhere else.
+    pub points: u32,
 }
 
 impl Score {
@@ -541,6 +547,9 @@ impl Score {
         if road == sim::Road::PuttPalace {
             // Nobody has a hundred strokes or a thousand seconds.
             return self.finish.strokes as f32 * 1000.0 + self.seconds();
+        }
+        if road == sim::Road::CutUp {
+            return -(self.points as f32);
         }
         let strokes = self.finish.strokes.saturating_sub(self.finish.style_strokes as u16);
         self.seconds() + strokes as f32 * sim::STROKE_SECONDS
@@ -560,7 +569,16 @@ pub struct State {
     pub damage: Damage,
     /// How many times they have died in this match.
     pub deaths: u8,
+    pub run: Run,
     pub body: Body,
+}
+
+/// How it goes in Cut Up. Nothing anywhere else.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    /// Counts up whenever they go again.
+    pub number: u8,
+    pub points: u32,
 }
 
 impl State {
@@ -723,6 +741,18 @@ impl From<Ball> for sim::Ball {
 }
 
 impl Loose {
+    /// The same with what everybody calls it, and where that is from the very start of the road.
+    pub fn told(l: &sim::Loose, world: &sim::World) -> (u16, Self) {
+        let loose = Self::of(l);
+        (world.tag(l.vehicle as usize), Self { s: loose.s + world.base() * 100, ..loose })
+    }
+
+    /// Back from that. None if there is no such vehicle around here.
+    pub fn heard(&self, tag: u16, world: &sim::World) -> Option<sim::Loose> {
+        let here = Self { s: self.s.checked_sub(world.base() * 100)?, ..*self };
+        here.on(&world.traffic, world.tagged(tag)? as u16)
+    }
+
     pub fn of(l: &sim::Loose) -> Self {
         let air = Air {
             y: cm(l.body.y) as i16,
@@ -987,7 +1017,7 @@ impl Setup {
 
     pub fn is_valid(&self) -> bool {
         (self.density as usize) < SPACINGS.len()
-            && (self.road as usize) < sim::Road::EVERY.len()
+            && sim::Road::is_known(self.road)
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Forecast::ALL.len()
     }
@@ -995,6 +1025,11 @@ impl Setup {
     /// On the putting course.
     pub fn is_putt(&self) -> bool {
         self.road == sim::Road::PuttPalace.index()
+    }
+
+    /// On the endless highway, where whoever has the best run wins.
+    pub fn is_cut_up(&self) -> bool {
+        self.road == sim::Road::CutUp.index()
     }
 
     /// Whether everybody gets a golf cart, whatever they chose.
@@ -1007,8 +1042,12 @@ impl Setup {
         sim::putt::Row::new(self.seed, players, self.in_carts())
     }
 
-    /// The same without what makes no sense: mini golf is never a race, and has no traffic.
+    /// The same without what makes no sense: mini golf is never a race, and has no traffic. The
+    /// endless highway has the traffic it has, in clear weather, and there one crash is enough.
     pub fn tidy(self) -> Self {
+        if self.is_cut_up() {
+            return Self { mode: Mode::Race, density: 2, damage: sim::Harm::Off.index(), weather: 0, balls: true, carts: true, ..self };
+        }
         if !self.is_putt() {
             return self;
         }
@@ -1079,10 +1118,12 @@ mod tests {
                     bot: true,
                     deaths: 255,
                     card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
+                    best: u32::MAX,
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
                         won: None,
+                        points: u32::MAX,
                     }),
                 })
                 .collect(),
@@ -1114,7 +1155,7 @@ mod tests {
             for _ in 0..5000 {
                 w.step(sim::bot::drive(&w), &mut Vec::new());
             }
-            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), deaths: 0, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
+            State { tick: w.tick, ride: 400, damage: Damage(w.car.damage), deaths: 0, run: Run { number: 255, points: u32::MAX }, body: Body::Driving(Car::of(&w.car, 0.4, -9.0)) }
         })
         .clone()
     }
@@ -1137,7 +1178,7 @@ mod tests {
             act: Act::Entering(u16::MAX),
             since: 255,
         };
-        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), deaths: 255, body: Body::Ghost(Haunt { foot, since: u32::MAX, on: Some(u16::MAX) }) }
+        State { tick: u32::MAX, ride: u16::MAX, damage: ruin(), deaths: 255, run: Run { number: 255, points: u32::MAX }, body: Body::Ghost(Haunt { foot, since: u32::MAX, on: Some(u16::MAX) }) }
     }
 
     fn report() -> Report {
@@ -1237,8 +1278,8 @@ mod tests {
         let usual = Play { state: Some(state()), ..Play::default() };
         let size = encode(&ToServer::Play(usual)).len();
         println!("usual update {size} B, ball {} B", encode(&report()).len());
-        // Two dented parts are 3 of these.
-        assert!(size < 35, "{size}");
+        // Two dented parts are 3 of these, and the run of Cut Up is 2.
+        assert!(size < 37, "{size}");
         let many = Play { shoves: vec![play().shoves[0]; SHOVES_AT_ONCE + 1], ..Play::default() };
         assert!(decode_to_server(&encode(&ToServer::Play(many))).is_err());
     }
@@ -1354,11 +1395,11 @@ mod tests {
         (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);
         w.clock = w.played as f32 / TICK_RATE as f32;
         let finish = Finish { ticks: w.played, strokes: 7, style_strokes: 1, helped: false };
-        assert_eq!(Score { finish, holed: true, won: None }.total(w.road), w.score());
+        assert_eq!(Score { finish, holed: true, won: None, points: 0 }.total(w.road), w.score());
         let mut w = w.with_road(sim::Road::PuttPalace);
         let round = w.putt.as_mut().unwrap();
         (round.card, round.spent) = ([2; 9], 9000);
         let finish = Finish { ticks: 9000, strokes: 18, style_strokes: 0, helped: false };
-        assert_eq!(Score { finish, holed: true, won: None }.total(w.road), w.score());
+        assert_eq!(Score { finish, holed: true, won: None, points: 0 }.total(w.road), w.score());
     }
 }

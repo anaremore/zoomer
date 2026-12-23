@@ -37,8 +37,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course has one of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", bike: None", "");
+    // Only the putting course, bikes and the endless road have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", stream: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -63,7 +63,7 @@ struct Round {
     setup: Setup,
     /// Random input instead of the bot, for all that the bot never does.
     wild: bool,
-    /// Where it begins on the putting course.
+    /// Where it begins on the putting course. On the endless road, 1 is practice.
     hole: usize,
 }
 
@@ -106,8 +106,14 @@ fn rounds() -> Vec<Round> {
         let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, hole as u64 + 1);
         all.push(Round { setup: Setup { harm: harm(hole), weather: weather(hole), ..setup }, wild: true, hole });
     }
+    // So did the endless road. Crashes don't end practice, so that it gets round to the start again.
+    for n in 0..6 {
+        let car = CARS[(n * 5 + 1) % CARS.len()];
+        let setup = Setup { harm: Harm::Off, ..setup(Road::CutUp, Mode::Race, 2, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
+    }
     for car in BIKES {
-        for (i, road) in Road::ALL.into_iter().filter(|r| *r != Road::PuttPalace).enumerate() {
+        for (i, road) in Road::ALL.into_iter().filter(|r| *r != Road::PuttPalace && *r != Road::CutUp).enumerate() {
             for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
                 let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
                 let setup = Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, (n % 3) as u8, car, seed) };
@@ -116,6 +122,11 @@ fn rounds() -> Vec<Round> {
         }
         let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, 1);
         all.push(Round { setup, wild: true, hole: 3 });
+        // With and without practice, where a fall isn't the end.
+        for hole in 0..2 {
+            let setup = Setup { harm: Harm::Off, ..self::setup(Road::CutUp, Mode::Race, 2, car, all.len() as u64 + 1) };
+            all.push(Round { setup, wild: false, hole });
+        }
     }
     all
 }
@@ -123,6 +134,9 @@ fn rounds() -> Vec<Round> {
 /// Plays a round and calls `look` after every step.
 fn play(round: Round, mut look: impl FnMut(&World)) {
     let mut w = round.setup.world();
+    if let Some(run) = &mut w.cut {
+        run.practice = round.hole == 1;
+    }
     let (mut input, mut events) = (Input::default(), Vec::new());
     let mut dice = Dice(round.setup.seed);
     while w.played < LONGEST * TICK_RATE && w.phase != Phase::Done {
@@ -220,7 +234,9 @@ fn same_on_every_computer() {
     if std::env::var_os("BLESS").is_some() {
         let new = expected.lines().next() != text.lines().next();
         // Another course at the end changes no round there was, and one that nobody can choose yet is on no leaderboard.
-        let hidden = |l: &&str| l.starts_with("PuttPalace") && !Road::ALL.contains(&Road::PuttPalace);
+        let hidden = |l: &&str| {
+            [Road::PuttPalace, Road::CutUp].iter().any(|r| l.starts_with(&format!("{r:?}")) && !Road::ALL.contains(r))
+        };
         // Neither does another car, with rounds of its own at the end.
         let new = new || text.starts_with(expected.trim_end());
         let new = new || text.lines().filter(|l| !hidden(l)).eq(expected.lines().filter(|l| !hidden(l)));
