@@ -561,10 +561,10 @@ fn main() -> AppExit {
     let intro = flag("--intro");
     let along = flag("--along");
     let postcards = value("--postcards");
-    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot") || flag("--emotes") || flag("--doors") || flag("--repairs");
+    let auto = net::Auto::new(&args);
+    let bot = screenshots.is_some() || postcards.is_some() || (along && !auto.on) || flag("--bot") || flag("--emotes") || flag("--doors") || flag("--repairs");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
-    let auto = net::Auto::new(&args);
     let showroom = value("--showroom");
     #[cfg(feature = "trial")]
     let trial = flag("--trial-update");

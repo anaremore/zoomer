@@ -33,7 +33,7 @@ const EVENTS: [Event; 12] = [
     event(Race, Road::BeachBoulevard),
     event(Race, Road::CutUp),
     event(Getaway, Road::LongDrive),
-    event(Getaway, Road::BeachBoulevard),
+    event(Getaway, Road::RoughSide),
 ];
 
 /// Those that can be played on this server. No course is left without a card.
