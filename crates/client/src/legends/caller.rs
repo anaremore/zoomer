@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    bodywork::{Hull, grounded, lamp, mirror},
+    bodywork::{Hull, lamp, mirror},
     rough::crew,
     scene::{DARK, GLASS, LAMP, PAINT, TAIL},
 };
@@ -13,6 +13,7 @@ const GOLD: Rgb = 0xE8B23A;
 const CREAM: Rgb = 0xFFF1D6;
 /// The club's cars glow lime, cyan and violet. Nobody else gets gold.
 const GLOW: Rgb = 0xFFC23C;
+pub const LIGHT: Underglow = Underglow { half: (0.96, 2.66), colors: [GLOW, 0x9A6A24, 0xFFE9A8] };
 
 const HULL: Hull = Hull {
     half: (0.96, 2.68),
@@ -128,7 +129,6 @@ fn body(paint: Rgb) -> Shape {
         m.sphere(v(side * 0.92, 1.75, 2.55), Vec3::splat(0.035), (5, 7), |_, _| GOLD);
     }
     on_both_sides(&mut m, "SHOT CALLER", 0.135, (0.962, 0.40, -0.05), CREAM);
-    grounded(&mut m, 0.92, 2.62);
-    underglow(&mut m, (0.96, 2.66), [GLOW, 0x9A6A24, 0xFFE9A8]);
+    tubes(&mut m, &LIGHT);
     m
 }

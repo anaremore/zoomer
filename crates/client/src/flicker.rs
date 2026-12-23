@@ -216,10 +216,17 @@ fn look_at_all(jobs: impl IntoIterator<Item = impl FnOnce() -> usize + Send> + S
     assert_eq!(count.into_inner(), 0, "places flicker, see above");
 }
 
+/// A car and what is on the ground under it.
+fn standing(kind: CarKind, paint: crate::art::Rgb, wear: Wear) -> Shape {
+    let mut m = trim::whole(kind, paint, wear);
+    m.add(&crate::shade::shape(sim::Kind::Own(kind), wear), Transform::IDENTITY);
+    m
+}
+
 /// A car as others see it, with somebody in it.
 fn outside(kind: CarKind, wear: Wear, who: &Character) -> Shape {
     let paint = garage::paint(kind);
-    let mut m = trim::whole(kind, paint, wear);
+    let mut m = standing(kind, paint, wear);
     m.add(&seat::occupied(kind, paint, who, wear), Transform::IDENTITY);
     m.add(&Plate::default().shape(kind, wear), Transform::IDENTITY);
     m
@@ -229,7 +236,7 @@ fn outside(kind: CarKind, wear: Wear, who: &Character) -> Shape {
 fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     let paint = garage::paint(kind);
     let fit = garage::fit(kind);
-    let mut m = trim::whole(kind, paint, wear);
+    let mut m = standing(kind, paint, wear);
     m.add(&garage::cabin(kind, trim::paint(wear, paint)), Transform::from_translation(fit.eye));
     let turned = Quat::from_rotation_x(-0.38);
     m.add(&garage::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
@@ -265,7 +272,7 @@ fn nothing_flickers_on_a_car() {
         jobs.push(Box::new(move || look(&format!("{kind:?} outside"), &outside(kind, Wear::default(), &Character::default()), &Eyes::Around, 1.0)));
         jobs.push(Box::new(move || {
             let (shape, eyes) = inside(kind, Wear::default(), &Character::default());
-            let whole = trim::whole(kind, garage::paint(kind), Wear::default());
+            let whole = standing(kind, garage::paint(kind), Wear::default());
             look(&format!("{kind:?} inside"), &shape, &eyes, 0.2) + look(&format!("{kind:?} hood"), &whole, &Eyes::At(vec![garage::fit(kind).hood]), 0.5)
         }));
     }
@@ -309,7 +316,7 @@ fn nothing_flickers_on_the_road() {
         let place = |z: f32| Transform::from_xyz(0.0, 0.0, z);
         m.add(&on_it, place(-50.0));
         for (kind, z) in [(CarKind::Coupe, -48.0), (CarKind::Bus, -36.0)] {
-            let mut car = trim::whole(kind, garage::paint(kind), wearing(glow).wear);
+            let mut car = standing(kind, garage::paint(kind), wearing(glow).wear);
             car.take(|f| f.at.iter().any(|p| p.y > scene::MARK * 2.0));
             car.glowing().floor((-1.1, -0.8), (-6.0, 6.0), scene::MARK, 0x2C2440);
             car.add(&epic::floor::under_the_car(1), Transform::from_xyz(0.0, epic::floor::HIGH, 3.0));
@@ -371,7 +378,7 @@ fn nothing_flickers_on_a_dressed_car() {
                     Box::new(move || look(&format!("{kind:?} {}", item.key), &outside(kind, on.wear, &on.driver), &Eyes::Around, 1.0))
                 }
                 Shelf::Buddy => Box::new(move || {
-                    let mut m = trim::whole(kind, garage::paint(kind), Wear::default());
+                    let mut m = standing(kind, garage::paint(kind), Wear::default());
                     let doll = on.wear.buddy().expect("it is one");
                     m.add(&doll.figure(&Cast::default(), &Feel::default()), Transform::from_translation(epic::stand(kind)));
                     look(&format!("{kind:?} {}", item.key), &m, &Eyes::Around, 1.0)
@@ -409,7 +416,8 @@ fn nothing_flickers_on_a_wreck() {
                 let spec = kind.spec();
                 let size = (spec.half_width, spec.height, spec.half_length);
                 jobs.push(Box::new(move || {
-                    let m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
+                    let mut m = broken(&trim::whole(kind, garage::paint(kind), Wear::default()), size);
+                    m.add(&crate::shade::shape(sim::Kind::Own(kind), Wear::default()), Transform::IDENTITY);
                     look(&format!("{kind:?} {panel:?} {}", hurt.step(panel)), &m, &Eyes::Around, 100.0)
                 }));
             }

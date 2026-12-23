@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 
 use crate::{
     art::{Rgb, Shape, Surface, scatter},
-    bodywork::{Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, v},
+    bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
     garage::{SIREN, TAN},
     lettering::letters,
     spiral::dogleg,
@@ -230,7 +230,6 @@ pub fn muscle(paint: Rgb) -> Shape {
     for x in [-0.46, 0.12] {
         m.rod(v(x, 0.86, -0.31), v(x + 0.38, 0.91, -0.20), 0.009, 4, RUBBER);
     }
-    grounded(&mut m, 0.95, 2.3);
     m
 }
 
@@ -309,7 +308,6 @@ pub fn police(paint: Rgb) -> Shape {
     for x in [-0.46, 0.12] {
         m.rod(v(x, 0.92, -0.77), v(x + 0.38, 0.97, -0.66), 0.009, 4, RUBBER);
     }
-    grounded(&mut m, 0.95, 2.3);
     m
 }
 
@@ -396,7 +394,6 @@ pub fn pickup(paint: Rgb) -> Shape {
         m.rod(v(x, 1.16, -0.99), v(x + 0.38, 1.22, -0.88), 0.01, 4, RUBBER);
     }
     m.rod(v(0.86, 1.1, -1.0), v(0.88, 2.0, -0.72), 0.007, 4, CHROME);
-    grounded(&mut m, 1.0, 2.6);
     m
 }
 
@@ -498,7 +495,6 @@ pub fn golf_cart(paint: Rgb) -> Shape {
         if a < b { m.tri(p[0], p[1], p[2], CHERRY) } else { m.tri(p[1], p[0], p[2], CHERRY) };
     }
     bracket(&mut m, 0.34, 1.33);
-    grounded(&mut m, 0.60, 1.25);
     m
 }
 
@@ -629,7 +625,6 @@ pub fn ice_cream(paint: Rgb) -> Shape {
     for x in [-0.5, 0.12] {
         m.rod(v(x, 1.13, -2.42), v(x + 0.40, 1.20, -2.36), 0.01, 4, RUBBER);
     }
-    grounded(&mut m, 1.0, 2.5);
     m
 }
 
@@ -727,6 +722,5 @@ pub fn bus(paint: Rgb) -> Shape {
         m.rod(v(x, 1.47, -4.86), v(x + 0.62, 1.62, -4.83), 0.014, 4, RUBBER);
     }
     pipe(&mut m, v(0.85, 0.36, 4.80), 0.07, 0.24);
-    grounded(&mut m, 1.18, 4.85);
     m
 }

@@ -117,12 +117,7 @@ pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool,
     let bent: Vec<(Part, u8)> =
         Part::PANELS.into_iter().map(|p| (p, damage.step(p))).filter(|p| p.1 > 0).collect();
     let flat: Vec<Part> = Part::TIRES.into_iter().filter(|p| tires && damage.step(*p) == 2).collect();
-    // The light under a car and its shadow lie flat on the road, whatever happens above.
-    let on_the_road = |p: Vec3| p.y < crate::bodywork::SHADE + 0.01;
     let mut m = fine.moved(|p| {
-        if on_the_road(p) {
-            return p;
-        }
         let at = p / half;
         let mut to = p;
         for &(panel, step) in &bent {
@@ -159,7 +154,7 @@ pub fn eased(whole: &Shape, size: (f32, f32, f32), damage: &Damage, tires: bool,
         // Nothing is behind a door that stands open, either.
         let bare = |panel: Part, step: u8| step == 3 || step == 2 && !slim && matches!(panel, Part::Left | Part::Right);
         let gone = |(panel, step): &(Part, u8)| bare(*panel, *step) && belongs(*panel, p / half, slim) > 0.45;
-        (!on_the_road(p) && bent.iter().any(gone)).then_some(BARE)
+        bent.iter().any(gone).then_some(BARE)
     });
     m
 }

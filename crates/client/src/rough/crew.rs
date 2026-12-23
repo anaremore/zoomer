@@ -10,7 +10,7 @@ use crate::{
     Game,
     art::Ink,
     audio::GameEvent,
-    bodywork::{self, Hull, RUBBER, SEAL, Top, grounded, lamp, mirror, plate},
+    bodywork::{self, Hull, RUBBER, SEAL, Top, lamp, mirror, plate},
     crowd::{Rows, Seat, Way},
     people::{
         Character,
@@ -69,7 +69,6 @@ fn rolling() -> Shape {
         }
         m.rod(v(-0.75, 0.29, z), v(0.75, 0.29, z), 0.04, 5, SEAL);
     }
-    grounded(&mut m, 0.86, 2.15);
     m
 }
 
@@ -465,7 +464,9 @@ pub(super) fn build(plot: &mut Plot) {
     plot.put(&bucket, 17.0, 0.14, 262.0, 0.0);
     // Parked at the curb with nothing to prove.
     for (n, (x, s)) in [(17.6, 1222.0), (-17.4, 2585.0), (17.4, 2154.0)].into_iter().enumerate() {
-        plot.put(&lowrider(CANDY[n + 1], n as u32 + 1), x, 0.14, s, if x > 0.0 { 0.0 } else { PI });
+        let mut car = lowrider(CANDY[n + 1], n as u32 + 1);
+        car.add(&crate::shade::shape(Kind::Car, default()), Transform::IDENTITY);
+        plot.put(&car, x, 0.14, s, if x > 0.0 { 0.0 } else { PI });
     }
 }
 

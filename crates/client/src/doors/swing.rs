@@ -17,7 +17,7 @@ use crate::{
     audio::{GameEvent, Play, shots},
     clips::Cast,
     foot::Key,
-    legends::{drivers::Star, tricks},
+    legends::drivers::Star,
     net::{Session, Status, view::{self, Ghost}},
     people::{Character, rig::Pose, seat},
     rides,
@@ -392,15 +392,12 @@ impl Recipe {
         let side = if self.want.left { -1.0 } else { 1.0 };
         let on_the_road = rides::from_the_road(car);
         let standing = Stand { kind, club: self.club, color, wear }.shape(true);
-        let mut driven = match self.club {
+        let driven = match self.club {
             Some(style) => crew::taken(style),
             None if on_the_road && !kind.is_legend() => rides::driven(kind, color),
             None if remote => trim::loaded(car, paint, wear),
             None => trim::body(car, paint, wear),
         };
-        if tricks::hops(car) && !remote {
-            driven = tricks::flat(&driven).1;
-        }
         // A door that hangs or is gone is not there to be opened.
         let part = if self.want.left { Part::Left } else { Part::Right };
         let lost = self.damage.step(part) >= 2;

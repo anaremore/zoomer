@@ -35,11 +35,6 @@ pub fn hop(t: f32, hard: f32) -> Transform {
     Transform::from_xyz(0.0, lift * up, 0.0).with_rotation(Quat::from_rotation_x(pitch * up))
 }
 
-/// What lies on the road stays there when the rest goes up: a shape's shadow and light.
-pub fn flat(shape: &Shape) -> (Shape, Shape) {
-    shape.split(|p| p.y < 0.02)
-}
-
 /// The player's own: hops while they lean on the horn, and by itself at the start.
 #[derive(Resource, Default)]
 pub struct Hop {
@@ -75,7 +70,7 @@ impl Hopper {
         whole: Handle<Mesh>,
         parent: Entity,
     ) -> Self {
-        let (mut low, high) = flat(&garage::loaded(car, garage::paint(car)));
+        let (mut low, high) = (Shape::new(), garage::loaded(car, garage::paint(car)));
         for (place, wheel) in garage::turning(car) {
             low.add(&wheel, Transform::from_translation(place));
         }

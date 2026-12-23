@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    bodywork::{grounded, lamp, mirror},
+    bodywork::{lamp, mirror},
     scene::{ACCENT, DARK, LAMP, PAINT, TAIL},
 };
 
@@ -159,7 +159,6 @@ fn body(paint: Rgb) -> Shape {
         }
     }
     m.cube(v(0.0, 0.80, -2.0), v(0.10, 0.02, 0.9), PAINT);
-    grounded(&mut m, 0.90, 4.4);
     m
 }
 

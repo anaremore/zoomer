@@ -94,6 +94,7 @@ mod rides;
 mod rough;
 mod scene;
 mod settings;
+mod shade;
 mod shop;
 mod signals;
 mod spiral;
@@ -731,7 +732,7 @@ fn main() -> AppExit {
         .add_plugins((
             art::plugin,
             audio::plugin,
-            (scene::plugin, rain::plugin),
+            (scene::plugin, shade::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),

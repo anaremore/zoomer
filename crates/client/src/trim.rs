@@ -76,13 +76,9 @@ pub fn bars(kind: CarKind, usual: Rgb, wear: Wear) -> Option<Shape> {
     Some(m)
 }
 
-/// `garage::body` with everything on it, except the light under it.
+/// `garage::body` with everything on it.
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = garage::body(kind, paint(wear, usual));
-    // The Dogleg has a light of its own, which makes room for a bought one.
-    if wear.on(Shelf::Glow).is_some() {
-        m.take(|f| f.colors[0][3] < 0.25 && f.at.iter().all(|p| p.y < 0.02));
-    }
     finish(&mut m, kind, usual, wear);
     m
 }
@@ -97,14 +93,11 @@ pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     m
 }
 
-/// And with its wheels and that light, for a car that stands still.
+/// And with its wheels. What lies on the road under it is in `shade`.
 pub fn whole(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = loaded(kind, usual, wear);
     for (place, wheel) in turning(kind, wear) {
         m.add(&wheel, Transform::from_translation(place));
-    }
-    if let Some(light) = underglow(kind, wear) {
-        m.add(&light, Transform::IDENTITY);
     }
     m
 }

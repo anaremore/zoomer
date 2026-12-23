@@ -9,7 +9,7 @@ use bevy::{
     mesh::MeshVertexBufferLayoutRef,
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError},
+    render::render_resource::{AsBindGroup, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError},
     shader::ShaderRef,
     text::FontSize,
 };
@@ -78,6 +78,8 @@ impl Material for Ghost {
         _: &MeshVertexBufferLayoutRef,
         _: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        // As for `Ink`. The sky shows through whatever has its back to us otherwise, such as cars from below.
+        descriptor.primitive.cull_mode = Some(Face::Back);
         if let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("GHOST".into());
         }
@@ -96,7 +98,7 @@ pub struct Car(pub usize);
 /// Puts the others where they are.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Remotes;
-/// A wheel of a remote car: which player, and which one of `garage::turning`, or `GLOW`.
+/// A wheel of a remote car: which player, and which one of `garage::turning`.
 #[derive(Component)]
 struct Wheel(usize, usize);
 /// The ball of another player, as an index into `World::guests`.
@@ -139,8 +141,6 @@ struct Models {
     balls: Vec<Handle<Mesh>>,
 }
 
-/// The number of the light under a car, after its wheels.
-const GLOW: usize = 4;
 const OTHERS: usize = MAX_PLAYERS - 1;
 /// Pieces of a trail behind the ball of somebody else.
 const BITS: usize = 9;
@@ -155,7 +155,6 @@ struct Dress {
     car: Option<(CarKind, Rgb, Wear)>,
     body: Handle<Mesh>,
     wheels: Vec<(Vec3, Handle<Mesh>)>,
-    glow: Option<Handle<Mesh>>,
     /// Their color, and what their ball has on.
     ball: Option<(usize, Wear)>,
     marked: Handle<Mesh>,
@@ -232,13 +231,6 @@ fn setup(
                     Transform::from_scale(Vec3::ZERO),
                 ));
             }
-            car.spawn((
-                Wheel(i, GLOW),
-                Mesh3d(wheels[0][0].1.clone()),
-                MeshMaterial3d(skin.clone()),
-                Transform::from_scale(Vec3::ZERO),
-                NotShadowCaster,
-            ));
         });
         // The trail thins out with the ball.
         let skin = ghosts.add(Ghost::default());
@@ -432,7 +424,6 @@ fn dress(
             it.rest = 1.0;
             if let Some((kind, paint, wear)) = car {
                 it.body = meshes.add(trim::loaded(kind, paint, wear).build());
-                it.glow = trim::underglow(kind, wear).map(|light| meshes.add(light.build()));
                 let wheels = trim::turning(kind, wear).into_iter();
                 it.wheels = wheels.map(|(home, wheel)| (home, meshes.add(wheel.build()))).collect();
             }
@@ -652,21 +643,6 @@ fn wheels(
         let Some(r) = session.remotes.get(wheel.0) else { continue };
         // Some cars have their rear wheels built in.
         let dressed = dressed.car(wheel.0, &game.world, r);
-        // The light under it lies on the road like the wheels.
-        if wheel.1 == GLOW {
-            let light = dressed.and_then(|d| d.glow.as_ref());
-            t.scale = if light.is_some() { Vec3::ONE } else { Vec3::ZERO };
-            t.rotation = wear::sag(&r.damage).inverse();
-            t.translation = Vec3::ZERO;
-            if r.kind.is_bike() {
-                let upright = stance(r).place(r.kind).to_isometry().inverse();
-                (t.translation, t.rotation) = (upright.translation.into(), upright.rotation * t.rotation);
-            }
-            if let Some(light) = light.filter(|light| mesh.0 != **light) {
-                mesh.0 = light.clone();
-            }
-            continue;
-        }
         let usual = r.kind.spot().and_then(|i| models.wheels.get(i));
         let wheels = dressed.map(|d| &d.wheels).or(usual);
         let Some((home, want)) = wheels.and_then(|w| w.get(wheel.1)) else {

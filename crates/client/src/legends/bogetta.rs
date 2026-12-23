@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::{
-    bodywork::{grounded, lamp, mirror},
+    bodywork::{lamp, mirror},
     scene::{DARK, GLASS, LAMP, PAINT, TAIL},
 };
 
@@ -130,6 +130,5 @@ fn body(paint: Rgb) -> Shape {
     m.glowing().lathe(v(0.0, 1.16, 1.30), &[(0.05, 0.0), (0.062, 0.05), (0.045, 0.11)], 8, |i| if i == 0 { LANTERN } else { 0xFFE3A0 });
     m.surface(Surface::Lit);
     m.lathe(v(0.0, 1.27, 1.30), &[(0.07, 0.0), (0.03, 0.05), (0.0, 0.06)], 8, |_| DARK);
-    grounded(&mut m, 0.60, 1.5);
     m
 }

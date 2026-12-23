@@ -1,0 +1,287 @@
+//! The soft dark patch where a vehicle meets the road, and the light that some have there. They lie on the
+//! ground and not on the vehicle: whatever leaves the ground leaves them behind, and over an edge there is none.
+
+use bevy::{light::NotShadowCaster, prelude::*};
+use sim::{CarKind, Kind, Road, World, studio::PROP};
+use std::collections::HashMap;
+
+use crate::{
+    Game,
+    art::Shape,
+    bikes,
+    bodywork::grounded,
+    clips::Cast,
+    epic::entrance,
+    foot, legends,
+    net::{Session, view},
+    palace, quarry, rides,
+    scene::{Draw, Eye, Look, PlayerCar, TrafficBody},
+    shop::{Shelf, Wear},
+    spiral::dogleg,
+    track::{at, facing, lying, on_road},
+    trim,
+};
+
+/// This high over the ground it is as dark as ever, which is as far as lowriders hop, and up here it is gone.
+const HIGH: (f32, f32) = (0.25, 0.7);
+/// Nobody sees it from further away.
+const FAR: f32 = 300.0;
+
+pub fn plugin(app: &mut App) {
+    // Once nothing moves the vehicles any more.
+    let done = (put, lay).chain().after(Draw).after(view::Remotes).after(foot::Figures).after(entrance::arrive);
+    app.init_resource::<Shades>().add_systems(Update, done.in_set(Cast));
+}
+
+/// Vehicles with the same have the same of it on the ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Model {
+    car: CarKind,
+    /// The golf carts of the film studio are a size up.
+    large: bool,
+    glow: Option<&'static str>,
+}
+
+impl Model {
+    /// Nothing for dump trucks, which one can look right under.
+    fn of(kind: Kind, color: u32, wear: Wear) -> Option<Self> {
+        let large = kind == Kind::Car && color >= PROP && rides::style(kind, color) == PROP + 4;
+        let car = match kind {
+            Kind::Dumper => return None,
+            _ if large => CarKind::GolfCart,
+            // The same car with a sign on it.
+            Kind::Taxi | Kind::Own(CarKind::Taxi) | Kind::Legend(CarKind::Taxi) => CarKind::Sedan,
+            _ => kind.car(),
+        };
+        Some(Self { car, large, glow: wear.on(Shelf::Glow).map(|i| i.key) })
+    }
+
+    fn scale(self) -> f32 {
+        if self.large { rides::LARGER } else { 1.0 }
+    }
+
+    fn half_length(self) -> f32 {
+        size(self.car).1 * self.scale()
+    }
+}
+
+/// Half width and half length of the patch.
+fn size(car: CarKind) -> (f32, f32) {
+    match car {
+        CarKind::Coupe => (0.9, 2.1),
+        CarKind::Muscle | CarKind::Police => (0.95, 2.3),
+        CarKind::Pickup => (1.0, 2.6),
+        CarKind::GolfCart => (0.60, 1.25),
+        CarKind::IceCream => (1.0, 2.5),
+        CarKind::Bus => (1.18, 4.85),
+        CarKind::Dogleg => (0.93, 2.2),
+        CarKind::Albatross => (0.90, 4.4),
+        CarKind::Bogetta => (0.60, 1.5),
+        CarKind::ShotCaller => (0.92, 2.62),
+        CarKind::Taxi | CarKind::Sedan => (0.86, 2.15),
+        CarKind::Van => (0.96, 2.62),
+        CarKind::Truck => (1.2, 7.35),
+        CarKind::Woodie => (0.9, 2.42),
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket | CarKind::DirtBike => (0.05, car.spec().half_length),
+    }
+}
+
+/// What lies under one that stands on the ground, for those that never move.
+pub fn shape(kind: Kind, wear: Wear) -> Shape {
+    Model::of(kind, 0, wear).map_or_else(Shape::new, |it| make(it, wear))
+}
+
+fn make(it: Model, wear: Wear) -> Shape {
+    let mut m = Shape::new();
+    if it.car.is_bike() {
+        m = bikes::shade(it.car);
+    } else {
+        let (w, l) = size(it.car);
+        grounded(&mut m, w, l);
+    }
+    match it.car {
+        CarKind::Dogleg => legends::pool(&mut m, &dogleg::LIGHT),
+        CarKind::ShotCaller => legends::pool(&mut m, &legends::caller::LIGHT),
+        _ => {}
+    }
+    if let Some(light) = trim::underglow(it.car, wear) {
+        m.add(&light, Transform::IDENTITY);
+    }
+    let mut sized = Shape::new();
+    sized.add(&m, Transform::from_scale(Vec3::splat(it.scale())));
+    sized
+}
+
+/// The shapes that were needed so far.
+#[derive(Resource, Default)]
+struct Shades(HashMap<Model, Handle<Mesh>>);
+
+/// What lies under the vehicle that this belongs to.
+#[derive(Component, Default)]
+struct Shade(Option<Model>);
+
+/// What the player's car is, as it was built.
+#[derive(Component)]
+pub struct Of(pub Kind, pub u32, pub Wear);
+
+/// Gives one to every new vehicle.
+fn put(
+    mut commands: Commands,
+    look: Res<Look>,
+    fresh: Query<(Entity, Option<&MeshMaterial3d<view::Ghost>>), Or<(Added<TrafficBody>, Added<PlayerCar>, Added<view::Car>)>>,
+) {
+    for (vehicle, ghost) in &fresh {
+        let mut it = commands.spawn((Shade::default(), Mesh3d::default(), Transform::default(), Visibility::Hidden, NotShadowCaster, ChildOf(vehicle)));
+        match ghost {
+            // Thins out with the car.
+            Some(skin) => it.insert(skin.clone()),
+            None => it.insert(MeshMaterial3d(look.ink.clone())),
+        };
+    }
+}
+
+type Vehicle = (&'static Transform, &'static Visibility, Option<&'static TrafficBody>, Option<&'static view::Car>, Option<&'static Of>);
+
+fn lay(
+    (game, session, look): (Res<Game>, Res<Session>, Res<Look>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut made: ResMut<Shades>,
+    eye: Single<&Transform, (With<Eye>, Without<Shade>)>,
+    vehicles: Query<Vehicle, Without<Shade>>,
+    mut shades: Query<(&ChildOf, &mut Shade, &mut Mesh3d, &mut Transform, &mut Visibility)>,
+) {
+    let w = &game.world;
+    let wear = |vehicle: usize| vehicle.checked_sub(w.own(0) as usize).and_then(|slot| look.wears.get(slot)).map_or(Wear::default(), |on| on.of_car());
+    for (on, mut shade, mut mesh, mut place, mut visible) in &mut shades {
+        let mut spot = || {
+            let (vehicle, shown, traffic, remote, of) = vehicles.get(on.parent()).ok()?;
+            if *shown == Visibility::Hidden || vehicle.scale.x < 0.02 || vehicle.translation.distance_squared(eye.translation) > FAR * FAR {
+                return None;
+            }
+            // What it is, and about how far along the road.
+            let (what, wear, s) = if let Some(&TrafficBody(i)) = traffic {
+                let v = w.traffic.vehicles.get(i)?;
+                ((v.kind, v.color), wear(i), w.shown(i)?.s)
+            } else if let Some(car) = remote {
+                let r = session.remotes.get(car.0)?;
+                let taken = w.traffic.vehicles.get(r.ride as usize).filter(|_| rides::from_the_road(r.kind));
+                (taken.map_or((Kind::Own(r.kind), 0), |v| (v.kind, v.color)), wear(r.ride as usize), r.car.s)
+            } else {
+                let of = of?;
+                ((of.0, of.1), of.2, w.car.s)
+            };
+            let what = Model::of(what.0, what.1, wear)?;
+            if shade.0 != Some(what) {
+                shade.0 = Some(what);
+                mesh.0 = made.0.entry(what).or_insert_with(|| meshes.add(make(what, wear).build())).clone();
+            }
+            Some(stay(vehicle, spot(w, what, vehicle, s)?))
+        };
+        let spot = spot();
+        visible.set_if_neq(if spot.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(spot) = spot {
+            *place = spot;
+        }
+    }
+}
+
+/// A place in the world as one on a vehicle, with the size that it has there.
+fn stay(vehicle: &Transform, spot: Transform) -> Transform {
+    let back = vehicle.rotation.inverse();
+    Transform {
+        translation: back * (spot.translation - vehicle.translation) / vehicle.scale.x,
+        rotation: back * spot.rotation,
+        scale: spot.scale,
+    }
+}
+
+/// How much of it is left this high over the ground.
+fn share(gap: f32) -> f32 {
+    let t = ((gap.abs() - HIGH.0) / (HIGH.1 - HIGH.0)).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Wrecks that roll over have none. Bikes lean a lot before that.
+fn upright(vehicle: &Transform) -> f32 {
+    ((vehicle.up().y - 0.25) / 0.25).clamp(0.0, 1.0)
+}
+
+/// The same under a car on a stage.
+#[derive(Component)]
+pub struct OnStage;
+
+/// Where that is on the car, which may be on its way down.
+pub fn on_stage(car: &Transform) -> Transform {
+    let left = share(car.translation.y) * upright(car);
+    let ahead = car.forward();
+    let yaw = (-ahead.x).atan2(-ahead.z);
+    let spot = Transform::from_translation(car.translation.with_y(0.0)).with_rotation(Quat::from_rotation_y(yaw));
+    stay(car, spot.with_scale(Vec3::new(left, 1.0, left).max(Vec3::splat(1e-3))))
+}
+
+/// Where it lies in the world, if anywhere. `s` is about where the vehicle is along the road.
+fn spot(w: &World, what: Model, vehicle: &Transform, s: f32) -> Option<Transform> {
+    let (road, half) = (w.road, what.half_length());
+    let (x, s) = on_road(road, vehicle.translation, s);
+    let forward = vehicle.rotation * Vec3::NEG_Z;
+    let ahead = facing(road, s, 0.0).inverse() * forward;
+    let yaw = ahead.x.atan2(-ahead.z);
+    let up = vehicle.translation.y - road.elevation(s);
+    let lies = |x: f32, y: f32, s: f32, tilt: Quat, left: f32, long: f32| {
+        let left = left * upright(vehicle);
+        (left > 0.01).then(|| Transform {
+            translation: at(road, x, y, s),
+            rotation: lying(road, s, yaw) * tilt,
+            scale: Vec3::new(left, 1.0, left * long),
+        })
+    };
+    if road == Road::PuttPalace {
+        let (y, tilt) = palace::standing(what.car, x, s, yaw);
+        return lies(x, y, s, tilt, share(up - y), 1.0);
+    }
+    let by_the_hole = w.traffic.hole && (s - sim::COURSE_LENGTH).abs() < sim::HOLE_HALF_SIZE + half;
+    if !road.hilly() && !by_the_hole {
+        return lies(x, 0.0, s, Quat::IDENTITY, share(up), 1.0);
+    }
+    // How high it is over what is under it, this far ahead of its middle.
+    let (sin, cos) = yaw.sin_cos();
+    let flat = forward.xz().length();
+    let gap = |ahead: f32| {
+        let (x, s) = (x + sin * ahead * flat, s + cos * ahead * flat);
+        let hole = w.traffic.hole && sim::over_hole(x, s);
+        (!hole).then(|| vehicle.translation.y + forward.y * ahead - road.elevation(s) - road.floor(x, s)).filter(|gap| *gap < HIGH.1)
+    };
+    let (from, to, least) = reach(half, gap)?;
+    let middle = (from + to) / 2.0;
+    let (x, s) = (x + sin * middle * flat, s + cos * middle * flat);
+    let y = road.floor(x, s);
+    let tilt = if road.hilly() { quarry::tilt(road, sim::Vec3 { x, y, s }, yaw, 0.0) } else { Quat::IDENTITY };
+    lies(x, y, s, tilt, share(least), (to - from) / (2.0 * half))
+}
+
+/// The part of a vehicle that has ground under it, from tail to nose, and how high the lowest of it is.
+fn reach(half: f32, gap: impl Fn(f32) -> Option<f32>) -> Option<(f32, f32, f32)> {
+    const PIECES: usize = 8;
+    let least = |a: f32, b: Option<f32>| b.map_or(a, |b| a.min(b.abs()));
+    let ends = [-half, 0.0, half].map(&gap);
+    if ends.iter().all(Option::is_some) {
+        return Some((-half, half, ends.into_iter().fold(f32::MAX, least)));
+    }
+    let z = |i: usize| (i as f32 / PIECES as f32 * 2.0 - 1.0) * half;
+    let gaps: [Option<f32>; PIECES + 1] = std::array::from_fn(|i| gap(z(i)));
+    let close = |i: usize| gaps[i].map_or(f32::MAX, f32::abs);
+    let best = (0..=PIECES).min_by(|a, b| close(*a).total_cmp(&close(*b))).filter(|i| gaps[*i].is_some())?;
+    // Exactly to the edge, or it would jump from one piece to the next.
+    let edge = |mut on: f32, mut off: f32| {
+        for _ in 0..6 {
+            let middle = (on + off) / 2.0;
+            if gap(middle).is_some() { on = middle } else { off = middle }
+        }
+        on
+    };
+    let first = (0..best).rev().take_while(|i| gaps[*i].is_some()).last().unwrap_or(best);
+    let last = (best + 1..=PIECES).take_while(|i| gaps[*i].is_some()).last().unwrap_or(best);
+    let from = if first == 0 { -half } else { edge(z(first), z(first - 1)) };
+    let to = if last == PIECES { half } else { edge(z(last), z(last + 1)) };
+    Some((from, to, close(best)))
+}

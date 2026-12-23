@@ -20,6 +20,7 @@ use crate::{
     people::{Character, seat},
     scene::{DARK, PINK},
     settings::{Screen, Settings},
+    shade,
     shop::{ITEMS, Shelf, Wear},
     trim,
 };
@@ -258,6 +259,7 @@ fn show(
         let ink_too = ink.clone();
         let body = if locked {
             let mut dark = garage::with_front_wheels(car, garage::paint(car));
+            dark.add(&shade::shape(sim::Kind::Own(car), default()), Transform::IDENTITY);
             dark.silhouette(DARK);
             let place = (Transform::default(), layer);
             commands.spawn((Mesh3d(meshes.add(dark.build())), MeshMaterial3d(ink), place)).id()
@@ -362,8 +364,9 @@ fn perform(
     mut eggs: ResMut<smoke::Hatchery>,
     turntable: Query<&Transform, (With<Turntable>, With<Children>)>,
     mut car: Query<&mut Transform, (With<Parked>, Without<Turntable>)>,
-    mut balls: Query<&mut Transform, (With<Rolling>, Without<Turntable>, Without<Parked>)>,
-    mut places: Query<(&mut Transform, &mut Visibility), (Without<Turntable>, Without<Parked>, Without<Rolling>)>,
+    mut under: Query<&mut Transform, (With<shade::OnStage>, Without<Parked>, Without<Turntable>)>,
+    mut balls: Query<&mut Transform, (With<Rolling>, Without<Turntable>, Without<Parked>, Without<shade::OnStage>)>,
+    mut places: Query<(&mut Transform, &mut Visibility), (Without<Turntable>, Without<Parked>, Without<Rolling>, Without<shade::OnStage>)>,
     mut act: Local<Act>,
 ) {
     let act = &mut *act;
@@ -439,6 +442,7 @@ fn perform(
         it.air(&mut puffs, base, t, dt * (0.4 + 0.6 * calm), now.car, true);
         for mut car in &mut car {
             *car = it.car(t, 0, spec.height);
+            under.iter_mut().for_each(|mut at| *at = shade::on_stage(&car));
         }
     }
     for (which, hull) in act.hulls.iter().enumerate() {
