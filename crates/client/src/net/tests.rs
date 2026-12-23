@@ -934,7 +934,7 @@ fn bump(trouble: [Trouble; 2], seconds: f32) -> Vec<Bumped> {
     bots[0].ask(Request::SetSetup(setup));
     run(&mut bots, 5, |b| b[1].session.room.as_ref().is_some_and(|r| r.setup == setup && r.players.len() == 2));
     bots.iter_mut().for_each(|b| b.ask(Request::SetReady(true)));
-    run(&mut bots, 5, |b| b[0].room().players.iter().all(|p| p.ready));
+    run(&mut bots, 5, |b| b[0].room().players.len() == 2 && b[0].room().players.iter().all(|p| p.ready));
     start(&mut bots);
     run(&mut bots, 50, |b| b.iter().all(|b| clock(b) > seconds));
 

@@ -32,6 +32,7 @@ use crate::{
     binds::{Action, Labels, Names, OPTIONS_BUTTON, Press},
     boards::Boards,
     chat::Chat,
+    emotes::Choice,
     friends::{Entry, Friends},
     input::{Controls, Device, pad},
     net::{Request, Room, Session, Status},
@@ -158,6 +159,9 @@ pub enum Id {
     /// One of the colors of a part.
     Tint(Slot, usize),
     Randomize,
+    /// Leads to the page with the wheel of emotes, and one of the places on it.
+    OpenEmotes,
+    Emote(usize),
     DriversTalk,
     Commentator,
     VoiceChat,
@@ -338,6 +342,7 @@ pub enum Page {
     Main,
     Setup,
     Driver,
+    Emotes,
     Shop,
     /// The leaderboards.
     Records,
@@ -377,6 +382,7 @@ impl Page {
             Page::Setup => Id::Start,
             Page::Records => menu.record.unwrap_or(Id::Kind),
             Page::Driver => Id::Preset,
+            Page::Emotes => Id::Emote(0),
             Page::Shop => Id::Aisle(menu.aisle),
             Page::Hello => Id::Name,
             Page::Door if items.contains(&Id::Rejoin) => Id::Rejoin,
@@ -417,7 +423,7 @@ struct Someone {
     name: String,
 }
 
-/// Pages in front of any other page: about friends, and about the next match.
+/// Pages in front of any other page: about friends, the next match and some others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Layer {
     Friends,
@@ -425,6 +431,7 @@ enum Layer {
     Add,
     Blocked,
     Update,
+    Emotes,
     Events,
     Rules,
 }
@@ -662,6 +669,11 @@ impl Menu {
         self.focus == Some(Id::Part(Slot::Celebration)) || self.shelf == Shelf::Moves && self.tried().is_some()
     }
 
+    /// The place on the wheel of emotes that is being filled, so whoever is on the stage shows it.
+    pub fn emote(&self, settings: &Settings) -> Option<protocol::Emote> {
+        if let Some(Id::Emote(i)) = self.focus { Some(settings.emotes.get(i)?.emote(settings)) } else { None }
+    }
+
     /// The thing in the shop that is being looked at.
     fn tried(&self) -> Option<&'static shop::Item> {
         match self.focus {
@@ -748,6 +760,7 @@ impl Menu {
                 Layer::Add => Page::AddFriend,
                 Layer::Blocked => Page::Blocked,
                 Layer::Update => Page::Update,
+                Layer::Emotes => Page::Emotes,
                 Layer::Events => Page::Events,
                 Layer::Rules => Page::Rules,
             },
@@ -1273,6 +1286,13 @@ impl Ctx<'_> {
                 return true;
             }
             Id::Tint(slot, which) => self.settings.driver.step_color(slot, which, by),
+            Id::Emote(place) => {
+                let s = &mut *self.settings;
+                let all = Choice::all(s);
+                let Some(it) = s.emotes.get_mut(place) else { return true };
+                let at = all.iter().position(|c| c == it).unwrap_or(0) as i32;
+                *it = all[(at + by).rem_euclid(all.len() as i32) as usize];
+            }
             Id::Hidden => self.settings.hidden ^= true,
             Id::Notices => self.settings.friend_notices ^= true,
             Id::Updates => self.settings.updates ^= true,
@@ -1426,6 +1446,7 @@ impl Ctx<'_> {
             // Not in automated runs, which leave the computer alone.
             Id::OpenPage if !self.menu.automated => ::update::open_page(),
             Id::OpenDriver => self.go(Screen::Driver),
+            Id::OpenEmotes => self.open_layer(Layer::Emotes),
             Id::OpenBoards => {
                 self.boards.open(&self.settings);
                 self.menu.record = None;
@@ -1740,7 +1761,7 @@ impl Ctx<'_> {
             }
             Page::Board => self.menu.focus = self.menu.board.take().map(|b| b.field),
             Page::Pause => self.overlay(None, None),
-            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Events | Page::Rules => self.close_layer(),
+            Page::Friends | Page::Person | Page::AddFriend | Page::Blocked | Page::Emotes | Page::Events | Page::Rules => self.close_layer(),
             Page::Update => {
                 // Not asked again about this one. The main menu still has it.
                 if let Step::Out(offer) = &self.updates.step {

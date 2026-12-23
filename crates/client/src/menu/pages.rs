@@ -15,6 +15,7 @@ use crate::{
     binds::{Action, Names},
     boards::Boards,
     card,
+    emotes::PLACES,
     friends::{Entry, Friends, Contact, Group, book::Bond},
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK},
     flyover, preview,
@@ -58,6 +59,7 @@ pub fn build(v: &View) -> El {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
         Page::Driver => driver(v.settings, rows),
+        Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
         Page::Hello => hello(v, rows),
@@ -431,12 +433,38 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
     let mut portrait = portrait(settings);
     portrait = portrait.kids([
         spring(),
+        rows.button(Id::OpenEmotes, "Emotes", 30.0),
         rows.button(Id::Randomize, "Surprise me", 30.0),
         rows.button(Id::Back, "Back", 30.0),
     ]);
     let mut both = line(22.0).kids([clothes, portrait]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("DRIVER"), both]
+}
+
+/// What is where on the wheel of emotes. Whoever is on the stage shows what each of them is.
+fn emotes(v: &View, rows: Rows) -> Vec<El> {
+    const WHERE: [&str; PLACES] = ["Top", "Top right", "Right", "Bottom right", "Bottom", "Bottom left", "Left", "Top left"];
+    let places = (0..PLACES).map(|i| {
+        let label = format!("{}   {}", i + 1, WHERE[i]);
+        rows.choice(Id::Emote(i), &label, v.settings.emotes[i].name(v.settings))
+    });
+    let device = if v.wheel.device.is_some() { Device::Wheel } else if v.pad.is_some() { Device::Gamepad } else { Device::Keyboard };
+    let button = Names { device, ..v.names }.hint(Action::Emote);
+    let how = match device {
+        Device::Keyboard => "point with the mouse or press a number",
+        Device::Gamepad => "tilt the same stick",
+        Device::Wheel => "press the arrows",
+    };
+    let list = panel(800.0).kids(places).kids([
+        space(8.0),
+        medium(format!("While playing, hold {button} and {how}. A short tap does the last one again."), 20.0, DIM).wrap(740.0).inset(),
+        medium("At the wheel you use one hand, on foot all of you. There are more dances in the shop.", 20.0, DIM).wrap(740.0).inset(),
+    ]);
+    let portrait = portrait(v.settings).kids([spring(), rows.button(Id::Back, "Back", 30.0)]);
+    let mut both = line(22.0).kids([list, portrait]);
+    both.node.align_items = AlignItems::Stretch;
+    vec![heading("EMOTES"), both]
 }
 
 /// The best rounds, and which of them to look at.
