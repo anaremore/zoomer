@@ -1907,8 +1907,11 @@ fn script() -> Vec<Step> {
 
 /// From the main menu and back.
 fn mini_golf() -> Vec<Step> {
-    use KeyCode::{ArrowUp, Enter, Escape};
+    use KeyCode::{ArrowLeft, ArrowRight, ArrowUp, Enter, Escape};
     const UP: Step = Key(ArrowUp);
+    const LEFT: Step = Key(ArrowLeft);
+    const RIGHT: Step = Key(ArrowRight);
+    const ROAD: Step = Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Road));
     const ENTER: Step = Key(Enter);
     const ESC: Step = Key(Escape);
     vec![
@@ -1919,8 +1922,8 @@ fn mini_golf() -> Vec<Step> {
         // Alone.
         Click(Id::Solo, 0.5),
         Release,
-        Click(Id::Road, 0.05),
-        Release,
+        ROAD,
+        LEFT,
         Check("left of the first course are the nine holes, for golf without traffic", |w| {
             let s = settings(w).solo;
             s.road == sim::Road::PuttPalace && s.mode == Mode::Golf && s.density == crate::NO_TRAFFIC && s.carts && s.contact
@@ -1937,13 +1940,13 @@ fn mini_golf() -> Vec<Step> {
         Shot("putt-setup-any-car"),
         Click(Id::Carts, 0.95),
         Release,
-        Click(Id::Road, 0.95),
-        Release,
+        ROAD,
+        RIGHT,
         Check("and the next course has its own rules again", |w| {
             settings(w).solo.density != crate::NO_TRAFFIC && game(w).world.car.kind == settings(w).car
         }),
-        Click(Id::Road, 0.05),
-        Release,
+        ROAD,
+        LEFT,
         Click(Id::Start, 0.5),
         Release,
         Check("nine holes begin", |w| page(w).is_none() && game(w).world.putt.is_some() && !game(w).bot),
@@ -1973,7 +1976,10 @@ fn mini_golf() -> Vec<Step> {
         Do(|w| drop_in(w, &[2, 1, 4, 3, 5, 2, 3, 10, 2])),
         Wait(0.6),
         Shot("putt-last-ball"),
-        Wait(7.0),
+        Wait(3.0),
+        Shot("putt-finale"),
+        Do(|w| w.resource_mut::<Game>().finale.iter_mut().for_each(|f| f.age = f.length())),
+        Wait(1.0),
         Check("the round is over, and the card tells all", |w| {
             game(w).world.phase == Phase::Done && w.resource::<crate::card::Up>().0
         }),
@@ -1990,8 +1996,8 @@ fn mini_golf() -> Vec<Step> {
         Click(Id::Create, 0.5),
         Release,
         Wait(1.2),
-        Click(Id::Road, 0.05),
-        Release,
+        ROAD,
+        LEFT,
         Check("a lobby can play the nine holes", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.setup.is_putt() && r.setup.carts && r.setup.balls && r.setup.contact)
         }),
