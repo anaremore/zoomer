@@ -1994,6 +1994,30 @@ fn script() -> Vec<Step> {
         Check("everybody is back from the results", |w| {
             w.resource::<Session>().room.as_ref().is_some_and(|r| r.players.iter().all(|p| !p.reading))
         }),
+        // As if we had come during their match, with the longest names and many wins.
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = true;
+            let players = session.room.iter_mut().flat_map(|r| &mut r.players);
+            for p in players.skip(1) {
+                (p.playing, p.wins, p.name) = (true, 88, "WWWWWWWWWWWWWWWW".into());
+            }
+        }),
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Watch)),
+        Wait(0.3),
+        Shot("room-during-match"),
+        Pad(pad::A),
+        Check("whoever comes during a match can watch it", |w| w.resource::<Session>().watching && page(w).is_none()),
+        ESC,
+        Shot("pause-watching"),
+        Click(Id::Unwatch, 0.5),
+        Release,
+        Check("and goes back to the lobby at any time", |w| page(w) == Some(Page::Room) && !w.resource::<Session>().watching),
+        Do(|w| {
+            let mut session = w.resource_mut::<Session>();
+            session.waiting = false;
+            session.room.iter_mut().flat_map(|r| &mut r.players).for_each(|p| p.playing = false);
+        }),
         Click(Id::StartMatch, 0.1),
         Release,
         Check("a race starts", |w| game(w).world.mode == Mode::Race && page(w).is_none()),

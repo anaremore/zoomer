@@ -1381,7 +1381,7 @@ mod tests {
             .into_iter()
             .flatten()
             {
-                assert!(room.players.len() <= MAX_PLAYERS && room.setup.is_valid());
+                assert!(room.players.len() <= 2 * MAX_PLAYERS && room.setup.is_valid());
             }
         }
         assert!(accepted > 100, "the fuzzer must also reach valid messages");

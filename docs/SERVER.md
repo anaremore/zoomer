@@ -204,7 +204,8 @@ and `flood 20` in place of `play` measures a match while others hand in all they
 Friends need `"address"` in `ZOOMER_CONFIG`, for the same reason as the leaderboards
 of matches. `/health` says `friends on` or `friends off`. With `ZOOMER_BOARDS` a question
 waits up to 30 days for somebody who isn't there. Without it both have to be there at some time. The
-server keeps no lists of friends. From this version on the file of the leaderboards has a new layout. It is changed
+server keeps no lists of friends. Keeping blocked players out of a lobby needs `"address"` too, as without it the
+server doesn't know who anybody is. From this version on the file of the leaderboards has a new layout. It is changed
 by itself at the first start, and older servers can't open it after that, so make a backup before.
 
 ## How it stays in sync

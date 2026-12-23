@@ -145,7 +145,7 @@ fn lobby(
     }
     if session.status == Status::Playing {
         // Joined bots set off a little later, or everyone would drive the same line.
-        game.bot = auto.create || game.world.clock > 0.5;
+        game.bot = !game.onlooker && (auto.create || game.world.clock > 0.5);
         if let Some(actor) = &mut game.actor {
             actor.late = u32::from(!auto.create) * 4;
         }
@@ -183,11 +183,12 @@ fn lobby(
 
 /// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `count [off]`, `play golf|race COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
-/// `say WORDS`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
+/// `say WORDS`, `watch [off]`, `hear [off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
 /// same lobby, `remove`, `block`, `unblock`, `invite`, `take` their invitation, `follow`.
 fn obey(
-    auto: Res<Auto>,
+    mut commands: Commands,
+    (auto, canvas): (Res<Auto>, Res<crate::offscreen::Canvas>),
     session: Res<Session>,
     mut settings: ResMut<Settings>,
     mut friends: ResMut<crate::friends::Friends>,
@@ -202,7 +203,8 @@ fn obey(
         let mut parts = rest.split(' ');
         let (first, second) = (parts.next().unwrap_or(""), parts.next());
         let all = friends.entries(&session).into_iter().chain(friends.blocked());
-        let who = all.into_iter().find(|e| e.name == rest).map(|e| e.code);
+        let known = all.into_iter().find(|e| e.name == rest).map(|e| e.code);
+        let who = known.or_else(|| session.room.iter().flat_map(|r| &r.players).find(|p| p.name == rest)?.who);
         match (order, who) {
             ("open", _) => drop(requests.write(Request::Open { name: first.into(), password: password(second) })),
             ("enter", _) => drop(requests.write(match second {
@@ -238,6 +240,7 @@ fn obey(
             ("hear", _) => drop(requests.write(Request::SetHear(if rest == "off" { protocol::Hear::Off } else { protocol::Hear::Everyone }))),
             ("leave", _) => drop(requests.write(Request::Leave)),
             ("say", _) => drop(requests.write(Request::Say(protocol::Say::Text(rest.into())))),
+            ("shot", _) => drop(commands.spawn(canvas.shot()).observe(save_to_disk(rest.to_owned()))),
             ("hide", _) => settings.hidden = rest == "on",
             ("look", _) => friends.look(),
             ("quit", _) => drop(exit.write(AppExit::Success)),

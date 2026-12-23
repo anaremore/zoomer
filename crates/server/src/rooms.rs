@@ -605,7 +605,13 @@ impl Rooms {
         (seat.touched, seat.away, seat.from) = (now, false, from);
         let outbox = seat.outbox.clone();
         outbox.greeting(Greeting::Welcome { you: player, token: seat.token, room, house: self.house.clone() });
-        party.chat.iter().for_each(|line| outbox.chat(line.clone()));
+        // Only from those who are here: whoever blocked somebody knows them by their seat, not by a name.
+        let seats = &party.seats;
+        let here = |line: &&Line| {
+            let you = seats.iter().find(|s| s.id == player);
+            seats.iter().any(|s| s.id == line.from && !s.gone && s.name == line.name && you.is_some_and(|y| !apart(s, y)))
+        };
+        party.chat.iter().filter(here).for_each(|line| outbox.chat(line.clone()));
         party.catch_up(player);
         party.announce();
         Ok(Key { code, player, connection })

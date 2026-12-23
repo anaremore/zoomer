@@ -1234,7 +1234,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             },
         ]),
     ])
-    .kids(known.then(|| medium("Others can recognise you by your friend code, also under another name", 17.0, DIM).inset()));
+    .kids(known.then(|| medium("Others can recognise you by your friend code, also under another name", 17.0, DIM)));
 
     let color = me.map_or("", |p| PLAYER_COLORS[p.color as usize % PLAYER_COLORS.len()].0);
     let mut options = panel(660.0).kids([rows.stepper(
