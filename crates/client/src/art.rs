@@ -50,6 +50,17 @@ pub fn plugin(app: &mut App) {
     embedded_asset!(app, "courses/cut-up.png");
     embedded_asset!(app, "courses/quarry-drop.png");
     embedded_asset!(app, "courses/movie-studio.png");
+    embedded_asset!(app, "rules/bus-drivers.png");
+    embedded_asset!(app, "rules/scooter-club.png");
+    embedded_asset!(app, "rules/cart-party.png");
+    embedded_asset!(app, "rules/black-ice.png");
+    embedded_asset!(app, "rules/rush-hour.png");
+    embedded_asset!(app, "rules/moon-ball.png");
+    embedded_asset!(app, "rules/endless-boost.png");
+    embedded_asset!(app, "rules/bumper-cars.png");
+    embedded_asset!(app, "rules/no-brakes.png");
+    embedded_asset!(app, "rules/mixed-up-leader.png");
+    embedded_asset!(app, "rules/ice-cream-duty.png");
     app.add_plugins((
         MaterialPlugin::<Ink>::default(),
         MaterialPlugin::<Sky>::default(),

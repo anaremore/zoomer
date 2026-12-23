@@ -8,7 +8,7 @@ use sim::Road;
 use super::{
     Id,
     events::{event_name, still},
-    pages::{View, heading, player_color, print, tag, what_next},
+    pages::{View, heading, player_color, tag, what_next},
     ui::{El, INK, Rows, bold, column, dot, line, medium, panel, space, spring},
 };
 use crate::{
@@ -17,7 +17,6 @@ use crate::{
     podium,
 };
 
-const TURQUOISE: u32 = 0x22D3C5;
 /// As wide as all of a page.
 const WIDE: f32 = 1430.0;
 
@@ -213,12 +212,20 @@ fn standings(v: &View, room: &Room, night: &Night, rows: Rows) -> Vec<El> {
     vec![title(text), evening(night, room), both]
 }
 
+/// What a rule is like, as wide as this. A card shows less of the sky and the road.
+fn scene(rule: Rule, width: f32, height: f32) -> El {
+    let whole = width * 290.0 / 560.0;
+    let mut inside = El::new(Node { width: px(width), height: px(whole), position_type: PositionType::Absolute, top: px((height - whole) / 2.0), ..default() });
+    inside.rule = Some(rule);
+    El::new(Node { width: px(width), height: px(height), flex_shrink: 0.0, overflow: Overflow::clip(), ..default() }).kids([inside])
+}
+
 /// One rule as a card. It can be chosen if `id` is there.
 fn card(rule: Rule, id: Option<Id>, rows: Rows) -> El {
     let lit = id.is_some_and(|id| rows.focused(id));
     let ink = |normal: Color| if lit { INK } else { normal };
-    let mut picture = El::new(Node { width: percent(100), height: px(176), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() });
-    picture = picture.fill(print(0x4A3D66)).kids([emblem(rule, 1.0)]);
+    let wide = (WIDE - 2.0 * 20.0) / 3.0;
+    let mut picture = scene(rule, wide - 10.0, 176.0);
     if rule.is_for_leader() {
         let mut only = tag("ONLY THE LEADER", PINK, CREAM);
         (only.node.position_type, only.node.left, only.node.top) = (PositionType::Absolute, px(10), px(10));
@@ -227,7 +234,7 @@ fn card(rule: Rule, id: Option<Id>, rows: Rows) -> El {
     let mut words = column(2.0).kids([bold(rule.name(), 40.0, ink(CREAM)), medium(rule.text(), 25.0, ink(DIM)).wrap(410.0)]);
     (words.node.padding, words.node.height) = (UiRect::axes(px(18), px(10)), px(150));
     let mut el = column(0.0).kids([picture, words]).fill(if lit { ACCENT } else { PANEL.with_alpha(0.975) }).edge(if lit { ACCENT } else { EMPTY });
-    (el.node.width, el.node.border, el.node.flex_shrink) = (px((WIDE - 2.0 * 20.0) / 3.0), UiRect::all(px(5)), 0.0);
+    (el.node.width, el.node.border, el.node.flex_shrink) = (px(wide), UiRect::all(px(5)), 0.0);
     if let Some(id) = id { el.spot(super::ui::Spot::Item(id)) } else { el }
 }
 
@@ -258,8 +265,7 @@ fn reveal(v: &View, room: &Room, night: &Night, silly: Silly, by: u8, rows: Rows
         Some(p) => format!("{} picked it", p.name),
         None => "Somebody picked it and left".into(),
     };
-    let mut picture = El::new(Node { width: px(560), height: px(290), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() });
-    picture = picture.fill(print(0x4A3D66)).kids([emblem(silly.rule, 1.7)]);
+    let picture = scene(silly.rule, 560.0, 290.0);
     let mut words = column(6.0).kids([bold(silly.rule.text(), 40.0, CREAM).wrap(760.0)]);
     if silly.rule.is_for_leader()
         && let Some(p) = name_of(room, silly.leader)
@@ -304,121 +310,4 @@ pub fn ceremony(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let mut both = line(22.0).kids([left, right]);
     both.node.align_items = AlignItems::Start;
     vec![title(text), both]
-}
-
-// ----------------------------------------------------------------- Pictures
-
-/// What a rule is about, from a few plain shapes. 300 by 150, times `k`.
-fn emblem(rule: Rule, k: f32) -> El {
-    let part = |x: f32, y: f32, w: f32, h: f32, round: f32, color: Color| {
-        El::new(Node {
-            position_type: PositionType::Absolute,
-            left: px(x * k),
-            top: px(y * k),
-            width: px(w * k),
-            height: px(h * k),
-            border_radius: BorderRadius::all(px(round * k)),
-            ..default()
-        })
-        .fill(color)
-    };
-    let ring = |x: f32, y: f32, size: f32, thick: f32, color: Color| {
-        let mut el = part(x, y, size, size, size, Color::NONE).edge(color);
-        el.node.border = UiRect::all(px(thick * k));
-        el
-    };
-    let wheel = |x: f32, y: f32, size: f32| part(x, y, size, size, size, INK).kids([part(size * 0.3, size * 0.3, size * 0.4, size * 0.4, size, CREAM)]);
-    let word = |x: f32, y: f32, text: &str, size: f32, color: Color| {
-        let mut el = bold(text, size * k, color);
-        (el.node.position_type, el.node.left, el.node.top) = (PositionType::Absolute, px(x * k), px(y * k));
-        el
-    };
-    let glass = print(0x9FD8EA);
-    let turquoise = print(TURQUOISE);
-    // A small car from the side, 84 wide.
-    let car = |x: f32, y: f32, color: Color| {
-        vec![part(x + 18.0, y, 44.0, 26.0, 10.0, color), part(x + 24.0, y + 5.0, 32.0, 15.0, 5.0, glass), part(x, y + 18.0, 84.0, 24.0, 9.0, color), wheel(x + 10.0, y + 31.0, 22.0), wheel(x + 54.0, y + 31.0, 22.0)]
-    };
-    let mut all = vec![];
-    match rule {
-        Rule::Bus => {
-            all.push(part(30.0, 28.0, 240.0, 88.0, 14.0, ACCENT));
-            all.extend((0..5).map(|i| part(44.0 + 40.0 * i as f32, 42.0, 32.0, 30.0, 5.0, glass)));
-            all.extend([part(30.0, 84.0, 240.0, 8.0, 0.0, PINK), part(244.0, 42.0, 20.0, 60.0, 4.0, glass), wheel(58.0, 96.0, 40.0), wheel(200.0, 96.0, 40.0)]);
-        }
-        Rule::Scooters => all.extend([
-            wheel(82.0, 98.0, 38.0),
-            wheel(184.0, 98.0, 38.0),
-            part(82.0, 70.0, 66.0, 38.0, 18.0, turquoise),
-            part(110.0, 96.0, 84.0, 14.0, 6.0, turquoise),
-            part(180.0, 38.0, 16.0, 72.0, 8.0, turquoise),
-            part(160.0, 32.0, 40.0, 10.0, 5.0, CREAM),
-            part(78.0, 58.0, 66.0, 15.0, 7.0, PINK),
-            part(194.0, 48.0, 14.0, 16.0, 7.0, ACCENT),
-        ]),
-        Rule::Carts => all.extend([
-            part(74.0, 22.0, 152.0, 13.0, 6.0, CREAM),
-            part(88.0, 32.0, 7.0, 58.0, 0.0, DIM),
-            part(204.0, 32.0, 7.0, 58.0, 0.0, DIM),
-            part(104.0, 62.0, 52.0, 32.0, 8.0, PINK),
-            part(76.0, 84.0, 150.0, 30.0, 10.0, turquoise),
-            wheel(88.0, 98.0, 34.0),
-            wheel(180.0, 98.0, 34.0),
-        ]),
-        Rule::Ice => {
-            all.extend([part(20.0, 92.0, 260.0, 40.0, 20.0, glass), part(48.0, 100.0, 88.0, 7.0, 4.0, CREAM), part(170.0, 114.0, 66.0, 6.0, 3.0, CREAM)]);
-            all.extend(car(108.0, 42.0, PINK));
-            all.extend([part(56.0, 58.0, 38.0, 6.0, 3.0, CREAM), part(40.0, 72.0, 54.0, 6.0, 3.0, CREAM)]);
-        }
-        Rule::RushHour => {
-            for (x, y, color) in [(8.0, 14.0, turquoise), (106.0, 14.0, CREAM), (204.0, 14.0, ACCENT), (34.0, 80.0, ACCENT), (132.0, 80.0, PINK), (220.0, 80.0, turquoise)] {
-                all.extend(car(x, y, color));
-            }
-        }
-        Rule::MoonBall => {
-            all.extend([part(158.0, 6.0, 128.0, 128.0, 64.0, print(0xE8DCC0))]);
-            all.extend([(186.0, 28.0, 26.0), (232.0, 52.0, 34.0), (194.0, 80.0, 20.0), (236.0, 100.0, 16.0)].map(|(x, y, s)| part(x, y, s, s, s, print(0xC7B796))));
-            all.extend([(20.0, 116.0, 7.0), (36.0, 92.0, 8.0), (56.0, 70.0, 9.0), (80.0, 52.0, 10.0)].map(|(x, y, s)| part(x, y, s, s, s, DIM)));
-            all.extend([part(100.0, 22.0, 40.0, 40.0, 20.0, PINK), part(110.0, 29.0, 11.0, 11.0, 6.0, CREAM)]);
-        }
-        Rule::FullTank => {
-            all.extend([part(40.0, 52.0, 220.0, 46.0, 10.0, INK), part(47.0, 59.0, 206.0, 32.0, 6.0, turquoise), part(260.0, 64.0, 10.0, 22.0, 4.0, INK)]);
-            all.extend((0..3).map(|i| word(96.0 + 34.0 * i as f32, 26.0, "›", 78.0, INK)));
-        }
-        Rule::BumperCars => {
-            all.extend(car(38.0, 62.0, PINK));
-            all.extend(car(178.0, 62.0, turquoise));
-            all.extend([part(126.0, 84.0, 14.0, 20.0, 7.0, INK), part(160.0, 84.0, 14.0, 20.0, 7.0, INK)]);
-            all.push(word(134.0, 6.0, "!", 66.0, ACCENT));
-        }
-        Rule::NoBrakes => all.extend([
-            part(142.0, 10.0, 14.0, 50.0, 4.0, DIM),
-            part(110.0, 56.0, 78.0, 62.0, 10.0, CREAM),
-            part(122.0, 68.0, 54.0, 7.0, 3.0, DIM),
-            part(122.0, 83.0, 54.0, 7.0, 3.0, DIM),
-            part(122.0, 98.0, 54.0, 7.0, 3.0, DIM),
-            ring(82.0, 8.0, 134.0, 13.0, PINK),
-            part(88.0, 68.0, 122.0, 13.0, 0.0, PINK),
-        ]),
-        Rule::Mirror => all.extend([
-            ring(92.0, 18.0, 114.0, 15.0, CREAM),
-            part(104.0, 68.0, 90.0, 13.0, 4.0, CREAM),
-            part(142.0, 74.0, 14.0, 48.0, 4.0, CREAM),
-            part(134.0, 60.0, 30.0, 30.0, 15.0, ACCENT),
-            word(34.0, 16.0, "›", 92.0, PINK),
-            word(232.0, 16.0, "‹", 92.0, PINK),
-        ]),
-        Rule::IceCream => all.extend([
-            part(60.0, 46.0, 178.0, 70.0, 12.0, CREAM),
-            part(60.0, 92.0, 178.0, 12.0, 0.0, PINK),
-            part(204.0, 56.0, 28.0, 28.0, 5.0, glass),
-            part(88.0, 58.0, 78.0, 28.0, 5.0, INK),
-            part(82.0, 52.0, 90.0, 9.0, 3.0, turquoise),
-            part(120.0, 26.0, 16.0, 24.0, 3.0, ACCENT),
-            part(108.0, 2.0, 40.0, 32.0, 16.0, PINK),
-            wheel(84.0, 98.0, 34.0),
-            wheel(186.0, 98.0, 34.0),
-        ]),
-    }
-    El::new(Node { width: px(300.0 * k), height: px(150.0 * k), flex_shrink: 0.0, ..default() }).kids(all)
 }

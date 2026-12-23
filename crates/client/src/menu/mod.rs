@@ -884,6 +884,8 @@ fn setup(
         podium: podium.0.clone(),
         courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
+        // All of them from the start, or they would pop in when somebody has seconds to pick.
+        rules: protocol::Rule::ALL.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.name().to_lowercase().replace(' ', "-")))),
     });
     if menu.open {
         game.begin(backdrop(settings.solo), settings.car, true);

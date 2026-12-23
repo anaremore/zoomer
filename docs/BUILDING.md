@@ -181,6 +181,9 @@ change to how the game looks, run it again and look at them before you commit. I
 With `--film` the same cards become films with sound, however slow the computer is. `scripts/trailer.txt` has those of the
 trailer, and how to film them.
 
+The silly rules of Party Night have such pictures too. `scripts/rules.txt` says what is in each and how to take them, and
+`scripts/rule_cards.py` puts them into the game.
+
 ## Downloads for a release
 
 1. Raise `version` in `Cargo.toml`, run `cargo check` for the lockfile, and get both on `main`.
