@@ -11,6 +11,7 @@ mod elsewhere;
 mod gif;
 #[cfg(target_os = "macos")]
 mod mac;
+mod mp4;
 mod pack;
 mod rehearsal;
 mod title;

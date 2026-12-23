@@ -22,6 +22,7 @@ struct Rehearsal {
     worth: f32,
     breaks: u32,
     asked: bool,
+    begun: bool,
     /// Seconds since something changed.
     since: f32,
 }
@@ -42,6 +43,7 @@ pub fn plugin(app: &mut App) {
         worth: value("--clip-worth").unwrap_or(20.0),
         breaks: value("--clip-break").unwrap_or(0.0) as u32,
         asked: false,
+        begun: false,
         since: 0.0,
     })
     .add_systems(Update, run.after(crate::input::read).before(super::take));
@@ -58,7 +60,9 @@ fn run(
     mut exit: MessageWriter<AppExit>,
 ) {
     it.since += time.delta_secs();
-    if time.elapsed_secs() > 240.0 {
+    let failed = it.begun && !clips.busy && clips.last.is_none();
+    it.begun |= clips.busy;
+    if failed || time.elapsed_secs() > 240.0 {
         eprintln!("No clip was made");
         exit.write(AppExit::error());
     }

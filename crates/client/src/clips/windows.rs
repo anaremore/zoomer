@@ -150,10 +150,8 @@ impl Writer {
             aac.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, SOUND_BITS / 8)?;
             pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
             pcm.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, RATE * 4)?;
-            let how: IMFAttributes = made(|raw| (l.attributes)(raw, 3))?;
+            let how: IMFAttributes = made(|raw| (l.attributes)(raw, 1))?;
             how.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
-            // A browser can start before it has all of it.
-            how.SetUINT32(&MF_MPEG4SINK_MOOV_BEFORE_MDAT, 1)?;
             let writer: IMFSinkWriter = made(|raw| (l.writer)(PCWSTR(path.as_ptr()), null_mut(), how.as_raw(), raw))?;
             it.video = writer.AddStream(&coded)?;
             it.audio = writer.AddStream(&aac)?;

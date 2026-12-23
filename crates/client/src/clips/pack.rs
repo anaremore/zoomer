@@ -20,7 +20,7 @@ use super::elsewhere as system;
 use super::mac as system;
 #[cfg(windows)]
 use super::windows as system;
-use super::{gif, title::Title};
+use super::{gif, mp4, title::Title};
 use crate::audio::tape::{Desk, Note, RATE};
 
 pub const SIZE: (u32, u32) = (1280, 720);
@@ -181,6 +181,9 @@ fn write(plan: &Plan, take: &Receiver<Piece>, behind: &AtomicU32, path: &Path) -
         behind.fetch_sub(1, Ordering::Relaxed);
     }
     encoder.finish()?;
+    if kind == "mp4" && let Some(tidy) = fs::read(path).ok().and_then(|data| mp4::tidy(&data)) {
+        fs::write(path, tidy).map_err(|e| e.to_string())?;
+    }
     Ok(kind)
 }
 
