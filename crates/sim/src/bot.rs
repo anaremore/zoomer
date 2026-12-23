@@ -4,6 +4,7 @@
 //! road and a way to use the pedals, and takes the one that should cost the least
 //! time. It remembers nothing between calls.
 
+mod hill;
 mod pursuit;
 
 use crate::*;
@@ -90,6 +91,9 @@ pub fn drive(w: &World) -> Input {
 fn decide(w: &World) -> Input {
     if let Some(chase) = &w.chase {
         return pursuit::decide(w, chase);
+    }
+    if w.is_downhill() {
+        return hill::decide(w);
     }
     if let Some(walker) = &w.foot {
         return match w.life {

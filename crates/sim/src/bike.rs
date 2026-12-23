@@ -253,6 +253,10 @@ impl Car {
         let rolls = (pace / 4.0).min(1.0);
         self.grip_used = asks_front.min(1.0) * rolls;
 
+        if road.coasts() {
+            drive = f32::from(self.gear.signum()) * downhill::push(if held { 0.0 } else { gas }, forward * f32::from(self.gear.signum()), self.boosting);
+        }
+
         // Asked for more than there is, they give way a little at a time.
         let over = (asks_front - 1.0).clamp(0.0, 0.8);
         b.slide += if over > 0.0 && pace > 5.0 { over * aid.harsh } else { -2.5 } * dt;
@@ -281,8 +285,13 @@ impl Car {
         let (across_hill, up_hill) = self.heading().sine_cosine();
         let helps = hill * up_hill * self.speed < 0.0;
         let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
-        let mut push = drive - full / top.cubed() * forward * pace - toward(forward) * (0.15 + limp.drag * 2.0 + spec.drag_on(ground, pace));
-        push -= toward(forward) * (stop + if locked { rear * 0.42 } else { (1.0 - gas) * 1.1 * f32::from(self.gear > 0) });
+        let (wind, grass, slows) = if road.coasts() {
+            (downhill::wind(spec.mass, forward), downhill::GRASS, 0.0)
+        } else {
+            (full / top.cubed() * forward * pace, 1.0, 1.1)
+        };
+        let mut push = drive - wind - toward(forward) * (0.15 + limp.drag * 2.0 + spec.drag_on(ground, pace) * grass);
+        push -= toward(forward) * (stop + if locked { rear * 0.42 } else { (1.0 - gas) * slows * f32::from(self.gear > 0) });
         push -= hill * up_hill;
         // What is left of the grip, sliding.
         let holds = hold * (1.0 - 0.3 * b.slide) * (1.0 - 0.35 * loose);
@@ -508,7 +517,8 @@ impl World {
     /// the bike can be picked up and ridden on.
     pub(crate) fn throw_off(&mut self, blow: Blow, events: &mut Vec<Event>) {
         // On the endless road nobody is ever on foot. A fall ends the run like any bad crash.
-        if self.is_cut_up() {
+        // Without an engine they are put back on the road with it, or it would take forever.
+        if self.is_cut_up() || self.is_downhill() {
             return self.crash(events);
         }
         let (body, balance) = (self.car.body(), self.car.balance());

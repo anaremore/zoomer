@@ -522,6 +522,9 @@ impl Car {
             drive -= way * (1.0 - gas) * (0.5 + 1.8 * revs) * (3.0 / f32::from(self.gear.abs() + 2))
                 * f32::from(forward * way > 0.5);
         }
+        if road.coasts() {
+            drive = way * downhill::push(if held { 0.0 } else { gas }, forward * way, boosting);
+        }
         // Without a lock, the engine only turns the tire with less weight on it once that
         // one lets go, and the car can't be pushed sideways with the gas.
         let open = grip_rear * (1.0 - leaning);
@@ -585,14 +588,19 @@ impl Car {
         self.wheelspin += (want - self.wheelspin) * (18.0 * dt).min(1.0);
 
         // ------------------------------------------------------------ Body
-        let drag = full * 1.07 / top.cubed() * forward * forward.abs() + toward(forward) * (0.15 + limp.drag);
+        let (wind, grass) = if road.coasts() {
+            (downhill::wind(spec.mass, forward), downhill::GRASS)
+        } else {
+            (full * 1.07 / top.cubed() * forward * forward.abs(), 1.0)
+        };
+        let drag = wind + toward(forward) * (0.15 + limp.drag);
         // Going downhill helps up to the top speed, and the wind takes the rest.
         let hill = G * road.climb(self.s);
         let (across_hill, up_hill) = self.heading().sine_cosine();
         let helps = hill * up_hill * self.speed < 0.0;
         let hill = if helps && self.speed.abs() > spec.boost_top_speed { 0.0 } else { hill };
         let mut push = along_rear + along_front * cos - across_front * sin - drag - hill * up_hill;
-        push -= toward(forward) * ground.drag(forward.abs());
+        push -= toward(forward) * ground.drag(forward.abs()) * grass;
         let sideways = across_rear + across_front * cos + along_front * sin + hill * across_hill;
         let mut turn = (front * (across_front * cos + along_front * sin) - rear * across_rear) / inertia;
         // Speed is negative once the car has come more than halfway round.

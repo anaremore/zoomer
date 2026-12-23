@@ -14,6 +14,7 @@ mod check;
 mod contact;
 pub mod cutup;
 mod damage;
+pub mod downhill;
 pub mod exact;
 mod felt;
 mod foot;
@@ -424,8 +425,8 @@ impl Ball {
         if road == Road::QuarryDrop {
             return quarry::roll(self, dt);
         }
-        if road == Road::MovieStudio && studio::is_by_ramp(self.pos.s) {
-            return studio::roll(self, dt);
+        if studio::is_by_ramp(road, self.pos.s) {
+            return studio::roll(road, self, dt);
         }
         let mut event = BallEvent::None;
         if self.teed {
@@ -854,6 +855,8 @@ pub enum Twist {
     NoBrakes,
     /// Left is right.
     Mirror,
+    /// Giant golf balls roll down the hill. Only where there are no engines.
+    Fore,
 }
 
 /// Share of the usual gravity for a ball on the moon.
@@ -1119,6 +1122,8 @@ impl World {
             self.open_quarry();
         } else if road == Road::MovieStudio {
             self.open_studio();
+        } else if road.coasts() {
+            self.open_hill();
         } else {
             self.traffic.invite(road);
         }
@@ -1126,8 +1131,8 @@ impl World {
     }
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
-        // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it.
-        self.harm = if self.is_cut_up() { Harm::Off } else { harm };
+        // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it. Nor without an engine.
+        self.harm = if self.is_cut_up() || self.is_downhill() { Harm::Off } else { harm };
         self
     }
 
@@ -1327,6 +1332,7 @@ impl World {
             return;
         }
         let input = self.twisted(input.rounded());
+        let input = self.coast(input, events);
         if self.role != Role::Guided {
             self.tick += 1;
             self.time = self.tick as f32 / TICK_RATE as f32;
@@ -1378,6 +1384,7 @@ impl World {
     pub fn step(&mut self, input: Input, events: &mut Vec<Event>) {
         // What is saved of a round has to be what it was played with.
         let input = self.twisted(input.rounded());
+        let input = self.coast(input, events);
         self.tick += 1;
         self.time = self.tick as f32 / TICK_RATE as f32;
         match self.phase {
@@ -1479,7 +1486,7 @@ impl World {
             } else {
                 input
             };
-            let boosting = input.boost && self.boost > 0.0 && input.throttle > 0.1;
+            let boosting = input.boost && self.boost > 0.0 && (input.throttle > 0.1 || self.is_downhill());
             if boosting {
                 self.boost = (self.boost - 0.22 * DT).max(0.0);
             }
@@ -1506,6 +1513,7 @@ impl World {
             }
             if self.foot.is_none() {
                 self.play_part(before.s, events);
+                self.run_down(before.s, events);
                 self.mind_flight(high, events);
             }
             if self.foot.is_none() {
@@ -1659,7 +1667,8 @@ impl World {
         }
         let back = match &self.chase {
             Some(chase) => chase.way < 0.0,
-            None => self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0,
+            // Without an engine there is only one way.
+            None => self.mode == Mode::Golf && !self.is_downhill() && self.ball.pos.s < self.car.s - 10.0,
         };
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         // The middle of the studio belongs to the films.
@@ -1671,7 +1680,7 @@ impl World {
         let away = (self.ball.pos.s - self.car.s).abs();
         let speed = if self.mode == Mode::Golf { RESPAWN_SPEED.min(12.0 + away * 0.5) } else { RESPAWN_SPEED };
         let speed = if self.chase.is_some() { chase::AFTER_CRASH } else { speed };
-        let speed = if self.disabled() { 0.0 } else { speed };
+        let speed = if self.disabled() { 0.0 } else if self.is_downhill() { downhill::AGAIN } else { speed };
         if self.traffic.hole && (self.car.s - COURSE_LENGTH).abs() < 45.0 {
             // With room to go round the hole this time.
             self.car.s = COURSE_LENGTH + if back { 45.0 } else { -45.0 };

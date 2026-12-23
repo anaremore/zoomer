@@ -25,7 +25,7 @@ const EVERY: u32 = 60;
 /// Seconds of play before a round is cut short.
 const LONGEST: u32 = 100;
 /// Courses that no release has a leaderboard for yet, so that their rounds may still change.
-const NEW: [Road; 4] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio];
+const NEW: [Road; 5] = [Road::PuttPalace, Road::CutUp, Road::QuarryDrop, Road::MovieStudio, Road::Downhill];
 const EXPECTED: &str = include_str!("proof.txt");
 
 /// FNV-1a, 64 bits.
@@ -158,6 +158,13 @@ fn rounds() -> Vec<Round> {
             let setup = Setup { harm: harm(n), weather: weather(n), ..setup(Road::MovieStudio, mode, (n % 3) as u8, car, seed) };
             all.push(Round { setup, wild, hole: 0 });
         }
+    }
+    // And down the hill without an engine, where traffic comes the other way or not at all.
+    for (n, car) in CARS.into_iter().step_by(2).chain(BIKES).enumerate() {
+        let mode = if n % 2 == 1 { Mode::Race } else { Mode::Golf };
+        let density = if n % 3 == 2 { 1 } else { NO_TRAFFIC };
+        let setup = Setup { harm: Harm::Off, weather: weather(n), ..setup(Road::Downhill, mode, density, car, n as u64 + 1) };
+        all.push(Round { setup, wild: n % 4 == 3, hole: 0 });
     }
     all
 }
@@ -385,7 +392,7 @@ fn same_on_every_computer() {
 /// where everything is a round somebody could put on a leaderboard.
 #[test]
 fn silly_rules_are_the_same_on_every_computer_too() {
-    const EXPECTED: [u64; 5] = [0x8f7e_227c_7a43_93f0, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0xec2d_b95b_6435_0e81, 0x5b78_222a_a91a_a091];
+    const EXPECTED: [u64; 6] = [0x8f7e_227c_7a43_93f0, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0xec2d_b95b_6435_0e81, 0x5b78_222a_a91a_a091, 0x2b4d_fbaa_6e5b_976a];
     let clear = Weather::Clear;
     let all = [
         (Some(Twist::Moon), clear, Mode::Golf),
@@ -393,9 +400,12 @@ fn silly_rules_are_the_same_on_every_computer_too() {
         (Some(Twist::NoBrakes), clear, Mode::Race),
         (Some(Twist::Mirror), clear, Mode::Golf),
         (None, Weather::Ice, Mode::Golf),
+        // This one only makes sense on the hill.
+        (Some(Twist::Fore), clear, Mode::Golf),
     ];
     let play = |(twist, weather, mode): (Option<Twist>, Weather, Mode)| {
-        let mut w = Setup { weather, ..setup(Road::CoastBends, mode, 1, CarKind::Coupe, 7) }.world().with_twist(twist);
+        let road = if twist == Some(Twist::Fore) { Road::Downhill } else { Road::CoastBends };
+        let mut w = Setup { weather, ..setup(road, mode, 1, CarKind::Coupe, 7) }.world().with_twist(twist);
         let (mut input, mut hash_of_all) = (Input::default(), START);
         while w.played < 90 * TICK_RATE && w.phase != Phase::Done {
             if w.tick % 8 == 0 {

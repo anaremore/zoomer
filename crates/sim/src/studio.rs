@@ -79,20 +79,20 @@ impl Ramp {
     }
 }
 
-pub fn floor(x: f32, s: f32) -> f32 {
-    RAMPS.iter().find(|r| r.has(s)).map_or(0.0, |r| r.at(x, s).0)
+pub fn floor(road: Road, x: f32, s: f32) -> f32 {
+    road.ramps().iter().find(|r| r.has(s)).map_or(0.0, |r| r.at(x, s).0)
 }
 
-pub fn slope(x: f32, s: f32) -> (f32, f32) {
-    RAMPS.iter().find(|r| r.has(s)).map_or((0.0, 0.0), |r| {
+pub fn slope(road: Road, x: f32, s: f32) -> (f32, f32) {
+    road.ramps().iter().find(|r| r.has(s)).map_or((0.0, 0.0), |r| {
         let (_, across, along) = r.at(x, s);
         (across, along)
     })
 }
 
 /// The end of the ramp that whatever went from one of these places to the other has just left.
-pub(crate) fn over_lip(x: f32, from: f32, to: f32) -> Option<f32> {
-    RAMPS.iter().find(|r| from <= r.lip && to > r.lip && x.abs() < SIDES.1).map(|r| r.lip)
+pub(crate) fn over_lip(road: Road, x: f32, from: f32, to: f32) -> Option<f32> {
+    road.ramps().iter().find(|r| from <= r.lip && to > r.lip && x.abs() < SIDES.1).map(|r| r.lip)
 }
 
 pub fn is_wet(x: f32, s: f32) -> bool {
@@ -264,8 +264,17 @@ pub(crate) fn in_way(s: f32, speed: f32, way: f32, tick: u32) -> impl Iterator<I
 impl World {
     /// Takes the traffic out of the middle of the road, where the films are made.
     pub(crate) fn open_studio(&mut self) {
+        self.keep_traffic(|v| v.x.abs() > FILM_LANE);
+        Arc::make_mut(&mut self.traffic.vehicles).iter_mut().for_each(|v| v.color = PROP + v.color % PROP);
+        self.quarry = Some(quarry::Flight::default());
+        self.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
+        self.refresh_ahead();
+    }
+
+    /// Takes everybody else out of the traffic, before play starts. The players' own cars always stay.
+    pub(crate) fn keep_traffic(&mut self, stays: impl Fn(&Vehicle) -> bool) {
         let vehicles: Vec<Vehicle> =
-            self.traffic.vehicles.iter().filter(|v| v.x.abs() > FILM_LANE).map(|v| Vehicle { color: PROP + v.color % PROP, ..*v }).collect();
+            self.traffic.vehicles.iter().filter(|v| matches!(v.kind, Kind::Own(_)) || stays(v)).copied().collect();
         let left = vehicles.len();
         self.traffic.vehicles = vehicles.into();
         self.loose.clear();
@@ -276,9 +285,6 @@ impl World {
         self.stuck = vec![0; left];
         self.ahead = vec![false; left];
         self.in_way = vec![(f32::MAX, f32::MIN); left];
-        self.quarry = Some(quarry::Flight::default());
-        self.hold_traffic(GRID + 30.0, GRID - ROW - 14.0);
-        self.refresh_ahead();
     }
 
     /// The player's car among the things on the sets, after a step that began at `before`.
@@ -338,14 +344,14 @@ impl World {
         }
     }
 
-    fn slow_down(&mut self, share: f32) {
+    pub(crate) fn slow_down(&mut self, share: f32) {
         let mut body = self.car.body();
         (body.vx, body.vs) = (body.vx * (1.0 - share), body.vs * (1.0 - share));
         self.car.take(&body);
     }
 
     /// Whoever touched something gets nothing for driving well.
-    fn miss_out(&mut self) {
+    pub(crate) fn miss_out(&mut self) {
         self.end_combo();
         self.drop_drift();
         self.touched = 0.6;
@@ -405,37 +411,38 @@ pub(crate) fn strike(ball: &mut Ball, before: Vec3, tick: u32) -> f32 {
 }
 
 /// Whether a ball is where `roll` has to know about a ramp.
-pub(crate) fn is_by_ramp(s: f32) -> bool {
-    RAMPS.iter().any(|r| s > r.lip - r.long - 1.0 && s < r.lip + r.back + 1.0)
+pub(crate) fn is_by_ramp(road: Road, s: f32) -> bool {
+    road.ramps().iter().any(|r| s > r.lip - r.long - 1.0 && s < r.lip + r.back + 1.0)
 }
 
 /// One step of a ball on a ramp, over it or beside it. There is no bend at any of them.
-pub(crate) fn roll(ball: &mut Ball, dt: f32) -> BallEvent {
+pub(crate) fn roll(road: Road, ball: &mut Ball, dt: f32) -> BallEvent {
     let mut event = BallEvent::None;
     if ball.teed {
         return event;
     }
     let (pos, vel) = (&mut ball.pos, &mut ball.vel);
-    let low = |x: f32, s: f32| floor(x, s) + BALL_RADIUS;
-    let (dx, ds) = slope(pos.x, pos.s);
+    let low = |x: f32, s: f32| floor(road, x, s) + BALL_RADIUS;
+    let (dx, ds) = slope(road, pos.x, pos.s);
     let grounded = pos.y <= low(pos.x, pos.s) + 0.03 && (vel.y - dx * vel.x - ds * vel.s).abs() < 0.5;
     let slowdown = if grounded { ROLL_SLOWDOWN } else { AIR_SLOWDOWN } * dt;
     vel.s -= vel.s.clamp(-slowdown, slowdown);
     if grounded {
-        vel.s -= GRAVITY * ds * dt;
+        // Beside the ramps of the film studio it is level.
+        vel.s -= GRAVITY * (road.climb(pos.s) + ds) * dt;
         vel.x -= GRAVITY * dx * dt;
         vel.x *= (-0.9 * dt).exponential();
         if vel.s.abs() < 10.0 {
             vel.x += (((GUTTER - pos.x) * 3.0).clamp(-4.0, 4.0) - vel.x * 0.8) * dt;
         }
     } else {
-        vel.y -= gravity(pos.s) * dt;
+        vel.y -= road.gravity(pos.s) * dt;
     }
     vel.x += ball.curl * dt;
     ball.curl *= 1.0 - 0.9 * dt;
     (pos.x, pos.y, pos.s) = (pos.x + vel.x * dt, pos.y + vel.y * dt, pos.s + vel.s * dt);
     let ground = low(pos.x, pos.s);
-    let (dx, ds) = slope(pos.x, pos.s);
+    let (dx, ds) = slope(road, pos.x, pos.s);
     let climb = dx * vel.x + ds * vel.s;
     let drop = vel.y - climb;
     if pos.y <= ground {
