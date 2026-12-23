@@ -41,6 +41,7 @@ mod country;
 mod courses;
 mod crowd;
 mod cup;
+mod diagram;
 mod film;
 #[cfg(test)]
 mod flat;
@@ -499,6 +500,9 @@ fn main() -> AppExit {
         log_file::start(None);
         println!("{}", ::update::about("Zoomer"));
         return AppExit::Success;
+    }
+    if let Some(folder) = value("--diagrams") {
+        return diagram::all(&folder).map_or(AppExit::error(), |()| AppExit::Success);
     }
     let screenshots = value("--screenshots");
     let menu_shots = value("--menu-shots");

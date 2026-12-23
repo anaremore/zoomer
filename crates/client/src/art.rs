@@ -505,13 +505,13 @@ impl Shape {
         let old = std::mem::take(self);
         self.alpha = old.alpha;
         let mut taken = Vec::new();
-        for it in old.facets() {
+        for it in old.faces() {
             if pick(&it) { taken.push(it) } else { self.put(&it) }
         }
         taken
     }
 
-    fn facets(&self) -> impl Iterator<Item = Facet> {
+    pub fn faces(&self) -> impl Iterator<Item = Facet> {
         (0..self.positions.len()).step_by(3).map(|i| Facet {
             at: [0, 1, 2].map(|k| self.positions[i + k]),
             normals: [0, 1, 2].map(|k| self.normals[i + k]),
@@ -972,7 +972,7 @@ impl Shape {
         }
         let mut things: Vec<Vec<Facet>> = Vec::new();
         let mut known: HashMap<usize, usize> = HashMap::new();
-        for (it, face) in self.facets().zip(corners.chunks(3)) {
+        for (it, face) in self.faces().zip(corners.chunks(3)) {
             let i = *known.entry(top(&mut group, face[0])).or_insert_with(|| {
                 things.push(Vec::new());
                 things.len() - 1

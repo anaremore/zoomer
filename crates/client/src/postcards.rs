@@ -22,6 +22,8 @@
 //!   begins. Nobody is at the wheel then.
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
+//! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
+//!   quarter of a second into the clip. The bot gets out and repairs what it can't drive with
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
@@ -83,6 +85,8 @@ struct Card {
     rival: bool,
     time: u32,
     act: String,
+    hurt: sim::Damage,
+    struck: Option<sim::Damage>,
 }
 
 impl Card {
@@ -133,6 +137,8 @@ impl Card {
                 "roll" => c.roll = numbers(value)?,
                 "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
+                "hurt" => c.hurt = crate::wear::parse(value),
+                "struck" => c.struck = Some(crate::wear::parse(value)),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
             }
         }
@@ -234,6 +240,7 @@ fn take(
         if card.at > 0.0 {
             game.world.car.speed = 40.0;
         }
+        game.world.car.damage = card.hurt;
         if card.ball > 0.0 {
             game.world.drop_ball(card.ball);
         }
@@ -286,6 +293,9 @@ fn take(
     if let Some(x) = card.x {
         let car = &mut game.world.car;
         car.x += (x - car.x) * if frame == 0 { 1.0 } else { 0.08 };
+    }
+    if let Some(struck) = card.struck.filter(|_| frame == begins + RATE / 4) {
+        game.world.car.damage = game.world.car.damage.worse_of(&struck);
     }
     if frame == begins + RATE / 2 {
         let event = match card.sees.as_str() {
