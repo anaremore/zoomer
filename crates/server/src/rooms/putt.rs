@@ -275,7 +275,7 @@ impl Seat {
         // Only from a car. What they did just before getting out may be news.
         let sat = self.sits() || new.tick < round.sat.saturating_add(TOO_LATE);
         let tee = self.teed(round.hole);
-        let leant_on = speed(&new.ball) <= NUDGE && (new.ball.s - tee.s).abs().max(i32::from(new.ball.x) - i32::from(tee.x)) < 5_00;
+        let leant_on = speed(&new.ball) <= NUDGE && new.ball.s.abs_diff(tee.s).max(new.ball.x.abs_diff(tee.x).into()) < 5_00;
         let free = more || new.number != old.number || new.tick < round.struck.saturating_add(PUSHING);
         is_on(round.hole, new.ball.s)
             && new.strokes <= total + if self.is_watching() { 0 } else { MOST_STROKES as u16 }
@@ -341,7 +341,7 @@ impl Seat {
 /// Whether a hit on somebody's ball can be: from a car, or from a ball of their own, that is close.
 pub(super) fn reaches(seat: &Seat, hit: &Report) -> bool {
     let steps = i64::from(hit.tick.abs_diff(seat.ball.tick));
-    let away = i64::from((hit.ball.s - seat.ball.ball.s).abs().max(i32::from(hit.ball.x) - i32::from(seat.ball.ball.x)));
+    let away = i64::from(hit.ball.s.abs_diff(seat.ball.ball.s).max(hit.ball.x.abs_diff(seat.ball.ball.x).into()));
     let rolls = !seat.ball.ball.teed && away <= (speed(&seat.ball.ball) + NUDGE) * steps / TICK_RATE as i64 + SPARE;
     rolls || seat.sat(hit.tick) && seat.near(hit.ball.s, hit.tick)
 }

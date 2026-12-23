@@ -317,9 +317,8 @@ fn tee_box(m: &mut Shape, hole: &Hole) {
     ] {
         mark(m, hole, x, s, 0.06, WHITE);
     }
-    for r in [(1.1, 1.24), (1.6, 1.68)] {
-        ring(m, hole, hole.tee, r, 0.06, 28, |_| Some(WHITE));
-    }
+    // The balls lie side by side on this line, however many there are.
+    mark(m, hole, (x.0 + 0.5, x.1 - 0.5), (hole.tee.1 - 0.08, hole.tee.1 + 0.08), 0.06, WHITE);
     // This way.
     for k in 0..3 {
         let s = hole.tee.1 + 3.4 + k as f32 * 1.7;
