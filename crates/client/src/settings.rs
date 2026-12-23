@@ -445,7 +445,7 @@ pub const PLAYER_COLORS: [(&str, u32); 4] =
     [("pink", 0xFF1E8C), ("yellow", 0xFFC928), ("turquoise", 0x22D3C5), ("white", 0xFFF6E4)];
 
 /// How a car is written in the settings file. Never change these.
-fn car_key(car: CarKind) -> &'static str {
+pub fn car_key(car: CarKind) -> &'static str {
     match car {
         CarKind::Coupe => "coupe",
         CarKind::Muscle => "muscle",
@@ -519,6 +519,11 @@ impl Settings {
             outfit.put_on(item);
         }
         outfit
+    }
+
+    /// The car for a round alone: a bike from the shop while that is being tried.
+    pub fn drives(&self) -> CarKind {
+        self.trial.and_then(|key| shop::BIKES.into_iter().find(|b| car_key(*b) == key)).unwrap_or(self.car)
     }
 
     pub fn set_outfit(&mut self, outfit: Outfit) {

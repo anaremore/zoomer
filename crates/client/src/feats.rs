@@ -328,6 +328,9 @@ pub fn watch(
 fn after_match(settings: &mut impl DerefMut<Target = Settings>, room: &Room) -> Vec<&'static Item> {
     let order = room.ranking();
     let Some(at) = order.iter().position(|p| p.id == room.you && p.result.is_some_and(|r| r.holed)) else { return vec![] };
+    if at == 0 && order[1..].iter().any(|p| p.result.is_some()) {
+        settings.style_points = settings.style_points.saturating_add(crate::purse::WON);
+    }
     let behind: Vec<_> = order[at + 1..].iter().filter(|p| !p.bot && p.result.is_some()).collect();
     let mut new = Vec::new();
     if at == 0 && !behind.is_empty() {

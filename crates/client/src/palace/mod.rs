@@ -419,39 +419,16 @@ fn in_cup(hole: &Hole, x: f32, s: f32, more: f32) -> bool {
 }
 
 /// Whether tires leave marks here: only where there is dry felt to leave them on.
-fn is_dry(w: &World, x: f32, s: f32) -> bool {
+pub fn is_dry(w: &World, x: f32, s: f32) -> bool {
     let hole = putt::hole_at(s);
     let ground = floor(x, s);
     !in_cup(hole, x, s, 0.35) && !hole.pits.iter().any(|p| p.has(x, s)) && !(hole.water.is_some() && tide(w).is_some_and(|top| ground < top))
 }
 
-/// The part of the way between two places on the felt on which a tire leaves a mark, if any: up to the edge of the cup,
-/// a pit or the water, and never across. With the way up there.
-pub fn mark(w: &World, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, Vec3)> {
-    const STEPS: usize = 12;
-    let along = |k: usize| from.lerp(to, k as f32 / STEPS as f32);
-    let on = |k: usize| is_dry(w, along(k).x, -along(k).z);
-    // The longest piece without a gap.
-    let (mut best, mut first) = ((0, 0), None);
-    for k in 0..=STEPS {
-        if !on(k) {
-            first = None;
-        } else {
-            let a = *first.get_or_insert(k);
-            if k - a > best.1 - best.0 {
-                best = (a, k);
-            }
-        }
-    }
-    if best.0 == best.1 {
-        return None;
-    }
-    let hole = putt::hole_at(-from.z);
-    let ground = |p: Vec3| p.with_y(if hole.inside(p.x, -p.z) { ground::shown(hole, p.x, -p.z) } else { floor(p.x, -p.z) });
-    let [a, b] = [along(best.0), along(best.1)].map(ground);
-    let middle = (a + b) / 2.0;
-    let [x, z] = [Vec3::X, Vec3::Z].map(|d| ground(middle + d * 0.15) - ground(middle - d * 0.15));
-    Some((a, b, z.cross(x).normalize_or(Vec3::Y)))
+/// How high the felt is drawn there, which is in flat pieces on a hill.
+pub fn drawn(x: f32, s: f32) -> f32 {
+    let hole = putt::hole_at(s);
+    if hole.inside(x, s) { ground::shown(hole, x, s) } else { floor(x, s) }
 }
 
 /// Whether a car is down in the cup or in a pit.

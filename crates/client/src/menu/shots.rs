@@ -1220,6 +1220,31 @@ fn script() -> Vec<Step> {
         RIGHT,
         RIGHT,
         RIGHT,
+        Check("after the balls come the bikes", |w| focus(w) == Some(Id::Bike(CarKind::Cruiser))),
+        Do(|w| w.resource_mut::<Settings>().unlocked.retain(|c| !shop::BIKES.contains(c))),
+        ENTER,
+        Check("a bike in the shop asks first too", |w| !settings(w).owns(CarKind::Cruiser)),
+        DOWN,
+        Wait(1.0),
+        Shot("shop-bikes"),
+        Click(Id::TryOut, 0.2),
+        Release,
+        Wait(1.5),
+        Check("a bike can be ridden for nothing", |w| {
+            page(w).is_none() && game(w).world.car.kind == CarKind::DirtBike && !settings(w).owns(CarKind::DirtBike)
+        }),
+        Shot("trying-bike"),
+        ESC,
+        Click(Id::Restart, 0.2),
+        Release,
+        Check("also from the start again", |w| game(w).world.car.kind == CarKind::DirtBike),
+        ESC,
+        Click(Id::QuitToMenu, 0.2),
+        Release,
+        Check("and back to the shop from there", |w| {
+            page(w) == Some(Page::Shop) && focus(w) == Some(Id::Bike(CarKind::DirtBike)) && settings(w).trial.is_none()
+        }),
+        RIGHT,
         Check("after the last group comes the first", |w| focus(w) == Some(goods("midnight"))),
         ESC,
         Check("back from the shop", |w| page(w) == Some(Page::Main) && focus(w) == Some(Id::Shop)),
@@ -2130,6 +2155,8 @@ fn script() -> Vec<Step> {
         Check("back to driving", |w| page(w).is_none() && !game(w).paused),
         // Over the line, then again with a gamepad.
         Do(|w| {
+            // The matches before this have paid some.
+            w.resource_mut::<Settings>().style_points = 0;
             let mut g = w.resource_mut::<Game>();
             g.world.style = 1261.0;
             g.tally = crate::finale::Tally { near: 600.0, cut: 300.0, drift: 361.0, ..default() };

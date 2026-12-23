@@ -104,7 +104,7 @@ pub fn freeze(clear: Palette) -> Palette {
 }
 
 /// Whether there is something over the road that keeps the rain off.
-fn is_covered(road: Road, s: f32) -> bool {
+pub fn is_covered(road: Road, s: f32) -> bool {
     road.ceiling(s).is_some() || road.decks().iter().any(|d| (d.from..d.to).contains(&s))
 }
 

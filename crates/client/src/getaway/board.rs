@@ -253,7 +253,10 @@ fn verdict(round: &Round, ending: Ending) -> [String; 2] {
     let mine = round.chase.points[usize::from(round.game.world.me) % sim::PLAYERS];
     let heist = round.room.heist.unwrap_or_default();
     let next = if heist.round + 1 < heist.of { "Hats off, everybody. Next robber, please." } else { "That was the last round." };
-    [word.into(), format!("{what}\n+{mine} points. {next}")]
+    let game = round.game;
+    let style = game.world.style + game.purse.total();
+    let style = if style >= 1.0 && !game.helped { format!("  +{} style.", crate::finale::thousands(style as u32)) } else { String::new() };
+    [word.into(), format!("{what}\n+{mine} points.{style} {next}")]
 }
 
 /// Everybody's points, round by round, and the time that is left.

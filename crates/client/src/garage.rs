@@ -145,6 +145,19 @@ fn rear(kind: CarKind) -> (f32, f32, f32, f32) {
     }
 }
 
+/// Where the tires touch the ground, across and along, with half their width as `y`: the front ones first, left before
+/// right. Bikes have one of each.
+pub fn treads(kind: CarKind) -> Vec<Vec3> {
+    let (x, z, _) = fit(kind).front;
+    if let Some(make) = bikes::make(kind) {
+        return vec![v(0.0, make.slim * 0.42, z), v(0.0, make.rear.2 * 0.42, make.rear.0)];
+    }
+    let front = if kind == CarKind::GolfCart { 0.18 } else { 0.25 };
+    // Those that come from the road have wheels that are part of the body.
+    let back = if rides::from_the_road(kind) { (x, -z, 0.0, front) } else { rear(kind) };
+    [(x, z, front), (back.0, back.1, back.3)].into_iter().flat_map(|(x, z, width)| [-x, x].map(|x| v(x, width * 0.46, z))).collect()
+}
+
 /// The wheels that are not part of the body, each around its own middle: the front ones
 /// first, left before right. Bikes have one of each.
 pub fn turning(kind: CarKind) -> Vec<(Vec3, Shape)> {

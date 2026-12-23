@@ -304,6 +304,7 @@ fn show(
             // Room for a helicopter.
             Some(Shelf::Entrance) => 7.2,
             Some(Shelf::Smoke) => 4.9,
+            Some(Shelf::Bikes) => 2.75,
             Some(_) => 3.6,
             None => 2.75,
         };
