@@ -159,21 +159,27 @@ fn wishers(room: Option<&Room>, event: Event) -> Vec<El> {
     }).collect()
 }
 
-const CARD: f32 = 278.0;
+/// All of them side by side, with the gaps.
+const WIDE: f32 = 1430.0;
 const GAP: f32 = 10.0;
 
-fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>) -> El {
+/// Three rows have to do, or they don't fit on the screen: how wide a card is, how high its picture and its letters.
+fn size(cards: usize) -> (f32, f32, f32) {
+    if cards > 15 { ((WIDE - 5.0 * GAP) / 6.0, 104.0, 16.0) } else { ((WIDE - 4.0 * GAP) / 5.0, 122.0, 20.0) }
+}
+
+fn card(rows: Rows, event: Event, chosen: bool, room: Option<&Room>, (wide, high, letters): (f32, f32, f32)) -> El {
     let id = Id::Event(event);
     let mut names = column(3.0).kids(wishers(room, event));
     (names.node.position_type, names.node.left, names.node.top) = (PositionType::Absolute, px(6), px(6));
-    let mut label = line(8.0).kids([bold(event_name(event), 20.0, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
+    let mut label = line(8.0).kids([bold(event_name(event), letters, rows.ink(id, if chosen { ACCENT } else { CREAM }))]);
     (label.node.height, label.node.padding) = (px(38), UiRect::axes(px(10), px(0)));
     let mut el = column(0.0)
-        .kids([still(Road::from_index(event.road), CARD - 8.0, 122.0).kids([names]), label])
+        .kids([still(Road::from_index(event.road), wide - 8.0, high).kids([names]), label])
         .fill(if rows.focused(id) { ACCENT } else { EMPTY.with_alpha(0.55) })
         .edge(if rows.focused(id) || chosen { ACCENT } else { Color::NONE })
         .spot(super::ui::Spot::Item(id));
-    (el.node.width, el.node.border, el.node.flex_shrink) = (px(CARD), UiRect::all(px(4)), 0.0);
+    (el.node.width, el.node.border, el.node.flex_shrink) = (px(wide), UiRect::all(px(4)), 0.0);
     el
 }
 
@@ -191,7 +197,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let mine = room.and_then(|r| r.players.iter().find(|p| p.id == r.you)).and_then(|p| p.suggests);
     let marked = if guest { mine } else { Some(to_wire(&now).event()) };
 
-    let wide = (5.0 * CARD + 4.0 * GAP - 2.0 * GAP) / 3.0;
+    let wide = (WIDE - 2.0 * GAP) / 3.0;
     let recent = v.settings.recent.iter().enumerate().filter(|(_, s)| house.allows(&to_wire(s))).map(|(i, s)| {
         let id = Id::Recent(i as u8);
         let mut words = column(0.0).kids([
@@ -208,13 +214,15 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
         el
     });
     let recent: Vec<El> = recent.collect();
-    let mut all = panel(5.0 * CARD + 4.0 * GAP + 40.0);
+    let mut all = panel(WIDE + 40.0);
     if !recent.is_empty() {
         all = all.kids([medium("Played last", 18.0, DIM), line(GAP).kids(recent), space(6.0)]);
     }
-    let cards: Vec<El> = events(&house).into_iter().map(|e| card(rows, e, marked == Some(e), room)).collect();
+    let events = events(&house);
+    let size = size(events.len());
+    let cards: Vec<El> = events.into_iter().map(|e| card(rows, e, marked == Some(e), room, size)).collect();
     let mut grid = El::new(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(GAP), row_gap: px(GAP), ..default() }).kids(cards);
-    grid.node.width = px(5.0 * CARD + 4.0 * GAP);
+    grid.node.width = px(WIDE);
     let note = if guest {
         "The host decides, and sees what you suggest. Choose it again to take it back."
     } else if room.is_some() {

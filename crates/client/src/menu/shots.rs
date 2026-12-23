@@ -2556,11 +2556,13 @@ fn mini_golf() -> Vec<Step> {
         Click(Id::Solo, 0.5),
         Release,
         ROAD,
+        // Past the film studio and the quarry.
+        LEFT,
         LEFT,
         LEFT,
         // It is laid out once somebody stays with it.
         Wait(3.5),
-        Check("left of the last course are the nine holes, for golf without traffic", |w| {
+        Check("left of the last two courses are the nine holes, for golf without traffic", |w| {
             let (s, g) = (settings(w).solo, &game(w).world);
             s.road == sim::Road::PuttPalace && s.carts && g.mode == Mode::Golf && g.traffic.vehicles.len() == sim::PLAYERS
         }),
