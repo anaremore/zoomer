@@ -285,16 +285,6 @@ pub fn style_stroke() -> Shot {
     .important(0.15)
 }
 
-/// Two falling notes: a stroke lost.
-pub fn passed() -> Shot {
-    Shot::new([
-        warm(0.24, 311.1, 0.16).slide(293.7, 0.1).attack(0.008),
-        warm(0.26, 233.1, 0.32).slide(207.7, 0.16).at(0.17).attack(0.008),
-        noise(0.20, 1400.0, 0.9, 0.18).slide(300.0, 0.15).attack(0.04),
-    ])
-    .important(0.2)
-}
-
 /// The ball rattles across the hole and out again.
 pub fn too_fast() -> Shot {
     let rattle = |amp, at| warm(amp, 330.0, 0.035).slide(210.0, 0.02).at(at);

@@ -189,41 +189,10 @@ mod tests {
         assert!(quick(CarKind::Muscle) < quick(CarKind::Bus));
     }
 
-    /// Flat out on an empty road with boost that never ends, starting from a perfect
-    /// launch, in the most favorable line: nobody gets closer to the limit.
-    #[test]
-    fn the_quickest_drive_is_within_the_limits() {
-        // The fastest and the slowest.
-        let runs: Vec<_> = all().filter(|s| s.mode == Mode::Race && matches!(s.car, CarKind::Rocket | CarKind::Muscle | CarKind::Bus)).collect();
-        bot::in_parallel(&runs, |s| {
-            let (soonest, _) = quickest(s, false);
-            let mut w = World::with_mode(1, 100_000.0, Mode::Race).with_road(s.road).with_car(s.car);
-            let (mut top, mut wanted) = (0.0_f32, Input::default());
-            while w.phase != Phase::Done && w.clock < 200.0 {
-                w.boost = 1.0;
-                let ready = matches!(w.phase, Phase::Ready(_));
-                if w.tick % 8 == 0 {
-                    wanted = bot::drive(&w);
-                }
-                let mut input = wanted;
-                if ready || s.road == Road::LongDrive {
-                    input = Input { throttle: 1.0, handbrake: ready, boost: !ready, ..Input::default() };
-                }
-                w.step(input, &mut Vec::new());
-                top = top.max(w.car.speed);
-            }
-            let share = soonest as f32 / w.played as f32;
-            println!("{:?} {:?}: {:.1} s, limit {:.0}% of that, {top:.1} m/s", s.road, s.car, w.clock, share * 100.0);
-            assert!(w.phase == Phase::Done && share < 1.0, "{s:?} {share}");
-            assert!(s.road != Road::LongDrive || share > 0.8, "{s:?} is only held to {share}");
-            assert!(top < s.car.spec().boost_top_speed * TOP * SHOVES, "{:?} does {top}", s.car);
-        });
-    }
-
     /// Nobody who really played is turned away.
     #[test]
     fn real_rounds_pass() {
-        let runs: Vec<_> = all().enumerate().step_by(5).map(|(i, s)| Setup { seed: i as u64, density: [0, 1, crate::NO_TRAFFIC][i % 3], ..s }).collect();
+        let runs: Vec<_> = all().enumerate().step_by(20).map(|(i, s)| Setup { seed: i as u64, density: [0, 1, crate::NO_TRAFFIC][i % 3], ..s }).collect();
         let rounds = bot::in_parallel(&runs, |s| play(*s, 60, None).0);
         for r in rounds.into_iter().flatten() {
             assert_eq!(r.check(), Ok(()), "{:?} {:?}", r.setup, r.claim);

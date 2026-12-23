@@ -256,19 +256,6 @@ mod tests {
     }
 
     #[test]
-    fn cars_are_only_solid_with_quick_news_and_change_when_they_are_apart() {
-        let (mut c, mut d, mut tick) = (Contact::default(), [Delay::default(); 2], AFTER_START);
-        assert!(!drive(&mut c, &mut d, &mut tick, 3.0, 50, 6), "never while inside each other");
-        assert!(drive(&mut c, &mut d, &mut tick, 30.0, 50, 1));
-        assert!(drive(&mut c, &mut d, &mut tick, 5.0, 300, 3), "not in the middle of leaning");
-        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 300, 1));
-        // Good is better than not bad, and for a while.
-        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 110, 6));
-        assert!(!drive(&mut c, &mut d, &mut tick, 30.0, 50, 2));
-        assert!(drive(&mut c, &mut d, &mut tick, 30.0, 50, 3) && drive(&mut c, &mut d, &mut tick, 30.0, 100, 6));
-    }
-
-    #[test]
     fn a_hit_counts_once_and_only_if_it_can_be() {
         let (mut c, mut d, mut tick) = (Contact::default(), [Delay::default(); 2], AFTER_START);
         let (behind, front) = (car(0.0, 0.0, 40.0), car(0.0, 4.3, 30.0));

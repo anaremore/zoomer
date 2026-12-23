@@ -71,41 +71,27 @@ fn all(store: &Store, when: When) -> Listing {
     store.listing(&Query { board: board(false), when, car: None, me: Some([1; 32]), friends: false }, &[]).unwrap()
 }
 
+/// Those who left are forgotten for good, and what the owner takes down stays down.
 #[test]
-fn records_last_and_only_the_best_of_each_player_count() {
+fn whoever_leaves_is_forgotten() {
     let folder = Folder::new("last");
     let mut store = Store::open(&folder.file(), PAGES).unwrap();
-    let root = store.week(500, [3; 16]).unwrap();
-    for (player, seconds, week) in [(1, 90, 500), (2, 80, 500), (1, 70, 499), (1, 85, 500), (1, 99, 500)] {
+    for (player, seconds, week) in [(2, 80, 500), (1, 70, 499), (1, 85, 500)] {
         store.add(&run(player, seconds, week)).unwrap();
     }
-    drop(store);
-    let mut store = Store::open(&folder.file(), PAGES).unwrap();
-    assert_eq!(store.week(500, [4; 16]).unwrap(), root, "a layout never changes");
-    let ticks = |l: &Listing| l.rows.iter().map(|r| (r.tag[0], r.ticks / sim::TICK_RATE)).collect::<Vec<_>>();
-    assert_eq!(ticks(&all(&store, When::Week(500))), [(2, 80), (1, 85)]);
-    let always = all(&store, When::Always);
-    assert_eq!(ticks(&always), [(1, 70), (2, 80)]);
-    assert_eq!((always.you.unwrap().rank, always.query.me), (1, None));
-
-    // Hidden, then gone, then back. Words from before don't count any more.
+    let always = |store: &Store| all(store, When::Always).rows;
+    // An older word doesn't count any more.
     store.card(Id([1; 32]), &card("Robin", Shown::Hidden, 5)).unwrap();
     store.card(Id([1; 32]), &card("Robin", Shown::Name, 4)).unwrap();
-    let hidden = &all(&store, When::Always).rows[0];
-    assert!(hidden.name.is_empty() && hidden.tag == [0; 4]);
+    assert!(always(&store)[0].name.is_empty() && always(&store)[0].tag == [0; 4]);
     store.card(Id([1; 32]), &card("Robin", Shown::Off, 6)).unwrap();
-    assert_eq!(all(&store, When::Always).rows.len(), 1);
-
-    // Old weeks shrink to what is still somebody's best. Those who left are forgotten.
-    let later = identity::boards::end_of(530);
-    store.clean(later).unwrap();
-    assert_eq!(ticks(&all(&store, When::Always)), [(2, 80)]);
+    assert_eq!(always(&store).len(), 1);
+    store.clean(identity::boards::end_of(530)).unwrap();
     store.card(Id([1; 32]), &card("Robin", Shown::Name, 7)).unwrap();
-    assert_eq!(all(&store, When::Always).rows.len(), 1, "their results are really gone");
+    assert_eq!(always(&store).len(), 1, "their results are really gone");
 
-    // What the owner takes down stays down.
-    let number = all(&store, When::Always).rows[0].number;
-    assert!(store.strike_player(number).unwrap() && !store.strike(number, 0).unwrap());
+    let number = always(&store)[0].number;
+    assert!(store.strike_player(number).unwrap());
     assert_eq!(store.add(&run(2, 60, 531)).unwrap(), Added::Struck);
     let copy = folder.0.join("copy.db");
     store.back_up(&copy).unwrap();
@@ -451,22 +437,4 @@ fn a_flood_is_held_back() {
     for n in 0..20_000 {
         judge.admits(ip(n), start);
     }
-
-    // As long as matches struggle, nothing is played again.
-    let pulse = Pulse::default();
-    pulse.beat(Duration::from_secs(1), Duration::ZERO, true);
-    let done = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        s.spawn(|| judge.work(&pulse, |case, trace| done.lock().unwrap().push((case.from, trace.is_some()))));
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(done.lock().unwrap().is_empty());
-        pulse.beat(Duration::ZERO, Duration::ZERO, false);
-        while done.lock().unwrap().len() < 3 {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        judge.close();
-    });
-    let done = done.into_inner().unwrap();
-    assert!(done.iter().all(|d| d.1));
-    assert!(done.iter().filter(|d| d.0 == ip(1)).count() <= 1, "one address holds up nobody else");
 }

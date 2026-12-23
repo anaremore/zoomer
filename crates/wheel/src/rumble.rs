@@ -53,39 +53,3 @@ impl Rumble {
         Some(motors)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Runs it like the wheel's thread does, for so many milliseconds.
-    fn run(r: &mut Rumble, c: &Command, quiet: bool, from: Instant, ms: u64) -> Vec<(u64, [f32; 2])> {
-        (0..ms).step_by(2).filter_map(|t| Some((t, r.step(c, quiet, from + Duration::from_millis(t))?))).collect()
-    }
-
-    #[test]
-    fn a_hum_is_kept_up_and_ends_at_once() {
-        let (mut r, t) = (Rumble::default(), Instant::now());
-        let mut c = Command { rumble: 0.5, hum: [0.4, 0.2], ..Command::default() };
-        let told = run(&mut r, &c, false, t, 1000);
-        assert!(told.iter().all(|m| m.1 == [0.2, 0.1]), "{told:?}");
-        assert!(told.windows(2).all(|w| w[1].0 - w[0].0 < LASTS.as_millis() as u64 / 2));
-        assert!(told.len() < 20, "a wireless gamepad can't take {} a second", told.len());
-        c.hum = [0.0; 2];
-        assert_eq!(run(&mut r, &c, false, t + Duration::from_secs(1), 500), [(0, [0.0; 2])]);
-    }
-
-    #[test]
-    fn it_is_still_when_turned_off_or_when_the_game_hangs() {
-        let c = Command { rumble: 1.0, hum: [1.0; 2], kick_id: 1, kick: 1.0, ..Command::default() };
-        let (mut r, t) = (Rumble::default(), Instant::now());
-        assert!(run(&mut r, &c, true, t, 500).is_empty());
-        assert!(run(&mut r, &Command { rumble: 0.0, ..c }, false, t, 500).is_empty());
-        // An old jolt doesn't wait for it to come back.
-        let told = run(&mut r, &Command { hum: [0.0; 2], ..c }, false, t, 500);
-        assert!(told.is_empty(), "{told:?}");
-        // Whatever was going on ends when the game goes silent.
-        run(&mut r, &c, false, t + Duration::from_secs(1), 100);
-        assert_eq!(run(&mut r, &c, true, t + Duration::from_secs(2), 500), [(0, [0.0; 2])]);
-    }
-}

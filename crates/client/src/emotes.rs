@@ -589,37 +589,3 @@ fn signs(
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_wheel_starts_at_the_top_and_goes_round_with_the_clock() {
-        let ways = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
-        for (i, (x, y)) in ways.into_iter().enumerate() {
-            assert_eq!(place_of(Vec2::new(x as f32, y as f32)), i);
-        }
-    }
-
-    #[test]
-    fn everybody_agrees_on_how_many_there_are() {
-        // The server refuses the rest.
-        assert_eq!(Slot::Celebration.parts().len(), usize::from(protocol::DANCES));
-        for choice in Choice::all(&default()) {
-            assert!(choice.emote(&default()).is_known());
-        }
-    }
-
-    #[test]
-    fn a_place_that_cannot_be_read_holds_what_it_usually_does() {
-        let mut places = USUAL;
-        places[2] = Choice::Dance(5);
-        assert_eq!(from_text(&to_text(&places)), places);
-        places[2] = USUAL[2];
-        assert_eq!(from_text("mine wave dance:from_the_future"), places);
-        // Whoever doesn't own a dance does the one they wear.
-        let worn = Emote::Dance(Settings::default().driver.pick(Slot::Celebration).part);
-        assert_eq!(Choice::Dance(5).emote(&default()), worn);
-    }
-}

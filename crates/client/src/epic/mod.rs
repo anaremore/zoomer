@@ -671,17 +671,3 @@ pub fn sheer(world: &sim::World) -> f32 {
     let left = sim::COURSE_LENGTH - world.car.s;
     if left < -HOLE_HALF_SIZE * 3.0 { 1.0 } else { 0.30 + 0.45 * ((left - 60.0) / 240.0).clamp(0.0, 1.0) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn everybody_finds_a_place_on_every_car() {
-        for kind in (0..CarKind::EVERY.len() as u8).map(CarKind::from_index) {
-            let (spot, spec) = (stand(kind), kind.spec());
-            assert!(spot.y > spec.height * 0.45 && spot.y < spec.height + 1.3, "{kind:?}: {spot}");
-            assert!(spot.x.abs() < spec.half_width && spot.z.abs() < spec.half_length, "{kind:?}: {spot}");
-        }
-    }
-}

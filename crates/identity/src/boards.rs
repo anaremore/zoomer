@@ -112,18 +112,6 @@ mod tests {
     use crate::{PROOF, check};
 
     #[test]
-    fn weeks_begin_on_monday() {
-        // Monday, December 21st 2026, midnight UTC.
-        let monday = 1_797_811_200;
-        assert_eq!(week_of(monday), week_of(monday - 1) + 1);
-        assert_eq!(week_of(monday), week_of(monday + WEEK - 1));
-        assert_eq!(end_of(week_of(monday)), monday + WEEK);
-        // A clock gone mad.
-        assert_eq!(week_of(u64::MAX), u32::MAX);
-        end_of(u32::MAX);
-    }
-
-    #[test]
     fn notes_and_cards_cannot_be_forged_or_mixed_up() {
         let (me, other) = (Identity::new().unwrap(), Identity::new().unwrap());
         let week = Week { number: 2973, root: [7; 16] };

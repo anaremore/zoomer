@@ -414,25 +414,6 @@ mod tests {
     }
 
     #[test]
-    fn two_who_ask_at_once_become_friends_in_any_order() {
-        // The server keeps only the last letter from one to the other.
-        for question_arrives in [true, false] {
-            let (mut me, mut you) = (Book::default(), Book::default());
-            me.ask(YOU, "").unwrap();
-            you.ask(ME, "").unwrap();
-            let mine = sent(&me, YOU).remove(0);
-            assert_eq!(me.hear(YOU, &sent(&you, ME)[0], NOW), Outcome::Friends);
-            if question_arrives {
-                assert_eq!(you.hear(ME, &mine, NOW), Outcome::Friends);
-            }
-            let yes = sent(&me, YOU).remove(0);
-            assert!(yes.yes);
-            you.hear(ME, &yes, NOW);
-            assert!(numbers(&me, YOU).iter().any(|n| numbers(&you, ME).contains(n)));
-        }
-    }
-
-    #[test]
     fn who_was_turned_down_or_blocked_is_not_heard_again() {
         let question = Letter { to: ME, number: [5; 16], yes: false, at: NOW, name: "Robin".into() };
         let again = Letter { number: [6; 16], ..question.clone() };

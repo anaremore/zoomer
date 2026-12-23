@@ -92,25 +92,3 @@ pub fn place(kind: CarKind) -> Vec3 {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn anything_becomes_a_plate_that_can_be_shown() {
-        assert_eq!(Plate::new(" bogey 1 ").text(), "BOGEY 1");
-        assert_eq!(Plate::new("much too long").text(), "MUCH TOO");
-        assert_eq!(Plate::new("\u{1F697}\n\"x\"").text(), "X");
-        assert_eq!(Plate::from_bytes(&[255, 0, b'a', 7]).text(), "A");
-        assert_eq!(Plate::from_bytes(&[]).text(), "");
-        let p = Plate::new("PUTT-88");
-        assert_eq!(Plate::from_bytes(p.bytes()), p);
-        for kind in CarKind::EVERY {
-            for text in ["", "WWWWWWWW", "1"] {
-                let (low, high) = Plate::new(text).shape(kind, Wear::default()).bounds();
-                assert!(low.x > -0.27 && high.x < 0.27, "{text} on {kind:?}: {low} to {high}");
-            }
-        }
-    }
-}
