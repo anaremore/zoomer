@@ -8,8 +8,8 @@
 use bevy::{app::AppExit, prelude::*, render::view::screenshot::save_to_disk};
 use sim::Walker;
 
-use super::{Choice, Emotes, Picker, Shown, USUAL};
-use crate::{Game, epic::Groove, offscreen::Canvas, people::gestures::Gesture, scene::Draw, settings::Settings};
+use super::{Choice, Emotes, PLACES, Picker, Shown, USUAL};
+use crate::{Game, epic::Groove, menu::Menu, offscreen::Canvas, people::gestures::Gesture, scene::Draw, settings::Settings};
 
 #[derive(Resource)]
 struct Rehearsal {
@@ -54,7 +54,7 @@ fn run(
     mut commands: Commands,
     mut it: ResMut<Rehearsal>,
     (time, groove, canvas): (Res<Time<Real>>, Res<Groove>, Res<Canvas>),
-    mut game: ResMut<Game>,
+    (mut game, mut menu): (ResMut<Game>, ResMut<Menu>),
     mut settings: ResMut<Settings>,
     mut emotes: ResMut<Emotes>,
     mut picker: ResMut<Picker>,
@@ -62,6 +62,8 @@ fn run(
     mut exit: MessageWriter<AppExit>,
 ) {
     let it = &mut *it;
+    // Nobody has to click on the window for it to go on.
+    menu.automated = true;
     it.since += time.delta_secs().min(0.05);
     let Some(&choice) = it.list.get(it.now) else {
         if it.since > 1.5 {
@@ -90,13 +92,15 @@ fn run(
             Choice::Dance(d) => protocol::Emote::Dance(d),
             _ => choice.emote(&settings),
         };
-        settings.emotes = USUAL;
+        // Nothing of this is saved.
+        settings.bought = crate::shop::ITEMS.iter().map(|i| i.key.into()).collect();
+        settings.emotes = if it.list.len() < PLACES { USUAL } else { std::array::from_fn(|i| it.list[i]) };
         let shown = Shown::new(part, &groove, game.world.foot.is_some());
         emotes.me = Some(shown);
         it.since = 0.0;
     }
     if it.open {
-        (picker.open, picker.choice) = (true, USUAL.iter().position(|c| *c == choice));
+        (picker.open, picker.choice) = (true, settings.emotes.iter().position(|c| *c == choice));
     }
     if it.moments.get(it.taken).is_some_and(|at| it.since >= *at) {
         let name = choice.to_text().replace(':', "-");

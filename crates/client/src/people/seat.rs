@@ -255,7 +255,8 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -
             }
             // Out of the window and up to the edge of the roof, on every beat.
             let hit = (t * 2.0 * std::f32::consts::PI).cos();
-            let out = Vec3::new(seat.reach.0.x + 0.02, seat.reach.1.y - 0.04 + hit * 0.13, seat.wheel.z + 0.1);
+            now.pose.hips.x = -0.08 * settle;
+            let out = Vec3::new(seat.reach.0.x - 0.18, seat.reach.1.y + 0.04 + hit * 0.18, seat.wheel.z + 0.14);
             now.hand(frame, -1.0, seat.grip(-1.0).lerp(out, settle));
             now.hand(frame, 1.0, seat.grip(1.0));
         }
@@ -269,25 +270,28 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
     let (roof, wheel) = (now.reach.1.y, now.wheel);
     let v = Vec3::new;
     let (turn, nod) = (Quat::from_rotation_y, Quat::from_rotation_x);
-    let lean = Quat::from_rotation_z(0.12 * up.min(1.0));
+    // Over to the window with the shoulder, or the hand would hardly get out of it.
+    let lean = Quat::from_rotation_z(0.2 * up.min(1.0));
+    let outside = !matches!(which, Gesture::Laugh | Gesture::Facepalm);
+    now.pose.hips.x = if outside { -0.1 * up.min(1.0) } else { 0.0 };
     match which {
         Gesture::Wave => {
             let sway = (t * 8.5).sin();
             now.pose.turn(Joint::Head, turn(0.7 * up)).turn(Joint::Torso, lean);
-            now.hand(frame, -1.0, grip.lerp(v(out - 0.04 + sway * 0.07, roof, wheel.z + 0.1 + sway * 0.12), up));
-            gestures::aim(&mut now.pose, frame, -1.0, v(-0.2 + sway * 0.6, 1.0, sway * 0.4), v(0.4, 0.0, 1.0));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.2 + sway * 0.14, roof + 0.12 - sway.abs() * 0.05, wheel.z + 0.14), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-0.3 + sway * 0.7, 1.0, 0.0), v(0.4, 0.0, 1.0));
         }
         Gesture::ThumbsUp => {
             let pump = (t * 6.5).sin().max(0.0) * 0.1;
             now.pose.turn(Joint::Head, turn(0.5 * up)).turn(Joint::Torso, lean);
-            now.hand(frame, -1.0, grip.lerp(v(out - 0.12, wheel.y + 0.2 + pump, wheel.z + 0.05), up));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.4, wheel.y + 0.22 + pump, wheel.z + 0.16), up));
             gestures::aim(&mut now.pose, frame, -1.0, v(-1.0, 0.1, -0.25), Vec3::Y);
         }
         Gesture::Clap => {
             // On the outside of the door, as one hand is all there is.
             let apart = (t * 2.6 * std::f32::consts::PI).sin().abs();
             now.pose.turn(Joint::Head, turn(0.35) * nod(-0.05 + apart * 0.12)).turn(Joint::Torso, lean);
-            now.hand(frame, -1.0, grip.lerp(v(out + 0.12 - apart * 0.26, wheel.y - 0.12 + apart * 0.16, wheel.z + 0.12), up));
+            now.hand(frame, -1.0, grip.lerp(v(out + 0.1 - apart * 0.5, wheel.y - 0.12 + apart * 0.24, wheel.z + 0.16), up));
             gestures::aim(&mut now.pose, frame, -1.0, v(-0.5 * apart, -1.0 + apart * 0.6, -0.3), v(0.0, 0.2, -1.0));
         }
         Gesture::Laugh => {
@@ -300,9 +304,9 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
         }
         Gesture::Point => {
             let jab = (t * 5.0).sin().max(0.0).powi(3) * 0.12;
-            now.pose.turn(Joint::Torso, turn(-0.12) * lean).turn(Joint::Head, turn(0.12));
-            now.hand(frame, -1.0, grip.lerp(v(out, wheel.y + 0.2, wheel.z - 0.4 + jab), up));
-            gestures::aim(&mut now.pose, frame, -1.0, v(-0.1, 0.1, -1.0), Vec3::Y);
+            now.pose.turn(Joint::Torso, turn(-0.2) * lean).turn(Joint::Head, turn(0.12));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.3, wheel.y + 0.3, wheel.z - 0.3 + jab), up));
+            gestures::aim(&mut now.pose, frame, -1.0, v(-0.5, 0.15, -1.0), Vec3::Y);
         }
         Gesture::Facepalm => {
             let shake = if t > 0.6 { ((t - 0.6) * 5.5).sin() * 0.25 } else { 0.0 };
@@ -315,7 +319,7 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
         Gesture::Shrug => {
             let up = up * (1.0 - ((t - 1.7) * 2.5).clamp(0.0, 1.0));
             now.pose.turn(Joint::Head, Quat::from_rotation_z(0.28 * up) * turn(0.3 * up));
-            now.hand(frame, -1.0, grip.lerp(v(out - 0.1, wheel.y + 0.12, wheel.z + 0.05), up));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.4, wheel.y + 0.14, wheel.z + 0.14), up));
             if up > 0.3 {
                 gestures::aim(&mut now.pose, frame, -1.0, v(-1.0, 0.3, -0.2), v(0.0, 0.2, 1.0));
             }
@@ -323,7 +327,7 @@ fn gesture(now: &mut Seat, frame: &rig::Frame, which: Gesture, t: f32) {
         Gesture::Fist => {
             let shake = (t * 17.0).sin();
             now.pose.turn(Joint::Torso, lean * nod(-0.08)).turn(Joint::Head, turn(0.45 * up) * nod(0.08 + shake * 0.03));
-            now.hand(frame, -1.0, grip.lerp(v(out - 0.03, roof - 0.02 + shake * 0.09, wheel.z - 0.02 + shake * 0.08), up));
+            now.hand(frame, -1.0, grip.lerp(v(out - 0.16, roof + 0.06 + shake * 0.13, wheel.z + 0.06 + shake * 0.08), up));
         }
     }
     let right = now.grip(1.0);

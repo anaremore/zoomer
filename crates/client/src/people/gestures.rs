@@ -94,7 +94,7 @@ pub fn stand(it: Gesture, frame: &Frame, t: f32) -> Pose {
             // The whole arm, over the head and out to the side, and the body goes along.
             let sway = (t * 8.0).sin();
             pose.turn(Joint::Torso, z(-0.07 + sway * 0.05));
-            pose.turn(Joint::ArmR, z(2.45 + sway * 0.16));
+            pose.turn(Joint::ArmR, z(2.65 + sway * 0.2));
             pose.turn(Joint::ForearmR, z(0.12 + sway * 0.42));
             pose.turn(Joint::Head, z(-0.1 - sway * 0.04) * x(0.08));
             pose.arm(-1.0, 0.0, 0.3, 0.5);
@@ -125,22 +125,22 @@ pub fn stand(it: Gesture, frame: &Frame, t: f32) -> Pose {
             // Leans back, doubles over and holds their belly.
             let shake = (t * 21.0).sin();
             let over = (t * 2.3 - 0.9).sin();
-            pose.crouch(0.16 + over.max(0.0) * 0.22 + shake * 0.03);
-            pose.turn(Joint::Torso, x(-0.42 * over.max(0.0) + 0.3 * (-over).max(0.0) + shake * 0.045));
-            pose.turn(Joint::Head, x(0.38 - over * 0.12 + shake * 0.07));
+            pose.crouch(0.14 + over.max(0.0) * 0.4 + shake * 0.03);
+            pose.turn(Joint::Torso, x(-0.75 * over.max(0.0) + 0.42 * (-over).max(0.0) + shake * 0.05));
+            pose.turn(Joint::Head, x(0.42 - over * 0.05 + shake * 0.09));
             for side in [-1.0, 1.0] {
                 let belly = v(side * 0.08, hips + frame.torso * 0.32 - pose.sink * 0.8, -frame.waist.1 - 0.1);
                 pose.reach(frame, side, belly);
             }
             if over < 0.0 {
                 // One hand slaps the knee.
-                pose.arm(1.0, 0.7 + shake * 0.1, 0.5, 1.5);
+                pose.arm(1.0, 0.5 + shake * 0.12, 0.85, 1.2);
             }
         }
         Point => {
             let jab = swing(t) - (t * 5.0).sin().max(0.0).powi(3) * 0.16;
             let reach = (frame.arm + frame.forearm) * 1.04;
-            let to = v(0.1, chest, 0.0).lerp(v(frame.shoulders * 1.25, chest + 0.26, -reach), jab);
+            let to = v(0.1, chest, 0.0).lerp(v(frame.shoulders * 1.6, chest + 0.42, -reach * 1.4), jab);
             pose.turn(Joint::Torso, y(0.35) * x(-0.12));
             pose.reach(frame, 1.0, to);
             aim(&mut pose, frame, 1.0, v(0.0, 0.05, -1.0), Vec3::Y);

@@ -461,17 +461,20 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let middle = Vec2::splat(WIDTH / 2.0);
     let font = |font: &Handle<Font>, size: f32| TextFont { font: font.clone().into(), font_size: FontSize::Px(size), ..default() };
     commands.spawn((Wheel, corner.clone(), GlobalZIndex(3), Visibility::Hidden)).with_children(|all| {
+        // Keeps the road from showing through in between.
+        all.spawn((Node { border: default(), ..place(middle, WIDTH + 12.0) }, BackgroundColor(PANEL.with_alpha(0.55))));
         for i in 0..PLACES {
             let (sin, cos) = (i as f32 / PLACES as f32 * std::f32::consts::TAU).sin_cos();
             let at = middle + Vec2::new(sin, -cos) * (WIDTH - CELL) / 2.0;
             all.spawn((Place(i), place(at, CELL), BackgroundColor(PANEL), BorderColor::all(Color::NONE))).with_children(|cell| {
-                cell.spawn((PlacePicture(i), Node { width: px(58), height: px(58), ..default() }, ImageNode::default()));
+                cell.spawn((PlacePicture(i), Node { width: px(62), height: px(62), ..default() }, ImageNode::default()));
                 cell.spawn((
                     PlaceNumber,
                     Text::new((i + 1).to_string()),
                     font(&medium, 17.0),
-                    TextColor(DIM),
-                    Node { position_type: PositionType::Absolute, right: px(8), bottom: px(-2), ..default() },
+                    TextColor(CREAM),
+                    TextShadow { offset: Vec2::splat(1.5), color: Color::srgb(0.14, 0.11, 0.23) },
+                    Node { position_type: PositionType::Absolute, right: px(-2), bottom: px(-6), ..default() },
                 ));
             });
         }
@@ -544,7 +547,7 @@ fn wheel(
     for (place, mut fill, mut edge) in &mut places {
         let it = picker.choice == Some(place.0);
         fill.set_if_neq(BackgroundColor(if it { ACCENT } else { PANEL }));
-        edge.set_if_neq(BorderColor::all(if it { CREAM } else { Color::NONE }));
+        edge.set_if_neq(BorderColor::all(if it { CREAM } else { DIM }));
     }
     for (place, mut image) in &mut images {
         let want = pictures.of(settings.emotes[place.0].emote(&settings));

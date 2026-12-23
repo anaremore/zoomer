@@ -257,7 +257,7 @@ fn dancer(which: u8) -> Vec<Stroke> {
     let head = Quat::from_rotation_y(0.55) * head;
     let p = points(&pose);
     let (low, high) = p.iter().chain([&Vec2::new(-head.x, head.y + 0.16)]).fold((Vec2::MAX, Vec2::MIN), |(l, h), p| (l.min(*p), h.max(*p)));
-    let scale = 1.6 / (high - low).max_element().max(1.2);
+    let scale = 1.72 / (high - low + 0.12).max_element().max(1.2);
     let middle = (low + high) * 0.5;
     let fit = |v: Vec2| {
         let v = (v - middle) * scale;
@@ -266,14 +266,14 @@ fn dancer(which: u8) -> Vec<Stroke> {
     let at = |j: Joint| fit(p[j as usize]);
     let mut all = Vec::new();
     for (a, b, c, _) in LEGS {
-        all.extend(path(&[at(a), at(b), at(c)], 0.1, TEAL));
+        all.extend(path(&[at(a), at(b), at(c)], 0.13, TEAL));
     }
     let neck = (p[Joint::ArmL as usize] + p[Joint::ArmR as usize]) * 0.5;
-    all.extend(over(vec![stroke(at(Joint::Hips), fit(neck), 0.15, AMBER)]));
+    all.extend(over(vec![stroke(at(Joint::Hips), fit(neck), 0.21, AMBER)]));
     for (a, b, c, _) in ARMS {
-        all.extend(path(&[at(a), at(b), at(c)], 0.085, AMBER));
-        all.push(dot(at(c), 0.1, LIGHT));
+        all.extend(path(&[at(a), at(b), at(c)], 0.105, AMBER));
+        all.push(dot(at(c), 0.13, LIGHT));
     }
-    all.extend(over(vec![dot(fit(Vec2::new(-head.x, head.y)), 0.19, LIGHT)]));
+    all.extend(over(vec![dot(fit(Vec2::new(-head.x, head.y)), 0.23, LIGHT)]));
     all
 }

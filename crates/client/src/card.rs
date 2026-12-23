@@ -347,7 +347,7 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
         .collect();
     let strokes = round.card[round.hole];
     let say = if !round.sunk { "That makes ten".into() } else if strokes == 1 { "In the hole in one".into() } else { format!("In the hole in {strokes}") };
-    let mut text = if round.watching && game.world.phase != Phase::Done { "Stretch your legs. Stand still to dance".into() } else { String::new() };
+    let mut text = if round.watching && game.world.phase != Phase::Done { format!("Stretch your legs. Stand still to dance, or hold {} for more", names.hint(Action::Emote)) } else { String::new() };
     if !left.is_empty() {
         let who = match &left[..] {
             [one] => format!("{one} is still playing"),
