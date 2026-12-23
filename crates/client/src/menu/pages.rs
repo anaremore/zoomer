@@ -23,6 +23,7 @@ use crate::{
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
     voice::{NO_MIC, Voice},
+    results,
     update::{Step, Updates},
     settings::{MatchSetup, PLAYER_COLORS, Settings, Units},
 };
@@ -37,6 +38,8 @@ pub struct View<'a> {
     pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
+    /// What there is to say at the end of a round played alone.
+    pub sheet: Option<&'a results::Sheet>,
     pub voice: &'a Voice,
     /// What is being typed for the others to read.
     pub draft: &'a str,
@@ -55,10 +58,14 @@ impl View<'_> {
 
 pub fn build(v: &View) -> El {
     let rows = Rows(v.menu.focus);
+    // Everywhere else on the screen than the other pages, and the film can be seen behind it.
+    if v.page == Page::Finish {
+        return v.sheet.map_or(El::new(default()), |s| results::card(s, v.menu.focus));
+    }
     let content = match v.page {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
-        Page::Driver => driver(v.settings, rows),
+        Page::Driver => driver(v.settings, v.menu.before, rows),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
@@ -75,6 +82,7 @@ pub fn build(v: &View) -> El {
         Page::Rules => events::rules(v, rows),
         Page::Settings => settings(v, rows),
         Page::Pause => pause(v, rows),
+        Page::Finish => vec![],
         Page::Friends => friends(v, rows),
         Page::Person => person(v, rows),
         Page::AddFriend => add_friend(v, rows),
@@ -180,7 +188,7 @@ pub fn density_name(setup: &MatchSetup) -> &'static str {
 }
 
 /// The film of the course, with a map of it in the corner.
-pub fn course_picture(setup: &MatchSetup, height: f32) -> El {
+pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
     let share = height / flyover::SIZE.1;
     let size = Vec2::new(190.0, 62.0) * share.max(0.8);
     let spot = |p: Vec2, wide: f32, color: Color| {
@@ -203,6 +211,14 @@ pub fn course_picture(setup: &MatchSetup, height: f32) -> El {
     .fill(PANEL)
     .kids(line.iter().map(|p| spot(*p, 5.0, CREAM)))
     .kids(ends.map(|(p, wide, color)| spot(p, wide, color)));
+    let mut note = El::new(Node {
+        position_type: PositionType::Absolute,
+        left: px(10),
+        bottom: px(10),
+        padding: UiRect::axes(px(12), px(4)),
+        ..default()
+    });
+    note = note.fill(PANEL).kids([medium("Laying out the course", 18.0, CREAM)]);
     let mut el = El::new(Node {
         width: px(flyover::SIZE.0 * share),
         height: px(height),
@@ -211,7 +227,7 @@ pub fn course_picture(setup: &MatchSetup, height: f32) -> El {
         ..default()
     });
     el.film = true;
-    el.kids([map])
+    el.kids([map]).kids(waits.then_some(note))
 }
 
 /// What the course is like, in one line.
@@ -246,7 +262,7 @@ pub fn house_rules(rules: impl IntoIterator<Item = El>) -> El {
 fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
-        course_picture(s, flyover::SIZE.1),
+        course_picture(s, flyover::SIZE.1, v.menu.laying_out),
         rows.choice(Id::Road, "Course", s.road.name()),
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
@@ -393,7 +409,7 @@ impl El {
 }
 
 /// Pick somebody ready-made, or change them piece by piece.
-fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
+fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: Rows) -> Vec<El> {
     let who = &settings.driver;
     let person = &cast::CAST[who.voice as usize];
     let own = cast::ready_made(who).is_none();
@@ -429,14 +445,15 @@ fn driver(settings: &Settings, rows: Rows) -> Vec<El> {
     let clothes = panel(800.0)
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
-        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()]);
+        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()])
+        .kids(before.map(|_| rows.button(Id::AsBefore, "Back to how I was", 30.0)));
     let mut portrait = portrait(settings);
     portrait = portrait.kids([
         spring(),
         rows.button(Id::OpenEmotes, "Emotes", 30.0),
         rows.button(Id::Randomize, "Surprise me", 30.0),
-        rows.button(Id::Back, "Back", 30.0),
     ]);
+    portrait = portrait.kids([rows.button(Id::Back, "Back", 30.0)]);
     let mut both = line(22.0).kids([clothes, portrait]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("DRIVER"), both]
@@ -615,7 +632,7 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
     let who = &v.settings.driver;
     let name = cast::ready_made(who).map_or("Your own", |i| cast::CAST[i].name);
     let note = match v.menu.missing(v.settings) {
-        Some(Id::Name) => "Everyone sees your name, on the course and on the scoreboard.",
+        Some(Id::Name) => "Others see your name on the course, and on the public leaderboards.",
         Some(_) => "And something for the license plate. Up to 8 letters and numbers.",
         None => "You can change all of this later, and dress your driver.",
     };
@@ -626,6 +643,7 @@ fn hello(v: &View, rows: Rows) -> Vec<El> {
         rows.button(Id::Randomize, "Surprise me", 30.0),
         space(8.0),
         medium(note, 21.0, DIM).inset(),
+        medium("The game asks GitHub for newer versions. The settings turn that off.", 18.0, DIM).inset(),
         spring(),
         rows.button(Id::Meet, "Let's go", 46.0),
         rows.button(Id::Quit, "Quit", 30.0),
@@ -697,6 +715,7 @@ fn door(v: &View, rows: Rows) -> Vec<El> {
     let mut all = vec![heading("MULTIPLAYER")];
     all.extend(rejoin(v, rows));
     all.push(both);
+    all.extend(crate::net::is_readable(&v.settings.server).then(|| medium(READABLE, 22.0, PINK).inset()));
     all.extend(problem(v.session));
     all
 }
@@ -736,12 +755,16 @@ pub fn padlock(color: Color) -> El {
         .kids([El::new(shackle).edge(color), El::new(part(0.0, 11.0, 20.0, 13.0)).fill(color)])
 }
 
+/// Of a server whose address begins with `ws://`.
+const READABLE: &str = "Not encrypted: others on the way there can read passwords and chat, and hear voices.";
+
 /// Which server to play on. The game knows none by itself.
 fn host(v: &View, rows: Rows) -> Vec<El> {
     let typed = &v.menu.host;
     let fits = crate::net::known_as(typed).is_some();
     let (word, ink) = match typed.is_empty() {
         true => ("Ask the friend you want to play with. Anybody can run a server.", DIM),
+        false if crate::net::is_readable(typed) => (READABLE, PINK),
         false if fits => ("Lobbies, friends and leaderboards are all on this server.", DIM),
         false => ("That doesn't look like an address.", PINK),
     };
@@ -880,7 +903,7 @@ fn new_lobby(v: &View, rows: Rows) -> Vec<El> {
     let mut all = vec![
         heading("NEW LOBBY"),
         panel(760.0).kids(fields).kids([
-            medium("Everyone on the server sees the lobby in the list.", 20.0, DIM).inset(),
+            medium("Everyone on the server sees the lobby and its name in the list.", 20.0, DIM).inset(),
             space(10.0),
             rows.button(Id::Create, "Open the lobby", 46.0),
             rows.button(Id::Back, "Back", 30.0),
@@ -1207,8 +1230,9 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             bold(capital(color), 27.0, rows.ink(Id::Color, CREAM)),
         ],
     )])
-    .kids(car_picker(v, rows, 106.0, false));
-    options = options.kids([space(4.0)]).kids(events::next_up(room, rows)).kids([space(4.0)]);
+    // A line about the golf carts needs some of the room.
+    .kids(car_picker(v, rows, if room.setup.is_putt() && room.setup.carts { 72.0 } else { 106.0 }, false));
+    options = options.kids([space(4.0)]).kids(events::next_up(room, v.menu.laying_out, rows)).kids([space(4.0)]);
     let counts = v.session.starts_in.is_some();
     options = options.kids([if !host {
         let ready = me.is_some_and(|p| p.ready);
@@ -1471,7 +1495,7 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     list = list.kids([
         rows.button(Id::OpenSettings, "Settings", 46.0),
         friends_button(v, rows, 46.0),
-        rows.button(Id::QuitToMenu, if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
+        rows.button(Id::QuitToMenu, if online && v.menu.sure == Some(Id::QuitToMenu) { "Really leave?" } else if online { "Leave the match" } else if v.watching { "Stop watching" } else { "Quit to menu" }, 46.0),
     ]);
     let mut all = vec![heading(if online { "MENU" } else { "PAUSED" }), list];
     let mut others = v.session.room.iter().flat_map(|r| r.players.iter().filter(|p| p.id != r.you && !p.bot)).peekable();
@@ -1883,6 +1907,8 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
         Tab::Video => vec![
             rows.choice(Id::Fullscreen, "Full screen", on_off(s.fullscreen)),
             rows.choice(Id::Vsync, "Vsync (no tearing)", on_off(s.vsync)),
+            rows.choice(Id::Lighter, "Lighter picture, for slow computers", on_off(s.lighter)),
+            rows.choice(Id::Quick, "Quicker response, from the next start", on_off(s.quick)),
             rows.choice(Id::Motion, "Motion blur, shake and speed lines", &capital(s.effects.name())),
             rows.choice(Id::View, "Camera", s.view.name()),
             knob(Knob::Fov, "Field of view"),
@@ -2036,7 +2062,7 @@ fn voice(v: &View, rows: Rows, knob: impl Fn(Knob, &str) -> El) -> Vec<El> {
         if s.open_mic {
             "Set the bar above so that only your voice gets past it.".into()
         } else {
-            format!("Hold {} to talk.", v.names.hint(Action::Talk))
+            format!("Hold {} to talk. Until then nothing is sent, though the microphone is on.", v.names.hint(Action::Talk))
         }
     });
     all.push(medium(help, 20.0, DIM).wrap(850.0).inset());
@@ -2215,7 +2241,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

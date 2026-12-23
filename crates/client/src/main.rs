@@ -29,6 +29,7 @@ mod audio;
 mod awake;
 mod beach;
 mod badge;
+mod bests;
 mod boards;
 mod binds;
 mod bodywork;
@@ -36,18 +37,25 @@ mod caddie;
 mod card;
 mod cargo;
 mod chat;
+mod country;
 mod courses;
+mod crowd;
 mod cup;
 mod film;
+#[cfg(test)]
+mod flat;
 mod emotes;
 mod epic;
 mod feats;
 mod finale;
 mod fleet;
+#[cfg(test)]
+mod flicker;
 mod flyover;
 mod foot;
 mod friends;
 mod garage;
+mod glide;
 mod hud;
 #[cfg(any(windows, target_os = "macos"))]
 mod icon;
@@ -71,6 +79,7 @@ mod preview;
 #[cfg(target_os = "macos")]
 mod quit;
 mod rain;
+mod results;
 mod rides;
 mod rough;
 mod scene;
@@ -85,6 +94,7 @@ mod track;
 mod trim;
 mod update;
 mod voice;
+mod warm;
 mod wear;
 
 use bevy::{
@@ -121,7 +131,12 @@ pub struct Game {
     /// Whom we watch in mini golf after our own ball is in, and where the camera is for that.
     pub spectates: Option<u8>,
     pub spectated: Option<(u8, Vec3, Vec3)>,
-    pub best: Option<f32>,
+    /// How this round did next to the player's best, once it is over and if it counts.
+    pub mark: Option<results::Mark>,
+    /// What it has unlocked at the end.
+    pub earned: Vec<&'static shop::Item>,
+    /// Time to mention the car that can be won here.
+    pub tip: bool,
     pub bot: bool,
     pub paused: bool,
     /// Nobody is at the wheel, and it goes on all the same: for pictures and measurements.
@@ -155,6 +170,8 @@ pub struct Game {
     pub guest: Option<f32>,
     /// The last seconds, to show a deadly crash again.
     pub film: film::Film,
+    /// What lies between two steps, for the picture.
+    glide: glide::Glide,
     /// How black and white the world is, 0..1, as a ghost sees it.
     pub grey: f32,
     pub tally: finale::Tally,
@@ -205,7 +222,9 @@ impl Game {
             carts,
             spectates: None,
             spectated: None,
-            best: None,
+            mark: None,
+            earned: Vec::new(),
+            tip: false,
             bot,
             paused: false,
             adrift: false,
@@ -224,6 +243,7 @@ impl Game {
             finale: None,
             guest: None,
             film: default(),
+            glide: default(),
             grey: 0.0,
             tally: default(),
             chain: default(),
@@ -271,6 +291,8 @@ impl Game {
             .with_car(car);
         self.message = (String::new(), 0.0);
         self.prize = None;
+        (self.mark, self.tip) = (None, false);
+        self.earned.clear();
         self.leftover = 0.0;
         (self.finale, self.tally, self.helped, self.guest) = (None, default(), false, None);
         (self.film, self.grey) = (default(), 0.0);
@@ -364,10 +386,6 @@ impl Game {
 
     fn start(&mut self, setup: MatchSetup, week: Option<identity::boards::Week>, car: CarKind, bot: bool) {
         let density = setup.density.min(SPACINGS.len() - 1);
-        if (self.mode, self.road, self.seed, self.density, self.harm, self.world.weather)
-            != (setup.mode, setup.road, setup.seed, density, setup.harm, setup.weather.decide(setup.seed)) {
-            self.best = None;
-        }
         self.mode = setup.mode;
         self.road = setup.road;
         self.harm = setup.harm;
@@ -601,6 +619,7 @@ fn main() -> AppExit {
                         skip_taskbar: hidden,
                         mode: menu::window_mode(&settings),
                         present_mode: menu::present_mode(&settings),
+                        desired_maximum_frame_latency: settings.quick.then_some(std::num::NonZero::<u32>::MIN),
                         ..default()
                     }),
                     ..default()
@@ -634,16 +653,17 @@ fn main() -> AppExit {
             (scene::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin),
+            (hud::plugin, badge::plugin, feats::plugin, parts::plugin, chat::plugin, voice::plugin, friends::notices, card::plugin, results::plugin),
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin, palace::plugin, emotes::plugin),
+            (foot::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),
             (
                 timing::plugin,
+                warm::plugin,
                 #[cfg(target_os = "macos")]
                 quit::plugin,
             ),
@@ -668,12 +688,12 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show)
+            (menu::drive, menu_keys, input::read, input::look_around, advance, input::feedback, menu::draw, film::show, glide::show)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),
         )
-        .add_systems(Last, film::put_back)
+        .add_systems(Last, (film::put_back, glide::put_back))
         .add_systems(PreUpdate, binds::Labels::learn.after(bevy::input::InputSystems))
         .add_systems(Update, (take_screenshots, stroll::pictures.after(scene::Draw), keep_recording.after(advance)));
     if let Some(file) = showroom {
@@ -719,14 +739,12 @@ fn menu_keys(
             game.world.skip_intro();
         }
         let rolling = game.finale.is_some_and(|f| !f.is_over());
-        let back = settings.trial.is_some() && !rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter));
-        if back {
-            game.seen = true;
-        } else if rolling && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter)) {
+        // Once the buttons are there, these presses are for them: see `menu::drive`.
+        if rolling && !results::is_ready(&game) && *finished > 0.4 && (again || keys.just_pressed(KeyCode::Enter)) {
             if let Some(f) = &mut game.finale {
                 f.age = f.length();
             }
-        } else if controls.newly(Action::Again) || again {
+        } else if controls.newly(Action::Again) {
             game.restart(settings.car);
         }
         // There is no traffic on the putting course, and only golf.
@@ -737,24 +755,20 @@ fn menu_keys(
                 // The seed of the week is nobody's to try others next to.
                 game.seed = 1 + game.seed % 9999;
             }
-            game.best = None;
             game.restart(settings.car);
         }
         if controls.newly(Action::Traffic) && !putts {
             game.density = (game.density + 1) % SPACINGS.len();
-            game.best = None;
             game.restart(settings.car);
         }
         if controls.newly(Action::Mode) && putts {
             game.say("ALWAYS GOLF HERE", 1.2);
         } else if controls.newly(Action::Mode) {
             game.mode = if game.mode == Mode::Golf { Mode::Race } else { Mode::Golf };
-            game.best = None;
             game.restart(settings.car);
         }
         if controls.newly(Action::Course) {
             game.road = Road::from_index((game.road.index() + 1) % Road::EVERY.len() as u8);
-            game.best = None;
             game.restart(settings.car);
             let name = game.road.name();
             game.say(name, 1.5);
@@ -769,7 +783,6 @@ fn menu_keys(
             let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
             let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
             settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
-            game.best = None;
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
         }
@@ -843,9 +856,13 @@ fn advance(
         }
         while game.rolled >= sim::DT {
             game.rolled -= sim::DT;
+            if game.rolled < sim::DT {
+                game.glide.mark(&game.world);
+            }
             let drive = finale::coast(&game.world);
             game.world.roll_on(drive, &mut events);
         }
+        game.glide.part = game.rolled / sim::DT;
         // Whatever bumps into each other now is only for show.
         events.clear();
     }
@@ -857,15 +874,21 @@ fn advance(
         game.leftover += dt;
         let steps = (game.leftover / sim::DT) as u32;
         game.leftover -= steps as f32 * sim::DT;
-        net::Due { steps, steered: steps }
+        net::Due { steps, steered: steps, part: game.leftover / sim::DT }
     });
     if game.world.combo == 0 {
         game.chain = default();
     }
     let g = &mut *game;
     let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
+    if game.world.phase != Phase::Done {
+        game.glide.part = due.part;
+    }
     for i in 0..due.steps {
         let before = events.len();
+        if i + 1 == due.steps && game.world.phase != Phase::Done {
+            game.glide.mark(&game.world);
+        }
         let drive = match &mut game.actor {
             _ if i >= due.steered => default(),
             Some(actor) => actor.drive(&mut game.world),
@@ -1048,10 +1071,14 @@ fn advance(
                 if alone && let Some(car) = game.world.earned() && settings.unlock(car) {
                     game.prize = Some(car);
                 }
-                let score = game.world.score();
-                let record = game.best.is_none_or(|b| score < b);
-                if record && !game.bot && game.watching.is_none() {
-                    game.best = Some(score);
+                // The whole round, as it is, and driven by the player.
+                if !putts && !game.dropped && feats::counts(game, &settings) {
+                    game.tip = feats::mention(&mut settings, game.world.road);
+                    if shared.is_none() {
+                        let (kind, ticks) = (bests::Kind::of(&game.world, game.density), bests::ticks(&game.world));
+                        game.mark = Some(results::Mark { before: settings.bests.get(kind) });
+                        settings.bests.note(kind, ticks);
+                    }
                 }
                 let own = !game.helped && !game.bot && game.watching.is_none();
                 if own && matches!(event, Event::Holed) && game.world.strokes == 1 {

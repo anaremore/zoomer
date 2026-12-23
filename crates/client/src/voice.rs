@@ -145,6 +145,26 @@ struct Name(usize);
 
 fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let font: Handle<Font> = assets.load("embedded://zoomer/fonts/Kanit-BoldItalic.ttf");
+    commands.spawn((
+        OnAir,
+        Visibility::Hidden,
+        // In front of every page.
+        GlobalZIndex(50),
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(28),
+            top: px(14),
+            padding: UiRect::axes(px(12), px(1)),
+            column_gap: px(10),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        children![
+            (Text::new("Others hear you"), TextFont { font: font.clone().into(), font_size: FontSize::Px(20.0), ..default() }, TextColor(CREAM)),
+            icon(ACCENT),
+        ],
+    ));
     commands
         .spawn((
             Talkers,
@@ -181,6 +201,10 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         });
 }
 
+/// Shown wherever the list of who talks isn't.
+#[derive(Component)]
+struct OnAir;
+
 /// A small microphone.
 pub fn icon(color: Color) -> impl Bundle {
     let part = |(node, full): (Node, bool)| {
@@ -196,11 +220,13 @@ fn show(
     session: Res<Session>,
     menu: Res<Menu>,
     mut all: Single<&mut Visibility, With<Talkers>>,
+    mut on_air: Single<&mut Visibility, (With<OnAir>, Without<Talkers>)>,
     mut rows: Query<(&Row, &mut Node)>,
     mut names: Query<(&Name, &mut Text, &mut TextColor)>,
 ) {
     let room = session.room.as_ref().filter(|_| session.status == Status::Playing && !menu.open);
     all.set_if_neq(if room.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    on_air.set_if_neq(if room.is_none() && voice.is_sending() { Visibility::Inherited } else { Visibility::Hidden });
     let Some(room) = room else { return };
     let talks = |p: &&Player| {
         if p.id == room.you { voice.is_sending() } else { voice.is_talking(p.id) && voice.gain(p.id) > 0.0 }
@@ -247,8 +273,9 @@ fn run(
         voice.line = place.map(|p| Line::open(p, voice.mouth.clone(), ears.voices.clone(), voice.heard.clone()));
     }
 
-    // Nobody would hear it in a match or on a server without voices.
-    let heard = session.house.voice && session.room.as_ref().is_some_and(|r| session.status != Status::Playing || r.hear != Hear::Off);
+    // Nobody would hear it alone, among bots, in a match or on a server without voices.
+    let near = |r: &super::net::Room| r.players.iter().any(|p| p.id != r.you && !p.bot);
+    let heard = session.house.voice && session.room.as_ref().is_some_and(|r| near(r) && (session.status != Status::Playing || r.hear != Hear::Off));
     let wanted = settings.voice && settings.microphone != NO_MIC && (heard || menu.shows_voice());
     let source = match voice.pretend {
         true => Source::Pretend,

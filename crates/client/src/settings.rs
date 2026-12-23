@@ -17,6 +17,7 @@ use wheel::limiter::MAX_FORCE;
 
 use crate::{
     Effects,
+    bests::Bests,
     binds::Binds,
     emotes,
     input::Device,
@@ -159,6 +160,8 @@ pub struct Settings {
     pub aces: u32,
     /// How far they are with what is earned: see `feats`.
     pub counts: Counts,
+    /// The best of their rounds on every course.
+    pub bests: Bests,
     /// Real players who finished behind them.
     pub beaten: Beaten,
     /// Keys of what was earned and not looked at in the shop yet.
@@ -199,6 +202,10 @@ pub struct Settings {
     pub units: Units,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// Shorter and coarser shadows and a slower mirror, for slow computers.
+    pub lighter: bool,
+    /// Pictures don't wait in line, which takes a computer with time to spare.
+    pub quick: bool,
     /// Fraction of full motor strength. The wheel crate still enforces its limit.
     pub wheel_strength: f32,
     /// How hard a real wheel goes back to straight by itself, at any speed. 0 leaves it to the tires.
@@ -250,6 +257,7 @@ impl Default for Settings {
             driver: Character::default(),
             aces: 0,
             counts: default(),
+            bests: default(),
             beaten: default(),
             fresh: Vec::new(),
             rival: None,
@@ -275,6 +283,8 @@ impl Default for Settings {
             units: Units::Standard,
             fullscreen: false,
             vsync: true,
+            lighter: false,
+            quick: false,
             wheel_strength: 0.5,
             wheel_centering: 0.4,
             wheel_range: 180.0,
@@ -484,11 +494,11 @@ impl Settings {
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
              introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
-             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
+             bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
              mic_volume = {:.3}\nvoice_volume = {:.3}\n\
-             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\n\
+             effects = \"{}\"\nfov_offset = {:.1}\nunits = \"{}\"\nfullscreen = {}\nvsync = {}\nlighter_picture = {}\nquick_response = {}\n\
              wheel_strength = {:.3}\nwheel_centering = {:.3}\nwheel_range = {:.1}\nswap_pedals = {}\nvibration = {:.3}\n\
              view = \"{}\"\nmanual = {}\nhandling = \"{}\"\n\
              driver = \"{}\"\ndrivers_talk = {}\nappear_offline = {}\nfriend_notices = {}\ncommentator = {}\n\
@@ -505,6 +515,7 @@ impl Settings {
             self.wear.to_text(),
             emotes::to_text(&self.emotes),
             self.counts.to_text(),
+            self.bests.to_text(),
             self.beaten.to_text(),
             self.fresh.join(" "),
             self.aces,
@@ -525,6 +536,8 @@ impl Settings {
             self.units.key(),
             self.fullscreen,
             self.vsync,
+            self.lighter,
+            self.quick,
             self.wheel_strength,
             self.wheel_centering,
             self.wheel_range,
@@ -599,6 +612,7 @@ impl Settings {
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
                 "earning" => set(&mut s.counts, unquote(value).map(|v| Counts::from_text(&v))),
+                "bests" => set(&mut s.bests, unquote(value).map(|v| Bests::from_text(&v))),
                 "beaten" => set(&mut s.beaten, unquote(value).map(|v| Beaten::from_text(&v))),
                 "emotes" => set(&mut s.emotes, unquote(value).map(|v| emotes::from_text(&v))),
                 "unseen" => set(&mut s.fresh, unquote(value).map(|v| shop::read_bought(&v))),
@@ -646,6 +660,8 @@ impl Settings {
                 ),
                 "fullscreen" => set(&mut s.fullscreen, switch),
                 "vsync" => set(&mut s.vsync, switch),
+                "lighter_picture" => set(&mut s.lighter, switch),
+                "quick_response" => set(&mut s.quick, switch),
                 "wheel_strength" => set(&mut s.wheel_strength, number),
                 "wheel_centering" => set(&mut s.wheel_centering, number),
                 "wheel_range" => set(&mut s.wheel_range, number),
@@ -882,6 +898,7 @@ mod tests {
             driver: Character::random(77),
             aces: 12,
             counts: Counts::from_text("cuts=37 from_the_future=4"),
+            bests: Bests::from_text("7-1-golf-2=48000 7-1-race-2=23616"),
             beaten: Beaten::from_text(&format!("{}=2", identity::friends::Code([7; 16]))),
             fresh: vec!["shark".into()],
             rival: Some(Character::random(5)),
@@ -907,6 +924,8 @@ mod tests {
             units: Units::Metric,
             fullscreen: true,
             vsync: false,
+            lighter: true,
+            quick: true,
             wheel_strength: 0.35,
             wheel_centering: 0.65,
             wheel_range: 270.0,
@@ -1025,7 +1044,7 @@ mod tests {
         assert_eq!((s.wear, feats::cuts(&s)), (Wear::from_text("shark"), 100));
         assert_eq!(s.counts.to_text(), "cuts=100 thrown_out=9");
         assert_eq!(Settings::from_text(&s.to_text()), s);
-        for odd in ["earning = 7", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
+        for odd in ["earning = 7", "bests = 7", "bests = \"no end", "earning = \"no end", "beaten = \"me=3 = x\"", "unseen = \"BAD\""] {
             assert_eq!(Settings::from_text(odd), Settings::default(), "{odd}");
         }
     }

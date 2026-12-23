@@ -7,7 +7,8 @@ Or build it:
 
 - `crates/server`: rooms, in memory only, and leaderboards in a file if you want them (see below). `PORT` sets the port (8080).
   `TRUST_PROXY=1` takes player addresses from `X-Forwarded-For`; set it only when
-  the server can't be reached except through its proxy. Players connect to
+  the server can't be reached except through its proxy. The proxy then has to limit how many connections
+  one address may open, and it may write down the addresses of players in a log of its own, which the server never does. Players connect to
   `/play`, and `/health` is the health check.
 - The game knows no server by itself. Multiplayer asks for an address the first time, and Settings > Player holds it. The name is enough, such as `golf.example.com`: the game adds `wss://` and `/play`. For a server on your own PC type `localhost`, and in your network `192.168.1.5`, which mean port 8080 without encryption.
 - `docker build -t zoomer-server .` builds only the server.
@@ -181,6 +182,9 @@ volume. Remove `boards.db-journal` if there is one, as it belongs to the old fil
     docker run --rm -v zoomer-boards:/zoomer-data -v "$PWD/backup-1:/from:ro" alpine sh -c \
       'rm -f /zoomer-data/boards.db-journal && cp /from/* /zoomer-data/ && chown 65532:65532 /zoomer-data/*'
     docker start zoomer
+
+A backup has the names of everybody on the boards at the time, also of those who have taken themselves off
+since. Delete backups you no longer need.
 
 The server never replaces a damaged file, since it might be the only copy. Move it away to begin anew,
 or go back to a backup.

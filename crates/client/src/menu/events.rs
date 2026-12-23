@@ -237,7 +237,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let bots = pages::wanted_bots(room);
     let all = panel(780.0)
         .kids([
-            pages::course_picture(s, 180.0),
+            pages::course_picture(s, 180.0, v.menu.laying_out),
             low(choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len())),
         ])
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", pages::mode_name(s.mode), house.modes, 2))))
@@ -251,7 +251,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
 }
 
 /// The next match in the lobby: what is played, and by which rules. Both lead to more.
-pub fn next_up(room: &Room, rows: Rows) -> Vec<El> {
+pub fn next_up(room: &Room, waits: bool, rows: Rows) -> Vec<El> {
     let s = &room.setup;
     let what = event_name(to_wire(s).event());
     let more = |id: Id, el: El, word: &str, height: f32| {
@@ -270,7 +270,7 @@ pub fn next_up(room: &Room, rows: Rows) -> Vec<El> {
         el
     };
     vec![
-        pages::course_picture(s, 128.0),
+        pages::course_picture(s, 128.0, waits),
         event,
         more(Id::OpenRules, medium(rules, 20.0, rows.ink(Id::OpenRules, CREAM)).wrap(480.0), "Rules", 56.0),
     ]

@@ -123,6 +123,15 @@ impl Feat {
     }
 }
 
+/// The player finished on this course. Whether it is time again to mention the legendary car that
+/// drives there: after the first time, and then after every fifth.
+pub fn mention(settings: &mut Settings, road: Road) -> bool {
+    let key = format!("finishes_{}", road.index());
+    let times = settings.counts.get(&key).saturating_add(1);
+    settings.counts.set(&key, times);
+    times % 5 == 1
+}
+
 /// How often the player has cut up traffic.
 pub fn cuts(settings: &Settings) -> u32 {
     settings.counts.get(CUTS)
@@ -253,7 +262,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Whether the player drives this round, and it is a real one.
-fn counts(game: &Game, settings: &Settings) -> bool {
+pub fn counts(game: &Game, settings: &Settings) -> bool {
     let theirs = !game.helped && !game.bot && !game.backdrop && !game.is_watching() && game.actor.is_none();
     theirs && !game.encore && settings.trial.is_none() && game.at.is_none() && game.hurt.is_whole()
 }
@@ -348,7 +357,8 @@ fn show(
     mut commands: Commands,
     time: Res<Time<Real>>,
     assets: Res<AssetServer>,
-    (menu, game): (Res<Menu>, Res<Game>),
+    (menu, session): (Res<Menu>, Res<Session>),
+    mut game: ResMut<Game>,
     mut news: ResMut<News>,
     mut shown: Query<(Entity, &mut Unlocked, &mut Node, &mut UiTransform)>,
     mut sounds: MessageWriter<GameEvent>,
@@ -372,6 +382,12 @@ fn show(
         return;
     }
     if news.0.is_empty() {
+        return;
+    }
+    // At the end of a round played alone the card has a line for it.
+    if ending && crate::results::is_up(&game, &session) && game.world.putt.is_none() {
+        sounds.write(GameEvent(Event::StyleStroke));
+        game.earned.extend(news.0.drain(..));
         return;
     }
     let Some(item) = news.0.pop_front() else { return };

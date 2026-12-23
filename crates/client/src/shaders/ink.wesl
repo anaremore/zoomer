@@ -172,7 +172,9 @@ fn felt(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, distance: f32) -> 
     let way = fall / steep;
     let cell = floor(world.xz / 3.4);
     let offset = world.xz - (cell + 0.5) * 3.4;
-    let beat = fract(view_bindings::globals.time * (0.22 + min(steep, 0.7) * 1.1) + hash(cell));
+    // Faster where it is steeper, but in steps: where the slope begins, stripes would pile up over time.
+    let pace = 0.22 + floor(min(steep, 0.7) * 4.0 + 0.5) / 4.0 * 1.1;
+    let beat = fract(view_bindings::globals.time * pace + hash(cell));
     let along = dot(offset, way) - (beat - 0.5) * 1.5;
     let across = dot(offset, vec2<f32>(-way.y, way.x));
     let tip = along + abs(across) * 0.9;

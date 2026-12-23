@@ -308,7 +308,7 @@ impl Pedals {
 pub fn read(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     chat: Res<Chat>,
     mut settings: ResMut<Settings>,
     mut c: ResMut<Controls>,
@@ -322,14 +322,15 @@ pub fn read(
     c.sort(&keys, &settings);
     let pressed = |b: usize| c.wheel.buttons.contains(&b) && !c.before.contains(&b);
     if !game.hands_off {
+        let before = settings.wheel_strength;
         if c.newly(Action::Stronger) {
             settings.wheel_strength = (settings.wheel_strength + 0.05).min(MAX_FORCE);
         }
         if c.newly(Action::Softer) {
             settings.wheel_strength = (settings.wheel_strength - 0.05).max(0.0);
         }
-        if c.newly(Action::SwapPedals) {
-            settings.swap_pedals = !settings.swap_pedals;
+        if settings.wheel_strength != before {
+            game.say(format!("WHEEL {:.0}%", settings.wheel_strength * 100.0), 1.0);
         }
         // Whoever is done with a hole of mini golf looks at the others with it: see `card`.
         if c.newly(Action::Camera) && !game.world.putt.is_some_and(|r| r.watching) {
@@ -458,7 +459,8 @@ pub fn look_around(
     }
     c.was_on_foot = on_foot.is_some();
     // On foot the mouse always moves the view. Runs without anybody leave it alone.
-    let walks = on_foot.is_some() && !game.hands_off && !game.bot && c.link.is_some();
+    // At the end it is for the buttons.
+    let walks = on_foot.is_some() && game.finale.is_none() && !game.hands_off && !game.bot && c.link.is_some();
     let drag = (mouse.pressed(MouseButton::Right) || walks) && !game.hands_off;
     // Held in place, so a long drag never runs into the edge of the screen.
     let grab = if drag { CursorGrabMode::Locked } else { CursorGrabMode::None };

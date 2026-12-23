@@ -1,6 +1,8 @@
 //! The holes themselves: felt, walls, steps, pits and cups. All of it is worked out from
 //! `sim::putt::Hole`, so whatever is changed there looks right here by itself.
 
+use std::sync::OnceLock;
+
 use sim::putt::{Area, CUP_DEPTH, CUP_RADIUS, Hole, PIT_DEPTH, Rise, Spot, WALL_HALF, Wall};
 
 use super::*;
@@ -131,9 +133,11 @@ pub fn felt(m: &mut Shape, hole: &Hole, style: &Style, paint: impl Fn(f32, f32) 
 fn patch(m: &mut Shape, hole: &Hole, style: &Style, piece: &[Spot], paint: &impl Fn(f32, f32) -> Rgb) {
     let n = piece.len() as f32;
     let middle = piece.iter().fold((0.0, 0.0), |sum, p| (sum.0 + p.0 / n, sum.1 + p.1 / n));
+    // As high as in the pieces beside it, or there would be cracks between them, unless one ends in a step here.
     let height = |p: Spot| {
         let (x, s) = within(p, middle);
-        hole.floor(x, s)
+        let (here, inside) = (hole.floor(p.0, p.1), hole.floor(x, s));
+        if (here - inside).abs() < 0.01 { here } else { inside }
     };
     let wet = hole.pits.iter().any(|p| p.has(middle.0, middle.1));
     if !wet {
@@ -141,7 +145,7 @@ fn patch(m: &mut Shape, hole: &Hole, style: &Style, piece: &[Spot], paint: &impl
         let corner = |p: Spot| {
             let (x, s) = within(p, middle);
             let (across, along) = hole.slope(x, s);
-            (at(p.0, hole.floor(x, s), p.1), v(-across, 1.0, along).normalize())
+            (at(p.0, height(p), p.1), v(-across, 1.0, along).normalize())
         };
         let mut faces: Vec<Facet> = Vec::new();
         for i in 1..piece.len() - 1 {
@@ -226,7 +230,87 @@ fn patch(m: &mut Shape, hole: &Hole, style: &Style, piece: &[Spot], paint: &impl
     }
 }
 
-/// Water in the pits, and what is under it.
+/// The felt of a hole as it is drawn, without its colors and the sides of its steps. Something round has flat faces,
+/// so this is not quite as high as the rules say.
+fn drawn(hole: &Hole) -> &'static [Facet] {
+    static ALL: OnceLock<Vec<Vec<Facet>>> = OnceLock::new();
+    let all = ALL.get_or_init(|| putt::holes().iter().map(|hole| {
+        let mut m = Shape::new();
+        felt(&mut m, hole, style(hole), |_, _| WHITE);
+        m.take(|f| f.way().y > 0.1)
+    }).collect());
+    putt::holes().iter().position(|h| h.from == hole.from).map_or(&[], |i| &all[i])
+}
+
+/// A flat piece of paint on the felt with four corners, this far up. Where the felt bends, so does the paint: it is cut
+/// out of the very faces that are drawn under it, or they would come through it.
+pub fn lay(m: &mut Shape, hole: &Hole, q: [Spot; 4], up: f32, color: Rgb) {
+    let raised = |(x, s): Spot| at(x, hole.floor(x, s) + up, s);
+    lay_on(m, hole, q.map(raised), up, color);
+}
+
+/// The same for corners whose height is known.
+fn lay_on(m: &mut Shape, hole: &Hole, q: [Vec3; 4], up: f32, color: Rgb) {
+    if hole.rises.is_empty() {
+        face(m, q, Vec3::Y, color);
+        return;
+    }
+    let mut whole = Shape::new();
+    face(&mut whole, q, Vec3::Y, color);
+    let paint = linear(color, m.number());
+    for mut three in whole.take(|_| true) {
+        three.colors = [paint; 3];
+        let [a, b, c] = three.at;
+        let flat = (b - a).with_y(0.0).cross((c - a).with_y(0.0)).y;
+        if flat < 1e-6 {
+            continue;
+        }
+        let (low, high) = (a.min(b).min(c), a.max(b).max(c));
+        let mut cut: Vec<Facet> = Vec::new();
+        for f in drawn(hole) {
+            let (l, h) = (f.at[0].min(f.at[1]).min(f.at[2]), f.at[0].max(f.at[1]).max(f.at[2]));
+            if l.x >= high.x || h.x <= low.x || l.z >= high.z || h.z <= low.z {
+                continue;
+            }
+            let mut inside = vec![*f];
+            for (p, q) in [(a, b), (b, c), (c, a)] {
+                let into = Vec3::Y.cross(q - p).normalize_or_zero();
+                let (mut front, mut back) = (Vec::new(), Vec::new());
+                inside.iter().for_each(|f| f.cut(into, into.dot(p), &mut front, &mut back));
+                inside = front;
+            }
+            cut.extend(inside);
+        }
+        for f in &mut cut {
+            f.at.iter_mut().for_each(|p| p.y += up);
+            f.colors = [paint; 3];
+        }
+        // As it is where the felt is flat.
+        let way = three.way();
+        if cut.iter().flat_map(|f| f.at).all(|p| way.dot(p - a).abs() < 5e-4) {
+            m.put(&three);
+        } else {
+            cut.iter().for_each(|f| m.put(f));
+        }
+    }
+}
+
+/// How high the felt is drawn at a place.
+pub fn shown(hole: &Hole, x: f32, s: f32) -> f32 {
+    let floor = hole.floor(x, s);
+    if hole.rises.is_empty() {
+        return floor;
+    }
+    let p = at(x, 0.0, s);
+    let over = |f: &&Facet| (0..3).all(|k| (f.at[(k + 1) % 3] - f.at[k]).with_y(0.0).cross(p - f.at[k].with_y(0.0)).y >= -1e-5);
+    let height = |f: &Facet| {
+        let way = f.way();
+        f.at[0].y - (way.x * (p.x - f.at[0].x) + way.z * (p.z - f.at[0].z)) / way.y
+    };
+    let near = |a: &f32, b: &f32| (a - floor).abs().total_cmp(&(b - floor).abs());
+    drawn(hole).iter().filter(over).map(height).min_by(near).unwrap_or(floor)
+}
+
 /// How far a place is from the middle of a wall.
 pub fn distance(w: &putt::Wall, p: Spot) -> f32 {
     let (dx, ds) = (w.b.0 - w.a.0, w.b.1 - w.a.1);
@@ -237,6 +321,7 @@ pub fn distance(w: &putt::Wall, p: Spot) -> f32 {
 /// Water that nobody takes for felt. One sees through it to the bottom: see `shows::pool`.
 pub const DEEP: Rgb = 0x1D4A86;
 
+/// Water in the pits, and what is under it.
 pub fn water(m: &mut Shape, hole: &Hole) {
     for p in &hole.pits {
         m.lit().floor((p.x.0, p.x.1), (-p.s.1, -p.s.0), -PIT_DEPTH, 0x2F6F8E);
@@ -263,11 +348,7 @@ pub fn water(m: &mut Shape, hole: &Hole) {
                 if !hole.inside(middle.0, middle.1) || walled || hole.pits.iter().any(|q| q.has(middle.0, middle.1)) {
                     continue;
                 }
-                let q = |t: f32, far: f32| {
-                    let (x, s) = p(t, far);
-                    at(x, hole.floor(x, s) + 0.02, s)
-                };
-                face(m, [q(0.0, 0.02), q(1.0, 0.02), q(1.0, 0.55), q(0.0, 0.55)], Vec3::Y, if k % 2 == 0 { LEMON } else { NAVY });
+                lay(m, hole, [p(0.0, 0.02), p(1.0, 0.02), p(1.0, 0.55), p(0.0, 0.55)], 0.02, if k % 2 == 0 { LEMON } else { NAVY });
             }
         };
         edge((p.x.0, p.s.0), (p.x.1, p.s.0), (0.0, -1.0));
@@ -340,8 +421,9 @@ pub fn walls(m: &mut Shape, hole: &Hole, style: &Style) {
             let y = top(hole, wall, closed, t);
             let low = sides(wall, p.0, p.1).into_iter().map(|(x, s)| hole.floor(x, s)).fold(LAWN, f32::min) - 0.1;
             // A house has the last word where it meets another wall.
-            let (more, color) = if house { (0.012, style.house) } else { (0.0, style.cap) };
-            m.column(at(p.0, low, p.1), y - low + 0.01 + more, (WALL_HALF + more, WALL_HALF + more), 10, color);
+            // Any other end stays just within the walls that it lies in.
+            let (more, color): (f32, Rgb) = if house { (0.022, style.house) } else { (-0.005, style.cap) };
+            m.column(at(p.0, low, p.1), y - low + 0.01 + more.max(0.0), (WALL_HALF + more, WALL_HALF + more), 10, color);
         }
     }
 }
@@ -356,16 +438,14 @@ pub fn ring(m: &mut Shape, hole: &Hole, middle: Spot, r: (f32, f32), up: f32, si
     };
     for k in 0..sides {
         if let Some(color) = color(k) {
-            face(m, [p(r.0, k), p(r.0, k + 1), p(r.1, k + 1), p(r.1, k)], Vec3::Y, color);
+            lay_on(m, hole, [p(r.0, k), p(r.0, k + 1), p(r.1, k + 1), p(r.1, k)], up, color);
         }
     }
 }
 
 /// A flat rectangle on the felt.
 pub fn mark(m: &mut Shape, hole: &Hole, x: (f32, f32), s: (f32, f32), up: f32, color: Rgb) {
-    let y = |x: f32, s: f32| hole.floor(x, s) + up;
-    let p = |x: f32, s: f32| at(x, y(x, s), s);
-    m.quad(p(x.0, s.0), p(x.1, s.0), p(x.1, s.1), p(x.0, s.1), color);
+    lay(m, hole, [(x.0, s.0), (x.1, s.0), (x.1, s.1), (x.0, s.1)], up, color);
 }
 
 /// The inside of the cup, with a white rim.
@@ -455,7 +535,9 @@ fn darker(color: Rgb) -> Rgb {
 /// What makes the outer wall more than a board: a step of brick on the side of the lawn, a groove along the
 /// boards, posts with something on top, and a darker edge on the felt, all the way round.
 pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
-    for w in &hole.walls[..hole.outline] {
+    for (i, w) in hole.walls[..hole.outline].iter().enumerate() {
+        // The steps of two walls overlap where they meet.
+        let step = (i % 2) as f32 * 0.012;
         let (dx, ds) = (w.b.0 - w.a.0, w.b.1 - w.a.1);
         let long = dx.hypot(ds);
         let (dx, ds) = (dx / long, ds / long);
@@ -474,19 +556,16 @@ pub fn rims(m: &mut Shape, hole: &Hole, style: &Style, theme: Theme) {
             let (a, b) = (k as f32 / n as f32 * long, (k + 1) as f32 / n as f32 * long);
             let color = style.step[(rand(k, (middle.1 * 3.0) as i32) * 2.0) as usize % 2];
             let far = WALL_HALF + 0.55;
-            face(m, [p(a + 0.03, WALL_HALF, 0.34), p(b - 0.03, WALL_HALF, 0.34), p(b - 0.03, far, 0.28), p(a + 0.03, far, 0.28)], Vec3::Y, color);
-            face(m, [p(a + 0.03, far, LAWN - 0.1), p(b - 0.03, far, LAWN - 0.1), p(b - 0.03, far, 0.28), p(a + 0.03, far, 0.28)], out, color);
+            face(m, [p(a + 0.03, WALL_HALF, 0.34 + step), p(b - 0.03, WALL_HALF, 0.34 + step), p(b - 0.03, far, 0.28 + step), p(a + 0.03, far, 0.28 + step)], Vec3::Y, color);
+            face(m, [p(a + 0.03, far, LAWN - 0.1), p(b - 0.03, far, LAWN - 0.1), p(b - 0.03, far, 0.28 + step), p(a + 0.03, far, 0.28 + step)], out, color);
             face(m, [p(a, far - 0.06, LAWN - 0.1), p(b, far - 0.06, LAWN - 0.1), p(b, far - 0.06, 0.24), p(a, far - 0.06, 0.24)], out, CREAM);
             // The edge of the felt.
-            let on = |along: f32, far: f32| {
-                let (x, s) = spot(along, -far);
-                at(x, hole.floor(x, s) + 0.010, s)
-            };
-            let q = [on(a, WALL_HALF), on(b, WALL_HALF), on(b, WALL_HALF + 0.55), on(a, WALL_HALF + 0.55)];
-            let flat = q.iter().map(|p| p.y).fold(f32::MIN, f32::max) - q.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+            let q = [(a, -WALL_HALF), (b, -WALL_HALF), (b, -WALL_HALF - 0.55), (a, -WALL_HALF - 0.55)].map(|(along, far)| spot(along, far));
+            let heights = q.map(|(x, s)| hole.floor(x, s));
+            let flat = heights.into_iter().fold(f32::MIN, f32::max) - heights.into_iter().fold(f32::MAX, f32::min);
             if flat < 0.9 {
                 m.surface(Surface::Felt);
-                face(m, q, Vec3::Y, darker(style.felt));
+                lay(m, hole, q, 0.010, darker(style.felt));
                 m.lit();
             }
             // Boards have a groove, and the sun has got at some of them.

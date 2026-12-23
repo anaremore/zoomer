@@ -89,6 +89,18 @@ impl Addresses {
         Some(Permit(self.clone(), address))
     }
 
+    /// Only counts those open at once.
+    pub fn hold(self: &Arc<Self>, address: IpAddr, most: usize, now: Instant) -> Option<Permit> {
+        let address = network(address);
+        let mut map = self.0.lock().unwrap();
+        let usage = map.entry(address).or_insert_with(|| Usage::new(now));
+        if usage.open >= most {
+            return None;
+        }
+        usage.open += 1;
+        Some(Permit(self.clone(), address))
+    }
+
     /// Whether to look at another password from here at all.
     pub fn may_guess(&self, address: IpAddr, now: Instant) -> bool {
         let mut map = self.0.lock().unwrap();

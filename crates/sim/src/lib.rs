@@ -28,6 +28,8 @@ mod shared;
 mod squeeze;
 mod weather;
 
+use std::sync::Arc;
+
 use exact::Exact;
 pub use bodies::{Body, Empty, Loose};
 pub use car::{Car, Help, LOCK, TOP_GEAR};
@@ -255,7 +257,8 @@ const UNITS: i64 = TICK_RATE as i64 * 256;
 /// player see the same road without sending vehicles over the network.
 #[derive(Clone, Debug)]
 pub struct Traffic {
-    pub vehicles: Vec<Vehicle>,
+    /// They hardly ever change, so copies of a world share them until one of them does.
+    pub vehicles: Arc<Vec<Vehicle>>,
     /// Whether there is a hole in the road to go round.
     pub hole: bool,
 }
@@ -317,7 +320,11 @@ impl Traffic {
         if let Some(i) = taxi {
             vehicles[i].kind = Kind::Taxi;
         }
-        Self { vehicles, hole: false }
+        Self { vehicles: Arc::new(vehicles), hole: false }
+    }
+
+    fn change(&mut self, index: usize) -> &mut Vehicle {
+        &mut Arc::make_mut(&mut self.vehicles)[index]
     }
 
     /// Lets the legendary car of a road take the place of an ordinary one, in about two
@@ -335,7 +342,7 @@ impl Traffic {
         let (from, room) = if slow { (-200.0, 250.0) } else { (-150.0, 400.0) };
         let (comes, place) = (rng.next() < 0.67, from + rng.next() * room - LOOP_START);
         let near = |v: &Vehicle| (v.start - (place * UNITS as f32) as i64).abs();
-        let ordinary = self.vehicles.iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0 && (!slow || v.speed < 25.0));
+        let ordinary = Arc::make_mut(&mut self.vehicles).iter_mut().filter(|v| v.kind == Kind::Car && v.speed > 0.0 && (!slow || v.speed < 25.0));
         if let Some(v) = ordinary.min_by_key(|v| near(v)).filter(|_| comes) {
             (v.kind, v.color) = (Kind::Legend(road.legend()), 0);
         }
@@ -910,7 +917,7 @@ impl World {
         traffic.hole = mode == Mode::Golf;
         let ride = traffic.vehicles.len() as u32;
         // Everyone's own cars. They are nowhere until somebody gets out of one.
-        traffic.vehicles.extend([Vehicle {
+        Arc::make_mut(&mut traffic.vehicles).extend([Vehicle {
             kind: Kind::Own(CarKind::default()),
             x: 1000.0,
             speed: 0.0,
@@ -1066,7 +1073,7 @@ impl World {
 
     pub fn set_player(&mut self, slot: usize, kind: CarKind, paint: u32) {
         let own = self.own(slot) as usize;
-        self.traffic.vehicles[own] = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
+        *self.traffic.change(own) = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.
@@ -1608,7 +1615,7 @@ mod tests {
     fn open_road(kind: CarKind, speed: f32) -> World {
         let mut w = World::with_mode(1, 500.0, Mode::Race).with_car(kind);
         w.phase = Phase::Playing;
-        w.traffic.vehicles.clear();
+        w.traffic.vehicles = Arc::default();
         let_go(&mut w);
         w.ahead.clear();
         (w.car.x, w.car.s, w.car.speed) = (0.0, 0.0, speed);
@@ -1692,14 +1699,14 @@ mod tests {
         let mut w = World::new(1, 500.0);
         w.phase = Phase::Playing;
         w.invulnerable = 0.0;
-        w.traffic.vehicles.truncate(1);
+        Arc::make_mut(&mut w.traffic.vehicles).truncate(1);
         let_go(&mut w);
         w.ahead.truncate(1);
         w.slots.truncate(1);
-        w.traffic.vehicles[0].kind = Kind::Car;
-        w.traffic.vehicles[0].x = 0.0;
-        w.traffic.vehicles[0].speed = 25.0;
-        w.traffic.vehicles[0].start = 1500 * UNITS;
+        w.traffic.change(0).kind = Kind::Car;
+        w.traffic.change(0).x = 0.0;
+        w.traffic.change(0).speed = 25.0;
+        w.traffic.change(0).start = 1500 * UNITS;
         w.car.x = dx;
         w.car.s = w.traffic.position(0, 0.0) - ds;
         w.car.speed = speed;

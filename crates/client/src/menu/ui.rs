@@ -1,10 +1,10 @@
 //! A tiny way to describe menus as plain data. A page is rebuilt whenever its
 //! description changes, so nothing on screen can drift from the game's state.
 
-use bevy::{prelude::*, text::FontSize};
+use bevy::{prelude::*, text::{FontSize, LineBreak}};
 
 use super::Id;
-use crate::hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK};
+use crate::{hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK}, results::Act};
 
 /// Text and marks on top of the amber highlight.
 pub const INK: Color = Color::srgb(0.14, 0.11, 0.23);
@@ -50,6 +50,8 @@ pub struct El {
     pub edge: Color,
     pub words: Option<Words>,
     pub spot: Option<Spot>,
+    /// Moves by itself at the end of a round.
+    pub act: Option<Act>,
     /// Shows the car on its turntable.
     pub car: bool,
     /// Shows what is tried on in the shop.
@@ -65,7 +67,7 @@ pub struct El {
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, car: false, goods: false, film: false, driver: false, course: None, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -112,13 +114,47 @@ impl El {
         self.kids.iter().for_each(|k| k.items(found));
     }
 
+    pub fn any(&self, is: fn(&El) -> bool) -> bool {
+        is(self) || self.kids.iter().any(|k| k.any(is))
+    }
+
     #[cfg(test)]
     pub fn all_text(&self) -> String {
         let own = self.words.as_ref().map_or(String::new(), |w| format!("{}|", w.text));
         self.kids.iter().fold(own, |all, k| all + &k.all_text())
     }
 
-    pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>) -> Entity {
+    /// Whether nothing but what is written differs, so that `rewrite` is enough.
+    pub fn is_like(&self, other: &El) -> bool {
+        let bare = |el: &El| {
+            let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course))
+        };
+        bare(self) == bare(other)
+            && self.node == other.node
+            && self.kids.len() == other.kids.len()
+            && self.kids.iter().zip(&other.kids).all(|(a, b)| a.is_like(b))
+    }
+
+    /// Changes only the words that differ from `old`, which is on the screen as `at`.
+    /// Whether everything was found there.
+    pub fn rewrite(&self, old: &El, at: Entity, kids: &Query<&Children>, texts: &mut Query<&mut Text>) -> bool {
+        if let (Some(new), Some(old)) = (&self.words, &old.words)
+            && new.text != old.text
+        {
+            let Ok(mut text) = texts.get_mut(at) else { return false };
+            text.0.clone_from(&new.text);
+        }
+        if self.kids.is_empty() {
+            return true;
+        }
+        let Ok(there) = kids.get(at) else { return false };
+        there.len() == self.kids.len()
+            && self.kids.iter().zip(&old.kids).zip(there).all(|((new, old), at)| new.rewrite(old, *at, kids, texts))
+    }
+
+    /// No letters are smaller than `least`.
+    pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
         let mut e =
             commands.spawn((self.node.clone(), BackgroundColor(self.fill), BorderColor::all(self.edge)));
         if let Some(parent) = parent {
@@ -126,6 +162,10 @@ impl El {
         }
         if let Some(spot) = self.spot {
             e.insert(spot);
+        }
+        if let Some(act) = self.act {
+            // Out of sight until `results` has put it in its place.
+            e.insert((act, UiTransform::default(), Visibility::Hidden));
         }
         if self.car {
             e.insert(ImageNode::new(fonts.car.clone()));
@@ -147,21 +187,20 @@ impl El {
                 Text::new(w.text.clone()),
                 TextFont {
                     font: if w.heavy { fonts.bold.clone() } else { fonts.medium.clone() }.into(),
-                    font_size: FontSize::Px(w.size),
+                    font_size: FontSize::Px(w.size.max(least)),
                     ..default()
                 },
                 TextColor(w.color),
             ));
-            if !w.wrap {
-                e.insert(TextLayout::no_wrap());
-            }
+            // A single word can be too long as well, such as a name.
+            e.insert(if w.wrap { TextLayout::linebreak(LineBreak::WordOrCharacter) } else { TextLayout::no_wrap() });
             if w.shadow > 0.0 {
                 e.insert(TextShadow { offset: Vec2::splat(w.shadow), color: INK });
             }
         }
         let id = e.id();
         for kid in &self.kids {
-            kid.spawn(commands, fonts, Some(id));
+            kid.spawn(commands, fonts, Some(id), least);
         }
         id
     }

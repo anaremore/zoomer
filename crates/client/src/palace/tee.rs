@@ -2,7 +2,7 @@
 //! each has a pattern of its own, and a sign built like the rest of its hole.
 
 use super::{
-    ground::{face, mark, ring},
+    ground::{lay, mark, ring},
     props::{duck, edges, pencil, white_ball},
     *,
 };
@@ -25,7 +25,7 @@ const NUMBER: f32 = 0.052;
 
 /// A flat piece of paint with four corners, across and along.
 fn flat(m: &mut Shape, hole: &Hole, q: [(f32, f32); 4], up: f32, color: Rgb) {
-    face(m, q.map(|(x, s)| at(x, hole.floor(x, s) + up, s)), Vec3::Y, color);
+    lay(m, hole, q, up, color);
 }
 
 /// A ribbon along some places, this wide.

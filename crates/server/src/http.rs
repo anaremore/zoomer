@@ -63,6 +63,8 @@ const DESKS_EACH: usize = 6;
 /// The same for connections to friends, which every game has while it runs.
 const MOST_GUESTS: usize = 1000;
 const GUESTS_EACH: usize = 8;
+/// Connections from one address that haven't said yet what they want.
+const KNOCKS_EACH: usize = 20;
 /// How often the server looks where everyone is, for their friends.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -73,6 +75,10 @@ struct Server {
     config: Config,
     rooms: Mutex<Rooms>,
     addresses: Arc<Addresses>,
+    /// Connections that haven't said yet what they want.
+    knocking: Arc<Addresses>,
+    /// What `/health` said last, and when.
+    health: Mutex<Option<(Instant, String)>>,
     began: Instant,
     /// The list of lobbies as last sent, and when it was made.
     list: Mutex<Option<(Instant, Arc<Vec<u8>>)>>,
@@ -132,6 +138,8 @@ pub async fn run(
         guests: Arc::default(),
         config,
         addresses: Arc::default(),
+        knocking: Arc::default(),
+        health: Mutex::default(),
         began: Instant::now(),
         list: Mutex::default(),
         boards,
@@ -231,7 +239,14 @@ async fn serve(
     address: SocketAddr,
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
+    // Otherwise one computer could hold every place there is without ever saying a word. Behind a
+    // proxy everybody comes from the same address, and there it is the proxy that waits.
+    let knock = match server.config.trust_proxy {
+        true => None,
+        false => Some(server.knocking.hold(address.ip(), KNOCKS_EACH, Instant::now()).ok_or(ErrorKind::ConnectionRefused)?),
+    };
     let (request, rest) = timeout(HANDSHAKE_TIME, read_request(&mut stream)).await??;
+    drop(knock);
     // Nothing here belongs in a search engine. There is no robots.txt on purpose: it
     // would keep crawlers from ever seeing this header.
     let respond = async |stream: &mut TcpStream, status: &str, body: &str| {
@@ -247,6 +262,11 @@ async fn serve(
     let path = request.uri().path();
     match path {
         "/health" | "/healthz" => {
+            // Whoever asks all the time gets the same answer for a second, and no lock on the rooms.
+            let known = server.health.lock().unwrap().clone().filter(|(at, _)| at.elapsed() < Duration::from_secs(1));
+            if let Some((_, body)) = known {
+                return respond(&mut stream, "200 OK", &body).await;
+            }
             let ((rooms, players), bots) = { let all = server.rooms(); (all.count(), all.bots()) };
             let listed = server.config.listed;
             let boards = match &server.boards {
@@ -256,6 +276,7 @@ async fn serve(
             };
             let friends = if server.friends.is_open() { "on" } else { "off" };
             let body = format!("ok\nrooms {rooms}\nplayers {players}\nbots {bots}\nlisted {listed}\nboards {boards}\nfriends {friends}\n");
+            *server.health.lock().unwrap() = Some((Instant::now(), body.clone()));
             return respond(&mut stream, "200 OK", &body).await;
         }
         "/play" | "/lobbies" | "/voice" | "/friends" => {}
@@ -446,11 +467,13 @@ async fn voice(server: &Server, mut socket: Socket) -> Result<(), tungstenite::E
 async fn read_request(stream: &mut TcpStream) -> std::io::Result<(Request, Vec<u8>)> {
     let mut bytes = Vec::with_capacity(1024);
     loop {
+        // The blank line may have begun in what was there before.
+        let new = bytes.len().saturating_sub(3);
         if stream.read_buf(&mut bytes).await? == 0 || bytes.len() > MAX_REQUEST {
             return Err(ErrorKind::InvalidData.into());
         }
         // Wait for the blank line first, so slow senders don't cost us parsing time.
-        if bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+        if bytes[new..].windows(4).any(|w| w == b"\r\n\r\n") {
             return match Request::try_parse(&bytes) {
                 Ok(Some((used, request))) => Ok((request, bytes.split_off(used))),
                 _ => Err(ErrorKind::InvalidData.into()),
@@ -553,7 +576,7 @@ async fn talk(
     };
     let receive = async {
         let mut bucket = Bucket::new(MESSAGE_RATE, MESSAGE_BURST, Instant::now());
-        let mut excess = 0;
+        let (mut excess, mut since) = (0, Instant::now());
         loop {
             let Ok(message) = timeout(server.config.silence, incoming.next()).await else {
                 return Ok(None);
@@ -561,7 +584,13 @@ async fn talk(
             let Some(message) = message else { return Ok(None) };
             let message = message?;
             let over = !bucket.take(Instant::now());
-            excess += u32::from(over);
+            // A burst now and then in a long evening is no attack.
+            if over && since.elapsed() > Duration::from_secs(60) {
+                excess = 0;
+            }
+            if over {
+                (excess, since) = (excess + 1, Instant::now());
+            }
             if excess > MAX_EXCESS {
                 return Ok(Some(Refusal::Kicked));
             }

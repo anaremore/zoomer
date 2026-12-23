@@ -18,6 +18,7 @@ use crate::{
     Game,
     art::Ink,
     audio::GameEvent,
+    crowd,
     epic::puffs::{self, Puff, Puffs},
     net::{Session, view::Ghost},
     people::{Character, rig::{self, Person}},
@@ -25,8 +26,7 @@ use crate::{
 };
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(crowd::plugin)
-        .add_message::<Wonder>()
+    app.add_message::<Wonder>()
         .add_systems(Startup, veil)
         .add_systems(Update, (lights_up, speeds, darken, nearby, animate, gaze, quirks::act, slot::run, bath::run, see_through, cheer, party).after(Draw).before(puffs::Drawn));
 }
@@ -379,7 +379,6 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     around(commands, meshes, ink, &tag);
     quirks::liven(commands, meshes, ink, &tag);
     slot::liven(commands, meshes, ink, &tag);
-    crowd::liven(commands, meshes, &tag);
     bath::liven(commands, meshes, ink, &tag);
     // Advice with a speed in it, for either kind of player.
     for hole in putt::holes().iter().filter(|hole| tee::has_speed(hole)) {
