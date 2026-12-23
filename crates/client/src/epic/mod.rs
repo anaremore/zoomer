@@ -81,12 +81,12 @@ fn skins(mut commands: Commands, mut ghosts: ResMut<Assets<Ghost>>) {
 }
 
 /// Ghosts stand in the same light as everything else.
-fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<(sim::Road, sim::Weather)>>) {
-    let now @ (road, weather) = (game.world.road, game.world.weather);
+fn relight(game: Res<Game>, mut ghosts: ResMut<Assets<Ghost>>, mut shown: Local<Option<courses::Hour>>) {
+    let now = courses::hour(&game.world);
     if shown.replace(now) == Some(now) {
         return;
     }
-    let look = courses::stage(road).look.under(weather).palette;
+    let look = courses::look(now).palette;
     for (_, ghost) in ghosts.iter_mut() {
         ghost.look = look;
     }
