@@ -964,7 +964,7 @@ fn advance(
                 game.say(format!("{what}  +{points:.0}"), 0.8);
             }
             Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
-            Event::Holed | Event::Finished => {
+            Event::Holed | Event::RoundOver | Event::Finished => {
                 // In a match the server says what is won: see `legends::claim`.
                 let alone = shared.is_none() && !game.bot && game.watching.is_none();
                 if alone && let Some(car) = game.world.earned() && settings.unlock(car) {

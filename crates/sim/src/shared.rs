@@ -99,6 +99,7 @@ impl World {
     pub fn guide(&mut self, others: &[u8]) {
         self.role = Role::Guided;
         self.guests = others.iter().map(|&id| Guest::new(id)).collect();
+        self.tee_guests();
         // The queue behind the grid is the same everywhere.
         self.confirmed = self.slots.iter().map(|s| *s > 0).collect();
     }
@@ -234,6 +235,9 @@ impl World {
     /// Moves a ball one step. `ago` tells how many steps in the past that is.
     /// Returns what happened and how hard traffic hit it.
     pub(crate) fn roll(&self, ball: &mut Ball, near: &[u32], ago: u32) -> (BallEvent, f32) {
+        if let Some(round) = &self.putt {
+            return (round.map().roll(ball, Some(round.ticks(self.tick - ago)), DT), 0.0);
+        }
         let mut force = 0.0;
         // Traffic leaves the ball alone until the first shot.
         let near = if ball.teed { &[] } else { near };
@@ -297,7 +301,7 @@ impl World {
             if guest.ball.teed || guest.holed {
                 continue;
             }
-            let Some((after, meeting)) = touch(&self.car, &guest.ball, lob) else { continue };
+            let Some((after, meeting)) = hit(&self.car, &guest.ball, self.road, lob) else { continue };
             guest.ball = after;
             if !self.struck.contains(&guest.id) {
                 self.struck.push(guest.id);

@@ -11,7 +11,7 @@ const STEP: f32 = 2.0;
 
 /// The middle of each road, sampled every `STEP` meters: x, z and heading.
 static TRACKS: LazyLock<Vec<Vec<Vec3>>> = LazyLock::new(|| {
-    Road::ALL.map(|road| {
+    Road::EVERY.map(|road| {
         let count = ((TO - FROM) / STEP) as usize;
         let (mut x, mut z, mut heading) = (0.0_f64, -(FROM as f64), 0.0_f64);
         let mut points = Vec::with_capacity(count + 1);

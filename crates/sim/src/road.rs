@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, exact::Exact};
+use crate::{COURSE_LENGTH, CarKind, HALF_ROAD, ROUGH as SHOULDER, exact::Exact, putt};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -24,6 +24,8 @@ pub enum Road {
     RoughSide,
     MidnightSpiral,
     BeachBoulevard,
+    /// Nine small holes on felt: see `putt.rs`. Never with traffic, and never a race.
+    PuttPalace,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -103,17 +105,22 @@ pub const PLANKS: (f32, f32) = (1.8, 3.0);
 const EASE: f32 = 45.0;
 
 impl Road {
+    /// Those to choose from.
     pub const ALL: [Road; 5] =
         [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard];
+    /// Also the putting course, which nobody can choose until it is finished. In the order of `index`.
+    pub const EVERY: [Road; 6] = [
+        Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard, Road::PuttPalace,
+    ];
 
-    /// Position in `ALL`, for saving and sending.
+    /// Position in `EVERY`, for saving and sending.
     pub fn index(self) -> u8 {
         self as u8
     }
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        Self::ALL.get(index as usize).copied().unwrap_or_default()
+        Self::EVERY.get(index as usize).copied().unwrap_or_default()
     }
 
     /// The legendary car that turns up in the traffic here on some nights, and nowhere else.
@@ -124,6 +131,8 @@ impl Road {
             Road::RoughSide => CarKind::ShotCaller,
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
+            // Nobody else drives here, so it is one that everybody has anyway.
+            Road::PuttPalace => CarKind::Coupe,
         }
     }
 
@@ -134,6 +143,7 @@ impl Road {
             Road::RoughSide => "Rough Side",
             Road::MidnightSpiral => "Midnight Spiral",
             Road::BeachBoulevard => "Beach Boulevard",
+            Road::PuttPalace => "Putt Palace",
         }
     }
 
@@ -144,6 +154,7 @@ impl Road {
             Road::RoughSide => "City blocks by night. Bounce it off the plates",
             Road::MidnightSpiral => "Up the spiral, sideways down the mountain",
             Road::BeachBoulevard => "Round the cove, or straight over the boardwalk",
+            Road::PuttPalace => "Nine holes of mini golf. Fewest strokes wins",
         }
     }
 
@@ -154,6 +165,7 @@ impl Road {
             Road::MidnightSpiral => 17,
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
+            Road::PuttPalace => putt::par(),
         }
     }
 
@@ -164,13 +176,14 @@ impl Road {
             Road::MidnightSpiral => 195.0,
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
+            Road::PuttPalace => 360.0,
         }
     }
 
     /// One over the radius at a distance along the road. Positive turns right.
     pub fn curvature(self, s: f32) -> f32 {
         let bends: &[Bend] = match self {
-            Road::LongDrive => &[],
+            Road::LongDrive | Road::PuttPalace => &[],
             Road::CoastBends => &COAST,
             Road::RoughSide => &ROUGH,
             Road::MidnightSpiral => &SPIRAL,
@@ -187,7 +200,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
         }
     }
@@ -291,6 +304,11 @@ impl Road {
     /// The barrier on one side (-1 or 1): how far from the middle it is, and which way it
     /// runs as seen from the road, in radians.
     pub fn wall(self, side: f32, s: f32) -> (f32, f32) {
+        if self == Road::PuttPalace {
+            // As far as anything of the hole goes. The walls in it are up to `putt.rs`.
+            let (left, right) = putt::hole_at(s).across;
+            return (if side > 0.0 { right } else { -left }, 0.0);
+        }
         if side > 0.0 {
             if let Some((x, way)) = self.boardwalk(s) {
                 let edge = x + PLANKS.1 / way.cosine();
@@ -304,7 +322,7 @@ impl Road {
 
     /// Keeps a place this far away from the barriers.
     pub fn keep_in(self, x: f32, s: f32, room: f32) -> f32 {
-        x.clamp(room - HALF_ROAD, self.wall(1.0, s).0 - room)
+        x.clamp(room - self.wall(-1.0, s).0, self.wall(1.0, s).0 - room)
     }
 
     /// Whether the sides of the road are sand.
@@ -313,7 +331,8 @@ impl Road {
     }
 
     pub fn ground(self, x: f32, s: f32) -> Ground {
-        if x.abs() <= SHOULDER {
+        // Felt holds a tire as well as a road does.
+        if x.abs() <= SHOULDER || self == Road::PuttPalace {
             return Ground::Road;
         }
         if x > 0.0 {

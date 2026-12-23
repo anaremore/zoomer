@@ -37,6 +37,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
+    // Only the putting course has one of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "");
     // Processors may disagree about the sign of a zero, and the rules never look at it.
     // See `exact.rs`.
     let mut clean = String::with_capacity(text.len());

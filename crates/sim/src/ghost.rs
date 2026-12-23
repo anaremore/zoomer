@@ -70,7 +70,8 @@ impl World {
 
     /// Where nothing breaks, nobody dies either.
     pub(crate) fn is_deadly(&self, lost: f32, limit: f32) -> bool {
-        self.harm != Harm::Off && lost > limit
+        // On the putting course everybody stays in their car.
+        self.harm != Harm::Off && self.putt.is_none() && lost > limit
     }
 
     /// Whether the driver is thrown out of a car that went this fast before a hit that cost

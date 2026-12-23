@@ -167,6 +167,8 @@ pub fn stage(road: Road) -> Stage {
             liven: beach::liven,
             ..Stage::plain()
         },
+        // The ordinary road for now, until it has scenery of its own.
+        Road::PuttPalace => Stage::plain(),
     }
 }
 
@@ -195,5 +197,6 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),
+        Road::PuttPalace => sim::putt::hole_at(s).floor(x, s),
     }
 }

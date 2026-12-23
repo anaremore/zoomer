@@ -614,7 +614,7 @@ impl Client {
         }
         let hit = events.iter().any(|e| matches!(e, sim::Event::Hit(_)));
         m.share.ball_news |= events.iter().any(|e| matches!(e, sim::Event::BallTraffic(_)));
-        let done = events.iter().any(|e| matches!(e, sim::Event::Holed | sim::Event::Finished));
+        let done = events.iter().any(|e| matches!(e, sim::Event::Holed | sim::Event::RoundOver | sim::Event::Finished));
         let ended = m.finish.is_some_and(|(tick, _)| world.tick > tick + SEND_AFTER_END);
         if !ended && let Some(play) = m.share.play(world, &mut self.mark, self.signals, hit || done) {
             link.play(play);

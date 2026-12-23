@@ -60,6 +60,14 @@ type Spot = (f32, f32, f32);
 
 /// Where the camera is and what it looks at, at the start and at the end of a shot.
 fn shots(road: Road) -> Vec<[Spot; 4]> {
+    if road == Road::PuttPalace {
+        // Over each hole, from behind the tee towards the cup.
+        let over = |h: &sim::putt::Hole| {
+            let (x, s) = h.cup;
+            [(0.0, 16.0, h.from - 14.0), (x * 0.5, 22.0, s - 40.0), (0.0, 0.0, h.tee.1 + 14.0), (x, 0.0, s)]
+        };
+        return sim::putt::holes().iter().map(over).collect();
+    }
     let hole = COURSE_LENGTH;
     let middle: &[[Spot; 4]] = match road {
         Road::LongDrive => &[
@@ -92,6 +100,7 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(120.0, 34.0, 1290.0), (60.0, 40.0, 1330.0), (90.0, 6.0, 1390.0), (40.0, 0.0, 1470.0)],
             [(20.0, 10.0, 1960.0), (22.0, 14.0, 2030.0), (0.0, 2.0, 2110.0), (0.0, 2.0, 2190.0)],
         ],
+        Road::PuttPalace => &[],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];

@@ -318,7 +318,7 @@ impl Game {
         self.share.motion.step(&world.car, world.road);
         let is = |test: fn(&Event) -> bool| self.events.iter().any(test);
         let hit = is(|e| matches!(e, Event::Hit(_)));
-        let done = is(|e| matches!(e, Event::Holed | Event::Finished));
+        let done = is(|e| matches!(e, Event::Holed | Event::RoundOver | Event::Finished));
         self.share.ball_news |= is(|e| matches!(e, Event::BallTraffic(_)));
         let (say, honks) = self.mouth.look(room, you, world, states, &self.events);
         let mut out = Vec::new();

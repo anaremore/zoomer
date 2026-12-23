@@ -19,6 +19,7 @@ mod input;
 mod pit;
 #[cfg(test)]
 mod proof;
+pub mod putt;
 mod record;
 mod road;
 mod shared;
@@ -365,6 +366,8 @@ pub enum BallEvent {
     /// Reached the hole too fast.
     Skipped,
     Barrier,
+    /// Down where it can't be played from. Only on the putting course.
+    Lost,
 }
 
 impl Ball {
@@ -377,6 +380,10 @@ impl Ball {
     }
 
     fn step(&mut self, road: Road, dt: f32) -> BallEvent {
+        if road == Road::PuttPalace {
+            // A look ahead, without what moves. In play `World::roll` knows the hole and the time.
+            return putt::hole_at(self.pos.s).roll(self, None, dt);
+        }
         let mut event = BallEvent::None;
         if self.teed {
             return event;
@@ -630,12 +637,18 @@ pub fn touch(car: &Car, ball: &Ball, lob: bool) -> Option<(Ball, f32)> {
     Some((Ball { pos, vel: Vec3 { x: vx, y: v[1], s: vs }, curl, teed: false }, meeting.max(0.0)))
 }
 
+/// The same with what the ground makes of it.
+fn hit(car: &Car, ball: &Ball, road: Road, lob: bool) -> Option<(Ball, f32)> {
+    let (after, meeting) = touch(car, ball, lob)?;
+    Some((if road == Road::PuttPalace { putt::soften(ball, after, meeting, lob) } else { after }, meeting))
+}
+
 /// The hit that will happen if the car keeps going as it is, within `seconds`.
 pub fn upcoming_hit(car: &Car, ball: &Ball, road: Road, lob: bool, seconds: f32) -> Option<Ball> {
     let (mut car, mut ball) = (*car, *ball);
     let dt = 1.0 / 120.0;
     for _ in 0..(seconds / dt) as usize {
-        if let Some((after, meeting)) = touch(&car, &ball, lob) {
+        if let Some((after, meeting)) = hit(&car, &ball, road, lob) {
             return (meeting > 1.0).then_some(after);
         }
         car.x += car.velocity_x() * dt;
@@ -658,7 +671,11 @@ pub fn predict(mut ball: Ball, road: Road, seconds: f32) -> (Vec<Vec3>, BallEven
             path.push(ball.pos);
             return (path, event);
         }
-        if ball.on_ground() && ball.vel.s.abs() < 0.1 {
+        let still = match road {
+            Road::PuttPalace => ball.vel.x.long_side(ball.vel.s) < 0.1 && ball.vel.y.abs() < 0.1,
+            _ => ball.on_ground() && ball.vel.s.abs() < 0.1,
+        };
+        if still {
             break;
         }
     }
@@ -684,6 +701,16 @@ pub enum Event {
     BallBarrier,
     TooFast,
     Holed,
+    /// On the putting course: the ball is in the cup of this hole, counted from 0, after so many strokes.
+    Sunk(u8, u32),
+    /// Out of strokes or time on this hole.
+    GaveUp(u8),
+    /// Play goes on at this hole. The ball lies on its tee and the car stands behind it.
+    NextHole(u8),
+    /// The ball fell into a pit, and lies where it was hit from again.
+    BallLost,
+    /// Done with the last of the nine holes. Takes the place of `Holed` there.
+    RoundOver,
     /// Crossed the line in a race.
     Finished,
     Crash,
@@ -860,6 +887,8 @@ pub struct World {
     pub(crate) taken: Vec<bool>,
     /// Vehicles whose drivers were just thrown out.
     pub(crate) evicted: Vec<u32>,
+    /// The round over nine holes, on the putting course. Nothing else has one.
+    pub putt: Option<putt::Round>,
 }
 
 impl World {
@@ -892,6 +921,7 @@ impl World {
             mended: 0,
             taken: vec![false; traffic.vehicles.len()],
             evicted: Vec::new(),
+            putt: None,
             mode,
             road: Road::default(),
             harm: Harm::default(),
@@ -962,6 +992,7 @@ impl World {
         self.ride = self.own(slot);
         self.me = slot as u8;
         self.set_player(slot, self.car.kind, 0);
+        self.tee_up();
     }
 
     /// Time to show off the cars before the countdown.
@@ -988,7 +1019,11 @@ impl World {
     /// Picks the road, before play starts.
     pub fn with_road(mut self, road: Road) -> Self {
         self.road = road;
-        self.traffic.invite(road);
+        if road == Road::PuttPalace {
+            self.open_putt();
+        } else {
+            self.traffic.invite(road);
+        }
         self
     }
 
@@ -1027,11 +1062,15 @@ impl World {
 
     /// Lowest wins in every mode. In a race it is simply the time.
     pub fn score(&self) -> f32 {
+        if let Some(round) = &self.putt {
+            // Strokes are all that counts, and time only breaks a tie.
+            return round.total() as f32 * 1000.0 + round.spent as f32 / TICK_RATE as f32;
+        }
         self.clock + self.net_strokes() as f32 * STROKE_SECONDS
     }
 
     pub fn style_strokes(&self) -> u32 {
-        if self.mode == Mode::Race {
+        if self.mode == Mode::Race || self.putt.is_some() {
             return 0;
         }
         ((self.style / STYLE_PER_STROKE) as u32).min(MAX_STYLE_STROKES)
@@ -1168,7 +1207,7 @@ impl World {
             self.car.step(input, false, self.road, self.harm, self.weather, DT);
             self.fall_in(events);
         }
-        if self.mode == Mode::Golf {
+        if self.mode == Mode::Golf && self.putt.is_none() {
             // Over the edge and down, off the walls of the cup.
             let (ball, wall) = (&mut self.ball, HOLE_HALF_SIZE - BALL_RADIUS);
             ball.vel.y -= 25.0 * DT;
@@ -1208,7 +1247,12 @@ impl World {
                 self.refresh_ahead();
                 return;
             }
-            Phase::Ready(_) => self.phase = Phase::Playing,
+            Phase::Ready(_) => {
+                self.phase = Phase::Playing;
+                if let Some(round) = &mut self.putt {
+                    round.since = self.tick;
+                }
+            }
             Phase::Playing => {}
             Phase::Done => {
                 if self.role == Role::Guided {
@@ -1235,6 +1279,12 @@ impl World {
             self.combo = 0;
         }
 
+        self.keep_round(events);
+        if self.phase == Phase::Done {
+            return;
+        }
+        // Nobody gets out on the putting course.
+        let input = Input { door: input.door && self.putt.is_none(), ..input };
         self.move_the_rest(events);
         if self.foot.is_some() {
             match self.life {
@@ -1387,6 +1437,12 @@ impl World {
 
     /// Back on the road, facing the ball, in a clear lane that goes that way.
     fn respawn(&mut self) {
+        if let Some(round) = &self.putt {
+            let (x, s) = round.map().places[usize::from(self.me) % PLAYERS];
+            self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
+            self.invulnerable = 2.0;
+            return;
+        }
         let back = self.mode == Mode::Golf && self.ball.pos.s < self.car.s - 10.0;
         let lanes = if back { 0..LANES / 2 } else { LANES / 2..LANES };
         let lane = lanes
@@ -1436,10 +1492,14 @@ impl World {
     }
 
     fn strike(&mut self, lob: bool, events: &mut Vec<Event>) {
-        let Some((after, meeting)) = touch(&self.car, &self.ball, lob) else { return };
-        self.ball = after;
+        if self.putt.is_some_and(|round| round.done) {
+            return;
+        }
+        let Some((after, meeting)) = hit(&self.car, &self.ball, self.road, lob) else { return };
+        let before = std::mem::replace(&mut self.ball, after);
         if self.stroke_cooldown <= 0.0 {
             self.strokes += 1;
+            self.count_putt(before.pos);
             self.stroke_cooldown = STROKE_EVERY;
         }
         if meeting > 2.5 && self.hit_cooldown <= 0.0 {
@@ -1449,6 +1509,9 @@ impl World {
     }
 
     fn move_ball(&mut self, events: &mut Vec<Event>) {
+        if self.putt.is_some_and(|round| round.sunk) {
+            return;
+        }
         let mut ball = self.ball;
         let (event, force) = self.roll(&mut ball, &self.near, 0);
         if event == BallEvent::Holed && self.role == Role::Guided && self.life != Life::Alive {
@@ -1459,7 +1522,11 @@ impl World {
         if force > 1.5 {
             events.push(Event::BallTraffic(force));
         }
+        if self.putt.is_some() {
+            self.putted(event, events);
+        }
         match event {
+            BallEvent::Holed if self.putt.is_some() => {}
             BallEvent::Holed => {
                 self.phase = Phase::Done;
                 events.push(Event::Holed);
