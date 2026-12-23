@@ -31,6 +31,9 @@ and with `--doom` as well it shows flying out of a crash, the replay and what co
 - Putt Palace, the putting course: the holes, their physics and the round are in `crates/sim/src/putt.rs`, whose top
   says what is what. `cargo run --release -p sim --example putt` draws the nine and tries thousands of shots at each.
   It is not in `Road::ALL` until it is finished, so no menu has it: `cargo run -- --road 5`.
+  Its look is in `crates/client/src/palace` and is built from the holes, so what changes there changes here too: `ground.rs`
+  is the felt and the walls, `props.rs` what stands on a hole, `tee.rs` its tee, `park.rs` the land around it, `shows.rs`
+  what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.

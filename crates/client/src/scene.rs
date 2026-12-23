@@ -734,9 +734,11 @@ fn setup(
     });
 }
 
+const SEA_HALF: f32 = 3000.0;
+
 fn sea(color: Rgb) -> Mesh {
     let mut sea = Shape::new();
-    sea.sea().floor((-3000.0, 3000.0), (-3000.0, 3000.0), -3.2, color);
+    sea.sea().floor((-SEA_HALF, SEA_HALF), (-SEA_HALF, SEA_HALF), -3.2, color);
     sea.build()
 }
 
@@ -758,7 +760,7 @@ fn relight(
         return;
     }
     let course = courses::look(now);
-    *venue = courses::stage(now.0).music;
+    *venue = courses::music(now);
     // The sky in the mirrors, which show no more of it than this.
     let haze = course.palette.haze;
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
@@ -1828,7 +1830,9 @@ fn camera(
             .looking_at(at(road, to_x, to_y, to_s), Vec3::Y);
         fov = wide;
     }
-    sea.translation = Vec3::new(transform.translation.x, 0.0, transform.translation.z);
+    // At the putting course it ends under the beach: some of the felt lies lower than the sea.
+    let x = if road == Road::PuttPalace { -palace::SHORE - SEA_HALF } else { transform.translation.x };
+    sea.translation = Vec3::new(x, 0.0, transform.translation.z);
     sky.translation = transform.translation;
     if let Projection::Perspective(p) = &mut **projection {
         p.near = if view.on_board() { 0.04 } else { 0.1 };

@@ -28,6 +28,8 @@ mod quirks;
 mod shows;
 mod tee;
 
+pub use ground::SHORE;
+
 pub use shows::{liven, plugin};
 
 /// All of the road belongs to it, and there is none.
@@ -136,6 +138,9 @@ const STYLES: [Style; 9] = [
 ];
 
 // ---------------------------------------------------------------------- Light
+
+/// From this hole on, counted from 0, it is evening, and the music goes with that.
+pub const EVENING: usize = 5;
 
 /// The light at each hole, counted from 0: noon, a warm afternoon, a golden evening, the blue hour, and night.
 pub fn look(hole: usize) -> CourseLook {

@@ -198,6 +198,10 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
     look.under(weather)
 }
 
+pub fn music((road, _, hour): Hour) -> Venue {
+    if road == Road::PuttPalace && hour >= palace::EVENING { Venue::PuttEvening } else { stage(road).music }
+}
+
 /// A place seen from the hole: to the right of it, up, and further down the road. On the putting course it is
 /// the cup of the hole that is on.
 pub fn by_hole(w: &World, x: f32, y: f32, on: f32) -> Vec3 {
