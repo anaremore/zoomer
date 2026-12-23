@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 use crate::{
     art::{Facet, MATTE, Rgb, Shape, Surface, is_living, linear, scatter},
     bodywork::RUBBER,
-    cargo, fleet, garage, rides,
+    bikes, cargo, fleet, garage, rides,
     scene::{self, ACCENT, CHROME, DARK, PAINT},
     shop::{Make, Shelf, Wear},
 };
@@ -69,6 +69,13 @@ pub fn underglow(kind: CarKind, wear: Wear) -> Option<Shape> {
     Some(m)
 }
 
+/// The handlebars of a bike, with what turns with them.
+pub fn bars(kind: CarKind, usual: Rgb, wear: Wear) -> Option<Shape> {
+    let mut m = bikes::bars(kind, paint(wear, usual))?;
+    finish(&mut m, kind, usual, wear);
+    Some(m)
+}
+
 /// `garage::body` with everything on it, except the light under it.
 pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = garage::body(kind, paint(wear, usual));
@@ -83,6 +90,9 @@ pub fn body(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
 /// The same with what is tied onto the car.
 pub fn loaded(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     let mut m = body(kind, usual, wear);
+    if let Some(bars) = bars(kind, usual, wear) {
+        m.add(&bars, Transform::IDENTITY);
+    }
     cargo::load(&mut m, kind);
     m
 }
@@ -109,9 +119,13 @@ pub fn parked(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
     m
 }
 
-/// `garage::turning` with the wheels that were bought. The taxi and the surf wagon keep theirs.
+/// `garage::turning` with the wheels that were bought. The taxi, the surf wagon
+/// and bikes keep theirs.
 pub fn turning(kind: CarKind, wear: Wear) -> Vec<(Vec3, Shape)> {
     let mut wheels = garage::turning(kind);
+    if kind.is_bike() {
+        return wheels;
+    }
     if let Some(Make::Wheels(draw)) = wear.on(Shelf::Wheels).map(|i| i.make) {
         for (place, wheel) in &mut wheels {
             let (low, high) = wheel.bounds();
@@ -162,6 +176,7 @@ impl Painter {
         let (low, high) = match fleet::hull(kind) {
             Some(h) => (h.sill, h.belt.iter().map(|b| b.1).sum::<f32>() / h.belt.len() as f32),
             None if kind == CarKind::GolfCart => (0.27, 0.80),
+            None if kind.is_bike() => (0.28, 0.86),
             None if kind == CarKind::Woodie => (0.27, 1.02),
             None if kind == CarKind::Albatross => (0.16, 0.86),
             None if kind == CarKind::Bogetta => (0.17, 0.70),
@@ -345,6 +360,9 @@ pub fn number(p: &mut Painter) {
         CarKind::Albatross => (Vec2::new(1.55, 0.38), 0.18),
         CarKind::Bogetta => (Vec2::new(-0.27, 0.44), 0.15),
         CarKind::ShotCaller => (Vec2::new(0.98, 0.45), 0.19),
+        CarKind::Scooter => (Vec2::new(0.40, 0.55), 0.115),
+        CarKind::Cruiser => (Vec2::new(-0.24, 0.82), 0.075),
+        CarKind::Rocket => (Vec2::new(-0.50, 0.79), 0.085),
         _ => (p.at(0.5, 0.52), p.tall() * 0.44),
     };
     for side in [-1, 1] {

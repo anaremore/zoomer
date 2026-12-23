@@ -62,6 +62,10 @@ pub struct Walker {
     pub robbing: bool,
 }
 
+/// The fastest that somebody thrown off a bike goes after landing against something, m/s. A
+/// server believes no more than 38.
+const LANDS: f32 = 30.0;
+
 impl Walker {
     pub fn at(x: f32, s: f32, yaw: f32) -> Self {
         Self {
@@ -167,6 +171,27 @@ impl Walker {
     pub fn gap(&self, b: &Body) -> f32 {
         let (right, forward) = self.from(b);
         (right.abs() - b.half_width).max(0.0).long_side((forward.abs() - b.half_length).max(0.0))
+    }
+
+    /// Somebody who was just thrown off lands against something instead of flying through it, and
+    /// isn't hurt any more by that.
+    fn stop_at(&mut self, b: &Body, height: f32) {
+        let mut out = *self;
+        out.meet(b, height);
+        let (x, s) = (out.x - self.x, out.s - self.s);
+        let far = x.long_side(s);
+        if far > 0.0 {
+            let n = (x / far, s / far);
+            // Something too fast from behind goes past them, or it would push them along at its speed.
+            if b.vx * n.0 + b.vs * n.1 > LANDS {
+                return;
+            }
+            let closing = ((b.vx - self.vx) * n.0 + (b.vs - self.vs) * n.1).max(0.0);
+            (self.x, self.s) = (out.x, out.s);
+            (self.vx, self.vs) = (self.vx + n.0 * closing, self.vs + n.1 * closing);
+            let slower = (LANDS / self.vx.long_side(self.vs).max(0.1)).min(1.0);
+            (self.vx, self.vs) = (self.vx * slower, self.vs * slower);
+        }
     }
 
     /// Keeps bodywork out of people. Returns how fast it came at them if that was
@@ -279,11 +304,17 @@ impl World {
         self.renumber();
     }
 
+    pub fn is_bike(&self, vehicle: u32) -> bool {
+        self.traffic.vehicles.get(vehicle as usize).is_some_and(|v| v.kind.car().is_bike())
+    }
+
     /// Whether someone standing at `(x, s)` can get into it at all.
     fn enterable(&self, vehicle: u32, walker: &Walker) -> bool {
         let index = vehicle as usize;
         let upright = self.loose_at(index).is_none_or(|l| {
-            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0
+            let stands = l.roll.wrapped(std::f32::consts::TAU).sine().abs() < 0.3 && l.roll.cosine() > 0.0;
+            // Anybody can pick up a bike.
+            (l.body.y - self.ground(l.body.x, l.body.s)).abs() < 0.3 && (stands || l.body.y <= 0.01 && self.is_bike(vehicle))
         });
         upright
             && self.vehicle(index).is_some_and(|b| b.vx.long_side(b.vs) < SLOW_ENOUGH && walker.gap(&b) < REACH)
@@ -300,11 +331,13 @@ impl World {
         if empty.is_some_and(|e| e.keeper.is_some_and(|k| k != who)) {
             return false;
         }
+        let two_wheels = self.is_bike(vehicle);
         let slot = self.wake(index);
         let l = &mut self.loose[slot];
         if empty.is_none() {
             // Wrecks still go, for a while.
             let damage = if l.wrecked.is_some() && self.harm != Harm::Off { Damage::wreck(vehicle) } else { Damage::default() };
+            let damage = if two_wheels { damage.on_two_wheels() } else { damage };
             l.empty = Some(Empty { damage, keeper: None });
             self.evicted.push(vehicle);
         }
@@ -543,15 +576,18 @@ impl World {
         }
         let vehicles = self.near.iter().filter_map(|&i| {
             let height = self.traffic.vehicles[i as usize].kind.size().1;
-            Some((self.vehicle(i as usize)?, height))
+            Some((self.vehicle(i as usize)?, height, i == self.ride))
         });
         // Other players' cars, which are nowhere among the traffic.
-        let others = self.cars.iter().filter(|c| c.mass > 2.0 * WEIGHT).map(|c| (*c, 1.4));
-        let all: Vec<(Body, f32)> =
-            vehicles.chain(others).filter(|(b, _)| (b.s - w.s).abs() < b.half_length + b.half_width + 2.0).collect();
-        for (body, height) in all {
+        let others = self.cars.iter().filter(|c| c.mass > 2.0 * WEIGHT).map(|c| (*c, 1.4, false));
+        let all: Vec<(Body, f32, bool)> =
+            vehicles.chain(others).filter(|(b, ..)| (b.s - w.s).abs() < b.half_length + b.half_width + 2.0).collect();
+        for (body, height, own) in all {
             let down = matches!(w.act, Act::Tumbling(_) | Act::Rising(_));
             if down && w.safe > 0.0 {
+                if self.is_bike(self.ride) && !own && matches!(w.act, Act::Tumbling(_)) {
+                    w.stop_at(&body, height);
+                }
                 continue;
             }
             let ground = self.ground(w.x, w.s);

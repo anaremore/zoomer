@@ -7,11 +7,12 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
 };
-use sim::{Act, Body, Damage, Event, Kind, Life, Part, Phase, Walker, World};
+use sim::{Act, Body, CarKind, Damage, Event, Kind, Life, Part, Phase, Walker, World};
 
 use super::{Door, cut, entry::{self, Path, What}, footwell};
 use crate::{
     Game,
+    bikes,
     art::Shape,
     audio::{GameEvent, Play, shots},
     foot::Key,
@@ -129,7 +130,7 @@ impl Doors {
     pub fn pose(&self, key: Key) -> Option<(Pose, Transform)> {
         let it = self.moves.get(&key).filter(|m| !m.sat)?;
         let (pose, place) = it.path.pose(it.what, it.t);
-        Some((pose, *self.cars.get(&it.vehicle)? * place))
+        Some((pose, self.beside(it)? * place))
     }
 
     /// Where the player's own eyes are while they get in or out, for those who drive from the seat, and how
@@ -137,7 +138,19 @@ impl Doors {
     pub fn eyes(&self) -> Option<(Transform, f32)> {
         let it = self.moves.get(&Key::Me).filter(|m| !m.sat)?;
         let (eyes, share) = it.path.eyes(it.what, it.t);
-        Some((*self.cars.get(&it.vehicle)? * eyes, share))
+        Some((self.beside(it)? * eyes, share))
+    }
+
+    /// The space that somebody moves in who gets in or out: that of the car, but a bike may lie on its side.
+    fn beside(&self, it: &Move) -> Option<Transform> {
+        let car = *self.cars.get(&it.vehicle)?;
+        Some(if it.path.kind.is_bike() { upright(it.path.kind, car) } else { car })
+    }
+
+    /// How far whoever gets on this bike has picked it up.
+    pub fn picked_up(&self, vehicle: u32) -> f32 {
+        let hands = self.moves.values().filter(|m| m.vehicle == vehicle && m.what != What::Out && m.path.kind.is_bike());
+        hands.map(|m| entry::picked_up(m.t)).fold(0.0, f32::max)
     }
 
     /// Whoever steals this car: the seconds on their clock, and on which side they are.
@@ -162,6 +175,15 @@ impl Doors {
         let pulled = self.moves.values().any(|m| m.vehicle == vehicle && m.sat);
         (pulled && it.share > 0.0 && it.rig.as_ref().is_some_and(|r| !r.leaves.is_empty())).then_some((it.side, it.share))
     }
+}
+
+/// A bike as if it stood on its wheels where it is.
+fn upright(kind: CarKind, bike: Transform) -> Transform {
+    // It lies on the road at some height, and its wheels are down there.
+    let ahead = bike.forward();
+    let up = Vec3::Y.reject_from_normalized(*ahead).normalize_or(Vec3::Y);
+    let over = bike.up().angle_between(up);
+    Transform::from_translation(bike.translation - Vec3::Y * bikes::lifted(kind, over)).looking_to(ahead, up)
 }
 
 /// The way through a car's door for one person.

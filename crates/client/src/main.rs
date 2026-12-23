@@ -30,6 +30,7 @@ mod awake;
 mod beach;
 mod badge;
 mod bests;
+mod bikes;
 mod boards;
 mod binds;
 mod bodywork;

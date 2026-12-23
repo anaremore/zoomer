@@ -624,7 +624,7 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
         return stuck.then(|| format!("Broken down.  {door}: get out and repair it"));
     };
     if walker.fixing {
-        let part = w.mending.map_or("car", wear::name);
+        let part = w.mending.map_or("car", |p| wear::name(w.car.kind, p));
         return Some(format!("Repairing the {part}  {:.0}%", w.fixing * 100.0));
     }
     if let Act::Entering(..) = walker.act {
@@ -637,18 +637,18 @@ pub fn prompt(game: &Game, names: Names) -> Option<String> {
     if let Some(vehicle) = w.at_hand() {
         let what = w.traffic.vehicles[vehicle as usize].kind;
         let mine = vehicle == w.own(w.me as usize);
-        let verb = if w.has_driver(vehicle) { "steal" } else { "get into" };
+        let verb = if w.has_driver(vehicle) { "steal" } else if w.is_bike(vehicle) { "get on" } else { "get into" };
         lines.push(format!("{door}: {verb} {}", name(what, mine)));
     }
     if let Some(part) = w.work_at_hand() {
         let seconds = part.fix_seconds(w.car.damage.level(part));
-        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(part)));
+        lines.push(format!("Hold {fix}: repair the {}  ({seconds:.1} s)", wear::name(w.car.kind, part)));
     } else if w.vehicle(w.ride as usize).is_some_and(|b| walker.gap(&b) < 6.0) {
         // Somewhere else on the car, worst first.
         let damage = &w.car.damage;
         let broken = Part::ALL.into_iter().filter(|p| !p.is_panel() && damage.step(*p) > 0);
         if let Some(part) = broken.max_by_key(|p| damage.level(*p)) {
-            lines.push(format!("Broken: {}. Repair it {}", wear::name(part), wear::whereabouts(part)));
+            lines.push(format!("Broken: {}. Repair it {}", wear::name(w.car.kind, part), wear::whereabouts(part)));
         }
     }
     (!lines.is_empty()).then(|| lines.join("\n"))

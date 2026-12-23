@@ -377,6 +377,8 @@ fn seen(w: &sim::World) -> Remote {
         car: sim::Vec3 { x: w.car.x, y: 0.0, s: w.car.s },
         car_speed: w.car.speed,
         yaw: w.car.yaw,
+        lean: w.car.balance().lean,
+        pitch: w.car.balance().pitch,
         crashed: w.crashed > 0.0,
         ball: w.ball.pos,
         ball_speed: w.ball.vel.x.hypot(w.ball.vel.s),

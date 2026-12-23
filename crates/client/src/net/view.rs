@@ -18,6 +18,7 @@ use sim::CarKind;
 use super::{MAX_PLAYERS, Session, Status};
 use crate::{
     Game,
+    bikes::Stance,
     people::{Character, seat},
     art::{Palette, Rgb, Shape},
     emotes::{self, Emotes},
@@ -559,7 +560,15 @@ fn cars(
         }
         t.translation = place;
         t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
+        if r.kind.is_bike() {
+            *t = *t * stance(r).place(r.kind);
+        }
     }
+}
+
+/// How their bike stands. Its handlebars are part of the rest of it.
+fn stance(r: &super::Remote) -> Stance {
+    Stance { steered: 0.0, ..Stance::of(&r.sits_in()) }
 }
 
 /// Puts everyone's own character at the wheel of their car. On the grid they do the
@@ -590,6 +599,7 @@ fn drivers(
         if let Some((driver, had)) = shown[i] {
             if had == want {
                 if let Ok(mut driver) = drivers.get_mut(driver) {
+                    driver.stance = stance(r);
                     (driver.act, driver.since) =
                         if w.clock > 0.0 { (seat::Act::Drive, w.clock) } else { seat::on_grid(w.time) };
                     if let Some(shown) = emotes.other(r.id) {
@@ -635,6 +645,11 @@ fn wheels(
             let light = dressed.and_then(|d| d.glow.as_ref());
             t.scale = if light.is_some() { Vec3::ONE } else { Vec3::ZERO };
             t.rotation = wear::sag(&r.damage).inverse();
+            t.translation = Vec3::ZERO;
+            if r.kind.is_bike() {
+                let upright = stance(r).place(r.kind).to_isometry().inverse();
+                (t.translation, t.rotation) = (upright.translation.into(), upright.rotation * t.rotation);
+            }
             if let Some(light) = light.filter(|light| mesh.0 != **light) {
                 mesh.0 = light.clone();
             }
@@ -646,10 +661,11 @@ fn wheels(
             t.scale = Vec3::ZERO;
             continue;
         };
-        let (down, size) = wear::flat(&r.damage, wheel.1).unwrap_or((0.0, Vec3::ONE));
+        let bike = r.kind.is_bike();
+        let (down, size) = wear::flat(&r.damage, if bike { wheel.1 * 2 } else { wheel.1 }).unwrap_or((0.0, Vec3::ONE));
         t.scale = size;
         t.translation = *home - Vec3::Y * home.y * down;
-        let steered = if wheel.1 < 2 { r.steered } else { 0.0 };
+        let steered = if wheel.1 < 2 && !bike { r.steered } else { 0.0 };
         t.rotation = Quat::from_rotation_y(-steered) * Quat::from_rotation_x(-rolled[wheel.0] / home.y);
         if mesh.0 != *want {
             mesh.0 = want.clone();

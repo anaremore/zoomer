@@ -56,17 +56,21 @@ impl Plate {
         let at = place(kind);
         let mut m = Shape::new();
         let look = trim::plate(wear);
-        m.cube(at, Vec3::new(0.52, 0.15, 0.02), look.base);
+        m.cube(Vec3::ZERO, Vec3::new(0.52, 0.15, 0.02), look.base);
         let mut extra = Shape::new();
         (look.extra)(&mut extra);
-        m.add(&extra, Transform::from_translation(at + Vec3::Z * 0.0105));
+        m.add(&extra, Transform::from_translation(Vec3::Z * 0.0105));
         let mut ink = Shape::new();
         let wide = letters(&mut ink, &self.text(), 0.105, look.ink);
         // Long ones are squeezed, like on real plates.
         let squeeze = ((0.46 - look.margin) / wide.max(0.01)).min(1.0);
-        let place = Transform::from_translation(at + Vec3::new(look.margin / 2.0, 0.0, 0.015));
+        let place = Transform::from_translation(Vec3::new(look.margin / 2.0, 0.0, 0.015));
         m.add(&ink, place.with_scale(Vec3::new(squeeze, 1.0, 1.0)));
-        m
+        // Bikes have small ones.
+        let size = if kind.is_bike() { 0.52 } else { 1.0 };
+        let mut whole = Shape::new();
+        whole.add(&m, Transform::from_translation(at).with_scale(Vec3::new(size, size, 1.0)));
+        whole
     }
 }
 
@@ -74,6 +78,7 @@ impl Plate {
 pub fn place(kind: CarKind) -> Vec3 {
     let l = kind.spec().half_length;
     match kind {
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket => crate::bikes::make(kind).map_or_else(default, |m| m.plate),
         CarKind::Coupe => Vec3::new(0.0, 0.50, 2.245),
         CarKind::Taxi | CarKind::Sedan | CarKind::Van | CarKind::Truck | CarKind::Woodie => crate::rides::plate(kind),
         CarKind::Dogleg => Vec3::new(0.0, 0.53, l),

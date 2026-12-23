@@ -37,8 +37,8 @@ const START: u64 = 0xcbf2_9ce4_8422_2325;
 fn everything(w: &World) -> String {
     let mut text = String::with_capacity(64 * 1024);
     write!(text, "{w:?}").unwrap();
-    // Only the putting course and the endless road have any of these, and the others were written down before there was one.
-    let text = text.replace(", putt: None", "").replace(", cut: None", "").replace(", stream: None", "");
+    // Only the putting course, bikes and the endless road have any of these, and the others were written down before there was one.
+    let text = text.replace(", putt: None", "").replace(", bike: None", "").replace(", cut: None", "").replace(", stream: None", "");
     // The other players' cars are for matches only. As long as they really stay out of a round
     // alone, it is the same as before there were any.
     let text = text.replacen(&format!("rivals: {:?}, ", Rivals::default()), "", 1);
@@ -77,33 +77,56 @@ fn weather(n: usize) -> Weather {
     Weather::ALL[(n + n / 9) % 2]
 }
 
+/// The garage as it was when the rounds were written down. Later ones get rounds of their own.
+const CARS: [CarKind; 13] = [
+    CarKind::Coupe, CarKind::Muscle, CarKind::Pickup, CarKind::GolfCart, CarKind::IceCream, CarKind::Bus, CarKind::Police,
+    CarKind::Taxi, CarKind::Dogleg, CarKind::Woodie, CarKind::Albatross, CarKind::Bogetta, CarKind::ShotCaller,
+];
+const BIKES: [CarKind; 3] = [CarKind::Scooter, CarKind::Cruiser, CarKind::Rocket];
+
 fn rounds() -> Vec<Round> {
     let mut all = Vec::new();
     for road in Road::ALL {
         for mode in [Mode::Golf, Mode::Race] {
             for density in 0..3 {
                 let n = all.len();
-                let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+                let car = CARS[n % CARS.len()];
                 all.push(Round { setup: Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, density, car, n as u64 + 1) }, wild: false, hole: 0 });
             }
         }
         for density in 0..3 {
             let n = all.len();
-            let car = CarKind::GARAGE[n % CarKind::GARAGE.len()];
+            let car = CARS[n % CARS.len()];
             all.push(Round { setup: Setup { harm: harm(n), weather: weather(n), ..setup(road, Mode::Golf, density, car, n as u64 + 1) }, wild: true, hole: 0 });
         }
     }
     // The putting course came later, and goes last so that the others stay where they were.
     for hole in 0..putt::HOLES {
-        let car = CarKind::GARAGE[(hole * 3 + 3) % CarKind::GARAGE.len()];
+        let car = CARS[(hole * 3 + 3) % CARS.len()];
         let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, hole as u64 + 1);
         all.push(Round { setup: Setup { harm: harm(hole), weather: weather(hole), ..setup }, wild: true, hole });
     }
     // So did the endless road. Crashes don't end practice, so that it gets round to the start again.
     for n in 0..6 {
-        let car = CarKind::GARAGE[(n * 5 + 1) % CarKind::GARAGE.len()];
+        let car = CARS[(n * 5 + 1) % CARS.len()];
         let setup = Setup { harm: Harm::Off, ..setup(Road::CutUp, Mode::Race, 2, car, n as u64 + 1) };
         all.push(Round { setup, wild: n == 5, hole: usize::from(n > 1) });
+    }
+    for car in BIKES {
+        for (i, road) in Road::ALL.into_iter().filter(|r| *r != Road::PuttPalace && *r != Road::CutUp).enumerate() {
+            for (j, (mode, wild)) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Golf, true)].into_iter().enumerate() {
+                let (n, seed) = (i * 3 + j, all.len() as u64 + 1);
+                let setup = Setup { harm: harm(n), weather: weather(n), ..setup(road, mode, (n % 3) as u8, car, seed) };
+                all.push(Round { setup, wild, hole: 0 });
+            }
+        }
+        let setup = setup(Road::PuttPalace, Mode::Golf, NO_TRAFFIC, car, 1);
+        all.push(Round { setup, wild: true, hole: 3 });
+        // With and without practice, where a fall isn't the end.
+        for hole in 0..2 {
+            let setup = Setup { harm: Harm::Off, ..self::setup(Road::CutUp, Mode::Race, 2, car, all.len() as u64 + 1) };
+            all.push(Round { setup, wild: false, hole });
+        }
     }
     all
 }
@@ -214,6 +237,8 @@ fn same_on_every_computer() {
         let hidden = |l: &&str| {
             [Road::PuttPalace, Road::CutUp].iter().any(|r| l.starts_with(&format!("{r:?}")) && !Road::ALL.contains(r))
         };
+        // Neither does another car, with rounds of its own at the end.
+        let new = new || text.starts_with(expected.trim_end());
         let new = new || text.lines().filter(|l| !hidden(l)).eq(expected.lines().filter(|l| !hidden(l)));
         assert!(new || expected == text, "the rules changed: raise RULES in record.rs first");
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/proof.txt"), &text).unwrap();

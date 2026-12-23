@@ -30,7 +30,7 @@ const DIRECT: f32 = 0.42;
 /// How much less than the best angle keys and thumbs can ask of the front tires at speed.
 /// More is calmer, and costs a little grip.
 const CAREFUL: f32 = 0.4;
-const G: f32 = 9.81;
+pub(crate) const G: f32 = 9.81;
 
 /// How far a tire slips where it grips best, sideways as well as spinning: the tangent of
 /// 7 and 6.5 degrees. Lower is sharper. The back needs less, so the car runs straight by itself.
@@ -151,6 +151,8 @@ pub struct Car {
     /// The engine misses a beat, or the drivetrain slips, right now.
     pub misfiring: bool,
     pub slipping: bool,
+    /// How a bike is balanced. Nothing on four wheels has one: see `bike.rs`.
+    pub(crate) bike: Option<Balance>,
 }
 
 impl Car {
@@ -181,6 +183,7 @@ impl Car {
             ailing: 0.0,
             misfiring: false,
             slipping: false,
+            bike: None,
         }
     }
 
@@ -262,6 +265,10 @@ impl Car {
 
     /// Turns the front wheels while waiting on the grid.
     pub(crate) fn point(&mut self, input: &Input) {
+        if self.kind.is_bike() {
+            self.steered = input.steer.clamp(-1.0, 1.0) * LOCK;
+            return;
+        }
         self.steered = self.steering(input, &self.kind.spec(), 1.0);
     }
 
@@ -287,6 +294,9 @@ impl Car {
     /// Steering input that settles into turning at `rate` rad/s.
     pub(crate) fn steer_for(&self, rate: f32, weather: Weather) -> f32 {
         let spec = weather.on(self.kind.spec());
+        if let Some(cycle) = spec.cycle {
+            return self.lean_for(&cycle, &spec, rate);
+        }
         let speed = self.speed.max(3.0);
         let share = (rate * speed / spec.grip).clamp(-0.93, 0.93);
         let front = slip_for(share.abs()) * FRONT_SLIP * share.sign();
@@ -296,7 +306,7 @@ impl Car {
     }
 
     /// Forward and sideways speed of the body.
-    fn split(&self) -> (f32, f32) {
+    pub(crate) fn split(&self) -> (f32, f32) {
         let (sin, cos) = self.drift.sine_cosine();
         (self.speed * cos, -self.speed * sin)
     }
@@ -427,6 +437,9 @@ impl Car {
     pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         self.boosting = boosting;
         let spec = weather.on(self.kind.spec());
+        if let Some(cycle) = spec.cycle {
+            return self.ride(cycle, input, road, harm, weather, dt);
+        }
         let (forward, side) = self.split();
         let held = self.launch_control(input, dt);
         let limp = self.damage.limp(self.ailing, harm);
@@ -620,6 +633,11 @@ impl Car {
         spin += (rolled - spin) * ease;
         slide += (rolled * rear - slide) * ease;
 
+        self.roll_along(road, next, slide, spin, dt)
+    }
+
+    /// Goes where a step has brought it to, forward and sideways, and off any wall there.
+    pub(crate) fn roll_along(&mut self, road: Road, next: f32, slide: f32, spin: f32, dt: f32) -> Option<Blow> {
         // Headings are measured from the road, so its own turning counts against them.
         let bend = road.curvature(self.s);
         let heading = self.heading();

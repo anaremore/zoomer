@@ -73,6 +73,13 @@ impl Body {
     }
 
     pub fn touches(&self, other: &Body) -> Option<Contact> {
+        // Clipping a corner slides past instead of stopping dead.
+        self.touches_by(other, |long, _, depth| if !long && depth < GLANCE { depth - 10.0 } else { depth })
+    }
+
+    /// The way out is the one that costs the least: `cost` is asked whether it is along one of
+    /// the two, which way it is and how far.
+    pub(crate) fn touches_by(&self, other: &Body, cost: impl Fn(bool, (f32, f32), f32) -> f32) -> Option<Contact> {
         let d = (other.x - self.x, other.s - self.s);
         let most = self.half_length + self.half_width + other.half_length + other.half_width;
         if d.0.abs() > most || d.1.abs() > most || (self.y - other.y).abs() > 1.4 {
@@ -86,10 +93,9 @@ impl Body {
                 if depth <= 0.0 {
                     return None;
                 }
-                // Clipping a corner slides past instead of stopping dead.
-                let cost = if i == 0 && depth < GLANCE { depth - 10.0 } else { depth };
+                let side = if apart < 0.0 { -1.0 } else { 1.0 };
+                let cost = cost(i == 1, (axis.0 * side, axis.1 * side), depth);
                 if best.is_none_or(|b| cost < b.2) {
-                    let side = if apart < 0.0 { -1.0 } else { 1.0 };
                     best = Some(((axis.0 * side, axis.1 * side), depth, cost));
                 }
             }
@@ -392,6 +398,10 @@ impl Loose {
             // Comes to rest on its wheels or its roof.
             let half = if kept { TAU } else { PI };
             let rest = (self.roll / half).round() * half;
+            // A bike that has gone over lies on its side.
+            let over = wrap(self.roll);
+            let lies = vehicle.kind.car().is_bike() && over.abs() > 0.5;
+            let rest = if lies { bike::LYING.signed_like(over) } else { rest };
             self.roll += (rest - self.roll) * (7.0 * dt).min(1.0);
 
             let (sin, cos) = b.yaw.sine_cosine();
@@ -400,7 +410,10 @@ impl Loose {
             let on_roof = rest.wrapped(TAU) > 1.0;
             side -= side.clamp(-9.0 * dt, 9.0 * dt);
             if self.wrecked.is_some() {
-                let drag = if on_roof {
+                let drag = if lies {
+                    // On its handlebars and pedals, so that it doesn't get far without its rider.
+                    11.0
+                } else if on_roof {
                     5.0
                 } else if self.empty.is_some() && forward.abs() < 3.0 {
                     // Whole, and out of gear: it can be pushed.
@@ -544,6 +557,12 @@ impl World {
         index >= self.traffic.vehicles.len()
             || self.slots.get(index) == Some(&0) && self.traffic.vehicles.get(index).is_none_or(own)
             || self.taken.get(index) == Some(&true)
+    }
+
+    /// A vehicle as what other things run into.
+    pub(crate) fn solid(&self, index: usize, body: &Body) -> Solid {
+        let kind = self.traffic.vehicles[index].kind.car();
+        Solid::of(kind, body, self.loose_at(index).map_or(0.0, |l| l.roll), false)
     }
 
     pub fn loose_at(&self, index: usize) -> Option<&Loose> {
@@ -990,7 +1009,7 @@ impl World {
             let (Some(mut one), Some(mut two)) = (self.vehicle(first), self.vehicle(second)) else {
                 continue;
             };
-            let Some(contact) = one.touches(&two) else { continue };
+            let Some(contact) = self.solid(first, &one).meets(&self.solid(second, &two)) else { continue };
             let (a, b) = (self.wake(first), self.wake(second));
             let push = one.collide(&mut two, contact);
             (self.loose[a].body, self.loose[b].body) = (one, two);

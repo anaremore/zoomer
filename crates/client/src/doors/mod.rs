@@ -72,6 +72,7 @@ pub fn door(kind: CarKind, club: bool) -> Option<Door> {
         CarKind::IceCream => Door { way: Way::Sliding, arch: Some((0.93, 0.83)), ..hinged((-2.1, -1.12), (0.34, 1.14), 0.88, 0.96, (-2.0, 0.92)) },
         CarKind::Bus => Door { way: Way::Folding, ..hinged((-4.45, -3.80), (0.47, 1.50), 1.05, 1.30, (-3.88, 1.1)) },
         CarKind::GolfCart | CarKind::Bogetta | CarKind::Albatross => return None,
+        CarKind::Scooter | CarKind::Cruiser | CarKind::Rocket => return None,
     })
 }
 

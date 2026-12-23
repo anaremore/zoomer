@@ -173,6 +173,25 @@ impl Pose {
         self.turn(hand, Quat::IDENTITY)
     }
 
+    /// The same for a leg, whose knee goes up and out. `toes` is how the foot stands.
+    pub fn step(&mut self, frame: &Frame, side: f32, to: Vec3, toes: Quat) -> &mut Self {
+        let (thigh, shin, foot) = pick(LEGS, side);
+        let hips = self.place(frame, Hips).compute_affine().inverse();
+        let hip = frame.rest(thigh);
+        let (a, b) = (frame.thigh, frame.shin);
+        let way = hips.transform_point3(to) - hip;
+        let far = way.length().clamp((a - b).abs() + 0.02, (a + b) * 0.998);
+        let way = way.normalize_or(Vec3::NEG_Y);
+        let along = (a * a - b * b + far * far) / (2.0 * far);
+        let bend = (a * a - along * along).max(0.0).sqrt();
+        let up = Vec3::new(side * 0.35, 0.3, -1.0).reject_from(way).normalize_or(Vec3::NEG_Z);
+        let knee = way * along + up * bend;
+        let first = Quat::from_rotation_arc(Vec3::NEG_Y, knee.normalize());
+        let second = Quat::from_rotation_arc(Vec3::NEG_Y, first.inverse() * (way * far - knee).normalize());
+        let level = (self.joints[Hips as usize] * first * second).inverse();
+        self.turn(thigh, first).turn(shin, second).turn(foot, level * toes)
+    }
+
     /// Bends both knees with the feet staying where they are.
     pub fn crouch(&mut self, angle: f32) -> &mut Self {
         for side in [-1.0, 1.0] {

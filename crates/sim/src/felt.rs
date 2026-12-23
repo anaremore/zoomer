@@ -330,6 +330,8 @@ impl World {
         let spared = self.tick < round.spared;
         let carries = |b: &Body| hole.carries(b, spared);
         let ground = carries(&was);
+        // Nobody comes off a bike here, it is all slow and there is a hole to be played.
+        let input = if self.car.kind.is_bike() { Input { help: Help::Relaxed, ..input } } else { input };
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
         let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
         if long > AXLES && self.car.fall.y <= ground + 0.1 {

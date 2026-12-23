@@ -305,6 +305,10 @@ impl Mood {
 /// Where a buddy stands in the space of its car: on a flat piece of the roof near the
 /// driver, or behind the seats of a car without one.
 pub fn stand(kind: CarKind) -> Vec3 {
+    if let Some(make) = crate::bikes::make(kind) {
+        // Where a second person would sit.
+        return make.pillion;
+    }
     static SPOTS: std::sync::Mutex<Vec<(CarKind, Vec3)>> = std::sync::Mutex::new(Vec::new());
     let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(spot) = spots.iter().find(|s| s.0 == kind) {
@@ -362,6 +366,10 @@ pub fn stand(kind: CarKind) -> Vec3 {
 
 /// On the dashboard, looking at the driver: for the driver, and for who looks in.
 pub fn dash(kind: CarKind, inside: bool) -> Transform {
+    if let Some(make) = crate::bikes::make(kind) {
+        // On the front fender, out of the way of the dial.
+        return Transform::from_translation(make.mascot).with_rotation(Quat::from_rotation_y(std::f32::consts::PI));
+    }
     // Measuring a car takes far too long to do it for every frame.
     static SPOTS: std::sync::Mutex<Vec<((CarKind, bool), Transform)>> = std::sync::Mutex::new(Vec::new());
     let mut spots = SPOTS.lock().unwrap_or_else(|e| e.into_inner());
