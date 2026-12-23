@@ -775,7 +775,7 @@ fn trails(
             mesh.0 = want.clone();
         }
         let size = sim::BALL_RADIUS * 0.62 * (1.0 - n as f32 / BITS as f32);
-        *t = trim::trail_place(*spot, past[n], size, eye.translation);
+        *t = trim::trail_place(*spot, past[n], size, eye.translation, true);
     }
 }
 
