@@ -1160,7 +1160,8 @@ fn signs(plot: &mut Plot) {
     for side in [-1.0, 1.0] {
         signs::icon(&mut it, Icon::Sun, c + v(side * 2.58, -0.7, 0.02), 0.5, (ACCENT, PAINT));
     }
-    plot.put(&it, 17.6, 0.0, FROM + 20.0, -0.2);
+    // Clear of the wall and the first arrow, on the ground behind them.
+    plot.put(&it, 19.2, hill(19.2, FROM + 12.0) + 0.35, FROM + 12.0, -0.2);
 
     let ads = [
         (1300.0, Ad { icon: Icon::Car, face: Face::Slab, big: "HIT A BUS?", mid: "Call Gus.", small: "GUS & SONS: DENTS AND REGRETS", colors: [0x2F6F78, ACCENT, PAINT, 0xE0733C] }, 1),
