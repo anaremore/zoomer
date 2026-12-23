@@ -2393,9 +2393,9 @@ mod tests {
         assert_eq!(t.ball(0), before, "off the tee without a stroke");
         t.putt(0, now, 1, 20.0).unwrap();
         let rests = t.ball(0);
-        let mut fast = Report { tick: now + 48, ..rests };
+        let mut fast = Report { tick: now + 5 * TICK_RATE / 4, ..rests };
         fast.ball.vs = 30_00;
-        t.now += SECOND;
+        t.now += 2 * SECOND;
         t.say(0, ToServer::Play(Play { ball: Some(fast), ..Play::default() })).unwrap();
         assert_eq!(t.ball(0), rests, "a stroke that was not counted");
         // On foot nobody hits anything.
@@ -3503,7 +3503,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: false, balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: true, balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();

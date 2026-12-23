@@ -36,6 +36,10 @@ const HARDEST_PRESS: f32 = 60.0;
 /// How fast an overlap goes away, per second, and at most, in m/s.
 const PART: f32 = 8.0;
 const FASTEST_PART: f32 = 4.0;
+/// Both are gentler the older the news: whoever answers a push that quickly to somebody who is
+/// seen that late starts to tremble. These are divided by the seconds.
+const PRESS_LATE: f32 = 4.0;
+const PART_LATE: f32 = 0.8;
 /// How quickly a car takes in a hit that only the other one noticed, per second.
 const TAKE_IN: f32 = 20.0;
 /// How fast wrong guesses about the other car fade, per second. As in the game's `Track`, so
@@ -49,6 +53,8 @@ pub const SHELTER: f32 = 1.5;
 pub struct Rival {
     pub id: u8,
     pub body: Body,
+    /// Seconds since we know that they were somewhere.
+    pub late: f32,
     pub solid: bool,
 }
 
@@ -296,8 +302,10 @@ impl World {
                 continue;
             }
             let share = theirs.mass / (mine.mass + theirs.mass);
-            let press = (PRESS * closing.max(0.0)).min(HARDEST_PRESS) * share * DT;
-            let part = (PART * contact.depth).min(FASTEST_PART) * share * DT;
+            let late = o.seen.late.max(0.001);
+            let (press, part) = (PRESS.min(PRESS_LATE / late), PART.min(PART_LATE / late));
+            let press = (press * closing.max(0.0)).min(HARDEST_PRESS) * share * DT;
+            let part = (part * contact.depth).min(FASTEST_PART) * share * DT;
             (mine.vx, mine.vs) = (mine.vx - n.0 * press, mine.vs - n.1 * press);
             (mine.x, mine.s) = (mine.x - n.0 * part, mine.s - n.1 * part);
             all.shelter = SHELTER;
@@ -342,7 +350,7 @@ mod tests {
             let bodies = [0, 1].map(|i| w[i].car.body());
             for i in 0..2 {
                 let tick = w[i].tick as f64;
-                w[i].see_rivals(tick, &[Rival { id: 1 - i as u8, body: bodies[1 - i], solid: true }]);
+                w[i].see_rivals(tick, &[Rival { id: 1 - i as u8, body: bodies[1 - i], late: 0.0, solid: true }]);
                 let mut events = Vec::new();
                 w[i].step(inputs[i], &mut events);
                 hits += events.iter().filter(|e| matches!(e, Event::Shoved(_))).count();
@@ -384,5 +392,34 @@ mod tests {
         assert_eq!(run(&mut w, [coast, coast], 1.0, |_| {}), 2);
         let [a, b] = &w;
         assert!(a.car.s > b.car.s && a.car.speed > 45.0 && a.crashes == 0 && a.car.damage.is_whole(), "{}", a.car.speed);
+    }
+
+    #[test]
+    fn whoever_felt_a_hit_does_not_get_it_twice() {
+        let after = |feels: bool| {
+            let mut w = pair((4.0, 30.0), (4.0, 20.0), (CarKind::Coupe, CarKind::Coupe));
+            w[1].car.s = w[0].car.s + 4.5;
+            let [a, b] = &mut w;
+            let mut events = Vec::new();
+            while a.rivals.knocks.is_empty() {
+                let bodies = [a.car.body(), b.car.body()];
+                a.see_rivals(a.tick.into(), &[Rival { id: 1, body: bodies[1], late: 0.0, solid: true }]);
+                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: bodies[0], late: 0.0, solid: feels }]);
+                a.step(Input::default(), &mut events);
+                b.step(Input::default(), &mut events);
+            }
+            let knock = a.rivals.knocks[0];
+            for i in 0..90 {
+                if i == 30 {
+                    b.shoved_by(0, knock.tick, knock.push);
+                }
+                let far = Body { s: -100.0, ..a.car.body() };
+                b.see_rivals(b.tick.into(), &[Rival { id: 0, body: far, late: 0.0, solid: false }]);
+                b.step(Input::default(), &mut events);
+            }
+            b.car.speed
+        };
+        let (felt, missed) = (after(true), after(false));
+        assert!((felt - missed).abs() < 0.3 && felt > 24.0, "{felt} {missed}");
     }
 }

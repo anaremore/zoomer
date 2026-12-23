@@ -32,7 +32,7 @@ pub struct Guest {
     /// `World::guest_done`, and `putt::Round::watching` for ourselves.
     pub watching: bool,
     /// Whether our car and ball touch it, now and as soon as they are clear of it: see `World::set_hits`.
-    pub(crate) hits: bool,
+    pub hits: bool,
     pub(crate) wants_hits: bool,
     /// Our ball has been clear of it, and bumps into it from now on.
     pub(crate) solid: bool,

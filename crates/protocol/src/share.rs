@@ -61,10 +61,22 @@ impl Share {
         self.quick.checked_shr(slot.into()).is_some_and(|b| b & 1 == 1)
     }
 
-    /// Mini golf: goes on to the next hole when the server says so. It has the last word on the card.
+    /// What the room says about the match. In mini golf the server says when the next hole begins, and
+    /// has the last word on the card. Call it before every step, or whenever anything changes.
     pub fn follow(&self, room: &Room, you: u8, world: &mut World) {
-        let (Some(green), Some(_)) = (room.green, &world.putt) else { return };
+        let putt = world.putt.is_some();
+        for p in room.players.iter().filter(|p| p.playing && p.id != you) {
+            world.set_hits(p.id, room.setup.balls && (!putt || self.is_quick(p.slot)));
+        }
+        let (Some(green), Some(round)) = (room.green, &mut world.putt) else { return };
+        round.id = you;
+        let hole = round.hole;
         world.go_to_hole(green.hole.into(), green.since);
+        for p in room.players.iter().filter(|p| p.playing && p.id != you && usize::from(p.card.holes) > hole) {
+            if world.guests.iter().any(|g| g.id == p.id && !g.watching) {
+                world.guest_done(p.id, world.own(p.slot.into()));
+            }
+        }
         let card = room.players.iter().find(|p| p.id == you).map(|p| p.card);
         let (Some(round), Some(card)) = (&mut world.putt, card) else { return };
         let over = round.hole + usize::from(round.done);

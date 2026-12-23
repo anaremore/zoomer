@@ -8,8 +8,8 @@ use sim::putt::{self, HOLE_TICKS, HOLES, Hole, MOST_STROKES};
 
 use super::*;
 
-/// Whoever is done with a hole is out of their car after this long.
-const ASIDE: u32 = 2 * TICK_RATE;
+/// Whoever is done with a hole is out of their car after this long, with some time for the news of it.
+const ASIDE: u32 = putt::ASIDE + TICK_RATE;
 /// Everybody looks at the card for this long, and at the hole they are done with.
 const LOOK: u32 = 6 * TICK_RATE;
 /// Once somebody is done, bots and those who seem to be away have this long.
@@ -17,6 +17,8 @@ const PATIENCE: u32 = 20 * TICK_RATE;
 /// Without a stroke, a ball never gets faster than this at once, in cm/s: moving walls push it a
 /// little, and it rolls downhill.
 const NUDGE: i64 = 14_00;
+/// No ball is faster here, in cm/s, however hard it is hit.
+const FASTEST: i64 = 70_00;
 /// For this long after a stroke the car may still be pushing it.
 const PUSHING: u32 = TICK_RATE;
 /// How far off a cup may be from where the last news of a ball puts it, in cm.
@@ -65,7 +67,7 @@ impl Party {
         }
         if self.green.is_some() {
             for seat in &mut self.seats {
-                seat.ball.ball = protocol::Ball::of(&map(0).ball());
+                (seat.ball.tick, seat.ball.ball) = (GO_TICK, protocol::Ball::of(&map(0).ball()));
             }
         }
     }
@@ -221,6 +223,7 @@ impl Seat {
             // Nobody else can hit it on its tee.
             && (new.ball.teed || new.strokes > total || self.is_watching())
             && (!more || sat)
+            && speed(&new.ball) <= FASTEST
             && (free || speed(&new.ball) <= speed(&old.ball) + NUDGE)
     }
 
@@ -235,7 +238,7 @@ impl Seat {
         let away = ((cup.0 * 100.0 - f32::from(ball.x)) as f64).hypot((cup.1 * 100.0 - ball.s as f32) as f64) as i64;
         let steps = i64::from(tick.saturating_sub(self.ball.tick));
         // A stroke that we haven't heard of yet may have sent it off faster.
-        let fastest = if strokes > known { MAX_BALL_SPEED } else { speed(ball) + NUDGE };
+        let fastest = if strokes > known { FASTEST } else { speed(ball) + NUDGE };
         away <= fastest * steps / TICK_RATE as i64 + SPARE
     }
 

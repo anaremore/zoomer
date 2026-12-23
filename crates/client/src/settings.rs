@@ -310,11 +310,26 @@ pub struct MatchSetup {
     pub weather: sim::Forecast,
     /// Whether the cars of players push each other. Means nothing alone.
     pub contact: bool,
+    /// Whether players hit each other's balls in golf. Means nothing alone either.
+    pub balls: bool,
+    /// Whether everybody is in a golf cart, which is for mini golf only.
+    pub carts: bool,
+}
+
+impl MatchSetup {
+    pub fn is_putt(&self) -> bool {
+        self.road == sim::Road::PuttPalace
+    }
+
+    /// What somebody who has chosen this car drives here. The choice itself stays as it is.
+    pub fn car(&self, chosen: CarKind) -> CarKind {
+        if self.is_putt() && self.carts { CarKind::GolfCart } else { chosen }
+    }
 }
 
 impl Default for MatchSetup {
     fn default() -> Self {
-        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false }
+        Self { mode: sim::Mode::Golf, road: sim::Road::LongDrive, seed: 1, density: 1, harm: sim::Harm::Normal, weather: default(), contact: false, balls: true, carts: true }
     }
 }
 
