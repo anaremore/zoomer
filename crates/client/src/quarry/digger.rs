@@ -97,7 +97,7 @@ pub fn tracks() -> Shape {
         pin(&mut m, v(x, 0.64, -end), 0.20, 0.41, 10, YELLOW);
         for i in 0..11 {
             let (sin, cos) = (i as f32 / 11.0 * TAU).sin_cos();
-            pin(&mut m, v(x, 0.64 + sin * 0.42, end + cos * 0.42), 0.075, 0.36, 5, STEEL);
+            pin(&mut m, v(x, 0.64 + sin * 0.42, end + cos * 0.42), 0.075, 0.345, 5, STEEL);
         }
         pin(&mut m, v(x, 0.64, end), 0.40, 0.36, 14, YELLOW);
         pin(&mut m, v(x, 0.64, end), 0.17, 0.42, 8, BLACK);
@@ -139,7 +139,7 @@ fn cab(m: &mut Shape) {
     m.block_at(middle, (belt, roof - 0.1), (half - 0.02, back - 0.14, back), (half - 0.02, back - 0.14, back), YELLOW);
     m.block_at(middle, (roof - 0.06, roof + 0.1), (half + 0.06, front - 0.18, back + 0.05), (half - 0.06, front - 0.02, back - 0.06), YELLOW);
     m.lit();
-    m.cube(v(middle, roof - 0.09, (front + back) / 2.0), v(half * 2.0 - 0.04, 0.06, back - front - 0.04), BLACK);
+    m.cube(v(middle, roof - 0.09, (front + back) / 2.0), v(half * 2.0 - 0.07, 0.06, back - front - 0.04), BLACK);
     // Behind and below the driver, in a shade of its own as seen through the windows.
     m.indoors();
     m.floor((left + 0.05, right - 0.05), (front + 0.05, back - 0.15), belt - 0.12, PAD);

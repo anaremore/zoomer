@@ -729,9 +729,9 @@ pub fn van(paint: Rgb, style: u32) -> Shape {
     m.cube(v(0.0, 1.01, 2.66), v(0.60, 0.03, 0.03), CHROME);
     m.rod(v(0.04, 1.23, 2.64), v(0.52, 1.36, 2.63), 0.013, 4, RUBBER);
     // A mouth under the badge, and wipers.
-    m.cube(v(0.0, 0.62, -2.655), v(0.86, 0.09, 0.05), RUBBER);
+    m.cube(v(0.0, 0.61, -2.655), v(0.86, 0.08, 0.05), RUBBER);
     for i in 0..7 {
-        m.cube(v(-0.36 + i as f32 * 0.12, 0.62, -2.685), v(0.02, 0.085, 0.02), CHROME);
+        m.cube(v(-0.36 + i as f32 * 0.12, 0.61, -2.685), v(0.02, 0.075, 0.02), CHROME);
     }
     for x in [-0.50, 0.08] {
         m.rod(v(x, 1.22, -2.535), v(x + 0.40, 1.36, -2.47), 0.012, 4, RUBBER);

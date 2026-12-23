@@ -328,6 +328,36 @@ fn nothing_flickers_on_the_road() {
     look_at_all(jobs.chain(more).collect::<Vec<_>>());
 }
 
+/// What stands beside the roads and gets a close look.
+#[test]
+#[ignore = "by hand, after changes to what things look like"]
+fn nothing_flickers_beside_the_road() {
+    let mut all: Vec<(String, Shape)> = Vec::new();
+    let mut add = |name: String, draw: &dyn Fn(&mut Shape)| {
+        let mut m = Shape::new();
+        draw(&mut m);
+        m.take(|f| f.way().y < -0.9);
+        all.push((name, m));
+    };
+    add("gantry".into(), &|m| *m = scene::gantry());
+    for (name, it) in [("quarry gate", crate::quarry::props::gate as fn() -> Shape), ("portal", crate::quarry::props::portal), ("stones", crate::quarry::props::heavy)] {
+        add(name.into(), &|m| *m = it());
+    }
+    // Chance decides what each of these has, so a few of every kind.
+    for seed in 0..12 {
+        add(format!("pine {seed}"), &|m| scene::near_pine(m, Vec3::ZERO, 1.2, seed));
+        add(format!("house {seed}"), &|m| scene::house(m, Vec3::ZERO, (9.0, 5.0, 7.0), seed));
+        add(format!("hotel {seed}"), &|m| crate::beach::props::hotel(m, "CASA CADDIE", (22.0, 14.0, 3 + seed % 4), seed));
+        add(format!("stall {seed}"), &|m| crate::beach::props::stall(m, "TACOS", 0x2E8B6F, seed));
+        add(format!("building {seed}"), &|m| crate::spiral::building(m, (16.0, 14.0, 4 + seed % 5), seed, Some(1.0)));
+    }
+    look_at_all(all.into_iter().map(|(name, m)| -> Job {
+        // What a shop has in its window stands anywhere, and narrow sides may meet.
+        let least = if name.starts_with("building") { 300.0 } else { 20.0 };
+        Box::new(move || look(&name, &m, &Eyes::Around, least))
+    }).collect::<Vec<_>>());
+}
+
 /// Everything from the shop on every car.
 #[test]
 #[ignore = "by hand, after changes to what things look like"]

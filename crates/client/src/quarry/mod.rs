@@ -19,7 +19,7 @@ use crate::{
 pub mod digger;
 mod ground;
 pub mod machines;
-mod props;
+pub mod props;
 pub mod shows;
 
 pub use props::{crowd, finish};

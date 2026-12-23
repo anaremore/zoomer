@@ -81,7 +81,7 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
                 m.cube(v(x + side * 0.12, 1.5, -0.55), v(0.05, 0.6, 0.06), trim);
             }
         } else {
-            m.cube(v(x, 1.7, -0.67), v(0.1, 2.3, 0.1), WHITE);
+            m.cube(v(x, 1.7, -0.665), v(0.1, 2.3, 0.1), WHITE);
             for k in 0..3 {
                 let tall = 0.5 + r(50 + i * 3 + k) * 0.8;
                 m.cube(v(x + (k as f32 - 0.8) * glass * 0.29, 0.57 + tall / 2.0, -0.71), v(0.5, tall, 0.08), any(&BRIGHT, r(80 + i * 3 + k)));
@@ -108,14 +108,14 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
             }
             m.cube(v((a + b) / 2.0, y + 1.75, -0.58), v(b - a, 1.5, 0.12), 0x4E93A8);
             for k in 1..((b - a) / 2.6) as i32 {
-                m.cube(v(a + k as f32 * 2.6, y + 1.75, -0.52), v(0.16, 1.5, 0.12), WHITE);
+                m.cube(v(a + k as f32 * 2.6, y + 1.75, -0.52), v(0.16, 1.46, 0.12), WHITE);
             }
             // A ledge that keeps the sun out, or a balcony.
             if r(5) > 0.45 {
                 m.cube(v((a + b) / 2.0, y + 2.75, -0.2), v(b - a + 0.6, 0.16, 0.9), WHITE);
             } else {
                 m.cube(v((a + b) / 2.0, y + 0.55, 0.0), v(b - a, 0.8, 0.12), trim);
-                m.cube(v((a + b) / 2.0, y + 0.1, -0.3), v(b - a, 0.14, 0.8), WHITE);
+                m.cube(v((a + b) / 2.0, y + 0.1, -0.3), v(b - a + 0.04, 0.14, 0.8), WHITE);
             }
         }
     }
@@ -128,7 +128,7 @@ pub fn hotel(m: &mut Shape, name: &str, (wide, deep, floors): (f32, f32, i32), s
             let z = middle + k * deep * 0.24;
             m.cube(v(x - 0.03, y + 1.75, z), v(0.14, 1.64, 2.7), WHITE);
             m.cube(v(x - 0.08, y + 1.75, z), v(0.14, 1.4, 2.4), 0x4E93A8);
-            m.cube(v(x - 0.13, y + 1.75, z), v(0.10, 1.4, 0.12), WHITE);
+            m.cube(v(x - 0.13, y + 1.75, z), v(0.10, 1.36, 0.12), WHITE);
             m.cube(v(x - 0.30, y + 2.72, z), v(0.62, 0.12, 3.0), trim);
         }
     }
@@ -229,7 +229,7 @@ pub fn stall(m: &mut Shape, name: &str, color: Rgb, seed: i32) {
     }
     for i in 0..5 {
         let c = if i % 2 == 0 { color } else { WHITE };
-        m.cube(v(-1.36 + i as f32 * 0.68, 1.45, -1.03), v(0.68, 2.6, 0.08), c);
+        m.cube(v(-1.34 + i as f32 * 0.67, 1.45, -1.03), v(0.67, 2.6, 0.08), c);
     }
     m.cube(v(-0.95, 0.42, -1.38), v(0.8, 0.84, 0.6), TIMBER);
     m.cube(v(-0.95, 0.42, -1.38), v(0.9, 0.12, 0.7), WHITE);

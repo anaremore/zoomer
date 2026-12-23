@@ -139,7 +139,7 @@ fn blasts() -> Shape {
 }
 
 /// The way in, over all of the road.
-fn gate() -> Shape {
+pub fn gate() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (-HALF_ROAD - 2.0, EDGE + 2.0);
     let middle = (left + right) / 2.0;
@@ -174,7 +174,7 @@ fn gate() -> Shape {
 }
 
 /// The end of the last straight, where the haul road leaves through the rock.
-fn portal() -> Shape {
+pub fn portal() -> Shape {
     let mut m = Shape::new();
     let (left, right) = (-HALF_ROAD - 1.0, EDGE + 1.0);
     let middle = (left + right) / 2.0;
@@ -247,7 +247,7 @@ fn growth(from: f32, to: f32) -> Shape {
 }
 
 /// Machines at rest, and the works on the rim.
-fn heavy() -> Shape {
+pub fn heavy() -> Shape {
     let mut m = Shape::new();
     // Its heap lies away from the road.
     m.add(&machines::works(), Transform::from_translation(at(ROAD, -64.0, 12.0, 325.0)).with_rotation(Quat::from_rotation_y(-2.3)).with_scale(Vec3::splat(1.5)));

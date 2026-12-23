@@ -420,7 +420,7 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
 }
 
 /// An umbrella pine for the first row, where one sees what holds it up. About as many faces as three plain ones.
-fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
+pub fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
     let r = |i: i32| scatter(seed, i + 400);
     let lean = Vec3::new(r(0) - 0.5, 0.0, r(1) - 0.5) * size;
     let fork = base + Vec3::Y * 4.0 * size + lean * 0.6;
@@ -445,7 +445,7 @@ fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
 }
 
 /// A white house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
-fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
+pub fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
     let r = |i: i32| scatter(seed, i + 500);
     let v = Vec3::new;
     let paint = [TEAL, PINE, 0x5C8FB8, ROOF][(r(0) * 3.99) as usize];
@@ -472,7 +472,7 @@ fn house(m: &mut Shape, p: Vec3, (w, h, d): (f32, f32, f32), seed: i32) {
         let size = |a: f32, y: f32, o: f32| (along * a + out * o).abs() + Vec3::Y * y;
         m.cube(at + out * 0.04, size(1.1, 1.5, 0.12), PAINT);
         m.cube(at + out * 0.10, size(0.8, 1.2, 0.12), GLASS);
-        m.cube(at + out * 0.16, size(0.09, 1.2, 0.10), PAINT);
+        m.cube(at + out * 0.16, size(0.09, 1.16, 0.10), PAINT);
         m.cube(at + out * 0.16 - Vec3::Y * 0.8, size(1.4, 0.14, 0.32), CONCRETE);
         for side in [-1.0, 1.0] {
             m.cube(at + along * side * 0.86 + out * 0.09, size(0.52, 1.44, 0.14), paint);
@@ -542,7 +542,7 @@ fn scenery_chunk(seed: i32) -> Shape {
 }
 
 /// Road gantry with a plain sign showing chevrons.
-fn gantry() -> Mesh {
+pub fn gantry() -> Shape {
     let mut m = Shape::new();
     let x = HALF_ROAD + 0.9;
     for side in [-1.0, 1.0] {
@@ -567,7 +567,7 @@ fn gantry() -> Mesh {
         m.quad(p(-0.7, -0.6), p(0.0, 0.1), p(0.0, 0.6), p(-0.7, -0.1), PAINT);
         m.quad(p(0.0, 0.1), p(0.7, -0.6), p(0.7, -0.1), p(0.0, 0.6), PAINT);
     }
-    m.build()
+    m
 }
 
 /// Everything around the hole: the green, the cup, a flag and the backstop.
@@ -941,7 +941,7 @@ fn setup(
         sky,
         road: meshes.add(road_chunk().build()),
         scenery: (0..12).map(|i| meshes.add(scenery_chunk(i).build())).collect(),
-        sign: meshes.add(gantry()),
+        sign: meshes.add(gantry().build()),
         finish: meshes.add(finish()),
         race_finish: meshes.add(race_finish().build()),
         start: meshes.add(start_gate().build()),

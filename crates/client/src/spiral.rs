@@ -512,8 +512,8 @@ fn front(m: &mut Shape, (w, h, low): (f32, f32, f32), floors: i32, seed: i32) {
             _ => {}
         }
     }
+    let posts = (w / 4.6).round().max(2.0) as i32;
     if style == 2 {
-        let posts = (w / 4.6).round().max(2.0) as i32;
         for i in 0..=posts {
             let x = (i as f32 / posts as f32 - 0.5) * (w - 0.5);
             m.cube(v(x, (low + h) / 2.0 + 0.1, 0.17), v(0.46, h - low - 0.4, 0.34), trim);
@@ -522,7 +522,12 @@ fn front(m: &mut Shape, (w, h, low): (f32, f32, f32), floors: i32, seed: i32) {
     for i in 0..(floors * 2 / 3).clamp(2, 6) {
         // Under a window, and not where a balcony is.
         let f = (r(80 + i) * floors as f32) as i32 / 2 * 2;
-        let (x, y) = ((r(90 + i) - 0.5) * (w - 3.2), level(f) + if style == 0 { 0.95 } else { 0.45 });
+        let along = match style {
+            // In the middle between two posts.
+            2 => ((r(90 + i) * posts as f32).floor() + 0.5) / posts as f32 - 0.5,
+            _ => r(90 + i) - 0.5,
+        };
+        let (x, y) = (along * if style == 2 { w - 0.5 } else { w - 3.2 }, level(f) + if style == 0 { 0.95 } else { 0.45 });
         m.cube(v(x, y, 0.40), v(1.15, 0.78, 0.55), 0x8C89B4);
         let mut fan = Shape::new();
         fan.lathe(Vec3::ZERO, &[(0.30, 0.0), (0.0, 0.0)], 8, |_| DARK);
@@ -531,7 +536,7 @@ fn front(m: &mut Shape, (w, h, low): (f32, f32, f32), floors: i32, seed: i32) {
     // The shop stands on a step between two posts, with a pipe down one of them.
     m.cube(v(0.0, 0.18, 0.16), v(w - 0.2, 0.36, 0.32), trim);
     for side in [-1.0, 1.0] {
-        m.cube(v(side * (w / 2.0 - 0.28), 1.75, 0.18), v(0.5, 3.0, 0.36), trim);
+        m.cube(v(side * (w / 2.0 - 0.28), 1.75, 0.16), v(0.5, 3.0, 0.40), trim);
     }
     m.rod(v(w / 2.0 - 0.10, 4.3, 0.12), v(w / 2.0 - 0.10, h, 0.12), 0.09, 5, CHROME);
     let door = (r(2) - 0.5) * (w - 5.0);
