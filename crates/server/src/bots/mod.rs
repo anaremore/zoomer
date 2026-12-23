@@ -331,7 +331,12 @@ impl Game {
         let people = room.players.iter().filter(|p| p.playing && !p.bot && p.connected && p.result.is_none());
         let first = people.filter_map(|p| states.get(&p.id)).map(|s| s.position() as f32 / 100.0).reduce(f32::max);
         let input = match &mut self.putter {
-            Some(putter) => putter.press(world, &self.people, every),
+            Some(putter) => {
+                // Whoever is done waits for them.
+                let done = |p: &Player| p.playing && !p.bot && p.connected && room.green.is_some_and(|g| p.card.holes > g.hole);
+                putter.hurry = room.players.iter().any(done);
+                putter.press(world, &self.people, every)
+            }
             None => self.hands.press(world, every, first.map(|s| me - s)).0,
         };
         self.events.clear();

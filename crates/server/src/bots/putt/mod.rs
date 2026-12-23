@@ -138,6 +138,8 @@ pub struct Putter {
     blocked: Option<u32>,
     /// How often it let another car go first before this stroke.
     polite: u32,
+    /// People wait for it.
+    pub hurry: bool,
     /// Goes for somebody else's ball, for once.
     pub joke: bool,
     #[cfg(test)]
@@ -181,10 +183,15 @@ impl Putter {
             held: (f32::MAX, 0),
             blocked: None,
             polite: 0,
+            hurry: false,
             joke: false,
             #[cfg(test)]
             log: Vec::new(),
         }
+    }
+
+    fn cruise(&self) -> f32 {
+        if self.hurry { self.traits.cruise.max(16.0) } else { self.traits.cruise }
     }
 
     /// Notes for whoever looks at why it did something.
@@ -339,7 +346,7 @@ impl Putter {
     }
 
     fn act(&mut self, w: &World, people: &[Body], lay: &'static Lay, shape: &Shape, every: u32) -> Input {
-        let car = &w.car;
+        let (car, cruise) = (&w.car, self.cruise());
         match &mut self.doing {
             Doing::Think => {
                 self.think(w, people, lay, shape, every);
@@ -361,7 +368,7 @@ impl Putter {
             }
             Doing::Drive { way, at } => {
                 if w.tick >= self.held.1 {
-                    self.held = (room_to_go(w, people, shape, way, *at, self.traits.cruise), w.tick + 12);
+                    self.held = (room_to_go(w, people, shape, way, *at, cruise), w.tick + 12);
                     if self.held.0 < 0.1 {
                         self.mark.1 = self.mark.1.max(w.tick.saturating_sub(TICK_RATE));
                         let since = *self.blocked.get_or_insert(w.tick);
@@ -503,7 +510,7 @@ impl Putter {
         match search.go_on((PLACES * THINK[0] as usize / every.max(THINK[0]) as usize).max(8)) {
             None => {}
             Some(Some(mut way)) => {
-                pace(&mut way, shape, self.traits.cruise);
+                pace(&mut way, shape, self.cruise());
                 self.search = None;
                 self.held.1 = 0;
                 self.doing = Doing::Drive { way, at: 0 };
@@ -537,7 +544,7 @@ impl Putter {
             return wait;
         }
         let (ticks, traits) = (round.ticks(w.tick), self.traits);
-        let hurry = round.left(w.tick) < 25.0;
+        let hurry = self.hurry || round.left(w.tick) < 25.0;
         let Doing::Line { swing, tried, plan } = &mut self.doing else { return wait };
         if let Some(plan) = plan {
             if plan.looked < MOMENTS && !lay.hole.movers.is_empty() {
