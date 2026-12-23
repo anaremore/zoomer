@@ -371,6 +371,12 @@ impl Loose {
             return felt::rest(self, putt::hole_at(self.body.s), dt);
         }
         let b = &mut self.body;
+        let lost = self.empty.is_some() && vehicle.kind.car().is_bike() && b.vx.long_side(b.vs) < 0.5;
+        if lost && b.y <= -HOLE_DEPTH {
+            // Down there nobody could reach it. Their riders climb out, and take it with them.
+            (b.x, b.y) = ((HOLE_HALF_SIZE + 1.5).signed_like(b.x), 0.0);
+            (b.vx, b.vs, self.rise) = (0.0, 0.0, 0.0);
+        }
         let down = b.y < -LIP;
         let floor = if down || (hole && over_hole(b.x, b.s) && b.fits_hole()) { -HOLE_DEPTH } else { road.floor(b.x, b.s) };
         if down && self.wrecked.is_none() {
