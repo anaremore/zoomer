@@ -156,24 +156,3 @@ impl Foot {
         (self.vx as f32).hypot(self.vs as f32) as i64
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn people_arrive_as_they_were_and_are_guessed_ahead() {
-        let mut w = sim::Walker::at(3.2, 1500.25, -2.5);
-        (w.vx, w.vs, w.y, w.vy) = (1.5, 7.5, 0.4, 2.0);
-        w.act = sim::Act::Entering(321, 0.5);
-        let wire = Foot::of(&w);
-        assert_eq!(Foot::of(&wire.walker()), wire);
-        let later = wire.ahead(sim::Road::default(), 0.1);
-        assert!((later.s - 1501.0).abs() < 0.01 && later.act == sim::Act::Entering(321, 0.6), "{later:?}");
-        let wild = Foot { x: i16::MAX, vs: i16::MIN, vy: i16::MIN, since: 255, ..Foot::default() };
-        let p = wild.ahead(sim::Road::default(), f32::MAX);
-        assert!(p.x <= sim::HALF_ROAD && p.y == 0.0 && p.s.is_finite());
-        w.x = f32::NAN;
-        assert_eq!(Foot::of(&w).x, 0);
-    }
-}

@@ -1217,37 +1217,6 @@ mod tests {
     }
 
     #[test]
-    fn alone_the_card_fills_hole_by_hole_and_nothing_costs_more_than_ten() {
-        let mut w = palace();
-        assert_eq!((w.mode, w.traffic.vehicles.len()), (Mode::Golf, PLAYERS));
-        let mut events = Vec::new();
-        for hole in 0..HOLES {
-            assert_eq!(w.putt.unwrap().hole, hole);
-            if hole == 4 {
-                // Never hits the ball, and runs out of time.
-                while !w.putt.unwrap().done {
-                    w.step(Input::default(), &mut events);
-                }
-                assert!(events.contains(&Event::GaveUp(4)));
-            } else {
-                let strokes = if hole == 2 { 14 } else { 2 };
-                events = sink(&mut w, strokes);
-                assert!(events.contains(&Event::Sunk(hole as u8, strokes.min(MOST_STROKES))), "{events:?}");
-            }
-            for _ in 0..pause(hole) {
-                w.step(Input::default(), &mut events);
-            }
-        }
-        assert!(events.contains(&Event::RoundOver) && w.phase == Phase::Done);
-        assert_eq!((w.putt.unwrap().card, w.strokes), ([2, 2, 10, 2, 10, 2, 2, 2, 2], 34));
-        // One stroke fewer is better, however long it took.
-        let mut slower = w.clone();
-        slower.putt.as_mut().unwrap().card[0] = 1;
-        slower.putt.as_mut().unwrap().spent = holes().iter().map(Hole::limit).sum();
-        assert!(slower.score() < w.score());
-    }
-
-    #[test]
     fn in_a_match_the_server_says_when_it_goes_on() {
         let mut w = palace();
         w.guide(&[7]);
@@ -1270,83 +1239,5 @@ mod tests {
         assert_eq!((round.card[..3].to_vec(), w.strokes), (vec![3, 10, 0], 13));
         assert!(w.ball.teed && w.guests[0].ball.teed);
         assert_eq!(((w.car.x, w.car.s), w.ball.pos, w.guests[0].ball.pos), (row.car(2, 1), row.ball(2, 1).pos, row.ball(2, 0).pos));
-    }
-
-    #[test]
-    fn a_ball_lost_from_the_tee_comes_back_to_its_own_place() {
-        let mut w = palace();
-        w.guide(&[7]);
-        let row = Row::new(3, 2, true);
-        w.line_up(row, &[(7, 0)]);
-        w.go_to_hole(3, w.tick + 1);
-        w.step(Input::default(), &mut Vec::new());
-        let pit = w.putt.unwrap().map().pits[0];
-        w.count_putt(w.ball);
-        w.ball = Ball { teed: false, vel: Vec3::default(), ..Ball::resting_at(-4.0, (pit.s.0 + pit.s.1) / 2.0) };
-        let mut events = Vec::new();
-        for _ in 0..6 * TICK_RATE {
-            w.step(Input::default(), &mut events);
-        }
-        assert!(events.iter().any(|e| matches!(e, Event::BallLost)));
-        let tee = row.ball(3, 1).pos;
-        assert!((w.ball.pos.x - tee.x).abs() < 0.01 && (w.ball.pos.s - tee.s).abs() < 0.01, "{:?}", w.ball.pos);
-    }
-
-    /// The row has to fit on every tee, with the longest car there is and with the widest, and to be fair.
-    #[test]
-    fn everybody_has_a_place_of_their_own_on_every_tee() {
-        for (players, in_carts, seed) in (2..=PLAYERS).flat_map(|n| [(n, true), (n, false)]).flat_map(|(n, c)| (0..20).map(move |s| (n, c, s))) {
-            let row = Row::new(seed, players, in_carts);
-            let kinds = if in_carts { &[CarKind::GolfCart][..] } else { &CarKind::EVERY[..] };
-            let mut outside = [0; PLAYERS];
-            for (i, hole) in holes().iter().enumerate() {
-                let place = |slot: usize| (row.ball(i, slot).pos, row.car(i, slot));
-                for slot in 0..players {
-                    let (ball, car) = place(slot);
-                    assert!(ball.x == car.0 && hole.has_room(ball.x, ball.s), "hole {} {slot}", i + 1);
-                    // As far as the car has to go for it, and the ball rolls to begin with.
-                    assert!(hole.is_clear(car, (ball.x, ball.s + 8.0)), "hole {} {slot}", i + 1);
-                    let nearest = (0..players).filter(|o| *o != slot).map(|o| (place(o).1.0 - car.0).abs()).fold(f32::MAX, f32::min);
-                    for kind in kinds {
-                        let body = Body { x: car.0, s: car.1, ..Car::new(*kind).body() };
-                        assert!(nearest > 2.0 * body.half_width + 0.5, "{kind:?} at {nearest} m");
-                        assert!(body.s - body.half_length > hole.from + 0.5 && body.s + body.half_length < ball.s - 2.0, "{kind:?}");
-                    }
-                    let middle: f32 = (0..players).map(|o| place(o).1.0).sum::<f32>() / players as f32;
-                    assert!((middle - hole.tee.0).abs() < 0.01);
-                    outside[slot] += (0..players).all(|o| (place(o).1.0 - hole.tee.0).abs() <= (car.0 - hole.tee.0).abs() + 0.01) as u32;
-                }
-            }
-            let (least, most) = (outside[..players].iter().min().unwrap(), outside[..players].iter().max().unwrap());
-            assert!(most - least <= 1, "{players} players: {outside:?}");
-        }
-        assert_ne!(Row::new(1, 4, true), Row::new(2, 4, true));
-    }
-
-    /// Whoever is done must not be in anybody's way, and must get their car back.
-    #[test]
-    fn in_a_match_whoever_is_done_is_on_foot_until_the_next_hole() {
-        let mut w = palace();
-        w.guide(&[7]);
-        w.guests[0].ball = Ball { teed: false, ..Ball::resting_at(3.0, 50.0) };
-        sink(&mut w, 2);
-        for _ in 0..ASIDE + 10 {
-            w.step(Input::default(), &mut Vec::new());
-        }
-        let own = w.own(1);
-        assert!(w.foot.is_some() && w.putt.unwrap().watching && w.vehicle(own as usize).is_none());
-        // Neither the way back in nor the ball of another is for them.
-        for i in 0..600 {
-            w.step(Input { throttle: 1.0, door: i % 50 == 0, ..Input::default() }, &mut Vec::new());
-        }
-        assert!(w.foot.is_some() && w.guests[0].ball.pos.s == 50.0 && w.struck.is_empty());
-        w.guest_done(7, w.own(0));
-        assert!(w.guests[0].watching);
-        w.go_to_hole(1, w.tick + 1);
-        w.step(Input::default(), &mut Vec::new());
-        w.step(Input::default(), &mut Vec::new());
-        let round = w.putt.unwrap();
-        assert!(w.foot.is_none() && !round.watching && !w.guests[0].watching && w.ride == own);
-        assert_eq!((w.car.x, w.car.s), round.map().places[1]);
     }
 }

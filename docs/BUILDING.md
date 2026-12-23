@@ -12,6 +12,10 @@ If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev l
     cargo run -- --menu-shots DIR   # test every menu and save pictures of them
     cargo test --workspace          # everything that must never break, in under a minute
 
+Tests are few on purpose. A new one is only worth it if a break would be silent and costly: cheating, privacy, lost
+data, broken updates, or games that no longer agree. Nothing that anybody sees or hears within a minute of playing.
+`cargo test -p zoomer flicker -- --ignored` looks for surfaces that fight, after changes to what things look like.
+
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
 `--menu-shots DIR --menu-part putt` walks only through mini golf, and `--menu-part rest` through all but that. `--menu-part ends` shows only the ends of rounds,
