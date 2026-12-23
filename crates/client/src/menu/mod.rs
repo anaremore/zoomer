@@ -871,7 +871,7 @@ fn setup(
 impl Menu {
     /// Keeps what was chosen until now, for the way back from a mode with rules of its own.
     fn remember(&mut self, was: MatchSetup) {
-        if !was.is_putt() && !was.is_cut_up() {
+        if !was.is_putt() && !was.is_cut_up() && !was.is_getaway() {
             self.usual = Some(was);
         }
     }
@@ -1067,7 +1067,7 @@ impl Ctx<'_> {
             self.door(Door::List);
         }
         match now {
-            Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) => {
+            Status::Playing if matches!(screen, Screen::Lobby | Screen::Playing) || self.session.alone => {
                 // Whoever runs the match has begun it already, with everyone in their place.
                 self.go(Screen::Playing);
             }
@@ -1244,29 +1244,38 @@ impl Ctx<'_> {
             Id::Mode => {
                 let (was, usual) = (self.chosen(), self.menu.usual);
                 // The last one has a road of its own.
-                self.step_setup(by, 3, |s, by| {
-                    let now = if s.is_cut_up() { 2 } else { s.mode as i32 };
-                    let next = (now + by).rem_euclid(3);
+                self.step_setup(by, 4, |s, by| {
+                    let now = if s.is_cut_up() { 2 } else if s.is_getaway() { 3 } else { s.mode as i32 };
+                    let next = (now + by).rem_euclid(4);
+                    if s.is_cut_up() || s.is_getaway() {
+                        let road = MatchSetup { road: default(), contact: false, chase: false, ..*s };
+                        *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
+                    }
                     if next == 2 {
                         s.road = sim::Road::CutUp;
                         s.contact = s.road.contact();
-                    } else {
-                        if s.is_cut_up() {
-                            let road = MatchSetup { road: default(), contact: false, ..*s };
-                            *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
-                        }
-                        s.mode = if next == 0 { Mode::Golf } else { Mode::Race };
                     }
+                    s.mode = if next == 0 { Mode::Golf } else { Mode::Race };
+                    s.chase = next == 3;
+                    *s = s.tidy();
                 });
                 self.menu.remember(was);
             }
             Id::Road => {
                 let count = sim::Road::EVERY.len();
                 let was = self.chosen();
+                // There is nowhere to run on the putting course.
+                let chase = was.is_getaway();
                 // The server knows that there is only golf and no traffic on the putting course. The
                 // next one after it gets back what there was before.
                 let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
+                    if chase {
+                        let all = sim::Road::ALL;
+                        let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
+                        s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
+                        return;
+                    }
                     let next = (s.road.index() as i32 + by).rem_euclid(count as i32);
                     s.road = sim::Road::from_index(next as u8);
                     s.contact = s.road.contact();
@@ -1369,6 +1378,13 @@ impl Ctx<'_> {
                 self.requests.write(Request::SetHear(all[(at + by).rem_euclid(3) as usize]));
             }
             // None, and then every number of every skill.
+            Id::Bots if self.page() == Some(Page::Setup) => {
+                let (most, all) = (i32::from(protocol::MAX_BOTS), protocol::Skill::ALL);
+                let Bots { count, skill } = self.settings.rivals;
+                let now = skill as i32 * most + i32::from(count.max(1)) - 1;
+                let next = (now + by).rem_euclid(all.len() as i32 * most);
+                self.settings.rivals = Bots { count: (next % most + 1) as u8, skill: all[(next / most) as usize] };
+            }
             Id::Bots => {
                 let Some(room) = self.session.room.as_ref().filter(|r| r.you == r.host) else { return true };
                 let (most, all) = (room.seats.saturating_sub(1).max(1) as i32, protocol::Skill::ALL);
@@ -1649,6 +1665,15 @@ impl Ctx<'_> {
                 }
                 self.requests.write(Request::Countdown(on));
             }
+            Id::Again if self.session.alone => self.start(),
+            Id::Else if self.session.alone => {
+                self.requests.write(Request::Leave);
+                self.go(Screen::Setup);
+            }
+            Id::Leave if self.session.alone => {
+                self.requests.write(Request::Leave);
+                self.go(Screen::MainMenu);
+            }
             Id::Again => self.go_again(),
             Id::Else => {
                 self.requests.write(Request::Back);
@@ -1674,7 +1699,7 @@ impl Ctx<'_> {
             }
             Id::QuitToMenu if self.settings.trial.is_some() => self.back_to_shop(),
             // The others go on without them, so not by accident.
-            Id::QuitToMenu if self.session.status == Status::Playing && self.menu.sure != Some(id) => {
+            Id::QuitToMenu if self.session.status == Status::Playing && !self.session.alone && self.menu.sure != Some(id) => {
                 self.menu.sure = Some(id);
             }
             Id::QuitToMenu => {
@@ -1691,11 +1716,16 @@ impl Ctx<'_> {
     /// A round alone, as it is set up.
     fn start(&mut self) {
         let solo = self.settings.solo;
-        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_cut_up());
+        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_cut_up() && !solo.is_getaway());
         if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
         }
         let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
+        if setup.is_getaway() {
+            // Everybody takes a turn, so it needs a referee: see `net::Request::Alone`.
+            self.requests.write(Request::Alone(setup, self.settings.rivals));
+            return;
+        }
         events::remember(&mut self.settings.recent, setup);
         match week {
             Some(week) => self.game.begin_week(setup, week, car, bot),
@@ -1841,6 +1871,10 @@ impl Ctx<'_> {
             // Too easy to hit by accident, so the first press only points at it.
             Page::Main | Page::Hello => self.menu.focus = Some(Id::Quit),
             // The lobby is right behind them.
+            Page::Results if self.session.alone => {
+                self.requests.write(Request::Leave);
+                self.go(Screen::Setup);
+            }
             Page::Results => drop(self.requests.write(Request::Back)),
             Page::Room if self.menu.focus != Some(Id::Leave) => {
                 self.menu.focus = Some(Id::Leave);

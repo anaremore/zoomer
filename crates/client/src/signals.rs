@@ -26,6 +26,8 @@ pub struct Signals {
     /// Held since a menu was up, so it picked something there and must not honk.
     horn_spent: bool,
     was_quiet: bool,
+    /// We were in a chase that had begun.
+    chased: bool,
 }
 
 /// What the player is holding down, and what they are driving.
@@ -37,6 +39,8 @@ struct Held {
     quiet: bool,
     police: bool,
     bot: bool,
+    /// Getaway is on, and the police are allowed to go.
+    chase: bool,
 }
 
 impl Signals {
@@ -47,7 +51,9 @@ impl Signals {
         let horn_spent = held.horn && (quiet || self.horn_spent);
         let pressed = held.siren && !self.siren_held && !quiet;
         // The computer always drives with its siren on.
-        let siren_on = held.police && ((self.siren_on ^ pressed) || held.bot);
+        // Nobody has to look for the button when a chase begins.
+        let begins = held.chase && !self.chased;
+        let siren_on = held.police && ((self.siren_on ^ pressed) || held.bot || begins);
         Self {
             horn: held.horn && !horn_spent,
             siren: siren_on && !held.quiet,
@@ -55,6 +61,7 @@ impl Signals {
             siren_held: held.siren,
             horn_spent,
             was_quiet: held.quiet,
+            chased: held.chase,
         }
     }
 }
@@ -77,6 +84,7 @@ pub fn read(
         quiet: if game.bot { menu.open } else { game.hands_off },
         police: game.world.foot.is_none() && game.world.car.kind == CarKind::Police,
         bot: game.bot,
+        chase: game.world.chase.is_some() && game.world.tick >= sim::GO_TICK,
     });
     signals.set_if_neq(next);
 }

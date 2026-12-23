@@ -383,10 +383,13 @@ fn text(
         _ => String::new(),
     };
     let waits = crate::card::waiting(&game, &session, names);
+    let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
     for (label, mut text, seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
             Label::Help if !seen.get() => continue,
+            Label::Message if !(game.message.1 > 0.0 && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
+            Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
             Label::Gear if w.foot.is_some() => "on foot".into(),
@@ -731,7 +734,7 @@ fn panels(
     // Only when asked for. The settings list every button.
     help.set_if_neq(show(*pinned));
     // Style takes no strokes off in mini golf.
-    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up());
+    let (putts, endless) = (game.world.putt.is_some(), game.world.is_cut_up() || game.world.chase.is_some());
     style.set_if_neq(show(!putts && !endless));
     combo.set_if_neq(show(game.world.combo > 1 && !putts && !endless));
     ordinary.iter_mut().for_each(|mut v| _ = v.set_if_neq(show(!endless)));

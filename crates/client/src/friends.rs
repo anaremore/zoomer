@@ -592,7 +592,7 @@ pub fn run(
         }
     }
     // Whoever plays alone and has no friends says nothing to any server.
-    f.wanted |= *screen.get() == Screen::Lobby || session.room.is_some();
+    f.wanted |= *screen.get() == Screen::Lobby && !session.alone || session.room.is_some() && !session.alone;
     let people = f.book.people.values().any(|p| matches!(p.bond, Bond::Friend { .. } | Bond::Asked(_)));
     if (f.wanted || people) && !settings.server.is_empty() && f.visit.is_none() && !f.closed && !editing {
         match (&f.server, &f.player) {

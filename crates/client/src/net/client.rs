@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -14,7 +15,7 @@ use sim::{CarKind, Mode, Road, TICK_RATE, Vec3, World};
 use super::{
     CHAT_KEPT, Left, Player, PlayerResult, Request, Room, Runner, Said, Session, Status,
     clock::Clock,
-    link::{Event, Link},
+    link::{Event, Link, Pace},
     track::Track,
 };
 use crate::{
@@ -39,6 +40,8 @@ pub struct Client {
     pass: Option<(String, Password)>,
     base: Instant,
     clock: Clock,
+    /// The time of the server in our own game, if we are on that one.
+    home: Option<Arc<Pace>>,
     you: u8,
     room: Option<protocol::Room>,
     /// Our driver as the server knows them.
@@ -136,7 +139,7 @@ impl Match {
 /// As the server knows it.
 pub fn to_wire(setup: &MatchSetup) -> protocol::Setup {
     protocol::Setup {
-        mode: setup.mode.into(),
+        mode: setup.kind(),
         road: setup.road.index(),
         seed: setup.seed,
         density: setup.density.min(protocol::SPACINGS.len() - 1) as u8,
@@ -160,6 +163,7 @@ pub fn from_wire(setup: &protocol::Setup) -> MatchSetup {
         contact: setup.contact,
         balls: setup.balls,
         carts: setup.carts,
+        chase: setup.is_getaway(),
     }
 }
 
@@ -212,6 +216,7 @@ impl Default for Client {
             look: Look::default(),
             base,
             clock: Clock::new(base),
+            home: None,
             you: 0,
             room: None,
             tracks: HashMap::new(),
@@ -291,6 +296,7 @@ impl Client {
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
             Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
+            Request::Alone(..) => Enter::Create { name: String::new(), password: Password::default() },
         };
         self.reset(session);
         self.asked = if let Enter::Join { code, .. } = &enter { Some(code.clone()) } else { None };
@@ -301,13 +307,19 @@ impl Client {
             password: self.password(&me.server).unwrap_or_default(),
             enter,
         };
-        self.link = Some(Link::open(&me.server, hello, self.base));
-        self.server = me.server.clone();
+        if let Request::Alone(setup, bots) = request {
+            let pace = Arc::<Pace>::default();
+            self.link = Some(Link::home(hello, to_wire(setup), *bots, pace.clone()));
+            (self.home, session.alone) = (Some(pace), true);
+        } else {
+            self.link = Some(Link::open(&me.server, hello, self.base));
+            self.server = me.server.clone();
+        }
         session.status = Status::Connecting;
     }
 
     fn reset(&mut self, session: &mut Session) {
-        if let Some(room) = &session.room {
+        if let Some(room) = session.room.as_ref().filter(|_| !session.alone) {
             session.left = Some(Left { server: std::mem::take(&mut self.server), code: room.code.clone(), name: room.name.clone() });
         }
         // Dropping the old link leaves its room.
@@ -545,8 +557,29 @@ impl Client {
         begin
     }
 
+    /// Whoever plays alone can stop the time.
+    pub fn pause(&self, on: bool) {
+        if let Some(home) = &self.home {
+            home.pause(on);
+        }
+    }
+
+    /// Somebody of the police calls for spikes.
+    pub fn spikes(&self) {
+        self.send(ToServer::Spikes);
+    }
+
+    /// Who the robber is, in a round of Getaway.
+    pub fn robber(&self) -> Option<u8> {
+        Some(self.room.as_ref()?.heist?.robber)
+    }
+
     /// Room code and secret token, which open the voice connection.
     pub fn place(&self) -> Option<(String, protocol::Token)> {
+        // Nobody else is there or could come.
+        if self.home.is_some() {
+            return None;
+        }
         Some((self.room.as_ref()?.code.clone(), self.token?))
     }
 
@@ -600,6 +633,7 @@ impl Client {
             hear: room.hear,
             bots: room.bots,
             counts: room.starts.is_some(),
+            heist: room.heist,
             setup,
             green: room.green,
             players: room
@@ -669,7 +703,8 @@ impl Client {
                     playing.map(|p| (p.id, p.slot.into(), CarKind::from_index(p.car))).collect();
                 let row = self.room.as_ref().filter(|r| r.setup.is_putt()).map(|r| r.setup.row(players.len()));
                 for &(id, slot, kind) in &players {
-                    let place = row.map_or(sim::grid(slot), |r| r.car(0, slot));
+                    let usual = if setup.is_getaway() { sim::chase::grid(slot) } else { sim::grid(slot) };
+                    let place = row.map_or(usual, |r| r.car(0, slot));
                     let track = if setup.is_cut_up() { Track::rolling(kind, slot) } else { Track::waiting(kind, place) };
                     self.tracks.insert(id, track);
                 }
@@ -702,7 +737,10 @@ impl Client {
     /// The step of the match everyone is at. None outside a match.
     pub fn tick(&mut self, now: Instant) -> Option<f64> {
         let m = self.playing.as_ref()?;
-        let time = self.clock.server_time(now, true).unwrap_or(m.start);
+        let time = match &self.home {
+            Some(home) => home.at(now),
+            None => self.clock.server_time(now, true).unwrap_or(m.start),
+        };
         Some(m.tick(time).max(0.0))
     }
 

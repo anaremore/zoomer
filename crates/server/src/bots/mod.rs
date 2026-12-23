@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
+use protocol::{Body, CRASHED, Emote, Finish, HORN, News, Phase, Player, Refusal, Room, SIREN, SPACINGS, Say, Share, Skill, State, ToClient, ToServer};
 use sim::{CarKind, Event, GO_TICK, Mode, TICK_RATE, World};
 
 pub use cast::CAST;
@@ -397,7 +397,10 @@ impl Game {
         };
         // First, as it is what puts them beside the last cup right away.
         let mut out: Vec<ToServer> = self.share.putted(world, &self.events, true).map(ToServer::Putted).into_iter().collect();
-        if let Some(mut play) = self.share.play(world, mark, if honks { HORN } else { 0 }, hit || done) {
+        // Nobody forgets it who is after somebody.
+        let siren = world.chase.is_some() && world.car.kind == CarKind::Police && !world.is_robber();
+        let signals = if honks { HORN } else { 0 } | if siren { SIREN } else { 0 };
+        if let Some(mut play) = self.share.play(world, mark, signals, hit || done) {
             play.seen = seen;
             out.push(ToServer::Play(play));
         }
