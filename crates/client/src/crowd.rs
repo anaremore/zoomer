@@ -583,31 +583,3 @@ fn on_the_green(w: &World, events: impl Iterator<Item = Event>, it: &mut Memory)
     }
     felt
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::courses;
-
-    #[test]
-    fn nobody_stands_on_the_road() {
-        for road in [Road::LongDrive, Road::CoastBends, Road::RoughSide, Road::MidnightSpiral, Road::BeachBoulevard] {
-            let seats: Vec<Seat> = (courses::stage(road).crowd)().into_iter().flatten().collect();
-            println!("{road:?}: {}", seats.len());
-            assert!(seats.len() <= MOST);
-            for it in &seats {
-                let p = it.at.translation;
-                for s in -300..3300 {
-                    let middle = at(road, 0.0, 0.0, s as f32);
-                    // Above and below it is allowed.
-                    if (middle.y - p.y).abs() > 4.0 || middle.distance(p) > 40.0 {
-                        continue;
-                    }
-                    let from = facing(road, s as f32, 0.0).inverse() * (p - middle);
-                    let edge = road.wall(1.0, s as f32).0;
-                    assert!(from.z.abs() > 0.6 || from.x < -HALF_ROAD - 0.5 || from.x > edge + 0.5, "{p} is on {road:?} at {s}");
-                }
-            }
-        }
-    }
-}

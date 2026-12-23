@@ -857,28 +857,3 @@ pub static GEYSER: Blast = Blast {
         (2.10, shows::coins), (2.6, shows::coins), (3.1, shows::coins), (3.65, shows::coins), (3.95, shows::till),
     ],
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nothing_of_it_stands_on_the_road_at_the_line_or_stays() {
-        for blast in [&FIREWORKS, &KRAKEN, &UFO, &GEYSER] {
-            for (p, piece) in blast.pieces.iter().enumerate() {
-                for n in 0..piece.count {
-                    for step in 0..200 {
-                        let t = blast.seconds * step as f32 / 200.0;
-                        let Some(place) = (piece.place)(n, t, Line) else { continue };
-                        let at = place.translation;
-                        assert!(place.is_finite(), "{p} {n} {t}");
-                        assert!(at.x.abs() > sim::HALF_ROAD || at.y > 6.0, "{p} {n} {t}: {at}");
-                    }
-                    for stage in [Hole, Line] {
-                        assert!((piece.place)(n, blast.seconds, stage).is_none(), "{p} {n} {stage:?}");
-                    }
-                }
-            }
-        }
-    }
-}

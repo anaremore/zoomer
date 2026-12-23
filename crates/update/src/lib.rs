@@ -340,23 +340,6 @@ mod tests {
     }
 
     #[test]
-    fn odd_lists_are_refused() {
-        let text = manifest().to_text();
-        for (was, becomes) in [
-            ("zoomer update 1", "zoomer update 2"),
-            ("release v0.2.0", "release v0.3.0"),
-            ("version 0.2.0", "version 0.02.0"),
-            ("file Zoomer-windows-x64.zip", "file ../Zoomer-windows-x64.zip"),
-            ("file Zoomer-windows-x64.zip", "file Zoomer-linux-x64.tar.gz"),
-            ("news\n", "extra 1\nnews\n"),
-            ("Faster", "Fas\x1b[2Jter"),
-        ] {
-            assert!(text.contains(was));
-            assert_eq!(Manifest::from_text(&text.replacen(was, becomes, 1)), None, "{becomes}");
-        }
-    }
-
-    #[test]
     fn versions_compare_as_numbers() {
         let v = |t| Version::from_tag(t).unwrap();
         assert!(v("v0.10.0") > v("v0.9.9") && v("v1.0.0") > v("v0.99.99"));

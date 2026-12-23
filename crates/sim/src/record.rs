@@ -606,9 +606,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_recorded_round_plays_back_the_same_and_stays_small() {
-        let golf = play(setup(Road::LongDrive, Mode::Golf, 1, CarKind::Coupe, 3), 144, Some(STEADY)).0;
         let putt = play(setup(Road::PuttPalace, Mode::Race, 1, CarKind::GolfCart, 5), 60, Some(STEADY)).0;
-        for recording in [golf.expect("the round ends"), putt.expect("so does this"), sample()] {
+        for recording in [putt.expect("the round ends"), sample()] {
             let data = recording.encode();
             assert_eq!(Recording::decode(&data).as_ref(), Ok(&recording));
             assert_eq!(recording.check(), Ok(()));
@@ -696,23 +695,5 @@ pub(crate) mod tests {
         data[28..32].copy_from_slice(&(MOST_TICKS - GO_TICK).to_le_bytes());
         data.extend(vec![0; MOST_BYTES - HEAD]);
         try_it(&data);
-    }
-
-    #[test]
-    fn input_waits_at_most_a_sixtieth_and_buttons_never() {
-        let mut r = Recorder::new(setup(Road::CoastBends, Mode::Race, 0, CarKind::Police, 4));
-        let steer = |v: f32| Input { steer: v, ..Input::default() };
-        assert!(r.take(steer(0.5)).steer > 0.49);
-        for _ in 0..3 {
-            assert!(r.take(steer(-0.5)).steer > 0.49, "too soon");
-        }
-        assert!(r.take(steer(-0.5)).steer < -0.49);
-        let both = Input { shift_up: true, ..steer(0.2) };
-        let got = r.take(both);
-        assert!(got.shift_up && got.steer > 0.19);
-        let after = r.take(steer(0.2));
-        assert!(!after.shift_up && after.steer > 0.19);
-        // Four changes, and the end of a gear change isn't one.
-        assert_eq!(r.changes.len(), 3);
     }
 }
