@@ -4,7 +4,7 @@
 
 use sim::{
     BALL_RADIUS, Ball, Event, Input, Mode, Phase, Road, Vec3, World,
-    putt::{self, CUP_DEPTH, CUP_RADIUS},
+    putt,
 };
 
 use super::{
@@ -70,72 +70,44 @@ fn after_cup(rng: &mut Noise, tune: &[Shot]) -> Vec<Shot> {
     sounds::cup(rng).into_iter().chain(tune.iter().map(|s| s.later(sounds::AFTER))).collect()
 }
 
-/// Out of something along `n`, and back from it.
-fn push(p: &mut Vec3, v: &mut Vec3, nx: f32, ny: f32, ns: f32, deep: f32, back: f32) {
-    *p = Vec3 { x: p.x + nx * deep, y: p.y + ny * deep, s: p.s + ns * deep };
-    let meet = v.x * nx + v.y * ny + v.s * ns;
-    if meet < 0.0 {
-        let k = meet * if meet < -0.4 { 1.0 + back } else { 1.0 };
-        *v = Vec3 { x: v.x - nx * k, y: v.y - ny * k, s: v.s - ns * k };
-    }
-}
-
-/// A ball that really falls into a pipe as the cup is one, as the caddie hears it. It comes in at `speed`, so far beside the
-/// middle.
-fn dropped(speed: f32, beside: f32) -> Take {
-    let mut w = World::with_mode(5, 50.0, Mode::Golf).with_road(Road::PuttPalace);
+/// What the rules make of a ball that comes to the first cup at `speed`, so far beside its middle, or of a cart that drives in.
+fn dropped(speed: f32, beside: f32, cart: bool) -> Take {
+    let (mut w, mut events) = tee(0);
     let hole = &putt::holes()[0];
     let edge = (hole.cup.0, hole.cup.1);
-    let mut p = Vec3 { x: beside, y: BALL_RADIUS, s: -5.0 };
-    let mut v = Vec3 { x: 0.0, y: 0.0, s: speed };
+    let back = if cart { 9.0 } else { 6.0 };
+    if cart {
+        w.car = sim::Car::new(sim::CarKind::GolfCart);
+        (w.car.x, w.car.s, w.car.speed) = (edge.0 + beside, edge.1 - back, speed);
+    } else {
+        w.ball = Ball {
+            pos: Vec3 { x: edge.0 + beside, y: BALL_RADIUS + hole.floor(edge.0, edge.1 - back), s: edge.1 - back },
+            vel: Vec3 { x: 0.0, y: 0.0, s: speed }, teed: false, ..Ball::default()
+        };
+    }
     let (mut caddie, mut rng, mut mixer, mut out) = (Caddie::default(), Noise::new(6), Mixer::new(RATE), Vec::new());
-    let mut sunk = false;
-    for i in 0..(4.0 * RATE) as usize {
+    let mut said = Vec::new();
+    for i in 0..(5.0 * RATE) as usize {
         if i % FRAME == 0 {
             for _ in 0..4 {
-                let dt = sim::DT;
-                v.y -= sim::GRAVITY * dt;
-                p = Vec3 { x: p.x + v.x * dt, y: p.y + v.y * dt, s: p.s + v.s * dt };
-                let away = p.x.hypot(p.s).max(1e-4);
-                let n = (p.x / away, p.s / away);
-                // The rim is a ring, and the ball touches it with the nearest place on it.
-                let low = p.y;
-                if away >= CUP_RADIUS {
-                    if p.y < BALL_RADIUS {
-                        push(&mut p, &mut v, 0.0, 1.0, 0.0, BALL_RADIUS - low, 0.2);
-                    }
-                } else if p.y > 0.0 {
-                    let (d, h) = (CUP_RADIUS - away, low);
-                    let l = d.hypot(h);
-                    if l < BALL_RADIUS {
-                        push(&mut p, &mut v, -n.0 * d / l, h / l, -n.1 * d / l, BALL_RADIUS - l, 0.2);
-                    }
-                } else {
-                    if away > CUP_RADIUS - BALL_RADIUS {
-                        push(&mut p, &mut v, -n.0, 0.0, -n.1, away - CUP_RADIUS + BALL_RADIUS, 0.6);
-                    }
-                    if p.y < BALL_RADIUS - CUP_DEPTH {
-                        push(&mut p, &mut v, 0.0, 1.0, 0.0, BALL_RADIUS - CUP_DEPTH - low, 0.45);
-                        (v.x, v.s) = (v.x * 0.985, v.s * 0.985);
-                    }
-                }
+                w.step(Input { throttle: f32::from(cart && w.car.speed < speed), ..Input::default() }, &mut events);
             }
-            let mut events = Vec::new();
-            if !sunk && p.y < -0.5 {
-                sunk = true;
-                events.push(Event::Sunk(0, 2));
-                let round = w.putt.as_mut().unwrap();
-                (round.done, round.sunk) = (true, true);
-            }
-            w.ball = Ball { pos: Vec3 { x: edge.0 + p.x, y: p.y, s: edge.1 + p.s }, vel: v, teed: false, ..Ball::default() };
-            let scene = Scene { world: &w, cars: &[], ear: (edge.0, edge.1 - 12.0), right: (1.0, 0.0), tide: None, card: false, won: None, dt: 1.0 / 60.0 };
+            let scene = Scene {
+                world: &w, cars: &[], ear: (edge.0, edge.1 - 12.0), right: (1.0, 0.0), tide: None, card: false, won: None, dt: 1.0 / 60.0,
+            };
             let mut shots = Vec::new();
             let green = caddie.listen(&scene, &events, &[], &mut rng, &mut shots);
+            let now = i as f32 / RATE;
+            said.extend(events.drain(..).filter(|e| !matches!(e, Event::Scrape)).map(|e| format!("{now:.2} {e:?}")));
+            if !shots.is_empty() {
+                said.push(format!("{now:.2} {} shots, ball at {:.2} m, car at {:.2} m", shots.len(), w.ball.pos.y, w.car.fall.y));
+            }
             mixer.apply(&Command::State(still(Green { murmur: 0.0, ..green })));
             shots.iter().for_each(|s| mixer.apply(&Command::Shot(*s)));
         }
         out.push(mixer.tick(None));
     }
+    println!("at {speed} m/s, {beside} m beside: {}", said.join(", "));
     out
 }
 
@@ -331,10 +303,12 @@ fn putt_palace_takes_of_sounds() {
 #[test]
 #[ignore = "for listening and measuring"]
 fn putt_palace_takes_of_the_cup() {
-    show("cup_physical_middle", &dropped(4.0, 0.1));
-    show("cup_physical_edge", &dropped(4.5, 1.05));
-    show("cup_physical_lip_out", &dropped(9.0, 1.35));
-
+    show("cup_physical_middle", &dropped(6.0, 0.0, false));
+    show("cup_physical_edge", &dropped(6.0, 1.2, false));
+    show("cup_physical_slow", &dropped(4.8, 0.6, false));
+    show("cup_physical_lip_out", &dropped(10.0, 1.7, false));
+    show("cup_physical_too_fast", &dropped(16.0, 0.0, false));
+    show("cup_physical_cart", &dropped(4.0, 0.0, true));
 }
 
 fn mix(number: usize, seconds: f32) {

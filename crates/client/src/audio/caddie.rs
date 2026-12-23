@@ -43,7 +43,7 @@ const BALL_REST: f32 = 0.07;
 const KNOCK_REST: f32 = 0.05;
 const CUP_REST: f32 = 0.028;
 /// Seconds until the tune, at the latest, if a ball won't lie still in the cup.
-const PATIENCE: f32 = 1.6;
+const PATIENCE: f32 = 1.2;
 const WONDER_REST: f32 = 2.5;
 /// Seconds from one line on the scorecard to the next.
 const SCRIBBLE: f32 = 0.11;
@@ -64,6 +64,8 @@ struct Watched {
     /// Seconds along the rim of the cup, and whether it has gone down into it.
     rim: f32,
     inside: bool,
+    /// It has been on the bottom of it.
+    landed: bool,
     /// Which side of the cup it knocked against last.
     high: bool,
 }
@@ -317,7 +319,7 @@ impl Caddie {
             let across = (ball.vel.x - was.vel.x).hypot(ball.vel.s - was.vel.s);
             let up = ball.vel.y - was.vel.y;
             if !b.inside {
-                b.inside = true;
+                (b.inside, b.landed) = (true, false);
                 if b.rim <= 0.0 {
                     play(sounds::lip(speed(was).max(2.0)));
                 }
@@ -325,7 +327,14 @@ impl Caddie {
             b.rim = 0.0;
             if up > 0.5 && was.vel.y < -0.3 {
                 play(sounds::bottom(up / 1.3));
-                b.rest = CUP_REST;
+                if !b.landed {
+                    // The cup is loose in the lawn, so it rattles a little however the ball came in.
+                    for (hard, wait) in [(1.5, 0.088), (0.9, 0.162), (0.5, 0.222), (0.25, 0.270)] {
+                        play(sounds::side(hard, b.high).later(wait));
+                        b.high = !b.high;
+                    }
+                }
+                (b.landed, b.rest) = (true, CUP_REST);
             } else if across > 0.3 && b.rest <= 0.0 {
                 play(sounds::side(across / 1.6, b.high));
                 (b.high, b.rest) = (!b.high, CUP_REST);
@@ -361,7 +370,7 @@ impl Caddie {
         for (k, &(id, ball, holed)) in all.iter().enumerate() {
             let floor = hole.floor(ball.pos.x, ball.pos.s);
             let under = hole.roofs.iter().any(|r| r.area.has(ball.pos.x, ball.pos.s) && ball.pos.y < r.under);
-            let now = Watched { id, ball, rest: 0.0, air: 0.0, fall: 0.0, falling: None, holed, under, rim: 0.0, inside: false, high: false };
+            let now = Watched { id, ball, rest: 0.0, air: 0.0, fall: 0.0, falling: None, holed, under, rim: 0.0, inside: false, landed: false, high: false };
             let Some(i) = self.balls.iter().position(|b| b.id == id) else {
                 self.balls.push(now);
                 continue;
@@ -614,22 +623,19 @@ impl Caddie {
             out.push(sounds::falling(true));
         }
         self.sinking &= over;
-        let fell = events.contains(&Event::FellIn);
-        if fell && over {
+        if over && events.contains(&Event::FellIn) {
             out.push(sounds::splash(true));
         }
-        // Lower than the lawn, and no pit is there.
+        // As good as on the bottom of the cup, whatever fits in there.
         let edge = hole.floor(hole.cup.0 + CUP_RADIUS + 0.3, hole.cup.1);
-        let deep = |p: Vec3| p.y < edge - 0.25 && (p.x - hole.cup.0).hypot(p.s - hole.cup.1) < CUP_RADIUS + 1.6;
+        let deep = |p: Vec3| p.y < edge - 0.85 && (p.x - hole.cup.0).hypot(p.s - hole.cup.1) < CUP_RADIUS + 1.6;
         let own = w.foot.is_none().then_some((OURS, Vec3 { x, y, s }));
         let mut now = Vec::new();
         for &(id, at) in own.iter().chain(scene.cars) {
             let (pan, gain) = if id == OURS { (0.0, 1.0) } else { place(scene, at.x, at.s, 24.0) };
             let quiet = |s: Shot| if id == OURS { s } else { s.placed(pan, gain * 0.7).aside() };
             let before = self.stuck.contains(&id);
-            // On the way out it is still in there.
-            let rises = id == OURS && before && w.car.fall.rise > 0.6;
-            let is = deep(at) && !rises || id == OURS && (fell && !over || before && w.crashed > 0.0 && !rises);
+            let is = deep(at);
             if is && !before {
                 let hard = if id == OURS { w.car.fall.rise.abs().hypot(w.car.speed) } else { 5.0 };
                 out.extend(sounds::stuck(hard).map(|s| quiet(s.vary(rng, 0.03))));
