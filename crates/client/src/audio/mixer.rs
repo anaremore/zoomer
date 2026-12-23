@@ -7,6 +7,7 @@ use super::{
     ambience::Ambience,
     dsp::{BLOCK, DcBlock, Limiter, Smooth, Svf, finite, lerp},
     engine::Engine,
+    green::{Green, Greens},
     horn::{Horns, Siren},
     players::{OTHERS, Other, Players},
     shots::{Shot, Shots},
@@ -65,6 +66,8 @@ pub struct State {
     pub tried: u8,
     /// Music sits quietly in the background.
     pub muffled: bool,
+    /// All of Putt Palace, and nothing anywhere else.
+    pub green: Green,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -107,6 +110,7 @@ pub struct Mixer {
     players: Players,
     voices: Voices,
     shots: Shots,
+    greens: Greens,
     volumes: [Smooth; 5],
     world: Smooth,
     sea: Smooth,
@@ -141,6 +145,7 @@ impl Mixer {
             players: Players::new(rate),
             voices: Voices::new(rate),
             shots: Shots::new(rate),
+            greens: Greens::new(rate),
             volumes: std::array::from_fn(|_| Smooth::new(0.0, 0.03, rate)),
             world: Smooth::new(0.0, 0.05, rate),
             sea: Smooth::new(0.0, 0.3, rate),
@@ -167,6 +172,7 @@ impl Mixer {
                 self.traffic.follow(&state.near);
                 self.players.follow(&state.others);
                 self.voices.follow(&state.speakers);
+                self.greens.follow(&state.green);
             }
             Command::Shot(shot) => {
                 self.duck_target = self.duck_target.max(shot.duck);
@@ -206,6 +212,7 @@ impl Mixer {
             self.tried.control((sim::CarKind::Coupe, next), self.state.tried > 0, 1.0);
             self.players.control();
             self.voices.control();
+            self.greens.control();
         }
         self.left_in_block -= 1;
 
@@ -236,16 +243,18 @@ impl Mixer {
         let [shots, ui] = self.shots.tick();
         let song = self.music.tick(music);
         let voices = self.voices.tick();
+        let green = self.greens.tick();
+        let shore = self.greens.sea();
 
         let mut out = [0.0; 2];
         for i in 0..2 {
             let background = ((engine[i] + others.engines[i]) * engine_level
-                + (around.world[i] + traffic[i] + siren + others.signals[i]) * sfx)
+                + (around.world[i] + traffic[i] + siren + others.signals[i] + green[i]) * sfx)
                 * room;
             let low = self.muffle_low[i].tick(song[i]).low;
             let song = lerp(song[i], low * 0.5, muffle) * music_level * lerp(1.0, room, 0.7);
             let mix = (background + (shots[i] + horn) * sfx) * world
-                + around.sea[i] * sea * sfx * room
+                + around.sea[i] * shore[i] * sea * sfx * room
                 + (ui[i] + tried * 0.7) * sfx
                 + voices[i] * voice_level
                 + song;

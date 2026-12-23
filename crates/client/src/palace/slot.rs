@@ -40,6 +40,8 @@ const STOPS: [f32; 3] = [1.6, 2.4, 3.3];
 /// The last one takes longer if it could still be a win.
 const SUSPENSE: f32 = 0.9;
 const SHOWS: f32 = 3.2;
+/// Alone, the next hole is only a moment away. So a ball that is about to drop well makes it hurry.
+const QUICK: [f32; 3] = [0.9, 1.1, 1.3];
 /// Radians per second.
 const SPEED: f32 = 15.0;
 
@@ -59,6 +61,7 @@ struct Go {
     at: u32,
     sides: [u8; 3],
     wins: bool,
+    quick: bool,
 }
 
 impl Go {
@@ -79,11 +82,14 @@ impl Go {
                 (if r(5) < 0.7 { [a, a, c] } else { [a, c, (c + 1 + side(6) % (SIDES - 1)) % SIDES] }, false)
             }
         };
-        Self { at, sides, wins }
+        Self { at, sides, wins, quick: false }
     }
 
     /// When reel `k` stops.
     fn stop(&self, k: usize) -> f32 {
+        if self.quick {
+            return QUICK[k];
+        }
         STOPS[k] + if k == 2 && self.sides[0] == self.sides[1] { SUSPENSE } else { 0.0 }
     }
 
@@ -121,6 +127,8 @@ pub struct State {
     rolls: Vec<bool>,
     lost: Vec<bool>,
     done: Vec<bool>,
+    /// Whether it has hurried already.
+    hurried: bool,
     /// When it goes by itself, in steps of the hole.
     idle: u32,
 }
@@ -184,10 +192,22 @@ pub fn run(
     };
     it.done.resize(cards.len(), false);
     for (i, &(done, strokes)) in cards.iter().enumerate() {
-        if done && !it.done[i] {
+        if done && !it.done[i] && !it.hurried {
             cause = cause.max(score(strokes));
         }
         it.done[i] = done;
+    }
+    if room.is_none() && !it.hurried && sinks(w) && let Some(cause) = score(round.card[round.hole]) {
+        // If the reels turn already, they go on.
+        let (at, seen) = match it.go {
+            Some(go) if now - go.at > TICK_RATE / 2 => (now - (TURNS * TICK_RATE as f32) as u32, TURNS),
+            _ => {
+                heard.write(Marvel::Lever.at(props::jackpot(hole) * v(6.0, 8.0, 0.0)));
+                (now, 0.0)
+            }
+        };
+        (it.go, it.next, it.seen) = (Some(Go { quick: true, ..Go::new(game.seed, at, cause) }), None, seen);
+        it.hurried = true;
     }
     if now >= it.idle {
         it.idle = now + ((34.0 + 22.0 * rand((game.seed % 9973) as i32, now as i32 / 64)) * TICK_RATE as f32) as u32;
@@ -250,7 +270,7 @@ pub fn run(
         it.seen = t;
         if t > go.ends() {
             (it.last, it.go) = (go.sides, None);
-        } else if let Some((cause, _)) = it.next && cause > Cause::Stroke && t < STOPS[0] - 0.4 {
+        } else if let Some((cause, _)) = it.next && cause > Cause::Stroke && !go.quick && t < STOPS[0] - 0.4 {
             // The reels still turn, so nobody can tell that they have made up their mind.
             it.go = Some(Go { at: go.at, ..Go::new(game.seed, go.at, cause) });
             it.next = None;

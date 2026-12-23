@@ -19,7 +19,7 @@ use crate::{
         Menu,
         ui::{El, Fonts, INK, bold, column, dot, line, medium, space, spring},
     },
-    net::{Room, Session, Status},
+    net::{Request, Room, Session, Status},
     scene::Draw,
     settings::{PLAYER_COLORS, Settings},
     track::at,
@@ -293,11 +293,12 @@ fn others(game: &Game, session: &Session) -> Option<El> {
         let done = usize::from(p.card.holes) > round.hole;
         let (text, ink) = match p.card.strokes[round.hole] {
             _ if !p.connected => ("gone".into(), DIM),
+            _ if done && p.card.eager => ("ready".into(), ACCENT),
             n if done && u32::from(n) >= MOST_STROKES => ("took ten".into(), DIM),
             n if done => (format!("in, {n}"), ACCENT),
             _ => ("playing".into(), CREAM),
         };
-        let name = El::new(Node { max_width: px(190), overflow: Overflow::clip(), ..default() })
+        let name = El::new(Node { max_width: px(150), overflow: Overflow::clip(), ..default() })
             .kids([medium(&p.name, if p.name.chars().count() > 11 { 15.0 } else { 21.0 }, CREAM)]);
         line(10.0).kids([dot(14.0, print(PLAYER_COLORS[usize::from(p.color) % PLAYER_COLORS.len()].1)), name, spring(), medium(text, 20.0, ink)])
     });
@@ -351,16 +352,33 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
             [all @ .., last] => format!("{} and {last} are still playing", all.join(", ")),
             [] => String::new(),
         };
-        let most = time_left(game).map_or(String::new(), |t| format!(", {} at most", clock(t)));
-        let view = names.hint(Action::Camera);
+        // The server may have less patience.
+        let until = room.green.map_or(u32::MAX, |g| g.until.saturating_sub(game.world.tick)) as f32 / TICK_RATE as f32;
+        let most = time_left(game).map_or(String::new(), |t| format!(", {} at most", clock(t.min(until))));
+        let (view, on) = (names.hint(Action::Camera), names.hint(Action::Door));
         let watch = if game.spectates.is_some() { format!("{view}: the next one, or back to you") } else { format!("{view}: watch them") };
-        text = format!("{text}\n{who}{most}\n{watch}").trim_start().into();
+        let on = if is_eager(room) { "You are ready to go on".into() } else { format!("{on}: ready to go on") };
+        text = format!("{text}\n{who}{most}\n{watch}    {on}").trim_start().into();
     }
     Some([say, text])
 }
 
+/// We have said that we want to go on.
+fn is_eager(room: &Room) -> bool {
+    room.players.iter().any(|p| p.id == room.you && p.card.eager)
+}
+
+/// There is no car to get into meanwhile, so the button for that says that we are ready.
+fn go_on(session: Res<Session>, controls: Res<Controls>, game: Res<Game>, mut requests: MessageWriter<Request>) {
+    let Some(round) = game.world.putt.as_ref().filter(|r| r.done && r.next.is_none()) else { return };
+    if controls.newly(Action::Door) && !game.hands_off && in_match(&session).is_some_and(|room| !is_eager(room)) {
+        requests.write(Request::GoOn(round.hole as u8));
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Up>()
+        .add_systems(Update, go_on.after(crate::advance))
         .add_systems(Update, spectate.after(crate::advance).before(Draw))
         .add_systems(Update, draw.after(Draw));
 }

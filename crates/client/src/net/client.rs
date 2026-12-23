@@ -217,6 +217,7 @@ impl Client {
             Request::Rematch => return self.send(ToServer::Rematch),
             Request::Say(say) => return self.send(ToServer::Say(say.clone())),
             Request::SetHear(hear) => return self.send(ToServer::Hear(*hear)),
+            Request::GoOn(hole) => return self.send(ToServer::GoOn(*hole)),
             Request::SetBots(bots) => return self.send(ToServer::Bots(*bots)),
         };
         self.reset(session);

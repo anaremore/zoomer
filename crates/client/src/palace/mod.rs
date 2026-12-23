@@ -30,6 +30,7 @@ mod shows;
 mod slot;
 mod tee;
 
+pub use bath::level as tide;
 pub use ground::SHORE;
 
 pub use shows::{liven, plugin};
@@ -390,10 +391,12 @@ fn standing(kind: sim::CarKind, x: f32, s: f32, yaw: f32) -> (f32, Quat) {
     let hole = putt::hole_at(s);
     let spec = kind.spec();
     let (sin, cos) = yaw.sin_cos();
-    // A car is on its way over the edge of a pit until the rules say that it fell.
+    // A car is on its way over the edge of a pit until the rules say that it fell, and stays level until then.
+    let over = hole.pits.iter().any(|p| p.has(x, s));
+    let edge = if over { 0.0 } else { hole.floor(x, s) };
     let y = |across: f32, ahead: f32| {
         let (x, s) = (x + across * cos + ahead * sin, s - across * sin + ahead * cos);
-        if hole.pits.iter().any(|p| p.has(x, s)) { 0.0 } else { hole.floor(x, s) }
+        if hole.pits.iter().any(|p| p.has(x, s)) { edge } else { hole.floor(x, s) }
     };
     let (w, l) = (spec.half_width * 0.85, spec.half_length * 0.62);
     let [a, b, c, d] = [y(-w, l), y(w, l), y(-w, -l), y(w, -l)];
@@ -490,6 +493,8 @@ pub struct View {
     /// How much it looks into a cup or a pit that something falls into, 0..1, from which side, and at what.
     peek: f32,
     side: f32,
+    /// For how long the ball has been in the cup.
+    sunk: f32,
     drop: Vec3,
 }
 
@@ -508,15 +513,40 @@ fn drops(w: &World) -> Option<Vec3> {
             return Some(cup);
         }
     }
-    if round.sunk {
-        return Some(cup);
+    if sinks(w) { Some(cup) } else { plops(w) }
+}
+
+/// Where the ball lies in a pit, or will in a moment.
+fn plops(w: &World) -> Option<Vec3> {
+    let round = w.putt.as_ref()?;
+    let hole = round.map();
+    let over = |x: f32, s: f32| hole.pits.iter().any(|p| p.has(x, s));
+    let mut ball = w.ball;
+    let (p, v) = (ball.pos, ball.vel);
+    if p.y > -0.2 {
+        if v.x.hypot(v.s) < 0.2 || !(0..=10).any(|k| over(p.x + v.x * k as f32 * 0.1, p.s + v.s * k as f32 * 0.1)) {
+            return None;
+        }
+        let ticks = round.ticks(w.tick);
+        (0..sim::TICK_RATE * 7 / 10).find(|k| hole.roll(&mut ball, Some(ticks + k), sim::DT) == BallEvent::Lost)?;
     }
+    over(ball.pos.x, ball.pos.s).then(|| at(ball.pos.x, 0.0, ball.pos.s))
+}
+
+/// Whether the ball is in the cup, or will be within a second.
+fn sinks(w: &World) -> bool {
+    let Some(round) = w.putt.as_ref() else { return false };
+    if round.sunk {
+        return true;
+    }
+    let hole = round.map();
+    let (x, s) = hole.cup;
     let mut ball = w.ball;
     if round.done || ball.vel.x.hypot(ball.vel.s) < 0.2 || (ball.pos.x - x).hypot(ball.pos.s - s) > 14.0 {
-        return None;
+        return false;
     }
     let ticks = round.ticks(w.tick);
-    (0..sim::TICK_RATE).any(|k| hole.roll(&mut ball, Some(ticks + k), sim::DT) == BallEvent::Holed).then_some(cup)
+    (0..sim::TICK_RATE).any(|k| hole.roll(&mut ball, Some(ticks + k), sim::DT) == BallEvent::Holed)
 }
 
 impl View {
@@ -570,7 +600,10 @@ impl View {
                 let side = way.x.atan2(way.z);
                 let room = |a: &f32| reach(there(drop + Vec3::Y * 1.2), there(over(drop, side + a)));
                 let turns = [0.3, -0.3, 0.9, -0.9, 1.6, -1.6, 2.4, -2.4];
-                self.side = side + turns.into_iter().find(|a| room(a) > 0.99).unwrap_or(0.0);
+                let casino = theme(putt::hole_at(-drop.z)) == Theme::Casino;
+                // Opposite the slot machine, where there is one.
+                let turns = casino.then_some(-side).into_iter().chain(turns);
+                self.side = side + { turns }.find(|a| room(a) > 0.99).unwrap_or(0.0);
                 // It doesn't fly through walls, nor across half the hole.
                 let to = over(drop, self.side);
                 if eye.distance(to) > 20.0 || reach(there(eye), there(to)) < 0.99 {
@@ -584,7 +617,13 @@ impl View {
             self.peek = 0.0;
         }
         let t = self.peek * self.peek * (3.0 - 2.0 * self.peek);
-        (eye.lerp(over(self.drop, self.side), t), aim.lerp(self.drop - Vec3::Y * 0.6, t))
+        // Well done, so up to the slot machine to see what that gives.
+        let round = w.putt.as_ref().filter(|r| r.sunk && r.card[r.hole] < r.map().par && theme(r.map()) == Theme::Casino);
+        self.sunk = round.map_or(0.0, |_| self.sunk + dt);
+        let up = ((self.sunk - 0.3) * 3.0).clamp(0.0, 1.0);
+        let low = self.drop - Vec3::Y * 0.6;
+        let low = round.map_or(low, |r| low.lerp(props::jackpot(r.map()) * v(0.0, 6.0, 2.0), up * up * (3.0 - 2.0 * up)));
+        (eye.lerp(over(self.drop, self.side), t), aim.lerp(low, t))
     }
 }
 

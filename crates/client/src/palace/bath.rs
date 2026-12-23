@@ -22,17 +22,6 @@ use crate::{
     scene::Ground,
 };
 
-/// How high the water stands after this many steps of a hole, 0..1, and how fast it rises, -1..1.
-fn tide(ticks: u32) -> (f32, f32) {
-    const PERIOD: f32 = 9.0;
-    let a = ticks as f32 / TICK_RATE as f32 / PERIOD * TAU;
-    (0.5 - 0.5 * a.cos(), a.sin())
-}
-
-/// How high above the bottom it stands at least and at most, in meters.
-const LOW: f32 = 0.12;
-const HIGH: f32 = 1.15;
-
 /// The bowl: its middle, how far out it is level, how far out it ends, and how deep it is.
 struct Bowl {
     middle: Vec3,
@@ -43,12 +32,11 @@ struct Bowl {
 
 impl Bowl {
     fn of(hole: &Hole) -> Option<Self> {
-        if theme(hole) != Theme::Bath {
-            return None;
-        }
+        hole.water?;
         hole.rises.iter().find_map(|r| match *r {
             Rise::Cone { middle: (x, s), inner, outer, height } if height < 0.0 => {
-                Some(Self { middle: at(x, hole.floor(hole.cup.0, hole.cup.1), s), inner, outer, deep: -height })
+                let bottom = hole.floor(hole.cup.0, hole.cup.1);
+                Some(Self { middle: at(x, bottom, s), inner, outer, deep: -height })
             }
             _ => None,
         })
@@ -61,11 +49,9 @@ impl Bowl {
 }
 
 /// How high the water in the bowl stands for everybody, in meters, if the hole that is on has any.
-#[allow(dead_code)] // The sounds go by it.
 pub fn level(w: &World) -> Option<f32> {
     let round = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace)?;
-    let bowl = Bowl::of(round.map())?;
-    Some(bowl.middle.y + LOW + (HIGH - LOW) * tide(round.ticks(w.tick)).0)
+    round.map().tide(round.ticks(w.tick)).map(|t| t.level)
 }
 
 #[derive(Component)]
@@ -76,8 +62,10 @@ pub enum Part {
     /// Where it goes down.
     Funnel,
     Foam,
-    /// A bit of foam that drifts along: how far out and at which angle, and how large.
-    Fleck(f32, f32, f32),
+    /// Felt that is wet, just outside the edge.
+    Wet,
+    /// A bit of foam that drifts along: how far out and at which angle, how large, and since when.
+    Fleck(f32, f32, f32, f32),
     Duck,
     /// A ring around something that moves, with its number.
     Ring(usize),
@@ -86,7 +74,7 @@ pub enum Part {
 /// How the meshes were made: this far out is their edge.
 const MADE: f32 = 15.0;
 const RINGS: usize = 14;
-const FLECKS: i32 = 54;
+const FLECKS: i32 = 80;
 
 /// What the water does between two pictures.
 #[derive(Default)]
@@ -117,17 +105,18 @@ pub fn run(
 ) {
     let w = &game.world;
     let Some(round) = w.putt.as_ref().filter(|_| w.road == Road::PuttPalace && w.mode == Mode::Golf) else { return };
-    let Some(i) = putt::holes().iter().position(|h| theme(h) == Theme::Bath) else { return };
+    let Some(i) = putt::holes().iter().position(|h| h.water.is_some()) else { return };
     let (Some(bowl), Some(fades)) = (Bowl::of(&putt::holes()[i]), fades) else { return };
     if round.hole.abs_diff(i) > 1 || game.paused {
         return;
     }
     let ticks = if round.hole == i { round.ticks(w.tick) } else { w.tick };
-    let ((full, flow), dt) = (tide(ticks), time.delta_secs().min(0.05));
-    let high = LOW + (HIGH - LOW) * full;
-    let (top, edge) = (bowl.middle.y + high, bowl.edge(high));
+    let Some(sim::putt::Tide { level: top, flow }) = putt::holes()[i].tide(ticks) else { return };
+    let dt = time.delta_secs().min(0.05);
+    let high = top - bowl.middle.y;
+    let edge = bowl.edge(high);
     let falls = (-flow).max(0.0);
-    let pull = 0.35 + 1.5 * falls;
+    let pull = 0.3 + 0.8 * flow.abs() + 0.7 * falls;
     let it = &mut *state;
     it.turned += pull * dt * 0.8;
     let now = ticks as f32 / TICK_RATE as f32;
@@ -224,21 +213,23 @@ pub fn run(
                 (t.translation, t.scale) = (bowl.middle.with_y(top + 0.03), v(wide * wobble, 1.0, wide * wobble));
                 t.rotation = Quat::from_rotation_y(-it.turned * 0.25);
             }
-            Part::Fleck(r, a, size) => {
-                let speed = (flow * 3.0 * (*r / edge).sqrt(), pull * 9.0 / (*r + 1.5));
+            Part::Wet => (t.translation, t.scale) = (bowl.middle.with_y(top), Vec3::splat(wide)),
+            Part::Fleck(r, a, size, age) => {
+                let speed = (flow * 3.0 * (*r / edge).sqrt(), pull * 12.0 / (*r + 1.5));
                 *r += speed.0 * dt;
                 *a += speed.1 / *r * dt;
-                // Gone down the drain, or washed up. The next one comes from the other end.
-                if *r < CUP_RADIUS * 0.7 {
-                    *r = edge - 0.3;
-                } else if *r > edge - 0.3 {
-                    *r = if flow > 0.0 { CUP_RADIUS + 0.4 } else { edge - 0.31 };
+                *age += dt;
+                // Gone down the drain, or washed up. The next one comes up anywhere.
+                if *r < CUP_RADIUS * 0.7 || (*r > edge - 0.3 && flow > 0.0) {
+                    let more = (air.chance() + 1.0) / 2.0;
+                    (*r, *age) = (CUP_RADIUS + 1.0 + (edge - CUP_RADIUS - 1.6) * more.max(0.0).sqrt(), 0.0);
                 }
+                *r = r.min(edge - 0.3);
                 let (sin, cos) = a.sin_cos();
                 let way = v(cos, 0.0, sin) * speed.0 + v(-sin, 0.0, cos) * speed.1;
                 t.translation = bowl.middle.with_y(top + 0.04) + v(cos, 0.0, sin) * *r;
                 t.rotation = Quat::from_rotation_y((-way.z).atan2(way.x));
-                let grown = ((*r - 1.0) / 3.0).min((edge - *r) / 1.5 + 0.2).clamp(0.1, 1.0);
+                let grown = ((*r - 1.0) / 3.0).min((edge - *r) / 1.5 + 0.2).clamp(0.1, 1.0) * (*age * 2.0).min(1.0);
                 t.scale = v((0.5 + way.length() * 0.6) * *size, 1.0, *size) * grown;
             }
             Part::Duck => {
@@ -331,7 +322,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let fleck = meshes.add(pool(&m, |p| if p.x < -0.5 { 0.0 } else { 0.85 }));
     for k in 0..FLECKS {
         let r = CUP_RADIUS + (bowl.inner - CUP_RADIUS) * rand(k, 701).sqrt();
-        add(fleck.clone(), true, Part::Fleck(r, rand(k, 702) * TAU, 0.8 + 0.7 * rand(k, 703)));
+        add(fleck.clone(), true, Part::Fleck(r, rand(k, 702) * TAU, 0.8 + 0.7 * rand(k, 703), 1.0));
     }
     let rings = [0.75, 0.55, 0.35, 0.15].map(|solid| {
         let mut m = Shape::new();
@@ -341,21 +332,21 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     for k in 0..RINGS {
         add(rings[0].clone(), true, Part::Ring(k));
     }
-    // Felt that has just been under water.
+    // Felt that has just been under water: up the slope from the edge, and dry again further on.
     let mut m = Shape::new();
-    let (low, high) = (bowl.edge(LOW), bowl.edge(HIGH) + 0.5);
-    let y = |r: f32| (r - bowl.inner) / (bowl.outer - bowl.inner) * bowl.deep + 0.035;
+    let steep = bowl.deep / (bowl.outer - bowl.inner);
+    let bands = [0.99, 1.03, 1.08, 1.18].map(|r| r * MADE);
     for k in 0..64 {
-        for (a, b) in [(low - 0.4, high - 0.6), (high - 0.6, high)] {
+        for band in bands.windows(2) {
             let p = |r: f32, k: usize| {
                 let (sin, cos) = (k as f32 / 64.0 * TAU).sin_cos();
-                v(cos * r, y(r).max(0.035), sin * r)
+                v(cos * r, (r - MADE) * steep + 0.04, sin * r)
             };
-            face(&mut m, [p(a, k), p(a, k + 1), p(b, k + 1), p(b, k)], Vec3::Y, 0x12493F);
+            face(&mut m, [p(band[0], k), p(band[0], k + 1), p(band[1], k + 1), p(band[1], k)], Vec3::Y, 0x12493F);
         }
     }
-    let wet = meshes.add(pool(&m, |p| if p.with_y(0.0).length() > high - 0.1 { 0.0 } else { 0.48 }));
-    commands.spawn((tag.clone(), Mesh3d(wet), Transform::from_translation(bowl.middle), Visibility::default(), NotShadowCaster, Clear(false)));
+    let dry = |p: Vec3| (1.0 - (p.with_y(0.0).length() / MADE - 1.0) / 0.17).clamp(0.0, 1.0);
+    add(meshes.add(pool(&m, |p| 0.5 * dry(p))), false, Part::Wet);
     commands.insert_resource(Rings(rings));
     let mut m = Shape::new();
     duck(&mut m, 1.0);

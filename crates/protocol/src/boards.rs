@@ -38,10 +38,18 @@ pub struct Board {
 
 impl Board {
     pub fn is_valid(&self) -> bool {
+        // Mini golf is not among these yet: this is what keeps it off the boards.
         (self.road as usize) < sim::Road::ALL.len()
             && (self.density as usize) < SPACINGS.len()
             && (self.damage as usize) < sim::Harm::ALL.len()
             && (self.weather as usize) < sim::Weather::ALL.len()
+    }
+
+    /// What ranks a round on it, the lowest is best.
+    pub fn score(&self, claim: &sim::Outcome) -> u32 {
+        let road = sim::Road::from_index(self.road);
+        // Nothing else about it matters for that.
+        sim::Setup { road, mode: self.mode.into(), density: 0, car: Default::default(), harm: Default::default(), weather: Default::default(), seed: 0 }.score(claim)
     }
 }
 

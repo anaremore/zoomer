@@ -17,6 +17,7 @@
 //!   across, and along from the beginning of the hole
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
 //!   begins. Nobody is at the wheel then.
+//! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
@@ -28,6 +29,7 @@ use sim::{CarKind, Forecast, Harm, Life, Mode, Road};
 use crate::{
     Game, MatchSetup,
     hud::Hud,
+    net::{Remote, Session},
     offscreen::Canvas,
     people::cast,
     scene::Still,
@@ -70,6 +72,7 @@ struct Card {
     lie: Option<[f32; 2]>,
     drive: Option<[f32; 4]>,
     roll: Option<[f32; 4]>,
+    rival: bool,
     time: u32,
     act: String,
 }
@@ -92,6 +95,7 @@ impl Card {
                 "race" => c.race = true,
                 "rain" => c.rain = true,
                 "hud" => c.hud = true,
+                "rival" => c.rival = true,
                 "calm" => c.calm = true,
                 "talk" => c.talk = true,
                 "brutal" => c.brutal = true,
@@ -133,6 +137,8 @@ struct Rack {
     frame: u32,
     /// Told when it changes, to find the second at which a clip should begin.
     life: Life,
+    /// The game as another player has it.
+    rival: Option<sim::World>,
 }
 
 pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
@@ -142,10 +148,22 @@ pub fn plugin(app: &mut App, list: &str, folder: String, only: &str) {
     if let Err(e) = std::fs::create_dir_all(&folder) {
         eprintln!("Could not create {folder}: {e}");
     }
-    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive })
+    app.insert_resource(Rack { folder, cards, now: 0, frame: 0, life: Life::Alive, rival: None })
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / RATE))
         .add_systems(First, take)
+        .add_systems(Update, guest.after(crate::net::Receive).before(crate::scene::Draw))
         .add_systems(PostUpdate, clear.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate));
+}
+
+/// The other player, whom the connection would have cleared away.
+fn guest(rack: Res<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
+    if let Some(theirs) = &rack.rival {
+        session.status = crate::net::Status::Playing;
+        session.remotes = vec![seen(theirs)];
+        let mut ball = sim::Guest::new(1);
+        ball.ball = theirs.ball;
+        game.world.guests = vec![ball];
+    }
 }
 
 fn take(
@@ -211,7 +229,21 @@ fn take(
         }
     }
     let (begins, sent) = ((card.after * RATE as f32) as u32, card.drive.is_some() || card.roll.is_some());
-    if frame < begins || !sent {
+    if card.rival {
+        hold(card, &mut game.world);
+        if frame == 0 {
+            rack.rival = None;
+        } else if frame == begins {
+            let mut theirs = game.world.clone();
+            send(card, &mut theirs);
+            rack.rival = Some(theirs);
+        }
+        if let Some(theirs) = &mut rack.rival {
+            for _ in 0..sim::TICK_RATE / RATE {
+                theirs.step(sim::Input::default(), &mut Vec::new());
+            }
+        }
+    } else if frame < begins || !sent {
         hold(card, &mut game.world);
     } else if frame == begins {
         (game.bot, game.adrift) = (false, true);
@@ -285,6 +317,22 @@ fn hold(card: &Card, w: &mut sim::World) {
         let s = hole.from + s;
         w.ball.pos = sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s };
         w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 0.0 };
+    }
+}
+
+/// A player as the others get to see them: nobody is told how high their car is.
+fn seen(w: &sim::World) -> Remote {
+    Remote {
+        id: 1,
+        slot: 1,
+        kind: w.car.kind,
+        car: sim::Vec3 { x: w.car.x, y: 0.0, s: w.car.s },
+        car_speed: w.car.speed,
+        yaw: w.car.yaw,
+        crashed: w.crashed > 0.0,
+        ball: w.ball.pos,
+        ball_speed: w.ball.vel.x.hypot(w.ball.vel.s),
+        ..Remote::default()
     }
 }
 

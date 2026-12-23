@@ -249,6 +249,8 @@ pub enum Request {
     SetHear(protocol::Hear),
     /// Host only.
     SetBots(protocol::Bots),
+    /// Done with this hole of mini golf, and no need to wait for bots.
+    GoOn(u8),
 }
 
 /// The connection, for the few places outside this module that need it.

@@ -32,6 +32,7 @@ mod badge;
 mod boards;
 mod binds;
 mod bodywork;
+mod caddie;
 mod card;
 mod cargo;
 mod chat;
@@ -144,6 +145,8 @@ pub struct Game {
     pub prize: Option<CarKind>,
     /// A bot that gets out of its car, for pictures.
     pub actor: Option<stroll::Actor>,
+    /// Drives instead of the usual bot in mini golf.
+    caddie: caddie::Caddie,
     /// The end of the round in slow motion.
     pub finale: Option<finale::Finale>,
     /// We are done and wait, and somebody else sets something off at the hole: seconds
@@ -216,6 +219,7 @@ impl Game {
             hurt: default(),
             prize: None,
             actor: None,
+            caddie: default(),
             finale: None,
             guest: None,
             film: default(),
@@ -857,7 +861,8 @@ fn advance(
     if game.world.combo == 0 {
         game.chain = default();
     }
-    let bot = game.bot.then(|| sim::bot::drive(&game.world));
+    let g = &mut *game;
+    let bot = g.bot.then(|| if g.world.putt.is_some() { g.caddie.press(&g.world) } else { sim::bot::drive(&g.world) });
     for i in 0..due.steps {
         let before = events.len();
         let drive = match &mut game.actor {

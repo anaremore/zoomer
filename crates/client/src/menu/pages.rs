@@ -144,7 +144,7 @@ fn mode_name(mode: Mode) -> &'static str {
 
 fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
-        _ if setup.is_putt() => "Fewest strokes wins. Ten strokes or 90 seconds end a hole.",
+        _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
     }
@@ -1024,7 +1024,7 @@ fn seat(v: &View, player: Option<&Player>, room: &Room, rows: Rows) -> El {
     };
     let talks = if p.id == room.you { v.voice.is_sending() } else { v.voice.is_talking(p.id) };
     let tag_text = name_tag(v, p);
-    let mut notes = vec![p.car.spec().name];
+    let mut notes = vec![room.setup.car(p.car).spec().name];
     notes.extend([&*tag_text, &*volume].into_iter().filter(|t| !t.is_empty()));
     let friend = p.who.is_some_and(|c| v.friends.is_friend(c));
     let mut name = line(10.0).kids([bold(&p.name, 27.0, rows.ink(id, CREAM))]);

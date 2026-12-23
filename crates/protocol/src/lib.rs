@@ -34,7 +34,7 @@ pub use lobby::{
     Lobbies, Lobby, MAX_LIST, MAX_LISTED, NOBODY, PASSWORD_LENGTH, Password, clean_lobby_name,
     decode_lobbies, default_lobby_name, encode_lobbies,
 };
-pub use putt::{Card, Green, Putted, putt_score};
+pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use social::{Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
@@ -43,7 +43,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 20;
+pub const VERSION: u16 = 21;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -190,6 +190,8 @@ pub enum ToServer {
     Finish(Finish),
     /// Instead of that, for every hole of mini golf.
     Putted(Putted),
+    /// Done with this hole, and ready for the next.
+    GoOn(u8),
     Play(Play),
     Say(Say),
     /// Host only: who hears whom during the match.
@@ -998,7 +1000,7 @@ mod tests {
                     slot: id,
                     bot: true,
                     deaths: 255,
-                    card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX },
+                    card: Card { holes: 9, strokes: [10; 9], sunk: true, spent: u32::MAX, eager: true },
                     result: Some(Score {
                         finish: Finish { ticks: u32::MAX, strokes: u16::MAX, style_strokes: 3, helped: true },
                         holed: true,
@@ -1010,7 +1012,7 @@ mod tests {
             seats: 4,
             bots: Bots { count: 3, skill: Skill::Hard },
             starts: Some(u64::MAX),
-            green: Some(Green { hole: 8, since: u32::MAX }),
+            green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
         }
     }
 

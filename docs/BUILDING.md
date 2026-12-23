@@ -14,6 +14,7 @@ If SDL says that XCURSOR or the like is missing, add `libxcursor-dev libxi-dev l
 
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
+`--menu-shots DIR --menu-part putt` walks only through mini golf, and `--menu-part rest` through all but that.
 `--hurt engine=90,front-left=80` starts with those parts broken (0 to 100; also
 `front-right`, `rear-left`, `rear-right`, `drivetrain`, `steering`, `nose`, `tail`, `left`, `right`). `--rain` makes it rain.
 
@@ -98,6 +99,13 @@ Two windows, no hands: start a server, then
 `zoomer --net-join CODE --net-server ws://127.0.0.1:8080`. The bot drives both, and
 the wheel is left alone. `net/auto.rs` lists more switches,
 such as `--net-voice` to talk with a made up voice.
+
+## Sounds of Putt Palace
+
+    ZOOMER_WAVS=<folder> cargo test -p zoomer putt_palace_takes -- --ignored --nocapture
+
+writes each of them to a WAV, and half a minute of five holes with and without something like music.
+`audio/caddie.rs` decides what is heard by watching the balls, so the rules needn't report a knock.
 
 ## Pictures for the README
 

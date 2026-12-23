@@ -352,7 +352,7 @@ impl Boards {
     }
 
     fn score_of(&self, name: &str) -> Option<u32> {
-        Recording::peek(self.read(name)?.get(PROOF..)?).ok().map(|r| r.claim.score())
+        Recording::peek(self.read(name)?.get(PROOF..)?).ok().map(|r| r.setup.score(&r.claim))
     }
 
     // ---------------------------------------------------------------- Talking
@@ -440,7 +440,7 @@ impl Boards {
             s.weather.index(),
             s.car.index()
         );
-        let better = self.score_of(&name).is_none_or(|old| recording.claim.score() < old);
+        let better = self.score_of(&name).is_none_or(|old| s.score(&recording.claim) < old);
         if better {
             self.write(&name, &signed);
         }

@@ -12,6 +12,9 @@ pub struct Green {
     pub hole: u8,
     /// The step at which it begins. Until then everybody looks at the card.
     pub since: u32,
+    /// The step at which it is over for whoever is still playing. Sooner if only bots are, or nobody
+    /// who is there.
+    pub until: u32,
 }
 
 /// The holes that somebody is done with.
@@ -24,6 +27,8 @@ pub struct Card {
     pub sunk: bool,
     /// Steps spent on them, which break a tie.
     pub spent: u32,
+    /// Done with the last one, and in no mood to wait for bots.
+    pub eager: bool,
 }
 
 impl Card {
@@ -35,7 +40,7 @@ impl Card {
         if let Some(on) = self.strokes.get_mut(usize::from(self.holes)) {
             *on = strokes;
             self.holes += 1;
-            self.sunk = sunk;
+            (self.sunk, self.eager) = (sunk, false);
             self.spent = self.spent.saturating_add(spent);
         }
     }
@@ -55,10 +60,4 @@ pub struct Putted {
     pub sunk: bool,
     /// The computer drove for some of the time.
     pub helped: bool,
-}
-
-/// What ranks a round of mini golf: strokes, and then time. Fits any that is possible.
-pub fn putt_score(strokes: u16, ticks: u32) -> u32 {
-    const STROKE: u32 = 1_000_000;
-    u32::from(strokes) * STROKE + ticks.min(STROKE - 1)
 }

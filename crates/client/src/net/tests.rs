@@ -19,6 +19,8 @@ use sim::{CarKind, Mode, World};
 use super::*;
 use crate::{SPACINGS, people::Character, shop::Wear};
 
+mod putt;
+
 const FRAME: Duration = Duration::from_millis(8);
 
 fn ms(n: u64) -> Duration {
@@ -194,6 +196,13 @@ struct Bot {
     slowest_catch_up: u32,
     /// Drives instead of the usual one, knowing where the others seem to be.
     script: Option<Script>,
+    /// The same for mini golf.
+    putter: Option<putt::Putter>,
+    /// What happened on the putting course and when, and how far others moved our ball at once.
+    seen: Vec<(u32, sim::Event)>,
+    jumps: Vec<f32>,
+    /// The steps at which our car or ball pushed somebody else's ball.
+    touched: Vec<u32>,
     /// For every step: our car, where the first of the others seemed to be, and how hard we
     /// were shoved.
     log: HashMap<u32, (sim::Body, Option<sim::Body>, f32)>,
@@ -216,6 +225,10 @@ impl Bot {
             stolen: 0,
             slowest_catch_up: 0,
             script: None,
+            putter: None,
+            seen: Vec::new(),
+            jumps: Vec::new(),
+            touched: Vec::new(),
             log: HashMap::new(),
         }
     }
@@ -224,9 +237,12 @@ impl Bot {
         self.online.0.request(&request, &self.settings, &mut self.session);
     }
 
-    fn drive(&self, world: &mut World) -> sim::Input {
+    fn drive(&mut self, world: &mut World) -> sim::Input {
         if world.clock < self.late {
             return Default::default();
+        }
+        if let Some(putter) = &mut self.putter {
+            return putter.press(world);
         }
         if let Some(script) = self.script {
             return script(world, &self.session);
@@ -271,12 +287,19 @@ impl Bot {
             return;
         }
         let mut events = Vec::new();
+        let (ball, hole) = (world.ball, world.putt.map(|r| r.hole));
         self.online.settle(world, &mut events);
+        if hole.is_some() && world.ball.pos != ball.pos {
+            self.jumps.push((world.ball.pos.x - ball.pos.x).hypot(world.ball.pos.s - ball.pos.s));
+        }
         self.slowest_catch_up = self.slowest_catch_up.max(due.steps);
         let drive = self.drive(world);
         for i in 0..due.steps {
             let before = events.len();
             world.step(if i < due.steered { drive } else { Default::default() }, &mut events);
+            if !world.struck.is_empty() {
+                self.touched.push(world.tick);
+            }
             self.online.stepped(world, &events[before..]);
             if self.script.is_some() {
                 let shoved = events[before..].iter().map(|e| if let sim::Event::Shoved(by) = e { *by } else { 0.0 }).sum();
@@ -287,6 +310,9 @@ impl Bot {
                 let road = all.map(|i| world.vehicle(i).map(|b| (b.x, b.s, world.loose_at(i).is_some())));
                 self.traffic.insert(world.tick, road.collect());
             }
+        }
+        if self.putter.is_some() {
+            self.seen.extend(events.iter().map(|e| (world.tick, *e)));
         }
         self.strokes.resize(world.strokes as usize, world.tick);
         self.stolen += events.iter().filter(|e| matches!(e, sim::Event::HitOther(_))).count() as u32;

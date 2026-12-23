@@ -1390,6 +1390,12 @@ fn place(
         marker.translation.y = roofs.fold(marker.translation.y, |y, r| y.max(r.top + 0.3 + bob));
     }
     marker.scale = Vec3::splat(size);
+    let hole = sim::putt::hole_at(shown.s);
+    let pit = hole.pits.iter().any(|p| p.has(shown.x, shown.s));
+    if w.road == Road::PuttPalace && shown.y < if pit { 0.0 } else { hole.floor(shown.x, shown.s) } - 0.2 {
+        // It is in the cup or in a pit.
+        marker.scale = Vec3::ZERO;
+    }
     // Races have no ball.
     ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
     if w.mode == Mode::Race || game.film.is_rolling() {
@@ -1557,6 +1563,8 @@ fn burst(
             &Burst::Pileup(x, s, v) => {
                 (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
             }
+            // The putts have confetti of their own.
+            Burst::Holed if w.road == Road::PuttPalace => continue,
             Burst::Holed => (courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
     }

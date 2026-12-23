@@ -51,10 +51,15 @@ pub enum Moment {
     Dodge,
     Caught,
     Escape,
+    /// Mini golf: the first tee, a hole in one, any other ball in the cup, and ten strokes.
+    Tee,
+    Ace,
+    Sunk,
+    Ten,
 }
 
 impl Moment {
-    const ALL: [Moment; 17] = [
+    const ALL: [Moment; 21] = [
         Moment::Start,
         Moment::Whiff,
         Moment::Hit,
@@ -72,6 +77,10 @@ impl Moment {
         Moment::Dodge,
         Moment::Caught,
         Moment::Escape,
+        Moment::Tee,
+        Moment::Ace,
+        Moment::Sunk,
+        Moment::Ten,
     ];
 
     /// As written in `lines.txt`.
@@ -94,6 +103,10 @@ impl Moment {
             Moment::Dodge => "dodge",
             Moment::Caught => "caught",
             Moment::Escape => "escape",
+            Moment::Tee => "tee",
+            Moment::Ace => "ace",
+            Moment::Sunk => "sunk",
+            Moment::Ten => "ten",
         }
     }
 
@@ -105,7 +118,7 @@ impl Moment {
             Moment::Hit => 0.35,
             Moment::Streak => 0.5,
             Moment::Crash | Moment::Thrown => 0.75,
-            Moment::Steal => 0.5,
+            Moment::Steal | Moment::Sunk => 0.5,
             Moment::Pileup => 0.3,
             Moment::Overshoot => 0.9,
             // Whoever says the others decides that for themselves.
@@ -115,7 +128,7 @@ impl Moment {
 
     /// The end of a round is worth interrupting for.
     fn urgent(self) -> bool {
-        matches!(self, Moment::Holed | Moment::Finish)
+        matches!(self, Moment::Holed | Moment::Finish | Moment::Ace)
     }
 }
 
@@ -300,7 +313,7 @@ fn listen(
     }
     let mut moments = Vec::new();
     if before.clock < 0.6 && w.clock >= 0.6 {
-        moments.push(Moment::Start);
+        moments.push(if w.putt.is_some() { Moment::Tee } else { Moment::Start });
     }
     before.clock = w.clock;
     before.since_hit += dt;
@@ -318,6 +331,8 @@ fn listen(
             Event::GotIn if w.ride != w.own(w.me as usize) => moments.push(Moment::Steal),
             Event::Thrown(_) => moments.push(Moment::Thrown),
             Event::Holed => moments.push(Moment::Holed),
+            Event::Sunk(_, strokes) => moments.push(if strokes == 1 { Moment::Ace } else { Moment::Sunk }),
+            Event::GaveUp(_) => moments.push(Moment::Ten),
             Event::Finished => moments.push(Moment::Finish),
             _ => {}
         }

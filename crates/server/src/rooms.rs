@@ -670,6 +670,12 @@ impl Rooms {
                 }
                 None
             }
+            ToServer::GoOn(hole) => {
+                if let Phase::Playing { start, .. } = phase {
+                    party.wants_on(key.player, hole, tick_at(start, now));
+                }
+                None
+            }
             ToServer::Leave => {
                 party.leave(key.player, now);
                 None
@@ -2357,6 +2363,14 @@ mod tests {
             }
             t.putt(1, now, 3, 2.0).unwrap();
             t.sunk(1, now, 3).unwrap();
+            if hole > 5 {
+                // One of them alone is not enough.
+                t.say(0, ToServer::GoOn(hole)).unwrap();
+                assert!(t.room().players[0].card.eager);
+            }
+            if hole > 6 {
+                t.say(1, ToServer::GoOn(hole)).unwrap();
+            }
             // The third one never touches the ball.
             let began = t.green().since;
             let mut waited = 0;
@@ -2366,7 +2380,8 @@ mod tests {
                 t.rooms.tick(t.now);
             }
             let long = waited as f32 / 10.0;
-            assert!(if hole == 0 { (75.0..85.0).contains(&long) } else { (18.0..22.0).contains(&long) }, "{hole}: {long}");
+            let expected = if hole == 0 { 75.0..85.0 } else if hole > 6 { 8.0..12.0 } else { 43.0..47.0 };
+            assert!(expected.contains(&long), "{hole}: {long}");
             if t.room().phase != Phase::Results {
                 assert!(t.green().since > began);
                 assert!(t.room().players.iter().all(|p| p.card.holes == hole + 1));
@@ -2378,6 +2393,31 @@ mod tests {
         let results: Vec<Score> = room.players.iter().map(|p| p.result.unwrap()).collect();
         assert_eq!(results.iter().map(|r| (r.holed, r.finish.strokes)).collect::<Vec<_>>(), [(true, 18), (true, 27), (true, 90)]);
         assert!(results[0].finish.ticks < results[1].finish.ticks);
+    }
+
+    #[test]
+    fn mini_golf_goes_on_at_once_without_those_who_leave() {
+        let mut t = Table::palace(3);
+        let now = t.until(5.0);
+        for who in [1, 2] {
+            t.putt(who, now, 2, 1.0).unwrap();
+            t.sunk(who, now + 10, 2).unwrap();
+        }
+        // The host was the last one still playing.
+        t.say(0, ToServer::Leave).unwrap();
+        t.now += SECOND;
+        t.rooms.tick(t.now);
+        t.seats.remove(0);
+        assert_eq!((t.green().hole, t.room().players[0].connected), (1, false));
+        assert_ne!(t.room().host, t.room().players[0].id);
+        // Of the two left, one is done and the other one goes.
+        let now = t.until(5.0);
+        t.putt(0, now, 1, 1.0).unwrap();
+        t.sunk(0, now + 10, 1).unwrap();
+        t.say(1, ToServer::Leave).unwrap();
+        t.now += SECOND;
+        t.rooms.tick(t.now);
+        assert_eq!((t.green().hole, t.room().players[1].card.total()), (2, 3));
     }
 
     #[test]
@@ -3511,7 +3551,7 @@ mod tests {
     /// A lobby of the server's own with bots, and those who drive them.
     fn with_bots(mode: Mode, road: u8, bots: Bots, config: Config) -> (Table, crate::bots::Crew, std::sync::mpsc::Receiver<Hired>, String) {
         let (send, hired) = std::sync::mpsc::channel();
-        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race, balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
+        let preset = Preset { name: "Bots".into(), password: Password::default(), mode, road, density: 1, damage: 1, weather: 0, contact: mode == Mode::Race || road == sim::Road::PuttPalace.index(), balls: true, carts: true, hear: Hear::Everyone, seats: 4, bots };
         let mut t = Table::new(0);
         t.rooms = Rooms::new(Config { lobbies: vec![preset], ..config }).with_crew(send);
         let code = t.rooms.list().lobbies[0].code.clone();
