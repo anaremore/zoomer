@@ -239,7 +239,17 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -
                 Joint::Head,
                 Quat::from_rotation_y(-side * 0.7 * settle) * Quat::from_rotation_x(-0.05),
             );
-            now.pose.turn(Joint::Torso, Quat::from_rotation_y(-side * 0.18 * settle));
+            if seat.bike.is_none() {
+                now.pose.turn(Joint::Torso, Quat::from_rotation_y(-side * 0.18 * settle));
+            }
+        }
+        Act::Wave if seat.bike.is_some() => {
+            // One hand stays on the handlebars.
+            let shake = (t * 10.0).sin();
+            now.pose.turn(Joint::Head, Quat::from_rotation_x(0.1) * Quat::from_rotation_y(0.9 * settle));
+            let out = seat.grip(-1.0) + Vec3::new(-0.36, 0.50 + shake * 0.05, 0.22 + shake * 0.07);
+            now.hand(frame, -1.0, seat.grip(-1.0).lerp(out, settle));
+            now.pose.turn(Joint::HandL, Quat::from_rotation_z(-0.5) * Quat::from_rotation_x(shake * 0.5));
         }
         Act::Wave => {
             let shake = (t * 10.0).sin();

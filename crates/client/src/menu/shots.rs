@@ -344,7 +344,7 @@ fn script() -> Vec<Step> {
         LEFT,
         Check("the taxi is locked too", |w| w.resource::<Menu>().car(settings(w)) == (CarKind::Taxi, true)),
         LEFT,
-        Check("past them comes the police car", |w| settings(w).car == CarKind::Police),
+        Check("past them comes the scooter", |w| settings(w).car == CarKind::Scooter),
         Check("the car on the road has not changed", |w| {
             game(w).world.car.kind == CarKind::Coupe
         }),

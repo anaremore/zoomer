@@ -127,7 +127,10 @@ pub fn bars(kind: CarKind, paint: Rgb) -> Option<Shape> {
 /// The soft dark patch under it, which stays on the road when it leans.
 pub fn shade(kind: CarKind) -> Shape {
     let mut m = Shape::new();
-    grounded(&mut m, 0.20, kind.spec().half_length * 0.86);
+    let l = kind.spec().half_length * 0.86;
+    grounded(&mut m, 0.20, l);
+    // Under a car nobody sees the gap in the middle of it.
+    m.glowing().floor((-0.011, 0.011), (-l * 0.6, l * 0.6), 0.013, 0x251C3C);
     m
 }
 
@@ -169,10 +172,21 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
     // Slides to the inside, and back to make room.
     pose.hips = Vec3::new(stance.lean * 0.05, 0.0, tuck * 0.07);
     // Hangs in a little further than the bike does, but looks at the road with level eyes.
-    // Somebody with short arms leans forward to get there at all.
-    let short = (0.53 - frame.arm - frame.forearm).max(0.0) * 1.6;
-    let forward = 0.16 + tuck * 0.62 + short + stance.pitch.max(0.0) * 0.6;
-    pose.turn(Joint::Torso, Quat::from_rotation_z(-stance.lean * 0.14) * Quat::from_rotation_x(-forward));
+    let grips = [-1.0, 1.0].map(|side| {
+        from_bike.transform_point3(steer(kind, stance.steered).transform_point(grip(kind, side)))
+    });
+    let mut forward = 0.10 + tuck * 0.62 + stance.pitch.max(0.0) * 0.6;
+    // And as far forward as it takes to get hold of both ends of the handlebars.
+    let arms = (frame.arm + frame.forearm + 0.05) * 0.97;
+    for _ in 0..16 {
+        pose.turn(Joint::Torso, Quat::from_rotation_z(-stance.lean * 0.14) * Quat::from_rotation_x(-forward));
+        let places = pose.places(frame);
+        let far = |joint: Joint, to: Vec3| places[joint as usize].translation.distance(to);
+        if far(Joint::ArmL, grips[0]).max(far(Joint::ArmR, grips[1])) < arms {
+            break;
+        }
+        forward += 0.05;
+    }
     let turn = (stance.lean * 0.35 + stance.steered * 0.4).clamp(-0.5, 0.5);
     pose.turn(
         Joint::Head,
@@ -190,9 +204,8 @@ pub fn rides(kind: CarKind, frame: &Frame, stance: &Stance) -> Pose {
         }
         pose.step(frame, side, from_bike.transform_point3(to), toes);
     }
-    for side in [-1.0, 1.0] {
-        let at = steer(kind, stance.steered).transform_point(grip(kind, side));
-        pose.reach(frame, side, from_bike.transform_point3(at));
+    for (side, at) in [-1.0, 1.0].into_iter().zip(grips) {
+        pose.reach(frame, side, at);
     }
     pose
 }
@@ -279,7 +292,7 @@ fn scooter() -> Make {
         head: HEAD,
         grip: GRIP,
         dial: DIAL,
-        seat: v(0.0, 0.80, 0.30),
+        seat: v(0.0, 0.80, 0.23),
         peg: v(0.135, 0.325 + ANKLE * 0.86, -0.14),
         pillion: v(0.0, 0.825, 0.66),
         mascot: v(0.0, 0.525, -0.68),
