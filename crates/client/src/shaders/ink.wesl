@@ -52,10 +52,9 @@ fn edge(at: vec4<f32>, distance: f32) -> f32 {
     let width = size.y / 900.0 * mix(0.9, 2.1, clamp(9.0 / distance, 0.0, 1.0));
     let here = prepass_depth(at, 0u);
     var most = 0.0;
-    let steps = array<vec2<f32>, 4>(
-        vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.7, 0.7), vec2<f32>(0.7, -0.7),
-    );
-    for (var i = 0; i < 4; i++) {
+    // Every edge crosses one of the two, and each more costs as much again.
+    let steps = array<vec2<f32>, 2>(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0));
+    for (var i = 0; i < 2; i++) {
         let step = vec4<f32>(steps[i] * width, 0.0, 0.0);
         if any(at.xy + step.xy >= size) || any(at.xy - abs(step.xy) < vec2<f32>(0.0)) {
             continue;
