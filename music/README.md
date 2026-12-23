@@ -9,6 +9,7 @@ between them.
 | `coast/` | on coastal courses |
 | `city/` | on city courses |
 | `drift/`, `street/`, `beach/` | on courses that are still being built |
+| `putt/` | at Putt Palace (empty: what `beach/` has) |
 | `finish/` | once, in the slow motion at the finish: 7 to 8 seconds long |
 | `results/` | after holing out (empty: the course music carries on) |
 

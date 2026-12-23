@@ -236,6 +236,10 @@ impl Ink {
         let count = Vec4::splat(lamps.len().min(LAMPS) as f32);
         Self { look, lamps: LampList { count, list } }
     }
+
+    pub fn has_lamps(&self) -> bool {
+        self.lamps.count.x > 0.0
+    }
 }
 
 impl Default for Ink {
@@ -344,6 +348,8 @@ pub enum Surface {
     Gold,
     /// A flat piece of mirror in this color, on a disco ball.
     Mirror,
+    /// Mown, with lines that say which way it slopes. Lit by lamps like `Wet`, but mirrors nothing.
+    Felt,
 }
 
 impl Surface {
@@ -360,6 +366,7 @@ impl Surface {
             Surface::Chrome => 8.0,
             Surface::Gold => 9.0,
             Surface::Mirror => 10.0,
+            Surface::Felt => 11.0,
         }
     }
 }
@@ -969,10 +976,10 @@ impl Shape {
         }
     }
 
-    /// Everything but the wet ground, and the wet ground. Only the second needs to know
+    /// Everything but wet ground and felt, and those two. Only the second part needs to know
     /// the lamps around it, and the card is much quicker with things that share an `Ink`.
     pub fn parted(&self) -> [Shape; 2] {
-        [false, true].map(|wet| self.only(|_, surface| (surface == 5.0) == wet))
+        [false, true].map(|wet| self.only(|_, surface| (surface == 5.0 || surface == 11.0) == wet))
     }
 
     pub fn is_empty(&self) -> bool {

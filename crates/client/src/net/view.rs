@@ -49,6 +49,13 @@ pub struct Ghost {
     pub look: Palette,
 }
 
+impl Ghost {
+    /// With this share of it left.
+    pub fn thinned(solid: f32) -> Self {
+        Self { solid: Vec4::splat(solid), ..Self::default() }
+    }
+}
+
 impl Material for Ghost {
     fn fragment_shader() -> ShaderRef {
         "embedded://zoomer/shaders/ink.wesl".into()
@@ -497,7 +504,12 @@ fn cars(
             }
             fall = *f;
         }
-        let place = at(road, r.car.x, fall.y, r.car.s);
+        let (y, tilt) = if road == sim::Road::PuttPalace {
+            crate::palace::standing(r.kind, r.car.x, r.car.s, r.yaw + r.drift)
+        } else {
+            (fall.y, scene::dive(fall.y))
+        };
+        let place = at(road, r.car.x, y, r.car.s);
         // Measured from the nearest end, since a bus is long.
         let distance = camera.translation.distance(place) - r.kind.spec().half_length;
         // Whole on the grid, where nobody has to see past them yet.
@@ -542,7 +554,7 @@ fn cars(
             mesh.0 = want;
         }
         t.translation = place;
-        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * scene::dive(fall.y) * wear::sag(&r.damage);
+        t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
     }
 }
 

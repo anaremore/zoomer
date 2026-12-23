@@ -57,6 +57,7 @@ mod menu;
 mod mirror;
 mod net;
 mod offscreen;
+mod palace;
 mod parts;
 mod people;
 mod photo;
@@ -267,8 +268,14 @@ impl Game {
         let counts = counts && Road::ALL.contains(&self.road);
         self.recorder = counts.then(|| sim::Recorder::new(setup));
         if let Some(s) = self.at {
-            self.world.car.s = s;
-            self.world.drop_ball(70.0);
+            if self.road == Road::PuttPalace {
+                // Every hole begins at its tee.
+                let hole = sim::putt::holes().iter().position(|h| s < h.to).unwrap_or(0);
+                self.world.go_to_hole(hole, 0);
+            } else {
+                self.world.car.s = s;
+                self.world.drop_ball(70.0);
+            }
         }
         self.world.car.damage = self.hurt;
         if self.encore {
@@ -610,7 +617,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin),
+            (foot::plugin, legends::plugin, epic::plugin, palace::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin),

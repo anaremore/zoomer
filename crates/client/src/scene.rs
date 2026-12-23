@@ -19,7 +19,7 @@ use crate::{
     Burst, Game,
     art::{Ink, LAMPS, Lamp, Print, Rgb, Shape, Sky, build_all, scatter},
     courses::{self, Less, Stage},
-    cup, rides,
+    cup, palace, rides,
     epic::{entrance::Arrivals, puffs::{self, Puff, Puffs}},
     garage,
     input::Controls,
@@ -496,7 +496,7 @@ pub fn green() -> Shape {
 }
 
 /// Where the lamps over the start hang.
-fn lamp_at(i: usize) -> Vec3 {
+pub fn lamp_at(i: usize) -> Vec3 {
     Vec3::new(LANE_WIDTH + (i as f32 - 1.0) * 1.7, 5.6, 0.12)
 }
 
@@ -751,19 +751,22 @@ fn relight(
     mut meshes: ResMut<Assets<Mesh>>,
     mut venue: ResMut<Venue>,
     mut clear: ResMut<ClearColor>,
-    mut shown: Local<Option<(Road, Weather)>>,
+    mut shown: Local<Option<courses::Hour>>,
 ) {
-    let now @ (road, weather) = (game.world.road, game.world.weather);
+    let now = courses::hour(&game.world);
     if shown.replace(now) == Some(now) {
         return;
     }
-    let Stage { look: course, music, .. } = courses::stage(road);
-    let course = course.under(weather);
-    *venue = music;
+    let course = courses::look(now);
+    *venue = courses::stage(now.0).music;
     // The sky in the mirrors, which show no more of it than this.
     let haze = course.palette.haze;
     clear.0 = Color::linear_rgb(haze.x, haze.y, haze.z);
     let _ = inks.insert(&look.ink, Ink::new(course.palette, &[]));
+    // Pieces with lamps have an ink of their own. Where evening falls during a round, they follow.
+    if now.0 == Road::PuttPalace {
+        inks.iter_mut().filter(|(_, ink)| ink.has_lamps()).for_each(|(_, ink)| ink.look = course.palette);
+    }
     let _ = skies.insert(&look.sky.1, Sky { look: course.palette });
     **light = Transform::from_translation(course.light_from).looking_at(Vec3::ZERO, Vec3::Y);
     *water.0 = if course.sea { Visibility::Inherited } else { Visibility::Hidden };
@@ -781,15 +784,15 @@ fn spawn_world(
     mut shown: Local<Option<(Road, Mode, Weather)>>,
 ) {
     // Pieces with lamps have an ink of their own, which the weather changes too.
-    let now @ (road, mode, weather) = (game.world.road, game.world.mode, game.world.weather);
+    let now @ (road, mode, _) = (game.world.road, game.world.mode, game.world.weather);
     if shown.replace(now) == Some(now) {
         return;
     }
     for e in &old {
         commands.entity(e).despawn();
     }
-    let Stage { look: course, own, build, liven, finish, .. } = courses::stage(road);
-    let course = course.under(weather);
+    let Stage { own, build, liven, finish, gate, .. } = courses::stage(road);
+    let course = courses::look(courses::hour(&game.world));
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
@@ -826,7 +829,7 @@ fn spawn_world(
         }
     }
     let mut pieces = build();
-    if mode == Mode::Golf && own.contains(&COURSE_LENGTH) {
+    if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
         let hole = place(COURSE_LENGTH);
         for piece in &mut pieces {
             let (low, high) = piece.shape.bounds();
@@ -902,14 +905,18 @@ fn spawn_world(
     let mut spawn = |mesh: Handle<Mesh>, place: Transform| {
         commands.spawn((Ground, Mesh3d(mesh), MeshMaterial3d(look.ink.clone()), place));
     };
-    let finish = match finish {
-        Some(finish) => meshes.add(finish(mode).build()),
-        None if mode == Mode::Race => look.race_finish.clone(),
-        None => look.finish.clone(),
+    let finish = match finish.map(|finish| finish(mode)) {
+        Some(finish) => (!finish.is_empty()).then(|| meshes.add(finish.build())),
+        None if mode == Mode::Race => Some(look.race_finish.clone()),
+        None => Some(look.finish.clone()),
     };
-    spawn(finish, place(COURSE_LENGTH));
-    let start = place(sim::GRID + START_GATE);
-    spawn(look.start.clone(), start);
+    if let Some(finish) = finish {
+        spawn(finish, place(COURSE_LENGTH));
+    }
+    let start = if gate { place(sim::GRID + START_GATE) } else { palace::start() };
+    if gate {
+        spawn(look.start.clone(), start);
+    }
     for i in 0..3 {
         for (green, mesh) in look.lamps.iter().enumerate() {
             commands.spawn((
@@ -1129,9 +1136,15 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
-    Transform::from_translation(at(w.road, car.x, car.fall.y, car.s))
-        .with_rotation(lying(w.road, car.s, car.heading()) * lean(car) * dive(car.fall.y))
+    let (y, tilt) = if w.road == Road::PuttPalace {
+        palace::riding(car.kind, sim::Vec3 { x: car.x, y: car.fall.y, s: car.s }, car.heading())
+    } else {
+        (car.fall.y, dive(car.fall.y))
+    };
+    Transform::from_translation(at(w.road, car.x, y, car.s))
+        .with_rotation(lying(w.road, car.s, car.heading()) * tilt * lean(car))
 }
+
 
 /// Nose first over the edge of the hole, and flat again at the bottom.
 pub fn dive(y: f32) -> Quat {
@@ -1265,7 +1278,9 @@ fn marks(
     let body = pose(w);
     let now = [-1.0, 1.0].map(|side| {
         let wheel = Vec3::new(side * (spec.half_width - 0.1), 0.0, spec.half_length * 0.62);
-        body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel + Vec3::Y * 0.022
+        let place = body.translation + lying(w.road, w.car.s, w.car.heading()) * wheel;
+        let place = if w.road == Road::PuttPalace { place.with_y(palace::floor(place.x, -place.z)) } else { place };
+        place + Vec3::Y * 0.022
     });
     if fresh {
         *last = None;
@@ -1367,6 +1382,11 @@ fn place(
     let size = marker_size(w);
     let bob = (w.time * 5.0).sin() * 0.15 * size;
     marker.translation = ball.translation + Vec3::Y * (1.4 + size * 0.5 + bob);
+    if w.road == Road::PuttPalace {
+        // Over the roof that the ball is under.
+        let roofs = sim::putt::hole_at(shown.s).roofs.iter().filter(|r| r.area.has(shown.x, shown.s) && shown.y < r.top);
+        marker.translation.y = roofs.fold(marker.translation.y, |y, r| y.max(r.top + 0.3 + bob));
+    }
     marker.scale = Vec3::splat(size);
     // Races have no ball.
     ball.scale = Vec3::splat(if w.mode == Mode::Golf { 1.0 } else { 0.0 });
@@ -1379,8 +1399,13 @@ fn place(
         let near = w.shown(body.0).filter(|b| (-80.0..1500.0).contains(&(b.s - w.car.s)));
         v.set_if_neq(if near.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         let Some(b) = near else { continue };
-        t.translation = at(w.road, b.x, b.y, b.s);
-        t.rotation = lying(w.road, b.s, b.yaw) * dive(b.y);
+        let (y, tilt) = if w.road == Road::PuttPalace {
+            palace::riding(w.traffic.vehicles[body.0].kind.car(), sim::Vec3 { x: b.x, y: b.y, s: b.s }, b.yaw)
+        } else {
+            (b.y, dive(b.y))
+        };
+        t.translation = at(w.road, b.x, y, b.s);
+        t.rotation = lying(w.road, b.s, b.yaw) * tilt;
         t.scale = Vec3::ONE;
         if let Some(l) = w.loose_at(body.0) {
             // Rolls over its side, not through the road.
@@ -1498,7 +1523,7 @@ fn burst(
     }
     let w = &game.world;
     let ball = at(w.road, w.ball.pos.x, w.ball.pos.y, w.ball.pos.s);
-    let car = at(w.road, w.car.x, 0.7, w.car.s);
+    let car = pose(w).translation + Vec3::Y * 0.7;
     let way = facing(w.road, w.car.s, w.car.yaw);
     let mut jobs = Vec::new();
     // Where, how many, color, size, spread, drift, seconds, and how it rises.
@@ -1530,7 +1555,7 @@ fn burst(
             &Burst::Pileup(x, s, v) => {
                 (at(w.road, x, 0.8, s), 6 + (v / 3.0) as usize, &look.gold, 0.13, 8.0, Vec3::Y * 5.0, 0.4, 20.0)
             }
-            Burst::Holed => (at(w.road, 0.0, 1.0, COURSE_LENGTH), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
+            Burst::Holed => (courses::by_hole(w, 0.0, 1.0, 0.0), 60, &look.gold, 0.35, 14.0, Vec3::Y * 22.0, 2.2, 16.0),
         });
     }
     // Smoke, steam and sparks from every broken car: ours, the others' and those left behind.
@@ -1588,7 +1613,10 @@ fn burst(
             shard.life = shard.span;
             shard.size = size * (0.6 + 0.6 * r(5).abs());
             shard.gravity = gravity;
-            shard.floor = w.road.elevation(on_road(w.road, origin, w.car.s).1);
+            shard.floor = match w.road {
+                Road::PuttPalace => palace::floor(origin.x, -origin.z),
+                road => road.elevation(on_road(road, origin, w.car.s).1),
+            };
             t.translation = origin;
             m.0 = mesh.clone();
         }
@@ -1658,8 +1686,11 @@ fn ball_on_screen(w: &sim::World, eye: &Transform, projection: &Projection) -> V
 
 /// The marker grows with distance so it stays readable, and hides up close.
 fn marker_size(w: &sim::World) -> f32 {
-    let gap = (w.ball.pos.s - w.car.s).abs();
-    if gap < 25.0 { 0.0 } else { 0.5 + gap * 0.014 }
+    let along = (w.ball.pos.s - w.car.s).abs();
+    // The holes there are small and turn corners.
+    let putts = w.road == Road::PuttPalace;
+    let gap = if putts { along.hypot(w.ball.pos.x - w.car.x) } else { along };
+    if gap < if putts { 14.0 } else { 25.0 } { 0.0 } else { 0.5 + gap * 0.014 }
 }
 
 fn camera(
@@ -1675,7 +1706,7 @@ fn camera(
     mut sky: Single<&mut Transform, (With<SkyDome>, Without<Sea>)>,
     mut sea: Single<&mut Transform, (With<Sea>, Without<Eye>)>,
     mut smooth: Local<(f32, f32, f32, f32)>,
-    mut foot: Local<crate::foot::View>,
+    (mut foot, mut caddie): (Local<crate::foot::View>, Local<palace::View>),
 ) {
     let car = &game.world.car;
     let view = view(&game, &settings);
@@ -1715,9 +1746,11 @@ fn camera(
     let way = lying(road, car.s, *look);
     // The car pulls away from the camera, and comes closer under the brakes, as its weight moves.
     let back = back + (car.pull.0 * 0.014).clamp(-0.25, 0.25) * effects;
-    let mut eye = at(road, *x, height, car.s) + way * Vec3::Z * back;
-    let mut aim = at(road, *x, target, car.s) + way * Vec3::NEG_Z * 14.0;
-    if car.fall.caught() {
+    // The felt has hills, and the camera goes up and down them a little later than the car.
+    let up = caddie.level(&game.world, dt);
+    let mut eye = at(road, *x, up + height, car.s) + way * Vec3::Z * back;
+    let mut aim = at(road, *x, up + target, car.s) + way * Vec3::NEG_Z * 14.0;
+    if road != Road::PuttPalace && car.fall.caught() {
         // From up on the edge.
         eye += Vec3::Y * 2.5;
         aim = at(road, car.x, car.fall.y, car.s);
@@ -1725,7 +1758,7 @@ fn camera(
     let glance_at = controls.glance;
     if glance_at != Vec2::ZERO {
         // Swings round the car, and looks at it instead of down the road.
-        let middle = at(road, *x, 0.9, car.s);
+        let middle = at(road, *x, up + 0.9, car.s);
         let rise = ((height - 0.9) / back).atan() + glance_at.y;
         let turned = way * Quat::from_rotation_y(-glance_at.x);
         let reach = back.hypot(height - 0.9);
@@ -1733,11 +1766,15 @@ fn camera(
         aim = aim.lerp(middle, (glance_at.length() / 0.6).min(1.0));
     }
     // Over the ground, and under whatever hangs over the road.
-    let (_, s) = on_road(road, eye, car.s);
-    let ground = road.elevation(s);
-    eye.y = eye.y.max(ground + 0.35);
-    if let Some(top) = road.ceiling(s) {
-        eye.y = eye.y.min(ground + top - 0.7);
+    if road == Road::PuttPalace {
+        (eye, aim) = caddie.behind(&game.world, (eye, aim), dt);
+    } else {
+        let (_, s) = on_road(road, eye, car.s);
+        let ground = road.elevation(s);
+        eye.y = eye.y.max(ground + 0.35);
+        if let Some(top) = road.ceiling(s) {
+            eye.y = eye.y.min(ground + top - 0.7);
+        }
     }
     **transform = Transform::from_translation(eye + jitter)
         .looking_at(aim + jitter * 0.5, Vec3::Y)
@@ -1764,7 +1801,11 @@ fn camera(
     **transform = foot.settle(game.world.foot.is_some(), **transform, dt);
     let mut fov = *fov;
     if let Some(left) = game.intro() {
-        let (eye, aim, wide) = intro_shot(road, car, left, (eye, aim), arrivals.0);
+        let (eye, aim, wide) = if road == Road::PuttPalace {
+            palace::intro(left / sim::INTRO, (eye, aim))
+        } else {
+            intro_shot(road, car, left, (eye, aim), arrivals.0)
+        };
         **transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         fov = wide;
     }

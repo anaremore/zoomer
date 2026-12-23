@@ -13,6 +13,9 @@
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
 //! - `slide=0.6`: the car goes sideways, by that much
+//! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
+//!   across, and along from the beginning of the hole
+//! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `act=intro|doom|stroll`: the introduction, a deadly crash, or a walk
 
 use std::{str::FromStr, time::Duration};
@@ -29,6 +32,7 @@ use crate::{
     settings::{Settings, View},
     shop,
     stroll::Actor,
+    timing,
 };
 
 const RATE: u32 = 60;
@@ -59,6 +63,10 @@ struct Card {
     ball: f32,
     x: Option<f32>,
     slide: f32,
+    hole: usize,
+    stand: Option<[f32; 3]>,
+    lie: Option<[f32; 2]>,
+    time: u32,
     act: String,
 }
 
@@ -67,9 +75,9 @@ impl Card {
         fn number<T: FromStr>(text: &str) -> Result<T, String> {
             text.parse().map_err(|_| format!("{text:?} is no number that fits"))
         }
-        fn camera(text: &str) -> Result<Option<[f32; 7]>, String> {
+        fn numbers<const N: usize>(text: &str) -> Result<Option<[f32; N]>, String> {
             let numbers = text.split(',').map(number).collect::<Result<Vec<f32>, _>>()?;
-            numbers.try_into().map(Some).map_err(|_| "a camera has seven numbers".into())
+            numbers.try_into().map(Some).map_err(|_| format!("{text:?} has to be {N} numbers"))
         }
         let mut words = line.split_whitespace();
         let name = words.next().unwrap_or_default().to_string();
@@ -93,11 +101,15 @@ impl Card {
                 "at" => c.at = number(value)?,
                 "after" => c.after = number(value)?,
                 "clip" => c.clip = number(value)?,
-                "from" => c.from = camera(value)?,
-                "to" => c.to = camera(value)?,
+                "from" => c.from = numbers(value)?,
+                "to" => c.to = numbers(value)?,
                 "ball" => c.ball = number(value)?,
                 "x" => c.x = Some(number(value)?),
                 "slide" => c.slide = number(value)?,
+                "hole" => c.hole = number(value)?,
+                "stand" => c.stand = numbers(value)?,
+                "lie" => c.lie = numbers(value)?,
+                "time" => c.time = number(value)?,
                 "act" => c.act = value.into(),
                 _ => return Err(format!("{}: what is {word:?}?", c.name)),
             }
@@ -186,7 +198,12 @@ fn take(
         if card.act == "intro" {
             game.world.show_intro();
         }
+        if card.hole > 0 {
+            game.world.phase = sim::Phase::Playing;
+            game.world.go_to_hole(card.hole - 1, 0);
+        }
     }
+    hold(card, &mut game.world);
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
         rack.life = game.world.life;
@@ -211,6 +228,19 @@ fn take(
         [car.x + x, y, car.s + s, car.x + to_x, to_y, car.s + to_s, wide]
     });
     let begins = (card.after * RATE as f32) as u32;
+    if card.time > 0 {
+        // Out of the window first, which has to happen only once.
+        if frame == 1 && rack.now == 0 {
+            timing::run_free();
+        } else if frame == begins {
+            timing::restart();
+        } else if frame == begins + card.time {
+            println!("---- {}", card.name);
+            timing::report();
+            (rack.now, rack.frame) = (rack.now + 1, 0);
+        }
+        return;
+    }
     let ends = begins + (card.clip * RATE as f32) as u32;
     if (begins..=ends).contains(&frame) && (frame - begins) % EVERY == 0 {
         let name = match card.clip {
@@ -222,6 +252,25 @@ fn take(
     // One more, as the HUD is only cleared for the card of this frame.
     if frame > ends {
         (rack.now, rack.frame) = (rack.now + 1, 0);
+    }
+}
+
+/// Keeps the car and the ball where a card wants them on the putting course.
+fn hold(card: &Card, w: &mut sim::World) {
+    let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
+    if let Some([x, s, yaw]) = card.stand {
+        // Or there are lines as if it were fast.
+        w.boost = 0.0;
+        w.car = sim::Car::new(w.car.kind);
+        (w.car.x, w.car.s, w.car.yaw) = (x, hole.from + s, yaw);
+        // Over a pit it hangs in the air, as in the middle of a jump.
+        let over = hole.pits.iter().any(|p| p.has(x, hole.from + s));
+        w.car.fall.y = if over { 2.8 } else { hole.floor(x, hole.from + s) };
+    }
+    if let Some([x, s]) = card.lie {
+        let s = hole.from + s;
+        w.ball.pos = sim::Vec3 { x, y: hole.floor(x, s) + sim::BALL_RADIUS, s };
+        w.ball.vel = sim::Vec3 { x: 0.0, y: 0.0, s: 0.0 };
     }
 }
 

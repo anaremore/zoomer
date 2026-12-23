@@ -2,7 +2,7 @@
 // ink lines around things and printed dots in the shade.
 // Vertex color alpha picks the surface: 1 = lit, 0.85 = indoors, 0.5 = sea, 0 = glowing,
 // 2 = car paint, 3 = glass, 4 = leaves, 5 = wet ground, 6 to 9 = paint that moves, 10 = a
-// piece of mirror. See `art::Surface`.
+// piece of mirror, 11 = felt. See `art::Surface`.
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     mesh_functions,
@@ -129,6 +129,59 @@ fn wet_ground(base: vec3<f32>, world: vec3<f32>, eye: vec3<f32>, pixel: vec2<f32
     return color;
 }
 
+// Warm pools under the lamps on felt, with a hard edge like those on wet ground. By day there are none.
+@if(!GHOST)
+fn lamplight(base: vec3<f32>, world: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let dark = smoothstep(0.02, 0.35, look.light.a);
+    var sum = vec3<f32>(0.0);
+    if dark <= 0.0 {
+        return sum;
+    }
+    for (var i = 0u; i < u32(lamps.count.x); i++) {
+        let place = lamps.list[i * 2u];
+        let tint = lamps.list[i * 2u + 1u];
+        let d = length(world.xz - place.xz) / max(tint.a, 0.01);
+        if d < 1.0 {
+            sum = max(sum, tint.rgb * (0.22 + 0.20 * step(d, 0.70) + 0.22 * step(d, 0.38) + 0.12 * dots(pixel, 1.0 - d)));
+        }
+    }
+    return (base * 1.5 + 0.015) * sum * dark;
+}
+
+// The color of felt: mown in checks, with a line for every half meter of height and arrows that
+// slide the way a ball would roll.
+fn felt(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, distance: f32) -> vec3<f32> {
+    let mown = floor(world.xz / 3.0);
+    let check = abs(fract((mown.x + mown.y) * 0.5) * 2.0);
+    var color = base * mix(0.95, 1.045, check);
+    let fine = 1.0 - smoothstep(6.0, 22.0, distance);
+    color *= 1.0 + (hash(floor(world.xz * vec2<f32>(28.0, 11.0))) - 0.5) * 0.11 * fine;
+    let fall = normal.xz / max(normal.y, 0.2);
+    let steep = length(fall);
+    if steep < 0.012 {
+        return color;
+    }
+    let mark = mix(color * 1.25 + 0.05, vec3<f32>(1.0, 0.95, 0.80), 0.35);
+    // Thin close by and far away.
+    let height = world.y * 2.0;
+    let width = max(fwidth(height) * 1.4, steep * 0.10);
+    let line = 1.0 - smoothstep(width * 0.6, width, abs(fract(height) - 0.5));
+    let near = 1.0 - smoothstep(60.0, 150.0, distance);
+    color = mix(color, mark, line * 0.36 * near * step(width, 0.45));
+    // Each has a place of its own on the ground, so they go round a hill without a seam.
+    let way = fall / steep;
+    let cell = floor(world.xz / 3.4);
+    let offset = world.xz - (cell + 0.5) * 3.4;
+    let beat = fract(view_bindings::globals.time * (0.22 + min(steep, 0.7) * 1.1) + hash(cell));
+    let along = dot(offset, way) - (beat - 0.5) * 1.5;
+    let across = dot(offset, vec2<f32>(-way.y, way.x));
+    let tip = along + abs(across) * 0.9;
+    let soft = max(fwidth(tip), 0.02);
+    let arrow = smoothstep(-0.02 - soft, -0.02, tip) * (1.0 - smoothstep(0.36, 0.36 + soft, tip)) * step(abs(across), 0.68);
+    let clear = (1.0 - smoothstep(0.4, 1.2, soft)) * smoothstep(0.0, 0.25, beat) * (1.0 - smoothstep(0.75, 1.0, beat));
+    return mix(color, mark, arrow * smoothstep(0.012, 0.07, steep) * 0.7 * near * clear);
+}
+
 // How much of a vehicle has turned to gold, 0..64. See `epic::midas`.
 @if(!GHOST)
 fn golden(instance: u32) -> u32 {
@@ -164,10 +217,14 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     if paint.a > 5.5 && paint.a < 9.5 {
         alive = living(paint.a, paint.rgb, way, normal, eye, distance);
         paint = vec4<f32>(alive.base, 2.0);
-    } else if paint.a > 9.5 {
+    } else if paint.a > 9.5 && paint.a < 10.5 {
         paint = vec4<f32>(mirror(paint.rgb, normal, eye), 0.0);
     }
 }
+    let is_felt = paint.a > 10.5;
+    if is_felt {
+        paint = vec4<f32>(felt(paint.rgb, world.xyz, normal, distance), 1.0);
+    }
     let gold = golden(in.instance_index);
     if gold > 0u {
         // It spreads in dots, like everything that is printed.
@@ -261,7 +318,9 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             color = mix(color, look.rim.rgb, rim * look.rim.a * up_close * select(0.35, 0.85, is_paint || is_glass) * step(normal.y, 0.97));
         }
 @if(!GHOST) {
-        if paint.a > 4.5 {
+        if is_felt {
+            color += lamplight(paint.rgb, world.xyz, in.position.xy);
+        } else if paint.a > 4.5 {
             color = wet_ground(color, world.xyz, view_bindings::view.world_position.xyz, in.position.xy);
         }
 }
