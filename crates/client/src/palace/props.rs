@@ -397,6 +397,7 @@ fn stands(hole: &Hole) -> Vec<Stands> {
         // A small one behind the cup, beside the path and whatever else is there.
         (theme, _) => {
             let x = match theme {
+                Theme::Bank => 6.5,
                 Theme::Volcano => 16.0,
                 Theme::Bath => 12.0,
                 _ => -6.0,
