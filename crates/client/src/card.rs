@@ -456,6 +456,10 @@ fn draw(
 
 /// Whoever is done can watch the others: `Action::Camera` goes from one to the next, and back.
 fn spectate(session: Res<Session>, controls: Res<Controls>, time: Res<Time<Real>>, mut game: ResMut<Game>) {
+    if game.world.is_cut_up() {
+        // See `highway::watch`.
+        return;
+    }
     let still = |game: &Game| -> Vec<u8> {
         let (Some(round), Some(room)) = (&game.world.putt, in_match(&session)) else { return vec![] };
         let free = round.done && (round.watching || game.world.phase == Phase::Done) && game.ending().is_none();

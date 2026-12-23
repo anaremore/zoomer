@@ -154,8 +154,10 @@ fn shop_button(v: &View, rows: Rows, size: f32) -> El {
     if v.settings.fresh.is_empty() { button } else { button.kids([goods::new(rows.focused(Id::Shop))]) }
 }
 
-pub fn mode_name(mode: Mode) -> &'static str {
+/// Cut Up is a mode for whoever plays it, and a road in the rules.
+pub fn mode_name(road: sim::Road, mode: Mode) -> &'static str {
     match mode {
+        _ if road == sim::Road::CutUp => "Cut Up",
         Mode::Golf => "Golf",
         Mode::Race => "Race",
     }
@@ -164,6 +166,7 @@ pub fn mode_name(mode: Mode) -> &'static str {
 pub fn mode_rule(setup: &MatchSetup) -> &'static str {
     match setup.mode {
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
+        _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
         Mode::Golf => "Get the ball in the hole. Every hit adds 5 seconds.",
         Mode::Race => "No ball. First car to the end of the road wins.",
     }
@@ -227,7 +230,8 @@ pub fn course_picture(setup: &MatchSetup, height: f32, waits: bool) -> El {
         ..default()
     });
     el.film = true;
-    el.kids([map]).kids(waits.then_some(note))
+    // A road without an end has no place on a map.
+    el.kids((!setup.is_cut_up()).then_some(map)).kids(waits.then_some(note))
 }
 
 /// What the course is like, in one line.
@@ -236,6 +240,7 @@ fn course_facts(setup: &MatchSetup, units: Units) -> String {
     let blurb = setup.road.blurb();
     match setup.mode {
         _ if setup.is_putt() => format!("{blurb}.  Par {}", setup.road.par()),
+        _ if setup.is_cut_up() => blurb.into(),
         Mode::Golf => format!("{blurb}.  Par {}, {length}", setup.road.par()),
         Mode::Race => format!("{blurb}.  {length}"),
     }
@@ -263,13 +268,15 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        rows.choice(Id::Road, "Course", s.road.name()),
+        if s.is_cut_up() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
-    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.mode))))
+    .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.mode))))
     .kids([medium(mode_rule(s), 20.0, DIM).inset()]);
     // No traffic on the putting course, and no race.
-    let round = round.kids([if s.is_putt() {
+    let round = round.kids([if s.is_cut_up() {
+        what_pays()
+    } else if s.is_putt() {
         house_rules([
             rows.choice(Id::Carts, "Cars", carts_name(s)),
             rows.choice(Id::Harm, "Damage", s.harm.name()),
@@ -285,8 +292,9 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     }]);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
-        Ok(yes) => (yes, ACCENT),
-        Err(no) => (no, CREAM),
+        _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
+        Ok(yes) => (yes.into(), ACCENT),
+        Err(no) => (no.into(), CREAM),
     };
     let car = panel(620.0).kids(car_picker(v, rows, preview::SIZE.1, true)).kids([
         spring(),
@@ -298,6 +306,31 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let mut both = line(22.0).kids([round, car]);
     both.node.align_items = AlignItems::Stretch;
     vec![heading("PLAY SOLO"), both]
+}
+
+/// How long Cut Up goes on in a lobby.
+pub fn cut_up_time() -> String {
+    format!("{} minutes", protocol::CUT_UP / sim::TICK_RATE / 60)
+}
+
+fn cut_up_best(best: u32) -> String {
+    match best {
+        0 => "No run yet. Every good one goes into your best score".into(),
+        _ => format!("Your best run: {}", crate::finale::thousands(best)),
+    }
+}
+
+/// In place of the house rules, as nothing can be changed about it.
+fn what_pays() -> El {
+    let mut all = column(0.0).kids([medium("What pays", 18.0, DIM).inset()]).kids([
+        low(fact("Close passes", "The closer and faster, the more".into())),
+        low(fact("Between two cars", "The most of all".into())),
+        low(fact("One after the other", format!("Up to {} times the points", sim::cutup::MOST_TIMES))),
+        low(fact("A light scrape", "Back to single points".into())),
+    ]);
+    all.node.padding = UiRect::vertical(px(4));
+    all.node.flex_shrink = 0.0;
+    all.fill(EMPTY.with_alpha(0.45))
 }
 
 /// What the bars compare, each as one number where more is better.
@@ -506,7 +539,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         };
         let tag = if r.name.is_empty() { String::new() } else { format!("#{:02x}{:02x}", r.tag[0], r.tag[1]) };
         let finish = protocol::Finish { ticks: r.ticks, strokes: r.strokes, style_strokes: r.style_strokes, helped: false };
-        let score = protocol::Score { finish, holed: true, won: None };
+        let score = protocol::Score { finish, holed: true, won: None, points: 0 };
         let score = if golf { score.total(c.road) } else { score.seconds() };
         let name = if r.name.is_empty() { medium(name, 25.0, dim) } else { bold(name, if name.chars().count() > 12 { 21.0 } else { 25.0 }, ink) };
         let mut all = vec![
@@ -550,7 +583,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         n => format!("{} to {} of {total}", first + 1, (first + BOARD_ROWS).min(n)),
     };
     let mut title = line(16.0).kids([
-        bold(format!("{}, {}", c.road.name(), mode_name(c.mode).to_lowercase()), 30.0, CREAM),
+        bold(format!("{}, {}", c.road.name(), mode_name(c.road, c.mode).to_lowercase()), 30.0, CREAM),
         spring(),
         medium(count, 20.0, DIM),
     ]);
@@ -610,7 +643,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
         choice(Id::Crowd, "Players", if c.friends { "Friends" } else { "Everyone" }),
         choice(Id::When, "From", when),
         choice(Id::Road, "Course", c.road.name()),
-        choice(Id::Mode, "Mode", mode_name(c.mode)),
+        choice(Id::Mode, "Mode", mode_name(c.road, c.mode)),
         choice(Id::Density, "Traffic", ["Light", "Medium", "Heavy", "None"][c.density.min(3)]),
         choice(Id::Harm, "Damage", c.harm.name()),
         choice(Id::Weather, "Weather", weather),
@@ -802,9 +835,9 @@ fn lobbies(v: &View, rows: Rows) -> El {
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         Some(rows.row(id, 52.0).kids([
             cell(22.0, lock),
-            cell(352.0, bold(&l.name, 25.0, ink)),
+            cell(340.0, bold(&l.name, 25.0, ink)),
             cell(140.0, medium(road.name(), 21.0, dim)),
-            cell(58.0, medium(mode_name(l.mode.into()), 21.0, dim)),
+            cell(70.0, medium(mode_name(road, l.mode.into()), 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
             line(8.0).kids([medium(bots_name(l.bots), 18.0, dim), bold(format!("{}/{}", l.players, l.seats), 25.0, ink)]),
@@ -1312,7 +1345,8 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
             let by_time = x.time.total_cmp(&y.time);
             let order = match mode {
                 Mode::Golf => x.score.total_cmp(&y.score).then(by_time),
-                Mode::Race => by_time,
+                // Of all the races only Cut Up has points.
+                Mode::Race => y.points.cmp(&x.points).then(by_time),
             };
             y.holed.cmp(&x.holed).then(order)
         }
@@ -1323,7 +1357,7 @@ pub fn ranking(players: &[Player], mode: Mode) -> Vec<&Player> {
 
 fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let golf = room.setup.mode == Mode::Golf;
-    let putts = room.setup.is_putt();
+    let (putts, endless) = (room.setup.is_putt(), room.setup.is_cut_up());
     let cell = |width: f32, el: El| {
         El::new(Node { width: px(width), justify_content: JustifyContent::End, ..default() }).kids([el])
     };
@@ -1349,6 +1383,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             cell(120.0, small("Style")),
             cell(150.0, small("Score")),
         ]
+    } else if endless {
+        vec![cell(190.0, small("Best run"))]
     } else {
         vec![cell(150.0, small("Time"))]
     };
@@ -1382,7 +1418,9 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         let best = |t: String| bold(t, 36.0, if first { rows.ink(id, ACCENT) } else { cream });
         let cells = match finished {
             None if p.deaths >= sim::LIVES => vec![medium("DNF, out of lives", 24.0, dim)],
+            None if endless => vec![medium("No points", 24.0, dim)],
             None => vec![medium("Did not finish", 24.0, dim)],
+            Some(r) if endless => vec![cell(190.0, best(crate::finale::thousands(r.points)))],
             Some(r) if golf => vec![
                 cell(120.0, value(format!("{:.1}", r.time))),
                 cell(120.0, value(r.strokes.to_string())),
@@ -1410,6 +1448,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
     let title = match winner {
         Some(p) if p.id == room.you => "YOU WIN!".into(),
         Some(p) => format!("{} wins", p.name).to_uppercase(),
+        None if endless => "NOBODY SCORED".into(),
         None => "NOBODY FINISHED".into(),
     };
     let here = room.setup.road.legend();
@@ -1422,7 +1461,7 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         })
         .map(|text| medium(text, 24.0, ACCENT).inset())
         .collect();
-    if !putts && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
+    if !putts && !endless && !v.settings.owns(here) && !sorted.iter().any(|p| p.result.is_some_and(|r| r.won == Some(here))) {
         let hint = format!("Still out there: {}. Steal it, then finish in it", here.spec().name);
         prize.push(medium(hint, 24.0, DIM).inset());
     }
@@ -1467,6 +1506,8 @@ fn results(v: &View, room: &Room, rows: Rows) -> Vec<El> {
             medium(
                 if golf {
                     "Score is time plus 5 seconds a stroke. Style takes strokes off. Lowest wins."
+                } else if endless {
+                    "Everybody's best single run"
                 } else {
                     "Seconds to the end of the road. Fastest wins."
                 },

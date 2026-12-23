@@ -69,6 +69,14 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
         };
         return sim::putt::holes().iter().map(over).collect();
     }
+    if road == Road::CutUp {
+        // Along with the car, as a road without an end has no best places.
+        return vec![
+            [(-9.0, 5.0, -26.0), (-5.0, 8.0, -20.0), (0.0, 1.0, 26.0), (0.0, 0.0, 40.0)],
+            [(8.0, 2.0, 34.0), (-7.0, 3.6, 28.0), (0.0, 1.0, 0.0), (0.0, 1.0, -6.0)],
+            [(-3.0, 30.0, -60.0), (3.0, 20.0, -34.0), (0.0, 0.0, 40.0), (0.0, 0.0, 70.0)],
+        ];
+    }
     let hole = COURSE_LENGTH;
     let middle: &[[Spot; 4]] = match road {
         Road::LongDrive => &[
@@ -101,7 +109,7 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
             [(120.0, 34.0, 1290.0), (60.0, 40.0, 1330.0), (90.0, 6.0, 1390.0), (40.0, 0.0, 1470.0)],
             [(20.0, 10.0, 1960.0), (22.0, 14.0, 2030.0), (0.0, 2.0, 2110.0), (0.0, 2.0, 2190.0)],
         ],
-        Road::PuttPalace => &[],
+        Road::PuttPalace | Road::CutUp => &[],
     };
     let start = [(-9.0, 2.6, GRID - 12.0), (-6.0, 7.0, GRID + 4.0), (0.0, 3.0, GRID + 40.0), (0.0, 2.0, GRID + 70.0)];
     let finish = [(-26.0, 15.0, hole - 95.0), (-17.0, 8.0, hole - 48.0), (0.0, 1.0, hole), (0.0, 3.0, hole)];
@@ -109,12 +117,19 @@ fn shots(road: Road) -> Vec<[Spot; 4]> {
 }
 
 /// The camera `t` seconds into the film, which runs in a loop.
-fn frame(road: Road, t: f32) -> Transform {
+fn frame(world: &sim::World, t: f32) -> Transform {
+    let road = world.road;
     let shots = shots(road);
     let t = t / SHOT;
     let [from, to, look, end] = shots[t as usize % shots.len()];
     let k = t.fract();
-    let p = |a: Spot, b: Spot| at(road, a.0, a.1, a.2).lerp(at(road, b.0, b.1, b.2), k);
+    let from_car = if road == Road::CutUp { world.car.s } else { 0.0 };
+    let place = |(x, y, s): Spot| {
+        let s = s + from_car;
+        // The camera has to fit into a tunnel too.
+        if from_car > 0.0 && crate::highway::is_inside(s) { at(road, x.clamp(-8.0, 8.0), y.min(4.0), s) } else { at(road, x, y, s) }
+    };
+    let p = |a: Spot, b: Spot| place(a).lerp(place(b), k);
     Transform::from_translation(p(from, to)).looking_at(p(look, end), Vec3::Y)
 }
 
@@ -136,7 +151,7 @@ fn fly(
         *film = (on.then_some(road), 0.0);
     }
     film.1 += time.delta_secs().min(0.1);
-    **place = frame(road, film.1);
+    **place = frame(&game.world, film.1);
 }
 
 /// The course from above, start on the left, as points within `size`. The bends are drawn

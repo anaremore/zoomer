@@ -17,11 +17,16 @@ const STALE: f64 = 3.0 * RATE;
 const FADE: f32 = 9.0;
 /// Further off than this, across and along, it was put somewhere else.
 const JUMP: (f32, f32) = (6.0, 25.0);
+/// Steps until a wreck of Cut Up is gone, and how far one slides at most, in cm.
+const CLEARED: u32 = 4 * TICK_RATE;
+const MOVED: u32 = 120_00;
 
 pub struct Track {
     state: State,
     /// Where it was drawn, compared to the best guess.
     off: Pose,
+    /// In Cut Up, since when and where there is a wreck, in cm.
+    wreck: Option<(u32, i32)>,
 }
 
 /// The speed and direction of travel both flip once a car has spun past sideways,
@@ -43,8 +48,32 @@ impl Track {
         let mut car = sim::Car::new(kind);
         (car.x, car.s) = (x, s);
         let body = Body::Driving(Car::of(&car, 0.0, 0.0));
-        let state = State { body, ..State::default() };
-        Self { state, off: Pose::default() }
+        Self::new(State { body, ..State::default() })
+    }
+
+    /// Rolling up to the start of the endless highway.
+    pub fn rolling(kind: CarKind, slot: usize) -> Self {
+        let mut car = sim::Car::new(kind);
+        (car.x, car.s) = sim::cutup::rolls_up(slot, 0);
+        car.speed = sim::cutup::START_SPEED;
+        let body = Body::Driving(Car::of(&car, 0.0, 0.0));
+        Self::new(State { body, ..State::default() })
+    }
+
+    fn new(state: State) -> Self {
+        Self { state, off: Pose::default(), wreck: None }
+    }
+
+    /// How their run of Cut Up goes: its points, and whether it is still on.
+    pub fn run(&self) -> (u32, bool) {
+        (self.state.run.points, self.wreck.is_none())
+    }
+
+    /// Their wreck is off the road, and they may be watching somebody else by now.
+    pub fn is_cleared(&self, now: f64) -> bool {
+        self.wreck.is_some_and(|(tick, s)| {
+            now > f64::from(tick + CLEARED) || matches!(self.state.body, Body::Driving(car) if car.s.abs_diff(s) > MOVED)
+        })
     }
 
     /// The vehicle they drive. None on foot, or before anything was heard.
@@ -88,7 +117,15 @@ impl Track {
         let before = self.shown(now, road);
         // Out of a car or into one is a step to the side that needs no blending.
         let same = std::mem::discriminant(&self.state.body) == std::mem::discriminant(&state.body);
+        let same_run = self.state.run.number == state.run.number;
         self.state = state;
+        if road == Road::CutUp {
+            let old = self.wreck.filter(|_| same_run);
+            self.wreck = match state.body {
+                Body::Driving(car) if car.flags & CRASHED != 0 => old.or(Some((state.tick, car.s))),
+                _ => None,
+            };
+        }
         self.off = less(before, self.guess(now, road));
         if !same || self.off.x.abs() > JUMP.0 || self.off.s.abs() > JUMP.1 {
             self.off = Pose::default();

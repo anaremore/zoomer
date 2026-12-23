@@ -18,7 +18,8 @@ data, broken updates, or games that no longer agree. Nothing that anybody sees o
 
 `cargo run -- --stroll --screenshots DIR` has a bot show all of it,
 and with `--doom` as well it shows flying out of a crash, the replay and what comes after.
-`--menu-shots DIR --menu-part putt` walks only through mini golf, and `--menu-part rest` through all but that. `--menu-part ends` shows only the ends of rounds,
+`--menu-shots DIR --menu-part putt` walks only through mini golf, `--menu-part cut-up` through Cut Up,
+and `--menu-part rest` through all but mini golf. `--menu-part ends` shows only the ends of rounds,
 best with `--size 3440x1440` and the like. Text that runs over the edge of its box or of the screen is a failure.
 `--menu-shots DIR --menu-part courses --size 2560x1440` photographs every course, and `python scripts/course_cards.py DIR`
 cuts the pictures on the cards of the events (`crates/client/src/courses`) out of those.
@@ -46,6 +47,13 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   Its look is in `crates/client/src/palace` and is built from the holes, so what changes there changes here too: `ground.rs`
   is the felt and the walls, `props.rs` what stands on a hole, `tee.rs` its tee, `park.rs` the land around it, `shows.rs`
   what moves, and `quirks.rs` the small surprises. A hole gets its theme by name: see `Theme`.
+- Cut Up, the endless highway: the road, its traffic and the score are in `crates/sim/src/cutup.rs`, whose top says how
+  a road without an end fits in here. What it looks like is in `crates/client/src/highway`: `mod.rs` lays it 100 m at a time
+  and takes it away behind the car, `build.rs` is what stands along it, `show.rs` the score and the card at the end,
+  and `watch.rs` all that friends add. What the server makes of a match of it is in `crates/server/src/rooms/cutup.rs`.
+  It is in neither `Road::ALL` nor `Road::EVERY`, as it is a mode of its own and no course for the others:
+  `cargo run -- --road 6 --race`.
+  `--endless` keeps a run going after a crash, for looking at it and for measuring.
 - `crates/identity`: the player's key, and signed records of rounds.
 - `crates/client`: the game window, input and wheel feel.
 - Shop: `ITEMS` in `crates/client/src/shop.rs` is the list of everything style points buy.
@@ -104,6 +112,7 @@ tuned, and not with real time to wait for. Look at those in the game instead.
 
 `cargo run --release -- --along --race --steady --road 1` has the bot drive a course in a hidden window
 and prints how long frames take on every 100 m of it. `--at 1000 --until 1300` does only that part.
+On the endless highway (`--road 6 --endless`) `--until` is in seconds, and it also prints whether anything grows.
 Nothing else should be running, and a laptop without a fan has to be cool.
 On a Mac hidden runs ask for full speed, as macOS slows down hidden programs after half a minute.
 

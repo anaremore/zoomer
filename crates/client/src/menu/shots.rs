@@ -72,14 +72,17 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "ends" | "courses")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "courses")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
-    } else if !matches!(part.as_deref(), Some("rest" | "ends")) {
+    } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up")) {
         steps.extend(mini_golf());
+    }
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses")) {
+        steps.extend(cut_up());
     }
     app.insert_resource(Script {
         folder,
@@ -2338,7 +2341,81 @@ fn courses() -> Vec<Step> {
     steps.extend(course!(MidnightSpiral, "midnight-spiral"));
     steps.extend(course!(BeachBoulevard, "beach-boulevard"));
     steps.extend(course!(PuttPalace, "putt-palace"));
+    steps.extend(course!(CutUp, "cut-up"));
     steps
+}
+
+/// From the main menu and back.
+fn cut_up() -> Vec<Step> {
+    const ENTER: Step = Key(KeyCode::Enter);
+    vec![
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.cut_up_best = 0;
+            s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::RoughSide, weather: sim::Forecast::Rain, density: 0, ..default() };
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Do(|w| w.resource_mut::<Menu>().focus = Some(Id::Mode)),
+        Key(KeyCode::ArrowRight),
+        Key(KeyCode::ArrowRight),
+        Wait(4.0),
+        Check("Cut Up is the mode after the race, and brings its road", |w| settings(w).solo.is_cut_up() && game(w).world.is_cut_up()),
+        Shot("cut-up-setup"),
+        Key(KeyCode::ArrowRight),
+        Check("and after it everything is as it was", |w| {
+            let s = settings(w).solo;
+            (s.mode, s.road, s.weather, s.density) == (Mode::Golf, sim::Road::RoughSide, sim::Forecast::Rain, 0)
+        }),
+        Key(KeyCode::ArrowLeft),
+        Click(Id::Start, 0.5),
+        Release,
+        Check("Start begins the run at once", |w| {
+            let g = game(w);
+            page(w).is_none() && g.world.is_cut_up() && !g.bot && g.world.phase == Phase::Playing
+        }),
+        Wait(1.5),
+        Shot("cut-up"),
+        Do(|w| crash(w, 1234)),
+        Wait(0.2),
+        Check("a crash ends it, and the best is saved at once", |w| {
+            game(w).world.phase == Phase::Done && settings(w).cut_up_best >= 1234
+        }),
+        Wait(0.2),
+        ENTER,
+        Check("and one press later the next one is on", |w| {
+            let g = game(w);
+            g.world.phase == Phase::Playing && g.world.points() < 100 && g.world.car.speed > 20.0 && g.wreck.is_none()
+        }),
+        Do(|w| crash(w, 50)),
+        Wait(1.5),
+        Check("a worse one leaves the best alone", |w| settings(w).cut_up_best >= 1234),
+        Shot("cut-up-end"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::ArrowUp),
+        ENTER,
+        Click(Id::Solo, 0.5),
+        Release,
+        Wait(0.5),
+        Shot("cut-up-best"),
+        Click(Id::Events, 0.5),
+        Release,
+        Wait(0.5),
+        Shot("cut-up-events"),
+        Key(KeyCode::Escape),
+        Key(KeyCode::Escape),
+        Check("back from the highway", |w| page(w) == Some(Page::Main) && game(w).bot),
+        Wait(0.5),
+    ]
+}
+
+/// Right behind somebody, much too fast.
+fn crash(w: &mut World, points: u32) {
+    let world = &mut w.resource_mut::<Game>().world;
+    let Some(i) = (0..world.traffic.vehicles.len()).find(|&i| world.traffic.position(i, world.time) > world.car.s + 30.0) else { return };
+    world.style = points as f32;
+    (world.car.s, world.car.speed) = (world.traffic.position(i, world.time) - 7.0, 70.0);
+    world.car.x = world.traffic.vehicles[i].x;
 }
 
 /// From the main menu and back.

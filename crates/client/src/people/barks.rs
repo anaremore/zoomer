@@ -440,7 +440,7 @@ fn caption(
     // Left of the card at the end of a round, right above the black bar of the film.
     let beside = game.world.putt.is_none() && (game.ending().is_some() || results::is_up(&game, &session));
     // The list of keys is up before a round.
-    let bottom = if beside { percent(13) } else { px(if game.world.phase == Phase::Playing { 26 } else { 270 }) };
+    let bottom = if beside { percent(13) } else { px(if game.world.phase == Phase::Playing || game.world.is_cut_up() { 26 } else { 270 }) };
     let margin = if beside { UiRect::right(px(results::WIDE + 20.0)) } else { UiRect::ZERO };
     if (node.bottom, node.margin) != (bottom, margin) {
         (node.bottom, node.margin) = (bottom, margin);

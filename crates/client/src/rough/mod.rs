@@ -20,6 +20,8 @@ pub mod crew;
 mod shops;
 mod street;
 
+pub use street::palm;
+
 pub const ROAD: Road = Road::RoughSide;
 /// The whole course has scenery of its own, from behind the start to past the end.
 pub const FROM: f32 = -1000.0;
