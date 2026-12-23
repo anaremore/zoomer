@@ -10,15 +10,20 @@ use crate::{
     *,
 };
 
-/// Share of the gas that gets through. The way to the ball decides how hard it is hit, so it has to take
-/// some way to get going. Boost gives all of it, for whoever wants to.
-const GAS: f32 = 0.5;
+/// The way to the ball decides how hard it is hit, so it has to take some way to get going: of the gas gets through
+/// what gives about this push (see `CarSpec::push`). That is half for a golf cart and all of it for a truck, so that
+/// they all come up the slopes and hit about alike. Boost gives all of it, for whoever wants to.
+const GAS: f32 = 10.0;
 /// Beyond this (m/s) the car won't go by itself, nor with boost, nor backwards.
 const FASTEST: f32 = 18.0;
 const FASTEST_BOOST: f32 = 28.0;
 const FASTEST_BACK: f32 = 8.0;
 /// The gas eases off over this much before that.
 const EASE_OFF: f32 = 4.0;
+/// Nothing turns as if its axles were further apart than this (m), or a bus would never get behind its ball: long ones
+/// steer with the back wheels too. All of it up to the first speed (m/s), and none from the second on.
+pub const AXLES: f32 = 2.9;
+const ALL_STEER: (f32, f32) = (5.0, 11.0);
 /// A wheel climbs an edge up to this high.
 const KERB: f32 = 0.5;
 /// Overlaps are undone no faster than this many meters a step, so that nothing jumps.
@@ -166,7 +171,8 @@ impl World {
         let boost = input.boost && self.boost > 0.0;
         let most = if boost { FASTEST_BOOST } else { FASTEST };
         let share = |left: f32| (left / EASE_OFF).clamp(0.0, 1.0);
-        let (on, back) = (if boost { 1.0 } else { GAS } * share(most - speed), GAS * share(FASTEST_BACK + speed));
+        let gas = (GAS / self.car.kind.spec().push).min(1.0);
+        let (on, back) = (if boost { 1.0 } else { gas } * share(most - speed), gas * share(FASTEST_BACK + speed));
         let mut input = input;
         // Backing up on the brake swaps the pedals.
         if self.car.gear < 0 {
@@ -196,7 +202,10 @@ impl World {
             self.boost = (self.boost - 0.22 * DT).max(0.0);
         }
         self.feel(input, boosting, events);
-        if self.crashed > 0.0 {
+        if self.crashed <= 0.0 {
+            // Those that somebody got out of.
+            self.car_against_traffic(events);
+        } else {
             self.crashed -= DT;
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
@@ -211,6 +220,12 @@ impl World {
         let (hole, ticks) = (round.map(), round.ticks(self.tick));
         let was = self.car.body();
         self.car.step(input, boosting, self.road, self.harm, self.weather, DT);
+        let (forward, long) = (self.car.speed * self.car.drift.cosine(), self.car.kind.spec().half_length * 1.24);
+        if long > AXLES && self.car.fall.y <= hole.floor(was.x, was.s) + 0.1 {
+            let share = ((ALL_STEER.1 - forward.abs()) / (ALL_STEER.1 - ALL_STEER.0)).clamp(0.0, 1.0);
+            let (sin, cos) = self.car.steered.sine_cosine();
+            self.car.yaw = wrap(self.car.yaw + forward * sin / cos * (1.0 / AXLES - 1.0 / long) * share * DT);
+        }
         let mut b = self.car.body();
         let mut fall = self.car.fall;
 
@@ -239,9 +254,10 @@ impl World {
         }
         b.y = fall.y;
 
-        let (mut hardest, mut touched) = (Blow::default(), false);
+        let (mut hardest, mut touched, mut shoved) = (Blow::default(), false, false);
         for mut other in hole.solids(&b.clone(), self.car.kind.spec().height, Some(ticks)) {
             let Some(contact) = b.touches(&other) else { continue };
+            shoved |= other.vx != 0.0 || other.vs != 0.0;
             let push = b.collide(&mut other, contact.eased(AWAY));
             let lost = push / b.mass;
             if lost > hardest.lost {
@@ -252,8 +268,14 @@ impl World {
         self.car.take(&b);
         self.car.fall = fall;
         if touched {
-            self.wear(hardest, events);
-            events.push(if hardest.lost > 1.5 { Event::Bump(hardest.lost) } else { Event::Scrape });
+            // What moves by itself is there for fun, and only shoves. It may do so many times in a row.
+            let again = shoved && self.touched > 0.0;
+            if shoved {
+                self.touched = 0.5;
+            } else {
+                self.wear(hardest, events);
+            }
+            events.push(if hardest.lost > 1.5 && !again { Event::Bump(hardest.lost) } else { Event::Scrape });
         }
         if self.crashed <= 0.0 && fall.y < -PIT_DEPTH / 2.0 && hole.pits.iter().any(|p| p.has(b.x, b.s)) {
             self.crashed = IN_PIT;
@@ -675,5 +697,92 @@ impl World {
                 ball.vel.s += n.1 * meeting * (1.0 + OFF_CAR);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::record::tests::Dice;
+
+    /// Whatever anybody does, in any car and out of it, alone or in a match: nothing leaves the hole or falls through it,
+    /// and the button gets every car behind its ball.
+    #[test]
+    fn nothing_ever_gets_out_of_a_hole() {
+        let kinds = [CarKind::GolfCart, CarKind::Bus, CarKind::Bogetta, CarKind::Truck];
+        let runs: Vec<_> = (0..putt::HOLES).flat_map(|hole| kinds.map(|kind| (hole, kind))).collect();
+        bot::in_parallel(&runs, |&(hole, kind)| {
+            let mut dice = Dice(hole as u64 * 16 + kind.index() as u64);
+            let mut w = World::with_mode(3, 50.0, Mode::Golf).with_road(Road::PuttPalace).with_car(kind);
+            if hole % 2 == 1 {
+                w.guide(&[7]);
+            }
+            let (mut input, mut events, mut out) = (Input::default(), Vec::new(), false);
+            for tick in 0..100 * TICK_RATE {
+                w.go_to_hole(hole, w.tick + 1);
+                let began = w.putt.is_some_and(|round| round.hole == hole) && w.phase == Phase::Playing;
+                if tick % 2400 == 0 && began {
+                    // Somewhere else, so that all of the hole gets its turn. One time in three on foot.
+                    let map = putt::holes()[hole].clone();
+                    let mut spot = || loop {
+                        let (x, s) = ((dice.spread() + 1.0) / 2.0, (dice.spread() + 1.0) / 2.0);
+                        let (x, s) = (map.across.0 + x * (map.across.1 - map.across.0), map.from + s * (map.to - map.from));
+                        let body = Body { x, y: map.floor(x, s), s, yaw: 0.0, ..w.car.body() };
+                        let hits = map.solids(&body, kind.spec().height, None).any(|other| body.touches(&other).is_some());
+                        if map.has_room(x, s) && !hits && !map.roofs.iter().any(|r| r.area.has(x, s)) {
+                            return (x, map.floor(x, s), s);
+                        }
+                    };
+                    let (car, ball) = (spot(), spot());
+                    let speed = Vec3 { x: dice.spread() * 25.0, y: 0.0, s: dice.spread() * 25.0 };
+                    w.loose.clear();
+                    w.renumber();
+                    (w.foot, w.crashed, w.mending) = (None, 0.0, None);
+                    w.car = Car { x: car.0, s: car.2, fall: Fall { y: car.1, rise: 0.0 }, ..Car::new(kind) };
+                    w.ball = Ball { vel: speed, teed: false, ..Ball::resting_at(ball.0, ball.2) };
+                    w.ball.pos.y += ball.1;
+                    out = tick % 7200 == 0;
+                    if let Some(round) = &mut w.putt {
+                        round.card[hole] = 0;
+                    }
+                }
+                let mut on = |n: u64| dice.roll() % n == 0;
+                if tick % 48 == 0 {
+                    let way = [-1.0, 0.0, 1.0][usize::from(on(2)) + usize::from(on(2))];
+                    let back = on(5);
+                    input = Input {
+                        steer: way, throttle: f32::from(!back), brake: f32::from(back), boost: on(3), lob: on(4),
+                        door: std::mem::take(&mut out) || w.foot.is_some() && on(3),
+                        walk: (way, if back { -1.0 } else { 1.0 }), run: true, jump: on(6), ..Input::default()
+                    };
+                }
+                w.step(input, &mut events);
+                input.door = false;
+                let round = w.putt.unwrap();
+                if w.phase != Phase::Playing || round.hole != hole || round.done {
+                    continue;
+                }
+                let map = round.map();
+                let low = |x: f32, s: f32| if map.pits.iter().any(|p| p.has(x, s)) { -PIT_DEPTH - 0.1 } else { map.floor(x, s) - 0.7 };
+                let fine = |x: f32, y: f32, s: f32| map.inside(x, s) && y >= low(x, s) && y < 40.0;
+                assert!(fine(w.ball.pos.x, w.ball.pos.y, w.ball.pos.s), "hole {} {kind:?} step {tick}: {:?}", hole + 1, w.ball);
+                match &w.foot {
+                    Some(p) => assert!(fine(p.x, p.y, p.s), "hole {} step {tick}: {p:?}", hole + 1),
+                    None => assert!(fine(w.car.x, w.car.fall.y, w.car.s), "hole {} step {tick}: {:?}", hole + 1, w.car),
+                }
+                for l in &w.loose {
+                    assert!(fine(l.body.x, l.body.y, l.body.s), "hole {} {kind:?} step {tick}: {l:?}", hole + 1);
+                }
+                if tick % 480 == 470 && w.foot.is_none() && w.crashed <= 0.0 && !w.ball.teed {
+                    let mut asked = w.clone();
+                    asked.ball.vel = Vec3::default();
+                    asked.fixing = 0.0;
+                    asked.stand_behind_ball();
+                    let body = asked.car.body();
+                    let blocked = map.solids(&body, kind.spec().height, None).any(|other| body.touches(&other).is_some());
+                    assert!(!blocked && map.inside(asked.car.x, asked.car.s), "hole {} {kind:?} {:?} {body:?}", hole + 1, w.ball.pos);
+                }
+            }
+        });
     }
 }
