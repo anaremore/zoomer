@@ -393,7 +393,8 @@ fn pictures(
         }
     }
     let ended = done.is_some_and(|t| now - t > 1.5);
-    if ended && done.is_some_and(|t| now - t > 4.0) {
+    // Whoever takes orders is told when to go.
+    if ended && auto.orders.is_none() && done.is_some_and(|t| now - t > 4.0) {
         exit.write(AppExit::Success);
     }
     let Some(dir) = auto.shots.as_ref().filter(|_| game.actor.is_none()) else { return };

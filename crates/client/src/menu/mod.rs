@@ -936,8 +936,8 @@ impl Ctx<'_> {
 
     /// The room, while it is about the next match.
     fn lobby(&self) -> Option<&Room> {
-        let there = *self.screen.get() == Screen::Lobby && self.session.status == Status::Lobby;
-        self.session.room.as_ref().filter(|_| there)
+        // Also in the moment a match begins: anything else would put a show of its own over it.
+        self.session.room.as_ref().filter(|_| *self.screen.get() == Screen::Lobby)
     }
 
     /// Pages on which the next round is chosen.
@@ -1620,7 +1620,9 @@ impl Ctx<'_> {
     /// Begins at what is chosen now, if it has a card.
     fn open_events(&mut self) {
         self.open_layer(Layer::Events);
-        self.menu.focus = Some(Id::Event(crate::net::to_wire(&self.chosen()).event()));
+        // From the results, too, it is about the lobby.
+        let now = self.session.room.as_ref().map_or(self.settings.solo, |r| r.setup);
+        self.menu.focus = Some(Id::Event(crate::net::to_wire(&now).event()));
     }
 
     fn open_layer(&mut self, layer: Layer) {
