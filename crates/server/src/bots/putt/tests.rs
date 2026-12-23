@@ -17,6 +17,8 @@ struct Try {
     quiet: f32,
     sunk: bool,
     crashes: u32,
+    /// How often it ran into the person on foot, faster than at a walk.
+    hurt: u32,
     losses: [u32; LOSSES.len()],
     /// Seconds: watching the ball and thinking, driving about, lining up, and waiting behind the ball.
     spent: [f32; WHAT.len()],
@@ -26,7 +28,7 @@ struct Try {
     worst: Vec<(f64, &'static str)>,
 }
 
-fn play(skill: usize, seed: usize, kind: CarKind, hole: usize) -> (Try, Vec<String>) {
+fn play(skill: usize, seed: usize, kind: CarKind, hole: usize, busy: bool) -> (Try, Vec<String>) {
     let mut w = World::with_mode(seed as u64, 100.0, sim::Mode::Golf).with_road(Road::PuttPalace).with_harm(Harm::Normal).with_car(kind).with_slot(seed % 4);
     let mut bot = Putter::new(Skill::ALL[skill], kind, (seed * 77 + hole * 1009) as u32);
     let mut r = Try { skill, hole, ..Try::default() };
@@ -42,6 +44,13 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize) -> (Try, Vec<Stri
         w.step(Input::default(), &mut events);
     }
     events.clear();
+    if busy {
+        // Somebody left their car on the way.
+        let (x, s) = map.route[map.route.len() / 2];
+        let left = Body { x: x + 1.5, s, y: map.floor(x, s), yaw: 0.7, ..sim::Car::new(CarKind::GolfCart).body() };
+        w.abandon(w.own((seed + 1) % 4), left, sim::Damage::default());
+    }
+    let mut touches = false;
     loop {
         let round = w.putt.unwrap();
         if round.done || round.hole != hole {
@@ -49,7 +58,11 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize) -> (Try, Vec<Stri
         }
         let doing = bot.doing();
         let began = Instant::now();
-        let input = bot.press(&w, &[], 24);
+        // And walks up and down in front of the cup.
+        let walk = (w.clock * 0.5).sin() * 3.0;
+        let walker = Body { vx: (w.clock * 0.5).cos() * 1.5, ..sim::Walker::at(map.cup.0 + walk, map.cup.1 - 6.0, 0.0).body() };
+        let people = if busy { &[walker][..] } else { &[] };
+        let input = bot.press(&w, people, 24);
         let took = began.elapsed().as_secs_f64();
         r.cost += took;
         r.steps += 1;
@@ -63,6 +76,9 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize) -> (Try, Vec<Stri
         r.spent[what] += DT;
         log.append(&mut bot.log);
         w.step(input, &mut events);
+        let hit = busy && Shape::of(kind).from_car(w.car.x, w.car.s, w.car.heading(), &walker) < -0.12;
+        r.hurt += u32::from(hit && !touches && w.car.speed.abs() > 1.5);
+        touches = hit;
         let now = w.putt.unwrap();
         r.time = round.ticks(w.tick) as f32 * DT;
         let (ball, struck) = (w.ball, now.card[hole] != r.strokes);
@@ -112,7 +128,8 @@ fn play(skill: usize, seed: usize, kind: CarKind, hole: usize) -> (Try, Vec<Stri
 /// and time, and what the bots cost the server:
 /// `cargo test --release -p server --lib nine_holes -- --ignored --nocapture`,
 /// with `SEEDS` for more rounds than 24, `HOLE` for only one, `SKILL` 0 to 2 for one, `ANY=1` for all
-/// sorts of cars and not only golf carts, and `LOG=1` to see what they do.
+/// sorts of cars and not only golf carts, `BUSY=1` with an empty car and somebody on foot in the way, and
+/// `LOG=1` to see what they do.
 ///
 /// Every stroke that didn't end in the cup counts for the first of these that happened to it: into a pit,
 /// against something that moves, against a wall (which may have been the idea), past the cup, or none of them.
@@ -135,7 +152,7 @@ fn nine_holes() {
             scope.spawn(|| {
                 while let Some(&(skill, seed, hole)) = runs.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let kind = kinds[seed % kinds.len()];
-                    let (this, lines) = play(skill, seed + 1, kind, hole);
+                    let (this, lines) = play(skill, seed + 1, kind, hole, number("BUSY").is_some());
                     if log {
                         println!("--- {} {kind:?} seed {seed} hole {}\n{}", Skill::ALL[skill].name(), hole + 1, lines.join("\n"));
                     }
@@ -174,9 +191,9 @@ fn nine_holes() {
         let (worst, tenth) = (longest(0), longest(9));
         let cost = tries().map(|d| d.1.cost).sum::<f64>() / tries().map(|d| d.1.steps as f64).sum::<f64>();
         println!(
-            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes",
+            "all: {:.1} strokes, {} to {}, half of them {} to {}; {} crashes, {} people hit",
             totals.iter().sum::<u32>() as f32 / seeds as f32, totals[0], totals[seeds - 1], totals[seeds / 4], totals[seeds * 3 / 4],
-            tries().map(|d| d.1.crashes).sum::<u32>()
+            tries().map(|d| d.1.crashes).sum::<u32>(), tries().map(|d| d.1.hurt).sum::<u32>()
         );
         println!(
             "{:.1} us per step ({:.2}% of a core), longest {:.2} ms {}, tenth longest of a hole {:.2} ms {}",

@@ -30,6 +30,8 @@ const LONG: u32 = 3 * TICK_RATE;
 /// The moments to hit that are compared where something moves: every so many steps, and how many.
 const MOMENT: u32 = 24;
 const MOMENTS: u32 = 90;
+/// If it isn't behind its ball by then, it has its car put there.
+const TOO_LONG: u32 = 25 * TICK_RATE;
 /// How often it lets other cars go first for one stroke.
 const POLITE: u32 = 2;
 /// How long it waits for somebody who stands where it has to.
@@ -114,6 +116,8 @@ pub struct Putter {
     /// Where the ball last lay, and since when it has been lying.
     lay: Vec3,
     lies: Option<u32>,
+    /// When it last asked for help.
+    asked: u32,
     ahead: Option<Ahead>,
     planner: Option<Planner>,
     /// The shots still worth trying, the best first.
@@ -164,6 +168,7 @@ impl Putter {
             strokes: 0,
             lay: Vec3::default(),
             lies: None,
+            asked: 0,
             ahead: None,
             planner: None,
             shots: Vec::new(),
@@ -263,6 +268,13 @@ impl Putter {
             self.note(w, || format!("ball at {:?} instead", w.ball.pos));
             self.think_again(w);
         }
+        // Whatever it is that takes so long.
+        if self.lies.is_some_and(|since| w.tick > since.max(self.asked) + TOO_LONG) && matches!(self.doing, Doing::Think | Doing::Drive { .. }) {
+            self.note(w, || "asks for help".into());
+            self.think_again(w);
+            self.asked = w.tick;
+            self.doing = Doing::Ask { until: w.tick + TICK_RATE };
+        }
         // Standing about without a reason.
         let here = (w.car.x, w.car.s);
         if (here.0 - self.mark.0.0).hypot(here.1 - self.mark.0.1) > 0.7 {
@@ -274,7 +286,8 @@ impl Putter {
         } else if w.tick > self.mark.1 + if matches!(self.doing, Doing::Think) { 5 } else { 2 } * TICK_RATE {
             self.shake(w);
         }
-        self.act(w, people, lay, &shape, every)
+        let input = self.act(w, people, lay, &shape, every);
+        if about_to_hit(w, people, &shape) { pedals(&w.car, 0.0, input.steer, 0.0) } else { input }
     }
 
     /// On foot near the cup until the others are done: walks a few steps, stops and looks at whoever still plays.
@@ -477,7 +490,7 @@ impl Putter {
             if w.car.speed.abs() > 0.8 {
                 return;
             }
-            let goal = self.shots[0].goal(lay, shape);
+            let goal = self.shots[0].goal(lay, shape, &clutter(w, people).bodies);
             // Whoever stands there is probably about to play as well.
             if bodies(w, people).any(|b| goal.is_taken(shape, &b)) && w.tick < *self.blocked.get_or_insert(w.tick) + PATIENCE {
                 self.mark.1 = w.tick;
@@ -581,6 +594,12 @@ impl Putter {
             }
         }
         let Some((takes, ball, off)) = found else {
+            if !swing.shot.boost && w.boost > 0.1 {
+                // Uphill it takes more than it thought.
+                swing.shot.boost = true;
+                self.doing = Doing::Line { swing, tried: tried_now, plan: None };
+                return wait;
+            }
             self.fails += 1;
             self.note(w, || "can't hit it from here".into());
             self.think_again(w);
@@ -616,15 +635,16 @@ impl Swing {
     }
 
     /// Whether it would run into somebody within these seconds, on its way to the ball or a bit beyond. `polite` if
-    /// it minds those who sit in cars as well: they only get a push.
+    /// it also minds those who sit in cars, who only get a push, and those behind the ball.
     fn hits_anybody(&self, w: &World, people: &[Body], shape: &Shape, seconds: f32, polite: bool) -> bool {
         let (before, _) = self.off_line(w, shape);
         let (sin, cos) = self.shot.heading.sin_cos();
-        // Nobody on foot may get the ball in the face either.
+        // Nobody on foot should get the ball in the face either, unless they won't go away.
+        let beyond = if polite { 6.0 } else { 0.5 };
         let near = |b: &Body| {
             let (dx, ds) = (b.x + b.vx * 0.5 - w.car.x, b.s + b.vs * 0.5 - w.car.s);
             let (ahead, aside) = (dx * sin + ds * cos, dx * cos - ds * sin);
-            (0.0..shape.half_length + before.max(0.0) + 6.0).contains(&ahead) && aside.abs() < shape.half_width + 1.0
+            (0.0..shape.half_length + before.max(0.0) + beyond).contains(&ahead) && aside.abs() < shape.half_width + 1.0
         };
         let cars = w.solid_rivals().filter(|_| polite).chain(w.loose.iter().map(|l| l.body));
         people.iter().any(near)
@@ -688,6 +708,21 @@ fn search(w: &World, people: &[Body], lay: &'static Lay, goal: Goal, ball: Optio
     let mut balls = vec![ball.map_or((w.ball.pos.x, w.ball.pos.s), |b| (b.x, b.s))];
     balls.extend(clutter(w, people).balls);
     Search::new(lay, &w.car, goal, balls, standing(w, people))
+}
+
+/// Whether somebody on foot is right in front of the car, or behind it if it backs up.
+fn about_to_hit(w: &World, people: &[Body], shape: &Shape) -> bool {
+    let (car, speed) = (&w.car, w.car.speed);
+    let (sin, cos) = car.heading().sin_cos();
+    speed.abs() > 0.8
+        && people.iter().any(|p| {
+            let gap = |time: f32| {
+                let there = Body { x: p.x + p.vx * time, s: p.s + p.vs * time, ..*p };
+                shape.from_car(car.x + sin * speed * time, car.s + cos * speed * time, car.heading(), &there)
+            };
+            // Unless it only gets further away.
+            [0.2, 0.4, 0.6, 0.2 + speed.abs() / 12.0].iter().any(|t| gap(*t) < 0.3) && gap(0.2) < gap(0.0) + 0.01
+        })
 }
 
 /// How fast it can go along its way with all that moves about: what is as good as `cruise`, or slowly, or
