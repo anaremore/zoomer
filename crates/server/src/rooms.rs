@@ -2043,7 +2043,8 @@ fn lowest(road: sim::Road, usual: i16) -> i16 {
 
 fn ball_in_bounds(b: &protocol::Ball, road: sim::Road) -> bool {
     on_course(road, b.x, b.s)
-        && (lowest(road, 0)..=200_00).contains(&b.y)
+        // No limit upwards: a good hit on a ramp gets one higher than anybody would guess.
+        && b.y >= lowest(road, 0)
         && (-195_00..=3035_00).contains(&b.s)
         && b.curl.unsigned_abs() <= 10_00
         && [b.vx, b.vy, b.vs].iter().all(|v| (*v as i64).abs() <= MAX_BALL_SPEED)
@@ -3732,7 +3733,7 @@ mod tests {
                 crew.work(now, |key, message| rooms.borrow_mut().receive(now, key, message), |key| panic!("{key:?} gave up"));
                 let party = &t.rooms.rooms[&code];
                 let bots = || party.seats.iter().filter(|s| s.bot.is_some());
-                assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last)).collect::<Vec<_>>());
+                assert!(bots().all(|s| s.strikes == 0), "{mode:?} on {road}: {:?}", bots().map(|s| (s.strikes, s.last, s.ball)).collect::<Vec<_>>());
                 if party.matches == 1 && bots().all(|s| s.result.is_some()) {
                     done = bots().map(|s| s.result.unwrap()).collect();
                     break;
