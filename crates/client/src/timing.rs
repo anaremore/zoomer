@@ -226,7 +226,9 @@ fn along(
     }
     let frame = last.replace(Instant::now()).map_or(0.0, ms);
     drive.frames += 1;
-    if drive.frames == 30 {
+    // Before the warm-up is over: the picture has other colors than the window, so everything is made
+    // ready once more, and what is not on the road yet would otherwise only be so in the middle of the drive.
+    if drive.frames == 8 {
         run_free();
     }
     let over = game.world.phase == Phase::Done || chase.is_some_and(|c| c.ending.is_some()) || place > drive.until;
