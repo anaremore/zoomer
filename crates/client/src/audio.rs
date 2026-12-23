@@ -71,6 +71,11 @@ pub enum Venue {
     Beach,
     Putt,
     PuttEvening,
+    Quarry,
+    Studio,
+    CutUpCoast,
+    CutUpCity,
+    CutUpCanyon,
 }
 
 /// Where voices from the network go. Only the thread that receives them uses it.
@@ -228,6 +233,20 @@ fn describe(
     let playing = *screen.get() == Screen::Playing;
     let done = w.phase == Phase::Done;
 
+    let course = match *venue {
+        Venue::Coast => Folder::Coast,
+        Venue::City => Folder::City,
+        Venue::Drift => Folder::Drift,
+        Venue::Street => Folder::Street,
+        Venue::Beach => Folder::Beach,
+        Venue::Putt => Folder::Putt,
+        Venue::PuttEvening => Folder::PuttEvening,
+        Venue::Quarry => Folder::Quarry,
+        Venue::Studio => Folder::Studio,
+        Venue::CutUpCoast => Folder::CutUpCoast,
+        Venue::CutUpCity => Folder::CutUpCity,
+        Venue::CutUpCanyon => Folder::CutUpCanyon,
+    };
     let folder = match screen.get() {
         Screen::MainMenu | Screen::Setup | Screen::Driver | Screen::Shop | Screen::Records | Screen::Lobby => Folder::Menu,
         // Settings can be opened from anywhere, so leave the music be.
@@ -235,20 +254,13 @@ fn describe(
         // Ends just before the track does, or it would start over.
         Screen::Playing if game.finale.is_some_and(|f| f.age < f.length() + 2.5) => Folder::Finish,
         Screen::Playing if done || session.status == Status::Results => Folder::Results,
-        Screen::Playing => match *venue {
-            Venue::Coast => Folder::Coast,
-            Venue::City => Folder::City,
-            Venue::Drift => Folder::Drift,
-            Venue::Street => Folder::Street,
-            Venue::Beach => Folder::Beach,
-            Venue::Putt => Folder::Putt,
-            Venue::PuttEvening => Folder::PuttEvening,
-        },
+        Screen::Playing if w.chase.is_some() => Folder::Getaway,
+        Screen::Playing => course,
     };
     if sound.folder != Some(folder) {
         sound.folder = Some(folder);
         if let Some(link) = &mut link {
-            link.play_from(folder);
+            link.play_from(folder, course);
         }
     }
 

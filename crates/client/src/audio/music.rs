@@ -37,29 +37,47 @@ pub enum Folder {
     Beach,
     Putt,
     PuttEvening,
+    Quarry,
+    Studio,
+    /// Whatever the course is.
+    Getaway,
+    /// Cut Up has tracks of its own, shuffled with those of the stretch it is on.
+    CutUpCoast,
+    CutUpCity,
+    CutUpCanyon,
 }
 
 impl Folder {
-    fn name(self) -> &'static str {
+    /// The tracks of all of these are shuffled together.
+    fn names(self) -> &'static [&'static str] {
         match self {
-            Folder::Menu => "menu",
-            Folder::Coast => "coast",
-            Folder::City => "city",
-            Folder::Results => "results",
-            Folder::Finish => "finish",
-            Folder::Drift => "drift",
-            Folder::Street => "street",
-            Folder::Beach => "beach",
-            Folder::Putt => "putt",
-            Folder::PuttEvening => "putt-evening",
+            Folder::Menu => &["menu"],
+            Folder::Coast => &["coast"],
+            Folder::City => &["city"],
+            Folder::Results => &["results"],
+            Folder::Finish => &["finish"],
+            Folder::Drift => &["drift"],
+            Folder::Street => &["street"],
+            Folder::Beach => &["beach"],
+            Folder::Putt => &["putt"],
+            Folder::PuttEvening => &["putt-evening"],
+            Folder::Quarry => &["quarry"],
+            Folder::Studio => &["studio"],
+            Folder::Getaway => &["getaway"],
+            Folder::CutUpCoast => &["cut-up", "coast"],
+            Folder::CutUpCity => &["cut-up", "city"],
+            Folder::CutUpCanyon => &["cut-up", "beach"],
         }
     }
 
     /// What plays as long as this one has no tracks.
-    fn instead(self) -> Option<Folder> {
+    fn instead(self, course: Folder) -> Option<Folder> {
         match self {
             Folder::PuttEvening => Some(Folder::Putt),
-            Folder::Putt => Some(Folder::Beach),
+            Folder::Putt | Folder::Quarry => Some(Folder::Beach),
+            Folder::Studio => Some(Folder::Coast),
+            Folder::CutUpCity => Some(Folder::Street),
+            Folder::Getaway => Some(course),
             _ => None,
         }
     }
@@ -88,8 +106,8 @@ fn default_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// The music thread. Keeps the queue to the mixer full until the game ends.
-pub fn run(folders: Receiver<Folder>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
+/// The music thread. Gets what to play, and what the course would have. Keeps the queue to the mixer full until the game ends.
+pub fn run(folders: Receiver<(Folder, Folder)>, mut out: Producer<[f32; 2]>, rate: Arc<AtomicU32>, beat: beat::Shared) {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.subsec_nanos());
     let mut jukebox = Jukebox::new(default_roots(), seed);
     let mut chunk = [[0.0; 2]; 512];
@@ -97,8 +115,8 @@ pub fn run(folders: Receiver<Folder>, mut out: Producer<[f32; 2]>, rate: Arc<Ato
     let room = out.slots();
     loop {
         match folders.recv_timeout(Duration::from_millis(15)) {
-            Ok(folder) => {
-                jukebox.switch_to(folder);
+            Ok((folder, course)) => {
+                jukebox.switch_to(folder, course);
                 // A sting begins at once, with a beat of its own.
                 if folder == Folder::Finish && jukebox.folder == Some(folder) {
                     listener.forget();
@@ -154,7 +172,7 @@ impl Jukebox {
         let mut found: Vec<PathBuf> = self
             .roots
             .iter()
-            .filter_map(|root| std::fs::read_dir(root.join(folder.name())).ok())
+            .flat_map(|root| folder.names().iter().filter_map(move |name| std::fs::read_dir(root.join(name)).ok()))
             .flatten()
             .filter_map(|entry| Some(entry.ok()?.path()))
             .filter(|path| {
@@ -166,9 +184,9 @@ impl Jukebox {
         found
     }
 
-    pub fn switch_to(&mut self, mut folder: Folder) {
+    pub fn switch_to(&mut self, mut folder: Folder, course: Folder) {
         let mut files = self.scan(folder);
-        while let (true, Some(other)) = (files.is_empty(), folder.instead()) {
+        while let (true, Some(other)) = (files.is_empty(), folder.instead(course)) {
             folder = other;
             files = self.scan(folder);
         }
@@ -181,6 +199,10 @@ impl Jukebox {
         }
         self.folder = Some(folder);
         self.bag.clear();
+        // A track that belongs here too just goes on.
+        if self.decks.iter().any(|d| !d.leaving) && self.last.as_ref().is_some_and(|last| files.contains(last)) {
+            return;
+        }
         for deck in &mut self.decks {
             deck.leaving = true;
         }
