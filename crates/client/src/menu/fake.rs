@@ -366,7 +366,7 @@ fn serve(
                 plan.wait = if menu.automated { f32::INFINITY } else { 20.0 };
                 if let Some(room) = &mut session.room {
                     if room.setup.is_party() {
-                        let night = Night { event: 0, plan: EVENING, stage: Stage::Playing };
+                        let night = Night { event: 0, events: protocol::EVENTS as u8, plan: EVENING, stage: Stage::Playing };
                         room.players.iter_mut().for_each(|p| p.points = default());
                         (room.night, room.setup) = (Some(night), part(room.setup, 0, None));
                     }

@@ -375,6 +375,16 @@ impl MatchSetup {
         self.chase
     }
 
+    /// Four rounds down a hill, without engines.
+    pub fn is_downhill(&self) -> bool {
+        self.road == sim::Road::Downhill
+    }
+
+    /// Has rules of its own, which mean nothing anywhere else.
+    pub fn is_apart(&self) -> bool {
+        self.is_cut_up() || self.chase || self.is_downhill()
+    }
+
     /// As the menus know it, where Cut Up is a road for races.
     pub fn kind(&self) -> protocol::Mode {
         if self.chase { protocol::Mode::Getaway } else { self.mode.into() }
@@ -382,7 +392,7 @@ impl MatchSetup {
 
     /// Without what makes no sense where it is played.
     pub fn tidy(self) -> Self {
-        if self.is_cut_up() || self.chase || self.is_party() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
+        if self.is_apart() || self.is_party() { crate::net::from_wire(&crate::net::to_wire(&self).tidy()) } else { self }
     }
 
     /// For the settings file: everything but the traffic, which is another one each time.

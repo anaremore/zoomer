@@ -86,6 +86,7 @@ impl Auto {
             args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned()
         };
         let (create, join, alone) = (has("--net-create"), value("--net-join"), has("--net-alone"));
+        let road = value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index);
         Self {
             on: create || alone || join.is_some() || has("--net-orders"),
             create,
@@ -96,10 +97,11 @@ impl Auto {
             players: value("--net-players").and_then(|v| v.parse().ok()).unwrap_or(2),
             race: has("--race"),
             party: has("--party"),
-            getaway: alone || has("--getaway"),
+            // Alone there are only two kinds of match, and the hill is a road of its own.
+            getaway: alone && road != Road::Downhill || has("--getaway"),
             alone,
             rounds: value("--net-rounds").and_then(|v| v.parse().ok()).unwrap_or(u8::MAX),
-            road: value("--road").and_then(|v| v.parse().ok()).map_or(Road::default(), Road::from_index),
+            road,
             weather: if has("--rain") { sim::Forecast::Rain } else { default() },
             contact: has("--contact"),
             bots: value("--net-bots").and_then(|v| v.parse().ok()).unwrap_or(if alone { 3 } else { 0 }),

@@ -54,7 +54,7 @@ fn hook(i: usize) -> Vec3 {
 
 /// A place on the cable, `t` from 0 at the bottom to 1 at the top, and which way it goes there.
 pub fn on_cable(t: f32, side: f32) -> Transform {
-    let on = (1.0 - t.clamp(0.0, 0.9999)) * (PYLONS.len() - 1) as f32;
+    let on = (1.0 - t).clamp(0.0, 0.9999) * (PYLONS.len() - 1) as f32;
     let (i, k) = (on as usize, on.fract());
     let (a, b) = (hook(i), hook(i + 1));
     let sag = -3.0 * 4.0 * k * (1.0 - k);

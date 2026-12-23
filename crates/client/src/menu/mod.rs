@@ -9,6 +9,7 @@ mod goods;
 mod keys;
 pub mod pages;
 mod party;
+pub use party::number as part_number;
 pub mod reel;
 mod shots;
 pub mod ui;
@@ -74,6 +75,8 @@ pub enum Id {
     /// Whether players hit each other's balls, and what everybody drives in mini golf.
     Balls,
     Carts,
+    /// Whether a ball comes along down the hill.
+    Rolls,
     Road,
     Pattern,
     /// On the leaderboards: rounds played alone, or matches.
@@ -882,7 +885,7 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
     });
     if menu.open {
@@ -893,7 +896,7 @@ fn setup(
 impl Menu {
     /// Keeps what was chosen until now, for the way back from a mode with rules of its own.
     fn remember(&mut self, was: MatchSetup) {
-        if !was.is_putt() && !was.is_cut_up() && !was.is_getaway() {
+        if !was.is_putt() && !was.is_apart() {
             self.usual = Some(MatchSetup { evening: default(), ..was });
         }
     }
@@ -1288,24 +1291,30 @@ impl Ctx<'_> {
             Id::Mode => {
                 let (was, usual) = (self.chosen(), self.menu.usual);
                 // Nobody has a party alone.
-                let count = if self.lobby().is_some() { 5 } else { 4 };
-                // Cut Up has a road of its own, and a party has all of them.
+                let count = if self.lobby().is_some() { 6 } else { 5 };
+                // Cut Up and Downhill have a road of their own, and a party has all of them.
                 self.step_setup(by, count as usize, |s, by| {
-                    let now = if s.is_party() { 4 } else if s.is_cut_up() { 2 } else if s.is_getaway() { 3 } else { s.mode as i32 };
+                    let now = match () {
+                        _ if s.is_party() => 5,
+                        _ if s.is_downhill() => 4,
+                        _ if s.is_getaway() => 3,
+                        _ if s.is_cut_up() => 2,
+                        _ => s.mode as i32,
+                    };
                     let next = (now + by).rem_euclid(count);
                     s.evening = default();
-                    if s.is_cut_up() || s.is_getaway() {
+                    if s.is_apart() {
                         let road = MatchSetup { road: default(), contact: false, chase: false, ..*s };
                         *s = MatchSetup { seed: s.seed, ..usual.unwrap_or(road) };
                     }
-                    if next == 4 {
+                    if next == 5 {
                         (s.road, s.contact, s.evening) = (default(), false, protocol::Evening::Whole);
                     }
-                    if next == 2 {
-                        s.road = sim::Road::CutUp;
+                    if next == 2 || next == 4 {
+                        s.road = if next == 2 { sim::Road::CutUp } else { sim::Road::Downhill };
                         s.contact = s.road.contact();
                     }
-                    s.mode = if next == 0 || next == 4 { Mode::Golf } else { Mode::Race };
+                    s.mode = if next == 0 || next == 5 { Mode::Golf } else { Mode::Race };
                     s.chase = next == 3;
                     if s.chase && !sim::Road::LEGENDARY.contains(&s.road) {
                         s.road = default();
@@ -1355,6 +1364,7 @@ impl Ctx<'_> {
             Id::Contact => self.step_setup(by, 2, |s, _| s.contact ^= true),
             Id::Balls => self.step_setup(by, 2, |s, _| s.balls ^= true),
             Id::Carts => self.step_setup(by, 2, |s, _| s.carts ^= true),
+            Id::Rolls => self.step_setup(by, 2, |s, _| s.mode = if s.mode == Mode::Golf { Mode::Race } else { Mode::Golf }),
             // Alone there is also the traffic of the week, which comes first.
             Id::Pattern if self.page() == Some(Page::Setup) => {
                 let s = &mut *self.settings;
@@ -1789,13 +1799,13 @@ impl Ctx<'_> {
     /// A round alone, as it is set up.
     fn start(&mut self) {
         let solo = self.settings.solo;
-        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_cut_up() && !solo.is_getaway());
+        let week = self.boards.layout().filter(|_| self.settings.weekly && !solo.is_putt() && !solo.is_apart());
         if week.is_none() && !self.settings.same_traffic || solo.is_cut_up() {
             self.settings.solo.seed = random_seed();
         }
         let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
-        if setup.is_getaway() {
-            // Everybody takes a turn, so it needs a referee: see `net::Request::Alone`.
+        if setup.is_getaway() || setup.is_downhill() {
+            // Everybody takes a turn, or gets something drawn, so it needs a referee: see `net::Request::Alone`.
             self.requests.write(Request::Alone(setup, self.settings.rivals));
             return;
         }
