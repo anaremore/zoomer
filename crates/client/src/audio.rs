@@ -518,13 +518,8 @@ fn one_shots(
             Event::Sunk(..) | Event::GaveUp(_) | Event::BallLost | Event::NextHole(_) | Event::RoundOver => {}
             Event::Finished => shots::finished().into_iter().for_each(&mut play),
             // Scraping is a continuous sound, driven by `Game::scraping`.
-            Event::GotOut(_) | Event::Refused => play(shots::door(false).vary(rng, 0.05)),
-            Event::GotIn => play(shots::door(true).vary(rng, 0.05)),
-            Event::Evicted(vehicle) => {
-                let Some((side, faint)) = place(vehicle) else { continue };
-                play(shots::door(false).vary(rng, 0.05).placed(side, faint));
-                play(shots::thrown(9.0).vary(rng, 0.15).placed(side, faint * 0.7));
-            }
+            // Doors are heard when they are seen to move: see `doors::swing`. The driver flies later, too.
+            Event::GotOut(_) | Event::GotIn | Event::Refused | Event::Evicted(_) => {}
             Event::Thrown(speed) => play(shots::thrown(speed).vary(rng, 0.08)),
             Event::Died => play(shots::thrown(24.0).vary(rng, 0.05)),
             Event::CameBack => play(shots::door(true).vary(rng, 0.05)),

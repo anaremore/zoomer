@@ -1892,7 +1892,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals): (Res<Still>, Res<Arrivals>),
+    (still, arrivals, doors): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>),
     mut camera: Single<
         (&mut Transform, &mut Projection, &mut MotionBlur, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -1992,7 +1992,8 @@ fn camera(
         **transform = foot.behind(&game.world, walker, controls.orbit, dt);
         transform.translation += jitter * 0.4;
     }
-    **transform = foot.settle(game.world.foot.is_some(), **transform, dt);
+    let eyes = doors.eyes().filter(|_| settings.view.on_board());
+    **transform = foot.settle(&game.world, **transform, eyes, settings.view.on_board(), dt);
     let mut fov = *fov;
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = if road == Road::PuttPalace {

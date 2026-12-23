@@ -180,16 +180,20 @@ impl Club {
 
 /// What a vehicle that somebody took from traffic looks like, if it was the club's.
 pub fn ride(world: &World, vehicle: u32) -> Option<Shape> {
+    style(world, vehicle).map(taken)
+}
+
+/// Which lowrider a vehicle is, if it is the club's.
+pub fn style(world: &World, vehicle: u32) -> Option<u32> {
     let it = world.traffic.vehicles.get(vehicle as usize).filter(|v| world.road == ROAD && ours(v))?;
-    let style = it.color % STYLES;
-    Some(taken(style))
+    Some(it.color % STYLES)
 }
 
 /// How much lower people sit in one of these than in an ordinary car.
 pub const LOWER: f32 = 0.17;
 
 /// With its windows open, to see who took it.
-fn taken(style: u32) -> Shape {
+pub fn taken(style: u32) -> Shape {
     lowrider(CANDY[style as usize], style).opened(0.77, crate::rides::LINING)
 }
 

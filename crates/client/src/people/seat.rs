@@ -15,6 +15,7 @@ use crate::{
     plate::Plate,
     Game,
     art::{Rgb, Shape},
+    doors::swing::Doors,
     emotes::Emotes,
     garage,
     scene::{CHROME, DARK},
@@ -106,6 +107,29 @@ fn seat(kind: CarKind, who: &Character) -> Seat {
     seat
 }
 
+/// Somebody at the wheel: from their own space to the car's, their limbs, and how they are built.
+pub fn seated(kind: CarKind, who: &Character) -> (Transform, Pose, rig::Frame) {
+    let seat = seat(kind, who);
+    (seat.place, seat.pose, super::parts::build(who).0)
+}
+
+/// How high the side of a car without doors is, where one climbs in.
+pub fn over_the_side(kind: CarKind) -> f32 {
+    if kind == CarKind::GolfCart { room(kind).floor } else { room(kind).belt }
+}
+
+/// Where feet stand, and where the inside of a car that others look into begins.
+pub fn floors(kind: CarKind) -> (f32, f32) {
+    let room = room(kind);
+    (room.floor, room.floor.max(room.belt - 0.35))
+}
+
+/// What is behind the windows of a car that nobody sits in, down to where the feet go.
+pub fn vacant(kind: CarKind, usual: Rgb, wear: Wear) -> Shape {
+    let seat = seat(kind, &Character::default());
+    furnished(kind, usual, wear, &seat, room(kind).floor)
+}
+
 impl Seat {
     /// Where a hand holds the wheel, in the car.
     fn grip(&self, side: f32) -> Vec3 {
@@ -180,6 +204,8 @@ pub enum Act {
     Gesture(Gesture),
     /// A dance, as far as it goes with one hand on the wheel.
     Groove,
+    /// Pulls the door shut, the one on the left (-1) or the right (1).
+    Shut(f32),
 }
 
 /// What somebody does while the cars wait for the start, by seconds since the grid
@@ -246,6 +272,12 @@ fn perform(seat: &Seat, frame: &rig::Frame, who: &Character, act: Act, t: f32) -
                 let want = seat.place.transform_point(places[hand as usize].translation);
                 now.hand(frame, side, seat.grip(side).lerp(want.clamp(low, high), settle));
             }
+        }
+        Act::Shut(side) => {
+            // `t` is how far open it still is.
+            let pull = Vec3::new(side * (seat.reach.0.x.abs() - 0.36 + 0.4 * t), seat.wheel.y - 0.06, seat.wheel.z + 0.16 + 0.1 * t);
+            now.pose.turn(Joint::Torso, Quat::from_rotation_z(-side * 0.25 * t));
+            now.hand(frame, side, seat.grip(side).lerp(pull, (t * 4.0).min(1.0)));
         }
         Act::Gesture(which) => gesture(&mut now, frame, which, t),
         Act::Groove => {
@@ -357,7 +389,7 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Update, (follow_game, show_off, act).chain());
 }
 
-fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
+fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Emotes>, doors: Res<Doors>, mut me: Query<&mut Driver, With<Me>>, mut start: Local<f32>) {
     let w = &game.world;
     for mut driver in &mut me {
         if let Some(t) = game.ending().and_then(|f| f.applause()) {
@@ -372,6 +404,9 @@ fn follow_game(game: Res<Game>, groove: Res<crate::epic::Groove>, emotes: Res<Em
             if w.clock > 0.0 { (Act::Drive, w.clock) } else { on_grid(w.time) };
         if let Some(shown) = &emotes.me {
             (driver.act, driver.since) = shown.act();
+        }
+        if let Some((side, open)) = doors.closing(w.ride) {
+            (driver.act, driver.since) = (Act::Shut(side), open);
         }
     }
 }
@@ -398,7 +433,7 @@ fn act(
         let Ok(mut person) = people.get_mut(driver.person) else { continue };
         let want = perform(&driver.seat, &person.frame, &driver.who, driver.act, driver.since);
         // Smooths over the change from one act to the next. A dance has to be sharper.
-        let quick = if matches!(driver.act, Act::Taunt | Act::Groove | Act::Gesture(_)) { 20.0 } else { 14.0 };
+        let quick = if matches!(driver.act, Act::Taunt | Act::Groove | Act::Gesture(_) | Act::Shut(_)) { 20.0 } else { 14.0 };
         person.pose = person.pose.blend(&want, (dt * quick).min(1.0));
         if me {
             let slides = game.world.phase == sim::Phase::Playing && game.world.car.is_drifting();
@@ -413,6 +448,11 @@ fn act(
 /// Pillars, seats, dashboard and steering wheel: what the windows of a car show, apart
 /// from the driver.
 fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
+    // The floor would only be seen through an open door.
+    furnished(kind, usual, wear, seat, floors(kind).1)
+}
+
+fn furnished(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat, floor: f32) -> Shape {
     let room = room(kind);
     let mut m = Shape::new();
     garage::pillars(&mut m, kind, trim::paint(wear, usual));
@@ -420,7 +460,7 @@ fn interior(kind: CarKind, usual: Rgb, wear: Wear, seat: &Seat) -> Shape {
     m.indoors();
     if let Some((w, front, back)) = garage::hollow(kind) {
         // Walls facing in, because the doors can only be seen from outside.
-        let (low, high) = (room.floor.max(room.belt - 0.35), room.belt);
+        let (low, high) = (floor, room.belt);
         let p = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         m.floor((-w, w), (front, back), low, DARK);
         m.quad(p(-w, low, back), p(-w, low, front), p(-w, high, front), p(-w, high, back), INSIDE);

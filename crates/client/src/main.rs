@@ -44,6 +44,7 @@ mod cup;
 mod film;
 #[cfg(test)]
 mod flat;
+mod doors;
 mod emotes;
 mod epic;
 mod feats;
@@ -544,7 +545,7 @@ fn main() -> AppExit {
     let intro = flag("--intro");
     let along = flag("--along");
     let postcards = value("--postcards");
-    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot") || flag("--emotes");
+    let bot = screenshots.is_some() || postcards.is_some() || (along && !flag("--net-join")) || flag("--bot") || flag("--emotes") || flag("--doors");
     // Unattended runs leave the wheel, the saved settings and the keyboard focus
     // alone, because someone may be playing in another window.
     let auto = net::Auto::new(&args);
@@ -553,7 +554,7 @@ fn main() -> AppExit {
     let trial = flag("--trial-update");
     #[cfg(not(feature = "trial"))]
     let trial = false;
-    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes");
+    let automated = trial || showroom.is_some() || screenshots.is_some() || postcards.is_some() || menu_shots.is_some() || reel.is_some() || along || auto.on || flag("--emotes") || flag("--doors");
     let hidden = automated && !flag("--show");
     #[cfg(target_os = "macos")]
     if hidden {
@@ -690,7 +691,7 @@ fn main() -> AppExit {
             people::plugin,
             preview::plugin,
             flyover::plugin,
-            (foot::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
+            (foot::plugin, doors::swing::plugin, doors::rehearsal::plugin, legends::plugin, epic::plugin, palace::plugin, crowd::plugin, emotes::plugin),
             settings::plugin,
             signals::plugin,
             (threads::plugin, update::plugin, highway::plugin),
