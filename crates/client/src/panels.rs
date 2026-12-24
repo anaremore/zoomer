@@ -134,6 +134,8 @@ fn shade(color: Rgb, by: f32) -> Rgb {
 pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: f32) {
     let it = look(kind);
     let (shell, low, top) = (it.shell, shade(it.shell, 0.72), shade(it.shell, 1.28));
+    // Inside the edge of the body, which would show through.
+    let w = crate::garage::hollow(kind).map_or(w, |h| w.min(h.0 + 0.045));
     m.indoors();
     // What the middle of the door is covered with, and the seams in it.
     let (cover, seam) = match it.family {
@@ -149,20 +151,20 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
         let on = |m: &mut Shape, out: f32, y: (f32, f32), z: (f32, f32), color: Rgb| {
             m.cube(v(face - side * (out / 2.0 - 0.01), (y.0 + y.1) / 2.0, (z.0 + z.1) / 2.0), v(out + 0.02, y.1 - y.0, z.1 - z.0), color);
         };
-        m.block_at(x, (-0.95, -0.255), (0.05, -1.05, 1.0), (0.05, -1.05, 1.0), shell);
-        on(m, 0.012, (-0.93, -0.62), (-0.60, 0.98), low);
-        on(m, 0.022, (-0.275, -0.235), (-0.655, 1.0), top);
-        on(m, 0.010, (-0.465, -0.315), (-0.585, 0.95), cover);
+        m.block_at(x, (-0.95, -0.255), (0.05, -1.05, 0.80), (0.05, -1.05, 0.80), shell);
+        on(m, 0.012, (-0.93, -0.62), (-0.60, 0.78), low);
+        on(m, 0.022, (-0.275, -0.235), (-0.655, 0.80), top);
+        on(m, 0.010, (-0.465, -0.315), (-0.585, 0.75), cover);
         match it.family {
             // Stitched, as on a good sofa.
             Family::Boulevard | Family::Cowl => {
-                for i in 0..14 {
+                for i in 0..12 {
                     let z = -0.53 + i as f32 * 0.105;
                     on(m, 0.016, (-0.455, -0.325), (z - 0.006, z + 0.006), seam);
                 }
             }
-            Family::Counter => on(m, 0.014, (-0.405, -0.375), (-0.585, 0.95), paint),
-            _ => on(m, 0.015, (-0.472, -0.458), (-0.60, 0.96), if it.family == Family::Twin { it.hot } else { it.rim }),
+            Family::Counter => on(m, 0.014, (-0.405, -0.375), (-0.585, 0.75), paint),
+            _ => on(m, 0.015, (-0.472, -0.458), (-0.60, 0.76), if it.family == Family::Twin { it.hot } else { it.rim }),
         }
         // To pull it shut, and to open it again.
         on(m, 0.066, (-0.545, -0.505), (-0.44, 0.10), top);
