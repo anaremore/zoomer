@@ -24,11 +24,11 @@ pub const LAMP_EVERY: f32 = 44.0;
 pub const LAMP_HEIGHT: f32 = 8.6;
 
 /// How far from the nearest side street.
-fn to_crossing(s: f32) -> f32 {
+pub(super) fn to_crossing(s: f32) -> f32 {
     CROSSINGS.iter().map(|c| (s - c).abs()).fold(f32::MAX, f32::min)
 }
 
-fn under_deck(s: f32, room: f32) -> bool {
+pub(super) fn under_deck(s: f32, room: f32) -> bool {
     ROAD.decks().iter().any(|d| s > d.from - room && s < d.to + room)
 }
 
@@ -487,7 +487,9 @@ fn clutter(plot: &mut Plot) {
                 write(&mut it, Face::Road, ad, v(0.0, 0.83, -0.2), 0.34, 2.0, DARK);
             }
         }
-        plot.face(&it, side * mix(14.9, 15.6, r(7)), 0.14, s);
+        // Further back where cars stand.
+        let full = parked::places().any(|(_, on, at)| on == side && (at - s).abs() < 5.0);
+        plot.face(&it, side * if full { 16.6 } else { mix(14.9, 15.6, r(7)) }, 0.14, s);
     }
 }
 

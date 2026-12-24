@@ -366,6 +366,10 @@ fn nothing_flickers_beside_the_road() {
         add(format!("hotel {seed}"), &|m| crate::beach::props::hotel(m, ("CASA CADDIE", crate::lettering::Face::Script), (22.0, 14.0, 3 + seed % 4), seed));
         add(format!("stall {seed}"), &|m| crate::beach::props::stall(m, "TACOS", 0x2E8B6F, seed));
         add(format!("building {seed}"), &|m| crate::spiral::building(m, (16.0, 14.0, 4 + seed % 5), seed, Some(1.0)));
+        add(format!("parked {seed}"), &|m| *m = crate::rough::parked::car(seed));
+    }
+    for which in 0..crate::rough::shops::SHOPS.len() {
+        add(format!("shop {which}"), &|m| crate::rough::shops::shop(m, &crate::rough::shops::SHOPS[which], 14.0, which as i32));
     }
     look_at_all(all.into_iter().map(|(name, m)| -> Job {
         // What a shop has in its window stands anywhere, and narrow sides may meet.

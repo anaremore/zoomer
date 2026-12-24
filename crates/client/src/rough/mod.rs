@@ -3,7 +3,8 @@
 //! their lawn game very seriously.
 //!
 //! `street` is the road and everything belonging to the city, `shops` the buildings,
-//! `crew` the club, its cars and whatever else moves. Everything is placed by distance
+//! `rooms` what is behind their windows, `parked` the cars at the curb, `crew` the club, its cars
+//! and whatever else moves. Everything is placed by distance
 //! along the road, in real meters. All names and signs are made up.
 
 use bevy::prelude::*;
@@ -18,7 +19,9 @@ use crate::{
 };
 
 pub mod crew;
-mod shops;
+pub mod parked;
+mod rooms;
+pub mod shops;
 mod street;
 mod wall;
 
@@ -75,11 +78,13 @@ struct Plot {
     pieces: Vec<Shape>,
     /// By how far along the road they are.
     lamps: Vec<(f32, Lamp)>,
+    /// Walls worth seeing, that nobody parks in front of: side, from and to.
+    clear: Vec<(f32, f32, f32)>,
 }
 
 impl Plot {
     fn new() -> Self {
-        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize], lamps: Vec::new() }
+        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize], lamps: Vec::new(), clear: Vec::new() }
     }
 
     fn at(&mut self, s: f32) -> &mut Shape {
@@ -146,6 +151,7 @@ fn plot() -> Plot {
     street::build(&mut plot);
     shops::build(&mut plot);
     crew::build(&mut plot);
+    parked::build(&mut plot);
     plot
 }
 

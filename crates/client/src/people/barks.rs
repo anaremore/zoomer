@@ -492,6 +492,8 @@ fn caption(
     if (node.bottom, node.margin) != (bottom, margin) {
         (node.bottom, node.margin) = (bottom, margin);
         node.right = if beside { percent(4) } else { px(0) };
+        // Two lines rather than one that runs under the speed in the corner.
+        node.padding = UiRect::horizontal(px(if beside { 0.0 } else { 388.0 }));
     }
     // Slides up from the edge and back down.
     let share = (age / 0.16).min((length - age) / 0.16).clamp(0.0, 1.0);

@@ -2,7 +2,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use super::{street::{CROSSING, CROSSINGS, palm}, *};
+use super::{rooms::Pane, street::{CROSSING, CROSSINGS, palm}, *};
 use crate::{
     art::Surface,
     scene::{CHROME, DARK, GLASS, PAINT, TEAL},
@@ -15,14 +15,14 @@ const LIT: [Rgb; 4] = [0xFFD890, 0xFFE7B8, 0xF5C070, 0xBFE8E0];
 const UNLIT: Rgb = 0x2E2A4C;
 
 /// Who has been here at night, and what they had with them.
-const NAMES: [&str; 8] = ["DUFF", "YIPS", "SHANK", "BOGEY", "OOPS", "PUSH", "FAN", "HOSE"];
-const CANS: [Rgb; 5] = [CYAN, LIME, VIOLET, AMBER, MINT];
+pub(super) const NAMES: [&str; 8] = ["DUFF", "YIPS", "SHANK", "BOGEY", "OOPS", "PUSH", "FAN", "HOSE"];
+pub(super) const CANS: [Rgb; 5] = [CYAN, LIME, VIOLET, AMBER, MINT];
 
 /// Front of the buildings, from the middle of the road.
 const FRONT: f32 = 19.4;
 
 /// Everybody on the block has had a sign made by somebody else.
-const SHOPS: [Front; 16] = [
+pub const SHOPS: [Front; 16] = [
     Front { way: 0, face: Face::Deco, name: "SPIN CYCLE LAUNDRY", under: "BACKSPIN ONLY", icon: Icon::Drop, color: CYAN },
     Front { way: 1, face: Face::Fat, name: "Fairway Fades", under: "BARBER   WALK-INS   SHANK-INS", icon: Icon::Drum, color: LIME },
     Front { way: 2, face: Face::Stencil, name: "FLAT LIE TIRES", under: "NEW   USED   MOSTLY ROUND", icon: Icon::Tire, color: AMBER },
@@ -60,6 +60,72 @@ fn window(m: &mut Shape, x: (f32, f32), y: (f32, f32), light: Option<Rgb>, bars:
         }
     } else {
         m.cube(v(cx, cy, 0.10), v(0.06, h, 0.03), TRIM[0]);
+    }
+}
+
+/// Walls with holes to look through, and room behind them. Otherwise like `block`.
+fn hollow(m: &mut Shape, (w, d, h): (f32, f32, f32), panes: &[Pane], wall: Rgb, trim: Rgb) {
+    let mut whole = Shape::new();
+    block(&mut whole, (w, d, h), wall, trim);
+    // Everything but the front of the house stays.
+    let front = |p: Vec3| p.z > -0.01 && p.z < 0.001;
+    for face in whole.faces().filter(|f| !(f.at.iter().all(|&p| front(p)) && f.way().z > 0.9 && f.at.iter().any(|p| p.y < 0.0))) {
+        m.put(&face);
+    }
+    let mut from = -w / 2.0;
+    let mut part = |x: (f32, f32), y: (f32, f32)| {
+        m.quad(v(x.0, y.0, 0.0), v(x.1, y.0, 0.0), v(x.1, y.1, 0.0), v(x.0, y.1, 0.0), wall);
+    };
+    for pane in panes {
+        part((from, pane.x.0), (-0.5, h));
+        part(pane.x, (-0.5, pane.y.0));
+        part(pane.x, (pane.y.1, h));
+        from = pane.x.1;
+    }
+    part((from, w / 2.0), (-0.5, h));
+}
+
+/// The frame of a shop window, with a grille folded to one side if the owner has been here long.
+fn frame(m: &mut Shape, pane: Pane, grille: bool) {
+    let ((a, b), (low, high)) = (pane.x, pane.y);
+    let (cx, cy, w, h) = ((a + b) / 2.0, (low + high) / 2.0, b - a, high - low);
+    for x in [a, b] {
+        m.cube(v(x, cy, 0.0), v(0.14, h + 0.14, 0.2), TRIM[0]);
+    }
+    m.cube(v(cx, high, 0.0), v(w, 0.14, 0.2), TRIM[0]);
+    m.cube(v(cx, low - 0.02, 0.08), v(w + 0.3, 0.13, 0.36), TRIM[0]);
+    let parts = (w / 3.0).round().max(2.0) as i32;
+    for i in 1..parts {
+        m.cube(v(mix(a, b, i as f32 / parts as f32), cy, 0.0), v(0.08, h, 0.1), TRIM[0]);
+    }
+    if grille {
+        for i in 0..7 {
+            let x = a + 0.12 + i as f32 * 0.13;
+            m.cube(v(x, cy, 0.17), v(0.035, h, 0.035), DARK);
+        }
+        for y in [low + 0.3, cy, high - 0.3] {
+            m.cube(v(a + 0.5, y, 0.18), v(0.86, 0.045, 0.03), DARK);
+        }
+    }
+}
+
+/// What the front of a low house does above its roof, to look like more.
+fn crown(m: &mut Shape, w: f32, h: f32, trim: Rgb, r: f32) {
+    let top = h + 0.68;
+    if r < 0.28 {
+        m.cube(v(0.0, top + 0.3, -0.1), v(w * 0.56, 0.62, 0.36), trim);
+        m.cube(v(0.0, top + 0.8, -0.1), v(w * 0.26, 0.42, 0.36), trim);
+    } else if r < 0.5 {
+        // A bow from corner to corner.
+        let p = |i: i32, z: f32| {
+            let t = i as f32 / 14.0;
+            v((t - 0.5) * w * 0.7, top + (t * PI).sin() * 1.1, z)
+        };
+        for i in 0..14 {
+            let (a, b) = (p(i, 0.08), p(i + 1, 0.08));
+            let (c, d) = (p(i, -0.28), p(i + 1, -0.28));
+            m.quad(a.with_y(top), b.with_y(top), b, a, trim).quad(d.with_y(top), c.with_y(top), c, d, trim).quad(a, b, d, c, trim);
+        }
     }
 }
 
@@ -138,29 +204,31 @@ pub(super) fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: 
 }
 
 /// One floor, a sign across the front, and glass or shutters below it.
-fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
+pub fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     let (d, h) = (12.0 + r(1) * 5.0, 5.0 + r(2) * 1.3);
     let (wall, trim) = (any(&STUCCO, r(3)), any(&TRIM, r(4)));
-    block(m, (w, d, h), wall, trim);
     let open = r(5) > 0.22;
     let at = if r(6) < 0.5 { -1.0 } else { 1.0 };
-    door(m, at * w * 0.32, any(&[0x3E6E70, 0x6B4A3A, 0x5B4F75], r(7)), true);
     let glass = (-at * w * 0.44).min(at * w * 0.18)..(-at * w * 0.44).max(at * w * 0.18);
+    let pane = Pane { x: (glass.start, glass.end), y: (0.62, 3.0) };
     if open {
-        let light = any(&LIT, r(8));
-        let half = (glass.start + glass.end) / 2.0;
-        for x in [(glass.start, half - 0.15), (half + 0.15, glass.end)] {
-            window(m, x, (0.8, 2.7), Some(light), r(9) > 0.3);
-            // Goods in the window, dark against the light.
-            for i in 0..5 {
-                let tall = 0.25 + rand(seed + i, 30) * 0.6;
-                m.cube(v(mix(x.0 + 0.3, x.1 - 0.3, i as f32 / 4.0), 0.8 + tall / 2.0, 0.09), v(0.3, tall, 0.03), any(&[0x5B4F75, 0x3E6E70, 0x8C5F48], rand(seed + i, 31)));
-            }
-        }
+        hollow(m, (w, d, h), &[pane], wall, trim);
+    } else {
+        block(m, (w, d, h), wall, trim);
+    }
+    crown(m, w, h, trim, r(14));
+    door(m, at * w * 0.32, any(&[0x3E6E70, 0x6B4A3A, 0x5B4F75], r(7)), !open);
+    if open {
+        rooms::room(m, pane, it.icon, any(&LIT, r(8)), seed);
+        frame(m, pane, r(9) > 0.55);
+        let mut out = Shape::new();
+        rooms::outside(&mut out, it.icon);
+        m.add(&out, Transform::from_xyz(at * w * 0.445, 0.09, 1.0).with_rotation(Quat::from_rotation_y((r(15) - 0.5) * 0.7)));
         let mut small = Shape::new();
-        neon(&mut small, Face::Tube, any(&["OPEN", "24 HRS", "ATM", "ABIERTO"], r(10)), Vec3::ZERO, 0.62, 1.4, any(&[LIME, CYAN, AMBER], r(11)));
-        m.add(&small, Transform::from_xyz(glass.end - 1.0, 2.2, 0.24));
+        small.cube(v(0.0, 0.0, -0.05), v(1.25, 0.52, 0.05), DARK);
+        neon(&mut small, Face::Tube, any(&["OPEN", "24 HRS", "ATM", "ABIERTO"], r(10)), Vec3::ZERO, 0.52, 1.05, any(&[LIME, CYAN, AMBER], r(11)));
+        m.add(&small, Transform::from_xyz(glass.end - 0.95, 2.2, 0.14));
         if r(12) > 0.5 {
             awning(m, (glass.start - 0.2, glass.end + 0.2), 3.35, (any(&[TEAL, 0x8C5F86, 0xC98B3A], r(13)), CREAM));
         }
@@ -259,29 +327,14 @@ fn dingbat(m: &mut Shape, w: f32, seed: i32) {
         let long = if i % 2 == 0 { 1.1 } else { 0.55 };
         m.add(Shape::new().cube(Vec3::ZERO, v(0.09, long * 2.0, 0.06), GOLD), Transform::from_translation(c).with_rotation(turn));
     }
-    // Residents' parking.
-    for (i, x) in [-w * 0.27, w * 0.2].into_iter().enumerate() {
-parked(m, x, any(&[0x8C5F86, 0x4F7F62, 0xC98B5A], rand(seed + i as i32, 6)), i == 0);
-    }
-}
-
-/// A car back in the shadows, sometimes under a cover: only as much of it as shows.
-fn parked(m: &mut Shape, x: f32, paint: Rgb, covered: bool) {
-    let at = Transform::from_xyz(x, 0.0, -5.5);
-    let mut it = Shape::new();
-    let color = if covered { 0xA9A9BC } else { paint };
-    it.block((0.28, 0.86), (0.86, -2.1, 2.1), (0.80, -2.0, 2.0), color);
-    it.block((0.86, 1.40), (0.78, -0.9, 1.6), (0.62, -0.2, 1.1), if covered { color } else { GLASS });
-    it.cube(v(0.0, 1.41, 0.45), v(1.22, 0.05, 1.3), color);
-    for side in [-1.0, 1.0] {
-        for z in [-1.36, 1.36] {
-            it.cube(v(side * 0.74, 0.28, z), v(0.2, 0.52, 0.56), 0x1A152B);
-        }
-        if !covered {
-            it.cube(v(side * 0.6, 0.66, 2.08), v(0.34, 0.13, 0.06), 0x8C3A3A);
+    // Residents' parking. Whoever comes home first gets to leave last.
+    for (i, x) in [-w * 0.30, -w * 0.04, w * 0.24].into_iter().enumerate() {
+        let n = seed * 5 + i as i32;
+        if rand(n, 6) < 0.78 {
+            let turn = if rand(n, 7) < 0.6 { PI } else { 0.0 } + (rand(n, 8) - 0.5) * 0.12;
+            m.add(&parked::car(n), Transform::from_xyz(x, 0.0, -3.6).with_rotation(Quat::from_rotation_y(turn)));
         }
     }
-    m.add(&it, at);
 }
 
 /// A warehouse with a painting on it.
@@ -304,21 +357,12 @@ fn warehouse(m: &mut Shape, w: f32, seed: i32) {
 /// The corner everything on the block happens in front of.
 fn liquor(m: &mut Shape) {
     let (w, d, h) = (17.0, 15.0, 5.4);
-    block(m, (w, d, h), 0xD2B48C, 0x3E6E70);
+    let panes = [(-7.6, -1.2), (1.2, 7.6)].map(|x| Pane { x, y: (0.62, 3.0) });
+    hollow(m, (w, d, h), &panes, 0xD2B48C, 0x3E6E70);
     door(m, 0.0, 0x3E6E70, true);
-    for (x, n) in [((-7.6, -4.6), 0), ((-4.2, -1.2), 1), ((1.2, 4.2), 2), ((4.6, 7.6), 3)] {
-        window(m, x, (0.8, 2.9), Some(LIT[1]), true);
-        // Bottles on two shelves.
-        m.glowing();
-        for row in 0..2 {
-            let y = 0.85 + row as f32 * 1.0;
-            for i in 0..9 {
-                let c = mix(x.0 + 0.2, x.1 - 0.2, i as f32 / 8.0);
-                let color = any(&[0x4F7F62, 0xB0702E, 0x6E4E88, 0x3E6E70], rand(n * 20 + i, row));
-                m.cube(v(c, y + 0.24, 0.1), v(0.15, 0.48, 0.02), color).cube(v(c, y + 0.56, 0.1), v(0.05, 0.2, 0.02), color);
-            }
-        }
-        m.lit();
+    for (i, pane) in panes.into_iter().enumerate() {
+        rooms::cellar(m, pane, i as i32 * 9 + 3);
+        frame(m, pane, true);
     }
     m.cube(v(0.0, 4.35, 0.3), v(w * 0.96, 1.9, 0.7), DARK);
     neon(m, Face::Block, "TRIPLE BOGEY", v(-1.0, 4.6, 0.67), 1.6, 9.6, LIME);
@@ -355,19 +399,11 @@ fn liquor(m: &mut Shape) {
 
 fn pawn(m: &mut Shape) {
     let (w, d, h) = (15.0, 14.0, 5.6);
-    block(m, (w, d, h), 0x9A655A, TRIM[0]);
-    door(m, 5.4, 0x6B4A3A, true);
-    for x in [(-6.9, -3.2), (-2.8, 0.9), (1.3, 4.2)] {
-        window(m, x, (0.8, 2.9), Some(LIT[0]), true);
-        // Pledged and never collected: clubs, a guitar, a trophy.
-        m.glowing();
-        for i in 0..6 {
-            let c = mix(x.0 + 0.3, x.1 - 0.3, i as f32 / 5.0);
-            m.rod(v(c, 0.9, 0.11), v(c + 0.18, 2.4, 0.11), 0.02, 3, 0x6B4A3A);
-            m.cube(v(c - 0.06, 0.95, 0.11), v(0.24, 0.12, 0.02), 0x4A3A5C);
-        }
-        m.lit();
-    }
+    let pane = Pane { x: (-6.9, 4.2), y: (0.62, 3.0) };
+    hollow(m, (w, d, h), &[pane], 0x9A655A, TRIM[0]);
+    door(m, 5.6, 0x6B4A3A, true);
+    rooms::pawned(m, pane, 4);
+    frame(m, pane, true);
     m.cube(v(0.0, 4.4, 0.25), v(w * 0.95, 1.8, 0.5), DARK);
     signs::tube(m, v(0.0, 4.4, 0.52), (w * 0.95, 1.8), Corner::Notch(0.25), 0.1, 0.05, AMBER);
     neon(m, Face::Slab, "SECOND SWING PAWN", v(0.6, 4.62, 0.54), 1.5, 11.6, AMBER);
@@ -764,6 +800,7 @@ pub(super) fn build(plot: &mut Plot) {
         make(&mut it);
         plot.face(&it, side * FRONT, 0.05, s);
     }
+    plot.clear.push((1.0, 1914.0, 1936.0));
     // What they throw on the wet street: signs, and light from under a roof.
     for (side, s, y, color) in [
         (1.0, 175.0, 4.6, LIME), (-1.0, 330.0, 8.0, VIOLET), (1.0, 700.0, 4.6, AMBER), (-1.0, 1060.0, 9.0, CYAN),
@@ -817,7 +854,10 @@ pub(super) fn build(plot: &mut Plot) {
                 }
                 1 => tenement(&mut it, w, n),
                 2 => dingbat(&mut it, w, n),
-                3 => warehouse(&mut it, w, n),
+                3 => {
+                    warehouse(&mut it, w, n);
+                    plot.clear.push((side, s - 3.0, s + long + 3.0));
+                }
                 _ => lot(&mut it, w, n),
             }
             if bare && matches!(kind, 0 | 1 | 3) && r(7) < 0.4 {
