@@ -236,7 +236,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::CarMeet => Stage {
             look: lot::look(),
-            music: Venue::Street,
+            music: Venue::Mall,
             own: f32::MIN..f32::MAX,
             build: lot::build,
             liven: lot::liven,
@@ -247,7 +247,7 @@ pub fn stage(road: Road) -> Stage {
         },
         Road::Casino => Stage {
             look: lot::casino::look(),
-            music: Venue::Studio,
+            music: Venue::Casino,
             own: f32::MIN..f32::MAX,
             build: lot::casino::build,
             liven: lot::casino::liven,

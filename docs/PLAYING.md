@@ -158,7 +158,9 @@ All of it works alone too.
   Mulligan Mae play for the house wherever nobody sits, and get up when a friend wants the seat. The house keeps 5% of a pot,
   never more than 25.
 - **Slots:** 25 points a pull. The machine says what three of a kind bring, one albatross brings 50, two bring 250 and two
-  sevens 75. Of 100 points, 94 come back in the long run.
+  sevens 75. Of 100 points, 94 come back in the long run. Three flags open the Bunker: you get 50 points and pick one of three
+  traps for the bulldozer. There are more points in one, an old boot in another, and a golden ball in the third, with which
+  you may dig again, up to three times. When somebody wins big, the whole room hears it.
 - **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
   any more gets 300 from the house, once in 20 hours.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather

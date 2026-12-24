@@ -337,7 +337,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     }]);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
-        _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby your friends sit beside you".into(), ACCENT),
+        _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby friends can join".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
         _ if s.is_downhill() => ("This one stays at the top. What you roll down in is drawn, and changes every round".into(), ACCENT),

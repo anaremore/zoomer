@@ -52,7 +52,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 37;
+pub const VERSION: u16 = 38;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -1333,7 +1333,7 @@ mod tests {
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
             hole: Some([cards::Card(51); 2]),
-            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3] }; MAX_PLAYERS],
+            slots: vec![slots::Play { player: u8::MAX, machine: u8::MAX, pull: u32::MAX, stops: [u8::MAX; 3], bunker: Some(slots::Bunker { dig: 2, won: 36, picked: Some((2, [slots::Find::Ball; 3])), until: u32::MAX }) }; MAX_PLAYERS],
             poker: Some(poker::Table {
                 round: u32::MAX,
                 stage: poker::Stage::Bets { turn: Some(3) },

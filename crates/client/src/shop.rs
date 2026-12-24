@@ -275,7 +275,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 110] = [
+pub static ITEMS: [Item; 111] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -305,6 +305,7 @@ pub static ITEMS: [Item; 110] = [
     item("turbofan", "Turbofans", 3_500, Make::Wheels(trim::turbofan), "Flat covers from long races at night"),
     item("citrus", "Orange slices", 2_500, Make::Wheels(trim::citrus), "Freshly squeezed around every bend"),
     earned("donut", "Doughnuts", Make::Wheels(trim::donut), "With sprinkles. Do not lick"),
+    item("poke", "Long irons", 14_000, Make::Wheels(trim::poke), "Wires that arrive before you do. Houston style, mind the curb"),
 
     item("glow_teal", "Lagoon glow", 2_500, Make::Glow(&[0x25E0D0]), "The street lights up under you"),
     item("glow_amber", "Lantern glow", 2_500, Make::Glow(&[0xFFB52E]), "Warm, like a street cafe"),

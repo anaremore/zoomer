@@ -7,9 +7,9 @@ use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
 use protocol::{cards::{CHAIRS, Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total}, poker, slots};
 use sim::{Act, Phase, TICK_RATE, casino::{POKER_STOOLS, STOOLS, TABLE}};
 
-use super::{holdem, reels, room::{self, HEIGHT}, *};
+use super::{characters, holdem, reels, room::{self, HEIGHT}, *};
 use crate::{
-    audio::UiSound,
+    audio::{Play as Sound, UiSound, casino as sounds},
     binds::{Action, Labels, Names, Press},
     clips::Told,
     hud::{ACCENT, CREAM as WORDS, DIM, PANEL},
@@ -116,6 +116,9 @@ pub struct Playing {
     spun: f32,
     due: Option<u32>,
     won: Option<u32>,
+    /// The bunker as it was last told, and for how long.
+    sand: Option<slots::Bunker>,
+    sand_age: f32,
     /// What the dealer said, and how long ago.
     said: String,
     age: f32,
@@ -127,6 +130,11 @@ pub struct Playing {
 }
 
 impl Playing {
+    /// The trap that would be dug up.
+    pub fn trap(&self) -> usize {
+        self.pick.min(2)
+    }
+
     pub fn sits(&self) -> bool {
         self.chair.is_some()
     }
@@ -212,7 +220,6 @@ pub fn play(
     let (pad_left, pad_right) = (newly(3), newly(1));
     me.held = ways;
     // Money first, whatever else is going on.
-    let was = me.spun;
     me.spun += dt;
     if let Some(play) = play.filter(|p| me.pull != Some(p.pull)) {
         // The number at the machine when somebody sits down is of nobody's pull.
@@ -220,19 +227,32 @@ pub fn play(
             if let Some(due) = me.due.take() {
                 settle(&mut settings, due as i32, now);
             }
+            me.said.clear();
             settle(&mut settings, -(slots::STAKE as i32), now);
             (me.due, me.won, me.spun) = (Some(slots::pays(play.stops) * slots::STAKE), None, 0.0);
         }
     }
-    if reels::clicks(was, me.spun) && me.due.is_some() {
-        sounds.write(UiSound::Move);
-    }
     if (me.spun > reels::SEEN || play.is_none()) && let Some(due) = me.due.take() {
         settle(&mut settings, due as i32, now);
         me.won = Some(due);
-        if due > 0 {
-            sounds.write(UiSound::Confirm);
+        // The bunker has its own words.
+        let line = play.filter(|p| p.bunker.is_none()).and_then(|p| characters::remark(p.machine.into(), p.pull, p.stops, due / slots::STAKE));
+        if let Some(line) = line {
+            (me.said, me.age) = (line.into(), 0.0);
         }
+    }
+    let sand = play.and_then(|p| p.bunker);
+    me.sand_age += dt;
+    if sand != me.sand {
+        // What it brought is paid once it closes, also for whoever gets up before.
+        if let (Some(old), None) = (me.sand, sand) {
+            settle(&mut settings, (old.won * slots::STAKE) as i32, now);
+            me.won = Some(old.won * slots::STAKE);
+        }
+        if sand.is_some_and(|s| s.picked.is_none()) {
+            me.pick = 1;
+        }
+        (me.sand, me.sand_age) = (sand, 0.0);
     }
     if play.is_none() {
         (me.pull, me.won) = (None, None);
@@ -312,6 +332,13 @@ pub fn play(
     // Enter opens the chat.
     let takes = c.confirm || keys.just_pressed(KeyCode::Space);
     if me.chair >= Some(MACHINES) {
+        if let Some(sand) = sand {
+            if sand.picked.is_none() && me.spun > reels::SEEN + 0.6 && let Some(trap) = choose(&mut me, &[true; 3], by, takes, &keys, &mut sounds).filter(|_| me.wait == 0.0) {
+                requests.write(Request::Slots(slots::Wish::Dig(trap as u8)));
+                (me.wait, me.pick) = (0.5, trap);
+            }
+            return;
+        }
         if takes && me.wait == 0.0 && me.due.is_none() && me.spun > PULL && most(&settings, now) >= slots::STAKE {
             requests.write(Request::Slots(slots::Wish::Pull));
             me.wait = 0.5;
@@ -586,6 +613,8 @@ struct Slides {
     /// Seconds until it sets out, and since then.
     wait: f32,
     age: f32,
+    /// What it sounds like when it does, once.
+    sound: Option<fn() -> crate::audio::shots::Shot>,
 }
 
 const DEALER: u8 = 4;
@@ -646,6 +675,7 @@ fn deal(
     mut shapes: Local<HashMap<What, Handle<Mesh>>>,
     mut there: Local<HashMap<Key, (What, Entity)>>,
     mut moving: Query<(&mut Transform, &mut Slides)>,
+    (mut plays, eye): (MessageWriter<Sound>, Single<&Transform, (With<Eye>, Without<Slides>)>),
 ) {
     let Some(look) = look else { return };
     let t = table(&game, &session);
@@ -692,7 +722,7 @@ fn deal(
             meshes.add(shape.build())
         });
         let entity = commands
-            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), from.with_scale(Vec3::splat(0.001)), Slides { from, to, wait, age: 0.0 }, NotShadowCaster, RenderLayers::layer(0)))
+            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), from.with_scale(Vec3::splat(0.001)), Slides { from, to, wait, age: 0.0, sound: Some(if let What::Card(_) = what { sounds::card } else { sounds::chips }) }, NotShadowCaster, RenderLayers::layer(0)))
             .id();
         there.insert(key, (what, entity));
     }
@@ -701,6 +731,9 @@ fn deal(
         if it.wait > 0.0 {
             it.wait -= dt;
             continue;
+        }
+        if let Some(sound) = it.sound.take() {
+            plays.write(Sound(reels::near(sound(), it.to.translation, &eye)));
         }
         it.age += dt;
         let t = (it.age / 0.32).min(1.0);
@@ -756,7 +789,7 @@ fn labels(
     let shows = !menu.open && game.world.foot.is_some_and(|f| f.s > casino::FRONT);
     let table = table(&game, &session).filter(|_| shows);
     let poker = holdem::table(&game, &session).filter(|_| shows);
-    if table.is_none() && poker.is_none() && won.0.is_empty() && !*made {
+    if table.is_none() && poker.is_none() && won.all.is_empty() && !*made {
         return;
     }
     if !*made {
@@ -776,7 +809,7 @@ fn labels(
             let (text, on) = holdem::label(t, at, &session)?;
             Some((text, holdem::over(at), on))
         });
-        let pays = label.0.checked_sub(ALL).and_then(|i| won.0.get(i)).filter(|(p, _)| shows && me.chair != Some(MACHINES + usize::from(p.machine)));
+        let pays = label.0.checked_sub(ALL).and_then(|i| won.all.get(i)).filter(|(p, _)| shows && me.chair != Some(MACHINES + usize::from(p.machine)));
         let pays = pays.map(|(play, points)| (format!("+{}", crate::finale::thousands(*points)), reels::over(play), true));
         let it = table.filter(|_| seat.is_none()).and_then(|t| {
             if label.0 == 0 {
@@ -927,8 +960,8 @@ impl<'a> Bar<'a> {
             El::new(node).fill(PANEL).kids([text])
         };
         if self.me.age < 4.5 && !self.me.said.is_empty() {
-            let who = if self.me.chair >= Some(MACHINES) { "" } else { "Dealer: " };
-            all = all.kids([paper(medium(format!("{who}{}", self.me.said), 21.0, WORDS))]);
+            let who = self.me.chair.and_then(|c| c.checked_sub(MACHINES)).map_or("Dealer", |i| characters::of(i).name);
+            all = all.kids([paper(medium(format!("{who}: {}", self.me.said), 21.0, WORDS))]);
         }
         if !title.is_empty() {
             all = all.kids([paper(bold(title, 27.0, WORDS))]);
@@ -977,6 +1010,14 @@ fn no_more(points: u32, least: u32) -> String {
 fn machine_page(bar: Bar) -> El {
     let me = bar.me;
     let door = bar.names.hint(Action::Door);
+    if let Some(sand) = me.sand.filter(|_| me.spun > reels::SEEN) {
+        let title = reels::told(&sand, me.sand_age);
+        if sand.picked.is_some() {
+            return bar.show(title, Vec::new(), String::new());
+        }
+        let row = ["Left", "Middle", "Right"].into_iter().enumerate().map(|(i, name)| chip(name.into(), i == me.trap(), true)).collect();
+        return bar.show(title, row, format!("{} Choose     {} Dig", bar.sides(), bar.confirm()));
+    }
     if me.due.is_none() && bar.most < slots::STAKE {
         return bar.show(no_more(bar.points, slots::STAKE), Vec::new(), format!("{door} Stand up"));
     }

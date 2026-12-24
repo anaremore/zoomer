@@ -4,17 +4,30 @@
 use std::collections::HashMap;
 
 use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
-use protocol::slots::{Play, REEL, STAKE, Symbol, THREE, pays};
+use protocol::slots::{Bunker, ENTRY, FINDS, Find, Play, REEL, STAKE, Symbol, THREE, opens, pays};
 use sim::casino::{SEAT, machine};
 
 use super::*;
-use crate::{finale::thousands, net::{Session, Status}, scene::{Draw, Look}, signs::disk};
+use crate::{audio::{Interlude, Play as Sound, casino as sounds, shows}, callouts::{Callout, Kind}, finale::thousands, net::{Session, Status}, scene::{Draw, Eye, Look}, signs::disk};
 
 const INK: Rgb = 0x23202E;
 const RED: Rgb = 0xD2452E;
 /// When each reel stands still, in seconds after the pull, and when everybody has seen what it is.
 const STOPS: [f32; 3] = [1.1, 1.5, 1.95];
 pub const SEEN: f32 = 2.05;
+/// The same in the bunker, after a trap was picked: when the bulldozer is there, when it has dug up what is in it, and
+/// when the other two show what they had.
+const DRIVES: f32 = 0.65;
+pub const FOUND: f32 = 1.25;
+const OTHERS: f32 = 1.85;
+/// How many times the stake makes the whole room turn around, and how long its song takes.
+const BIG: u32 = 70;
+const SONG: f32 = 7.3;
+/// The tow truck that takes away what nobody wins: when it comes, and how fast.
+const TOWS: f32 = SEEN + 0.25;
+const TOWING: f32 = 0.62;
+/// How long the golf cart of a good win drives around.
+const LAPS: f32 = 3.0;
 /// How far two symbols are apart on a reel, as an angle, and how big the reels are.
 const APART: f32 = 0.68;
 const ROUND: f32 = 0.205;
@@ -22,7 +35,7 @@ const ROUND: f32 = 0.205;
 pub const LEANS: f32 = 0.197;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, spin.after(Draw));
+    app.add_systems(Update, (spin, figures).chain().after(Draw));
 }
 
 /// Everybody who sits at a machine, for whoever is in the casino.
@@ -123,37 +136,87 @@ struct Spins {
     root: Entity,
     symbols: Vec<Entity>,
     lights: [Entity; 2],
+    /// The bunker, how long it has been like that, and its parts: everything, the ring, the bulldozer, flags, finds.
+    sand: Option<Bunker>,
+    since: f32,
+    bunker: Entity,
+    ring: Entity,
+    dozer: Entity,
+    flags: [Entity; 3],
+    finds: [Entity; 3],
+    /// What drives over the glass.
+    guest: Entity,
+}
+
+/// Every mesh that a machine needs while somebody plays it.
+struct Kit {
+    symbols: [Handle<Mesh>; 6],
+    front: Handle<Mesh>,
+    bulbs: [Handle<Mesh>; 2],
+    board: Handle<Mesh>,
+    ring: Handle<Mesh>,
+    dozer: Handle<Mesh>,
+    flag: Handle<Mesh>,
+    truck: Handle<Mesh>,
+    cart: Handle<Mesh>,
+    /// For each dig: the boot, points and the ball.
+    finds: [[Handle<Mesh>; 3]; 3],
+}
+
+impl Kit {
+    fn new(meshes: &mut Assets<Mesh>) -> Self {
+        let mut one = |draw: &dyn Fn(&mut Shape)| {
+            let mut m = Shape::new();
+            m.glowing();
+            draw(&mut m);
+            meshes.add(m.build())
+        };
+        Self {
+            symbols: THREE.map(|(what, _)| one(&|m| symbol(m, what, Vec3::ZERO, 1.0))),
+            front: one(&|m| _ = m.add(&panel(), Transform::IDENTITY)),
+            bulbs: [0, 1].map(|k| one(&|m| _ = m.add(&lights(k), Transform::IDENTITY))),
+            board: one(&board),
+            ring: one(&|m| oval(m, Vec3::ZERO, (0.108, 0.080), GOLD)),
+            dozer: one(&dozer),
+            truck: one(&truck),
+            cart: one(&cart),
+            flag: one(&|m| symbol(m, Symbol::Flag, Vec3::ZERO, 0.55)),
+            finds: [0, 1, 2].map(|dig| Find::ALL.map(|what| one(&|m| find(m, what, dig)))),
+        }
+    }
 }
 
 /// What each machine shows now, for the words over it: how much it has just brought, and to whom.
 #[derive(Resource, Default)]
-pub struct Won(pub Vec<(Play, u32)>);
+pub struct Won {
+    pub all: Vec<(Play, u32)>,
+    /// Which machines are played, how many seconds ago the last pull was, and whether it brought anything.
+    moods: Vec<(usize, f32, bool)>,
+}
 
 fn spin(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    (game, session, look): (Res<Game>, Res<Session>, Option<Res<Look>>),
+    (mut game, session, look, me): (ResMut<Game>, Res<Session>, Option<Res<Look>>, Res<super::table::Playing>),
     mut meshes: ResMut<Assets<Mesh>>,
-    mut won: ResMut<Won>,
-    mut made: Local<Option<([Handle<Mesh>; 6], Handle<Mesh>, [Handle<Mesh>; 2])>>,
+    (mut won, mut plays_sound, eye): (ResMut<Won>, MessageWriter<Sound>, Single<&Transform, (With<Eye>, Without<Mesh3d>)>),
+    (mut interlude, mut song): (ResMut<Interlude>, Local<f32>),
+    mut made: Local<Option<Kit>>,
     mut there: Local<HashMap<u8, Spins>>,
     mut parts: Query<(&mut Transform, &mut Visibility, &mut Mesh3d)>,
 ) {
     let Some(look) = look else { return };
     let plays = plays(&game, &session);
     if plays.is_empty() && there.is_empty() {
+        *song = 0.0;
+        interlude.set_if_neq(Interlude::None);
         return;
     }
-    let (symbols, front, bulbs) = made.get_or_insert_with(|| {
-        let one = |(what, _): (Symbol, u32)| {
-            let mut m = Shape::new();
-            m.glowing();
-            symbol(&mut m, what, Vec3::ZERO, 1.0);
-            meshes.add(m.build())
-        };
-        let symbols = THREE.map(one);
-        (symbols, meshes.add(panel().build()), [0, 1].map(|k| meshes.add(lights(k).build())))
-    });
+    *song = (*song - time.delta_secs()).max(0.0);
+    let mut digs = false;
+    let mut news = None;
+    let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
+    let kit = made.get_or_insert_with(|| Kit::new(&mut meshes));
     there.retain(|player, spins| {
         let stays = plays.iter().any(|p| p.player == *player && p.machine == spins.play.machine);
         if !stays {
@@ -161,23 +224,64 @@ fn spin(
         }
         stays
     });
-    won.0.clear();
+    won.all.clear();
+    won.moods.clear();
     let dt = time.delta_secs().min(0.05);
     for play in plays {
+        // The machines of others are heard from where they are.
+        let mut heard = |shot| plays_sound.write(Sound(near(shot, place(play.machine.into()).translation + Vec3::Y * 1.4, &eye)));
         let it = there.entry(play.player).or_insert_with(|| {
             let ink = MeshMaterial3d(look.ink.clone());
             let part = |mesh: &Handle<Mesh>, shown: Visibility| (Mesh3d(mesh.clone()), ink.clone(), Transform::default(), shown, NotShadowCaster, RenderLayers::layer(0));
             let root = commands.spawn((place(play.machine.into()), Visibility::default())).id();
             let glass = commands.spawn((in_front(), Visibility::default(), ChildOf(root))).id();
-            commands.spawn((part(front, Visibility::Inherited), ChildOf(root)));
-            let lights = [0, 1].map(|k| commands.spawn((part(&bulbs[k], Visibility::Hidden), ChildOf(glass))).id());
-            let symbols = (0..15).map(|_| commands.spawn((part(&symbols[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
-            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights }
+            commands.spawn((part(&kit.front, Visibility::Inherited), ChildOf(root)));
+            let lights = [0, 1].map(|k| commands.spawn((part(&kit.bulbs[k], Visibility::Hidden), ChildOf(glass))).id());
+            let symbols = (0..15).map(|_| commands.spawn((part(&kit.symbols[0], Visibility::Hidden), ChildOf(glass))).id()).collect();
+            let bunker = commands.spawn((part(&kit.board, Visibility::Hidden), ChildOf(glass))).id();
+            let mut on_it = |mesh: &Handle<Mesh>| commands.spawn((part(mesh, Visibility::Hidden), ChildOf(bunker))).id();
+            let (ring, dozer) = (on_it(&kit.ring), on_it(&kit.dozer));
+            let (flags, finds) = ([(); 3].map(|()| on_it(&kit.flag)), [(); 3].map(|()| on_it(&kit.finds[0][0])));
+            let guest = commands.spawn((part(&kit.truck, Visibility::Hidden), ChildOf(glass))).id();
+            Spins { play: *play, from: play.stops, age: 60.0, root, symbols, lights, sand: None, since: 60.0, bunker, ring, dozer, flags, finds, guest }
         });
         if it.play.pull != play.pull {
             (it.from, it.play, it.age) = (it.play.stops, *play, 0.0);
+            heard(sounds::pull());
         }
+        let before = it.age;
         it.age += dt;
+        let comes = |at: f32| (before..it.age).contains(&at);
+        for (reel, at) in STOPS.into_iter().enumerate() {
+            if comes(at) {
+                heard(sounds::stop(reel));
+            }
+        }
+        if comes(SEEN) {
+            match pays(play.stops) {
+                0 if opens(play.stops) => _ = heard(sounds::opens()),
+                0 => {}
+                1..15 => _ = heard(shows::coins()),
+                15..70 => _ = (heard(shows::coins()), heard(shows::till())),
+                times => {
+                    // Everybody hears it, wherever they are.
+                    *song = SONG;
+                    _ = (heard(shows::coins()), heard(shows::till()));
+                    let name = session.room.iter().flat_map(|r| &r.players).find(|p| p.id == play.player).map_or("", |p| p.name.trim());
+                    let who = if play.player == you { "You".into() } else if name.is_empty() { "Somebody".into() } else { name.to_string() };
+                    news = Some(format!("JACKPOT\n{who} won {} points", thousands(times * STAKE)));
+                }
+            }
+            if (15..BIG).contains(&pays(play.stops)) {
+                heard(sounds::honks());
+            }
+        }
+        // Now and then a lost line is towed away, one symbol after the other.
+        let lost = pays(play.stops) == 0 && !opens(play.stops);
+        let truck = (lost && play.pull % 3 == 1).then(|| -0.42 + (it.age - TOWS) * TOWING).filter(|x| *x > -0.42);
+        if truck.is_some() && comes(TOWS + 0.02) {
+            heard(sounds::tows());
+        }
         for (i, entity) in it.symbols.iter().enumerate() {
             let Ok((mut place, mut shown, mut mesh)) = parts.get_mut(*entity) else { continue };
             let reel = i / 5;
@@ -186,19 +290,95 @@ fn spin(
             let which = nearest as i32 + i as i32 % 5 - 2;
             let to = on_drum(reel, which as f32 - now);
             shown.set_if_neq(if to.is_some() { Visibility::Inherited } else { Visibility::Hidden });
-            let Some(to) = to else { continue };
+            let Some(mut to) = to else { continue };
+            // The one on the line hangs on the hook, once the truck has come by.
+            if let Some(x) = truck.filter(|_| which as f32 == now) {
+                let hook = x - 0.155 - 0.125 * reel as f32;
+                if hook > to.translation.x {
+                    let swings = (it.age * 9.0 + reel as f32).sin();
+                    to = Transform::from_xyz(hook, 0.012 + swings * 0.006, 0.030).with_scale(edge(hook) * 0.8).with_rotation(Quat::from_rotation_z(swings * 0.10));
+                }
+            }
             place.set_if_neq(to);
             let what = REEL[which.rem_euclid(20) as usize];
-            let kind = &symbols[THREE.iter().position(|t| t.0 == what).unwrap_or(0)];
+            let kind = &kit.symbols[THREE.iter().position(|t| t.0 == what).unwrap_or(0)];
             if mesh.0 != *kind {
                 mesh.0 = kind.clone();
             }
         }
+        // The bunker.
+        if it.sand != play.bunker {
+            // Whoever comes later is told how it stands, and need not see it happen again.
+            it.since = if it.age > 50.0 { 60.0 } else { 0.0 };
+            it.sand = play.bunker;
+            if it.since == 0.0 && play.bunker.is_some_and(|b| b.picked.is_some()) {
+                heard(sounds::digs());
+            }
+        }
+        let before = it.since;
+        it.since += dt;
+        if let Some((trap, finds)) = it.sand.and_then(|s| s.picked).filter(|_| (before..it.since).contains(&FOUND)) {
+            heard(match finds[usize::from(trap) % 3] {
+                Find::Boot => sounds::boot(),
+                Find::Points => shows::coins(),
+                Find::Ball => sounds::golden(),
+            });
+        }
+        let mine = (play.player == you).then(|| me.trap());
+        let mut set = |entity: Entity, to: Option<Transform>, kind: Option<&Handle<Mesh>>| {
+            let Ok((mut place, mut shown, mut mesh)) = parts.get_mut(entity) else { return };
+            shown.set_if_neq(if to.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+            if let Some(to) = to {
+                place.set_if_neq(to);
+            }
+            if let Some(kind) = kind.filter(|k| mesh.0 != **k) {
+                mesh.0 = kind.clone();
+            }
+        };
+        let open = it.sand.filter(|_| it.age > SEEN + 0.6);
+        set(it.bunker, open.map(|_| Transform::from_xyz(0.0, 0.0, 0.024)), None);
+        if let Some(sand) = open {
+            let picked = sand.picked.map(|(trap, _)| usize::from(trap));
+            set(it.ring, picked.or(mine).map(|i| Transform::from_translation(trap(i) + Vec3::Z * 0.004)), None);
+            // From its corner over the grass, then down to the trap.
+            let there = picked.map_or(0.0, |_| (it.since / DRIVES).min(1.0));
+            let digs = picked.map_or(0.0, |_| ((it.since - DRIVES) / (FOUND - DRIVES)).clamp(0.0, 1.0));
+            let goal = picked.map_or(HOME, |i| trap(i) + v(-0.055, 0.072, 0.0));
+            let shakes = (digs * PI * 6.0).sin() * 0.006 * f32::from(digs < 1.0);
+            let dozer = HOME.lerp(goal, there * there * (3.0 - 2.0 * there)) + v(digs * 0.05, shakes, 0.024);
+            set(it.dozer, Some(Transform::from_translation(dozer).with_rotation(Quat::from_rotation_z(-0.22 * (digs * PI).sin()))), None);
+            for i in 0..3 {
+                let at = if Some(i) == picked { FOUND } else { OTHERS };
+                let found = sand.picked.filter(|_| it.since > at).map(|(_, finds)| finds[i]);
+                let grows = ((it.since - at) / 0.18).clamp(0.05, 1.0) * if Some(i) == picked { 1.0 } else { 0.62 };
+                set(it.flags[i], found.is_none().then(|| Transform::from_translation(trap(i) + v(0.0, 0.035, 0.008))), None);
+                let kind = found.and_then(|f| Some(&kit.finds[usize::from(sand.dig) % 3][Find::ALL.iter().position(|a| *a == f)?]));
+                set(it.finds[i], found.map(|_| Transform::from_translation(trap(i) + Vec3::Z * 0.030).with_scale(Vec3::splat(grows))), kind);
+            }
+        }
+        digs |= open.is_some() && play.player == you;
+        let laps = it.age - SEEN;
+        if let Some(x) = truck {
+            let bump = (it.age * 21.0).sin() * 0.002;
+            set(it.guest, Some(Transform::from_xyz(x, bump, 0.034).with_scale(edge(x))), Some(&kit.truck));
+        } else if (0.0..LAPS).contains(&laps) && pays(play.stops) >= 15 {
+            // Donuts, as well as a golf cart can.
+            let a = laps / LAPS * TAU * 2.0;
+            let grows = (laps.min(LAPS - laps) / 0.25).clamp(0.05, 1.0);
+            let turn = Quat::from_rotation_z((-a.sin() * 0.30) + (it.age * 23.0).sin() * 0.03);
+            let faces = if a.sin() > 0.0 { -1.0 } else { 1.0 };
+            set(it.guest, Some(Transform::from_xyz(a.cos() * 0.25, a.sin() * 0.135, 0.034).with_rotation(turn).with_scale(v(faces * grows, grows, 1.0))), Some(&kit.cart));
+        } else {
+            set(it.guest, None, None);
+        }
+        // What the bunker brought is said when it closes.
         let brings = pays(it.play.stops) * STAKE;
         let fresh = brings > 0 && (SEEN..SEEN + 4.0).contains(&it.age);
         if fresh {
-            won.0.push((it.play, brings));
+            won.all.push((it.play, brings));
         }
+        let good = brings > 0 || opens(it.play.stops);
+        won.moods.push((usize::from(it.play.machine), it.age, good));
         // Each goes on three times in two seconds, which nobody's eyes mind.
         let on = (it.age * 3.0) as usize % 2;
         for (k, light) in it.lights.iter().enumerate() {
@@ -206,6 +386,52 @@ fn spin(
                 shown.set_if_neq(if fresh && on == k { Visibility::Inherited } else { Visibility::Hidden });
             }
         }
+    }
+    interlude.set_if_neq(if *song > 0.0 { Interlude::Jackpot } else if digs { Interlude::Bunker } else { Interlude::None });
+    if let Some(text) = news {
+        game.callouts.push(Callout::new(Kind::News, text, 4.0));
+    }
+}
+
+/// Whatever drives over the glass gets narrow at its edges, as if it went around a corner.
+fn edge(x: f32) -> Vec3 {
+    v(((0.365 - x.abs()) / 0.07).clamp(0.02, 1.0), 1.0, 1.0)
+}
+
+/// The tow truck from the side, to the right. What it tows hangs to the left of it.
+fn truck(m: &mut Shape) {
+    let mut cube = |x: (f32, f32), y: (f32, f32), z: f32, color: Rgb| _ = m.quad(v(x.0, y.0, z), v(x.1, y.0, z), v(x.1, y.1, z), v(x.0, y.1, z), color);
+    cube((-0.094, 0.104), (-0.046, 0.062), 0.0, INK);
+    cube((-0.088, 0.020), (-0.036, -0.004), 0.001, CLAY);
+    cube((0.014, 0.060), (-0.036, 0.056), 0.001, CLAY);
+    cube((0.058, 0.098), (-0.036, 0.014), 0.001, CLAY);
+    cube((0.022, 0.054), (0.018, 0.048), 0.002, 0xBFE8E0);
+    cube((0.090, 0.099), (-0.010, 0.004), 0.002, LIGHT);
+    cube((0.028, 0.046), (0.060, 0.072), 0.002, GOLD);
+    cube((-0.088, 0.098), (-0.040, -0.030), 0.002, GOLD);
+    m.quad(v(-0.110, 0.074, 0.003), v(-0.098, 0.066, 0.003), v(0.012, -0.004, 0.003), v(-0.006, -0.004, 0.003), GOLD);
+    m.quad(v(-0.110, 0.018, 0.003), v(-0.103, 0.018, 0.003), v(-0.103, 0.072, 0.003), v(-0.110, 0.072, 0.003), INK);
+    for x in [-0.052, 0.066] {
+        disk(m, v(x, -0.046, 0.003), 0.024, INK);
+        disk(m, v(x, -0.046, 0.004), 0.011, 0xC9D2D6);
+    }
+}
+
+/// A golden golf cart from the side, to the right, with somebody in it who can't believe it.
+fn cart(m: &mut Shape) {
+    let mut cube = |x: (f32, f32), y: (f32, f32), z: f32, color: Rgb| _ = m.quad(v(x.0, y.0, z), v(x.1, y.0, z), v(x.1, y.1, z), v(x.0, y.1, z), color);
+    cube((-0.080, 0.084), (-0.046, 0.006), 0.0, INK);
+    cube((-0.074, 0.078), (-0.040, 0.000), 0.001, GOLD);
+    cube((-0.058, -0.052), (0.0, 0.080), 0.0, INK);
+    cube((0.046, 0.052), (0.0, 0.080), 0.0, INK);
+    cube((-0.078, 0.066), (0.076, 0.092), 0.001, CREAM);
+    cube((-0.046, -0.010), (0.0, 0.034), 0.001, PALM);
+    cube((0.068, 0.079), (-0.018, -0.006), 0.002, LIGHT);
+    disk(m, v(-0.022, 0.050, 0.002), 0.017, 0xF0DFC4);
+    m.quad(v(-0.028, 0.020, 0.003), v(0.030, 0.052, 0.003), v(0.026, 0.060, 0.003), v(-0.032, 0.030, 0.003), 0xF0DFC4);
+    for x in [-0.046, 0.050] {
+        disk(m, v(x, -0.044, 0.003), 0.022, INK);
+        disk(m, v(x, -0.044, 0.004), 0.010, 0xC9D2D6);
     }
 }
 
@@ -245,7 +471,9 @@ fn panel() -> Shape {
         for k in 0..3 {
             symbol(&mut m, what, cell + v(k as f32 * 0.058, 0.0, 0.0), 0.36);
         }
-        write(&mut m, Face::Slab, &thousands(times * STAKE), cell + v(0.240, 0.0, 0.0), 0.062, 0.125, LIGHT);
+        // The flags bring what is dug up.
+        let (text, color) = if what == Symbol::Flag { ("BONUS".into(), GOLD) } else { (thousands(times * STAKE), LIGHT) };
+        write(&mut m, Face::Slab, &text, cell + v(0.240, 0.0, 0.0), 0.062, 0.125, color);
     }
     m
 }
@@ -269,7 +497,160 @@ pub fn over(play: &Play) -> Vec3 {
     place(play.machine.into()).transform_point(v(0.0, 2.45, -0.2))
 }
 
-/// Whether a reel stopped between these two times after the pull.
-pub fn clicks(before: f32, now: f32) -> bool {
-    STOPS.iter().any(|s| (before..now).contains(s))
+/// A sound from somewhere in the room, as it is heard from here.
+pub fn near(shot: crate::audio::shots::Shot, from: Vec3, eye: &Transform) -> crate::audio::shots::Shot {
+    let to = from - eye.translation;
+    let far = to.length();
+    let side = to.normalize_or_zero().dot(*eye.right());
+    shot.placed(side * (far / 3.0).min(0.8), 1.0 / (1.0 + (far / 4.0).powi(2)))
+}
+
+// ------------------------------------------------------------------------ The bunker
+
+/// Where the bulldozer waits, and the middle of each trap.
+const HOME: Vec3 = Vec3::new(-0.285, 0.105, 0.0);
+
+fn trap(i: usize) -> Vec3 {
+    v((i as f32 - 1.0) * 0.235, -0.085, 0.0)
+}
+
+fn oval(m: &mut Shape, at: Vec3, (w, h): (f32, f32), color: Rgb) {
+    let mut round = Shape::new();
+    round.glowing();
+    disk(&mut round, Vec3::ZERO, 1.0, color);
+    m.add(&round, Transform::from_translation(at).with_scale(v(w, h, 1.0)));
+}
+
+/// Covers the reels: grass, three traps and what it is called.
+fn board(m: &mut Shape) {
+    signs::sheet(m, Vec3::ZERO, (0.745, 0.480), Corner::Round(0.03), GOLD);
+    signs::sheet(m, Vec3::Z * 0.002, (0.725, 0.460), Corner::Round(0.024), 0x2F8A57);
+    // Mown in stripes.
+    for i in 0..3 {
+        let x = -0.24 + i as f32 * 0.24;
+        m.quad(v(x - 0.06, -0.228, 0.003), v(x + 0.06, -0.228, 0.003), v(x + 0.06, 0.05, 0.003), v(x - 0.06, 0.05, 0.003), 0x389A63);
+    }
+    signs::sheet(m, v(0.0, 0.190, 0.004), (0.70, 0.062), Corner::Round(0.012), 0x2B2140);
+    write(m, Face::Deco, "THE BUNKER", v(0.0, 0.190, 0.007), 0.052, 0.62, GOLD);
+    for i in 0..3 {
+        oval(m, trap(i) + Vec3::Z * 0.006, (0.099, 0.072), 0xC08A4A);
+        oval(m, trap(i) + v(0.0, -0.004, 0.008), (0.089, 0.062), 0xF0D29A);
+    }
+}
+
+/// From the side, to the right.
+fn dozer(m: &mut Shape) {
+    let mut cube = |x: (f32, f32), y: (f32, f32), z: f32, color: Rgb| _ = m.quad(v(x.0, y.0, z), v(x.1, y.0, z), v(x.1, y.1, z), v(x.0, y.1, z), color);
+    cube((-0.050, 0.030), (-0.040, -0.012), 0.0, INK);
+    cube((-0.046, 0.034), (-0.014, 0.014), 0.001, GOLD);
+    cube((-0.042, -0.006), (0.012, 0.044), 0.001, INK);
+    cube((-0.037, -0.011), (0.016, 0.036), 0.002, 0xBFE8E0);
+    cube((-0.048, 0.000), (0.042, 0.049), 0.002, GOLD);
+    cube((0.014, 0.020), (0.012, 0.040), 0.001, INK);
+    cube((0.030, 0.050), (-0.022, -0.014), 0.001, INK);
+    cube((0.048, 0.058), (-0.042, 0.010), 0.002, 0xC9D2D6);
+    for x in [-0.036, -0.010, 0.016] {
+        disk(m, v(x, -0.026, 0.002), 0.010, GOLD);
+    }
+}
+
+/// What was in the sand, with what it brings.
+fn find(m: &mut Shape, what: Find, dig: usize) {
+    let brings = what.brings(dig as u8) * STAKE;
+    match what {
+        Find::Boot => {
+            let p = |x: f32, y: f32| v(x, y + 0.018, 0.0);
+            let front = Vec3::Z * 0.002;
+            m.quad(p(-0.034, -0.014), p(0.004, -0.014), p(0.004, 0.054), p(-0.030, 0.054), 0x8F5238);
+            m.quad(p(-0.034, -0.020), p(0.046, -0.020), p(0.040, 0.008), p(-0.034, 0.012), 0x8F5238);
+            m.quad(p(-0.038, -0.030), p(0.050, -0.030), p(0.048, -0.018), p(-0.036, -0.018), INK);
+            m.quad(p(-0.034, 0.046) + front, p(0.008, 0.046) + front, p(0.008, 0.058) + front, p(-0.034, 0.058) + front, 0xC98E5A);
+            for y in [0.014, 0.028] {
+                m.quad(p(-0.008, y) + front, p(0.006, y) + front, p(0.006, y + 0.005) + front, p(-0.008, y + 0.005) + front, CREAM);
+            }
+            write(m, Face::Slab, "OLD BOOT", v(0.0, -0.044, 0.002), 0.030, 0.15, INK);
+            return;
+        }
+        Find::Points => {
+            for (i, x) in [-0.022f32, 0.022, 0.0].into_iter().enumerate() {
+                let at = v(x, if i == 2 { 0.036 } else { 0.012 }, i as f32 * 0.002);
+                disk(m, at, 0.027, INK);
+                disk(m, at + Vec3::Z * 0.001, 0.022, [CLAY, 0x35809A, GOLD][i]);
+            }
+        }
+        Find::Ball => {
+            for i in 0..8 {
+                let a = i as f32 / 8.0 * TAU;
+                let (way, side) = (v(a.cos(), a.sin(), 0.0), v(-a.sin(), a.cos(), 0.0) * 0.008);
+                let c = v(0.0, 0.022, 0.0);
+                m.tri(c + way * 0.030 - side, c + way * 0.058, c + way * 0.030 + side, LIGHT);
+            }
+            disk(m, v(0.0, 0.022, 0.001), 0.035, INK);
+            disk(m, v(0.0, 0.022, 0.002), 0.030, GOLD);
+            for (x, y) in [(-0.010, 0.030), (0.008, 0.034), (0.0, 0.018), (0.014, 0.020), (-0.012, 0.012)] {
+                disk(m, v(x, y, 0.004), 0.004, 0xB87A1E);
+            }
+        }
+    }
+    write(m, Face::Slab, &format!("+{}", thousands(brings)), v(0.0, -0.044, 0.004), 0.046, 0.14, INK);
+}
+
+/// What a trap has brought, or what it could at best, for the words below.
+pub fn told(sand: &Bunker, since: f32) -> String {
+    let had = |s: u32| thousands(s * STAKE);
+    match sand.picked {
+        None if sand.dig == 0 => format!("The Bunker is open. {} points to begin with", had(ENTRY)),
+        None => format!("Dig {} of {}.  {} points so far", sand.dig + 1, FINDS.len(), had(sand.won)),
+        Some(_) if since < FOUND => "Digging".into(),
+        Some((trap, finds)) => match finds[usize::from(trap) % 3] {
+            Find::Boot => format!("An old boot. Not even yours.  {} points in all", had(sand.won)),
+            Find::Ball if sand.dig < 2 => "A golden ball. Dig again".into(),
+            _ => format!("{} points in all", had(sand.won)),
+        },
+    }
+}
+
+// --------------------------------------------------------------- Figures and levers
+
+/// Moves on a machine: the figure on top, or its lever.
+#[derive(Component)]
+pub struct Part {
+    pub machine: usize,
+    pub lever: bool,
+}
+
+/// Where it is while nothing happens.
+pub fn part_at(machine: usize, lever: bool) -> Transform {
+    let at = if lever { characters::lever_at() } else { v(0.0, if machine % 4 == 3 { 2.24 } else { 2.26 }, -0.40) };
+    place(machine) * Transform::from_translation(at)
+}
+
+fn figures(time: Res<Time<Real>>, game: Res<Game>, won: Res<Won>, mut all: Query<(&Part, &mut Transform)>) {
+    // Nobody sees them from the lot.
+    if game.world.road != Road::Casino || !game.world.foot.is_some_and(|f| f.s > casino::FRONT - 12.0) {
+        return;
+    }
+    let t = time.elapsed_secs();
+    for (part, mut place) in &mut all {
+        let mood = won.moods.iter().find(|m| m.0 == part.machine);
+        let home = part_at(part.machine, part.lever);
+        let to = if part.lever {
+            // Pulled once, and it goes back by itself.
+            let age = mood.map_or(60.0, |m| m.1);
+            let pulled = if age < 0.22 { age / 0.22 } else { (1.0 - (age - 0.22) / 0.35).max(0.0) };
+            home * Transform::from_rotation(Quat::from_rotation_x(-0.18 + 0.85 * pulled))
+        } else {
+            let own = t + part.machine as f32 * 1.7;
+            let since = mood.map_or(60.0, |m| m.1) - SEEN;
+            let good = mood.is_some_and(|m| m.2);
+            let over = (since / 2.4).clamp(0.0, 1.0);
+            // Its moods come and go, and in between it only looks around.
+            let mood = if (0.0..2.4).contains(&since) { (over * PI).sin() } else { 0.0 };
+            let idle = Quat::from_rotation_y((own * 2.2).sin() * 0.22) * Quat::from_rotation_z((own * 2.6).sin() * 0.02);
+            let hop = Vec3::Y * if good { (over * PI * 4.0).sin().abs() * 0.09 * mood } else { 0.0 };
+            let turn = if good && since > 0.0 { Quat::from_rotation_y(over * TAU) } else { Quat::from_rotation_x(0.30 * mood * f32::from(!good)) };
+            home * Transform::from_translation(hop).with_rotation(idle * turn)
+        };
+        place.set_if_neq(to);
+    }
 }

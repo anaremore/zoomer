@@ -72,6 +72,12 @@ pub enum Folder {
     CutUpCoast,
     CutUpCity,
     CutUpCanyon,
+    /// The places of a Car Meet.
+    Mall,
+    Casino,
+    /// In the casino, while the player digs in the sand, and once for whoever wins big.
+    Bunker,
+    Jackpot,
 }
 
 impl Folder {
@@ -97,6 +103,10 @@ impl Folder {
             Folder::CutUpCoast => &["cut-up", "coast"],
             Folder::CutUpCity => &["cut-up", "city"],
             Folder::CutUpCanyon => &["cut-up", "beach"],
+            Folder::Mall => &["mall"],
+            Folder::Casino => &["casino"],
+            Folder::Bunker => &["bunker"],
+            Folder::Jackpot => &["jackpot"],
         }
     }
 
@@ -107,7 +117,9 @@ impl Folder {
             Folder::Putt | Folder::Quarry | Folder::Hill => Some(Folder::Beach),
             Folder::Studio => Some(Folder::Coast),
             Folder::CutUpCity => Some(Folder::Street),
-            Folder::Getaway => Some(course),
+            Folder::Mall => Some(Folder::Street),
+            Folder::Casino => Some(Folder::Studio),
+            Folder::Getaway | Folder::Bunker | Folder::Jackpot => Some(course),
             Folder::Party => Some(Folder::Menu),
             Folder::PartyWinner => Some(Folder::Party),
             _ => None,
@@ -255,7 +267,7 @@ impl Jukebox {
             self.decks.remove(0);
         }
         // A sting has to land on its first beat.
-        let quiet = self.decks.is_empty() || matches!(folder, Folder::Finish | Folder::PartyWinner);
+        let quiet = self.decks.is_empty() || matches!(folder, Folder::Finish | Folder::PartyWinner | Folder::Bunker | Folder::Jackpot);
         self.next(if quiet { 1.0 } else { 0.0 });
     }
 

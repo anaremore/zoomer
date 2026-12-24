@@ -337,6 +337,7 @@ fn obey(
                 let wish = match first {
                     "sit" => Wish::Sit(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
                     "rise" => Wish::Rise,
+                    "dig" => Wish::Dig(second.and_then(|n| n.parse().ok()).unwrap_or(0)),
                     _ => Wish::Pull,
                 };
                 requests.write(Request::Slots(wish));

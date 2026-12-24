@@ -178,13 +178,7 @@ fn shell(m: &mut Shape) {
 /// One machine, its front at z = 0 and looking along it. What is on its reels is no win, as always.
 fn machine(m: &mut Shape, i: i32) {
     let r = |k: i32| (rand(i + 2500, k) * 20.0) as usize;
-    let color = [PALM, CLAY, 0x35809A, BRASS][i.rem_euclid(4) as usize];
-    let glow = [GOLD, AQUA, 0xFF9A4A, LIGHT][(i * 7).rem_euclid(4) as usize];
-    m.cube(v(0.0, 0.45, -0.35), v(0.86, 0.9, 0.6), color);
-    m.block((0.9, 1.75), (0.43, -0.66, -0.05), (0.43, -0.66, -0.22), CREAM);
-    m.cube(v(0.0, 1.98, -0.42), v(0.86, 0.46, 0.44), color);
-    m.cube(v(0.0, 0.93, 0.0), v(0.9, 0.1, 0.34), BRASS);
-    m.cube(v(0.0, 0.3, -0.04), v(0.5, 0.16, 0.12), CHROME);
+    characters::cabinet(m, i as usize);
     let tilt = |y: f32| -0.05 - (y - 0.9) / 0.85 * 0.17 + 0.012;
     let glass = |m: &mut Shape, x: (f32, f32), y: (f32, f32), out: f32, color: Rgb| {
         m.quad(v(x.0, y.0, tilt(y.0) + out), v(x.1, y.0, tilt(y.0) + out), v(x.1, y.1, tilt(y.1) + out), v(x.0, y.1, tilt(y.1) + out), color);
@@ -198,15 +192,7 @@ fn machine(m: &mut Shape, i: i32) {
     let mut reels = Shape::new();
     reels::still(&mut reels, [r(1), r(2), r(3)]);
     m.add(&reels, reels::glass());
-    m.cube(v(0.0, 1.98, -0.19), v(0.74, 0.34, 0.03), glow);
-    for k in 0..4 {
-        disk(m, v(-0.27 + k as f32 * 0.18, 0.99, 0.12), 0.0, glow);
-        m.cube(v(-0.27 + k as f32 * 0.18, 0.99, 0.06), v(0.1, 0.03, 0.08), [GOLD, AQUA, LIGHT, 0xFF9A4A][k]);
-    }
-    m.lathe(v(0.0, 2.21, -0.42), &[(0.1, 0.0), (0.1, 0.12), (0.0, 0.17)], 8, |_| glow);
     m.lit();
-    m.rod(v(0.45, 1.05, -0.3), v(0.52, 1.6, -0.26), 0.022, 5, CHROME);
-    m.sphere(v(0.52, 1.64, -0.26), Vec3::splat(0.065), (5, 8), |_, _| 0xFBF4E4);
 }
 
 fn stool(m: &mut Shape, at: Vec3, high: f32) {
@@ -511,6 +497,16 @@ pub fn prize() -> (Shape, Transform) {
     let mut back = Shape::new();
     back.add(&lamplight(&there), Transform::from_translation(-home.translation));
     (back, home)
+}
+
+/// What moves on the machines: the figure on top and the lever, as the lamps show them, and where each belongs.
+pub fn moving(kind: usize, lever: bool) -> Shape {
+    let at = reels::part_at(kind, lever);
+    let mut there = Shape::new();
+    there.add(&if lever { characters::lever(kind) } else { characters::figure(kind) }, at);
+    let mut back = Shape::new();
+    back.add(&lamplight(&there), Transform::from_matrix(at.to_matrix().inverse()));
+    back
 }
 
 /// People at the machines and at the bar. Nobody is at the tables but those who play.

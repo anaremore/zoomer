@@ -9,6 +9,7 @@ use crate::{
     signs::{self, Corner, Icon, neon, write},
 };
 
+mod characters;
 mod holdem;
 mod reels;
 mod room;
@@ -578,6 +579,13 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     commands.entity(person).insert(Moves(How::Dance { step: deals, phase: 0.0 }));
     let (cart, home) = room::prize();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(cart.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.3 })));
+    for lever in [false, true] {
+        let shapes = [0, 1, 2, 3].map(|kind| meshes.add(room::moving(kind, lever).build()));
+        for machine in 0..casino::MACHINES {
+            let part = reels::Part { machine, lever };
+            commands.spawn((tag.clone(), Mesh3d(shapes[machine % 4].clone()), MeshMaterial3d(ink.clone()), reels::part_at(machine, lever), part));
+        }
+    }
     let it = casino::FOUNTAIN;
     let home = Transform::from_xyz(it.x, 4.0, -it.s);
     commands.spawn((tag, Mesh3d(meshes.add(ball.build())), MeshMaterial3d(ink.clone()), home, Moves(How::Turn { home, speed: 0.35 })));

@@ -7,6 +7,7 @@ mod ambience;
 mod around;
 mod beat;
 mod caddie;
+pub mod casino;
 mod dsp;
 mod engine;
 pub mod garage;
@@ -78,6 +79,19 @@ pub enum Venue {
     CutUpCoast,
     CutUpCity,
     CutUpCanyon,
+    Mall,
+    Casino,
+}
+
+/// Something in the casino for which the music of the place makes room. Set by whoever knows when.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Interlude {
+    #[default]
+    None,
+    /// The player digs in the sand.
+    Bunker,
+    /// Somebody in the room has won big.
+    Jackpot,
 }
 
 /// Where voices from the network go. Only the thread that receives them uses it.
@@ -147,6 +161,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<UiSound>()
         .add_message::<Play>()
         .init_resource::<Venue>()
+        .init_resource::<Interlude>()
         .init_resource::<tape::Tape>()
         .insert_resource(Sound {
             link: link.map(SyncCell::new),
@@ -217,7 +232,7 @@ fn describe(
     signals: Res<Signals>,
     menu: Res<crate::menu::Menu>,
     temper: Res<crate::rough::crew::Temper>,
-    venue: Res<Venue>,
+    (venue, interlude): (Res<Venue>, Res<Interlude>),
     (voice, bass, emotes): (Res<Voice>, Res<crate::bass::Bass>, Res<crate::emotes::Emotes>),
     eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
@@ -247,6 +262,8 @@ fn describe(
         Venue::CutUpCoast => Folder::CutUpCoast,
         Venue::CutUpCity => Folder::CutUpCity,
         Venue::CutUpCanyon => Folder::CutUpCanyon,
+        Venue::Mall => Folder::Mall,
+        Venue::Casino => Folder::Casino,
     };
     let podium = session.status == Status::Results && session.card.as_ref().is_some_and(|r| r.is_ceremony());
     let folder = match screen.get() {
@@ -259,7 +276,11 @@ fn describe(
         Screen::Settings => sound.folder.unwrap_or(Folder::Menu),
         Screen::Playing if done || session.status == Status::Results => Folder::Results,
         Screen::Playing if w.chase.is_some() => Folder::Getaway,
-        Screen::Playing => course,
+        Screen::Playing => match *interlude {
+            Interlude::None => course,
+            Interlude::Bunker => Folder::Bunker,
+            Interlude::Jackpot => Folder::Jackpot,
+        },
     };
     if sound.folder != Some(folder) {
         sound.folder = Some(folder);

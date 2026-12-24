@@ -14,6 +14,11 @@ same way: tracks in one of these folders play instead of the songs here.
 | `beach/` | on Beach Boulevard |
 | `quarry/` | on Quarry Drop (empty: what `beach/` has) |
 | `studio/` | on Movie Studio (empty: what `coast/` has) |
+| `downhill/` | in Downhill (empty: what `beach/` has) |
+| `mall/` | at the Fairway Mall (empty: what `street/` has) |
+| `casino/` | at The Lucky Lie (empty: what `studio/` has) |
+| `bunker/` | there, while the player digs in the bonus round of a slot machine: it should loop (empty: the casino's own) |
+| `jackpot/` | there, once, when somebody in the room wins big: 7 to 8 seconds long |
 | `getaway/` | in Getaway, on every course (empty: the music of the course) |
 | `party/` | between the events of a Party Night (empty: what `menu/` has) |
 | `party-winner/` | once, at the podium of a Party Night, before `party/` goes on |
