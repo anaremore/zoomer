@@ -20,15 +20,19 @@ use update::{Kind, Lock, Manifest, Memory, Place, Staged, Start, Version, fetch:
 
 use crate::{menu::Menu, net::{Session, Status}, settings::{Screen, Settings}};
 
-/// Not while everything is still loading.
-const LOOK_AFTER: f32 = if update::TRIAL { 1.0 } else { 8.0 };
+/// Soon, as some only open the game for a moment. It happens beside everything else.
+const LOOK_AFTER: f32 = 1.0;
 const LOOK_AGAIN: f32 = 6.0 * 60.0 * 60.0;
+/// After each try in a row that didn't get through. Computers often start faster than their network.
+const RETRY: [f32; 4] = [15.0, 60.0, 5.0 * 60.0, 30.0 * 60.0];
 /// A new version that has come this far works.
 const PROVEN: f32 = 5.0;
 /// To see that before the window closes.
 const READY_FOR: f32 = 1.5;
 /// The first start of a new version makes all its shaders anew.
 const START_TIME: Duration = Duration::from_secs(3 * 60);
+
+const TO_MOVE: &str = "macOS runs Zoomer from a copy that can't be changed until you move it. Close the game, drag Zoomer into Applications in the Finder, and open it there. Then it updates by itself.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
@@ -39,6 +43,18 @@ pub struct Offer {
     pub size: u64,
     /// Why this copy can't be replaced from inside.
     pub by_hand: Option<&'static str>,
+}
+
+impl Offer {
+    /// It only has to be moved. Another download would be no better off.
+    pub fn is_to_move(&self) -> bool {
+        self.by_hand == Some(TO_MOVE)
+    }
+
+    /// What "not now" was said to. Whoever moves the game after that is asked again.
+    pub fn name(&self) -> String {
+        format!("{}{}", self.version, if self.is_to_move() { " once moved" } else { "" })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -76,6 +92,8 @@ pub struct Updates {
     /// Somebody waits for what comes of looking. Otherwise trouble is nobody's business.
     waited: bool,
     next_look: f32,
+    /// How often in a row looking didn't work.
+    missed: usize,
     ready_for: f32,
     ran: f32,
 }
@@ -138,6 +156,7 @@ impl Updates {
             after: after.into(),
             waited: false,
             next_look: LOOK_AFTER,
+            missed: 0,
             ready_for: 0.0,
             ran: 0.0,
         }
@@ -169,7 +188,7 @@ impl Updates {
 
     /// Whether to bring it up. Only once for each version.
     pub fn asks(&self, settings: &Settings) -> bool {
-        matches!(&self.step, Step::Out(offer) if settings.updates && settings.not_now != offer.version.to_string())
+        matches!(&self.step, Step::Out(offer) if settings.updates && settings.not_now != offer.name())
     }
 
     /// The player wants to know.
@@ -257,6 +276,8 @@ fn find(new: Manifest, now: Version, place: Option<Place>, memory: Option<Memory
         Some("It didn't start on this computer, so you have the version from before again. You can still try it by hand.")
     } else if file.is_none() {
         Some("There is no download of it for this kind of computer.")
+    } else if place.is_none() && Place::is_strayed() {
+        Some(TO_MOVE)
     } else if place.is_none_or(|p| !p.is_open()) {
         Some("The game can't change anything in the folder it is in, so please put the new one there by hand.")
     } else {
@@ -323,6 +344,10 @@ fn run(
     let news = u.news.get_mut().unwrap().as_ref().and_then(|n| n.try_recv().ok());
     match news {
         Some(News::Found(found)) => {
+            u.missed = 0;
+            if let Some((_, offer)) = &found {
+                println!("Updates: {} is out. {}", offer.version, offer.by_hand.unwrap_or_default());
+            }
             u.step = found.as_ref().map_or(Step::Nothing, |f| Step::Out(f.1.clone()));
             u.found = found;
         }
@@ -336,6 +361,13 @@ fn run(
             if trouble != Trouble::Missing {
                 eprintln!("Updates: {}", trouble.text());
             }
+            let soon = RETRY[u.missed.min(RETRY.len() - 1)];
+            (u.missed, u.next_look) = match &trouble {
+                // We got through, and there is nothing for us.
+                Trouble::Missing => (0, LOOK_AGAIN),
+                Trouble::Later(wait) => (u.missed + 1, wait.as_secs_f32().max(soon)),
+                _ => (u.missed + 1, soon),
+            };
             u.step = if quiet { Step::Nothing } else { Step::Failed(trouble.text()) };
         }
         None => {}
@@ -381,8 +413,8 @@ fn trial(u: &mut Updates, exit: &mut MessageWriter<AppExit>) {
             println!("Trial: failed, {why}");
             exit.write(AppExit::error());
         }
-        // Long enough to look, and to find out that this is a good version.
-        Step::Nothing if u.ran > PROVEN + 1.0 || u.next_look < LOOK_AGAIN - 8.0 && u.next_look > 10.0 => {
+        // Long enough to look, and to find out that this is a good version. Not while it tries again.
+        Step::Nothing if u.ran > PROVEN + 1.0 || u.missed == 0 && u.next_look < LOOK_AGAIN - 8.0 && u.next_look > 10.0 => {
             println!("Trial: all is well with {}", u.now());
             exit.write(AppExit::Success);
         }
