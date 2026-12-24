@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use bevy::prelude::*;
 use sim::{Act, Walker};
 
-use super::{parts::Sole, rig::{ANKLE, Frame, Joint, Pose, idle}};
+use super::{gestures::above, parts::Sole, rig::{ANKLE, Frame, Joint, Pose, idle}};
 
 /// How far one step takes somebody who goes this fast, in meters.
 pub fn step_length(pace: f32) -> f32 {
@@ -218,6 +218,16 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             stand(&mut pose, frame);
             pose
         }
+        // Only the arms and shoulders swing. The legs go on walking, running or jumping.
+        Act::Punching(t) => {
+            let blow = punch(t);
+            if w.y > 0.05 {
+                return (above(&jump(w.vy), &blow), place);
+            }
+            let mut pose = blow.blend(&above(&stride(phase, w.pace()), &blow), (w.pace() / 0.8).min(1.0));
+            stand(&mut pose, frame);
+            pose
+        }
         Act::Tumbling(t) => {
             let flying = w.pace() > 2.5 || w.y > 0.1;
             let turned = if flying { Quat::from_rotation_x(-t * 8.0) } else { Quat::from_rotation_x(-FRAC_PI_2) };
@@ -246,7 +256,6 @@ pub fn pose(w: &Walker, frame: &Frame, phase: f32, t: f32, robbing: bool) -> (Po
             sprawl().blend(&idle(0.0), up).blend(&knees, kneel * 0.7)
         }
         Act::Leaving(t) => leave(t),
-        Act::Punching(t) => punch(t),
         Act::Entering(_, t) => {
             let (pose, moved) = enter(t, robbing);
             place.translation = moved;

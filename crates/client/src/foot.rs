@@ -747,7 +747,7 @@ fn figures(
             // Both are down for a moment, which is not another step.
             if right != figure.right && (feet[0].2 - feet[1].2).abs() > 0.004 {
                 figure.right = right;
-                if pace > 0.4 && w.act == Act::Free && !seen.ghost {
+                if pace > 0.4 && matches!(w.act, Act::Free | Act::Punching(_)) && !seen.ghost {
                     if skids::wets(&game.world, w.x, w.s) {
                         figure.wet = 1.0;
                     }

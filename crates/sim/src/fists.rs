@@ -325,6 +325,19 @@ mod tests {
     }
 
     #[test]
+    fn a_press_is_one_punch_and_nobody_stops_walking_for_it() {
+        let mut w = walker(Mode::Race);
+        let mut input = Input { punch: true, walk: (0.0, 1.0), ..Input::default() };
+        let (mut events, begins) = (Vec::new(), w.foot.unwrap().s);
+        for _ in 0..2 * TICK_RATE {
+            w.step(input, &mut events);
+            input = input.spent();
+        }
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Punched(_))).count(), 1);
+        assert!(w.foot.unwrap().s - begins > 4.0, "{:?}", w.foot);
+    }
+
+    #[test]
     fn every_course_lets_people_out_and_use_their_fists_or_does_not() {
         for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino, Road::DriveIn, Road::Rooftop]) {
             for (mode, chase) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Race, true)] {

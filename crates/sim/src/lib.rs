@@ -189,6 +189,13 @@ pub struct Input {
     pub punch: bool,
 }
 
+impl Input {
+    /// What is left of it after a step: everything that is asked for once is done.
+    pub fn spent(self) -> Self {
+        Self { shift_up: false, shift_down: false, door: false, jump: false, punch: false, ..self }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec3 {
     pub x: f32,
