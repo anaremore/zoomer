@@ -116,7 +116,7 @@ impl Hands {
             self.steer = self.now.steer;
             let input = self.now;
             // Doors and gears are asked for once.
-            (self.now.door, self.now.jump) = (false, false);
+            self.now = self.now.spent();
             return (input, thinks);
         }
 

@@ -1107,10 +1107,8 @@ fn advance(
             game.recording = recorder.finish(&game.world);
             game.filed.clone_from(&game.recording);
         }
-        (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
-        (controls.drive.door, controls.drive.jump) = (false, false);
-        // Asked for once.
-        game.thought = sim::Input { shift_up: false, shift_down: false, door: false, jump: false, ..game.thought };
+        controls.drive = controls.drive.spent();
+        game.thought = game.thought.spent();
         if drive.lob && !game.onlooker && game.world.chase.is_some_and(|c| c.can_spike) && !game.world.is_robber() && !std::mem::replace(&mut game.called, true) {
             online.spikes();
         }

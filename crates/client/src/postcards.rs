@@ -22,7 +22,7 @@
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole. `afoot=X,S` has the player jog there, on the spot
 //! - `walks=X,S,ACROSS,ALONG,RUN,SHOES`: the player is on foot from the start, that far right of the middle of the
-//!   road and ahead of the car, and goes that way, 1 is all of it, in these shoes
+//!   road and ahead of the car, and goes that way, 1 is all of it, in these shoes. `punch=5.8`: hits out at that second
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
 //!   begins. Nobody is at the wheel then. On a hilly road that is along from the start of the road, and the bot
 //!   takes over again once the car has come down and slowed down
@@ -121,6 +121,7 @@ struct Card {
     lie: Option<[f32; 2]>,
     afoot: Option<[f32; 2]>,
     walks: Option<[f32; 6]>,
+    punch: Option<f32>,
     /// Which way the driver looks: to the right and up.
     glance: Option<[f32; 2]>,
     drive: Option<[f32; 4]>,
@@ -228,6 +229,7 @@ impl Card {
                 "lie" => c.lie = numbers(value)?,
                 "afoot" => c.afoot = numbers(value)?,
                 "walks" => c.walks = numbers(value)?,
+                "punch" => c.punch = Some(number(value)?),
                 "glance" => c.glance = numbers(value)?,
                 "drive" => c.drive = numbers(value)?,
                 "trick" => c.trick = list(value)?,
@@ -782,7 +784,8 @@ fn take(
     game.script = (!card.trick.is_empty() && !card.rival && frame >= begins).then(|| card.stunt((frame - begins) as f32 / RATE as f32));
     if let Some([_, _, across, along, run, _]) = card.walks {
         game.world.boost = 1.0;
-        game.script = Some(sim::Input { walk: (across, along), run: run > 0.0, ..sim::Input::default() });
+        let punch = card.punch.is_some_and(|at| frame == (at * RATE as f32) as u32);
+        game.script = Some(sim::Input { walk: (across, along), run: run > 0.0, punch, ..sim::Input::default() });
     }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
