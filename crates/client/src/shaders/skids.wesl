@@ -6,7 +6,8 @@ import bevy_pbr::render::{
     view_transformations::position_world_to_clip,
 };
 
-// How many pieces there ever were, how many there can be, and the time.
+// How many pieces there ever were (0 as long as none has to go), how many there can be, and the time, which
+// stands still while nothing is wet.
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> now: vec4<f32>;
 
 struct Corner {

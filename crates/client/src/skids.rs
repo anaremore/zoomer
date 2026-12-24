@@ -35,6 +35,9 @@ use crate::{
 const SHEET: usize = 384;
 const SHEETS: usize = 8;
 const PIECES: usize = SHEET * SHEETS;
+/// Seconds after which a mark in the wet is gone, and the share of all pieces that never thins out: see `skids.wesl`.
+const DRY: f32 = 3.3;
+const FULL: f32 = 0.75;
 /// Meters from one corner to the next. Closer where the ground is uneven.
 const STEP: f32 = 0.7;
 const FINE: f32 = 0.45;
@@ -192,6 +195,10 @@ struct Skids {
     changed: [bool; SHEETS],
     wheels: [[Wheel; 4]; MAX_PLAYERS],
     time: f32,
+    /// When the last mark in the wet was made. The others don't age.
+    wet: f32,
+    /// What the shader was told last.
+    told: Vec4,
     road: Road,
 }
 
@@ -203,6 +210,8 @@ impl Default for Skids {
             changed: [false; SHEETS],
             wheels: default(),
             time: 0.0,
+            wet: 0.0,
+            told: default(),
             road: default(),
         }
     }
@@ -216,6 +225,7 @@ impl Skids {
             self.changed = std::array::from_fn(|i| i * SHEET < self.count);
         }
         self.count = 0;
+        self.wet = 0.0;
         self.wheels = default();
     }
 
@@ -231,6 +241,9 @@ impl Skids {
             return;
         }
         let Some(skin) = a.skin else { return };
+        if skin == Skin::Wet {
+            self.wet = w.time;
+        }
         let uneven = is_uneven(w.road);
         let over = if w.road.hilly() { OVER_RAMP } else { OVER };
         let first = number % PIECES * 4;
@@ -441,11 +454,17 @@ fn slide(
     for (wheels, _) in skids.wheels.iter_mut().zip(here).filter(|(_, here)| !here) {
         *wheels = default();
     }
+    // A changed material is dear for the engine. So its clock stops once the last wet mark is gone, and it only
+    // counts, a few at a time, when the oldest pieces begin to thin out.
+    let count = if (skids.count as f32) < PIECES as f32 * FULL { 0 } else { skids.count.next_multiple_of(8) };
+    let now = Vec4::new(count as f32, PIECES as f32, w.time.min(skids.wet + DRY), 0.0);
     if let Some((.., ink, _, _)) = sheets.iter().next()
         && skids.count > 0
+        && skids.told != now
         && let Some(mut ink) = inks.get_mut(&ink.0)
     {
-        ink.now = Vec4::new(skids.count as f32, PIECES as f32, w.time, 0.0);
+        ink.now = now;
+        skids.told = now;
     }
     for (sheet, mesh, _, _, mut shown) in &mut sheets {
         if std::mem::take(&mut skids.changed[sheet.0]) {
