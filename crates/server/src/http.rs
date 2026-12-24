@@ -93,9 +93,10 @@ struct Server {
 }
 
 impl Server {
-    /// Microseconds since the server started. This is the clock players follow.
+    /// Microseconds since a minute before the server started. This is the clock players follow, and a meet
+    /// has been going on for a while when it begins, also right after a start of the server.
     fn now(&self) -> u64 {
-        self.began.elapsed().as_micros() as u64
+        60_000_000 + self.began.elapsed().as_micros() as u64
     }
 
     fn rooms(&self) -> std::sync::MutexGuard<'_, Rooms> {

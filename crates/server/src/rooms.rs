@@ -42,6 +42,8 @@ use crate::{
 
 /// Between pressing start and the introduction, so everyone hears about it first.
 const LEAD: u64 = 1_000_000;
+/// As long as the introduction and the countdown take, in microseconds, and a little more.
+const BEFORE_GO: u64 = GO_TICK as u64 * 1_000_000 / TICK_RATE as u64 + 100_000;
 /// How long to wait for finishes sent just before the time limit.
 const GRACE_TICKS: u32 = 2 * TICK_RATE;
 /// Bots may go on for this long once all people are done, in a race and in golf.
@@ -400,7 +402,8 @@ impl Rooms {
         let spot = Spot::Room {
             code: party.code.clone(),
             name: party.name.clone(),
-            playing: party.is_busy(),
+            // One drives right into a meet.
+            playing: party.is_busy() && !party.setup.is_meet(),
             locked: !party.password.0.is_empty(),
             players: party.people() as u8,
             seats: party.capacity,
@@ -1326,7 +1329,8 @@ impl Party {
         if present().count() < self.fewest() {
             return Some(Notice::NeedPlayers);
         }
-        if present().any(|s| !s.is_ready() && s.id != self.host) {
+        // At a meet nobody misses a start.
+        if !self.setup.is_meet() && present().any(|s| !s.is_ready() && s.id != self.host) {
             return Some(Notice::NotReady);
         }
         self.begin(now);
@@ -1405,7 +1409,10 @@ impl Party {
         }
         self.matches += 1;
         let mut traffic = Traffic::new(&self.setup);
-        self.phase = Phase::Playing { number: self.matches, start: now + LEAD, deadline: None };
+        // A meet has been going on for a while when the first ones come, so there is no introduction and no countdown.
+        let start = if self.setup.is_meet() { now.saturating_sub(BEFORE_GO) } else { now + LEAD };
+        let begins = tick_at(start, now);
+        self.phase = Phase::Playing { number: self.matches, start, deadline: None };
         let (road, getaway) = (sim::Road::from_index(self.setup.road), self.setup.is_getaway());
         self.card = None;
         for seat in &mut self.seats {
@@ -1431,7 +1438,7 @@ impl Party {
             (seat.driving, seat.wants, seat.lead) = (seat.playing_in, None, 0);
             (seat.claimed, seat.work) = (protocol::Damage::default(), 0);
             seat.last = State {
-                tick: 0,
+                tick: begins,
                 ride: seat.ride,
                 damage: protocol::Damage::default(),
                 deaths: 0,
@@ -1443,7 +1450,7 @@ impl Party {
             (seat.ball_lead, seat.hit_by) = (0, None);
             seat.strikes = 0;
             (seat.lives, seat.fell) = (Lives::default(), 0);
-            (seat.idle, seat.pushed) = (0, 0);
+            (seat.idle, seat.pushed) = (begins, begins);
             // An evening goes from one event to the next without the lobby, and nobody takes a run of Cut Up along.
             (seat.run, seat.around) = Default::default();
         }
@@ -4102,10 +4109,13 @@ mod tests {
     #[test]
     fn people_come_and_go_at_a_meet_until_the_host_closes_it() {
         let mut t = Table::new(1);
+        t.wait(10.0);
         let setup = Setup { road: sim::Road::CarMeet.index(), ..t.room().setup };
         t.say(0, ToServer::Setup(setup)).unwrap();
         // The first one waits there for the others.
         t.start();
+        let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+        assert!(tick_at(start, t.now) >= GO_TICK, "they don't wait for a countdown");
         // Longer than any match may take.
         t.wait(3700.0);
         let code = t.seats[0].0.code.clone();

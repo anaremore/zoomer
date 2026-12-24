@@ -819,6 +819,7 @@ fn rejoin(v: &View, rows: Rows) -> Option<El> {
     let size = if left.name.chars().count() > 16 { 30.0 } else { 36.0 };
     let about = match lobby {
         Some(l) if l.players >= l.seats => "It is full right now",
+        Some(l) if l.playing && sim::Road::from_index(l.road).is_meet() => "The meet goes on",
         Some(l) if l.playing => "They are in a match",
         Some(l) if l.locked => "It asks for the password",
         _ => "",
@@ -884,6 +885,8 @@ fn lobbies(v: &View, rows: Rows) -> El {
         let dim = rows.ink(id, DIM);
         let ink = rows.ink(id, if full { DIM } else { CREAM });
         let state = match l.players {
+            // One can join at any time.
+            _ if l.playing && !full && sim::Road::from_index(l.road).is_meet() => "Open",
             _ if l.playing => "Playing",
             0 => "Empty",
             _ if full => "Full",
@@ -895,9 +898,9 @@ fn lobbies(v: &View, rows: Rows) -> El {
         let lock = if l.locked { padlock(ink) } else { El::new(default()) };
         Some(rows.row(id, 52.0).kids([
             cell(22.0, lock),
-            cell(340.0, bold(&l.name, 25.0, ink)),
+            cell(320.0, bold(&l.name, 25.0, ink)),
             cell(140.0, medium(what, 21.0, dim)),
-            cell(70.0, medium(how, 21.0, dim)),
+            cell(90.0, medium(how, 21.0, dim)),
             cell(84.0, medium(state, 21.0, dim)),
             spring(),
             line(8.0).kids([medium(bots_name(l.bots), 18.0, dim), bold(format!("{}/{}", l.players, l.seats), 25.0, ink)]),
@@ -1271,7 +1274,7 @@ fn present(room: &Room) -> impl Iterator<Item = &Player> {
 
 /// The host starts the match once everyone else who is still here is ready.
 pub fn can_start(room: &Room) -> bool {
-    present(room).all(|p| p.id == room.host || p.ready) && present(room).count() > if room.setup.is_meet() { 0 } else { 1 }
+    room.setup.is_meet() || present(room).all(|p| p.id == room.host || p.ready) && present(room).count() > 1
 }
 
 /// Or counts down once most of the people are.
@@ -1365,7 +1368,7 @@ fn room(v: &View, room: &Room, rows: Rows) -> Vec<El> {
         None => {
             let when = match () {
                 _ if v.session.waiting => "You play in the next one, once this match is over",
-                _ if room.setup.is_meet() && (host || !room.hosted()) => "Whoever comes later drives right in",
+                _ if room.setup.is_meet() && (host || !room.hosted()) => "It starts at once. Whoever comes later drives right in",
                 _ if host && !can_start(room) && can_count_down(room) => "Whoever isn't ready by then plays anyway",
                 _ if host && alone && house.bots => "Wait for a friend, or add bots under Rules",
                 _ if host && alone => "You need at least one more player",

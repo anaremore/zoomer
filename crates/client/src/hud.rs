@@ -486,6 +486,7 @@ fn text(
                 Phase::Playing if replay => "REPLAY".into(),
                 // Keeps the place free for `callouts`, so that what goes under it does.
                 Phase::Playing if game.callouts.is_up() => " ".into(),
+                Phase::Playing if welcomes(w) => w.road.name().to_uppercase(),
                 Phase::Playing if w.is_ghost() => {
                     w.haunting_left().map_or(String::new(), |left| format!("{:.0}", left.ceil()))
                 }
@@ -495,7 +496,6 @@ fn text(
                 _ if game.paused => "Click the window to keep playing".into(),
                 // Said again right before it starts, when everybody looks.
                 Phase::Ready(_) if game.intro().is_none() && let Some(silly) = game.silly => silly.rule.text().into(),
-                Phase::Ready(_) if w.is_meet() => "Nothing to win here. Show your car, turn circles, say hello".into(),
                 Phase::Ready(_) if game.intro().is_some() && w.is_cut_up() => {
                     let steps = if game.evening == protocol::Evening::Part { protocol::PARTY_CUT_UP } else { protocol::CUT_UP };
                     format!("{part}Cut Up   {} minutes   {}", steps / 60 / sim::TICK_RATE, w.car.kind.spec().name)
@@ -541,6 +541,7 @@ fn text(
                 Phase::Playing if lying.is_some() && online && !w.is_out() => lives.clone(),
                 Phase::Playing if lying.is_some() => String::new(),
                 Phase::Playing if advice.is_some() => advice.clone().unwrap_or_default(),
+                Phase::Playing if welcomes(w) => "Nothing to win here. Show your car, turn circles, say hello".into(),
                 Phase::Playing if near_hole => {
                     format!("Keep the ball under {} at the hole", units.speed(HOLE_MAX_SPEED))
                 }
@@ -569,6 +570,11 @@ fn text(
             marked.text = new;
         }
     }
+}
+
+/// A meet says where one is while one already drives.
+fn welcomes(w: &sim::World) -> bool {
+    w.is_meet() && w.clock < 4.0
 }
 
 /// What is different in mini golf.

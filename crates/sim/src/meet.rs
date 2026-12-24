@@ -146,8 +146,9 @@ impl World {
         self.refresh_ahead();
     }
 
-    /// Nobody just drives through.
+    /// Nobody just drives through, and nothing begins: people are there or they come.
     pub(crate) fn open_meet(&mut self) {
+        (self.go, self.phase) = (0, Phase::Playing);
         self.keep_traffic(|_| false);
         self.refresh_ahead();
     }

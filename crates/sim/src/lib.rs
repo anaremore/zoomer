@@ -1143,6 +1143,10 @@ impl World {
 
     /// Time to show off the cars before the countdown.
     pub fn show_intro(&mut self) {
+        if self.is_meet() {
+            // Nobody is waiting for a start there.
+            return;
+        }
         self.go = GO_TICK;
         self.phase = Phase::Ready(COUNTDOWN + INTRO);
     }

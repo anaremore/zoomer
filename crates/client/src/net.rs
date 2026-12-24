@@ -491,7 +491,7 @@ impl Online {
         let tick = match () {
             _ if target <= tick + sim::TICK_RATE => tick,
             _ if self.0.watches() => onlook::skip_to(world, target),
-            _ if self.0.is_meet() && world.phase != sim::Phase::Playing => onlook::drive_in(world, target),
+            _ if self.0.is_meet() && tick < sim::GO_TICK => onlook::drive_in(world, target),
             _ => tick,
         };
         let steps = target.saturating_sub(tick).min(MAX_STEPS);
