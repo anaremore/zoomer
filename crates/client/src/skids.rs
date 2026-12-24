@@ -137,7 +137,7 @@ pub fn skin(w: &World, x: f32, s: f32) -> Option<(Skin, bool)> {
         (Road::Downhill, Ground::Gravel) => loose(Skin::Grass),
         (Road::Downhill, _) if road.floor(x, s) > 0.02 => or(Skin::Boards),
         // Their sides slow cars down like gravel, but they are paved.
-        (Road::RoughSide | Road::MidnightSpiral | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn, Ground::Gravel) => or(Skin::Rubber),
+        (Road::RoughSide | Road::MidnightSpiral | Road::CutUp | Road::CarMeet | Road::Casino | Road::DriveIn | Road::Rooftop, Ground::Gravel) => or(Skin::Rubber),
         (_, Ground::Gravel) => loose(Skin::Gravel),
         _ => or(Skin::Rubber),
     }

@@ -557,8 +557,8 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
-    (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
+    (robbed, falls, emotes, doors, repairs, playing, golfer): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>),
+    (mut dancers, mut steps, mut clubs): (ResMut<Dancers>, ResMut<Steps>, ResMut<crate::lot::rooftop::tee::Clubs>),
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
     time: Res<Time<Real>>,
@@ -579,6 +579,7 @@ fn figures(
     });
     dancers.0.clear();
     steps.0.clear();
+    clubs.0.clear();
     for mut seen in all {
         let w = &seen.walker;
         let ground = match seen.ride {
@@ -593,7 +594,12 @@ fn figures(
             Key::Player(id) => table::seat_of(&game, &session, &playing, Some(id)),
             Key::Victim(_) => None,
         };
-        let ground = stool.map_or(ground, |s| s.0);
+        let swings = match seen.key {
+            Key::Me => golfer.stance(None),
+            Key::Player(id) => golfer.stance(Some(id)),
+            Key::Victim(_) => None,
+        };
+        let ground = stool.map(|s| s.0).or(swings.map(|s| s.0)).unwrap_or(ground);
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
             let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
@@ -648,9 +654,12 @@ fn figures(
         if let Some((_, high)) = stool {
             (want, place) = (table::sitting(&person.frame, figure.clock, high), Transform::IDENTITY);
         }
+        if let Some((_, turn)) = swings {
+            (want, place) = (crate::lot::rooftop::tee::swing(&person.frame, turn), Transform::IDENTITY);
+        }
         // The part of a dance that they are at, and which one.
         let mut dance = None;
-        figure.still = if shown.is_none() && seen.free && stool.is_none() && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
+        figure.still = if shown.is_none() && seen.free && stool.is_none() && swings.is_none() && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
         if figure.still > 1.2 {
             dance = Some((seen.who.pick(Slot::Celebration).part, figure.still - 1.2));
         }
@@ -746,6 +755,11 @@ fn figures(
                     figure.wet = (figure.wet - 1.0 / DRIPS).max(0.0);
                 }
             }
+        }
+        if let Some((_, turn)) = swings {
+            let limbs = person.pose.places(&person.frame);
+            let hands = limbs[rig::Joint::HandL as usize].translation.midpoint(limbs[rig::Joint::HandR as usize].translation);
+            clubs.0.push(crate::lot::rooftop::tee::club(&(ground * figure.place), hands, turn));
         }
         if let Ok(mut t) = places.get_mut(figure.ground) {
             *t = ground;

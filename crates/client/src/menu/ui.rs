@@ -255,7 +255,7 @@ pub struct Fonts {
     pub driver: Handle<Image>,
     pub podium: Handle<Image>,
     /// By `Road::index`.
-    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 5],
+    pub courses: [Handle<Image>; sim::Road::EVERY.len() + 6],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
     pub logo: crate::logo::Logo,
 }

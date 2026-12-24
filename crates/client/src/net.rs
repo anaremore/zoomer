@@ -139,6 +139,7 @@ pub struct Room {
     pub table: Option<protocol::cards::Table>,
     pub poker: Option<protocol::poker::Table>,
     pub slots: Vec<protocol::slots::Play>,
+    pub tees: Vec<protocol::tees::Shot>,
     /// What we hold there.
     pub hole: Option<[protocol::cards::Card; 2]>,
 }
@@ -418,6 +419,7 @@ pub enum Request {
     Table(protocol::cards::Wish),
     Poker(protocol::poker::Wish),
     Slots(protocol::slots::Wish),
+    Tee(protocol::tees::Drive),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.

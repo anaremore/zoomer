@@ -2120,7 +2120,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals, doors, playing): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>),
+    (still, arrivals, doors, playing, golfer): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>, Res<crate::lot::rooftop::tee::Golfer>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2239,6 +2239,9 @@ fn camera(
     let eyes = doors.eyes().filter(|_| settings.view.on_board());
     **transform = foot.settle(&game.world, **transform, eyes, settings.view.on_board(), dt);
     if let Some(there) = table::eyes(&playing, **transform, controls.glance) {
+        **transform = there;
+    }
+    if let Some(there) = golfer.eyes(**transform) {
         **transform = there;
     }
     let mut fov = *fov;

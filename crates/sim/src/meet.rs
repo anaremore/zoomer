@@ -76,7 +76,7 @@ pub const SPACE: f32 = 4.0;
 pub fn solids(road: Road) -> impl Iterator<Item = Solid> {
     let mall = (road == Road::CarMeet).then(mall).into_iter().flatten();
     let casino = (road == Road::Casino).then(casino::solids).into_iter().flatten();
-    mall.chain(casino).chain((road == Road::DriveIn).then(drive_in::solids).into_iter().flatten())
+    mall.chain(casino).chain((road == Road::DriveIn).then(drive_in::solids).into_iter().flatten()).chain((road == Road::Rooftop).then(rooftop::solids).into_iter().flatten())
 }
 
 /// Whether a view from there is out in the open, with this much room around it.
@@ -90,6 +90,7 @@ pub fn ceiling(road: Road, x: f32, s: f32) -> f32 {
     match road {
         Road::Casino => casino::ceiling(x, s),
         Road::DriveIn => drive_in::ceiling(x, s),
+        Road::Rooftop => rooftop::ceiling(x, s),
         _ => f32::MAX,
     }
 }
@@ -99,6 +100,7 @@ pub(crate) fn gates(road: Road) -> &'static [Solid] {
     match road {
         Road::Casino => &[casino::GATE],
         Road::DriveIn => &drive_in::GATES,
+        Road::Rooftop => &rooftop::GATES,
         _ => &[],
     }
 }
@@ -180,6 +182,7 @@ mod tests {
             let edges = match road {
                 Road::Casino => casino::EDGES.len(),
                 Road::DriveIn => drive_in::EDGES.len(),
+                Road::Rooftop => rooftop::EDGES.len(),
                 _ => EDGES.len(),
             };
             let all: Vec<_> = solids(road).skip(edges).filter(|b| b.half_width > 0.21).collect();
@@ -195,7 +198,7 @@ mod tests {
 
     #[test]
     fn nobody_gets_out_of_the_lot_or_into_what_stands_there() {
-        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS), (Road::DriveIn, drive_in::FROM, drive_in::RAIL)] {
+        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS), (Road::DriveIn, drive_in::FROM, drive_in::RAIL), (Road::Rooftop, rooftop::FROM, rooftop::TO)] {
             for way in 0..24 {
                 let mut w = lot(road);
                 let mut events = Vec::new();

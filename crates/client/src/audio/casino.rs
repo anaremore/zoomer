@@ -14,6 +14,10 @@ pub fn around(road: Road, ear: (f32, f32), right: (f32, f32), wait: &mut f32, dt
         let line = near(far(0.0, -223.0), 11.0);
         return (0.55 * line + 0.22 * near((-118.0 - ear.1).abs(), 14.0), Vec::new());
     }
+    if road == Road::Rooftop {
+        // In line for coffee, and at the rail.
+        return (0.42 * near(far(-34.0, -221.0), 10.0) + 0.20 * near((-108.0 - ear.1).abs(), 12.0), Vec::new());
+    }
     if road != Road::Casino {
         // They stand in front of the mall.
         return (0.45 * near((meet::TO - ear.1).max(0.0), 14.0), Vec::new());

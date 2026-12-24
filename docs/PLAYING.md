@@ -138,7 +138,7 @@ computer players or in a lobby. A round takes two minutes at most.
 
 A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
 talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, The Lucky Lie,
-a casino in the desert, or The Driving Range, a cinema for cars.
+a casino in the desert, The Driving Range, a cinema for cars, or The Loft, the roof of a parking garage downtown.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
@@ -178,6 +178,18 @@ over and over, and everybody sees the same picture at the same time. The snack b
 - **The dial under the screen** says what the lot thinks. A short honk is applause, and so are the gestures Clap, Thumbs up
   and Laugh. Hold the horn, or shake your head at it with Facepalm, Shrug or Shake a fist, and it goes the other way.
 - A full dial brings five stars. Alone it takes four or five honks in a row, and four friends need two each.
+
+### Golf off the roof of The Loft
+
+Walk onto the lawn at the far edge, step onto one of the four mats and tee up with the button for the door. Steer to aim.
+Press once to start the swing and once more to hit: how full the bar beside the ball is then says how far it goes. The marks on
+the bar show what each target needs.
+
+- **Five targets on the roofs across the street:** the landing pad (100), the water tower (200), the billboard (300), the two who
+  clean windows, and never stand still (400), and the pool of a hotel (500).
+- Everybody sees everybody's balls, and the board beside the first mat counts for all. Two hits within three seconds are a
+  group eagle.
+- It is only for the board: no style points, no leaderboard.
 
 ## Party Night
 

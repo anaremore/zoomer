@@ -7,7 +7,7 @@ use sim::{
 };
 
 use crate::{
-    lot::casino::table,
+    lot::{casino::table, rooftop::tee},
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
@@ -376,7 +376,7 @@ fn text(
     game: Res<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (controls, key_names, playing): (Res<Controls>, Res<Labels>, Res<table::Playing>),
+    (controls, key_names, golfer): (Res<Controls>, Res<Labels>, Res<tee::Golfer>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint.
     mut has_sprinted: Local<bool>,
@@ -389,8 +389,8 @@ fn text(
     let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
     let race = w.mode == Mode::Race;
     *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
-    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching() && !playing.sits());
-    let advice = table::prompt(&game, &session, &settings, names).or(advice);
+    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching() && !controls.sits);
+    let advice = table::prompt(&game, &session, &settings, names).or_else(|| tee::prompt(&game, &golfer, names)).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.
@@ -774,7 +774,7 @@ fn visibility(
     mut hud: Single<&mut Visibility, With<Hud>>,
     mut dials: Single<&mut Visibility, (With<Dials>, Without<Hud>)>,
     mut speed: Single<&mut Visibility, (With<Speedometer>, Without<Dials>, Without<Hud>)>,
-    playing: Res<table::Playing>,
+    (playing, golfer): (Res<table::Playing>, Res<tee::Golfer>),
     mut bars: Query<&mut Node, With<Letterbox>>,
     announcement: Single<(&mut Node, &mut BackgroundColor), (With<Announcement>, Without<Letterbox>)>,
     mut strips: Query<&mut Node, (With<Strip>, Without<Announcement>, Without<Letterbox>)>,
@@ -792,7 +792,7 @@ fn visibility(
     hud.set_if_neq(show(!menu.open && !game.onlooker));
     // Nobody is in a hurry in the casino.
     let inside = game.world.road == sim::Road::Casino && game.world.foot.is_some_and(|f| f.s > sim::casino::FRONT);
-    speed.set_if_neq(show(!inside && !playing.sits()));
+    speed.set_if_neq(show(!inside && !playing.sits() && !golfer.plays()));
     let ending = game.ending();
     dials.set_if_neq(show(game.wreck.is_none() && game.intro().is_none() && ending.is_none() && !game.film.is_rolling()));
     // Slides away in the last moments, as the camera settles behind the car.
