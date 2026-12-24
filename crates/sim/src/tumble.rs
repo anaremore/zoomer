@@ -91,8 +91,10 @@ const HURLED: f32 = 4.5;
 const TRIPS: (f32, f32) = (0.085, 0.055);
 /// How high barriers are.
 pub(crate) const BARRIER: f32 = 0.9;
-/// Anything less than this is what the springs are for, rad/s.
-const SOFT: f32 = 0.75;
+/// Leaning no further than this, radians, and no faster than that, rad/s, all four wheels stay down.
+const CALM: (f32, f32) = (0.08, 0.7);
+/// Pulled less than this, m/s^2, nobody sees it lean.
+const GENTLE: f32 = 0.5;
 /// What the hands on the wheel and the feet on the pedals can change in the air, rad/s, and how quickly.
 const HANDS: (f32, f32) = (0.40, 0.45);
 const QUICK: f32 = 5.0;
@@ -103,6 +105,8 @@ const WIND: (f32, f32, f32, f32) = (5.0, 2.6, 0.14, 20.0);
 const SLIDES: f32 = 7.0;
 /// Below this share of the usual weight a crest lets go of the car.
 const FLOATS: f32 = 0.15;
+/// A police car that lies there and slides no faster than this is as good as crashed, m/s.
+const SLOW: f32 = 6.0;
 /// Hitting the ground any slower than this (m/s) breaks nothing.
 const HARMLESS: f32 = 2.5;
 
@@ -211,6 +215,13 @@ impl Motion {
     }
 }
 
+impl Tumble {
+    /// Only leaning on its springs, with all four wheels down.
+    pub fn is_calm(&self) -> bool {
+        self.load >= 1.0 && !self.scrapes && self.tilt.roll.abs().max(self.tilt.pitch.abs()) < CALM.0
+    }
+}
+
 impl Car {
     /// Somebody else's, of which only its height and tilt are known.
     pub fn tilted(mut self, y: f32, tilt: Tilt) -> Self {
@@ -239,7 +250,7 @@ impl Car {
     }
 
     /// A hit at this height that changed how fast it goes to its right and ahead also turns it over: from the side it
-    /// tips, and head-on its tail comes up. Knows nothing of the road, but only the hilly ones have a use for it so far.
+    /// tips, and head-on its tail comes up.
     pub(crate) fn jolt(&mut self, (side, ahead): (f32, f32), high: f32) {
         let spec = self.kind.spec();
         if self.kind.is_bike() || self.fall.y < 0.0 {
@@ -251,7 +262,7 @@ impl Car {
         let trips = if self.grounded() > 0.3 { TRIPS } else { (0.0, 0.0) };
         let rolling = side * (up / hull.heavy.0 * DENTS + trips.0);
         let pitching = -ahead * up / hull.heavy.1 * DENTS - ahead.min(0.0).abs() * trips.1;
-        if rolling.abs().max(pitching.abs()) < SOFT {
+        if rolling.abs().max(pitching.abs()) < 0.02 {
             return;
         }
         let up = self.tumble.map_or(1.0, |t| t.tilt.up());
@@ -275,6 +286,40 @@ impl Car {
         (side * cos + ahead * sin, ahead * cos - side * sin, (t.tilt.rolling.abs() + t.tilt.pitching.abs()).min(5.0) * 0.5)
     }
 
+    /// `Car::roll` with all four wheels on level ground, where the body only leans on its springs. They do the same as in
+    /// `tumble`, for next to nothing, and change nothing about how the car drives.
+    fn sway(&mut self, under: (f32, f32), input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
+        let was = self.body();
+        let blow = self.roll(input, boosting, road, harm, weather, dt);
+        let on = self.body();
+        let turns = road.curvature(was.s) * was.vs / (1.0 - road.curvature(was.s) * was.x);
+        // What the tires did. A barrier isn't at the bottom of the car.
+        let pull = if blow.is_some() { (0.0, 0.0) } else { (on.vx - was.vx + turns * was.vs * dt, on.vs - was.vs - turns * was.vx * dt) };
+        let gentle = pull.0.abs().max(pull.1.abs()) < GENTLE * dt;
+        if gentle && self.tumble.is_none() {
+            return blow;
+        }
+        let spec = self.kind.spec();
+        let (wide, long, middle) = (spec.half_width, spec.half_length, middle(&spec));
+        let square = (spec.height * 0.5).squared();
+        let heavy = ((wide * wide + square) / 3.0, (long * long + square) / 3.0);
+        let stands = ((wide * 0.88).squared() / heavy.0, (long * 1.24).squared() * spec.front * (1.0 - spec.front) / heavy.1);
+        let level = Tilt { rolling: under.0, pitching: under.1, ..Tilt::default() };
+        let mut t = self.tumble.unwrap_or(Tumble { tilt: level, held: (0.0, 1.0), ..Tumble::default() });
+        let (sin, cos) = was.yaw.sine_cosine();
+        let (mut rolling, mut pitching) = (t.tilt.rolling - under.0, t.tilt.pitching - under.1);
+        rolling -= (pull.0 * cos - pull.1 * sin) * middle / heavy.0;
+        pitching += (pull.0 * sin + pull.1 * cos) * middle / heavy.1;
+        rolling -= SPRING * (SPRING * t.tilt.roll + 2.0 * SETTLES * rolling) * stands.0 * dt;
+        pitching -= SPRING * (SPRING * t.tilt.pitch + 2.0 * SETTLES * pitching) * stands.1 * dt;
+        (t.tilt.rolling, t.tilt.pitching) = (rolling + under.0, pitching + under.1);
+        t.tilt.fly(under, dt);
+        (t.high, t.load, t.scrapes, t.hit) = (middle, 1.0, false, None);
+        let still = t.tilt.roll.abs().max(t.tilt.pitch.abs()) < 0.002 && rolling.abs().max(pitching.abs()) < 0.02;
+        self.tumble = if gentle && still { None } else { Some(t) };
+        blow
+    }
+
     /// `Car::roll` for a car on ground that goes up and down, in the air, and on whatever side it comes down.
     pub(crate) fn tumble(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
         let (was, before) = (self.body(), self.fall);
@@ -288,13 +333,21 @@ impl Car {
         let turns = road.crest(was.s) * along;
         let under = (turns * sin, turns * cos);
         let spec = self.kind.spec();
+        let calm = self.tumble.is_none_or(|t| {
+            let fast = (t.tilt.rolling - under.0).abs().max((t.tilt.pitching - under.1).abs());
+            t.is_calm() && fast < CALM.1 && (t.high - middle(&spec)).abs() < 0.01 && before.rise.abs() < 0.08
+        });
+        // On felt that knows itself how high the car is, and slow as it is nothing turns it over there.
+        let felt = !road.tumbles();
+        if felt || calm && before.y < 0.05 && weight > FLOATS * usual && !road.is_uneven(was.x, was.s, reach) {
+            if !felt {
+                self.fall = Fall::default();
+            }
+            return self.sway(under, input, boosting, road, harm, weather, dt);
+        }
         let hull = Hull::of(&spec);
         let mut t = match self.tumble {
             Some(t) => t,
-            None if !road.is_uneven(was.x, was.s, reach) && weight > FLOATS * usual && before.y < 0.05 => {
-                self.fall = Fall::default();
-                return self.roll(input, boosting, road, harm, weather, dt);
-            }
             None => {
                 let tilt = if before.y > road.floor(was.x, was.s) + 0.06 { Tilt::default() } else { Tilt::on(road, was.x, was.s, was.yaw) };
                 let tilt = Tilt { rolling: under.0, pitching: under.1, ..tilt };
@@ -312,7 +365,9 @@ impl Car {
             yaw: wrap(was.yaw + (was.spin - bend * along) * dt),
             ..was
         };
-        let tires = ((on.vx - b.vx) * load, (on.vs - b.vs) * load);
+        // A barrier isn't at the bottom of the car.
+        let load_on = if blow.is_some() { 0.0 } else { load };
+        let tires = ((on.vx - b.vx) * load_on, (on.vs - b.vs) * load_on);
         let free = if t.scrapes { 0.0 } else { 1.0 - load };
         if blow.is_some() {
             b = on;
@@ -569,16 +624,9 @@ impl Car {
         let (sin, cos) = b.yaw.sine_cosine();
         self.set_motion(b.yaw, b.vx * sin + b.vs * cos, b.vx * cos - b.vs * sin);
         self.align *= t.load;
-        let ground = road.floor(b.x, b.s);
-        let level = t.tilt.roll.abs().max(t.tilt.pitch.abs()) < 0.012 && m.rolling.abs().max(m.pitching.abs()) < 0.06;
-        let rests_there = (t.high - hull.middle - ground).abs() < 0.012 && m.rise.abs() < 0.08;
-        if level && rests_there && t.load > 0.5 && weight > 2.0 * FLOATS * usual && !road.is_uneven(b.x, b.s, reach) {
-            (self.tumble, self.fall) = (None, Fall { y: ground, rise: 0.0 });
-        } else {
-            // Not below the road, where the hole is.
-            self.fall = Fall { y: (t.high - rests(&spec, t.tilt.up())).max(0.0), rise: m.rise };
-            self.tumble = Some(t);
-        }
+        // Not below the road, where the hole is.
+        self.fall = Fall { y: (t.high - rests(&spec, t.tilt.up())).max(0.0), rise: m.rise };
+        self.tumble = Some(t);
         blow
     }
 }
@@ -616,14 +664,13 @@ pub(crate) fn rock(roll: &mut f32, speed: &mut f32, dt: f32) {
 impl World {
     /// Whether this is an empty car that lies on its side or roof, where somebody could turn it over.
     pub fn is_overturned(&self, vehicle: u32) -> bool {
-        self.road.hilly()
-            && !self.is_bike(vehicle)
+        !self.is_bike(vehicle)
             && self.loose_at(vehicle as usize).is_some_and(|l| l.empty.is_some() && wrap(l.roll).abs() > 0.3 && l.body.y > -LIP)
     }
 
     /// The car that somebody here can turn back onto its wheels.
     pub fn to_heave(&self, w: &Walker) -> Option<u32> {
-        if !self.road.hilly() || w.act != Act::Free || w.y - self.ground(w.x, w.s) > 0.2 {
+        if w.act != Act::Free || w.y - self.ground(w.x, w.s) > 0.2 {
             return None;
         }
         let near = |l: &&Loose| {
@@ -636,7 +683,7 @@ impl World {
     /// Everybody who pushes gets the car over a little further. More of them are quicker.
     pub(crate) fn heave(&mut self) {
         let mine = self.foot.filter(|w| w.fixing);
-        if !self.road.hilly() || mine.is_none() && self.heavers.is_empty() {
+        if mine.is_none() && self.heavers.is_empty() {
             return;
         }
         let who = |w: &Self, i: usize| if i == 0 { mine } else { Some(w.heavers[i - 1]) }.and_then(|h| w.to_heave(&h));
@@ -669,12 +716,25 @@ impl World {
             self.end_combo();
             self.touched = self.touched.max(0.3);
         }
+        if self.crashed <= 0.0 && self.phase == Phase::Playing && self.car.is_overturned() {
+            // On the endless road it ends the run, and the police are needed again soon.
+            let over = self.is_cut_up() || self.is_set_right() && !self.is_downhill() && self.car.speed.abs() < SLOW;
+            if over {
+                return self.crash(events);
+            }
+        }
         let Some(hit) = t.hit else { return };
         self.wear(hit, events);
         events.push(Event::Bump(hit.lost));
         if self.phase == Phase::Playing && self.crashed <= 0.0 && self.is_deadly(hit.lost, ghost::DEADLY) {
             self.fly_out(Blow { lost: 0.0, ..hit }, events);
         }
+    }
+
+    /// Whether a car that lies there is put back onto the road as after any crash, because nobody can get out or because
+    /// others wait for them. A robber on the roof has to see how to get away.
+    pub fn is_set_right(&self) -> bool {
+        self.is_downhill() || self.is_cut_up() || self.chase.is_some() && !self.is_robber()
     }
 
     /// How a car goes on lying there without its driver.
@@ -765,6 +825,61 @@ mod tests {
                     assert!(spins < 2.0 && (4.0..9.0).contains(&slides), "{kind:?} at {s}, {roll}: spins {spins} s, slides {slides} s");
                 }
             }
+        }
+    }
+
+    /// On level ground the body leans, but the car goes exactly where it would without springs, also on a putting green.
+    #[test]
+    fn springs_change_nothing_about_driving() {
+        for kind in cars() {
+            for road in [Road::LongDrive, Road::PuttPalace] {
+                let start = Car { x: 0.0, s: 300.0, speed: 25.0, gear: 3, ..Car::new(kind) };
+                let (mut car, mut stiff, mut leans) = (start.clone(), start, (0.0_f32, 0.0_f32));
+                for i in 0..6 * TICK_RATE {
+                    let turn = [0.0, 0.4, -0.4, 0.0][(i / 200) as usize % 4];
+                    let input = Input { steer: turn, throttle: f32::from(i < 900), brake: f32::from(i >= 900), ..Input::default() };
+                    car.step(input, false, road, Harm::Off, Weather::Clear, DT);
+                    stiff.roll(input, false, road, Harm::Off, Weather::Clear, DT);
+                    assert_eq!((car.x, car.s, car.yaw, car.speed, car.spin), (stiff.x, stiff.s, stiff.yaw, stiff.speed, stiff.spin), "{kind:?}");
+                    let tilt = car.tumble.map_or(Tilt::default(), |t| t.tilt);
+                    leans = (leans.0.max(tilt.roll.abs()), leans.1.max(-tilt.pitch));
+                }
+                assert!((0.01..CALM.0).contains(&leans.0) && (0.003..CALM.0).contains(&leans.1), "{kind:?} leans {leans:?}");
+            }
+        }
+    }
+
+    /// Whatever is played, nobody stays on the roof for good: they turn the car over, are put back, or it is over.
+    #[test]
+    fn nobody_is_left_lying() {
+        let upside_down = |mut w: World| {
+            while w.phase != Phase::Playing || w.clock < 4.0 {
+                w.step(Input::default(), &mut Vec::new());
+            }
+            w.car = Car { speed: 15.0, ..w.car.clone() }.tilted(0.05, Tilt { roll: PI, ..Tilt::default() });
+            let mut fast = 0.0_f32;
+            let mut input = Input::default();
+            for i in 0..40 * TICK_RATE {
+                input = if i % 24 == 0 { crate::bot::drive(&w) } else { Input { door: false, ..input } };
+                w.step(input, &mut Vec::new());
+                fast = if w.foot.is_some() || w.car.is_overturned() { 0.0 } else { fast.max(w.car.speed) };
+            }
+            (w, fast)
+        };
+        let flat = |kind| World::with_mode(3, 100_000.0, Mode::Race).with_car(kind);
+        for kind in cars() {
+            for (name, w) in [
+                ("race", flat(kind)),
+                ("golf", World::new(3, 100_000.0).with_car(kind)),
+                ("robber", flat(kind).with_chase(0).with_slot(0)),
+                ("police", flat(kind).with_chase(0).with_slot(1)),
+                ("downhill", World::with_mode(3, 100_000.0, Mode::Race).with_road(Road::Downhill).with_car(kind)),
+            ] {
+                let (w, fast) = upside_down(w);
+                assert!(!w.car.is_overturned() && !w.is_overturned(w.ride) && fast > 8.0, "{kind:?}, {name}: {:?} {:?}", w.car, w.foot);
+            }
+            let (w, _) = upside_down(flat(kind).with_road(Road::CutUp));
+            assert_eq!(w.phase, Phase::Done, "{kind:?}");
         }
     }
 

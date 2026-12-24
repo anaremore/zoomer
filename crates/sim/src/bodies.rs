@@ -405,7 +405,7 @@ impl Loose {
             self.rise = if self.rise < -3.0 { -self.rise * 0.3 } else { 0.0 };
             // Without a driver it stays on whatever side it comes down on, on a road where it can be turned over again.
             let out = self.empty.is_some() || self.wrecked.is_some() && !kept;
-            let tumbles = road.hilly() && out && !vehicle.kind.car().is_bike();
+            let tumbles = out && !vehicle.kind.car().is_bike();
             if tumbles {
                 tumble::rock(&mut self.roll, &mut self.roll_speed, dt);
             } else {
@@ -1010,7 +1010,7 @@ impl World {
                 let vehicle = self.traffic.vehicles[self.loose[i].vehicle as usize];
                 let (roll, speed) = (self.loose[i].roll, self.loose[i].roll_speed);
                 self.loose[i].step(&vehicle, self.road, self.traffic.hole, DT);
-                if speed.abs() > 0.1 && self.road.hilly() {
+                if speed.abs() > 0.1 {
                     self.mind_heave(i, roll, events);
                 }
             }

@@ -439,7 +439,7 @@ impl Car {
 
     /// Returns how it hit a barrier while touching one.
     pub(crate) fn step(&mut self, input: Input, boosting: bool, road: Road, harm: Harm, weather: Weather, dt: f32) -> Option<Blow> {
-        if road.hilly() {
+        if road.hilly() || self.bike.is_none() && !self.kind.is_bike() {
             return self.leap(input, boosting, road, harm, weather, dt);
         }
         self.roll(input, boosting, road, harm, weather, dt)

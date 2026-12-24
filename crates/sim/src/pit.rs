@@ -138,7 +138,7 @@ impl World {
             return;
         }
         let mut body = self.car.body();
-        if self.quarry.is_some() && self.car.fall.y >= 0.0 && (self.car.fall.y > 0.1 || !over_hole(body.x, body.s)) {
+        if (self.quarry.is_some() || !self.car.kind.is_bike()) && self.car.fall.y >= 0.0 && (self.car.fall.y > 0.1 || !over_hole(body.x, body.s)) {
             // Up on a ledge, or flying over it.
             return;
         }

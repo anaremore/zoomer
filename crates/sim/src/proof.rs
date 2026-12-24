@@ -396,7 +396,7 @@ fn same_on_every_computer() {
 /// where everything is a round somebody could put on a leaderboard.
 #[test]
 fn silly_rules_are_the_same_on_every_computer_too() {
-    const EXPECTED: [u64; 6] = [0x8f7e_227c_7a43_93f0, 0xd034_89ec_40b3_c273, 0xce59_b16c_aff0_dfed, 0xec2d_b95b_6435_0e81, 0x5b78_222a_a91a_a091, 0xfe25_3583_76ad_c45b];
+    const EXPECTED: [u64; 6] = [0x85cf_1fa7_bb09_f917, 0x0fb2_8ce7_5a94_5cd2, 0xd2b5_8c69_7cf5_e83e, 0xd9b4_4769_c0b5_fcba, 0x1501_d1ab_6b1e_ab1a, 0xced6_69e3_3737_d1ae];
     let clear = Weather::Clear;
     let all = [
         (Some(Twist::Moon), clear, Mode::Golf),

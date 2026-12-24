@@ -434,7 +434,7 @@ impl World {
         self.car = Car { damage, ..Car::new(self.car.kind) };
         self.foot = Some(walker);
         self.abandon(self.ride, body, damage);
-        if let Some(t) = tumbling {
+        if let Some(t) = tumbling.filter(|t| !t.is_calm()) {
             self.leave_tumbling(self.ride, fall.y, fall.rise, t.tilt);
         }
         self.near.push(self.ride);

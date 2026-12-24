@@ -366,7 +366,7 @@ impl World {
         }
         // `take` only keeps part of the spin, which is meant for harder hits.
         self.car.take(&mine);
-        if let Some((change, high)) = jolt.filter(|_| self.road.hilly()) {
+        if let Some((change, high)) = jolt {
             self.car.jolt_on_road(change, high);
         }
         let hard = knocked.0.long_side(knocked.1);

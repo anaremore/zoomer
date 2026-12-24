@@ -524,7 +524,7 @@ fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResM
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;
     let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
     let w = &game.world;
-    let car = || sim::Vec3 { x: w.car.x, y: if w.road.hilly() { w.car.fall.y } else { 0.0 }, s: w.car.s };
+    let car = || sim::Vec3 { x: w.car.x, y: if w.road.tumbles() { w.car.fall.y } else { 0.0 }, s: w.car.s };
     let other = |id: u8| session.remotes.iter().find(|r| r.id == id).map(|r| r.car);
     let what = match &*card.on {
         "ball" => w.ball.pos,
@@ -810,7 +810,7 @@ fn hold(card: &Card, w: &mut sim::World) {
 
 /// Whether whoever was sent off a ramp can do something again.
 fn comes_to(w: &sim::World) -> bool {
-    (w.road.hilly() || w.car.kind.is_bike()) && (w.foot.is_some() || w.car.grounded() > 0.9 && w.car.speed.abs() < 12.0 || w.car.is_overturned() && w.car.speed.abs() < 1.0)
+    w.road.tumbles() && (w.foot.is_some() || w.car.grounded() > 0.9 && w.car.speed.abs() < 12.0 || w.car.is_overturned() && w.car.speed.abs() < 1.0)
 }
 
 /// A player as the others get to see them. How high their car is they are only told on hilly roads.
@@ -841,7 +841,7 @@ fn seen(w: &sim::World) -> Remote {
 
 /// Sends the car and the ball off, if the card says so.
 fn send(card: &Card, w: &mut sim::World) {
-    if let Some([x, s, yaw, speed]) = card.drive.filter(|_| w.putt.is_none()) {
+    if let Some([x, s, yaw, speed]) = card.drive.filter(|_| w.road.tumbles()) {
         w.car = sim::Car::new(w.car.kind);
         (w.car.x, w.car.s, w.car.yaw, w.car.speed, w.car.fall.y) = (x, s, yaw, speed, w.road.floor(x, s));
         return;

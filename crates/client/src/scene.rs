@@ -1518,7 +1518,7 @@ type Only<T> = (With<T>, Without<TrafficBody>);
 /// and squats when it pulls away.
 pub fn pose(w: &sim::World) -> Transform {
     let car = &w.car;
-    if let Some(t) = &car.tumble {
+    if let Some(t) = car.tumble.as_ref().filter(|_| w.road.tumbles()) {
         return crate::tumbling::place(w.road, car.kind, (car.x, car.fall.y, car.s), car.heading(), &t.tilt) * Transform::from_rotation(lean(car));
     }
     if car.balance().flying {
@@ -1534,6 +1534,7 @@ pub fn pose(w: &sim::World) -> Transform {
     Transform::from_translation(at(w.road, car.x, y, car.s))
         .with_rotation(lying(w.road, car.s, car.heading()) * tilt)
         * Stance::of(car).place(car.kind)
+        * car.tumble.map_or(Transform::IDENTITY, |t| crate::tumbling::leans(car.kind, &t.tilt))
         * Transform::from_rotation(lean(car))
 }
 
@@ -1786,7 +1787,7 @@ fn place(
                 sin.abs() * b.half_width + (-cos).max(0.0) * height
             };
             t.rotation *= Quat::from_rotation_z(-roll);
-            if !bike && w.road.hilly() && b.y >= 0.0 {
+            if !bike && w.road.tumbles() && b.y >= 0.0 {
                 *t = crate::tumbling::empty(w.road, &b, l.roll, w.traffic.vehicles[body.0].kind.car());
             }
             // Shrinks away when the wreck is cleared.
