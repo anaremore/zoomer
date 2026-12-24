@@ -789,7 +789,7 @@ fn tags(
     camera: Single<(&Camera, &Transform), With<Eye>>,
     mut tags: Query<(&Tag, &mut Node, &ComputedNode, &mut Visibility)>,
     mut plates: Query<(&NameBox, &mut BorderColor)>,
-    (voice, emotes): (Res<Voice>, Res<Emotes>),
+    (voice, emotes, scale): (Res<Voice>, Res<Emotes>, Res<UiScale>),
     mut icons: Query<(&TalkIcon, &mut Node), (Without<Tag>, Without<Bubble>)>,
     mut bubbles: Query<(&Bubble, &mut Node), Without<Tag>>,
     mut texts: Query<(&TagText, &mut Text)>,
@@ -807,7 +807,8 @@ fn tags(
             let top = at(game.world.road, r.car.x, tall + 0.7, r.car.s);
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = (top - eye.translation).dot(eye.forward().as_vec3());
-            let spot = camera.world_to_viewport(&view, top).ok()?;
+            // In the units of the signs, which grow with the window.
+            let spot = camera.world_to_viewport(&view, top).ok()? / scale.0;
             let near = if phrase.is_some() || emotes.picture(r.id).is_some() {
                 4.0
             } else if r.foot.is_some() || game.world.foot.is_some() {
