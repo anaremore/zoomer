@@ -1284,6 +1284,10 @@ impl Ctx<'_> {
         self.edit_setup(|s| *s = new);
         self.menu.remember(was);
         self.close_layer();
+        if new.is_meet() {
+            // Nobody has to be ready for it, and whoever comes later drives right in.
+            if self.lobby().is_some() { self.requests.write(Request::Start); } else { self.start(); }
+        }
     }
 
     /// Says that we are ready and leaves the results, for the next match with this setup.
