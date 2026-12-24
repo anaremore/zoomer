@@ -803,7 +803,7 @@ fn tags(
             (last.at.elapsed().as_secs_f32() < BUBBLE).then_some(last)
         });
         let place = session.remotes.get(tag.0).filter(|_| in_match(&session)).and_then(|r| {
-            let tall = if r.foot.is_some() { r.car.y + 1.9 } else { r.kind.spec().height };
+            let tall = if r.foot.is_some() { r.car.y + 1.9 } else { r.up + r.kind.spec().height };
             let top = at(game.world.road, r.car.x, tall + 0.7, r.car.s);
             // Not over cars beside or behind you, nor when too far to matter.
             let ahead = (top - eye.translation).dot(eye.forward().as_vec3());

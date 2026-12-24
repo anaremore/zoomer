@@ -392,26 +392,32 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
     if card.turn != 0.0 {
         game.world.car.steered = card.turn;
     }
-    if card.with.is_empty() {
+    if card.with.is_empty() && !card.rival {
         return;
     }
     let w = &game.world;
     session.status = Status::Playing;
-    session.remotes = (1..).zip(&card.with).map(|(id, &[car, x, s, turned, steers, leans, _])| Remote {
-        id,
-        slot: id,
-        kind: CarKind::from_index(car as u8),
-        car: sim::Vec3 { x: w.car.x + x, y: 0.0, s: w.car.s + s },
-        car_speed: w.car.speed,
-        drift: turned,
-        steered: steers,
-        lean: leans,
-        boosting: card.boost,
-        ride: w.own(id.into()),
-        ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
-        solid: true,
-        ..default()
-    }).collect();
+    // Whoever drives needs a place in the room, or nobody is seen at the wheel.
+    let mut drivers: Vec<f32> = card.with.iter().map(|it| it[6]).collect();
+    if card.rival {
+        drivers = vec![card.driver as f32 + 1.0];
+    } else {
+        session.remotes = (1..).zip(&card.with).map(|(id, &[car, x, s, turned, steers, leans, _])| Remote {
+            id,
+            slot: id,
+            kind: CarKind::from_index(car as u8),
+            car: sim::Vec3 { x: w.car.x + x, y: 0.0, s: w.car.s + s },
+            car_speed: w.car.speed,
+            drift: turned,
+            steered: steers,
+            lean: leans,
+            boosting: card.boost,
+            ride: w.own(id.into()),
+            ball: sim::Vec3 { x: 0.0, y: 0.0, s: -400.0 },
+            solid: true,
+            ..default()
+        }).collect();
+    }
     let players = |id: u8, driver: f32| Player {
         id,
         who: None,
@@ -446,7 +452,7 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             setup: default(),
             green: None,
             night: None,
-            players: std::iter::once(players(0, card.driver as f32)).chain((1..).zip(&card.with).map(|(id, it)| players(id, it[6]))).collect(),
+            players: std::iter::once(players(0, card.driver as f32)).chain((1..).zip(&drivers).map(|(id, driver)| players(id, *driver))).collect(),
             hear: default(),
             name: String::new(),
             locked: false,

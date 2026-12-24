@@ -1570,6 +1570,28 @@ mod tests {
     }
 
     #[test]
+    fn others_see_a_bike_turn_over() {
+        let (road, late) = (sim::Road::QuarryDrop, 24);
+        let mut w = sim::World::with_mode(1, 100_000.0, sim::Mode::Race).with_road(road).with_car(sim::CarKind::DirtBike);
+        w.phase = sim::Phase::Playing;
+        (w.car.s, w.car.speed, w.car.fall.y) = (1050.0, 48.0, road.floor(0.0, 1050.0));
+        let (mut told, mut upside_down) = (std::collections::VecDeque::new(), 0);
+        for _ in 0..4 * TICK_RATE {
+            let trick = w.car.balance().flying && w.car.s < 1110.0;
+            w.step(sim::Input { trick, throttle: f32::from(trick), ..Default::default() }, &mut Vec::new());
+            let b = w.car.balance();
+            told.push_back((Car::of(&w.car, 0.0, 0.0), b.flying));
+            // What they make of news that is a tenth of a second old.
+            if told.len() > late && let Some((news, true)) = told.pop_front() && b.flying {
+                let p = news.ahead(road, late as f32 / TICK_RATE as f32);
+                assert!(p.flies && (p.y - w.car.fall.y).abs() < 0.3 && sim::wrap(p.pitch - b.pitch).abs() < 0.6, "{p:?} but {b:?}");
+                upside_down += usize::from(p.pitch.cos() < -0.5);
+            }
+        }
+        assert!(upside_down > 20, "it only did for {upside_down} steps");
+    }
+
+    #[test]
     fn the_score_matches_the_game() {
         let mut w = sim::World::new(1, 80.0);
         (w.played, w.strokes, w.style) = (14_403, 7, 2600.0);

@@ -121,7 +121,10 @@ impl View {
         let now = base + car.fall.y.max(0.0);
         let far = (now - self.level).abs() > 9.0;
         self.level += (now - self.level) * if far { 1.0 } else { (dt * 9.0).min(1.0) };
-        self.level = self.level.clamp(now - 1.0, now + 1.0);
+        // Closer to a bike that turns over, or half of that is below the picture.
+        let turned = Some(car.balance()).filter(|b| b.flying).map_or(0.0, |b| b.pitch.abs().min(1.0));
+        let room = 1.0 - 0.7 * turned;
+        self.level = self.level.clamp(now - room, now + room);
         let flies = car.fall.y > road.floor(car.x, car.s) + 0.3;
         // Down there is where it lands.
         let along = if flies { car.fall.rise / car.speed.abs().max(12.0) * 0.5 } else { road.slope(car.x, car.s).1 };

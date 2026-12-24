@@ -160,11 +160,11 @@ pub fn bars(kind: CarKind, paint: Rgb) -> Option<Shape> {
 }
 
 /// Dark spots where its tires meet the road, which stay there when it leans. Nothing hides a longer one,
-/// and the sun throws the shadow of the rest.
-pub fn shade(kind: CarKind) -> Shape {
+/// and the sun throws the shadow of the rest. `up` is the tire that is in the air, if one is: -1 the front one, 1 the other.
+pub fn shade(kind: CarKind, up: i8) -> Shape {
     let mut m = Shape::new();
     let Some(make) = make(kind) else { return m };
-    for z in [make.fit.front.1, make.rear.0] {
+    for z in [make.fit.front.1, make.rear.0].into_iter().filter(|z| z * f32::from(up) <= 0.0) {
         let mut spot = Shape::new();
         grounded(&mut spot, 0.05, 0.11);
         m.add(&spot, Transform::from_xyz(0.0, 0.0, z));

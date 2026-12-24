@@ -40,6 +40,8 @@ struct Model {
     /// The golf carts of the film studio are a size up.
     large: bool,
     glow: Option<&'static str>,
+    /// The wheel of a bike that is off the ground: -1 the front one, 1 the back one.
+    up: i8,
 }
 
 impl Model {
@@ -53,7 +55,7 @@ impl Model {
             Kind::Taxi | Kind::Own(CarKind::Taxi) | Kind::Legend(CarKind::Taxi) => CarKind::Sedan,
             _ => kind.car(),
         };
-        Some(Self { car, large, glow: wear.on(Shelf::Glow).map(|i| i.key) })
+        Some(Self { car, large, glow: wear.on(Shelf::Glow).map(|i| i.key), up: 0 })
     }
 
     fn scale(self) -> f32 {
@@ -94,7 +96,7 @@ pub fn shape(kind: Kind, wear: Wear) -> Shape {
 fn make(it: Model, wear: Wear) -> Shape {
     let mut m = Shape::new();
     if it.car.is_bike() {
-        m = bikes::shade(it.car);
+        m = bikes::shade(it.car, it.up);
     } else {
         let (w, l) = size(it.car);
         grounded(&mut m, w, l);
@@ -170,7 +172,10 @@ fn lay(
                 let of = of?;
                 ((of.0, of.1), of.2, w.car.s)
             };
-            let what = Model::of(what.0, what.1, wear)?;
+            let mut what = Model::of(what.0, what.1, wear)?;
+            if what.car.is_bike() {
+                what.up = wheel_up(w, vehicle, s);
+            }
             if shade.0 != Some(what) {
                 shade.0 = Some(what);
                 mesh.0 = made.0.entry(what).or_insert_with(|| meshes.add(make(what, wear).build())).clone();
@@ -199,6 +204,17 @@ fn stay(vehicle: &Transform, spot: Transform) -> Transform {
 fn share(gap: f32) -> f32 {
     let t = ((gap.abs() - HIGH.0) / (HIGH.1 - HIGH.0)).clamp(0.0, 1.0);
     1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Which wheel of a bike is off the ground, as in `Model`.
+fn wheel_up(w: &World, bike: &Transform, s: f32) -> i8 {
+    let gap = |ahead: f32| {
+        let p = bike.translation + bike.rotation * Vec3::NEG_Z * ahead;
+        let (x, s) = on_road(w.road, p, s);
+        p.y - w.road.elevation(s) - w.road.floor(x, s)
+    };
+    let rises = gap(0.7) - gap(-0.7);
+    if w.road == Road::PuttPalace || rises.abs() < HIGH.0 { 0 } else if rises > 0.0 { -1 } else { 1 }
 }
 
 /// Wrecks that roll over have none. Bikes lean a lot before that.

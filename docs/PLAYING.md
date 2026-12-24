@@ -54,8 +54,9 @@ Settings, Buttons, like the rest.
 - **Wheelie:** gas lifts the front wheel, the brake brings it down again. Up to a point it falls back by itself, and
   past that it goes over. The higher it is, the less gas it takes, so ease off as it comes up and hold it there.
 - **Endo:** the same with the brakes, on the front wheel. It lasts as long as there is speed left to brake away.
-- **Flips:** off a ramp or a ledge, hold the button in the air. Gas turns the bike over backwards, and the brake
-  forwards. Let go of the button, and the rider stops the turn and gets the wheels under them.
+- **Flips:** off a ramp or a ledge, or over the top of a hill when you are fast enough, hold the button in the air.
+  Gas turns the bike over backwards, and the brake forwards. Let go of the button, and the rider stops the turn and
+  gets the wheels under them.
 
 They pay style points once both wheels are down again, and nothing if you fall. People get bored of the same thing over and
 over, so the next one pays more if you wait a little. On Relaxed you can't go over: the gas only says how high the wheel
