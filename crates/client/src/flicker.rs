@@ -241,10 +241,11 @@ fn inside(kind: CarKind, wear: Wear, who: &Character) -> (Shape, Eyes) {
     let turned = Quat::from_rotation_x(-0.38);
     m.add(&garage::steering_wheel(kind, who.arms().hands), Transform::from_translation(fit.eye + garage::steering(kind)).with_rotation(turned));
     // The glass of the mirrors, in a color of its own.
-    for (at, size, _) in garage::mirrors(kind) {
+    for (at, frame, _) in garage::mirrors(kind) {
         let mut pane = Shape::new();
-        let h = (size / 2.0).extend(0.0);
-        pane.quad(-h, Vec3::new(h.x, -h.y, 0.0), h, Vec3::new(-h.x, h.y, 0.0), 0x00FF00);
+        for two in crate::bodywork::outline(frame).windows(2) {
+            pane.tri(Vec3::ZERO, two[0].extend(0.0), two[1].extend(0.0), 0x00FF00);
+        }
         m.add(&pane, Transform::from_translation(at));
     }
     (m, Eyes::At(vec![fit.eye, fit.eye - Vec3::Z * 0.24]))

@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 
 use crate::{
     art::{Rgb, Shape, Surface, scatter},
-    bodywork::{Hull, RUBBER, SEAL, Top, lamp, mirror, v},
+    bodywork::{Frame, Hull, RUBBER, SEAL, Top, housing, lamp, mirror, v},
     garage::{SIREN, TAN},
     lettering::letters,
     spiral::dogleg,
@@ -36,6 +36,9 @@ pub fn hull(kind: CarKind) -> Option<&'static Hull> {
 }
 
 // --------------------------------------------------------------------- Parts
+
+pub const TRUCK_MIRROR: Frame = (Vec2::new(0.10, 0.11), 0.04);
+pub const BUS_MIRROR: Frame = (Vec2::new(0.11, 0.25), 0.05);
 
 /// A box with round corners from above and soft edges on top.
 pub fn soft(m: &mut Shape, center: Vec3, half: Vec3, radius: f32, color: Rgb) {
@@ -365,7 +368,7 @@ pub fn pickup(paint: Rgb) -> Shape {
     m.cube(v(0.90, 0.74, 2.60), v(0.13, 0.07, 0.07), AMBER);
     m.surface(Surface::Lit);
     // Mirrors on long arms.
-    soft(&mut m, v(1.13, 1.22, -0.75), v(0.095, 0.105, 0.05), 0.04, SEAL);
+    housing(&mut m, v(1.13, 1.22, -0.75), TRUCK_MIRROR, 0.10, SEAL);
     for y in [1.16, 1.28] {
         m.rod(v(0.90, y, -0.80), v(1.08, y, -0.76), 0.012, 4, SEAL);
     }
@@ -676,7 +679,7 @@ pub fn bus(paint: Rgb) -> Shape {
     m.rod(v(0.0, 3.12, -2.2), v(0.98, 3.12, -2.2), 0.025, 6, CHROME);
     m.rod(v(0.0, 3.12, 3.4), v(0.98, 3.12, 3.4), 0.025, 6, CHROME);
     // Mirrors on arms, high up.
-    soft(&mut m, v(1.41, 1.95, -4.89), v(0.105, 0.25, 0.05), 0.05, SEAL);
+    housing(&mut m, v(1.41, 1.95, -4.89), BUS_MIRROR, 0.10, SEAL);
     m.rod(v(1.14, 2.40, -4.74), v(1.41, 2.18, -4.89), 0.018, 5, SEAL);
     m.rod(v(1.14, 1.55, -4.80), v(1.41, 1.73, -4.89), 0.018, 5, SEAL);
     // Lamps.

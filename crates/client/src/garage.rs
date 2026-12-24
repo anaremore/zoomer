@@ -4,7 +4,8 @@ use bevy::prelude::*;
 use sim::CarKind;
 
 use crate::{
-    bikes, bodywork, cargo, fleet, legends,
+    bikes, cargo, fleet, legends,
+    bodywork::{self, DOOR_MIRROR, Frame, glass_of},
     art::{Rgb, Shape},
     people::Arms,
     rides,
@@ -323,43 +324,45 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
         m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);
         // Mirror.
         let up = spec.height - 0.16 - eye.y;
-        m.cube(v(middle, up, -0.52), v(0.24, 0.075, 0.03), DARK);
-        m.cube(v(middle, up, -0.503), v(0.21, 0.052, 0.004), 0x8C5F86);
+        bodywork::housing(&mut m, v(middle, up, -0.52), INSIDE_MIRROR, 0.05, DARK);
+        m.rod(v(middle, up + 0.02, -0.53), v(middle, up + 0.12, -0.56), 0.010, 6, DARK);
     }
     m
 }
 
-/// The glass of each mirror, in the car's own space: its middle, its size, and which part
+const INSIDE_MIRROR: Frame = (Vec2::new(0.125, 0.038), 0.026);
+
+/// The glass of each mirror, in the car's own space: its middle, its shape, and which part
 /// of the view behind it shows, from left (0) to right (1).
-pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Vec2, (f32, f32))> {
+pub fn mirrors(kind: CarKind) -> Vec<(Vec3, Frame, (f32, f32))> {
     if kind == CarKind::GolfCart {
         return Vec::new();
     }
     if let Some(make) = bikes::make(kind) {
-        let glass = |side: f32, part| (make.mirror * v(side, 1.0, 1.0), Vec2::new(0.13, 0.082), part);
+        let glass = |side: f32, part| (make.mirror * v(side, 1.0, 1.0), (Vec2::new(0.065, 0.041), 0.002), part);
         return vec![glass(-1.0, (0.0, 0.5)), glass(1.0, (0.5, 1.0))];
     }
-    let (w, h, l) = size(kind);
+    let (_, h, _) = size(kind);
     let eye = fit(kind).eye;
     let mut all = Vec::new();
     if !roofless(kind) {
-        all.push((v(0.0, h - 0.16, eye.z - 0.499), Vec2::new(0.21, 0.052), (0.0, 1.0)));
+        all.push((v(0.0, h - 0.16, eye.z - 0.499), glass_of(INSIDE_MIRROR), (0.0, 1.0)));
     }
     // The ones on the doors: their middle and size.
     let door = match kind {
-        CarKind::Coupe => (v(0.98, 0.89, -0.278), Vec2::new(0.15, 0.09)),
-        CarKind::Muscle => (v(1.07, 0.89, 0.052), Vec2::new(0.15, 0.09)),
-        CarKind::Dogleg => (v(1.00, 0.96, -0.318), Vec2::new(0.15, 0.09)),
-        CarKind::Police => (v(1.07, 0.95, -0.398), Vec2::new(0.15, 0.09)),
-        CarKind::Pickup => (v(w + 0.08, 1.22, -0.688), Vec2::new(0.17, 0.19)),
-        CarKind::Bus => (v(w + 0.16, 1.95, -l + 0.172), Vec2::new(0.19, 0.48)),
+        CarKind::Coupe => (v(0.98, 0.89, -0.294), DOOR_MIRROR),
+        CarKind::Muscle => (v(1.07, 0.89, 0.036), DOOR_MIRROR),
+        CarKind::Dogleg => (v(1.00, 0.96, -0.334), DOOR_MIRROR),
+        CarKind::Police => (v(1.07, 0.95, -0.414), DOOR_MIRROR),
+        CarKind::Pickup => (v(1.13, 1.22, -0.704), fleet::TRUCK_MIRROR),
+        CarKind::Bus => (v(1.41, 1.95, -4.844), fleet::BUS_MIRROR),
         _ => match legends::make(kind) {
-            Some(make) => (make.mirror, Vec2::new(0.15, 0.09)),
+            Some(make) => (make.mirror - Vec3::Z * 0.016, DOOR_MIRROR),
             None => return all,
         },
     };
     for (side, part) in [(-1.0, (0.0, 0.38)), (1.0, (0.62, 1.0))] {
-        all.push((door.0 * v(side, 1.0, 1.0), door.1, part));
+        all.push((door.0 * v(side, 1.0, 1.0), glass_of(door.1), part));
     }
     all
 }

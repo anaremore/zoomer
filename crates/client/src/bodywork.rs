@@ -447,10 +447,45 @@ pub fn grounded(m: &mut Shape, w: f32, l: f32) {
 
 pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
     m.surface(Surface::Paint);
-    m.blob(at + v(0.10, 0.03, 0.0), v(0.10, 0.07, 0.06), 0.0, 1, paint);
+    housing(m, at + v(0.10, 0.03, 0.0), DOOR_MIRROR, 0.10, paint);
     m.surface(Surface::Lit);
     m.rod(at - v(0.05, 0.02, 0.0), at + v(0.06, 0.02, 0.0), 0.016, 5, SEAL);
-    m.cube(at + v(0.10, 0.03, 0.05), v(0.15, 0.09, 0.02), 0x8FA7C4);
+}
+
+/// Half the size of a mirror from edge to edge, and how round its corners are.
+pub type Frame = (Vec2, f32);
+pub const DOOR_MIRROR: Frame = (Vec2::new(0.10, 0.065), 0.048);
+/// How much of a mirror is glass, the rest is its rim. And how far in from the rim that lies.
+const INNER: f32 = 0.88;
+const DEEP: f32 = 0.010;
+
+/// The outline of something with round corners, against the clock as seen from behind.
+pub fn outline((half, round): Frame) -> Vec<Vec2> {
+    let corners = [(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)];
+    corners.iter().zip(0..).flat_map(|(&(x, y), i)| (0..=3).map(move |k| {
+        let a = (i as f32 + k as f32 / 3.0) * std::f32::consts::FRAC_PI_2;
+        Vec2::new(x * (half.x - round), y * (half.y - round)) + Vec2::from_angle(a) * round
+    })).collect()
+}
+
+/// The glass that fits into it.
+pub fn glass_of((half, round): Frame) -> Frame {
+    (half * INNER, round * INNER)
+}
+
+/// A mirror around `center` that faces back: a round shell, flat behind, with a dark rim and the glass a little
+/// deeper. The picture in the glass is put in by `mirror`.
+pub fn housing(m: &mut Shape, center: Vec3, frame: Frame, long: f32, paint: Rgb) {
+    let ring = |share: f32, z: f32| {
+        let mut all: Vec<Vec3> = outline((frame.0 * share, frame.1 * share)).into_iter().map(|p| center + p.extend(z)).collect();
+        all.push(all[0]);
+        all
+    };
+    let back = long / 2.0;
+    m.skin(&[ring(0.02, -back), ring(0.55, -back * 0.90), ring(0.86, -back * 0.45), ring(1.0, back * 0.2), ring(1.0, back)], |_, _| Some(paint));
+    m.skin(&[ring(1.0, back), ring(INNER, back)], |_, _| Some(SEAL));
+    m.skin(&[ring(INNER, back), ring(INNER, back - DEEP)], |_, _| Some(SEAL));
+    m.skin(&[ring(INNER, back - DEEP), ring(0.01, back - DEEP)], |_, _| Some(0x8FA7C4));
 }
 
 pub fn plate(m: &mut Shape, at: Vec3, text: &str) {

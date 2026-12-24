@@ -15,6 +15,7 @@ use sim::CarKind;
 
 use crate::{
     Game, garage,
+    bodywork::{Frame, outline},
     clips::Cast,
     scene::{self, Bars, Draw, PlayerCar},
     settings::{Settings, View},
@@ -75,24 +76,23 @@ fn setup(
 
 /// A flat pane facing back, showing the picture from `from` to `to` across, swapped left
 /// for right like any mirror.
-fn pane(size: Vec2, from: f32, to: f32) -> Mesh {
-    let h = size / 2.0;
+fn pane(frame: Frame, from: f32, to: f32) -> Mesh {
+    let (h, size) = (frame.0, frame.0 * 2.0);
     // As much of the height as keeps things in proportion.
     let tall = (size.y / size.x * (to - from) * SIZE.0 as f32 / SIZE.1 as f32).min(1.0) / 2.0;
     let (top, bottom) = (0.5 - tall, 0.5 + tall);
     // The camera looks back, so its left is the driver's right.
     let (left, right) = (1.0 - from, 1.0 - to);
+    let edge = outline(frame);
+    let share = |p: &Vec2| (*p + h) / size;
+    let seen: Vec<_> = edge.iter().map(share).map(|p| [left + (right - left) * p.x, bottom + (top - bottom) * p.y]).collect();
+    // A fan around the first corner will do, as it bulges everywhere.
+    let faces = (2..edge.len() as u32).flat_map(|i| [0, i - 1, i]).collect();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(
-            Mesh::ATTRIBUTE_POSITION,
-            vec![[-h.x, -h.y, 0.0], [h.x, -h.y, 0.0], [h.x, h.y, 0.0], [-h.x, h.y, 0.0]],
-        )
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
-        .with_inserted_attribute(
-            Mesh::ATTRIBUTE_UV_0,
-            vec![[left, bottom], [right, bottom], [right, top], [left, top]],
-        )
-        .with_inserted_indices(Indices::U32(vec![0, 1, 2, 0, 2, 3]))
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, edge.iter().map(|p| [p.x, p.y, 0.0]).collect::<Vec<_>>())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; edge.len()])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, seen)
+        .with_inserted_indices(Indices::U32(faces))
 }
 
 /// Puts glass in the mirrors of a new car.
@@ -107,11 +107,11 @@ fn hang(
 ) {
     for car in &cars {
         let on = bars.iter().find(|b| b.1.parent() == car).map_or(car, |b| b.0);
-        for (at, size, (from, to)) in garage::mirrors(game.world.car.kind) {
+        for (at, frame, (from, to)) in garage::mirrors(game.world.car.kind) {
             commands.spawn((
                 Glass,
                 ChildOf(on),
-                Mesh3d(meshes.add(pane(size, from, to))),
+                Mesh3d(meshes.add(pane(frame, from, to))),
                 MeshMaterial3d(behind.1.clone()),
                 Transform::from_translation(at),
                 NotShadowCaster,
