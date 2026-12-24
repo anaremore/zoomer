@@ -65,14 +65,26 @@ pub fn machine(i: usize) -> (f32, f32, f32) {
 /// Its stool, this far in front of it.
 pub const SEAT: f32 = 0.62;
 
+/// The one of these places that is nearest, and not further away than that.
+fn nearest(all: impl Iterator<Item = (usize, (f32, f32))>, from: (f32, f32), reach: f32) -> Option<usize> {
+    let mut best = (None, reach * reach);
+    for (i, (x, s)) in all {
+        let (dx, ds) = (x - from.0, s - from.1);
+        let far = dx * dx + ds * ds;
+        if far < best.1 {
+            best = (Some(i), far);
+        }
+    }
+    best.0
+}
+
 /// The machine somebody on foot is in front of, if nobody of the house sits there.
 pub fn machine_at(x: f32, s: f32) -> Option<usize> {
-    let far = |i: usize| {
+    let stools = (0..MACHINES).filter(|i| !TAKEN.contains(i)).map(|i| {
         let (at, along, side) = machine(i);
-        (at + side * SEAT - x).powi(2) + (along - s).powi(2)
-    };
-    let near = (0..MACHINES).filter(|i| !TAKEN.contains(i)).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
-    (far(near) < 1.0).then_some(near)
+        (i, (at + side * SEAT, along))
+    });
+    nearest(stools, (x, s), 1.0)
 }
 
 pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
@@ -133,7 +145,5 @@ pub fn ceiling(x: f32, s: f32) -> f32 {
 /// The stool that somebody on foot is nearest to, if they can reach any. Those of poker come after the others.
 pub fn stool(x: f32, s: f32) -> Option<usize> {
     let all = [STOOLS, POKER_STOOLS].concat();
-    let far = |i: usize| (all[i].0 - x).powi(2) + (all[i].1 - s).powi(2);
-    let near = (0..all.len()).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
-    (far(near) < 1.7 * 1.7).then_some(near)
+    nearest((0..all.len()).map(|i| (i, all[i])), (x, s), 1.7)
 }
