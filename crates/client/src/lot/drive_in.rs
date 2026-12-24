@@ -16,9 +16,9 @@ mod pen;
 pub mod screen;
 mod snacks;
 
-const TARMAC: Rgb = 0x2F3A49;
-const MENDED: Rgb = 0x28323F;
-const HUMP: [Rgb; 2] = [0x3B4759, 0x232C38];
+const TARMAC: Rgb = 0x3C4960;
+const MENDED: Rgb = 0x333F54;
+const HUMP: [Rgb; 2] = [0x4A5872, 0x2A3446];
 const CHALK: Rgb = 0xDCE4EC;
 const BUTTER: Rgb = 0xF2C96B;
 const LAWN: [Rgb; 2] = [0x2A5A49, 0x336853];
@@ -48,11 +48,14 @@ pub fn look() -> CourseLook {
         cloud: tone(0x4A6B82, 0.75),
         cloud_under: tone(0x18293D, 0.0),
         hills: [tone(0x1E3A47, 1.0), tone(0x162C3B, 1.0), tone(0x0E1E2E, 1.0)],
+        rings: [tone(0x2F5670, 0.5), tone(0x5B8CA4, 0.55), tone(0xF3F7EE, 1.0)],
+        // Wooded hills all around, and nobody lives there.
+        land: Vec4::new(-9.0, -8.0, 0.0, 0.0),
         wet: Vec4::ZERO,
         ..night.palette
     }
     // Over the left wing of the screen, where everybody has it in the picture.
-    .with_sun(-0.52, 0.40, 0.8, 0.2);
+    .with_sun(-0.55, 0.42, 0.55, 0.2);
     CourseLook { palette, light_from: v(-6.0, 7.5, 5.0), ..night }
 }
 
@@ -62,14 +65,10 @@ pub fn floor(x: f32, s: f32) -> f32 {
 }
 
 pub fn build() -> Vec<Piece> {
-    let mut ground = ground();
+    // In small pieces, so that the light can change along it.
+    let mut ground = ground().refined(2.4);
     parked(Road::DriveIn, &mut ground);
     ground.as_ground();
-    // What the picture throws on the lawn and the first rows, the lamps over the rail, and those at the house.
-    let mut lamps: Vec<Lamp> = [(-13.0, 0x7FA6B8), (0.0, 0x8FB4C2), (13.0, 0x7FA6B8)].map(|(x, color)| lamp((x, 9.0, SCREEN - 9.0), color, 5.0, 26.0)).into();
-    lamps.extend([-26.0, -12.0, 0.0, 12.0, 26.0].map(|x| lamp((x, 4.6, RAIL - 1.5), 0xC79A5E, 1.0, 10.0)));
-    lamps.extend([-12.0, 0.0, 12.0].map(|x| lamp((x, 5.0, HOUSE.1 + 5.0), 0xE0B070, 2.0, 15.0)));
-    lamps.extend([lamp((0.0, 3.0, TICKETS.s), 0xE0B070, 1.6, 11.0), lamp((PYLON.x, 9.0, PYLON.s + 2.5), 0xB8A060, 1.5, 14.0), lamp((FIRE.x, 1.6, FIRE.s), 0xE8823E, 0.8, 9.0)]);
     let mut tower = Shape::new();
     stage(&mut tower);
     let mut stands = Shape::new();
@@ -77,8 +76,29 @@ pub fn build() -> Vec<Piece> {
     lawn(&mut stands);
     strings(&mut stands);
     booth_and_pylon(&mut stands);
-    let lit = |shape: Shape| Piece { shape, lamps: lamps.clone(), afar: &[] };
-    vec![lit(ground), lit(stands), tower.into(), around().into(), snacks::build().into()]
+    vec![glow(&ground).into(), glow(&stands).into(), tower.into(), around().into(), snacks::build().into()]
+}
+
+/// The light of the picture, the lamps over the rail, and those of the house, painted on what they shine on.
+fn glow(m: &Shape) -> Shape {
+    const WARM: Vec3 = Vec3::new(1.0, 0.72, 0.40);
+    let mut lamps: Vec<(Vec3, Vec3, f32)> = [-13.0f32, 0.0, 13.0].map(|x| (v(x, 11.0, -SCREEN + 5.0), Vec3::new(0.75, 1.0, 1.15) * 1.3, 40.0)).into();
+    lamps.extend([-26.0f32, -12.0, 12.0, 26.0].map(|x| (v(x, 3.6, -RAIL + 1.5), WARM * 1.5, 10.0)));
+    lamps.extend([-11.0f32, 0.0, 11.0].map(|x| (v(x, 4.0, -HOUSE.1 - 4.0), WARM * 2.0, 17.0)));
+    lamps.extend([(v(TICKETS.x, 2.6, -TICKETS.s), WARM * 2.0, 12.0), (v(PYLON.x, 8.0, -PYLON.s - 2.0), WARM * 1.6, 15.0), (v(FIRE.x, 0.9, -FIRE.s), v(1.0, 0.5, 0.2) * 3.0, 8.0)]);
+    let mut out = Shape::new();
+    for mut face in m.faces() {
+        if face.colors[0][3] != 0.0 {
+            for (color, p) in face.colors.iter_mut().zip(face.at) {
+                let more: Vec3 = lamps.iter().map(|(at, light, reach)| *light * (1.0 - at.distance(p) / reach).max(0.0).powi(2)).sum();
+                for i in 0..3 {
+                    color[i] = (color[i] * (1.0 + more[i] * 1.6)).min(1.0);
+                }
+            }
+        }
+        out.put(&face);
+    }
+    out
 }
 
 fn flat(m: &mut Shape, x: (f32, f32), s: (f32, f32), y: f32, color: Rgb) {
@@ -430,6 +450,7 @@ fn around() -> Shape {
     write(&mut last, Face::Slab, "RETURN YOUR SPEAKER", v(0.0, 0.32, 0.02), 0.46, 5.0, GOLD);
     write(&mut last, Face::Road, "WE HAVE YOUR PLATE   (WE DON'T)", v(0.0, -0.36, 0.02), 0.32, 5.0, CHALK);
     m.add(&last, stand(12.4, 2.0, FROM + 0.4, PI));
+    let mut wood = Shape::new();
     // Pines: a thick row right behind the fence, and fewer on the slopes.
     for i in 0..150 {
         let r = |k: i32| rand(i + 2600, k);
@@ -440,7 +461,16 @@ fn around() -> Shape {
             _ => (mix(-190.0, 190.0, r(1)), street + 13.0 + r(2) * 40.0),
         };
         let far = (x.abs() - half).max(0.0).max((100.0 - z).max(0.0));
-        pine(&mut m, v(x, far * 0.04 - 0.1, z), 1.7 + r(3) * 1.9, i + 2700);
+        pine(&mut wood, v(x, far * 0.04 - 0.1, z), 1.7 + r(3) * 1.9, i + 2700);
+    }
+    // The moon shows no more of them than that there are many.
+    for mut face in wood.faces() {
+        for color in &mut face.colors {
+            for (i, much) in [0.30, 0.42, 0.55].into_iter().enumerate() {
+                color[i] *= much;
+            }
+        }
+        m.put(&face);
     }
     // Wires along the highway, and a tank that says whose valley this is.
     for i in 0..13 {

@@ -1,7 +1,7 @@
 //! The Nineteenth Reel: the snack bar of the drive-in, with the projectionist on its roof. As in the casino, everything
 //! inside is painted as the lamps show it.
 
-use sim::drive_in::{BIN, BOOTHS, COUNTER, DOOR, DOOR_HIGH, HIGH, HOUSE};
+use sim::drive_in::{BIN, BOOTHS, COUNTER, DOOR, DOOR_HIGH, HIGH, HOUSE, TABLES};
 
 use super::{*, films::FILMS};
 use crate::people::rig::{Joint, Pose};
@@ -199,6 +199,17 @@ fn counter(m: &mut Shape) {
 
 /// Tables along both walls, and what people have left on them.
 fn booths(m: &mut Shape) {
+    for (i, it) in TABLES.into_iter().enumerate() {
+        let c = v(it.x, 0.0, -it.s);
+        m.lathe(c, &[(0.32, 0.0), (0.30, 0.05), (0.05, 0.1), (0.05, 1.04), (0.45, 1.05), (0.45, 1.1), (0.0, 1.1)], 16, |k| if k >= 4 { [TERRA, TEAL][i] } else { CHROME });
+        // A tub of popcorn, and as much of it beside the tub.
+        m.lathe(c + v(0.1, 1.1, 0.1), &[(0.11, 0.0), (0.15, 0.3), (0.0, 0.3)], 8, |_| TERRA);
+        for k in 0..16 {
+            let r = |j: i32| rand(k + i as i32 * 20 + 2980, j);
+            let (a, far) = (r(1) * TAU, r(2) * if k < 9 { 0.12 } else { 0.34 });
+            m.sphere(c + v(0.1 + a.cos() * far, if k < 9 { 1.43 } else { 1.13 }, 0.1 + a.sin() * far), Vec3::splat(0.035), (3, 5), |_, _| 0xFFF0BC);
+        }
+    }
     for (i, it) in BOOTHS.into_iter().enumerate() {
         let (c, side) = (v(it.x, 0.0, -it.s), it.x.signum());
         m.rod(c, c + Vec3::Y * 0.74, 0.07, 7, CHROME).cube(c + Vec3::Y * 0.76, v(2.5, 0.07, 0.95), 0x9A6A48).cube(c + Vec3::Y * 0.76, v(2.54, 0.04, 0.99), CHROME);
@@ -267,8 +278,8 @@ fn outside(m: &mut Shape) {
     m.add(&sign, Transform::from_xyz(0.0, top + 1.45, front - 1.7).with_rotation(Quat::from_rotation_y(PI)));
     // On the way in from the highway one sees its back.
     let mut sign = Shape::new();
-    neon(&mut sign, Face::Tube, "SNACKS ON THE OTHER SIDE", v(0.0, 3.9, 0.34), 0.8, 13.0, MINT);
-    write(&mut sign, Face::Road, "THIS IS THE BACK OF A SNACK BAR", v(0.0, 3.0, 0.34), 0.42, 9.0, 0x8A6A50);
+    neon(&mut sign, Face::Tube, "SNACKS ON THE OTHER SIDE", v(0.0, 4.2, 0.34), 1.35, 22.0, 0x2B7A78);
+    write(&mut sign, Face::Road, "THIS IS THE BACK OF A SNACK BAR", v(0.0, 2.9, 0.34), 0.7, 16.0, 0x8A6A50);
     m.add(&sign, Transform::from_xyz(0.0, 0.0, back));
     // Where the films come from: two eyes, and somebody's silhouette.
     let c = v(0.0, top + 0.4, front + 6.5);
@@ -298,6 +309,7 @@ pub fn crowd() -> Vec<Seat> {
         Seat::new(who(2), on(3, -0.4, 1.0, 0.0), Way::Sit).with(Holds::Cup), Seat::new(who(3), on(3, -0.4, -1.0, PI), Way::Sit).with(Holds::Cup),
         Seat::new(who(4), on(5, -0.2, 1.0, 0.0), Way::Sit), Seat::new(who(5), on(1, 0.3, 1.0, 0.0), Way::Sit).with(Holds::Cup),
         // The one who has been reading the same line for an hour, and those who wait behind.
+        Seat::new(who(9), stand(-7.3, 0.012, -220.5, -1.3), Way::Any), Seat::new(who(10), stand(-5.5, 0.012, -221.2, 1.6), Way::Call),
         Seat::new(gordy, stand(3.4, 0.012, -225.6, PI), Way::Any), Seat::new(who(6), stand(-1.2, 0.012, -226.6, PI + 0.2), Way::Call), Seat::new(who(7), stand(-6.0, 0.012, -226.4, PI - 0.2), Way::Any).with(Holds::Cup),
         // The projectionist, who is not up there right now.
         Seat::new(who(8), stand(-10.0, 0.012, -230.6, -0.7), Way::Nod).with(Holds::Cup),

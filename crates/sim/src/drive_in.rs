@@ -43,6 +43,8 @@ pub const BOOTHS: [Solid; 6] = [
     solid(-13.6, -217.6, 1.4, 1.3, 1.05), solid(-13.6, -222.4, 1.4, 1.3, 1.05), solid(-13.6, -227.2, 1.4, 1.3, 1.05),
     solid(13.6, -217.6, 1.4, 1.3, 1.05), solid(13.6, -222.4, 1.4, 1.3, 1.05), solid(13.6, -227.2, 1.4, 1.3, 1.05),
 ];
+/// High tables for those who only came for a moment.
+pub const TABLES: [Solid; 2] = [solid(-6.4, -220.8, 0.45, 0.45, 1.1), solid(6.4, -220.8, 0.45, 0.45, 1.1)];
 pub const BIN: Solid = solid(-7.4, -215.4, 0.32, 0.32, 1.1);
 
 pub const TICKETS: Solid = solid(0.0, -243.0, 1.4, 2.0, 3.2);
@@ -100,7 +102,7 @@ pub(crate) fn solids() -> impl Iterator<Item = Solid> {
     let parked = PARKED.map(|(kind, side, s)| solid(side * crate::meet::ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
     let chairs = CHAIRS.map(|(x, s)| solid(x, s, 0.4, 0.7, 0.75));
-    EDGES.into_iter().chain([SLIDE, SWINGS, SEESAW, FIRE, COUNTER, BIN, TICKETS, PYLON]).chain(BOOTHS).chain(POLES).chain(rail()).chain(chairs).chain(posts().map(|(x, s)| solid(x, s, 0.2, 0.2, 1.35))).chain(parked).chain(open)
+    EDGES.into_iter().chain([SLIDE, SWINGS, SEESAW, FIRE, COUNTER, BIN, TICKETS, PYLON]).chain(BOOTHS).chain(TABLES).chain(POLES).chain(rail()).chain(chairs).chain(posts().map(|(x, s)| solid(x, s, 0.2, 0.2, 1.35))).chain(parked).chain(open)
 }
 
 /// How high somebody's view can be here without going through a ceiling.
