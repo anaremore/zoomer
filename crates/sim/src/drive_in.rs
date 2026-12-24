@@ -22,6 +22,8 @@ pub const ROWS: [f32; 4] = [-135.0, -150.0, -165.0, -180.0];
 pub const POSTS: [f32; 4] = [14.0, 22.4, 30.8, 39.2];
 /// How far from its post the middle of a car is.
 pub const BAY: f32 = 2.1;
+/// How far from the middle a post with the number of the row stands.
+pub const NUMBERS: f32 = 9.6;
 
 /// Openings in the rail, and half as wide.
 pub const GAPS: [f32; 5] = [-24.0, -12.0, 0.0, 12.0, 24.0];
@@ -31,6 +33,9 @@ pub const SLIDE: Solid = solid(-29.0, -111.0, 1.2, 2.2, 3.8);
 pub const SWINGS: Solid = solid(-23.0, -110.0, 2.0, 0.9, 2.8);
 pub const SEESAW: Solid = solid(-29.0, -118.6, 1.8, 0.4, 0.9);
 pub const FIRE: Solid = solid(26.0, -113.0, 1.2, 1.2, 0.7);
+/// Benches around it, and the sign at the playground.
+pub const BENCHES: [Solid; 4] = [solid(26.0, -109.7, 0.9, 0.25, 0.5), solid(26.0, -116.3, 0.9, 0.25, 0.5), solid(22.7, -113.0, 0.25, 0.9, 0.5), solid(29.3, -113.0, 0.25, 0.9, 0.5)];
+pub const TRAP: Solid = solid(-19.4, -120.6, 0.2, 0.2, 1.6);
 /// Chairs on the lawn: two groups of six.
 pub const CHAIRS: [(f32, f32); 12] = [
     (-12.0, -118.6), (-9.0, -118.6), (-6.0, -118.6), (-12.0, -114.6), (-9.0, -114.6), (-6.0, -114.6),
@@ -44,7 +49,12 @@ pub const BOOTHS: [Solid; 6] = [
     solid(13.6, -217.6, 1.4, 1.3, 1.05), solid(13.6, -222.4, 1.4, 1.3, 1.05), solid(13.6, -227.2, 1.4, 1.3, 1.05),
 ];
 /// High tables for those who only came for a moment.
-pub const TABLES: [Solid; 2] = [solid(-6.4, -220.8, 0.45, 0.45, 1.1), solid(6.4, -220.8, 0.45, 0.45, 1.1)];
+pub const TABLES: [Solid; 4] = [solid(-6.4, -220.8, 0.45, 0.45, 1.1), solid(6.4, -220.8, 0.45, 0.45, 1.1), solid(-6.4, -224.2, 0.45, 0.45, 1.1), solid(6.4, -224.2, 0.45, 0.45, 1.1)];
+/// Napkins and butter, stools at the counter, and pots with plants.
+pub const ISLAND: Solid = solid(0.0, -220.8, 1.25, 0.45, 1.05);
+pub const STOOLS: [f32; 6] = [-7.0, -5.0, -3.0, 3.0, 5.0, 7.0];
+pub const STOOLS_AT: f32 = -227.66;
+pub const PLANTS: [(f32, f32); 4] = [(-5.7, -215.3), (5.7, -215.3), (-9.6, -228.4), (9.6, -228.4)];
 pub const BIN: Solid = solid(-7.4, -215.4, 0.32, 0.32, 1.1);
 
 pub const TICKETS: Solid = solid(0.0, -243.0, 1.4, 2.0, 3.2);
@@ -101,14 +111,16 @@ pub fn rail() -> impl Iterator<Item = Solid> {
 pub(crate) fn solids() -> impl Iterator<Item = Solid> {
     let parked = PARKED.map(|(kind, side, s)| solid(side * crate::meet::ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
     let open = OPEN.map(|(kind, x, s, _)| solid(x, s, kind.spec().half_width, kind.spec().half_length, 1.4));
+    let inside = STOOLS.map(|x| solid(x, STOOLS_AT, 0.24, 0.24, 0.75)).into_iter().chain(PLANTS.map(|(x, s)| solid(x, s, 0.36, 0.36, 1.3)));
+    let numbers = ROWS.into_iter().flat_map(|s| [-NUMBERS, NUMBERS].map(|x| solid(x, s, 0.2, 0.2, 2.6)));
     let chairs = CHAIRS.map(|(x, s)| solid(x, s, 0.4, 0.7, 0.75));
-    EDGES.into_iter().chain([SLIDE, SWINGS, SEESAW, FIRE, COUNTER, BIN, TICKETS, PYLON]).chain(BOOTHS).chain(TABLES).chain(POLES).chain(rail()).chain(chairs).chain(posts().map(|(x, s)| solid(x, s, 0.2, 0.2, 1.35))).chain(parked).chain(open)
+    EDGES.into_iter().chain([SLIDE, SWINGS, SEESAW, FIRE, TRAP, ISLAND, COUNTER, BIN, TICKETS, PYLON]).chain(BOOTHS).chain(TABLES).chain(BENCHES).chain(POLES).chain(inside).chain(numbers).chain(rail()).chain(chairs).chain(posts().map(|(x, s)| solid(x, s, 0.2, 0.2, 1.35))).chain(parked).chain(open)
 }
 
 /// How high somebody's view can be here without going through a ceiling.
 pub fn ceiling(x: f32, s: f32) -> f32 {
     if x.abs() < HOUSE.0 && (HOUSE.2..HOUSE.1 + 0.4).contains(&s) {
-        if s > HOUSE.1 - 0.4 { DOOR_HIGH } else { HIGH }
+        if s > HOUSE.1 - 0.4 { DOOR_HIGH } else { HIGH - 0.3 }
     } else {
         f32::MAX
     }

@@ -1,7 +1,7 @@
 //! The Nineteenth Reel: the snack bar of the drive-in, with the projectionist on its roof. As in the casino, everything
 //! inside is painted as the lamps show it.
 
-use sim::drive_in::{BIN, BOOTHS, COUNTER, DOOR, DOOR_HIGH, HIGH, HOUSE, TABLES};
+use sim::drive_in::{BIN, BOOTHS, COUNTER, DOOR, DOOR_HIGH, HIGH, HOUSE, ISLAND, PLANTS, STOOLS, STOOLS_AT, TABLES};
 
 use super::{*, films::FILMS};
 use crate::people::rig::{Joint, Pose};
@@ -12,7 +12,7 @@ const SEAT: Rgb = 0xC8643E;
 
 /// Lamps: where, how far they reach, and how strong.
 const LAMPS: [(Vec3, f32, f32); 7] = [
-    (Vec3::new(0.0, 4.8, 219.0), 10.0, 0.75), (Vec3::new(-6.5, 4.4, 227.0), 8.5, 0.95), (Vec3::new(0.0, 4.4, 227.0), 8.5, 0.95), (Vec3::new(6.5, 4.4, 227.0), 8.5, 0.95),
+    (Vec3::new(0.0, 4.4, 220.8), 11.0, 0.85), (Vec3::new(-6.5, 4.4, 227.0), 8.5, 0.95), (Vec3::new(0.0, 4.4, 227.0), 8.5, 0.95), (Vec3::new(6.5, 4.4, 227.0), 8.5, 0.95),
     (Vec3::new(-12.4, 3.6, 222.4), 9.0, 0.75), (Vec3::new(12.4, 3.6, 222.4), 9.0, 0.75), (Vec3::new(0.0, 4.4, 231.0), 7.0, 0.5),
 ];
 
@@ -34,6 +34,7 @@ pub fn build() -> Shape {
     room(&mut inside);
     counter(&mut inside);
     booths(&mut inside);
+    extras(&mut inside);
     let mut m = lamplight(&inside, light);
     outside(&mut m);
     m
@@ -42,13 +43,38 @@ pub fn build() -> Shape {
 /// Floor, walls and ceiling as seen from inside.
 fn room(m: &mut Shape) {
     let (w, front, back) = (HOUSE.0 - 0.32, -HOUSE.1, -HOUSE.2 - 0.32);
-    let size = 1.2;
-    let (across, along) = ((w * 2.0 / size).ceil() as i32, ((back - front) / size).ceil() as i32);
-    for a in 0..across {
-        for b in 0..along {
-            let (x, z) = (-w + a as f32 * size, front + b as f32 * size);
-            m.floor((x, (x + size).min(w)), (z, (z + size).min(back)), 0.012, if (a + b) % 2 == 0 { 0xEADFC6 } else { 0x2F6562 });
+    // Tiles, with a border along the walls.
+    let tiles = |m: &mut Shape, x: (f32, f32), z: (f32, f32), size: f32, y: f32, color: &dyn Fn(i32, i32) -> Rgb| {
+        let (across, along) = (((x.1 - x.0) / size).round().max(1.0) as i32, ((z.1 - z.0) / size).round().max(1.0) as i32);
+        let (dx, dz) = ((x.1 - x.0) / across as f32, (z.1 - z.0) / along as f32);
+        for a in 0..across {
+            for b in 0..along {
+                let (p, q) = (x.0 + a as f32 * dx, z.0 + b as f32 * dz);
+                m.floor((p, p + dx), (q, q + dz), y, color(a, b));
+            }
         }
+    };
+    tiles(m, (-w, w), (front, back), 0.85, 0.012, &|a, b| {
+        if a == 0 || b == 0 || a == 35 { TERRA } else if (a + b) % 2 == 0 { 0xDED2B8 } else { 0x376A66 }
+    });
+    // From the way in to the counter, with a reel in the middle.
+    let (near, far) = (front + 0.9, -STOOLS_AT - 1.0);
+    for (half, color, y) in [(4.3f32, TEAL, 0.016f32), (4.0, BRASS, 0.020), (3.9, 0xE6D7B8, 0.024)] {
+        let less = 4.3 - half;
+        tiles(m, (-half, half), (near + less, far - less), 1.0, y, &|_, _| color);
+    }
+    let c = v(0.0, 0.028, -ISLAND.s);
+    let disk = |m: &mut Shape, c: Vec3, r: f32, y: f32, color: Rgb| {
+        for i in 0..28 {
+            let p = |i: i32| c + v((i as f32 / 28.0 * TAU).cos() * r, y, (i as f32 / 28.0 * TAU).sin() * r);
+            m.tri(c + Vec3::Y * y, p(i + 1), p(i), color);
+        }
+    };
+    disk(m, c, 3.1, 0.0, BRASS);
+    disk(m, c, 3.0, 0.004, TEAL);
+    for i in 0..5 {
+        let a = (i as f32 / 5.0 + 0.05) * TAU;
+        disk(m, c + v(a.cos() * 1.95, 0.0, a.sin() * 1.95), 0.72, 0.008, 0xE6D7B8);
     }
     // Boards below, plaster above, and a band of teal between them.
     let mut wall = |from: Vec3, along: Vec3, long: f32, holes: &[(f32, f32, f32, f32)]| {
@@ -84,8 +110,46 @@ fn room(m: &mut Shape) {
             m.quad(v(x, HIGH, z), v(x2, HIGH, z), v(x2, HIGH, z2), v(x, HIGH, z2), if a % 4 == 0 { 0xDCCDB0 } else { 0xF2E6CC });
         }
     }
+    // Beams across and along, and a rail all around.
+    let mut beams = Shape::new();
+    for z in [216.6f32, 220.8, 225.0, 229.2] {
+        beams.cube(v(0.0, HIGH - 0.14, z), v(w * 2.0, 0.28, 0.32), 0xD6C6A8).cube(v(0.0, HIGH - 0.29, z), v(w * 2.0, 0.03, 0.12), BRASS);
+    }
+    for x in [-10.2f32, -5.1, 5.1, 10.2] {
+        beams.cube(v(x, HIGH - 0.13, (front + back) / 2.0), v(0.32, 0.26, back - front - 0.4), 0xD6C6A8);
+    }
+    for side in [-1.0f32, 1.0] {
+        beams.cube(v(side * (w - 0.09), HIGH - 0.2, (front + back) / 2.0), v(0.18, 0.4, back - front - 0.5), TEAL).cube(v(side * (w - 0.1), HIGH - 0.43, (front + back) / 2.0), v(0.22, 0.06, back - front - 0.5), BRASS);
+    }
+    beams.cube(v(0.0, HIGH - 0.2, back - 0.09), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, back - 0.1), v(w * 2.0, 0.06, 0.22), BRASS);
+    beams.cube(v(0.0, HIGH - 0.2, front + 0.41), v(w * 2.0, 0.4, 0.18), TEAL).cube(v(0.0, HIGH - 0.43, front + 0.42), v(w * 2.0, 0.06, 0.22), BRASS);
+    m.add(&beams.refined(1.6), Transform::IDENTITY);
+    // A ring of lamps over the middle.
+    let c = LAMPS[0].0;
+    m.lathe(c, &[(1.95, 0.0), (2.05, 0.0), (2.05, 0.14), (1.95, 0.14), (1.95, 0.0)], 32, |_| BRASS);
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * TAU;
+        let p = c + v(a.cos() * 2.0, 0.0, a.sin() * 2.0);
+        m.glowing().sphere(p - Vec3::Y * 0.12, Vec3::splat(0.17), (6, 8), |_, _| BULB).lit();
+        if i % 2 == 0 {
+            m.rod(p, v(c.x + (p.x - c.x) * 0.3, HIGH - 0.26, c.z + (p.z - c.z) * 0.06), 0.02, 4, BRASS);
+        }
+    }
+    // What one sees from in here, and a place for the cup.
+    for side in [-1.0f32, 1.0] {
+        let (a, b) = (DOOR + 1.0, w - 1.0);
+        let (x, z) = (side * (a + b) / 2.0, front + 0.36);
+        for y in [1.0f32, 3.0] {
+            m.cube(v(x, y, z), v(b - a + 0.24, 0.14, 0.12), TEAL);
+        }
+        for x in [a, b] {
+            m.cube(v(side * x, 2.0, z), v(0.14, 2.0, 0.12), TEAL);
+        }
+        m.cube(v(x, 1.09, z + 0.12), v(b - a + 0.3, 0.06, 0.36), 0xF7EEDB);
+        write(m, Face::Deco, "WATCH WHILE YOU CHEW", v(x, 3.42, front + 0.35), 0.32, 7.0, TEAL);
+    }
     // Lamps like flying saucers.
-    for (at, _, _) in LAMPS.into_iter().take(6) {
+    for (at, _, _) in LAMPS.into_iter().take(6).skip(1) {
         m.rod(at, v(at.x, HIGH, at.z), 0.02, 4, BRASS);
         m.lathe(at - Vec3::Y * 0.08, &[(0.2, 0.0), (0.62, 0.06), (0.3, 0.2), (0.0, 0.26)], 12, |i| if i == 0 { BRASS } else { TERRA });
         m.glowing().sphere(at - Vec3::Y * 0.1, v(0.22, 0.12, 0.22), (5, 10), |_, _| BULB).lit();
@@ -153,7 +217,10 @@ fn counter(m: &mut Shape) {
         m.rod(k - Vec3::Z * 0.3, k + Vec3::Z * 0.3, 0.06, 7, 0xB5603A);
     }
     m.cube(c + v(1.35, 0.3, 0.0), v(0.8, 0.6, 0.6), 0x3A3F48).glowing().cube(c + v(1.35, 0.32, -0.3), v(0.6, 0.36, 0.03), 0xFFB848).lit();
-    m.cube(v(2.9, top + 0.2, z), v(0.6, 0.4, 0.5), 0x8A5A48).glowing().cube(v(2.9, top + 0.5, z), v(0.4, 0.16, 0.05), MINT).lit();
+    m.cube(v(2.9, top + 0.2, z), v(0.6, 0.4, 0.5), 0x8A5A48).cube(v(2.9, top + 0.52, z + 0.05), v(0.5, 0.26, 0.2), BRASS).glowing().cube(v(2.9, top + 0.53, z - 0.06), v(0.38, 0.14, 0.03), MINT).lit();
+    m.cube(v(2.9, top + 0.12, z - 0.27), v(0.5, 0.14, 0.05), BRASS);
+    candy(m, v(-2.6, top, z));
+    behind(m);
     // Boards on the wall behind it. They have been changed as often as the hot dogs.
     let boards: [(&str, [(&str, &str); 5]); 3] = [
         ("SNACKS", [("POPCORN, SMALL", "50"), ("POPCORN, TRUNK-SIZED", "150"), ("EXTRA BUTTER (REAL?)", "FREE"), ("THE SAND WEDGE", "90"), ("PRETZEL, SLIGHTLY SLICED", "75")]),
@@ -164,23 +231,24 @@ fn counter(m: &mut Shape) {
         let mut it = Shape::new();
         signs::board(&mut it, Vec3::Z * 0.1, (4.4, 1.9), Corner::Round(0.14), (0.1, 0.07), BRASS, 0x24323B);
         it.glowing();
-        write(&mut it, Face::Slab, title, v(0.0, 0.70, 0.12), 0.30, 3.6, GOLD);
+        write(&mut it, Face::Slab, title, v(0.0, 0.69, 0.12), 0.34, 3.6, GOLD);
         for (k, (what, price)) in lines.into_iter().enumerate() {
-            let y = 0.36 - k as f32 * 0.27;
+            let y = 0.35 - k as f32 * 0.28;
             let mut words = Shape::new();
             words.glowing();
-            let wide = write(&mut words, Face::Road, what, Vec3::ZERO, 0.21, 3.3, BULB);
+            let wide = write(&mut words, Face::Road, what, Vec3::ZERO, 0.245, 3.35, BULB);
             it.add(&words, Transform::from_xyz(if price.is_empty() { 0.0 } else { -2.0 + wide / 2.0 }, y, 0.12));
             if !price.is_empty() {
-                write(&mut it, Face::Road, price, v(1.75, y, 0.12), 0.21, 0.7, MINT);
+                write(&mut it, Face::Road, price, v(1.75, y, 0.12), 0.245, 0.7, MINT);
             }
         }
         // Its front looks to the way in.
         m.add(&it, Transform::from_xyz(4.9 - i as f32 * 4.9, 3.0, -HOUSE.2 - 0.34).with_rotation(Quat::from_rotation_y(PI)));
     }
     let mut name = Shape::new();
-    neon(&mut name, Face::Script, "The Nineteenth Reel", v(0.0, 0.0, 0.08), 0.78, 8.6, GOLD);
-    m.add(&name, Transform::from_xyz(0.0, 4.62, -HOUSE.2 - 0.34).with_rotation(Quat::from_rotation_y(PI)));
+    signs::board(&mut name, Vec3::Z * 0.14, (9.6, 0.94), Corner::Round(0.3), (0.12, 0.06), BRASS, NIGHT);
+    neon(&mut name, Face::Script, "The Nineteenth Reel", v(0.0, 0.0, 0.17), 0.80, 7.6, GOLD);
+    m.add(&name, Transform::from_xyz(0.0, 4.46, -HOUSE.2 - 0.34).with_rotation(Quat::from_rotation_y(PI)));
     // Two doors nobody goes through.
     for (x, words) in [(11.2f32, ["RESTROOMS", "OUT OF ORDER SINCE REEL 2"]), (-11.2, ["PROJECTION BOOTH", "DO NOT FEED THE PROJECTIONIST"])] {
         let mut it = Shape::new();
@@ -194,14 +262,105 @@ fn counter(m: &mut Shape) {
     m.lathe(c, &[(0.3, 0.0), (0.32, 0.9), (0.24, 1.1), (0.0, 1.12)], 12, |i| if i == 1 { BRASS } else { TEAL });
     let mut label = Shape::new();
     write(&mut label, Face::Road, "SPOILERS", v(0.0, 0.66, 0.34), 0.15, 0.56, BULB);
-    m.add(&label, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(-2.4)));
+    m.add(&label, Transform::from_translation(c).with_rotation(Quat::from_rotation_y(0.5)));
+}
+
+/// A glass box on the counter with everything a dentist dreams of.
+fn candy(m: &mut Shape, c: Vec3) {
+    const COLORS: [Rgb; 5] = [TERRA, MINT, 0xF2C96B, 0x6E8FA8, PLASTER];
+    m.cube(c + Vec3::Y * 0.05, v(1.6, 0.1, 0.7), BRASS);
+    for k in 0..3 {
+        let (y, z) = (0.12 + k as f32 * 0.2, -0.2 + k as f32 * 0.17);
+        m.cube(c + v(0.0, y, z), v(1.5, 0.03, 0.2), CHROME);
+        for i in 0..9 {
+            m.cube(c + v(-0.64 + i as f32 * 0.16, y + 0.09, z), v(0.12, 0.15, 0.09), COLORS[(i * 2 + k) % 5]);
+        }
+    }
+    for x in [-0.77f32, 0.77] {
+        m.cube(c + v(x, 0.36, 0.0), v(0.03, 0.64, 0.62), CHROME);
+    }
+    m.cube(c + Vec3::Y * 0.7, v(1.6, 0.05, 0.6), BRASS);
+}
+
+/// The wall behind the counter: wood, a shelf with light in it, and all that has not been sold yet.
+fn behind(m: &mut Shape) {
+    const COLORS: [Rgb; 6] = [TERRA, TEAL, 0xF2C96B, PLASTER, 0x6E8FA8, 0xB5603A];
+    let z = -HOUSE.2 - 0.36;
+    let mut wood = Shape::new();
+    for i in 0..76 {
+        let x = -9.375 + i as f32 * 0.25;
+        wood.cube(v(x, 2.5, z), v(0.24, 5.0, if i % 2 == 0 { 0.05 } else { 0.08 }), [0x7A4E38, 0x8A5A40][i % 2]);
+    }
+    m.add(&wood.refined(1.4), Transform::IDENTITY);
+    for side in [-1.0f32, 1.0] {
+        m.lathe(v(side * 9.62, 0.0, z), &[(0.28, 0.0), (0.28, 0.3), (0.2, 0.36), (0.2, 4.3), (0.28, 4.4), (0.28, 4.7), (0.0, 4.7)], 12, |i| if matches!(i, 2 | 3) { TEAL } else { BRASS });
+    }
+    m.glowing();
+    for i in 0..8 {
+        m.cube(v(-7.35 + i as f32 * 2.1, 1.58, z - 0.06), v(1.9, 0.72, 0.03), 0xFFDF98);
+    }
+    m.lit();
+    for y in [1.2f32, 1.96] {
+        m.cube(v(0.0, y, z - 0.18), v(17.0, 0.06, 0.34), BRASS);
+    }
+    for i in 0..58 {
+        let r = |k: i32| rand(i + 3050, k);
+        let x = -8.2 + i as f32 * 0.285;
+        let color = COLORS[(r(1) * 5.99) as usize];
+        match (r(2) * 3.0) as i32 {
+            0 => m.cube(v(x, 1.42, z - 0.2), v(0.2, 0.38, 0.12), color),
+            1 => m.lathe(v(x, 1.23, z - 0.2), &[(0.07, 0.0), (0.08, 0.26), (0.03, 0.36), (0.03, 0.48), (0.0, 0.48)], 7, |_| color),
+            _ => m.lathe(v(x, 1.23, z - 0.2), &[(0.07, 0.0), (0.11, 0.3), (0.0, 0.3)], 7, |_| color),
+        };
+    }
+}
+
+/// What makes it a room and not a hall: butter, stools, and something green.
+fn extras(m: &mut Shape) {
+    let c = v(ISLAND.x, 0.0, -ISLAND.s);
+    for i in 0..10 {
+        m.cube(c + v(-1.08 + i as f32 * 0.24, 0.48, 0.0), v(0.24, 0.94, 0.72 + (i % 2) as f32 * 0.05), if i % 2 == 0 { TEAL } else { 0x3A918E });
+    }
+    m.cube(c + Vec3::Y * 1.0, v(2.6, 0.08, 1.0), 0xF7EEDB).cube(c + Vec3::Y * 0.94, v(2.62, 0.04, 1.02), CHROME);
+    let top = c + Vec3::Y * 1.04;
+    m.cube(top + v(0.0, 0.14, 0.0), v(0.3, 0.28, 0.24), CHROME).cube(top + v(0.0, 0.29, 0.0), v(0.2, 0.06, 0.16), PLASTER);
+    for (x, z, color) in [(-0.5f32, 0.1f32, TERRA), (-0.66, -0.12, TERRA), (0.5, -0.1, 0xF2C96B), (0.68, 0.12, 0xF2C96B)] {
+        m.lathe(top + v(x, 0.0, z), &[(0.06, 0.0), (0.06, 0.2), (0.02, 0.26), (0.01, 0.34), (0.0, 0.34)], 8, |_| color);
+    }
+    for turn in [0.0, PI] {
+        let mut face = Shape::new();
+        signs::board(&mut face, v(0.0, 0.62, 0.42), (1.9, 0.42), Corner::Round(0.08), (0.03, 0.03), BRASS, NIGHT);
+        write(&mut face, Face::Road, "EXTRA BUTTER", v(0.0, 0.70, 0.435), 0.17, 1.7, GOLD);
+        write(&mut face, Face::Road, "WE SAID IT IS FREE. WE DID NOT SAY IT IS BUTTER", v(0.0, 0.53, 0.435), 0.10, 1.7, CHALK);
+        m.add(&face, stand(ISLAND.x, 0.0, ISLAND.s, turn));
+    }
+    for x in STOOLS {
+        let c = v(x, 0.0, -STOOLS_AT);
+        m.lathe(c, &[(0.22, 0.0), (0.2, 0.05), (0.04, 0.08), (0.04, 0.6), (0.2, 0.62), (0.24, 0.66), (0.24, 0.72), (0.18, 0.76), (0.0, 0.76)], 12, |i| if i >= 5 { SEAT } else { CHROME });
+        m.ring(c + Vec3::Y * 0.3, 0.17, 0.02, BRASS);
+    }
+    for (i, (x, s)) in PLANTS.into_iter().enumerate() {
+        let c = v(x, 0.0, -s);
+        m.lathe(c, &[(0.24, 0.0), (0.36, 0.5), (0.36, 0.58), (0.3, 0.58), (0.28, 0.5), (0.0, 0.5)], 12, |i| if i == 1 { BRASS } else if i >= 4 { 0x3A2A24 } else { TERRA });
+        for k in 0..9 {
+            let r = |j: i32| rand(k + i as i32 * 9 + 3120, j);
+            let a = r(1) * TAU;
+            let (foot, tip) = (c + v(a.cos() * 0.1, 0.5, a.sin() * 0.1), c + v(a.cos() * 0.34, 1.0 + r(2) * 0.55, a.sin() * 0.34));
+            let side = v(-a.sin(), 0.0, a.cos()) * 0.07;
+            let middle = foot.lerp(tip, 0.55) - v(a.cos(), 0.0, a.sin()) * 0.05;
+            let color = [0x2F6650, 0x43866A][(k % 2) as usize];
+            for s in [side, -side] {
+                m.quad(foot - s * 0.6, foot + s * 0.6, middle + s, middle - s, color).tri(middle - s, middle + s, tip, color);
+            }
+        }
+    }
 }
 
 /// Tables along both walls, and what people have left on them.
 fn booths(m: &mut Shape) {
     for (i, it) in TABLES.into_iter().enumerate() {
         let c = v(it.x, 0.0, -it.s);
-        m.lathe(c, &[(0.32, 0.0), (0.30, 0.05), (0.05, 0.1), (0.05, 1.04), (0.45, 1.05), (0.45, 1.1), (0.0, 1.1)], 16, |k| if k >= 4 { [TERRA, TEAL][i] } else { CHROME });
+        m.lathe(c, &[(0.32, 0.0), (0.30, 0.05), (0.05, 0.1), (0.05, 1.04), (0.45, 1.05), (0.45, 1.1), (0.0, 1.1)], 16, |k| if k >= 4 { [TERRA, TEAL][i % 2] } else { CHROME });
         // A tub of popcorn, and as much of it beside the tub.
         m.lathe(c + v(0.1, 1.1, 0.1), &[(0.11, 0.0), (0.15, 0.3), (0.0, 0.3)], 8, |_| TERRA);
         for k in 0..16 {
@@ -260,13 +419,19 @@ fn outside(m: &mut Shape) {
             let color = if k % 2 == 0 { TEAL } else { 0xF7EEDB };
             let p = |x: f32, out: f32, y: f32| v(x, y, front - 0.3 - out);
             // Its front is the side of the screen, so left and right change places.
-            m.quad(p(b, 1.3, 2.75), p(a, 1.3, 2.75), p(a, 0.0, 3.35), p(b, 0.0, 3.35), color);
-            m.quad(p(b, 0.0, 3.33), p(a, 0.0, 3.33), p(a, 1.3, 2.73), p(b, 1.3, 2.73), signs::fade(color, NIGHT, 0.45));
-            m.quad(p(b, 1.3, 2.5), p(a, 1.3, 2.5), p(a, 1.3, 2.75), p(b, 1.3, 2.75), color);
+            m.quad(p(b, 1.3, 3.4), p(a, 1.3, 3.4), p(a, 0.0, 3.95), p(b, 0.0, 3.95), color);
+            m.quad(p(b, 0.0, 3.93), p(a, 0.0, 3.93), p(a, 1.3, 3.38), p(b, 1.3, 3.38), signs::fade(color, NIGHT, 0.45));
+            m.quad(p(b, 1.3, 3.16), p(a, 1.3, 3.16), p(a, 1.3, 3.4), p(b, 1.3, 3.4), color);
+        }
+        for x in [5.55f32, 15.35] {
+            m.cube(v(side * x, 2.5, front - 0.42), v(0.4, 5.0, 0.24), TEAL).cube(v(side * x, 4.62, front - 0.44), v(0.54, 0.16, 0.34), BRASS).cube(v(side * x, 0.2, front - 0.44), v(0.54, 0.4, 0.34), BRASS);
+            m.rod(v(side * x, 4.2, front - 0.5), v(side * x, 4.2, front - 0.8), 0.03, 5, BRASS);
+            m.glowing().sphere(v(side * x, 4.22, front - 0.86), Vec3::splat(0.17), (6, 8), |_, _| BULB).lit();
         }
         m.cube(v(side * DOOR, DOOR_HIGH / 2.0, front - 0.05), v(0.4, DOOR_HIGH, 0.7), BRASS);
     }
     m.cube(v(0.0, (DOOR_HIGH + top) / 2.0, front - 0.05), v(DOOR * 2.0, top - DOOR_HIGH, 0.5), PLASTER);
+    m.cube(v(0.0, 4.95, front - 0.34), v(w * 2.0 + 0.3, 0.36, 0.14), TERRA).cube(v(0.0, 4.74, front - 0.36), v(w * 2.0 + 0.3, 0.07, 0.18), BRASS);
     m.cube(v(0.0, top / 2.0, back + 0.16), v(w * 2.0 + 0.6, top, 0.3), PLASTER);
     m.cube(v(0.0, 0.5, back + 0.2), v(w * 2.0 + 0.64, 1.0, 0.32), TERRA);
     // The roof reaches over the front.
@@ -278,21 +443,43 @@ fn outside(m: &mut Shape) {
     m.add(&sign, Transform::from_xyz(0.0, top + 1.45, front - 1.7).with_rotation(Quat::from_rotation_y(PI)));
     // On the way in from the highway one sees its back.
     let mut sign = Shape::new();
-    neon(&mut sign, Face::Tube, "SNACKS ON THE OTHER SIDE", v(0.0, 4.2, 0.34), 1.35, 22.0, 0x2B7A78);
-    write(&mut sign, Face::Road, "THIS IS THE BACK OF A SNACK BAR", v(0.0, 2.9, 0.34), 0.7, 16.0, 0x8A6A50);
+    neon(&mut sign, Face::Tube, "SNACKS ON THE OTHER SIDE", v(8.0, 4.4, 0.34), 1.2, 12.6, 0x2B7A78);
+    write(&mut sign, Face::Road, "THIS IS THE BACK OF A SNACK BAR", v(8.0, 3.3, 0.34), 0.62, 11.6, 0x8A6A50);
+    // An arrow around the corner.
+    sign.glowing().cube(v(9.0, 2.4, 0.36), v(8.0, 0.16, 0.05), GOLD).tri(v(13.0, 2.0, 0.38), v(14.2, 2.4, 0.38), v(13.0, 2.8, 0.38), GOLD).lit();
+    // Where things are carried in that are not on the boards.
+    sign.cube(v(-10.6, 1.2, 0.36), v(1.5, 2.4, 0.1), 0x4A6272).cube(v(-10.6, 2.55, 0.5), v(1.8, 0.1, 0.4), BRASS).sphere(v(-10.1, 1.1, 0.44), Vec3::splat(0.06), (4, 6), |_, _| CHROME);
+    sign.glowing().sphere(v(-10.6, 2.84, 0.46), Vec3::splat(0.14), (5, 8), |_, _| BULB).lit();
+    for (x, y, color) in [(-13.6f32, 0.0f32, TERRA), (-13.0, 0.0, TEAL), (-13.3, 0.46, 0xF2C96B)] {
+        sign.cube(v(x, y + 0.23, 0.64), v(0.5, 0.44, 0.44), color);
+    }
+    for x in [-15.3f32, -5.4, 0.8, 15.3] {
+        sign.cube(v(x, 2.7, 0.36), v(0.44, 5.4, 0.14), TEAL);
+    }
     m.add(&sign, Transform::from_xyz(0.0, 0.0, back));
     // Where the films come from: two eyes, and somebody's silhouette.
-    let c = v(0.0, top + 0.4, front + 6.5);
-    m.cube(c + Vec3::Y * 1.7, v(11.0, 3.4, 7.0), 0xD9CCB2).cube(c + Vec3::Y * 3.5, v(11.8, 0.36, 7.8), TERRA);
-    m.cube(c + v(0.0, 2.2, -3.52), v(9.0, 1.3, 0.1), NIGHT);
+    let c = v(0.0, top + 0.4, front + 5.4);
+    m.cube(c + Vec3::Y * 2.2, v(11.0, 4.4, 7.0), 0xD9CCB2).cube(c + Vec3::Y * 4.5, v(11.8, 0.36, 7.8), TERRA);
+    m.cube(c + v(0.0, 3.2, -3.52), v(9.0, 1.6, 0.1), NIGHT);
+    // A rim around the roof, and machines that keep the cheese in one piece.
+    let (deep, z) = (back - front + 2.4, (front + back) / 2.0 - 0.7);
     for side in [-1.0f32, 1.0] {
-        let at = c + v(side * 2.2, 2.2, -3.6);
+        m.cube(v(side * (w + 0.66), top + 0.55, z), v(0.28, 0.4, deep), PLASTER);
+        let at = v(side * 10.4, top + 0.4, front + 11.0);
+        m.cube(at + Vec3::Y * 0.6, v(2.4, 1.2, 1.8), POST).cube(at + v(0.0, 1.24, 0.0), v(2.6, 0.12, 2.0), 0x54636F).cube(at + v(-side * 2.2, 0.35, 0.0), v(2.2, 0.5, 0.6), 0x8E9AA6);
+        for k in 0..5 {
+            m.cube(at + v(0.0, 0.25 + k as f32 * 0.18, 0.92), v(1.9, 0.08, 0.06), 0x2C3E4C);
+        }
+    }
+    m.cube(v(0.0, top + 0.55, z + deep / 2.0 - 0.14), v(w * 2.0 + 1.6, 0.4, 0.28), PLASTER);
+    for side in [-1.0f32, 1.0] {
+        let at = c + v(side * 2.4, 3.2, -3.6);
         let mut eye = Shape::new();
         eye.lathe(Vec3::ZERO, &[(0.5, 0.0), (0.5, 0.18), (0.36, 0.18), (0.32, 0.05)], 16, |_| BRASS);
         eye.glowing().lathe(Vec3::Y * 0.06, &[(0.33, 0.0), (0.0, 0.01)], 16, |_| 0xFFFBE8);
         m.add(&eye, Transform::from_translation(at).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)));
     }
-    m.lathe(c + v(4.0, 3.6, 1.5), &[(0.3, 0.0), (0.3, 1.4), (0.5, 1.5), (0.0, 2.0)], 10, |_| POST);
+    m.lathe(c + v(4.0, 4.6, 1.5), &[(0.3, 0.0), (0.3, 1.4), (0.5, 1.5), (0.0, 2.0)], 10, |_| POST);
     // Posts that stop cars.
     for i in 0..7 {
         let at = v((i as f32 - 3.0) * 1.6, 0.0, front - 0.9);
@@ -349,5 +536,17 @@ pub fn moving() -> Vec<(Shape, Transform, How)> {
     let mut kettle = Shape::new();
     kettle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.2, 0.02), (0.24, 0.2), (0.16, 0.28), (0.0, 0.3)], 10, |i| if i == 2 { BRASS } else { CHROME });
     let home = Transform::from_xyz(-5.6, COUNTER.high + 0.95, -COUNTER.s);
-    vec![(kettle, home, How::Sway { home, wide: 0.18, speed: 1.4 })]
+    let mut all = vec![(kettle, home, How::Sway { home, wide: 0.18, speed: 1.4 })];
+    for side in [-1.0f32, 1.0] {
+        let mut fan = Shape::new();
+        fan.lathe(Vec3::ZERO, &[(0.0, -0.1), (0.14, -0.06), (0.16, 0.08), (0.05, 0.14), (0.03, 0.4), (0.0, 0.4)], 10, |_| BRASS);
+        for k in 0..4 {
+            let mut blade = Shape::new();
+            blade.cube(v(0.85, 0.0, 0.0), v(1.1, 0.03, 0.26), 0x8E5A3C);
+            fan.add(&blade, Transform::from_rotation(Quat::from_rotation_y(k as f32 * FRAC_PI_2) * Quat::from_rotation_x(0.16)));
+        }
+        let home = Transform::from_xyz(side * 7.6, HIGH - 0.4, 222.9);
+        all.push((lamplight(&fan.moved(|p| p + home.translation), light).moved(|p| p - home.translation), home, How::Turn { home, speed: 1.5 }));
+    }
+    all
 }

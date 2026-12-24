@@ -1,7 +1,10 @@
 //! Puts the films on the screen, and lets everybody say what they think of them. What is on depends on nothing but the
 //! clock of the match, which is the same for everybody. Cheers and boos are the horns and gestures one sees anyway.
 
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::{
+    camera::visibility::NoFrustumCulling,
+    tasks::{AsyncComputeTaskPool, Task, block_on, poll_once},
+};
 use protocol::Emote;
 
 use super::{
@@ -20,7 +23,7 @@ const COOLS: f32 = 0.14;
 /// How long the stars are up.
 const STARS: f32 = 4.0;
 /// The middle of the dial.
-const DIAL: Vec3 = Vec3::new(0.0, 3.0, 102.95);
+const DIAL: Vec3 = Vec3::new(0.0, 2.95, 102.95);
 
 /// Shows another part of the program, for pictures.
 #[derive(Resource, Default)]
@@ -31,6 +34,16 @@ struct Canvas {
     shown: Option<i64>,
     words: Words,
 }
+
+/// What a film throws at the lawn, and what is on its way there from another thread.
+#[derive(Component)]
+struct Spill {
+    film: usize,
+    next: Option<Task<Mesh>>,
+}
+
+/// The color of each film from afar.
+const SPILLS: [Rgb; 6] = [0xCBD4E0, 0x5EAAD0, 0x7EC882, 0xE2A242, 0xE8A648, 0xF0B44C];
 
 #[derive(Component)]
 struct Needle;
@@ -55,13 +68,13 @@ struct Critics {
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Skip>().init_resource::<Critics>().add_systems(Update, (project, dial).after(Draw).in_set(Cast)).add_systems(Update, (judge, sound).after(Draw).in_set(Told));
+    app.init_resource::<Skip>().init_resource::<Critics>().add_systems(Update, (project, spill, dial).after(Draw).in_set(Cast)).add_systems(Update, (judge, sound).after(Draw).in_set(Told));
 }
 
 fn verdict(text: &str, color: Rgb) -> Shape {
     let mut m = Shape::new();
     m.glowing();
-    write(&mut m, Face::Road, text, Vec3::ZERO, 0.62, 8.6, color);
+    write(&mut m, Face::Road, text, Vec3::ZERO, 0.86, 11.0, color);
     m
 }
 
@@ -69,33 +82,34 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let middle = v(0.0, PICTURE.2 + PICTURE.1 / 2.0, -SCREEN);
     let canvas = Canvas { shown: None, words: default() };
     commands.spawn((tag.clone(), Mesh3d(meshes.add(picture(&mut default(), 0, 0.0).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(middle), NoFrustumCulling, canvas));
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(super::front(SPILLS[0]).build())), MeshMaterial3d(ink.clone()), Transform::default(), Spill { film: 0, next: None }));
     // The dial: boos on the left, stars on the right.
     let mut face = Shape::new();
-    signs::board(&mut face, v(0.0, 0.0, 0.0), (10.4, 5.2), Corner::Step(0.5), (0.4, 0.16), BRASS, NIGHT);
+    signs::board(&mut face, v(0.0, 0.0, 0.0), (12.4, 5.6), Corner::Step(0.5), (0.4, 0.18), BRASS, NIGHT);
     face.glowing();
     for i in 0..20 {
         let a = |i: i32| PI * (1.0 - i as f32 / 20.0);
-        let p = |i: i32, r: f32| v(a(i).cos() * r, a(i).sin() * r - 0.9, 0.05);
+        let p = |i: i32, r: f32| v(a(i).cos() * r, a(i).sin() * r - 1.1, 0.05);
         let color = match i { 0..5 => 0xB85A3A, 5..10 => 0x6E6A62, 10..16 => 0x4E8E86, _ => GOLD };
         face.quad(p(i, 2.3), p(i + 1, 2.3), p(i + 1, 2.9), p(i, 2.9), color);
     }
-    write(&mut face, Face::Deco, "CRITICS' SCORE", v(0.0, 2.24, 0.05), 0.46, 7.0, GOLD);
-    write(&mut face, Face::Road, "BOO", v(-3.9, -0.7, 0.05), 0.5, 1.6, 0xE0906A);
-    write(&mut face, Face::Road, "BRAVO", v(3.95, -0.7, 0.05), 0.5, 1.8, GOLD);
+    write(&mut face, Face::Deco, "CRITICS' SCORE", v(0.0, 2.2, 0.05), 0.66, 8.6, GOLD);
+    write(&mut face, Face::Road, "BOO", v(-4.5, -0.8, 0.05), 0.8, 2.4, 0xE0906A);
+    write(&mut face, Face::Road, "BRAVO", v(4.5, -0.8, 0.05), 0.8, 2.5, GOLD);
     face.lit();
     commands.spawn((tag.clone(), Mesh3d(meshes.add(face.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(DIAL)));
     let mut needle = Shape::new();
-    needle.glowing().tri(v(-0.13, 0.0, 0.0), v(0.13, 0.0, 0.0), v(0.0, 2.6, 0.0), CREAM).disc(v(0.0, 0.0, 0.02), 0.3, BRASS);
-    commands.spawn((tag.clone(), Mesh3d(meshes.add(needle.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(DIAL + v(0.0, -0.9, 0.09)), Needle));
+    needle.glowing().tri(v(-0.2, 0.0, 0.0), v(0.2, 0.0, 0.0), v(0.0, 2.6, 0.0), CREAM).disc(v(0.0, 0.0, 0.02), 0.4, BRASS);
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(needle.build())), MeshMaterial3d(ink.clone()), Transform::from_translation(DIAL + v(0.0, -1.1, 0.09)), Needle));
     let line = Verdict("");
-    commands.spawn((tag.clone(), Mesh3d(meshes.add(verdict(HONK, MINT).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(DIAL + v(0.0, -1.85, 0.06)), line));
+    commands.spawn((tag.clone(), Mesh3d(meshes.add(verdict(HONK, MINT).build())), MeshMaterial3d(ink.clone()), Transform::from_translation(DIAL + v(0.0, -2.08, 0.06)), line));
     // Five stars over the name of the place, for those who have earned them.
     let mut stars = Shape::new();
     stars.glowing();
     for i in 0..5 {
         signs::icon(&mut stars, Icon::Star, v((i as f32 - 2.0) * 3.4, -((i as f32 - 2.0).abs()) * 0.5, 0.0), 1.5, (GOLD, NIGHT));
     }
-    commands.spawn((tag, Mesh3d(meshes.add(stars.build())), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.0, PICTURE.2 + PICTURE.1 + 6.6, -SCREEN).with_scale(Vec3::ZERO), Ovation));
+    commands.spawn((tag, Mesh3d(meshes.add(stars.build())), MeshMaterial3d(ink.clone()), Transform::from_xyz(0.0, PICTURE.2 + PICTURE.1 + 7.2, -SCREEN + 0.9).with_scale(Vec3::ZERO), Ovation));
 }
 
 const HONK: &str = "HONK IF YOU LIKE IT";
@@ -131,6 +145,25 @@ fn project(game: Res<Game>, skip: Res<Skip>, settings: Res<Settings>, eye: Query
         canvas.shown = Some(frame);
         let (film, t) = films::at(frame as f64 / rate);
         let _ = meshes.insert(&mesh.0, picture(&mut canvas.words, film, t).build());
+    }
+}
+
+/// Paints the lawn in the colors of what is on, whenever that changes. The machine has nothing else to do then, but it is
+/// still more than fits between two pictures.
+fn spill(game: Res<Game>, skip: Res<Skip>, mut meshes: ResMut<Assets<Mesh>>, mut spills: Query<(&Mesh3d, &mut Spill)>) {
+    if !is_here(&game) {
+        return;
+    }
+    let (film, _) = films::at(clock(&game, &skip));
+    for (mesh, mut it) in &mut spills {
+        if let Some(done) = it.next.as_mut().and_then(|t| block_on(poll_once(t))) {
+            it.next = None;
+            let _ = meshes.insert(&mesh.0, done);
+        }
+        if it.film != film && it.next.is_none() {
+            it.film = film;
+            it.next = Some(AsyncComputeTaskPool::get().spawn(async move { super::front(SPILLS[film]).build() }));
+        }
     }
 }
 

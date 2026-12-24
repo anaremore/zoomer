@@ -1,7 +1,7 @@
 //! The Driving Range: a drive-in cinema in a valley full of pines, at half past ten. `sim::drive_in` says where everything
 //! solid is, `films` what is on, `screen` how it gets onto the screen, and `snacks` is the house one can walk into.
 
-use sim::drive_in::{self, CHAIRS, FIRE, FROM, HOUSE, PICTURE, POLES, POSTS, PYLON, RAIL, ROWS, SCREEN, SEESAW, SLIDE, SWINGS, TICKETS};
+use sim::drive_in::{self, BENCHES, CHAIRS, FIRE, FROM, HOUSE, NUMBERS, PICTURE, POLES, POSTS, PYLON, RAIL, ROWS, SCREEN, SEESAW, SLIDE, SWINGS, TICKETS, TRAP};
 
 use super::*;
 use crate::{
@@ -15,10 +15,13 @@ mod films;
 mod pen;
 pub mod screen;
 mod snacks;
+mod stage;
 
 const TARMAC: Rgb = 0x3C4960;
 const MENDED: Rgb = 0x333F54;
-const HUMP: [Rgb; 2] = [0x4A5872, 0x2A3446];
+const HUMP: [Rgb; 3] = [0x4C5B76, 0x66799A, 0x1E2736];
+const CONCRETE: Rgb = 0x7C8894;
+const SAND: Rgb = 0xC8B084;
 const CHALK: Rgb = 0xDCE4EC;
 const BUTTER: Rgb = 0xF2C96B;
 const LAWN: [Rgb; 2] = [0x2A5A49, 0x336853];
@@ -39,12 +42,12 @@ const TIMBER: Rgb = 0x6B5548;
 pub fn look() -> CourseLook {
     let night = CourseLook::night();
     let palette = Palette {
-        haze: tone(0x2B4A60, 840.0),
-        haze_sun: tone(0x9CC8DC, 0.22),
+        haze: tone(0x1A2F41, 840.0),
+        haze_sun: tone(0x6E9BB0, 0.16),
         light: tone(0xC8DEF0, 0.34),
         shade: Vec4::new(0.32, 0.38, 0.54, 0.0),
         bounce: Vec4::new(0.60, 0.78, 1.0, 0.0),
-        bands: [tone(0x3D6273, 0.0), tone(0x274861, 0.08), tone(0x18314D, 0.20), tone(0x10203A, 0.38), tone(0x091324, 0.62)],
+        bands: [tone(0x203B4C, 0.0), tone(0x1B344B, 0.08), tone(0x18314D, 0.20), tone(0x10203A, 0.38), tone(0x091324, 0.62)],
         cloud: tone(0x4A6B82, 0.75),
         cloud_under: tone(0x18293D, 0.0),
         hills: [tone(0x1E3A47, 1.0), tone(0x162C3B, 1.0), tone(0x0E1E2E, 1.0)],
@@ -69,31 +72,45 @@ pub fn build() -> Vec<Piece> {
     let mut ground = ground().refined(2.4);
     parked(Road::DriveIn, &mut ground);
     ground.as_ground();
-    let mut tower = Shape::new();
-    stage(&mut tower);
     let mut stands = Shape::new();
     rows(&mut stands);
-    lawn(&mut stands);
     strings(&mut stands);
     booth_and_pylon(&mut stands);
-    vec![glow(&ground).into(), glow(&stands).into(), tower.into(), around().into(), snacks::build().into()]
+    vec![glow(&ground, NIGHT).into(), glow(&stands, NIGHT).into(), stage::build().into(), around().into(), snacks::build().into()]
 }
 
-/// The light of the picture, the lamps over the rail, and those of the house, painted on what they shine on.
-fn glow(m: &Shape) -> Shape {
+/// The lawn with everything on it, and the wings of the screen, in the light of a film.
+fn front(light: Rgb) -> Shape {
+    let mut grass = turf().refined(1.5);
+    grass.as_ground();
+    let mut stands = Shape::new();
+    rail(&mut stands);
+    lawn(&mut stands);
+    stage::wings(&mut stands);
+    let mut m = glow(&grass, light);
+    m.add(&glow(&stands, light), Transform::IDENTITY);
+    m
+}
+
+/// The light of the picture in the color of what is on, the lamps over the rail, and those of the house, painted on what they shine on.
+fn glow(m: &Shape, film: Rgb) -> Shape {
     const WARM: Vec3 = Vec3::new(1.0, 0.72, 0.40);
-    let mut lamps: Vec<(Vec3, Vec3, f32)> = [-13.0f32, 0.0, 13.0].map(|x| (v(x, 11.0, -SCREEN + 5.0), Vec3::new(0.75, 1.0, 1.15) * 1.3, 40.0)).into();
+    // Nothing of it gets as far as the first row, so what does not change ends there.
+    let film = Vec3::from_slice(&crate::art::linear(film, 1.0)[..3]);
+    let film = film / film.max_element().max(0.01);
+    let mut lamps: Vec<(Vec3, Vec3, f32)> = [-13.0f32, 0.0, 13.0].map(|x| (v(x, 11.0, -SCREEN + 5.0), film * 2.6, 40.0)).into();
     lamps.extend([-26.0f32, -12.0, 12.0, 26.0].map(|x| (v(x, 3.6, -RAIL + 1.5), WARM * 1.5, 10.0)));
-    lamps.extend([-11.0f32, 0.0, 11.0].map(|x| (v(x, 4.0, -HOUSE.1 - 4.0), WARM * 2.0, 17.0)));
-    lamps.extend([(v(TICKETS.x, 2.6, -TICKETS.s), WARM * 2.0, 12.0), (v(PYLON.x, 8.0, -PYLON.s - 2.0), WARM * 1.6, 15.0), (v(FIRE.x, 0.9, -FIRE.s), v(1.0, 0.5, 0.2) * 3.0, 8.0)]);
+    lamps.extend([-11.0f32, 0.0, 11.0].map(|x| (v(x, 4.4, -HOUSE.1 - 3.0), WARM * 2.0, 18.0)));
+    lamps.extend([(v(TICKETS.x, 2.6, -TICKETS.s), WARM * 2.0, 12.0), (v(PYLON.x, 8.0, -PYLON.s - 2.0), WARM * 1.6, 15.0), (v(FIRE.x, 0.9, -FIRE.s), v(1.0, 0.5, 0.2) * 3.4, 13.0)]);
     let mut out = Shape::new();
     for mut face in m.faces() {
         if face.colors[0][3] != 0.0 {
             for (color, p) in face.colors.iter_mut().zip(face.at) {
                 let more: Vec3 = lamps.iter().map(|(at, light, reach)| *light * (1.0 - at.distance(p) / reach).max(0.0).powi(2)).sum();
-                for i in 0..3 {
-                    color[i] = (color[i] * (1.0 + more[i] * 1.6)).min(1.0);
-                }
+                let mut lit = Vec3::from_slice(&color[..3]) * (Vec3::ONE + 1.6 * more / (1.0 + 0.45 * more.max_element()));
+                // As bright as it gets, but still in its color.
+                lit /= lit.max_element().max(1.0);
+                color[..3].copy_from_slice(&lit.to_array());
             }
         }
         out.put(&face);
@@ -123,14 +140,19 @@ fn ground() -> Shape {
     }
     // Every row has a hump that points the noses at the screen. It is only painted.
     let (inner, outer) = (POSTS[0] - 4.2, POSTS[3] + 4.2);
-    for (k, s) in ROWS.into_iter().enumerate() {
+    for s in ROWS {
         for side in [-1.0f32, 1.0] {
             let x = |a: f32, b: f32| (side * a).min(side * b)..(side * a).max(side * b);
             let r = x(inner, outer);
-            flat(&mut m, (r.start, r.end), (s + 0.9, s + 3.1), 0.006, HUMP[0]);
-            flat(&mut m, (r.start, r.end), (s + 3.1, s + 3.9), 0.006, HUMP[1]);
+            flat(&mut m, (r.start, r.end), (s + 0.8, s + 2.7), 0.006, HUMP[0]);
+            flat(&mut m, (r.start, r.end), (s + 2.7, s + 3.05), 0.006, HUMP[1]);
+            flat(&mut m, (r.start, r.end), (s + 3.05, s + 3.9), 0.006, HUMP[2]);
             // Lines between the places, and a number for each.
             for post in POSTS {
+                for bay in [-drive_in::BAY, drive_in::BAY] {
+                    let at = side * (post + bay);
+                    flat(&mut m, (at - 1.2, at + 1.2), (s + 2.3, s + 2.48), 0.012, CHALK);
+                }
                 for off in [-4.2f32, 4.2] {
                     if off < 0.0 || post == POSTS[3] {
                         let at = side * (post + off);
@@ -139,29 +161,39 @@ fn ground() -> Shape {
                 }
             }
         }
-        const NAMES: [&str; 4] = ["ROW 1", "ROW 2", "ROW 3", "ROW 4"];
-        for side in [-1.0f32, 1.0] {
-            painted(&mut m, NAMES[k], (side * 7.6, s - 0.5), 0.9, 4.0, BUTTER);
-        }
     }
-    // Two lanes up the middle.
+    // Two lanes up the middle, and arrows for those who can't find the screen.
     for i in 0..9 {
-        let s = -183.0 + i as f32 * 6.0;
+        let s = -181.0 + i as f32 * 6.0;
         flat(&mut m, (-0.07, 0.07), (s, s + 3.0), 0.012, BUTTER);
     }
+    for side in [-1.0f32, 1.0] {
+        flat(&mut m, (side * 6.8 - 0.07, side * 6.8 + 0.07), (-207.0, RAIL - 1.6), 0.012, CHALK);
+        for s in [-183.6f32, -158.0] {
+            let p = |x: f32, along: f32| v(side * 3.4 + x, 0.012, -s - along);
+            m.quad(p(-0.16, 0.0), p(0.16, 0.0), p(0.16, 1.5), p(-0.16, 1.5), CHALK);
+            m.tri(p(-0.6, 1.5), p(0.6, 1.5), p(0.0, 2.7), CHALK);
+        }
+        // Tiles under each awning.
+        for i in 0..18 {
+            for k in 0..3 {
+                let x = side * (9.8 - 4.5 + i as f32 * 0.55);
+                let color = [TEAL, PLASTER][(i + k) as usize % 2];
+                flat(&mut m, (x.min(x + side * 0.55), x.max(x + side * 0.55)), (HOUSE.1 + 0.3 + k as f32 * 0.55, HOUSE.1 + 0.85 + k as f32 * 0.55), 0.008, signs::fade(color, TARMAC, 0.45));
+            }
+        }
+    }
+    // The way across for whoever carries more than they can see over.
+    for i in 0..7 {
+        let x = (i as f32 - 3.0) * 1.5;
+        flat(&mut m, (x - 0.42, x + 0.42), (HOUSE.1 + 1.6, HOUSE.1 + 4.4), 0.012, signs::fade(PLASTER, TARMAC, 0.15));
+    }
+    painted(&mut m, "SLOW PLAY IS ENCOURAGED", (0.0, -187.4), 1.0, 10.5, BUTTER);
     painted(&mut m, "DIM YOUR LIGHTS", (0.0, RAIL - 4.2), 1.1, 9.5, CHALK);
     painted(&mut m, "NOBODY WANTS TO SEE YOUR ALIGNMENT", (0.0, RAIL - 6.4), 0.62, 10.5, CHALK);
-    painted(&mut m, "SNACKS", (0.0, HOUSE.1 + 5.4), 1.2, 6.0, BUTTER);
+    painted(&mut m, "SNACKS", (0.0, HOUSE.1 + 6.4), 1.2, 6.0, BUTTER);
     painted(&mut m, "IN", (-4.6, FROM + 3.0), 1.4, 3.0, CHALK);
     painted(&mut m, "OUT", (4.6, FROM + 3.0), 1.4, 3.6, CHALK);
-    // The lawn, mowed by somebody who had a ruler.
-    let mut x = -half;
-    let mut i = 0;
-    while x < half {
-        flat(&mut m, (x, (x + 4.0).min(half)), (RAIL, SCREEN + 3.0), 0.02, LAWN[i % 2]);
-        x += 4.0;
-        i += 1;
-    }
     // Rubber: somebody read what is written there and took it as a dare.
     for off in [-0.75f32, 0.75] {
         for i in 0..24 {
@@ -174,58 +206,22 @@ fn ground() -> Shape {
     m
 }
 
-/// The screen: a white wall with wings, on a dark foot with a door in it.
-fn stage(m: &mut Shape) {
-    let z = -SCREEN;
-    let (w, h, low) = PICTURE;
-    let top = low + h;
-    // The wall, whose front is what the picture falls on.
-    m.cube(v(0.0, top / 2.0 + 0.7, z - 1.9), v(w + 3.4, top + 1.4, 3.0), TOWER);
-    m.cube(v(0.0, low + h / 2.0, z - 0.25), v(w + 0.02, h + 0.02, 0.44), 0xD9DED8);
-    // The frame around it.
-    for (c, size) in [(v(0.0, top + 0.45, z + 0.1), v(w + 2.4, 0.9, 1.4)), (v(0.0, low - 0.45, z + 0.1), v(w + 2.4, 0.9, 1.4))] {
-        m.cube(c, size, NIGHT);
+/// The lawn, mowed by somebody who had a ruler, with a bunker for the smallest.
+fn turf() -> Shape {
+    let mut m = Shape::new();
+    for i in 0..28 {
+        let x = -meet::HALF + i as f32 * 4.0;
+        flat(&mut m, (x, x + 4.0), (RAIL, SCREEN + 3.0), 0.02, LAWN[i % 2]);
     }
-    for side in [-1.0f32, 1.0] {
-        m.cube(v(side * (w / 2.0 + 0.6), low + h / 2.0, z + 0.1), v(1.2, h + 0.02, 1.4), NIGHT);
-        // Wings that come forward in steps, with a line of light on each.
-        for (k, (out, high, deep)) in [(1.9f32, top + 1.8, 1.0f32), (3.1, top - 1.8, 1.8), (4.3, top - 6.4, 2.6)].into_iter().enumerate() {
-            let x = side * (w / 2.0 + out);
-            m.cube(v(x, high / 2.0, z - 0.7 + deep / 2.0), v(1.16, high, 2.4 + deep), [PLASTER, TEAL, PLASTER][k]);
-            m.glowing().cube(v(x, high * 0.52, z + 0.54 + deep), v(0.16, high * 0.86, 0.08), [GOLD, MINT, GOLD][k]).lit();
-            m.cube(v(x, high + 0.12, z - 0.7 + deep / 2.0), v(1.3, 0.24, 2.6 + deep), BRASS);
-        }
-    }
-    // The foot, in boards, and what is written on it.
-    for i in 0..32 {
-        let wide = (w + 2.2) / 32.0;
-        let x = -(w + 2.2) / 2.0 + (i as f32 + 0.5) * wide;
-        m.cube(v(x, (low - 0.9) / 2.0, z + 0.12 + (i % 2) as f32 * 0.07), v(wide, low - 0.9, 0.4), FENCE[i % 2]);
-    }
-    m.cube(v(0.0, 0.3, z + 0.3), v(w + 2.6, 0.6, 0.7), 0x25333F);
-    let door = v(-14.0, 1.35, z + 0.42);
-    m.cube(door, v(1.3, 2.7, 0.14), TERRA).sphere(door + v(0.48, -0.1, 0.1), Vec3::splat(0.07), (4, 6), |_, _| CHROME);
-    signs::board(m, v(-10.6, 2.0, z + 0.52), (4.6, 1.5), Corner::Cut(0.16), (0.1, 0.06), BUTTER, NIGHT);
-    write(m, Face::Road, "PROJECTOR ACCESS", v(-10.6, 2.32, z + 0.54), 0.46, 4.1, CHALK);
-    write(m, Face::Road, "DO NOT CHIP AT THE SCREEN", v(-10.6, 1.68, z + 0.54), 0.36, 4.2, BUTTER);
-    signs::board(m, v(13.0, 2.0, z + 0.52), (6.4, 1.5), Corner::Cut(0.16), (0.1, 0.06), MINT, NIGHT);
-    write(m, Face::Road, "PEDESTRIANS AND DECK CHAIRS", v(13.0, 2.32, z + 0.54), 0.42, 5.9, CHALK);
-    write(m, Face::Road, "PARKING HERE COUNTS AS A PENALTY STROKE", v(13.0, 1.68, z + 0.54), 0.36, 5.9, MINT);
-    // The name on top.
-    let c = v(0.0, top + 2.6, z + 0.2);
-    for x in [-7.0f32, 7.0] {
-        m.cube(v(x, top + 1.2, z - 0.4), v(0.5, 1.6, 0.5), TOWER);
-    }
-    signs::board(m, c, (21.0, 3.2), Corner::Step(0.6), (0.5, 0.22), BRASS, NIGHT);
-    signs::bulbs(m, c + Vec3::Z * 0.03, (20.3, 2.5), 0.75, 0.09, &[BULB, GOLD]);
-    neon(m, Face::Cinema, "THE DRIVING RANGE", c + v(0.0, 0.0, 0.06), 1.9, 18.0, GOLD);
+    flat(&mut m, (-32.6, -20.2), (-120.4, -107.4), 0.026, SAND);
+    m
 }
 
 /// The posts with a loudspeaker for the car on each side.
 fn rows(m: &mut Shape) {
     for (i, (x, s)) in drive_in::posts().enumerate() {
         let foot = v(x, 0.0, -s);
-        m.lathe(foot, &[(0.2, 0.0), (0.2, 0.18), (0.14, 0.24), (0.0, 0.24)], 8, |_| BUTTER);
+        m.lathe(foot, &[(0.2, 0.0), (0.2, 0.12), (0.2, 0.17), (0.14, 0.24), (0.0, 0.24)], 8, |i| if i == 1 { BUTTER } else { CONCRETE });
         m.rod(foot, foot + Vec3::Y * 1.25, 0.05, 6, POST);
         for side in [-1.0f32, 1.0] {
             // Now and then one of them has gone home with somebody.
@@ -240,9 +236,27 @@ fn rows(m: &mut Shape) {
                 m.cube(c + v(side * 0.083, 0.07 - k as f32 * 0.06, 0.0), v(0.01, 0.025, 0.14), PLASTER);
             }
         }
-        m.glowing().sphere(foot + Vec3::Y * 1.32, Vec3::splat(0.055), (4, 6), |_, _| 0xE0A050).lit();
+        let taken = drive_in::OPEN.iter().any(|c| (c.1 - x).abs() < 2.6 && (c.2 - s).abs() < 2.0);
+        m.glowing().sphere(foot + Vec3::Y * 1.34, Vec3::splat(0.095), (4, 6), |_, _| if taken { 0xD48844 } else { GOLD }).lit();
     }
-    // The rail, with openings for people.
+    // Which row it is, for those who come back with both hands full.
+    for (k, s) in ROWS.into_iter().enumerate() {
+        for x in [-NUMBERS, NUMBERS] {
+            let foot = v(x, 0.0, -s);
+            m.lathe(foot, &[(0.2, 0.0), (0.2, 0.3), (0.0, 0.36)], 8, |_| CONCRETE);
+            m.rod(foot, foot + Vec3::Y * 1.8, 0.06, 6, TEAL);
+            for turn in [0.0, PI] {
+                let mut face = Shape::new();
+                signs::board(&mut face, v(0.0, 2.2, 0.06), (0.95, 0.95), Corner::Cut(0.28), (0.06, 0.06), BRASS, NIGHT);
+                neon(&mut face, Face::Slab, ["1", "2", "3", "4"][k], v(0.0, 2.2, 0.08), 0.62, 0.7, GOLD);
+                m.add(&face, stand(x, 0.0, s, turn));
+            }
+        }
+    }
+}
+
+/// The rail, with openings for people.
+fn rail(m: &mut Shape) {
     for it in drive_in::rail() {
         let (from, to) = (it.x - it.half_width, it.x + it.half_width);
         for (y, high) in [(0.78, 0.14), (0.44, 0.10)] {
@@ -317,6 +331,25 @@ fn lawn(m: &mut Shape) {
     let c = v(SEESAW.x, 0.0, -SEESAW.s);
     m.rod(c + v(0.0, 0.0, 0.0), c + v(0.0, 0.5, 0.0), 0.12, 6, TEAL);
     m.add(Shape::new().cube(Vec3::ZERO, v(3.5, 0.08, 0.3), BRASS), Transform::from_translation(c + Vec3::Y * 0.52).with_rotation(Quat::from_rotation_z(0.25)));
+    for side in [-1.0f32, 1.0] {
+        let end = c + v(side * 1.5, 0.52 + side * 0.385, 0.0);
+        m.cube(end + Vec3::Y * 0.08, v(0.36, 0.06, 0.32), TERRA);
+        m.rod(end + v(-side * 0.3, 0.0, 0.0), end + v(-side * 0.3, 0.34, 0.0), 0.02, 5, CHROME).rod(end + v(-side * 0.3, 0.34, -0.16), end + v(-side * 0.3, 0.34, 0.16), 0.02, 5, CHROME);
+    }
+    // Beams around the bunker, and whose it is.
+    for (at, size) in [(v(-26.4, 0.09, 120.4), v(12.6, 0.18, 0.2)), (v(-26.4, 0.09, 107.4), v(12.6, 0.18, 0.2)), (v(-32.6, 0.09, 113.9), v(0.2, 0.18, 13.0)), (v(-20.2, 0.09, 113.9), v(0.2, 0.18, 13.0))] {
+        m.cube(at, size, TIMBER);
+    }
+    let foot = v(TRAP.x, 0.0, -TRAP.s);
+    m.rod(foot, foot + Vec3::Y * 1.5, 0.06, 6, TIMBER);
+    let mut sign = Shape::new();
+    signs::board(&mut sign, v(0.0, 1.35, 0.1), (2.0, 0.8), Corner::Round(0.12), (0.08, 0.05), BRASS, NIGHT);
+    write(&mut sign, Face::Slab, "THE SAND TRAP", v(0.0, 1.49, 0.12), 0.26, 1.7, GOLD);
+    write(&mut sign, Face::Road, "LITTLE PUTTERS ONLY", v(0.0, 1.17, 0.12), 0.19, 1.7, CHALK);
+    m.add(&sign, stand(TRAP.x, 0.0, TRAP.s, PI));
+    for it in BENCHES {
+        m.cube(v(it.x, 0.2, -it.s), v(it.half_width * 2.0 - 0.1, 0.4, it.half_length * 2.0 - 0.1), 0x5E6872).cube(v(it.x, 0.45, -it.s), v(it.half_width * 2.0, 0.1, it.half_length * 2.0), 0x8E9AA6);
+    }
     // The fire, which is out of the wind and never out of wood.
     let c = v(FIRE.x, 0.0, -FIRE.s);
     m.lathe(c, &[(1.2, 0.0), (1.2, 0.5), (0.9, 0.5), (0.85, 0.3), (0.0, 0.3)], 14, |i| if i == 1 { 0x7E8892 } else { 0x5E6872 });
@@ -412,9 +445,9 @@ fn around() -> Shape {
     let mut m = Shape::new();
     let half = meet::HALF;
     let street = -FROM + 14.0;
-    m.floor((-600.0, 600.0), (-420.0, street - 6.0), -0.06, 0x23433F);
-    m.floor((-600.0, 600.0), (street - 6.0, street + 6.0), -0.02, 0x303B49);
-    m.floor((-600.0, 600.0), (street + 6.0, -FROM + 420.0), -0.06, 0x23433F);
+    m.floor((-900.0, 900.0), (-680.0, street - 6.0), -0.06, 0x182F2E);
+    m.floor((-900.0, 900.0), (street - 6.0, street + 6.0), -0.02, 0x303B49);
+    m.floor((-900.0, 900.0), (street + 6.0, -FROM + 680.0), -0.06, 0x182F2E);
     for i in 0..100 {
         let x = -598.0 + i as f32 * 12.0;
         m.floor((x, x + 5.0), (street - 0.1, street + 0.1), 0.0, 0xE8B84A);
@@ -439,11 +472,25 @@ fn around() -> Shape {
     for side in [-1.0f32, 1.0] {
         fence(&mut m, v(if side < 0.0 { -half - 0.6 } else { 23.0 }, 0.0, far + 1.0), v(if side < 0.0 { -23.0 } else { half + 0.6 }, 0.0, far + 1.0));
         // The gate, open for a car in and a car out.
-        m.cube(v(side * 8.2, 1.9, near), v(0.7, 3.8, 0.7), TERRA);
-        m.glowing().sphere(v(side * 8.2, 4.05, near), Vec3::splat(0.3), (6, 8), |_, _| BULB).lit();
+        m.cube(v(side * 8.2, 2.9, near), v(0.8, 5.8, 0.8), TERRA).cube(v(side * 8.2, 2.9, near), v(0.3, 5.6, 0.9), TEAL).cube(v(side * 8.2, 5.9, near), v(1.0, 0.2, 1.0), BRASS);
+        m.glowing().sphere(v(side * 8.2, 6.3, near), Vec3::splat(0.3), (6, 8), |_, _| BULB).lit();
         for i in 0..8 {
             m.cube(v(side * (0.5 + i as f32 * 0.98), 1.0, near), v(0.98, 0.15, 0.1), if i % 2 == 0 { PLASTER } else { TERRA });
         }
+    }
+    // Over it, in a shallow bow, a word for those who come and one for those who go.
+    for i in 0..12 {
+        let p = |i: i32| v(mix(-7.8, 7.8, i as f32 / 12.0), 5.1 + (i as f32 / 12.0 * PI).sin() * 0.7, near);
+        let (a, b) = (p(i), p(i + 1));
+        m.cube((a + b) / 2.0, v((b.x - a.x) + 0.02, 0.34, 0.34), TEAL);
+        m.glowing().sphere((a + b) / 2.0 + v(0.0, -0.28, 0.0), Vec3::splat(0.09), (4, 6), |_, _| BULB).lit();
+    }
+    for (turn, words, small) in [(0.0, "NOW SHOWING: YOU", "ALL SEATS RECLINE"), (PI, "THE END", "DRIVE HOME AS IF THERE WERE A SEQUEL")] {
+        let mut face = Shape::new();
+        signs::board(&mut face, v(0.0, 7.0, 0.2), (8.4, 1.8), Corner::Step(0.3), (0.2, 0.1), BRASS, NIGHT);
+        neon(&mut face, Face::Cinema, words, v(0.0, 7.22, 0.23), 0.9, 7.4, GOLD);
+        write(&mut face, Face::Road, small, v(0.0, 6.46, 0.23), 0.36, 7.2, CHALK);
+        m.add(&face, stand(0.0, 0.0, FROM, turn));
     }
     let mut last = Shape::new();
     signs::board(&mut last, v(0.0, 0.0, 0.0), (5.6, 1.6), Corner::Cut(0.2), (0.14, 0.08), GOLD, NIGHT);
@@ -465,9 +512,11 @@ fn around() -> Shape {
     }
     // The moon shows no more of them than that there are many.
     for mut face in wood.faces() {
+        // The same for all of one tree, or nearly.
+        let own = 0.85 + 0.35 * rand((face.at[0].x / 7.0) as i32, (face.at[0].z / 7.0) as i32);
         for color in &mut face.colors {
-            for (i, much) in [0.30, 0.42, 0.55].into_iter().enumerate() {
-                color[i] *= much;
+            for (i, much) in [0.17, 0.25, 0.36].into_iter().enumerate() {
+                color[i] *= much * own;
             }
         }
         m.put(&face);
@@ -484,7 +533,7 @@ fn around() -> Shape {
             }
         }
     }
-    let foot = v(-96.0, 0.0, 292.0);
+    let foot = v(-114.0, 0.0, 292.0);
     for (x, z) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
         m.rod(foot + v(x * 5.0, 0.0, z * 5.0), foot + v(x * 3.4, 18.0, z * 3.4), 0.3, 6, 0x4A6272);
     }
@@ -539,7 +588,7 @@ fn moving() -> Vec<(Shape, Transform, How)> {
     all.push((fire, home, How::Breathe { home }));
     for odd in [false, true] {
         let mut lights = Shape::new();
-        signs::every_other(&mut lights, v(0.0, PICTURE.2 + PICTURE.1 + 2.6, -SCREEN + 0.24), (20.3, 2.5), 0.75, 0.13, 0xFFFDF0, odd);
+        signs::every_other(&mut lights, stage::NAME + Vec3::Z * 0.05, stage::BULBS, stage::APART, 0.18, 0xFFFDF0, odd);
         all.push((lights, Transform::default(), How::Blink { odd }));
     }
     all.extend(snacks::moving());
