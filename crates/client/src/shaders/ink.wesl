@@ -13,6 +13,8 @@ import bevy_pbr::render::{
 import bevy_pbr::prepass::utils::prepass_depth;
 import zoomer::shaders::living::{Living, from_balls, headlights, living, mirror};
 import zoomer::shaders::look::{look, haze_color};
+import zoomer::shaders::ground::drawn;
+import zoomer::shaders::leaves::bunches;
 
 const INK: vec3<f32> = vec3<f32>(0.020, 0.011, 0.045);
 
@@ -52,10 +54,9 @@ fn edge(at: vec4<f32>, distance: f32) -> f32 {
     let width = size.y / 900.0 * mix(0.9, 2.1, clamp(9.0 / distance, 0.0, 1.0));
     let here = prepass_depth(at, 0u);
     var most = 0.0;
-    let steps = array<vec2<f32>, 4>(
-        vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0), vec2<f32>(0.7, 0.7), vec2<f32>(0.7, -0.7),
-    );
-    for (var i = 0; i < 4; i++) {
+    // Every edge crosses one of the two, and each more costs as much again.
+    let steps = array<vec2<f32>, 2>(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0));
+    for (var i = 0; i < 2; i++) {
         let step = vec4<f32>(steps[i] * width, 0.0, 0.0);
         if any(at.xy + step.xy >= size) || any(at.xy - abs(step.xy) < vec2<f32>(0.0)) {
             continue;
@@ -262,6 +263,10 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
             paint = vec4<f32>(alive.base, 2.0);
         }
     }
+    // What is painted on wet ground has the same number, but is brighter.
+    if abs(paint.a - 1.04) < 0.02 || (abs(paint.a - 5.0) < 0.1 && dot(paint.rgb, vec3<f32>(0.21, 0.72, 0.07)) < 0.30) {
+        paint = vec4<f32>(drawn(paint.rgb, world.xyz, normal, eye, distance), paint.a);
+    }
     var color = paint.rgb;
 
     if look.rain.x > 0.0 && normal.y > 0.7 && (paint.a > 4.5 || abs(paint.a - 1.0) < 0.05) {
@@ -283,10 +288,13 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
         let view = view_bindings::view.view_from_world;
         let view_z = dot(vec4<f32>(view[0].z, view[1].z, view[2].z, view[3].z), world);
         let sun = view_bindings::lights.directional_lights[0].direction_to_light;
-        let facing = dot(normal, sun);
+        var facing = dot(normal, sun);
         let is_paint = paint.a > 1.5 && paint.a < 2.5;
         let is_glass = paint.a > 2.5 && paint.a < 3.5;
         let is_leaves = paint.a > 3.5 && paint.a < 4.5;
+        if is_leaves {
+            facing += bunches(world.xyz, distance);
+        }
         // Inside a car there is light everywhere.
         let indoors = paint.a < 0.95;
         // Whatever faces away from the sun is dark without asking the shadow map. Only

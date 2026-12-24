@@ -207,7 +207,8 @@ pub fn prepare() -> Vec<(i64, Built)> {
 }
 
 fn make(n: i64) -> Built {
-    let whole = build::chunk(n);
+    let mut whole = build::chunk(n);
+    whole.shape.as_ground();
     let mut parts = VecDeque::new();
     for version in (0..=AFAR.len()).rev() {
         let less = version.checked_sub(1).map(|i| whole.shape.from_afar(AFAR[i].1));

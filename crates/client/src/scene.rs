@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy::{
     camera::{ShadowLodOrigin, visibility::{NoFrustumCulling, RenderLayers, VisibilityRange}},
-    core_pipeline::tonemapping::{DebandDither, Tonemapping},
+    core_pipeline::{prepass::DepthPrepass, tonemapping::{DebandDither, Tonemapping}},
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, cluster::ClusterConfig, NotShadowCaster, ShadowFilteringMethod},
     post_process::motion_blur::MotionBlur,
     prelude::*,
@@ -76,7 +76,7 @@ pub const TRAILERS: [(Rgb, Rgb); 4] =
 const CHUNK: f32 = 100.0;
 const TRAIL: usize = 16;
 const SHARDS: usize = 160;
-const BLUR_SAMPLES: u32 = 6;
+const BLUR_SAMPLES: u32 = 5;
 
 /// Where the camera is held for a picture: its place, what it looks at (across, up and
 /// along the road) and how wide it sees.
@@ -250,6 +250,7 @@ pub fn road_chunk() -> Shape {
         road_slice(&mut m, (-(i as f32 + 1.0) * size, -(i as f32) * size));
     }
     road_details(&mut m);
+    m.as_ground();
     m
 }
 
@@ -399,7 +400,8 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
             let h = 5.5 * size;
             m.column(base - Vec3::Y, h + 1.0, (0.3 * size, 0.2 * size), 5, TRUNK);
             let c = base + Vec3::Y * h;
-            m.sphere(c, Vec3::new(3.4, 1.25, 3.0) * size, (4, 7), |r, _| {
+            let from = m.count();
+            m.surface(Surface::Leaves).sphere(c, Vec3::new(3.4, 1.25, 3.0) * size, (4, 7), |r, _| {
                 if r < 2 { PINE } else { PINE_LIGHT }
             });
             m.sphere(
@@ -408,16 +410,22 @@ fn tree(m: &mut Shape, base: Vec3, size: f32, kind: usize) {
                 (4, 6),
                 |_, _| PINE_LIGHT,
             );
+            m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
+            m.lit();
         }
         1 => {
             m.column(base - Vec3::Y * 0.5, 1.6 * size, (0.2, 0.2), 5, TRUNK);
-            m.column(base + Vec3::Y * 0.6 * size, 2.6 * size, (0.65 * size, 0.95 * size), 6, PINE);
-            m.column(base + Vec3::Y * 3.2 * size, 6.0 * size, (0.95 * size, 0.0), 6, PINE);
+            // Full at the bottom and round up to a slim tip.
+            let rings = [(0.12, 0.5), (0.72, 1.0), (0.98, 2.6), (0.90, 4.6), (0.58, 7.0), (0.0, 9.4)];
+            m.surface(Surface::Leaves).lathe(base, &rings.map(|(r, y)| (r * size, y * size)), 8, |_| PINE).lit();
         }
         _ => {
-            m.sphere(base, Vec3::new(1.5, 1.0, 1.4) * size, (4, 6), |r, _| {
+            let from = m.count();
+            m.surface(Surface::Leaves).sphere(base, Vec3::new(1.5, 1.0, 1.4) * size, (4, 7), |r, _| {
                 if r < 3 { PINE_LIGHT } else { GRASS }
             });
+            m.bend(from, |p| p - base);
+            m.lit();
         }
     }
 }
@@ -437,14 +445,16 @@ pub fn near_pine(m: &mut Shape, base: Vec3, size: f32, seed: i32) {
         m.rod(fork - Vec3::Y * 0.2 * size, c, 0.09 * size, 4, TRUNK);
         let from = m.count();
         let wide = (1.75 + r(i + 30) * 0.45) * size;
-        m.sphere(c, Vec3::new(wide, (0.72 + r(i + 40) * 0.2) * size, wide), (4, 8), |row, _| if row < 2 { PINE } else { PINE_LIGHT });
+        m.surface(Surface::Leaves).sphere(c, Vec3::new(wide, (0.72 + r(i + 40) * 0.2) * size, wide), (4, 8), |row, _| if row < 2 { PINE } else { PINE_LIGHT });
         // Rounder light on it than its faces have, as on the trees of the other courses.
         m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
+        m.lit();
     }
     let c = top + Vec3::Y * 0.75 * size;
     let from = m.count();
-    m.sphere(c, Vec3::new(1.9, 0.85, 1.8) * size, (4, 8), |_, _| PINE_LIGHT);
+    m.surface(Surface::Leaves).sphere(c, Vec3::new(1.9, 0.85, 1.8) * size, (4, 8), |_, _| PINE_LIGHT);
     m.bend(from, |p| (p - c) * Vec3::new(1.0, 3.0, 1.0));
+    m.lit();
 }
 
 /// A white house with a tiled roof. Its front looks at whoever comes along the road, and one side at the road.
@@ -911,7 +921,9 @@ fn setup(
         Tonemapping::None,
         DebandDither::Disabled,
         ShadowFilteringMethod::Hardware2x2,
-        MotionBlur { shutter_angle: 0.7, samples: BLUR_SAMPLES },
+        MotionBlur { shutter_angle: 0.58, samples: BLUR_SAMPLES },
+        // The ink lines are found in it. Motion blur does not ask for it any more, and without it there are none.
+        DepthPrepass,
         // Sorts lamps into parts of the picture, and there are hardly any but the sun.
         ClusterConfig::Single,
         Print::default(),
@@ -1066,6 +1078,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     });
     let bends = bends.collect();
     let mut pieces = build();
+    pieces.iter_mut().for_each(|piece| _ = piece.shape.as_ground());
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
         let hole = along(road, COURSE_LENGTH);
         for piece in &mut pieces {
