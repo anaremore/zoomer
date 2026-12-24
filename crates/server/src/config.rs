@@ -125,7 +125,7 @@ pub struct Preset {
 }
 
 const TRAFFIC: [&str; SPACINGS.len()] = ["light", "medium", "heavy", "none"];
-const MODES: [&str; 6] = ["golf", "race", "cut up", "getaway", "party night", "downhill"];
+const MODES: [&str; 7] = ["golf", "race", "cut up", "getaway", "party night", "downhill", "car meet"];
 const OFF_ON: [&str; 2] = ["off", "on"];
 const CARS: [&str; 2] = ["any car", "golf carts"];
 
@@ -338,6 +338,8 @@ impl WrittenLobby {
             Road::CutUp
         } else if mode == 5 {
             Road::Downhill
+        } else if mode == 6 {
+            Road::CarMeet
         } else if party {
             // A bit of everything.
             Road::default()
@@ -347,7 +349,7 @@ impl WrittenLobby {
         };
         let word = |what, word: &Option<String>, words: &[&str]| word.as_ref().map(|w| choose(what, w, words)).transpose();
         let contact = word("contact", &self.contact, &OFF_ON)?;
-        let mode = [Mode::Golf, Mode::Race, Mode::Race, Mode::Getaway, Mode::Golf, Mode::Race][mode];
+        let mode = [Mode::Golf, Mode::Race, Mode::Race, Mode::Getaway, Mode::Golf, Mode::Race, Mode::Race][mode];
         if road == Road::PuttPalace && mode != Mode::Golf {
             return Err(format!("{} is only for golf", road.name()));
         }

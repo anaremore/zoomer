@@ -88,6 +88,11 @@ impl Traffic {
         self
     }
 
+    /// The same once it has begun, for whoever comes in later.
+    pub fn set_player(&mut self, slot: usize, car: CarKind, paint: u32) {
+        self.world.set_player(slot, car, paint);
+    }
+
     /// The places on the tees of the putting course.
     pub fn line_up(&mut self, row: sim::putt::Row, first: usize) {
         self.world.line_up(row, first, &[]);

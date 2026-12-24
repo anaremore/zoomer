@@ -14,7 +14,7 @@
 
 use std::sync::OnceLock;
 
-use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, putt, quarry, studio};
+use crate::{COURSE_LENGTH, CarKind, GRAVITY, HALF_ROAD, ROUGH as SHOULDER, cutup::LAP, downhill, exact::Exact, meet, putt, quarry, studio};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Road {
@@ -34,6 +34,8 @@ pub enum Road {
     MovieStudio,
     /// Steep, and without engines: see `downhill.rs`. Not in `EVERY`, as it is chosen as a mode.
     Downhill,
+    /// The parking lot of a mall, to hang out in: see `meet.rs`. Not in `EVERY`, as nothing is played there.
+    CarMeet,
 }
 
 /// What is under the wheels, from the best to the worst.
@@ -153,7 +155,7 @@ impl Road {
 
     /// Unknown numbers become the default road.
     pub fn from_index(index: u8) -> Self {
-        if let Some(own) = [Road::CutUp, Road::Downhill].into_iter().find(|r| r.index() == index) {
+        if let Some(own) = [Road::CutUp, Road::Downhill, Road::CarMeet].into_iter().find(|r| r.index() == index) {
             return own;
         }
         Self::EVERY.into_iter().find(|r| r.index() == index).unwrap_or_default()
@@ -173,7 +175,7 @@ impl Road {
             Road::MidnightSpiral => CarKind::Dogleg,
             Road::BeachBoulevard => CarKind::Woodie,
             // None turns up here, so it is one that everybody has anyway.
-            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill => CarKind::Coupe,
+            Road::PuttPalace | Road::CutUp | Road::QuarryDrop | Road::MovieStudio | Road::Downhill | Road::CarMeet => CarKind::Coupe,
         }
     }
 
@@ -189,6 +191,7 @@ impl Road {
             Road::QuarryDrop => "Quarry Drop",
             Road::MovieStudio => "Movie Studio",
             Road::Downhill => "Downhill Lie",
+            Road::CarMeet => "Fairway Mall",
         }
     }
 
@@ -204,13 +207,14 @@ impl Road {
             Road::QuarryDrop => "Seven jumps down to the pond. Land on your wheels",
             Road::MovieStudio => "Six film sets in a row. Mind the falling scenery",
             Road::Downhill => "No engines. Only gravity, steering and brakes",
+            Road::CarMeet => "Show off your car, talk and look around. Nobody wins",
         }
     }
 
     /// Whether the cars of players push each other here, unless whoever sets up the match
     /// says otherwise.
     pub fn contact(self) -> bool {
-        matches!(self, Road::PuttPalace | Road::Downhill)
+        matches!(self, Road::PuttPalace | Road::Downhill | Road::CarMeet)
     }
 
     /// Strokes for a good round, after style. In half of its rounds the bot needs more.
@@ -221,7 +225,7 @@ impl Road {
             Road::CoastBends | Road::RoughSide => 21,
             Road::BeachBoulevard => 25,
             Road::PuttPalace => putt::par(),
-            Road::CutUp => 0,
+            Road::CutUp | Road::CarMeet => 0,
             Road::QuarryDrop => 13,
             Road::MovieStudio => 21,
             Road::Downhill => 9,
@@ -235,7 +239,7 @@ impl Road {
             Road::MidnightSpiral => 195.0,
             Road::CoastBends | Road::RoughSide => 200.0,
             Road::BeachBoulevard => 220.0,
-            Road::PuttPalace | Road::CutUp => 360.0,
+            Road::PuttPalace | Road::CutUp | Road::CarMeet => 360.0,
             Road::QuarryDrop => 150.0,
             Road::MovieStudio => 205.0,
             Road::Downhill => 85.0,
@@ -245,7 +249,7 @@ impl Road {
     /// One over the radius at a distance along the road. Positive turns right.
     pub fn curvature(self, s: f32) -> f32 {
         let bends: &[Bend] = match self {
-            Road::LongDrive | Road::PuttPalace => &[],
+            Road::LongDrive | Road::PuttPalace | Road::CarMeet => &[],
             Road::CoastBends => &COAST,
             Road::RoughSide => &ROUGH,
             Road::MidnightSpiral => &SPIRAL,
@@ -267,7 +271,7 @@ impl Road {
 
     fn climbs(self) -> &'static [Climb] {
         match self {
-            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio => &[],
+            Road::LongDrive | Road::CoastBends | Road::RoughSide | Road::BeachBoulevard | Road::PuttPalace | Road::MovieStudio | Road::CarMeet => &[],
             Road::MidnightSpiral => &SPIRAL_CLIMBS,
             Road::CutUp => &HIGHWAY_CLIMBS,
             Road::QuarryDrop => &quarry::CLIMBS,
@@ -282,7 +286,11 @@ impl Road {
 
     /// Nothing gets any further than this.
     pub fn end(self) -> f32 {
-        COURSE_LENGTH + if self == Road::CutUp { LAP } else { 500.0 }
+        match self {
+            Road::CarMeet => meet::END,
+            Road::CutUp => COURSE_LENGTH + LAP,
+            _ => COURSE_LENGTH + 500.0,
+        }
     }
 
     /// Height of the road above the start, in meters.
@@ -414,6 +422,9 @@ impl Road {
             let (left, right) = putt::hole_at(s).across;
             return (if side > 0.0 { right } else { -left }, 0.0);
         }
+        if self == Road::CarMeet {
+            return (meet::HALF, 0.0);
+        }
         if self == Road::QuarryDrop && side > 0.0 {
             return (quarry::EDGE, 0.0);
         }
@@ -446,7 +457,7 @@ impl Road {
             return studio::ground(x, s);
         }
         // Felt holds a tire as well as a road does.
-        if x.abs() <= SHOULDER || self == Road::PuttPalace {
+        if x.abs() <= SHOULDER || matches!(self, Road::PuttPalace | Road::CarMeet) {
             return Ground::Road;
         }
         if x > 0.0 {

@@ -161,6 +161,13 @@ fn lying(front: usize, tick: u32) -> impl Iterator<Item = Block> {
     pieces.into_iter().filter(move |_| fallen(front, tick) >= DOWN_FLAT)
 }
 
+/// Everything solid that cars and people go around, and how high it is.
+fn boards(road: Road, tick: u32) -> impl Iterator<Item = (Block, f32)> {
+    let fronts = (0..FRONTS.len()).filter(move |_| road == Road::MovieStudio).flat_map(move |i| lying(i, tick)).map(|b| (b, FLAT));
+    let lot = meet::solids().filter(move |_| road == Road::CarMeet).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
+    fronts.chain(lot)
+}
+
 /// What something finds in its way that goes through a front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Through {
@@ -368,15 +375,17 @@ impl World {
         }
     }
 
-    /// The player's car against the fronts that lie in the road. They are as solid as a wall.
+    /// The player's car against the fronts that lie in the road, and what stands about at a meet. All of it is as solid as a wall.
     pub(crate) fn off_boards(&mut self) -> Option<Blow> {
-        if self.road != Road::MovieStudio || !(-0.1..FLAT).contains(&self.car.fall.y) {
+        if !(-0.1..100.0).contains(&self.car.fall.y) {
             return None;
         }
-        let (here, tick) = (self.car.s, self.tick);
-        let near = (0..FRONTS.len()).filter(|&i| (here - FRONTS[i]).abs() < 30.0);
         let mut worst: Option<Blow> = None;
-        for (x, s, half_width, half_length) in near.flat_map(|i| lying(i, tick)) {
+        for ((x, s, half_width, half_length), high) in boards(self.road, self.tick) {
+            let (dx, ds) = ((self.car.x - x).abs() - half_width, (self.car.s - s).abs() - half_length);
+            if dx.max(ds) > 14.0 || self.car.fall.y >= high {
+                continue;
+            }
             let mut mine = self.car.body();
             let before = (mine.vx, mine.vs);
             let mut board = Body { x, s, y: mine.y, yaw: 0.0, vx: 0.0, vs: 0.0, spin: 0.0, half_width, half_length, mass: 1e5 };
@@ -385,7 +394,7 @@ impl World {
             // Whoever is caught under one slides out from there.
             let push = mine.collide(&mut board, Contact { depth: contact.depth.min(LET_OUT), ..contact });
             self.car.take(&mine);
-            self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), FLAT);
+            self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), high.min(1.0));
             let blow = Blow::on(&mine, push / mine.mass, contact.at, contact.normal);
             if worst.is_none_or(|w| w.lost < blow.lost) {
                 worst = Some(blow);
@@ -422,11 +431,11 @@ impl World {
 // --------------------------------------------------------------------- Ball
 
 /// The same for somebody on foot, who can't climb them.
-pub(crate) fn keep_off_boards(w: &mut Walker, tick: u32) {
-    if w.y >= FLAT {
-        return;
-    }
-    for (x, s, wide, long) in (0..FRONTS.len()).flat_map(|i| lying(i, tick)) {
+pub(crate) fn keep_off_boards(w: &mut Walker, road: Road, tick: u32) {
+    for ((x, s, wide, long), high) in boards(road, tick) {
+        if w.y >= high {
+            continue;
+        }
         let (dx, ds) = (w.x - x, w.s - s);
         let inside = (wide + GIRTH - dx.abs(), long + GIRTH - ds.abs());
         if inside.0 <= 0.0 || inside.1 <= 0.0 {

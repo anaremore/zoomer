@@ -45,7 +45,7 @@ pub struct House {
     pub voice: bool,
     pub chat: bool,
     /// For lobbies that players open: whether they can have a password, and what can
-    /// be played there. One bit for each mode, with Cut Up, Getaway, Party Night and Downhill after golf and races, course, amount of traffic, `sim::Harm`
+    /// be played there. One bit for each mode, with Cut Up, Getaway, Party Night, Downhill and Car Meet after golf and races, course, amount of traffic, `sim::Harm`
     /// and `sim::Forecast`, and for contact off and on.
     pub passwords: bool,
     pub modes: u8,
@@ -96,6 +96,9 @@ impl House {
         if setup.is_downhill() {
             return has(self.modes, DOWNHILL);
         }
+        if setup.is_meet() {
+            return has(self.modes, MEET) && has(self.weather, setup.weather) && has(self.contact, setup.contact.into());
+        }
         if setup.is_party() {
             return self.offers(Event::PARTY)
                 && has(self.traffic, setup.density)
@@ -124,6 +127,9 @@ impl House {
         }
         if event.road == sim::Road::Downhill.index() {
             return self.modes >> DOWNHILL & 1 == 1;
+        }
+        if event.road == sim::Road::CarMeet.index() {
+            return self.modes >> MEET & 1 == 1;
         }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
         self.modes >> place(mode) & 1 == 1 && self.plays(event.road)
@@ -163,7 +169,8 @@ impl House {
         });
         let highway = [false, true].map(|contact| Setup { road: sim::Road::CutUp.index(), contact, ..usual });
         let hill = Setup { road: sim::Road::Downhill.index(), mode: Mode::Race, ..usual };
-        all.find(|s| self.allows(s)).or(highway.into_iter().chain([hill]).find(|s| self.allows(s))).unwrap_or(usual).tidy()
+        let meet = [true, false].map(|contact| Setup { road: sim::Road::CarMeet.index(), contact, ..usual });
+        all.find(|s| self.allows(s)).or(highway.into_iter().chain([hill]).chain(meet).find(|s| self.allows(s))).unwrap_or(usual).tidy()
     }
 
     pub(crate) fn is_sane(&self) -> bool {
@@ -177,6 +184,8 @@ const CUT_UP: u8 = 2;
 const PARTY: u8 = 4;
 /// Also a road, like Cut Up, but with and without a ball.
 const DOWNHILL: u8 = 5;
+/// A road as well.
+const MEET: u8 = 6;
 
 /// The same for the others.
 fn place(mode: Mode) -> u8 {
@@ -187,7 +196,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::Downhill as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::CarMeet as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.

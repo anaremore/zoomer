@@ -231,6 +231,8 @@ pub enum ToServer {
     Spikes,
     /// Of the rules on offer for the next event of Party Night, from whoever is asked.
     PickRule(u8),
+    /// Host only: everybody goes back to the lobby. Only at a car meet, which has no end otherwise.
+    CloseMeet,
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -1162,6 +1164,11 @@ impl Setup {
         self.road == sim::Road::Downhill.index()
     }
 
+    /// In front of the mall, where nobody wins, nothing ends and people come and go.
+    pub fn is_meet(&self) -> bool {
+        self.road == sim::Road::CarMeet.index()
+    }
+
     /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
     pub fn is_getaway(&self) -> bool {
         self.mode == Mode::Getaway && sim::Road::LEGENDARY.iter().any(|r| r.index() == self.road)
@@ -1203,6 +1210,9 @@ impl Setup {
             // Bumping into each other is half of it, and there is no time to mend anything.
             let mode = if self.mode == Mode::Golf { Mode::Golf } else { Mode::Race };
             return Self { mode, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), weather: 0, contact: true, balls: true, carts: true, ..self };
+        }
+        if self.is_meet() {
+            return Self { mode: Mode::Race, density: SPACINGS.len() as u8 - 1, damage: sim::Harm::Off.index(), balls: true, carts: true, ..self };
         }
         if self.is_getaway() {
             // Without anybody in the way, or with cars that go through each other, there is nothing to it.

@@ -23,6 +23,7 @@ mod garage;
 mod ghost;
 mod hops;
 mod input;
+pub mod meet;
 mod pit;
 #[cfg(test)]
 mod proof;
@@ -1162,6 +1163,8 @@ impl World {
             self.open_quarry();
         } else if road == Road::MovieStudio {
             self.open_studio();
+        } else if road == Road::CarMeet {
+            self.open_meet();
         } else if road.coasts() {
             self.open_hill();
         } else {
@@ -1172,7 +1175,7 @@ impl World {
 
     pub fn with_harm(mut self, harm: Harm) -> Self {
         // Nothing breaks on the endless road, whatever was asked for: there is no time to mend it. Nor without an engine.
-        self.harm = if self.is_cut_up() || self.is_downhill() { Harm::Off } else { harm };
+        self.harm = if self.is_cut_up() || self.is_downhill() || self.is_meet() { Harm::Off } else { harm };
         self
     }
 
@@ -1592,7 +1595,7 @@ impl World {
         if self.role == Role::Guided {
             self.against_rivals(events);
         }
-        if self.is_cut_up() {
+        if self.is_cut_up() || self.is_meet() {
             return;
         }
         if self.chase.is_some() {
@@ -1730,6 +1733,12 @@ impl World {
             let (x, s) = round.row.car(round.hole, self.me.into());
             self.car = Car { x, s, damage: self.car.damage, ailing: self.car.ailing, ..Car::new(self.car.kind) };
             self.invulnerable = 2.0;
+            return;
+        }
+        if self.is_meet() {
+            // Right where it is, on its wheels again.
+            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, ..Car::new(self.car.kind) };
+            self.invulnerable = 1.0;
             return;
         }
         let back = match &self.chase {

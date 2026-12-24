@@ -3,6 +3,7 @@
 
 mod chase;
 mod cutup;
+mod lot;
 mod night;
 mod putt;
 
@@ -798,6 +799,9 @@ impl Rooms {
                     party.start(now)
                 }
             }
+            ToServer::CloseMeet => {
+                if is_host { party.close_meet() } else { Some(Notice::HostOnly) }
+            }
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -1293,7 +1297,7 @@ impl Party {
 
     fn start(&mut self, now: u64) -> Option<Notice> {
         let present = || self.seats.iter().filter(|s| s.is_there());
-        if present().count() < 2 {
+        if present().count() < self.fewest() {
             return Some(Notice::NeedPlayers);
         }
         if present().any(|s| !s.is_ready() && s.id != self.host) {
@@ -1305,7 +1309,7 @@ impl Party {
 
     /// Once most people are ready, the host doesn't have to wait for the others.
     fn count_down(&mut self, now: u64) -> Option<Notice> {
-        if self.seats.iter().filter(|s| s.is_there()).count() < 2 {
+        if self.seats.iter().filter(|s| s.is_there()).count() < self.fewest() {
             return Some(Notice::NeedPlayers);
         }
         let people = || self.seats.iter().filter(|s| s.is_there() && s.bot.is_none());
@@ -1319,7 +1323,7 @@ impl Party {
     /// The end of that countdown. Returns whether anything changed.
     fn go_at_zero(&mut self, now: u64) -> bool {
         let Some(at) = self.starts else { return false };
-        if self.seats.iter().filter(|s| s.is_there()).count() < 2 {
+        if self.seats.iter().filter(|s| s.is_there()).count() < self.fewest() {
             self.starts = None;
         } else if now >= at {
             self.begin(now);
@@ -1339,7 +1343,7 @@ impl Party {
             changed |= seat.away != away;
             seat.away = away;
         }
-        changed
+        changed | self.let_in(now)
     }
 
     /// Asks somebody to go, and doesn't let them in again for a while.
@@ -1463,7 +1467,7 @@ impl Party {
         }
         let mut present = self.seats.iter().filter(|s| !s.gone && s.lost.is_none());
         let anyone = present.clone().any(|s| s.bot.is_none());
-        let ready = anyone && present.clone().count() >= 2 && present.all(Seat::is_ready);
+        let ready = anyone && present.clone().count() >= self.fewest() && present.all(Seat::is_ready);
         self.starts = ready.then(|| self.starts.unwrap_or(now + micros(config.countdown)));
         if self.starts.is_some_and(|at| now >= at) {
             self.staff(agency);
@@ -1496,7 +1500,7 @@ impl Party {
         if let Seat { friend: Some(who), wins: 1.., .. } = self.seats[at] {
             self.keep_wins(who, self.seats[at].wins);
         }
-        if playing && self.seats[at].playing {
+        if playing && self.seats[at].playing && !self.setup.is_meet() {
             // Keep them on the scorecard.
             self.seats[at].gone = true;
             if let Some(ears) = self.seats[at].ears.take() {
@@ -2025,7 +2029,7 @@ impl Party {
         let last_call = self.time_limits(config).1;
         let Phase::Playing { number, start, deadline } = self.phase else { return Ok(()) };
         // There every hole is told by itself, and a highway without an end has no finish.
-        if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() {
+        if self.is_putt() || self.setup.is_cut_up() || self.setup.is_getaway() || self.setup.is_meet() {
             return Ok(());
         }
         let traffic = self.traffic.as_ref();
@@ -2081,6 +2085,12 @@ impl Party {
     /// they like, while the lobby goes on.
     fn end_if_done(&mut self) {
         let playing = matches!(self.phase, Phase::Playing { .. });
+        if playing && self.setup.is_meet() {
+            if !self.seats.iter().any(|s| s.playing) {
+                self.lobby();
+            }
+            return;
+        }
         if playing && self.seats.iter().all(|s| !s.playing || s.result.is_some()) {
             if self.tonight.is_some() {
                 return self.event_over();
@@ -2185,6 +2195,10 @@ impl Party {
         let tick = tick_at(start, now);
         // Whoever only watches the end of a match is not away right after it.
         self.seats.iter_mut().filter(|s| s.playing).for_each(|s| s.touched = now);
+        if self.setup.is_meet() {
+            // It goes on for as long as anybody likes.
+            return false;
+        }
         // Out, and nothing more to see.
         let mut over = false;
         for seat in self.seats.iter_mut().filter(|s| s.playing && s.result.is_none() && s.lives.is_over(tick)) {
@@ -2232,7 +2246,8 @@ impl Party {
             return false;
         }
         let Bots { count, skill } = self.bots;
-        let wanted = if self.people() == 0 { 0 } else { (count as usize).min((self.capacity as usize).saturating_sub(self.people())) };
+        // They only know how to race.
+        let wanted = if self.people() == 0 || self.setup.is_meet() { 0 } else { (count as usize).min((self.capacity as usize).saturating_sub(self.people())) };
         let before = self.seats.len();
         let mut kept = 0;
         self.seats.retain(|s| {
@@ -4056,6 +4071,37 @@ mod tests {
         // Beside a friend, or where the last one ended.
         assert_eq!(go(&mut t, GO_TICK + 492, from + 60_00, (1, 0)), (0, from + 60_00, 2));
         assert!(t.room().players[0].best == points);
+    }
+
+    #[test]
+    fn people_come_and_go_at_a_meet_until_the_host_closes_it() {
+        let mut t = Table::new(1);
+        let setup = Setup { road: sim::Road::CarMeet.index(), ..t.room().setup };
+        t.say(0, ToServer::Setup(setup)).unwrap();
+        // The first one waits there for the others.
+        t.start();
+        // Longer than any match may take.
+        t.wait(3700.0);
+        let code = t.seats[0].0.code.clone();
+        for i in 1..4 {
+            assert_eq!(t.enter(&format!("P{i}"), join(&code, "")).unwrap(), i);
+            t.wait(0.5);
+            assert!(t.seat(i).playing && usize::from(t.seat(i).slot) == i);
+            // At once somewhere in the lot, without anybody having to believe a leap.
+            let Phase::Playing { start, .. } = t.room().phase else { panic!() };
+            let last = t.last(i);
+            t.say(i, play(State { tick: tick_at(start, t.now), ..last })).unwrap();
+            assert!(t.last(i).tick > last.tick && t.seat(i).strikes == 0);
+        }
+        t.say(1, ToServer::Leave).unwrap();
+        t.wait(0.5);
+        let again = t.enter("Late", join(&code, "")).unwrap();
+        t.wait(0.5);
+        assert!(t.seat(again).slot == 1 && t.room().players.len() == 4);
+        t.say(2, ToServer::CloseMeet).unwrap();
+        assert!(matches!(t.room().phase, Phase::Playing { .. }));
+        t.say(0, ToServer::CloseMeet).unwrap();
+        assert!(t.room().phase == Phase::Lobby && t.over().is_none());
     }
 
     /// The same for mini golf: what is on the cards of three bots, hole by hole. The person may give

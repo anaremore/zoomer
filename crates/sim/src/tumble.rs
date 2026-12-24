@@ -734,7 +734,7 @@ impl World {
     /// Whether a car that lies there is put back onto the road as after any crash, because nobody can get out or because
     /// others wait for them. A robber on the roof has to see how to get away.
     pub fn is_set_right(&self) -> bool {
-        self.is_downhill() || self.is_cut_up() || self.chase.is_some() && !self.is_robber()
+        self.is_downhill() || self.is_cut_up() || self.is_meet() || self.chase.is_some() && !self.is_robber()
     }
 
     /// How a car goes on lying there without its driver.
