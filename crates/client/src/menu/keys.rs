@@ -162,7 +162,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
     let device = v.menu.device;
     let names = v.names;
     let groups: &[&[Group]] = match device {
-        Device::Keyboard => &[&[Group::Driving], &[Group::Walking, Group::Others], &[Group::Alone, Group::Rest]],
+        Device::Keyboard => &[&[Group::Driving], &[Group::Riding, Group::Walking, Group::Others], &[Group::Alone, Group::Rest]],
         _ => &[&[Group::Driving], &[Group::Walking, Group::Others, Group::Rest]],
     };
     let (label, cell, again) = if device == Device::Keyboard { (185.0, 112.0, 46.0) } else { (230.0, 185.0, 60.0) };
@@ -174,6 +174,7 @@ pub fn page(v: &View, rows: Rows) -> Vec<El> {
             }
             let title = match group {
                 Group::Driving => "In the car",
+                Group::Riding => "On a bike",
                 Group::Walking => "On foot",
                 Group::Others => "With others",
                 Group::Alone => "Playing alone",

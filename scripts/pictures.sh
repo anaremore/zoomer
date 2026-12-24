@@ -1,12 +1,12 @@
 #!/bin/sh
-# Takes the pictures and clips of the README again, in docs/pictures:
+# Takes the pictures of the README again, in docs/pictures:
 #
 #     scripts/pictures.sh             # all of them
 #     scripts/pictures.sh spiral      # one, or all whose names begin like that
 #
 # What is in each is in scripts/pictures.txt. The others come from the walk
 # through the menus (shop), from the pictures of what moves (hole), and from a real match between three
-# copies of the game (match and finish). Look at those two: nobody can say beforehand who will be in view.
+# copies of the game (match and getaway, which you pick yourself). Look at those two: nobody can say beforehand who will be in view.
 # Needs ffmpeg, and Python with Pillow for the banner. No window opens, and no settings are touched.
 set -eu
 cd "$(dirname "$0")/.."
@@ -42,12 +42,6 @@ for picture in "$raw"/*.png; do
     name=$(basename "$picture" .png)
     wanted "$name" || continue
     case $name in
-    *-000) # The first of a clip. Every third of 60 frames a second.
-        name=${name%-000}
-        ffmpeg -v error -y -framerate 20 -i "$raw/$name-%03d.png" -vf "scale=720:-2:flags=lanczos" \
-            -c:v libwebp_anim -quality 62 -compression_level 4 -loop 0 "$out/$name.webp"
-        ;;
-    *-[0-9][0-9][0-9]) ;;
     banner) python scripts/banner.py "$picture" "$out/banner.jpg" ;;
     *) still "$picture" "$name" ;;
     esac
@@ -63,28 +57,37 @@ if wanted hole; then
     still "$raw/reel/blast_kraken-end-01.png" hole
 fi
 
-if wanted match || wanted finish; then
+# Three copies of the game on a server of our own: online KIND CAR CAR CAR SWITCHES
+online() {
+    kind=$1 a=$2 b=$3 c=$4
+    shift 4
     PORT=$port HOST=127.0.0.1 "$raw/zoomer-pictures-server$end" > "$raw/server.log" &
     server=$!
     trap 'kill $server 2> /dev/null || true' EXIT
     sleep 1
+    part="--net-create --net-players 3" car=$a
     for player in Robin Jo Sam; do
-        car=0
-        part="--net-join first"
-        case $player in
-        Robin) part="--net-create --net-players 3" car=1 ;;
-        Jo) car=4 ;;
-        esac
-        mkdir -p "$raw/$player"
+        mkdir -p "$raw/$kind/$player"
         # shellcheck disable=SC2086
-        "$game" $part --net-server ws://127.0.0.1:$port/play --race --road 4 --net-name $player --net-car $car \
-            --net-shots "$raw/$player" --size 1600x900 > "$raw/$player.log" 2>&1 &
+        "$game" $part --net-server ws://127.0.0.1:$port/play "$@" --net-name $player --net-car $car --bot \
+            --net-shots "$raw/$kind/$player" --size 1600x900 > "$raw/$kind/$player.log" 2>&1 &
         last=$!
+        part="--net-join first" car=$([ $player = Robin ] && echo $b || echo $c)
         sleep 5
     done
     wait $last
     sleep 5
-    still "$raw/Sam/3.png" match
-    still "$raw/Robin/cheer-0-0.png" finish
+    kill $server 2> /dev/null || true
+}
+
+if wanted match; then
+    online match 1 19 3 --race --road 4
+    still "$raw/match/Robin/0.png" match
+fi
+
+if wanted getaway; then
+    online getaway 1 6 6 --getaway --road 4
+    # Look for one with the police in it.
+    ls "$raw/getaway"/*/*.png
 fi
 ls -l "$out"

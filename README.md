@@ -37,16 +37,27 @@ download has the rest, also what to do if something goes wrong.
 
 ## The idea
 
-<img src="docs/pictures/golf.webp" width="100%" alt="The car hits the giant ball, which flies off over the traffic">
+<img src="docs/pictures/golf.jpg" width="100%" alt="The giant pink ball rolls down the highway, with a blue muscle car behind it">
 
 There is a giant golf ball on the highway. Hit it with your car, chase it through traffic, and get it into the hole at
 the end of the road. Few strokes are good. So is being fast. Hitting a bus is neither.
 
-Or leave the ball at home and **race**. Or rob a bank: in **Getaway** one of you runs with the loot, the others are the
-police, and then somebody else is the robber. Or take the engines out: **Downhill** is four rounds down a mountain, in whatever is drawn
-for you.
+Or leave the ball at home and do something else:
 
-## Five courses
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/cut-up.jpg" width="100%" alt="A blue muscle car squeezes between two trucks"><br><b>Race and Cut Up</b><br>First one home wins. Or never arrive at all: Cut Up has no end, only traffic, and it pays for every gap you squeeze through.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/getaway.jpg" width="100%" alt="A pink police car closes in on the robber, whose loot flies off"><br><b>Getaway</b><br>One of you runs with the loot, the others are the police. Then somebody else is the robber.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/putt-palace.jpg" width="100%" alt="A pink ball on the green, in front of a windmill"><br><b>Putt Palace</b><br>Mini golf, by golf cart. There is a windmill, of course, and a volcano.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/downhill.jpg" width="100%" alt="A golf cart without an engine rolls down a green mountain"><br><b>Downhill</b><br>Four rounds down a mountain without engines, in whatever is drawn for you.</td>
+  </tr>
+</table>
+
+**Party Night** mixes them into five short events, and whoever is last picks a silly rule for the next one.
+
+## Seven courses
 
 <table>
   <tr>
@@ -59,6 +70,10 @@ for you.
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/pictures/beach-boulevard.jpg" width="100%" alt="A golf cart on a beach road with palms and hotels"><br><b>Beach Boulevard</b><br>Round the cove, or straight over the boardwalk.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/quarry-drop.jpg" width="100%" alt="A school bus in the air above a quarry"><br><b>Quarry Drop</b><br>Ramps and ledges, all the way to the bottom. Buses fly too.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/movie-studio.jpg" width="100%" alt="The foot of a giant mole comes down on the road in front of the car"><br><b>Movie Studio</b><br>One film set after the other, and all of them are filming.</td>
     <td width="50%" valign="top"><img src="docs/pictures/rain.jpg" width="100%" alt="Rain, grey sky and spray behind the car"><br><b>Any of them in the rain</b><br>Less grip. More to look at.</td>
   </tr>
 </table>
@@ -67,25 +82,26 @@ for you.
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/drift.webp" width="100%" alt="A car sliding sideways through a bend, with smoke from its tires"><br><b>Drifts, near misses and cutting up traffic</b> earn style points. In golf they take strokes off as well.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/crash.webp" width="100%" alt="The replay of a crash that threw the driver out of the car"><br><b>Big crashes.</b> You fly out, and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/bikes.jpg" width="100%" alt="A rider on a motorcycle with the front wheel in the air"><br><b>Four motorcycles.</b> They lean, fit between two cars, and throw you off. Wheelies, endos and flips earn points, if you land them.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/drift.jpg" width="100%" alt="A car sliding sideways through a bend"><br><b>Drifts, near misses and jumps</b> earn style points in every mode. In golf they take strokes off as well.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A yellow sports car chasing the car of another player, with a name above it"><br><b>Matches for up to four,</b> with voice chat, friends, and bots for empty seats. Everybody may hit everybody's ball.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/crash.jpg" width="100%" alt="A crash on the highway"><br><b>Big crashes.</b> Cars roll over, and you fly out and get to see it again in slow motion. Then you haunt the traffic for a while.</td>
+    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver on foot on the beach road, with traffic coming"><br><b>You can get out.</b> At any speed. Repair your car, put it back on its wheels, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/match.jpg" width="100%" alt="A pink car and a motorcycle at the start of a race on the beach road, with green lights above them"><br><b>Matches for up to four,</b> with voice chat, friends, emotes, and bots for empty seats. Everybody may hit everybody's ball.</td>
     <td width="50%" valign="top"><img src="docs/pictures/hole.jpg" width="100%" alt="A huge orange tentacle comes out of the hole and reaches for the pink ball"><br><b>Something lives in the hole,</b> and you get to own it once you have finished every course. Fireworks are for sale.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars, four bikes and a shop.</b> Style points buy paint, horns, a hot dog that dances on your roof, and a helicopter that drops you off at the start. The best things have to be earned. Nothing in the shop makes you faster, but three of the bikes in the garage cost points too, and one of those does.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/on-foot.jpg" width="100%" alt="The driver flies over the roof of a car on the beach road"><br><b>You can get out.</b> At any speed. Repair your car, borrow somebody else's, or stop the traffic by standing in it. This doesn't always work.</td>
-  </tr>
-  <tr>
+    <td width="50%" valign="top"><img src="docs/pictures/shop.jpg" width="100%" alt="The shop: a hot dog in sunglasses dances on the roof of a police car"><br><b>Seven cars and a shop.</b> Style points buy paint, horns, a hot dog that dances on your roof, and a helicopter that drops you off at the start. The best things have to be earned. Nothing in the shop makes you faster, except that three of the bikes cost points too, and one of those does.</td>
     <td width="50%" valign="top"><img src="docs/pictures/cockpit.jpg" width="100%" alt="The view from the driver's seat, with the hands on the wheel"><br><b>Made for a steering wheel,</b> with force feedback, three pedals and paddles. A gamepad or a keyboard does it too.</td>
-    <td width="50%" valign="top"><img src="docs/pictures/finish.jpg" width="100%" alt="A battered pink car crosses the finish line. The commentator says: Home. With most of the car."><br><b>Leaderboards</b> for each course. The commentator is not impressed.</td>
   </tr>
 </table>
 
-The leaderboards are for this week's traffic and for good, and every round on them can be watched. A few
-legendary cars turn up in the traffic on some nights. Whoever steals one and finishes in it gets to keep it.
+There is music for every mode, and a commentator who is not impressed. The **leaderboards** are for this week's traffic
+and for good, and every round on them can be watched. A few legendary cars turn up in the traffic on some nights. Whoever
+steals one and finishes in it gets to keep it.
 
 ## Controls
 
@@ -95,6 +111,7 @@ legendary cars turn up in the traffic on some nights. Whoever steals one and fin
 | Handbrake | Space | A | clutch or square |
 | Boost | Shift | RB | right paddle |
 | Lob the ball | Ctrl | LB | left paddle |
+| Lean on a bike | K and I, or pull the mouse with its left button held | left stick, back or ahead | triangle, then gas or brake |
 | Camera | Tab | Y | circle |
 | Get out, in, or steal | C | D-pad down | arrow pad up |
 | Horn | F | left stick click | cross |

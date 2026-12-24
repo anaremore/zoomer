@@ -79,6 +79,7 @@ struct Place {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Driving,
+    Riding,
     Walking,
     Others,
     Alone,
@@ -99,8 +100,9 @@ impl Action {
 
     pub fn group(self) -> Group {
         match self {
-            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Camera | LookLeft | LookRight
+            Gas | Brake | Left | Right | Handbrake | Boost | Lob | GearDown | GearUp | Trick | Camera | LookLeft | LookRight
             | LookBack | Horn | Siren => Group::Driving,
+            LeanBack | LeanAhead => Group::Riding,
             Door | Run | Jump | Fix => Group::Walking,
             Chat | Talk | Phrase(_) => Group::Others,
             Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Group::Alone,
@@ -121,8 +123,8 @@ impl Action {
             GearDown => "Gear down, reverse",
             GearUp => "Gear up",
             Trick => "Bike tricks (hold)",
-            LeanBack => "Lean back on a bike",
-            LeanAhead => "Lean ahead on a bike",
+            LeanBack => "Lean back",
+            LeanAhead => "Lean ahead",
             Camera => "Camera",
             LookLeft => "Look left",
             LookRight => "Look right",
