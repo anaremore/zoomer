@@ -7,19 +7,81 @@ use bevy::prelude::*;
 
 use crate::art::{Rgb, Shape};
 
-static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
+pub static FONT: LazyLock<FontRef<'static>> = LazyLock::new(|| {
     FontRef::try_from_slice(include_bytes!("fonts/Kanit-BoldItalic.ttf")).expect("the font is built in")
 });
+
+/// What signs are written in. Everything on the glass is in `Kanit`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    Kanit,
+    /// Narrow and plain, for traffic signs.
+    Road,
+    Deco,
+    Script,
+    Hand,
+    Comic,
+    Block,
+    Cinema,
+    West,
+    Stencil,
+    Slab,
+    /// Bent out of glass tubes.
+    Tube,
+    Fat,
+}
+
+impl Face {
+    /// The font, and how much larger than Kanit it has to be for capitals of the same height.
+    fn font(self) -> &'static (FontRef<'static>, f32) {
+        static ALL: LazyLock<Vec<(FontRef<'static>, f32)>> = LazyLock::new(|| {
+            let files: [&'static [u8]; 12] = [
+                include_bytes!("fonts/BarlowCondensed-Bold.ttf"),
+                include_bytes!("fonts/Righteous-Regular.ttf"),
+                include_bytes!("fonts/Pacifico-Regular.ttf"),
+                include_bytes!("fonts/GochiHand-Regular.ttf"),
+                include_bytes!("fonts/Bangers-Regular.ttf"),
+                include_bytes!("fonts/Bungee-Regular.ttf"),
+                include_bytes!("fonts/Limelight-Regular.ttf"),
+                include_bytes!("fonts/Rye-Regular.ttf"),
+                include_bytes!("fonts/SairaStencilOne-Regular.ttf"),
+                include_bytes!("fonts/AlfaSlabOne-Regular.ttf"),
+                include_bytes!("fonts/TiltNeon-Regular.ttf"),
+                include_bytes!("fonts/Shrikhand-Regular.ttf"),
+            ];
+            let capital = |font: &FontRef| {
+                let curves = font.outline(font.glyph_id('H')).map(|o| o.curves).unwrap_or_default();
+                let top = |c: &OutlineCurve| match c {
+                    OutlineCurve::Line(a, b) | OutlineCurve::Quad(a, _, b) | OutlineCurve::Cubic(a, _, _, b) => a.y.max(b.y),
+                };
+                curves.iter().map(top).fold(0.0, f32::max) / font.height_unscaled()
+            };
+            let usual = capital(&FONT);
+            let others = files.into_iter().map(|f| {
+                let font = FontRef::try_from_slice(f).expect("the font is built in");
+                let more = usual / capital(&font);
+                (font, more)
+            });
+            std::iter::once((FONT.clone(), 1.0)).chain(others).collect()
+        });
+        &ALL[self as usize]
+    }
+}
 
 /// Pixels that a line is high while it is cut up.
 const DETAIL: f32 = 44.0;
 /// How far a straight piece may be from the curve it stands for, in the same pixels.
 const ROUND: f32 = 0.12;
+/// How much lower a corner may be put to be level with another one, on signs.
+const LEVEL: f32 = 0.55;
 
 /// Straight pieces round everything that is ink, with y going up from the baseline, and how wide the line is.
-fn outline(text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
-    let font = FONT.as_scaled(DETAIL);
-    let scale = DETAIL / FONT.height_unscaled();
+fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
+    let (plain, more) = face.font();
+    let font = plain.as_scaled(DETAIL * more);
+    // Signs are never as near as what is written on cars.
+    let round = if face == Face::Kanit { ROUND } else { ROUND * 5.0 };
+    let scale = DETAIL * more / plain.height_unscaled();
     let (mut x, mut last, mut all) = (0.0, None, Vec::new());
     for c in text.chars() {
         let id = font.glyph_id(c);
@@ -29,7 +91,7 @@ fn outline(text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
         let at = |p: Point| Vec2::new(p.x * scale + x, p.y * scale);
         let mut edges = Vec::new();
         let mut bend = |a: Vec2, b: Vec2, c: Vec2, d: Vec2| {
-            let n = ((a - 2.0 * b + c).length().max((b - 2.0 * c + d).length()) * 0.75 / ROUND).sqrt().ceil().max(1.0) as i32;
+            let n = ((a - 2.0 * b + c).length().max((b - 2.0 * c + d).length()) * 0.75 / round).sqrt().ceil().max(1.0) as i32;
             let mut from = a;
             for k in 1..=n {
                 let (t, u) = (k as f32 / n as f32, 1.0 - k as f32 / n as f32);
@@ -38,17 +100,48 @@ fn outline(text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
                 from = to;
             }
         };
-        for curve in FONT.outline(id).map(|o| o.curves).unwrap_or_default() {
+        for curve in plain.outline(id).map(|o| o.curves).unwrap_or_default() {
             match curve {
                 OutlineCurve::Line(a, b) => bend(at(a), at(a).lerp(at(b), 1.0 / 3.0), at(a).lerp(at(b), 2.0 / 3.0), at(b)),
                 OutlineCurve::Quad(a, b, c) => bend(at(a), at(a).lerp(at(b), 2.0 / 3.0), at(c).lerp(at(b), 2.0 / 3.0), at(c)),
                 OutlineCurve::Cubic(a, b, c, d) => bend(at(a), at(b), at(c), at(d)),
             }
         }
-        all.push(edges);
+        all.push(if face == Face::Kanit { edges } else { straightened(&edges, round) });
         x += font.h_advance(id);
     }
     (all, x)
+}
+
+/// The same outline without the corners that nobody would miss, of which some fonts have very many.
+fn straightened(edges: &[(Vec2, Vec2)], round: f32) -> Vec<(Vec2, Vec2)> {
+    let mut done: Vec<(Vec2, Vec2)> = Vec::new();
+    // Corners that have been left out since the last one that stays.
+    let mut skipped: Vec<Vec2> = Vec::new();
+    for &(a, b) in edges {
+        if let Some(last) = done.last_mut().filter(|l| l.1 == a) {
+            let way = (b - last.0).normalize_or_zero();
+            let near = |p: &Vec2| (*p - last.0).perp_dot(way).abs() < round && (*p - last.0).dot(way) > 0.0;
+            if way != Vec2::ZERO && (last.1 - last.0).dot(b - a) > 0.0 && near(&a) && skipped.iter().all(near) {
+                skipped.push(a);
+                last.1 = b;
+                continue;
+            }
+        }
+        skipped.clear();
+        done.push((a, b));
+    }
+    // Every height with a corner costs a slice, so those that are nearly the same become one.
+    let mut heights: Vec<f32> = done.iter().map(|e| e.0.y).collect();
+    heights.sort_by(f32::total_cmp);
+    let mut levels: Vec<f32> = Vec::new();
+    for y in heights {
+        if levels.last().is_none_or(|l| y - l > LEVEL) {
+            levels.push(y);
+        }
+    }
+    let level = |p: Vec2| Vec2::new(p.x, levels[levels.partition_point(|l| *l <= p.y).max(1) - 1]);
+    done.iter().map(|&(a, b)| (level(a), level(b))).collect()
 }
 
 /// A slice of a letter between two heights, with its left and right side at both.
@@ -95,19 +188,28 @@ fn slices(edges: &[(Vec2, Vec2)]) -> Vec<Slice> {
 /// Adds a line of text in the x-y plane facing +z, centered on the origin. `height` is
 /// that of the whole line. Returns its width.
 pub fn letters(m: &mut Shape, text: &str, height: f32, color: Rgb) -> f32 {
-    let (all, wide) = outline(text);
+    letters_in(m, Face::Kanit, text, height, color)
+}
+
+pub fn letters_in(m: &mut Shape, face: Face, text: &str, height: f32, color: Rgb) -> f32 {
+    let (all, wide) = outline(face, text);
     let size = height / DETAIL;
     for s in all.iter().flat_map(|edges| slices(edges)) {
         let [a, b, c, d] = corners(&s).map(|p| place(p, wide, size));
-        m.quad(a, b, c, d, color);
+        // Where a slice ends in a point, one half of it has nothing to show.
+        for [a, b, c] in [[a, b, c], [a, c, d]] {
+            if (b - a).cross(c - a).length() > 1e-9 {
+                m.tri(a, b, c, color);
+            }
+        }
     }
     wide * size
 }
 
 /// The same as solid blocks that reach `back` from there, with sides in a second color.
-pub fn blocks(m: &mut Shape, text: &str, height: f32, back: Vec3, (front, side): (Rgb, Rgb)) -> f32 {
-    let wide = letters(m, text, height, front);
-    let (all, line) = outline(text);
+pub fn blocks(m: &mut Shape, face: Face, text: &str, height: f32, back: Vec3, (front, side): (Rgb, Rgb)) -> f32 {
+    let wide = letters_in(m, face, text, height, front);
+    let (all, line) = outline(face, text);
     let size = height / DETAIL;
     for edges in &all {
         for s in slices(edges) {

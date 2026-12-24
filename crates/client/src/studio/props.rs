@@ -7,20 +7,19 @@ use bevy::prelude::*;
 use super::{BRASS, CREAM, DARK, ORANGE, STEEL, TEAL, WOOD, rand, v};
 use crate::{
     art::{Rgb, Shape},
-    lettering::{blocks, letters},
+    lettering::{blocks, letters_in},
+    signs::{Face, Icon, icon, write},
 };
 
 /// A line of text no wider than `most`, facing +z.
 pub fn text(m: &mut Shape, line: &str, p: Vec3, size: f32, most: f32, color: Rgb) {
-    let mut it = Shape::new();
-    let long = letters(&mut it, line, size, color);
-    m.add(&it, Transform::from_translation(p).with_scale(v((most / long).min(1.0), 1.0, 1.0)));
+    write(m, Face::Cinema, line, p, size, most, color);
 }
 
 /// The same in solid letters.
 pub fn solid_text(m: &mut Shape, line: &str, p: Vec3, size: f32, most: f32, colors: (Rgb, Rgb)) {
     let mut it = Shape::new();
-    let long = blocks(&mut it, line, size, v(0.0, 0.0, -size * 0.14), colors);
+    let long = blocks(&mut it, Face::Cinema, line, size, v(0.0, 0.0, -size * 0.14), colors);
     m.add(&it, Transform::from_translation(p).with_scale(v((most / long).min(1.0), 1.0, 1.0)));
 }
 
@@ -245,7 +244,7 @@ pub fn chair(color: Rgb, back: &str) -> Shape {
     m.cube(v(0.0, 0.75, 0.0), v(0.84, 0.05, 0.8), color);
     m.cube(v(0.0, 1.42, -0.44), v(0.9, 0.42, 0.05), color);
     let mut word = Shape::new();
-    let long = letters(&mut word, back, 0.3, CREAM);
+    let long = letters_in(&mut word, Face::Cinema, back, 0.3, CREAM);
     m.add(&word, Transform::from_xyz(0.0, 1.42, -0.48).with_rotation(Quat::from_rotation_y(PI)).with_scale(v((0.8 / long).min(1.0), 1.0, 1.0)));
     m
 }
@@ -259,7 +258,8 @@ pub fn slate(size: f32, lines: [&str; 3]) -> Shape {
     let z = size * 0.03;
     for (i, line) in lines.into_iter().enumerate() {
         let y = high * (0.80 - 0.29 * i as f32);
-        text(&mut m, line, v(0.0, y, z), size * 0.17, size * 0.9, CREAM);
+        // In chalk.
+        write(&mut m, Face::Hand, line, v(0.0, y, z), size * 0.24, size * 0.9, CREAM);
         if i > 0 {
             m.cube(v(0.0, y + high * 0.15, z), v(size * 0.92, size * 0.012, 0.03), CREAM);
         }
@@ -311,8 +311,9 @@ pub fn catering() -> Shape {
             _ => _ = m.blob(v(x, 1.34, 0.4), v(0.3, 0.2, 0.3), 0.3, i, 0x86B84A),
         }
     }
-    m.cube(v(0.0, 3.75, 2.2), v(3.6, 0.9, 0.12), DARK);
-    text(&mut m, "CATERING", v(0.0, 3.75, 2.28), 0.8, 3.2, CREAM);
+    crate::signs::board(&mut m, v(0.0, 3.85, 2.26), (4.6, 1.1), crate::signs::Corner::Round(0.3), (0.12, 0.08), BRASS, DARK);
+    write(&mut m, Face::Fat, "Catering", v(0.5, 3.85, 2.3), 1.1, 2.9, CREAM);
+    icon(&mut m, Icon::Cup, v(-1.6, 3.85, 2.3), 0.8, (ORANGE, DARK));
     m
 }
 

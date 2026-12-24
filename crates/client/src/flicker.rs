@@ -350,11 +350,19 @@ fn nothing_flickers_beside_the_road() {
     for (name, it) in [("quarry gate", crate::quarry::props::gate as fn() -> Shape), ("portal", crate::quarry::props::portal), ("stones", crate::quarry::props::heavy)] {
         add(name.into(), &|m| *m = it());
     }
+    for way in 0..3 {
+        use crate::{lettering::Face, signs::{self, Ad, Front, Icon}};
+        let ad = Ad { icon: Icon::Tire, face: Face::Slab, big: "MIRRORS", mid: "USE THEM", small: "WE SELL THEM TOO", colors: [0x2A3A66, 0x3C5088, 0xFFF3DA, 0xF5B82E] };
+        add(format!("poster {way}"), &|m| signs::poster(m, Vec3::ZERO, (10.0, 5.0), &ad, way));
+        let front = Front { way, face: Face::Script, name: "Moon Coffee", under: "ALL NIGHT", icon: Icon::Cup, color: 0x3FE0E8 };
+        add(format!("fascia {way}"), &|m| signs::fascia(m, Vec3::ZERO, (9.0, 1.2), &front, 0x5B4F75));
+    }
+    add("night board".into(), &|m| crate::signs::night(m, Vec3::ZERO, (12.0, 4.6), crate::signs::Icon::Moon, ("SLIDE KINDLY", "ASLEEP"), (0xFFB638, 0x3FE0E8)));
     // Chance decides what each of these has, so a few of every kind.
     for seed in 0..12 {
         add(format!("pine {seed}"), &|m| scene::near_pine(m, Vec3::ZERO, 1.2, seed));
         add(format!("house {seed}"), &|m| scene::house(m, Vec3::ZERO, (9.0, 5.0, 7.0), seed));
-        add(format!("hotel {seed}"), &|m| crate::beach::props::hotel(m, "CASA CADDIE", (22.0, 14.0, 3 + seed % 4), seed));
+        add(format!("hotel {seed}"), &|m| crate::beach::props::hotel(m, ("CASA CADDIE", crate::lettering::Face::Script), (22.0, 14.0, 3 + seed % 4), seed));
         add(format!("stall {seed}"), &|m| crate::beach::props::stall(m, "TACOS", 0x2E8B6F, seed));
         add(format!("building {seed}"), &|m| crate::spiral::building(m, (16.0, 14.0, 4 + seed % 5), seed, Some(1.0)));
     }

@@ -38,6 +38,7 @@ mod boards;
 mod binds;
 mod bodywork;
 mod caddie;
+mod callouts;
 mod card;
 mod cargo;
 mod chat;
@@ -105,6 +106,7 @@ mod settings;
 mod shade;
 mod shop;
 mod signals;
+mod signs;
 mod skids;
 mod spiral;
 mod steel;
@@ -127,6 +129,7 @@ use bevy::{
 use sim::{CarKind, Event, Mode, Part, Phase, Road, World as Course, studio::Trick};
 
 use binds::Action;
+use callouts::{Callout, Kind};
 use settings::{MatchSetup, Screen, Settings};
 
 pub const SPACINGS: [(f32, &str); 4] = [
@@ -176,8 +179,10 @@ pub struct Game {
     /// Nobody is driving: a menu is up, the game is paused or the window is not
     /// in front. The car gets no input and the wheel gets no force.
     pub hands_off: bool,
-    /// Short message in the middle of the screen, and seconds left to show it.
-    pub message: (String, f32),
+    /// The words that come up over the road.
+    pub callouts: callouts::Board,
+    /// Happens in the next frame, for pictures.
+    pub staged: Vec<Event>,
     /// Camera shake, 0..1.
     pub shake: f32,
     pub scraping: f32,
@@ -279,7 +284,8 @@ impl Game {
             paused: false,
             adrift: false,
             hands_off: true,
-            message: (String::new(), 0.0),
+            callouts: default(),
+            staged: Vec::new(),
             shake: 0.0,
             scraping: 0.0,
             bursts: Vec::new(),
@@ -346,7 +352,7 @@ impl Game {
         let car = setup.car(car);
         let world = course(&setup, car);
         self.world = if self.chase { world.with_chase(self.robber) } else { world };
-        self.message = (String::new(), 0.0);
+        self.callouts.clear();
         self.prize = None;
         (self.mark, self.tip) = (None, false);
         self.earned.clear();
@@ -392,7 +398,8 @@ impl Game {
     fn go_again(&mut self, near: Option<f32>) {
         self.world.go_again(near);
         (self.wreck, self.spectates, self.spectated, self.rolled) = (None, None, None, 0.0);
-        (self.tally, self.message) = (default(), default());
+        self.tally = default();
+        self.callouts.clear();
         self.glide.mark(&self.world);
     }
 
@@ -510,7 +517,11 @@ impl Game {
     }
 
     fn say(&mut self, text: impl Into<String>, seconds: f32) {
-        self.message = (text.into(), seconds);
+        self.tell(Kind::News, text, seconds);
+    }
+
+    fn tell(&mut self, kind: Kind, text: impl Into<String>, seconds: f32) {
+        self.callouts.push(Callout::new(kind, text, seconds));
     }
 
     fn jolt(&mut self, size: f32) {
@@ -748,7 +759,7 @@ fn main() -> AppExit {
             (scene::plugin, skids::plugin, shade::plugin, flame::plugin, rain::plugin),
             cargo::plugin,
             mirror::plugin,
-            (hud::plugin, badge::plugin, feats::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
+            (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
             preview::plugin,
             flyover::plugin,
@@ -915,13 +926,13 @@ fn advance(
     let game = &mut *game;
     // After a long hitch the game slows down instead of leaping ahead.
     let dt = time.delta_secs().min(0.05);
-    game.message.1 -= dt;
     game.shake = (game.shake - dt * 3.0).max(0.0);
     online.pause(game.paused);
     game.scraping = (game.scraping - dt * 6.0).max(0.0);
     if game.paused {
         return;
     }
+    game.callouts.tick(dt);
     // Slowly, so that it never flashes.
     let grey = if game.world.is_ghost() { 1.0 } else { 0.0 };
     game.grey += (grey - game.grey).clamp(-dt / 0.9, dt / 0.9);
@@ -933,7 +944,7 @@ fn advance(
     let shared = online.due(frame, &mut game.world);
     game.helped |= game.bot;
     online.helped(game.helped);
-    let mut events = Vec::new();
+    let mut events = std::mem::take(&mut game.staged);
     if game.world.phase == Phase::Done && !game.backdrop && !game.onlooker {
         if game.world.is_cut_up() {
             let counts = !game.helped && !game.is_watching() && !game.endless && game.at.is_none();
@@ -1053,25 +1064,25 @@ fn advance(
             Event::Hit(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::BallHit(speed));
-                game.say(settings.units.speed(speed), 1.0);
+                game.tell(Kind::Golf, settings.units.speed(speed), 1.0);
             }
             Event::HitOther(speed) => {
                 game.jolt((speed / 75.0).clamp(0.2, 1.0));
                 game.bursts.push(Burst::Bump);
-                game.say("NOT YOUR BALL!", 1.0);
+                game.tell(Kind::Golf, "NOT YOUR BALL!", 1.0);
             }
             Event::Drift(seconds, points) => {
                 game.tally.drift += points;
                 game.chain.drift = true;
                 if points > 60.0 {
-                    game.say(format!("DRIFT {seconds:.1}s  +{points:.0}"), 1.2);
+                    game.callouts.push(Callout::new(Kind::Drift, "DRIFT", 1.4).worth(points).took(seconds));
                 }
             }
             Event::Flew(seconds, points, clean) => {
                 game.chain.drift = true;
                 game.tally.air += points;
                 let how = if clean { "CLEAN LANDING" } else { "AIR" };
-                game.say(format!("{how} {seconds:.1}s  +{points:.0}"), 1.2);
+                game.callouts.push(Callout::new(Kind::Air, how, 1.4).worth(points).took(seconds));
             }
             Event::Stunt(trick, points) => {
                 game.tally.stunts += points;
@@ -1082,26 +1093,26 @@ fn advance(
                     Trick::Foot => "UNDER THE FOOT",
                     Trick::Star => "STAR",
                 };
-                game.say(format!("{what}  +{points:.0}"), 1.0);
+                game.callouts.push(Callout::new(Kind::Stunt, what, 1.2).worth(points));
             }
             Event::WallPass(_, points) if points > 40.0 => {
-                game.say(format!("WALL PASS  +{points:.0}"), 1.2);
+                game.callouts.push(Callout::new(Kind::Wall, "WALL PASS", 1.2).worth(points));
             }
             Event::BallTraffic(speed) if game.world.putt.is_some() => {
                 if speed > 1.0 {
                     game.bursts.push(Burst::BallTraffic);
-                    game.say("CLACK!", 0.8);
+                    game.tell(Kind::Golf, "CLACK!", 0.8);
                 }
             }
             Event::BallTraffic(force) if force > 8.0 => {
                 game.bursts.push(Burst::BallTraffic);
-                game.say("BALL HIT TRAFFIC", 0.9);
+                game.tell(Kind::Golf, "BALL HIT TRAFFIC", 0.9);
             }
-            Event::TooFast => game.say("TOO FAST FOR THE HOLE", 1.5),
+            Event::TooFast => game.tell(Kind::Golf, "TOO FAST FOR THE HOLE", 1.5),
             Event::Crash => {
                 game.jolt(1.0);
                 game.bursts.push(Burst::Crash);
-                game.say("CRASH", 0.9);
+                game.tell(Kind::Trouble, "CRASH", 0.9);
             }
             Event::FellIn => {
                 const HOLE: [&str; 4] =
@@ -1111,7 +1122,7 @@ fn advance(
                 let wet = w.putt.is_some_and(|r| r.map().pits.iter().any(|p| p.has(w.car.x, w.car.s)));
                 // Nothing counts as a crash on the putting course, so there the clock picks.
                 let pick = if w.putt.is_some() { w.tick } else { w.crashes } as usize;
-                game.say(if wet { WATER } else { HOLE }[pick % 4], 1.6);
+                game.tell(Kind::Trouble, if wet { WATER } else { HOLE }[pick % 4], 1.6);
                 if game.world.road == Road::PuttPalace {
                     game.jolt(0.8);
                 }
@@ -1132,7 +1143,7 @@ fn advance(
                     _ => Some("FLAT TIRE"),
                 };
                 if let Some(news) = news {
-                    game.say(news, 1.4);
+                    game.tell(Kind::Trouble, news, 1.4);
                 }
             }
             Event::Bump(speed) => {
@@ -1160,7 +1171,7 @@ fn advance(
             Event::Scrape => game.scraping = 1.0,
             Event::GotOut(true) => {
                 game.jolt(0.6);
-                game.say("BAIL OUT!", 1.0);
+                game.tell(Kind::Trouble, "BAIL OUT!", 1.0);
             }
             Event::GotIn => {
                 let kind = game.world.car.kind;
@@ -1180,16 +1191,16 @@ fn advance(
                 game.jolt((speed / 25.0).clamp(0.3, 1.0));
                 game.bursts.push(Burst::Thrown);
                 if !matches!(game.world.life, sim::Life::Dying(_)) {
-                    game.say("OOF!", 1.0);
+                    game.tell(Kind::Trouble, "OOF!", 1.0);
                 }
             }
-            Event::Disabled if game.world.prize(game.world.ride).is_some() => game.say(legends::DEAD, 2.2),
+            Event::Disabled if game.world.prize(game.world.ride).is_some() => game.tell(Kind::Trouble, legends::DEAD, 2.2),
             Event::Died => {
-                game.say(if game.world.is_out() { "OUT OF LIVES" } else { "THROWN OUT!" }, 2.0);
+                game.tell(Kind::Trouble, if game.world.is_out() { "OUT OF LIVES" } else { "THROWN OUT!" }, 2.0);
             }
             Event::CameBack if game.world.is_guided() => game.say("BACK ON THE ROAD", 1.6),
             Event::CameBack => game.say("BACK TO THE START", 1.6),
-            Event::Disabled => game.say("BROKEN DOWN", 1.4),
+            Event::Disabled => game.tell(Kind::Trouble, "BROKEN DOWN", 1.4),
             Event::Repaired => game.say("GOOD AS NEW", 1.2),
             Event::NearMiss(_, points) => {
                 game.tally.near += points;
@@ -1199,27 +1210,27 @@ fn advance(
                 game.tally.cut += points;
                 game.chain.cut = true;
                 let what = if tight { "THREADED IT" } else if left < 0.4 { "LAST SECOND" } else { "CUT UP" };
-                game.say(format!("{what}  +{points:.0}"), 0.8);
+                game.callouts.push(Callout::new(Kind::Cut, what, 1.0).worth(points));
             }
             Event::Sunk(hole, strokes) => {
                 let par = sim::putt::holes()[usize::from(hole)].par;
-                game.say(card::called(strokes, par), 2.2);
+                game.tell(Kind::Golf, card::called(strokes, par), 2.2);
                 if strokes == 1 && !game.helped && !game.bot && game.watching.is_none() {
                     settings.aces = settings.aces.saturating_add(1);
                 }
                 game.jolt(0.3);
                 game.bursts.push(Burst::Holed);
             }
-            Event::GaveUp(_) => game.say("LET'S CALL IT TEN", 2.2),
+            Event::GaveUp(_) => game.tell(Kind::Golf, "LET'S CALL IT TEN", 2.2),
             Event::NextHole(hole) => {
                 let map = &sim::putt::holes()[usize::from(hole)];
                 game.say(format!("HOLE {}\n{}", hole + 1, map.name.to_uppercase()), 2.6);
             }
             Event::BallLost => {
                 const LINES: [&str; 3] = ["BALL OVERBOARD", "THAT IS A PIT", "ONCE MORE, WITH A BRIDGE"];
-                game.say(LINES[game.world.strokes as usize % LINES.len()], 1.6);
+                game.tell(Kind::Golf, LINES[game.world.strokes as usize % LINES.len()], 1.6);
             }
-            Event::StyleStroke => game.say("STYLE!  -1 stroke", 1.8),
+            Event::StyleStroke => game.callouts.push(Callout::new(Kind::Golf, "STYLE!", 1.8).wins("-1 STROKE")),
             Event::Holed | Event::RoundOver | Event::Finished => {
                 let putts = game.world.putt.is_some();
                 // In a match the server says what is won: see `legends::claim`.
@@ -1251,7 +1262,7 @@ fn advance(
     }
     if game.world.is_cut_up() && game.wreck.is_none() {
         // It has a line of its own for all this.
-        game.message.1 = 0.0;
+        game.callouts.only_fed();
     }
     debug_assert!(
         game.world.phase != Phase::Done || game.onlooker || game.mode == Mode::Race || game.world.ball.pos.s > 0.0

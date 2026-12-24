@@ -11,7 +11,8 @@ use crate::{
     art::{Ink, Rgb, Shape, Surface, scatter},
     courses::{Less, Piece},
     crowd::{Holds, Seat, Way, beside},
-    lettering::letters,
+    lettering::{Face, letters_in},
+    signs::{self, Ad, Corner, Icon},
     people::Character,
     scene::{ACCENT, CHROME, DARK, GLASS, Ground, LAMP, PAINT, TEAL, ground},
     track::{at, facing},
@@ -677,24 +678,23 @@ pub fn table(m: &mut Shape, color: Rgb) {
     }
 }
 
-/// A billboard on legs, facing +z, with two floodlights.
-pub fn billboard(m: &mut Shape, back: Rgb, ink: Rgb, lines: [(&str, f32, f32); 3]) {
-    let (w, h, y) = (9.4, 4.2, 4.3);
-    m.cube(v(0.0, y, 0.0), v(w + 0.4, h + 0.4, 0.22), PAINT);
-    m.cube(v(0.0, y, 0.08), v(w, h, 0.12), back);
+/// A billboard on legs, facing +z, with two floodlights. `way` is one of those of `signs::poster`.
+pub fn billboard(m: &mut Shape, ad: &Ad, way: usize) {
+    let (w, h, y) = (9.6, 4.3, 4.4);
+    signs::board(m, v(0.0, y, 0.08), (w + 0.5, h + 0.5), Corner::Round(0.35), (0.24, 0.24), PAINT, ad.colors[0]);
+    signs::poster(m, v(0.0, y, 0.10), (w, h), ad, way);
     for x in [-3.2, 0.0, 3.2] {
         m.rod(v(x, -1.0, -0.3), v(x, y + h * 0.4, -0.3), 0.14, 6, TRUNK);
         m.rod(v(x, 0.0, -2.0), v(x, y, -0.3), 0.08, 5, TRUNK);
     }
-    m.cube(v(0.0, y - h / 2.0 - 0.35, 0.45), v(w, 0.08, 0.7), 0x9C6A55);
-    for (text, size, up) in lines {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, ink);
-        m.add(&words, Transform::from_xyz(0.0, y + up, 0.16));
+    // A walk for whoever pastes the next one, with a rail of slats under it.
+    m.cube(v(0.0, y - h / 2.0 - 0.45, 0.45), v(w, 0.08, 0.7), 0x9C6A55);
+    for i in 0..12 {
+        m.cube(v(-w / 2.0 + 0.5 + i as f32 * (w - 1.0) / 11.0, y - h / 2.0 - 0.95, 0.0), v(0.34, 0.9, 0.05), 0x9C6A55);
     }
     for x in [-2.8, 2.8] {
-        m.rod(v(x, y - h / 2.0 - 0.3, 0.7), v(x, y - h / 2.0 + 0.1, 1.2), 0.04, 4, DARK);
-        m.glowing().cube(v(x, y - h / 2.0 + 0.15, 1.15), v(0.5, 0.14, 0.2), LAMP).surface(Surface::Lit);
+        m.rod(v(x, y - h / 2.0 - 0.4, 0.7), v(x, y - h / 2.0, 1.2), 0.04, 4, DARK);
+        m.glowing().cube(v(x, y - h / 2.0 + 0.05, 1.15), v(0.5, 0.14, 0.2), LAMP).surface(Surface::Lit);
     }
 }
 
@@ -703,11 +703,10 @@ fn chevrons(m: &mut Shape) {
     for x in [-0.9, 0.9] {
         m.rod(v(x, -0.5, -0.06), v(x, 1.9, -0.06), 0.05, 5, CHROME);
     }
-    m.cube(v(0.0, 1.35, 0.0), v(2.5, 1.0, 0.07), PAINT);
-    m.cube(v(0.0, 1.35, 0.015), v(2.36, 0.86, 0.07), DARK);
+    signs::board(m, v(0.0, 1.35, 0.045), (2.6, 1.1), Corner::Round(0.2), (0.08, 0.07), PAINT, DARK);
     m.glowing();
     for i in 0..3 {
-        let c = v(-0.72 + i as f32 * 0.74, 1.35, 0.056);
+        let c = v(-0.72 + i as f32 * 0.74, 1.35, 0.06);
         let p = |x: f32, y: f32| c + v(x, y, 0.0);
         m.quad(p(-0.26, 0.0), p(0.06, 0.0), p(0.30, 0.34), p(-0.02, 0.34), ACCENT);
         m.quad(p(-0.02, -0.34), p(0.30, -0.34), p(0.06, 0.0), p(-0.26, 0.0), ACCENT);
@@ -807,7 +806,7 @@ fn road(plot: &mut Plot) {
     }
     for (text, x, s) in [("SLOW", 5.5, 1255.0), ("SLOWER", 5.5, 1330.0), ("FORE!", 5.5, 1545.0)] {
         let mut words = Shape::new();
-        letters(&mut words, text, 2.9, PAINT);
+        letters_in(&mut words, Face::Road, text, 3.2, PAINT);
         let lie = Transform::from_translation(at(ROAD, x, 0.016, s))
             .with_rotation(facing(ROAD, s, 0.0) * Quat::from_rotation_x(-PI / 2.0))
             .with_scale(v(1.0, 3.2, 1.0));
@@ -1151,21 +1150,28 @@ fn signs(plot: &mut Plot) {
     for x in [-1.9, 1.9] {
         it.rod(v(x, -0.5, 0.0), v(x, 3.1, 0.0), 0.07, 6, CHROME);
     }
-    it.cube(v(0.0, 2.25, 0.03), v(5.4, 1.9, 0.09), DARK);
-    it.cube(v(0.0, 2.25, 0.05), v(5.24, 1.74, 0.09), PAINT);
-    for (text, size, y, color) in [("PORTO BOGEY", 0.92, 2.55, DARK), ("ONE OVER PAR SINCE 1452", 0.36, 1.78, 0xB65A3C)] {
-        let mut words = Shape::new();
-        letters(&mut words, text, size, color);
-        it.add(&words, Transform::from_xyz(0.0, y, 0.1));
+    // Tiles, as on every other wall in town.
+    const BLUE: Rgb = 0x2F5E9E;
+    let c = v(0.0, 2.3, 0.1);
+    signs::board(&mut it, c, (6.2, 2.3), Corner::Notch(0.32), (0.12, 0.1), BLUE, PAINT);
+    signs::rim(&mut it, c + Vec3::Z * 0.015, (6.2, 2.3), Corner::Notch(0.32), 0.17, 0.05, BLUE);
+    signs::shaded(&mut it, Face::Script, "Porto Bogey", c + v(0.0, 0.24, 0.02), 1.5, 5.0, (BLUE, 0xB9CBE0));
+    signs::write(&mut it, Face::Deco, "ONE OVER PAR SINCE 1452", c + v(0.0, -0.72, 0.02), 0.42, 4.0, 0xB65A3C);
+    for side in [-1.0, 1.0] {
+        signs::icon(&mut it, Icon::Sun, c + v(side * 2.58, -0.7, 0.02), 0.5, (ACCENT, PAINT));
     }
-    plot.put(&it, 17.6, 0.0, FROM + 20.0, -0.2);
+    // Clear of the wall and the first arrow, on the ground behind them.
+    plot.put(&it, 19.2, hill(19.2, FROM + 12.0) + 0.35, FROM + 12.0, -0.2);
 
-    let mut it = Shape::new();
-    billboard(&mut it, 0x2F6F78, PAINT, [("HIT A BUS?", 1.7, 0.95), ("CALL GUS.", 1.7, -0.45), ("GUS & SONS  DENTS AND REGRETS", 0.52, -1.62)]);
-    plot.put(&it, 21.5, hill(21.5, 1300.0), 1300.0, -0.42);
-    let mut it = Shape::new();
-    billboard(&mut it, ACCENT, DARK, [("NEW BUMPERS", 1.45, 0.95), ("BY FRIDAY", 1.45, -0.3), ("PLEASE NOTE: IT IS ALREADY FRIDAY", 0.48, -1.55)]);
-    plot.put(&it, 21.5, hill(21.5, 1425.0), 1425.0, -0.42);
+    let ads = [
+        (1300.0, Ad { icon: Icon::Car, face: Face::Slab, big: "HIT A BUS?", mid: "Call Gus.", small: "GUS & SONS: DENTS AND REGRETS", colors: [0x2F6F78, ACCENT, PAINT, 0xE0733C] }, 1),
+        (1425.0, Ad { icon: Icon::Star, face: Face::Fat, big: "New Bumpers", mid: "BY FRIDAY", small: "PLEASE NOTE: IT IS ALREADY FRIDAY", colors: [0xD96A3B, 0xE68350, PAINT, ACCENT] }, 2),
+    ];
+    for (s, ad, way) in ads {
+        let mut it = Shape::new();
+        billboard(&mut it, &ad, way);
+        plot.put(&it, 21.5, hill(21.5, s), s, -0.42);
+    }
 
     // Wires on tall poles, all along the second terrace.
     let mut last: Option<Vec3> = None;

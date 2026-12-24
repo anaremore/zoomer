@@ -15,6 +15,7 @@ use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
     place::{palm, rock},
+    signs::{self, Corner, Face, Icon, write},
 };
 
 /// Beside the road, looking at it and turned that much towards whoever is coming.
@@ -237,8 +238,8 @@ fn stage(number: usize, color: Rgb) -> Shape {
     }
     door(&mut m, 14.0, (1.6, 2.8), CREAM, ORANGE);
     m.glowing().sphere(v(14.0, 3.6, 0.4), Vec3::splat(0.25), (4, 6), |_, _| 0xFFC94A).lit();
-    text(&mut m, &number.to_string(), v(9.0, 9.2, 0.14), 8.0, 8.0, CREAM);
-    text(&mut m, "STAGE", v(16.6, 9.2, 0.14), 3.0, 9.0, CREAM);
+    write(&mut m, Face::Stencil, &number.to_string(), v(9.0, 9.2, 0.14), 8.0, 8.0, CREAM);
+    write(&mut m, Face::Stencil, "STAGE", v(16.6, 9.2, 0.14), 3.0, 9.0, CREAM);
     m
 }
 
@@ -392,8 +393,10 @@ fn saloon(i: usize) -> Shape {
     let r = |k: i32| rand(i as i32 + 40, k);
     let (w, h) = (11.0 + r(1) * 2.0, 7.4 + r(2) * 3.4);
     let mut m = front(w, h, color, trim, |m| {
-        m.cube(v(0.0, h - 1.6, 0.2), v(w * 0.86, 1.9, 0.2), trim);
-        text(m, name, v(0.0, h - 1.6, 0.32), 1.7, w * 0.8, if trim == CREAM { color } else { CREAM });
+        let ink = if trim == CREAM { color } else { CREAM };
+        signs::board(m, v(0.0, h - 1.6, 0.3), (w * 0.9, 2.2), Corner::Notch(0.35), (0.2, 0.0), WOOD, trim);
+        signs::rim(m, v(0.0, h - 1.6, 0.315), (w * 0.9, 2.2), Corner::Notch(0.35), 0.13, 0.06, ink);
+        write(m, Face::West, name, v(0.0, h - 1.6, 0.32), 2.2, w * 0.78, ink);
         door(m, 0.0, (1.9, 2.9), trim, 0x7E4E2E);
         for x in [-w * 0.31, w * 0.31] {
             window(m, x, 1.9, (1.7, 1.8), trim, 0x7FA9B4, false);
@@ -552,7 +555,7 @@ fn moon(part: i32) -> Shape {
         }
         m.add(&flag, there(17.5, 0.0, 838.0) * Transform::from_rotation(Quat::from_rotation_y(0.3)));
         let mut board = Shape::new();
-        props::text(&mut board, "NO WIND PLEASE", v(0.0, 2.2, 0.12), 1.2, 6.0, CREAM);
+        write(&mut board, Face::Stencil, "NO WIND PLEASE", v(0.0, 2.2, 0.12), 1.2, 6.0, CREAM);
         board.cube(v(0.0, 2.2, 0.0), v(6.8, 1.8, 0.16), DARK);
         for x in [-2.6, 2.6] {
             board.rod(v(x, 0.0, -0.1), v(x, 2.0, -0.1), 0.09, 4, STEEL);
@@ -660,9 +663,12 @@ fn city(part: i32) -> Shape {
         for x in [-4.4, 4.4] {
             sign.rod(v(x, 0.0, 0.0), v(x, 7.0, 0.0), 0.2, 6, STEEL);
         }
-        sign.cube(v(0.0, 8.4, 0.0), v(12.0, 4.4, 0.4), 0xF2C744);
-        text(&mut sign, "MOLE CROSSING", v(0.0, 9.3, 0.24), 1.9, 11.0, DARK);
-        text(&mut sign, "WAIT FOR THE BIG STEP", v(0.0, 7.4, 0.24), 1.1, 11.0, DARK);
+        let c = v(0.0, 8.4, 0.22);
+        signs::board(&mut sign, c, (12.4, 5.0), Corner::Round(0.6), (0.4, 0.0), DARK, 0xF2C744);
+        signs::rim(&mut sign, c + Vec3::Z * 0.015, (12.4, 5.0), Corner::Round(0.6), 0.2, 0.13, DARK);
+        signs::icon(&mut sign, Icon::Paw, c + v(-4.3, 0.1, 0.03), 2.8, (DARK, 0xF2C744));
+        write(&mut sign, Face::Road, "MOLE CROSSING", c + v(1.5, 0.8, 0.03), 3.2, 7.8, DARK);
+        write(&mut sign, Face::Road, "WAIT FOR THE BIG STEP", c + v(1.5, -1.1, 0.03), 1.9, 7.8, DARK);
         m.add(&sign, beside(18.4, 1212.0, 0.95));
         m.add(&gantry(12.5, &[0xD7E27A, 0xD7E27A, 0xD7E27A, 0xD7E27A]), there(0.0, 0.0, 1240.0));
         // Cranes on both sides, which hold the mole up. Its ropes are part of it.
@@ -785,7 +791,7 @@ fn snow(part: i32) -> Shape {
         for x in [-2.0, 2.0] {
             sacks.rod(v(x, 0.0, -0.3), v(x, 3.0, -0.3), 0.09, 4, STEEL);
         }
-        text(&mut sacks, "SNOW, 100% PAPER", v(0.0, 3.3, -0.1), 1.2, 4.9, CREAM);
+        write(&mut sacks, Face::Hand, "SNOW, 100% PAPER", v(0.0, 3.3, -0.1), 1.2, 4.9, CREAM);
         m.add(&sacks, beside(17.5, 1700.0, 0.7));
         m.add(&camera(8.0), beside(-18.6, 1694.0, 0.6));
     } else {
@@ -909,9 +915,12 @@ fn pirates(part: i32) -> Shape {
         for x in [-3.8, 3.8] {
             sign.rod(v(x, -1.6, 0.0), v(x, 6.0, 0.0), 0.2, 6, WOOD);
         }
-        sign.cube(v(0.0, 6.6, 0.0), v(10.0, 4.2, 0.35), 0xB8543C);
-        text(&mut sign, "BIG STUNT AHEAD", v(0.0, 7.5, 0.2), 1.6, 9.2, CREAM);
-        text(&mut sign, "KEEP DRY. KEEP SMILING.", v(0.0, 5.7, 0.2), 1.0, 9.2, CREAM);
+        let c = v(0.0, 6.7, 0.2);
+        signs::board(&mut sign, c, (11.0, 4.8), Corner::Notch(0.6), (0.35, 0.2), BRASS, 0xB8543C);
+        signs::rays(&mut sign, c + Vec3::Z * 0.012, (9.5, 3.4), Vec2::ZERO, 16, 0xC86A4C);
+        signs::shaded(&mut sign, Face::West, "BIG STUNT AHEAD", c + v(0.0, 0.85, 0.03), 2.6, 9.0, (CREAM, DARK));
+        signs::ribbon(&mut sign, c + v(0.0, -0.95, 0.06), (8.0, 1.1), CREAM, 0xC9A97C);
+        write(&mut sign, Face::Deco, "KEEP DRY. KEEP SMILING.", c + v(0.0, -0.95, 0.075), 1.2, 7.4, 0x8A3E2E);
         m.add(&sign, beside(18.6, 2168.0, 0.95));
         m.add(&gantry(12.5, &[0xBFF0E6, 0xBFF0E6, 0xBFF0E6, 0xBFF0E6]), there(0.0, 0.0, 2184.0));
         // Flags at the lip, seen from afar.
@@ -1017,7 +1026,8 @@ fn musical(part: i32) -> Shape {
     for (side, word) in [(-1.0f32, "FORE!"), (1.0, "ENCORE!")] {
         let mut sign = Shape::new();
         sign.glowing();
-        text(&mut sign, word, v(0.0, 8.5, 0.0), 8.0, 24.0, BRASS);
+        let wide = signs::shaded(&mut sign, Face::Cinema, word, v(0.0, 8.5, 0.0), 9.0, 24.0, (BRASS, 0x6B3F6E));
+        signs::bulbs(&mut sign, v(0.0, 8.5, 0.02), (wide + 2.4, 6.6), 1.2, 0.22, &[0xFFF1CC, BRASS]);
         sign.lit();
         for x in [-8.0, 8.0] {
             sign.rod(v(x, 0.0, -0.4), v(x, 11.0, -0.4), 0.2, 5, STEEL);
@@ -1069,6 +1079,7 @@ fn end() -> Shape {
         bye.cube(v(x, 6.0, 0.0), v(2.0, 12.0, 2.0), 0xEFD8B4);
     }
     bye.cube(v(0.0, 13.0, 0.0), v(35.0, 4.0, 1.4), TEAL);
+    signs::rim(&mut bye, v(0.0, 13.0, 0.72), (34.4, 3.5), Corner::Step(0.6), 0.0, 0.14, BRASS);
     text(&mut bye, "EXIT THROUGH THE ROUGH", v(0.0, 13.0, 0.74), 2.6, 31.0, CREAM);
     m.add(&bye, there(0.0, 0.0, 3240.0));
     m

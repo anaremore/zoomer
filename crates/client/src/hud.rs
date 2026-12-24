@@ -191,6 +191,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let hud = || ChildOf(dials);
     crate::parts::spawn(&mut commands, dials, medium.clone());
     crate::hexed::spawn(&mut commands, dials, bold.clone(), medium.clone());
+    crate::callouts::spawn(&mut commands, whole);
 
     commands.spawn((
         hud(),
@@ -414,7 +415,7 @@ fn text(
             // The list of all buttons may be this high.
             Label::Party if helps => String::new(),
             Label::Party => party_line(&game, &session),
-            Label::Message if !(game.message.1 > 0.0 && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
+            Label::Message if !(game.callouts.is_up() && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
             Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
@@ -473,7 +474,8 @@ fn text(
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
                 Phase::Playing if replay => "REPLAY".into(),
-                Phase::Playing if game.message.1 > 0.0 => game.message.0.clone(),
+                // Keeps the place free for `callouts`, so that what goes under it does.
+                Phase::Playing if game.callouts.is_up() => " ".into(),
                 Phase::Playing if w.is_ghost() => {
                     w.haunting_left().map_or(String::new(), |left| format!("{:.0}", left.ceil()))
                 }
@@ -570,7 +572,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     let par: u32 = sim::putt::holes()[holes.clone()].iter().map(|h| h.par).sum();
     let total: u32 = round.card[holes.clone()].iter().sum();
     let playing = w.phase == Phase::Playing && !game.film.is_rolling() && !game.paused;
-    let quiet = playing && game.message.1 <= 0.0;
+    let quiet = playing && !game.callouts.is_up();
     // The first seconds of a hole say what it is about.
     let fresh = round.ticks(w.tick) < 7 * sim::TICK_RATE && strokes == 0;
     Some(match label {

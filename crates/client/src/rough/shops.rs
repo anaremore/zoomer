@@ -17,29 +17,24 @@ const UNLIT: Rgb = 0x2E2A4C;
 /// Front of the buildings, from the middle of the road.
 const FRONT: f32 = 19.4;
 
-struct Shop {
-    name: &'static str,
-    under: &'static str,
-    color: Rgb,
-}
-
-const SHOPS: [Shop; 16] = [
-    Shop { name: "SPIN CYCLE LAUNDRY", under: "BACKSPIN ONLY", color: CYAN },
-    Shop { name: "FAIRWAY FADES", under: "BARBER   WALK-INS   SHANK-INS", color: LIME },
-    Shop { name: "FLAT LIE TIRES", under: "NEW   USED   MOSTLY ROUND", color: AMBER },
-    Shop { name: "OUT OF BOUNDS", under: "BAIL BONDS   OPEN ALL NIGHT", color: LIME },
-    Shop { name: "SAND TRAP LOANS", under: "EASY TO GET INTO", color: AMBER },
-    Shop { name: "CLUB 9 IRON", under: "NO SPIKES ON THE DANCE FLOOR", color: VIOLET },
-    Shop { name: "LAY-UP MATTRESS", under: "PLAY IT SAFE", color: CYAN },
-    Shop { name: "CADDY'S PHONES", under: "UNLOCKED   CRACKED   BOTH", color: LIME },
-    Shop { name: "THE WATER HAZARD", under: "AQUARIUMS AND PLUMBING", color: CYAN },
-    Shop { name: "GIMME DISCOUNT", under: "CLOSE ENOUGH IS GOOD ENOUGH", color: AMBER },
-    Shop { name: "CHIP SHOT CHICKEN", under: "CRISPY   LOW   SPINNING", color: AMBER },
-    Shop { name: "NAILS BY TEE", under: "ACRYLIC   GEL   TITANIUM", color: VIOLET },
-    Shop { name: "MADAME YIPS", under: "SEES YOUR NEXT PUTT. IS SORRY.", color: VIOLET },
-    Shop { name: "DOGLEG VET", under: "LEFT LEGS   RIGHT LEGS", color: LIME },
-    Shop { name: "GREENSKEEPER HYDRO", under: "TOMATOES. REALLY.", color: LIME },
-    Shop { name: "WEDGE PIZZA", under: "PITCHED TO YOUR DOOR", color: AMBER },
+/// Everybody on the block has had a sign made by somebody else.
+const SHOPS: [Front; 16] = [
+    Front { way: 0, face: Face::Deco, name: "SPIN CYCLE LAUNDRY", under: "BACKSPIN ONLY", icon: Icon::Drop, color: CYAN },
+    Front { way: 1, face: Face::Fat, name: "Fairway Fades", under: "BARBER   WALK-INS   SHANK-INS", icon: Icon::Drum, color: LIME },
+    Front { way: 2, face: Face::Stencil, name: "FLAT LIE TIRES", under: "NEW   USED   MOSTLY ROUND", icon: Icon::Tire, color: AMBER },
+    Front { way: 0, face: Face::Slab, name: "OUT OF BOUNDS", under: "BAIL BONDS   OPEN ALL NIGHT", icon: Icon::Bell, color: LIME },
+    Front { way: 1, face: Face::Slab, name: "SAND TRAP LOANS", under: "EASY TO GET INTO", icon: Icon::Coin, color: AMBER },
+    Front { way: 0, face: Face::Tube, name: "CLUB 9 IRON", under: "NO SPIKES ON THE DANCE FLOOR", icon: Icon::Star, color: VIOLET },
+    Front { way: 2, face: Face::Script, name: "Lay-Up Mattress", under: "PLAY IT SAFE", icon: Icon::Bed, color: CYAN },
+    Front { way: 0, face: Face::Block, name: "CADDY'S PHONES", under: "UNLOCKED   CRACKED   BOTH", icon: Icon::Phone, color: LIME },
+    Front { way: 1, face: Face::Deco, name: "THE WATER HAZARD", under: "AQUARIUMS AND PLUMBING", icon: Icon::Fish, color: CYAN },
+    Front { way: 2, face: Face::Comic, name: "GIMME DISCOUNT", under: "CLOSE ENOUGH IS GOOD ENOUGH", icon: Icon::Ticket, color: AMBER },
+    Front { way: 1, face: Face::Fat, name: "Chip Shot Chicken", under: "CRISPY   LOW   SPINNING", icon: Icon::Leg, color: AMBER },
+    Front { way: 0, face: Face::Script, name: "Nails by Tee", under: "ACRYLIC   GEL   TITANIUM", icon: Icon::Polish, color: VIOLET },
+    Front { way: 1, face: Face::Cinema, name: "MADAME YIPS", under: "SEES YOUR NEXT PUTT. IS SORRY.", icon: Icon::Eye, color: VIOLET },
+    Front { way: 2, face: Face::Block, name: "DOGLEG VET", under: "LEFT LEGS   RIGHT LEGS", icon: Icon::Paw, color: LIME },
+    Front { way: 0, face: Face::Deco, name: "GREENSKEEPER HYDRO", under: "TOMATOES. REALLY.", icon: Icon::Tomato, color: LIME },
+    Front { way: 1, face: Face::Fat, name: "Wedge Pizza", under: "PITCHED TO YOUR DOOR", icon: Icon::Pizza, color: AMBER },
 ];
 
 /// A window with something behind it, and bars in front if the owner has been here long.
@@ -91,7 +86,7 @@ fn shutter(m: &mut Shape, x: (f32, f32), high: f32, seed: i32) {
     m.cube(v(cx, high + 0.12, 0.12), v(w + 0.2, 0.34, 0.34), STEEL);
     let text = any(&["B9", "FORE", "PAR 4", "BACK 9", "PUTT"], rand(seed, 4));
     let mut tag = Shape::new();
-    words(&mut tag, text, Vec3::ZERO, 1.5, w * 0.8, any(&[MINT, GOLD, VIOLET, CREAM], rand(seed, 5)));
+    write(&mut tag, Face::Comic, text, Vec3::ZERO, 2.0, w * 0.8, any(&[MINT, GOLD, VIOLET, CREAM], rand(seed, 5)));
     m.add(&tag, Transform::from_xyz(cx, high * 0.52, 0.115).with_rotation(Quat::from_rotation_z(0.08)));
 }
 
@@ -141,7 +136,7 @@ fn block(m: &mut Shape, (w, d, h): (f32, f32, f32), wall: Rgb, trim: Rgb) {
 }
 
 /// One floor, a sign across the front, and glass or shutters below it.
-fn shop(m: &mut Shape, it: &Shop, w: f32, seed: i32) {
+fn shop(m: &mut Shape, it: &Front, w: f32, seed: i32) {
     let r = |i: i32| rand(seed, i);
     let (d, h) = (12.0 + r(1) * 5.0, 5.0 + r(2) * 1.3);
     let (wall, trim) = (any(&STUCCO, r(3)), any(&TRIM, r(4)));
@@ -162,7 +157,7 @@ fn shop(m: &mut Shape, it: &Shop, w: f32, seed: i32) {
             }
         }
         let mut small = Shape::new();
-        neon(&mut small, any(&["OPEN", "24 HRS", "ATM", "ABIERTO"], r(10)), Vec3::ZERO, 0.62, 1.4, any(&[LIME, CYAN, AMBER], r(11)));
+        neon(&mut small, Face::Tube, any(&["OPEN", "24 HRS", "ATM", "ABIERTO"], r(10)), Vec3::ZERO, 0.62, 1.4, any(&[LIME, CYAN, AMBER], r(11)));
         m.add(&small, Transform::from_xyz(glass.end - 1.0, 2.2, 0.24));
         if r(12) > 0.5 {
             awning(m, (glass.start - 0.2, glass.end + 0.2), 3.35, (any(&[TEAL, 0x8C5F86, 0xC98B3A], r(13)), CREAM));
@@ -172,10 +167,7 @@ fn shop(m: &mut Shape, it: &Shop, w: f32, seed: i32) {
     }
     // The sign. The dark board keeps the letters readable whatever is behind them.
     let y = h - 0.75;
-    m.cube(v(0.0, y, 0.12), v(w * 0.92, 1.5, 0.28), DARK);
-    m.cube(v(0.0, y, 0.08), v(w * 0.92 + 0.2, 1.7, 0.22), trim);
-    neon(m, it.name, v(0.0, y + 0.18, 0.28), 1.15, w * 0.82, it.color);
-    neon(m, it.under, v(0.0, y - 0.48, 0.28), 0.42, w * 0.8, WARM);
+    signs::fascia(m, v(0.0, y, 0.28), (w * 0.94, 1.8), it, trim);
     on_roof(m, (w, d, h), seed);
 }
 
@@ -254,10 +246,10 @@ fn dingbat(m: &mut Shape, w: f32, seed: i32) {
             window(m, (x - 0.9, x + 0.9), (y, y + 1.2), (rand(n, 1) > 0.45).then(|| any(&LIT, rand(n, 2))), false);
         }
     }
-    let name = any(&["THE BUNKER ARMS", "CASA BOGEY", "PUTTERS PALMS", "LA MULLIGAN"], r(3));
+    let name = any(&["The Bunker Arms", "Casa Bogey", "Putters Palms", "La Mulligan"], r(3));
     let mut sign = Shape::new();
-    words(&mut sign, name, Vec3::ZERO, 1.1, w * 0.7, CREAM);
-    m.add(&sign, Transform::from_xyz(-w * 0.08, 6.0, 0.08).with_rotation(Quat::from_rotation_z(0.03)));
+    signs::shaded(&mut sign, Face::Script, name, Vec3::ZERO, 1.6, w * 0.7, (CREAM, DARK));
+    m.add(&sign, Transform::from_xyz(-w * 0.08, 5.55, 0.08).with_rotation(Quat::from_rotation_z(0.03)));
     // A star over the name, as the law required in 1961.
     let c = v(w * 0.37, 6.2, 0.1);
     for i in 0..4 {
@@ -349,7 +341,7 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
                 m.disc(c + v(a.cos(), a.sin(), 0.0) * r * 0.2 * (i as f32).sqrt() + Vec3::Z * 0.03, r * 0.07, 0xD8C4BE);
             }
             flat(m, (-hw * 0.82, hw * 0.82), (-hh * 0.88, -hh * 0.45), 0.07, DARK);
-            words(m, "IN PAR WE TRUST", v(0.0, -hh * 0.66, 0.08), hh * 0.44, hw * 1.5, GOLD);
+            write(m, Face::West, "IN PAR WE TRUST", v(0.0, -hh * 0.66, 0.08), hh * 0.44, hw * 1.5, GOLD);
         }
         1 => {
             // The boss, four times life size, in shades with the course in them.
@@ -375,9 +367,9 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
                 m.quad(p(x - 0.3, -0.18, 0.045), p(x - 0.1, -0.18, 0.045), p(x + 0.12, 0.08, 0.045), p(x - 0.08, 0.08, 0.045), CYAN);
             }
             m.quad(p(-0.3, -0.58, 0.03), p(0.3, -0.52, 0.03), p(0.3, -0.45, 0.03), p(-0.3, -0.5, 0.03), 0x4A2C28);
-            words(m, "BIG", v(hw * 0.42, hh * 0.48, 0.03), hh * 0.8, hw * 0.95, GOLD);
-            words(m, "BIRDIE", v(hw * 0.42, -hh * 0.12, 0.03), hh * 0.8, hw * 1.0, CREAM);
-            words(m, "MAYOR OF THE BACK NINE", v(hw * 0.42, -hh * 0.6, 0.03), hh * 0.26, hw * 1.0, MINT);
+            write(m, Face::Fat, "BIG", v(hw * 0.42, hh * 0.48, 0.03), hh * 0.8, hw * 0.95, GOLD);
+            write(m, Face::Fat, "BIRDIE", v(hw * 0.42, -hh * 0.12, 0.03), hh * 0.8, hw * 1.0, CREAM);
+            write(m, Face::Deco, "MAYOR OF THE BACK NINE", v(hw * 0.42, -hh * 0.6, 0.03), hh * 0.26, hw * 1.0, MINT);
         }
         2 => {
             // A lowrider under a very large moon.
@@ -406,7 +398,7 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
                 let c = p(x, -0.02) + Vec3::Z * 0.01;
                 m.disc(c, hh * 0.17, DARK).disc(c + Vec3::Z * 0.01, hh * 0.12, CREAM).disc(c + Vec3::Z * 0.02, hh * 0.08, GOLD);
             }
-            words(m, "LOW AND SLOW, EXCEPT ON GREENS", v(0.0, -hh * 0.83, 0.06), hh * 0.26, w * 0.9, AMBER);
+            write(m, Face::Fat, "Low and slow, except on greens", v(0.0, -hh * 0.83, 0.06), hh * 0.26, w * 0.9, AMBER);
         }
         _ => {
             // Argyle from end to end, and the name of the block.
@@ -420,8 +412,8 @@ pub fn mural(m: &mut Shape, w: f32, h: f32, which: i32) {
                 }
             }
             flat(m, (-hw * 0.88, hw * 0.88), (-hh * 0.5, hh * 0.5), 0.03, DARK);
-            words(m, "THE BACK NINE", v(0.0, hh * 0.1, 0.04), hh * 0.72, hw * 1.65, CREAM);
-            words(m, "CAR CLUB   EST. LAST TUESDAY", v(0.0, -hh * 0.3, 0.04), hh * 0.25, hw * 1.6, GOLD);
+            write(m, Face::Slab, "THE BACK NINE", v(0.0, hh * 0.1, 0.04), hh * 0.72, hw * 1.65, CREAM);
+            write(m, Face::Deco, "CAR CLUB   EST. LAST TUESDAY", v(0.0, -hh * 0.3, 0.04), hh * 0.25, hw * 1.6, GOLD);
         }
     }
 }
@@ -448,8 +440,13 @@ fn liquor(m: &mut Shape) {
         m.lit();
     }
     m.cube(v(0.0, 4.35, 0.3), v(w * 0.96, 1.9, 0.7), DARK);
-    neon(m, "TRIPLE BOGEY LIQUOR", v(0.0, 4.6, 0.67), 1.45, 15.0, LIME);
-    neon(m, "ICE    SNACKS    TEES    EXCUSES", v(0.0, 3.75, 0.67), 0.6, 14.0, AMBER);
+    neon(m, Face::Block, "TRIPLE BOGEY", v(-1.0, 4.6, 0.67), 1.6, 9.6, LIME);
+    neon(m, Face::Script, "Liquor", v(6.0, 4.62, 0.67), 1.7, 3.6, WARM);
+    neon(m, Face::Tube, "ICE    SNACKS    TEES    EXCUSES", v(0.0, 3.72, 0.67), 0.66, 14.0, AMBER);
+    m.glowing();
+    signs::icon(m, Icon::Soda, v(-7.1, 4.4, 0.69), 1.3, (AMBER, DARK));
+    m.lit();
+    signs::bulbs(m, v(0.0, 4.35, 0.66), (w * 0.94, 1.76), 0.8, 0.07, &[WARM, AMBER]);
     m.glowing().cube(v(0.0, 3.3, 0.68), v(w * 0.96, 0.07, 0.06), CYAN).lit();
     // The pole sign on the corner: an arrow bent round to the door.
     let x = -w / 2.0 - 1.6;
@@ -457,9 +454,10 @@ fn liquor(m: &mut Shape) {
     m.cube(v(x, 9.4, 0.6), v(3.6, 3.4, 0.5), 0x3E6E70);
     for face in [0.0, PI] {
         let mut board = Shape::new();
-        neon(&mut board, "LIQUOR", v(0.0, 0.75, 0.27), 1.2, 3.2, LIME);
-        neon(&mut board, "COLD", v(0.0, -0.25, 0.27), 1.0, 2.6, CYAN);
-        neon(&mut board, "WARM TOO", v(0.0, -1.1, 0.27), 0.55, 2.8, AMBER);
+        signs::tube(&mut board, v(0.0, 0.0, 0.27), (3.6, 3.4), Corner::Round(0.4), 0.12, 0.06, LIME);
+        neon(&mut board, Face::Script, "Liquor", v(0.0, 0.75, 0.29), 1.5, 2.9, LIME);
+        neon(&mut board, Face::Tube, "COLD", v(0.0, -0.3, 0.29), 1.1, 2.4, CYAN);
+        neon(&mut board, Face::Tube, "WARM TOO", v(0.0, -1.1, 0.29), 0.6, 2.6, AMBER);
         m.add(&board, Transform::from_xyz(x, 9.4, 0.6).with_rotation(Quat::from_rotation_y(face)));
     }
     m.glowing();
@@ -470,7 +468,7 @@ fn liquor(m: &mut Shape) {
     m.lit();
     // An ice chest by the wall.
     m.cube(v(6.9, 1.0, 0.9), v(2.4, 2.0, 0.9), 0xA9C7C0);
-    words(m, "ICE", v(6.9, 1.2, 1.37), 0.9, 1.6, 0x34417A);
+    write(m, Face::Slab, "ICE", v(6.9, 1.2, 1.37), 0.9, 1.6, 0x34417A);
     on_roof(m, (w, d, h), 5);
 }
 
@@ -490,8 +488,9 @@ fn pawn(m: &mut Shape) {
         m.lit();
     }
     m.cube(v(0.0, 4.4, 0.25), v(w * 0.95, 1.8, 0.5), DARK);
-    neon(m, "SECOND SWING PAWN", v(0.0, 4.65, 0.52), 1.35, 13.4, AMBER);
-    neon(m, "WE BUY CLUBS.  WE HEARD YOU THROW THEM.", v(0.0, 3.8, 0.52), 0.52, 13.0, CYAN);
+    signs::tube(m, v(0.0, 4.4, 0.52), (w * 0.95, 1.8), Corner::Notch(0.25), 0.1, 0.05, AMBER);
+    neon(m, Face::Slab, "SECOND SWING PAWN", v(0.6, 4.62, 0.54), 1.5, 11.6, AMBER);
+    neon(m, Face::Tube, "WE BUY CLUBS.  WE HEARD YOU THROW THEM.", v(0.6, 3.82, 0.54), 0.6, 11.6, CYAN);
     // Three balls, on tees naturally.
     let x = -w / 2.0 + 1.6;
     m.rod(v(x, 4.8, 0.2), v(x, 6.4, 1.9), 0.06, 5, GOLD);
@@ -514,7 +513,7 @@ fn motel(m: &mut Shape) {
     m.cube(v(-w / 2.0 + 3.5, 2.2, back + 5.0), v(7.0, 4.6, 10.0), 0xC9A58E);
     m.cube(v(-w / 2.0 + 3.5, 4.65, back + 5.0), v(7.6, 0.3, 10.6), CREAM);
     m.glowing().cube(v(-w / 2.0 + 3.5, 1.7, back + 10.0), v(4.6, 1.9, 0.12), LIT[1]).lit();
-    neon(m, "OFFICE", v(-w / 2.0 + 3.5, 3.5, back + 10.1), 0.9, 4.0, CYAN);
+    neon(m, Face::Tube, "OFFICE", v(-w / 2.0 + 3.5, 3.5, back + 10.1), 0.9, 4.0, CYAN);
     let rooms = 11;
     for floor in 0..2 {
         let y = floor as f32 * 3.3;
@@ -570,11 +569,11 @@ fn motel(m: &mut Shape) {
         board.quad(q[0], q[1], q[2], q[3], 0x6E4E88);
         let big = q.map(|p| p * v(1.05, 1.1, 0.4));
         board.quad(big[0], big[1], big[2], big[3], GOLD);
-        neon(&mut board, "THE DIVOT", v(0.1, 0.75, 0.29), 1.9, 7.0, CYAN);
-        neon(&mut board, "MOTEL", v(0.1, -0.8, 0.29), 1.7, 5.4, AMBER);
+        neon(&mut board, Face::Script, "The Divot", v(0.1, 0.72, 0.29), 2.4, 6.6, CYAN);
+        neon(&mut board, Face::Cinema, "MOTEL", v(0.1, -0.8, 0.29), 1.7, 5.4, AMBER);
         board.cube(v(0.0, -2.9, 0.1), v(6.0, 1.3, 0.2), DARK);
-        neon(&mut board, "VACANCY   COLOR TV", v(0.0, -2.62, 0.23), 0.62, 5.6, LIME);
-        neon(&mut board, "REPAIR YOUR ROOM ON LEAVING", v(0.0, -3.2, 0.23), 0.4, 5.6, WARM);
+        neon(&mut board, Face::Tube, "VACANCY   COLOR TV", v(0.0, -2.62, 0.23), 0.62, 5.6, LIME);
+        neon(&mut board, Face::Deco, "REPAIR YOUR ROOM ON LEAVING", v(0.0, -3.2, 0.23), 0.4, 5.6, WARM);
         m.add(&board, Transform::from_xyz(x, 10.2, -0.9).with_rotation(Quat::from_rotation_y(face)));
     }
     m.glowing();
@@ -622,10 +621,12 @@ fn taco_truck(m: &mut Shape) {
         m.blob(p((a + b) / 2.0, 0.0) * v(1.0, 0.99, 1.0), v(0.34, 0.24, 0.3), 0.3, i, if i % 2 == 0 { 0x6FAE4E } else { 0x8BC45C });
     }
     m.glowing().sphere(c + v(0.2, 1.35, 0.0), Vec3::splat(0.42), (7, 10), |_, _| 0xFFF6E0).lit();
-    neon(m, "TACOS HOYO EN UNO", v(-0.2, 1.05, 0.02), 0.6, 5.8, CREAM);
+    neon(m, Face::Fat, "Tacos Hoyo en Uno", v(-0.2, 1.05, 0.02), 0.72, 5.8, CREAM);
     m.cube(v(-0.4, 5.3, -1.2), v(4.6, 0.95, 0.16), DARK);
     m.rod(v(-2.3, 3.0, -1.2), v(-2.3, 5.0, -1.2), 0.05, 4, STEEL).rod(v(1.5, 3.0, -1.2), v(1.5, 5.0, -1.2), 0.05, 4, STEEL);
-    neon(m, "TACOS  4 A PAR", v(-0.4, 5.32, -1.1), 0.85, 4.2, LIME);
+    signs::tube(m, v(-0.4, 5.3, -1.1), (4.6, 0.95), Corner::Round(0.2), 0.07, 0.04, AMBER);
+    neon(m, Face::Fat, "Tacos", v(-1.35, 5.32, -1.08), 0.95, 2.0, LIME);
+    neon(m, Face::Tube, "4 A PAR", v(0.8, 5.32, -1.08), 0.8, 1.9, WARM);
     // Stools, a trash barrel and a string of bulbs.
     for x in [-3.4, -4.4] {
         m.lathe(v(x, 0.0, 1.3), &[(0.22, 0.0), (0.04, 0.05), (0.04, 0.6), (0.2, 0.62), (0.2, 0.7), (0.0, 0.7)], 9, |_| TEAL);
@@ -650,7 +651,13 @@ fn donuts(m: &mut Shape) {
         }
     }
     door(m, 0.0, 0x8C5F86, false);
-    neon(m, "DIMPLES DONUTS", v(0.0, 3.35, 0.16), 1.0, 10.5, AMBER);
+    signs::board(m, v(0.0, 3.4, 0.22), (11.4, 1.25), Corner::Round(0.55), (0.2, 0.1), GOLD, 0x6A4A78);
+    neon(m, Face::Fat, "Dimples Donuts", v(0.0, 3.42, 0.25), 1.35, 8.6, AMBER);
+    m.glowing();
+    for side in [-1.0, 1.0] {
+        signs::icon(m, Icon::Tire, v(side * 5.0, 3.4, 0.25), 0.8, (0xFFB7A0, 0x6A4A78));
+    }
+    m.lit();
     let c = v(0.0, h + 5.0, -d / 2.0);
     for x in [-2.0, 2.0] {
         m.rod(v(x, h, -d / 2.0 - 1.5), c, 0.16, 6, STEEL).rod(v(x, h, -d / 2.0 + 1.5), c, 0.16, 6, STEEL);
@@ -713,8 +720,8 @@ fn customs(m: &mut Shape) {
         }
     }
     m.cube(v(0.0, h - 0.85, 0.14), v(w * 0.94, 1.5, 0.14), DARK);
-    neon(m, "BACK NINE CUSTOMS", v(0.0, h - 0.65, 0.23), 1.35, 18.0, LIME);
-    neon(m, "WE MAKE IT LOWER.  THEN IT GOES HIGHER.", v(0.0, h - 1.42, 0.23), 0.5, 17.0, WARM);
+    neon(m, Face::Stencil, "BACK NINE CUSTOMS", v(0.0, h - 0.65, 0.23), 1.5, 18.0, LIME);
+    neon(m, Face::Tube, "WE MAKE IT LOWER.  THEN IT GOES HIGHER.", v(0.0, h - 1.42, 0.23), 0.5, 17.0, WARM);
     for (x, paint, up) in [(-5.6, 0x8C5F86, 0.0), (5.6, 0xD9902E, 0.9)] {
         let mut car = super::crew::lowrider(paint, 2);
         if up == 0.0 {
@@ -758,16 +765,16 @@ fn gas_station(m: &mut Shape) {
         window(&mut store, x, (0.7, 2.7), Some(LIT[1]), true);
     }
     door(&mut store, 0.0, TEAL, false);
-    neon(&mut store, "MINI PART", v(0.0, 3.6, 0.1), 0.9, 8.0, LIME);
+    neon(&mut store, Face::Deco, "MINI PART", v(0.0, 3.6, 0.1), 0.9, 8.0, LIME);
     m.add(&store, Transform::from_xyz(0.0, 0.0, -15.5));
-    neon(m, "PAR 4 GAS", v(0.0, 5.2, -1.93), 0.95, 9.0, CYAN);
+    neon(m, Face::Block, "PAR 4 GAS", v(0.0, 5.2, -1.93), 1.1, 9.0, CYAN);
     let x = 11.6;
     m.rod(v(x, 0.0, -1.2), v(x, 7.8, -1.2), 0.2, 7, STEEL);
     for face in [0.0, PI] {
         let mut board = Shape::new();
-        board.cube(v(0.0, 0.0, 0.1), v(3.2, 4.4, 0.2), DARK);
+        signs::board(&mut board, v(0.0, 0.0, 0.2), (3.5, 4.7), Corner::Round(0.35), (0.2, 0.14), 0xD9902E, DARK);
         for (i, line) in ["PAR 4", "REGULAR 4.99", "PREMIUM 5.99", "MULLIGAN 0.00"].iter().enumerate() {
-            neon(&mut board, line, v(0.0, 1.5 - i as f32 * 0.95, 0.23), if i == 0 { 1.1 } else { 0.62 }, 2.8, if i == 0 { CYAN } else { WARM });
+            neon(&mut board, if i == 0 { Face::Block } else { Face::Tube }, line, v(0.0, 1.5 - i as f32 * 0.95, 0.23), if i == 0 { 1.1 } else { 0.62 }, 2.8, if i == 0 { CYAN } else { WARM });
         }
         m.add(&board, Transform::from_xyz(x, 7.4, -1.2).with_rotation(Quat::from_rotation_y(face)));
     }
@@ -799,15 +806,15 @@ fn lot(m: &mut Shape, w: f32, seed: i32) {
             }
         }
     }
-    let ad = ["HURT IN A BUNKER?|CALL SHANK & HOOK, ATTORNEYS|WE GET YOU RELIEF", "LOST BALL?|IT IS NOT LOST. IT IS OURS.|THE BACK NINE", "PUTT DRUNK, WALK HOME|THE TAXI IS A GOLF CART|YELLOW FLAG CABS"][seed.rem_euclid(3) as usize];
+    let which = seed.rem_euclid(3) as usize;
+    let ad = [
+        Ad { icon: Icon::Shovel, face: Face::Slab, big: "HURT IN A BUNKER?", mid: "WE GET YOU RELIEF", small: "CALL SHANK & HOOK, ATTORNEYS", colors: [0x34417A, 0x4A5A9A, PAINT, 0xE9B43A] },
+        Ad { icon: Icon::Ball, face: Face::Comic, big: "LOST BALL?", mid: "It is ours.", small: "IT IS NOT LOST.   THE BACK NINE", colors: [0x2F6B55, 0x9ED9BE, PAINT, 0xE9B43A] },
+        Ad { icon: Icon::Car, face: Face::Fat, big: "Putt drunk, walk home", mid: "YELLOW FLAG CABS", small: "THE TAXI IS A GOLF CART", colors: [0xB9782C, 0xD0934A, PAINT, 0xFFDC7A] },
+    ][which];
     let mut board = Shape::new();
-    let (bw, bh) = (11.0, 4.6);
-    let back = [0x34417A, 0x2F6B55, 0xC98B3A][seed.rem_euclid(3) as usize];
-    board.cube(v(0.0, 7.4, 0.0), v(bw + 0.4, bh + 0.4, 0.3), CREAM).cube(v(0.0, 7.4, 0.1), v(bw, bh, 0.2), back);
-    for (i, line) in ad.split('|').enumerate() {
-        let (y, tall) = [(8.6, 1.5), (7.2, 0.85), (6.1, 0.75)][i];
-        words(&mut board, line, v(0.0, y, 0.22), tall, bw * 0.9, if i == 0 { PAINT } else { 0xFFE2A0 });
-    }
+    signs::board(&mut board, v(0.0, 7.4, 0.18), (11.5, 5.0), Corner::Round(0.3), (0.3, 0.2), CREAM, ad.colors[0]);
+    signs::poster(&mut board, v(0.0, 7.4, 0.2), (11.1, 4.6), &ad, which);
     for x in [-3.6, 3.6] {
         board.rod(v(x, 0.0, -0.4), v(x, 9.0, -0.4), 0.2, 7, RUST);
         board.glowing().cube(v(x, 4.7, 1.0), v(0.9, 0.14, 0.24), WARM).lit();
@@ -861,7 +868,7 @@ const PLACES: [(f32, f32, f32, Make); 9] = [
 
 /// The other branch, across from the garage.
 fn liquor_too(m: &mut Shape) {
-    let it = Shop { name: "THE 10TH HOLE", under: "BAR   GRILL   ALIBIS", color: CYAN };
+    let it = Front { way: 0, face: Face::Tube, name: "THE 10TH HOLE", under: "BAR   GRILL   ALIBIS", icon: Icon::Soda, color: CYAN };
     shop(m, &it, 18.0, 41);
 }
 
