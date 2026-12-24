@@ -4,8 +4,10 @@
 use super::*;
 use crate::{
     bodywork::{Hull, lamp, mirror},
+    lettering::{Face, letters_in},
     rough::crew,
     scene::{DARK, GLASS, LAMP, PAINT, TAIL},
+    signs,
 };
 
 const EMERALD: Rgb = 0x12876A;
@@ -170,6 +172,33 @@ pub fn load(m: &mut Shape, floor: f32, wide: f32, (front, back): (f32, f32)) {
         m.rod(v(x * (wide - 0.03), floor + 0.17, front + 0.05), v(x * (wide - 0.03), floor + 0.17, back - 0.05), 0.012, 4, GLOW);
     }
     m.rod(v(-wide + 0.03, floor + 0.17, back - 0.03), v(wide - 0.03, floor + 0.17, back - 0.03), 0.012, 4, GLOW);
+}
+
+/// What the sign in the lid of the boot can say.
+pub const WORDS: [[&str; 2]; 6] = [["BOOM", "SERVICE"], ["TRUNK", "FUNK"], ["SUB", "PAR"], ["BASS", "CLASS"], ["LOW &", "SLOW"], ["DROP", "ZONE"]];
+
+/// Hangs it under the lid, which begins at its hinge and ends at its lip.
+pub fn sign(lid: &mut Shape, lip: Vec3, words: usize) {
+    let (pink, blue) = (0xFF4FA8, 0x4FE3FF);
+    let mut m = Shape::new();
+    m.lit().cube(v(0.0, 0.0, -0.012), v(1.24, 0.60, 0.02), DARK);
+    signs::tube(&mut m, Vec3::ZERO, (1.18, 0.54), signs::Corner::Round(0.09), 0.02, 0.016, GLOW);
+    m.glowing();
+    for ((text, y), color) in WORDS[words % WORDS.len()].into_iter().zip([0.122, -0.122]).zip([pink, blue]) {
+        // The same height for both, unless a long word doesn't fit.
+        let mut word = Shape::new();
+        word.glowing();
+        let wide = letters_in(&mut word, Face::Tube, text, 0.42, color);
+        let size = (1.02 / wide).min(1.0);
+        m.add(&word, Transform::from_xyz(0.0, y, 0.012).with_scale(Vec3::splat(size)));
+    }
+    // It lies under the metal and looks down, with its top at the lip.
+    let along = lip.normalize();
+    let out = along.cross(Vec3::X).normalize();
+    let out = if out.y > 0.0 { -out } else { out };
+    let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::X, along, Vec3::X.cross(along)));
+    lid.add(&m, Transform::from_translation(lip * 0.5 + out * 0.07).with_rotation(turn));
+    lid.lit();
 }
 
 fn cone(r: f32) -> Shape {

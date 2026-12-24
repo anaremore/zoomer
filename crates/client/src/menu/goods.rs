@@ -23,6 +23,7 @@ use crate::{
     prompts::key,
     settings::{MatchSetup, Settings, car_key},
     shop::{self, Aisle, ITEMS, Item, Make, Shelf},
+    speakers::Sound,
 };
 
 /// Which things are on the shelves.
@@ -272,7 +273,7 @@ impl Ctx<'_> {
             outfit.take_off(item);
         } else if self.settings.has(item) {
             outfit.put_on(item);
-        } else if item.price == 0 || self.settings.style_points < item.price {
+        } else if item.price == 0 || self.settings.style_points < item.price || self.settings.waits_for(item).is_some() {
             self.sounds.write(UiSound::Back);
             return;
         } else if self.menu.asking != Some(which) {
@@ -395,6 +396,8 @@ fn thing(v: &View, rows: Rows, i: usize, fresh: bool) -> El {
     } else if let Some(feat) = feats::behind(item) {
         let far = if feat.goal > 1 { progress(feat, s) } else { "Earn it".into() };
         row.kids([bold(far, 24.0, ink(DIM)), padlock(ink(DIM))])
+    } else if s.waits_for(item).is_some() {
+        row.kids([bold(thousands(item.price), 24.0, ink(DIM)), padlock(ink(DIM))])
     } else if v.menu.asking == Some(i) {
         row.kids([bold(format!("Buy for {}?", thousands(item.price)), 24.0, ink(CREAM))])
     } else {
@@ -456,6 +459,7 @@ fn picture(v: &View, open: Shelf) -> El {
             Some(price) => pay(s, v.menu.asking.is_some(), price),
             None => String::new(),
         },
+        (Some(Item { make: Make::Sound(Sound::Bass(_)), .. }), CarKind::ShotCaller) => format!("{} has more speakers than this already.", CarKind::ShotCaller.spec().name),
         (_, CarKind::Taxi) if open == Shelf::Wheels => "The taxi keeps its own wheels.".into(),
         (_, CarKind::Woodie) if open == Shelf::Wheels => "The Sandpiper keeps its own wheels.".into(),
         (_, car) if open == Shelf::Wheels && car.is_bike() => "Bikes keep their own wheels.".into(),
@@ -492,6 +496,9 @@ fn offer(s: &Settings, asked: bool, item: &'static Item) -> String {
     if let Some(feat) = feats::behind(item) {
         return format!("To earn it: {}.", feat.text);
     }
+    if let Some(car) = s.waits_for(item) {
+        return format!("Win {} first, and this is for sale.", car.spec().name);
+    }
     pay(s, asked, item.price)
 }
 
@@ -523,6 +530,7 @@ fn about(shelf: Shelf) -> &'static str {
         Shelf::Bobble => "It lives on your dashboard and feels every bump",
         Shelf::Buddy => "Company for the roof of any car you drive",
         Shelf::Smoke => "From your back wheels in every slide",
+        Shelf::Sound => "Not in your ears only",
         Shelf::Entrance => "How you get to the grid, before every round",
         Shelf::Bikes => "Two wheels, and a rider who hangs on",
         Shelf::Blast => "What happens when your ball drops, or at the line of a race",
@@ -536,6 +544,7 @@ fn swatch(item: &Item) -> El {
         Make::Smoke(crate::epic::smoke::Smoke { color: Some(color), .. }) => vec![color],
         Make::Glow(colors) => colors.to_vec(),
         Make::Plate(look) => vec![look.base, look.ink],
+        Make::Sound(Sound::Bass(it)) => vec![it.wood, it.ring],
         _ => vec![],
     };
     let mut el = El::new(Node { height: px(26), flex_shrink: 0.0, ..default() });

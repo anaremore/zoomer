@@ -290,8 +290,12 @@ pub fn cabin(kind: CarKind, paint: Rgb) -> Shape {
     // Where there is no windshield frame to hide it, it ends where the hood does.
     let front = hollow(kind).filter(|_| open).map_or(-1.08, |h| (h.1 - eye.z).max(-1.08));
     panels::build(&mut m, kind, paint, (middle, w, front));
+    let roof = (!open).then_some(spec.height - 0.05 - eye.y);
+    // A golf cart has none.
+    if kind != CarKind::GolfCart && !kind.is_bike() {
+        panels::doors(&mut m, kind, paint, (middle, spec.half_width * 0.9), roof);
+    }
     if !open {
-        panels::doors(&mut m, kind, paint, (middle, w), spec.height - 0.05 - eye.y);
         m.cube(v(middle, -0.95, -0.1), v(w * 2.0, 0.05, 2.0), DARK);
         // Mirror.
         let up = spec.height - 0.16 - eye.y;

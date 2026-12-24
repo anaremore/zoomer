@@ -15,6 +15,7 @@ use crate::{
     art::{Rgb, Surface},
     epic::{blasts::{self, Blast}, bobbles, buddies, doll::Doll, entrance::{self, Entrance}, smoke::Smoke},
     people::{Character, Slot},
+    speakers::{Sound, Wood},
     trim::{self, Painter, PlateLook},
 };
 
@@ -68,6 +69,8 @@ pub enum Shelf {
     Smoke,
     /// How a car gets to the grid.
     Entrance,
+    /// Speakers that play along with the music.
+    Sound,
     /// These two are parts of the driver.
     Clothes,
     Glasses,
@@ -85,7 +88,7 @@ impl Shelf {
     pub fn aisle(self) -> Aisle {
         match self {
             Shelf::Paint | Shelf::Finish | Shelf::Stripes | Shelf::Wheels | Shelf::Glow | Shelf::Plate => Aisle::Car,
-            Shelf::Horn | Shelf::Bobble | Shelf::Buddy | Shelf::Smoke | Shelf::Entrance => Aisle::Extras,
+            Shelf::Horn | Shelf::Sound | Shelf::Bobble | Shelf::Buddy | Shelf::Smoke | Shelf::Entrance => Aisle::Extras,
             Shelf::Clothes | Shelf::Glasses | Shelf::Moves => Aisle::Driver,
             Shelf::Ball | Shelf::Trail | Shelf::Blast => Aisle::Ball,
             Shelf::Bikes => Aisle::Bikes,
@@ -93,7 +96,7 @@ impl Shelf {
     }
 
     /// In the order of the shop.
-    pub const ALL: [Shelf; 18] = [
+    pub const ALL: [Shelf; 19] = [
         Shelf::Paint,
         Shelf::Finish,
         Shelf::Stripes,
@@ -101,6 +104,7 @@ impl Shelf {
         Shelf::Glow,
         Shelf::Plate,
         Shelf::Horn,
+        Shelf::Sound,
         Shelf::Bobble,
         Shelf::Buddy,
         Shelf::Smoke,
@@ -130,6 +134,7 @@ impl Shelf {
         Shelf::Bobble,
         Shelf::Smoke,
         Shelf::Entrance,
+        Shelf::Sound,
     ];
 
     pub fn name(self) -> &'static str {
@@ -151,6 +156,7 @@ impl Shelf {
             Shelf::Bobble => "Dash",
             Shelf::Smoke => "Tire smoke",
             Shelf::Entrance => "Entrance",
+            Shelf::Sound => "Sound",
             Shelf::Bikes => "Bikes",
         }
     }
@@ -186,6 +192,7 @@ pub enum Make {
     Bobble(&'static Doll),
     Smoke(Smoke),
     Entrance(&'static Entrance),
+    Sound(Sound),
     /// The key of a part in `people::parts`.
     Part(Slot, &'static str),
 }
@@ -238,10 +245,16 @@ impl Item {
             Make::Bobble(_) => Shelf::Bobble,
             Make::Smoke(_) => Shelf::Smoke,
             Make::Entrance(_) => Shelf::Entrance,
+            Make::Sound(_) => Shelf::Sound,
             Make::Part(Slot::Glasses, _) => Shelf::Glasses,
             Make::Part(Slot::Celebration, _) => Shelf::Moves,
             Make::Part(..) => Shelf::Clothes,
         }
+    }
+
+    /// The car that somebody has to have won before they can buy this: whose idea it was.
+    pub fn after(&self) -> Option<CarKind> {
+        matches!(self.make, Make::Sound(Sound::Bass(_))).then_some(CarKind::ShotCaller)
     }
 
     /// Where the driver wears it: the slot and the part's place in its table.
@@ -262,7 +275,7 @@ const fn earned(key: &'static str, name: &'static str, make: Make, blurb: &'stat
 
 /// Red is only for tail lights and hot pink only for the ball, so neither is for sale.
 /// Only add new ones after the last of their shelf: their place there is what is sent.
-pub static ITEMS: [Item; 107] = [
+pub static ITEMS: [Item; 110] = [
     item("midnight", "Midnight", 1_000, Make::Paint(0x2A2F63), "The color of the last hole of the day"),
     item("mint", "Peppermint", 1_000, Make::Paint(0x9FE0C4), "Fresh, and so are you"),
     item("lilac", "Lilac", 1_500, Make::Paint(0xB99AE0), "Not pink. We checked"),
@@ -344,6 +357,10 @@ pub static ITEMS: [Item; 107] = [
     item("enter_bats", "Out of the bats", 60_000, Make::Entrance(&entrance::BATS), "A cloud of them, and then a car"),
     item("enter_lift", "Stage lift", 65_000, Make::Entrance(&entrance::LIFT), "Up through the road, with steam and lights"),
 
+    item("sound_caller", "The Caller's box", 30_000, Make::Sound(Sound::Bass(Wood { wood: 0x3A2F55, ring: 0xF0BE3C, cone: 0x5B4C7C })), "Your music, only deeper. Whoever is near feels it too"),
+    item("sound_walnut", "Basement hi-fi", 36_000, Make::Sound(Sound::Bass(Wood { wood: 0x8A5532, ring: 0xF6EBD9, cone: 0xD9A15C })), "Borrowed from somebody's father, and very loud"),
+    item("sound_horns", "Loudspeaker", 15_000, Make::Sound(Sound::Horns), "Everybody near the road hears what you say. On the wheel of emotes"),
+
     item("bobble_dog", "Nodding dog", 8_000, Make::Bobble(&bobbles::DOG), "Agrees with every one of your shots"),
     item("bobble_hula", "Hula pineapple", 10_000, Make::Bobble(&bobbles::HULA), "Plays the ukulele through every bend"),
     item("bobble_flag", "Cut counter", 12_000, Make::Bobble(&bobbles::FLAG), "The number is how many times you cut up traffic"),
@@ -397,7 +414,7 @@ pub fn sells(slot: Slot, part: u8) -> Option<&'static Item> {
     ITEMS.iter().find(|i| matches!(i.make, Make::Part(s, k) if s == slot && k == key))
 }
 
-const WORN: usize = 14;
+const WORN: usize = 15;
 /// The size of a `Wear` on the network: those shelves that every version of the game knows, and
 /// those that came later, which go behind everything else. See `net::client`.
 pub const BYTES: usize = 12;
@@ -500,6 +517,13 @@ impl Wear {
     pub fn entrance(&self) -> Option<&'static Entrance> {
         match self.on(Shelf::Entrance)?.make {
             Make::Entrance(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    pub fn sound(&self) -> Option<Sound> {
+        match self.on(Shelf::Sound)?.make {
+            Make::Sound(it) => Some(it),
             _ => None,
         }
     }
@@ -636,6 +660,9 @@ mod tests {
         assert_eq!((s.style_points, s.bought.len()), (0, 2));
         // Two things with the same key would come for the price of one, or not at all.
         let mut s = Settings { style_points: u32::MAX, ..default() };
+        let sound = find("sound_caller").unwrap();
+        assert!(!s.buy(sound), "before the car it comes from");
+        s.unlock(CarKind::ShotCaller);
         assert!(ITEMS.iter().filter(|i| i.price > 0).all(|i| s.buy(i)));
         assert_eq!(read_bought(&s.bought.join(" ")), s.bought);
     }

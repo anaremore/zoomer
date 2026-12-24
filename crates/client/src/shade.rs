@@ -8,7 +8,7 @@ use std::{collections::HashMap, f32::consts::PI};
 use crate::{
     Game,
     art::{Rgb, Shape},
-    bass::{self, Bass},
+    bass::{self, Bass, Rig},
     bikes,
     bodywork::grounded,
     clips::Cast,
@@ -119,14 +119,14 @@ struct Shade(Option<Model>);
 #[derive(Component)]
 pub struct Of(pub Kind, pub u32, pub Wear);
 
-/// The light under a car: its colors, half the size of the car, and whether it goes with the bass. It lies where
+/// The light under a car: its colors, half the size of the car, and whose speakers it goes with. It lies where
 /// the patch does.
 #[derive(Component, Clone, Copy, Default, PartialEq)]
-pub struct Glow(Option<(&'static [Rgb], (f32, f32))>, bool);
+pub struct Glow(Option<(&'static [Rgb], (f32, f32))>, Option<Rig>);
 
 impl Glow {
-    /// Whether it is full of speakers.
-    pub fn has_bass(&self) -> bool {
+    /// The speakers in it.
+    pub fn bass(&self) -> Option<Rig> {
         self.1
     }
 
@@ -143,7 +143,7 @@ impl Glow {
         };
         let spec = car.spec();
         let bought = trim::underglow(wear).map(|colors| (colors, (spec.half_width, spec.half_length)));
-        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))), bass::has(car))
+        Self(bought.or(own.map(|l| (&l.colors[..1], l.half))), bass::rig(car, wear))
     }
 }
 
@@ -158,6 +158,10 @@ const GLOWS: f32 = 160.0;
 /// which some people can't stand.
 const FLASHES: f32 = 2.5;
 const SHOW: [Rgb; 6] = [0xFFC23C, 0xFF5A3C, 0xFF3CA0, 0x9A5CFF, 0x2FB8FF, 0x3CFF9A];
+
+/// How far every lamp reaches as far as the engine knows. It forgets one that the camera is out of reach of, now that
+/// the picture is a single tile to sort them into. How far they really shine is up to `from_balls` in `living.wesl`.
+pub const REACH: f32 = 2000.0;
 
 /// Lights what is under and beside a car. Its shape is made by `from_below` in `living.wesl`: the engine tells the
 /// shader only how large a lamp is, so that says which way the car looks and how large the car is.
@@ -202,12 +206,10 @@ fn glow(
         light.color = Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8);
         // Roads are violet, and gold on that is brown unless there is more of it.
         let warm = 1.0 + 0.7 * (1.0 - (color & 0xFF) as f32 / 255.0);
-        light.intensity = 4.0 * PI * share * warm * if it.1 { 1.0 + 0.9 * bass.hit } else { 1.0 }
+        light.intensity = 4.0 * PI * share * warm * if it.1.is_some_and(Rig::plays) { 1.0 + 0.9 * bass.hit } else { 1.0 }
             // Bright when it changes, and then a little less.
             * show.map_or(1.0, |t| 2.4 - 1.2 * (t * FLASHES).fract());
-        // It shines less far than that, but the engine sorts lamps into tiles of the picture, and loses any that is
-        // smaller than a tile.
-        light.range = (l + 1.6).max(9.0).max(far * 0.14);
+        light.range = REACH;
         light.radius = 3.0 + code / 1_048_576.0;
     }
 }

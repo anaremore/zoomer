@@ -218,7 +218,7 @@ fn describe(
     menu: Res<crate::menu::Menu>,
     temper: Res<crate::rough::crew::Temper>,
     venue: Res<Venue>,
-    (voice, bass): (Res<Voice>, Res<crate::bass::Bass>),
+    (voice, bass, emotes): (Res<Voice>, Res<crate::bass::Bass>, Res<crate::emotes::Emotes>),
     eye: Query<&Transform, With<crate::scene::Eye>>,
     time: Res<Time<Real>>,
     mut sound: ResMut<Sound>,
@@ -293,7 +293,7 @@ fn describe(
         drive,
         near: nearest(w),
         others: ear.others(&game, &session),
-        speakers: ear.speakers(&game, &session, &voice),
+        speakers: ear.speakers(&game, &session, &voice, &emotes),
         voice_effects: settings.voice_effects,
         volumes: Volumes {
             master: settings.master,

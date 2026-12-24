@@ -10,15 +10,39 @@ use crate::{
     Game,
     audio::Ears,
     clips::Cast,
+    art::Shape,
     legends::{caller, drivers::Star},
     net::view::Ghost,
     scene::{Draw, Eye, Look},
     settings::Settings,
     shade::{Glow, OnStage},
+    shop::Wear,
+    speakers::{self, Sound},
 };
 
-pub fn has(car: CarKind) -> bool {
-    car == CarKind::ShotCaller
+/// The speakers of a car: which car it is, and what was bought for it. The Shot Caller comes with better ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rig(CarKind, Option<Sound>);
+
+pub fn rig(car: CarKind, wear: Wear) -> Option<Rig> {
+    let own = car == CarKind::ShotCaller;
+    let bought = wear.sound().filter(|it| !own || *it == Sound::Horns);
+    (own || bought.is_some()).then_some(Rig(car, bought))
+}
+
+impl Rig {
+    /// Whether it plays music, and isn't there to talk through. The Shot Caller does both.
+    pub fn plays(self) -> bool {
+        self.0 == CarKind::ShotCaller || self.1 != Some(Sound::Horns)
+    }
+
+    fn cones(self) -> Shape {
+        if self.0 == CarKind::ShotCaller { caller::cones() } else { speakers::cones(self.0, self.1.expect("has a box")) }
+    }
+
+    fn boxes(self) -> Option<Shape> {
+        self.1.map(|sound| speakers::boxes(self.0, sound))
+    }
 }
 
 /// Notes lighter than this next to the heaviest ones are heard, but nothing moves.
@@ -56,9 +80,13 @@ impl Bass {
 #[derive(Component)]
 struct Cones;
 
+/// The box that they are in, where that isn't a part of the car. And whose it is, to notice when somebody buys another.
+#[derive(Component)]
+struct Cabinet(Rig);
+
 pub fn plugin(app: &mut App) {
     app.insert_resource(Bass { held: std::env::args().any(|a| a == "--bass"), ..default() })
-        .add_systems(Update, (listen.before(Draw), (reach, push).chain().after(Draw)).in_set(Cast));
+        .add_systems(Update, (listen.before(Draw), (reach, fit, push).chain().after(Draw)).in_set(Cast));
 }
 
 fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game: Res<Game>, mut bass: ResMut<Bass>) {
@@ -76,13 +104,49 @@ fn listen(time: Res<Time<Real>>, ears: Res<Ears>, settings: Res<Settings>, game:
 type Vehicle = (&'static Transform, &'static Visibility);
 
 fn reach(settings: Res<Settings>, mut bass: ResMut<Bass>, eye: Single<&Transform, With<Eye>>, glows: Query<(&Glow, &ChildOf), Without<OnStage>>, vehicles: Query<Vehicle>) {
-    let ways = glows.iter().filter(|(glow, _)| glow.has_bass()).filter_map(|(_, on)| vehicles.get(on.parent()).ok());
+    let ways = glows.iter().filter(|(glow, _)| glow.bass().is_some_and(Rig::plays)).filter_map(|(_, on)| vehicles.get(on.parent()).ok());
     let nearest = ways.filter(|(_, shown)| **shown != Visibility::Hidden).map(|(at, _)| at.translation - eye.translation).min_by(|a, b| a.length().total_cmp(&b.length()));
     bass.loud = nearest.filter(|_| settings.big_bass).map_or((0.0, 0.0), |way| {
         let far = ((way.length() - REACH.0) / (REACH.1 - REACH.0)).clamp(0.0, 1.0);
         // Deep notes seem to come from everywhere, so never from one side only.
         ((1.0 - far).powi(2), 0.6 * way.normalize_or_zero().dot(*eye.right()) * (way.length() / 12.0).min(1.0))
     });
+}
+
+/// Puts the boxes into the cars of those who have bought them.
+fn fit(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    look: Res<Look>,
+    glows: Query<(&Glow, &ChildOf, Option<&RenderLayers>), Changed<Glow>>,
+    vehicles: Query<(Option<&Children>, Option<&MeshMaterial3d<Ghost>>)>,
+    (cabinets, cones): (Query<&Cabinet>, Query<(), With<Cones>>),
+) {
+    for (glow, on, layers) in &glows {
+        let Ok((parts, ghost)) = vehicles.get(on.parent()) else { continue };
+        let parts = || parts.into_iter().flat_map(|all| all.iter());
+        let old = parts().find_map(|c| cabinets.get(c).ok().map(|it| (c, it.0)));
+        let new = glow.bass().filter(|rig| rig.1.is_some());
+        if old.map(|(_, rig)| rig) == new {
+            continue;
+        }
+        if let Some((old, _)) = old {
+            commands.entity(old).despawn();
+        }
+        // They belong to the last ones.
+        for c in parts().filter(|c| cones.contains(*c)) {
+            commands.entity(c).despawn();
+        }
+        let Some((rig, shape)) = new.and_then(|rig| Some((rig, rig.boxes()?))) else { continue };
+        let mut it = commands.spawn((Cabinet(rig), Mesh3d(meshes.add(shape.build())), Transform::default(), ChildOf(on.parent())));
+        if let Some(layers) = layers {
+            it.insert(layers.clone());
+        }
+        match ghost {
+            Some(skin) => it.insert(skin.clone()),
+            None => it.insert(MeshMaterial3d(look.ink.clone())),
+        };
+    }
 }
 
 fn push(
@@ -98,10 +162,10 @@ fn push(
     for (glow, on, layers) in &glows {
         let Ok((parts, star, ghost)) = vehicles.get(on.parent()) else { continue };
         let old = parts.and_then(|all| all.iter().find(|c| cones.contains(*c)));
-        let moves = glow.has_bass() && bass.hit > 0.02;
+        let moves = glow.bass().is_some_and(Rig::plays) && bass.hit > 0.02;
         let Some(old) = old else {
-            if moves {
-                let mut it = commands.spawn((Cones, Mesh3d(meshes.add(caller::cones().build())), Transform::default(), Visibility::Hidden, ChildOf(on.parent())));
+            if let Some(rig) = glow.bass().filter(|_| moves) {
+                let mut it = commands.spawn((Cones, Mesh3d(meshes.add(rig.cones().build())), Transform::default(), Visibility::Hidden, ChildOf(on.parent())));
                 // The one in the menus is not in the world.
                 if let Some(layers) = layers {
                     it.insert(layers.clone());

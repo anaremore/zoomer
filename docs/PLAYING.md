@@ -99,7 +99,7 @@ repaired at the wheel, the engine and steering at the hood, the gears at the bac
 - **Drivers** whose car you take may want it back. Some run away, and others come after you, pull you out and hit you.
   Two punches are enough for anybody.
 - **After a crash** that breaks the car, it stays broken until you get out and repair it, or take another one. In Cut Up
-  and Downhill nobody gets out, and nothing breaks for good.
+  and Downhill nobody gets out, and nothing breaks for good: in Cut Up the car shows where it was hit, until the next run.
 
 ## On your roof
 
@@ -176,6 +176,17 @@ the wheel's arrows, and let go. A short tap does the last one again, or ends a d
 
 - The five legendary cars have moves of their own, at the end of the wheel while you drive one: flames, a parachute, a
   picnic, a wave, and the Shot Caller's hop, lights and trunk. They change nothing about how the car drives.
+
+## Being heard
+
+The shop has a shelf for sound, on the tab for extras. What you buy there fits every car and bike.
+
+- **A box of speakers** plays the bass of the music that is on, and everybody close to you hears and feels it, each with
+  their own music. It is for sale once you have won the Shot Caller, which has a better one built in.
+- **The loudspeaker** is two horns on your roof. Turn them on with the wheel of emotes, then talk with the same button as
+  always: you are heard from half a mile away, from where your car is. They go off by themselves after a minute, or when
+  you choose them again, and the picture in the corner stays for as long as they are on. They never turn your
+  microphone on. A robber who uses them in Getaway tells the police where they are. Muting and blocking work as always.
 
 ## In a lobby
 

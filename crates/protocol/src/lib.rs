@@ -42,7 +42,7 @@ pub use party::{EVENTS, HILL_ROUNDS, Night, hill_points, OFFERS, PARTY_CUT_UP, P
 pub use putt::{Card, Green, Putted};
 pub use share::Share;
 pub use tilt::Tilt;
-pub use social::{DANCES, Emote, GESTURES, Hear, Line, MAX_SAY, PHRASES, Say, clean_say};
+pub use social::{DANCES, Emote, GESTURES, Hear, LOUD, LOUD_LASTS, LOUDSPEAKER, Line, MAX_SAY, PHRASES, Say, clean_say};
 pub use voice::{
     EARSHOT, Flow, Listen, MAX_SPOKEN, MAX_VOICE, SPOKEN_AT_ONCE, Spoken, VOICE_FRAME, VOICE_RATE,
     Voice, decode_listen, decode_voice, encode_listen, encode_voice,

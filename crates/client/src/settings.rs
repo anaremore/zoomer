@@ -501,9 +501,14 @@ impl Settings {
         self.bought.iter().any(|b| b == item.key)
     }
 
+    /// The car that has to be won before this can be bought.
+    pub fn waits_for(&self, item: &Item) -> Option<CarKind> {
+        item.after().filter(|car| !self.has(item) && !self.owns(*car))
+    }
+
     /// Returns false, and takes nothing, if they have it already, can't pay for it or have to earn it.
     pub fn buy(&mut self, item: &Item) -> bool {
-        if self.has(item) || item.price == 0 || self.style_points < item.price {
+        if self.has(item) || item.price == 0 || self.style_points < item.price || self.waits_for(item).is_some() {
             return false;
         }
         self.style_points -= item.price;

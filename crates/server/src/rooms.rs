@@ -184,6 +184,8 @@ struct Seat {
     /// The same for waving and dancing, and whether they are at it.
     emoted: u64,
     showing: bool,
+    /// Until when they talk through a loudspeaker.
+    loud: u64,
     /// Last time they did something.
     touched: u64,
     /// Where what others say to them goes, if they want to hear it.
@@ -1026,6 +1028,7 @@ fn tick_at(start: u64, now: u64) -> u32 {
 /// A little more than the distance at which voices have faded away, since cars
 /// move while the sound travels.
 const EARSHOT: i64 = (protocol::EARSHOT * 100.0) as i64 + 50_00;
+const LOUD: i64 = (protocol::LOUD * 100.0) as i64 + 50_00;
 
 impl Party {
     /// Whether one player hears the other right now.
@@ -1042,7 +1045,7 @@ impl Party {
             // Those who wait for the next match are still in the lobby together.
             Hear::Off => !listener.playing && !speaker.playing,
             Hear::Nearby => match (looks_on(listener), looks_on(speaker)) {
-                (false, false) => (listener.position() - speaker.position()).abs() <= EARSHOT,
+                (false, false) => (listener.position() - speaker.position()).abs() <= if speaker.loud > now { LOUD } else { EARSHOT },
                 (ours, theirs) => ours && theirs,
             },
         }
@@ -1151,6 +1154,7 @@ impl Party {
             asked: 0,
             emoted: 0,
             showing: false,
+            loud: 0,
             touched: 0,
             ears: None,
             bot: None,
@@ -1261,6 +1265,7 @@ impl Party {
             seat.emoted = next;
         }
         seat.showing = emote.is_some();
+        seat.loud = if emote == Some(protocol::LOUDSPEAKER) { now + u64::from(protocol::LOUD_LASTS) * 1_000_000 } else { 0 };
         let Some(dancer) = self.seats.iter().find(|s| s.id == id) else { return };
         for seat in self.seats.iter().filter(|s| s.id != id && !s.gone && s.lost.is_none() && !apart(s, dancer)) {
             seat.outbox.emote(id, emote);
@@ -3618,6 +3623,12 @@ mod tests {
             assert_eq!(heard(&mut t, 1), near, "{hear:?} on the grid");
             t.drive(0, 20).unwrap();
             assert_eq!(heard(&mut t, 1), far, "{hear:?} far apart");
+            if hear != Hear::Natural {
+                t.say(1, ToServer::Emote(Some(protocol::LOUDSPEAKER))).unwrap();
+                assert_eq!(heard(&mut t, 1), near, "{hear:?} through a loudspeaker");
+                t.say(1, ToServer::Emote(None)).unwrap();
+                assert_eq!(heard(&mut t, 1), far, "{hear:?} once it is off");
+            }
             // Someone who has to wait only talks with those who wait too, unless everyone hears everyone.
             let late = t.enter("Late", t_join(&t)).unwrap();
             assert_eq!(heard(&mut t, late), if hear == Hear::Natural { vec![0, 1, 2] } else { vec![] });

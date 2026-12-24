@@ -542,6 +542,21 @@ mod tests {
         assert_eq!(road.curvature(700.0), road.curvature(700.0 + LAP));
     }
 
+    #[test]
+    fn a_crash_shows_where_it_was_and_practice_goes_on_whole() {
+        for practice in [false, true] {
+            let mut w = start(4);
+            w.cut.as_mut().unwrap().practice = practice;
+            let (mut events, mut hurt) = (Vec::new(), false);
+            while w.tick < 120 * TICK_RATE && !(hurt && w.car.damage.is_whole()) && (practice || !hurt) {
+                w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+                hurt |= crate::Part::PANELS.iter().any(|p| w.car.damage.level(*p) > 0);
+                assert!((0..crate::Part::Nose as usize).all(|i| w.car.damage.level(crate::Part::ALL[i]) == 0), "it still drives");
+            }
+            assert!(hurt && w.car.damage.is_whole() == practice, "practice: {practice}");
+        }
+    }
+
     /// Ten minutes of anybody's traffic: on the rails nobody ever touches the one ahead.
     #[test]
     fn traffic_never_runs_into_itself_and_gets_denser() {

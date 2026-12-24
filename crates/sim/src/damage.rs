@@ -419,6 +419,9 @@ impl World {
     /// The car takes damage from a hit.
     pub(crate) fn wear(&mut self, blow: Blow, events: &mut Vec<Event>) {
         if self.harm == Harm::Off {
+            if self.is_cut_up() {
+                self.dent(blow, events);
+            }
             return;
         }
         let before = self.car.damage;
@@ -437,6 +440,20 @@ impl World {
         }
         if self.disabled() && !before.is_stuck() {
             events.push(Event::Disabled);
+        }
+    }
+
+    /// Only for looks, where nothing breaks for real: the panel that was hit, so that one sees where it went wrong.
+    fn dent(&mut self, blow: Blow, events: &mut Vec<Event>) {
+        let mut all = self.car.damage;
+        all.take(&blow, self.car.kind.spec().crash_speed, Harm::Brutal);
+        let mut seen = self.car.damage;
+        for panel in Part::PANELS {
+            seen.set(panel, all.level(panel));
+        }
+        if seen != self.car.damage {
+            self.car.damage = seen;
+            events.push(Event::Struck(blow));
         }
     }
 

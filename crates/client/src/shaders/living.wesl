@@ -219,7 +219,7 @@ fn from_below(code: f32, to: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>) -> 
 
 // What the balls that shine add to something of this color. Their lights are ordinary ones of
 // the engine, which knows the few there are. The radius of a light says what kind it is:
-// 1 throws spots that wander, 2 is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
+// 1 and a bit throws spots that wander, 2 and a bit is a pool with soft steps, 3 and a bit is under a car, and 10 and more are
 // headlights.
 fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<f32>, view_z: f32) -> vec3<f32> {
     // Sand and snow throw back much more than a road, and would drown in it.
@@ -239,7 +239,9 @@ fn from_balls(base: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, pixel: vec2<
             sum += tint.rgb * from_below(place.w, to, normal, pixel) * mix(0.75, 1.0, clamp(look.light.a * 2.5, 0.0, 1.0)) * pale;
             continue;
         }
-        let share = dot(to, to) * tint.w;
+        // See `balls::light`.
+        let reach = fract(place.w) * 100.0;
+        let share = dot(to, to) / (reach * reach);
         if share >= 1.0 {
             continue;
         }

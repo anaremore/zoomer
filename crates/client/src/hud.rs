@@ -310,6 +310,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         children![
             (
                 write(Label::Message, true, 74.0, CREAM),
+                crate::callouts::Under,
                 fits.clone(),
                 TextLayout::justify(Justify::Center),
                 TextShadow { offset: Vec2::splat(4.0), color: Color::srgb(0.14, 0.11, 0.23) },

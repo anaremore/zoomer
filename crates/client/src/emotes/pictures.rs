@@ -174,6 +174,14 @@ fn car(it: Trick) -> Vec<Stroke> {
             all.extend(arc((-0.44, 0.10), 0.56, (20.0, 190.0), 0.09, TEAL));
             all.extend(arc((-0.10, 0.22), 0.20, (0.0, 200.0), 0.07, LIGHT));
         }
+        Trick::Speaker => {
+            // A horn on the roof that looks ahead, and what comes out of it.
+            all.extend([stroke((0.10, 0.52), (-0.10, 0.52), 0.07, AMBER), stroke((-0.10, 0.52), (-0.24, 0.52), 0.13, AMBER)]);
+            all.push(stroke((-0.30, 0.36), (-0.30, 0.68), 0.05, AMBER));
+            for r in [0.24, 0.42] {
+                all.extend(arc((-0.36, 0.52), r, (145.0, 215.0), 0.045, LIGHT));
+            }
+        }
     }
     let mut body = vec![stroke(p(-0.74, -0.10), p(0.76, -0.06), 0.15, TEAL), stroke(p(-0.12, 0.04), p(-0.26, 0.34), 0.05, LIGHT)];
     if it == Trick::Trunk {

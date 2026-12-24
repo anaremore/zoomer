@@ -658,6 +658,15 @@ pub fn hiss() -> Shot {
     Shot::new([noise(0.20, 4200.0, 0.8, 0.45).slide(2600.0, 0.4).attack(0.02), noise(0.10, 900.0, 0.8, 0.2).attack(0.02)])
 }
 
+/// A loudspeaker comes on, and hears itself for a moment.
+pub fn squeal() -> Shot {
+    Shot::new([
+        noise(0.16, 1900.0, 1.4, 0.014),
+        tone(0.10, 980.0, 0.22).slide(1240.0, 0.12).at(0.09).attack(0.06),
+        tone(0.04, 1960.0, 0.16).slide(2480.0, 0.12).at(0.12).attack(0.06),
+    ])
+}
+
 /// Small wheels.
 pub fn trundle() -> Shot {
     Shot::new([noise(0.12, 360.0, 1.4, 0.16).attack(0.04), noise(0.05, 1500.0, 1.6, 0.14).attack(0.04)])

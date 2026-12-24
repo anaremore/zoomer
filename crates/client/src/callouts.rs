@@ -200,6 +200,10 @@ impl Board {
 #[derive(Component)]
 struct Place;
 
+/// The big words of the HUD. What goes below them has to stay below these pictures too.
+#[derive(Component)]
+pub struct Under;
+
 /// One of the sheets, and which picture is on it.
 #[derive(Component, Default)]
 struct Sheet {
@@ -274,8 +278,10 @@ fn show(
     card: Res<crate::card::Up>,
     mut images: ResMut<Assets<Image>>,
     place: Single<(&mut Visibility, &mut Node, &ComputedNode), With<Place>>,
+    mut under: Single<&mut Node, (With<Under>, Without<Place>, Without<Sheet>)>,
     mut sheets: Query<(&mut Sheet, &mut Node, &mut ImageNode, &mut UiTransform, &mut Visibility), Without<Place>>,
 ) {
+    let mut low = 0.0_f32;
     let (mut seen, mut node, page) = place.into_inner();
     let w = &game.world;
     let on = !menu.open && !game.paused && !card.0 && w.phase == Phase::Playing && game.wreck.is_none() && !game.film.is_rolling();
@@ -323,6 +329,10 @@ fn show(
             continue;
         }
         seen.set_if_neq(Visibility::Inherited);
+        if back == 0 && on && !up.fed {
+            // It is turned a little, so one end hangs lower.
+            low = sheet.size.y + sheet.size.x * 0.018;
+        }
         let goal = match back {
             0 => Vec2::new(sheet.size.y / 2.0, 1.0),
             _ => Vec2::new(-ROW.0 / 2.0 - ROW.1 * (back - 1) as f32, (ROW.0 / sheet.size.y).min(1.0)),
@@ -339,6 +349,9 @@ fn show(
         if image.color != color {
             image.color = color;
         }
+    }
+    if under.min_height != px(low) {
+        under.min_height = px(low);
     }
 }
 

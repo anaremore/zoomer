@@ -5,7 +5,7 @@
 //! sent; natural, from where that person is; and over the radio, for those who are far away.
 
 use opus::{Channels, Decoder};
-use protocol::{EARSHOT, MAX_SPOKEN, Spoken, VOICE_FRAME, VOICE_RATE};
+use protocol::{EARSHOT, LOUD, MAX_SPOKEN, Spoken, VOICE_FRAME, VOICE_RATE};
 
 use super::{
     dsp::{BLOCK, Comb, Noise, Ramp, Smooth, Svf, finite, lerp, pan, smoothstep},
@@ -83,6 +83,8 @@ pub struct Place {
     pub radio: bool,
     /// Only how loud it is may depend on the place.
     pub secret: bool,
+    /// Through the horns on their roof.
+    pub loud: bool,
 }
 
 // ------------------------------------------------------------ Jitter buffer
@@ -282,11 +284,14 @@ struct Aim {
     /// Nothing above this frequency gets through.
     top: f32,
     echo: f32,
+    /// How much it sounds like a loudspeaker, 0..1.
+    horn: f32,
 }
 
 /// How loud somebody is at a distance if voices fade away.
-fn fades(distance: f32) -> f32 {
-    (1.0 / (1.0 + (distance / 32.0).powi(2)).sqrt()) * (1.0 - smoothstep(EARSHOT * 0.5, EARSHOT, distance))
+fn fades(distance: f32, loud: bool) -> f32 {
+    let (half, reach) = if loud { (150.0, LOUD) } else { (32.0, EARSHOT) };
+    (1.0 / (1.0 + (distance / half).powi(2)).sqrt()) * (1.0 - smoothstep(reach * 0.5, reach, distance))
 }
 
 fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
@@ -294,12 +299,13 @@ fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
     let plain = Aim { plain: gain, pitch: 1.0, top: 12_000.0, ..Aim::default() };
     let Some(p) = who.place else { return plain };
     let distance = (p.right * p.right + p.ahead * p.ahead + 4.0).sqrt();
-    let gain = if p.radio { gain } else { gain * fades(distance) };
+    let gain = if p.radio { gain } else { gain * fades(distance, p.loud) };
     if p.secret || effects == VoiceEffects::Off {
         return Aim { plain: gain, ..plain };
     }
-    let radio = if p.radio { smoothstep(RADIO.0, RADIO.1, distance) } else { 0.0 };
-    let near = if p.radio { 1.0 / (1.0 + (distance / 70.0).powi(2)).sqrt() } else { 1.0 };
+    let (from, to, half) = if p.loud { (LOUD * 0.6, LOUD, 260.0) } else { (RADIO.0, RADIO.1, 70.0) };
+    let radio = if p.radio { smoothstep(from, to, distance) } else { 0.0 };
+    let near = if p.radio { 1.0 / (1.0 + (distance / half).powi(2)).sqrt() } else { 1.0 };
     let approach = -(p.right * p.moves.0 + p.ahead * p.moves.1) / distance;
     // Air, the windows, and our own head when somebody is behind us.
     let behind = smoothstep(0.0, 0.9, -p.ahead / distance);
@@ -313,6 +319,7 @@ fn aim(who: &Speaker, effects: VoiceEffects) -> Aim {
         pitch: doppler(approach, 1.0),
         top: losses.iter().map(|x| x * x).sum::<f32>().sqrt().recip(),
         echo: p.roof,
+        horn: f32::from(p.loud),
     }
 }
 
@@ -405,6 +412,31 @@ impl Radio {
     }
 }
 
+/// Two horns on a roof: only the middle of a voice, too loud for them, and it comes back from the houses.
+struct Horn {
+    low: Svf,
+    throat: Svf,
+    high: Svf,
+    slap: Comb,
+}
+
+/// Seconds until the houses answer.
+const SLAP: f32 = 0.16;
+
+impl Horn {
+    fn new(rate: f32) -> Self {
+        Self { low: Svf::new(520.0, 0.8, rate), throat: Svf::new(1550.0, 2.2, rate), high: Svf::new(3400.0, 0.9, rate), slap: Comb::new(SLAP, 0.24, 1800.0, rate) }
+    }
+
+    fn tick(&mut self, input: f32) -> f32 {
+        let low = self.low.tick(input);
+        let thin = input - low.low - low.band;
+        let pressed = (thin + self.throat.tick(thin).band * 0.9) * 3.2;
+        let out = self.high.tick(pressed / (1.0 + pressed.abs())).low * 0.62;
+        self.slap.tick(out)
+    }
+}
+
 /// The walls of a tunnel. All voices share it.
 struct Echo {
     lines: [[Comb; 4]; 2],
@@ -447,12 +479,15 @@ struct Voice {
     at: f32,
     before: f32,
     /// Every number glides, as news of where people are comes in jumps.
-    now: [Smooth; 7],
+    now: [Smooth; 8],
     pitch: f32,
     plain: Ramp,
     near: Near,
     radio: Radio,
     echo: Ramp,
+    horn: Horn,
+    /// How much of the horn is in it.
+    loud: f32,
     /// Only the plain way is in use.
     bare: bool,
 }
@@ -489,12 +524,15 @@ impl Voices {
                     glide(1.0, 0.05),
                     glide(12_000.0, 0.15),
                     glide(0.0, 0.15),
+                    glide(0.0, 0.05),
                 ],
                 pitch: 1.0,
                 plain: Ramp::default(),
                 near: Near::new(rate),
                 radio: Radio::new(rate, seed),
                 echo: Ramp::default(),
+                horn: Horn::new(rate),
+                loud: 0.0,
                 bare: true,
             }
         };
@@ -548,10 +586,10 @@ impl Voices {
             }
             let a = aim(who, self.effects);
             // Whoever is on the plain way has no side or pitch. The other ways keep theirs until they are silent.
-            let to = if a.near + a.radio > 0.0 { [a.side, a.pitch, a.top, a.echo] } else { std::array::from_fn(|i| voice.now[i + 3].value) };
-            let mut now = [a.plain, a.near, a.radio, to[0], to[1], to[2], to[3]];
+            let to = if a.near + a.radio > 0.0 { [a.side, a.pitch, a.top, a.echo, a.horn] } else { std::array::from_fn(|i| voice.now[i + 3].value) };
+            let mut now = [a.plain, a.near, a.radio, to[0], to[1], to[2], to[3], to[4]];
             now.iter_mut().zip(&mut voice.now).for_each(|(x, glide)| *x = glide.tick(*x));
-            let [mut plain, near, radio, side, pitch, top, echo] = now;
+            let [mut plain, near, radio, side, pitch, top, echo, horn] = now;
             let bare = near + radio < 0.0005;
             if voice.bare && !bare {
                 voice.near.wake();
@@ -562,6 +600,10 @@ impl Voices {
                 plain = a.plain;
             }
             voice.pitch = pitch;
+            if voice.loud == 0.0 && horn > 0.0 {
+                voice.horn.slap.set_length(SLAP, self.rate);
+            }
+            voice.loud = if horn > 0.001 { horn } else { 0.0 };
             voice.plain.aim(plain);
             if !voice.bare {
                 voice.near.aim(near, side, top, self.effects, self.rate);
@@ -584,7 +626,7 @@ impl Voices {
             let sound = voice.pull(VOICE_RATE as f32 / self.rate);
             let mut both = [sound * voice.plain.tick(); 2];
             if !voice.bare {
-                let (near, rings) = voice.near.tick(sound, voice.pitch);
+                let (near, rings) = voice.near.tick(if voice.loud > 0.0 { lerp(sound, voice.horn.tick(sound), voice.loud) } else { sound }, voice.pitch);
                 let radio = voice.radio.tick(sound, voice.buffer.now == Now::Playing);
                 walls += rings * voice.echo.tick();
                 both = std::array::from_fn(|i| both[i] + near[i] + radio);
@@ -692,7 +734,7 @@ mod tests {
 
     #[test]
     fn effects_can_be_off_and_no_secret_is_told() {
-        let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false };
+        let place = Place { right: 12.0, ahead: -30.0, moves: (3.0, 25.0), shut: 2.0, roof: 1.0, radio: true, secret: false, loud: false };
         let heard = |place: Option<Place>, effects: VoiceEffects| {
             let mut coder = opus::Encoder::new(VOICE_RATE, Channels::Mono, opus::Application::Voip).unwrap();
             let mut voices = Voices::new(48_000.0);

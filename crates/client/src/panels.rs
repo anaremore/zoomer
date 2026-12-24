@@ -130,8 +130,8 @@ fn shade(color: Rgb, by: f32) -> Rgb {
     part(16) | part(8) | part(0)
 }
 
-/// The doors from inside, and the posts of the windshield. `up` is where the roof is.
-pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: f32) {
+/// The doors from inside, and the posts of the windshield. `up` is where the roof is, if there is one.
+pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), up: Option<f32>) {
     let it = look(kind);
     let (shell, low, top) = (it.shell, shade(it.shell, 0.72), shade(it.shell, 1.28));
     // Inside the edge of the body, which would show through.
@@ -185,6 +185,7 @@ pub fn doors(m: &mut Shape, kind: CarKind, paint: Rgb, (middle, w): (f32, f32), 
         }
         // Posts that lean back to the roof, with an edge where the lining ends.
         let post = shade(shell, 1.1);
+        let Some(up) = up else { continue };
         m.block_at(x * 0.99, (-0.25, up), (0.045, -1.05, -0.95), (0.04, -0.48, -0.40), post);
     }
 }

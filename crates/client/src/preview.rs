@@ -151,7 +151,7 @@ fn show(
     let (car, locked) = menu.car(&settings);
     let mut outfit = menu.dressed(&settings);
     // These shelves are never seen empty.
-    if let Some(shelf @ (Shelf::Blast | Shelf::Buddy | Shelf::Bobble | Shelf::Smoke | Shelf::Entrance)) = shelf
+    if let Some(shelf @ (Shelf::Blast | Shelf::Buddy | Shelf::Bobble | Shelf::Smoke | Shelf::Entrance | Shelf::Sound)) = shelf
         && outfit.wear.on(shelf).is_none()
         && let Some(first) = ITEMS.iter().find(|i| i.shelf() == shelf)
     {
@@ -325,6 +325,7 @@ fn show(
             Some(Shelf::Blast) => {}
             Some(Shelf::Buddy) => t.rotation = Quat::from_rotation_y(PI + 0.25 + sway * 0.7),
             Some(Shelf::Bobble) => t.rotation = Quat::from_rotation_y(PI + sway * 0.55),
+            Some(Shelf::Sound) => t.rotation = Quat::from_rotation_y(sway * 0.7),
             Some(Shelf::Wheels) => t.rotation = Quat::from_rotation_y(1.57 + sway * 0.6),
             // So that a face on it is never turned away for long.
             Some(Shelf::Ball) => t.rotation = Quat::from_rotation_y(sway * 0.9) * Quat::from_rotation_x(sway * 0.25),

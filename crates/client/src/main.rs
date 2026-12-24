@@ -77,6 +77,7 @@ mod hud;
 mod icon;
 mod input;
 mod legends;
+mod speakers;
 mod lettering;
 mod logo;
 #[cfg(feature = "player")]

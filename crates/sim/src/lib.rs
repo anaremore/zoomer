@@ -1754,7 +1754,8 @@ impl World {
             s: self.car.s,
             yaw: if back { std::f32::consts::PI } else { 0.0 },
             speed,
-            damage: self.car.damage,
+            // Nobody can repair it on a motorway, so practice goes on in a new one.
+            damage: if self.is_cut_up() { Damage::default() } else { self.car.damage },
             ailing: self.car.ailing,
             ..Car::new(self.car.kind)
         };

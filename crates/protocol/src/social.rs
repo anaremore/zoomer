@@ -39,6 +39,11 @@ pub const DANCES: u8 = 19;
 /// What some cars can show off with. There is room for more than there are, and a game shows nothing for one it doesn't know.
 pub const CAR_TRICKS: u8 = 32;
 
+/// Two horns on the roof: while they are on, a voice reaches much further, in meters. They go off by themselves, in seconds.
+pub const LOUDSPEAKER: Emote = Emote::Car(7);
+pub const LOUD: f32 = 900.0;
+pub const LOUD_LASTS: u32 = 60;
+
 /// What somebody shows with their body. It changes nothing in the round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Emote {

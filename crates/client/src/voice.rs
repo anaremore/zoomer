@@ -16,6 +16,7 @@ use crate::{
     Game,
     audio::{Ears, who_hears},
     chat::{Chat, player_color},
+    emotes::Emotes,
     hud::{ACCENT, CREAM, PANEL},
     binds::{Action, DEVICES},
     input::{Controls, Device},
@@ -220,7 +221,7 @@ pub fn icon(color: Color) -> impl Bundle {
 
 fn show(
     voice: Res<Voice>,
-    (game, session): (Res<Game>, Res<Session>),
+    (game, session, emotes): (Res<Game>, Res<Session>, Res<Emotes>),
     menu: Res<Menu>,
     mut on_air_text: Single<&mut Text, (With<OnAirText>, Without<Name>)>,
     mut all: Single<&mut Visibility, With<Talkers>>,
@@ -231,7 +232,7 @@ fn show(
     let room = session.room.as_ref().filter(|_| session.status == Status::Playing && !menu.open);
     all.set_if_neq(if room.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     on_air.set_if_neq(if room.is_none() && voice.is_sending() { Visibility::Inherited } else { Visibility::Hidden });
-    let hears = if voice.is_sending() { who_hears(&game, &session, &voice) } else { String::new() };
+    let hears = if voice.is_sending() { who_hears(&game, &session, &voice, &emotes) } else { String::new() };
     if room.is_none() && voice.is_sending() && on_air_text.0 != hears {
         on_air_text.0.clone_from(&hears);
     }

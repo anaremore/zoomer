@@ -20,12 +20,13 @@ use crate::{
     clips::Cast,
     doors::{self, swing::Stand},
     epic::puffs::{Puff, Puffs},
-    legends::tricks,
+    legends::{caller, tricks},
     net::{Session, view},
     rides,
     scene::{Draw, Look, PAINT, PlayerCar},
     settings::Settings,
     shop::Wear,
+    speakers::{self, Sound},
     trim, wear,
 };
 
@@ -39,11 +40,14 @@ pub enum Trick {
     Chute,
     Picnic,
     Surf,
+    /// The horns from the shop, to talk through.
+    Speaker,
 }
 
 impl Trick {
     /// As they are numbered in `Emote::Car`.
-    pub const ALL: [Trick; 7] = [Trick::Hop, Trick::Glow, Trick::Trunk, Trick::Flames, Trick::Chute, Trick::Picnic, Trick::Surf];
+    pub const ALL: [Trick; 8] =
+        [Trick::Hop, Trick::Glow, Trick::Trunk, Trick::Flames, Trick::Chute, Trick::Picnic, Trick::Surf, Trick::Speaker];
 
     pub fn of(emote: Emote) -> Option<Self> {
         if let Emote::Car(i) = emote { Self::ALL.get(usize::from(i)).copied() } else { None }
@@ -58,6 +62,7 @@ impl Trick {
             Trick::Chute => "Parachute",
             Trick::Picnic => "Picnic!",
             Trick::Surf => "Surf's up",
+            Trick::Speaker => "Loudspeaker",
         }
     }
 
@@ -70,6 +75,7 @@ impl Trick {
             Trick::Chute => "car:chute",
             Trick::Picnic => "car:picnic",
             Trick::Surf => "car:surf",
+            Trick::Speaker => "car:speaker",
         }
     }
 
@@ -83,6 +89,7 @@ impl Trick {
             Trick::Chute => 4.0,
             Trick::Picnic => 4.6,
             Trick::Surf => 5.4,
+            Trick::Speaker => protocol::LOUD_LASTS as f32,
         }
     }
 
@@ -96,6 +103,7 @@ impl Trick {
             Trick::Chute => kind == CarKind::Albatross,
             Trick::Picnic => kind == CarKind::Bogetta,
             Trick::Surf => kind == CarKind::Woodie,
+            Trick::Speaker => wear.sound() == Some(Sound::Horns),
         }
     }
 }
@@ -261,14 +269,19 @@ fn shapes(trick: Trick) -> Vec<Shape> {
             }
             vec![wave]
         }
+        Trick::Speaker => vec![speakers::lamp()],
         _ => Vec::new(),
     }
 }
 
 /// Where one of them is on the car.
-fn place(trick: Trick, which: usize, t: f32) -> Transform {
+fn place(trick: Trick, which: usize, t: f32, car: CarKind) -> Transform {
     let hidden = Transform::from_scale(Vec3::ZERO);
     match (trick, which) {
+        (Trick::Speaker, _) => {
+            let (at, size) = speakers::on_top(car);
+            Transform::from_translation(at).with_scale(Vec3::splat(size))
+        }
         (Trick::Chute, _) => {
             let open = swells(t, Trick::Chute.length(), 0.35);
             if open > 0.0 { tricks::billow(open, t) } else { hidden }
@@ -333,9 +346,10 @@ fn props(
             });
             (trick, 0.0, all.collect())
         });
+        let kind = other.and_then(|c| session.remotes.get(c.0)).map_or(game.world.car.kind, |r| r.kind);
         for (i, part) in all.iter().enumerate() {
             if let Ok(mut at) = parts.get_mut(*part) {
-                *at = place(trick, i, t);
+                *at = place(trick, i, t, kind);
             }
         }
         let since = std::mem::replace(before, t);
@@ -359,6 +373,7 @@ fn props(
         };
         match trick {
             Trick::Flames if BANGS.iter().any(|b| now(b.0)) => say(shots::backfire()),
+            Trick::Speaker if now(0.02) => say(shots::squeal()),
             Trick::Chute if now(0.02) => say(shots::flap()),
             Trick::Picnic if now(CORK) => {
                 say(shots::pop());
@@ -392,6 +407,8 @@ struct Order {
     stand: Stand,
     damage: sim::Damage,
     remote: bool,
+    /// What the sign in the lid says.
+    words: usize,
 }
 
 struct Pieces<T> {
@@ -418,7 +435,7 @@ struct Boots {
     works: Vec<(Order, Work)>,
     open: HashMap<Entity, Open>,
     /// How far each one was open in the last picture.
-    before: HashMap<Entity, f32>,
+    before: HashMap<Entity, (f32, usize)>,
 }
 
 /// Thrown open, so it swings a little, and it falls shut by itself.
@@ -440,7 +457,8 @@ impl Order {
             bent = wear::bent(&whole, kind.size(), &self.damage, false);
             wear::hang_all(&mut bent, &whole, kind.size(), &self.damage);
         }
-        let it = doors::boot(&bent, car)?;
+        let mut it = doors::boot(&bent, car)?;
+        caller::sign(&mut it.lid, it.lip, self.words);
         Some(Pieces { rest: it.rest.build(), lid: it.lid.build(), inside: it.bay.build(), hinge: it.hinge })
     }
 }
@@ -472,7 +490,9 @@ fn boots(
         let (ride, damage) = remote.map_or((w.ride, w.car.damage), |r| (r.ride, r.damage));
         let want = shows.of(host, Trick::Trunk).and_then(|t| {
             let stand = Stand::of(w, &look, ride).filter(|s| s.club.is_none() && doors::has_boot(s.kind.car()))?;
-            Some((t, Order { stand, damage, remote: other.is_some() }))
+            // Another one every now and then, and the same one for everybody.
+            let words = boots.before.get(&host).map_or(w.road.index() as usize + w.tick as usize / (240 * 20), |b| b.1);
+            Some((t, Order { stand, damage, remote: other.is_some(), words }))
         });
         let Some((t, order)) = want else {
             if let Some(it) = boots.open.remove(&host) {
@@ -482,7 +502,7 @@ fn boots(
             continue;
         };
         let now = share(t);
-        let before = boots.before.insert(host, now).unwrap_or(0.0);
+        let before = boots.before.insert(host, (now, order.words)).map_or(0.0, |b| b.0);
         let away = remote.map_or(0.0, |r| (r.car.s - w.car.s).abs());
         let side = remote.map_or(0.0, |r| (r.car.x - w.car.x) / (3.0 + away * 0.3));
         if before <= 0.0 && now > 0.0 || before > 0.0 && now <= 0.0 && t > 1.0 {

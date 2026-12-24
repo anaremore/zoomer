@@ -2069,7 +2069,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             knob(Knob::Music, "Music"),
             knob(Knob::Engine, "Engine"),
             knob(Knob::Effects, "Hits and effects"),
-            rows.choice(Id::BigBass, "Big bass near lowriders", on_off(s.big_bass)),
+            rows.choice(Id::BigBass, "Big bass from speakers", on_off(s.big_bass)),
             device(rows, Id::Speakers, "Play sound on", device_name(&v.voice.speakers, &s.speakers)),
         ],
         Tab::Voice => voice(v, rows, knob),

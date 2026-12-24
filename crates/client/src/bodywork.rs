@@ -461,7 +461,8 @@ pub fn mirror(m: &mut Shape, at: Vec3, paint: Rgb) {
     m.surface(Surface::Paint);
     housing(m, at + v(0.10, 0.03, 0.0), DOOR_MIRROR, 0.10, paint);
     m.surface(Surface::Lit);
-    m.rod(at - v(0.05, 0.02, 0.0), at + v(0.06, 0.02, 0.0), 0.016, 5, SEAL);
+    // From the inside it is seen over the edge of the door, so it has to get there.
+    m.rod(at - v(0.10, 0.09, 0.0), at + v(0.06, 0.02, 0.0), 0.018, 5, SEAL);
 }
 
 /// Half the size of a mirror from edge to edge, and how round its corners are.

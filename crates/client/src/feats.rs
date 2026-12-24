@@ -453,6 +453,7 @@ mod tests {
     #[test]
     fn what_is_earned_cannot_be_bought_and_everything_can_be_had() {
         let mut s = Settings { style_points: u32::MAX, ..default() };
+        s.unlock(sim::CarKind::ShotCaller);
         for item in &ITEMS {
             assert_eq!(item.price == 0, behind(item).is_some(), "{} is neither for sale nor earned, or both", item.key);
             assert_eq!(s.buy(item), item.price > 0, "{}", item.key);

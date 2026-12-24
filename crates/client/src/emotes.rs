@@ -10,7 +10,7 @@ mod pictures;
 mod rehearsal;
 
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*, text::FontSize};
-use protocol::Emote;
+use protocol::{Emote, LOUDSPEAKER};
 use sim::Walker;
 
 use crate::{
@@ -229,9 +229,14 @@ impl Emotes {
         self.others.iter().find(|o| o.0 == id).map(|o| &o.1)
     }
 
-    /// What to draw over somebody's car. A dance is seen soon enough, so only at first.
+    /// Whether we talk through the horns on the roof.
+    pub fn is_loud(&self) -> bool {
+        self.me.is_some_and(|s| s.emote == LOUDSPEAKER)
+    }
+
+    /// What to draw over somebody's car. A dance is seen soon enough, so only at first. A loudspeaker says who talks.
     pub fn picture(&self, id: u8) -> Option<Emote> {
-        self.other(id).filter(|s| s.age < 5.0).map(|s| s.emote)
+        self.other(id).filter(|s| s.age < 5.0 || s.emote == LOUDSPEAKER).map(|s| s.emote)
     }
 }
 
@@ -242,6 +247,14 @@ pub fn start(emotes: &mut Emotes, emote: Emote, game: &Game, groove: &Groove, on
         return false;
     }
     emotes.wait = EVERY;
+    // Once more turns it off.
+    if emote == LOUDSPEAKER && emotes.is_loud() {
+        emotes.me = None;
+        if online {
+            requests.write(Request::Emote(None));
+        }
+        return false;
+    }
     emotes.me = Some(Shown::new(emote, groove, foot.is_some()));
     if online {
         requests.write(Request::Emote(Some(emote)));
@@ -287,7 +300,7 @@ fn run(
         && !me.go_on(dt, &groove, w.foot.as_ref(), rides(w.life))
     {
         // The others would notice as well, but only once they see us walk.
-        if me.gesture().is_none() && me.walks && online {
+        if (me.gesture().is_none() && me.walks || me.emote == LOUDSPEAKER) && online {
             requests.write(Request::Emote(None));
         }
         emotes.me = None;
@@ -550,7 +563,7 @@ fn show(visible: &mut Mut<Visibility>, on: bool) {
 }
 
 fn wheel(
-    (picker, pictures, settings, controls, game): (Res<Picker>, Res<Pictures>, Res<Settings>, Res<Controls>, Res<Game>),
+    (picker, emotes, pictures, settings, controls, game): (Res<Picker>, Res<Emotes>, Res<Pictures>, Res<Settings>, Res<Controls>, Res<Game>),
     screen: Res<State<Screen>>,
     mut wheel: Single<&mut Visibility, (With<Wheel>, Without<Done>, Without<PlaceNumber>)>,
     mut done: Single<&mut Visibility, (With<Done>, Without<PlaceNumber>)>,
@@ -562,9 +575,10 @@ fn wheel(
 ) {
     let on = *screen.get() == Screen::Playing;
     show(&mut wheel, on && picker.is_open());
-    let used = picker.done.filter(|_| on && !picker.is_open());
+    // A loudspeaker stays there for as long as it is on: nobody should talk through it without knowing.
+    let used = if emotes.is_loud() { Some(LOUDSPEAKER) } else { picker.done.map(|d| d.0) }.filter(|_| on && !picker.is_open());
     show(&mut done, used.is_some());
-    if let Some((emote, _)) = used {
+    if let Some(emote) = used {
         let want = pictures.of(emote);
         if done_picture.image != want {
             done_picture.image = want;

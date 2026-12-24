@@ -60,7 +60,7 @@ pub fn around(which: usize, on: Vec3, long: f32, t: f32) -> Transform {
         * Transform::from_rotation(Quat::from_rotation_z(turn)).with_scale(Vec3::new(1.0, 1.0, long * lick))
 }
 
-/// For the shader: what kind of light it is. See `from_balls`.
+/// For the shader: what kind of light it is, and it adds how far that shines in hundreds of meters. See `from_balls`.
 const SPOTS: f32 = 1.0;
 const POOL: f32 = 2.0;
 
@@ -69,8 +69,8 @@ pub fn light(disco: bool, color: Rgb, strong: f32, range: f32) -> PointLight {
         color: Color::srgb_u8((color >> 16) as u8, (color >> 8) as u8, color as u8),
         // The engine spreads it over a whole sphere.
         intensity: strong * 4.0 * PI,
-        range,
-        radius: if disco { SPOTS } else { POOL },
+        range: crate::shade::REACH,
+        radius: if disco { SPOTS } else { POOL } + range / 100.0,
         shadow_maps_enabled: false,
         ..default()
     }

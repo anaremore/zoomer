@@ -4,7 +4,7 @@
 //! Distances are along the road, like those by which the server decides who hears whom.
 
 use bevy::prelude::*;
-use protocol::Hear;
+use protocol::{Hear, LOUDSPEAKER};
 use sim::Life;
 
 use super::{
@@ -12,7 +12,9 @@ use super::{
     voices::{Place, Speaker},
 };
 use crate::{
-    Game, garage, highway,
+    Game,
+    emotes::Emotes,
+    garage, highway,
     net::{Player, Remote, Room, Session, Status},
     track,
     voice::Voice,
@@ -110,26 +112,27 @@ impl Ear {
     }
 
     /// Everyone else in the room, and where their voices come from.
-    pub fn speakers(&self, game: &Game, session: &Session, voice: &Voice) -> [Option<Speaker>; OTHERS] {
+    pub fn speakers(&self, game: &Game, session: &Session, voice: &Voice, emotes: &Emotes) -> [Option<Speaker>; OTHERS] {
         let Some(room) = &session.room else { return default() };
         let mut others = room.players.iter().filter(|p| p.id != room.you && p.connected && !p.bot);
         std::array::from_fn(|_| {
             let p = others.next()?;
-            let place = self.voice_of(p, room, game, session);
+            let loud = emotes.other(p.id).is_some_and(|s| s.emote == LOUDSPEAKER);
+            let place = self.voice_of(p, room, game, session, loud);
             Some(Speaker { id: p.id, gain: voice.gain(p.id), place })
         })
     }
 
     /// None if it doesn't matter where they are: in the lobby, at the results, and for those who only
     /// watch. What the server lets us hear of them is all there is to hear then.
-    fn voice_of(&self, p: &Player, room: &Room, game: &Game, session: &Session) -> Option<Place> {
+    fn voice_of(&self, p: &Player, room: &Room, game: &Game, session: &Session, loud: bool) -> Option<Place> {
         let nearby = room.hear == Hear::Nearby;
         if session.status != Status::Playing || looks_on(p, game, session) || nearby && we_look_on(room, game, session) {
             return None;
         }
         let w = &game.world;
-        // Nothing may tell the police where the robber hides.
-        let secret = w.chase.is_some_and(|c| c.robber == p.id) && !game.onlooker;
+        // Nothing may tell the police where the robber hides, unless they shout it from their roof.
+        let secret = w.chase.is_some_and(|c| c.robber == p.id) && !game.onlooker && !loud;
         // Whoever can't be seen for the moment is far away.
         let gone = Place { ahead: 10_000.0, radio: !nearby, secret, ..default() };
         let Some(r) = session.remotes.iter().find(|r| r.id == p.id) else { return Some(gone) };
@@ -139,10 +142,12 @@ impl Ear {
             right: place.x,
             ahead: place.y,
             moves: moves.into(),
-            shut: self.shut + shut(r.kind, on_foot, r.car_speed),
+            // The horns are outside.
+            shut: self.shut + if loud { 0.0 } else { shut(r.kind, on_foot, r.car_speed) },
             roof: (roof(w, self.spot.y) + roof(w, r.car.s)) / 2.0,
             radio: !nearby,
             secret,
+            loud,
         })
     }
 }
@@ -169,7 +174,13 @@ fn we_look_on(room: &Room, game: &Game, session: &Session) -> bool {
 }
 
 /// Who hears us, in words for the mark that says we are being heard. The server decides, by the same rules.
-pub fn who_hears(game: &Game, session: &Session, voice: &Voice) -> String {
+pub fn who_hears(game: &Game, session: &Session, voice: &Voice, emotes: &Emotes) -> String {
+    let (loud, reach) = if emotes.is_loud() { ("Loudspeaker: ", protocol::LOUD) } else { ("", protocol::EARSHOT) };
+    let hears = hearers(game, session, voice, reach);
+    if loud.is_empty() { hears } else { format!("{loud}{}{}", hears[..1].to_lowercase(), &hears[1..]) }
+}
+
+fn hearers(game: &Game, session: &Session, voice: &Voice, reach: f32) -> String {
     let Some(room) = &session.room else { return "Nobody hears you".into() };
     let hear = if session.status == Status::Playing { room.hear } else { Hear::Natural };
     if hear == Hear::Nearby && game.world.chase.is_some() {
@@ -179,7 +190,7 @@ pub fn who_hears(game: &Game, session: &Session, voice: &Voice) -> String {
     let me = room.players.iter().find(|p| p.id == room.you);
     let ours = we_look_on(room, game, session);
     let here = game.world.foot.map_or(game.world.car.s, |f| f.s);
-    let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < protocol::EARSHOT);
+    let near = |id: u8| session.remotes.iter().any(|r| r.id == id && (r.car.s - here).abs() < reach);
     let hears = |p: &Player| match hear {
         Hear::Natural => true,
         Hear::Nearby if ours => looks_on(p, game, session),

@@ -686,7 +686,7 @@ fn take(
             game.world.car.speed = 40.0;
         }
         game.world.car.damage = card.hurt;
-        if card.ball > 0.0 {
+        if card.ball != 0.0 {
             game.world.drop_ball(card.ball);
         }
         game.actor = match &*card.act {
