@@ -2001,7 +2001,7 @@ fn update(v: &View, rows: Rows) -> Vec<El> {
                     space(6.0),
                     rows.button(Id::TakeUpdate, "Update now", 40.0),
                 ]),
-                Some(why) => body.kids([note(why), space(6.0), page]),
+                Some(why) => body.kids([note(why), space(6.0)]).kids((!offer.is_to_move()).then_some(page)),
             }
             .kids([rows.button(Id::NotNow, "Not now", 30.0)])
         }

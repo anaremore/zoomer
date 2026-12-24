@@ -2016,7 +2016,7 @@ impl Ctx<'_> {
             Page::Update => {
                 // Not asked again about this one. The main menu still has it.
                 if let Step::Out(offer) = &self.updates.step {
-                    self.settings.not_now = offer.version.to_string();
+                    self.settings.not_now = offer.name();
                 }
                 self.close_layer();
             }

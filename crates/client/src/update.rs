@@ -32,6 +32,8 @@ const READY_FOR: f32 = 1.5;
 /// The first start of a new version makes all its shaders anew.
 const START_TIME: Duration = Duration::from_secs(3 * 60);
 
+const TO_MOVE: &str = "macOS runs Zoomer from a copy that can't be changed until you move it. Close the game, drag Zoomer into Applications in the Finder, and open it there. Then it updates by itself.";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Offer {
     pub version: Version,
@@ -41,6 +43,18 @@ pub struct Offer {
     pub size: u64,
     /// Why this copy can't be replaced from inside.
     pub by_hand: Option<&'static str>,
+}
+
+impl Offer {
+    /// It only has to be moved. Another download would be no better off.
+    pub fn is_to_move(&self) -> bool {
+        self.by_hand == Some(TO_MOVE)
+    }
+
+    /// What "not now" was said to. Whoever moves the game after that is asked again.
+    pub fn name(&self) -> String {
+        format!("{}{}", self.version, if self.is_to_move() { " once moved" } else { "" })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -174,7 +188,7 @@ impl Updates {
 
     /// Whether to bring it up. Only once for each version.
     pub fn asks(&self, settings: &Settings) -> bool {
-        matches!(&self.step, Step::Out(offer) if settings.updates && settings.not_now != offer.version.to_string())
+        matches!(&self.step, Step::Out(offer) if settings.updates && settings.not_now != offer.name())
     }
 
     /// The player wants to know.
@@ -263,7 +277,7 @@ fn find(new: Manifest, now: Version, place: Option<Place>, memory: Option<Memory
     } else if file.is_none() {
         Some("There is no download of it for this kind of computer.")
     } else if place.is_none() && Place::is_strayed() {
-        Some("macOS runs Zoomer from a copy that can't be changed until you move it. Close the game, drag Zoomer into Applications in the Finder, and open it there. Then it updates by itself.")
+        Some(TO_MOVE)
     } else if place.is_none_or(|p| !p.is_open()) {
         Some("The game can't change anything in the folder it is in, so please put the new one there by hand.")
     } else {
