@@ -136,13 +136,28 @@ computer players or in a lobby. A round takes two minutes at most.
 
 ## Car Meet
 
-The parking lot of a mall at dusk, for up to four of you. There is nothing to win and no clock: show your car, turn
-circles around the ring, honk, wave, play your music, talk. Choose it as the mode in a lobby, or alone to look around.
+A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
+talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, or The Lucky
+Lie, a casino in the desert.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
-- It earns no style points, and nothing of it is on a leaderboard.
+- Driving around there earns no style points, and nothing of it is on a leaderboard.
+
+### Blackjack at The Lucky Lie
+
+Leave the car outside, walk in and sit down at the table: up to four play against the dealer, and alone it works too.
+
+- **Bet** 50 to 500 of your style points. Left and right change it, or choose what to do with your hand. The hints at the
+  bottom say which button does it.
+- **The rules:** blackjack pays 3 to 2, the dealer stands on every 17, you can double on the first two cards and split a
+  pair once. Six packs, shuffled before they run out. You have 12 seconds to decide, then you stand.
+- **It never costs more than you want:** nobody can lose more than 2,000 points in twelve hours. Whoever can't pay for a hand
+  any more gets 300 from the house, once in 20 hours.
+- **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather
+  have no gambling at all, turn off "Card games in the casino" in the settings.
+- Whoever stands up in the middle of a hand stands on what they have. Whoever leaves the casino then loses the bet.
 
 ## Party Night
 

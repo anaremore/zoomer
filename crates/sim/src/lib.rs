@@ -24,6 +24,7 @@ mod ghost;
 mod hops;
 mod input;
 pub mod meet;
+pub mod casino;
 mod pit;
 #[cfg(test)]
 mod proof;
@@ -1163,7 +1164,7 @@ impl World {
             self.open_quarry();
         } else if road == Road::MovieStudio {
             self.open_studio();
-        } else if road == Road::CarMeet {
+        } else if road.is_meet() {
             self.open_meet();
         } else if road.coasts() {
             self.open_hill();

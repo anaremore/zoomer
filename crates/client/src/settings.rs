@@ -16,6 +16,7 @@ use sim::{CarKind, Help};
 use wheel::limiter::MAX_FORCE;
 
 use crate::{
+    lot::casino::table::Evening,
     Effects,
     audio::VoiceEffects,
     bests::Bests,
@@ -151,6 +152,9 @@ pub struct Settings {
     pub unlocked: Vec<CarKind>,
     /// Earned by finishing rounds, to spend on looks.
     pub style_points: u32,
+    /// How it goes in the casino, and whether there are cards in it at all.
+    pub evening: Evening,
+    pub cards: bool,
     /// Keys of what has been bought, also of things this version doesn't know.
     pub bought: Vec<String>,
     /// What is where on the wheel of emotes.
@@ -260,6 +264,8 @@ impl Default for Settings {
             car: sim::CarKind::Coupe,
             unlocked: Vec::new(),
             style_points: 0,
+            evening: Evening::default(),
+            cards: true,
             bought: Vec::new(),
             emotes: emotes::USUAL,
             wear: Wear::default(),
@@ -385,7 +391,7 @@ impl MatchSetup {
 
     /// A parking lot to drive around and to talk, with nothing to win.
     pub fn is_meet(&self) -> bool {
-        self.road == sim::Road::CarMeet
+        self.road.is_meet()
     }
 
     /// Has rules of its own, which mean nothing anywhere else.
@@ -582,7 +588,7 @@ impl Settings {
         let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         format!(
             "# Zoomer settings. Delete this file to start over.\n\
-             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\n\
+             introduced = {}\nplayer_name = {}\nplate = {}\nserver_address = {}\ncar = \"{}\"\nunlocked = \"{}\"\nstyle_points = {}\ncasino = {}\ncasino_evening = \"{}\"\n\
              bought = \"{}\"\nwearing = \"{}\"\nemotes = \"{}\"\nearning = \"{}\"\nbests = \"{}\"\nbeaten = \"{}\"\nunseen = \"{}\"\nholes_in_one = {}\ncut_up_best = {}\nrival = \"{}\"\n\
              master = {:.3}\nmusic = {:.3}\nengine = {:.3}\nsfx = {:.3}\n\
              speakers = {}\nvoice = {}\nopen_mic = {}\nnoise_gate = {:.3}\nmicrophone = {}\n\
@@ -600,6 +606,8 @@ impl Settings {
             car_key(self.car),
             self.unlocked.iter().map(|c| car_key(*c)).collect::<Vec<_>>().join(" "),
             self.style_points,
+            self.cards,
+            self.evening.to_text(),
             self.bought.join(" "),
             self.wear.to_text(),
             emotes::to_text(&self.emotes),
@@ -702,6 +710,8 @@ impl Settings {
                     }
                 }
                 "style_points" => set(&mut s.style_points, plain.parse().ok()),
+                "casino" => set(&mut s.cards, plain.parse().ok()),
+                "casino_evening" => set(&mut s.evening, unquote(value).map(|v| Evening::from_text(&v))),
                 "bought" => set(&mut s.bought, unquote(value).map(|v| shop::read_bought(&v))),
                 "wearing" => set(&mut s.wear, unquote(value).map(|v| Wear::from_text(&v))),
                 "driver" => set(&mut s.driver, unquote(value).map(|v| Character::from_text(&v))),
@@ -997,6 +1007,8 @@ mod tests {
             car: CarKind::IceCream,
             unlocked: vec![CarKind::Taxi],
             style_points: 20_000_001,
+            evening: Evening::from_text("1798000000 1797000000 850"),
+            cards: false,
             // One of these is from the future.
             bought: ["shark", "jetpack_9", "horn_goat"].map(String::from).to_vec(),
             emotes: emotes::from_text("fist dance:robot mine"),

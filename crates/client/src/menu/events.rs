@@ -21,9 +21,10 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 19] = [
+const EVENTS: [Event; 20] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
+    event(Race, Road::Casino),
     event(Golf, Road::PuttPalace),
     event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),
@@ -61,7 +62,7 @@ pub fn event_name(event: Event) -> String {
         _ if event == Event::PARTY => "Party Night".into(),
         _ if road == Road::PuttPalace => road.name().into(),
         _ if road == Road::CutUp => pages::mode_name(road, Race).into(),
-        _ if road == Road::CarMeet => pages::mode_name(road, Race).into(),
+        _ if road.is_meet() => format!("Meet at {}", road.name()),
         Golf if road == Road::Downhill => "Downhill with a ball".into(),
         _ if road == Road::Downhill => pages::mode_name(road, Race).into(),
         Getaway => format!("Getaway on {}", road.name()),
@@ -312,7 +313,7 @@ pub fn rules(v: &View, rows: Rows) -> Vec<El> {
     let all = panel(780.0)
         .kids([
             pages::course_picture(s, 180.0, v.menu.laying_out),
-            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill || meet { fact("Course", s.road.name().into()) } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
+            low(if s.is_party() { fact("Events", format!("{} out of everything there is", protocol::EVENTS)) } else if cut_up || hill { fact("Course", s.road.name().into()) } else if meet { if host { rows.choice(Id::Road, "Place", s.road.name()) } else { fact("Place", s.road.name().into()) } } else { choice(Id::Road, "Course", s.road.name(), house.courses, Road::EVERY.len() + 1) }),
         ])
         .kids((!s.is_putt()).then(|| low(choice(Id::Mode, "Mode", mode_of(s), house.modes.into(), 7))))
         .kids([medium(pages::mode_rule(s), 20.0, DIM).inset(), house_rules(rules)])

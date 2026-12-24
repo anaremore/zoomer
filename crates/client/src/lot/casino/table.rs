@@ -1,0 +1,818 @@
+//! Blackjack at the table of the casino: where everybody sits, the cards and chips, what the player can do, and what it
+//! brings. The server shuffles and decides, see `protocol::cards`. Here each game pays and takes its own player's points.
+
+use std::{collections::HashMap, time::{SystemTime, UNIX_EPOCH}};
+
+use bevy::{camera::visibility::RenderLayers, light::NotShadowCaster};
+use protocol::cards::{Card, LEAST, MOST, STEP, Stage, Table, Wish, natural, total};
+use sim::{Act, Phase, TICK_RATE, casino::{STOOLS, TABLE}};
+
+use super::{room::{self, HEIGHT}, *};
+use crate::{
+    audio::UiSound,
+    binds::{Action, Labels, Names, Press},
+    clips::Told,
+    hud::{ACCENT, CREAM as WORDS, DIM, PANEL},
+    input::{Controls, Device, pad},
+    menu::{Menu, ui::{El, Fonts, bold, column, line, medium}},
+    net::{Request, Session, Status},
+    scene::{Draw, Eye, Look},
+    settings::Settings,
+    signs::disk,
+};
+
+/// Nobody can lose more than this in one evening, which is over so many seconds after its first hand.
+const LIMIT: u32 = 2_000;
+const EVENING: u64 = 12 * 3600;
+/// For whoever has nothing left, once in so many seconds.
+const GIFT: u32 = 300;
+const AGAIN: u64 = 20 * 3600;
+
+/// What the game remembers about the player's evening. It is kept in the settings, like the points themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Evening {
+    /// When it began, and when the house last gave them something, in seconds since 1970.
+    since: u64,
+    gift: u64,
+    /// Lost since then, less what was won.
+    lost: u32,
+}
+
+impl Evening {
+    pub fn to_text(self) -> String {
+        format!("{} {} {}", self.since, self.gift, self.lost)
+    }
+
+    pub fn from_text(text: &str) -> Self {
+        let mut all = text.split_whitespace().map(|w| w.parse::<u64>().unwrap_or(0));
+        let mut next = || all.next().unwrap_or(0);
+        Self { since: next(), gift: next(), lost: next().min(LIMIT.into()) as u32 }
+    }
+
+    /// What may still be lost today.
+    fn left(&self, now: u64) -> u32 {
+        // A clock that was set back is not a way to begin a new one.
+        if now >= self.since.saturating_add(EVENING) { LIMIT } else { LIMIT.saturating_sub(self.lost) }
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The most that the player can have on the table.
+fn most(settings: &Settings, now: u64) -> u32 {
+    settings.style_points.min(settings.evening.left(now))
+}
+
+/// Pays, or takes.
+fn settle(settings: &mut Settings, paid: i32, now: u64) {
+    if now >= settings.evening.since.saturating_add(EVENING) {
+        (settings.evening.since, settings.evening.lost) = (now, 0);
+    }
+    if paid >= 0 {
+        settings.style_points = settings.style_points.saturating_add(paid as u32);
+        settings.evening.lost = settings.evening.lost.saturating_sub(paid as u32);
+    } else {
+        settings.style_points = settings.style_points.saturating_sub(paid.unsigned_abs());
+        settings.evening.lost = (settings.evening.lost + paid.unsigned_abs()).min(LIMIT);
+    }
+}
+
+/// The house helps whoever can't pay for a single hand.
+fn gift(settings: &mut Settings, now: u64) -> bool {
+    let broke = settings.style_points < u32::from(LEAST) && settings.evening.left(now) >= GIFT;
+    let gives = broke && now >= settings.evening.gift.saturating_add(AGAIN);
+    if gives {
+        settings.style_points += GIFT;
+        settings.evening.gift = now;
+    }
+    gives
+}
+
+/// What the player is doing at the table.
+#[derive(Resource, Default)]
+pub struct Playing {
+    chair: Option<usize>,
+    bet: u16,
+    pick: usize,
+    /// How far the camera has come over, 0..1, and from right above.
+    near: f32,
+    above: bool,
+    /// The round that has been paid, and what lies on the table in this one.
+    paid: Option<u32>,
+    open: Option<i32>,
+    /// What the dealer said, and how long ago.
+    said: String,
+    age: f32,
+    /// What it was said about.
+    about: Option<(u32, Stage, usize)>,
+    /// Seconds until the next wish, so that the answer to the last one is there.
+    wait: f32,
+    held: [bool; 4],
+}
+
+impl Playing {
+    pub fn sits(&self) -> bool {
+        self.chair.is_some()
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Playing>().add_systems(Update, (deal, labels, board).after(Draw).in_set(Told));
+}
+
+/// The table, for whoever is in the casino.
+fn table<'a>(game: &Game, session: &'a Session) -> Option<&'a Table> {
+    let here = game.world.road == Road::Casino && session.status == Status::Playing;
+    session.room.as_ref().filter(|_| here)?.table.as_ref()
+}
+
+/// The stool that the player could sit down on now.
+pub fn free_stool(game: &Game, session: &Session, settings: &Settings) -> Option<usize> {
+    let w = &game.world;
+    let foot = w.foot.filter(|f| f.act == Act::Free && w.at_hand().is_none() && w.phase == Phase::Playing)?;
+    if w.road != Road::Casino || session.status != Status::Playing || session.watching || !settings.cards {
+        return None;
+    }
+    let chair = casino::stool(foot.x, foot.s)?;
+    let taken = table(game, session).is_some_and(|t| t.chairs[chair].is_some());
+    (!taken).then_some(chair)
+}
+
+/// What the walker beside a free stool is told.
+pub fn prompt(game: &Game, session: &Session, settings: &Settings, names: Names) -> Option<String> {
+    free_stool(game, session, settings)?;
+    Some(format!("{} Sit down for blackjack", names.hint(Action::Door)))
+}
+
+/// What one can do about a hand.
+fn options(table: &Table, me: u8, most: u32) -> [(&'static str, Wish, bool); 4] {
+    let stake = table.chair_of(me).and_then(|c| table.chairs[c].as_ref()).map_or(0, |c| u32::from(c.stake()));
+    let hand = table.asks(me).map_or(0, |h| u32::from(h.stake));
+    let more = stake + hand <= most;
+    [("Hit", Wish::Hit, true), ("Stand", Wish::Stand, true), ("Double", Wish::Double, more), ("Split", Wish::Split, more)]
+        .map(|(name, wish, can)| (name, wish, can && table.allows(me, wish)))
+}
+
+/// Reads what the player wants. Runs between the controls and the rules, and takes the controls from the walker.
+pub fn play(
+    time: Res<Time<Real>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    (game, session): (Res<Game>, Res<Session>),
+    mut settings: ResMut<Settings>,
+    mut c: ResMut<Controls>,
+    mut me: ResMut<Playing>,
+    mut requests: MessageWriter<Request>,
+    mut sounds: MessageWriter<UiSound>,
+) {
+    let dt = time.delta_secs().min(0.1);
+    let now = now();
+    let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
+    let table = table(&game, &session);
+    (me.wait, me.age) = ((me.wait - dt).max(0.0), me.age + dt);
+    me.chair = table.and_then(|t| t.chair_of(you));
+    let step = dt / 0.45;
+    me.near = (me.near + if me.sits() { step } else { -step }).clamp(0.0, 1.0);
+    let ways: [bool; 4] = std::array::from_fn(|i| {
+        c.wheel.buttons.contains(&(::wheel::D_PAD + i)) || c.wheel.buttons.contains(&[pad::UP, pad::RIGHT, pad::DOWN, pad::LEFT][i])
+    });
+    let newly = |i: usize| ways[i] && !me.held[i];
+    let (pad_left, pad_right) = (newly(3), newly(1));
+    me.held = ways;
+    // Money first, whatever else is going on.
+    if let Some((t, chair)) = table.and_then(|t| Some((t, t.chairs[t.chair_of(you)?].as_ref()?))) {
+        if t.stage == Stage::Paid {
+            if me.paid != Some(t.round) && !chair.hands.is_empty() {
+                settle(&mut settings, chair.paid.into(), now);
+                (me.paid, me.open) = (Some(t.round), None);
+            }
+        } else {
+            me.open = (!chair.hands.is_empty()).then(|| chair.stake().into());
+        }
+    } else if let Some(stake) = me.open.take() {
+        // Whoever walks out of the casino in the middle of a hand leaves the chips there. A broken line costs nothing.
+        if session.room.is_none() && session.error.is_none() {
+            settle(&mut settings, -stake, now);
+        }
+    }
+    if game.hands_off {
+        return;
+    }
+    if !me.sits() {
+        if c.newly(Action::Door) && me.wait == 0.0 && let Some(chair) = free_stool(&game, &session, &settings) {
+            c.drive.door = false;
+            if gift(&mut settings, now) {
+                (me.said, me.age) = (format!("{GIFT} points from the house. Try to make them last two hands."), 0.0);
+            } else {
+                (me.said, me.age) = ("Welcome to the table. You're in on the next deal.".into(), 0.0);
+            }
+            requests.write(Request::Table(Wish::Sit(chair as u8)));
+            sounds.write(UiSound::Confirm);
+            (me.wait, me.pick) = (0.5, 0);
+        }
+        return;
+    }
+    // Whoever sits doesn't walk.
+    c.drive = sim::Input::default();
+    let Some(t) = table else { return };
+    if c.newly(Action::Camera) {
+        me.above = !me.above;
+    }
+    if c.newly(Action::Door) && me.wait == 0.0 {
+        requests.write(Request::Table(Wish::Rise));
+        sounds.write(UiSound::Back);
+        me.wait = 0.5;
+        return;
+    }
+    let left = c.newly(Action::Left) || c.newly(Action::GearDown) || keys.just_pressed(KeyCode::ArrowLeft) || pad_left;
+    let right = c.newly(Action::Right) || c.newly(Action::GearUp) || keys.just_pressed(KeyCode::ArrowRight) || pad_right;
+    let by = i32::from(right) - i32::from(left);
+    // Enter opens the chat.
+    let takes = c.confirm || keys.just_pressed(KeyCode::Space);
+    let most = most(&settings, now);
+    let wish = match t.stage {
+        Stage::Bets if me.chair.and_then(|i| t.chairs[i].as_ref()).is_some_and(|c| c.bet == 0) => {
+            let top = (most.min(MOST.into()) as u16) / STEP * STEP;
+            let was = me.bet;
+            me.bet = (i32::from(me.bet) + by * i32::from(STEP)).clamp(LEAST.into(), top.max(LEAST).into()) as u16;
+            if me.bet != was && by != 0 {
+                sounds.write(UiSound::Move);
+            }
+            (takes && u32::from(me.bet) <= most).then_some(Wish::Bet(me.bet))
+        }
+        Stage::Turn { .. } if t.asks(you).is_some() => {
+            let all = options(t, you, most);
+            if !all[me.pick.min(3)].2 {
+                me.pick = 0;
+            }
+            if by != 0 {
+                // Over those that can't be had now.
+                let next = (1..4).map(|k| (me.pick as i32 + by * k).rem_euclid(4) as usize).find(|i| all[*i].2);
+                me.pick = next.unwrap_or(me.pick);
+                sounds.write(UiSound::Move);
+            }
+            const DIGITS: [KeyCode; 4] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
+            let quick = DIGITS.iter().position(|k| keys.just_pressed(*k)).filter(|i| all[*i].2);
+            quick.or(takes.then_some(me.pick)).map(|i| all[i].1)
+        }
+        _ => None,
+    };
+    if let Some(wish) = wish.filter(|_| me.wait == 0.0) {
+        requests.write(Request::Table(wish));
+        sounds.write(UiSound::Confirm);
+        // Every hand begins with the usual question.
+        (me.wait, me.pick) = (0.35, 0);
+    }
+}
+
+// ---------------------------------------------------------------- Where people sit
+
+/// Towards the middle of the table from a stool, and the turn of whoever looks that way.
+fn inwards(chair: usize) -> (Vec3, f32) {
+    let (x, s) = STOOLS[chair];
+    let way = (v(TABLE.x, 0.0, -TABLE.s - 0.35) - v(x, 0.0, -s)).normalize();
+    (way, (-way.x).atan2(-way.z))
+}
+
+/// Where somebody sits, if they do. `None` is the player.
+pub fn seat_of(game: &Game, session: &Session, who: Option<u8>) -> Option<Transform> {
+    let you = session.room.as_ref()?.you;
+    let chair = table(game, session)?.chair_of(who.unwrap_or(you))?;
+    let (x, s) = STOOLS[chair];
+    Some(Transform::from_xyz(x, 0.0, -s).with_rotation(Quat::from_rotation_y(inwards(chair).1)))
+}
+
+/// On a stool, with both hands at the edge of the table.
+pub fn sitting(frame: &rig::Frame, t: f32) -> rig::Pose {
+    let mut pose = rig::Pose::default();
+    let hips = frame.thigh + frame.shin + rig::ANKLE;
+    let seat = 0.70 + 0.10;
+    pose.hips.y = seat - hips;
+    for side in [-1.0, 1.0] {
+        pose.leg(side, 1.25, 0.16, 1.15);
+        pose.reach(frame, side, v(side * 0.21, hips + 0.17, -0.40 + (t * 1.3 + side).sin() * 0.006));
+    }
+    pose.turn(rig::Joint::Torso, Quat::from_rotation_x(-0.10 + (t * 1.7).sin() * 0.008));
+    pose.turn(rig::Joint::Head, Quat::from_rotation_x(-0.14) * Quat::from_rotation_y((t * 0.35).sin() * 0.22));
+    pose
+}
+
+/// The camera of whoever sits: it comes over from behind the walker. Also whether their own body is out of the way.
+pub fn eyes(me: &Playing, behind: Transform, glance: Vec2) -> Option<Transform> {
+    if me.near <= 0.0 {
+        return None;
+    }
+    let chair = me.chair?;
+    let (x, s) = STOOLS[chair];
+    let (way, _) = inwards(chair);
+    let felt = v(TABLE.x, HEIGHT, -TABLE.s);
+    let there = if me.above {
+        Transform::from_translation(felt + v(0.0, 2.35, 0.75)).looking_at(felt + v(0.0, 0.0, 0.12), Vec3::Y)
+    } else {
+        let eye = v(x, 1.74, -s) - way * 0.42;
+        let aim = Transform::from_translation(eye).looking_at(felt + v(x * 0.18, 0.12, -0.10), Vec3::Y);
+        let look = Quat::from_rotation_y(-glance.x.clamp(-0.6, 0.6)) * aim.rotation * Quat::from_rotation_x(glance.y.clamp(-0.3, 0.3));
+        aim.with_rotation(look)
+    };
+    let t = me.near * me.near * (3.0 - 2.0 * me.near);
+    Some(Transform { translation: behind.translation.lerp(there.translation, t), rotation: behind.rotation.slerp(there.rotation, t), scale: Vec3::ONE })
+}
+
+/// They see with their own eyes, so there is no body to look at.
+pub fn hides(me: &Playing) -> bool {
+    me.sits() && me.near > 0.45 && !me.above
+}
+
+// ------------------------------------------------------------------- Cards and chips
+
+const WIDE: f32 = 0.150;
+const LONG: f32 = 0.210;
+const INK: Rgb = 0x23202E;
+const SUN: Rgb = 0xC9502E;
+
+/// In front of whoever looks along -z at it, upright, with its lower edge at the bottom.
+fn suit(m: &mut Shape, which: usize, at: Vec3, size: f32) {
+    let color = if matches!(which, 1 | 2) { SUN } else { INK };
+    let p = |x: f32, y: f32| at + v(x, y, 0.0) * size;
+    match which {
+        1 => {
+            disk(m, p(-0.25, 0.20), size * 0.29, color);
+            disk(m, p(0.25, 0.20), size * 0.29, color);
+            m.tri(p(-0.51, 0.08), p(0.0, -0.55), p(0.51, 0.08), color);
+        }
+        2 => _ = m.quad(p(0.0, -0.58), p(0.42, 0.0), p(0.0, 0.58), p(-0.42, 0.0), color),
+        0 => {
+            disk(m, p(-0.24, -0.12), size * 0.27, color);
+            disk(m, p(0.24, -0.12), size * 0.27, color);
+            m.tri(p(-0.49, 0.0), p(0.49, 0.0), p(0.0, 0.58), color);
+            m.tri(p(-0.18, -0.55), p(0.18, -0.55), p(0.0, 0.0), color);
+        }
+        _ => {
+            for (x, y) in [(-0.27, -0.10), (0.27, -0.10), (0.0, 0.27)] {
+                disk(m, p(x, y), size * 0.26, color);
+            }
+            m.tri(p(-0.18, -0.55), p(0.18, -0.55), p(0.0, 0.15), color);
+        }
+    }
+}
+
+/// A card on its back, or with its back up, for whoever looks along -z.
+fn card(which: Option<Card>) -> Shape {
+    let mut m = Shape::new();
+    m.glowing();
+    let round = Corner::Round(0.016);
+    signs::sheet(&mut m, Vec3::ZERO, (WIDE + 0.006, LONG + 0.006), round, 0xB8A88C);
+    signs::sheet(&mut m, Vec3::Z * 0.0012, (WIDE, LONG), round, 0xFFF8E8);
+    let top = 0.0028;
+    match which {
+        Some(card) => {
+            let color = if matches!(card.suit(), 1 | 2) { SUN } else { INK };
+            write(&mut m, Face::Slab, card.name(), v(-0.036, 0.055, top), 0.082, 0.070, color);
+            suit(&mut m, card.suit(), v(0.045, 0.058, top), 0.040);
+            suit(&mut m, card.suit(), v(0.0, -0.038, top), 0.105);
+        }
+        None => {
+            signs::sheet(&mut m, Vec3::Z * top, (WIDE - 0.018, LONG - 0.018), Corner::Round(0.010), PALM);
+            for i in 0..3 {
+                for k in 0..4 {
+                    let c = v((i as f32 - 1.0) * 0.042, (k as f32 - 1.5) * 0.045, top + 0.0012);
+                    m.quad(c - Vec3::Y * 0.019, c + Vec3::X * 0.016, c + Vec3::Y * 0.019, c - Vec3::X * 0.016, GOLD);
+                }
+            }
+        }
+    }
+    m
+}
+
+/// So many points in chips, on as few stacks as it takes.
+fn chips(points: u16) -> Shape {
+    let mut m = Shape::new();
+    let mut left = points;
+    let mut row = 0;
+    for (worth, color) in [(500, GOLD), (100, CLAY), (50, 0x35809A), (25, 0x5E8A5C)] {
+        let count = left / worth;
+        left %= worth;
+        if count > 0 {
+            let x = row as f32 * 0.088;
+            for i in 0..count {
+                let y = i as f32 * 0.017;
+                let off = v(x + (rand(i as i32, 3) - 0.5) * 0.006, y, (rand(i as i32, 4) - 0.5) * 0.006);
+                m.lathe(off, &[(0.040, 0.0), (0.040, 0.0145), (0.027, 0.0150), (0.027, 0.0155), (0.0, 0.0155)], 16, |k| if k < 1 || k > 2 { color } else { CREAM });
+                for k in 0..6 {
+                    let a = k as f32 / 6.0 * TAU;
+                    m.cube(off + v(a.cos() * 0.0385, 0.0073, a.sin() * 0.0385), v(0.009, 0.0135, 0.009), CREAM);
+                }
+            }
+            row += 1;
+        }
+    }
+    m
+}
+
+/// Whose it is (the dealer is 4), of which hand, and which one. Chips are from 100 on.
+type Key = (u8, u8, u8);
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum What {
+    Card(Option<Card2>),
+    Chips(u16),
+}
+/// `Card` can't be a key, and does not have to know that somebody would like it to be one.
+type Card2 = u8;
+
+/// Something on its way over the felt.
+#[derive(Component)]
+struct Slides {
+    from: Transform,
+    to: Transform,
+    /// Seconds until it sets out, and since then.
+    wait: f32,
+    age: f32,
+}
+
+const DEALER: u8 = 4;
+
+/// Everything that lies on the table, and where.
+fn lies(t: &Table) -> Vec<(Key, What, Transform)> {
+    let mut all = Vec::new();
+    let felt = HEIGHT + 0.032;
+    let flat = Quat::from_rotation_x(-FRAC_PI_2);
+    for (i, chair) in t.chairs.iter().enumerate() {
+        let Some(chair) = chair else { continue };
+        let (x, s) = STOOLS[i];
+        let spot = room::bet_place(x, s).with_y(felt);
+        let (way, turn) = inwards(i);
+        let right = v(-way.z, 0.0, way.x);
+        let around = Quat::from_rotation_y(turn);
+        let count = chair.hands.len();
+        for (h, hand) in chair.hands.iter().enumerate() {
+            // Two hands lie side by side.
+            let aside = if count > 1 { (h as f32 - 0.5) * 0.30 } else { 0.0 };
+            let base = spot + way * 0.25 + right * (aside - 0.03 * (hand.cards.len().min(6) as f32 - 1.0));
+            for (k, card) in hand.cards.iter().enumerate() {
+                let at = base + right * (k as f32 * 0.062) + way * (k as f32 * 0.020) + Vec3::Y * (k as f32 * 0.005);
+                all.push(((i as u8, h as u8, k as u8), What::Card(Some(card.0)), Transform::from_translation(at).with_rotation(around * flat)));
+            }
+            let at = spot + right * aside;
+            all.push(((i as u8, h as u8, 100), What::Chips(hand.stake), Transform::from_translation(at).with_rotation(around)));
+        }
+        if chair.hands.is_empty() && chair.bet > 0 {
+            all.push(((i as u8, 0, 100), What::Chips(chair.bet), Transform::from_translation(spot).with_rotation(around)));
+        }
+        if t.stage == Stage::Paid && chair.paid > 0 {
+            all.push(((i as u8, 0, 101), What::Chips(chair.paid.unsigned_abs()), Transform::from_translation(spot - right * 0.12 - way * 0.06).with_rotation(around)));
+        }
+    }
+    let hidden = t.hidden.then_some(None);
+    let cards = t.dealer.iter().map(|c| Some(c.0)).chain(hidden);
+    for (k, card) in cards.enumerate() {
+        let at = v(TABLE.x - 0.12 + k as f32 * 0.165, felt + k as f32 * 0.0012, -TABLE.s - 0.27);
+        all.push(((DEALER, 0, k as u8), What::Card(card), Transform::from_translation(at).with_rotation(flat)));
+    }
+    if t.stage == Stage::Paid {
+        // What was lost goes to the house.
+        all.retain(|(key, what, _)| {
+            let chair = t.chairs.get(usize::from(key.0)).and_then(Option::as_ref);
+            !(matches!(what, What::Chips(_)) && key.2 == 100 && chair.is_some_and(|c| c.paid < 0))
+        });
+    }
+    all
+}
+
+/// Lays out what the server says lies there. New things come from the dealer.
+fn deal(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    (game, session, look): (Res<Game>, Res<Session>, Option<Res<Look>>),
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut shapes: Local<HashMap<What, Handle<Mesh>>>,
+    mut there: Local<HashMap<Key, (What, Entity)>>,
+    mut moving: Query<(&mut Transform, &mut Slides)>,
+) {
+    let Some(look) = look else { return };
+    let t = table(&game, &session);
+    let all = t.map(lies).unwrap_or_default();
+    there.retain(|key, (what, entity)| {
+        let stays = all.iter().any(|(k, w, _)| k == key && w == what);
+        if !stays && let Ok(mut it) = commands.get_entity(*entity) {
+            it.despawn();
+        }
+        stays
+    });
+    let first = t.is_some_and(|t| t.stage == Stage::Deal);
+    let shoe = Transform::from_xyz(TABLE.x + 1.02, HEIGHT + 0.08, -TABLE.s - 0.22).with_rotation(Quat::from_rotation_x(-FRAC_PI_2));
+    let tray = Transform::from_xyz(TABLE.x, HEIGHT + 0.10, -TABLE.s - 0.50);
+    for (key, what, to) in all {
+        if let Some((_, entity)) = there.get(&key) {
+            if let Ok((_, mut slides)) = moving.get_mut(*entity) && slides.to != to {
+                // They make room for another one.
+                slides.from = if slides.age > 0.3 { slides.to } else { slides.from };
+                (slides.to, slides.age, slides.wait) = (to, 0.0, 0.0);
+            }
+            continue;
+        }
+        let mesh = shapes.entry(what).or_insert_with(|| {
+            let shape = match what {
+                What::Card(which) => card(which.map(Card)),
+                What::Chips(points) => chips(points),
+            };
+            let shape = if let What::Chips(_) = what { lit_here(&shape) } else { shape };
+            meshes.add(shape.build())
+        });
+        let (from, wait) = match what {
+            // One after the other, the dealer last.
+            What::Card(_) if first => (shoe, (f32::from(key.2) * 5.0 + f32::from(key.0)) * 0.15),
+            What::Card(_) => (shoe, 0.0),
+            What::Chips(_) if key.2 == 101 => (tray, 0.2),
+            What::Chips(_) => (Transform { translation: to.translation + Vec3::Y * 0.12, ..to }, 0.0),
+        };
+        let entity = commands
+            .spawn((Mesh3d(mesh.clone()), MeshMaterial3d(look.ink.clone()), from.with_scale(Vec3::splat(0.001)), Slides { from, to, wait, age: 0.0 }, NotShadowCaster, RenderLayers::layer(0)))
+            .id();
+        there.insert(key, (what, entity));
+    }
+    let dt = time.delta_secs().min(0.05);
+    for (mut place, mut it) in &mut moving {
+        if it.wait > 0.0 {
+            it.wait -= dt;
+            continue;
+        }
+        it.age += dt;
+        let t = (it.age / 0.32).min(1.0);
+        let t = 1.0 - (1.0 - t).powi(3);
+        let hop = Vec3::Y * (t * PI).sin() * 0.05;
+        let now = Transform { translation: it.from.translation.lerp(it.to.translation, t) + hop, rotation: it.from.rotation.slerp(it.to.rotation, t), scale: Vec3::ONE };
+        if *place != now {
+            *place = now;
+        }
+    }
+}
+
+/// As the lamp over the table shows it.
+fn lit_here(shape: &Shape) -> Shape {
+    let mut there = Shape::new();
+    let at = Transform::from_xyz(TABLE.x, HEIGHT, -TABLE.s);
+    there.add(shape, at);
+    let mut back = Shape::new();
+    back.add(&room::lamplight(&there), Transform::from_translation(-at.translation));
+    back
+}
+
+// ------------------------------------------------------------------------- Words
+
+/// What a hand is worth, over it.
+#[derive(Component)]
+struct Worth(usize);
+
+/// Dealer, and two hands for everybody.
+const HANDS: usize = 1 + 2 * protocol::cards::CHAIRS;
+
+fn worth(cards: &[Card], split: bool) -> String {
+    match total(cards) {
+        _ if natural(cards) && !split => "BLACKJACK".into(),
+        (sum, _) if sum > 21 => format!("{sum}  BUST"),
+        (sum, true) if sum < 21 => format!("{} / {sum}", sum - 10),
+        (sum, _) => format!("{sum}"),
+    }
+}
+
+fn labels(
+    mut commands: Commands,
+    (game, session, menu, me): (Res<Game>, Res<Session>, Res<Menu>, Res<Playing>),
+    (fonts, scale): (Res<Fonts>, Res<UiScale>),
+    camera: Single<(&Camera, &Transform), With<Eye>>,
+    mut all: Query<(&Worth, &mut Node, &ComputedNode, &mut Visibility, &Children, &mut BackgroundColor)>,
+    mut texts: Query<&mut Text>,
+    mut made: Local<bool>,
+) {
+    let table = table(&game, &session).filter(|_| !menu.open && game.world.foot.is_some_and(|f| f.s > casino::FRONT));
+    if table.is_none() && !*made {
+        return;
+    }
+    if !*made {
+        *made = true;
+        for i in 0..HANDS {
+            let node = Node { position_type: PositionType::Absolute, padding: UiRect::axes(px(9), px(1)), border_radius: BorderRadius::all(px(9)), ..default() };
+            let paper = El::new(node).fill(PANEL).kids([bold(" ", 21.0, WORDS)]).spawn(&mut commands, &fonts, None, 0.0);
+            commands.entity(paper).insert((Worth(i), Visibility::Hidden));
+        }
+        return;
+    }
+    let (camera, eye) = *camera;
+    let view = GlobalTransform::from(*eye);
+    for (label, mut node, size, mut visible, kids, mut paper) in &mut all {
+        let it = table.and_then(|t| {
+            if label.0 == 0 {
+                let shows = !t.dealer.is_empty() && t.stage != Stage::Deal;
+                let at = v(TABLE.x, HEIGHT + 0.10, -TABLE.s - 0.42);
+                return shows.then(|| (worth(&t.dealer, t.hidden), at, false));
+            }
+            let (chair, hand) = ((label.0 - 1) / 2, (label.0 - 1) % 2);
+            let who = t.chairs[chair].as_ref()?;
+            let it = who.hands.get(hand).filter(|_| t.stage != Stage::Deal)?;
+            let key = (chair as u8, hand as u8, 0);
+            let at = lies(t).into_iter().find(|l| l.0 == key)?.2.translation + inwards(chair).0 * 0.17 + Vec3::Y * 0.05;
+            let mut text = worth(&it.cards, who.hands.len() > 1);
+            if t.stage == Stage::Paid && hand == 0 {
+                text += &match who.paid { 0 => "   PUSH".into(), p => format!("   {p:+}") };
+            }
+            Some((text, at, t.stage == Stage::Turn { chair: chair as u8, hand: hand as u8 }))
+        });
+        let near = me.near > 0.0 || eye.translation.distance(v(TABLE.x, HEIGHT, -TABLE.s)) < 9.0;
+        let spot = it.filter(|_| near).and_then(|(text, at, on)| Some((text, camera.world_to_viewport(&view, at).ok()? / scale.0, on)));
+        let Some((text, spot, on)) = spot else {
+            visible.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visible.set_if_neq(Visibility::Inherited);
+        paper.set_if_neq(BackgroundColor(if on { ACCENT.with_alpha(0.55) } else { PANEL }));
+        for kid in kids.iter() {
+            if let Ok(mut now) = texts.get_mut(kid) && now.0 != text {
+                now.0.clone_from(&text);
+            }
+        }
+        let size = size.size() * size.inverse_scale_factor();
+        let (left, top) = (px((spot.x - size.x / 2.0).round()), px((spot.y - size.y).round()));
+        if (node.left, node.top) != (left, top) {
+            (node.left, node.top) = (left, top);
+        }
+    }
+}
+
+/// What the dealer thinks of it.
+fn remark(t: &Table, you: u8) -> Option<&'static str> {
+    let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref())?;
+    let pick = |all: &[&'static str]| all[(t.round as usize).wrapping_mul(7).wrapping_add(t.dealer.len()) % all.len()];
+    let bust = mine.hands.iter().any(|h| h.is_bust());
+    Some(match t.stage {
+        Stage::Deal => match mine.bet {
+            MOST => "Max bet on the felt. Somebody won a race.",
+            LEAST => pick(&["Minimum bet. Conservative. Sensible. Boring.", "Cards are out. Keep both hands on the felt."]),
+            _ => pick(&["Cards are out. Keep both hands on the felt.", "Fresh cards. Same bad habits."]),
+        },
+        Stage::Turn { .. } if t.asks(you).is_some_and(|h| h.cards.len() == 2) => match t.asks(you).map_or(0, |h| h.total()) {
+            16 => "Sixteen. You drive like this too?",
+            12 => "Twelve. I respect the surrender.",
+            _ => return None,
+        },
+        Stage::Dealer if bust => pick(&["Over twenty-one. Straight into the water.", "Bust. That one sliced into the parking lot."]),
+        Stage::Paid if mine.hands.is_empty() => return None,
+        Stage::Paid => match (mine.paid, total(&t.dealer).0) {
+            (1.., _) if mine.hands.len() == 1 && natural(&mine.hands[0].cards) => pick(&["That's twenty-one. Even a blind putter finds the cup.", "Natural blackjack. Don't spend it all on spoilers."]),
+            (1.., 22..) => pick(&["Dealer busts. Enjoy it, the wind rarely blows your way.", "Too many for the house. I'll call it a mulligan."]),
+            (1.., _) => pick(&["You win. I will be telling nobody.", "Yours. The valet still can't find your keys."]),
+            (0, _) => pick(&["Push. All that drama to end up at par.", "Tie hand. Nobody buys anybody dinner."]),
+            (_, 21) if natural(&t.dealer) => "Blackjack for the house. Condolences to your paint job.",
+            (_, 20) => "Dealer shows twenty. Tough lie.",
+            _ if bust => return None,
+            _ => pick(&["House wins. The fountain won't pay for itself.", "Close. Close pays nothing here."]),
+        },
+        _ => return None,
+    })
+}
+
+/// What can be done now, and by which button.
+fn board(
+    mut commands: Commands,
+    (game, session, menu, settings): (Res<Game>, Res<Session>, Res<Menu>, Res<Settings>),
+    (controls, key_names, fonts): (Res<Controls>, Res<Labels>, Res<Fonts>),
+    mut me: ResMut<Playing>,
+    mut shown: Local<Option<(El, Entity)>>,
+) {
+    let table = table(&game, &session).filter(|_| me.sits() && !menu.open);
+    let you = session.room.as_ref().map_or(u8::MAX, |r| r.you);
+    if let Some(t) = table {
+        let about = (t.round, t.stage, t.chairs.iter().flatten().flat_map(|c| &c.hands).map(|h| h.cards.len()).sum());
+        if me.about != Some(about) {
+            me.about = Some(about);
+            if let Some(text) = remark(t, you) {
+                (me.said, me.age) = (text.into(), 0.0);
+            }
+        }
+    }
+    let now = now();
+    let want = table.map(|t| {
+        let names = Names::new(&controls, &settings, &key_names);
+        page(t, you, &me, &settings, names, controls.device, game.world.tick, now)
+    });
+    if shown.as_ref().map(|s| &s.0) == want.as_ref() {
+        return;
+    }
+    if let Some((_, old)) = shown.take() {
+        commands.entity(old).despawn();
+    }
+    *shown = want.map(|el| {
+        let at = el.spawn(&mut commands, &fonts, None, 0.0);
+        (el, at)
+    });
+}
+
+fn page(t: &Table, you: u8, me: &Playing, settings: &Settings, names: Names, device: Device, tick: u32, now: u64) -> El {
+    let mine = t.chair_of(you).and_then(|c| t.chairs[c].as_ref());
+    let left = (t.until > 0).then(|| t.until.saturating_sub(tick).div_ceil(TICK_RATE));
+    let most = most(settings, now);
+    let sides = if device == Device::Keyboard { format!("{} {}", names.hint(Action::Left), names.hint(Action::Right)) } else { "D-pad".into() };
+    let confirm = if device == Device::Keyboard { names.marked(device, Press::Key(KeyCode::Space)) } else { names.confirm() };
+    let door = names.hint(Action::Door);
+    let chip = |text: String, on: bool, can: bool| {
+        let node = Node { padding: UiRect::axes(px(20), px(6)), border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(10)), min_width: px(118), justify_content: JustifyContent::Center, ..default() };
+        El::new(node).fill(if on { ACCENT } else { PANEL }).edge(if on { ACCENT } else { Color::NONE }).kids([bold(text, 25.0, if on { Color::BLACK } else if can { WORDS } else { DIM.with_alpha(0.35) })])
+    };
+    let seconds = left.map_or(String::new(), |s| format!("{s}"));
+    let (title, row, hint): (String, Vec<El>, String) = match t.stage {
+        Stage::Bets if mine.is_some_and(|c| c.bet == 0) => {
+            if most < LEAST.into() {
+                let why = if settings.style_points < LEAST.into() {
+                    "No points left. The road pays better anyway"
+                } else {
+                    "That's the limit for this evening. Go do a donut outside"
+                };
+                (why.into(), Vec::new(), format!("{door} Stand up"))
+            } else {
+                let bet = u32::from(me.bet.max(LEAST));
+                (format!("Your bet   {seconds}"), vec![chip("-".into(), false, bet > LEAST.into()), chip(format!("{bet}"), true, true), chip("+".into(), false, bet < most.min(MOST.into()))], format!("{sides} Change it     {confirm} Play     {door} Stand up"))
+            }
+        }
+        Stage::Bets => (format!("Waiting for the others   {seconds}"), Vec::new(), format!("{door} Stand up")),
+        Stage::Turn { .. } if t.asks(you).is_some() => {
+            let all = options(t, you, most);
+            let pick = if all[me.pick.min(3)].2 { me.pick } else { 0 };
+            (format!("Your turn   {seconds}"), all.iter().enumerate().map(|(i, (name, _, can))| chip((*name).into(), i == pick, *can)).collect(), format!("{sides} Choose     {confirm} Do it"))
+        }
+        _ if mine.is_some_and(|c| c.hands.is_empty()) => ("You're in on the next deal".into(), Vec::new(), format!("{door} Stand up")),
+        Stage::Turn { .. } => (format!("Somebody is thinking   {seconds}"), Vec::new(), String::new()),
+        Stage::Paid => {
+            let text = match mine.map_or(0, |c| c.paid) { 0 => "Push. You keep your bet".into(), p if p > 0 => format!("You win {p} points"), p => format!("You lose {} points", -p) };
+            (text, Vec::new(), String::new())
+        }
+        _ => (String::new(), Vec::new(), String::new()),
+    };
+    let points = crate::finale::thousands(settings.style_points);
+    let limit = settings.evening.left(now);
+    let mut all = column(8.0);
+    all.node.position_type = PositionType::Absolute;
+    all.node.width = percent(100);
+    all.node.bottom = px(26);
+    all.node.align_items = AlignItems::Center;
+    let paper = |text: El| {
+        let node = Node { padding: UiRect::axes(px(16), px(4)), border_radius: BorderRadius::all(px(10)), ..default() };
+        El::new(node).fill(PANEL).kids([text])
+    };
+    if me.age < 4.5 && !me.said.is_empty() {
+        all = all.kids([paper(medium(format!("Dealer: {}", me.said), 21.0, WORDS))]);
+    }
+    if !title.is_empty() {
+        all = all.kids([paper(bold(title, 27.0, WORDS))]);
+    }
+    if !row.is_empty() {
+        all = all.kids([line(10.0).kids(row)]);
+    }
+    if !hint.is_empty() {
+        all = all.kids([paper(medium(hint, 19.0, WORDS))]);
+    }
+    all.kids([paper(medium(format!("{points} style points     {limit} left to lose tonight"), 18.0, DIM))])
+}
+
+/// For pictures: the player on the second stool, and so many others. See `postcards`.
+pub fn sample(which: u32, others: u8) -> Table {
+    use protocol::cards::{Chair, Hand};
+    let hand = |cards: &[u8], stake: u16| Hand { cards: cards.iter().map(|c| Card(*c)).collect(), stake, done: false };
+    let mut t = Table { round: which, ..Table::default() };
+    let all = [(0u8, hand(&[14, 7], 200), 200), (1, hand(&[12, 45, 28], 100), 100), (2, hand(&[33, 40], 250), -250), (3, hand(&[26, 25], 50), 75)];
+    for (chair, hand, paid) in all {
+        let player = [1, 0, 2, 3][usize::from(chair)];
+        if player <= others {
+            let bets = which == 3;
+            let bet = if bets && player == 0 { 0 } else { hand.stake };
+            t.chairs[usize::from(chair)] = Some(Chair { player, bet, hands: if bets { Vec::new() } else { vec![hand] }, paid: if which == 2 { paid } else { 0 } });
+        }
+    }
+    match which {
+        1 => (t.stage, t.dealer, t.hidden) = (Stage::Turn { chair: 1, hand: 0 }, vec![Card(23)], true),
+        2 => (t.stage, t.dealer) = (Stage::Paid, vec![Card(23), Card(4), Card(20)]),
+        _ => {}
+    }
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_evening_has_a_limit_and_the_house_helps_once() {
+        let mut s = Settings { style_points: 2_600, ..Settings::default() };
+        let t = 1_000_000_000;
+        settle(&mut s, -1_500, t);
+        settle(&mut s, 200, t + 10);
+        assert_eq!((s.style_points, most(&s, t + 20)), (1_300, 700));
+        settle(&mut s, -700, t + 30);
+        assert_eq!((most(&s, t + 40), gift(&mut s, t + 40)), (0, false));
+        assert_eq!(Evening::from_text(&s.evening.to_text()), s.evening);
+        // The next one begins with the first hand after this one is over.
+        assert_eq!(most(&s, t + EVENING), 600);
+        s.style_points = 20;
+        assert!(gift(&mut s, t + EVENING) && !gift(&mut s, t + EVENING + 60));
+        assert_eq!(s.style_points, 320);
+    }
+}

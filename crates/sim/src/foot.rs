@@ -586,7 +586,7 @@ impl World {
         } else {
             w.go(self.road, self.traffic.hole);
         }
-        if matches!(self.road, Road::MovieStudio | Road::CarMeet) {
+        if self.road == Road::MovieStudio || self.road.is_meet() {
             studio::keep_off_boards(&mut w, self.road, self.tick);
         }
         // Whoever is done with a hole is in nobody's way.

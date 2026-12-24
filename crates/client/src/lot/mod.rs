@@ -22,6 +22,7 @@ use crate::{
     signs::Face,
 };
 
+pub mod casino;
 mod shops;
 
 const CYAN: Rgb = 0x4FE3EA;
@@ -98,7 +99,7 @@ pub fn build() -> Vec<Piece> {
     shops::stands(&mut stands, &mut lamps);
     lamps_and_trees(&mut stands);
     let around = around();
-    parked(&mut ground);
+    parked(Road::CarMeet, &mut ground);
     vec![Piece { shape: ground, lamps, afar: &[] }, mall.into(), stands.into(), around.into()]
 }
 
@@ -226,34 +227,35 @@ fn lamps_and_trees(m: &mut Shape) {
 }
 
 /// How the cars of others are painted. Cars that are what they are by their paint keep it.
-fn paint(i: usize) -> Rgb {
+fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
         [0xE9DFF2, 0x8E44AD, 0x7FC7B8, 0xE8963A, 0x2F7FBF, 0x9AA85A, 0xD9A92E, 0x3E9E8C, 0xE0D2B0, 0x55B06A, 0x4A4C7A];
-    match all()[i].0 {
-        kind @ (CarKind::Taxi | CarKind::IceCream | CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller) => garage::paint(kind),
+    match kind {
+        CarKind::Taxi | CarKind::IceCream | CarKind::Albatross | CarKind::Bogetta | CarKind::ShotCaller => garage::paint(kind),
         _ => PAINTS[i * 7 % PAINTS.len()],
     }
 }
 /// The one that can't sit still.
-fn hops(i: usize) -> bool {
-    all()[i].0 == CarKind::ShotCaller
+fn hops(kind: CarKind) -> bool {
+    kind == CarKind::ShotCaller
 }
 
 /// Every car of others, and where it stands. A car looks along -z.
-fn all() -> Vec<(CarKind, Transform)> {
-    let rows = meet::PARKED.into_iter().map(|(kind, side, s)| {
+fn all(road: Road) -> Vec<(CarKind, Transform)> {
+    let (rows, open): (&[_], &[_]) = if road == Road::Casino { (&sim::casino::PARKED, &[]) } else { (&meet::PARKED, &meet::OPEN) };
+    let rows = rows.iter().map(|&(kind, side, s)| {
         // Noses to the middle.
         (kind, stand(side * meet::ROW, 0.0, s, if side < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 }))
     });
-    let open = meet::OPEN.into_iter().map(|(kind, x, s, way)| (kind, stand(x, 0.0, s, if way > 0.0 { 0.0 } else { PI })));
+    let open = open.iter().map(|&(kind, x, s, way)| (kind, stand(x, 0.0, s, if way > 0.0 { 0.0 } else { PI })));
     rows.chain(open).collect()
 }
 
-fn parked(m: &mut Shape) {
-    for (i, (kind, place)) in all().into_iter().enumerate() {
+fn parked(road: Road, m: &mut Shape) {
+    for (i, (kind, place)) in all(road).into_iter().enumerate() {
         m.add(&crate::shade::shape(Kind::Own(kind)), place);
-        if !hops(i) {
-            m.add(&garage::with_front_wheels(kind, paint(i)), place);
+        if !hops(kind) {
+            m.add(&garage::with_front_wheels(kind, paint(kind, i)), place);
         }
     }
 }
@@ -382,15 +384,18 @@ enum How {
     Hop { home: Transform, axle: f32 },
     /// Drives by on the street: how far over, how fast, and where in line.
     Pass { over: f32, speed: f32, phase: f32 },
+    /// Turns on the spot, this fast.
+    Turn { home: Transform, speed: f32 },
     Dance { step: fn(f32) -> rig::Pose, phase: f32 },
 }
 
-pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
+/// The car that hops, and those who pass by on the street.
+fn drive_by(road: Road, commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: &Ground) {
     let mut thing = |commands: &mut Commands, shape: Shape, place: Transform, how: How| {
         commands.spawn((tag.clone(), Mesh3d(meshes.add(shape.build())), MeshMaterial3d(ink.clone()), place, Moves(how)));
     };
-    for (i, (kind, home)) in all().into_iter().enumerate().filter(|(i, _)| hops(*i)) {
-        thing(commands, garage::with_front_wheels(kind, paint(i)), home, How::Hop { home, axle: kind.spec().half_length * 0.6 });
+    for (i, (kind, home)) in all(road).into_iter().enumerate().filter(|(_, (kind, _))| hops(*kind)) {
+        thing(commands, garage::with_front_wheels(kind, paint(kind, i)), home, How::Hop { home, axle: kind.spec().half_length * 0.6 });
     }
     for i in 0..8 {
         let way = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -398,6 +403,10 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
         let how = How::Pass { over: way * 3.0, speed: way * (11.0 + (i % 3) as f32), phase: i as f32 * 0.137 };
         thing(commands, garage::with_front_wheels(kind, paint), Transform::default(), how);
     }
+}
+
+pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<Ink>, tag: Ground) {
+    drive_by(Road::CarMeet, commands, meshes, ink, &tag);
     let booth = meet::BOOTH;
     let steps: [(f32, f32, f32, fn(f32) -> rig::Pose); 6] = [
         // The one behind the records, and the ones who have come for them.
@@ -415,7 +424,7 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
 }
 
 pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut Transform, Option<&mut Person>)>) {
-    if game.paused || game.world.road != Road::CarMeet {
+    if game.paused || !game.world.is_meet() {
         return;
     }
     let now = time.elapsed_secs();
@@ -434,8 +443,10 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
             How::Pass { over, speed, phase } => {
                 const FAR: f32 = 230.0;
                 let x = (now * speed / (FAR * 2.0) + phase).rem_euclid(1.0) * FAR * 2.0 - FAR;
-                *place = stand(x, 0.0, meet::FROM - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
+                let from = if game.world.road == Road::Casino { sim::casino::FROM } else { meet::FROM };
+                *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
             }
+            How::Turn { ref home, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_y(now * speed)),
             How::Dance { step, phase } => {
                 if let Some(mut person) = person {
                     person.pose = step(now + phase);

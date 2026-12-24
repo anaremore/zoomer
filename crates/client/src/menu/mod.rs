@@ -183,6 +183,7 @@ pub enum Id {
     Emote(usize),
     DriversTalk,
     Commentator,
+    Cards,
     VoiceChat,
     OpenMic,
     VoiceEffects,
@@ -906,7 +907,7 @@ fn setup(
         film: film.0.clone(),
         driver: portrait.0.clone(),
         podium: podium.0.clone(),
-        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet"]
+        courses: ["long-drive", "coast-bends", "rough-side", "midnight-spiral", "beach-boulevard", "putt-palace", "cut-up", "quarry-drop", "movie-studio", "downhill", "car-meet", "casino"]
             .map(|name| assets.load(format!("embedded://zoomer/courses/{name}.png"))),
         // All of them from the start, or they would pop in when somebody has seconds to pick.
         rules: protocol::Rule::EVERY.map(|rule| assets.load(format!("embedded://zoomer/rules/{}.png", rule.key()))),
@@ -1367,6 +1368,12 @@ impl Ctx<'_> {
                 // next one after it gets back what there was before.
                 let back = self.menu.usual.filter(|_| was.is_putt());
                 self.step_setup(by, count, |s, by| {
+                    if s.is_meet() {
+                        let all = sim::Road::MEETS;
+                        let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
+                        s.road = all[(now + by).rem_euclid(all.len() as i32) as usize];
+                        return;
+                    }
                     if chase {
                         let all = sim::Road::LEGENDARY;
                         let now = all.iter().position(|r| *r == s.road).unwrap_or(0) as i32;
@@ -1460,6 +1467,7 @@ impl Ctx<'_> {
             Id::Updates => self.settings.updates ^= true,
             Id::DriversTalk => self.settings.drivers_talk ^= true,
             Id::Commentator => self.settings.commentator ^= true,
+            Id::Cards => self.settings.cards ^= true,
             Id::VoiceChat => self.settings.voice ^= true,
             Id::OpenMic => self.settings.open_mic ^= true,
             Id::VoiceEffects => {
@@ -1850,9 +1858,10 @@ impl Ctx<'_> {
             self.settings.solo.seed = random_seed();
         }
         let (setup, car, bot) = (self.settings.solo, self.settings.car, self.menu.bot);
-        if setup.is_getaway() || setup.is_downhill() {
-            // Everybody takes a turn, or gets something drawn, so it needs a referee: see `net::Request::Alone`.
-            self.requests.write(Request::Alone(setup, self.settings.rivals));
+        if setup.is_getaway() || setup.is_downhill() || setup.road == sim::Road::Casino {
+            // Everybody takes a turn, or gets something drawn or dealt, so it needs a referee: see `net::Request::Alone`.
+            let bots = if setup.is_meet() { protocol::Bots { count: 0, ..default() } } else { self.settings.rivals };
+            self.requests.write(Request::Alone(setup, bots));
             return;
         }
         events::remember(&mut self.settings.recent, setup);

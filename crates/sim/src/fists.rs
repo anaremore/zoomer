@@ -326,14 +326,14 @@ mod tests {
 
     #[test]
     fn every_course_lets_people_out_and_use_their_fists_or_does_not() {
-        for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill, Road::CarMeet]) {
+        for road in Road::ALL.into_iter().chain([Road::PuttPalace, Road::CutUp, Road::Downhill, Road::CarMeet, Road::Casino]) {
             for (mode, chase) in [(Mode::Golf, false), (Mode::Race, false), (Mode::Race, true)] {
                 let (walks, fights) = match road {
                     Road::CutUp | Road::Downhill if mode == Mode::Race && !chase => (false, false),
                     Road::PuttPalace if mode == Mode::Golf => (true, false),
-                    Road::CarMeet if mode == Mode::Race && !chase => (true, false),
+                    Road::CarMeet | Road::Casino if mode == Mode::Race && !chase => (true, false),
                     // There is no such round.
-                    Road::CutUp | Road::Downhill | Road::PuttPalace | Road::CarMeet => continue,
+                    Road::CutUp | Road::Downhill | Road::PuttPalace | Road::CarMeet | Road::Casino => continue,
                     _ => (true, true),
                 };
                 let w = World::with_mode(1, 100_000.0, mode).with_road(road);

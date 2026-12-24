@@ -797,7 +797,7 @@ fn main() -> AppExit {
             art::plugin,
             audio::plugin,
             (scene::plugin, skids::plugin, shade::plugin, brakes::plugin, flame::plugin, rain::plugin),
-            (cargo::plugin, bass::plugin),
+            (cargo::plugin, bass::plugin, lot::casino::table::plugin),
             mirror::plugin,
             (hud::plugin, badge::plugin, feats::plugin, callouts::plugin, (parts::plugin, hexed::plugin), chat::plugin, voice::plugin, prompts::plugin, friends::notices, card::plugin, results::plugin),
             (people::plugin, podium::plugin),
@@ -836,7 +836,7 @@ fn main() -> AppExit {
         .add_plugins(menu::MenuPlugin { bot, busy: automated || bot || flag("--practice"), shots: menu_shots })
         .add_systems(
             Update,
-            (menu::drive, menu_keys, input::read, input::look_around, (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
+            (menu::drive, menu_keys, input::read, (input::look_around, lot::casino::table::play).chain(), (advance, highway::watch).chain(), input::feedback, menu::draw, clips::keep, film::show, glide::show, clips::begin)
                 .chain()
                 .after(net::Receive)
                 .before(scene::Draw),

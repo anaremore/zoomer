@@ -245,6 +245,16 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
+        Road::Casino => Stage {
+            look: lot::casino::look(),
+            music: Venue::Studio,
+            own: f32::MIN..f32::MAX,
+            build: lot::casino::build,
+            liven: lot::casino::liven,
+            crowd: lot::casino::crowd,
+            finish: Some(|_| Shape::new()),
+            gate: false,
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -275,7 +285,7 @@ pub fn look((road, weather, hour): Hour) -> CourseLook {
     };
     let look = look.under(weather);
     // A lot full of lamps that are mirrored in it is hard to look at, in the rain too.
-    if road == Road::CarMeet { CourseLook { palette: Palette { wet: Vec4::ZERO, ..look.palette }, ..look } } else { look }
+    if road.is_meet() { CourseLook { palette: Palette { wet: Vec4::ZERO, ..look.palette }, ..look } } else { look }
 }
 
 pub fn music((road, _, hour): Hour) -> Venue {
@@ -319,6 +329,7 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::LongDrive | Road::CoastBends => scene::floor_at(x),
         Road::CutUp => 0.0,
         Road::CarMeet => lot::floor(x, s),
+        Road::Casino => lot::casino::floor(x, s),
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),

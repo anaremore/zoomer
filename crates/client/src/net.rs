@@ -135,6 +135,8 @@ pub struct Room {
     pub counts: bool,
     /// Who is the robber in this round of Getaway.
     pub heist: Option<protocol::Heist>,
+    /// The one in the casino.
+    pub table: Option<protocol::cards::Table>,
 }
 
 /// The lobby we were in last, for as long as the game runs.
@@ -408,6 +410,8 @@ pub enum Request {
     SetBots(protocol::Bots),
     /// Host only: everybody goes from the meet back to the lobby.
     CloseMeet,
+    /// At the table in the casino.
+    Table(protocol::cards::Wish),
     /// Done with this hole of mini golf, and no need to wait for bots.
     GoOn(u8),
     /// One of the rules on offer for the next event of Party Night, by its place.

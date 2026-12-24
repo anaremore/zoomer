@@ -7,6 +7,7 @@ use sim::{
 };
 
 use crate::{
+    lot::casino::table,
     Game, SPACINGS,
     bests::{self, Kind},
     binds::{Action, Group, Labels, Names},
@@ -371,7 +372,7 @@ fn text(
     game: Res<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (controls, key_names): (Res<Controls>, Res<Labels>),
+    (controls, key_names, playing): (Res<Controls>, Res<Labels>, Res<table::Playing>),
     mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
     // Nobody has to be told twice how to sprint.
     mut has_sprinted: Local<bool>,
@@ -384,7 +385,8 @@ fn text(
     let best = settings.bests.get(Kind::of(w, game.density)).map(bests::seconds);
     let race = w.mode == Mode::Race;
     *has_sprinted |= w.foot.is_some_and(|f| f.act == sim::Act::Free && f.vx.hypot(f.vs) > sim::JOG * 1.2);
-    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching());
+    let advice = crate::foot::prompt(&game, names, *has_sprinted).filter(|_| !game.is_watching() && !playing.sits());
+    let advice = table::prompt(&game, &session, &settings, names).or(advice);
     let whose = game.shows().map(|who| format!("{who}'s round"));
     let whose = whose.or_else(|| Some(format!("Trying {}", crate::shop::tried(settings.trial?)?)));
     // Lying in the road, and since when.

@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use sim::{Act, Body, CarKind, Event, HALF_ROAD, Kind, LIVES, Life, Part, Phase, Road, Walker};
 
 use crate::{
+    lot::casino::table,
     Game,
     mend::Repairs,
     audio::{GameEvent, Play, shots},
@@ -556,7 +557,7 @@ fn figures(
     game: Res<Game>,
     session: Res<Session>,
     settings: Res<Settings>,
-    (robbed, falls, emotes, doors, repairs): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>),
+    (robbed, falls, emotes, doors, repairs, playing): (Res<Robbed>, Res<Falls>, Res<Emotes>, Res<Doors>, Res<Repairs>, Res<table::Playing>),
     (mut dancers, mut steps): (ResMut<Dancers>, ResMut<Steps>),
     // Missing when only the menus are tried, without a network.
     (look, haze): (Res<Look>, Option<Res<Haze>>),
@@ -586,6 +587,13 @@ fn figures(
             }
             None => Transform::from_translation(at(road, w.x, stands(road, w), w.s)).with_rotation(facing(road, w.s, w.yaw)),
         };
+        // At the table everybody has a stool.
+        let stool = match seen.key {
+            Key::Me => table::seat_of(&game, &session, None),
+            Key::Player(id) => table::seat_of(&game, &session, Some(id)),
+            Key::Victim(_) => None,
+        };
+        let ground = stool.unwrap_or(ground);
         let figure = drawn.entry(seen.key).or_insert_with(|| {
             let spot = commands.spawn((ground, Visibility::default())).id();
             let person = if let Some(haze) = haze.as_ref().filter(|_| seen.ghost) {
@@ -607,6 +615,7 @@ fn figures(
             continue;
         };
         let unseen = seen.key == Key::Me && settings.view.on_board() && doors.eyes().is_some_and(|e| e.1 > 0.5);
+        let unseen = unseen || seen.key == Key::Me && table::hides(&playing);
         if figure.unseen != unseen {
             figure.unseen = unseen;
             commands.entity(figure.ground).insert(if unseen { Visibility::Hidden } else { Visibility::default() });
@@ -636,21 +645,24 @@ fn figures(
             Key::Victim(_) => None,
         };
         let shown = shown.filter(|_| w.act == Act::Free);
+        if stool.is_some() {
+            (want, place) = (table::sitting(&person.frame, figure.clock), Transform::IDENTITY);
+        }
         // The part of a dance that they are at, and which one.
         let mut dance = None;
-        figure.still = if shown.is_none() && seen.free && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
+        figure.still = if shown.is_none() && seen.free && stool.is_none() && pace < 0.3 && w.act == Act::Free { figure.still + dt } else { 0.0 };
         if figure.still > 1.2 {
             dance = Some((seen.who.pick(Slot::Celebration).part, figure.still - 1.2));
         }
         if let Some(shown) = shown {
-            let (t, busy) = (shown.time(), seen.ride.is_some() || pace > 0.3);
+            let (t, busy) = (shown.time(), seen.ride.is_some() || stool.is_some() || pace > 0.3);
             match (shown.gesture(), shown.emote) {
                 (Some(gesture), _) => {
                     let show = gestures::stand(gesture, &person.frame, t);
                     want = if busy { gestures::above(&want, &show) } else { show };
                 }
                 (None, protocol::Emote::Dance(which)) if !busy => dance = Some((which, t)),
-                _ if seen.ride.is_some() => want = gestures::above(&want, &gestures::groove(t)),
+                _ if seen.ride.is_some() || stool.is_some() => want = gestures::above(&want, &gestures::groove(t)),
                 _ => {}
             }
         }
@@ -709,7 +721,7 @@ fn figures(
         figure.aside &= figure.place.translation.xz().distance(place.translation.xz()) > 0.02;
         figure.place.rotation = figure.place.rotation.slerp(place.rotation, share);
         figure.place.scale = figure.place.scale.lerp(place.scale, share);
-        let stands = matches!(w.act, Act::Free | Act::Punching(_) | Act::Leaving(_)) && above.y < 0.05;
+        let stands = matches!(w.act, Act::Free | Act::Punching(_) | Act::Leaving(_)) && above.y < 0.05 && stool.is_none();
         if stands && seen.ride.is_none() && dance.is_none() && shown.is_none() {
             // Limbs lag a little behind, each in its own way, so only now it is known how low the feet are.
             let shoe = seen.who.pick(Slot::Shoes).part as usize % SOLES.len();
@@ -807,7 +819,7 @@ impl View {
             .filter(|(b, _)| ridden.is_none_or(|r| (b.s - r.s).abs() + (b.x - r.x).abs() > 1.0))
             .collect();
         let free = |p: sim::Vec3| {
-            (if world.road == Road::PuttPalace { palace::is_free(p) } else { world.road.keep_in(p.x, p.s, 0.35) == p.x && p.y > world.road.floor(p.x, p.s) + 0.3 })
+            (if world.road == Road::PuttPalace { palace::is_free(p) } else { world.road.keep_in(p.x, p.s, 0.35) == p.x && p.y > world.road.floor(p.x, p.s) + 0.3 && (!world.is_meet() || sim::meet::is_clear(world.road, p, 0.25)) })
                 && !near.iter().any(|(b, height)| {
                     let ((sin, cos), dx, ds) = (b.yaw.sin_cos(), p.x - b.x, p.s - b.s);
                     let (side, ahead) = (dx * cos - ds * sin, dx * sin + ds * cos);

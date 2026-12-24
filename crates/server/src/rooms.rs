@@ -1,6 +1,7 @@
 //! Rooms and the rules for who may do what. No sockets and no clock: time
 //! comes in as microseconds, so tests can play through hours in an instant.
 
+mod cards;
 mod chase;
 mod cutup;
 mod lot;
@@ -232,6 +233,7 @@ struct Party {
     green: Option<Green>,
     /// The match of Getaway.
     robbery: Option<chase::Robbery>,
+    pit: Option<cards::Pit>,
     /// When all nine holes were done, if they are.
     signed: Option<u32>,
     next_id: u8,
@@ -451,6 +453,7 @@ impl Rooms {
             contact: Contact::default(),
             green: None,
             robbery: None,
+            pit: None,
             signed: None,
             next_id: 0,
             touched: now,
@@ -802,6 +805,7 @@ impl Rooms {
             ToServer::CloseMeet => {
                 if is_host { party.close_meet() } else { Some(Notice::HostOnly) }
             }
+            ToServer::Table(wish) => party.at_the_table(key.player, wish),
             ToServer::Countdown(on) => {
                 if !is_host {
                     Some(Notice::HostOnly)
@@ -986,7 +990,8 @@ impl Rooms {
             let missed = party.look_around(now, &config) | party.keep_evening(now);
             let moved = if party.preset.is_some() { party.run_itself(now, &config, &mut agency) } else { party.go_at_zero(now) };
             let staffed = party.staff(&mut agency);
-            if !expired.is_empty() || ended || missed || moved || staffed {
+            let dealt = party.keep_table();
+            if dealt || !expired.is_empty() || ended || missed || moved || staffed {
                 party.announce();
             }
             let idle = now.saturating_sub(party.touched) >= micros(config.idle);
@@ -1209,6 +1214,7 @@ impl Party {
             green: self.green,
             heist: self.robbery.as_ref().map(|r| r.heist),
             night: self.tonight.as_ref().map(night::Tonight::view),
+            table: self.pit.as_ref().map(|p| p.table.clone()),
         }
     }
 

@@ -164,7 +164,7 @@ fn lying(front: usize, tick: u32) -> impl Iterator<Item = Block> {
 /// Everything solid that cars and people go around, and how high it is.
 fn boards(road: Road, tick: u32) -> impl Iterator<Item = (Block, f32)> {
     let fronts = (0..FRONTS.len()).filter(move |_| road == Road::MovieStudio).flat_map(move |i| lying(i, tick)).map(|b| (b, FLAT));
-    let lot = meet::solids().filter(move |_| road == Road::CarMeet).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
+    let lot = meet::solids(road).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
     fronts.chain(lot)
 }
 
@@ -380,8 +380,9 @@ impl World {
         if !(-0.1..100.0).contains(&self.car.fall.y) {
             return None;
         }
+        let gate = (self.road == Road::Casino).then_some(casino::GATE).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
         let mut worst: Option<Blow> = None;
-        for ((x, s, half_width, half_length), high) in boards(self.road, self.tick) {
+        for ((x, s, half_width, half_length), high) in boards(self.road, self.tick).chain(gate) {
             let (dx, ds) = ((self.car.x - x).abs() - half_width, (self.car.s - s).abs() - half_length);
             if dx.max(ds) > 14.0 || self.car.fall.y >= high {
                 continue;

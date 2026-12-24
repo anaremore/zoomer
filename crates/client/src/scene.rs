@@ -18,6 +18,7 @@ use sim::{
 };
 
 use crate::{
+    lot::casino::table,
     Burst, Game,
     flame::{self, Fire},
     bikes::{self, Stance},
@@ -1260,7 +1261,7 @@ pub fn spawn_world(
         commands.spawn((Ground, StartGate, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
     // Nobody waits for them on the endless road, nor where there is nothing to win.
-    for i in 0..if matches!(road, Road::CutUp | Road::CarMeet) { 0 } else { 3 } {
+    for i in 0..if road == Road::CutUp || road.is_meet() { 0 } else { 3 } {
         for (green, mesh) in look.lamps.iter().enumerate() {
             commands.spawn((
                 Ground,
@@ -2119,7 +2120,7 @@ fn camera(
     settings: Res<Settings>,
     controls: Res<Controls>,
     time: Res<Time<Real>>,
-    (still, arrivals, doors): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>),
+    (still, arrivals, doors, playing): (Res<Still>, Res<Arrivals>, Res<crate::doors::swing::Doors>, Res<table::Playing>),
     mut camera: Single<
         (&mut Transform, &mut Projection, Option<&mut MotionBlur>, &mut Print),
         (With<Eye>, Without<SkyDome>),
@@ -2237,6 +2238,9 @@ fn camera(
     }
     let eyes = doors.eyes().filter(|_| settings.view.on_board());
     **transform = foot.settle(&game.world, **transform, eyes, settings.view.on_board(), dt);
+    if let Some(there) = table::eyes(&playing, **transform, controls.glance) {
+        **transform = there;
+    }
     let mut fov = *fov;
     if let Some(left) = game.intro() {
         let (eye, aim, wide) = if road == Road::PuttPalace {

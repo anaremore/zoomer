@@ -77,7 +77,8 @@ with it. Everything can be left out:
   like are those of all five. It takes 10 to 15 minutes, and no event longer than `match_minutes`.
 - The mode `downhill` is four rounds down a hill without engines, in cars that the server draws. It needs no `course` and is
   a race there. Contact is always on, damage off, and it takes 8 to 12 minutes, whatever `match_minutes` says.
-- The mode `car meet` is a parking lot to hang out in. It needs no `course`, has no traffic and no damage, and `match_minutes`
+- The mode `car meet` is a parking lot to hang out in. Its `course` is `Fairway Mall`, unless it says `The Lucky Lie`. That one
+  has a blackjack table for style points, dealt by the server. It has no traffic and no damage, and `match_minutes`
   doesn't matter there. It begins with one person, whoever comes later joins at once, and it is over when nobody is left.
 - The course `Putt Palace` is nine holes of mini golf. It is always golf without traffic, whatever
   else is asked for, and everybody drives a golf cart unless `putt_cars` is `any car`. A hole ends

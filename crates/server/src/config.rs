@@ -339,7 +339,9 @@ impl WrittenLobby {
         } else if mode == 5 {
             Road::Downhill
         } else if mode == 6 {
-            Road::CarMeet
+            // At the mall, unless it says where.
+            let at = self.course.as_ref().map(|c| choose("course", c, &Road::MEETS.map(Road::name))).transpose()?;
+            Road::MEETS[at.unwrap_or(0)]
         } else if party {
             // A bit of everything.
             Road::default()

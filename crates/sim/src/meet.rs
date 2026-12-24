@@ -1,4 +1,4 @@
-//! Car Meet: the parking lot of a mall by night, for looking at cars and for talking.
+//! Car Meet: the parking lot of a mall by night, for looking at cars and for talking. `casino` is another place for it.
 //!
 //! There is nothing to win and no end, so no round here is on any leaderboard. The lot lies around the start grid, from
 //! the street behind it to the front of the mall, as wide as `HALF`. Cars drive as anywhere, in any direction, and nothing
@@ -24,7 +24,7 @@ pub struct Solid {
     pub high: f32,
 }
 
-const fn solid(x: f32, s: f32, half_width: f32, half_length: f32, high: f32) -> Solid {
+pub(crate) const fn solid(x: f32, s: f32, half_width: f32, half_length: f32, high: f32) -> Solid {
     Solid { x, s, half_width, half_length, high }
 }
 
@@ -72,8 +72,19 @@ pub const OPEN: [(CarKind, f32, f32, f32); 9] = [
 pub const ROW: f32 = 51.0;
 pub const SPACE: f32 = 4.0;
 
-/// Everything that is in the way.
-pub fn solids() -> impl Iterator<Item = Solid> {
+/// Everything that is in the way at a place for a meet. Nothing on any other road.
+pub fn solids(road: Road) -> impl Iterator<Item = Solid> {
+    let mall = (road == Road::CarMeet).then(mall).into_iter().flatten();
+    mall.chain((road == Road::Casino).then(casino::solids).into_iter().flatten())
+}
+
+/// Whether a view from there is out in the open, with this much room around it.
+pub fn is_clear(road: Road, p: Vec3, room: f32) -> bool {
+    let inside = |b: Solid| p.y < b.high + room && (p.x - b.x).abs() < b.half_width + room && (p.s - b.s).abs() < b.half_length + room;
+    (road != Road::Casino || p.y < casino::ceiling(p.x, p.s) - room) && !solids(road).any(inside)
+}
+
+fn mall() -> impl Iterator<Item = Solid> {
     let parked = PARKED.into_iter().map(|(kind, side, s)| {
         let spec = kind.spec();
         // They stand across.
@@ -88,7 +99,7 @@ pub fn solids() -> impl Iterator<Item = Solid> {
 
 impl World {
     pub fn is_meet(&self) -> bool {
-        self.road == Road::CarMeet
+        self.road.is_meet()
     }
 
     /// Nobody just drives through.
@@ -102,48 +113,77 @@ impl World {
 mod tests {
     use super::*;
 
-    fn lot() -> World {
-        World::with_mode(1, SPACINGS[NO_TRAFFIC as usize], Mode::Race).with_road(Road::CarMeet).with_harm(Harm::Normal).with_car(CarKind::Coupe)
+    fn lot(road: Road) -> World {
+        let mut w = World::with_mode(1, SPACINGS[NO_TRAFFIC as usize], Mode::Race).with_road(road).with_harm(Harm::Normal).with_car(CarKind::Coupe);
+        while w.phase != Phase::Playing {
+            w.step(Input::default(), &mut Vec::new());
+        }
+        w
     }
 
     /// How deep a place is in something solid.
-    fn inside(x: f32, s: f32) -> f32 {
+    fn inside(road: Road, x: f32, s: f32) -> f32 {
         let deep = |b: Solid| (b.half_width - (x - b.x).abs()).min(b.half_length - (s - b.s).abs());
-        solids().map(deep).fold(f32::MIN, f32::max)
+        solids(road).map(deep).fold(f32::MIN, f32::max)
     }
 
     #[test]
     fn everybody_starts_with_room_around_them_and_nothing_stands_in_anything_else() {
-        for slot in 0..PLAYERS {
-            let (x, s) = grid(slot);
-            assert!(inside(x, s) < -4.0, "{slot}");
-        }
-        let all: Vec<_> = solids().skip(EDGES.len()).collect();
-        for (i, a) in all.iter().enumerate() {
-            for b in &all[i + 1..] {
-                let gap = ((a.x - b.x).abs() - a.half_width - b.half_width).max((a.s - b.s).abs() - a.half_length - b.half_length);
-                assert!(gap > 0.5, "{a:?} {b:?}");
+        for road in Road::MEETS {
+            for slot in 0..PLAYERS {
+                let (x, s) = grid(slot);
+                assert!(inside(road, x, s) < -4.0, "{road:?} {slot}");
+            }
+            // Stools are allowed at their table.
+            let edges = if road == Road::Casino { casino::EDGES.len() } else { EDGES.len() };
+            let all: Vec<_> = solids(road).skip(edges).filter(|b| b.half_width > 0.21).collect();
+            for (i, a) in all.iter().enumerate() {
+                for b in &all[i + 1..] {
+                    let gap = ((a.x - b.x).abs() - a.half_width - b.half_width).max((a.s - b.s).abs() - a.half_length - b.half_length);
+                    assert!(gap > 0.5, "{a:?} {b:?}");
+                }
             }
         }
     }
 
     #[test]
     fn nobody_gets_out_of_the_lot_or_into_what_stands_there() {
-        for way in 0..24 {
-            let mut w = lot();
-            let mut events = Vec::new();
-            while w.phase != Phase::Playing {
-                w.step(Input::default(), &mut events);
+        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS)] {
+            for way in 0..24 {
+                let mut w = lot(road);
+                let mut events = Vec::new();
+                w.car.yaw = way as f32 * std::f32::consts::TAU / 24.0;
+                for i in 0..20 * TICK_RATE {
+                    let steer = ((i / 300 + way) % 3) as f32 - 1.0;
+                    w.step(Input { throttle: 1.0, boost: true, steer: steer * 0.3, ..Input::default() }, &mut events);
+                    assert!(w.car.x.abs() < HALF && (from..to).contains(&w.car.s), "{road:?} {way}: {} {}", w.car.x, w.car.s);
+                    assert!(inside(road, w.car.x, w.car.s) < 0.0, "{road:?} {way}: {} {}", w.car.x, w.car.s);
+                }
+                assert_eq!(w.phase, Phase::Playing);
+                assert!(w.car.damage.is_whole());
             }
-            w.car.yaw = way as f32 * std::f32::consts::TAU / 24.0;
-            for i in 0..20 * TICK_RATE {
-                let steer = ((i / 300 + way) % 3) as f32 - 1.0;
-                w.step(Input { throttle: 1.0, boost: true, steer: steer * 0.3, ..Input::default() }, &mut events);
-                assert!(w.car.x.abs() < HALF && (FROM..TO).contains(&w.car.s), "{way}: {} {}", w.car.x, w.car.s);
-                assert!(inside(w.car.x, w.car.s) < 0.0, "{way}: {} {}", w.car.x, w.car.s);
-            }
-            assert_eq!(w.phase, Phase::Playing);
-            assert!(w.car.damage.is_whole());
         }
+    }
+
+    #[test]
+    fn one_walks_into_the_casino_and_up_to_the_table_but_no_car_does() {
+        let mut w = lot(Road::Casino);
+        (w.car.x, w.car.s) = (3.0, -135.0);
+        let mut events = Vec::new();
+        for _ in 0..6 * TICK_RATE {
+            w.step(Input { throttle: 1.0, ..Input::default() }, &mut events);
+        }
+        assert!(w.car.s < casino::POSTS, "{}", w.car.s);
+        for i in 0..8 * TICK_RATE {
+            w.step(Input { door: i == TICK_RATE, ..Input::default() }, &mut events);
+        }
+        let mut foot = w.foot.expect("got out");
+        assert!(foot.s < casino::POSTS + 3.0, "{}", foot.s);
+        (foot.x, foot.s) = (1.0, casino::POSTS - 1.0);
+        for _ in 0..2000 {
+            foot.s += 0.02;
+            studio::keep_off_boards(&mut foot, w.road, w.tick);
+        }
+        assert_eq!(casino::stool(foot.x, foot.s), Some(2), "{} {}", foot.x, foot.s);
     }
 }

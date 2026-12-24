@@ -128,7 +128,7 @@ impl House {
         if event.road == sim::Road::Downhill.index() {
             return self.modes >> DOWNHILL & 1 == 1;
         }
-        if event.road == sim::Road::CarMeet.index() {
+        if sim::Road::from_index(event.road).is_meet() {
             return self.modes >> MEET & 1 == 1;
         }
         let mode = if event.road == sim::Road::PuttPalace.index() { Mode::Golf } else { event.mode };
@@ -196,7 +196,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::CarMeet as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::Casino as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.

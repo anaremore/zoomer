@@ -1,0 +1,108 @@
+//! The Lucky Lie: a casino in the desert, for a Car Meet. The cars stay in front of it, and whoever gets out can walk in
+//! through the open front. Like the mall it lies around the start grid. The cards are not in here: the server deals them.
+
+use crate::{CarKind, meet::{HALF, ROW, Solid, solid}};
+
+pub const FROM: f32 = -250.0;
+/// The front of the building, and the wall at the back of the room.
+pub const FRONT: f32 = -108.0;
+pub const BACK: f32 = -72.0;
+/// Half as wide as the room, and as the way in.
+pub const ROOM: f32 = 24.0;
+pub const DOOR: f32 = 6.0;
+/// How high the way in is, the room, and its middle, which reaches this far to each side and from here to there.
+pub const DOOR_HIGH: f32 = 4.5;
+pub const HIGH: f32 = 6.5;
+pub const ATRIUM: (f32, f32, f32, f32) = (9.0, -99.0, -80.0, 8.0);
+/// The posts between which people get in, but no car.
+pub const POSTS: f32 = -109.0;
+
+/// The roof one drives under: half as wide, from here to there, and how high it is from below.
+pub const CANOPY: (f32, f32, f32, f32) = (15.0, -126.0, -114.0, 5.5);
+pub const PILLARS: [Solid; 4] = [
+    solid(-13.0, -124.0, 0.6, 0.6, 5.5), solid(13.0, -124.0, 0.6, 0.6, 5.5), solid(-13.0, -115.5, 0.6, 0.6, 5.5), solid(13.0, -115.5, 0.6, 0.6, 5.5),
+];
+/// In the middle of the drive, with a golden ball on top.
+pub const FOUNTAIN: Solid = solid(0.0, -149.0, 3.0, 3.0, 1.0);
+/// One post of the sign towards the highway, and the desk where nobody parks cars.
+pub const PYLON: Solid = solid(24.0, -232.0, 2.4, 0.6, 12.0);
+pub const VALET: Solid = solid(9.5, -111.6, 0.6, 0.45, 1.3);
+/// Palms in tubs.
+pub const PALMS: [Solid; 8] = [
+    solid(-20.0, -122.0, 1.1, 1.1, 1.0), solid(20.0, -122.0, 1.1, 1.1, 1.0), solid(-32.0, -112.0, 1.1, 1.1, 1.0), solid(32.0, -112.0, 1.1, 1.1, 1.0),
+    solid(-22.0, -178.0, 1.1, 1.1, 1.0), solid(22.0, -178.0, 1.1, 1.1, 1.0), solid(-22.0, -214.0, 1.1, 1.1, 1.0), solid(22.0, -210.0, 1.1, 1.1, 1.0),
+];
+/// Where one car at a time is shown to everybody: painted, with lights around it. Its middle and how wide it is.
+pub const STAGE: (f32, f32, f32) = (-27.0, -150.0, 6.5);
+
+/// Cards against the house: the table, and from where to where around it people sit.
+pub const TABLE: Solid = solid(0.0, -89.0, 1.75, 1.0, 0.95);
+/// Where the stools of the table stand, from the left as seen by whoever sits there.
+pub const STOOLS: [(f32, f32); 4] = [(-2.0, -89.35), (-0.9, -90.3), (0.9, -90.3), (2.0, -89.35)];
+/// Whoever deals.
+pub const DEALER: (f32, f32) = (0.0, -87.45);
+/// The other table, for which there is nobody to deal yet.
+pub const POKER: Solid = solid(-14.5, -90.0, 1.9, 1.15, 0.9);
+/// Machines: against the wall on the right, and back to back in front of it.
+pub const SLOTS: [Solid; 2] = [solid(23.4, -91.0, 0.6, 12.0, 2.3), solid(16.6, -91.0, 0.9, 8.0, 2.3)];
+pub const BAR: Solid = solid(-14.0, -75.6, 8.0, 0.65, 1.15);
+pub const CAGE: Solid = solid(7.0, -73.2, 4.5, 1.2, 4.0);
+/// Columns around the middle of the room, and palms beside the way in.
+pub const COLUMNS: [Solid; 4] = [solid(-8.6, -98.6, 0.45, 0.45, 8.0), solid(8.6, -98.6, 0.45, 0.45, 8.0), solid(-8.6, -80.4, 0.45, 0.45, 8.0), solid(8.6, -80.4, 0.45, 0.45, 8.0)];
+pub const TUBS: [Solid; 2] = [solid(-9.5, -105.6, 0.8, 0.8, 0.9), solid(9.5, -105.6, 0.8, 0.8, 0.9)];
+
+/// The building on both sides of the room, its front on both sides of the way in, its back, and what is around the lot.
+pub(crate) const EDGES: [Solid; 8] = [
+    solid(-(ROOM + HALF + 4.0) / 2.0, (FRONT + BACK) / 2.0, (HALF + 4.0 - ROOM) / 2.0, (BACK - FRONT) / 2.0, 14.0),
+    solid((ROOM + HALF + 4.0) / 2.0, (FRONT + BACK) / 2.0, (HALF + 4.0 - ROOM) / 2.0, (BACK - FRONT) / 2.0, 14.0),
+    solid(-(ROOM + DOOR) / 2.0, FRONT + 0.4, (ROOM - DOOR) / 2.0, 0.4, 14.0),
+    solid((ROOM + DOOR) / 2.0, FRONT + 0.4, (ROOM - DOOR) / 2.0, 0.4, 14.0),
+    solid(0.0, BACK + 10.0, ROOM + 4.0, 10.0, 14.0),
+    solid(-31.5, FROM, 25.0, 0.7, 1.4),
+    solid(31.5, FROM, 25.0, 0.7, 1.4),
+    solid(0.0, FROM, 6.5, 0.25, 1.1),
+];
+/// What only cars can't get past.
+pub(crate) const GATE: Solid = solid(0.0, POSTS + 5.0, DOOR + 0.2, 5.0, 14.0);
+
+/// Cars of others, as at the mall. People who go to a casino like to be seen arriving.
+pub const PARKED: [(CarKind, f32, f32); 19] = [
+    (CarKind::Bogetta, -1.0, -240.0), (CarKind::Sedan, -1.0, -232.0), (CarKind::Albatross, -1.0, -228.0), (CarKind::Muscle, -1.0, -216.0),
+    (CarKind::Coupe, -1.0, -208.0), (CarKind::GolfCart, -1.0, -204.0), (CarKind::ShotCaller, -1.0, -192.0), (CarKind::Taxi, -1.0, -184.0),
+    (CarKind::Woodie, -1.0, -176.0), (CarKind::Dogleg, -1.0, -164.0), (CarKind::Muscle, -1.0, -156.0), (CarKind::Sedan, -1.0, -140.0),
+    (CarKind::Pickup, 1.0, -240.0), (CarKind::Coupe, 1.0, -232.0), (CarKind::Bogetta, 1.0, -220.0), (CarKind::Van, 1.0, -212.0),
+    (CarKind::Taxi, 1.0, -200.0), (CarKind::Albatross, 1.0, -188.0), (CarKind::Dogleg, 1.0, -180.0),
+];
+
+/// The car that nobody has won so far, and two round sofas.
+pub const PRIZE: Solid = solid(12.2, -91.0, 1.9, 1.9, 0.5);
+pub const SOFAS: [Solid; 2] = [solid(-19.0, -101.2, 1.6, 1.6, 0.9), solid(-13.6, -102.4, 1.6, 1.6, 0.9)];
+
+pub(crate) fn solids() -> impl Iterator<Item = Solid> {
+    let stools = STOOLS.map(|(x, s)| solid(x, s, 0.2, 0.2, 0.75));
+    let parked = PARKED.map(|(kind, side, s)| solid(side * ROW, s, kind.spec().half_length, kind.spec().half_width, 1.4));
+    EDGES.into_iter().chain(PILLARS).chain([FOUNTAIN, PYLON, VALET, TABLE, POKER, BAR, CAGE, PRIZE]).chain(SOFAS).chain(PALMS).chain(SLOTS).chain(COLUMNS).chain(TUBS).chain(stools).chain(parked)
+}
+
+/// How high somebody's view can be here without going through a ceiling.
+pub fn ceiling(x: f32, s: f32) -> f32 {
+    let (wide, from, to, high) = ATRIUM;
+    if x.abs() < CANOPY.0 && (CANOPY.1..CANOPY.2).contains(&s) {
+        CANOPY.3
+    } else if !(FRONT..BACK).contains(&s) || x.abs() > ROOM {
+        f32::MAX
+    } else if s < FRONT + 0.8 {
+        DOOR_HIGH
+    } else if x.abs() < wide && (from..to).contains(&s) {
+        high
+    } else {
+        HIGH
+    }
+}
+
+/// The stool that somebody on foot is nearest to, if they can reach any.
+pub fn stool(x: f32, s: f32) -> Option<usize> {
+    let far = |i: usize| (STOOLS[i].0 - x).powi(2) + (STOOLS[i].1 - s).powi(2);
+    let near = (0..STOOLS.len()).min_by(|a, b| far(*a).total_cmp(&far(*b)))?;
+    (far(near) < 1.7 * 1.7).then_some(near)
+}

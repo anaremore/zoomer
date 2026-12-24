@@ -166,7 +166,7 @@ pub fn mode_name(road: sim::Road, mode: protocol::Mode) -> &'static str {
     match mode {
         _ if road == sim::Road::CutUp => "Cut Up",
         _ if road == sim::Road::Downhill => "Downhill",
-        _ if road == sim::Road::CarMeet => "Car Meet",
+        _ if road.is_meet() => "Car Meet",
         protocol::Mode::Golf => "Golf",
         protocol::Mode::Race => "Race",
         protocol::Mode::Getaway => "Getaway",
@@ -178,6 +178,7 @@ pub fn mode_rule(setup: &MatchSetup) -> &'static str {
         _ if setup.is_party() => "Five short events with points. Whoever is last picks a silly rule for the next one.",
         _ if setup.is_putt() => "At most ten strokes a hole, and 90 to 150 seconds.",
         _ if setup.is_cut_up() => "Weave through traffic as fast as you dare. One bad crash ends the run.",
+        _ if setup.road == sim::Road::Casino => "Park, walk in and sit down for blackjack. It is only ever style points.",
         _ if setup.is_meet() => "Nothing to win. Show your car, turn circles, talk. Friends can join at any time.",
         _ if setup.is_downhill() => "Four rounds, no engines. Getting down pays, getting down first pays more.",
         _ if setup.is_getaway() => "One robber, and everybody else is the police. Take turns. Most points wins.",
@@ -296,7 +297,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     let s = &v.settings.solo;
     let round = panel(780.0).kids([
         course_picture(s, flyover::SIZE.1, v.menu.laying_out),
-        if s.is_cut_up() || s.is_downhill() || s.is_meet() { fact("Course", s.road.name().into()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
+        if s.is_cut_up() || s.is_downhill() { fact("Course", s.road.name().into()) } else if s.is_meet() { rows.choice(Id::Road, "Place", s.road.name()) } else { rows.choice(Id::Road, "Course", s.road.name()) },
         medium(course_facts(s, v.settings.units), 20.0, DIM).inset(),
     ])
     .kids((!s.is_putt()).then(|| rows.choice(Id::Mode, "Mode", mode_name(s.road, s.kind()))))
@@ -336,6 +337,7 @@ fn setup(v: &View, rows: Rows) -> Vec<El> {
     }]);
     // Before the start, so nobody drives their best round for nothing.
     let (word, ink) = match v.boards.verdict(v.settings, v.menu.bot) {
+        _ if s.road == sim::Road::Casino => ("The dealer has time for you. In a lobby your friends sit beside you".into(), ACCENT),
         _ if s.is_meet() => ("Alone it is for looking around. In a lobby your friends come too".into(), ACCENT),
         _ if s.is_cut_up() => (cut_up_best(v.settings.cut_up_best), ACCENT),
         _ if s.is_downhill() => ("This one stays at the top. What you roll down in is drawn, and changes every round".into(), ACCENT),
@@ -2108,6 +2110,7 @@ fn settings(v: &View, rows: Rows) -> Vec<El> {
             rows.field(Id::Server, "Server address", &s.server, "none yet", 560.0),
             rows.choice(Id::DriversTalk, "Captions: drivers", on_off(s.drivers_talk)),
             rows.choice(Id::Commentator, "Captions: commentator", on_off(s.commentator)),
+            rows.choice(Id::Cards, "Card games in the casino", on_off(s.cards)),
             rows.choice(
                 Id::Shown,
                 "You on the leaderboards",

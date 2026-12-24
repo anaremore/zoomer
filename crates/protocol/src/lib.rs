@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod boards;
+pub mod cards;
 mod chase;
 mod damage;
 mod foot;
@@ -49,7 +50,7 @@ pub use voice::{
 };
 
 /// Raise this whenever a message, the course or the rules change.
-pub const VERSION: u16 = 35;
+pub const VERSION: u16 = 36;
 
 /// The tag of the release this copy was built for, by GitHub. Nobody else sets it, so what is
 /// built from the source has none.
@@ -81,7 +82,7 @@ pub const MOVES_AT_ONCE: usize = 20;
 
 /// Largest message either side accepts, in bytes.
 pub const MAX_TO_SERVER: usize = 768;
-pub const MAX_TO_CLIENT: usize = 2600;
+pub const MAX_TO_CLIENT: usize = 3000;
 
 const MAGIC: &[u8; 3] = b"ZMR";
 const HEADER: usize = MAGIC.len() + 2;
@@ -233,6 +234,8 @@ pub enum ToServer {
     PickRule(u8),
     /// Host only: everybody goes back to the lobby. Only at a car meet, which has no end otherwise.
     CloseMeet,
+    /// At the table in the casino.
+    Table(cards::Wish),
 }
 
 /// Somebody who is blocked, so that only a server that meets them can tell who that is: it learns
@@ -510,6 +513,8 @@ pub struct Room {
     pub heist: Option<Heist>,
     /// During Party Night, and on the card at its end.
     pub night: Option<Night>,
+    /// In the casino, once somebody has sat down.
+    pub table: Option<cards::Table>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1113,6 +1118,7 @@ impl Room {
             && self.bots.count <= MAX_BOTS
             && self.green.is_none_or(|g| usize::from(g.hole) < sim::putt::HOLES)
             && self.night.is_none_or(|n| n.is_sane())
+            && self.table.as_ref().is_none_or(cards::Table::is_sane)
             && self.players.iter().all(|p| p.card.is_sane() && p.suggests.is_none_or(|e| e.is_valid()))
             && self.players.iter().all(|p| p.color < COLORS && (p.slot as usize) < MAX_PLAYERS && is_car(p.car) && p.look.is_valid() && p.name == clean_name(&p.name))
             && clean_code(&self.code).as_deref() == Some(&self.code)
@@ -1164,9 +1170,14 @@ impl Setup {
         self.road == sim::Road::Downhill.index()
     }
 
-    /// In front of the mall, where nobody wins, nothing ends and people come and go.
+    /// In front of the mall or the casino, where nobody wins, nothing ends and people come and go.
     pub fn is_meet(&self) -> bool {
-        self.road == sim::Road::CarMeet.index()
+        sim::Road::from_index(self.road).is_meet()
+    }
+
+    /// Whether there is a table to play cards at.
+    pub fn has_table(&self) -> bool {
+        self.road == sim::Road::Casino.index()
     }
 
     /// One robber, and everybody else is the police. That takes a road with traffic to and fro.
@@ -1308,6 +1319,17 @@ mod tests {
             starts: Some(u64::MAX),
             green: Some(Green { hole: 8, since: u32::MAX, until: u32::MAX }),
             heist: Some(Heist { round: 7, of: 8, robber: 3 }),
+            table: Some(cards::Table {
+                round: u32::MAX,
+                stage: cards::Stage::Turn { chair: 3, hand: 1 },
+                until: u32::MAX,
+                dealer: vec![cards::Card(51); 12],
+                hidden: true,
+                chairs: std::array::from_fn(|i| {
+                    let hand = cards::Hand { cards: vec![cards::Card(51); 12], stake: 1000, done: true };
+                    Some(cards::Chair { player: i as u8, bet: 500, hands: vec![hand; 2], paid: -2000 })
+                }),
+            }),
             night: Some(Night {
                 event: 4,
                 events: EVENTS as u8,

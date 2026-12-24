@@ -286,7 +286,7 @@ fn night(
     }
 }
 
-/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `close` for a Car Meet, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
+/// `open NAME [PASSWORD]`, `enter CODE [PASSWORD]`, `ready`, `start`, `close` for a Car Meet, `cards sit|bet|hit|stand|double|split|rise [N]` in the casino, `count [off]`, `play golf|race|getaway COURSE`, `back`, `again`,
 /// `leave`, `out NAME` and `host NAME` to remove somebody or make them the host,
 /// `say WORDS`, `watch [off]`, `hear [nearby|off]`, `shot FILE`, `hide on|off`, `look` as on opening the friends page, `code`, and with a
 /// friend code: `ask`. With the name of somebody: `yes`, `no`, `meet` to ask a player in the
@@ -318,6 +318,21 @@ fn obey(
             })),
             ("ready", _) => drop(requests.write(Request::SetReady(true))),
             ("close", _) => drop(requests.write(Request::CloseMeet)),
+            ("cards", _) => {
+                use protocol::cards::Wish;
+                let number = second.and_then(|n| n.parse::<u16>().ok()).unwrap_or(0);
+                let wish = match first {
+                    "sit" => Wish::Sit(number as u8),
+                    "bet" => Wish::Bet(number),
+                    "hit" => Wish::Hit,
+                    "double" => Wish::Double,
+                    "split" => Wish::Split,
+                    "rise" => Wish::Rise,
+                    _ => Wish::Stand,
+                };
+                requests.write(Request::Table(wish));
+                println!("net: {} points, table {:?}", settings.style_points, session.room.as_ref().and_then(|r| r.table.as_ref()));
+            }
             ("start", _) => drop(requests.write(Request::Start)),
             ("back", _) => drop(requests.write(Request::Back)),
             ("again", _) => {

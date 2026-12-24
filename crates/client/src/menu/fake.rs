@@ -376,6 +376,7 @@ fn serve(
                     counts: false,
                     night: None,
                     heist: setup.is_getaway().then_some(protocol::Heist { round: 0, of: bots.count + 1, robber: 0 }),
+                    table: None,
                     bots: *bots,
                 });
                 session.house.chat = false;
@@ -432,6 +433,7 @@ fn serve(
             Request::MakeHost(id) => session.room.iter_mut().for_each(|r| r.host = *id),
             Request::PickRule(which) => reveals(session, Some(*which), &mut plan),
             Request::CloseMeet => session.status = Status::Lobby,
+            Request::Table(_) => {}
             Request::GoOn(_) => me.into_iter().for_each(|p| p.card.eager = true),
             Request::Leave => *session = outside(session),
             Request::Knock(password) => {
@@ -572,6 +574,7 @@ fn serve(
                 hear: default(),
                 counts: false,
                 heist: None,
+                table: None,
                 bots: protocol::Bots { count: if permanent { 3 } else { 0 }, skill: protocol::Skill::Normal },
             });
             say(session, if you == 0 { 2 } else { 0 }, "Who brings the snacks?");

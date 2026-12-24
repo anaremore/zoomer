@@ -44,6 +44,8 @@
 //! - `with=CAR,X,S,TURNED,STEERS,LEANS,DRIVER;...`: up to three others, that far right of the car and ahead of it
 //! - `near=truck,X,S;...`: somebody of the traffic is there, `car`, `van` or `truck`
 //! - `packed=5`: everybody else is around the car, that many meters apart, or with `alone` nowhere to be seen
+//! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
+//!   turn, 2 is the end of the round and 3 is before it
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
@@ -140,6 +142,7 @@ struct Card {
     near: Vec<(Kind, [f32; 2])>,
     packed: f32,
     laps: u32,
+    table: u32,
     alone: bool,
     speed: f32,
     turn: f32,
@@ -233,6 +236,7 @@ impl Card {
                 "near" => c.near = value.split(';').map(near).collect::<Result<_, _>>()?,
                 "packed" => c.packed = number(value)?,
                 "laps" => c.laps = number(value)?,
+                "table" => c.table = number(value)?,
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
@@ -469,7 +473,17 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             bots: default(),
             counts: false,
             heist: None,
+            table: None,
         });
+    }
+    if card.table > 0 {
+        let others = card.with.len() as u8;
+        for (r, (x, s)) in session.remotes.iter_mut().zip([0, 2, 3].map(|i| sim::casino::STOOLS[i])) {
+            r.foot = Some(sim::Walker::at(x, s, 0.0));
+        }
+        if let Some(room) = &mut session.room {
+            (room.you, room.table) = (0, Some(crate::lot::casino::table::sample(card.table, others)));
+        }
     }
 }
 

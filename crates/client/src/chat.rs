@@ -79,7 +79,7 @@ fn read(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     session: Res<Session>,
     menu: Res<Menu>,
-    game: Res<Game>,
+    (game, playing): (Res<Game>, Res<crate::lot::casino::table::Playing>),
     controls: Res<Controls>,
     settings: Res<Settings>,
     mut chat: ResMut<Chat>,
@@ -107,7 +107,8 @@ fn read(
         if !opened {
             typed.clear();
             let phrase = (0..6).find(|i| controls.newly(Action::Phrase(*i)));
-            if let Some(phrase) = phrase.filter(|_| !game.hands_off) {
+            // The same buttons choose at the table.
+            if let Some(phrase) = phrase.filter(|_| !game.hands_off && !playing.sits()) {
                 requests.write(Request::Say(Say::Phrase(phrase)));
             }
             return;
