@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="crates/client/icon/icon.png" width="72" alt="A pink ball with a Z on it"><br><br>
+  <img src="crates/client/icon/icon.png" width="72" alt="An angular Z with a pink shard behind it"><br><br>
   <b>Online highway golf at 155 mph.</b><br>
   Your car is the club, the road is the hole, and the traffic doesn't care.
 </p>

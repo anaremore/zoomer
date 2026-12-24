@@ -75,6 +75,7 @@ mod icon;
 mod input;
 mod legends;
 mod lettering;
+mod logo;
 #[cfg(feature = "player")]
 mod log_file;
 mod mend;
@@ -770,6 +771,7 @@ fn main() -> AppExit {
             (
                 timing::plugin,
                 warm::plugin,
+                logo::plugin,
                 #[cfg(target_os = "macos")]
                 quit::plugin,
             ),

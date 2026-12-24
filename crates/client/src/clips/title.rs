@@ -60,13 +60,15 @@ impl Title {
         let bold = font(include_bytes!("../fonts/Kanit-BoldItalic.ttf"));
         let medium = font(include_bytes!("../fonts/Kanit-MediumItalic.ttf"));
         let place = self.place.to_uppercase();
-        const GAME: &str = "ZOOMER";
-        let most = SIZE.0 as f32 - 160.0;
+        // The name of the game stands to the right of both lines, as high as they are together.
+        const LOGO: usize = 250;
+        let ((_, high), logo) = crate::logo::whole(LOGO);
+        let most = SIZE.0 as f32 - 160.0 - LOGO as f32 - 40.0;
         // Long ones get smaller instead of leaving the picture.
         let fit = |f: &FontRef, text: &str, size: f32| size * (most / width(f, text, size).max(1.0)).min(1.0);
         let big = fit(&bold, &self.what, 60.0);
-        let wide = width(&bold, &self.what, big).max(width(&medium, &place, 30.0) + 60.0 + width(&bold, GAME, 26.0));
-        let size = ((wide + 64.0) as usize, 128);
+        let wide = width(&bold, &self.what, big).max(width(&medium, &place, 30.0));
+        let size = ((wide + 64.0 + 40.0) as usize + LOGO, 128);
         let p = PANEL.to_srgba();
         let mut d = Drawn { at: (48, SIZE.1 as usize - 48 - size.1), size, pixels: vec![[p.red, p.green, p.blue, p.alpha]; size.0 * size.1] };
         let a = ACCENT.to_srgba();
@@ -74,8 +76,14 @@ impl Title {
             row[..8].fill([a.red, a.green, a.blue, 1.0]);
         }
         write(&mut d, &medium, &place, 30.0, (32.0, 12.0), DIM);
-        let right = size.0 as f32 - 28.0 - width(&bold, GAME, 26.0);
-        write(&mut d, &bold, GAME, 26.0, (right, 15.0), ACCENT);
+        let corner = (size.0 - LOGO - 28, (size.1 - high) / 2);
+        for (row, from) in d.pixels.chunks_exact_mut(size.0).skip(corner.1).zip(logo.chunks_exact(LOGO)) {
+            for (to, &[r, g, b, share]) in row[corner.0..].iter_mut().zip(from) {
+                for (to, from) in to.iter_mut().zip([r, g, b, 1.0]) {
+                    *to += (from - *to) * share;
+                }
+            }
+        }
         write(&mut d, &bold, &self.what, big, (30.0, 44.0 + (60.0 - big) / 2.0), CREAM);
         d
     }

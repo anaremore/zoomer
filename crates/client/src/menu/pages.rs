@@ -140,11 +140,7 @@ pub fn heading(text: &str) -> El {
 
 fn main_menu(v: &View, rows: Rows) -> Vec<El> {
     vec![
-        // The full stop is the ball.
-        El::new(Node { align_items: AlignItems::End, column_gap: px(14), ..default() }).kids([
-            bold("ZOOMER", 190.0, CREAM).shadow(9.0),
-            column(0.0).kids([dot(48.0, PINK), space(66.0)]),
-        ]),
+        El { logo: true, ..El::new(crate::logo::node()) },
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 41.0),
             rows.button(Id::Multiplayer, "Multiplayer", 41.0),

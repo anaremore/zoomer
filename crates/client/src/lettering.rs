@@ -76,7 +76,7 @@ const ROUND: f32 = 0.12;
 const LEVEL: f32 = 0.55;
 
 /// Straight pieces round everything that is ink, with y going up from the baseline, and how wide the line is.
-fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
+pub fn outline(face: Face, text: &str) -> (Vec<Vec<(Vec2, Vec2)>>, f32) {
     let (plain, more) = face.font();
     let font = plain.as_scaled(DETAIL * more);
     // Signs are never as near as what is written on cars.

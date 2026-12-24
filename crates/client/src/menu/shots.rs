@@ -72,26 +72,28 @@ pub fn add(app: &mut App, folder: String) {
     // In two parts, which can run at the same time.
     let part = std::env::args().skip_while(|a| a != "--menu-part").nth(1);
     // The ends of rounds are also a part of their own, to have a quick look at them in every size.
-    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses")) { vec![] } else { script() };
-    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses")) {
+    let mut steps = if matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "ends" | "courses" | "logo")) { vec![] } else { script() };
+    if !matches!(part.as_deref(), Some("putt" | "cut-up" | "getaway" | "party" | "downhill" | "courses" | "logo")) {
         steps.extend(ends());
     }
     if part.as_deref() == Some("courses") {
         steps.extend(courses());
+    } else if part.as_deref() == Some("logo") {
+        steps.extend(logo());
     } else if !matches!(part.as_deref(), Some("rest" | "ends" | "cut-up" | "getaway" | "party" | "downhill")) {
         steps.extend(mini_golf());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "getaway" | "party" | "downhill" | "logo")) {
         steps.extend(cut_up());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "party" | "downhill" | "logo")) {
         steps.extend(getaway());
     }
     // Also as a part of its own.
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "downhill" | "logo")) {
         steps.extend(party_night());
     }
-    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party")) {
+    if !matches!(part.as_deref(), Some("putt" | "ends" | "courses" | "cut-up" | "getaway" | "party" | "logo")) {
         steps.extend(downhill());
     }
     app.insert_resource(Script {
@@ -103,6 +105,43 @@ pub fn add(app: &mut App, folder: String) {
         failures: 0,
     })
     .add_systems(First, run);
+}
+
+/// How the name of the game comes in, 20 times a second, and then the menu as it stays.
+fn logo() -> Vec<Step> {
+    const NAMES: [&str; 18] = [
+        "logo-00", "logo-01", "logo-02", "logo-03", "logo-04", "logo-05", "logo-06", "logo-07", "logo-08",
+        "logo-09", "logo-10", "logo-11", "logo-12", "logo-13", "logo-14", "logo-15", "logo-16", "logo-17",
+    ];
+    let mut steps = vec![Do(|w| w.resource_mut::<crate::logo::Entrance>().hold(0.0)), Wait(0.1)];
+    for name in NAMES {
+        steps.extend([Shot(name), Do(|w| w.resource_mut::<crate::logo::Entrance>().step(0.05))]);
+    }
+    steps.extend([Wait(0.5), Shot("main")]);
+    // It has to be readable over every sky, and may not cover what goes on there.
+    fn over(w: &mut World, road: sim::Road) {
+        w.resource_mut::<Settings>().solo = crate::MatchSetup { road, ..default() };
+        w.resource_mut::<Game>().begin(crate::MatchSetup { road, ..default() }, CarKind::from_index(0), true);
+    }
+    steps.extend([
+        Do(|w| over(w, sim::Road::MidnightSpiral)),
+        Wait(5.0),
+        Shot("over-spiral"),
+        Do(|w| over(w, sim::Road::CoastBends)),
+        Wait(5.0),
+        Shot("over-bends"),
+        Do(|w| over(w, sim::Road::BeachBoulevard)),
+        Wait(5.0),
+        Shot("over-beach"),
+        Do(|w| over(w, sim::Road::QuarryDrop)),
+        Wait(5.0),
+        Shot("over-quarry"),
+        Do(|w| update(w, offer(None))),
+        Do(|w| fake::invites(w, fake::MIKA, "Tuesday drives")),
+        Wait(0.5),
+        Shot("with-notices"),
+    ]);
+    steps
 }
 
 /// As if the server had said so of the round that just ended.
