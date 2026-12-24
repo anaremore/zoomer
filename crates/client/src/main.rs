@@ -125,6 +125,10 @@ mod voice;
 mod warm;
 mod wear;
 
+/// Many threads at once ask it for a lot when a course is made.
+#[global_allocator]
+static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use bevy::{
     app::AppExit,
     prelude::*,

@@ -1007,28 +1007,36 @@ impl Shape {
     /// What is left of it from far away: only faces of at least this many square meters, and words that are large
     /// enough. Those are made of slivers, but all of them together can be read from there.
     pub fn from_afar(&self, least: f32) -> Shape {
-        let faces: Vec<Facet> = self.faces().filter(|f| f.span().length() > 1e-6).collect();
-        let mut runs: Vec<(&[Facet], Option<Vec3>)> = Vec::new();
+        // A piece of a street has hundreds of thousands, so nothing is copied before it is known to stay.
+        let at = |i: usize| [0, 1, 2].map(|k| self.positions[i * 3 + k]);
+        let span = |i: usize| {
+            let [a, b, c] = at(i);
+            (b - a).cross(c - a)
+        };
+        let faces: Vec<usize> = (0..self.triangles()).filter(|&i| span(i).length() > 1e-6).collect();
+        let mut runs: Vec<(&[usize], Option<Vec3>)> = Vec::new();
         let mut from = 0;
         while from < faces.len() {
             // A line of words is added in one go, in one color and one plane.
-            let mut widest = &faces[from];
+            let mut widest = (faces[from], span(faces[from]).length_squared());
             let mut to = from + 1;
-            while let Some(f) = faces.get(to) {
+            while let Some(&f) = faces.get(to) {
+                let w = widest.0;
                 // Slivers are too thin to tell from their corners which way they look.
-                let way = widest.normals[0];
-                let off = (f.at[0] - widest.at[0]).dot(way).abs();
-                if f.colors[0] != widest.colors[0] || off > 0.05 || f.normals[0].dot(way) < 0.98 {
+                let way = self.normals[w * 3];
+                let off = (self.positions[f * 3] - self.positions[w * 3]).dot(way).abs();
+                if self.colors[f * 3] != self.colors[w * 3] || off > 0.05 || self.normals[f * 3].dot(way) < 0.98 {
                     break;
                 }
-                if f.span().length_squared() > widest.span().length_squared() {
-                    widest = f;
+                let size = span(f).length_squared();
+                if size > widest.1 {
+                    widest = (f, size);
                 }
                 to += 1;
             }
             let run = &faces[from..to];
             let words = {
-                let corners = || run.iter().flat_map(|f| f.at);
+                let corners = || run.iter().flat_map(|&f| at(f));
                 let (low, high) = corners().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
                 let mut size = (high - low).to_array();
                 size.sort_by(f32::total_cmp);
@@ -1041,7 +1049,12 @@ impl Shape {
         for (i, &(run, words)) in runs.iter().enumerate() {
             // The shadow that words throw on their sign comes right before them, and is too narrow to be seen.
             let shadow = words.zip(runs.get(i + 1)).is_some_and(|(size, next)| next.0.len() == run.len() && next.1.is_some_and(|n| n.distance(size) < 0.01));
-            run.iter().filter(|f| words.is_some() && !shadow || f.span().length() / 2.0 >= least).for_each(|f| less.put(f));
+            for &f in run.iter().filter(|&&f| words.is_some() && !shadow || span(f).length() / 2.0 >= least) {
+                let corners = f * 3..f * 3 + 3;
+                less.positions.extend_from_slice(&self.positions[corners.clone()]);
+                less.normals.extend_from_slice(&self.normals[corners.clone()]);
+                less.colors.extend_from_slice(&self.colors[corners]);
+            }
         }
         less
     }

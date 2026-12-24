@@ -796,9 +796,11 @@ fn liquor_too(m: &mut Shape) {
 
 pub(super) fn build(plot: &mut Plot) {
     for (side, s, _, make) in PLACES {
-        let mut it = Shape::new();
-        make(&mut it);
-        plot.face(&it, side * FRONT, 0.05, s);
+        plot.later(side * FRONT, 0.05, s, -side * FRAC_PI_2, move || {
+            let mut it = Shape::new();
+            make(&mut it);
+            it
+        });
     }
     plot.clear.push((1.0, 1914.0, 1936.0));
     // What they throw on the wet street: signs, and light from under a roof.
@@ -841,33 +843,40 @@ pub(super) fn build(plot: &mut Plot) {
                 bare = CROSSINGS.iter().any(|c| (c + CROSSING + 2.0 - end).abs() < 0.1);
                 continue;
             }
-            let mut it = Shape::new();
+            // Which shop it is, if it is one.
+            let mut which = 0;
             match kind {
                 0 => {
-                    let mut which = (r(3) * SHOPS.len() as f32) as usize % SHOPS.len();
+                    which = (r(3) * SHOPS.len() as f32) as usize % SHOPS.len();
                     if which == last {
                         which = (which + 5) % SHOPS.len();
                     }
                     last = which;
-                    shop(&mut it, &SHOPS[which], w, n);
                     plot.mirrored((side * (FRONT - 0.3), 4.8, s + long / 2.0), SHOPS[which].color);
                 }
-                1 => tenement(&mut it, w, n),
-                2 => dingbat(&mut it, w, n),
-                3 => {
-                    warehouse(&mut it, w, n);
-                    plot.clear.push((side, s - 3.0, s + long + 3.0));
-                }
-                _ => lot(&mut it, w, n),
+                3 => plot.clear.push((side, s - 3.0, s + long + 3.0)),
+                _ => {}
             }
-            if bare && matches!(kind, 0 | 1 | 3) && r(7) < 0.4 {
-                let at = Transform::from_xyz(side * (w / 2.0 + 0.03), 2.3, -5.2).with_rotation(Quat::from_rotation_y(side * FRAC_PI_2));
-                let mut name = Shape::new();
-                wall::throw_up(&mut name, Vec3::ZERO, Vec2::new(6.4, 2.5), 0.05, any(&NAMES, r(8)), any(&CANS, r(9)));
-                it.add(&name, at);
-            }
+            let signed = bare && matches!(kind, 0 | 1 | 3) && r(7) < 0.4;
             bare = kind == 4;
-            plot.face(&it, side * FRONT, 0.05, s + long / 2.0);
+            plot.later(side * FRONT, 0.05, s + long / 2.0, -side * FRAC_PI_2, move || {
+                let mut it = Shape::new();
+                match kind {
+                    0 => shop(&mut it, &SHOPS[which], w, n),
+                    1 => tenement(&mut it, w, n),
+                    2 => dingbat(&mut it, w, n),
+                    3 => warehouse(&mut it, w, n),
+                    _ => lot(&mut it, w, n),
+                }
+                if signed {
+                    let r = |k: i32| rand(n + 100, k);
+                    let at = Transform::from_xyz(side * (w / 2.0 + 0.03), 2.3, -5.2).with_rotation(Quat::from_rotation_y(side * FRAC_PI_2));
+                    let mut name = Shape::new();
+                    wall::throw_up(&mut name, Vec3::ZERO, Vec2::new(6.4, 2.5), 0.05, any(&NAMES, r(8)), any(&CANS, r(9)));
+                    it.add(&name, at);
+                }
+                it
+            });
             // Behind the front row, roofs and windows of the next street.
             if bend <= 0.0 && kind != 1 {
                 let mut far = Shape::new();

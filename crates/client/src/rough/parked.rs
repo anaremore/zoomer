@@ -165,6 +165,6 @@ pub(super) fn build(plot: &mut Plot) {
             continue;
         }
         let turn = if side > 0.0 { 0.0 } else { PI } + (rand(i, 24) - 0.5) * 0.05;
-        plot.put(&car(i + 7), side * (CURB + rand(i, 25) * 0.15), 0.14 - SHADE + 0.03, s, turn);
+        plot.later(side * (CURB + rand(i, 25) * 0.15), 0.14 - SHADE + 0.03, s, turn, move || car(i + 7));
     }
 }

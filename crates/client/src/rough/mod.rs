@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use sim::{Mode, Road};
 
 use crate::{
-    art::{Lamp, Rgb, Shape, Surface, scatter},
+    art::{Lamp, Rgb, Shape, Surface, build_all, scatter},
     courses::{Less, Piece},
     lettering::letters_in,
     signs::{self, Ad, Corner, Face, Front, Icon, neon, write},
@@ -80,16 +80,24 @@ struct Plot {
     lamps: Vec<(f32, Lamp)>,
     /// Walls worth seeing, that nobody parks in front of: side, from and to.
     clear: Vec<(f32, f32, f32)>,
+    /// What takes long to make: how far along the road it stands, and where.
+    jobs: Vec<(f32, Transform, Job)>,
 }
+
+type Job = Box<dyn FnOnce() -> Shape + Send>;
 
 impl Plot {
     fn new() -> Self {
-        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize], lamps: Vec::new(), clear: Vec::new() }
+        Self { pieces: vec![Shape::new(); ((TO - FROM) / PIECE) as usize], lamps: Vec::new(), clear: Vec::new(), jobs: Vec::new() }
+    }
+
+    fn which(&self, s: f32) -> usize {
+        ((s - FROM) / PIECE).floor().clamp(0.0, self.pieces.len() as f32 - 1.0) as usize
     }
 
     fn at(&mut self, s: f32) -> &mut Shape {
-        let i = ((s - FROM) / PIECE).floor().clamp(0.0, self.pieces.len() as f32 - 1.0);
-        &mut self.pieces[i as usize]
+        let i = self.which(s);
+        &mut self.pieces[i]
     }
 
     /// Stands a shape beside the road, its -z along the road, turned `turn` to the left.
@@ -101,6 +109,24 @@ impl Plot {
     /// back from there to -z.
     fn face(&mut self, shape: &Shape, x: f32, y: f32, s: f32) {
         self.put(shape, x, y, s, -x.signum() * std::f32::consts::FRAC_PI_2);
+    }
+
+    /// The same as `put` for what takes long to make. All of them are made at once, on all cores.
+    fn later(&mut self, x: f32, y: f32, s: f32, turn: f32, make: impl FnOnce() -> Shape + Send + 'static) {
+        self.jobs.push((s, stand(x, y, s, turn), Box::new(make)));
+    }
+
+    fn finish(&mut self) {
+        let mut todo: Vec<Vec<(Transform, Job)>> = self.pieces.iter().map(|_| vec![]).collect();
+        for (s, place, job) in std::mem::take(&mut self.jobs) {
+            todo[self.which(s)].push((place, job));
+        }
+        self.pieces = build_all(std::mem::take(&mut self.pieces).into_iter().zip(todo).map(|(mut piece, todo)| move || {
+            for (place, job) in todo {
+                piece.add(&job(), place);
+            }
+            piece
+        }));
     }
 
     /// Something that lights the wet ground, or is only mirrored in it if `reach` is 0.
@@ -152,6 +178,7 @@ fn plot() -> Plot {
     shops::build(&mut plot);
     crew::build(&mut plot);
     parked::build(&mut plot);
+    plot.finish();
     plot
 }
 

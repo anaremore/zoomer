@@ -40,6 +40,8 @@ rtrb = "0.4.1"
 opus = "0.4.0"
 symphonia = { version = "0.6.1", default-features = false, features = ["opt-simd", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
 dirs = "6"
+# Courses are made on all cores at once, which the memory of Windows is slow at.
+mimalloc = { version = "=0.1.52", default-features = false }
 # Clips where the system has no encoder for video.
 gif = { version = "0.14.2", default-features = false, features = ["std", "color_quant"] }
 

@@ -1065,7 +1065,7 @@ fn build_course(road: Road, mode: Mode) -> Built {
     });
     let bends = bends.collect();
     let mut pieces = build();
-    pieces.iter_mut().for_each(|piece| _ = piece.shape.as_ground());
+    build_all(pieces.iter_mut().map(|piece| || _ = piece.shape.as_ground()));
     if mode == Mode::Golf && road != Road::PuttPalace && own.contains(&COURSE_LENGTH) {
         let hole = along(road, COURSE_LENGTH);
         for piece in &mut pieces {
