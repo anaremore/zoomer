@@ -1488,7 +1488,7 @@ impl World {
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
                 // Whoever may get out turns the car over by hand.
-                let lies = self.car.is_overturned() && !self.is_downhill();
+                let lies = self.car.is_overturned() && !self.is_set_right();
                 if (self.disabled() || lies) && !self.car.fall.caught() {
                     self.invulnerable = 2.0;
                 } else {
@@ -1627,10 +1627,8 @@ impl World {
             self.loose[slot].body = theirs;
             self.loose[slot].hurt(push / theirs.mass);
             self.car.take(&mine);
-            if self.road.hilly() {
-                let high = self.traffic.vehicles[i].kind.size().1;
-                self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), high);
-            }
+            let high = self.traffic.vehicles[i].kind.size().1;
+            self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), high);
             if self.role == Role::Guided && !self.shoved.contains(&(i as u32)) {
                 self.shoved.push(i as u32);
             }

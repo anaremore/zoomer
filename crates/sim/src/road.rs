@@ -488,6 +488,11 @@ impl Road {
         matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill)
     }
 
+    /// Whether cars can be turned over here. On felt they are too slow for that, and only lean.
+    pub fn tumbles(self) -> bool {
+        self != Road::PuttPalace
+    }
+
     /// Whether the ground closer than this is anything but level with the road.
     pub(crate) fn is_uneven(self, x: f32, s: f32, reach: f32) -> bool {
         match self {

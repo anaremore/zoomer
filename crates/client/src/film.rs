@@ -352,8 +352,7 @@ impl Stand {
 /// Who the film is about: the car, until the driver leaves it.
 fn victim(w: &World) -> sim::Vec3 {
     let foot = w.foot.map(|f| sim::Vec3 { x: f.x, y: f.y + 0.7, s: f.s });
-    // In the quarry and the film studio cars fly.
-    let high = if w.road.hilly() { w.car.fall.y.max(w.road.floor(w.car.x, w.car.s)) } else { 0.0 };
+    let high = if w.road.tumbles() { w.car.fall.y.max(w.road.floor(w.car.x, w.car.s)) } else { 0.0 };
     foot.unwrap_or(sim::Vec3 { x: w.car.x, y: high + 0.8, s: w.car.s })
 }
 

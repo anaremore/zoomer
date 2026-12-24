@@ -1846,7 +1846,7 @@ impl Party {
                         news.extend(traffic.abandon(seat.ride, body, state.damage.0));
                         let lies = seat.tumbles(traffic.road(), state.tick);
                         let lies = match (told, state.body) {
-                            (Some(_), Body::Dying(_, wreck)) => wreck.air.filter(|_| traffic.road().hilly()).and_then(|a| seat.flies(a)),
+                            (Some(_), Body::Dying(_, wreck)) => wreck.air.filter(|_| traffic.road().tumbles()).and_then(|a| seat.flies(a)),
                             _ => lies,
                         };
                         if let Some((y, rise, tilt)) = lies {
@@ -2501,11 +2501,11 @@ impl Seat {
         Some(car.body())
     }
 
-    /// How high their car is, how fast it goes up and how it is tilted, on a hilly road and if it isn't just standing there.
+    /// How high their car is, how fast it goes up and how it is tilted, if it isn't just standing there.
     fn tumbles(&self, road: sim::Road, tick: u32) -> Option<(f32, f32, sim::Tilt)> {
         let Body::Driving(car) = self.last.body else { return None };
         let p = car.ahead(road, tick.saturating_sub(self.last.tick) as f32 * sim::DT);
-        let t = car.tilt.filter(|_| road.hilly() && !self.driving.is_bike())?;
+        let t = car.tilt.filter(|_| road.tumbles() && !self.driving.is_bike())?;
         Some((p.y, f32::from(t.rise) / 100.0, sim::Tilt { roll: p.lean, pitch: p.pitch, ..t.tilt() })).filter(can_be)
     }
 

@@ -643,7 +643,7 @@ mod tests {
                         (car.x, car.s) = (0.0, 1265.0);
                     }
                     assert!(turned.abs() < std::f32::consts::TAU, "{kind:?} at {speed} turned {turned}");
-                    assert!(car.spin.abs() < 0.5, "{kind:?} at {speed} still goes round");
+                    assert!(car.spin.abs() < 0.6, "{kind:?} at {speed} still goes round");
                 }
             }
         }

@@ -18,6 +18,12 @@ pub fn place(road: Road, kind: CarKind, (x, y, s): (f32, f32, f32), yaw: f32, ti
         * Transform::from_xyz(0.0, -sim::middle(&spec), 0.0)
 }
 
+/// The same for one that only leans on its springs, seen from where it stands.
+pub fn leans(kind: CarKind, tilt: &Tilt) -> Transform {
+    let middle = Vec3::Y * sim::middle(&kind.spec());
+    Transform::from_translation(middle).with_rotation(Quat::from_rotation_x(tilt.pitch) * Quat::from_rotation_z(-tilt.roll)) * Transform::from_translation(-middle)
+}
+
 /// One that nobody sits in. Those know how far they are rolled over compared to the ground below them.
 pub fn empty(road: Road, b: &sim::Body, roll: f32, kind: CarKind) -> Transform {
     let ground = Tilt::on(road, b.x, b.s, b.yaw);
@@ -56,7 +62,7 @@ pub fn heave(share: f32, t: f32) -> Pose {
 /// What to do about a car that lies on its side or roof, for the middle of the screen.
 pub fn prompt(w: &World, names: &Names) -> Option<String> {
     let Some(walker) = &w.foot else {
-        let stuck = w.car.is_overturned() && w.car.speed.abs() < 2.0 && w.crashed <= 0.0;
+        let stuck = w.car.is_overturned() && !w.is_set_right() && w.car.speed.abs() < 2.0 && w.crashed <= 0.0;
         return stuck.then(|| format!("{}: get out and turn it over", names.hint(Action::Door)));
     };
     let vehicle = w.to_heave(walker)?;

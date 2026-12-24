@@ -561,7 +561,7 @@ fn cars(
         t.rotation = lying(road, r.car.s, r.yaw + r.drift) * tilt * wear::sag(&r.damage);
         if r.kind.is_bike() {
             *t = *t * stance(r).place(r.kind);
-        } else if road.hilly() && fall.y >= 0.0 {
+        } else if road.tumbles() && fall.y >= 0.0 {
             let lies = crate::tumbling::place(road, r.kind, (r.car.x, r.up, r.car.s), r.yaw + r.drift, &r.tilt());
             *t = lies * Transform::from_rotation(wear::sag(&r.damage));
         }

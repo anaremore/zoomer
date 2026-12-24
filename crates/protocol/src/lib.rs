@@ -939,11 +939,14 @@ impl Car {
             p.s += along * dt;
         }
         (p.yaw, p.heading) = (sim::wrap(p.yaw), sim::wrap(p.heading));
-        if road.hilly() && self.stands.is_none() {
+        if road.tumbles() && self.stands.is_none() {
             let floor = road.floor(p.x, p.s);
             let (y, tilt) = match self.tilt {
                 Some(t) => t.ahead(floor, seconds.clamp(0.0, MOST_AHEAD)),
-                None => (floor, sim::Tilt::on(road, p.x, p.s, p.heading)),
+                None => {
+                    let (on, leans) = (sim::Tilt::on(road, p.x, p.s, p.heading), tilt::leaning(turn * p.speed, accel));
+                    (floor, sim::Tilt { roll: on.roll + leans.0, pitch: on.pitch + leans.1, ..on })
+                }
             };
             (p.y, p.lean, p.pitch, p.lies) = (y, tilt.roll, tilt.pitch, self.tilt.is_some() && tilt.up() < 0.5);
         }
@@ -967,7 +970,7 @@ pub struct Pose {
     /// To the right, and with the nose or front wheel up.
     pub lean: f32,
     pub pitch: f32,
-    /// How high a car is on a hilly road.
+    /// How high a car is over the road.
     pub y: f32,
     /// On its side or roof, or about to be.
     pub lies: bool,

@@ -410,7 +410,7 @@ fn slide(
             let middle = one.car.translation;
             (middle.y - ground(w.road, middle, one.s).0).abs() < 0.12
         };
-        let close = if one.kind.is_bike() { 0.10 } else if down { 0.5 } else { 0.16 };
+        let close = if one.kind.is_bike() { 0.10 } else if down { 0.5 } else { 0.2 };
         for (i, tread) in treads.iter().enumerate() {
             let front = i < treads.len() / 2;
             let wheel = one.car * Vec3::new(tread.x, 0.0, tread.z);

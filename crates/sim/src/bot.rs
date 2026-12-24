@@ -156,6 +156,9 @@ fn decide(w: &World) -> Input {
         && car.x.abs() + car.extent(&spec).0 > wall.0 - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
+    if !missed && !back && let Some(input) = nose_to_nose(w) {
+        return input;
+    }
     if (missed || at_wall || touching || jammed || turned > 0.7) && !(back && car.speed > 6.0) {
         return manoeuvre(w, if missed { Goal::Ball } else { Goal::Way(0.0) });
     }
@@ -795,6 +798,50 @@ fn blocked(w: &World, end: f32, room: f32) -> bool {
         (0.0..spec.half_length + b.half_length + room).contains(&ahead)
             && (dx * cos - ds * sin).abs() < spec.half_width + b.half_width
     })
+}
+
+/// Somebody who came the other way waits right in front. They follow whoever backs away from them, for as long as it
+/// takes, so it only backs up until its nose points past them.
+fn nose_to_nose(w: &World) -> Option<Input> {
+    let car = &w.car;
+    let spec = car.kind.spec();
+    let off = car.heading();
+    // Long ones can't swing round in so little room, and shove or squeeze past.
+    if car.kind.is_bike() || spec.half_length > 2.7 || car.speed.abs() > 7.0 || off.cosine() < 0.3 {
+        return None;
+    }
+    let all = || w.near.iter().filter(|&&i| i != w.ride).filter_map(|&i| w.vehicle(i as usize));
+    let room = |b: &Body| b.half_width + spec.half_width + 0.5;
+    let them = all().find(|b| {
+        let ahead = b.s - car.s - b.half_length - spec.half_length;
+        b.yaw.cosine() < -0.7 && b.vs > -7.0 && b.vs < 0.5 && (0.0..9.0).contains(&ahead) && (b.x - car.x).abs() < room(b)
+    })?;
+    // Past them on the nearer side that is on the road and where nobody stands.
+    let fits = |x: &f32| {
+        let stands = |b: Body| b.vx.long_side(b.vs) < 1.0 && (b.x - x).abs() < b.half_width + spec.half_width && (-2.0..16.0).contains(&(b.s - car.s));
+        w.road.keep_in(*x, car.s, spec.half_width + 0.3) == *x && !all().any(stands)
+            && (w.road.floor(*x, car.s + 8.0) - car.fall.y).abs() < 0.3
+    };
+    let far = |x: &f32| (x - car.x).abs();
+    let line = [them.x - room(&them) - 0.3, them.x + room(&them) + 0.3].into_iter().filter(fits).min_by(|a, b| far(a).order(&far(b)))?;
+    let side = (line - car.x).sign();
+    let gap = them.s - car.s - them.half_length - spec.half_length;
+    let turned = off * side;
+    // Every few seconds it tries anyway, or it would back away for ever where it can't swing round.
+    let goes = w.tick / TICK_RATE % 12 > 8 || turned > 0.75 || gap > 8.0 || turned > 0.3 && car.gear > 0 && gap > 1.0 || blocked(w, -1.0, 1.5);
+    if !goes {
+        return Some(Input { brake: 0.7, steer: -side, ..Input::default() });
+    }
+    // Not in front of somebody who comes from behind there.
+    let comes = |b: Body| {
+        let behind = car.s - b.s;
+        behind > 0.0 && b.vs > 3.0 && behind < b.vs * 2.0 + 8.0 && (b.x - line).abs() < b.half_width + spec.half_width
+    };
+    if all().any(comes) && (car.x - line).abs() > 1.0 {
+        return Some(Input { handbrake: true, ..Input::default() });
+    }
+    let most = if car.speed < 5.0 { 0.6 * foot(car) } else { 0.0 };
+    Some(Input { throttle: most, steer: (wrap(side * 0.9 - off) * 3.0).clamp(-1.0, 1.0), ..Input::default() })
 }
 
 /// How far a car facing `heading` (0 or pi) is from the lanes that go that way.

@@ -242,7 +242,7 @@ impl Traffic {
             || sim::wrap(a.yaw - b.yaw).abs() > OFF_ANGLE
             || now.wrecked.is_some() != old.wrecked.is_some()
             || now.empty != old.empty
-            || self.world.road.hilly() && now.empty.is_some() && sim::wrap(now.roll - old.roll).abs() > OFF_ANGLE
+            || self.world.road.tumbles() && now.empty.is_some() && sim::wrap(now.roll - old.roll).abs() > OFF_ANGLE
             || (now.aim - old.aim).abs() > 0.4
             || self.world.tick - at > repeat
     }
