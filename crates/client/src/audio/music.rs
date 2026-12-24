@@ -75,6 +75,7 @@ pub enum Folder {
     /// The places of a Car Meet.
     Mall,
     Casino,
+    DriveIn,
     /// In the casino, while the player digs in the sand, and once for whoever wins big.
     Bunker,
     Jackpot,
@@ -105,6 +106,7 @@ impl Folder {
             Folder::CutUpCanyon => &["cut-up", "beach"],
             Folder::Mall => &["mall"],
             Folder::Casino => &["casino"],
+            Folder::DriveIn => &["drive-in"],
             Folder::Bunker => &["bunker"],
             Folder::Jackpot => &["jackpot"],
         }
@@ -119,6 +121,7 @@ impl Folder {
             Folder::CutUpCity => Some(Folder::Street),
             Folder::Mall => Some(Folder::Street),
             Folder::Casino => Some(Folder::Studio),
+            Folder::DriveIn => Some(Folder::Beach),
             Folder::Getaway | Folder::Bunker | Folder::Jackpot => Some(course),
             Folder::Party => Some(Folder::Menu),
             Folder::PartyWinner => Some(Folder::Party),

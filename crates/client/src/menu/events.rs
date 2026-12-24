@@ -21,10 +21,11 @@ const fn event(mode: protocol::Mode, road: Road) -> Event {
 
 /// The good ones, in this order. Every other combination is on the page with the rules. A new
 /// kind of match goes in here, and has a card then.
-const EVENTS: [Event; 20] = [
+const EVENTS: [Event; 21] = [
     Event::PARTY,
     event(Race, Road::CarMeet),
     event(Race, Road::Casino),
+    event(Race, Road::DriveIn),
     event(Golf, Road::PuttPalace),
     event(Golf, Road::MovieStudio),
     event(Golf, Road::QuarryDrop),

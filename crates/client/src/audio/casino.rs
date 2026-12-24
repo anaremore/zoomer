@@ -9,6 +9,11 @@ use super::{dsp::Noise, shots::{Shot, noise, tone, warm}};
 pub fn around(road: Road, ear: (f32, f32), right: (f32, f32), wait: &mut f32, dt: f32, rng: &mut Noise) -> (f32, Vec<Shot>) {
     let far = |x: f32, s: f32| ((x - ear.0).powi(2) + (s - ear.1).powi(2)).sqrt();
     let near = |away: f32, half: f32| 1.0 / (1.0 + (away / half).powi(2));
+    if road == Road::DriveIn {
+        // Those who are in line for popcorn, and those on the lawn.
+        let line = near(far(0.0, -223.0), 11.0);
+        return (0.55 * line + 0.22 * near((-118.0 - ear.1).abs(), 14.0), Vec::new());
+    }
     if road != Road::Casino {
         // They stand in front of the mall.
         return (0.45 * near((meet::TO - ear.1).max(0.0), 14.0), Vec::new());

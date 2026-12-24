@@ -380,7 +380,7 @@ impl World {
         if !(-0.1..100.0).contains(&self.car.fall.y) {
             return None;
         }
-        let gate = (self.road == Road::Casino).then_some(casino::GATE).map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
+        let gate = meet::gates(self.road).iter().map(|b| ((b.x, b.s, b.half_width, b.half_length), b.high));
         let mut worst: Option<Blow> = None;
         for ((x, s, half_width, half_length), high) in boards(self.road, self.tick).chain(gate) {
             let (dx, ds) = ((self.car.x - x).abs() - half_width, (self.car.s - s).abs() - half_length);

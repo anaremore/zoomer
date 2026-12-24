@@ -75,13 +75,32 @@ pub const SPACE: f32 = 4.0;
 /// Everything that is in the way at a place for a meet. Nothing on any other road.
 pub fn solids(road: Road) -> impl Iterator<Item = Solid> {
     let mall = (road == Road::CarMeet).then(mall).into_iter().flatten();
-    mall.chain((road == Road::Casino).then(casino::solids).into_iter().flatten())
+    let casino = (road == Road::Casino).then(casino::solids).into_iter().flatten();
+    mall.chain(casino).chain((road == Road::DriveIn).then(drive_in::solids).into_iter().flatten())
 }
 
 /// Whether a view from there is out in the open, with this much room around it.
 pub fn is_clear(road: Road, p: Vec3, room: f32) -> bool {
     let inside = |b: Solid| p.y < b.high + room && (p.x - b.x).abs() < b.half_width + room && (p.s - b.s).abs() < b.half_length + room;
-    (road != Road::Casino || p.y < casino::ceiling(p.x, p.s) - room) && !solids(road).any(inside)
+    p.y < ceiling(road, p.x, p.s) - room && !solids(road).any(inside)
+}
+
+/// How high somebody's view can be at a place for a meet without going through a ceiling.
+pub fn ceiling(road: Road, x: f32, s: f32) -> f32 {
+    match road {
+        Road::Casino => casino::ceiling(x, s),
+        Road::DriveIn => drive_in::ceiling(x, s),
+        _ => f32::MAX,
+    }
+}
+
+/// What only cars can't get past.
+pub(crate) fn gates(road: Road) -> &'static [Solid] {
+    match road {
+        Road::Casino => &[casino::GATE],
+        Road::DriveIn => &drive_in::GATES,
+        _ => &[],
+    }
 }
 
 fn mall() -> impl Iterator<Item = Solid> {
@@ -158,7 +177,11 @@ mod tests {
                 assert!(inside(road, x, s) < -4.0, "{road:?} {slot}");
             }
             // Stools are allowed at their table.
-            let edges = if road == Road::Casino { casino::EDGES.len() } else { EDGES.len() };
+            let edges = match road {
+                Road::Casino => casino::EDGES.len(),
+                Road::DriveIn => drive_in::EDGES.len(),
+                _ => EDGES.len(),
+            };
             let all: Vec<_> = solids(road).skip(edges).filter(|b| b.half_width > 0.21).collect();
             for (i, a) in all.iter().enumerate() {
                 for b in &all[i + 1..] {
@@ -172,7 +195,7 @@ mod tests {
 
     #[test]
     fn nobody_gets_out_of_the_lot_or_into_what_stands_there() {
-        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS)] {
+        for (road, from, to) in [(Road::CarMeet, FROM, TO), (Road::Casino, casino::FROM, casino::POSTS), (Road::DriveIn, drive_in::FROM, drive_in::RAIL)] {
             for way in 0..24 {
                 let mut w = lot(road);
                 let mut events = Vec::new();

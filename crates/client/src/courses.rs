@@ -255,6 +255,16 @@ pub fn stage(road: Road) -> Stage {
             finish: Some(|_| Shape::new()),
             gate: false,
         },
+        Road::DriveIn => Stage {
+            look: lot::drive_in::look(),
+            music: Venue::DriveIn,
+            own: f32::MIN..f32::MAX,
+            build: lot::drive_in::build,
+            liven: lot::drive_in::liven,
+            crowd: lot::drive_in::crowd,
+            finish: Some(|_| Shape::new()),
+            gate: false,
+        },
         // Has no end, so it is laid piece by piece as one drives. See `highway`.
         Road::CutUp => Stage { own: f32::MIN..f32::MAX, finish: Some(|_| Shape::new()), gate: false, ..Stage::plain() },
     }
@@ -330,6 +340,7 @@ pub fn floor(road: Road, x: f32, s: f32) -> f32 {
         Road::CutUp => 0.0,
         Road::CarMeet => lot::floor(x, s),
         Road::Casino => lot::casino::floor(x, s),
+        Road::DriveIn => lot::drive_in::floor(x, s),
         Road::RoughSide => rough::floor(x),
         Road::MidnightSpiral => spiral::floor(x, s),
         Road::BeachBoulevard => beach::floor(x, s),

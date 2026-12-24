@@ -196,7 +196,7 @@ fn place(mode: Mode) -> u8 {
     }
 }
 
-const _: () = assert!(sim::Road::Casino as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
+const _: () = assert!(sim::Road::DriveIn as u8 <= 15 && SPACINGS.len() == 4 && sim::Harm::ALL.len() == 3);
 const _: () = assert!(sim::Forecast::ALL.len() == 3);
 
 /// Whether somebody who looks at the list may see it.

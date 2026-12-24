@@ -137,8 +137,8 @@ computer players or in a lobby. A round takes two minutes at most.
 ## Car Meet
 
 A place to hang out, for up to four of you. There is no clock: show your car, turn circles, honk, wave, play your music,
-talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, or The Lucky
-Lie, a casino in the desert.
+talk. Choose it as the mode in a lobby, or alone to look around, and then the place: Fairway Mall at dusk, The Lucky Lie,
+a casino in the desert, or The Driving Range, a cinema for cars.
 
 - **Come and go:** the host can start with nobody else there, and friends who join the lobby later drive right in.
 - Cars can push each other but nothing breaks, unless contact is turned off. You can get out and walk, but there are no fists.
@@ -169,6 +169,15 @@ All of it works alone too.
 - **It is only ever style points.** They can't be bought, sold or turned into anything but paint and hats. If you would rather
   have no gambling at all, turn off "Card games in the casino" in the settings.
 - Whoever stands up in the middle of a hand of blackjack stands on what they have, and at poker they fold. Whoever leaves the casino then loses the bet.
+
+### Films at The Driving Range
+
+Park with the nose towards the screen, or walk onto the lawn. Five short films and an intermission, about three and a half minutes in all,
+over and over, and everybody sees the same picture at the same time. The snack bar behind the rows is open: cars stay outside.
+
+- **The dial under the screen** says what the lot thinks. A short honk is applause, and so are the gestures Clap, Thumbs up
+  and Laugh. Hold the horn, or shake your head at it with Facepalm, Shrug or Shake a fist, and it goes the other way.
+- A full dial brings five stars. Alone it takes four or five honks in a row, and four friends need two each.
 
 ## Party Night
 

@@ -23,6 +23,7 @@ use crate::{
 };
 
 pub mod casino;
+pub mod drive_in;
 mod shops;
 
 const CYAN: Rgb = 0x4FE3EA;
@@ -226,6 +227,25 @@ fn lamps_and_trees(m: &mut Shape) {
     }
 }
 
+/// What lamps make of a room: `light` says how bright something is that looks that way. What glows stays as it is.
+fn lamplight(m: &Shape, light: impl Fn(Vec3, Vec3) -> Vec3) -> Shape {
+    let mut out = Shape::new();
+    for mut face in m.faces() {
+        if face.colors[0][3] != 0.0 {
+            let way = face.way();
+            for (color, p) in face.colors.iter_mut().zip(face.at) {
+                let bright = light(p, way);
+                for i in 0..3 {
+                    color[i] = (color[i] * bright[i]).min(1.0);
+                }
+                color[3] = 0.0;
+            }
+        }
+        out.put(&face);
+    }
+    out
+}
+
 /// How the cars of others are painted. Cars that are what they are by their paint keep it.
 fn paint(kind: CarKind, i: usize) -> Rgb {
     const PAINTS: [Rgb; 11] =
@@ -242,7 +262,11 @@ fn hops(kind: CarKind) -> bool {
 
 /// Every car of others, and where it stands. A car looks along -z.
 fn all(road: Road) -> Vec<(CarKind, Transform)> {
-    let (rows, open): (&[_], &[_]) = if road == Road::Casino { (&sim::casino::PARKED, &sim::casino::OPEN) } else { (&meet::PARKED, &meet::OPEN) };
+    let (rows, open): (&[_], &[_]) = match road {
+        Road::Casino => (&sim::casino::PARKED, &sim::casino::OPEN),
+        Road::DriveIn => (&sim::drive_in::PARKED, &sim::drive_in::OPEN),
+        _ => (&meet::PARKED, &meet::OPEN),
+    };
     let rows = rows.iter().map(|&(kind, side, s)| {
         // Noses to the middle.
         (kind, stand(side * meet::ROW, 0.0, s, if side < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 }))
@@ -388,6 +412,8 @@ enum How {
     Turn { home: Transform, speed: f32 },
     /// A little taller and a little less tall.
     Breathe { home: Transform },
+    /// Hangs and swings, this far to each side.
+    Sway { home: Transform, wide: f32, speed: f32 },
     /// There for a second and gone for a second.
     Blink { odd: bool },
     /// Across the desert behind the street, with the wind.
@@ -449,7 +475,11 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
             How::Pass { over, speed, phase } => {
                 const FAR: f32 = 230.0;
                 let x = (now * speed / (FAR * 2.0) + phase).rem_euclid(1.0) * FAR * 2.0 - FAR;
-                let from = if game.world.road == Road::Casino { sim::casino::FROM } else { meet::FROM };
+                let from = match game.world.road {
+                    Road::Casino => sim::casino::FROM,
+                    Road::DriveIn => sim::drive_in::FROM,
+                    _ => meet::FROM,
+                };
                 *place = stand(x, 0.0, from - 14.0 - over, if speed > 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
             }
             How::Turn { ref home, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_y(now * speed)),
@@ -457,6 +487,7 @@ pub fn animate(time: Res<Time>, game: Res<Game>, mut things: Query<(&Moves, &mut
                 let (a, b) = ((now * 5.0).sin() * 0.04, (now * 8.2).sin() * 0.02);
                 *place = home.with_scale(Vec3::new(1.0 - a * 0.5, 1.0 + a + b, 1.0 - a * 0.5));
             }
+            How::Sway { ref home, wide, speed } => *place = *home * Transform::from_rotation(Quat::from_rotation_x((now * speed).sin() * wide)),
             How::Blink { odd } => place.scale = Vec3::splat(if (now as i32 % 2 == 1) == odd { 1.0 } else { 0.0 }),
             How::Roll => {
                 const FAR: f32 = 120.0;

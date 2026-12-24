@@ -16,7 +16,7 @@ use crate::{
     track::{at, facing},
 };
 
-mod ground;
+pub mod ground;
 mod props;
 pub mod straw;
 pub mod shows;

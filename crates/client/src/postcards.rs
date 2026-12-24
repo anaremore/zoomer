@@ -47,6 +47,7 @@
 //! - `table=1`: cards are on the table in the casino, where the player sits, and so does everybody in `with`. 1 is our
 //!   turn, 2 is the end of the round and 3 is before it. With 4 all of them play the slots, 5 has
 //!   the bunker open, and 6 shows what was in it
+//! - `film=62`: that many seconds into the program of the drive-in
 //! - `laps=1`: that far into Cut Up, which goes through the city by night on its second lap
 //! - `speed=40`: always that fast. `turn=0.4` keeps the front wheels turned, and `boost`
 //!   the flames on
@@ -144,6 +145,7 @@ struct Card {
     packed: f32,
     laps: u32,
     table: u32,
+    film: f32,
     alone: bool,
     speed: f32,
     turn: f32,
@@ -238,6 +240,7 @@ impl Card {
                 "packed" => c.packed = number(value)?,
                 "laps" => c.laps = number(value)?,
                 "table" => c.table = number(value)?,
+                "film" => c.film = number(value)?,
                 "alone" => c.alone = true,
                 "speed" => c.speed = number(value)?,
                 "turn" => c.turn = number(value)?,
@@ -383,7 +386,8 @@ fn people(rack: Res<Rack>, mut all: Query<&mut Visibility, With<crate::crowd::St
 }
 
 /// The other player, whom the connection would have cleared away.
-fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>) {
+fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<Game>, mut reel: ResMut<crate::lot::drive_in::screen::Skip>) {
+    reel.0 = rack.cards.get(rack.now).map_or(0.0, |card| f64::from(card.film));
     if let Some(theirs) = &rack.rival {
         session.status = crate::net::Status::Playing;
         session.remotes = vec![seen(theirs)];

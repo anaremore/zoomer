@@ -40,21 +40,7 @@ fn lit(p: Vec3, way: Vec3) -> Vec3 {
 
 /// What the lamps in here make of it. What glows stays as it is.
 pub fn lamplight(m: &Shape) -> Shape {
-    let mut out = Shape::new();
-    for mut face in m.faces() {
-        if face.colors[0][3] != 0.0 {
-            let way = face.way();
-            for (color, p) in face.colors.iter_mut().zip(face.at) {
-                let bright = lit(p, way);
-                for i in 0..3 {
-                    color[i] = (color[i] * bright[i]).min(1.0);
-                }
-                color[3] = 0.0;
-            }
-        }
-        out.put(&face);
-    }
-    out
+    super::super::lamplight(m, lit)
 }
 
 pub fn build() -> Shape {

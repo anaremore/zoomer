@@ -17,6 +17,7 @@ same way: tracks in one of these folders play instead of the songs here.
 | `downhill/` | in Downhill (empty: what `beach/` has) |
 | `mall/` | at the Fairway Mall (empty: what `street/` has) |
 | `casino/` | at The Lucky Lie (empty: what `studio/` has) |
+| `drive-in/` | at The Driving Range (empty: what `beach/` has) |
 | `bunker/` | there, while the player digs in the bonus round of a slot machine: it should loop (empty: the casino's own) |
 | `jackpot/` | there, once, when somebody in the room wins big: 7 to 8 seconds long |
 | `getaway/` | in Getaway, on every course (empty: the music of the course) |
