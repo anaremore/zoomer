@@ -44,6 +44,20 @@ impl Party {
         changed
     }
 
+    /// Whoever is there can have another car at any time, and the others see it change.
+    pub(super) fn swap_car(&mut self, player: u8) {
+        if !self.setup.is_meet() || !matches!(self.phase, Phase::Playing { .. }) {
+            return;
+        }
+        let (Some(seat), Some(traffic)) = (self.seats.iter_mut().find(|s| s.id == player && s.playing), &mut self.traffic) else { return };
+        let own = traffic.own(seat.slot.into());
+        traffic.set_player(seat.slot.into(), seat.car, seat.color.into());
+        seat.playing_in = seat.car;
+        if seat.ride == own {
+            seat.driving = seat.car;
+        }
+    }
+
     /// The host sends everybody back to the lobby.
     pub(super) fn close_meet(&mut self) -> Option<Notice> {
         if !self.setup.is_meet() || !matches!(self.phase, Phase::Playing { .. }) {

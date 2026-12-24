@@ -102,7 +102,7 @@ fn show(
     mut dance: Local<Option<f32>>,
     mut emote: Local<Option<(protocol::Emote, f32)>>,
 ) {
-    let shopping = *screen.get() == Screen::Shop && menu.shelf().on_driver();
+    let shopping = menu.shops(*screen.get()) && menu.shelf().on_driver();
     let on = shopping || *screen.get() == Screen::Driver;
     let (mut booth, mut eye) = booth.into_inner();
     if booth.is_active != on {

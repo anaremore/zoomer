@@ -131,7 +131,7 @@ fn show(
     let shelf = match screen.get() {
         Screen::Setup | Screen::Lobby if menu.shows.car => None,
         // The driver has a stage of their own.
-        Screen::Shop if !menu.shelf().on_driver() => Some(menu.shelf()),
+        now if menu.shops(*now) && !menu.shelf().on_driver() => Some(menu.shelf()),
         _ => {
             for (mut camera, ..) in booths.iter_mut().filter(|(c, ..)| c.is_active) {
                 camera.is_active = false;

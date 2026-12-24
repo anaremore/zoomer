@@ -1231,6 +1231,11 @@ impl World {
     pub fn set_player(&mut self, slot: usize, kind: CarKind, paint: u32) {
         let own = self.own(slot) as usize;
         *self.traffic.change(own) = Vehicle { kind: Kind::Own(kind), color: paint, ..self.traffic.vehicles[own] };
+        // At a meet it may stand somewhere already, as something else.
+        if let Some(l) = self.loose.iter_mut().find(|l| l.vehicle as usize == own) {
+            let spec = kind.spec();
+            (l.body.half_width, l.body.half_length, l.body.mass) = (spec.half_width, spec.half_length, spec.mass);
+        }
     }
 
     /// Lowest wins in every mode. In a race it is simply the time.

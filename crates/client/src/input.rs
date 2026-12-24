@@ -142,6 +142,8 @@ pub struct Controls {
     settled: f32,
     /// Where the camera looks while on foot: to the right of the road ahead, and up.
     pub orbit: Vec2,
+    /// They sit at a table, where the mouse is for its buttons.
+    pub sits: bool,
     was_on_foot: bool,
     /// The wheel of emotes is open: numbers, the D-pad, the mouse and the stick that looks around
     /// choose from it, and nothing else. See `emotes`.
@@ -178,6 +180,7 @@ impl Controls {
             by_hand: 0.0,
             settled: 0.0,
             orbit: Vec2::ZERO,
+            sits: false,
             was_on_foot: false,
             picking: false,
             confirm: false,
@@ -510,7 +513,7 @@ pub fn look_around(
     // On foot the mouse always moves the view. Runs without anybody leave it alone.
     // At the end it is for the buttons.
     let walks = on_foot.is_some() && game.finale.is_none() && !game.hands_off && !game.bot && c.link.is_some();
-    let drag = (mouse.pressed(MouseButton::Right) || walks) && !game.hands_off;
+    let drag = (mouse.pressed(MouseButton::Right) || walks && !c.sits) && !game.hands_off;
     // Held in place, so a long drag never runs into the edge of the screen.
     let grab = if drag { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if cursor.grab_mode != grab {

@@ -21,6 +21,8 @@ pub enum Spot {
     /// The bar of a slider.
     Track(Id),
     Live(Live),
+    /// Can be clicked while the game goes on. The numbers are up to whoever draws them.
+    Button(u8),
 }
 
 /// Parts that change every frame, updated in place.

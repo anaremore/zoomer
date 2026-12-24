@@ -145,6 +145,9 @@ Lie, a casino in the desert.
 - **Back to the lobby** in the menu ends it for everybody, and only the host has it. Anybody can leave.
 - Driving around there earns no style points, and nothing of it is on a leaderboard.
 
+At a meet you can have another of your cars at any time: X changes it where it stands, and so does "Car" in the menu. The shop
+is in that menu too, and the meet goes on while you look around.
+
 ### Cards and slots at The Lucky Lie
 
 Leave the car outside, walk in and sit down. There is a table for blackjack, one for poker, and a corner full of machines.

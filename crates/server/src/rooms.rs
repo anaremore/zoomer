@@ -750,10 +750,11 @@ impl Rooms {
             ToServer::Car(car) => {
                 if !protocol::is_car(car) {
                     return Err(Refusal::Kicked);
-                } else if seat.playing && matches!(phase, Phase::Playing { .. }) {
+                } else if seat.playing && matches!(phase, Phase::Playing { .. }) && !party.setup.is_meet() {
                     Some(Notice::NotNow)
                 } else {
                     seat.car = CarKind::from_index(car);
+                    party.swap_car(key.player);
                     None
                 }
             }
@@ -4112,6 +4113,10 @@ mod tests {
             t.say(i, play(State { tick: tick_at(start, t.now), ..last })).unwrap();
             assert!(t.last(i).tick > last.tick && t.seat(i).strikes == 0);
         }
+        // Everybody can have another car there, in the middle of it.
+        let car = if t.seat(2).car == CarKind::Bus { CarKind::Taxi } else { CarKind::Bus };
+        t.say(2, ToServer::Car(car.index())).unwrap();
+        assert!((t.seat(2).car, t.seat(2).driving) == (car, car));
         t.say(1, ToServer::Leave).unwrap();
         t.wait(0.5);
         let again = t.enter("Late", join(&code, "")).unwrap();

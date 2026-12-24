@@ -40,6 +40,8 @@ pub struct View<'a> {
     pub updates: &'a Updates,
     /// Somebody else's round is on.
     pub watching: bool,
+    /// In front of the mall, or at one of the other places for that.
+    pub meets: bool,
     /// What there is to say at the end of a round played alone.
     pub sheet: Option<&'a results::Sheet>,
     pub voice: &'a Voice,
@@ -1647,6 +1649,9 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
     if !online && !v.watching && !v.session.alone {
         list = list.kids([rows.button(Id::Restart, "Restart", 46.0)]);
     }
+    if v.meets && !looks_on {
+        list = list.kids([rows.choice(Id::Car, "Car", v.settings.car.spec().name), rows.button(Id::Shop, "Shop", 46.0)]);
+    }
     // Everybody can leave a meet, but only the host can end it.
     let closes = online && !looks_on && v.session.room.as_ref().is_some_and(|r| r.setup.is_meet() && r.you == r.host);
     let word = if v.menu.sure == Some(Id::CloseMeet) { "Really, for everybody?" } else { "Back to the lobby" };
@@ -2361,7 +2366,7 @@ mod tests {
         let labels = Default::default();
         let names = Names { labels: &labels, settings: &settings, style: default(), rim: default(), device: default() };
         let (boards, friends) = (Boards::default(), Friends::default());
-        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
+        let v = View { page, menu, settings: &settings, session, boards: &boards, friends: &friends, updates: &Updates::begin(None, false).unwrap(), watching: false, meets: false, sheet: None, voice: &voice, draft: "", wheel: &wheel, pad: None, names };
         build(&v).all_text()
     }
 

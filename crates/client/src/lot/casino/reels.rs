@@ -401,7 +401,9 @@ fn edge(x: f32) -> Vec3 {
 /// The tow truck from the side, to the right. What it tows hangs to the left of it.
 fn truck(m: &mut Shape) {
     let mut cube = |x: (f32, f32), y: (f32, f32), z: f32, color: Rgb| _ = m.quad(v(x.0, y.0, z), v(x.1, y.0, z), v(x.1, y.1, z), v(x.0, y.1, z), color);
-    cube((-0.094, 0.104), (-0.046, 0.062), 0.0, INK);
+    cube((-0.094, 0.104), (-0.046, 0.002), 0.0, INK);
+    cube((0.008, 0.066), (0.0, 0.062), 0.0, INK);
+    cube((0.060, 0.104), (0.0, 0.020), 0.0, INK);
     cube((-0.088, 0.020), (-0.036, -0.004), 0.001, CLAY);
     cube((0.014, 0.060), (-0.036, 0.056), 0.001, CLAY);
     cube((0.058, 0.098), (-0.036, 0.014), 0.001, CLAY);

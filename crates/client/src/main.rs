@@ -858,6 +858,27 @@ fn main() -> AppExit {
     exit
 }
 
+/// At a car meet everybody can have another of their cars at any time: with the key for it, in the menu or from the shop.
+/// It stands where the last one stood.
+fn change_cars(menu: &menu::Menu, controls: &input::Controls, settings: &mut Settings, game: &mut Game, online: bool, requests: &mut MessageWriter<net::Request>) {
+    let can = game.world.can_swap();
+    if !menu.open && controls.newly(Action::Car) {
+        match settings.next_car(1) {
+            Some(car) if can => settings.car = car,
+            Some(_) if game.world.foot.is_none() && game.world.ride == game.world.own(game.world.me.into()) => game.say("STOP FIRST", 1.2),
+            Some(_) => game.say("SOMEBODY IS USING YOUR CAR", 1.5),
+            None => game.say("THE SHOP HAS MORE CARS", 1.5),
+        }
+    }
+    if can && game.world.own_kind() != settings.car {
+        game.world.swap_car(settings.car);
+        game.say(settings.car.spec().name, 1.5);
+        if online {
+            requests.write(net::Request::SetCar(settings.car));
+        }
+    }
+}
+
 /// Shortcuts while driving. The ones that change the round only work solo.
 fn menu_keys(
     keys: Res<ButtonInput<KeyCode>>,
@@ -869,7 +890,11 @@ fn menu_keys(
     mut finished: Local<f32>,
     mut settings: ResMut<Settings>,
     mut game: ResMut<Game>,
+    mut requests: MessageWriter<net::Request>,
 ) {
+    if game.world.is_meet() && !game.backdrop && !session.watching && game.world.phase == Phase::Playing {
+        change_cars(&menu, &controls, &mut settings, &mut game, session.status == net::Status::Playing, &mut requests);
+    }
     let focused = menu.automated || window.single().is_ok_and(|w| w.focused);
     // Seconds on the finish screen. The same button is the handbrake or the horn, so one
     // pressed while crossing the line must not start over.
@@ -934,10 +959,8 @@ fn menu_keys(
         }
         if controls.newly(Action::Car) && putts && game.carts {
             game.say("ONLY GOLF CARTS HERE", 1.5);
-        } else if controls.newly(Action::Car) {
-            let at = CarKind::GARAGE.iter().position(|c| *c == settings.car).unwrap_or(0);
-            let after = CarKind::GARAGE.into_iter().cycle().skip(at + 1);
-            settings.car = after.take(CarKind::GARAGE.len()).find(|c| settings.owns(*c)).unwrap_or_default();
+        } else if controls.newly(Action::Car) && !game.world.is_meet() {
+            settings.car = settings.next_car(1).unwrap_or(settings.car);
             game.restart(settings.car);
             game.say(settings.car.spec().name, 1.5);
         }

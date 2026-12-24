@@ -2636,8 +2636,41 @@ fn downhill() -> Vec<Step> {
         [Do(fake::go_on), Wait(1.2), Do(|w| w.resource_mut::<Game>().world.skip_intro()), Wait(1.5), Shot(shot), Do(over_and_out), Wait(1.0)]
     };
     let mut steps = vec![
+        // First a visit to the mall, where one can have another car, and look around in the shop without leaving.
         Do(|w| {
             let mut s = w.resource_mut::<Settings>();
+            s.solo = crate::MatchSetup { mode: Mode::Race, road: sim::Road::CarMeet, ..default() };
+        }),
+        Click(Id::Solo, 0.5),
+        Release,
+        Click(Id::Start, 0.5),
+        Release,
+        Wait(1.0),
+        Do(|w| w.resource_mut::<Game>().world.skip_intro()),
+        Wait(5.0),
+        Check("everybody is at the meet in their own car", |w| page(w).is_none() && game(w).world.is_meet() && game(w).world.car.kind == settings(w).car),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.car = s.next_car(1).unwrap();
+        }),
+        Wait(0.5),
+        Check("another car takes its place", |w| game(w).world.car.kind == settings(w).car && game(w).world.own_kind() == settings(w).car && settings(w).car != CarKind::Coupe),
+        ESC,
+        Wait(0.5),
+        Shot("meet-pause"),
+        Click(Id::Shop, 0.5),
+        Release,
+        Check("the shop opens at the meet", |w| page(w) == Some(Page::Shop) && *w.resource::<State<Screen>>().get() == Screen::Playing && game(w).world.is_meet()),
+        Wait(2.0),
+        Shot("meet-shop"),
+        ESC,
+        Check("and leads back to it", |w| page(w) == Some(Page::Pause) && focus(w) == Some(Id::Shop) && game(w).world.is_meet()),
+        Click(Id::QuitToMenu, 0.5),
+        Release,
+        Wait(0.5),
+        Do(|w| {
+            let mut s = w.resource_mut::<Settings>();
+            s.car = CarKind::Coupe;
             s.solo = crate::MatchSetup { mode: Mode::Golf, road: sim::Road::CoastBends, ..default() };
             s.rivals = protocol::Bots { count: 3, skill: protocol::Skill::Normal };
             s.server = "golf.example.com".into();

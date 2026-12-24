@@ -118,7 +118,7 @@ fn light(
         let on = if it.shop {
             let emote = menu.emote(&settings).map(|e| matches!(e, Emote::Dance(i) if Slot::Celebration.parts()[usize::from(i)].floor));
             let on = emote.unwrap_or_else(|| menu.celebrating() && brings(&menu.dressed(&settings).driver));
-            matches!(screen.get(), Screen::Shop | Screen::Driver) && on
+            (menu.shops(*screen.get()) || *screen.get() == Screen::Driver) && on
         } else if let Some(i) = it.feet {
             i < dancers.0.len()
         } else {

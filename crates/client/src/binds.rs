@@ -229,7 +229,9 @@ impl Action {
             Handbrake | Boost | Lob | GearDown | GearUp | Trick | LeanBack | LeanAhead | Horn | Siren => Place { walking: false, ..everywhere },
             Run | Jump | Fix | Punch => Place { driving: false, ..everywhere },
             Chat | Talk | Phrase(_) => Place { alone: false, ..everywhere },
-            Again | NewTraffic | Traffic | Mode | Course | Car | Bot | NewBall => Place { online: false, ..everywhere },
+            // Also with others, at a car meet.
+            Car => everywhere,
+            Again | NewTraffic | Traffic | Mode | Course | Bot | NewBall => Place { online: false, ..everywhere },
             Help | Softer | Stronger | Picture | Clip | Card | Emote => everywhere,
         }
     }

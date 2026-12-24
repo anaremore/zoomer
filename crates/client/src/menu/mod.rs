@@ -523,6 +523,8 @@ struct Board {
 enum Overlay {
     Pause,
     Settings,
+    /// At a car meet, which goes on around it.
+    Shop,
 }
 
 #[derive(Resource)]
@@ -717,6 +719,11 @@ impl Menu {
         self.overlay.is_some()
     }
 
+    /// Whether the player looks around in the shop, from the menus or from a meet.
+    pub fn shops(&self, screen: Screen) -> bool {
+        screen == Screen::Shop || self.overlay == Some(Overlay::Shop)
+    }
+
     /// The car on the turntable, and whether it is still locked.
     pub fn car(&self, settings: &Settings) -> (CarKind, bool) {
         if self.cart {
@@ -839,6 +846,7 @@ impl Menu {
                 Layer::Rules => Page::Rules,
             },
             (Screen::Playing, Some(Overlay::Pause)) => Page::Pause,
+            (Screen::Playing, Some(Overlay::Shop)) => Page::Shop,
             (Screen::Playing, Some(Overlay::Settings)) | (Screen::Settings, _) => Page::Settings,
             (Screen::MainMenu, _) => Page::Main,
             (Screen::Setup, _) => Page::Setup,
@@ -1301,6 +1309,12 @@ impl Ctx<'_> {
                 let value = knob.get(&self.settings) + knob.range().2 * by as f32;
                 if knob.get(&self.settings) != value {
                     knob.put(&mut self.settings, value);
+                }
+            }
+            // At a meet, among those that are theirs. See `change_cars`.
+            Id::Car if self.menu.over_play() => {
+                if let Some(car) = self.settings.next_car(by) {
+                    self.settings.car = car;
                 }
             }
             Id::Car => {
@@ -2023,6 +2037,10 @@ impl Ctx<'_> {
             Page::Settings if self.menu.overlay.is_some() => {
                 self.overlay(Some(Overlay::Pause), Some(Id::OpenSettings));
             }
+            Page::Shop if self.menu.over_play() => {
+                (self.menu.asking, self.menu.ride, self.menu.scroll) = (None, None, 0);
+                self.overlay(Some(Overlay::Pause), Some(Id::Shop));
+            }
             Page::Setup | Page::Driver | Page::Shop | Page::Records | Page::Door | Page::Settings => self.go(Screen::MainMenu),
             Page::Host if self.settings.server.is_empty() => self.go(Screen::MainMenu),
             Page::Host => {
@@ -2593,6 +2611,7 @@ pub fn draw(
             friends: &friends,
             updates: &updates,
             watching: game.is_watching(),
+            meets: game.world.is_meet(),
             sheet: sheet.as_ref(),
             draft: &chat.text,
             voice: &voice,

@@ -102,6 +102,29 @@ impl World {
         self.road.is_meet()
     }
 
+    /// What the player's own car is, wherever it stands.
+    pub fn own_kind(&self) -> CarKind {
+        self.traffic.vehicles[self.own(self.me.into()) as usize].kind.car()
+    }
+
+    /// Whether the player could have another car now: they sit in their own one and it stands, or they have left it.
+    pub fn can_swap(&self) -> bool {
+        let own = self.own(self.me.into());
+        let parked = || self.loose_at(own as usize).is_some_and(|l| l.empty.is_some_and(|e| e.keeper.is_none()));
+        let stands = || self.ride == own && self.car.speed.abs() < 2.0 && !self.car.is_overturned();
+        self.is_meet() && self.phase == Phase::Playing && self.crashed <= 0.0 && if self.foot.is_some() { parked() } else { stands() }
+    }
+
+    /// Another car takes the place of the player's own, right where it stands. See `can_swap`.
+    pub fn swap_car(&mut self, kind: CarKind) {
+        if self.foot.is_none() {
+            self.car = Car { x: self.car.x, s: self.car.s, yaw: self.car.yaw, ..Car::new(kind) };
+        }
+        let paint = self.traffic.vehicles[self.own(self.me.into()) as usize].color;
+        self.set_player(self.me.into(), kind, paint);
+        self.refresh_ahead();
+    }
+
     /// Nobody just drives through.
     pub(crate) fn open_meet(&mut self) {
         self.keep_traffic(|_| false);

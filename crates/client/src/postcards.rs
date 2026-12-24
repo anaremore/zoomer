@@ -490,7 +490,11 @@ fn guest(mut rack: ResMut<Rack>, mut session: ResMut<Session>, mut game: ResMut<
             if card.table > 3 {
                 // Three albatrosses for the player, and nothing for whoever sits beside them.
                 room.slots = (0..=others).map(|i| protocol::slots::Play { player: i, machine: 3 + i, pull: card.table + 1, stops: [0, i * 4, i * 7], bunker: None }).collect();
-                if card.table > 4 {
+                if card.table > 6 {
+                    // Pulled shortly before the picture: a line that is lost, or one that is good for a few laps.
+                    let pulled = rack.frame as f32 > (card.after - 2.9) * RATE as f32;
+                    (room.slots[0].stops, room.slots[0].pull) = (if card.table == 7 { [1, 3, 7] } else { [3, 8, 12] }, 99 + u32::from(pulled));
+                } else if card.table > 4 {
                     use protocol::slots::{Bunker, Find};
                     let picked = (card.table > 5).then_some((2, [Find::Boot, Find::Points, Find::Ball]));
                     (room.slots[0].stops, room.slots[0].bunker) = ([2, 6, 9], Some(Bunker { dig: 0, won: if card.table > 5 { 8 } else { 2 }, picked, until: 0 }));
