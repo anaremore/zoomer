@@ -88,7 +88,8 @@ fn roof(m: &mut Shape) {
                 let a = i as f32 * 2.399_963;
                 ball.sphere(v((1.0 - y * y).sqrt() * a.cos(), y, (1.0 - y * y).sqrt() * a.sin()) * 1.485, Vec3::splat(0.12), (3, 6), |_, _| 0xC6D2D8);
             }
-            sign.add(&ball, Transform::from_translation(at));
+            // Half buried in the board, or it would hide the letter beside it from the side.
+            sign.add(&ball, Transform::from_translation(at).with_scale(v(0.92, 0.92, 0.3)));
         } else if !letter.is_empty() {
             let at = v(x + wide / 2.0, 2.7, 0.0);
             write(&mut sign, Face::Slab, letter, at + v(0.14, -0.14, -0.12), 3.7, wide * 0.98, IRON);
@@ -97,11 +98,11 @@ fn roof(m: &mut Shape) {
         }
         x += wide + 0.12;
     }
-    signs::board(&mut sign, v(0.0, 0.52, 0.06), (13.4, 0.9), Corner::Cut(0.14), (0.14, 0.07), BRASS, SLATE);
-    write(&mut sign, Face::Deco, "LEVEL 12   DOWNTOWN PARKING", v(0.0, 0.52, 0.09), 0.5, 12.4, GOLD);
+    signs::board(&mut sign, v(0.0, 0.52, 0.06), (13.4, 1.04), Corner::Cut(0.14), (0.14, 0.07), BRASS, SLATE);
+    write(&mut sign, Face::Deco, "LEVEL 12   DOWNTOWN", v(0.0, 0.52, 0.09), 0.7, 12.4, GOLD);
     m.add(&sign, Transform::from_xyz(HOUSE.x + 2.0, top + 3.4, -HOUSE.s - HOUSE.half_length + 0.9).with_rotation(Quat::from_rotation_y(PI)));
-    // A tank as on every old house, with the name of the building.
-    let foot = c + v(-14.0, 0.0, 6.4);
+    // A tank as on every old house, with the name of the building. From the deck it stands beside the big sign.
+    let foot = c + v(14.4, 0.0, 6.4);
     for (x, z) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
         m.rod(foot + v(x * 2.2, 0.0, z * 2.2), foot + v(x * 1.8, 3.4, z * 1.8), 0.16, 6, TEAL);
         m.rod(foot + v(x * 2.2, 0.2, z * 2.2), foot + v(-x * 1.8, 3.2, z * 1.8), 0.06, 5, TEAL);
@@ -115,7 +116,7 @@ fn roof(m: &mut Shape) {
     write(&mut name, Face::Slab, "FAIRWAY TOWER", v(0.0, 0.9, 0.0), 0.86, 5.0, CREAM);
     write(&mut name, Face::Road, "EST. 1964", v(0.0, 0.06, 0.0), 0.5, 3.0, CREAM);
     let around = name.refined(0.5).moved(|p| v((p.x / 2.86).sin() * 2.88, p.y, (p.x / 2.86).cos() * 2.88));
-    m.add(&around, Transform::from_translation(foot + Vec3::Y * 6.6).with_rotation(Quat::from_rotation_y(2.55)));
+    m.add(&around, Transform::from_translation(foot + Vec3::Y * 5.6).with_rotation(Quat::from_rotation_y(2.8)));
     // What cools the machines of the elevators. The fans turn in `moving`.
     for (k, (x, z)) in FANS.into_iter().enumerate() {
         let at = c + v(x, 0.0, z);
@@ -200,16 +201,16 @@ fn coffee(m: &mut Shape) {
     bar.sphere(v(1.2, top + 0.47, 0.0), Vec3::splat(0.05), (4, 6), |_, _| BRASS);
     bar.lathe(v(2.6, top, 0.1), &[(0.13, 0.0), (0.13, 0.3), (0.1, 0.34), (0.0, 0.34)], 10, |i| if i == 0 { 0xBFDDE0 } else { BRASS });
     let mut tips = Shape::new();
-    signs::board(&mut tips, v(3.5, top + 0.24, 0.2), (1.1, 0.46), Corner::Round(0.06), (0.03, 0.03), BRASS, SLATE);
-    write(&mut tips, Face::Road, "TIPS", v(3.5, top + 0.33, 0.22), 0.16, 0.9, GOLD);
-    write(&mut tips, Face::Road, "KEEP YOUR HEAD DOWN", v(3.5, top + 0.15, 0.22), 0.10, 1.0, CHALK);
+    signs::board(&mut tips, v(3.5, top + 0.24, 0.2), (1.7, 0.6), Corner::Round(0.06), (0.03, 0.03), BRASS, SLATE);
+    write(&mut tips, Face::Road, "TIPS", v(3.5, top + 0.38, 0.22), 0.22, 1.2, GOLD);
+    write(&mut tips, Face::Road, "KEEP YOUR HEAD DOWN", v(3.5, top + 0.13, 0.22), 0.16, 1.56, CHALK);
     bar.add(&tips, Transform::IDENTITY);
     m.add(&bar, place(COUNTER.x, COUNTER.s));
     let mut menu = Shape::new();
     signs::board(&mut menu, v(0.0, 3.16, 0.12), (7.8, 2.3), Corner::Round(0.12), (0.1, 0.09), 0xB98A5C, SLATE);
     for (i, (what, price)) in [("DRIP   STRAIGHT DOWN THE MIDDLE", "40"), ("ESPRESSO   THE DOUBLE EAGLE", "60"), ("COLD BREW   FROM THE ROUGH", "70"), ("CROISSANT   SLIGHTLY SLICED", "55")].into_iter().enumerate() {
         let y = 3.44 - i as f32 * 0.37;
-        write(&mut menu, Face::Road, what, v(-0.7, y, 0.14), 0.26, 5.6, CHALK);
+        write(&mut menu, Face::Road, what, v(-0.55, y, 0.14), 0.3, 6.2, CHALK);
         write(&mut menu, Face::Slab, price, v(3.2, y, 0.14), 0.27, 0.8, GOLD);
     }
     write(&mut menu, Face::Road, "NO REVVING IN LINE", v(0.0, 3.96, 0.14), 0.36, 6.6, MINT);

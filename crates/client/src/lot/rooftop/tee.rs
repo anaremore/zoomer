@@ -492,11 +492,13 @@ pub fn liven(commands: &mut Commands, meshes: &mut Assets<Mesh>, ink: &Handle<In
     let hidden = Transform::from_scale(Vec3::ZERO);
     let mut bar = Shape::new();
     signs::board(&mut bar, v(0.0, TALL / 2.0, 0.0), (0.34, TALL + 0.16), Corner::Round(0.08), (0.06, 0.035), BRASS, IRON);
-    for (i, power) in needed().into_iter().enumerate() {
+    let needed = needed();
+    for (i, power) in needed.into_iter().enumerate() {
         let y = power * TALL;
         bar.glowing().quad(v(0.17, y - 0.012, 0.01), v(0.24, y - 0.012, 0.01), v(0.24, y + 0.012, 0.01), v(0.17, y + 0.012, 0.01), GOLD);
-        // Two of them are nearly as far.
-        let at = v(0.40 + if i == 3 { 0.27 } else { 0.0 }, y, 0.01);
+        // Some are nearly as far as others: those stand side by side.
+        let beside = needed[..i].iter().filter(|p| (*p - power).abs() * TALL < 0.26).count();
+        let at = v(0.40 + beside as f32 * 0.27, y, 0.01);
         signs::disk(&mut bar, at, 0.125, 0x2B3A46);
         signs::disk(&mut bar, at + Vec3::Z * 0.004, 0.108, 0xC8583A);
         write(&mut bar, Face::Fat, ["1", "2", "3", "4", "5"][i], at + Vec3::Z * 0.008, 0.19, 0.2, CHALK);

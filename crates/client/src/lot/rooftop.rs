@@ -159,8 +159,20 @@ fn ground() -> Shape {
     painted(&mut m, "LEVEL 12", (lane, -193.4), 2.4, 11.0, AMBER);
     painted(&mut m, "NO ELEVATOR FOR CARS", (lane, -197.4), 0.95, 11.0, CHALK);
     for x in [-41.0f32, 41.0] {
-        painted(&mut m, "DRIFT AT OWN PAR", (x, -172.0), 0.9, 7.6, CHALK);
+        flat(&mut m, (x - 4.8, x + 4.8), (-173.1, -169.9), 0.010, 0x838D97);
+        for s in [-173.1f32, -170.2] {
+            flat(&mut m, (x - 4.8, x + 4.8), (s, s + 0.3), 0.012, AMBER);
+        }
+        painted(&mut m, "DRIFT AT OWN PAR", (x, -171.5), 1.0, 8.4, CHALK);
     }
+    // A carpet of paint that leads to the coffee, to be read on the way there.
+    flat(&mut m, (-29.0, -15.6), (-216.4, -211.0), 0.010, TEAL);
+    flat(&mut m, (-28.6, -16.0), (-216.0, -211.4), 0.011, AMBER);
+    flat(&mut m, (-28.4, -16.2), (-215.8, -211.6), 0.012, 0x838D97);
+    let mut words = Shape::new();
+    write(&mut words, Face::Road, "CARS AND COFFEE", v(0.0, 0.5, 0.0), 1.25, 11.0, CHALK);
+    write(&mut words, Face::Road, "IN THAT ORDER", v(0.0, -0.78, 0.0), 0.72, 9.0, 0xF6C05C);
+    m.add(&words, stand(-22.3, 0.016, -213.7, PI) * Transform::from_rotation(Quat::from_rotation_x(-FRAC_PI_2)).with_scale(v(1.0, 1.4, 1.0)));
     // Room for cars along both walls.
     let line = 0.012;
     for side in [-1.0f32, 1.0] {
@@ -341,10 +353,11 @@ fn walls(m: &mut Shape) {
         }
     }
     let mut sign = Shape::new();
-    signs::board(&mut sign, v(0.0, 0.62, 0.06), (3.4, 0.74), Corner::Round(0.12), (0.06, 0.04), AMBER, SLATE);
-    write(&mut sign, Face::Slab, "CAUTION: 12 FLOORS DOWN", v(0.0, 0.76, 0.08), 0.24, 3.0, GOLD);
-    write(&mut sign, Face::Road, "DO NOT DROP KEYS, CLUBS, OR CAR", v(0.0, 0.46, 0.08), 0.2, 3.0, CHALK);
-    for x in [-26.6f32, 26.6] {
+    signs::board(&mut sign, v(0.0, 0.66, 0.06), (4.2, 1.0), Corner::Round(0.12), (0.07, 0.04), AMBER, SLATE);
+    write(&mut sign, Face::Slab, "12 FLOORS DOWN", v(0.0, 0.84, 0.08), 0.40, 3.8, GOLD);
+    write(&mut sign, Face::Road, "DO NOT DROP KEYS, CLUBS, OR CAR", v(0.0, 0.40, 0.08), 0.26, 3.8, CHALK);
+    // Beside the board with the points, not behind it.
+    for x in [-31.4f32, 26.8] {
         m.add(&sign, stand(x, 0.0, TO - 0.12, 0.0));
     }
 }
@@ -507,7 +520,7 @@ fn masts_and_tubs(m: &mut Shape) {
         signs::board(&mut tag, v(0.0, 0.55, 0.06), (1.9, 0.56), Corner::Round(0.1), (0.04, 0.03), BRASS, SLATE);
         write(&mut tag, Face::Slab, "VIEWS: 25 CENTS", v(0.0, 0.66, 0.08), 0.18, 1.7, GOLD);
         write(&mut tag, Face::Road, "FREE. THE SLOT IS JAMMED.", v(0.0, 0.42, 0.08), 0.14, 1.7, CHALK);
-        m.add(&tag, Transform::from_xyz(-meet::HALF + 0.1, 0.0, -it.s - 2.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
+        m.add(&tag, Transform::from_xyz(-meet::HALF + 0.1, 0.0, -it.s + 2.2).with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
     }
 }
 
@@ -529,9 +542,9 @@ fn about(m: &mut Shape) {
         m.glowing().sphere(foot + Vec3::Y * 7.72, Vec3::splat(0.16), (6, 8), |_, _| AMBER).lit();
         let words = [("12F", "138 FT. ABOVE PAR"), ("WIND", "MOSTLY YOUR FAULT")][k];
         let mut sign = Shape::new();
-        signs::board(&mut sign, v(0.0, 4.6, 0.32), (2.5, 1.4), Corner::Round(0.2), (0.08, 0.08), AMBER, SLATE);
-        write(&mut sign, Face::Slab, words.0, v(0.0, 4.82, 0.34), 0.72, 2.1, GOLD);
-        write(&mut sign, Face::Road, words.1, v(0.0, 4.22, 0.34), 0.25, 2.2, CHALK);
+        signs::board(&mut sign, v(0.0, 4.6, 0.32), (2.9, 1.6), Corner::Round(0.2), (0.09, 0.08), AMBER, SLATE);
+        write(&mut sign, Face::Slab, words.0, v(0.0, 4.88, 0.34), 0.8, 2.4, GOLD);
+        write(&mut sign, Face::Road, words.1, v(0.0, 4.18, 0.34), 0.36, 2.6, CHALK);
         m.add(&sign, Transform::from_translation(foot).with_rotation(Quat::from_rotation_y(if k == 0 { 0.5 } else { -0.5 })));
     }
     for (k, it) in ISLANDS.into_iter().enumerate() {

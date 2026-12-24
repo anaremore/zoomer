@@ -31,7 +31,7 @@ const NEAR: [Block; 16] = [
 
 /// Those, and the rest of downtown behind them: as many as there are, where no ball has to go through.
 /// The tall ones that one finds one's way by.
-const HIGH: [Block; 3] = [block(84.0, -220.0, (17.0, 17.0), 50.0), block(-136.0, -160.0, (15.0, 14.0), 78.0), block(-196.0, 20.0, (14.0, 12.0), 66.0)];
+const HIGH: [Block; 3] = [block(106.0, -220.0, (17.0, 17.0), 50.0), block(-136.0, -160.0, (15.0, 14.0), 78.0), block(-196.0, 20.0, (14.0, 12.0), 66.0)];
 
 pub static NEIGHBORS: LazyLock<Vec<Block>> = LazyLock::new(|| {
     let mut all = [&NEAR[..], &HIGH[..]].concat();
@@ -181,7 +181,8 @@ pub fn build() -> Vec<Shape> {
             2 => z < b.z,
             3 => z < b.z,
             4 => (x - b.x).abs() > 12.0 || (z - b.z).abs() > 10.0,
-            9 => z < b.z - 12.0,
+            // The rest of it is lawn, and words along the edge.
+            9 => z < b.z - 12.0 && x < b.x + 5.0,
             _ => true,
         };
         clutter(&mut near, b, i as i32, keep);
@@ -198,8 +199,14 @@ pub fn build() -> Vec<Shape> {
         let away = (b.x.hypot(b.z - 175.0) - 220.0) / 260.0;
         // The air between here and there.
         let kind = KINDS[(r(1) * 6.0) as usize % 6].map(|c| signs::fade(c, 0xB4CCDD, 0.12 + away.clamp(0.0, 1.0) * 0.3));
-        house(&mut far, b, kind, if away < 0.35 { 4.8 } else { 6.4 }, i % 3 == 0);
-        if b.roof > 30.0 {
+        // Some go up in one line instead of floor by floor, or the whole city would be striped.
+        let fins = r(7) < 0.36;
+        house(&mut far, b, kind, if fins { 200.0 } else if away < 0.35 { 4.8 } else { 6.4 }, fins || i % 3 == 0);
+        if b.roof > 14.0 && r(8) < 0.34 {
+            slant(&mut far, b, kind, r(9) < 0.5);
+        } else if b.roof < 2.0 && r(8) < 0.55 {
+            saw(&mut far, b, kind);
+        } else if b.roof > 30.0 && !fins {
             let up = Block { half: (b.half.0 * 0.66, b.half.1 * 0.66), roof: b.roof + 12.0 + r(2) * 8.0, ..*b };
             m_top(&mut far, b, &up, kind);
         } else if r(3) < 0.12 {
@@ -224,6 +231,35 @@ pub fn build() -> Vec<Shape> {
     }
     bridge(&mut far);
     vec![near, far]
+}
+
+/// A top cut off at a slant, with windows in the slope.
+fn slant(m: &mut Shape, b: &Block, [wall, glass, trim, _]: [Rgb; 4], left: bool) {
+    let (x, z, high) = (b.half.0 * 0.86, b.half.1 * 0.86, b.half.0 * 1.15);
+    let side = if left { -1.0 } else { 1.0 };
+    let p = |x: f32, y: f32, z: f32| v(b.x + x * side, b.roof + y, b.z + z);
+    // Both ways round, as it may be mirrored.
+    let mut face = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Rgb| {
+        if left { m.quad(d, c, b, a, color) } else { m.quad(a, b, c, d, color) };
+    };
+    face(p(x, 0.0, z), p(x, 0.0, -z), p(x, high, -z), p(x, high, z), wall);
+    face(p(-x, 1.0, z), p(x, high, z), p(x, high, -z), p(-x, 1.0, -z), glass);
+    face(p(-x, 0.0, z), p(x, 0.0, z), p(x, high, z), p(-x, 1.0, z), wall);
+    face(p(x, 0.0, -z), p(-x, 0.0, -z), p(-x, 1.0, -z), p(x, high, -z), wall);
+    face(p(-x, 0.0, -z), p(-x, 0.0, z), p(-x, 1.0, z), p(-x, 1.0, -z), wall);
+    m.cube(p(x, high, 0.0), v(1.2, 1.2, z * 2.0 + 1.0), trim);
+}
+
+/// A workshop: a roof like a saw, with windows on the steep sides.
+fn saw(m: &mut Shape, b: &Block, [wall, glass, trim, _]: [Rgb; 4]) {
+    let (long, z, high) = (b.half.0 * 1.8 / 3.0, b.half.1 * 0.9, 5.0);
+    for i in 0..3 {
+        let x = b.x - b.half.0 * 0.9 + i as f32 * long;
+        let p = |along: f32, y: f32, z: f32| v(x + along, b.roof + y, b.z + z);
+        m.quad(p(long, 0.0, z), p(long, 0.0, -z), p(long, high, -z), p(long, high, z), glass);
+        m.quad(p(0.0, 0.0, z), p(long, high, z), p(long, high, -z), p(0.0, 0.0, -z), trim);
+        m.tri(p(0.0, 0.0, z), p(long, 0.0, z), p(long, high, z), wall).tri(p(long, 0.0, -z), p(0.0, 0.0, -z), p(long, high, -z), wall);
+    }
 }
 
 /// Three towers that are not like the others, and the first of them higher than all.
@@ -357,16 +393,19 @@ fn targets(m: &mut Shape) {
     // The insurance has the largest sign, and is most surprised by what hits it.
     let (b, t) = (&NEAR[3], &TARGETS[3]);
     for x in [-8.0f32, 0.0, 8.0] {
-        m.rod(v(t.x + x, b.roof, t.z - 0.8), v(t.x + x, t.y, t.z - 0.8), 0.3, 6, IRON).rod(v(t.x + x, b.roof, t.z - 6.0), v(t.x + x, t.y + 1.0, t.z - 0.9), 0.2, 6, IRON);
+        // The board is turned a little, and they stand behind it all the way.
+        let z = t.z - 1.0 + x * 0.24;
+        m.rod(v(t.x + x, b.roof, z), v(t.x + x, t.y, z), 0.3, 6, IRON).rod(v(t.x + x, b.roof, z - 5.2), v(t.x + x, t.y + 1.0, z - 0.1), 0.2, 6, IRON);
     }
     let mut face = Shape::new();
     signs::board(&mut face, Vec3::ZERO, (25.0, 12.6), Corner::Round(1.0), (0.6, 0.45), 0xF2F4F0, 0x2F6F9A);
     for (r, color) in [(5.2f32, 0xF2F4F0), (4.1, 0xE89B2D), (3.0, 0xF2F4F0), (1.7, 0x2B4C66)] {
         signs::disk(&mut face, v(0.0, 0.3, 0.05 + (5.2 - r) * 0.02), r, color);
     }
-    for (x, text) in [(-8.8f32, "PAR-FECT"), (8.8, "COVERAGE")] {
-        write(&mut face, Face::Fat, text, v(x, 1.0, 0.06), 2.6, 6.2, 0xFFF1C8);
-        write(&mut face, Face::Road, if x < 0.0 { "FAIRWAY" } else { "INSURANCE" }, v(x, -1.5, 0.06), 1.5, 6.0, CHALK);
+    for (x, text) in [(-8.7f32, ["PAR-", "FECT"]), (8.7, ["COV-", "ER"])] {
+        for (text, y) in text.into_iter().zip([2.0f32, -1.4]) {
+            write(&mut face, Face::Fat, text, v(x, y, 0.06), 3.4, 5.8, 0xFFF1C8);
+        }
     }
     m.add(&face, Transform::from_translation(v(t.x, t.y, t.z)).with_rotation(Quat::from_rotation_y(-0.24)));
     // Umbrellas and beds around the pool, which is as deep as it is painted.
@@ -402,10 +441,10 @@ fn annex(m: &mut Shape, b: &Block) {
     }
     m.lathe(c + v(-9.4, 0.06, 6.6), &[(2.6, 0.0), (2.4, 0.12), (0.0, 0.06)], 12, |_| 0xF0E4C8);
     let mut words = Shape::new();
-    write(&mut words, Face::Road, "MEMBERS ONLY", Vec3::ZERO, 2.4, 24.0, CHALK);
-    write(&mut words, Face::Road, "(BY HELICOPTER)", v(0.0, -2.6, 0.0), 1.7, 24.0, CHALK);
+    write(&mut words, Face::Road, "MEMBERS ONLY", Vec3::ZERO, 2.6, 24.0, SLATE);
+    write(&mut words, Face::Road, "(BY HELICOPTER)", v(0.0, -2.6, 0.0), 1.8, 24.0, 0x7A4A36);
     // To be read from our wall.
-    m.add(&words, Transform::from_xyz(b.x + 16.6, y + 0.06, b.z - 18.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(-FRAC_PI_2)));
+    m.add(&words, Transform::from_xyz(b.x + 11.6, y + 0.06, b.z - 18.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2) * Quat::from_rotation_x(-FRAC_PI_2)));
     m.rod(c, c + Vec3::Y * 5.6, 0.1, 6, CHALK);
     m.tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 3.9, 0.0), c + v(0.0, 4.7, 2.6), 0xC8583A).tri(c + v(0.0, 5.5, 0.0), c + v(0.0, 4.7, 2.6), c + v(0.0, 3.9, 0.0), 0xC8583A);
     m.add(&garage::with_front_wheels(CarKind::GolfCart, garage::paint(CarKind::GolfCart)), Transform::from_translation(c + v(8.0, 0.06, -5.0)).with_rotation(Quat::from_rotation_y(0.7)));
@@ -413,11 +452,11 @@ fn annex(m: &mut Shape, b: &Block) {
 
 /// The harbor with its bridge, far off on the right.
 fn bridge(m: &mut Shape) {
-    const FAR: Rgb = 0xC9C6B4;
-    const STEEL: Rgb = 0x4E7E8C;
+    const FAR: Rgb = 0xDFD4C0;
+    const STEEL: Rgb = 0x2F6A70;
     let z = -520.0;
     m.floor((180.0, 1300.0), (-1150.0, -380.0), STREET + 0.4, 0xB4D6E6);
-    m.cube(v(560.0, -14.0, z), v(900.0, 3.0, 9.0), FAR);
+    m.cube(v(560.0, -14.0, z), v(900.0, 4.0, 9.0), FAR).cube(v(560.0, -13.0, z + 4.7), v(900.0, 1.8, 0.6), AMBER);
     let towers = [360.0f32, 700.0];
     for x in towers {
         for side in [-1.0f32, 1.0] {
@@ -434,7 +473,7 @@ fn bridge(m: &mut Shape) {
     };
     for i in 0..56 {
         let (a, b) = (190.0 + i as f32 * 12.0, 202.0 + i as f32 * 12.0);
-        m.rod(v(a, hang(a), z + 7.0), v(b, hang(b), z + 7.0), 1.0, 5, STEEL);
+        m.rod(v(a, hang(a), z + 7.0), v(b, hang(b), z + 7.0), 1.5, 5, STEEL);
         if i % 2 == 0 {
             m.rod(v(a, hang(a), z + 7.0), v(a, -14.0, z + 7.0), 0.4, 4, FAR);
         }
