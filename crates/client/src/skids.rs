@@ -410,13 +410,14 @@ fn slide(
             let middle = one.car.translation;
             (middle.y - ground(w.road, middle, one.s).0).abs() < 0.12
         };
-        let close = if one.kind.is_bike() { 0.10 } else if down { 0.5 } else { 0.16 };
+        let close = if one.kind.is_bike() { 0.10 } else if down { 0.5 } else { 0.2 };
         for (i, tread) in treads.iter().enumerate() {
             let front = i < treads.len() / 2;
             let wheel = one.car * Vec3::new(tread.x, 0.0, tread.z);
             let (y, x, s) = ground(w.road, wheel, one.s);
             // Also in the hole, and with the front wheel up.
-            let touches = (wheel.y - y).abs() < close;
+            // On its side or roof a car slides on its paint.
+            let touches = one.car.up().y > 0.5 && (wheel.y - y).abs() < close;
             let skin = skin(w, x, s);
             let rolls = skin.filter(|s| !s.1).map_or(0.0, |s| s.0.gives());
             // Rolling back tires go where the front ones went.

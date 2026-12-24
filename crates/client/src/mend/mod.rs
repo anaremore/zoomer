@@ -418,6 +418,11 @@ fn follow(
     for (key, walker, ride) in people {
         let me = key == Key::Me;
         let old = repairs.jobs.get(&key);
+        // Whoever turns a car over repairs nothing meanwhile.
+        if w.to_heave(&walker).is_some() {
+            repairs.jobs.remove(&key);
+            continue;
+        }
         let idle = old.is_none() && !walker.fixing;
         if idle && !(me && !w.car.damage.is_whole()) {
             continue;

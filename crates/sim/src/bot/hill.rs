@@ -24,6 +24,9 @@ struct Thing {
 pub(super) fn decide(w: &World) -> Input {
     let car = &w.car;
     let off = wrap(car.heading());
+    if car.is_overturned() && car.speed.abs() < 2.0 {
+        return Input { door: true, ..Input::default() };
+    }
     if car.speed.abs() < 2.0 && w.clock > 6.0 && (off.abs() > 1.0 || w.touched > 0.0 || w.tick / TICK_RATE % 6 == 5) {
         // Against a wall, or the wrong way round. Somebody gives it a push.
         return Input { door: true, throttle: 1.0, ..Input::default() };
@@ -126,12 +129,21 @@ fn line(w: &World, waits: bool) -> f32 {
         let (mut x, mut s, mut vx, v) = (car.x, car.s, car.velocity_x(), car.speed.max(4.0));
         let mut cost = (line - car.x).abs() * 0.012;
         let mut met = vec![false; things.len()];
+        let (mut tipped, mut lands) = (0.0_f32, 0.0);
         for step in 0..STEPS {
             let now = (step + 1) as f32 * TICK;
             vx += sideways(car.kind, v, vx, x, line) * TICK;
             x += vx * TICK;
             let gain = w.road.gain(x, s);
+            let from = s;
             s += v * gain * TICK;
+            if !car.kind.is_bike() && now > lands {
+                tipped = tipped.max(tips(w.road, x, s, spec.half_width));
+                if let Some(lip) = w.road.over_lip(x, from, s) {
+                    tipped = tipped.max(tips(w.road, x, lip, spec.half_width));
+                    lands = now + 1.0;
+                }
+            }
             // The inside of a bend is shorter.
             cost -= (gain - 1.0) * TICK * 0.7;
             // The further off, the more chance to think of something better.
@@ -157,7 +169,7 @@ fn line(w: &World, waits: bool) -> f32 {
         if let Some((at, left)) = meets {
             cost += (line - at).abs() * 0.5 / (1.0 + left);
         }
-        cost + avoid.map_or(0.0, |at| (line - at).abs() * 0.1)
+        cost + tipped + avoid.map_or(0.0, |at| (line - at).abs() * 0.1)
     };
     let mut best = (f32::MAX, 0.0);
     let mut consider = |line: f32| {

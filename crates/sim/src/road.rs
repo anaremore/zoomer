@@ -488,6 +488,19 @@ impl Road {
         matches!(self, Road::QuarryDrop | Road::MovieStudio | Road::Downhill)
     }
 
+    /// Whether cars can be turned over here. On felt they are too slow for that, and only lean.
+    pub fn tumbles(self) -> bool {
+        self != Road::PuttPalace
+    }
+
+    /// Whether the ground closer than this is anything but level with the road.
+    pub(crate) fn is_uneven(self, x: f32, s: f32, reach: f32) -> bool {
+        match self {
+            Road::QuarryDrop => x < quarry::SIDE + reach && quarry::JUMPS.iter().any(|j| s > j.from - reach && s < j.land + reach),
+            _ => self.ramps().iter().any(|r| x.abs() < studio::SIDES.1 + reach && s > r.lip - r.long - reach && s < r.lip + r.back + reach),
+        }
+    }
+
     /// The end of the ledge or ramp that whatever went from one of these places to the other has just left.
     pub fn over_lip(self, x: f32, from: f32, to: f32) -> Option<f32> {
         match self {

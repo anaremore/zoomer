@@ -75,6 +75,11 @@ cuts the pictures on the cards of the events (`crates/client/src/courses`) out o
   bot take every car down it and prints speed, distance and landing for each jump. After changing a jump, look there first.
   Its look is in `crates/client/src/quarry` and follows from those tables: `ground.rs` is the rock and the roads,
   `props.rs` what stands about, `machines.rs` what works there, `shows.rs` what moves and is heard.
+- How cars fly, land, lie on their side and are heaved back is in `crates/sim/src/tumble.rs`, for all roads that are
+  `hilly`. `cargo run --release -p sim --example tumble` has the bot race every car there and counts what they come down
+  on, `-- exits` sends them off a lip straight and across, and `-- trace` prints one such flight. How it is drawn is in
+  `crates/client/src/tumbling.rs`, and how others hear of it in `crates/protocol/src/tilt.rs`. In a match,
+  `--net-tip 20` turns a car over after so many seconds.
 - Movie Studio: which film is where, the falling fronts, the feet, the ramps and the paper stars are the tables at the top
   of `crates/sim/src/studio.rs`. All that moves there depends on nothing but the tick. Traffic keeps to the outer lanes.
   Its look is in `crates/client/src/studio`: `mod.rs` has the colors and the light of each film, which changes in the dark

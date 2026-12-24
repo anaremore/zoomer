@@ -32,6 +32,7 @@ mod road;
 mod shared;
 pub mod studio;
 mod squeeze;
+mod tumble;
 mod weather;
 
 use std::sync::Arc;
@@ -52,6 +53,7 @@ pub use pit::{Fall, LIP, over_hole};
 pub use record::{Inputs, MOST_BYTES, MOST_TICKS, NO_TRAFFIC, Outcome, Playback, RULES, Recorder, Recording, Refused, SPACINGS, Setup};
 pub use road::{COVE, COVE_END, Ground, PLANKS, Road};
 pub use shared::{Guest, Role};
+pub use tumble::{Tilt, Tumble, middle, rests};
 pub use weather::{Forecast, Weather};
 
 /// Fixed steps per second.
@@ -823,6 +825,8 @@ pub enum Event {
     /// This part is as good as new, and with `Repaired` so is the rest.
     Mended(Part),
     Repaired,
+    /// This empty car just came down on its wheels again, or on another side, that somebody pushed over.
+    Heaved(u32, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -983,6 +987,8 @@ pub struct World {
     pub chase: Option<chase::Chase>,
     /// The jumps in the quarry or the film studio. Nothing else has one.
     pub quarry: Option<quarry::Flight>,
+    /// Everybody else who pushes at a car right now, to turn it back onto its wheels. Only on the hilly roads.
+    pub heavers: Vec<Walker>,
     /// What is different about this round. Nearly always nothing.
     pub twist: Option<Twist>,
 }
@@ -1022,6 +1028,7 @@ impl World {
             cut: None,
             chase: None,
             quarry: None,
+            heavers: Vec::new(),
             twist: None,
             mode,
             road: Road::default(),
@@ -1480,7 +1487,9 @@ impl World {
             self.fall_in(events);
             if self.crashed <= 0.0 {
                 self.crashed = 0.0;
-                if self.disabled() && !self.car.fall.caught() {
+                // Whoever may get out turns the car over by hand.
+                let lies = self.car.is_overturned() && !self.is_set_right();
+                if (self.disabled() || lies) && !self.car.fall.caught() {
                     self.invulnerable = 2.0;
                 } else {
                     self.respawn();
@@ -1526,6 +1535,7 @@ impl World {
                 self.play_part(before.s, events);
                 self.run_down(before.s, events);
                 self.mind_flight(high, events);
+                self.mind_tumble(events);
             }
             if self.foot.is_none() {
                 self.off_loads(events);
@@ -1617,6 +1627,8 @@ impl World {
             self.loose[slot].body = theirs;
             self.loose[slot].hurt(push / theirs.mass);
             self.car.take(&mine);
+            let high = self.traffic.vehicles[i].kind.size().1;
+            self.car.jolt_on_road((mine.vx - before.0, mine.vs - before.1), high);
             if self.role == Role::Guided && !self.shoved.contains(&(i as u32)) {
                 self.shoved.push(i as u32);
             }

@@ -22,7 +22,8 @@
 //! - `hole=6`: on the putting course, which hole. `stand=X,S,YAW` holds the car there, `lie=X,S` the ball:
 //!   across, and along from the beginning of the hole. `afoot=X,S` has the player jog there, on the spot
 //! - `drive=X,S,YAW,SPEED` and `roll=X,S,ACROSS,ALONG`: sends the car or the ball off from there as the clip
-//!   begins. Nobody is at the wheel then.
+//!   begins. Nobody is at the wheel then. On a hilly road that is along from the start of the road, and the bot
+//!   takes over again once the car has come down and slowed down
 //! - `rival`: another player does what `drive` and `roll` say, and we look on
 //! - `time=300`: no picture, but with `--time` how long that many frames take there
 //! - `hurt=engine=90,left=60`: what is broken from the start, as in the switch, and `struck=` what breaks a
@@ -546,7 +547,7 @@ fn look(rack: Res<Rack>, game: Res<Game>, session: Res<Session>, mut still: ResM
     let t = rack.frame.saturating_sub(1) as f32 / RATE as f32;
     let part = ((t - card.after) / card.clip.max(0.01)).clamp(0.0, 1.0);
     let w = &game.world;
-    let car = || sim::Vec3 { x: w.car.x, y: if w.road == Road::QuarryDrop { w.car.fall.y } else { 0.0 }, s: w.car.s };
+    let car = || sim::Vec3 { x: w.car.x, y: if w.road.tumbles() { w.car.fall.y } else { 0.0 }, s: w.car.s };
     let other = |id: u8| session.remotes.iter().find(|r| r.id == id).map(|r| r.car);
     let what = match &*card.on {
         "ball" => w.ball.pos,
@@ -690,7 +691,8 @@ fn take(
         }
         if let Some(theirs) = &mut rack.rival {
             for _ in 0..sim::TICK_RATE / RATE {
-                theirs.step(sim::Input::default(), &mut Vec::new());
+                let input = if comes_to(theirs) { sim::bot::drive(theirs) } else { sim::Input::default() };
+                theirs.step(input, &mut Vec::new());
             }
         }
     } else if frame < begins || !sent {
@@ -698,6 +700,8 @@ fn take(
     } else if frame == begins {
         (game.bot, game.adrift) = (false, true);
         send(card, &mut game.world);
+    } else if game.adrift && comes_to(&game.world) {
+        (game.bot, game.adrift) = (true, false);
     }
     let t = frame as f32 / RATE as f32;
     if game.world.life != rack.life {
@@ -826,8 +830,15 @@ fn hold(card: &Card, w: &mut sim::World) {
     }
 }
 
-/// A player as the others get to see them: nobody is told how high their car is.
+/// Whether whoever was sent off a ramp can do something again.
+fn comes_to(w: &sim::World) -> bool {
+    w.road.tumbles() && (w.foot.is_some() || w.car.grounded() > 0.9 && w.car.speed.abs() < 12.0 || w.car.is_overturned() && w.car.speed.abs() < 1.0)
+}
+
+/// A player as the others get to see them. How high their car is they are only told on hilly roads.
 fn seen(w: &sim::World) -> Remote {
+    let tilt = w.car.tumble.map_or_else(|| sim::Tilt::on(w.road, w.car.x, w.car.s, w.car.heading()), |t| t.tilt);
+    let (lean, pitch) = if w.car.kind.is_bike() { (w.car.balance().lean, w.car.balance().pitch) } else { (tilt.roll, tilt.pitch) };
     Remote {
         id: 1,
         slot: 1,
@@ -835,8 +846,13 @@ fn seen(w: &sim::World) -> Remote {
         car: sim::Vec3 { x: w.car.x, y: 0.0, s: w.car.s },
         car_speed: w.car.speed,
         yaw: w.car.yaw,
-        lean: w.car.balance().lean,
-        pitch: w.car.balance().pitch,
+        drift: w.car.drift,
+        lean,
+        pitch,
+        up: w.car.fall.y,
+        lies: w.car.is_overturned(),
+        foot: w.foot,
+        ride: w.ride,
         crashed: w.crashed > 0.0,
         ball: w.ball.pos,
         ball_speed: w.ball.vel.x.hypot(w.ball.vel.s),
@@ -846,6 +862,11 @@ fn seen(w: &sim::World) -> Remote {
 
 /// Sends the car and the ball off, if the card says so.
 fn send(card: &Card, w: &mut sim::World) {
+    if let Some([x, s, yaw, speed]) = card.drive.filter(|_| w.road.tumbles()) {
+        w.car = sim::Car::new(w.car.kind);
+        (w.car.x, w.car.s, w.car.yaw, w.car.speed, w.car.fall.y) = (x, s, yaw, speed, w.road.floor(x, s));
+        return;
+    }
     let Some(hole) = w.putt.as_ref().map(|round| round.map()) else { return };
     if let Some([x, s, yaw, speed]) = card.drive {
         let s = hole.from + s;

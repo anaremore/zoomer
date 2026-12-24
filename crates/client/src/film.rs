@@ -150,6 +150,7 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
         w.car = w.car.leaning(mix(from.lean, to.lean), mix(from.pitch, to.pitch));
         if (next.car.fall.y - w.car.fall.y).abs() < 3.0 {
             w.car.fall.y = mix(w.car.fall.y, next.car.fall.y);
+            crate::tumbling::between(&mut w.car, &next.car, t);
         }
     }
     walk(&mut w.foot, &next.foot);
@@ -159,13 +160,14 @@ pub fn blend(a: &Frame, b: &Frame, t: f32) -> Frame {
     }
     for (a, b) in w.loose.iter_mut().zip(&next.loose).filter(|(a, b)| a.vehicle == b.vehicle) {
         body(&mut a.body, &b.body);
-        a.roll = mix(a.roll, b.roll);
+        a.roll = a.roll + wrap(b.roll - a.roll) * t;
     }
     let mut remotes = a.remotes.clone();
     for (a, b) in remotes.iter_mut().zip(&b.remotes).filter(|(a, b)| a.id == b.id) {
         place(&mut a.car, &b.car);
         (a.yaw, a.drift) = (turn(a.yaw, b.yaw), turn(a.drift, b.drift));
-        (a.lean, a.pitch) = (mix(a.lean, b.lean), mix(a.pitch, b.pitch));
+        (a.lean, a.pitch) = crate::tumbling::mix((a.lean, a.pitch), (b.lean, b.pitch), t);
+        a.up = mix(a.up, b.up);
         walk(&mut a.foot, &b.foot);
     }
     Frame { world: w, remotes }
@@ -350,8 +352,7 @@ impl Stand {
 /// Who the film is about: the car, until the driver leaves it.
 fn victim(w: &World) -> sim::Vec3 {
     let foot = w.foot.map(|f| sim::Vec3 { x: f.x, y: f.y + 0.7, s: f.s });
-    // In the quarry and the film studio cars fly.
-    let high = if w.road.hilly() { w.car.fall.y.max(w.road.floor(w.car.x, w.car.s)) } else { 0.0 };
+    let high = if w.road.tumbles() { w.car.fall.y.max(w.road.floor(w.car.x, w.car.s)) } else { 0.0 };
     foot.unwrap_or(sim::Vec3 { x: w.car.x, y: high + 0.8, s: w.car.s })
 }
 

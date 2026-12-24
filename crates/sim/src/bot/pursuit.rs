@@ -27,7 +27,7 @@ pub(super) fn decide(w: &World, chase: &Chase) -> Input {
         return Input::default();
     }
     let broken = w.car.damage.broken();
-    if w.disabled() || robber && broken > 0 && near > 150.0 && chase.van.is_none_or(|s| (s - w.car.s).abs() > 200.0) {
+    if w.disabled() || w.car.is_overturned() || robber && broken > 0 && near > 150.0 && chase.van.is_none_or(|s| (s - w.car.s).abs() > 200.0) {
         return Input { door: w.car.speed.abs() < 3.0, brake: f32::from(w.car.speed > 1.0), handbrake: true, ..Input::default() };
     }
     let aim = if robber { flee(w, chase) } else { hunt(w, chase) };
@@ -167,6 +167,9 @@ fn go(w: &World, aim: &Aim) -> Input {
 fn on_foot(w: &World, me: &Walker) -> Input {
     let fine = !w.disabled() && !(w.is_robber() && w.car.damage.broken() > 0);
     let good = |i: u32| i != w.ride || fine;
+    if w.to_heave(me).is_some() {
+        return Input { fix: true, ..Input::default() };
+    }
     if me.act == Act::Free && w.at_hand().is_some_and(good) {
         return Input { door: true, ..Input::default() };
     }

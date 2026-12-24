@@ -432,6 +432,10 @@ impl World {
         if damage.is_whole() {
             return None;
         }
+        // Nobody gets at anything while it lies on that.
+        if self.is_overturned(self.ride) || self.to_heave(w).is_some() {
+            return None;
+        }
         let l = self.loose_at(self.ride as usize)?;
         if l.empty.is_none_or(|e| e.keeper.is_some()) || l.body.vx.long_side(l.body.vs) > 1.0 {
             return None;

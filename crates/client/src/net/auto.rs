@@ -12,6 +12,7 @@
 //!   after so many. `--getaway` makes it Getaway for the host of a lobby.
 //! - `--net-shots DIR`: saves pictures of the match, then exits.
 //! - `--net-film "ROUND FROM TO"`: 24 pictures a second there of that round of Getaway, from one second to another, for a video.
+//! - `--net-tip SECOND`: turns its own car over then, to see how that looks to the others. See `tumbling`.
 //! - `--net-talk`: chats, as people would.
 //! - `--net-orders`: does what it reads from standard input, a line at a time, and prints
 //!   what it knows of friends whenever that changes. See `obey`. With `--player DIR`.
@@ -57,6 +58,7 @@ pub struct Auto {
     bots: u8,
     shots: Option<String>,
     film: Option<(u8, f32, f32)>,
+    tip: f32,
     talk: bool,
     voice: bool,
     emotes: Vec<crate::emotes::Choice>,
@@ -110,6 +112,7 @@ impl Auto {
                 let mut parts = v.split_whitespace().filter_map(|n| n.parse::<f32>().ok());
                 Some((parts.next()? as u8, parts.next()?, parts.next()?))
             }),
+            tip: value("--net-tip").and_then(|v| v.parse().ok()).unwrap_or(f32::MAX),
             talk: has("--net-talk"),
             voice: has("--net-voice"),
             emotes: value("--net-emotes").iter().flat_map(|v| v.split_whitespace()).filter_map(crate::emotes::Choice::from_text).collect(),
@@ -166,18 +169,29 @@ fn enter(
 }
 
 fn lobby(
-    auto: Res<Auto>,
+    mut auto: ResMut<Auto>,
     session: Res<Session>,
     mut game: ResMut<Game>,
     mut requests: MessageWriter<Request>,
     mut stage: Local<u8>,
     mut said: Local<Option<String>>,
+    mut lies: Local<(bool, bool, usize, usize, usize)>,
 ) {
     if session.error != *said {
         *said = session.error.clone();
         println!("net: {}", session.error.as_deref().unwrap_or("fine"));
     }
     if session.status == Status::Playing {
+        if game.world.clock > auto.tip && game.world.foot.is_none() {
+            auto.tip = f32::MAX;
+            let car = &mut game.world.car;
+            *car = car.clone().tilted(car.fall.y + 0.3, sim::Tilt { roll: 3.0, ..default() });
+        }
+        let lying = (game.world.car.is_overturned(), game.world.is_overturned(game.world.ride), session.remotes.iter().filter(|r| r.lies).count(), game.world.loose.iter().filter(|l| game.world.is_overturned(l.vehicle)).count(), game.world.heavers.len());
+        if lying != *lies {
+            *lies = lying;
+            println!("net: {:.1} s: lies {}, left lying {}, sees {} lie and {} left, {} busy", game.world.clock, lying.0, lying.1, lying.2, lying.3, lying.4);
+        }
         // Joined bots set off a little later, or everyone would drive the same line.
         game.bot = !game.onlooker && (auto.create || auto.alone || game.world.clock > 0.5);
         if let Some(actor) = &mut game.actor {

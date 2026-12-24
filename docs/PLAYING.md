@@ -67,6 +67,25 @@ run, Space or A to jump, and hold E or X beside a broken car to repair it. The p
 walk too. Tires are
 repaired at the wheel, the engine and steering at the hood, the gears at the back.
 
+## On your roof
+
+Cars stand on springs everywhere: they lean out of corners, dive when you brake and squat when you pull away. A hard hit
+from the side can tip a car onto its side or roof, on any road. Tall ones like the vans and the bus go over sooner than
+low and wide ones, and the golf cart sooner than anything. Small knocks only make it rock.
+
+On the roads with ramps and ledges (Quarry Drop, Movie Studio and Downhill) a car also keeps turning in the air the way it
+left the ground. Drive off a ramp straight and you land on your wheels. Drive off its banked side and the car rolls: a
+little, and it falls back onto its wheels, but too much, and it doesn't.
+
+- In the air, steering and the pedals turn the car a little. That can save a landing that is nearly right.
+- On its side or roof the wheels do nothing. Get out with **C**, stand beside it and hold **E** (X on a gamepad) until it
+  is back on its wheels. From the roof it goes onto its side first. Friends who hold it beside you make it quicker.
+- On Downhill nobody gets out. There C has somebody put you back on your wheels, as it does when you are stuck.
+- In Cut Up it ends the run, like any crash.
+- In Getaway the police are back on their wheels after a moment. The robber is not, and is easily caught there: run, take
+  another car or turn yours over.
+- In Putt Palace cars lean, but are too slow to go over.
+
 ## Getaway
 
 One of you is the robber, all others are the police, and everybody gets their turn. Choose it as the mode, alone with

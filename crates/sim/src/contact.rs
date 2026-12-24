@@ -280,6 +280,7 @@ impl World {
         let mut mine = self.car.body();
         let (kind, lean) = (self.car.kind, self.car.balance().lean);
         let mut knocked = (0.0, 0.0);
+        let mut jolt = None;
         let before = mine;
         let some = TAKE_IN * DT;
         if all.owed != (0.0, 0.0) {
@@ -300,7 +301,8 @@ impl World {
             }
             let mut theirs = o.body(seconds);
             if self.putt.is_some() || self.quarry.is_some() {
-                theirs.y = self.ground_of(&theirs);
+                // Over their heads is no contact, now that it is known how high they are.
+                theirs.y = self.ground_of(&theirs).max(if self.quarry.is_some() { theirs.y } else { f32::MIN });
             }
             let solid = Solid::of(o.seen.kind, &theirs, o.seen.lean, true);
             let Some(contact) = Solid::of(kind, &mine, lean, true).meets(&solid) else {
@@ -332,6 +334,7 @@ impl World {
                 all.knocks.push(Knock { tick: self.tick, on: o.seen.id, push });
                 all.shelter = SHELTER;
                 events.push(Event::Shoved(me.0.long_side(me.1)));
+                jolt = Some((me, o.seen.kind.spec().height));
                 if topples(kind, me) {
                     knocked = me;
                 }
@@ -363,6 +366,9 @@ impl World {
         }
         // `take` only keeps part of the spin, which is meant for harder hits.
         self.car.take(&mine);
+        if let Some((change, high)) = jolt {
+            self.car.jolt_on_road(change, high);
+        }
         let hard = knocked.0.long_side(knocked.1);
         if hard > 0.0 && self.putt.is_none() {
             let (sin, cos) = mine.yaw.sine_cosine();

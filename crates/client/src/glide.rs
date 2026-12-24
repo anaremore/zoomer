@@ -19,6 +19,8 @@ struct Pose {
     laps: i64,
     /// x, s, yaw, drift, steered, and how far down a hole.
     car: [f32; 6],
+    /// How it is tilted.
+    tilt: Option<(f32, f32)>,
     pull: (f32, f32),
     foot: Option<[f32; 4]>,
     ball: [f32; 3],
@@ -55,6 +57,7 @@ impl Pose {
         let c = &w.car;
         self.car = [c.x, c.s, c.yaw, c.drift, c.steered, c.fall.y];
         self.pull = c.pull;
+        self.tilt = c.tumble.map(|t| (t.tilt.roll, t.tilt.pitch));
         self.foot = w.foot.as_ref().map(stand);
         self.ball = spot(&w.ball.pos);
         self.guests.clear();
@@ -68,6 +71,9 @@ impl Pose {
         let c = &mut w.car;
         [c.x, c.s, c.yaw, c.drift, c.steered, c.fall.y] = self.car;
         c.pull = self.pull;
+        if let (Some(t), Some(tilt)) = (&mut c.tumble, self.tilt) {
+            (t.tilt.roll, t.tilt.pitch) = tilt;
+        }
         if let (Some(f), Some(at)) = (&mut w.foot, self.foot) {
             [f.x, f.y, f.s, f.yaw] = at;
         }
@@ -86,6 +92,9 @@ impl Pose {
         let back = (before.laps - self.laps) as f32 * sim::cutup::LAP;
         let mut a = before.car;
         a[1] += back;
+        if let (Some(a), Some(b)) = (before.tilt, self.tilt) {
+            self.tilt = Some(crate::tumbling::mix(a, b, t));
+        }
         let b = &mut self.car;
         if (b[0] - a[0]).hypot(b[1] - a[1]) < JUMP {
             *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), turn(a[2], b[2], t), turn(a[3], b[3], t), mix(a[4], b[4], t), mix(a[5], b[5], t)];
@@ -109,7 +118,7 @@ impl Pose {
             let mut a = *a;
             a[2] += back;
             if (b[0] - a[0]).hypot(b[2] - a[2]) < JUMP {
-                *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t), turn(a[3], b[3], t), mix(a[4], b[4], t)];
+                *b = [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t), turn(a[3], b[3], t), turn(a[4], b[4], t)];
             }
         }
     }

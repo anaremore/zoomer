@@ -153,6 +153,23 @@ impl Traffic {
         self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
     }
 
+    /// Leaves it lying as it is: on its side, or still in the air.
+    pub fn leave_tumbling(&mut self, vehicle: u16, y: f32, rise: f32, tilt: sim::Tilt) -> Option<News> {
+        self.world.leave_tumbling(vehicle as u32, y, rise, tilt);
+        self.world.loose_at(vehicle as usize).copied().map(|l| self.tell(&l))
+    }
+
+    /// Whether somebody has to turn it over before anything else.
+    pub fn is_overturned(&self, vehicle: u16) -> bool {
+        self.world.is_overturned(vehicle as u32)
+    }
+
+    /// Whoever is busy with their hands, and may be turning a car over.
+    pub fn busy(&mut self, people: impl Iterator<Item = Walker>) {
+        self.world.heavers.clear();
+        self.world.heavers.extend(people);
+    }
+
     /// What is broken on a vehicle that nobody sits in.
     pub fn damage(&self, vehicle: u16) -> Option<sim::Damage> {
         Some(self.world.loose_at(vehicle as usize)?.empty?.damage)
@@ -225,6 +242,7 @@ impl Traffic {
             || sim::wrap(a.yaw - b.yaw).abs() > OFF_ANGLE
             || now.wrecked.is_some() != old.wrecked.is_some()
             || now.empty != old.empty
+            || self.world.road.tumbles() && now.empty.is_some() && sim::wrap(now.roll - old.roll).abs() > OFF_ANGLE
             || (now.aim - old.aim).abs() > 0.4
             || self.world.tick - at > repeat
     }

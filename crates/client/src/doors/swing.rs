@@ -290,6 +290,12 @@ fn follow(
             } else {
                 nearer(w, vehicle, &b, &walker)
             };
+            if what == What::Out && w.is_overturned(vehicle) {
+                // Nobody steps out of that as usual: the door flies open, and they crawl.
+                let swing = Swing { side, share: 0.0, flung: FLUNG, held: false, rig: None };
+                doors.swings.entry(vehicle).or_insert(swing).flung = FLUNG;
+                continue;
+            }
             let t = doors.moves.get(&key).filter(|m| m.vehicle == vehicle && what == What::Steal && m.what == What::In).map_or(t.min(entry::HOLD), |m| m.t);
             let hinge = doors.works.iter().find_map(|(want, work)| match work {
                 Work::Done(made) if want.vehicle == vehicle => Some(made.hinge),

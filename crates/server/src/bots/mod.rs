@@ -332,6 +332,7 @@ impl Game {
         let (world, share) = (&mut self.world, &self.share);
         world.cars.clear();
         world.driven.clear();
+        world.heavers.clear();
         let mut rivals = Vec::new();
         self.people.clear();
         for p in room.players.iter().filter(|p| p.playing && p.id != me.id) {
@@ -340,6 +341,9 @@ impl Game {
             let watches = room.green.is_some_and(|g| p.card.holes > g.hole);
             if let Body::OnFoot(foot) = state.body && self.putter.is_some() && !watches {
                 self.people.push(foot.ahead(world.road, late as f32 * sim::DT).body());
+            }
+            if let Body::OnFoot(foot) = state.body {
+                world.heavers.extend(Some(foot.walker()).filter(|w| w.fixing));
             }
             let Body::Driving(data) = state.body else { continue };
             if late > STALE {
@@ -351,7 +355,8 @@ impl Game {
             let mut car = sim::Car::new(kind);
             (car.x, car.s, car.speed, car.yaw) = (pose.x, pose.s, pose.speed, pose.yaw);
             car.drift = sim::wrap(pose.heading - pose.yaw);
-            let car = car.leaning(pose.lean, pose.pitch);
+            let mut car = car.leaning(pose.lean, pose.pitch);
+            car.fall.y = pose.y;
             let solid = share.is_solid(p.slot) && data.flags & CRASHED == 0 && Share::is_certain(late.into());
             rivals.push(sim::Rival { id: p.id, body: car.body(), kind, lean: pose.lean, late: late as f32 * sim::DT, solid });
             world.cars.push(car.body());

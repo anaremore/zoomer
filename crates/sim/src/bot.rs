@@ -156,6 +156,9 @@ fn decide(w: &World) -> Input {
         && car.x.abs() + car.extent(&spec).0 > wall.0 - 0.5;
     let touching = car.speed < 2.0 && w.touched > 0.0;
     let jammed = car.speed < 3.0 && blocked(w, 1.0, if car.speed < 0.0 { 9.0 } else { 1.5 });
+    if !missed && !back && let Some(input) = nose_to_nose(w) {
+        return input;
+    }
     if (missed || at_wall || touching || jammed || turned > 0.7) && !(back && car.speed > 6.0) {
         return manoeuvre(w, if missed { Goal::Ball } else { Goal::Way(0.0) });
     }
@@ -267,10 +270,19 @@ fn wants_out(w: &World) -> bool {
     if w.crashed > 0.0 || w.phase != Phase::Playing {
         return false;
     }
+    if w.car.is_overturned() {
+        return true;
+    }
     let broken = w.car.damage.broken();
     let left = COURSE_LENGTH - w.car.s;
     let pays = broken > 1 && left > 600.0 || broken == 1 && left > 1800.0 && w.car.speed.abs() < 4.0;
     w.disabled() || pays && !boxed_in(w, &w.car.body())
+}
+
+/// Seconds that a car should lose by going over a place where one side of it is higher up than the other.
+fn tips(road: Road, x: f32, s: f32, half_width: f32) -> f32 {
+    let bank = (road.floor(x + half_width, s) - road.floor(x - half_width, s)).abs() / (2.0 * half_width);
+    ((bank - 0.015) * 16.0).clamp(0.0, 4.0)
 }
 
 /// Whether somebody stands right up against a car, so that there may be no way round it.
@@ -287,6 +299,15 @@ fn boxed_in(w: &World, car: &Body) -> bool {
 /// Repairs the car and gets back in.
 fn walk(w: &World, me: &Walker) -> Input {
     let Some(car) = w.vehicle(w.ride as usize) else { return Input::default() };
+    if w.to_heave(me).is_some() {
+        return Input { fix: true, ..Input::default() };
+    }
+    if w.is_overturned(w.ride) {
+        // Back onto its wheels first.
+        let (x, s) = (car.x - me.x, car.s - me.s);
+        let long = x.long_side(s).max(1.0);
+        return Input { walk: (x / long, s / long), run: long > 6.0, ..Input::default() };
+    }
     // Looks don't matter to it. Falling off a bike happens too often to mend every dent.
     let damage = &w.car.damage;
     let bike = w.car.kind.is_bike();
@@ -564,6 +585,7 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
     // The pull of the lean that it has. Another one takes a while.
     let mut leans = bike::Cycle::pull_of(car.balance().lean);
     let hills = w.quarry.is_some();
+    let mut tipped = 0.0_f32;
     // Up to here it flies.
     let high = car.fall.y - w.road.floor(car.x, car.s);
     let mut lands = if hills && high > 0.3 { quarry::flight(car.fall.y, car.fall.rise, v, w.road.gravity(car.s)) } else { 0.0 };
@@ -596,6 +618,9 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
         vx += across * TICK;
         x += vx * TICK;
         s += v * TICK * if x > HALF_ROAD { w.road.gain(x, car.s + s) } else { 1.0 };
+        if hills && s >= lands && !car.kind.is_bike() {
+            tipped = tipped.max(tips(w.road, x, car.s + s * way, spec.half_width));
+        }
         if hills && s >= lands {
             let (from, to) = (car.s + before.1 * way, car.s + s * way);
             let far = match &spec.cycle {
@@ -603,6 +628,9 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 None => quarry::leaps(w.road, x, from, to, v),
             };
             if let Some(far) = far {
+                if let Some(lip) = w.road.over_lip(x, from, to).filter(|_| !car.kind.is_bike()) {
+                    tipped = tipped.max(tips(w.road, x, lip, spec.half_width));
+                }
                 lands = s + far;
             } else {
                 let edge = w.road.floor(x, to) - w.road.floor(before.0, from);
@@ -677,11 +705,11 @@ fn imagine(w: &World, others: &[Other], balls: &[Ball], way: f32, line: f32, ped
                 // The further off, the more chance to think of something better.
                 cost += pain / (1.0 + now * 0.35);
                 v = (v - if was_beside { 2.0 } else { lost }).max(1.0);
-                return cost + now + the_rest(w, balls, step, s, v, x, way);
+                return cost + tipped + now + the_rest(w, balls, step, s, v, x, way);
             }
         }
     }
-    cost + now + the_rest(w, balls, STEPS, s, v, x, way)
+    cost + tipped + now + the_rest(w, balls, STEPS, s, v, x, way)
 }
 
 /// Seconds that a bike should lose right after a shot from this place at this speed, because of
@@ -770,6 +798,50 @@ fn blocked(w: &World, end: f32, room: f32) -> bool {
         (0.0..spec.half_length + b.half_length + room).contains(&ahead)
             && (dx * cos - ds * sin).abs() < spec.half_width + b.half_width
     })
+}
+
+/// Somebody who came the other way waits right in front. They follow whoever backs away from them, for as long as it
+/// takes, so it only backs up until its nose points past them.
+fn nose_to_nose(w: &World) -> Option<Input> {
+    let car = &w.car;
+    let spec = car.kind.spec();
+    let off = car.heading();
+    // Long ones can't swing round in so little room, and shove or squeeze past.
+    if car.kind.is_bike() || spec.half_length > 2.7 || car.speed.abs() > 7.0 || off.cosine() < 0.3 {
+        return None;
+    }
+    let all = || w.near.iter().filter(|&&i| i != w.ride).filter_map(|&i| w.vehicle(i as usize));
+    let room = |b: &Body| b.half_width + spec.half_width + 0.5;
+    let them = all().find(|b| {
+        let ahead = b.s - car.s - b.half_length - spec.half_length;
+        b.yaw.cosine() < -0.7 && b.vs > -7.0 && b.vs < 0.5 && (0.0..9.0).contains(&ahead) && (b.x - car.x).abs() < room(b)
+    })?;
+    // Past them on the nearer side that is on the road and where nobody stands.
+    let fits = |x: &f32| {
+        let stands = |b: Body| b.vx.long_side(b.vs) < 1.0 && (b.x - x).abs() < b.half_width + spec.half_width && (-2.0..16.0).contains(&(b.s - car.s));
+        w.road.keep_in(*x, car.s, spec.half_width + 0.3) == *x && !all().any(stands)
+            && (w.road.floor(*x, car.s + 8.0) - car.fall.y).abs() < 0.3
+    };
+    let far = |x: &f32| (x - car.x).abs();
+    let line = [them.x - room(&them) - 0.3, them.x + room(&them) + 0.3].into_iter().filter(fits).min_by(|a, b| far(a).order(&far(b)))?;
+    let side = (line - car.x).sign();
+    let gap = them.s - car.s - them.half_length - spec.half_length;
+    let turned = off * side;
+    // Every few seconds it tries anyway, or it would back away for ever where it can't swing round.
+    let goes = w.tick / TICK_RATE % 12 > 8 || turned > 0.75 || gap > 8.0 || turned > 0.3 && car.gear > 0 && gap > 1.0 || blocked(w, -1.0, 1.5);
+    if !goes {
+        return Some(Input { brake: 0.7, steer: -side, ..Input::default() });
+    }
+    // Not in front of somebody who comes from behind there.
+    let comes = |b: Body| {
+        let behind = car.s - b.s;
+        behind > 0.0 && b.vs > 3.0 && behind < b.vs * 2.0 + 8.0 && (b.x - line).abs() < b.half_width + spec.half_width
+    };
+    if all().any(comes) && (car.x - line).abs() > 1.0 {
+        return Some(Input { handbrake: true, ..Input::default() });
+    }
+    let most = if car.speed < 5.0 { 0.6 * foot(car) } else { 0.0 };
+    Some(Input { throttle: most, steer: (wrap(side * 0.9 - off) * 3.0).clamp(-1.0, 1.0), ..Input::default() })
 }
 
 /// How far a car facing `heading` (0 or pi) is from the lanes that go that way.
