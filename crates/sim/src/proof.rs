@@ -166,6 +166,13 @@ fn rounds() -> Vec<Round> {
         let setup = Setup { harm: Harm::Off, weather: weather(n), ..setup(Road::Downhill, mode, density, car, n as u64 + 1) };
         all.push(Round { setup, wild: n % 4 == 3, hole: 0 });
     }
+    // The places to meet have nothing to win, but walls, gates and hedges to run into.
+    for (n, road) in Road::MEETS.into_iter().enumerate() {
+        for (i, car) in [CARS[n * 3 % CARS.len()], CarKind::GolfCart, BIKES[n]].into_iter().enumerate() {
+            let setup = Setup { harm: Harm::Off, ..setup(road, Mode::Race, NO_TRAFFIC, car, (n * 3 + i) as u64 + 1) };
+            all.push(Round { setup, wild: true, hole: 0 });
+        }
+    }
     all
 }
 
