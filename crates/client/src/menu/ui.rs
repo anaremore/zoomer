@@ -4,7 +4,7 @@
 use bevy::{prelude::*, text::{FontSize, LineBreak}};
 
 use super::Id;
-use crate::{hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK}, results::Act};
+use crate::{prompts, hud::{ACCENT, CREAM, DIM, EMPTY, PANEL, PINK}, results::Act};
 
 /// Text and marks on top of the amber highlight.
 pub const INK: Color = Color::srgb(0.14, 0.11, 0.23);
@@ -66,12 +66,14 @@ pub struct El {
     pub rule: Option<protocol::Rule>,
     /// Shows the podium of Party Night.
     pub podium: bool,
+    /// Shows the name of the game.
+    pub logo: bool,
     pub kids: Vec<El>,
 }
 
 impl El {
     pub fn new(node: Node) -> Self {
-        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, kids: vec![] }
+        Self { node, fill: Color::NONE, edge: Color::NONE, words: None, spot: None, act: None, car: false, goods: false, film: false, driver: false, course: None, rule: None, podium: false, logo: false, kids: vec![] }
     }
 
     pub fn fill(mut self, color: Color) -> Self {
@@ -124,17 +126,19 @@ impl El {
 
     #[cfg(test)]
     pub fn all_text(&self) -> String {
-        let own = self.words.as_ref().map_or(String::new(), |w| format!("{}|", w.text));
+        let own = self.words.as_ref().map_or(String::new(), |w| format!("{}|", prompts::plain(&w.text)));
         self.kids.iter().fold(own, |all, k| all + &k.all_text())
     }
 
-    /// Whether nothing but what is written differs, so that `rewrite` is enough.
+    /// Whether nothing but what is written differs, so that `rewrite` is enough. Keys and buttons are drawn again.
     pub fn is_like(&self, other: &El) -> bool {
         let bare = |el: &El| {
             let words = el.words.as_ref().map(|w| (w.size, w.heavy, w.color, w.shadow, w.wrap));
-            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium))
+            (words, el.fill, el.edge, el.spot, el.act, (el.car, el.goods, el.film, el.driver, el.course, el.rule, el.podium, el.logo))
         };
+        let marked = |el: &El| el.words.as_ref().is_some_and(|w| prompts::has_marks(&w.text));
         bare(self) == bare(other)
+            && (self.words == other.words || !marked(self) && !marked(other))
             && self.node == other.node
             && self.kids.len() == other.kids.len()
             && self.kids.iter().zip(&other.kids).all(|(a, b)| a.is_like(b))
@@ -159,8 +163,12 @@ impl El {
 
     /// No letters are smaller than `least`.
     pub fn spawn(&self, commands: &mut Commands, fonts: &Fonts, parent: Option<Entity>, least: f32) -> Entity {
-        let mut e =
-            commands.spawn((self.node.clone(), BackgroundColor(self.fill), BorderColor::all(self.edge)));
+        let marked = self.words.as_ref().filter(|w| prompts::has_marks(&w.text));
+        let mut node = self.node.clone();
+        if marked.is_some() {
+            node.flex_direction = FlexDirection::Column;
+        }
+        let mut e = commands.spawn((node, BackgroundColor(self.fill), BorderColor::all(self.edge)));
         if let Some(parent) = parent {
             e.insert(ChildOf(parent));
         }
@@ -192,7 +200,7 @@ impl El {
         if let Some(rule) = self.rule {
             e.insert(ImageNode::new(fonts.rules[rule as usize].clone()));
         }
-        if let Some(w) = &self.words {
+        if let Some(w) = self.words.as_ref().filter(|_| marked.is_none()) {
             e.insert((
                 Text::new(w.text.clone()),
                 TextFont {
@@ -209,6 +217,13 @@ impl El {
             }
         }
         let id = e.id();
+        if let Some(w) = marked {
+            let style = prompts::Style { size: w.size.max(least), heavy: w.heavy, color: w.color, shadow: w.shadow, center: false, wrap: w.wrap };
+            prompts::lay(commands, id, &w.text, &style, fonts, false);
+        }
+        if self.logo {
+            fonts.logo.spawn(commands, id);
+        }
         for kid in &self.kids {
             kid.spawn(commands, fonts, Some(id), least);
         }
@@ -230,6 +245,7 @@ pub struct Fonts {
     /// By `Road::index`.
     pub courses: [Handle<Image>; sim::Road::EVERY.len() + 2],
     pub rules: [Handle<Image>; protocol::Rule::EVERY.len()],
+    pub logo: crate::logo::Logo,
 }
 
 // ----------------------------------------------------------------- Pieces

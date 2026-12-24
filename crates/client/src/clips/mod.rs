@@ -237,7 +237,6 @@ fn take(
     (controls, chat, game, session): (Res<Controls>, Res<Chat>, Res<Game>, Res<Session>),
     mut menu: ResMut<Menu>,
     typed: Res<ButtonInput<KeyCode>>,
-    assets: Res<AssetServer>,
     mut clips: ResMut<Clips>,
     lines: Query<Entity, With<Line>>,
     mut sounds: MessageWriter<UiSound>,
@@ -273,13 +272,12 @@ fn take(
     sounds.write(UiSound::Confirm);
     clips.last = None;
     lines.iter().for_each(|line| commands.entity(line).despawn());
-    commands.spawn((Line(2.5), photo::note(&assets, text.into())));
+    commands.spawn((Line(2.5), photo::note(text.into())));
 }
 
 fn tell(
     mut commands: Commands,
     time: Res<Time<Real>>,
-    assets: Res<AssetServer>,
     (controls, labels, settings): (Res<Controls>, Res<Labels>, Res<Settings>),
     mut clips: ResMut<Clips>,
     mut lines: Query<(Entity, &mut Line)>,
@@ -297,13 +295,13 @@ fn tell(
     let (text, seconds) = match &saved {
         Ok(path) => {
             let names = Names::new(&controls, &settings, &labels);
-            let more = names.one(Action::Clip).map_or(String::new(), |key| format!("   {key}: show the file"));
+            let more = names.one(Action::Clip).map_or(String::new(), |key| format!("   {key} Show the file"));
             (format!("Clip saved: {}{more}", photo::short(path)), 7.0)
         }
         Err(_) => ("The clip could not be saved".into(), 3.0),
     };
     clips.last = saved.ok();
-    commands.spawn((Line(seconds), photo::note(&assets, text)));
+    commands.spawn((Line(seconds), photo::note(text)));
 }
 
 /// Opens the folder with the file picked, from where it can be copied or dragged into a chat.

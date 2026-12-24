@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="58 153 480 480">
+  <!-- What the icon has besides the Z of logo.svg. That one comes between the shard and the ball. -->
+  <g id="shard">
+    <path fill="#ff2e84" d="M104,471 235,374 552,276 462,388Z"/>
+  </g>
+  <g id="ball">
+    <circle cx="482" cy="226" r="30" fill="#ff2e84"/>
+  </g>
+  <!-- The whole of it for 32 pixels and less, where thin lines and small faces would only blur. -->
+  <g id="small">
+    <path fill="#ff2e84" d="M70,470 190,380 536,282 480,384Z"/>
+    <path fill="#fff3df" stroke="#241a38" stroke-width="44" stroke-miterlimit="4" d="M176,234 456,180 288,470 432,440 450,528 92,602 268,312 152,336Z"/>
+    <path fill="#fff3df" d="M176,234 456,180 288,470 432,440 450,528 92,602 268,312 152,336Z"/>
+    <path fill="#1eb4a2" d="M456,180 288,470 246,512 398,216Z"/>
+    <path fill="#1eb4a2" d="M92,602 124,550 441,484 450,528Z"/>
+    <circle cx="492" cy="212" r="38" fill="#ff2e84"/>
+  </g>
+</svg>

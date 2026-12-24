@@ -630,7 +630,12 @@ impl Shape {
     }
 
     pub fn surface(&mut self, surface: Surface) -> &mut Self {
-        self.alpha = Some(surface.number());
+        self.numbered(surface.number())
+    }
+
+    /// Following faces have this in the last number of their color, as `number` of another shape says.
+    pub fn numbered(&mut self, number: f32) -> &mut Self {
+        self.alpha = Some(number);
         self
     }
 
@@ -966,9 +971,46 @@ impl Shape {
         self
     }
 
-    /// What is left of it from far away: only faces of at least this many square meters.
+    /// What is left of it from far away: only faces of at least this many square meters, and words that are large
+    /// enough. Those are made of slivers, but all of them together can be read from there.
     pub fn from_afar(&self, least: f32) -> Shape {
-        self.only(|p, _| (p[1] - p[0]).cross(p[2] - p[0]).length() / 2.0 >= least)
+        let faces: Vec<Facet> = self.faces().filter(|f| f.span().length() > 1e-6).collect();
+        let mut runs: Vec<(&[Facet], Option<Vec3>)> = Vec::new();
+        let mut from = 0;
+        while from < faces.len() {
+            // A line of words is added in one go, in one color and one plane.
+            let mut widest = &faces[from];
+            let mut to = from + 1;
+            while let Some(f) = faces.get(to) {
+                // Slivers are too thin to tell from their corners which way they look.
+                let way = widest.normals[0];
+                let off = (f.at[0] - widest.at[0]).dot(way).abs();
+                if f.colors[0] != widest.colors[0] || off > 0.05 || f.normals[0].dot(way) < 0.98 {
+                    break;
+                }
+                if f.span().length_squared() > widest.span().length_squared() {
+                    widest = f;
+                }
+                to += 1;
+            }
+            let run = &faces[from..to];
+            let words = {
+                let corners = || run.iter().flat_map(|f| f.at);
+                let (low, high) = corners().fold((Vec3::MAX, Vec3::MIN), |(low, high), p| (low.min(p), high.max(p)));
+                let mut size = (high - low).to_array();
+                size.sort_by(f32::total_cmp);
+                (run.len() > 6 && size[1] >= least.sqrt() * 2.0).then_some(high - low)
+            };
+            runs.push((run, words));
+            from = to;
+        }
+        let mut less = Shape::new();
+        for (i, &(run, words)) in runs.iter().enumerate() {
+            // The shadow that words throw on their sign comes right before them, and is too narrow to be seen.
+            let shadow = words.zip(runs.get(i + 1)).is_some_and(|(size, next)| next.0.len() == run.len() && next.1.is_some_and(|n| n.distance(size) < 0.01));
+            run.iter().filter(|f| words.is_some() && !shadow || f.span().length() / 2.0 >= least).for_each(|f| less.put(f));
+        }
+        less
     }
 
     /// The same to the eye from far away, with far fewer faces: nothing ends up further than

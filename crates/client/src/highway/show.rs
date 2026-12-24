@@ -11,12 +11,14 @@ use super::{ROAD, watch};
 use crate::{
     Game,
     audio::GameEvent,
+    callouts::{Callout, Kind},
     binds::{Action, Labels, Names},
     clips::Told,
     finale::thousands,
     hud::{ACCENT, CREAM, DIM, EMPTY, PANEL},
     input::{Controls, Device},
     menu::{Menu, ui::INK},
+    prompts::{Marked, Style},
     net::Session,
     scene::Draw,
     settings::Settings,
@@ -108,7 +110,6 @@ pub fn shot(game: &Game, age: f32, last: (Vec3, Vec3, f32)) -> (Vec3, Vec3, f32)
 enum Label {
     Score,
     Times,
-    Latest,
 }
 
 #[derive(Component)]
@@ -127,13 +128,11 @@ struct Card;
 #[derive(Component)]
 struct Counting;
 
-/// The points as they are shown, which run after the real ones, and what the last were for.
+/// The points as they are shown, which run after the real ones.
 #[derive(Resource, Default)]
 struct Feed {
     shown: f32,
     combo: u32,
-    /// Added up, what for, and how long that has been up.
-    latest: (f32, &'static str, f32),
     /// How much bigger the number is for a moment.
     pop: f32,
     /// The best one was passed in this run.
@@ -200,31 +199,29 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                     .with_children(|bar| _ = bar.spawn((Left, Node { width: percent(0), height: percent(100), ..default() }, BackgroundColor(CREAM))));
             });
         });
-        all.spawn((Label::Latest, fonts.write("", true, 28.0, CREAM), shadow(2.5)));
     });
 }
 
-/// Puts what happened into one line.
+/// Puts what happened into one line, which `callouts` shows under the multiplier.
 fn hear(
     time: Res<Time<Real>>,
-    game: Res<Game>,
+    mut game: ResMut<Game>,
     settings: Res<Settings>,
     session: Res<Session>,
     mut events: MessageReader<GameEvent>,
     mut feed: ResMut<Feed>,
 ) {
-    let w = &game.world;
-    if !w.is_cut_up() {
+    if !game.world.is_cut_up() {
         events.clear();
         return;
     }
+    let Game { world: w, callouts, .. } = &mut *game;
     let dt = time.delta_secs().min(0.05);
     let points = w.points() as f32;
     if points < feed.shown {
         *feed = default();
     }
     let feed = &mut *feed;
-    feed.latest.2 += dt;
     feed.pop = (feed.pop - dt * 5.0).max(0.0);
     // Quick, but one sees it run.
     feed.shown += (points - feed.shown) * (1.0 - (-dt * 11.0).exp());
@@ -238,22 +235,21 @@ fn hear(
             Event::NearMiss(gap, points) => (points, if gap < 0.45 { "PAINT TO PAINT" } else { "CLOSE" }),
             Event::Overtook(points) => (points, "FLYING BY"),
             Event::Bump(_) | Event::Scrape if feed.combo >= STEP && w.combo == 0 => {
-                feed.latest = (0.0, "SCRAPED", 0.0);
+                callouts.feed(Callout::new(Kind::Trouble, "SCRAPED", FEED));
                 continue;
             }
             _ => continue,
         };
-        let goes_on = feed.latest.2 < FEED && feed.latest.0 > 0.0;
-        let sum = points + if goes_on { feed.latest.0 } else { 0.0 };
         // Merely fast is the least there is to say.
-        let what = if goes_on && what == "FLYING BY" { feed.latest.1 } else { what };
-        feed.latest = (sum, what, 0.0);
+        let what = if what == "FLYING BY" { callouts.fed().unwrap_or(what).into() } else { what.to_string() };
+        callouts.feed(Callout::new(Kind::Cut, what, FEED).worth(points));
         feed.pop = feed.pop.max((points / 900.0).clamp(0.25, 1.0));
     }
     feed.combo = w.combo;
     let best = if w.is_guided() { session.own_best() } else { settings.cut_up_best };
     if !feed.beaten && best > 0 && w.points() > best && w.phase == sim::Phase::Playing {
-        (feed.beaten, feed.latest) = (true, (0.0, "NEW BEST", -1.2));
+        feed.beaten = true;
+        callouts.feed(Callout::new(Kind::Golf, "NEW BEST", FEED + 1.2));
     }
 }
 
@@ -279,17 +275,6 @@ fn draw(
         let (new, ink) = match label {
             Label::Score => (thousands(feed.shown as u32), CREAM),
             Label::Times => (format!("x{times}"), if times > 1 { ACCENT } else { DIM }),
-            Label::Latest => {
-                let (points, what, age) = feed.latest;
-                let ink = if what == "NEW BEST" { ACCENT } else { CREAM };
-                // Goes without blinking.
-                let ink = ink.with_alpha(((FEED - age) / 0.3).clamp(0.0, 1.0));
-                match what {
-                    _ if age > FEED => (String::new(), ink),
-                    _ if points > 0.0 => (format!("+{}  {what}", thousands(points as u32)), ink),
-                    _ => (what.into(), ink),
-                }
-            }
         };
         if text.0 != new {
             text.0 = new;
@@ -343,8 +328,7 @@ fn card(
             let watch = names.one(Action::Camera).filter(|_| others).map_or(String::new(), |key| format!("      {key} to watch"));
             format!("{} to go again{watch}", watch::again(&names))
         }
-        (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      Esc for the menu"),
-        (Device::Keyboard, None) => format!("{confirm} to go again      Esc for the menu"),
+        (Device::Keyboard, Some(key)) => format!("{key} or {confirm} to go again      {} for the menu", names.menu()),
         _ => format!("{confirm} to go again      {} for the menu", names.menu()),
     };
     const HEADLINES: [&str; 5] = ["WRECKED", "OUT OF ROOM", "THAT WAS A TRUCK", "NO GAP THERE", "CALL A TOW"];
@@ -407,7 +391,7 @@ fn card(
             });
         }
         all.spawn(rule());
-        all.spawn(fonts.write(hint, false, 23.0, CREAM));
+        all.spawn(Marked::new(hint, Style { size: 23.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }));
     });
 }
 

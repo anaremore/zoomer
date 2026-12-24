@@ -227,7 +227,7 @@ fn hunt(round: &Round, spikes: Option<String>) -> String {
         return "Hold them there!".into();
     }
     match spikes {
-        Some(key) if chase.can_spike && chase.in_sight && tick > GO_TICK + SPIKES_AT && round.game.world.foot.is_none() => format!("{key}: spikes in front of them"),
+        Some(key) if chase.can_spike && chase.in_sight && tick > GO_TICK + SPIKES_AT && round.game.world.foot.is_none() => format!("{key} Spikes in front of them"),
         _ if round.age() < 5 * TICK_RATE => "Box them in, or ram the loot out of them".into(),
         _ => String::new(),
     }

@@ -23,6 +23,7 @@ use crate::{
     input::Device,
     net::{Find, Player, Room, Session, Status},
     people::{Slot, cast, stage},
+    prompts::{Look, key, mark},
     voice::{NO_MIC, Voice},
     results,
     update::{Step, Updates},
@@ -66,7 +67,7 @@ pub fn build(v: &View) -> El {
     let content = match v.page {
         Page::Main => main_menu(v, rows),
         Page::Setup => setup(v, rows),
-        Page::Driver => driver(v.settings, v.menu.before, rows),
+        Page::Driver => driver(v.settings, v.menu.before, rows, &v.names.confirm()),
         Page::Emotes => emotes(v, rows),
         Page::Shop => goods::page(v, rows),
         Page::Records => records(v, rows),
@@ -92,13 +93,21 @@ pub fn build(v: &View) -> El {
         Page::Update => update(v, rows),
     };
     let hint = if v.wheel.device.is_some() {
-        "Mouse or arrow keys, Enter, Esc      Wheel: red dial to move, plus and minus to change, X to choose, O to go back".into()
+        {
+            let names = Names { device: Device::Wheel, ..v.names };
+            let own = |look, name| mark(look, name);
+            format!(
+                "{} {} {} {}      Wheel: {} to move, {} {} to change, {} to choose, {} to go back",
+                own(Look::Mouse, "Mouse"), own(Look::Arrows, "Arrow keys"), key("Enter"), key("Esc"),
+                own(Look::Dial, "Red dial"), own(Look::Minus, "Minus"), own(Look::Plus, "Plus"), names.confirm(), names.back(),
+            )
+        }
     } else if v.pad.is_some() {
         let names = Names { device: Device::Gamepad, ..v.names };
         let (choose, back) = (names.confirm(), names.back());
-        format!("Mouse, arrow keys or left stick to move      Enter or {choose} to choose      Esc or {back} to go back")
+        format!("{} {} {} to move      {} {choose} to choose      {} {back} to go back", mark(Look::Mouse, "Mouse"), mark(Look::Arrows, "Arrow keys"), mark(Look::Stick, "Left stick"), key("Enter"), key("Esc"))
     } else {
-        String::from("Mouse or arrow keys to move      Enter to choose      Esc to go back")
+        format!("{} {} to move      {} to choose      {} to go back", mark(Look::Mouse, "Mouse"), mark(Look::Arrows, "Arrow keys"), key("Enter"), key("Esc"))
     };
     El::new(Node {
         position_type: PositionType::Absolute,
@@ -131,11 +140,7 @@ pub fn heading(text: &str) -> El {
 
 fn main_menu(v: &View, rows: Rows) -> Vec<El> {
     vec![
-        // The full stop is the ball.
-        El::new(Node { align_items: AlignItems::End, column_gap: px(14), ..default() }).kids([
-            bold("ZOOMER", 190.0, CREAM).shadow(9.0),
-            column(0.0).kids([dot(48.0, PINK), space(66.0)]),
-        ]),
+        El { logo: true, ..El::new(crate::logo::node()) },
         panel(470.0).kids([
             rows.button(Id::Solo, "Play solo", 41.0),
             rows.button(Id::Multiplayer, "Multiplayer", 41.0),
@@ -484,7 +489,7 @@ impl El {
 }
 
 /// Pick somebody ready-made, or change them piece by piece.
-fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: Rows) -> Vec<El> {
+fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: Rows, confirm: &str) -> Vec<El> {
     let who = &settings.driver;
     let person = &cast::CAST[who.voice as usize];
     let own = cast::ready_made(who).is_none();
@@ -520,7 +525,7 @@ fn driver(settings: &Settings, before: Option<crate::people::Character>, rows: R
     let clothes = panel(800.0)
         .kids([rows.choice(Id::Preset, "Driver", name)])
         .kids(slots)
-        .kids([medium("Left and right to change. Enter for the colors.", 18.0, DIM).inset()])
+        .kids([medium(format!("Left and right to change. {confirm} for the colors."), 18.0, DIM).inset()])
         .kids(before.map(|_| rows.button(Id::AsBefore, "Back to how I was", 30.0)));
     let mut portrait = portrait(settings);
     portrait = portrait.kids([
@@ -651,7 +656,7 @@ fn records(v: &View, rows: Rows) -> Vec<El> {
     let focused = v.menu.focus.and_then(|f| if let Id::Record(i) = f { b.rows().get(usize::from(i)) } else { None });
     let watch = match focused {
         _ if b.is_fetching() => "Getting the round...",
-        Some(r) if b.can_watch(r) => "Enter to watch this round",
+        Some(r) if b.can_watch(r) => &format!("{} Watch this round", v.names.confirm()),
         Some(_) if c.solo => "Only the best rounds are kept to be watched",
         Some(_) => "Matches can't be watched",
         None if c.solo && !b.rows().is_empty() => "Choose a round to watch it",
@@ -1122,7 +1127,7 @@ fn chat_box(v: &View, rows: Rows, width: f32, height: f32) -> El {
         row.node.flex_shrink = 0.0;
         row
     }));
-    panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, "Press T to write", width - 130.0)])
+    panel(width).kids([said, rows.field(Id::Say, "Say", v.draft, &format!("Press {} to write", key("T")), width - 130.0)])
 }
 
 pub fn wanted_bots(room: &Room) -> String {
@@ -1654,7 +1659,8 @@ fn pause(v: &View, rows: Rows) -> Vec<El> {
             let row = if voices { rows.choice(id, &p.name, &volume) } else { rows.setting(id, &p.name, [bold(volume, 27.0, rows.ink(id, CREAM))]) };
             row.kids([more(rows.ink(id, DIM))])
         });
-        let note = if voices { "Left and right: how loud they are. Enter: mute them and more." } else { "Enter: mute them and more." };
+        let more = format!("{} Mute them and more", v.names.confirm());
+        let note = if voices { format!("Left and right: how loud they are.   {more}") } else { more };
         all.push(panel(860.0).kids(rows).kids([medium(note, 20.0, DIM).inset()]));
     }
     if online {
@@ -1825,7 +1831,7 @@ fn add_friend(v: &View, rows: Rows) -> Vec<El> {
                 You can also choose somebody in a lobby or on the results.";
     let mut both = line(22.0).kids([
         panel(930.0).kids([
-            rows.field(Id::FriendCode, "Their code", &v.menu.friend_code, "Type it, or press Ctrl+V", 620.0),
+            rows.field(Id::FriendCode, "Their code", &v.menu.friend_code, &format!("Type it, or press {} {}", key("Ctrl"), key("V")), 620.0),
             rows.button(Id::Paste, "Paste", 30.0),
             answer(v).wrap(860.0).inset(),
             space(4.0),

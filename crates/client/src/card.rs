@@ -381,8 +381,8 @@ pub fn waiting(game: &Game, session: &Session, names: Names) -> Option<[String; 
         let until = room.green.map_or(u32::MAX, |g| g.until.saturating_sub(game.world.tick)) as f32 / TICK_RATE as f32;
         let most = time_left(game).map_or(String::new(), |t| format!(", {} at most", clock(t.min(until))));
         let (view, on) = (names.hint(Action::Camera), names.hint(Action::Door));
-        let watch = if game.spectates.is_some() { format!("{view}: the next one, or back to you") } else { format!("{view}: watch them") };
-        let on = if is_eager(room) { "You are ready to go on".into() } else { format!("{on}: ready to go on") };
+        let watch = if game.spectates.is_some() { format!("{view} The next one, or back to you") } else { format!("{view} Watch them") };
+        let on = if is_eager(room) { "You are ready to go on".into() } else { format!("{on} Ready to go on") };
         text = format!("{text}\n{who}{most}\n{watch}    {on}").trim_start().into();
     }
     Some([say, text])
@@ -488,8 +488,8 @@ fn watched(
         };
         let others = if game.world.is_cut_up() { session.runners.len() } else { session.remotes.len() };
         let more = who.is_some() && others > 1;
-        strip = strip.kids(more.then(|| medium(format!("{}: the next one", names.hint(Action::Camera)), 21.0, DIM)));
-        strip = strip.kids([medium(format!("{}: menu", names.menu()), 21.0, DIM)]);
+        strip = strip.kids(more.then(|| medium(format!("{} The next one", names.hint(Action::Camera)), 21.0, DIM)));
+        strip = strip.kids([medium(format!("{} Menu", names.menu()), 21.0, DIM)]);
         let full = Node { position_type: PositionType::Absolute, width: percent(100), bottom: px(34), justify_content: JustifyContent::Center, ..default() };
         El::new(full).kids([strip])
     });

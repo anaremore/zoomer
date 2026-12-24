@@ -10,7 +10,7 @@ use super::{AMBER, BEAM, BLUE, CREAM, DARK, ORANGE, ROAD, STRAW, WOOD, ground::{
 use crate::{
     art::{Rgb, Shape, build_all},
     courses::Piece,
-    studio::text,
+    signs::{self, Corner, Face, Icon},
     track::at,
 };
 
@@ -188,7 +188,7 @@ fn bunting(m: &mut Shape, a: Vec3, b: Vec3, sag: f32) {
 }
 
 /// A banner over the whole road, on two posts wrapped in cloth.
-fn banner(line: &str, color: Rgb) -> Shape {
+fn banner(line: &str, color: Rgb, what: Icon) -> Shape {
     let mut m = Shape::new();
     let half = HALF_ROAD + 1.4;
     for side in [-1.0f32, 1.0] {
@@ -204,42 +204,59 @@ fn banner(line: &str, color: Rgb) -> Shape {
     for y in [7.42, 9.98] {
         m.cube(v(0.0, y, 0.0), v(half * 2.0 - 0.6, 0.2, 0.24), CREAM);
     }
-    text(&mut m, line, v(0.0, 8.7, 0.12), 1.75, half * 2.0 - 3.0, CREAM);
+    signs::shaded(&mut m, Face::Slab, line, v(0.0, 8.7, 0.1), 2.5, half * 2.0 - 6.4, (CREAM, signs::fade(color, DARK, 0.6)));
+    for side in [-1.0, 1.0] {
+        signs::icon(&mut m, what, v(side * (half - 1.9), 8.7, 0.12), 1.9, (AMBER, color));
+    }
+    // Little flags along the lower edge.
+    let count = 24;
+    let wide = (half * 2.0 - 0.6) / count as f32;
+    for i in 0..count {
+        let x = -half + 0.3 + i as f32 * wide;
+        let p = [v(x, 7.34, 0.0), v(x + wide / 2.0, 6.7, 0.0), v(x + wide, 7.34, 0.0)];
+        let color = [CREAM, color, AMBER][i % 3];
+        m.tri(p[0], p[1], p[2], color).tri(p[2], p[1], p[0], color);
+    }
     m
 }
 
-const BANNERS: [(f32, &str, Rgb); 6] = [
-    (34.0, "NO ENGINES BEYOND THIS POINT", BLUE),
-    (655.0, "THIS IS A DOWNHILL LIE", ORANGE),
-    (1148.0, "GRAVITY: STILL FREE", 0x3E8A72),
-    (1612.0, "BRAKES ARE FOR QUITTERS", BLUE),
-    (2128.0, "KEEP YOUR HEAD DOWN", 0x3E8A72),
-    (2592.0, "ALMOST PAR FOR THE CURSE", ORANGE),
+const BANNERS: [(f32, &str, Rgb, Icon); 6] = [
+    (34.0, "NO ENGINES BEYOND THIS POINT", BLUE, Icon::Mountain),
+    (655.0, "THIS IS A DOWNHILL LIE", ORANGE, Icon::Flag),
+    (1148.0, "GRAVITY: STILL FREE", 0x3E8A72, Icon::Ball),
+    (1612.0, "BRAKES ARE FOR QUITTERS", BLUE, Icon::Tire),
+    (2128.0, "KEEP YOUR HEAD DOWN", 0x3E8A72, Icon::Eye),
+    (2592.0, "ALMOST PAR FOR THE CURSE", ORANGE, Icon::Star),
 ];
 
 /// Everybody who paid for a board. None of them exist.
-const SPONSORS: [(&str, Rgb, Rgb); 10] = [
-    ("19TH HOLE SODA", 0x8A3F6A, CREAM),
-    ("BOGEY BRAKES  ALMOST STOP", DARK, AMBER),
-    ("DIVOT & SONS  TURF REPAIR", 0x3E8A72, CREAM),
-    ("SLICE PIZZA", ORANGE, CREAM),
-    ("MULLIGAN INSURANCE  TRY AGAIN", BLUE, CREAM),
-    ("SHANK'S HAY", AMBER, DARK),
-    ("LOST BALL HOTLINE", CREAM, DARK),
-    ("PAR AVION", 0x5B9BD0, CREAM),
-    ("BUNKER BED & BREAKFAST", 0xD9B277, DARK),
-    ("FORE CAST  WEATHER", CREAM, BLUE),
+const SPONSORS: [(Icon, Face, &str, &str, [Rgb; 3]); 10] = [
+    (Icon::Soda, Face::Fat, "19TH HOLE", "SODA", [0x8A3F6A, CREAM, AMBER]),
+    (Icon::Tire, Face::Slab, "BOGEY BRAKES", "ALMOST STOP", [DARK, AMBER, ORANGE]),
+    (Icon::Shovel, Face::Script, "Divot & Sons", "TURF REPAIR", [0x3E8A72, CREAM, AMBER]),
+    (Icon::Pizza, Face::Fat, "Slice", "PIZZA", [ORANGE, CREAM, AMBER]),
+    (Icon::Umbrella, Face::Slab, "MULLIGAN", "INSURANCE  TRY AGAIN", [BLUE, CREAM, AMBER]),
+    (Icon::Bale, Face::West, "Shank's", "HAY", [AMBER, DARK, CREAM]),
+    (Icon::Phone, Face::Block, "LOST BALL", "HOTLINE", [CREAM, DARK, ORANGE]),
+    (Icon::Plane, Face::Deco, "PAR AVION", "ALMOST ALWAYS ON COURSE", [0x5B9BD0, CREAM, DARK]),
+    (Icon::Bed, Face::Cinema, "Bunker", "BED & BREAKFAST", [0xD9B277, DARK, CREAM]),
+    (Icon::Cloud, Face::Deco, "FORE CAST", "WEATHER", [CREAM, BLUE, ORANGE]),
 ];
 
 fn board(i: usize) -> Shape {
-    let (line, color, ink) = SPONSORS[i % SPONSORS.len()];
+    let (what, face, line, small, [color, ink, spot]) = SPONSORS[i % SPONSORS.len()];
     let mut m = Shape::new();
-    m.cube(v(0.0, 2.35, 0.0), v(8.0, 1.7, 0.14), color);
-    m.cube(v(0.0, 3.26, 0.0), v(8.2, 0.14, 0.24), WOOD);
+    let c = v(0.0, 2.4, 0.07);
+    signs::board(&mut m, c, (8.6, 2.1), Corner::Round(0.22), (0.14, 0.1), WOOD, color);
+    // The picture is on ground of its own that ends in a slant.
+    let p = |x: f32, y: f32| c + v(x, y, 0.015);
+    m.quad(p(-4.1, -0.93), p(-2.3, -0.93), p(-1.85, 0.93), p(-4.1, 0.93), spot);
+    signs::icon(&mut m, what, c + v(-3.1, 0.0, 0.03), 1.5, (color, spot));
+    signs::write(&mut m, face, line, c + v(1.0, 0.26, 0.02), 1.6, 5.4, ink);
+    signs::write(&mut m, Face::Deco, small, c + v(1.0, -0.55, 0.02), 0.72, 5.2, ink);
     for x in [-3.4, 0.0, 3.4] {
         m.rod(v(x, -1.8, -0.2), v(x, 3.2, -0.2), 0.09, 5, WOOD);
     }
-    text(&mut m, line, v(0.0, 2.35, 0.09), 1.05, 7.3, ink);
     m
 }
 
@@ -300,8 +317,11 @@ pub fn golf_ball(radius: f32, color: Rgb, dimple: Rgb) -> Shape {
 fn hut() -> Shape {
     let mut m = Shape::new();
     m.add(&chalet(6.0, 4), Transform::default());
-    m.cube(v(0.0, 8.0, 7.9), v(9.0, 1.9, 0.2), BLUE);
-    text(&mut m, "THE FIRST TEE", v(0.0, 8.0, 8.05), 1.25, 8.2, CREAM);
+    signs::board(&mut m, v(0.0, 8.0, 8.0), (9.8, 2.3), Corner::Notch(0.4), (0.2, 0.16), WOOD, BLUE);
+    signs::shaded(&mut m, Face::Slab, "THE FIRST TEE", v(0.0, 8.0, 8.05), 1.9, 6.6, (CREAM, DARK));
+    for side in [-1.0, 1.0] {
+        signs::icon(&mut m, Icon::Flag, v(side * 4.0, 8.0, 8.05), 1.2, (AMBER, BLUE));
+    }
     m
 }
 
@@ -322,7 +342,7 @@ fn engines() -> Shape {
     for x in [-3.2, 3.2] {
         m.rod(v(x, -1.5, -1.3), v(x, 4.2, -1.3), 0.1, 5, WOOD);
     }
-    text(&mut m, "LEAVE ENGINES HERE", v(0.0, 3.6, -1.12), 0.85, 6.4, DARK);
+    signs::write(&mut m, Face::Hand, "LEAVE ENGINES HERE", v(0.0, 3.6, -1.12), 1.3, 6.4, DARK);
     m
 }
 
@@ -415,8 +435,8 @@ pub fn build() -> Vec<Piece> {
     put(stand(-26.0, -118.0, 0.0), Box::new(tee));
     put(aside(26.0, -196.0, 0.3), Box::new(hut));
     put(aside(18.6, -160.0, 0.6), Box::new(engines));
-    for (s, line, color) in BANNERS {
-        put(there(0.0, 0.0, s), Box::new(move || banner(line, color)));
+    for (s, line, color, what) in BANNERS {
+        put(there(0.0, 0.0, s), Box::new(move || banner(line, color, what)));
     }
     for (i, &(x, s, turn)) in COWS.iter().enumerate() {
         put(stand(x, s, turn), Box::new(move || cow(i as i32, i == 5)));

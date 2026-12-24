@@ -28,6 +28,8 @@ sdl=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"sdl3-src-$version"/SDL
 part "Simple DirectMedia Layer (SDL) 3, for the steering wheel and gamepads: https://libsdl.org" "$sdl/LICENSE.txt"
 part "HIDAPI, a part of SDL: https://github.com/libusb/hidapi" "$sdl/src/hidapi/LICENSE-orig.txt"
 part "Kanit, the typeface: https://github.com/cadsondemak/kanit" crates/client/src/fonts/Kanit-OFL.txt
+part "The typefaces of the signs, all from https://github.com/google/fonts: Alfa Slab One, Bangers, Barlow Condensed,
+Bungee, Gochi Hand, Limelight, Pacifico, Righteous, Rye, Saira Stencil One, Shrikhand and Tilt Neon" crates/client/src/fonts/Signs-OFL.txt
 part "Fira Mono, a typeface that comes with Bevy: https://github.com/mozilla/Fira
 Digitized data copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
 with Reserved Font Name Fira. Under the SIL Open Font License 1.1, as above." /dev/null

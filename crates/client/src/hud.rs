@@ -15,6 +15,7 @@ use crate::{
     legends::Prize,
     menu::Menu,
     net::{Session, Status},
+    prompts::{Look, Marked, Style, mark},
     scene::Draw,
     settings::Settings,
 };
@@ -190,6 +191,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let hud = || ChildOf(dials);
     crate::parts::spawn(&mut commands, dials, medium.clone());
     crate::hexed::spawn(&mut commands, dials, bold.clone(), medium.clone());
+    crate::callouts::spawn(&mut commands, whole);
 
     commands.spawn((
         hud(),
@@ -317,9 +319,9 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
                 Node { padding: UiRect::axes(px(14), px(4)), ..fits.clone() },
                 BackgroundColor(Color::NONE),
                 children![(
-                    write(Label::Detail, false, 30.0, CREAM),
-                    TextLayout::justify(Justify::Center),
-                    TextShadow { offset: Vec2::splat(2.5), color: Color::srgb(0.14, 0.11, 0.23) },
+                    Label::Detail,
+                    Node { max_width: percent(100), ..default() },
+                    Marked { waits: true, ..Marked::new("", Style { size: 30.0, heavy: false, color: CREAM, shadow: 2.5, center: true, wrap: true }) },
                 )],
             ),
             (
@@ -360,7 +362,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         hud(),
         HelpPanel,
         panel(Node { left: px(28), bottom: px(28), max_width: percent(75), ..default() }),
-        children![write(Label::Help, false, 18.0, CREAM)],
+        children![(Label::Help, Marked::new("", Style { size: 18.0, heavy: false, color: CREAM, shadow: 0.0, center: false, wrap: true }))],
     ));
 }
 
@@ -369,7 +371,7 @@ fn text(
     settings: Res<Settings>,
     session: Res<Session>,
     (controls, key_names): (Res<Controls>, Res<Labels>),
-    mut labels: Query<(&Label, &mut Text, &InheritedVisibility)>,
+    mut labels: Query<(&Label, AnyOf<(&mut Text, &mut Marked)>, &InheritedVisibility)>,
 ) {
     let units = settings.units;
     let w = &game.world;
@@ -406,14 +408,14 @@ fn text(
     let part = part.map_or(String::new(), |n| format!("{}   ", crate::menu::part_number(&n)));
     let helps = labels.iter().any(|(label, _, seen)| matches!(label, Label::Help) && seen.get());
     let chase = crate::getaway::announce(&game, &session, names, advice.as_deref());
-    for (label, mut text, seen) in &mut labels {
+    for (label, (text, marked), seen) in &mut labels {
         let new = match label {
             // Long, and hardly ever on the screen.
             Label::Help if !seen.get() => continue,
             // The list of all buttons may be this high.
             Label::Party if helps => String::new(),
             Label::Party => party_line(&game, &session),
-            Label::Message if !(game.message.1 > 0.0 && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
+            Label::Message if !(game.callouts.is_up() && w.phase == Phase::Playing && w.chase.is_some_and(|c| c.ending.is_none())) && let Some([Some(text), _]) = &chase => text.clone(),
             Label::Detail if let Some([_, Some(text)]) = &chase => text.clone(),
             _ if w.putt.is_some() && let Some(text) = putts(*label, &game, settings.units, waits.as_ref(), advice.as_deref()) => text,
             Label::Speed => units.speed(w.foot.map_or(w.car.speed.abs(), |f| f.pace())),
@@ -472,7 +474,8 @@ fn text(
                 Phase::Done if race => "FINISH!".into(),
                 Phase::Done => "IN THE HOLE!".into(),
                 Phase::Playing if replay => "REPLAY".into(),
-                Phase::Playing if game.message.1 > 0.0 => game.message.0.clone(),
+                // Keeps the place free for `callouts`, so that what goes under it does.
+                Phase::Playing if game.callouts.is_up() => " ".into(),
                 Phase::Playing if w.is_ghost() => {
                     w.haunting_left().map_or(String::new(), |left| format!("{:.0}", left.ceil()))
                 }
@@ -549,8 +552,10 @@ fn text(
             Label::Next => String::new(),
             Label::Help => help(names, &game, online, controls.wheel.device.as_deref()),
         };
-        if text.0 != new {
+        if let Some(mut text) = text.filter(|t| t.0 != new) {
             text.0 = new;
+        } else if let Some(mut marked) = marked.filter(|m| m.text != new) {
+            marked.text = new;
         }
     }
 }
@@ -567,7 +572,7 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     let par: u32 = sim::putt::holes()[holes.clone()].iter().map(|h| h.par).sum();
     let total: u32 = round.card[holes.clone()].iter().sum();
     let playing = w.phase == Phase::Playing && !game.film.is_rolling() && !game.paused;
-    let quiet = playing && game.message.1 <= 0.0;
+    let quiet = playing && !game.callouts.is_up();
     // The first seconds of a hole say what it is about.
     let fresh = round.ticks(w.tick) < 7 * sim::TICK_RATE && strokes == 0;
     Some(match label {
@@ -612,10 +617,10 @@ fn putts(label: Label, game: &Game, units: crate::settings::Units, waits: Option
     })
 }
 
-fn back(game: Res<Game>, texts: Query<&Text>, mut backs: Query<(&Children, &Backed, &mut BackgroundColor)>) {
+fn back(game: Res<Game>, texts: Query<&Text>, marked: Query<&Marked>, mut backs: Query<(&Children, &Backed, &mut BackgroundColor)>) {
     let golf = game.world.putt.is_some();
     for (inside, backed, mut color) in &mut backs {
-        let says = texts.iter_many(inside).flatten().any(|text| !text.is_empty());
+        let says = texts.iter_many(inside).flatten().any(|t| !t.is_empty()) || marked.iter_many(inside).flatten().any(|m| !m.text.is_empty());
         let new = if says && !game.paused && (golf || !backed.golf) { PANEL.with_alpha(0.7) } else { Color::NONE };
         color.set_if_neq(BackgroundColor(new));
     }
@@ -677,17 +682,20 @@ fn help(names: Names, game: &Game, online: bool, wheel: Option<&str>) -> String 
     };
     let all = Action::ALL.into_iter().filter(|a| a.is_on(device) && shown(a) && !phrase(a));
     let mut items: Vec<String> =
-        all.filter_map(|a| Some(format!("{}: {}", a.name(device), names.all(device, a)?))).collect();
+        all.filter_map(|a| Some(format!("{} {}", names.all(device, a)?, a.name(device)))).collect();
     let phrases: Vec<_> = Action::ALL.into_iter().filter(|a| phrase(a) && online).filter_map(|a| names.one(a)).collect();
     if !phrases.is_empty() {
-        items.push(format!("Quick phrases: {}", phrases.join(", ")));
+        items.push(format!("{} Quick phrases", phrases.join(" ")));
     }
     items.push(match device {
-        Device::Keyboard => "Look around: right mouse button".into(),
-        Device::Gamepad => "Look around: the other stick".into(),
+        Device::Keyboard => format!("{} Look around", mark(Look::RightMouse, "Right mouse button")),
+        Device::Gamepad => {
+            let right = settings.bound(device, Action::Right).iter().flatten().any(|p| matches!(p, crate::binds::Press::Axis(2 | 3, _)));
+            format!("{} Look around", mark(Look::Stick, if right { "Left stick" } else { "Right stick" }))
+        }
         Device::Wheel => format!("{}: strength {:.0}%", wheel.unwrap_or("No wheel"), settings.wheel_strength * 100.0),
     });
-    items.push(format!("Menu: {}", names.menu()));
+    items.push(format!("{} Menu", names.menu()));
     let mut text = items.chunks(3).map(|c| c.join("      ")).collect::<Vec<_>>().join("\n");
     if !online {
         let mode = if game.mode == Mode::Race { "Race" } else { "Golf" };

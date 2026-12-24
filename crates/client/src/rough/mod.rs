@@ -12,7 +12,8 @@ use sim::{Mode, Road};
 use crate::{
     art::{Lamp, Rgb, Shape, Surface, scatter},
     courses::{Less, Piece},
-    lettering::letters,
+    lettering::letters_in,
+    signs::{self, Ad, Corner, Face, Front, Icon, neon, write},
     track::{at, facing},
 };
 
@@ -58,22 +59,6 @@ fn rand(a: i32, b: i32) -> f32 {
 
 fn any<T: Copy>(from: &[T], r: f32) -> T {
     from[((r * from.len() as f32) as usize).min(from.len() - 1)]
-}
-
-/// Words in the x-y plane facing +z, no wider than `most`.
-fn words(m: &mut Shape, text: &str, place: Vec3, height: f32, most: f32, color: Rgb) {
-    let mut it = Shape::new();
-    let wide = letters(&mut it, text, height, color);
-    m.add(&it, Transform::from_translation(place).with_scale(Vec3::new((most / wide).min(1.0), 1.0, 1.0)));
-}
-
-/// The same, lit from inside.
-fn neon(m: &mut Shape, text: &str, place: Vec3, height: f32, most: f32, color: Rgb) {
-    let mut it = Shape::new();
-    it.glowing();
-    let wide = letters(&mut it, text, height, color);
-    let narrow = (most / wide).min(1.0);
-    m.add(&it, Transform::from_translation(place).with_scale(Vec3::new(narrow, 1.0, 1.0)));
 }
 
 /// A wire hanging between two places.
@@ -142,7 +127,7 @@ impl Plot {
     /// Words lying on the road, stretched to be read from a car.
     fn painted(&mut self, text: &str, x: f32, s: f32, height: f32, color: Rgb) {
         let mut it = Shape::new();
-        letters(&mut it, text, height, color);
+        letters_in(&mut it, Face::Road, text, height * 1.1, color);
         let lie = stand(x, 0.017, s, 0.0) * Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
             .with_scale(v(1.0, 3.2, 1.0));
         self.at(s).add(&it, lie);

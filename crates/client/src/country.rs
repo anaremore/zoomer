@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use sim::{COURSE_LENGTH, GRID, Road};
 
 use crate::{
-    art::{Rgb, Shape},
+    art::{Rgb, Shape, scatter},
     courses::Piece,
     crowd::{Holds, Rows, Seat, Way, beside},
-    lettering::letters,
+    signs::{Corner, Face, Icon, board, icon, write},
     people::Character,
     track::{at, facing},
 };
@@ -70,19 +70,36 @@ pub fn fans() -> Vec<Vec<Seat>> {
     all
 }
 
-/// Two posts and a board with something on it. The front is +z.
-pub fn sign(lines: &[&str], wide: f32, size: f32) -> Shape {
+/// Planks on two posts, with a line on each, painted by hand by whoever put them up. The front is +z.
+pub fn sign(lines: &[&str], wide: f32, size: f32, what: Icon) -> Shape {
     let mut m = Shape::new();
-    let high = size * 1.5 * lines.len() as f32 + 0.2;
+    let step = size * 1.42;
+    let high = step * lines.len() as f32;
     for x in [-1.0, 1.0] {
-        m.rod(Vec3::new(x * (wide / 2.0 - 0.15), -0.4, -0.04), Vec3::new(x * (wide / 2.0 - 0.15), 2.0 + high, -0.04), 0.05, 5, POST);
+        m.rod(Vec3::new(x * (wide / 2.0 - 0.7), -0.4, -0.1), Vec3::new(x * (wide / 2.0 - 0.7) * 1.02, 2.2 + high, -0.1), 0.07, 5, POST);
     }
-    m.cube(Vec3::new(0.0, 1.95 + high / 2.0, 0.03), Vec3::new(wide, high, 0.05), BOARD);
     for (i, line) in lines.iter().enumerate() {
+        let r = |k: i32| scatter(line.len() as i32 * 7 + i as i32, k) - 0.5;
+        // No two planks are as long, and none is level.
         let mut it = Shape::new();
-        let long = letters(&mut it, line, size, PAINT);
-        let y = 1.95 + high - 0.1 - size * 1.5 * (i as f32 + 0.5);
-        m.add(&it, Transform::from_xyz(0.0, y, 0.065).with_scale(Vec3::new(((wide - 0.3) / long).min(1.0), 1.0, 1.0)));
+        let long = wide + r(1) * 0.7;
+        board(&mut it, Vec3::ZERO, (long, step * 0.93), Corner::Cut(size * 0.12), (0.08, 0.0), POST, if i % 2 == 0 { BOARD } else { 0xF7E2B8 });
+        for (x, y) in [(-1.0, 0.24), (1.0, 0.24), (-1.0, -0.24), (1.0, -0.24)] {
+            it.cube(Vec3::new(x * (wide / 2.0 - 0.7), y * step, 0.01), Vec3::splat(0.07), 0x6B4A45);
+        }
+        let ends = [(-1.0f32, i == 0), (1.0, i + 1 == lines.len())];
+        let room = size * 1.1;
+        let mut middle = 0.0;
+        for (side, used) in ends {
+            if used {
+                icon(&mut it, what, Vec3::new(side * (long / 2.0 - 0.3 - room / 2.0), 0.0, 0.03), room, (0xE0733C, BOARD));
+                middle -= side * room / 2.0;
+            }
+        }
+        let most = long - 0.7 - room * ends.iter().filter(|e| e.1).count() as f32;
+        write(&mut it, Face::Hand, line, Vec3::new(middle, 0.0, 0.03), size * 1.35, most, PAINT);
+        let tilt = Quat::from_rotation_z(r(2) * 0.05);
+        m.add(&it, Transform::from_xyz(r(3) * 0.2, 2.15 + high - step * (i as f32 + 0.5), 0.0).with_rotation(tilt));
     }
     m
 }
@@ -107,8 +124,8 @@ pub fn build() -> Vec<Piece> {
         }
     }
     // The boards face whoever is coming.
-    m.add(&sign(&["LONG DRIVE FAN CLUB", "BOTH MEMBERS"], 7.0, 0.78), stand(18.6, CLUB + 1.4, -0.6));
-    m.add(&sign(&["NON-MEMBERS"], 4.4, 0.72), stand(18.2, CLUB + 13.5, -0.6));
+    m.add(&sign(&["LONG DRIVE FAN CLUB", "BOTH MEMBERS"], 7.6, 0.8, Icon::Flag), stand(18.6, CLUB + 1.4, -0.6));
+    m.add(&sign(&["NON-MEMBERS"], 6.0, 0.76, Icon::Ball), stand(18.2, CLUB + 13.5, -0.6));
     // A rope keeps them apart.
     for ds in [2.6, 5.0] {
         m.add(Shape::new().rod(Vec3::ZERO, Vec3::Y * 0.95, 0.04, 6, POST), stand(14.6, CLUB + ds, 0.0));
@@ -127,6 +144,6 @@ pub fn build() -> Vec<Piece> {
     let mut cooler = Shape::new();
     cooler.cube(Vec3::new(0.0, 0.25, 0.0), Vec3::new(0.5, 0.42, 0.75), 0x4FA8DC).cube(Vec3::new(0.0, 0.50, 0.0), Vec3::new(0.54, 0.09, 0.79), BOARD);
     m.add(&cooler, stand(-15.7, PICNIC + 2.7, 0.0));
-    m.add(&sign(&["DAD, WE MOVED TO", "THE OTHER SIDE"], 5.6, 0.7), stand(-17.6, PICNIC + 8.0, 0.6));
+    m.add(&sign(&["DAD, WE MOVED TO", "THE OTHER SIDE"], 6.2, 0.74, Icon::Sun), stand(-17.6, PICNIC + 8.0, 0.6));
     vec![m.into()]
 }

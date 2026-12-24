@@ -124,6 +124,10 @@ pub struct OnRoad;
 /// A lamp over the start: which one, and whether it is the green one.
 #[derive(Component)]
 struct StartLamp(usize, bool);
+
+/// What the start lights hang on.
+#[derive(Component)]
+struct StartGate;
 /// A lit police lamp, on the left (-1) or right (1).
 #[derive(Component)]
 struct Strobe(f32);
@@ -751,7 +755,7 @@ pub fn race_finish() -> Shape {
         sign.cube(Vec3::Z * -0.09, Vec3::new(7.2, 2.2, 0.18), ACCENT);
         sign.cube(Vec3::Z * -0.04, Vec3::new(6.8, 1.8, 0.18), DARK);
         let mut words = Shape::new();
-        crate::lettering::letters(&mut words, "FINISH", 1.5, PAINT);
+        crate::lettering::letters_in(&mut words, crate::signs::Face::Slab, "FINISH", 1.6, PAINT);
         sign.add(&words, Transform::from_xyz(0.0, 0.0, 0.08));
         m.add(&sign, Transform::from_xyz(0.0, (low + high) / 2.0, z).with_rotation(Quat::from_rotation_y(turn)));
     }
@@ -1245,7 +1249,7 @@ pub fn spawn_world(
     }
     let start = if gate { along(road, sim::GRID + START_GATE) } else { palace::start() };
     if gate {
-        commands.spawn((Ground, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
+        commands.spawn((Ground, StartGate, Mesh3d(look.start.clone()), MeshMaterial3d(look.ink.clone()), start));
     }
     // Nobody waits for them on the endless road.
     for i in 0..if road == Road::CutUp { 0 } else { 3 } {
@@ -1558,14 +1562,18 @@ fn lean(car: &sim::Car) -> Quat {
         * wear::sag(&car.damage)
 }
 
-/// Three amber lamps light up one by one, then all turn green.
-fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>) {
+/// Three amber lamps light up one by one, then all turn green. Not behind the menus, where they would hang behind the logo.
+fn start_lamps(game: Res<Game>, mut lamps: Query<(&StartLamp, &mut Visibility)>, mut gates: Query<&mut Visibility, (With<StartGate>, Without<StartLamp>)>) {
     let w = &game.world;
     let lit = match w.phase {
         Phase::Ready(left) if left <= sim::COUNTDOWN => (sim::COUNTDOWN - left) as usize + 1,
         _ => 0,
     };
-    let go = matches!(w.phase, Phase::Playing) && w.clock < 4.0;
+    let go = matches!(w.phase, Phase::Playing) && w.clock < 4.0 && !game.backdrop;
+    let lit = if game.backdrop { 0 } else { lit };
+    for mut v in &mut gates {
+        v.set_if_neq(if game.backdrop { Visibility::Hidden } else { Visibility::Inherited });
+    }
     for (lamp, mut v) in &mut lamps {
         let on = if lamp.1 { go } else { !go && lamp.0 < lit };
         v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });

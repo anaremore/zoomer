@@ -692,7 +692,7 @@ fn show(
     settings: Res<Settings>,
     time: Res<Time<Real>>,
     mut friends: ResMut<Friends>,
-    mut strip: Single<&mut Visibility, With<Strip>>,
+    strip: Single<(&mut Visibility, &mut Node), With<Strip>>,
     mut words: Single<&mut Text, With<Words>>,
     mut sounds: MessageWriter<UiSound>,
     mut now: Local<Option<(Notice, f32)>>,
@@ -720,5 +720,11 @@ fn show(
             sounds.write(UiSound::Move);
         }
     }
-    strip.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let (mut seen, mut node) = strip.into_inner();
+    seen.set_if_neq(if now.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    // The name of the game is at the top of the main menu.
+    let (top, bottom) = if menu.is_home() { (Val::Auto, px(24)) } else { (px(20), Val::Auto) };
+    if node.top != top {
+        (node.top, node.bottom) = (top, bottom);
+    }
 }

@@ -13,6 +13,8 @@
 //!   looks at, and how wide it sees. `to=` is where it is at the end of a clip.
 //! - `spot=X,Y,S,X,Y,S,WIDE`: the same for a camera that stays where it is, across and along the road
 //! - `sees=drift|cut|flip|crash|holed`: people hear of that half a second after the picture or clip begins
+//! - `tells=drift,5.6,2.1,312;crash,6`: this happens to the player that many seconds after the card begins, with the
+//!   points and all, to see the words it brings up. See `told` for what there is
 //! - `empty`: nobody stands beside the road, to see what they cost
 //! - `ball=60`: puts the ball that far ahead at the start
 //! - `x=-1.8`: how far right of the middle of the road the car stays
@@ -104,6 +106,7 @@ struct Card {
     to: Option<[f32; 7]>,
     spot: Option<[f32; 7]>,
     sees: String,
+    tells: Vec<(f32, Event)>,
     ball: f32,
     x: Option<f32>,
     slide: f32,
@@ -204,6 +207,7 @@ impl Card {
                 "from" => c.from = numbers(value)?,
                 "spot" => c.spot = numbers(value)?,
                 "sees" => c.sees = value.into(),
+                "tells" => c.tells = value.split(';').map(told).collect::<Result<_, _>>()?,
                 "to" => c.to = numbers(value)?,
                 "ball" => c.ball = number(value)?,
                 "x" => c.x = Some(number(value)?),
@@ -244,6 +248,39 @@ impl Card {
         let Some([_, _, push, help]) = self.trick.iter().find(|[from, to, ..]| (*from..*to).contains(&t)) else { return sim::Input::default() };
         sim::Input { trick: true, throttle: push.max(0.0), brake: (-push).max(0.0), help: sim::Help::ALL[*help as usize % 3], ..sim::Input::default() }
     }
+}
+
+/// What `tells` can say: a name, when, and the numbers that belong to it.
+fn told(text: &str) -> Result<(f32, Event), String> {
+    let mut parts = text.split(',');
+    let name = parts.next().unwrap_or_default();
+    let numbers: Vec<f32> = parts.filter_map(|n| n.parse().ok()).collect();
+    let n = |i: usize| numbers.get(i).copied().unwrap_or(0.0);
+    let event = match name {
+        "drift" => Event::Drift(n(1), n(2)),
+        "air" => Event::Flew(n(1), n(2), false),
+        "clean" => Event::Flew(n(1), n(2), true),
+        "wall" => Event::WallPass(0.3, n(1)),
+        "cut" => Event::CutUp(0.6, false, n(1)),
+        "last" => Event::CutUp(0.2, false, n(1)),
+        "threaded" => Event::CutUp(0.6, true, n(1)),
+        "near" => Event::NearMiss(0.3, n(1)),
+        "door" => Event::Stunt(sim::studio::Trick::Door, n(1)),
+        "star" => Event::Stunt(sim::studio::Trick::Star, n(1)),
+        "wheelie" => Event::Trick(sim::Move::Wheelie, n(1), n(2)),
+        "endo" => Event::Trick(sim::Move::Endo, n(1), n(2)),
+        "backflip" => Event::Trick(sim::Move::Backflip, n(1), n(2)),
+        "frontflip" => Event::Trick(sim::Move::Frontflip, n(1), n(2)),
+        "stroke" => Event::StyleStroke,
+        "hit" => Event::Hit(n(1)),
+        "crash" => Event::Crash,
+        "thrown" => Event::Died,
+        "borrowed" => Event::GotIn,
+        "sunk" => Event::Sunk(n(1) as u8, n(2) as u32),
+        "next" => Event::NextHole(n(1) as u8),
+        _ => return Err(format!("nothing happens that is called {name:?}")),
+    };
+    Ok((n(0), event))
 }
 
 #[derive(Resource)]
@@ -711,6 +748,7 @@ fn take(
     if let Some(struck) = card.struck.filter(|_| frame == begins + RATE / 4) {
         game.world.car.damage = game.world.car.damage.worse_of(&struck);
     }
+    game.staged.extend(card.tells.iter().filter(|t| (t.0 * RATE as f32) as u32 == frame).map(|t| t.1));
     if frame == begins + RATE / 2 {
         let event = match card.sees.as_str() {
             "drift" => Some(Event::Drift(3.0, 800.0)),

@@ -12,7 +12,8 @@ use super::{CHUNK, COUNT, LAP, ROAD, TUNNEL, Theme, theme};
 use crate::{
     art::{Lamp, Rgb, Shape, Surface, scatter},
     courses::Piece,
-    lettering::letters,
+    lettering::{Face, letters_in},
+    signs::{self, Ad, Corner, Icon},
     place::{self, agave, billboard, bush, cypress, house, olive, rock, umbrella_pine},
     rough,
     scene::{ACCENT, CHROME, DARK, PAINT, ground},
@@ -249,7 +250,7 @@ fn road(plot: &mut Plot) {
     };
     let mut words = Shape::new();
     words.surface(Surface::Wet);
-    letters(&mut words, text, 1.0, PAINT);
+    letters_in(&mut words, Face::Road, text, 1.0, PAINT);
     let (low, high) = words.bounds();
     let size = (3.0 / (high.x - low.x)).min(1.5);
     let s = plot.from + if plot.n.rem_euclid(17) == 4 { 76.0 } else { 4.0 };
@@ -455,16 +456,16 @@ fn coast(plot: &mut Plot) {
         plot.put(&light, -78.0, level(plot.from) + 0.6, plot.from + 50.0, 0.0);
     }
     if plot.n.rem_euclid(6) == 5 && clear(plot, plot.from + 60.0) {
-        const SIGNS: [[(&str, f32, f32); 3]; 5] = [
-            [("DO NOTHING BEACH", 0.95, 0.7), ("NEXT EXIT", 0.6, -0.5), ("AND THE ONE AFTER", 0.45, -1.3)],
-            [("SLOW FOOD", 1.25, 0.7), ("FAST PARKING", 0.7, -0.5), ("ON THE RIGHT", 0.45, -1.3)],
-            [("MIRRORS", 1.3, 0.75), ("USE THEM", 0.75, -0.45), ("WE SELL THEM TOO", 0.45, -1.3)],
-            [("HOTEL MIRAGE", 1.0, 0.7), ("STILL 2 MINUTES AWAY", 0.55, -0.45), ("ALWAYS", 0.5, -1.25)],
-            [("ICE CREAM", 1.25, 0.7), ("IT MELTS", 0.7, -0.45), ("HURRY SAFELY", 0.5, -1.25)],
+        const ADS: [Ad; 5] = [
+            Ad { icon: Icon::Palm, face: Face::Script, big: "Do Nothing Beach", mid: "NEXT EXIT", small: "AND THE ONE AFTER", colors: [0x2F8F98, 0x45A6A8, PAINT, 0xF5B82E] },
+            Ad { icon: Icon::Fish, face: Face::Fat, big: "Slow Food", mid: "Fast parking", small: "ON THE RIGHT", colors: [0xD96A3B, 0xF5B82E, PAINT, 0x2F6F78] },
+            Ad { icon: Icon::Mirror, face: Face::Slab, big: "MIRRORS", mid: "USE THEM", small: "WE SELL THEM TOO", colors: [0x2A3A66, 0x3C5088, PAINT, 0xF5B82E] },
+            Ad { icon: Icon::Sun, face: Face::Cinema, big: "Hotel Mirage", mid: "STILL 2 MINUTES AWAY", small: "ALWAYS", colors: [0xD98A3A, 0xE8A24E, PAINT, 0x2F6F78] },
+            Ad { icon: Icon::Cone, face: Face::Fat, big: "Ice Cream", mid: "It melts", small: "HURRY SAFELY", colors: [0x7A5FA8, 0xF5B82E, PAINT, 0x3FA5A0] },
         ];
-        let which = (plot.n.div_euclid(6)).rem_euclid(SIGNS.len() as i64) as usize;
+        let which = (plot.n.div_euclid(6)).rem_euclid(ADS.len() as i64) as usize;
         let mut sign = Shape::new();
-        billboard(&mut sign, any(&[0x2F6F78, 0xF5B82E, 0xE0733C], plot.r(2, 60)), if which % 2 == 0 { PAINT } else { DARK }, SIGNS[which]);
+        billboard(&mut sign, &ADS[which], [0, 1, 2, 0, 1][which]);
         let s = plot.from + 60.0;
         plot.put(&sign, 21.5, plot.land(21.5, s), s, -0.32);
     }
@@ -543,15 +544,15 @@ fn canyon(plot: &mut Plot) {
         plot.put(&it, x, y, s, plot.r(i, 53) * TAU);
     }
     if plot.n.rem_euclid(6) == 4 && clear(plot, plot.from + 60.0) {
-        const SIGNS: [[(&str, f32, f32); 3]; 4] = [
-            [("LAST GAS", 1.25, 0.7), ("FOR 4 KM", 0.8, -0.45), ("EVERY 4 KM", 0.5, -1.25)],
-            [("SCENIC VIEW", 1.0, 0.7), ("PLEASE DON'T LOOK", 0.6, -0.45), ("AT THIS SPEED", 0.45, -1.25)],
-            [("CACTUS PETTING", 0.95, 0.7), ("OPEN DAILY", 0.6, -0.5), ("BANDAGES EXTRA", 0.45, -1.3)],
-            [("ECHO POINT", 1.1, 0.7), ("POINT", 0.7, -0.45), ("POINT", 0.45, -1.25)],
+        const ADS: [Ad; 4] = [
+            Ad { icon: Icon::Pump, face: Face::Slab, big: "LAST GAS", mid: "For 4 km", small: "EVERY 4 KM", colors: [0xC4532F, 0xF5B82E, PAINT, 0x2F6F78] },
+            Ad { icon: Icon::Eye, face: Face::Cinema, big: "Scenic View", mid: "PLEASE DON'T LOOK", small: "AT THIS SPEED", colors: [0x2F6F78, 0x3E8890, PAINT, 0xF5B82E] },
+            Ad { icon: Icon::Cactus, face: Face::West, big: "Cactus Petting", mid: "OPEN DAILY", small: "BANDAGES EXTRA", colors: [0xE2A23C, 0xEDB658, 0x4A2E3E, 0xFFF3DA] },
+            Ad { icon: Icon::Echo, face: Face::Deco, big: "ECHO POINT", mid: "Point", small: "POINT", colors: [0x7A4A8C, 0xF5B82E, PAINT, 0xE0733C] },
         ];
-        let which = plot.n.div_euclid(6).rem_euclid(SIGNS.len() as i64) as usize;
+        let which = plot.n.div_euclid(6).rem_euclid(ADS.len() as i64) as usize;
         let mut sign = Shape::new();
-        billboard(&mut sign, any(&[0x2F6F78, 0xF5B82E, 0x7A4A8C], plot.r(2, 60)), if which % 2 == 0 { PAINT } else { DARK }, SIGNS[which]);
+        billboard(&mut sign, &ADS[which], [1, 0, 2, 1][which]);
         let s = plot.from + 60.0;
         plot.put(&sign, 21.0, 0.0, s, -0.32);
     }
@@ -615,32 +616,22 @@ fn city(plot: &mut Plot) {
         }
     }
     if plot.n.rem_euclid(5) == 3 && clear(plot, plot.from + 60.0, 40.0) {
-        const SIGNS: [(&str, &str); 6] = [
-            ("SLEEP IS FOR SUNDAYS", "OPEN ALL NIGHT"),
-            ("INSURANCE?", "ASK A FRIEND"),
-            ("YOU ARE HERE", "NOT FOR LONG"),
-            ("BLINK", "TWICE FOR LEFT"),
-            ("NOODLES 24/7", "FORKS ON REQUEST"),
-            ("LOST A MIRROR?", "WE HAVE 400"),
+        const SIGNS: [(Icon, &str, &str); 6] = [
+            (Icon::Moon, "SLEEP IS FOR SUNDAYS", "OPEN ALL NIGHT"),
+            (Icon::Umbrella, "INSURANCE?", "ASK A FRIEND"),
+            (Icon::Star, "YOU ARE HERE", "NOT FOR LONG"),
+            (Icon::Eye, "BLINK", "TWICE FOR LEFT"),
+            (Icon::Bowl, "NOODLES 24/7", "FORKS ON REQUEST"),
+            (Icon::Mirror, "LOST A MIRROR?", "WE HAVE 400"),
         ];
-        let (big, small) = SIGNS[plot.n.div_euclid(5).rem_euclid(SIGNS.len() as i64) as usize];
+        let (what, big, small) = SIGNS[plot.n.div_euclid(5).rem_euclid(SIGNS.len() as i64) as usize];
         let side = if plot.r(3, 70) < 0.5 { -1.0 } else { 1.0 };
-        let color = any(&NEON, plot.r(3, 71));
+        let colors = (any(&NEON, plot.r(3, 71)), any(&[NEON[1], NEON[3], NEON[0]], plot.r(3, 72)));
         let mut sign = Shape::new();
         for x in [-5.0, 5.0] {
             sign.rod(v(x, 0.0, -0.5), v(x, 13.0, -0.5), 0.22, 7, 0x4C4A80);
         }
-        sign.cube(v(0.0, 13.0, 0.0), v(15.0, 5.6, 0.5), 0x201C44);
-        sign.glowing();
-        for (c, size) in [(v(0.0, 15.7, 0.27), v(14.8, 0.14, 0.06)), (v(0.0, 10.3, 0.27), v(14.8, 0.14, 0.06)), (v(-7.35, 13.0, 0.27), v(0.14, 5.5, 0.06)), (v(7.35, 13.0, 0.27), v(0.14, 5.5, 0.06))] {
-            sign.cube(c, size, color);
-        }
-        for (text, height, y, color) in [(big, 1.9, 13.9, NEON[4]), (small, 1.0, 11.6, color)] {
-            let mut words = Shape::new();
-            words.glowing();
-            let wide = letters(&mut words, text, height, color);
-            sign.add(&words, Transform::from_xyz(0.0, y, 0.3).with_scale(v((13.4 / wide).min(1.0), 1.0, 1.0)));
-        }
+        signs::night(&mut sign, v(0.0, 13.0, 0.25), (15.0, 5.6), what, (big, small), colors);
         plot.put(&sign, side * 23.0, 0.0, plot.from + 60.0, -side * 0.3);
     }
 }
@@ -752,28 +743,35 @@ fn gantry(plot: &mut Plot, s: f32) {
         let (a, b) = if i % 2 == 0 { (6.7, 8.0) } else { (8.0, 6.7) };
         m.rod(v(from, a, 0.0), v(from + x / 7.0, b, 0.0), 0.06, 4, steel);
     }
-    let (back, ink) = if night { (0x201C44, NEON[0]) } else { (0x2F5B4C, PAINT) };
-    m.cube(v(3.2, 7.6, 0.25), v(12.6, 3.0, 0.2), PAINT);
-    m.cube(v(3.2, 7.6, 0.29), v(12.3, 2.7, 0.2), back);
-    m.cube(v(-7.4, 7.5, 0.25), v(4.2, 2.4, 0.2), PAINT);
-    m.cube(v(-7.4, 7.5, 0.29), v(3.9, 2.1, 0.2), ACCENT);
+    let (back, ink) = if night { (0x201C44, NEON[0]) } else { (0x2F6B55, PAINT) };
+    let (c, size, corner) = (v(3.2, 7.6, 0.35), (12.8, 3.2), Corner::Round(0.45));
+    let (d, small_size) = (v(-7.4, 7.6, 0.35), (4.3, 3.2));
+    // The number of the exit sits on top, as if there were one.
+    let tab = v(7.4, 9.48, 0.33);
+    signs::board(&mut m, tab, (3.6, 0.9), Corner::Round(0.2), (0.16, 0.08), PAINT, back);
+    signs::board(&mut m, c, size, corner, (0.2, 0.0), if night { 0x4C4A80 } else { PAINT }, back);
+    signs::board(&mut m, d, small_size, corner, (0.2, 0.0), if night { 0x4C4A80 } else { DARK }, if night { back } else { ACCENT });
+    let exit = format!("EXIT {}", ["0", "19", "19 B", "NONE", "SOON"][plot.n.rem_euclid(5) as usize]);
     if night {
+        signs::tube(&mut m, c + Vec3::Z * 0.02, size, corner, 0.16, 0.07, ink);
+        signs::tube(&mut m, d + Vec3::Z * 0.02, small_size, corner, 0.16, 0.07, NEON[1]);
+        signs::neon(&mut m, Face::Tube, big, c + v(0.0, 0.52, 0.03), 1.55, 11.4, NEON[4]);
+        signs::neon(&mut m, Face::Tube, small, c + v(0.0, -0.72, 0.03), 1.05, 11.2, ink);
         m.glowing();
+        signs::write(&mut m, Face::Tube, &exit, tab + Vec3::Z * 0.03, 0.66, 3.0, NEON[1]);
+    } else {
+        signs::rim(&mut m, c + Vec3::Z * 0.02, size, corner, 0.12, 0.07, PAINT);
+        signs::rim(&mut m, d + Vec3::Z * 0.02, small_size, corner, 0.12, 0.07, DARK);
+        signs::write(&mut m, Face::Road, big, c + v(0.0, 0.55, 0.03), 1.95, 11.6, ink);
+        m.cube(c + v(0.0, -0.22, 0.01), v(11.6, 0.05, 0.03), ink);
+        signs::write(&mut m, Face::Road, small, c + v(0.0, -0.82, 0.03), 1.25, 11.2, 0xF7D98A);
+        signs::write(&mut m, Face::Road, &exit, tab + Vec3::Z * 0.03, 0.8, 3.0, PAINT);
     }
-    for (text, height, y) in [(big, 1.15, 8.15), (small, 0.72, 6.95)] {
-        let mut words = Shape::new();
-        if night {
-            words.glowing();
-        }
-        let wide = letters(&mut words, text, height, ink);
-        m.add(&words, Transform::from_xyz(3.2, y, 0.41).with_scale(v((11.4 / wide).min(1.0), 1.0, 1.0)));
+    // Arrows down to the lanes for people in a hurry.
+    for x in [-1.0, 1.0] {
+        signs::arrow(&mut m, d + v(x, 0.0, 0.03), 2.1, -FRAC_PI_2, if night { NEON[1] } else { DARK });
     }
-    // An arrow down to the lanes for people in a hurry.
-    for x in [-8.3, -6.5] {
-        let p = |dx: f32, dy: f32| v(x + dx, 7.5 + dy, 0.41);
-        m.quad(p(-0.16, -0.1), p(0.16, -0.1), p(0.16, 0.75), p(-0.16, 0.75), DARK);
-        m.tri(p(-0.55, 0.0), p(0.0, -0.8), p(0.55, 0.0), DARK);
-    }
+    m.lit();
     plot.put(&m, 0.0, 0.0, s, 0.0);
 }
 
@@ -881,11 +879,22 @@ fn portal(plot: &mut Plot) {
             if side > 0.0 { m.quad(q[0], q[1], q[2], q[3], color) } else { m.quad(q[3], q[2], q[1], q[0], color) };
         }
     }
-    let mut words = Shape::new();
+    m.surface(Surface::Lit);
+    let at = v(0.0, 11.5, z + 0.08);
     if night {
-        words.glowing();
+        for side in [-1.0f32, 1.0] {
+            // Lines of light that come from the middle.
+            for (k, long) in [(0, 9.5), (1, 8.0), (2, 6.5)] {
+                let y = 12.6 - k as f32 * 1.1;
+                m.glowing().cube(v(side * (wide * 0.62 - long * 0.12), y, z + 0.1), v(long * 0.22, 0.16, 0.06), color).lit();
+            }
+        }
+        signs::neon(&mut m, Face::Tube, title, at, 4.6, 18.0, color);
+    } else {
+        signs::shaded(&mut m, Face::Deco, title, at, 4.4, 17.0, (DARK, 0xF2D3B4));
+        for side in [-1.0, 1.0] {
+            signs::icon(&mut m, Icon::Sun, at + v(side * 11.0, 0.0, 0.0), 2.6, (0xE0733C, DARK));
+        }
     }
-    letters(&mut words, title, 3.3, if night { color } else { DARK });
-    m.surface(Surface::Lit).add(&words, Transform::from_xyz(0.0, 11.4, z + 0.08));
     plot.put(&m, 0.0, 0.0, s, turn);
 }
