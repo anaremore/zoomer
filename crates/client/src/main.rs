@@ -232,6 +232,9 @@ pub struct Game {
     /// Somebody put the ball back in front of the car, to practice.
     dropped: bool,
     leftover: f32,
+    /// What the bot at our wheel wants, and in how many steps it thinks again. Thinking is dear.
+    pub thought: sim::Input,
+    thinks_in: u32,
     /// Writes down what the player does, while they play alone. A round that was tampered
     /// with, such as for practice, has none.
     recorder: Option<sim::Recorder>,
@@ -316,6 +319,8 @@ impl Game {
             encore: false,
             dropped: false,
             leftover: 0.0,
+            thought: default(),
+            thinks_in: 0,
             recorder: None,
             recording: None,
             filed: None,
@@ -362,6 +367,7 @@ impl Game {
         (self.mark, self.tip) = (None, false);
         self.earned.clear();
         self.leftover = 0.0;
+        (self.thought, self.thinks_in) = default();
         (self.finale, self.wreck, self.tally, self.helped, self.guest) = (None, None, default(), false, None);
         self.purse = default();
         (self.film, self.grey) = (default(), 0.0);
@@ -537,6 +543,9 @@ impl Game {
 }
 
 /// The bot of the menus and of tests knows which way its wheel turns.
+/// Steps between two thoughts of the bot, as in the proof of the simulation.
+const THINKS: u32 = 8;
+
 fn mirrored(input: sim::Input, w: &Course) -> sim::Input {
     if w.twist == Some(sim::Twist::Mirror) { sim::Input { steer: -input.steer, ..input } } else { input }
 }
@@ -684,6 +693,9 @@ fn main() -> AppExit {
     }
     if flag("--calm") {
         settings.effects = Effects::Reduced;
+    }
+    if flag("--no-effects") {
+        settings.effects = Effects::Off;
     }
     if flag("--time") || along {
         // The menus keep the window as the settings say.
@@ -1013,7 +1025,7 @@ fn advance(
         game.chain = default();
     }
     let g = &mut *game;
-    let bot = g.bot.then(|| if g.world.putt.is_some() { mirrored(g.caddie.press(&g.world), &g.world) } else { sim::bot::drive(&g.world) });
+    let putter = (g.bot && g.world.putt.is_some()).then(|| mirrored(g.caddie.press(&g.world), &g.world));
     // Everything goes on for whoever only watches, and for whoever is out in Cut Up and looks at the others.
     let glides = game.world.phase != Phase::Done || game.onlooker || game.spectates.is_some() && game.world.is_cut_up();
     if glides {
@@ -1024,6 +1036,13 @@ fn advance(
         if i + 1 == due.steps && glides {
             game.glide.mark(&game.world);
         }
+        if game.bot && putter.is_none() && game.script.is_none() {
+            if game.thinks_in == 0 {
+                (game.thought, game.thinks_in) = (sim::bot::drive(&game.world), THINKS);
+            }
+            game.thinks_in -= 1;
+        }
+        let bot = game.bot.then(|| putter.unwrap_or(game.thought));
         let drive = match &mut game.actor {
             _ if i >= due.steered => default(),
             Some(actor) => actor.drive(&mut game.world),
@@ -1041,6 +1060,8 @@ fn advance(
         }
         (controls.drive.shift_up, controls.drive.shift_down) = (false, false);
         (controls.drive.door, controls.drive.jump) = (false, false);
+        // Asked for once.
+        game.thought = sim::Input { shift_up: false, shift_down: false, door: false, jump: false, ..game.thought };
         if drive.lob && !game.onlooker && game.world.chase.is_some_and(|c| c.can_spike) && !game.world.is_robber() && !std::mem::replace(&mut game.called, true) {
             online.spikes();
         }

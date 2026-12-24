@@ -161,7 +161,7 @@ pub fn brake(
         let car = if chute.0 {
             let it = own.single().ok().filter(|_| w.car.kind == CarKind::Albatross && w.foot.is_none());
             // Once open it stays until the car is slow, or on the gas again.
-            let input = if game.bot { sim::bot::drive(w) } else { controls.drive };
+            let input = if game.bot { game.thought } else { controls.drive };
             let open = input.brake > 0.6 && w.car.speed > if chute.1 > 0.0 { 9.0 } else { 30.0 };
             it.filter(|(_, v)| **v != Visibility::Hidden).map(|(t, _)| (*t, open))
         } else {
